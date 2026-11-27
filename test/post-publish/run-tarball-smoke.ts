@@ -19,7 +19,7 @@
  *   3. Verifies the installed root package: files-manifest essentials
  *      (dist/runtime, raw runtime/*.ts, templates/, consumer-skills/),
  *      every `exports` entry imports under node, both bins run `--help`.
- *   4. Verifies each surface package's `.` and `./testing` exports import.
+ *   4. Verifies each surface package's exports import (every key of its `exports` map).
  *   5. Runs the full consumer workflow FROM the tarball (test/smoke/run-smoke.ts
  *      in SMOKE_TARBALL mode): project init → entity new --all → subsystem
  *      installs → tsc → /docs-json. Contents checks (1-4) prove the files
@@ -35,6 +35,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -52,6 +53,8 @@ interface Pkg {
   dir: string;
   name: string;
   version: string;
+  /** The import specifiers of every `exports` key (surface packages only). */
+  exportSpecs?: string[];
 }
 
 function run(cmd: string, cwd: string): void {
@@ -83,7 +86,19 @@ function check(label: string, ok: boolean, detail?: string): void {
 // builds against, so the root's build finds `@pattern-stack/jobs`' dist and a surface package's finds the root's.
 const ordered: Pkg[] = publishOrder(ROOT);
 const rootPkg: Pkg = ordered.find((p) => p.dir === ROOT)!;
-const surfacePkgs: Pkg[] = ordered.filter((p) => p.dir !== ROOT);
+// Each surface package with the import specifiers of every key of its `exports` map ('.' → the name, './testing' →
+// name/testing): each is imported below.
+const surfacePkgs: SurfacePkg[] = ordered
+  .filter((p) => p.dir !== ROOT)
+  .map((pkg) => {
+    const manifest = JSON.parse(readFileSync(join(pkg.dir, 'package.json'), 'utf-8'));
+    return {
+      ...pkg,
+      exportSpecs: Object.keys(manifest.exports ?? { '.': null }).map((key) =>
+        key === '.' ? pkg.name : `${pkg.name}/${key.replace(/^\.\//, '')}`,
+      ),
+    };
+  });
 
 console.log(`Tarball smoke, in build order: ${ordered.map((p) => `${p.name}@${p.version}`).join(', ')}\n`);
 
@@ -223,7 +238,7 @@ for (const bin of ['codegen', 'cdp']) {
 
 for (const pkg of surfacePkgs) {
   console.log(`\n${pkg.name}@${pkg.version} — exports resolve under node:`);
-  for (const spec of [pkg.name, `${pkg.name}/testing`]) {
+  for (const spec of pkg.exportSpecs ?? [pkg.name]) {
     const res = tryRun(['node', '--input-type=module', '-e', `await import('${spec}')`], projectDir);
     check(`import('${spec}')`, res.ok, res.ok ? undefined : res.output);
   }
