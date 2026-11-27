@@ -29,6 +29,12 @@ already had the EAV edges, but nothing used them:
   - the service takes `fieldValues` after its repository, as the Nest constructor does;
   - the `create` and `update` use cases take `(service, fieldValues, db)`. Their one transaction writes both the row
     and the values.
+- **What a use case's constructor takes is the class graph's.** Each `patternStackWiringParts.useCases` row carries
+  `args`, built from `constructorParts(graph, useCase)` (its edges in order, then its systems), each mapped to the
+  argument `<entity>.wiring.ts` passes; the template prints `new <UseCase>(<args>)` with no kind or EAV branch. The
+  services-deps fields come from the same place: `fieldValues` (`FIELD_VALUES_DEPS_FIELD`) and one field per system
+  any use case takes (`useCaseSystems`, named by `SYSTEM_DEPS_FIELD`), which the template declares and the
+  composition fills, so `db` is passed because a use case takes it.
 - **`eavDefinition`** (an `eav_value_table: true` entity whose definition entity no relationship composes): the
   service deps gain `<definition>Repo: <Definition>Repository`, keyed by `repositoryPropertyName`, the composition's
   one rule.
@@ -48,11 +54,10 @@ already had the EAV edges, but nothing used them:
   The module's header comment now says so.
   A cycle among a module's classes is an error that names them (the class graph refuses cycles before this).
 
-### Still refused
+### EAV on a family member
 
-EAV on a family child (`eav: true` with `inherits:`) is refused by name under pattern-stack. Its EAV repository
-constructor drops the base's repository, which the child's pair writes use, and the with-fields reads type the child
-row instead of its flat shape. Nest has the same gap, so it isn't ported; a fix to the EAV child templates lifts it.
+The schema refuses `eav: true` on a family base or child (R9), so it never reaches the templates, and pattern-stack
+needs no refusal of its own.
 
 ## The gate
 
@@ -64,7 +69,7 @@ row instead of its flat shape. Nest has the same gap, so it isn't ported; a fix 
 - The Postgres half creates a definition, creates a lead with `fields: { budget }`, reads it back with
   `findByIdWithFields`, updates the value, and finds it merged in `listWithFields`.
 - `eav-pattern-stack.test.ts` covers the wiring parts (the FieldValueService block, the with-fields use cases, the
-  value table's definition repository) and the refusal on a family child.
+  value table's definition repository).
 - `emit-composition.test.ts` pins:
   - the cross-module refs and `dependsOn`;
   - the value table's definition repository;
