@@ -53,8 +53,11 @@ interface Pkg {
   dir: string;
   name: string;
   version: string;
-  /** The import specifiers of every `exports` key (surface packages only). */
-  exportSpecs?: string[];
+}
+
+/** A surface package: also the import specifiers of every `exports` key. */
+interface SurfacePkg extends Pkg {
+  exportSpecs: string[];
 }
 
 function run(cmd: string, cwd: string): void {
@@ -238,7 +241,7 @@ for (const bin of ['codegen', 'cdp']) {
 
 for (const pkg of surfacePkgs) {
   console.log(`\n${pkg.name}@${pkg.version} — exports resolve under node:`);
-  for (const spec of pkg.exportSpecs ?? [pkg.name]) {
+  for (const spec of pkg.exportSpecs) {
     const res = tryRun(['node', '--input-type=module', '-e', `await import('${spec}')`], projectDir);
     check(`import('${spec}')`, res.ok, res.ok ? undefined : res.output);
   }
