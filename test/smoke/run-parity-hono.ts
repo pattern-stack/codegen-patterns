@@ -89,7 +89,11 @@ async function admin(sql: string): Promise<void> {
 	}
 }
 
-const databaseUrl = (name: string) => POSTGRES_URL!.replace(/\/[^/?]*(\?|$)/, `/${name}$1`);
+const databaseUrl = (name: string): string => {
+	const url = new URL(POSTGRES_URL!);
+	url.pathname = `/${name}`;
+	return url.toString();
+};
 
 async function freePort(): Promise<number> {
 	return new Promise((resolve, reject) => {
@@ -130,18 +134,24 @@ async function serve(side: Side, dir: string, dbUrl: string): Promise<{ base: st
 	const deadline = Date.now() + 60_000;
 	while (!out.includes(`listening on http://localhost:${port}`)) {
 		if (child.exitCode !== null) fail(`the ${side} app exited (${child.exitCode}) before serving:\n${out}`);
-		if (Date.now() > deadline) fail(`the ${side} app did not listen on ${port} within 60s:\n${out}`);
+		if (Date.now() > deadline) {
+			await stop(child);
+			fail(`the ${side} app did not listen on ${port} within 60s:\n${out}`);
+		}
 		await new Promise((r) => setTimeout(r, 100));
 	}
 	log(`${side}: serving on ${port}`);
 	return { base: `http://localhost:${port}`, child };
 }
 
+/** SIGTERM, and SIGKILL if the app is still up after 10 s, so a stuck shutdown can't hang the job. */
 async function stop(child: ChildProcess): Promise<void> {
-	if (child.exitCode !== null) return;
+	if (child.exitCode !== null || child.signalCode !== null) return;
 	const exited = new Promise((resolve) => child.once('exit', resolve));
 	child.kill('SIGTERM');
+	const timer = setTimeout(() => child.kill('SIGKILL'), 10_000);
 	await exited;
+	clearTimeout(timer);
 }
 
 /** The script against one app: each step's answer as a client reads it. */

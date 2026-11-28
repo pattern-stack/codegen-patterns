@@ -33,13 +33,16 @@ export interface KnownDifference {
 	reason: string;
 }
 
-const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
-const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+// Only the forms the apps send: lower-case uuids, and `Date.prototype.toISOString`'s timestamp. Any other spelling of
+// either (an upper-case id, an offset, no milliseconds) stays as it is, so the gate sees it.
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 /**
- * The run's ids and timestamps masked: each distinct uuid, wherever it appears in a string (an id, a message naming
- * it), becomes `<id:N>` in order of first appearance across the whole transcript, so the same row has the same mask in
- * both runs when both runs created the same rows in the same order; an ISO timestamp becomes `<timestamp>`.
+ * The run's ids and timestamps masked: each distinct lower-case uuid, wherever it appears in a string (an id, a
+ * message naming it), becomes `<id:N>` in order of first appearance across the whole transcript, so the same row has
+ * the same mask in both runs when both runs created the same rows in the same order; a `toISOString` timestamp
+ * becomes `<timestamp>`.
  */
 export function normalise(transcript: Transcript): Transcript {
 	const ids = new Map<string, string>();
@@ -47,9 +50,8 @@ export function normalise(transcript: Transcript): Transcript {
 		if (typeof value === 'string') {
 			if (ISO_TIMESTAMP.test(value)) return '<timestamp>';
 			return value.replace(UUID, (id) => {
-				const key = id.toLowerCase();
-				if (!ids.has(key)) ids.set(key, `<id:${ids.size + 1}>`);
-				return ids.get(key)!;
+				if (!ids.has(id)) ids.set(id, `<id:${ids.size + 1}>`);
+				return ids.get(id)!;
 			});
 		}
 		if (Array.isArray(value)) return value.map(mask);
@@ -61,14 +63,18 @@ export function normalise(transcript: Transcript): Transcript {
 	return transcript.map(({ step, answer }) => ({ step, answer: mask({ ...answer, body: canonicalDocument(answer.body) }) as Answer }));
 }
 
+const HTTP_METHODS = new Set(['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace']);
+
 /**
  * An OpenAPI document with what carries no meaning made canonical: each operation's parameters in `in` then `name`
  * order (OpenAPI names a parameter by the two; Nest's scan lists them in reverse decorator order), and an empty
  * parameter list dropped. Any other body is returned as it is.
  */
 export function canonicalDocument(body: unknown): unknown {
-	const isDocument = (b: unknown): b is { openapi: string; paths: Record<string, Record<string, Record<string, unknown>>> } =>
-		b !== null && typeof b === 'object' && typeof (b as { openapi?: unknown }).openapi === 'string' && typeof (b as { paths?: unknown }).paths === 'object';
+	const isDocument = (b: unknown): b is { openapi: string; paths: Record<string, Record<string, unknown>> } => {
+		const d = b as { openapi?: unknown; paths?: unknown } | null;
+		return d !== null && typeof d === 'object' && typeof d.openapi === 'string' && d.paths !== null && typeof d.paths === 'object';
+	};
 	if (!isDocument(body)) return body;
 	const key = (p: { in?: string; name?: string }) => `${p.in ?? ''}\u0000${p.name ?? ''}`;
 	const operation = (op: Record<string, unknown>) => {
@@ -77,7 +83,13 @@ export function canonicalDocument(body: unknown): unknown {
 		return { ...rest, parameters: [...parameters].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0)) };
 	};
 	const paths = Object.fromEntries(
-		Object.entries(body.paths).map(([p, methods]) => [p, Object.fromEntries(Object.entries(methods).map(([m, op]) => [m, operation(op)]))]),
+		// Only an operation (a key that is an HTTP method) is rewritten; a path's own `parameters` or `summary` stays.
+		Object.entries(body.paths).map(([p, item]) => [
+			p,
+			Object.fromEntries(
+				Object.entries(item).map(([k, v]) => [k, HTTP_METHODS.has(k) && v !== null && typeof v === 'object' ? operation(v as Record<string, unknown>) : v]),
+			),
+		]),
 	);
 	return { ...body, paths };
 }

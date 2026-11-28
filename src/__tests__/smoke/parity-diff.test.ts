@@ -18,15 +18,22 @@ const ID_A = '0b6f1c52-4a3e-4c1a-9d8e-2f9c7a1b3e01';
 const ID_B = '7d2e9a10-5b4c-4e2f-8a1d-6c3b9e0f2a17';
 
 describe('normalise', () => {
-	it('masks each uuid by first appearance, in ids and inside messages, and every ISO timestamp', () => {
+	it('masks each uuid by first appearance, in ids and inside messages, and every toISOString timestamp', () => {
 		const t: Transcript = [
 			{ step: 'create', answer: json(201, { id: ID_A, createdAt: '2026-11-28T20:46:54.123Z' }) },
-			{ step: 'find', answer: json(404, { message: `Account not found: ${ID_B}`, also: ID_A.toUpperCase() }) },
+			{ step: 'find', answer: json(404, { message: `Account not found: ${ID_B}`, again: ID_A }) },
 		];
 		expect(normalise(t).map((s) => s.answer.body)).toEqual([
 			{ id: '<id:1>', createdAt: '<timestamp>' },
-			{ message: 'Account not found: <id:2>', also: '<id:1>' },
+			{ message: 'Account not found: <id:2>', again: '<id:1>' },
 		]);
+	});
+
+	it('leaves any other spelling as it is, so the diff sees it: an upper-case id, an offset, no milliseconds', () => {
+		const t: Transcript = [
+			{ step: 's', answer: json(200, { id: ID_A.toUpperCase(), at: '2026-11-28T20:46:54+00:00', also: '2026-11-28T20:46:54Z' }) },
+		];
+		expect(normalise(t)[0]!.answer.body).toEqual({ id: ID_A.toUpperCase(), at: '2026-11-28T20:46:54+00:00', also: '2026-11-28T20:46:54Z' });
 	});
 });
 

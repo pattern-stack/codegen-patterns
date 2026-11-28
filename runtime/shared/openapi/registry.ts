@@ -120,6 +120,10 @@ export class OpenApiRegistry {
    *
    * OpenAPI version is pinned to `3.0.3` — Swagger UI tooling is most
    * stable on 3.0.x (see OPENAPI-PHASE-1-PLAN §Four locked decisions).
+   * This is the registry's own document: the Nest target serves only its
+   * components (inside `DocumentBuilder`'s `3.0.0` document), and the Hono
+   * app serves it inside the same envelope (`nestOpenApiDocument`,
+   * `runtime/http/hono.ts`), so both apps' `/docs-json` say `3.0.0`.
    */
   async build(info: OpenAPIInfo): Promise<OpenAPIObject> {
     const schemas: Record<string, unknown> = {};

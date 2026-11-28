@@ -167,7 +167,15 @@ export function controllerOrder(routes: readonly Route[]): string[] {
 	while (pending.length > 0) {
 		const next = pending.find((c) => [...before.get(c)!].every((d) => out.includes(d)));
 		if (next === undefined) {
-			throw new Error(`[codegen] wiring: the controllers ${pending.join(', ')} each have a route the other's would answer`);
+			// Follow what each waits on until a controller repeats: those are the ones in the cycle.
+			const path: string[] = [];
+			let at = pending[0]!;
+			while (!path.includes(at)) {
+				path.push(at);
+				at = [...before.get(at)!].find((d) => pending.includes(d))!;
+			}
+			const cycle = path.slice(path.indexOf(at));
+			throw new Error(`[codegen] wiring: the controllers ${cycle.join(', ')} each have a route another's would answer`);
 		}
 		out.push(next);
 		pending.splice(pending.indexOf(next), 1);

@@ -23,7 +23,7 @@ import { TaskSearchController } from './task-search.controller';
     forwardRef(() => ProjectsModule),
     // TODO: Add subsystem modules as needed (EventsSubsystemModule, IntegrationsSubsystemModule, etc.)
   ],
-  controllers: [TaskController, TaskSearchController],
+  controllers: [TaskSearchController, TaskController],
   providers: [
     TaskRepository,
     TaskService,

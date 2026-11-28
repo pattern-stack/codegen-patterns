@@ -35,7 +35,8 @@ export type SuccessStatus = 200 | 201;
 export function answer(c: Context, outcome: Outcome<unknown>, success: SuccessStatus): Response {
   if (outcome.ok) {
     // A command with no result (a delete) answers with an empty body, as a Nest handler returning void does.
-    if (outcome.result === undefined) return c.body(null, success);
+    // Nest's adapter sends nothing for a nil result (`null` too).
+    if (outcome.result === undefined || outcome.result === null) return c.body(null, success);
     return nestJson(c, outcome.result, success);
   }
   const { reason, data } = outcome.refusal;
