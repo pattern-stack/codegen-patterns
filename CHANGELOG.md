@@ -16,6 +16,11 @@ package's framework-free host parts (the budget rule, the sinks, the limiter che
 the bridge needs events on drizzle and jobs. `JOBS_WORKER` (`jobs.worker`, default `true`) joins SET-1's settings under
 pattern-stack (`format: 'boolean'` is new). The composition that starts the engine is part 2.
 
+- **`@pattern-stack/jobs` 0.2.0** (breaking, pre-1.0): the new `./host` entry holds the framework-free host parts.
+  `./nest` no longer exports `AskedBudget`, `activeSpanSink`, `assertLimitersConfigured` or `limitersUnconfigured`:
+  import them from `./host`. `nestLogSink` is gone. The Nest module is reworked on those parts. The root's optional
+  peer is `^0.2.0`.
+
 ### Added: settings, declared once and checked before the build (SET-1)
 
 - A provider YAML declares the values its classes need at startup in a `settings:` block (`client_id: { secret: true
