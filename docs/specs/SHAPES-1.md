@@ -26,13 +26,15 @@ Both keys are optional, and so is `shapes:`.
 | Rule | Refused | Why |
 |---|---|---|
 | S1 | a key other than `reference` / `summary` (`detailed: …` included) | `detailed` is derived |
-| S2 | a name that is not a declared field or a key column (`foreign_key` of a `belongs_to` / `part_of`) | a shape lists columns |
+| S2 | a name that is not a column the table has (fields, key columns, behavior and tenant columns) | a shape lists columns |
 | S3 | a relationship, role or part name | `reference` is flat; `summary` gets references by rule, never parts |
 | S4 | `id` | it is always in, so writing it is a second spelling |
 | S5 | a name listed twice | |
 | S6 | `shapes:` on a family child (`inherits:`) | families are a follow-up (below) |
 
-Each message names the entity, the shape, the name, and the declared fields to pick from.
+Each message names the entity, the shape and the name; S2's lists the table's columns. S1, S3 (a relationship or
+role), S4, S5 and S6 are single-file and in the schema. S2 and S3 for a part's name need the real column list and the
+whole set, so `deriveEntityShapes` refuses them at generation (`ShapesError`).
 
 ## What is emitted
 
@@ -72,8 +74,9 @@ already rides every `with`, READ-1 §3).
   for every referrer without re-rendering them: they import it.
 - **`asPart`** is the part's `detailed` without its `part_of` edge, which the owner already is. A part read on its own
   (`lineItemRepo.findById(id, OpportunityLineItemShapes.detailed)`) does carry its owner, as a reference.
-- **What a hop is.** `belongs_to` and a `cardinality: one` role: the target's reference. `part_of` from the owner's
-  side: the part's `asPart`, as a list (PART-1's read). Not in any shape: `has_many` / `has_one` (an ask-for read,
+- **What a hop is.** `belongs_to`: the target's reference. `part_of` from the owner's
+  side: the part's `asPart`, as a list (PART-1's read). Not in any shape: a `cardinality: one` role (REL-1 emits no edge for a role yet, so there is nothing to nest; a
+  follow-up), `has_many` / `has_one` (an ask-for read,
   ADR-048 §4), a `via:` role, junction fan-out (step 5 replaces it), `inherits:` (follow-up).
 - **Types.** `<Entity>Result<(typeof OpportunityShapes.detailed)['with']>` is the exact nested row, through READ-1's
   `ResultOf`. Exported names: `<Entity>Reference`, `<Entity>Shapes`, and `<Entity>Detailed` / `<Entity>Summary` /
@@ -130,6 +133,10 @@ async execute<R extends OpportunityReadOptions = typeof OpportunityShapes.detail
 3. **A default `summary` is every column**, so no list loses a column by this change; an entity narrows it by writing
    it.
 4. **The slug id** joins `reference` when #952 lands: a line in `deriveEntityShapes`, not a YAML key.
+5. **No warning** when `summary` falls back to every column (Doug, 2026-11-28).
+
+All five were agreed by Doug on 2026-11-28, with the nested `{ id }` reference every referring entity's HTTP read now
+carries.
 
 ## As built
 
@@ -155,11 +162,28 @@ async execute<R extends OpportunityReadOptions = typeof OpportunityShapes.detail
 - **OpenAPI.** `<Entity>SummaryDto` and `<Entity>DetailedDto` are registered beside the output DTO and are the list and
   find-by-id 200 bodies. Zod's `pick` / `extend` drop `.meta({ example })`, so each composed schema builds its example
   from its parts' (`examplePick`, a new helper beside `exampleOf`).
+- **One column list.** A shape names columns from `deriveTableColumns` (the table's real columns), which also gives
+  each one's prop, so `updated_at`, `deleted_at`, `external_id` and an undeclared tenant column are nameable.
+- **A reference's nullability is REL-1's.** `.nullable()` on a reference schema comes from `belongsToOptional` over
+  the two entities' scopes (`scopeOfEntity`, `build-graph.ts`), the rule the manifest's `optional` reads: a nullable
+  key, or a target the hop's scope can drop (soft delete, user tracking, a family base, another tenant).
+- **Referrers are render counterparts.** A referrer's shapes print what they read of the target (its `api:` and its
+  scope), so rendering an entity alone re-renders every entity that refers to it
+  (`inheritanceCounterparts`, `validate-inheritance.ts`).
+- **Search reads the HTTP summary.** The search use case is reached only from outside (its route, its command), so it
+  passes `<Entity>Shapes.http.summary`. Search rows now carry their references, as list rows do.
+- **`<Entity>ApiSummary`** adds only relation keys as optional; a column the summary leaves out stays out of the type.
+  The helper type is `<Entity>ApiShape` (a `With…` name reads as a capability mixin to the capability smoke).
+- **Tables, not branches.** The printer's hop kinds (`HOP_ENTRIES`) and the read routes' bodies by read surface
+  (`READ_BODIES`, keyed by the derived `readSurface`: `flat` for a family child, `shaped` otherwise) are rows. The
+  controller and commands print one form, `withInclude(shape, resolve(include, allow))`; with no allowlist any include
+  is refused and nothing widens.
 - **Families.** A child still emits both files (it may be referred to, as `{ id }`), but its use cases, controller and
   commands keep their flat reads and its read routes document its output DTO.
 - **Fixtures.** Baseline: `organization` (`reference: [name, domain]`), `user` (`reference: [email]`), `opportunity`
-  (`summary`). Scaffold: `work_site` (`reference: [name]`), `vendor` (`api: false`), and `work_order` referring to both
-  with `summary: [title, work_site_id]`; `test/scaffold/tests/shapes.test.ts` is SH-1 to SH-4.
+  (`summary`). Scaffold: `work_site` (`reference: [name]`), `vendor` (`api: false`), `work_order` (timestamps) referring
+  to both with `summary: [title, work_site_id]`, and its part `work_order_line` referring to `vendor` too;
+  `test/scaffold/tests/shapes.test.ts` is SH-1 to SH-4, SH-4 through the generated controller.
 
 ## Out of scope, recorded as follow-ups
 
@@ -169,6 +193,10 @@ async execute<R extends OpportunityReadOptions = typeof OpportunityShapes.detail
 - **The frontend's `sync: api` collections** read the list route. An entity that narrows `summary` narrows what that
   collection gets. Today's default (every column) keeps them whole; teaching the frontend the shapes is a follow-up.
 - **Field-level hiding** (a column no shape may expose): not designed here.
+- **A to-one role as a reference.** Waits for REL-1 to emit a role's edge (the CAP-2 seam in `build-graph.ts`); then a
+  role is one more reference hop in `deriveEntityShapes`.
+- **An `api: false` entity still registers its DTO schemas** with OpenAPI (e.g. `audit-entries.module.ts`), as before
+  this step. Not changed here.
 - **Counts and measures** never ride a shape (ADR-048 §4, query-surface).
 
 ## Tests

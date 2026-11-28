@@ -44,7 +44,7 @@ export type MeetingTranscriptSummary = MeetingTranscriptResultOfRead<typeof Meet
 export type MeetingTranscriptDetailed = MeetingTranscriptResultOfRead<typeof MeetingTranscriptShapes.detailed>;
 
 // The HTTP bodies (OpenAPI components): the `http` shapes, as Zod.
-export const MeetingTranscriptSummarySchema = MeetingTranscriptOutputSchema.extend({ meeting: MeetingReferenceSchema }).meta({ example: { ...exampleOf(MeetingTranscriptOutputSchema), meeting: exampleOf(MeetingReferenceSchema) } });
-export const MeetingTranscriptDetailedSchema = MeetingTranscriptOutputSchema.extend({ meeting: MeetingReferenceSchema }).meta({ example: { ...exampleOf(MeetingTranscriptOutputSchema), meeting: exampleOf(MeetingReferenceSchema) } });
+export const MeetingTranscriptSummarySchema = MeetingTranscriptOutputSchema.extend({ meeting: MeetingReferenceSchema.nullable() }).meta({ example: { ...exampleOf(MeetingTranscriptOutputSchema), meeting: exampleOf(MeetingReferenceSchema) } });
+export const MeetingTranscriptDetailedSchema = MeetingTranscriptOutputSchema.extend({ meeting: MeetingReferenceSchema.nullable() }).meta({ example: { ...exampleOf(MeetingTranscriptOutputSchema), meeting: exampleOf(MeetingReferenceSchema) } });
 export type MeetingTranscriptSummaryDto = z.infer<typeof MeetingTranscriptSummarySchema>;
 export type MeetingTranscriptDetailedDto = z.infer<typeof MeetingTranscriptDetailedSchema>;

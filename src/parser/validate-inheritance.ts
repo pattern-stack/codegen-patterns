@@ -556,6 +556,11 @@ export function validateInheritance(
  * its children: adding a child changes no byte of the base. Rendering a child
  * re-renders the base so that a stale base becomes current, and a rejected base
  * rejects the child.
+ *
+ * SHAPES-1: an entity's REFERRERS too (every entity with a `belongs_to` / `part_of` / to-one role onto it). A
+ * referrer's shapes print what they read of it: whether its HTTP default keeps the hop (`api:`) and whether the
+ * reference can read back null (its scope: soft delete, user tracking, tenancy). So rendering an entity alone re-renders
+ * them, and flipping it to `api: false` cannot leave a referrer exposing it.
  */
 export function inheritanceCounterparts(entities: ParsedEntity[], rendered: ReadonlySet<string>): string[] {
 	const byName = new Map(entities.map((e) => [e.name, e]));
@@ -567,7 +572,10 @@ export function inheritanceCounterparts(entities: ParsedEntity[], rendered: Read
 			base: e.inherits?.base ?? null,
 			relationships: e.relationships.values(),
 		});
-		for (const c of counterparts) {
+		const referrers = entities
+			.filter((other) => [...other.relationships.values()].some((r) => holdsKey(r) && r.target === name))
+			.map((other) => other.name);
+		for (const c of [...counterparts, ...referrers]) {
 			if (c === name || rendered.has(c) || out.includes(c) || !byName.has(c)) continue;
 			out.push(c);
 		}

@@ -6,7 +6,10 @@
 import { describe, expect, it } from 'bun:test';
 
 import { EntityDefinitionSchema } from '../../schema/entity-definition.schema';
-import { deriveEntityShapes, type ShapesDefinitionInput } from '../../derived/shapes';
+import { ShapesError, deriveEntityShapes, type ShapesDefinitionInput } from '../../derived/shapes';
+import { buildBackendLocals } from '../../../templates/entity/new/backend/entity-locals.js';
+import { entityLookupFrom } from '../../../templates/_shared/entity-naming.mjs';
+import { withEntities } from '../backend/_entity-lookup';
 import { partsOf } from '../../schema/parts';
 import { shapesLocals } from '../../../templates/_shared/shapes.mjs';
 import { withInclude } from '../../../runtime/http/includes';
@@ -38,7 +41,26 @@ const line: Def = {
 };
 const SET = [account, vault, order, line];
 const lookup = (name: string) => SET.find((d) => d.entity.name === name) ?? null;
-const shapesOf = (def: Def) => deriveEntityShapes({ definition: def, parts: partsOf(def.entity.name, SET as never), lookup });
+// The table's columns, as `deriveTableColumns` would give them: the fields, the keys, and (here) a timestamps pair.
+const columnsOf = (def: Def) => [
+	{ column: 'id', prop: 'id' },
+	...Object.keys((def.fields as Record<string, unknown>) ?? {}).map((c) => ({ column: c, prop: c.replace(/_([a-z])/g, (_m, l: string) => l.toUpperCase()) })),
+	...Object.values(def.relationships ?? {})
+		.filter((r) => r?.type === 'part_of')
+		.map((r) => ({ column: r!.foreign_key!, prop: r!.foreign_key!.replace(/_([a-z])/g, (_m, l: string) => l.toUpperCase()) })),
+	{ column: 'created_at', prop: 'createdAt' },
+	{ column: 'updated_at', prop: 'updatedAt' },
+];
+const shapesOf = (def: Def, over: { pagingColumn?: string | null } = {}) =>
+	deriveEntityShapes({
+		definition: def,
+		parts: partsOf(def.entity.name, SET as never),
+		lookup,
+		// The test's rule: only the key's own nullability (the real one is REL-1's, tested below through the locals).
+		referenceOptional: (_name, rel) => rel.nullable === true || (rel.foreign_key === 'vault_id'),
+		columns: columnsOf(def),
+		pagingColumn: over.pagingColumn ?? null,
+	});
 
 function schemaErrors(def: Record<string, unknown>): string {
 	const r = EntityDefinitionSchema.safeParse(def);
@@ -52,12 +74,6 @@ describe('the schema: what a shape may name (S1–S6)', () => {
 
 	it('S1 — detailed is derived, never written', () => {
 		expect(schemaErrors({ ...order, shapes: { detailed: ['title'] } })).toContain("S1 — 'shapes.detailed' cannot be written");
-	});
-
-	it('S2 — a name that is not a column', () => {
-		expect(schemaErrors({ ...order, shapes: { reference: ['nope'] } })).toContain(
-			"S2 — 'order.shapes.reference' names 'nope', which is not a column of 'order'. Columns: title, account_id, vault_id.",
-		);
 	});
 
 	it('S3 — a relationship name', () => {
@@ -84,6 +100,41 @@ describe('the schema: what a shape may name (S1–S6)', () => {
 });
 
 describe('deriveEntityShapes', () => {
+	it('S2 — a name that is not a column of the table, listing the real ones', () => {
+		expect(() => shapesOf({ ...order, shapes: { reference: ['nope'] } })).toThrow(
+			"S2 — 'order.shapes.reference' names 'nope', which is not a column of 'order'. Columns: title, account_id, vault_id, created_at, updated_at.",
+		);
+	});
+
+	it('a behavior column the YAML never declares is a column a shape may name', () => {
+		expect(shapesOf({ ...order, shapes: { summary: ['title', 'updated_at'] } }).summary.columns).toEqual(['id', 'title', 'updatedAt']);
+	});
+
+	it("S3 — a part's name (its inverse) is not a column: the parts are read only in detailed", () => {
+		let thrown: unknown;
+		try {
+			shapesOf({ ...order, shapes: { summary: ['lines'] } });
+		} catch (err) {
+			thrown = err;
+		}
+		expect(thrown).toBeInstanceOf(ShapesError);
+		expect((thrown as Error).message).toBe(
+			"S3 — 'order.shapes.summary' names 'lines', the parts 'order_line' (its inverse). A shape lists columns: the parts are read only in 'detailed', in full.",
+		);
+	});
+
+	it("a declared summary carries the list's paging column, as it carries id", () => {
+		expect(shapesOf(order, { pagingColumn: 'created_at' }).summary.columns).toEqual(['id', 'title', 'createdAt']);
+		// Not doubled when listed, and an undeclared summary is every column anyway.
+		expect(shapesOf({ ...order, shapes: { summary: ['created_at'] } }, { pagingColumn: 'created_at' }).summary.columns).toEqual(['id', 'createdAt']);
+		expect(shapesOf(account, { pagingColumn: 'created_at' }).summary.columns).toBeNull();
+	});
+
+	it('a family child reads flat; every other entity is shaped', () => {
+		expect(shapesOf(order).readSurface).toBe('shaped');
+		expect(shapesOf({ ...account, shapes: undefined, inherits: 'party' }).readSurface).toBe('flat');
+	});
+
 	it('reference: the id plus the listed columns, { id } when none are declared', () => {
 		expect(shapesOf(account).reference.columns).toEqual(['id', 'name']);
 		expect(shapesOf(vault).reference.columns).toEqual(['id']);
@@ -120,9 +171,14 @@ describe('deriveEntityShapes', () => {
 		expect(shapesOf(order).detailed.hops.find((h) => h.key === 'account')).toMatchObject({ exposed: true, nullable: false });
 	});
 
-	it('a cardinality: one role is a reference, with its YAML path', () => {
+	it('a role is not a hop yet: the relations manifest carries no edge for it (merged or declared)', () => {
 		const withRole = { ...order, roles: { host: { target: 'account', cardinality: 'one' } } } as Def;
-		expect(shapesOf(withRole).detailed.hops.find((h) => h.key === 'host')?.origin).toBe('order.roles.host');
+		expect(shapesOf(withRole).detailed.hops.map((h) => h.key)).toEqual(['account', 'vault', 'lines']);
+		const merged = {
+			...order,
+			relationships: { ...order.relationships, host: { type: 'belongs_to', target: 'account', foreign_key: 'host_account_id', role: 'host' } },
+		} as Def;
+		expect(shapesOf(merged).detailed.hops.map((h) => h.key)).toEqual(['account', 'vault', 'lines']);
 	});
 });
 
@@ -134,8 +190,8 @@ describe('the printed shapes (shapesLocals)', () => {
 			entityBlock: def.entity,
 			modulesDir: 'src/modules',
 			entityLookup: (name: string) => lookup(name)?.entity ?? null,
-			hasTimestamps: false,
 			outputSchema: 'OrderOutputSchema',
+			outputDto: 'OrderOutputDto',
 		});
 
 	it("nests the parts' asPart and the references' leaves, importing each", () => {
@@ -151,32 +207,93 @@ describe('the printed shapes (shapesLocals)', () => {
 		expect(p.internal.summary).toContain('vault: VaultReference');
 	});
 
-	it('a declared summary carries the paging key on an entity with timestamps', () => {
+	it("a part's own api: false hop is dropped from the owner's HTTP read, through the part's http.asPart", () => {
+		const partWithVault: Def = {
+			...line,
+			relationships: { ...line.relationships, vault: { type: 'belongs_to', target: 'vault', foreign_key: 'vault_id' } },
+			fields: { ...(line.fields as object), vault_id: { type: 'uuid' } },
+		};
+		const p = printed(partWithVault);
+		expect(p.internal.asPart).toBe('{ with: { account: AccountReference, vault: VaultReference } }');
+		expect(p.http.asPart).toBe('{ with: { account: AccountReference } }');
+	});
+
+	it("an api: false part is left out of its owner's HTTP read", () => {
+		const SET2 = [account, vault, order, { ...line, api: false }];
+		const lookup2 = (name: string) => SET2.find((d) => d.entity.name === name) ?? null;
 		const p = shapesLocals({
-			facts: shapesOf(order),
+			facts: deriveEntityShapes({
+				definition: order,
+				parts: partsOf('order', SET2 as never),
+				lookup: lookup2,
+				referenceOptional: () => false,
+				columns: columnsOf(order),
+				pagingColumn: null,
+			}),
 			entityName: 'order',
 			entityBlock: order.entity,
 			modulesDir: 'src/modules',
-			entityLookup: (name: string) => lookup(name)?.entity ?? null,
-			hasTimestamps: true,
+			entityLookup: (name: string) => lookup2(name)?.entity ?? null,
 			outputSchema: 'OrderOutputSchema',
+			outputDto: 'OrderOutputDto',
 		});
-		expect(p.internal.summary).toContain('columns: { id: true, title: true, createdAt: true }');
+		expect(p.internal.detailed).toContain('lines: OrderLineShapes.asPart');
+		expect(p.http.detailed).not.toContain('lines');
+		expect(p.schemas.detailed.expr).not.toContain('lines');
+	});
+
+	it('the read routes document the shape bodies; a family child documents its flat output', () => {
+		expect(printed(order).readBodies.detailedDto).toBe('OrderDetailedDto');
+		expect(printed(order).readBodies.openApiSchemas.map((s: { kind: string }) => s.kind)).toEqual(['summary', 'detailed']);
+		const child = { ...account, shapes: undefined, inherits: 'party' } as Def;
+		const flat = shapesLocals({
+			facts: shapesOf(child),
+			entityName: 'account',
+			entityBlock: child.entity,
+			modulesDir: 'src/modules',
+			entityLookup: (name: string) => lookup(name)?.entity ?? null,
+			outputSchema: 'AccountOutputSchema',
+			outputDto: 'AccountOutputDto',
+		}).readBodies;
+		expect(flat).toEqual({ summaryDto: 'AccountOutputDto', detailedDto: 'AccountOutputDto', openApiSchemas: [] });
 	});
 
 	it('a part with nothing to nest is the whole row', () => {
 		const bare: Def = { ...line, relationships: { order: line.relationships!.order } };
 		expect(
 			shapesLocals({
-				facts: deriveEntityShapes({ definition: bare, parts: [], lookup }),
+				facts: deriveEntityShapes({ definition: bare, parts: [], lookup, referenceOptional: () => false, columns: columnsOf(bare), pagingColumn: null }),
 				entityName: 'order_line',
 				entityBlock: bare.entity,
 				modulesDir: 'src/modules',
 				entityLookup: (name: string) => lookup(name)?.entity ?? null,
-				hasTimestamps: false,
 				outputSchema: 'OrderLineOutputSchema',
+				outputDto: 'OrderLineOutputDto',
 			}).internal.asPart,
 		).toBe('true');
+	});
+});
+
+describe("a reference's nullability is REL-1's (the locals, end to end)", () => {
+	const account2 = { entity: { name: 'account', plural: 'accounts' }, fields: { name: { type: 'string' } }, behaviors: ['soft_delete'] };
+	const contact2 = {
+		entity: { name: 'contact', plural: 'contacts' },
+		fields: { email: { type: 'string', required: true }, account_id: { type: 'uuid', required: true } },
+		relationships: { account: { type: 'belongs_to', target: 'account', foreign_key: 'account_id' } },
+		behaviors: [],
+	};
+	const localsOf = (target: Record<string, unknown>) =>
+		buildBackendLocals(contact2, {
+			...withEntities(),
+			entityLookup: entityLookupFrom([target.entity as never, contact2.entity], { definitions: [target, contact2] as never }),
+		}) as { shapes: { schemas: { detailed: { expr: string } } } };
+
+	it('a NOT NULL key onto a soft-delete target is nullable: the hop can drop a deleted row', () => {
+		expect(localsOf(account2).shapes.schemas.detailed.expr).toContain('account: AccountReferenceSchema.nullable()');
+	});
+
+	it('the same key onto a target nothing can drop is not', () => {
+		expect(localsOf({ ...account2, behaviors: [] }).shapes.schemas.detailed.expr).toContain('account: AccountReferenceSchema }');
 	});
 });
 

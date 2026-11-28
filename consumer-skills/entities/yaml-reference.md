@@ -339,8 +339,8 @@ shapes:
   key.
 - **`detailed`** is derived and never written: every column, each referred entity as its reference, and the parts in
   full (each part read as its own `detailed`, without its edge back to the owner).
-- **A shape names columns only:** a declared field, or the key column of a `belongs_to` / `part_of` / `cardinality: one`
-  role. Not `id` (always in), not a relationship or part, not the same name twice. `detailed:` is refused, and so is
+- **A shape names columns only:** any column the table has (a field, a key column, a behavior column such as
+  `updated_at`). Not `id` (always in), not a relationship or part, not the same name twice. `detailed:` is refused, and so is
   `shapes:` on a family child (`inherits:`) for now.
 - **Emitted** per entity: `<entity>.reference.ts` (`<Entity>Reference`, a leaf) and `<entity>.shapes.ts`
   (`<Entity>Shapes` with `reference`, `summary`, `detailed`, a part's `asPart`, and `http`; the result types
@@ -348,7 +348,7 @@ shapes:
   every hop scoped.
 - **Defaults live in the use cases.** The find-by-id use case reads `detailed`, the list use case `summary`; a
   repository read with no options is still the plain row. `GET /:id` returns `detailed` and `GET /` a page of
-  `summary`, minus any hop to an `api: false` entity; `?include=` widens them through the route's `api.includes`
+  `summary` (and so does search), minus any hop to an `api: false` entity; `?include=` widens them through the route's `api.includes`
   allowlist. A `find_by_id` include path that names only parts is refused: `detailed` already reads them.
 
 ### `choices_of:` — share an enum type

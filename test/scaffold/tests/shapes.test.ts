@@ -6,9 +6,11 @@
  *
  *   SH-1  find-by-id's default is `detailed`: the parts in full, each referred entity as its reference (the work site
  *         as `{ id, name }`, never its address), in ONE statement
- *   SH-2  list's default is `summary`: the declared columns and the references, no parts
+ *   SH-2  list's default is `summary`: the declared columns (plus `createdAt`, the paging key: work_order has
+ *         timestamps) and the references, no parts
  *   SH-3  a reference is scoped like any hop: another tenant's work site does not come back through it
- *   SH-4  the HTTP default leaves out the hop to the `api: false` vendor; the internal `detailed` keeps it
+ *   SH-4  the GENERATED controller's GET /:id leaves out the hop to the `api: false` vendor, on the order and inside
+ *         each line (the part's own hop); the internal `detailed` keeps both
  *
  * The use cases are constructed over a stub service that forwards to the generated repository, so what is under test
  * is the default each use case passes, not the service's wiring.
@@ -39,6 +41,7 @@ let WorkOrderRepository: any;
 let WorkOrderShapes: any;
 let FindWorkOrderByIdUseCase: any;
 let ListWorkOrdersUseCase: any;
+let WorkOrderController: any;
 let countingDb: any;
 let endCountingPool: () => Promise<void>;
 let statementCount = 0;
@@ -55,6 +58,7 @@ beforeAll(async () => {
 	({ WorkOrderShapes } = await import('@gen/modules/work-orders/work-order.shapes'));
 	({ FindWorkOrderByIdUseCase } = await import('@gen/modules/work-orders/use-cases/find-work-order-by-id.use-case'));
 	({ ListWorkOrdersUseCase } = await import('@gen/modules/work-orders/use-cases/list-work-orders.use-case'));
+	({ WorkOrderController } = await import('@gen/modules/work-orders/work-order.controller'));
 	// A client that counts the statements it is handed (as inheritance-reads.test.ts does).
 	const { Pool } = await import('pg');
 	const { drizzle } = await import('drizzle-orm/node-postgres');
@@ -106,8 +110,8 @@ async function seed() {
 		.values({ title: 'Fit-out', tenantId: TENANT_A, workSiteId: site!.id, vendorId: vendor!.id })
 		.returning();
 	await db.insert(workOrderLines).values([
-		{ description: 'Paint', workOrderId: order!.id, tenantId: TENANT_A },
-		{ description: 'Wire', workOrderId: order!.id, tenantId: TENANT_A },
+		{ description: 'Paint', workOrderId: order!.id, tenantId: TENANT_A, vendorId: vendor!.id },
+		{ description: 'Wire', workOrderId: order!.id, tenantId: TENANT_A, vendorId: vendor!.id },
 	]);
 	return { site: site!, vendor: vendor!, order: order! };
 }
@@ -137,7 +141,7 @@ d('SHAPES-1 — a read comes back in its shape, in one statement, every hop scop
 		const page = await asA(() => useCase.execute());
 		expect(page.items).toHaveLength(1);
 		const [item] = page.items;
-		expect(Object.keys(item).sort()).toEqual(['id', 'title', 'vendor', 'workSite', 'workSiteId']);
+		expect(Object.keys(item).sort()).toEqual(['createdAt', 'id', 'title', 'vendor', 'workSite', 'workSiteId']);
 		expect(item).toMatchObject({ id: order.id, title: 'Fit-out', workSite: { id: site.id, name: 'North yard' } });
 	});
 
@@ -154,15 +158,29 @@ d('SHAPES-1 — a read comes back in its shape, in one statement, every hop scop
 		expect(row.workSite).toBeNull();
 	});
 
-	test('SH-4 — the HTTP default leaves out the api: false vendor; the internal detailed keeps it', async () => {
+	test('SH-4 — GET /:id leaves out the api: false vendor, on the order and inside each line; internal reads keep it', async () => {
 		const { vendor, order } = await seed();
 		const repo = new WorkOrderRepository(getTestDb());
 
 		const internal = await asA(() => repo.findById(order.id, WorkOrderShapes.detailed));
 		expect(internal.vendor).toEqual({ id: vendor.id });
+		expect(internal.lines[0].vendor).toEqual({ id: vendor.id });
 
-		const http = await asA(() => repo.findById(order.id, WorkOrderShapes.http.detailed));
-		expect(http).not.toHaveProperty('vendor');
-		expect(http.lines).toHaveLength(2);
+		// The generated controller, over the generated use case: what the route returns with no `?include=`.
+		const controller = new WorkOrderController(
+			new FindWorkOrderByIdUseCase(serviceOver(repo)),
+			new ListWorkOrdersUseCase(serviceOver(repo)),
+			{} as never,
+			{} as never,
+			{} as never,
+		);
+		const body = await asA(() => controller.getById(order.id, undefined));
+		expect(body).not.toHaveProperty('vendor');
+		expect(body.workSite).toMatchObject({ name: 'North yard' });
+		expect(body.lines).toHaveLength(2);
+		for (const l of body.lines) expect(l).not.toHaveProperty('vendor');
+
+		const page = await asA(() => controller.getAll({}, undefined));
+		expect(page.items[0]).not.toHaveProperty('vendor');
 	});
 });

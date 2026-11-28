@@ -150,17 +150,12 @@ export class <%= _list.controller %> {
     return this.listUseCase.execute(query, {
       include: this.resolveInclude(include, <%- _allow(_list) %>),
     });
-<% } else if (_typedInclude) { -%>
-    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1).
+<% } else { -%>
+    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1). With no allowlist for this route
+    // any `?include=` is a 400, and nothing widens it (charter I6).
     return this.listUseCase.execute(query, {
       read: withInclude(<%= shapes.shapesConst %>.http.summary, this.resolveInclude(include, <%- _allow(_list) %>)),
     });
-<% } else { -%>
-    // <%= entityName %> has no relations in the generated graph, so there is no
-    // include to expose — but the parameter is still VALIDATED, so `?include=`
-    // is a 400 here exactly as it is on an un-allowlisted route (charter I6).
-    this.resolveInclude(include, undefined);
-    return this.listUseCase.execute(query, { read: <%= shapes.shapesConst %>.http.summary });
 <% } -%>
   }
 <% if (_listWithFields) { %>
@@ -182,16 +177,13 @@ export class <%= _list.controller %> {
       id,
       this.resolveInclude(include, <%- _allow(_findById) %>),
     );
-<% } else if (_typedInclude) { -%>
+<% } else { -%>
     // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
     // widens it (SHAPES-1).
     return this.findByIdUseCase.execute(
       id,
       withInclude(<%= shapes.shapesConst %>.http.detailed, this.resolveInclude(include, <%- _allow(_findById) %>)),
     );
-<% } else { -%>
-    this.resolveInclude(include, undefined);
-    return this.findByIdUseCase.execute(id, <%= shapes.shapesConst %>.http.detailed);
 <% } -%>
   }
 <% if (_findByIdWithFields) { %>

@@ -1,9 +1,7 @@
 
 import { z } from 'zod';
-import { exampleOf } from '@shared/openapi';
 import { TeamOutputSchema } from './dto/team-output.dto';
 import { TeamReference } from './team.reference';
-import { ContactReference, ContactReferenceSchema } from '../contacts/contact.reference';
 import type { TeamColumns, TeamInclude, TeamNoInclude, TeamResult } from './team.repository';
 
 /**
@@ -19,11 +17,11 @@ import type { TeamColumns, TeamInclude, TeamNoInclude, TeamResult } from './team
  */
 export const TeamShapes = {
   reference: TeamReference,
-  summary: { with: { lead: ContactReference } },
-  detailed: { with: { lead: ContactReference } },
+  summary: {},
+  detailed: {},
   http: {
-    summary: { with: { lead: ContactReference } },
-    detailed: { with: { lead: ContactReference } },
+    summary: {},
+    detailed: {},
   },
 } as const;
 
@@ -44,7 +42,7 @@ export type TeamSummary = TeamResultOfRead<typeof TeamShapes.summary>;
 export type TeamDetailed = TeamResultOfRead<typeof TeamShapes.detailed>;
 
 // The HTTP bodies (OpenAPI components): the `http` shapes, as Zod.
-export const TeamSummarySchema = TeamOutputSchema.extend({ lead: ContactReferenceSchema }).meta({ example: { ...exampleOf(TeamOutputSchema), lead: exampleOf(ContactReferenceSchema) } });
-export const TeamDetailedSchema = TeamOutputSchema.extend({ lead: ContactReferenceSchema }).meta({ example: { ...exampleOf(TeamOutputSchema), lead: exampleOf(ContactReferenceSchema) } });
+export const TeamSummarySchema = TeamOutputSchema;
+export const TeamDetailedSchema = TeamOutputSchema;
 export type TeamSummaryDto = z.infer<typeof TeamSummarySchema>;
 export type TeamDetailedDto = z.infer<typeof TeamDetailedSchema>;

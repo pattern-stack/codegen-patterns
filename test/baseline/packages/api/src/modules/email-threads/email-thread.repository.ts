@@ -61,16 +61,22 @@ export type EmailThreadResult<
  */
 /*
  * SHAPES-1: the body is the route's default shape (`EmailThreadShapes.http.detailed` / `.http.summary`), exact, plus
- * any relation an allowlisted `?include=` adds, optional. A relation the shape already reads keeps the shape's type
- * (an include that widens a reference to the full row returns more than it types, never less).
+ * any RELATION an allowlisted `?include=` adds, optional. Only relation keys are added: a column the shape leaves out
+ * stays out of the type. A relation the shape already reads keeps the shape's type (an include that widens a
+ * reference to the full row returns more than it types, never less).
  */
-type EmailThreadWithOptionalIncludes<TShape> = TShape &
-  globalThis.Partial<globalThis.Omit<EmailThreadResult<EmailThreadInclude>, keyof TShape>>;
-export type EmailThreadApiResult = EmailThreadWithOptionalIncludes<
+type EmailThreadApiShape<TShape> = TShape &
+  globalThis.Partial<
+    globalThis.Omit<
+      globalThis.Pick<EmailThreadResult<EmailThreadInclude>, keyof EmailThreadInclude & keyof EmailThreadResult<EmailThreadInclude>>,
+      keyof TShape
+    >
+  >;
+export type EmailThreadApiResult = EmailThreadApiShape<
   EmailThreadResultOfRead<typeof EmailThreadShapes.http.detailed>
 >;
-/** A row of the list route's page: the HTTP summary, plus any allowlisted relation. */
-export type EmailThreadApiSummary = EmailThreadWithOptionalIncludes<
+/** A row of the list route's page: the HTTP summary's columns and references, plus any allowlisted relation. */
+export type EmailThreadApiSummary = EmailThreadApiShape<
   EmailThreadResultOfRead<typeof EmailThreadShapes.http.summary>
 >;
 

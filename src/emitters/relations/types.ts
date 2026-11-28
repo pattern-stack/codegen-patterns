@@ -19,38 +19,8 @@ import type { JunctionDefinition } from '../../schema/junction-definition.schema
 
 export type { EntityRegistryEntry } from '../../parser/entity-registry';
 
-/**
- * One table's declared scope posture, as the manifest carries it (REL-2 §3).
- *
- * Structurally the runtime's `ScopeConfig` — the emitter cannot import it (the
- * generator does not depend on the shipped runtime's module graph), and the
- * smoke's `tsc` over the generated project is what pins the two together: the
- * emitted constant is annotated `ScopeConfig`, so a drift is a build error in
- * every consumer project rather than a silent mismatch here.
- */
-export interface ScopeConfigLiteral {
-	tenantScoped: boolean;
-	/**
-	 * The tenant column's property key (#791) — `'tenantId'`, `'organizationId'`.
-	 * Always present on a scoped entity (the runtime's `ScopeConfig` requires it
-	 * when `tenantScoped`) and always rendered; `undefined` only when unscoped.
-	 */
-	tenantColumn?: string;
-	softDelete: boolean;
-	userTracking: boolean;
-	enforcement: 'lenient' | 'strict';
-	/**
-	 * `inherits:` (RFC-0006 §2.3): the BASE's lifecycle scope, on a child. Present
-	 * only when the base declares `soft_delete` or `user_tracking`; `table` is the
-	 * base's schema export. The runtime renders it as one `EXISTS` on the base row.
-	 */
-	baseScope?: { table: string; softDelete: boolean; userTracking: boolean };
-}
-
-/** Nothing declared ⇒ no `where` is emitted for a hop into this table. */
-export function isUnscopedConfig(cfg: ScopeConfigLiteral): boolean {
-	return !cfg.tenantScoped && !cfg.softDelete && !cfg.userTracking && cfg.baseScope === undefined;
-}
+import type { ScopeConfigLiteral } from './scope.js';
+export { isUnscopedConfig, type ScopeConfigLiteral } from './scope.js';
 
 /** One end of a relation, as a reference into the relations builder. */
 export interface ColumnRef {

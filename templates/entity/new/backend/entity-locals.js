@@ -43,6 +43,7 @@ import { resolvePatternComposition } from '../../../../src/patterns/resolve-comp
 import '../../../../src/patterns/library/index.js';
 import { deriveEntityApiSurface } from '../../../../src/derived/api/entity.js';
 import { deriveEntityShapes } from '../../../../src/derived/shapes/index.js';
+import { belongsToOptional, scopeOfEntity } from '../../../../src/emitters/relations/scope.js';
 import { shapesLocals } from '../../../_shared/shapes.mjs';
 import {
   composedRepositoryOwners,
@@ -2492,21 +2493,6 @@ export function buildBackendLocals(definition, baseLocals) {
     entityLookup: (name) => (entityLookup ? entityLookup(name) : null),
   };
   const apiSurface = deriveEntityApiSurface(apiInput);
-  // SHAPES-1 (ADR-048 §3) — the entity's shapes, derived once (`src/derived/shapes/`), printed by `reference.ejs.t`
-  // and `shapes.ejs.t`; the find-by-id and list use cases default to `detailed` / `summary`.
-  const shapes = shapesLocals({
-    facts: deriveEntityShapes({
-      definition,
-      parts: apiInput.parts,
-      lookup: (name) => (entityLookup?.definition ? entityLookup.definition(name) : null),
-    }),
-    entityName,
-    entityBlock: entity,
-    modulesDir,
-    entityLookup: (name) => (entityLookup ? entityLookup(name) : null),
-    hasTimestamps,
-    outputSchema: dtoSchemaNames(entityName).outputSchema,
-  });
   // PW-3 — `target.wiring: pattern-stack`: no decorators, no Nest module (TARGET_APPS, src/targets/apps.ts).
   const patternStackWiring = isPatternStackWiring(baseLocals.target);
   // PW-1 — the classes this entity emits and what each one's constructor takes (`src/derived/wiring/`). The module
@@ -2836,6 +2822,43 @@ export function buildBackendLocals(definition, baseLocals) {
     listQueryDto: `List${entityNamePluralPascal}QueryDto`,
     listQuerySchema: `List${entityNamePluralPascal}QuerySchema`,
   };
+  // SHAPES-1 (ADR-048 §3) — the entity's shapes, derived once (`src/derived/shapes/`), printed by `reference.ejs.t`
+  // and `shapes.ejs.t`; the find-by-id and list use cases default to `detailed` / `summary`.
+  const shapes = shapesLocals({
+    facts: deriveEntityShapes({
+      definition,
+      parts: apiInput.parts,
+      lookup: (name) => (entityLookup?.definition ? entityLookup.definition(name) : null),
+      // REL-1's rule for whether a to-one hop can read back null (`belongsToOptional` over the two scopes), so the
+      // HTTP schema's `.nullable()` agrees with the manifest's `optional`.
+      referenceOptional: (_relName, rel) => {
+        const scopeInput = {
+          definitionOf: (name) => (name === entityName ? definition : entityLookup?.definition ? entityLookup.definition(name) : null),
+          pluralOf: (name) => {
+            const block = name === entityName ? entity : entityLookup ? entityLookup(name) : null;
+            return block ? entityModuleNaming(block, modulesDir).plural : undefined;
+          },
+          tenancyColumn: projectTenancyColumn,
+        };
+        return belongsToOptional(
+          { fields: definition.fields ?? {} },
+          rel.foreign_key,
+          rel.nullable ?? undefined,
+          scopeOfEntity(entityName, scopeInput),
+          scopeOfEntity(rel.target, scopeInput),
+        );
+      },
+      // The table's real columns (`deriveTableColumns`), the one list a shape may name from.
+      columns: tableColumns,
+      pagingColumn: hasTimestamps ? 'created_at' : null,
+    }),
+    entityName,
+    entityBlock: entity,
+    modulesDir,
+    entityLookup: (name) => (entityLookup ? entityLookup(name) : null),
+    outputSchema: dtoSchemaNames(entityName).outputSchema,
+    outputDto: classNames.outputDto,
+  });
   // PW-3b: the DTO schemas the entity registers with the OpenAPI registry, in registration order, one row each. The
   // Nest module's constructor and `<entity>.wiring.ts`'s register function both print this list; the create DTO is
   // left out when the derivation removed the base's create (`createDisabledBy`).
@@ -2845,13 +2868,8 @@ export function buildBackendLocals(definition, baseLocals) {
       : [{ kind: 'create', dtoName: classNames.createDto, schemaName: classNames.createSchema, importFile: `./dto/${dtoFileStem(entityName, 'create')}.dto` }]),
     { kind: 'update', dtoName: classNames.updateDto, schemaName: classNames.updateSchema, importFile: `./dto/${dtoFileStem(entityName, 'update')}.dto` },
     { kind: 'output', dtoName: classNames.outputDto, schemaName: classNames.outputSchema, importFile: `./dto/${dtoFileStem(entityName, 'output')}.dto` },
-    // SHAPES-1: the read routes' bodies. A family child reads flat through its output (S6).
-    ...(isChild
-      ? []
-      : [
-          { kind: 'summary', dtoName: shapes.summaryDto, schemaName: shapes.summarySchema, importFile: `./${emittedStem(entityName)}.shapes` },
-          { kind: 'detailed', dtoName: shapes.detailedDto, schemaName: shapes.detailedSchema, importFile: `./${emittedStem(entityName)}.shapes` },
-        ]),
+    // SHAPES-1: the read routes' bodies (none of its own for a family child, which reads flat, S6).
+    ...shapes.readBodies.openApiSchemas,
   ];
   // The module imports each provider and controller by its `classNames` / `searchQuery` name and registers it by the
   // graph's id: one set of names, or the module fails to compile. Held here until #894 moves the class names.
@@ -3270,9 +3288,9 @@ export function buildBackendLocals(definition, baseLocals) {
       outputDto: classNames.outputDto,
       createDto: classNames.createDto,
       updateDto: classNames.updateDto,
-      // SHAPES-1: a family child reads flat through its own output (S6); every other entity through its shapes.
-      summaryDto: isChild ? classNames.outputDto : shapes.summaryDto,
-      detailedDto: isChild ? classNames.outputDto : shapes.detailedDto,
+      // SHAPES-1: the read routes' bodies (`shapes.readBodies`).
+      summaryDto: shapes.readBodies.summaryDto,
+      detailedDto: shapes.readBodies.detailedDto,
     }),
     openApiDocs: { nestDecorators, openApiPathSpec, openApiPath },
     // ZOD-1a: the create fields whose chain applies a default; the update DTO restates them without it.

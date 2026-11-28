@@ -14,6 +14,9 @@ fields:
     type: string
     required: true
     max_length: 255
+  vendor_id:
+    type: uuid
+    nullable: true
 
 relationships:
   work_order:
@@ -21,3 +24,9 @@ relationships:
     target: work_order
     foreign_key: work_order_id
     inverse: lines
+  # SHAPES-1: the part's own hop to an `api: false` entity. Its owner's HTTP read leaves it out, inside each line.
+  vendor:
+    type: belongs_to
+    target: vendor
+    foreign_key: vendor_id
+    nullable: true

@@ -100,7 +100,8 @@ export class MeetingTranscriptController {
     @Query(new ZodValidationPipe(ListMeetingTranscriptsQuerySchema)) query: ListMeetingTranscriptsQueryDto,
     @Query('include') include?: string,
   ): Promise<Page<MeetingTranscriptApiSummary>> {
-    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1).
+    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1). With no allowlist for this route
+    // any `?include=` is a 400, and nothing widens it (charter I6).
     return this.listUseCase.execute(query, {
       read: withInclude(MeetingTranscriptShapes.http.summary, this.resolveInclude(include, undefined)),
     });

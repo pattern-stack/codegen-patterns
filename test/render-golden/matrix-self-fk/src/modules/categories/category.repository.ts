@@ -61,16 +61,22 @@ export type CategoryResult<
  */
 /*
  * SHAPES-1: the body is the route's default shape (`CategoryShapes.http.detailed` / `.http.summary`), exact, plus
- * any relation an allowlisted `?include=` adds, optional. A relation the shape already reads keeps the shape's type
- * (an include that widens a reference to the full row returns more than it types, never less).
+ * any RELATION an allowlisted `?include=` adds, optional. Only relation keys are added: a column the shape leaves out
+ * stays out of the type. A relation the shape already reads keeps the shape's type (an include that widens a
+ * reference to the full row returns more than it types, never less).
  */
-type CategoryWithOptionalIncludes<TShape> = TShape &
-  globalThis.Partial<globalThis.Omit<CategoryResult<CategoryInclude>, keyof TShape>>;
-export type CategoryApiResult = CategoryWithOptionalIncludes<
+type CategoryApiShape<TShape> = TShape &
+  globalThis.Partial<
+    globalThis.Omit<
+      globalThis.Pick<CategoryResult<CategoryInclude>, keyof CategoryInclude & keyof CategoryResult<CategoryInclude>>,
+      keyof TShape
+    >
+  >;
+export type CategoryApiResult = CategoryApiShape<
   CategoryResultOfRead<typeof CategoryShapes.http.detailed>
 >;
-/** A row of the list route's page: the HTTP summary, plus any allowlisted relation. */
-export type CategoryApiSummary = CategoryWithOptionalIncludes<
+/** A row of the list route's page: the HTTP summary's columns and references, plus any allowlisted relation. */
+export type CategoryApiSummary = CategoryApiShape<
   CategoryResultOfRead<typeof CategoryShapes.http.summary>
 >;
 

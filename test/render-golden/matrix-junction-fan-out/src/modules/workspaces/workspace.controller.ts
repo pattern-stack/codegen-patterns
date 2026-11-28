@@ -100,11 +100,11 @@ export class WorkspaceController {
     @Query(new ZodValidationPipe(ListWorkspacesQuerySchema)) query: ListWorkspacesQueryDto,
     @Query('include') include?: string,
   ): Promise<Page<WorkspaceApiSummary>> {
-    // workspace has no relations in the generated graph, so there is no
-    // include to expose — but the parameter is still VALIDATED, so `?include=`
-    // is a 400 here exactly as it is on an un-allowlisted route (charter I6).
-    this.resolveInclude(include, undefined);
-    return this.listUseCase.execute(query, { read: WorkspaceShapes.http.summary });
+    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1). With no allowlist for this route
+    // any `?include=` is a 400, and nothing widens it (charter I6).
+    return this.listUseCase.execute(query, {
+      read: withInclude(WorkspaceShapes.http.summary, this.resolveInclude(include, undefined)),
+    });
   }
 
   @ApiOperation({ summary: 'Find workspace by id', operationId: 'findWorkspaceById' })
@@ -125,8 +125,12 @@ export class WorkspaceController {
     @Query('include') include?: string,
   ): Promise<WorkspaceApiResult> {
     // Use case throws NotFoundException on null/undefined (D2)
-    this.resolveInclude(include, undefined);
-    return this.findByIdUseCase.execute(id, WorkspaceShapes.http.detailed);
+    // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
+    // widens it (SHAPES-1).
+    return this.findByIdUseCase.execute(
+      id,
+      withInclude(WorkspaceShapes.http.detailed, this.resolveInclude(include, undefined)),
+    );
   }
 
 

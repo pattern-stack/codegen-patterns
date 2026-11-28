@@ -102,7 +102,8 @@ export class ProjectController {
     @Query(new ZodValidationPipe(ListProjectsQuerySchema)) query: ListProjectsQueryDto,
     @Query('include') include?: string,
   ): Promise<Page<ProjectApiSummary>> {
-    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1).
+    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1). With no allowlist for this route
+    // any `?include=` is a 400, and nothing widens it (charter I6).
     return this.listUseCase.execute(query, {
       read: withInclude(ProjectShapes.http.summary, this.resolveInclude(include, PROJECTS_API_INCLUDES.list)),
     });

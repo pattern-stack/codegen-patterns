@@ -76,6 +76,7 @@
     "src/derived/examples/index.ts",
     "src/derived/shapes/index.ts",
     "src/emitters/relations/relation-key.ts",
+    "src/emitters/relations/scope.ts",
     "src/targets/columns.ts",
     "src/targets/constraints.ts",
     "src/targets/pairs.ts",

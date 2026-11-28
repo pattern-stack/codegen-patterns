@@ -117,8 +117,8 @@ required `inverse:` naming the owner's edge). What each relationship `type:` is 
 
 ### Shapes (`shapes:`, ADR-048 §3, `docs/specs/SHAPES-1.md`)
 
-`shapes: { reference, summary }` lists columns; `detailed` is derived (every column, each `belongs_to` / to-one role
-target as its reference, the parts in full as their `asPart`). The facts are `deriveEntityShapes`
+`shapes: { reference, summary }` lists columns; `detailed` is derived (every column, each `belongs_to` target as its
+reference, the parts in full as their `asPart`; a role has no manifest edge yet, so no hop). The facts are `deriveEntityShapes`
 (`src/derived/shapes/`); `templates/_shared/shapes.mjs` prints them into `<entity>.reference.ts` (a leaf: referrers import
 it, so there is no import cycle) and `<entity>.shapes.ts` (`<Entity>Shapes`, its `http` variants without hops to `api:
 false` entities, the result types and the HTTP schemas). The repository stays plain with no options; the find-by-id and

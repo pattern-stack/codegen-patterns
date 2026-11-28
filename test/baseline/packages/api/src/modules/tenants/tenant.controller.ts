@@ -100,11 +100,11 @@ export class TenantController {
     @Query(new ZodValidationPipe(ListTenantsQuerySchema)) query: ListTenantsQueryDto,
     @Query('include') include?: string,
   ): Promise<Page<TenantApiSummary>> {
-    // tenant has no relations in the generated graph, so there is no
-    // include to expose — but the parameter is still VALIDATED, so `?include=`
-    // is a 400 here exactly as it is on an un-allowlisted route (charter I6).
-    this.resolveInclude(include, undefined);
-    return this.listUseCase.execute(query, { read: TenantShapes.http.summary });
+    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1). With no allowlist for this route
+    // any `?include=` is a 400, and nothing widens it (charter I6).
+    return this.listUseCase.execute(query, {
+      read: withInclude(TenantShapes.http.summary, this.resolveInclude(include, undefined)),
+    });
   }
 
   @ApiOperation({ summary: 'Find tenant by id', operationId: 'findTenantById' })
@@ -125,8 +125,12 @@ export class TenantController {
     @Query('include') include?: string,
   ): Promise<TenantApiResult> {
     // Use case throws NotFoundException on null/undefined (D2)
-    this.resolveInclude(include, undefined);
-    return this.findByIdUseCase.execute(id, TenantShapes.http.detailed);
+    // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
+    // widens it (SHAPES-1).
+    return this.findByIdUseCase.execute(
+      id,
+      withInclude(TenantShapes.http.detailed, this.resolveInclude(include, undefined)),
+    );
   }
 
 

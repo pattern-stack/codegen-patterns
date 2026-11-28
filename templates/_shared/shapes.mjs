@@ -11,7 +11,25 @@
  */
 
 import { entityClassName } from '../../src/derived/api/names.js';
+import { rowFor } from '../../src/utils/keyed-row.js';
 import { entityModuleNaming, relativeModuleDir } from './entity-naming.mjs';
+
+/**
+ * What the read routes return, by the entity's read surface (`EntityShapes.readSurface`). A family child reads flat
+ * (S6), so its routes document its own output and it registers no shape bodies; every other entity's routes return
+ * its HTTP summary and detailed bodies.
+ */
+const READ_BODIES = {
+  flat: ({ outputDto }) => ({ summaryDto: outputDto, detailedDto: outputDto, openApiSchemas: [] }),
+  shaped: ({ summaryDto, detailedDto, summarySchema, detailedSchema, shapesImport }) => ({
+    summaryDto,
+    detailedDto,
+    openApiSchemas: [
+      { kind: 'summary', dtoName: summaryDto, schemaName: summarySchema, importFile: shapesImport },
+      { kind: 'detailed', dtoName: detailedDto, schemaName: detailedSchema, importFile: shapesImport },
+    ],
+  }),
+};
 
 /** `{ id: true, name: true }` */
 function columnsLiteral(columns) {
@@ -35,9 +53,10 @@ function readOptionLiteral(columns, entries, { emptyAs = '{}' } = {}) {
  * @param {object} args.entityBlock this entity's `entity:` block
  * @param {string} args.modulesDir
  * @param {(name: string) => object | null} args.entityLookup the cross-entity `entity:` block lookup
- * @param {boolean} args.hasTimestamps a declared summary carries `createdAt`, the list's paging key
+ * @param {string} args.outputSchema this entity's output schema (the shapes' HTTP bodies extend it)
+ * @param {string} args.outputDto this entity's output DTO name (a family child's read routes document it)
  */
-export function shapesLocals({ facts, entityName, entityBlock, modulesDir, entityLookup, hasTimestamps, outputSchema }) {
+export function shapesLocals({ facts, entityName, entityBlock, modulesDir, entityLookup, outputSchema, outputDto }) {
   const own = entityModuleNaming(entityBlock, modulesDir);
   const pascal = entityClassName(entityName);
   const imports = new Map(); // from → Set(names)
@@ -50,45 +69,38 @@ export function shapesLocals({ facts, entityName, entityBlock, modulesDir, entit
     const block = target === entityName ? entityBlock : entityLookup?.(target);
     if (!block) throw new Error(`[codegen] '${entityName}': a shape reaches '${target}', which has no entity YAML in the set.`);
     const naming = entityModuleNaming(block, modulesDir);
-    const file = suffix === 'reference' ? naming.referenceFile : naming.shapesFile;
+    const file = rowFor('shapes file', { reference: naming.referenceFile, shapes: naming.shapesFile }, suffix);
     return `${relativeModuleDir(own.moduleDir, naming.moduleDir)}/${file.slice(naming.moduleDir.length + 1)}`;
   };
 
-  // Each hop as an expression, and the import it needs. A part nests its `asPart`; the HTTP default nests its
-  // `http.asPart`, which drops the part's own unexposed hops in turn.
-  // `schema` / `example` are the HTTP body's (`http` only): a reference's schema from its leaf, a part's `asPart`
-  // schema from its shapes file, as a list.
-  const entry = (hop, http) => {
-    const target = entityClassName(hop.target);
-    if (hop.kind === 'reference') {
-      const from = fileOf(hop.target, 'reference');
-      addImport(from, `${target}Reference`);
-      if (http) addImport(from, `${target}ReferenceSchema`);
-      return {
-        key: hop.key,
-        expr: `${target}Reference`,
-        schema: `${target}ReferenceSchema${hop.nullable ? '.nullable()' : ''}`,
-        example: `exampleOf(${target}ReferenceSchema)`,
-      };
-    }
-    const from = fileOf(hop.target, 'shapes');
-    addImport(from, `${target}Shapes`);
-    if (http) addImport(from, `${target}AsPartSchema`);
-    return {
-      key: hop.key,
+  // One row per hop kind (`ShapeHop.kind`): the file it imports from, the names it needs, and what it prints. A
+  // reference nests the target's leaf; a part nests its `asPart` (the HTTP default its `http.asPart`, which drops the
+  // part's own unexposed hops), as a list. `schema` / `example` are the HTTP body's.
+  const HOP_ENTRIES = {
+    reference: (target, hop, http) => ({
+      file: 'reference',
+      names: [`${target}Reference`, ...(http ? [`${target}ReferenceSchema`] : [])],
+      expr: `${target}Reference`,
+      schema: `${target}ReferenceSchema${hop.nullable ? '.nullable()' : ''}`,
+      example: `exampleOf(${target}ReferenceSchema)`,
+    }),
+    part: (target, _hop, http) => ({
+      file: 'shapes',
+      names: [`${target}Shapes`, ...(http ? [`${target}AsPartSchema`] : [])],
       expr: http ? `${target}Shapes.http.asPart` : `${target}Shapes.asPart`,
       schema: `z.array(${target}AsPartSchema)`,
       example: `[exampleOf(${target}AsPartSchema)]`,
-    };
+    }),
+  };
+  const entry = (hop, http) => {
+    const row = rowFor('shape hop kind', HOP_ENTRIES, hop.kind)(entityClassName(hop.target), hop, http);
+    const from = fileOf(hop.target, row.file);
+    for (const n of row.names) addImport(from, n);
+    return { key: hop.key, expr: row.expr, schema: row.schema, example: row.example };
   };
   const entries = (hops, http) => hops.filter((h) => !http || h.exposed).map((h) => entry(h, http));
 
-  const summaryColumns =
-    facts.summary.columns === null
-      ? null
-      : hasTimestamps && !facts.summary.columns.includes('createdAt')
-        ? [...facts.summary.columns, 'createdAt']
-        : facts.summary.columns;
+  const summaryColumns = facts.summary.columns;
 
   const ownReference = fileOf(entityName, 'reference');
   addImport(ownReference, `${pascal}Reference`);
@@ -117,7 +129,20 @@ export function shapesLocals({ facts, entityName, entityBlock, modulesDir, entit
     asPart: facts.asPart === null ? null : schemaOf(null, facts.asPart.hops),
   };
 
+  const names = {
+    summaryDto: `${pascal}SummaryDto`,
+    detailedDto: `${pascal}DetailedDto`,
+    summarySchema: `${pascal}SummarySchema`,
+    detailedSchema: `${pascal}DetailedSchema`,
+  };
+  const readBodies = rowFor('read surface', READ_BODIES, facts.readSurface)({
+    ...names,
+    outputDto,
+    shapesImport: fileOf(entityName, 'shapes'),
+  });
+
   return {
+    readBodies,
     referenceConst: `${pascal}Reference`,
     referenceSchema: `${pascal}ReferenceSchema`,
     shapesConst: `${pascal}Shapes`,
@@ -133,11 +158,8 @@ export function shapesLocals({ facts, entityName, entityBlock, modulesDir, entit
     schemas,
     // The shapes file imports `exampleOf` only when a composed example reads it (an unused import fails the gates).
     usesExampleOf: Object.values(schemas).some((sc) => sc?.example?.includes('exampleOf(')),
-    summarySchema: `${pascal}SummarySchema`,
-    detailedSchema: `${pascal}DetailedSchema`,
+    ...names,
     asPartSchema: `${pascal}AsPartSchema`,
-    summaryDto: `${pascal}SummaryDto`,
-    detailedDto: `${pascal}DetailedDto`,
     imports: [...imports.entries()]
       .map(([from, names]) => ({ from, names: [...names].sort() })),
   };

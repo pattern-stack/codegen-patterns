@@ -4,7 +4,6 @@ import { exampleOf } from '@shared/openapi';
 import { CallOutputSchema } from './dto/call-output.dto';
 import { CallReference } from './call.reference';
 import { AccountReference, AccountReferenceSchema } from '../accounts/account.reference';
-import { ContactReference, ContactReferenceSchema } from '../contacts/contact.reference';
 import type { CallColumns, CallInclude, CallNoInclude, CallResult } from './call.repository';
 
 /**
@@ -20,11 +19,11 @@ import type { CallColumns, CallInclude, CallNoInclude, CallResult } from './call
  */
 export const CallShapes = {
   reference: CallReference,
-  summary: { with: { account: AccountReference, caller: ContactReference, regarding: AccountReference } },
-  detailed: { with: { account: AccountReference, caller: ContactReference, regarding: AccountReference } },
+  summary: { with: { account: AccountReference } },
+  detailed: { with: { account: AccountReference } },
   http: {
-    summary: { with: { account: AccountReference, caller: ContactReference, regarding: AccountReference } },
-    detailed: { with: { account: AccountReference, caller: ContactReference, regarding: AccountReference } },
+    summary: { with: { account: AccountReference } },
+    detailed: { with: { account: AccountReference } },
   },
 } as const;
 
@@ -45,7 +44,7 @@ export type CallSummary = CallResultOfRead<typeof CallShapes.summary>;
 export type CallDetailed = CallResultOfRead<typeof CallShapes.detailed>;
 
 // The HTTP bodies (OpenAPI components): the `http` shapes, as Zod.
-export const CallSummarySchema = CallOutputSchema.extend({ account: AccountReferenceSchema, caller: ContactReferenceSchema.nullable(), regarding: AccountReferenceSchema }).meta({ example: { ...exampleOf(CallOutputSchema), account: exampleOf(AccountReferenceSchema), caller: exampleOf(ContactReferenceSchema), regarding: exampleOf(AccountReferenceSchema) } });
-export const CallDetailedSchema = CallOutputSchema.extend({ account: AccountReferenceSchema, caller: ContactReferenceSchema.nullable(), regarding: AccountReferenceSchema }).meta({ example: { ...exampleOf(CallOutputSchema), account: exampleOf(AccountReferenceSchema), caller: exampleOf(ContactReferenceSchema), regarding: exampleOf(AccountReferenceSchema) } });
+export const CallSummarySchema = CallOutputSchema.extend({ account: AccountReferenceSchema }).meta({ example: { ...exampleOf(CallOutputSchema), account: exampleOf(AccountReferenceSchema) } });
+export const CallDetailedSchema = CallOutputSchema.extend({ account: AccountReferenceSchema }).meta({ example: { ...exampleOf(CallOutputSchema), account: exampleOf(AccountReferenceSchema) } });
 export type CallSummaryDto = z.infer<typeof CallSummarySchema>;
 export type CallDetailedDto = z.infer<typeof CallDetailedSchema>;

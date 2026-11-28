@@ -100,7 +100,8 @@ export class ParcelController {
     @Query(new ZodValidationPipe(ListParcelsQuerySchema)) query: ListParcelsQueryDto,
     @Query('include') include?: string,
   ): Promise<Page<ParcelApiSummary>> {
-    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1).
+    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1). With no allowlist for this route
+    // any `?include=` is a 400, and nothing widens it (charter I6).
     return this.listUseCase.execute(query, {
       read: withInclude(ParcelShapes.http.summary, this.resolveInclude(include, undefined)),
     });

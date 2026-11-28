@@ -100,7 +100,8 @@ export class TicketController {
     @Query(new ZodValidationPipe(ListTicketsQuerySchema)) query: ListTicketsQueryDto,
     @Query('include') include?: string,
   ): Promise<Page<TicketApiSummary>> {
-    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1).
+    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1). With no allowlist for this route
+    // any `?include=` is a 400, and nothing widens it (charter I6).
     return this.listUseCase.execute(query, {
       read: withInclude(TicketShapes.http.summary, this.resolveInclude(include, undefined)),
     });

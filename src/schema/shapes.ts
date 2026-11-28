@@ -6,15 +6,12 @@
  *     reference: [name]          # the id plus these columns: how the entity looks when something refers to it
  *     summary:   [name, stage]   # a list row: the id plus these columns, plus every reference
  *
- * `detailed` is derived and never written (S1). A shape names columns only (S2, S3): a declared field or the key
- * column of a key-holding relationship or a `cardinality: one` role.
+ * `detailed` is derived and never written (S1). A shape names columns only (S2, S3): any column the table has.
  *
  * Hygen-safe: imports only other hygen-safe schema helpers.
  */
 
 import { z } from './zod.js';
-import { holdsKey } from './relationship-kinds.js';
-import { roleForeignKey } from '../roles/derive.js';
 
 /** The shapes an entity may write. `detailed` is not one of them: it is derived. */
 export const WRITTEN_SHAPES = ['reference', 'summary'] as const;
@@ -53,20 +50,11 @@ export interface ShapesIssue {
 	readonly message: string;
 }
 
-/** The columns a shape may name: the declared fields and every key column (a relationship's or a to-one role's). */
-export function shapeColumnsOf(def: ShapesInput): string[] {
-	const columns = new Set(Object.keys(def.fields ?? {}));
-	for (const rel of Object.values(def.relationships ?? {})) {
-		if (rel && holdsKey(rel) && rel.foreign_key) columns.add(rel.foreign_key);
-	}
-	for (const [role, r] of Object.entries(def.roles ?? {})) {
-		if (r?.cardinality === 'one') columns.add(roleForeignKey(role, r.target, r.column));
-	}
-	columns.delete('id');
-	return [...columns];
-}
-
-/** S2–S6, over one entity's YAML (S1 is the schema's). */
+/**
+ * The single-file rules over one entity's YAML: S3 (a relationship or role name), S4, S5, S6. S1 is the key's own schema.
+ * S2 (a name that is not a column) and S3 for a part's name need the real table and the whole set, so they are the
+ * derivation's (`deriveEntityShapes`), at generation.
+ */
 export function shapesIssues(def: ShapesInput): ShapesIssue[] {
 	const shapes = def.shapes;
 	if (shapes === undefined || shapes === null) return [];
@@ -81,7 +69,7 @@ export function shapesIssues(def: ShapesInput): ShapesIssue[] {
 		return issues;
 	}
 
-	const columns = shapeColumnsOf(def);
+	const fields = new Set(Object.keys(def.fields ?? {}));
 	const relationNames = new Set([...Object.keys(def.relationships ?? {}), ...Object.keys(def.roles ?? {})]);
 	for (const shape of WRITTEN_SHAPES) {
 		const names = shapes[shape];
@@ -95,15 +83,10 @@ export function shapesIssues(def: ShapesInput): ShapesIssue[] {
 				issues.push({ path, message: `S4 — ${at} lists 'id', which every shape already carries. Remove it.` });
 			} else if (seen.has(name)) {
 				issues.push({ path, message: `S5 — ${at} lists '${name}' twice.` });
-			} else if (relationNames.has(name) && !columns.includes(name)) {
+			} else if (relationNames.has(name) && !fields.has(name)) {
 				issues.push({
 					path,
-					message: `S3 — ${at} names '${name}', a relationship or role. A shape lists columns: a referred entity comes back as its own reference by rule, and a part only in 'detailed'. Columns: ${columns.join(', ')}.`,
-				});
-			} else if (!columns.includes(name)) {
-				issues.push({
-					path,
-					message: `S2 — ${at} names '${name}', which is not a column of '${entity}'. Columns: ${columns.join(', ')}.`,
+					message: `S3 — ${at} names '${name}', a relationship or role. A shape lists columns: a referred entity comes back as its own reference by rule, and a part only in 'detailed'.`,
 				});
 			}
 			seen.add(name);

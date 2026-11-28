@@ -83,36 +83,24 @@ export const <%= apiSurface.commandsConst %> = [
 <%_ if (isInheritanceChild) { _%>
     run: (useCases: UseCases, query) =>
       attempt(() => useCases.<%= c.useCaseKey %>.execute(query, { include: resolveAllowedInclude(query.include, <%- _allow(c) %>) })),
-<%_ } else if (_typedInclude) { _%>
+<%_ } else { _%>
+    // The HTTP summary, widened by an allowlisted include (none allowlisted: any include is refused).
     run: (useCases: UseCases, query) =>
       attempt(() =>
         useCases.<%= c.useCaseKey %>.execute(query, {
           read: withInclude(<%= shapes.shapesConst %>.http.summary, resolveAllowedInclude(query.include, <%- _allow(c) %>)),
         }),
       ),
-<%_ } else { _%>
-    // <%= entityName %> has no relations, so no include exists; one asked for is still refused.
-    run: (useCases: UseCases, query) =>
-      attempt(() => {
-        resolveAllowedInclude(query.include, undefined);
-        return useCases.<%= c.useCaseKey %>.execute(query, { read: <%= shapes.shapesConst %>.http.summary });
-      }),
 <%_ } _%>
 <%_ } else if (c.kind === 'find_by_id') { _%>
 <%_ if (isInheritanceChild) { _%>
     run: (useCases: UseCases, { id, include }) =>
       attempt(() => useCases.<%= c.useCaseKey %>.execute(id, resolveAllowedInclude(include, <%- _allow(c) %>))),
-<%_ } else if (_typedInclude) { _%>
+<%_ } else { _%>
     run: (useCases: UseCases, { id, include }) =>
       attempt(() =>
         useCases.<%= c.useCaseKey %>.execute(id, withInclude(<%= shapes.shapesConst %>.http.detailed, resolveAllowedInclude(include, <%- _allow(c) %>))),
       ),
-<%_ } else { _%>
-    run: (useCases: UseCases, { id, include }) =>
-      attempt(() => {
-        resolveAllowedInclude(include, undefined);
-        return useCases.<%= c.useCaseKey %>.execute(id, <%= shapes.shapesConst %>.http.detailed);
-      }),
 <%_ } _%>
 <%_ } else if (c.kind === 'list_with_fields') { _%>
     run: (useCases: UseCases) => attempt(() => useCases.<%= c.useCaseKey %>.execute()),

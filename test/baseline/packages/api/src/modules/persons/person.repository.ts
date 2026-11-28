@@ -61,16 +61,22 @@ export type PersonResult<
  */
 /*
  * SHAPES-1: the body is the route's default shape (`PersonShapes.http.detailed` / `.http.summary`), exact, plus
- * any relation an allowlisted `?include=` adds, optional. A relation the shape already reads keeps the shape's type
- * (an include that widens a reference to the full row returns more than it types, never less).
+ * any RELATION an allowlisted `?include=` adds, optional. Only relation keys are added: a column the shape leaves out
+ * stays out of the type. A relation the shape already reads keeps the shape's type (an include that widens a
+ * reference to the full row returns more than it types, never less).
  */
-type PersonWithOptionalIncludes<TShape> = TShape &
-  globalThis.Partial<globalThis.Omit<PersonResult<PersonInclude>, keyof TShape>>;
-export type PersonApiResult = PersonWithOptionalIncludes<
+type PersonApiShape<TShape> = TShape &
+  globalThis.Partial<
+    globalThis.Omit<
+      globalThis.Pick<PersonResult<PersonInclude>, keyof PersonInclude & keyof PersonResult<PersonInclude>>,
+      keyof TShape
+    >
+  >;
+export type PersonApiResult = PersonApiShape<
   PersonResultOfRead<typeof PersonShapes.http.detailed>
 >;
-/** A row of the list route's page: the HTTP summary, plus any allowlisted relation. */
-export type PersonApiSummary = PersonWithOptionalIncludes<
+/** A row of the list route's page: the HTTP summary's columns and references, plus any allowlisted relation. */
+export type PersonApiSummary = PersonApiShape<
   PersonResultOfRead<typeof PersonShapes.http.summary>
 >;
 

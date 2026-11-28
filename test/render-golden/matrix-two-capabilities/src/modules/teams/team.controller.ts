@@ -100,7 +100,8 @@ export class TeamController {
     @Query(new ZodValidationPipe(ListTeamsQuerySchema)) query: ListTeamsQueryDto,
     @Query('include') include?: string,
   ): Promise<Page<TeamApiSummary>> {
-    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1).
+    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1). With no allowlist for this route
+    // any `?include=` is a 400, and nothing widens it (charter I6).
     return this.listUseCase.execute(query, {
       read: withInclude(TeamShapes.http.summary, this.resolveInclude(include, undefined)),
     });

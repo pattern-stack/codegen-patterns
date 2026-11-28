@@ -61,16 +61,22 @@ export type DealStateResult<
  */
 /*
  * SHAPES-1: the body is the route's default shape (`DealStateShapes.http.detailed` / `.http.summary`), exact, plus
- * any relation an allowlisted `?include=` adds, optional. A relation the shape already reads keeps the shape's type
- * (an include that widens a reference to the full row returns more than it types, never less).
+ * any RELATION an allowlisted `?include=` adds, optional. Only relation keys are added: a column the shape leaves out
+ * stays out of the type. A relation the shape already reads keeps the shape's type (an include that widens a
+ * reference to the full row returns more than it types, never less).
  */
-type DealStateWithOptionalIncludes<TShape> = TShape &
-  globalThis.Partial<globalThis.Omit<DealStateResult<DealStateInclude>, keyof TShape>>;
-export type DealStateApiResult = DealStateWithOptionalIncludes<
+type DealStateApiShape<TShape> = TShape &
+  globalThis.Partial<
+    globalThis.Omit<
+      globalThis.Pick<DealStateResult<DealStateInclude>, keyof DealStateInclude & keyof DealStateResult<DealStateInclude>>,
+      keyof TShape
+    >
+  >;
+export type DealStateApiResult = DealStateApiShape<
   DealStateResultOfRead<typeof DealStateShapes.http.detailed>
 >;
-/** A row of the list route's page: the HTTP summary, plus any allowlisted relation. */
-export type DealStateApiSummary = DealStateWithOptionalIncludes<
+/** A row of the list route's page: the HTTP summary's columns and references, plus any allowlisted relation. */
+export type DealStateApiSummary = DealStateApiShape<
   DealStateResultOfRead<typeof DealStateShapes.http.summary>
 >;
 
