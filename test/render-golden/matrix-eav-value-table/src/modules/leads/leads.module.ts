@@ -11,6 +11,8 @@ import { LeadController } from './lead.controller';
 import { CreateLeadSchema } from './dto/create-lead.dto';
 import { UpdateLeadSchema } from './dto/update-lead.dto';
 import { LeadOutputSchema } from './dto/lead-output.dto';
+import { LeadSummarySchema } from './lead.shapes';
+import { LeadDetailedSchema } from './lead.shapes';
 import { FindLeadByIdUseCase } from './use-cases/find-lead-by-id.use-case';
 import { ListLeadsUseCase } from './use-cases/list-leads.use-case';
 import { FindLeadByIdWithFieldsUseCase } from './use-cases/find-lead-by-id-with-fields.use-case';
@@ -57,5 +59,7 @@ export class LeadsModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('LeadOutputDto', LeadOutputSchema);
+    openApi.registerSchema('LeadSummaryDto', LeadSummarySchema);
+    openApi.registerSchema('LeadDetailedDto', LeadDetailedSchema);
   }
 }

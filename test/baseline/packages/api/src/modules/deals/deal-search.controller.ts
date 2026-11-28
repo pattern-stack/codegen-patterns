@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
 import { ListQuerySchema, type Page } from '@shared/http/page';
 import { SearchDealsUseCase } from './use-cases/search-deals.use-case';
-import type { Deal } from './deal.entity';
+import type { DealSummary } from './deal.shapes';
 
 /**
  * The list endpoint's query (page / pageSize / cursor / sort_by / sort_order)
@@ -30,7 +30,7 @@ export class DealSearchController {
   async search(
     @Query(new ZodValidationPipe(DealFiltersSchema))
     query: z.infer<typeof DealFiltersSchema>,
-  ): Promise<Page<Deal>> {
+  ): Promise<Page<DealSummary>> {
     return this.searchUseCase.execute(query);
   }
 }

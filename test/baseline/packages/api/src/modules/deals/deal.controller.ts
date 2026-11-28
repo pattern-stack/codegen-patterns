@@ -22,8 +22,11 @@ import type { Deal } from './deal.entity';
 import {
   IncludeNotAllowedError,
   resolveAllowedInclude,
+  withInclude,
 } from '@shared/http/includes';
-import type { DealApiResult } from './deal.repository';
+// SHAPES-1: each read route's default is a shape (`DealShapes.http`), widened by an allowlisted `?include=`.
+import { DealShapes } from './deal.shapes';
+import type { DealApiResult, DealApiSummary } from './deal.repository';
 
 // OPENAPI-3: decorators reference registered schemas by `$ref` because
 // the DTOs are Zod-derived types (OPENAPI-2 registers them by name at
@@ -81,7 +84,7 @@ export class DealController {
     schema: {
       type: 'object',
       properties: {
-        items: { type: 'array', items: { $ref: '#/components/schemas/DealOutputDto' } },
+        items: { type: 'array', items: { $ref: '#/components/schemas/DealSummaryDto' } },
         page: { type: 'integer' },
         pageCount: { type: 'integer' },
         total: { type: 'integer' },
@@ -96,14 +99,15 @@ export class DealController {
   async getAll(
     @Query(new ZodValidationPipe(ListDealsQuerySchema)) query: ListDealsQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<DealApiResult>> {
+  ): Promise<Page<DealApiSummary>> {
+    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1).
     return this.listUseCase.execute(query, {
-      include: this.resolveInclude(include, undefined),
+      read: withInclude(DealShapes.http.summary, this.resolveInclude(include, undefined)),
     });
   }
 
   @ApiOperation({ summary: 'Find deal by id', operationId: 'findDealById' })
-  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/DealOutputDto' } })
+  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/DealDetailedDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 404, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid', example: '00000000-0000-4000-8000-000000000001', description: 'The deal\'s id (from a create or GET /deals response). The example is a placeholder: replace it with a real id before sending.' })
@@ -120,9 +124,11 @@ export class DealController {
     @Query('include') include?: string,
   ): Promise<DealApiResult> {
     // Use case throws NotFoundException on null/undefined (D2)
+    // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
+    // widens it (SHAPES-1).
     return this.findByIdUseCase.execute(
       id,
-      this.resolveInclude(include, undefined),
+      withInclude(DealShapes.http.detailed, this.resolveInclude(include, undefined)),
     );
   }
 

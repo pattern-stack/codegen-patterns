@@ -39,7 +39,12 @@ _%>
 import { z } from 'zod';
 import { defineCommand } from '@pattern-stack/wiring/commands';
 import { attempt<% if (_update || _of('find_by_id_with_fields')) { %>, orNotFound<% } %> } from '<%= commandsImport %>';
-import { resolveAllowedInclude } from '<%= includesImport %>';
+import { resolveAllowedInclude<% if (!isInheritanceChild && _cmds.some((c) => c.kind === 'list' || c.kind === 'find_by_id')) { %>, withInclude<% } %> } from '<%= includesImport %>';
+<% if (!isInheritanceChild && _cmds.some((c) => c.kind === 'list' || c.kind === 'find_by_id')) { -%>
+// SHAPES-1: a read command's default is the entity's HTTP shape, widened by an allowlisted include. A command is a way
+// in from outside (HTTP, MCP, a CLI), so it reads what the HTTP route reads.
+import { <%= shapes.shapesConst %> } from './<%= entityFileStem %>.shapes';
+<% } -%>
 <% if (_search) { -%>
 import { ListQuerySchema } from '<%= paginationImport %>';
 <% } -%>
@@ -75,26 +80,38 @@ export const <%= apiSurface.commandsConst %> = [
     effect: '<%= c.effect %>',
     input: <%- _input(c) %>,
 <%_ if (c.kind === 'list') { _%>
-<%_ if (_typedInclude) { _%>
+<%_ if (isInheritanceChild) { _%>
     run: (useCases: UseCases, query) =>
       attempt(() => useCases.<%= c.useCaseKey %>.execute(query, { include: resolveAllowedInclude(query.include, <%- _allow(c) %>) })),
+<%_ } else if (_typedInclude) { _%>
+    run: (useCases: UseCases, query) =>
+      attempt(() =>
+        useCases.<%= c.useCaseKey %>.execute(query, {
+          read: withInclude(<%= shapes.shapesConst %>.http.summary, resolveAllowedInclude(query.include, <%- _allow(c) %>)),
+        }),
+      ),
 <%_ } else { _%>
     // <%= entityName %> has no relations, so no include exists; one asked for is still refused.
     run: (useCases: UseCases, query) =>
       attempt(() => {
         resolveAllowedInclude(query.include, undefined);
-        return useCases.<%= c.useCaseKey %>.execute(query);
+        return useCases.<%= c.useCaseKey %>.execute(query, { read: <%= shapes.shapesConst %>.http.summary });
       }),
 <%_ } _%>
 <%_ } else if (c.kind === 'find_by_id') { _%>
-<%_ if (_typedInclude) { _%>
+<%_ if (isInheritanceChild) { _%>
     run: (useCases: UseCases, { id, include }) =>
       attempt(() => useCases.<%= c.useCaseKey %>.execute(id, resolveAllowedInclude(include, <%- _allow(c) %>))),
+<%_ } else if (_typedInclude) { _%>
+    run: (useCases: UseCases, { id, include }) =>
+      attempt(() =>
+        useCases.<%= c.useCaseKey %>.execute(id, withInclude(<%= shapes.shapesConst %>.http.detailed, resolveAllowedInclude(include, <%- _allow(c) %>))),
+      ),
 <%_ } else { _%>
     run: (useCases: UseCases, { id, include }) =>
       attempt(() => {
         resolveAllowedInclude(include, undefined);
-        return useCases.<%= c.useCaseKey %>.execute(id);
+        return useCases.<%= c.useCaseKey %>.execute(id, <%= shapes.shapesConst %>.http.detailed);
       }),
 <%_ } _%>
 <%_ } else if (c.kind === 'list_with_fields') { _%>

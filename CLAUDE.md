@@ -115,6 +115,17 @@ required `inverse:` naming the owner's edge). What each relationship `type:` is 
   `unique(id, tenant)` (`matchReferrers`) and the derived-column skip all read one list.
 - A part keeps its own module, service and routes, and reads back as a list (the single-part read is a follow-up).
 
+### Shapes (`shapes:`, ADR-048 §3, `docs/specs/SHAPES-1.md`)
+
+`shapes: { reference, summary }` lists columns; `detailed` is derived (every column, each `belongs_to` / to-one role
+target as its reference, the parts in full as their `asPart`). The facts are `deriveEntityShapes`
+(`src/derived/shapes/`); `templates/_shared/shapes.mjs` prints them into `<entity>.reference.ts` (a leaf: referrers import
+it, so there is no import cycle) and `<entity>.shapes.ts` (`<Entity>Shapes`, its `http` variants without hops to `api:
+false` entities, the result types and the HTTP schemas). The repository stays plain with no options; the find-by-id and
+list use cases default to `detailed` / `summary`, and the controller and commands pass `withInclude(<Entity>Shapes.http
+.<shape>, include)` (`runtime/http/includes.ts`). A family child keeps its flat reads (S6). Rules S1–S6:
+`src/schema/shapes.ts`.
+
 ### Joined-table inheritance (`inherits:`, RFC-0006, #875)
 
 A child entity IS a kind of its base: one row in each table under one `id`. `docs/rfcs/RFC-0006-joined-table-inheritance.md`

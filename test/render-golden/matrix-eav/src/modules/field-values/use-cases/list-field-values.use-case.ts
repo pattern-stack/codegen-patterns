@@ -3,7 +3,8 @@ import { Injectable } from '@nestjs/common';
 import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
 import { hasColumn, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
 import { FieldValueService } from '../field-value.service';
-import { field_values, type FieldValue } from '../field-value.entity';
+import { field_values } from '../field-value.entity';
+import { FieldValueShapes, type FieldValueReadOptions, type FieldValueResultOfRead } from '../field-value.shapes';
 
 /**
  * Paginated list use-case for field_values (pagination-by-default).
@@ -29,11 +30,17 @@ import { field_values, type FieldValue } from '../field-value.entity';
 export class ListFieldValuesUseCase {
   constructor(private readonly service: FieldValueService) {}
 
-  async execute(
+  /**
+   * SHAPES-1 (ADR-048 §3): with no `read`, each row is the `summary` — every column, with each entity it refers to as its reference. A caller passing its own read
+   * options (the controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets
+   * exactly those. Every hop is scoped by the relations manifest, so pagination composes with a nested read without
+   * widening what the reader can see.
+   */
+  async execute<R extends FieldValueReadOptions = typeof FieldValueShapes.summary>(
     listQuery?: ListQuery,
-    listOptions: { where?: RowFilter<typeof field_values> } = {},
-  ): Promise<Page<FieldValue>> {
-    const { where: whereClause } = listOptions;
+    listOptions: { read?: R; where?: RowFilter<typeof field_values> } = {},
+  ): Promise<Page<FieldValueResultOfRead<R>>> {
+    const { read: readShape = FieldValueShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
     // Default sort: `created_at desc, id desc` (id is the stable keyset
@@ -72,12 +79,14 @@ export class ListFieldValuesUseCase {
     // `WHERE (created_at, id) < (cursorCreatedAt, cursorId)` LIMIT pageSize,
     // dropping the offset. The envelope + nextCursor below are unchanged.
     const [pageRows, rowTotal] = await Promise.all([
+      // As in find-by-id: the rows are typed by the read options that produced them.
       this.service.list({
         where: whereClause,
         limit: resolvedQuery.pageSize,
         offset: resolvedQuery.offset,
         sort: sortTerms,
-      }),
+        ...readShape,
+      } as never) as unknown as Promise<Array<FieldValueResultOfRead<R>>>,
       this.service.count(whereClause),
     ]);
 

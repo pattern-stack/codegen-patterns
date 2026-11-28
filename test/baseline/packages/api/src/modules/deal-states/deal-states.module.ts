@@ -11,6 +11,8 @@ import { DealStateController } from './deal-state.controller';
 import { CreateDealStateSchema } from './dto/create-deal-state.dto';
 import { UpdateDealStateSchema } from './dto/update-deal-state.dto';
 import { DealStateOutputSchema } from './dto/deal-state-output.dto';
+import { DealStateSummarySchema } from './deal-state.shapes';
+import { DealStateDetailedSchema } from './deal-state.shapes';
 import { FindDealStateByIdUseCase } from './use-cases/find-deal-state-by-id.use-case';
 import { ListDealStatesUseCase } from './use-cases/list-deal-states.use-case';
 import { CreateDealStateUseCase } from './use-cases/create-deal-state.use-case';
@@ -53,5 +55,7 @@ export class DealStatesModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('DealStateOutputDto', DealStateOutputSchema);
+    openApi.registerSchema('DealStateSummaryDto', DealStateSummarySchema);
+    openApi.registerSchema('DealStateDetailedDto', DealStateDetailedSchema);
   }
 }

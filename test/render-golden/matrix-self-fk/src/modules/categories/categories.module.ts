@@ -10,6 +10,8 @@ import { CategoryController } from './category.controller';
 import { CreateCategorySchema } from './dto/create-category.dto';
 import { UpdateCategorySchema } from './dto/update-category.dto';
 import { CategoryOutputSchema } from './dto/category-output.dto';
+import { CategorySummarySchema } from './category.shapes';
+import { CategoryDetailedSchema } from './category.shapes';
 import { FindCategoryByIdUseCase } from './use-cases/find-category-by-id.use-case';
 import { ListCategoriesUseCase } from './use-cases/list-categories.use-case';
 import { CreateCategoryUseCase } from './use-cases/create-category.use-case';
@@ -51,5 +53,7 @@ export class CategoriesModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('CategoryOutputDto', CategoryOutputSchema);
+    openApi.registerSchema('CategorySummaryDto', CategorySummarySchema);
+    openApi.registerSchema('CategoryDetailedDto', CategoryDetailedSchema);
   }
 }

@@ -10,6 +10,8 @@ import { TenantController } from './tenant.controller';
 import { CreateTenantSchema } from './dto/create-tenant.dto';
 import { UpdateTenantSchema } from './dto/update-tenant.dto';
 import { TenantOutputSchema } from './dto/tenant-output.dto';
+import { TenantSummarySchema } from './tenant.shapes';
+import { TenantDetailedSchema } from './tenant.shapes';
 import { FindTenantByIdUseCase } from './use-cases/find-tenant-by-id.use-case';
 import { ListTenantsUseCase } from './use-cases/list-tenants.use-case';
 import { CreateTenantUseCase } from './use-cases/create-tenant.use-case';
@@ -51,5 +53,7 @@ export class TenantsModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('TenantOutputDto', TenantOutputSchema);
+    openApi.registerSchema('TenantSummaryDto', TenantSummarySchema);
+    openApi.registerSchema('TenantDetailedDto', TenantDetailedSchema);
   }
 }

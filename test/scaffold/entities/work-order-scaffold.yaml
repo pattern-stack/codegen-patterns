@@ -15,3 +15,25 @@ fields:
     type: string
     required: true
     max_length: 255
+  work_site_id:
+    type: uuid
+    nullable: true
+  vendor_id:
+    type: uuid
+    nullable: true
+
+relationships:
+  work_site:
+    type: belongs_to
+    target: work_site
+    foreign_key: work_site_id
+    nullable: true
+  vendor:
+    type: belongs_to
+    target: vendor
+    foreign_key: vendor_id
+    nullable: true
+
+# SHAPES-1: a list row is the title and its work site, by reference.
+shapes:
+  summary: [title, work_site_id]

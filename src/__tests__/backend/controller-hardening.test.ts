@@ -76,7 +76,9 @@ describe('backend find-by-id use case — throws NotFoundException (D2)', () => 
     const locals = buildBackendLocals(baseEntity, withEntities());
     const output = render('use-cases/find-by-id.ejs.t', locals);
 
-    expect(output).toContain('async execute(id: string): Promise<Contact>');
+    // SHAPES-1: the read defaults to `detailed` and its type is the read's own result, never `| null`.
+    expect(output).toContain('async execute<R extends ContactReadOptions = typeof ContactShapes.detailed>(');
+    expect(output).toContain('): Promise<ContactResultOfRead<R>> {');
     expect(output).not.toContain('Promise<Contact | null>');
   });
 });

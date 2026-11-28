@@ -35,14 +35,8 @@ import type {
   <%= _E %>NoInclude,
 } from '../<%= entityFileStem %>.repository';
 <% } else { -%>
-import { <%= entityNamePlural %><% if (!apiSurface.repository.typedInclude) { %>, type <%= classNames.entity %><% } %> } from '../<%= entityFileStem %>.entity';
-<% if (apiSurface.repository.typedInclude) { -%>
-import type {
-  <%= classNames.entity %>Include,
-  <%= classNames.entity %>NoInclude,
-  <%= classNames.entity %>Result,
-} from '../<%= entityFileStem %>.repository';
-<% } -%>
+import { <%= entityNamePlural %> } from '../<%= entityFileStem %>.entity';
+import { <%= shapes.shapesConst %>, type <%= classNames.entity %>ReadOptions, type <%= classNames.entity %>ResultOfRead } from '../<%= entityFileStem %>.shapes';
 <% } -%>
 
 /**
@@ -111,24 +105,19 @@ export class <%= classNames.listUseCase %> {
     listOptions: { include?: TWith; where?: RowFilter<typeof <%= entityNamePlural %>> } = {},
   ): Promise<Page<<%= _E %>Flat<TWith>>> {
     const { include: includeTree, where: whereClause } = listOptions;
-<% } else if (apiSurface.repository.typedInclude) { -%>
-  /**
-   * `include` is a typed include tree the controller already resolved against the
-   * route's allowlist (REL-2 §5); an internal caller passes one directly. Every
-   * hop of it is scoped by the relations manifest, so pagination composes with a
-   * nested read without widening what the reader can see.
-   */
-  async execute<TWith extends <%= classNames.entity %>Include = <%= classNames.entity %>NoInclude>(
-    listQuery?: ListQuery,
-    listOptions: { include?: TWith; where?: RowFilter<typeof <%= _sortTable %>> } = {},
-  ): Promise<Page<<%= classNames.entity %>Result<TWith>>> {
-    const { include: includeTree, where: whereClause } = listOptions;
 <% } else { -%>
-  async execute(
+  /**
+   * SHAPES-1 (ADR-048 §3): with no `read`, each row is the `summary` — <% if (shapes.summaryOrigin) { %>the columns
+   * `<%= shapes.summaryOrigin %>` lists<% } else { %>every column<% } %>, with each entity it refers to as its reference. A caller passing its own read
+   * options (the controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets
+   * exactly those. Every hop is scoped by the relations manifest, so pagination composes with a nested read without
+   * widening what the reader can see.
+   */
+  async execute<R extends <%= classNames.entity %>ReadOptions = typeof <%= shapes.shapesConst %>.summary>(
     listQuery?: ListQuery,
-    listOptions: { where?: RowFilter<typeof <%= _sortTable %>> } = {},
-  ): Promise<Page<<%= classNames.entity %>>> {
-    const { where: whereClause } = listOptions;
+    listOptions: { read?: R; where?: RowFilter<typeof <%= _sortTable %>> } = {},
+  ): Promise<Page<<%= classNames.entity %>ResultOfRead<R>>> {
+    const { read: readShape = <%= shapes.shapesConst %>.summary, where: whereClause } = listOptions;
 <% } -%>
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -265,22 +254,14 @@ export class <%= classNames.listUseCase %> {
 
 <% } else { -%>
     const [pageRows, rowTotal] = await Promise.all([
-<% if (apiSurface.repository.typedInclude) { -%>
-      this.service.list<TWith>({
-        where: whereClause,
-        limit: resolvedQuery.pageSize,
-        offset: resolvedQuery.offset,
-        sort: sortTerms,
-        ...(includeTree === undefined ? {} : { with: includeTree }),
-      }),
-<% } else { -%>
+      // As in find-by-id: the rows are typed by the read options that produced them.
       this.service.list({
         where: whereClause,
         limit: resolvedQuery.pageSize,
         offset: resolvedQuery.offset,
         sort: sortTerms,
-      }),
-<% } -%>
+        ...readShape,
+      } as never) as unknown as Promise<Array<<%= classNames.entity %>ResultOfRead<R>>>,
       this.service.count(whereClause),
     ]);
 

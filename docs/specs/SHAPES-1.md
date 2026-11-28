@@ -1,7 +1,6 @@
 # SHAPES-1 — Shapes: how an entity looks when read (ADR-048 step 3)
 
-Status: **draft spec, not built.** Branch `dugshub/shapes`, off `dugshub/part-of` (PART-1), rebased onto main after
-PART-1 merges. Decision: ADR-048 §3 and §4 (#993). Builds on READ-1 §2 (the read options) and PART-1 (`part_of`).
+Status: **built** (as built notes below). Branch `dugshub/shapes`, on main after PART-1 merged. Decision: ADR-048 §3 and §4 (#993). Builds on READ-1 §2 (the read options) and PART-1 (`part_of`).
 
 ## The YAML
 
@@ -132,6 +131,36 @@ async execute<R extends OpportunityReadOptions = typeof OpportunityShapes.detail
    it.
 4. **The slug id** joins `reference` when #952 lands: a line in `deriveEntityShapes`, not a YAML key.
 
+## As built
+
+- **Files.** `src/schema/shapes.ts` (the key and S1–S6; S1 is a `z.never` in the key's own schema, so its message
+  survives `.strict()`), `src/derived/shapes/` (`deriveEntityShapes`: the facts, with each hop's key, kind, target,
+  `exposed`, `nullable` and YAML path), `templates/_shared/shapes.mjs` (the printed literals and imports),
+  `templates/entity/new/backend/{reference,shapes}.ejs.t`. The two files' paths are `referenceFile` / `shapesFile` in
+  `src/config/module-tree.ts`, the one naming rule.
+- **The HTTP variants are always printed** under `<Entity>Shapes.http` (`summary`, `detailed`, `asPart`), not only
+  when a hop is dropped: a part's `http.asPart` drops its own unexposed hops, and the owner nests that, so the rule
+  holds at every depth without the owner knowing its parts' hops.
+- **A declared `summary` carries `createdAt`** on an entity with `timestamps`: the list's cursor is
+  `(created_at, id)`, so a summary without it would page with no cursor. `id` was already always in.
+- **The use cases** take `read?: R` (`R extends <Entity>ReadOptions`, defaulting to the shape) and return
+  `<Entity>ResultOfRead<R>`, both new names in the shapes file. The repository's generic parameters cannot be inferred
+  through `R`, so the use case types the row by the read that produced it (one cast, commented).
+- **`withInclude`** (`runtime/http/includes.ts`) widens a shape by a resolved include: a relation the shape reads as a
+  reference becomes the full row, a part is deepened, a new relation is added. The controller and the commands call
+  it; it never mutates the shared literal.
+- **Result types.** `<Entity>ApiResult` is the HTTP `detailed` plus every other relation, optional; the new
+  `<Entity>ApiSummary` is the same over `summary`, the list route's row. The search use case and controller return
+  `Page<<Entity>Summary>`.
+- **OpenAPI.** `<Entity>SummaryDto` and `<Entity>DetailedDto` are registered beside the output DTO and are the list and
+  find-by-id 200 bodies. Zod's `pick` / `extend` drop `.meta({ example })`, so each composed schema builds its example
+  from its parts' (`examplePick`, a new helper beside `exampleOf`).
+- **Families.** A child still emits both files (it may be referred to, as `{ id }`), but its use cases, controller and
+  commands keep their flat reads and its read routes document its output DTO.
+- **Fixtures.** Baseline: `organization` (`reference: [name, domain]`), `user` (`reference: [email]`), `opportunity`
+  (`summary`). Scaffold: `work_site` (`reference: [name]`), `vendor` (`api: false`), and `work_order` referring to both
+  with `summary: [title, work_site_id]`; `test/scaffold/tests/shapes.test.ts` is SH-1 to SH-4.
+
 ## Out of scope, recorded as follow-ups
 
 - **Families.** A child reads flat through `findWithBase` today; shapes over a flat read (whose `reference` may name a
@@ -149,10 +178,11 @@ async execute<R extends OpportunityReadOptions = typeof OpportunityShapes.detail
 - **Baseline (Nest):** `opportunity` gets `detailed` with `account`, `owner` and `lineItems`; `account` declares a
   `reference`; goldens regenerate (baseline, api-surface, project golden). The baseline typechecks the exact result
   types.
-- **Postgres (`test/scaffold/`, `shapes.test.ts`):** the find-by-id use case returns the parts and references in one
-  statement (counted), another tenant's referred row is not returned through the reference, a list returns the
-  summary mask, and the HTTP default omits an `api: false` hop.
-- **Pattern-stack smoke:** a command's find-by-id result carries the detailed shape; the Hono smoke reads it over HTTP.
+- **Postgres (`test/scaffold/`, `shapes.test.ts`):** SH-1 the find-by-id use case returns the parts and references in
+  one statement (counted); SH-2 a list returns the summary mask; SH-3 another tenant's referred row is not returned
+  through the reference; SH-4 the HTTP default omits an `api: false` hop.
+- **Smokes:** the Nest, pattern-stack and Hono smokes compile and boot the new files (the commands and Hono routes read
+  through the same use cases), and the OpenAPI gate parses each new component's example.
 - **SQLite:** nothing to do. Its row is `layers: 'storage'`, so it has no repositories or use cases yet.
 
 ## Docs in the same PR

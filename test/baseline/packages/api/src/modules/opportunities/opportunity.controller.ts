@@ -22,8 +22,11 @@ import type { Opportunity } from './opportunity.entity';
 import {
   IncludeNotAllowedError,
   resolveAllowedInclude,
+  withInclude,
 } from '@shared/http/includes';
-import type { OpportunityApiResult } from './opportunity.repository';
+// SHAPES-1: each read route's default is a shape (`OpportunityShapes.http`), widened by an allowlisted `?include=`.
+import { OpportunityShapes } from './opportunity.shapes';
+import type { OpportunityApiResult, OpportunityApiSummary } from './opportunity.repository';
 
 // OPENAPI-3: decorators reference registered schemas by `$ref` because
 // the DTOs are Zod-derived types (OPENAPI-2 registers them by name at
@@ -81,7 +84,7 @@ export class OpportunityController {
     schema: {
       type: 'object',
       properties: {
-        items: { type: 'array', items: { $ref: '#/components/schemas/OpportunityOutputDto' } },
+        items: { type: 'array', items: { $ref: '#/components/schemas/OpportunitySummaryDto' } },
         page: { type: 'integer' },
         pageCount: { type: 'integer' },
         total: { type: 'integer' },
@@ -96,14 +99,15 @@ export class OpportunityController {
   async getAll(
     @Query(new ZodValidationPipe(ListOpportunitiesQuerySchema)) query: ListOpportunitiesQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<OpportunityApiResult>> {
+  ): Promise<Page<OpportunityApiSummary>> {
+    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1).
     return this.listUseCase.execute(query, {
-      include: this.resolveInclude(include, undefined),
+      read: withInclude(OpportunityShapes.http.summary, this.resolveInclude(include, undefined)),
     });
   }
 
   @ApiOperation({ summary: 'Find opportunity by id', operationId: 'findOpportunityById' })
-  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/OpportunityOutputDto' } })
+  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/OpportunityDetailedDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 404, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid', example: '00000000-0000-4000-8000-000000000001', description: 'The opportunity\'s id (from a create or GET /opportunities response). The example is a placeholder: replace it with a real id before sending.' })
@@ -120,9 +124,11 @@ export class OpportunityController {
     @Query('include') include?: string,
   ): Promise<OpportunityApiResult> {
     // Use case throws NotFoundException on null/undefined (D2)
+    // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
+    // widens it (SHAPES-1).
     return this.findByIdUseCase.execute(
       id,
-      this.resolveInclude(include, undefined),
+      withInclude(OpportunityShapes.http.detailed, this.resolveInclude(include, undefined)),
     );
   }
 

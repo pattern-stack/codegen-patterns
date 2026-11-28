@@ -15,7 +15,8 @@ import { <%= classNames.listUseCase %> } from './list-<%= entityPluralFileStem %
 import type { <%= entityNamePlural %> } from '../<%= entityFileStem %>.entity';
 import type { <%= classNames.entity %>Flat } from '../<%= entityFileStem %>.repository';
 <% } else { -%>
-import type { <%= entityNamePlural %>, <%= classNames.entity %> } from '../<%= entityFileStem %>.entity';
+import type { <%= entityNamePlural %> } from '../<%= entityFileStem %>.entity';
+import type { <%= classNames.entity %>Summary } from '../<%= entityFileStem %>.shapes';
 <% } -%>
 
 /** The list query (paging + sort) plus the declared search filters. */
@@ -41,7 +42,7 @@ export interface <%= searchQuery.inputTypeName %> extends ListQuery {
 export class <%= searchQuery.useCaseClassName %> {
   constructor(private readonly listUseCase: <%= classNames.listUseCase %>) {}
 
-  async execute(searchInput: <%= searchQuery.inputTypeName %>): Promise<Page<<%= classNames.entity %><%= isInheritanceChild ? 'Flat' : '' %>>> {
+  async execute(searchInput: <%= searchQuery.inputTypeName %>): Promise<Page<<%= classNames.entity %><%= isInheritanceChild ? 'Flat' : 'Summary' %>>> {
     // A ROW FILTER, not a rendered SQL: the list renders it against the table
     // handle its executing path holds — the aliased root on the relational path
     // (READ-1 §4). Built from `t`, never from the imported table.

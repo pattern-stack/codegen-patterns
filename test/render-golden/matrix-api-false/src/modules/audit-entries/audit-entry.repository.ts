@@ -12,6 +12,8 @@ import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '../../generated/
 import { BaseRepository } from '@shared/base-classes/base-repository';
 import type { ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
 import { audit_entries, type AuditEntry } from './audit-entry.entity';
+// SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
+import type { AuditEntryShapes, AuditEntryResultOfRead } from './audit-entry.shapes';
 
 /**
  * The root column mask a audit_entry read may take — `{ id?: boolean; … }`
@@ -57,8 +59,20 @@ export type AuditEntryResult<
  * Internal callers keep the exact inferred type, because `TWith` is inferred at
  * the call site (REL-2 §2.3/§5.2).
  */
-export type AuditEntryApiResult = AuditEntry &
-  globalThis.Partial<AuditEntryResult<AuditEntryInclude>>;
+/*
+ * SHAPES-1: the body is the route's default shape (`AuditEntryShapes.http.detailed` / `.http.summary`), exact, plus
+ * any relation an allowlisted `?include=` adds, optional. A relation the shape already reads keeps the shape's type
+ * (an include that widens a reference to the full row returns more than it types, never less).
+ */
+type AuditEntryWithOptionalIncludes<TShape> = TShape &
+  globalThis.Partial<globalThis.Omit<AuditEntryResult<AuditEntryInclude>, keyof TShape>>;
+export type AuditEntryApiResult = AuditEntryWithOptionalIncludes<
+  AuditEntryResultOfRead<typeof AuditEntryShapes.http.detailed>
+>;
+/** A row of the list route's page: the HTTP summary, plus any allowlisted relation. */
+export type AuditEntryApiSummary = AuditEntryWithOptionalIncludes<
+  AuditEntryResultOfRead<typeof AuditEntryShapes.http.summary>
+>;
 
 @Injectable()
 export class AuditEntryRepository extends BaseRepository<AuditEntry, typeof audit_entries, Relations> {

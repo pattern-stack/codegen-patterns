@@ -22,8 +22,11 @@ import type { Project } from './project.entity';
 import {
   IncludeNotAllowedError,
   resolveAllowedInclude,
+  withInclude,
 } from '@shared/http/includes';
-import type { ProjectApiResult } from './project.repository';
+// SHAPES-1: each read route's default is a shape (`ProjectShapes.http`), widened by an allowlisted `?include=`.
+import { ProjectShapes } from './project.shapes';
+import type { ProjectApiResult, ProjectApiSummary } from './project.repository';
 import { PROJECTS_API_INCLUDES } from '../../generated/api-includes';
 
 // OPENAPI-3: decorators reference registered schemas by `$ref` because
@@ -83,7 +86,7 @@ export class ProjectController {
     schema: {
       type: 'object',
       properties: {
-        items: { type: 'array', items: { $ref: '#/components/schemas/ProjectOutputDto' } },
+        items: { type: 'array', items: { $ref: '#/components/schemas/ProjectSummaryDto' } },
         page: { type: 'integer' },
         pageCount: { type: 'integer' },
         total: { type: 'integer' },
@@ -98,14 +101,15 @@ export class ProjectController {
   async getAll(
     @Query(new ZodValidationPipe(ListProjectsQuerySchema)) query: ListProjectsQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<ProjectApiResult>> {
+  ): Promise<Page<ProjectApiSummary>> {
+    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1).
     return this.listUseCase.execute(query, {
-      include: this.resolveInclude(include, PROJECTS_API_INCLUDES.list),
+      read: withInclude(ProjectShapes.http.summary, this.resolveInclude(include, PROJECTS_API_INCLUDES.list)),
     });
   }
 
   @ApiOperation({ summary: 'Find project by id', operationId: 'findProjectById' })
-  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/ProjectOutputDto' } })
+  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/ProjectDetailedDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 404, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid', example: '00000000-0000-4000-8000-000000000001', description: 'The project\'s id (from a create or GET /projects response). The example is a placeholder: replace it with a real id before sending.' })
@@ -123,9 +127,11 @@ export class ProjectController {
     @Query('include') include?: string,
   ): Promise<ProjectApiResult> {
     // Use case throws NotFoundException on null/undefined (D2)
+    // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
+    // widens it (SHAPES-1).
     return this.findByIdUseCase.execute(
       id,
-      this.resolveInclude(include, PROJECTS_API_INCLUDES.find_by_id),
+      withInclude(ProjectShapes.http.detailed, this.resolveInclude(include, PROJECTS_API_INCLUDES.find_by_id)),
     );
   }
 

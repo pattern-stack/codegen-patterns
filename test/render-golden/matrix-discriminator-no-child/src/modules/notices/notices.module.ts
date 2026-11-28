@@ -10,6 +10,8 @@ import { NoticeController } from './notice.controller';
 import { CreateNoticeSchema } from './dto/create-notice.dto';
 import { UpdateNoticeSchema } from './dto/update-notice.dto';
 import { NoticeOutputSchema } from './dto/notice-output.dto';
+import { NoticeSummarySchema } from './notice.shapes';
+import { NoticeDetailedSchema } from './notice.shapes';
 import { FindNoticeByIdUseCase } from './use-cases/find-notice-by-id.use-case';
 import { ListNoticesUseCase } from './use-cases/list-notices.use-case';
 import { CreateNoticeUseCase } from './use-cases/create-notice.use-case';
@@ -51,5 +53,7 @@ export class NoticesModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('NoticeOutputDto', NoticeOutputSchema);
+    openApi.registerSchema('NoticeSummaryDto', NoticeSummarySchema);
+    openApi.registerSchema('NoticeDetailedDto', NoticeDetailedSchema);
   }
 }

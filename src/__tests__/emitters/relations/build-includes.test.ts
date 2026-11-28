@@ -171,6 +171,43 @@ describe('buildIncludeAllowlists — what compiles', () => {
 });
 
 describe('buildIncludeAllowlists — what fails the build', () => {
+	// SHAPES-1: find-by-id's default (`detailed`) already reads every part in full.
+	const LINE = {
+		entity: { name: 'opportunity_line', plural: 'opportunity_lines' },
+		fields: { sku: { type: 'string', required: true } },
+		relationships: {
+			opportunity: { type: 'part_of', target: 'opportunity', foreign_key: 'opportunity_id', inverse: 'lines' },
+			account: { type: 'belongs_to', target: 'account', foreign_key: 'account_id' },
+		},
+	};
+
+	it('a find_by_id path that names only parts, which the detailed default already reads', () => {
+		expect(() =>
+			compile([
+				ACCOUNT,
+				CONTACT,
+				{ ...OPPORTUNITY, api: { includes: { find_by_id: { max_depth: 1, paths: ['lines'] } } } },
+				LINE,
+			]),
+		).toThrow(
+			"opportunity.api.includes.find_by_id: 'lines' names parts, which find-by-id's default ('detailed', SHAPES-1) already reads in full.",
+		);
+	});
+
+	it('a path through a part to a reference widens it, so it compiles; so does a part on the list route', () => {
+		expect(() =>
+			compile([
+				ACCOUNT,
+				CONTACT,
+				{
+					...OPPORTUNITY,
+					api: { includes: { find_by_id: { max_depth: 2, paths: ['lines.account'] }, list: { max_depth: 1, paths: ['lines'] } } },
+				},
+				LINE,
+			]),
+		).not.toThrow();
+	});
+
 	it('a path naming a relation the entity does not have', () => {
 		expect(() =>
 			compile([

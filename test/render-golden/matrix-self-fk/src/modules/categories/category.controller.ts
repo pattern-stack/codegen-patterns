@@ -22,8 +22,11 @@ import type { Category } from './category.entity';
 import {
   IncludeNotAllowedError,
   resolveAllowedInclude,
+  withInclude,
 } from '@shared/http/includes';
-import type { CategoryApiResult } from './category.repository';
+// SHAPES-1: each read route's default is a shape (`CategoryShapes.http`), widened by an allowlisted `?include=`.
+import { CategoryShapes } from './category.shapes';
+import type { CategoryApiResult, CategoryApiSummary } from './category.repository';
 
 // OPENAPI-3: decorators reference registered schemas by `$ref` because
 // the DTOs are Zod-derived types (OPENAPI-2 registers them by name at
@@ -81,7 +84,7 @@ export class CategoryController {
     schema: {
       type: 'object',
       properties: {
-        items: { type: 'array', items: { $ref: '#/components/schemas/CategoryOutputDto' } },
+        items: { type: 'array', items: { $ref: '#/components/schemas/CategorySummaryDto' } },
         page: { type: 'integer' },
         pageCount: { type: 'integer' },
         total: { type: 'integer' },
@@ -96,14 +99,15 @@ export class CategoryController {
   async getAll(
     @Query(new ZodValidationPipe(ListCategoriesQuerySchema)) query: ListCategoriesQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<CategoryApiResult>> {
+  ): Promise<Page<CategoryApiSummary>> {
+    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1).
     return this.listUseCase.execute(query, {
-      include: this.resolveInclude(include, undefined),
+      read: withInclude(CategoryShapes.http.summary, this.resolveInclude(include, undefined)),
     });
   }
 
   @ApiOperation({ summary: 'Find category by id', operationId: 'findCategoryById' })
-  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/CategoryOutputDto' } })
+  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/CategoryDetailedDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 404, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid', example: '00000000-0000-4000-8000-000000000001', description: 'The category\'s id (from a create or GET /categories response). The example is a placeholder: replace it with a real id before sending.' })
@@ -120,9 +124,11 @@ export class CategoryController {
     @Query('include') include?: string,
   ): Promise<CategoryApiResult> {
     // Use case throws NotFoundException on null/undefined (D2)
+    // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
+    // widens it (SHAPES-1).
     return this.findByIdUseCase.execute(
       id,
-      this.resolveInclude(include, undefined),
+      withInclude(CategoryShapes.http.detailed, this.resolveInclude(include, undefined)),
     );
   }
 

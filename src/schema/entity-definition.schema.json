@@ -531,6 +531,32 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9_]*$"
     },
+    "shapes": {
+      "type": "object",
+      "properties": {
+        "reference": {
+          "description": "How this entity looks when something refers to it: the id plus these columns",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "summary": {
+          "description": "A list row: the id plus these columns, plus each entity it refers to as its reference",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "detailed": {
+          "not": {}
+        }
+      },
+      "additionalProperties": false,
+      "description": "How this entity looks when read (ADR-048 §3). 'detailed' is derived and never written"
+    },
     "generate": {
       "type": "object",
       "properties": {

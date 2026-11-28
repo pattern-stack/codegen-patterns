@@ -79,8 +79,17 @@ import type { <%= classNames.entity %> } from './<%= entityFileStem %>.entity';
 import {
   IncludeNotAllowedError,
   resolveAllowedInclude,
+<% if (!isInheritanceChild) { -%>
+  withInclude,
+<% } -%>
 } from '<%= includesImport %>';
+<% if (isInheritanceChild) { -%>
 import type { <%= classNames.entity %>ApiResult } from './<%= entityFileStem %>.repository';
+<% } else { -%>
+// SHAPES-1: each read route's default is a shape (`<%= shapes.shapesConst %>.http`), widened by an allowlisted `?include=`.
+import { <%= shapes.shapesConst %> } from './<%= entityFileStem %>.shapes';
+import type { <%= classNames.entity %>ApiResult, <%= classNames.entity %>ApiSummary } from './<%= entityFileStem %>.repository';
+<% } -%>
 <%_ if (_typedInclude && _includeRoutes.length > 0) { _%>
 import { <%= apiSurface.http.includesConst %> } from '<%= apiIncludesImport %>';
 <%_ } _%>
@@ -136,17 +145,22 @@ export class <%= _list.controller %> {
   async <%= _list.handler %>(
     @Query(new ZodValidationPipe(<%= classNames.listQuerySchema %>)) query: <%= classNames.listQueryDto %>,
     @Query('include') include?: string,
-  ): Promise<Page<<%= classNames.entity %>ApiResult>> {
-<% if (_typedInclude) { -%>
+  ): Promise<Page<<%= classNames.entity %><%= isInheritanceChild ? 'ApiResult' : 'ApiSummary' %>>> {
+<% if (isInheritanceChild) { -%>
     return this.listUseCase.execute(query, {
       include: this.resolveInclude(include, <%- _allow(_list) %>),
+    });
+<% } else if (_typedInclude) { -%>
+    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1).
+    return this.listUseCase.execute(query, {
+      read: withInclude(<%= shapes.shapesConst %>.http.summary, this.resolveInclude(include, <%- _allow(_list) %>)),
     });
 <% } else { -%>
     // <%= entityName %> has no relations in the generated graph, so there is no
     // include to expose — but the parameter is still VALIDATED, so `?include=`
     // is a 400 here exactly as it is on an un-allowlisted route (charter I6).
     this.resolveInclude(include, undefined);
-    return this.listUseCase.execute(query);
+    return this.listUseCase.execute(query, { read: <%= shapes.shapesConst %>.http.summary });
 <% } -%>
   }
 <% if (_listWithFields) { %>
@@ -163,14 +177,21 @@ export class <%= _list.controller %> {
     @Query('include') include?: string,
   ): Promise<<%= classNames.entity %>ApiResult> {
     // Use case throws NotFoundException on null/undefined (D2)
-<% if (_typedInclude) { -%>
+<% if (isInheritanceChild) { -%>
     return this.findByIdUseCase.execute(
       id,
       this.resolveInclude(include, <%- _allow(_findById) %>),
     );
+<% } else if (_typedInclude) { -%>
+    // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
+    // widens it (SHAPES-1).
+    return this.findByIdUseCase.execute(
+      id,
+      withInclude(<%= shapes.shapesConst %>.http.detailed, this.resolveInclude(include, <%- _allow(_findById) %>)),
+    );
 <% } else { -%>
     this.resolveInclude(include, undefined);
-    return this.findByIdUseCase.execute(id);
+    return this.findByIdUseCase.execute(id, <%= shapes.shapesConst %>.http.detailed);
 <% } -%>
   }
 <% if (_findByIdWithFields) { %>

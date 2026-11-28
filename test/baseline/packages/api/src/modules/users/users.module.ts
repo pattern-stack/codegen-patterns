@@ -12,6 +12,8 @@ import { UserController } from './user.controller';
 import { CreateUserSchema } from './dto/create-user.dto';
 import { UpdateUserSchema } from './dto/update-user.dto';
 import { UserOutputSchema } from './dto/user-output.dto';
+import { UserSummarySchema } from './user.shapes';
+import { UserDetailedSchema } from './user.shapes';
 import { FindUserByIdUseCase } from './use-cases/find-user-by-id.use-case';
 import { ListUsersUseCase } from './use-cases/list-users.use-case';
 import { CreateUserUseCase } from './use-cases/create-user.use-case';
@@ -55,5 +57,7 @@ export class UsersModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('UserOutputDto', UserOutputSchema);
+    openApi.registerSchema('UserSummaryDto', UserSummarySchema);
+    openApi.registerSchema('UserDetailedDto', UserDetailedSchema);
   }
 }

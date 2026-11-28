@@ -12,6 +12,8 @@ import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '../../generated/
 import { BaseRepository } from '@shared/base-classes/base-repository';
 import type { ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
 import { opportunity_line_items, type OpportunityLineItem } from './opportunity-line-item.entity';
+// SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
+import type { OpportunityLineItemShapes, OpportunityLineItemResultOfRead } from './opportunity-line-item.shapes';
 
 /**
  * The root column mask a opportunity_line_item read may take — `{ id?: boolean; … }`
@@ -57,8 +59,20 @@ export type OpportunityLineItemResult<
  * Internal callers keep the exact inferred type, because `TWith` is inferred at
  * the call site (REL-2 §2.3/§5.2).
  */
-export type OpportunityLineItemApiResult = OpportunityLineItem &
-  globalThis.Partial<OpportunityLineItemResult<OpportunityLineItemInclude>>;
+/*
+ * SHAPES-1: the body is the route's default shape (`OpportunityLineItemShapes.http.detailed` / `.http.summary`), exact, plus
+ * any relation an allowlisted `?include=` adds, optional. A relation the shape already reads keeps the shape's type
+ * (an include that widens a reference to the full row returns more than it types, never less).
+ */
+type OpportunityLineItemWithOptionalIncludes<TShape> = TShape &
+  globalThis.Partial<globalThis.Omit<OpportunityLineItemResult<OpportunityLineItemInclude>, keyof TShape>>;
+export type OpportunityLineItemApiResult = OpportunityLineItemWithOptionalIncludes<
+  OpportunityLineItemResultOfRead<typeof OpportunityLineItemShapes.http.detailed>
+>;
+/** A row of the list route's page: the HTTP summary, plus any allowlisted relation. */
+export type OpportunityLineItemApiSummary = OpportunityLineItemWithOptionalIncludes<
+  OpportunityLineItemResultOfRead<typeof OpportunityLineItemShapes.http.summary>
+>;
 
 @Injectable()
 export class OpportunityLineItemRepository extends BaseRepository<OpportunityLineItem, typeof opportunity_line_items, Relations> {

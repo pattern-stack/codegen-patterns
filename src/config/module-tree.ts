@@ -47,6 +47,13 @@ export interface EntityModuleNaming {
 	 * its children, or a `match:` and its target, import each other).
 	 */
 	enumsFile: string;
+	/**
+	 * The entity's reference read option and schema, without extension (SHAPES-1): a leaf that imports only the
+	 * entity's own output DTO, so every referrer imports it without joining an import cycle.
+	 */
+	referenceFile: string;
+	/** The entity's shapes (`<Entity>Shapes`), without extension (SHAPES-1). */
+	shapesFile: string;
 	/** `<moduleDir>/<plural>.module.ts`. */
 	moduleFile: string;
 	/** `<moduleDir>/<name>.repository.ts`. */
@@ -71,6 +78,8 @@ export function entityModuleNaming(entity: ModuleTreeEntity, modulesDir: string)
 		moduleDir,
 		entityFile: `${moduleDir}/${emittedStem(entity.name)}.entity`,
 		enumsFile: `${moduleDir}/${emittedStem(entity.name)}.enums`,
+		referenceFile: `${moduleDir}/${emittedStem(entity.name)}.reference`,
+		shapesFile: `${moduleDir}/${emittedStem(entity.name)}.shapes`,
 		moduleFile: `${moduleDir}/${emittedStem(plural)}.module.ts`,
 		repositoryFile: `${moduleDir}/${emittedStem(entity.name)}.repository.ts`,
 		wiringFile: `${moduleDir}/${emittedStem(entity.name)}.wiring.ts`,

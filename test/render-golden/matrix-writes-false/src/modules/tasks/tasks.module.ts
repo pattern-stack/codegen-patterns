@@ -11,6 +11,8 @@ import { TaskController } from './task.controller';
 import { CreateTaskSchema } from './dto/create-task.dto';
 import { UpdateTaskSchema } from './dto/update-task.dto';
 import { TaskOutputSchema } from './dto/task-output.dto';
+import { TaskSummarySchema } from './task.shapes';
+import { TaskDetailedSchema } from './task.shapes';
 import { FindTaskByIdUseCase } from './use-cases/find-task-by-id.use-case';
 import { ListTasksUseCase } from './use-cases/list-tasks.use-case';
 import { declarativeQueryClasses } from './use-cases/declarative-queries';
@@ -52,5 +54,7 @@ export class TasksModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('TaskOutputDto', TaskOutputSchema);
+    openApi.registerSchema('TaskSummaryDto', TaskSummarySchema);
+    openApi.registerSchema('TaskDetailedDto', TaskDetailedSchema);
   }
 }

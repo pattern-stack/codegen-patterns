@@ -22,8 +22,11 @@ import type { Workspace } from './workspace.entity';
 import {
   IncludeNotAllowedError,
   resolveAllowedInclude,
+  withInclude,
 } from '@shared/http/includes';
-import type { WorkspaceApiResult } from './workspace.repository';
+// SHAPES-1: each read route's default is a shape (`WorkspaceShapes.http`), widened by an allowlisted `?include=`.
+import { WorkspaceShapes } from './workspace.shapes';
+import type { WorkspaceApiResult, WorkspaceApiSummary } from './workspace.repository';
 
 // OPENAPI-3: decorators reference registered schemas by `$ref` because
 // the DTOs are Zod-derived types (OPENAPI-2 registers them by name at
@@ -81,7 +84,7 @@ export class WorkspaceController {
     schema: {
       type: 'object',
       properties: {
-        items: { type: 'array', items: { $ref: '#/components/schemas/WorkspaceOutputDto' } },
+        items: { type: 'array', items: { $ref: '#/components/schemas/WorkspaceSummaryDto' } },
         page: { type: 'integer' },
         pageCount: { type: 'integer' },
         total: { type: 'integer' },
@@ -96,16 +99,16 @@ export class WorkspaceController {
   async getAll(
     @Query(new ZodValidationPipe(ListWorkspacesQuerySchema)) query: ListWorkspacesQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<WorkspaceApiResult>> {
+  ): Promise<Page<WorkspaceApiSummary>> {
     // workspace has no relations in the generated graph, so there is no
     // include to expose — but the parameter is still VALIDATED, so `?include=`
     // is a 400 here exactly as it is on an un-allowlisted route (charter I6).
     this.resolveInclude(include, undefined);
-    return this.listUseCase.execute(query);
+    return this.listUseCase.execute(query, { read: WorkspaceShapes.http.summary });
   }
 
   @ApiOperation({ summary: 'Find workspace by id', operationId: 'findWorkspaceById' })
-  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/WorkspaceOutputDto' } })
+  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/WorkspaceDetailedDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 404, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid', example: '00000000-0000-4000-8000-000000000001', description: 'The workspace\'s id (from a create or GET /workspaces response). The example is a placeholder: replace it with a real id before sending.' })
@@ -123,7 +126,7 @@ export class WorkspaceController {
   ): Promise<WorkspaceApiResult> {
     // Use case throws NotFoundException on null/undefined (D2)
     this.resolveInclude(include, undefined);
-    return this.findByIdUseCase.execute(id);
+    return this.findByIdUseCase.execute(id, WorkspaceShapes.http.detailed);
   }
 
 

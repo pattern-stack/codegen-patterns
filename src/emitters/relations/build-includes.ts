@@ -196,6 +196,28 @@ export function buildIncludeAllowlists(
       // `fantasyTeams` name the same edge and collapse to one entry.
       const wanted = new Set<string>();
       for (const declared of decl.paths) {
+        // SHAPES-1: find-by-id's default is `detailed`, which reads every part (and a part's parts) in full. A path that
+        // walks only owner → part edges asks for what the default already returns, so it is refused: one way to get it.
+        if (route === 'find_by_id') {
+          let owner: string | undefined = entity.name;
+          let allParts = true;
+          for (const segment of declared.split('.').map((s) => camelCase(s.trim()))) {
+            const part: string | undefined =
+              owner === undefined ? undefined : partsOf(owner, ctx.definitions.values()).find((p) => camelCase(p.inverse) === segment)?.name;
+            if (part === undefined) {
+              allParts = false;
+              break;
+            }
+            owner = part;
+          }
+          if (allParts) {
+            throw new IncludeAllowlistError(
+              `${entity.name}.api.includes.find_by_id: '${declared}' names parts, which find-by-id's default ` +
+                `('detailed', SHAPES-1) already reads in full. Remove the path; an include adds what the shape does ` +
+                `not read, or widens a reference to the full row.`,
+            );
+          }
+        }
         const segments = declared.split('.').map((s) => s.trim());
         if (segments.some((s) => s.length === 0)) {
           throw new IncludeAllowlistError(

@@ -3,7 +3,8 @@ import { Injectable } from '@nestjs/common';
 import { and, eq, ilike, type SQL } from 'drizzle-orm';
 import type { ListQuery, Page } from '@shared/http/page';
 import { ListTasksUseCase } from './list-tasks.use-case';
-import type { tasks, Task } from '../task.entity';
+import type { tasks } from '../task.entity';
+import type { TaskSummary } from '../task.shapes';
 
 /** The list query (paging + sort) plus the declared search filters. */
 export interface SearchTasksInput extends ListQuery {
@@ -22,7 +23,7 @@ export interface SearchTasksInput extends ListQuery {
 export class SearchTasksUseCase {
   constructor(private readonly listUseCase: ListTasksUseCase) {}
 
-  async execute(searchInput: SearchTasksInput): Promise<Page<Task>> {
+  async execute(searchInput: SearchTasksInput): Promise<Page<TaskSummary>> {
     // A ROW FILTER, not a rendered SQL: the list renders it against the table
     // handle its executing path holds — the aliased root on the relational path
     // (READ-1 §4). Built from `t`, never from the imported table.

@@ -12,6 +12,8 @@ import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '../../generated/
 import { MetadataEntityRepository } from '@shared/base-classes/metadata-entity-repository';
 import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
 import { field_values, type FieldValue } from './field-value.entity';
+// SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
+import type { FieldValueShapes, FieldValueResultOfRead } from './field-value.shapes';
 
 /**
  * The root column mask a field_value read may take — `{ id?: boolean; … }`
@@ -57,8 +59,20 @@ export type FieldValueResult<
  * Internal callers keep the exact inferred type, because `TWith` is inferred at
  * the call site (REL-2 §2.3/§5.2).
  */
-export type FieldValueApiResult = FieldValue &
-  globalThis.Partial<FieldValueResult<FieldValueInclude>>;
+/*
+ * SHAPES-1: the body is the route's default shape (`FieldValueShapes.http.detailed` / `.http.summary`), exact, plus
+ * any relation an allowlisted `?include=` adds, optional. A relation the shape already reads keeps the shape's type
+ * (an include that widens a reference to the full row returns more than it types, never less).
+ */
+type FieldValueWithOptionalIncludes<TShape> = TShape &
+  globalThis.Partial<globalThis.Omit<FieldValueResult<FieldValueInclude>, keyof TShape>>;
+export type FieldValueApiResult = FieldValueWithOptionalIncludes<
+  FieldValueResultOfRead<typeof FieldValueShapes.http.detailed>
+>;
+/** A row of the list route's page: the HTTP summary, plus any allowlisted relation. */
+export type FieldValueApiSummary = FieldValueWithOptionalIncludes<
+  FieldValueResultOfRead<typeof FieldValueShapes.http.summary>
+>;
 
 @Injectable()
 export class FieldValueRepository extends MetadataEntityRepository<FieldValue, typeof field_values, Relations> {

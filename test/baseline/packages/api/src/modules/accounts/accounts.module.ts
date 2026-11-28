@@ -10,6 +10,8 @@ import { AccountController } from './account.controller';
 import { CreateAccountSchema } from './dto/create-account.dto';
 import { UpdateAccountSchema } from './dto/update-account.dto';
 import { AccountOutputSchema } from './dto/account-output.dto';
+import { AccountSummarySchema } from './account.shapes';
+import { AccountDetailedSchema } from './account.shapes';
 import { FindAccountByIdUseCase } from './use-cases/find-account-by-id.use-case';
 import { ListAccountsUseCase } from './use-cases/list-accounts.use-case';
 import { CreateAccountUseCase } from './use-cases/create-account.use-case';
@@ -51,5 +53,7 @@ export class AccountsModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('AccountOutputDto', AccountOutputSchema);
+    openApi.registerSchema('AccountSummaryDto', AccountSummarySchema);
+    openApi.registerSchema('AccountDetailedDto', AccountDetailedSchema);
   }
 }

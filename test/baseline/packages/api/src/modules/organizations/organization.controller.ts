@@ -22,8 +22,11 @@ import type { Organization } from './organization.entity';
 import {
   IncludeNotAllowedError,
   resolveAllowedInclude,
+  withInclude,
 } from '@shared/http/includes';
-import type { OrganizationApiResult } from './organization.repository';
+// SHAPES-1: each read route's default is a shape (`OrganizationShapes.http`), widened by an allowlisted `?include=`.
+import { OrganizationShapes } from './organization.shapes';
+import type { OrganizationApiResult, OrganizationApiSummary } from './organization.repository';
 
 // OPENAPI-3: decorators reference registered schemas by `$ref` because
 // the DTOs are Zod-derived types (OPENAPI-2 registers them by name at
@@ -81,7 +84,7 @@ export class OrganizationController {
     schema: {
       type: 'object',
       properties: {
-        items: { type: 'array', items: { $ref: '#/components/schemas/OrganizationOutputDto' } },
+        items: { type: 'array', items: { $ref: '#/components/schemas/OrganizationSummaryDto' } },
         page: { type: 'integer' },
         pageCount: { type: 'integer' },
         total: { type: 'integer' },
@@ -96,14 +99,15 @@ export class OrganizationController {
   async getAll(
     @Query(new ZodValidationPipe(ListOrganizationsQuerySchema)) query: ListOrganizationsQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<OrganizationApiResult>> {
+  ): Promise<Page<OrganizationApiSummary>> {
+    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1).
     return this.listUseCase.execute(query, {
-      include: this.resolveInclude(include, undefined),
+      read: withInclude(OrganizationShapes.http.summary, this.resolveInclude(include, undefined)),
     });
   }
 
   @ApiOperation({ summary: 'Find organization by id', operationId: 'findOrganizationById' })
-  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/OrganizationOutputDto' } })
+  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/OrganizationDetailedDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 404, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid', example: '00000000-0000-4000-8000-000000000001', description: 'The organization\'s id (from a create or GET /organizations response). The example is a placeholder: replace it with a real id before sending.' })
@@ -120,9 +124,11 @@ export class OrganizationController {
     @Query('include') include?: string,
   ): Promise<OrganizationApiResult> {
     // Use case throws NotFoundException on null/undefined (D2)
+    // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
+    // widens it (SHAPES-1).
     return this.findByIdUseCase.execute(
       id,
-      this.resolveInclude(include, undefined),
+      withInclude(OrganizationShapes.http.detailed, this.resolveInclude(include, undefined)),
     );
   }
 

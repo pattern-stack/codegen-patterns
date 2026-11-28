@@ -65,10 +65,11 @@ const STILL = { kind: 'response', status: 409, description: 'Another row still r
  */
 const OPERATIONS = {
 	list: {
-		items: ({ paramExamples, includeRoutes, outputDto }) => [
+		// SHAPES-1: the list returns its summary rows, find-by-id its detailed body (a family child: its flat output).
+		items: ({ paramExamples, includeRoutes, summaryDto }) => [
 			...PAGE_PARAMS(paramExamples),
 			includeParam('list', includeRoutes.includes('list'), paramExamples.include.list),
-			{ kind: 'response', status: 200, page: outputDto },
+			{ kind: 'response', status: 200, page: summaryDto },
 			...errors(401),
 		],
 		block: false,
@@ -77,8 +78,8 @@ const OPERATIONS = {
 	},
 	list_with_fields: { items: () => [{ kind: 'response', status: 200 }, ...errors(401)], block: true, bearer: true, summarised: true },
 	find_by_id: {
-		items: ({ paramExamples, includeRoutes, outputDto }) => [
-			{ kind: 'response', status: 200, schema: outputDto },
+		items: ({ paramExamples, includeRoutes, detailedDto }) => [
+			{ kind: 'response', status: 200, schema: detailedDto },
 			...errors(401, 404),
 			idParam(paramExamples),
 			includeParam('find_by_id', includeRoutes.includes('find_by_id'), paramExamples.include.find_by_id),
@@ -129,7 +130,8 @@ const OPERATIONS = {
 /**
  * Every routed command's operation: `{ command, items }`, `items[0]` the operation itself.
  *
- * `ctx`: `apiSurface`, `paramExamples`, and the DTO names (`outputDto`, `createDto`, `updateDto`).
+ * `ctx`: `apiSurface`, `paramExamples`, and the DTO names (`outputDto`, `createDto`, `updateDto`, and the read routes'
+ * `summaryDto` / `detailedDto`, SHAPES-1).
  */
 export function openApiOperations(ctx) {
 	const { apiSurface } = ctx;

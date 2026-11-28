@@ -13,6 +13,8 @@ import { IntegratedEntityRepository } from '@shared/base-classes/integrated-enti
 import type { IntegrationUpsertConfig } from '@shared/base-classes/integration-upsert-config';
 import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
 import { deals, type Deal } from './deal.entity';
+// SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
+import type { DealShapes, DealResultOfRead } from './deal.shapes';
 import { users } from '../users/user.entity';
 import { accounts } from '../accounts/account.entity';
 
@@ -100,8 +102,20 @@ export type DealResult<
  * Internal callers keep the exact inferred type, because `TWith` is inferred at
  * the call site (REL-2 §2.3/§5.2).
  */
-export type DealApiResult = Deal &
-  globalThis.Partial<DealResult<DealInclude>>;
+/*
+ * SHAPES-1: the body is the route's default shape (`DealShapes.http.detailed` / `.http.summary`), exact, plus
+ * any relation an allowlisted `?include=` adds, optional. A relation the shape already reads keeps the shape's type
+ * (an include that widens a reference to the full row returns more than it types, never less).
+ */
+type DealWithOptionalIncludes<TShape> = TShape &
+  globalThis.Partial<globalThis.Omit<DealResult<DealInclude>, keyof TShape>>;
+export type DealApiResult = DealWithOptionalIncludes<
+  DealResultOfRead<typeof DealShapes.http.detailed>
+>;
+/** A row of the list route's page: the HTTP summary, plus any allowlisted relation. */
+export type DealApiSummary = DealWithOptionalIncludes<
+  DealResultOfRead<typeof DealShapes.http.summary>
+>;
 
 @Injectable()
 export class DealRepository extends IntegratedEntityRepository<

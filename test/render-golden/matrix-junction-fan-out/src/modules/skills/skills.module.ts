@@ -11,6 +11,8 @@ import { SkillController } from './skill.controller';
 import { CreateSkillSchema } from './dto/create-skill.dto';
 import { UpdateSkillSchema } from './dto/update-skill.dto';
 import { SkillOutputSchema } from './dto/skill-output.dto';
+import { SkillSummarySchema } from './skill.shapes';
+import { SkillDetailedSchema } from './skill.shapes';
 import { FindSkillByIdUseCase } from './use-cases/find-skill-by-id.use-case';
 import { ListSkillsUseCase } from './use-cases/list-skills.use-case';
 import { CreateSkillUseCase } from './use-cases/create-skill.use-case';
@@ -53,5 +55,7 @@ export class SkillsModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('SkillOutputDto', SkillOutputSchema);
+    openApi.registerSchema('SkillSummaryDto', SkillSummarySchema);
+    openApi.registerSchema('SkillDetailedDto', SkillDetailedSchema);
   }
 }

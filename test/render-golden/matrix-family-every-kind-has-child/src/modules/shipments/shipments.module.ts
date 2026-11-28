@@ -9,6 +9,8 @@ import { ShipmentController } from './shipment.controller';
 // OPENAPI-2: Zod schemas registered with OpenApiRegistry at module init.
 import { UpdateShipmentSchema } from './dto/update-shipment.dto';
 import { ShipmentOutputSchema } from './dto/shipment-output.dto';
+import { ShipmentSummarySchema } from './shipment.shapes';
+import { ShipmentDetailedSchema } from './shipment.shapes';
 import { FindShipmentByIdUseCase } from './use-cases/find-shipment-by-id.use-case';
 import { ListShipmentsUseCase } from './use-cases/list-shipments.use-case';
 import { UpdateShipmentUseCase } from './use-cases/update-shipment.use-case';
@@ -47,5 +49,7 @@ export class ShipmentsModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('ShipmentOutputDto', ShipmentOutputSchema);
+    openApi.registerSchema('ShipmentSummaryDto', ShipmentSummarySchema);
+    openApi.registerSchema('ShipmentDetailedDto', ShipmentDetailedSchema);
   }
 }

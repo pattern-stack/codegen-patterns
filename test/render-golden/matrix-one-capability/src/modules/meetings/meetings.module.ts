@@ -11,6 +11,8 @@ import { MeetingController } from './meeting.controller';
 import { CreateMeetingSchema } from './dto/create-meeting.dto';
 import { UpdateMeetingSchema } from './dto/update-meeting.dto';
 import { MeetingOutputSchema } from './dto/meeting-output.dto';
+import { MeetingSummarySchema } from './meeting.shapes';
+import { MeetingDetailedSchema } from './meeting.shapes';
 import { FindMeetingByIdUseCase } from './use-cases/find-meeting-by-id.use-case';
 import { ListMeetingsUseCase } from './use-cases/list-meetings.use-case';
 import { CreateMeetingUseCase } from './use-cases/create-meeting.use-case';
@@ -53,5 +55,7 @@ export class MeetingsModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('MeetingOutputDto', MeetingOutputSchema);
+    openApi.registerSchema('MeetingSummaryDto', MeetingSummarySchema);
+    openApi.registerSchema('MeetingDetailedDto', MeetingDetailedSchema);
   }
 }

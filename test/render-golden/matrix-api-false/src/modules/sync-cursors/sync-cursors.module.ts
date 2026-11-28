@@ -10,6 +10,8 @@ import { SyncCursorService } from './sync-cursor.service';
 import { CreateSyncCursorSchema } from './dto/create-sync-cursor.dto';
 import { UpdateSyncCursorSchema } from './dto/update-sync-cursor.dto';
 import { SyncCursorOutputSchema } from './dto/sync-cursor-output.dto';
+import { SyncCursorSummarySchema } from './sync-cursor.shapes';
+import { SyncCursorDetailedSchema } from './sync-cursor.shapes';
 import { FindSyncCursorByIdUseCase } from './use-cases/find-sync-cursor-by-id.use-case';
 import { ListSyncCursorsUseCase } from './use-cases/list-sync-cursors.use-case';
 import { CreateSyncCursorUseCase } from './use-cases/create-sync-cursor.use-case';
@@ -52,5 +54,7 @@ export class SyncCursorsModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('SyncCursorOutputDto', SyncCursorOutputSchema);
+    openApi.registerSchema('SyncCursorSummaryDto', SyncCursorSummarySchema);
+    openApi.registerSchema('SyncCursorDetailedDto', SyncCursorDetailedSchema);
   }
 }

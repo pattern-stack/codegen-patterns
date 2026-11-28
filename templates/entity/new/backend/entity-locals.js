@@ -42,6 +42,8 @@ import { detectMethodCollisions } from '../../../../src/patterns/compose.js';
 import { resolvePatternComposition } from '../../../../src/patterns/resolve-composition.js';
 import '../../../../src/patterns/library/index.js';
 import { deriveEntityApiSurface } from '../../../../src/derived/api/entity.js';
+import { deriveEntityShapes } from '../../../../src/derived/shapes/index.js';
+import { shapesLocals } from '../../../_shared/shapes.mjs';
 import {
   composedRepositoryOwners,
   constructorParts,
@@ -2490,6 +2492,21 @@ export function buildBackendLocals(definition, baseLocals) {
     entityLookup: (name) => (entityLookup ? entityLookup(name) : null),
   };
   const apiSurface = deriveEntityApiSurface(apiInput);
+  // SHAPES-1 (ADR-048 §3) — the entity's shapes, derived once (`src/derived/shapes/`), printed by `reference.ejs.t`
+  // and `shapes.ejs.t`; the find-by-id and list use cases default to `detailed` / `summary`.
+  const shapes = shapesLocals({
+    facts: deriveEntityShapes({
+      definition,
+      parts: apiInput.parts,
+      lookup: (name) => (entityLookup?.definition ? entityLookup.definition(name) : null),
+    }),
+    entityName,
+    entityBlock: entity,
+    modulesDir,
+    entityLookup: (name) => (entityLookup ? entityLookup(name) : null),
+    hasTimestamps,
+    outputSchema: dtoSchemaNames(entityName).outputSchema,
+  });
   // PW-3 — `target.wiring: pattern-stack`: no decorators, no Nest module (TARGET_APPS, src/targets/apps.ts).
   const patternStackWiring = isPatternStackWiring(baseLocals.target);
   // PW-1 — the classes this entity emits and what each one's constructor takes (`src/derived/wiring/`). The module
@@ -2558,6 +2575,9 @@ export function buildBackendLocals(definition, baseLocals) {
     index: `${moduleDir}/index.ts`,
     // The `pgEnum` declarations — a leaf module with no entity imports; null when the entity declares none.
     enums: enumFields.length > 0 ? `${ownNaming.enumsFile}.ts` : null,
+    // SHAPES-1: the reference leaf and the shapes (every entity has both).
+    reference: `${ownNaming.referenceFile}.ts`,
+    shapes: `${ownNaming.shapesFile}.ts`,
     findByIdUseCase: `${useCasesDir}/${emittedStem('find', entityName, 'by-id')}.use-case.ts`,
     listUseCase: `${useCasesDir}/${emittedStem('list', entityNamePlural)}.use-case.ts`,
     findByIdWithFieldsUseCase: eavEnabled
@@ -2825,6 +2845,13 @@ export function buildBackendLocals(definition, baseLocals) {
       : [{ kind: 'create', dtoName: classNames.createDto, schemaName: classNames.createSchema, importFile: `./dto/${dtoFileStem(entityName, 'create')}.dto` }]),
     { kind: 'update', dtoName: classNames.updateDto, schemaName: classNames.updateSchema, importFile: `./dto/${dtoFileStem(entityName, 'update')}.dto` },
     { kind: 'output', dtoName: classNames.outputDto, schemaName: classNames.outputSchema, importFile: `./dto/${dtoFileStem(entityName, 'output')}.dto` },
+    // SHAPES-1: the read routes' bodies. A family child reads flat through its output (S6).
+    ...(isChild
+      ? []
+      : [
+          { kind: 'summary', dtoName: shapes.summaryDto, schemaName: shapes.summarySchema, importFile: `./${emittedStem(entityName)}.shapes` },
+          { kind: 'detailed', dtoName: shapes.detailedDto, schemaName: shapes.detailedSchema, importFile: `./${emittedStem(entityName)}.shapes` },
+        ]),
   ];
   // The module imports each provider and controller by its `classNames` / `searchQuery` name and registers it by the
   // graph's id: one set of names, or the module fails to compile. Held here until #894 moves the class names.
@@ -3243,6 +3270,9 @@ export function buildBackendLocals(definition, baseLocals) {
       outputDto: classNames.outputDto,
       createDto: classNames.createDto,
       updateDto: classNames.updateDto,
+      // SHAPES-1: a family child reads flat through its own output (S6); every other entity through its shapes.
+      summaryDto: isChild ? classNames.outputDto : shapes.summaryDto,
+      detailedDto: isChild ? classNames.outputDto : shapes.detailedDto,
     }),
     openApiDocs: { nestDecorators, openApiPathSpec, openApiPath },
     // ZOD-1a: the create fields whose chain applies a default; the update DTO restates them without it.
@@ -3302,6 +3332,7 @@ export function buildBackendLocals(definition, baseLocals) {
 
     // ADR-046: the derived API surface, and the finder type text keyed by it
     apiSurface,
+    shapes,
     queryTypes,
     relationTypes,
 

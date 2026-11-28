@@ -22,8 +22,11 @@ import type { Tenant } from './tenant.entity';
 import {
   IncludeNotAllowedError,
   resolveAllowedInclude,
+  withInclude,
 } from '@shared/http/includes';
-import type { TenantApiResult } from './tenant.repository';
+// SHAPES-1: each read route's default is a shape (`TenantShapes.http`), widened by an allowlisted `?include=`.
+import { TenantShapes } from './tenant.shapes';
+import type { TenantApiResult, TenantApiSummary } from './tenant.repository';
 
 // OPENAPI-3: decorators reference registered schemas by `$ref` because
 // the DTOs are Zod-derived types (OPENAPI-2 registers them by name at
@@ -81,7 +84,7 @@ export class TenantController {
     schema: {
       type: 'object',
       properties: {
-        items: { type: 'array', items: { $ref: '#/components/schemas/TenantOutputDto' } },
+        items: { type: 'array', items: { $ref: '#/components/schemas/TenantSummaryDto' } },
         page: { type: 'integer' },
         pageCount: { type: 'integer' },
         total: { type: 'integer' },
@@ -96,16 +99,16 @@ export class TenantController {
   async getAll(
     @Query(new ZodValidationPipe(ListTenantsQuerySchema)) query: ListTenantsQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<TenantApiResult>> {
+  ): Promise<Page<TenantApiSummary>> {
     // tenant has no relations in the generated graph, so there is no
     // include to expose — but the parameter is still VALIDATED, so `?include=`
     // is a 400 here exactly as it is on an un-allowlisted route (charter I6).
     this.resolveInclude(include, undefined);
-    return this.listUseCase.execute(query);
+    return this.listUseCase.execute(query, { read: TenantShapes.http.summary });
   }
 
   @ApiOperation({ summary: 'Find tenant by id', operationId: 'findTenantById' })
-  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/TenantOutputDto' } })
+  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/TenantDetailedDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 404, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid', example: '00000000-0000-4000-8000-000000000001', description: 'The tenant\'s id (from a create or GET /tenants response). The example is a placeholder: replace it with a real id before sending.' })
@@ -123,7 +126,7 @@ export class TenantController {
   ): Promise<TenantApiResult> {
     // Use case throws NotFoundException on null/undefined (D2)
     this.resolveInclude(include, undefined);
-    return this.findByIdUseCase.execute(id);
+    return this.findByIdUseCase.execute(id, TenantShapes.http.detailed);
   }
 
 

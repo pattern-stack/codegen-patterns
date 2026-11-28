@@ -14,6 +14,8 @@ import type { IntegrationUpsertConfig } from '@shared/base-classes/integration-u
 import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
 import { FieldValueService } from '../field-values/field-value.service';
 import { leads, type Lead } from './lead.entity';
+// SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
+import type { LeadShapes, LeadResultOfRead } from './lead.shapes';
 
 /**
  * Canonical fields a integrated lead write carries (#374). Copy-through
@@ -87,8 +89,20 @@ export type LeadResult<
  * Internal callers keep the exact inferred type, because `TWith` is inferred at
  * the call site (REL-2 §2.3/§5.2).
  */
-export type LeadApiResult = Lead &
-  globalThis.Partial<LeadResult<LeadInclude>>;
+/*
+ * SHAPES-1: the body is the route's default shape (`LeadShapes.http.detailed` / `.http.summary`), exact, plus
+ * any relation an allowlisted `?include=` adds, optional. A relation the shape already reads keeps the shape's type
+ * (an include that widens a reference to the full row returns more than it types, never less).
+ */
+type LeadWithOptionalIncludes<TShape> = TShape &
+  globalThis.Partial<globalThis.Omit<LeadResult<LeadInclude>, keyof TShape>>;
+export type LeadApiResult = LeadWithOptionalIncludes<
+  LeadResultOfRead<typeof LeadShapes.http.detailed>
+>;
+/** A row of the list route's page: the HTTP summary, plus any allowlisted relation. */
+export type LeadApiSummary = LeadWithOptionalIncludes<
+  LeadResultOfRead<typeof LeadShapes.http.summary>
+>;
 
 @Injectable()
 export class LeadRepository extends IntegratedEntityRepository<

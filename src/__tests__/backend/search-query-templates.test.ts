@@ -142,7 +142,8 @@ describe('backend search templates — use-case rendering', () => {
 
     expect(output).toContain('export class SearchOpportunitiesUseCase');
     expect(output).toContain('export interface SearchOpportunitiesInput extends ListQuery {');
-    expect(output).toContain('Promise<Page<Opportunity>>');
+    // SHAPES-1: the search pages through the list use case, whose default rows are the summary.
+    expect(output).toContain('Promise<Page<OpportunitySummary>>');
     // The list endpoint's envelope, from the list's own specifier — never a
     // consumer-owned module (#744).
     expect(output).toContain(`import type { ListQuery, Page } from '${locals.paginationImport}';`);
@@ -193,7 +194,7 @@ describe('backend search templates — controller rendering', () => {
     );
     expect(output).not.toContain('@shared/http/pagination');
     expect(output).toContain('@Query(new ZodValidationPipe(OpportunityFiltersSchema))');
-    expect(output).toContain('): Promise<Page<Opportunity>> {');
+    expect(output).toContain('): Promise<Page<OpportunitySummary>> {');
   });
 
   it('emits correct zod types per filter kind', () => {

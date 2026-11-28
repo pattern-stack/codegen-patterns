@@ -13,6 +13,8 @@ import { IntegratedEntityRepository } from '@shared/base-classes/integrated-enti
 import type { IntegrationUpsertConfig } from '@shared/base-classes/integration-upsert-config';
 import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
 import { contacts, type Contact } from './contact.entity';
+// SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
+import type { ContactShapes, ContactResultOfRead } from './contact.shapes';
 import { accounts } from '../accounts/account.entity';
 import { users } from '../users/user.entity';
 
@@ -100,8 +102,20 @@ export type ContactResult<
  * Internal callers keep the exact inferred type, because `TWith` is inferred at
  * the call site (REL-2 §2.3/§5.2).
  */
-export type ContactApiResult = Contact &
-  globalThis.Partial<ContactResult<ContactInclude>>;
+/*
+ * SHAPES-1: the body is the route's default shape (`ContactShapes.http.detailed` / `.http.summary`), exact, plus
+ * any relation an allowlisted `?include=` adds, optional. A relation the shape already reads keeps the shape's type
+ * (an include that widens a reference to the full row returns more than it types, never less).
+ */
+type ContactWithOptionalIncludes<TShape> = TShape &
+  globalThis.Partial<globalThis.Omit<ContactResult<ContactInclude>, keyof TShape>>;
+export type ContactApiResult = ContactWithOptionalIncludes<
+  ContactResultOfRead<typeof ContactShapes.http.detailed>
+>;
+/** A row of the list route's page: the HTTP summary, plus any allowlisted relation. */
+export type ContactApiSummary = ContactWithOptionalIncludes<
+  ContactResultOfRead<typeof ContactShapes.http.summary>
+>;
 
 @Injectable()
 export class ContactRepository extends IntegratedEntityRepository<

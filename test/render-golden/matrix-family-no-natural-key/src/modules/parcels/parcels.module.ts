@@ -10,6 +10,8 @@ import { ParcelController } from './parcel.controller';
 import { CreateParcelSchema } from './dto/create-parcel.dto';
 import { UpdateParcelSchema } from './dto/update-parcel.dto';
 import { ParcelOutputSchema } from './dto/parcel-output.dto';
+import { ParcelSummarySchema } from './parcel.shapes';
+import { ParcelDetailedSchema } from './parcel.shapes';
 import { FindParcelByIdUseCase } from './use-cases/find-parcel-by-id.use-case';
 import { ListParcelsUseCase } from './use-cases/list-parcels.use-case';
 import { CreateParcelUseCase } from './use-cases/create-parcel.use-case';
@@ -51,5 +53,7 @@ export class ParcelsModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('ParcelOutputDto', ParcelOutputSchema);
+    openApi.registerSchema('ParcelSummaryDto', ParcelSummarySchema);
+    openApi.registerSchema('ParcelDetailedDto', ParcelDetailedSchema);
   }
 }

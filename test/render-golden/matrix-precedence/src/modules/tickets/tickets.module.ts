@@ -12,6 +12,8 @@ import { TicketController } from './ticket.controller';
 import { CreateTicketSchema } from './dto/create-ticket.dto';
 import { UpdateTicketSchema } from './dto/update-ticket.dto';
 import { TicketOutputSchema } from './dto/ticket-output.dto';
+import { TicketSummarySchema } from './ticket.shapes';
+import { TicketDetailedSchema } from './ticket.shapes';
 import { FindTicketByIdUseCase } from './use-cases/find-ticket-by-id.use-case';
 import { ListTicketsUseCase } from './use-cases/list-tickets.use-case';
 import { CreateTicketUseCase } from './use-cases/create-ticket.use-case';
@@ -57,5 +59,7 @@ export class TicketsModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('TicketOutputDto', TicketOutputSchema);
+    openApi.registerSchema('TicketSummaryDto', TicketSummarySchema);
+    openApi.registerSchema('TicketDetailedDto', TicketDetailedSchema);
   }
 }

@@ -13,6 +13,8 @@ import { OpportunityController } from './opportunity.controller';
 import { CreateOpportunitySchema } from './dto/create-opportunity.dto';
 import { UpdateOpportunitySchema } from './dto/update-opportunity.dto';
 import { OpportunityOutputSchema } from './dto/opportunity-output.dto';
+import { OpportunitySummarySchema } from './opportunity.shapes';
+import { OpportunityDetailedSchema } from './opportunity.shapes';
 import { FindOpportunityByIdUseCase } from './use-cases/find-opportunity-by-id.use-case';
 import { ListOpportunitiesUseCase } from './use-cases/list-opportunities.use-case';
 import { CreateOpportunityUseCase } from './use-cases/create-opportunity.use-case';
@@ -57,5 +59,7 @@ export class OpportunitiesModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('OpportunityOutputDto', OpportunityOutputSchema);
+    openApi.registerSchema('OpportunitySummaryDto', OpportunitySummarySchema);
+    openApi.registerSchema('OpportunityDetailedDto', OpportunityDetailedSchema);
   }
 }

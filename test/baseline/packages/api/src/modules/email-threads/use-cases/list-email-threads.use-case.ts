@@ -3,7 +3,8 @@ import { Injectable } from '@nestjs/common';
 import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
 import { hasColumn, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
 import { EmailThreadService } from '../email-thread.service';
-import { email_threads, type EmailThread } from '../email-thread.entity';
+import { email_threads } from '../email-thread.entity';
+import { EmailThreadShapes, type EmailThreadReadOptions, type EmailThreadResultOfRead } from '../email-thread.shapes';
 
 /**
  * Paginated list use-case for email_threads (pagination-by-default).
@@ -30,11 +31,17 @@ import { email_threads, type EmailThread } from '../email-thread.entity';
 export class ListEmailThreadsUseCase {
   constructor(private readonly service: EmailThreadService) {}
 
-  async execute(
+  /**
+   * SHAPES-1 (ADR-048 §3): with no `read`, each row is the `summary` — every column, with each entity it refers to as its reference. A caller passing its own read
+   * options (the controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets
+   * exactly those. Every hop is scoped by the relations manifest, so pagination composes with a nested read without
+   * widening what the reader can see.
+   */
+  async execute<R extends EmailThreadReadOptions = typeof EmailThreadShapes.summary>(
     listQuery?: ListQuery,
-    listOptions: { where?: RowFilter<typeof email_threads> } = {},
-  ): Promise<Page<EmailThread>> {
-    const { where: whereClause } = listOptions;
+    listOptions: { read?: R; where?: RowFilter<typeof email_threads> } = {},
+  ): Promise<Page<EmailThreadResultOfRead<R>>> {
+    const { read: readShape = EmailThreadShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
     // Default sort: `id desc`. This entity has no `timestamps` behavior, so
@@ -73,12 +80,14 @@ export class ListEmailThreadsUseCase {
     // is nothing to seek from. Offset paging is the whole story until the YAML
     // adds the `timestamps` behavior.
     const [pageRows, rowTotal] = await Promise.all([
+      // As in find-by-id: the rows are typed by the read options that produced them.
       this.service.list({
         where: whereClause,
         limit: resolvedQuery.pageSize,
         offset: resolvedQuery.offset,
         sort: sortTerms,
-      }),
+        ...readShape,
+      } as never) as unknown as Promise<Array<EmailThreadResultOfRead<R>>>,
       this.service.count(whereClause),
     ]);
 

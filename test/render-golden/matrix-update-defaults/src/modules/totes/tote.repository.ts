@@ -13,6 +13,8 @@ import { BaseRepository } from '@shared/base-classes/base-repository';
 import type { ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
 import { asKind, assertBaseOnlyKind, flattenBase, KindImmutableError, type Flattened, type PairWrite } from '@shared/base-classes/inheritance';
 import { totes, type Tote } from './tote.entity';
+// SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
+import type { ToteShapes, ToteResultOfRead } from './tote.shapes';
 import { bins, type Bin } from '../bins/bin.entity';
 
 /**
@@ -59,8 +61,20 @@ export type ToteResult<
  * Internal callers keep the exact inferred type, because `TWith` is inferred at
  * the call site (REL-2 §2.3/§5.2).
  */
-export type ToteApiResult = Tote &
-  globalThis.Partial<ToteResult<ToteInclude>>;
+/*
+ * SHAPES-1: the body is the route's default shape (`ToteShapes.http.detailed` / `.http.summary`), exact, plus
+ * any relation an allowlisted `?include=` adds, optional. A relation the shape already reads keeps the shape's type
+ * (an include that widens a reference to the full row returns more than it types, never less).
+ */
+type ToteWithOptionalIncludes<TShape> = TShape &
+  globalThis.Partial<globalThis.Omit<ToteResult<ToteInclude>, keyof TShape>>;
+export type ToteApiResult = ToteWithOptionalIncludes<
+  ToteResultOfRead<typeof ToteShapes.http.detailed>
+>;
+/** A row of the list route's page: the HTTP summary, plus any allowlisted relation. */
+export type ToteApiSummary = ToteWithOptionalIncludes<
+  ToteResultOfRead<typeof ToteShapes.http.summary>
+>;
 
 /** The kinds of a tote: the discriminator's choices. */
 export type ToteKind = Tote['kind'];

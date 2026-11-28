@@ -4,11 +4,7 @@ import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/
 import { hasColumn, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
 import { CommunicationService } from '../communication.service';
 import { communications } from '../communication.entity';
-import type {
-  CommunicationInclude,
-  CommunicationNoInclude,
-  CommunicationResult,
-} from '../communication.repository';
+import { CommunicationShapes, type CommunicationReadOptions, type CommunicationResultOfRead } from '../communication.shapes';
 
 /**
  * Paginated list use-case for communications (pagination-by-default).
@@ -35,16 +31,16 @@ export class ListCommunicationsUseCase {
   constructor(private readonly service: CommunicationService) {}
 
   /**
-   * `include` is a typed include tree the controller already resolved against the
-   * route's allowlist (REL-2 §5); an internal caller passes one directly. Every
-   * hop of it is scoped by the relations manifest, so pagination composes with a
-   * nested read without widening what the reader can see.
+   * SHAPES-1 (ADR-048 §3): with no `read`, each row is the `summary` — every column, with each entity it refers to as its reference. A caller passing its own read
+   * options (the controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets
+   * exactly those. Every hop is scoped by the relations manifest, so pagination composes with a nested read without
+   * widening what the reader can see.
    */
-  async execute<TWith extends CommunicationInclude = CommunicationNoInclude>(
+  async execute<R extends CommunicationReadOptions = typeof CommunicationShapes.summary>(
     listQuery?: ListQuery,
-    listOptions: { include?: TWith; where?: RowFilter<typeof communications> } = {},
-  ): Promise<Page<CommunicationResult<TWith>>> {
-    const { include: includeTree, where: whereClause } = listOptions;
+    listOptions: { read?: R; where?: RowFilter<typeof communications> } = {},
+  ): Promise<Page<CommunicationResultOfRead<R>>> {
+    const { read: readShape = CommunicationShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
     // Default sort: `created_at desc, id desc` (id is the stable keyset
@@ -83,13 +79,14 @@ export class ListCommunicationsUseCase {
     // `WHERE (created_at, id) < (cursorCreatedAt, cursorId)` LIMIT pageSize,
     // dropping the offset. The envelope + nextCursor below are unchanged.
     const [pageRows, rowTotal] = await Promise.all([
-      this.service.list<TWith>({
+      // As in find-by-id: the rows are typed by the read options that produced them.
+      this.service.list({
         where: whereClause,
         limit: resolvedQuery.pageSize,
         offset: resolvedQuery.offset,
         sort: sortTerms,
-        ...(includeTree === undefined ? {} : { with: includeTree }),
-      }),
+        ...readShape,
+      } as never) as unknown as Promise<Array<CommunicationResultOfRead<R>>>,
       this.service.count(whereClause),
     ]);
 

@@ -22,8 +22,11 @@ import type { CatalogEntry } from './catalog-entry.entity';
 import {
   IncludeNotAllowedError,
   resolveAllowedInclude,
+  withInclude,
 } from '@shared/http/includes';
-import type { CatalogEntryApiResult } from './catalog-entry.repository';
+// SHAPES-1: each read route's default is a shape (`CatalogEntryShapes.http`), widened by an allowlisted `?include=`.
+import { CatalogEntryShapes } from './catalog-entry.shapes';
+import type { CatalogEntryApiResult, CatalogEntryApiSummary } from './catalog-entry.repository';
 
 // OPENAPI-3: decorators reference registered schemas by `$ref` because
 // the DTOs are Zod-derived types (OPENAPI-2 registers them by name at
@@ -81,7 +84,7 @@ export class CatalogEntryController {
     schema: {
       type: 'object',
       properties: {
-        items: { type: 'array', items: { $ref: '#/components/schemas/CatalogEntryOutputDto' } },
+        items: { type: 'array', items: { $ref: '#/components/schemas/CatalogEntrySummaryDto' } },
         page: { type: 'integer' },
         pageCount: { type: 'integer' },
         total: { type: 'integer' },
@@ -96,16 +99,16 @@ export class CatalogEntryController {
   async getAll(
     @Query(new ZodValidationPipe(ListCatalogEntriesQuerySchema)) query: ListCatalogEntriesQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<CatalogEntryApiResult>> {
+  ): Promise<Page<CatalogEntryApiSummary>> {
     // catalog_entry has no relations in the generated graph, so there is no
     // include to expose — but the parameter is still VALIDATED, so `?include=`
     // is a 400 here exactly as it is on an un-allowlisted route (charter I6).
     this.resolveInclude(include, undefined);
-    return this.listUseCase.execute(query);
+    return this.listUseCase.execute(query, { read: CatalogEntryShapes.http.summary });
   }
 
   @ApiOperation({ summary: 'Find catalog_entry by id', operationId: 'findCatalogEntryById' })
-  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/CatalogEntryOutputDto' } })
+  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/CatalogEntryDetailedDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 404, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid', example: '00000000-0000-4000-8000-000000000001', description: 'The catalog_entry\'s id (from a create or GET /catalog_entries response). The example is a placeholder: replace it with a real id before sending.' })
@@ -123,7 +126,7 @@ export class CatalogEntryController {
   ): Promise<CatalogEntryApiResult> {
     // Use case throws NotFoundException on null/undefined (D2)
     this.resolveInclude(include, undefined);
-    return this.findByIdUseCase.execute(id);
+    return this.findByIdUseCase.execute(id, CatalogEntryShapes.http.detailed);
   }
 
 

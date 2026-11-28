@@ -48,3 +48,7 @@ relationships:
     type: has_many
     target: opportunity
     foreign_key: organization_id
+
+# SHAPES-1: how an organization looks when something refers to it (an opportunity reads it so).
+shapes:
+  reference: [name, domain]

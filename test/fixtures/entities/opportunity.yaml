@@ -131,3 +131,7 @@ detection:
       - field: StageName
         op: neq
         value: "Closed Lost"
+
+# SHAPES-1: a list row. Its organization, owner and state come back as their references by rule.
+shapes:
+  summary: [name, amount, currency, organization_id, owner_id, state_id]

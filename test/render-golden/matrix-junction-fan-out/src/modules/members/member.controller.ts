@@ -22,8 +22,11 @@ import type { Member } from './member.entity';
 import {
   IncludeNotAllowedError,
   resolveAllowedInclude,
+  withInclude,
 } from '@shared/http/includes';
-import type { MemberApiResult } from './member.repository';
+// SHAPES-1: each read route's default is a shape (`MemberShapes.http`), widened by an allowlisted `?include=`.
+import { MemberShapes } from './member.shapes';
+import type { MemberApiResult, MemberApiSummary } from './member.repository';
 
 // OPENAPI-3: decorators reference registered schemas by `$ref` because
 // the DTOs are Zod-derived types (OPENAPI-2 registers them by name at
@@ -81,7 +84,7 @@ export class MemberController {
     schema: {
       type: 'object',
       properties: {
-        items: { type: 'array', items: { $ref: '#/components/schemas/MemberOutputDto' } },
+        items: { type: 'array', items: { $ref: '#/components/schemas/MemberSummaryDto' } },
         page: { type: 'integer' },
         pageCount: { type: 'integer' },
         total: { type: 'integer' },
@@ -96,16 +99,16 @@ export class MemberController {
   async getAll(
     @Query(new ZodValidationPipe(ListMembersQuerySchema)) query: ListMembersQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<MemberApiResult>> {
+  ): Promise<Page<MemberApiSummary>> {
     // member has no relations in the generated graph, so there is no
     // include to expose — but the parameter is still VALIDATED, so `?include=`
     // is a 400 here exactly as it is on an un-allowlisted route (charter I6).
     this.resolveInclude(include, undefined);
-    return this.listUseCase.execute(query);
+    return this.listUseCase.execute(query, { read: MemberShapes.http.summary });
   }
 
   @ApiOperation({ summary: 'Find member by id', operationId: 'findMemberById' })
-  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/MemberOutputDto' } })
+  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/MemberDetailedDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 404, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid', example: '00000000-0000-4000-8000-000000000001', description: 'The member\'s id (from a create or GET /members response). The example is a placeholder: replace it with a real id before sending.' })
@@ -123,7 +126,7 @@ export class MemberController {
   ): Promise<MemberApiResult> {
     // Use case throws NotFoundException on null/undefined (D2)
     this.resolveInclude(include, undefined);
-    return this.findByIdUseCase.execute(id);
+    return this.findByIdUseCase.execute(id, MemberShapes.http.detailed);
   }
 
 
