@@ -7,7 +7,8 @@ entity:
 
 tenant_scoped: true
 # SHAPES-1: with timestamps, the declared summary also carries created_at (the list's paging key).
-behaviors: [timestamps]
+# PART-2: soft_delete, so a soft-deleted work order hides its lines (and their notes) on every read.
+behaviors: [timestamps, soft_delete]
 
 fields:
   tenant_id:

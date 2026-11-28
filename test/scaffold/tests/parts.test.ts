@@ -10,6 +10,15 @@
  *   P-4  the database refuses a part with no owner (the key is NOT NULL)
  *   P-5  a hard delete of the owner deletes its parts (ON DELETE CASCADE, implied, never written)
  *
+ * PART-2 — a part is in scope exactly when its owner is (`ownerScope`). `work_order` has `soft_delete`, and
+ * `work_order_line_note` is a part of the line (a chain):
+ *
+ *   P-6  a soft-deleted owner hides its parts from the part's own generated reads (findById, list, count), and its
+ *        parts' parts too; a restore brings them all back
+ *   P-7  a hop INTO a part drops it while its owner is soft-deleted (the manifest's hop scope, on a hand-written
+ *        `db.query.*` whose root is not scoped)
+ *   P-8  a by-id write of such a part still matches it (the lifecycle guards are a read's, as for a family child)
+ *
  * Inserts go through raw Drizzle where the point is what the DATABASE refuses, not what a write path refuses.
  *
  * Gated behind SCAFFOLD_INTEGRATION=1 — see ./_skip-guard.ts.
@@ -19,16 +28,23 @@ import { eq } from 'drizzle-orm';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
 
 import type { getTestDb as GetTestDb, truncateAll as TruncateAll, closeDb as CloseDb } from './setup';
-import type { work_orders as WorkOrders, work_order_lines as WorkOrderLines } from '../schema';
+import type {
+	work_orders as WorkOrders,
+	work_order_lines as WorkOrderLines,
+	work_order_line_notes as WorkOrderLineNotes,
+} from '../schema';
 
 let getTestDb: typeof GetTestDb;
 let truncateAll: typeof TruncateAll;
 let closeDb: typeof CloseDb;
 let workOrders: typeof WorkOrders;
 let workOrderLines: typeof WorkOrderLines;
+let workOrderLineNotes: typeof WorkOrderLineNotes;
 let withRequester: typeof import('@shared/base-classes/tenant-context').withRequester;
 // Codegen OUTPUT, imported once the CLI has run, so there is no type to name here (as in relation-scope.test.ts).
 let WorkOrderRepository: any;
+let WorkOrderLineRepository: any;
+let WorkOrderLineNoteRepository: any;
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111';
 const TENANT_B = '22222222-2222-4222-8222-222222222222';
@@ -36,9 +52,15 @@ const TENANT_B = '22222222-2222-4222-8222-222222222222';
 beforeAll(async () => {
 	if (!SHOULD_RUN_SCAFFOLD) return;
 	({ getTestDb, truncateAll, closeDb } = await import('./setup'));
-	({ work_orders: workOrders, work_order_lines: workOrderLines } = await import('../schema'));
+	({
+		work_orders: workOrders,
+		work_order_lines: workOrderLines,
+		work_order_line_notes: workOrderLineNotes,
+	} = await import('../schema'));
 	({ withRequester } = await import('@shared/base-classes/tenant-context'));
 	({ WorkOrderRepository } = await import('@gen/modules/work-orders/work-order.repository'));
+	({ WorkOrderLineRepository } = await import('@gen/modules/work-order-lines/work-order-line.repository'));
+	({ WorkOrderLineNoteRepository } = await import('@gen/modules/work-order-line-notes/work-order-line-note.repository'));
 });
 
 beforeEach(async () => {
@@ -128,5 +150,87 @@ d('PART-1 — a part is stored as its own rows, read with its owner, pinned to i
 
 		const left = await db.select().from(workOrderLines).where(eq(workOrderLines.workOrderId, order!.id));
 		expect(left).toEqual([]);
+	});
+});
+
+d("PART-2 — a part is in scope exactly when its owner is", () => {
+	/** A work order with one line and one note on it, all tenant A. */
+	async function seed() {
+		const db = getTestDb();
+		const [order] = await db.insert(workOrders).values({ title: 'Refit', tenantId: TENANT_A }).returning();
+		const [line] = await db
+			.insert(workOrderLines)
+			.values({ description: 'Paint', workOrderId: order!.id, tenantId: TENANT_A })
+			.returning();
+		const [note] = await db
+			.insert(workOrderLineNotes)
+			.values({ body: 'Two coats', workOrderLineId: line!.id, tenantId: TENANT_A })
+			.returning();
+		return { order: order!, line: line!, note: note! };
+	}
+
+	test("P-6 — a soft-deleted owner hides its parts, and its parts' parts, from every read; a restore brings them back", async () => {
+		const db = getTestDb();
+		const { order, line, note } = await seed();
+		const lines = new WorkOrderLineRepository(db);
+		const notes = new WorkOrderLineNoteRepository(db);
+		const seen = () =>
+			asA(async () => ({
+				line: await lines.findById(line.id),
+				lineList: await lines.list(),
+				lineCount: await lines.count(),
+				note: await notes.findById(note.id),
+				noteCount: await notes.count(),
+			}));
+
+		const before = await seen();
+		expect(before.line?.id).toBe(line.id);
+		expect(before.note?.id).toBe(note.id);
+		expect(before.lineCount).toBe(1);
+		expect(before.noteCount).toBe(1);
+
+		// The owner's soft delete, through its generated repository: an UPDATE, so no cascade fires.
+		await asA(() => new WorkOrderRepository(db).delete(order.id));
+		const [stored] = await db.select().from(workOrderLines).where(eq(workOrderLines.id, line.id));
+		expect(stored?.id).toBe(line.id);
+
+		const hidden = await seen();
+		expect(hidden.line).toBeNull();
+		expect(hidden.lineList).toHaveLength(0);
+		expect(hidden.lineCount).toBe(0);
+		// Two levels down: the note's line is live, its work order is not.
+		expect(hidden.note).toBeNull();
+		expect(hidden.noteCount).toBe(0);
+
+		await db.update(workOrders).set({ deletedAt: null }).where(eq(workOrders.id, order.id));
+		const restored = await seen();
+		expect(restored.line?.id).toBe(line.id);
+		expect(restored.note?.id).toBe(note.id);
+		expect(restored.lineCount).toBe(1);
+		expect(restored.noteCount).toBe(1);
+	});
+
+	test('P-7 — a hop into a part drops it while its owner is soft-deleted', async () => {
+		const db = getTestDb();
+		const { order, note } = await seed();
+		// The root is a hand-written read with no root scope, so only the HOP's scope (the manifest's) can drop the line.
+		const read = () =>
+			asA(() => db.query.work_order_line_notes.findFirst({ where: { id: note.id }, with: { workOrderLine: true } }));
+
+		expect((await read())?.workOrderLine?.id).toBeDefined();
+		await db.update(workOrders).set({ deletedAt: new Date() }).where(eq(workOrders.id, order.id));
+		const after = await read();
+		expect(after?.id).toBe(note.id);
+		// Typed never-null (a part read through its repository always has its owner); this root skipped that scope.
+		expect((after as { workOrderLine: unknown } | undefined)?.workOrderLine).toBeNull();
+	});
+
+	test('P-8 — a by-id write of a part of a soft-deleted owner still matches it', async () => {
+		const db = getTestDb();
+		const { order, line } = await seed();
+		await db.update(workOrders).set({ deletedAt: new Date() }).where(eq(workOrders.id, order.id));
+
+		const updated = await asA(() => new WorkOrderLineRepository(db).update(line.id, { description: 'Primer' }));
+		expect(updated?.description).toBe('Primer');
 	});
 });

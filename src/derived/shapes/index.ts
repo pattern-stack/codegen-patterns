@@ -78,10 +78,13 @@ export interface ShapesInput {
 	/**
 	 * Whether the reference over `relationship` can read back `null`: REL-1's rule, `belongsToOptional` over the two
 	 * entities' scopes (`build-graph.ts`), so a hop the manifest types optional is optional here too: a nullable key, or
-	 * a target the hop's scope can drop (soft delete, user tracking, a family base, another tenant). Required: an absent
-	 * rule would read every reference as present.
+	 * a target the hop's scope can drop (soft delete, user tracking, a family base, a part's owner, another tenant) —
+	 * never a part's edge to its owner (PART-2). Required: an absent rule would read every reference as present.
 	 */
-	readonly referenceOptional: (relationship: string, rel: { readonly foreign_key?: string; readonly nullable?: boolean | null; readonly target: string }) => boolean;
+	readonly referenceOptional: (
+		relationship: string,
+		rel: { readonly type?: string; readonly foreign_key?: string; readonly nullable?: boolean | null; readonly target: string },
+	) => boolean;
 	/**
 	 * Every column the entity's table really has (`deriveTableColumns`: declared fields, key columns, behavior and
 	 * tenant columns, a family child's copies), snake_case name and Drizzle prop. A shape may name any of them (S2), and

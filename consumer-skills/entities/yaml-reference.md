@@ -266,8 +266,11 @@ relationships:
   `match:` is allowed, as on a `belongs_to`.
 - **Its key is indexed.** Every include of the owner and every cascade looks parts up by the key, so it gets a
   single-column index unless its `fields:` entry writes `index: false`.
-- **Soft delete does not reach it.** The cascade fires on a hard delete only. A soft-deleted owner leaves its parts
-  live for now; the generator warns when the part is a soft-delete entity.
+- **It follows its owner's soft delete.** A hard delete of the owner cascades. A soft delete of the owner writes
+  nothing to the parts, but hides them on every read: the part's own reads and counts, and every include that reaches
+  it. Restoring the owner brings them back. The same goes for an owner the reader may not see (`user_tracking`), and
+  down a chain of parts. A reference from another entity to such a part can therefore read back `null`; a part's own
+  edge to its owner never does.
 - **The owner gets the edge.** `inverse: lines` gives the owner `with: { lines: true }` (and its typed include),
   though the owner's YAML never mentions the part. Do not also declare a `has_many` onto the part over the same key.
 - **The rules across files** (`entity validate`, `entity new`): one `part_of` per entity, an owner that exists and

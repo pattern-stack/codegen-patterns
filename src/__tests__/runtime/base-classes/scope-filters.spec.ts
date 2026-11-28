@@ -7,7 +7,7 @@
  * manifest, and `test/scaffold/tests/relation-scope.test.ts` pins the rows.
  */
 import { describe, expect, it } from 'bun:test';
-import { PgDialect, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { alias, PgDialect, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 import {
 	hopScope,
@@ -15,6 +15,7 @@ import {
 	scopeFilter,
 	tenantPredicateFor,
 	userScopePredicateFor,
+	withoutLifecycle,
 	type ScopeConfig,
 } from '../../../../runtime/base-classes/scope-filters';
 import {
@@ -347,5 +348,97 @@ describe('baseScope — a user_tracking base (RFC-0006 §2.3)', () => {
 		await withSuperuserScope(U1, async () => {
 			expect(scopeFilter(childRows, child('strict'), 'child_rows')).toBeUndefined();
 		});
+	});
+});
+
+// PART-2 — a part is in scope exactly when its owner is: one EXISTS on the owner row under the owner's own scope (its
+// tenant axis off: the part's tenant is pinned to the owner's by the composite key), nested for a chain.
+describe('ownerScope — a part follows its owner (PART-2)', () => {
+	const orders = pgTable('orders', {
+		id: uuid('id').primaryKey().defaultRandom(),
+		userId: uuid('user_id'),
+		deletedAt: timestamp('deleted_at'),
+	});
+	const lines = pgTable('lines', {
+		id: uuid('id').primaryKey().defaultRandom(),
+		orderId: uuid('order_id').notNull(),
+	});
+	const notes = pgTable('notes', {
+		id: uuid('id').primaryKey().defaultRandom(),
+		lineId: uuid('line_id').notNull(),
+	});
+	const orderScope = (over: Partial<ScopeConfig> = {}): ScopeConfig =>
+		({ tenantScoped: false, softDelete: true, userTracking: false, enforcement: 'lenient', ...over }) as ScopeConfig;
+	const lineScope = (owner: ScopeConfig): ScopeConfig => ({
+		tenantScoped: false,
+		softDelete: false,
+		userTracking: false,
+		enforcement: 'lenient',
+		ownerScope: { table: orders, key: 'orderId', owner },
+	});
+	const existsOnOrders = (part: string) =>
+		`exists \\(select 1 from "orders" where \\(*"orders"\\."id" = "${part}"\\."order_id"\\)* and \\(*"orders"\\."deleted_at" is null\\)*\\)`;
+
+	it("the EXISTS joins the owner's id to the part's key and carries the owner's soft delete", () => {
+		const out = render(scopeFilter(lines, lineScope(orderScope()), 'lines'));
+		expect(out.sql).toMatch(new RegExp(`^${existsOnOrders('lines')}$`));
+		expect(out.params).toEqual([]);
+	});
+
+	it('renders against an aliased root (RQBv2 aliases it), the owner by its real name', () => {
+		const d0 = alias(lines, 'd0');
+		const out = render(scopeFilter(d0, lineScope(orderScope()), 'lines'));
+		expect(out.sql).toMatch(new RegExp(`^${existsOnOrders('d0')}$`));
+	});
+
+	it("a chain nests: a note's line must be in scope, and so the line's order", () => {
+		const noteScope: ScopeConfig = {
+			tenantScoped: false,
+			softDelete: false,
+			userTracking: false,
+			enforcement: 'lenient',
+			ownerScope: { table: lines, key: 'lineId', owner: lineScope(orderScope()) },
+		};
+		const out = render(scopeFilter(notes, noteScope, 'notes'));
+		expect(out.sql).toMatch(
+			new RegExp(
+				`^exists \\(select 1 from "lines" where \\(*"lines"\\."id" = "notes"\\."line_id"\\)* and \\(*${existsOnOrders('lines')}\\)*\\)$`,
+			),
+		);
+	});
+
+	it("the owner's user axis rides inside the EXISTS, on the owner table", async () => {
+		const U1 = '11111111-1111-4111-8111-111111111111';
+		let out!: ReturnType<typeof render>;
+		await withRequester({ userId: U1, organizationId: null }, async () => {
+			out = render(scopeFilter(lines, lineScope(orderScope({ softDelete: false, userTracking: true, enforcement: 'strict' })), 'lines'));
+		});
+		expect(out.sql).toMatch(/^exists \(select 1 from "orders" where \(*"orders"\."id" = "lines"\."order_id"\)* and \(*"orders"\."user_id" = \$1\)*\)$/);
+		expect(out.params).toEqual([U1]);
+	});
+
+	it("an owner whose guards resolve to nothing adds no EXISTS (lenient, no ambient user)", () => {
+		const out = scopeFilter(lines, lineScope(orderScope({ softDelete: false, userTracking: true })), 'lines');
+		expect(out).toBeUndefined();
+	});
+
+	it('withoutLifecycle (a by-id write) drops the soft delete at every level and keeps the user axis', async () => {
+		const chain: ScopeConfig = {
+			tenantScoped: false,
+			softDelete: true,
+			userTracking: false,
+			enforcement: 'lenient',
+			ownerScope: { table: lines, key: 'lineId', owner: lineScope(orderScope({ userTracking: true, enforcement: 'strict' })) },
+		};
+		const off = withoutLifecycle(chain);
+		expect(off.softDelete).toBe(false);
+		expect(off.ownerScope?.owner.ownerScope?.owner.softDelete).toBe(false);
+		expect(off.ownerScope?.owner.ownerScope?.owner.userTracking).toBe(true);
+		// Only soft delete in the chain: nothing left to apply.
+		expect(scopeFilter(notes, withoutLifecycle({ ...chain, ownerScope: { table: lines, key: 'lineId', owner: lineScope(orderScope()) } }), 'notes')).toBeUndefined();
+	});
+
+	it('a part with an owner scope is not unscoped', () => {
+		expect(isUnscoped(lineScope(orderScope()))).toBe(false);
 	});
 });

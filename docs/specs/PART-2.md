@@ -1,6 +1,6 @@
 # PART-2 — parts follow their owner's lifecycle on every read
 
-**Status:** spec, not built. **Follows:** PART-1 (`docs/specs/PART-1.md`, its follow-up "Parts follow a soft-deleted
+**Status:** built (as below; "as built" notes mark where the build changed the spec). **Follows:** PART-1 (`docs/specs/PART-1.md`, its follow-up "Parts follow a soft-deleted
 owner"). **ADR:** ADR-048 §2 (an owned part); revises ADR-021 §2 for parts only.
 
 ## The problem
@@ -76,61 +76,62 @@ ownerScope?: {
   (`scopeConfigFor`). With no guards, the owner's `softDelete` (and the soft delete at every level below it) is off and
   its user axis stays on. So an `update` or `delete` of a part whose owner is soft-deleted still matches the part, as
   it does for a family child whose base is soft-deleted.
-- **One derivation, printed twice.** `entityScope` / `scopeOfEntity` derive `ownerScope` from the part's `part_of`.
-  The manifest (`emit-manifest.ts`) and the repository's `behaviors` (`repository.ejs.t`, through `entity-locals.js`)
-  both print that one value. Neither re-reads the YAML. The owner's table is imported where the repository already
-  imports a family child's base table.
+- **One derivation, printed once.** `scopeOfEntity` (`src/emitters/relations/scope.ts`) derives `ownerScope` from the
+  part's `part_of`, walking the owner chain. The manifest prints it inside the part's `<TABLE>_SCOPE` constant. *As
+  built:* the repository does not print a second copy. Its `behaviors` read `ownerScope: <TABLE>_SCOPE.ownerScope` from
+  the manifest, which it already imports for its types. That saves importing every table up the chain, and there is
+  nothing to hold equal. `entity-locals.js` gives the template `ownerScopeConst` (the constant's name, or `null`).
+  `scopeConstName` moved into `scope.ts` so the hygen side can name the constant.
 
 ## What else follows
 
 | What | Today | After |
 |---|---|---|
-| A part's edge to its owner (`line.workOrder`) | optional when the owner can be soft-deleted (`hopCanDropTarget`) | **never null**: a part that was read has an owner that is read too. This is the exception the family child's edge to its base already makes (`build-graph.ts`, RFC-0006 §3.1). The `owns` column of `RELATIONSHIP_KINDS` carries it, read through `ownsTarget` in `belongsToOptional`, so the manifest and the shapes' `referenceOptional` agree. |
+| A part's edge to its owner (`line.workOrder`) | optional when the owner can be soft-deleted (`hopCanDropTarget`) | **never null**: a part that was read has an owner that is read too. This is the exception the family child's edge to its base already makes (`build-graph.ts`, RFC-0006 §3.1). The `owns` column of `RELATIONSHIP_KINDS` carries it, read through `ownsTarget` in `belongsToOptional`, so the manifest and the shapes' `referenceOptional` agree. *As built:* `belongsToOptional(def, rel, sourceScope, targetScope)` takes the relationship, not its key and `nullable:` separately. A hand-written `db.query.*` that skips `rootScope` can still read a part of a soft-deleted owner, whose owner edge then reads `null` (P-7). That is the family child's caveat too. |
 | A reference from another entity to a part (`belongs_to: work_order_line`) | required over a NOT NULL key | **optional** when the part has an `ownerScope`. `hopCanDropTarget` counts `ownerScope` as it counts `baseScope`: the line can vanish when its order is soft-deleted. This widens generated types. |
 | The owner's edge to its parts (`workOrder.lines`) | a list | unchanged (a list). The hop's `EXISTS` on the owner is redundant there, but kept: the predicate travels with the relation, never with the caller. |
-| The soft-delete warning (`entity-locals.js`, "Issue #41") | also names a part's implied cascade | names `belongs_to` only. A part of a soft-deleted owner now follows it, so the warning's "a soft-deleted owner leaves its parts live" is no longer true. |
+| The soft-delete warning (`entity-locals.js`, "Issue #41", and the comment `entity.ejs.t` prints on the key) | also names a part's implied cascade | names `belongs_to` only (each key-holding entry carries `owns`). A part of a soft-deleted owner now follows it, so the warning's "a soft-deleted owner leaves its parts live" is no longer true. |
 | Frontend (`electric` collections) | does not filter soft-deleted rows for any entity | unchanged, out of scope (it filters no entity's `deleted_at` today). |
 
-## Open questions (for Doug, through the PM)
+## Decisions (the PM, 2026-11-28; put to Doug)
 
-1. **The owner's user axis.** A part of a `user_tracking` owner is, after this, readable only by those who can read
-   the owner. That follows from "in scope exactly when its owner is", and it closes a read path that leaks today. But
-   it is more than soft delete. **Recommendation: include it.** One rule, and the recursion gives it for free. The
-   alternative is to carry only the owner's lifecycle (soft delete at every level), which needs a second, narrower
-   shape.
-2. **Creating a part under a soft-deleted owner.** The foreign key accepts it, the create returns the row, and the part
-   then reads as missing until the owner is restored. Refusing it means the part's insert has to check its owner under
-   the owner's scope. That could be an `INSERT … SELECT … WHERE EXISTS`, the way `match:` columns are filled by a
-   subquery. **Recommendation: not in this PR.** It's a write rule, and this PR is about reads. Record it as a PART-1
-   follow-up. Say if it should be in.
-3. **The widened reference types** (second row of the table above). Correct, but a consumer reading
-   `ticket.line.title` without a null check stops compiling once the line's owner has `soft_delete`. No fixture has
-   such a reference today. **Recommendation: accept it.** It is the same rule a soft-delete target already follows.
+1. **The owner's user axis hides its parts too.** A part of a `user_tracking` owner is readable only by those who can
+   read the owner. It follows from "in scope exactly when its owner is", the recursion gives it for free, and it closes
+   a read path that leaked.
+2. **Refusing a part's create under a soft-deleted owner is a follow-up**, recorded in PART-1. Today the key accepts
+   it, the create returns the row, and the part reads as missing until the owner is restored.
+3. **The wider reference types are accepted.** A reference to a part of a soft-delete owner is optional, the rule
+   every soft-delete target already follows. No fixture had such a reference.
 
-## Fixtures and gates
+## Fixtures and gates (as built)
 
-- **Scaffold (Postgres, `test/scaffold/`):** `work_order` gains `soft_delete`. `parts.test.ts` gains:
-  - **P-6:** soft-deleting the owner hides its parts from `findById`, `list` and `count` on the part's generated
-    repository, and from a hop into a part (a referrer's `with`). A restore brings them back.
-  - **P-7:** a by-id `update` of such a part still matches.
+- **Scaffold (Postgres, `test/scaffold/`):**
+  - `work_order` gains `soft_delete`;
+  - `work_order_line_note` (`part_of: work_order_line`, `inverse: notes`) is the chain.
 
-  The existing P-5 (a hard delete cascades) stays.
-- **A chain:** one part of a part in the scaffold (`work_order_line_note`, part of `work_order_line`, or the smallest
-  name that isn't already a tracked file). It shows the two-level `EXISTS` against real Postgres.
+  `parts.test.ts` gains three tests:
+  - **P-6:** soft-deleting the owner through its generated repository writes nothing to the line, but hides the line
+    from its repository's `findById`, `list` and `count`, and hides the note two levels down. A restore brings both back.
+  - **P-7:** a hop into a part drops it. A hand-written `db.query.work_order_line_notes` with `with: { workOrderLine }`
+    and no root scope reads the note, with its line `null`, while the order is soft-deleted.
+  - **P-8:** a by-id `update` of a line of a soft-deleted order still matches.
+
+  P-1 to P-5 stay.
 - **Unit:**
-  - `scopeFilter` renders the `EXISTS` on an aliased root (`"d0"`), nested for a chain, with the owner's soft delete
-    dropped and its user axis kept when the call passes no guards;
-  - `entityScope` emits `ownerScope` only for an owner that can drop a row;
-  - `belongsToOptional` is false for `part_of` and true for a reference to a part with an `ownerScope`.
-- **Goldens:** the scaffold's manifest and repositories change. The baseline's `opportunity` has no scope, so the
-  baseline, the api-surface golden and the SQLite DDL golden should not move. If one does, that is a finding.
-- **Checks for the PR** (heavy ones under the gate lock):
+  - `scope-filters.spec.ts` (`ownerScope`): the `EXISTS` (owner id = part key, owner's soft delete); on an aliased root
+    (`"d0"`); nested for a chain; the owner's user axis on the owner table; no `EXISTS` when the owner's guards resolve
+    to nothing; `withoutLifecycle` at every level.
+  - `build-graph.test.ts` (PART-2): the derived `ownerScope` and its nesting; nothing for a tenant-only or unscoped
+    owner; the owner's tenant axis left out; a part's owner edge never optional; a reference to a part optional; the
+    manifest's literal.
+- **Goldens:** none moved. The baseline's parts have unscoped owners.
+- **Checks:**
   - typecheck;
-  - the touched unit tests;
-  - `test-integration` (Postgres, including the Hono parity gate);
-  - `test-smoke-capability` and `test-smoke-pattern-stack`, because the repository template changes.
-
-  CI runs the rest.
+  - `test-unit` (the 4 known server-host failures only);
+  - `test-baseline`;
+  - `test-integration` (Postgres, with the Hono parity gate);
+  - `test-smoke-capability`;
+  - `test-smoke-pattern-stack`.
 
 ## Not in this PR
 

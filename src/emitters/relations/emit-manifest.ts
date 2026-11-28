@@ -7,6 +7,7 @@
  */
 
 import { buildRelationGraph, type RelationGraph } from './build-graph';
+import { scopeConstName } from './scope.js';
 import type {
 	ColumnRef,
 	RelationEdge,
@@ -15,19 +16,10 @@ import type {
 } from './types';
 
 export const RELATIONS_MANIFEST_FILE = 'relations.ts';
+export { scopeConstName };
 
 /** Vendored-mode default, which is also what `project init` and the tests use. */
 export const DEFAULT_SCOPE_FILTERS_IMPORT = '@shared/base-classes/scope-filters';
-
-/**
- * The constant a hop into `table` reads its scope from — derived from the TABLE
- * identifier, not the entity name, because the manifest already keys on tables
- * and those are unique by construction (`opportunityContacts` →
- * `OPPORTUNITY_CONTACTS_SCOPE`).
- */
-export function scopeConstName(table: string): string {
-	return `${table.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase()}_SCOPE`;
-}
 
 /**
  * `{ tenantScoped: true, softDelete: true, userTracking: false, enforcement: 'strict' }`,
@@ -40,9 +32,14 @@ function renderScopeLiteral(cfg: ScopeConfigLiteral): string {
 		? `, baseScope: { table: schema.${cfg.baseScope.table}, softDelete: ${cfg.baseScope.softDelete}, ` +
 			`userTracking: ${cfg.baseScope.userTracking} }`
 		: '';
+	// PART-2: a part's owner scope, the owner's own literal inside (nested for a chain).
+	const ownerScope = cfg.ownerScope
+		? `, ownerScope: { table: schema.${cfg.ownerScope.table}, key: '${cfg.ownerScope.key}', ` +
+			`owner: ${renderScopeLiteral(cfg.ownerScope.owner)} }`
+		: '';
 	return (
 		`{ tenantScoped: ${cfg.tenantScoped}, ${tenantColumn}softDelete: ${cfg.softDelete}, ` +
-		`userTracking: ${cfg.userTracking}, enforcement: '${cfg.enforcement}'${baseScope} }`
+		`userTracking: ${cfg.userTracking}, enforcement: '${cfg.enforcement}'${baseScope}${ownerScope} }`
 	);
 }
 

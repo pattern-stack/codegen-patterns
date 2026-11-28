@@ -25,7 +25,9 @@ import {
   tenantAxisPredicate,
   tenantPredicateFor,
   userScopePredicateFor,
+  withoutLifecycle,
   type BaseScope,
+  type OwnerScope,
   type ScopeConfig,
   type TenantAxis,
 } from './scope-filters';
@@ -120,6 +122,12 @@ export type BehaviorConfig = TenantAxis & {
    * does not declare. Absent for a plain entity and for a tenant-only family.
    */
   baseScope?: BaseScope;
+  /**
+   * `part_of` (PART-2): a part's reads are in scope only while its owner's row
+   * is. The generated repository reads it from the relations manifest's
+   * `<PART>_SCOPE`, the one printed copy. Absent unless the owner can drop a row.
+   */
+  ownerScope?: OwnerScope;
 };
 
 /** One ordering term, as a COLUMN KEY rather than a rendered expression. */
@@ -554,11 +562,16 @@ export abstract class BaseRepository<
     // and a caller that wants deleted rows gets them on the child as on the table.
     const guards = opts?.softDelete === true;
     const base = this.behaviors.baseScope;
+    const ownerScope = this.behaviors.ownerScope;
     const rest = {
       softDelete: guards && this.behaviors.softDelete,
       userTracking: this.behaviors.userTracking,
       enforcement: this.scopeEnforcement,
       ...(base === undefined ? {} : { baseScope: { ...base, softDelete: guards && base.softDelete } }),
+      // A part (PART-2): the owner's whole scope on a read, its lifecycle off on a by-id write.
+      ...(ownerScope === undefined
+        ? {}
+        : { ownerScope: guards ? ownerScope : { ...ownerScope, owner: withoutLifecycle(ownerScope.owner) } }),
     };
     return this.behaviors.tenantScoped
       ? { tenantScoped: true, tenantColumn: this.tenantColumn, ...rest }

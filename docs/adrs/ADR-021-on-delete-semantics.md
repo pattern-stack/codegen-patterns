@@ -79,6 +79,12 @@ Repositories and aggregate queries opt in to the filter when they need parent-re
 
 This is deliberately the least-magic option. Soft-delete is a single-table `UPDATE`; the framework does not reach outside that row. Atomicity and auditability both follow from that rule.
 
+> **Revision, 2026-11-28 (PART-2, `docs/specs/PART-2.md`).** For an *owned* edge (`part_of`, ADR-048 §2) the filter is
+> no longer opt-in: a part is in scope exactly when its owner is, so a soft-deleted owner hides its parts from every
+> read (the part's own reads and counts, and every hop into it) through one `EXISTS` in the part's scope
+> (`ownerScope`). The opt-in stays the rule for `belongs_to`, for the reason this section gives: a referrer can outlive
+> what it refers to, and a part cannot. Option A still holds: nothing is written to the parts.
+
 ### 3. Interaction between DB foreign keys and soft-delete
 
 This is the subtle one and must be stated explicitly:

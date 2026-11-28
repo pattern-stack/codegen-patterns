@@ -43,7 +43,7 @@ import { resolvePatternComposition } from '../../../../src/patterns/resolve-comp
 import '../../../../src/patterns/library/index.js';
 import { deriveEntityApiSurface } from '../../../../src/derived/api/entity.js';
 import { deriveEntityShapes } from '../../../../src/derived/shapes/index.js';
-import { belongsToOptional, scopeOfEntity } from '../../../../src/emitters/relations/scope.js';
+import { belongsToOptional, scopeConstName, scopeOfEntity } from '../../../../src/emitters/relations/scope.js';
 import { shapesLocals } from '../../../_shared/shapes.mjs';
 import {
   composedRepositoryOwners,
@@ -102,7 +102,7 @@ import { resolvedBehaviorNames as resolveBehaviorNames } from '../../../../src/p
 import { foreignKeyColumnNullable } from '../../../../src/schema/field-nullability.js';
 import { behaviorWithTimezone } from '../../../../src/schema/field-timestamp.js';
 import { resolveTenancy } from '../../../../src/schema/tenancy.js';
-import { holdsKey, onDeleteOf, relationshipKind } from '../../../../src/schema/relationship-kinds.js';
+import { holdsKey, onDeleteOf, ownsTarget, relationshipKind } from '../../../../src/schema/relationship-kinds.js';
 import { keyPairsOf, partsOf } from '../../../../src/schema/parts.js';
 import { sqlTableName } from '../../../../src/config/table-naming.js';
 import { rewriteSharedImport, runtimeImport, subsystemsImport } from '../../../../src/config/runtime-mode.mjs';
@@ -628,6 +628,8 @@ function processBelongsTo(relationships, naming, fields = {}, tenantColumn = nul
       isSelfFk,
       onDelete,
       onDeleteYaml,
+      // PART-2: a part's key. Its owner's soft delete hides it (`ownerScope`), so the soft-delete warning skips it.
+      owns: ownsTarget(rel),
       // `match:` (RFC-0006 §2.4): `[local, targetColumn]` pairs. A relationship
       // that has one is ONE composite FK (emitted in the extra-config list), so
       // its column carries no single-column `.references()`.
@@ -1898,8 +1900,9 @@ export function buildBackendLocals(definition, baseLocals) {
   // Issue #41 — warn when a soft-delete entity declares non-restrict on_delete on any
   // belongs_to relation. The FK constraint applies to hard-delete only;
   // developers expecting soft-delete cascade must use activeParentFilter() instead.
-  // A part_of's implied cascade counts too: a soft-deleted owner leaves its parts live (a PART-1 follow-up).
-  const nonRestrict = belongsTo.filter((rel) => rel.onDeleteYaml !== 'restrict');
+  // A part_of's implied cascade does not count: a part follows its owner's soft delete on every read (PART-2,
+  // `ownerScope`), which is what that cascade promises.
+  const nonRestrict = belongsTo.filter((rel) => rel.onDeleteYaml !== 'restrict' && !rel.owns);
   if (hasSoftDelete && nonRestrict.length > 0) {
     const affectedRels = nonRestrict
       .map((rel) => `${rel.field} (on_delete: ${rel.onDeleteYaml})`)
@@ -2045,6 +2048,22 @@ export function buildBackendLocals(definition, baseLocals) {
   // enforcement, plus the base's lifecycle scope. A plain entity's is its own `tenantScoped`.
   const scopeTenantColumn = tenantScoped ? tenancy.prop : isChild && inheritedChild.tenant ? inheritedChild.tenant.prop : null;
   const scopeTenantScoped = scopeTenantColumn !== null;
+  // REL-1's scope derivation over the whole set (`scopeOfEntity`, `src/emitters/relations/scope.ts`): the shapes'
+  // reference nullability reads it, and so does a part's owner scope below.
+  const scopeInput = {
+    definitionOf: (name) => (name === entityName ? definition : entityLookup?.definition ? entityLookup.definition(name) : null),
+    pluralOf: (name) => {
+      const block = name === entityName ? entity : entityLookup ? entityLookup(name) : null;
+      return block ? entityModuleNaming(block, modulesDir).plural : undefined;
+    },
+    tenancyColumn: projectTenancyColumn,
+  };
+  // PART-2: a part is in scope exactly when its owner is. The relations manifest prints the owner scope once, in this
+  // table's `<TABLE>_SCOPE`; the repository's `behaviors` read it from there (`null` when the part's owner cannot drop a
+  // row, or this is not a part). Locals built by hand (a unit test) carry no lookup, and have no owner to read.
+  const ownerScopeConst = entityLookup && scopeOfEntity(entityName, scopeInput)?.ownerScope
+    ? scopeConstName(entityNamePlural)
+    : null;
 
   // The columns a child carries from its base, right after `id`: the kind (the
   // base's own pgEnum, fixed by DEFAULT + CHECK) and the tenant column (NOT
@@ -2832,18 +2851,9 @@ export function buildBackendLocals(definition, baseLocals) {
       // REL-1's rule for whether a to-one hop can read back null (`belongsToOptional` over the two scopes), so the
       // HTTP schema's `.nullable()` agrees with the manifest's `optional`.
       referenceOptional: (_relName, rel) => {
-        const scopeInput = {
-          definitionOf: (name) => (name === entityName ? definition : entityLookup?.definition ? entityLookup.definition(name) : null),
-          pluralOf: (name) => {
-            const block = name === entityName ? entity : entityLookup ? entityLookup(name) : null;
-            return block ? entityModuleNaming(block, modulesDir).plural : undefined;
-          },
-          tenancyColumn: projectTenancyColumn,
-        };
         return belongsToOptional(
           { fields: definition.fields ?? {} },
-          rel.foreign_key,
-          rel.nullable ?? undefined,
+          rel,
           scopeOfEntity(entityName, scopeInput),
           scopeOfEntity(rel.target, scopeInput),
         );
@@ -3366,6 +3376,7 @@ export function buildBackendLocals(definition, baseLocals) {
     // The child's tenant column (a copy of the base row's, written by the pair write), or null.
     childTenantProp: isChild && inheritedChild.tenant ? inheritedChild.tenant.prop : null,
     scopeTenantScoped,
+    ownerScopeConst,
     scopeTenantColumn,
 
     // Declarative queries

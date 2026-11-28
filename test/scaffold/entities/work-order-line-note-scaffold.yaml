@@ -1,0 +1,23 @@
+# PART-2: a part of a part (P3 allows chains). A note is in scope only while its line is, and so only while the line's
+# work order is: two nested EXISTS, from one rule. Tenant-scoped like its owner (P5), the column NOT NULL (P8).
+entity:
+  name: work_order_line_note
+  plural: work_order_line_notes
+
+tenant_scoped: true
+
+fields:
+  tenant_id:
+    type: uuid
+    required: true
+  body:
+    type: string
+    required: true
+    max_length: 255
+
+relationships:
+  work_order_line:
+    type: part_of
+    target: work_order_line
+    foreign_key: work_order_line_id
+    inverse: notes
