@@ -4,19 +4,89 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-### Added: the Hono parity gate (H-1c)
+## [0.37.0] — 2026-11-28
 
-`docs/specs/H-1.md` § H-1c. `test-integration` generates one YAML as the Nest target and as `pattern-stack` + Hono,
-serves each from its own `main.ts` on its own database, sends both the same 47 requests (every route's success path and
-each refusal) and compares every status, content type and masked body, and the whole `/docs-json`. The differences are
-held to a named list, each with its reason, present and sole; a self-test changes the Hono app and must be reported.
-`just test-parity-hono <url>` runs it alone.
+Parts and shapes. An entity can now own parts (`part_of`): rows with no life outside their owner, read with it and
+deleted with it. And an entity can declare how it looks when read (`shapes:`): its `reference` when another entity
+points at it, its `summary` as a list row, and a derived `detailed` read. One visible change for every app: an HTTP
+read now carries a nested `{ id }` reference for each `belongs_to`, and search rows carry their references too. Also a
+gate that holds the Hono app to the Nest app's answers, and the fixes it found, and a consumer skill for modelling an
+app. Not in this release: password sign-in, agents as durable jobs, auth on HTTP, and running on Bun.
 
-### Fixed: what the parity gate found
+### Changed
+
+- **Every HTTP read nests its references.** An entity with a `belongs_to` now returns a nested `{ id }` reference in
+  its HTTP read (find-by-id and list), even before it declares a shape. The key column stays. Search rows carry their
+  references too, as list rows do: `GET /<plural>/search` returns the HTTP summary (#997).
+
+### Added
+
+#### Parts: `part_of`, the owns edge (#996)
+
+```yaml
+# order_line.yaml
+relationships:
+  order: { type: part_of, target: order, foreign_key: order_id, inverse: lines }
+```
+
+- A part belongs to one entity and has no life outside it. It is its own rows, with a foreign key to its owner that is
+  NOT NULL and `ON DELETE CASCADE`. The YAML writes neither: `nullable:`, `on_delete:` and `through:` are refused on a
+  `part_of`.
+- The owner gets the edge (`with: { lines: true }` and a typed include) without naming the part in its own YAML.
+- A hard delete of the owner deletes its parts. A soft delete does not yet: soft-deleting an owner leaves its parts in
+  place, and following it is a stated follow-up.
+- The checks across files: one owner; the owner exists and is not the part; no cycle; the owner's context and tenancy;
+  no `has_many` repeating the inverse; no key collision; a NOT NULL tenant column on both sides.
+- A tenant-scoped part's key is composite, `(owner_id, tenant_id) → owner(id, tenant_id)`, so Postgres itself refuses a
+  part under another tenant's owner.
+- One table of relationship types (`src/schema/relationship-kinds.ts`) says what each `type:` is; the generator and
+  Studio read it instead of testing for `belongs_to`.
+- Studio draws `part_of` with its own line style, tier and form row.
+- Parts read back as a list for now; reading a part with a unique key as a single row is a follow-up. The part's
+  context is checked against its owner's, not yet derived from it.
+
+#### Shapes: how an entity looks when read (#997)
+
+```yaml
+shapes:
+  reference: [name]                       # the id plus these columns; `{ id }` when none are declared
+  summary:   [name, industry, owner_id]   # a list row, plus every to-one reference; every column when none are declared
+```
+
+- `detailed` is derived, not declared: every column, the parts in full, and each referred entity as its `reference`,
+  one hop. A shape names columns only, `id` is implied, and a family child declares none yet.
+- Generated: `<entity>.reference.ts` (a leaf that imports nothing, so referrers make no import cycle) and
+  `<entity>.shapes.ts` (`<Entity>Shapes`: `reference`, `summary`, `detailed`, `asPart`, and `http` variants that drop
+  hops to `api: false` entities; the result types; the HTTP Zod schemas). A read is one statement:
+  `repo.findById(id, OpportunityShapes.detailed)`.
+- The use cases hold the defaults: find-by-id reads `detailed`, list reads `summary`, and the repository stays plain.
+  Under both wirings, the controller and the commands use the `http` shapes, and an allowlisted `?include=` widens
+  them. A find-by-id include that names only parts is refused, since the default already reads them in full.
+- OpenAPI documents find-by-id with the detailed schema, and list with a page of the summary.
+- A declared `summary` always carries `createdAt` on an entity with timestamps, since the list cursor is
+  `(created_at, id)`. Family children keep their flat reads.
+
+#### The Hono parity gate (#995)
+
+- `test-integration` generates one YAML as the Nest app and as the pattern-stack + Hono app, serves each on its own
+  database, sends both the same 47 requests (every route's success and each refusal), and compares every status,
+  content type and masked body, and the whole `/docs-json`. The differences allowed are a named list, each with its
+  reason; a self-test changes the Hono app and must be caught. `just test-parity-hono <url>` runs it alone.
+  `docs/specs/H-1.md`.
+
+#### A modelling skill for consumers (#981)
+
+- `consumer-skills/modelling/SKILL.md` walks a person from an idea to entities, parts and edges before any YAML is
+  written: the kinds of entity, the entity-or-part tests, the two edges (owns, `part_of`; refers to, `belongs_to`) and
+  who owns a link, contexts, each entity's `reference` shape, and the wrong turns to catch.
+
+### Fixed
+
+Found by the parity gate (#995):
 
 - **A `queries:` search is reachable under Nest.** A module registered the entity controller before the search
-  controller, so `GET /<plural>/:id` answered `GET /<plural>/search` with a 400 (uuid expected). The class graph orders
-  the controllers so no route is answered by an earlier controller's.
+  controller, so `GET /<plural>/:id` answered `GET /<plural>/search` with a 400 (uuid expected). The controllers are
+  now ordered so no route is answered by an earlier controller's.
 - **The Hono app's answers:** JSON answers say `application/json; charset=utf-8`, as Nest's do; the 413 body is Nest's
   (`{ message, statusCode }`); `/docs-json` carries `DocumentBuilder`'s envelope, each parameter's example in its
   schema, and no summary on search, as Nest's document does.
