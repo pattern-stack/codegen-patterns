@@ -24,6 +24,7 @@ import type { EntityApiSurface } from '../../derived/api/types';
 import { discriminatorKindsOf, inheritanceBaseOf, inheritanceChildrenOf } from '../../schema/inheritance';
 import { validateEntityDefinition } from '../../schema/entity-definition.schema';
 import { validateJunctionDefinition } from '../../schema/junction-definition.schema';
+import { partsOf } from '../../schema/parts.js';
 
 export const REPO_ROOT = resolve(import.meta.dir, '../../..');
 
@@ -48,6 +49,7 @@ export function deriveSet(set: DefinitionSet, wiredTargets?: Iterable<string>): 
 				composition: resolvePatternComposition(definition.entity),
 				wiredTargets: wired,
 				inheritanceChildren: inheritanceChildrenOf(definition.entity.name, set.entities),
+				parts: partsOf(definition.entity.name, set.entities),
 				inheritanceBase: inheritanceBaseOf(definition, set.entities),
 				discriminatorKinds: discriminatorKindsOf(definition, set.entities),
 				entityLookup,

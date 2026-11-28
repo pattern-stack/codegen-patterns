@@ -1,6 +1,6 @@
 # PART-1 — `part_of`: the owns edge
 
-**Status:** Draft
+**Status:** Implemented (branch `dugshub/part-of`)
 **Date:** 2026-11-28
 **Decision:** ADR-048 §2 (two kinds of edge), build step 1
 **Project:** #578 · relation graph
@@ -34,17 +34,24 @@ relationships:
 | `on_delete` | refused: "a part is deleted with its owner; `part_of` is always `cascade`" |
 | `through` | refused: "`part_of` is a direct edge" |
 
+**A part is stored as its own rows.** Always a table of its own with a foreign key to its owner, never an array or
+a JSON column on the owner (Doug, 2026-11-28: second normal form). Whether it reads back as a list or as one row is a
+read question (below), never a storage one.
+
 ## One table: what each relationship type is
 
 `src/schema/relationship-kinds.ts`, one row per `type`, typed `satisfies Record<RelationshipType, RelationshipKind>`
 so `tsc` refuses a type without a row, read through `rowFor`:
 
-| type | `holdsKey` | `cardinality` | `owns` | `onDelete` (default) | `nullable` allowed |
-|---|---|---|---|---|---|
-| `belongs_to` | yes | one | no | `restrict` | yes |
-| `part_of` | yes | one | yes | `cascade` (fixed) | no |
-| `has_many` | no | many | no | — | — |
-| `has_one` | no | one | no | — | — |
+| type | `holdsKey` | `cardinality` | `owns` | `onDelete` (default) | `nullable` allowed | `joinShape` |
+|---|---|---|---|---|---|---|
+| `belongs_to` | yes | one | no | `restrict` | yes | `belongs_to` |
+| `part_of` | yes | one | yes | `cascade` (fixed) | no | `belongs_to` |
+| `has_many` | no | many | no | — | — | `has_many` |
+| `has_one` | no | one | no | — | — | `has_one` |
+
+`joinShape` is how a reader that knows only the three join shapes sees the edge: the semantic model (which query-surface
+reads) gets a `part_of` as the `belongs_to` it stores.
 
 - Every site that reads `type === 'belongs_to'` to mean "the foreign key is on this table" reads `holdsKey` instead.
   About 35 sites in some 20 files: the schema's FK-column sets, `load-entities`, tenancy, inheritance (`match:`, M1–M5),
@@ -52,7 +59,9 @@ so `tsc` refuses a type without a row, read through `rowFor`:
   store, the analyzer, the integration emitters, roles' merge, Studio's adapter. A site that means `belongs_to` and
   only that keeps its literal and says why.
 - `on_delete` loses its schema `.default('restrict')`. The default is the row's, and one function, `onDeleteOf(rel)`,
-  is the only reader. `onDeleteAction` keeps mapping it to the constraint fact.
+  is the only reader. `onDeleteAction` keeps mapping it to the constraint fact. As built, a `has_many` / `has_one` no
+  longer carries `onDelete: 'restrict'` in the parsed model or the serialized graph: it holds no key, so it has none
+  (ADR-021 already said `on_delete` means nothing there).
 - The emitted editor schema (`entity-definition.schema.json`) regenerates.
 
 ## Rules across files
@@ -66,13 +75,31 @@ validate`, Studio's write check). Each error names the part, the owner and the k
 | P2 | The owner exists in the set and is not the part itself. |
 | P3 | No cycle through `part_of` (a part of a part of … itself). Chains are fine. |
 | P4 | A part's `context:` equals its owner's: both absent, or the same value. |
-| P5 | A part is `tenant_scoped` exactly when its owner is, on the same column. A family member's scope is read through the existing scope function, so a part of a child entity works. |
+| P5 | A part is `tenant_scoped` exactly when its owner is, on the same column. A family member's tenancy is its base's (R5), so a part of a child entity works. |
 | P6 | The owner declares no `has_many` / `has_one` onto the part over the same key. `inverse` already is that edge, so two would be two names for one edge. |
 | P7 | `inverse` collides with no relation key on the owner (declared, roles, inheritance edges, another part's `inverse`). `push` throws on a collision today; P7 says it earlier, in words. |
+| P8 | A tenant-scoped part and its owner declare the tenant column NOT NULL (`type: uuid, required: true`, or a non-null `belongs_to`). The tenant pin below is a composite key, and Postgres does not check a composite key with a NULL in it. One rule with inheritance's R10 (`tenantColumnNotNullIssue`, `src/schema/tenancy.ts`). A family child carries its base's column NOT NULL already. |
 
-P4 is an agreement check, not a derivation. Deriving a part's context from its owner would need the owner's YAML at
-every naming site (`entityModuleNaming`, wiring, the barrels). The check gives the same result with one owner of the
-rule. If Doug wants the part to omit `context:`, that is a follow-up that moves the rule into the naming lookup.
+P4 is an agreement check, not a derivation (Doug, 2026-11-28). Deriving a part's context from its owner would need
+the owner's YAML at every naming site (`entityModuleNaming`, wiring, the barrels). ADR-048 says `part_of` implies the
+owner's context, so deriving it is a **follow-up**: the part omits `context:` and the naming lookup resolves it.
+
+## The tenant pin (Doug, 2026-11-28)
+
+A tenant-scoped part's foreign key is composite: `(owner_id, tenant_id) → owner(id, tenant_id) ON DELETE CASCADE`, in
+place of the single-column `.references()`. The owner offers `unique(id, tenant_id)` for it. So Postgres itself
+refuses a part under another tenant's owner (`test/scaffold/tests/parts.test.ts` P-3, SQLSTATE 23503), and the YAML
+agreement check (P5) says it before generation.
+
+It goes through `match:`'s machinery, not around it. `keyPairsOf(rel, tenantColumn)` (`src/schema/parts.ts`) is the
+`match:` pairs plus, for a `part_of` from a tenant-scoped part, `[tenant, tenant]`. Its readers are:
+
+- the part's composite FK (`processBelongsTo` → the constraints block);
+- `matchColumns`, which derives nothing for it because the tenant column already exists (the case `existing` was for);
+- `matchReferrers`, which gives the owner its `unique(id, tenant)` from the part's YAML.
+
+The parsed model's `match` stays the YAML's. M1–M5 check what an author wrote; the implied pair is checked by P5 and
+P8. The part's tenant column is filled from the requester as on any tenant-scoped insert. There is no subquery fill.
 
 ## The graph (REL-1)
 
@@ -80,8 +107,9 @@ rule. If Doug wants the part to omit `context:`, that is a follow-up that moves 
 
 - part → owner: `one`, keyed by the relationship name, **not optional** (the key is required), scoped by the owner's
   scope.
-- owner → parts: `many`, keyed by `camelCase(inverse)`, scoped by the part's scope, origin
-  `<part>.relationships.<name>.inverse`.
+- owner → parts: `many`, keyed by `camelCase(inverse)`, scoped by the part's scope. Both edges carry the part's
+  origin, `<part>.relationships.<name>`, as an `inherits:` does: one relation, two edges, so the derived surface lists
+  both include keys under it.
 
 The owner's YAML does not mention the part. Its edge is read from the whole set, as a base's edges to its children
 are (RFC-0006 §3.1). Scope rides on both edges' `where`, as on every edge (REL-2 §1).
@@ -106,23 +134,32 @@ owners. The include allowlist (`api.includes`) can name the inverse path.
   `holdsKey`.
 - **Semantic model.** `holdsKey` for the foreign keys. The part is an ordinary entity there.
 - **Studio.** A `part_of` row in `edge-kinds.ts` (its own line style and legend copy) and in `relationship-kinds.ts`
-  (the form). `part_of` is a spine tier: first in "ownership first", after `inherits:` in "inheritance first". The
-  adapter pairs a `part_of` with its inverse as one line (#778).
+  (the form). The server writes a `part_of` and refuses one with no `inverse`. `part_of` is a spine tier: first in
+  "ownership first", after `inherits:` in "inheritance first". Studio never imports generator values, so the
+  serialized relationship carries the table's facts (`holdsKey`, `owns`) and the adapter reads those, not a literal.
+  The owner declares no inverse, so a `part_of` is one line on its own.
+- **Render counterparts.** A part's owner is a counterpart of the part (`inheritanceCounterpartNames`): a single-file
+  `entity new` of the part re-renders the owner, whose include, edge and `unique(id, tenant)` come from the part.
+- **Soft delete.** The cascade is the database's, so it fires on a hard delete only (ADR-021). The "soft-delete entity
+  declares a non-restrict on_delete" warning names declared actions only, so a part's implied cascade is not warned.
 
-## Fixtures and gates
+## Fixtures and gates (as built)
 
 - **Baseline (Nest, Postgres):** `opportunity_line_item` (`part_of: opportunity`, `inverse: line_items`) in
-  `test/fixtures/entities/`. The baseline, relations golden, api-surface golden and frontend graph golden regenerate;
-  the diff is the new module plus the owner's `lineItems` edge and include.
-- **Pattern-stack smoke:** `invoice_line` (`part_of: invoice`) in `fixtures-pattern-stack/`, so `tsc` and the boot
-  run under `wiring: pattern-stack`. The Hono smoke shares the fixture set if it uses one.
-- **SQLite:** `ddl-parity` covers a `part_of` table (`ON DELETE CASCADE`, NOT NULL).
-- **Integration (`test/scaffold/`, Postgres):** a part fixture and `parts.test.ts`: the owner's `findById` with
-  `{ with: { lineItems: true } }` is one statement and returns the parts; a hard delete of the owner removes them; a
-  part under another tenant does not come back through the owner (scope on the hop).
-- **Unit:** each refusal in the YAML table and P1–P7, with its message; the kinds table (every type has a row); the two
-  graph edges; the include gate; the constraint fact on both pairs; Studio's spine tier and line pairing.
-- Gates after the last edit, under the shared lock: `just test-all`, `just test-integration`.
+  `test/fixtures/entities/`. The baseline, the api-surface goldens and the SQLite DDL golden regenerated: the new
+  module, the barrels, `relations.ts` (`opportunities.lineItems`, a required `opportunity_line_items.opportunity`),
+  one `part_of` relation in the surface, and `ON DELETE CASCADE` NOT NULL in the DDL.
+- **Pattern-stack wiring:** `invoice_line` (`part_of: invoice`, context `billing`) in `fixtures-pattern-stack/`.
+  `tsc` and the boot pass, and on Postgres (the integration job) `crud-check.ts` creates a line, reads the invoice
+  `with: { lines: true }` through the context's repository bundle, deletes the invoice, and finds the line gone.
+- **Integration (`test/scaffold/`, Postgres):** `work_order` (tenant-scoped owner) and `work_order_line` (its part),
+  and `parts.test.ts`: P-1 the owner reads its lines through the generated repository; P-2 another tenant's owner
+  does not come back; P-3 the database refuses a part under another tenant's owner (23503, the pin); P-4 it refuses a
+  part with no owner (23502); P-5 a hard delete of the owner deletes its parts.
+- **Unit:** `src/__tests__/parser/validate-parts.test.ts` (the kinds table, each schema refusal, P1–P8, `partsOf`,
+  `keyPairsOf`); `build-graph.test.ts` (both edges, the shared origin, a colliding inverse refused); `family-reads.
+  test.ts` (the include gate counts parts); Studio's `spine-order.test.ts` (the `part_of` tier in both orders).
+- Gates, after the last edit, under the shared lock: listed in the PR body.
 
 ## Docs in the same PR
 
@@ -135,11 +172,15 @@ Shapes (step 3). Link writes on the owner, the `Link` capability, moving a part'
 `relationship:` (step 2), `pattern: Junction` (step 5) and the composition methods (step 4). Where a part's YAML file
 sits.
 
-## Open, for Doug
+## Decided (Doug, 2026-11-28)
 
-1. **Context:** agreement check (this spec) or derived from the owner (the part omits `context:`)?
-2. **Tenant:** agreement check (this spec), or should `part_of` also pin the part's tenant to its owner's with a
-   composite key, as inheritance does (`match:` on the tenant column)? The pin makes a cross-tenant part impossible in
-   the database; the check only makes it impossible in YAML.
-3. **One part per owner:** this spec reads every part back as a list. A part with a unique key (one per owner) could
-   read back as `one`. Left out until a case needs it.
+1. **Context:** the agreement check now. Deriving it from the owner is a follow-up.
+2. **Tenant:** pinned in the database by the composite key above, plus the YAML check.
+3. **One part per owner:** a list for now. Doug's concern was storage, and a part's storage is fixed (its own rows).
+
+## Follow-ups
+
+- **Derive a part's context from its owner.** The part omits `context:`; the naming lookup reads the owner's.
+- **The single-part read.** A part whose foreign key sits alone in a unique index reads back as `T | null` (the owner
+  edge is `one`), otherwise `T[]`. There is no YAML key for it. The cardinality has one home, the owner edge in
+  `build-graph.ts` (today always `many`), so this is one uniqueness check there and in the include types.

@@ -322,6 +322,7 @@
             "type": "string",
             "enum": [
               "belongs_to",
+              "part_of",
               "has_many",
               "has_one"
             ],
@@ -345,7 +346,6 @@
             "type": "boolean"
           },
           "on_delete": {
-            "default": "restrict",
             "type": "string",
             "enum": [
               "restrict",

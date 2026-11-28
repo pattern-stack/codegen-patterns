@@ -190,3 +190,11 @@ CREATE INDEX IF NOT EXISTS "opportunities_tenant_id_idx" ON "opportunities" ("te
 CREATE INDEX IF NOT EXISTS "opportunities_organization_id_idx" ON "opportunities" ("organization_id");
 CREATE INDEX IF NOT EXISTS "opportunities_owner_id_idx" ON "opportunities" ("owner_id");
 CREATE INDEX IF NOT EXISTS "opportunities_state_id_idx" ON "opportunities" ("state_id");
+CREATE TABLE IF NOT EXISTS "opportunity_line_items" (
+  "id" TEXT PRIMARY KEY NOT NULL,
+  "opportunity_id" TEXT NOT NULL REFERENCES "opportunities"("id") ON DELETE CASCADE,
+  "product_name" TEXT(255) NOT NULL,
+  "quantity" INTEGER NOT NULL,
+  "unit_price" TEXT,
+  CONSTRAINT "opportunity_line_items_product_name_len" CHECK (length("product_name") <= 255)
+);

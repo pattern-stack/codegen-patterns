@@ -15,18 +15,19 @@ const plain = { entity: { name: 'thing' } };
 
 describe('hasTypedInclude', () => {
 	it('is false with no relationships and no family', () => {
-		expect(hasTypedInclude(plain, [])).toBe(false);
-		expect(hasTypedInclude({ ...plain, relationships: {} }, [])).toBe(false);
+		expect(hasTypedInclude(plain, [], [])).toBe(false);
+		expect(hasTypedInclude({ ...plain, relationships: {} }, [], [])).toBe(false);
 	});
 
 	it('a through: relationship emits no edge', () => {
 		const through = { deep: { type: 'has_many', target: 'x', through: 'a.b' } };
-		expect(hasTypedInclude({ ...plain, relationships: through }, [])).toBe(false);
+		expect(hasTypedInclude({ ...plain, relationships: through }, [], [])).toBe(false);
 	});
 
 	it('a child has its base edge, and a base one per child, whatever the YAML declares', () => {
-		expect(hasTypedInclude({ ...plain, inherits: 'communication' }, [])).toBe(true);
-		expect(hasTypedInclude(plain, [{ name: 'email', as: 'email' }])).toBe(true);
+		expect(hasTypedInclude({ ...plain, inherits: 'communication' }, [], [])).toBe(true);
+		expect(hasTypedInclude(plain, [{ name: 'email', as: 'email' }], [])).toBe(true);
+		expect(hasTypedInclude(plain, [], [{ name: 'line', relationship: 'order', foreignKey: 'order_id', inverse: 'lines' }])).toBe(true);
 	});
 });
 

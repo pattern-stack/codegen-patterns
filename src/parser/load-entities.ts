@@ -42,6 +42,7 @@ import type { FieldDefinition } from '../schema/entity-definition.schema';
 import { deriveRoleRelationships, roleForeignKey } from '../roles/derive';
 import { inheritsOf, matchPairsOf } from '../schema/inheritance';
 import { fieldColumnNullable, foreignKeyColumnNullable } from '../schema/field-nullability';
+import { holdsKey, onDeleteOf } from '../schema/relationship-kinds.js';
 
 /**
  * Map the YAML `ui_*` keys onto `ParsedField.ui`. Shared by the entity and
@@ -127,6 +128,7 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 		relationships: new Map(),
 		behaviors: definition.behaviors.map((b) => (typeof b === 'string' ? b : b.name)),
 		tenantScoped: definition.tenant_scoped,
+		...(definition.entity.context ? { context: definition.entity.context } : {}),
 		uniqueIndexes: (definition.unique_indexes ?? []).map((ui) => ({ ...ui, fields: [...ui.fields] })),
 		queries,
 		sourcePath: filePath,
@@ -176,7 +178,7 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 				through: relDef.through,
 				resolved: false,
 				nullable: relDef.nullable,
-				onDelete: relDef.on_delete,
+				onDelete: onDeleteOf(relDef) ?? undefined,
 				...(relDef.match !== undefined ? { match: Object.fromEntries(matchPairsOf(relDef)) } : {}),
 			};
 			entity.relationships.set(name, relationship);
@@ -239,7 +241,7 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 	// field's own declaration — the precedence the entity template emits.
 	const fkNullable = new Map<string, boolean | undefined>();
 	for (const rel of Object.values(definition.relationships ?? {})) {
-		if (rel.type === 'belongs_to' && rel.foreign_key) fkNullable.set(rel.foreign_key, rel.nullable);
+		if (holdsKey(rel) && rel.foreign_key) fkNullable.set(rel.foreign_key, rel.nullable);
 	}
 	for (const derived of Object.values(deriveRoleRelationships(definition.roles))) {
 		fkNullable.set(derived.foreign_key, derived.nullable);

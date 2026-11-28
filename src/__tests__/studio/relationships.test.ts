@@ -74,9 +74,9 @@ describe('parseRelationshipRequest', () => {
 		expect(() => parseRelationshipRequest({ from: 'a', kind: 'belongs_to' })).toThrow('`to`');
 	});
 
-	it('rejects an unknown kind, listing the four that exist', () => {
+	it('rejects an unknown kind, listing the ones that exist', () => {
 		expect(() => parseRelationshipRequest({ from: 'a', to: 'b', kind: 'owns' })).toThrow(
-			'belongs_to, has_many, has_one, many_to_many',
+			'belongs_to, part_of, has_many, has_one, many_to_many, inherits',
 		);
 	});
 

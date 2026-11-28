@@ -160,7 +160,7 @@ export function relationIdOf(edge: SerializedEdge): string {
 /** The library's coarse renderer hint for a Studio edge kind. */
 function libraryType(kind: StudioEdgeKind): StudioEdgeData['type'] {
   if (kind === 'junction') return 'junction';
-  if (kind === 'belongs_to' || kind === 'role' || kind === 'inherits') return 'fk';
+  if (kind === 'belongs_to' || kind === 'part_of' || kind === 'role' || kind === 'inherits') return 'fk';
   return 'inline';
 }
 
@@ -176,7 +176,7 @@ function libraryType(kind: StudioEdgeKind): StudioEdgeData['type'] {
 function foreignKeyOf(edge: SerializedEdge): string | undefined {
   const column = edge.relationship.foreignKey;
   if (column == null || column === '') return undefined;
-  return edge.relationship.type === 'belongs_to'
+  return edge.relationship.holdsKey
     ? `${edge.from}|${column}|${edge.to}`
     : `${edge.to}|${column}|${edge.from}`;
 }
@@ -257,11 +257,11 @@ export function buildEdges(graph: SerializedDomainGraph, order: SpineOrder = DEF
   const owners = new Map<string, SerializedEdge>();
   for (const e of inline) {
     const fk = foreignKeyOf(e);
-    if (e.relationship.type === 'belongs_to' && fk != null && !owners.has(fk)) owners.set(fk, e);
+    if (e.relationship.holdsKey && fk != null && !owners.has(fk)) owners.set(fk, e);
   }
   const inverses = new Map<SerializedEdge, SerializedEdge>();
   for (const e of inline) {
-    if (e.relationship.type === 'belongs_to') continue;
+    if (e.relationship.holdsKey) continue;
     const fk = foreignKeyOf(e);
     const owner = fk != null ? owners.get(fk) : undefined;
     if (owner != null && !inverses.has(owner)) inverses.set(owner, e);
@@ -275,8 +275,8 @@ export function buildEdges(graph: SerializedDomainGraph, order: SpineOrder = DEF
     const roleName = roleOf(e.relationship);
     const ownLabel = roleName ?? e.relationship.name;
     const inverse = inverses.get(e);
-    // A `belongs_to` points at its parent; an unpaired inverse points away from it.
-    const pointsAtParent = e.relationship.type === 'belongs_to';
+    // A key holder (`belongs_to`, `part_of`) points at its parent; an unpaired inverse points away from it.
+    const pointsAtParent = e.relationship.holdsKey;
 
     const id = `${kind}-${e.from}-${e.relationship.name}-${e.to}`;
     const pushed = push({
@@ -373,6 +373,7 @@ type UntreedEdge = Omit<StudioEdgeData, 'treeRole' | 'treeReason' | 'channelY'>;
 export function spineSignalsOf(edge: SerializedEdge): SpineSignals {
   return {
     inherits: false,
+    partOf: edge.relationship.owns,
     cascade: edge.relationship.onDelete === 'cascade',
   };
 }

@@ -47,7 +47,7 @@ function belongsTo(child: string, parent: string): SerializedDomainGraph['edges'
   return {
     from: child,
     to: parent,
-    relationship: { name: parent, type: 'belongs_to', target: parent, foreignKey: `${parent}_id`, resolved: true },
+    relationship: { name: parent, type: 'belongs_to', holdsKey: true, owns: false, target: parent, foreignKey: `${parent}_id`, resolved: true },
     cardinality: 'N:1',
     bidirectional: false,
   };

@@ -28,6 +28,7 @@ import {
   familyReads,
   inheritanceFor,
   matchColumns,
+  ownTenantColumnOf,
   resolveEnumField,
 } from '../../../_shared/inheritance.mjs';
 // The patterns barrel has the side effect of pre-registering the five
@@ -98,7 +99,8 @@ import { resolvedBehaviorNames as resolveBehaviorNames } from '../../../../src/p
 import { foreignKeyColumnNullable } from '../../../../src/schema/field-nullability.js';
 import { behaviorWithTimezone } from '../../../../src/schema/field-timestamp.js';
 import { resolveTenancy } from '../../../../src/schema/tenancy.js';
-import { matchPairsOf } from '../../../../src/schema/inheritance.js';
+import { holdsKey, onDeleteOf, ownsTarget } from '../../../../src/schema/relationship-kinds.js';
+import { keyPairsOf, partsOf } from '../../../../src/schema/parts.js';
 import { sqlTableName } from '../../../../src/config/table-naming.js';
 import { rewriteSharedImport, runtimeImport, subsystemsImport } from '../../../../src/config/runtime-mode.mjs';
 import { DEFAULT_CODEGEN_CONFIG } from '../../../../src/config/project-config.js';
@@ -552,13 +554,13 @@ function resolveTargetNaming(target, naming, { required }) {
  * `nullable:` on the relationship (or role) outranks the field declaration
  * (`foreignKeyColumnNullable`).
  */
-function processBelongsTo(relationships, naming, fields = {}) {
+function processBelongsTo(relationships, naming, fields = {}, tenantColumn = null) {
   if (!relationships) return [];
 
   const result = [];
 
   for (const [relName, rel] of Object.entries(relationships)) {
-    if (rel.type !== 'belongs_to') continue;
+    if (!holdsKey(rel)) continue;
 
     const target = rel.target;
     const field = rel.foreign_key;
@@ -577,8 +579,8 @@ function processBelongsTo(relationships, naming, fields = {}) {
     const relatedPlural = resolved.plural;
     const isSelfFk = target === naming.entityName;
 
-    // on_delete defaults to 'restrict' per ADR-021
-    const onDeleteYaml = rel.on_delete ?? 'restrict';
+    // An absent on_delete is the type's default (ADR-021 `restrict`; a part_of is always `cascade`, ADR-048).
+    const onDeleteYaml = onDeleteOf(rel);
     const onDelete = onDeleteAction(onDeleteYaml);
 
     // Relation key — names this edge's per-relationship members (the
@@ -618,10 +620,13 @@ function processBelongsTo(relationships, naming, fields = {}) {
       isSelfFk,
       onDelete,
       onDeleteYaml,
+      // A part_of's cascade is implied, not declared (ADR-048 §2): the soft-delete warning below names declarations only.
+      owns: ownsTarget(rel),
       // `match:` (RFC-0006 §2.4): `[local, targetColumn]` pairs. A relationship
       // that has one is ONE composite FK (emitted in the extra-config list), so
       // its column carries no single-column `.references()`.
-      match: matchPairsOf(rel).length > 0 ? matchPairsOf(rel) : null,
+      // `keyPairsOf` adds a tenant-scoped part's tenant pin (ADR-048 / PART-1) to the `match:` pairs.
+      match: keyPairsOf(rel, tenantColumn).length > 0 ? keyPairsOf(rel, tenantColumn) : null,
       relName,
     });
   }
@@ -1796,7 +1801,9 @@ export function buildBackendLocals(definition, baseLocals) {
   // Process belongs_to relationships. Pass the raw fields map so a FK column
   // also declared as a field inherits its `required`/`nullable` (→ .notNull())
   // and `index: true` (→ a single-column index emitted below).
-  const belongsTo = processBelongsTo(relationships, targetNaming, fields);
+  // The tenant column a part's key pins to its owner's (ADR-048 / PART-1): this entity's own, or its base's.
+  const ownTenantColumn = ownTenantColumnOf(definition, entityLookup, projectTenancyColumn);
+  const belongsTo = processBelongsTo(relationships, targetNaming, fields, ownTenantColumn);
   // TGT-1: each single-column belongs_to FK's `.references(…)` suffix is the target's text, keyed by the FK column. A
   // `match:` relationship has none: it is half of a composite FK (the constraints block). The template reads it
   // through `belongsToReference`, which throws on a missing one — never a silently FK-less column.
@@ -1885,9 +1892,9 @@ export function buildBackendLocals(definition, baseLocals) {
   // Issue #41 — warn when a soft-delete entity declares non-restrict on_delete on any
   // belongs_to relation. The FK constraint applies to hard-delete only;
   // developers expecting soft-delete cascade must use activeParentFilter() instead.
-  if (hasSoftDelete && belongsTo.some((rel) => rel.onDeleteYaml !== 'restrict')) {
-    const affectedRels = belongsTo
-      .filter((rel) => rel.onDeleteYaml !== 'restrict')
+  const declaredNonRestrict = belongsTo.filter((rel) => !rel.owns && rel.onDeleteYaml !== 'restrict');
+  if (hasSoftDelete && declaredNonRestrict.length > 0) {
+    const affectedRels = declaredNonRestrict
       .map((rel) => `${rel.field} (on_delete: ${rel.onDeleteYaml})`)
       .join(', ');
     console.warn(
@@ -2063,6 +2070,7 @@ export function buildBackendLocals(definition, baseLocals) {
   const existingMatchColumns = new Set(inheritedKeyColumns.map((c) => c.column));
   if (typeof definition.discriminator === 'string') existingMatchColumns.add(definition.discriminator);
   for (const f of Object.keys(fields)) existingMatchColumns.add(f);
+  if (ownTenantColumn !== null) existingMatchColumns.add(ownTenantColumn);
   const matched = matchColumns({
     entityName,
     relationships,
@@ -2071,6 +2079,7 @@ export function buildBackendLocals(definition, baseLocals) {
     nullableByRel: new Map(belongsTo.map((r) => [r.relName, r.nullable])),
     modulesDir,
     fromNaming: ownNaming,
+    tenantColumn: ownTenantColumn,
   });
   const matchDerivedColumns = matched.derived.map((d) => {
     let chain;
@@ -2467,6 +2476,8 @@ export function buildBackendLocals(definition, baseLocals) {
     composition: patternBase,
     wiredTargets: hasMany.filter((r) => r.targetExists).map((r) => r.target),
     inheritanceChildren: familyChildren,
+    // ADR-048 / PART-1: the parts that name this entity as owner, from the whole set (the owner's YAML never lists them).
+    parts: partsOf(definition.entity.name, entityLookup?.definitions ? entityLookup.definitions() : []),
     inheritanceBase,
     discriminatorKinds: discriminatorKindsOf(definition, entityLookup?.definitions ? entityLookup.definitions() : []),
     entityLookup: (name) => (entityLookup ? entityLookup(name) : null),

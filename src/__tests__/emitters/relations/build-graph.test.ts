@@ -764,3 +764,41 @@ describe('the tenant column travels with the scope (#791)', () => {
 		);
 	});
 });
+
+describe('buildRelationGraph — part_of (PART-1, ADR-048 §2)', () => {
+	const order = { entry: registryEntry('order', 'orders'), def: definition('order', 'orders') };
+	const line = {
+		entry: registryEntry('order_line', 'order_lines'),
+		def: definition('order_line', 'order_lines', {}, {
+			order: { type: 'part_of', target: 'order', foreign_key: 'order_id', inverse: 'line_items' },
+		}),
+	};
+	const ctx = context([order, line]);
+
+	it('emits the part → owner edge: to-one, required', () => {
+		const e = edge(ctx, 'order_lines', 'order');
+		expect(e.cardinality).toBe('one');
+		expect(e.optional).toBe(false);
+		expect(e.from).toEqual({ table: 'order_lines', column: 'orderId' });
+		expect(e.to).toEqual({ table: 'orders', column: 'id' });
+	});
+
+	it("emits the owner → parts edge keyed by inverse, though the owner's YAML never names it", () => {
+		const e = edge(ctx, 'orders', 'lineItems');
+		expect(e.cardinality).toBe('many');
+		expect(e.from).toEqual({ table: 'orders', column: 'id' });
+		expect(e.to).toEqual({ table: 'order_lines', column: 'orderId' });
+		// One relation, two edges, one origin (as `inherits:`).
+		expect(e.origin).toBe('order_line.relationships.order');
+	});
+
+	it("refuses an inverse that collides with an owner's own relation key", () => {
+		const clashing = {
+			entry: order.entry,
+			def: definition('order', 'orders', { parent_id: { type: 'uuid', required: true } }, {
+				line_items: { type: 'belongs_to', target: 'order', foreign_key: 'parent_id' },
+			}),
+		};
+		expect(() => buildRelationGraph(context([clashing, line]))).toThrow();
+	});
+});

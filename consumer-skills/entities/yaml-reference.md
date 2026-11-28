@@ -208,7 +208,7 @@ project value decides; there is no per-junction knob. A `datetime` field you dec
 ```yaml
 relationships:
   account:
-    type: belongs_to       # belongs_to | has_many | has_one
+    type: belongs_to       # belongs_to | part_of | has_many | has_one
     target: account        # the referenced entity (must have its own YAML)
     foreign_key: account_id
 ```
@@ -243,6 +243,37 @@ relationships:
   `context:`), never from pluralizing its name. A `belongs_to` (or field
   `foreign_key:`) whose target has no YAML in the entities directory is a
   generation error; a `has_many` onto one is simply not wired.
+
+### `part_of` — a part of its owner (ADR-048)
+
+A part belongs to one entity and has no life outside it: a line item of an order, a version of a document. Declare
+it on the part:
+
+```yaml
+# entities/order_line.yaml
+relationships:
+  order:
+    type: part_of
+    target: order          # the owner
+    foreign_key: order_id
+    inverse: lines         # required: the owner's name for its parts
+```
+
+- **Stored as its own rows.** A part is always its own table with a foreign key to its owner, never an array or a
+  JSON column on the owner.
+- **What it implies, it does not let you write.** The key is NOT NULL (`nullable:` is refused) and `ON DELETE
+  CASCADE` (`on_delete:` is refused). `through:` is refused; `match:` is allowed, as on a `belongs_to`.
+- **The owner gets the edge.** `inverse: lines` gives the owner `with: { lines: true }` (and its typed include),
+  though the owner's YAML never mentions the part. Do not also declare a `has_many` onto the part over the same key.
+- **The rules across files** (`entity validate`, `entity new`): one `part_of` per entity, an owner that exists and
+  is not the part, no cycle (parts can have parts), the owner's `context:` (write the same value, or none on both),
+  and the owner's tenancy: a part is `tenant_scoped` exactly when its owner is, on the same column.
+- **Pinned to its owner's tenant.** A tenant-scoped part's key is composite, `(order_id, tenant_id) → orders(id,
+  tenant_id)`, so Postgres itself refuses a part under another tenant's owner. Both sides declare the tenant column
+  NOT NULL (`type: uuid, required: true` under `fields:`), or a composite key would skip a NULL.
+- Not derived from `on_delete: cascade`: a task can cascade from its opportunity without being part of it. Use
+  `belongs_to` for "refers to", `part_of` for "is part of".
+- Today a part is read back as a list on its owner, and it keeps its own module, service and routes.
 
 ## `inherits:` + `discriminator:` — joined-table inheritance
 

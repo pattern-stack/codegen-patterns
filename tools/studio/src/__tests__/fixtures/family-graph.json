@@ -82,7 +82,9 @@
       "target": "communication",
       "foreignKey": "communication_id",
       "resolved": true,
-      "onDelete": "restrict"
+      "onDelete": "restrict",
+      "holdsKey": true,
+      "owns": false
      },
      "role": {
       "name": "role",
@@ -90,7 +92,9 @@
       "target": "communication_participant_role",
       "foreignKey": "role_id",
       "resolved": true,
-      "onDelete": "restrict"
+      "onDelete": "restrict",
+      "holdsKey": true,
+      "owns": false
      }
     },
     "behaviors": [],
@@ -133,7 +137,9 @@
       "target": "communication",
       "foreignKey": "communication_id",
       "resolved": true,
-      "onDelete": "cascade"
+      "onDelete": "cascade",
+      "holdsKey": true,
+      "owns": false
      }
     },
     "behaviors": [
@@ -162,7 +168,9 @@
       "target": "communication",
       "foreignKey": "communication_id",
       "resolved": true,
-      "onDelete": "cascade"
+      "onDelete": "cascade",
+      "holdsKey": true,
+      "owns": false
      },
      "role": {
       "name": "role",
@@ -170,7 +178,9 @@
       "target": "communication_participant_role",
       "foreignKey": "role_id",
       "resolved": true,
-      "onDelete": "restrict"
+      "onDelete": "restrict",
+      "holdsKey": true,
+      "owns": false
      },
      "party": {
       "name": "party",
@@ -178,7 +188,9 @@
       "target": "party",
       "foreignKey": "party_id",
       "resolved": true,
-      "onDelete": "restrict"
+      "onDelete": "restrict",
+      "holdsKey": true,
+      "owns": false
      }
     },
     "behaviors": [],
@@ -231,7 +243,9 @@
       "target": "email_thread",
       "foreignKey": "thread_id",
       "resolved": true,
-      "onDelete": "restrict"
+      "onDelete": "restrict",
+      "holdsKey": true,
+      "owns": false
      }
     },
     "behaviors": [],
@@ -263,7 +277,9 @@
       "target": "email",
       "foreignKey": "resolves_to_email_id",
       "resolved": true,
-      "onDelete": "restrict"
+      "onDelete": "restrict",
+      "holdsKey": true,
+      "owns": false
      }
     },
     "behaviors": [],
@@ -337,7 +353,8 @@
       "target": "meeting_transcript",
       "foreignKey": "meeting_id",
       "resolved": true,
-      "onDelete": "restrict"
+      "holdsKey": false,
+      "owns": false
      }
     },
     "behaviors": [],
@@ -370,7 +387,9 @@
       "target": "meeting",
       "foreignKey": "meeting_id",
       "resolved": true,
-      "onDelete": "cascade"
+      "onDelete": "cascade",
+      "holdsKey": true,
+      "owns": false
      }
     },
     "behaviors": [],
@@ -462,7 +481,9 @@
       "target": "meeting_transcript",
       "foreignKey": "transcript_id",
       "resolved": true,
-      "onDelete": "cascade"
+      "onDelete": "cascade",
+      "holdsKey": true,
+      "owns": false
      },
      "participant": {
       "name": "participant",
@@ -470,7 +491,9 @@
       "target": "communication_participant",
       "foreignKey": "participant_id",
       "resolved": true,
-      "onDelete": "restrict"
+      "onDelete": "restrict",
+      "holdsKey": true,
+      "owns": false
      }
     },
     "behaviors": [],
@@ -493,7 +516,9 @@
      "target": "communication",
      "foreignKey": "communication_id",
      "resolved": true,
-     "onDelete": "restrict"
+     "onDelete": "restrict",
+     "holdsKey": true,
+     "owns": false
     },
     "cardinality": "N:1",
     "bidirectional": false
@@ -507,7 +532,9 @@
      "target": "communication_participant_role",
      "foreignKey": "role_id",
      "resolved": true,
-     "onDelete": "restrict"
+     "onDelete": "restrict",
+     "holdsKey": true,
+     "owns": false
     },
     "cardinality": "N:1",
     "bidirectional": false
@@ -521,7 +548,9 @@
      "target": "communication",
      "foreignKey": "communication_id",
      "resolved": true,
-     "onDelete": "cascade"
+     "onDelete": "cascade",
+     "holdsKey": true,
+     "owns": false
     },
     "cardinality": "N:1",
     "bidirectional": false
@@ -535,7 +564,9 @@
      "target": "communication",
      "foreignKey": "communication_id",
      "resolved": true,
-     "onDelete": "cascade"
+     "onDelete": "cascade",
+     "holdsKey": true,
+     "owns": false
     },
     "cardinality": "N:1",
     "bidirectional": false
@@ -549,7 +580,9 @@
      "target": "communication_participant_role",
      "foreignKey": "role_id",
      "resolved": true,
-     "onDelete": "restrict"
+     "onDelete": "restrict",
+     "holdsKey": true,
+     "owns": false
     },
     "cardinality": "N:1",
     "bidirectional": false
@@ -563,7 +596,9 @@
      "target": "party",
      "foreignKey": "party_id",
      "resolved": true,
-     "onDelete": "restrict"
+     "onDelete": "restrict",
+     "holdsKey": true,
+     "owns": false
     },
     "cardinality": "N:1",
     "bidirectional": false
@@ -577,7 +612,9 @@
      "target": "email_thread",
      "foreignKey": "thread_id",
      "resolved": true,
-     "onDelete": "restrict"
+     "onDelete": "restrict",
+     "holdsKey": true,
+     "owns": false
     },
     "cardinality": "N:1",
     "bidirectional": false
@@ -591,7 +628,9 @@
      "target": "email",
      "foreignKey": "resolves_to_email_id",
      "resolved": true,
-     "onDelete": "restrict"
+     "onDelete": "restrict",
+     "holdsKey": true,
+     "owns": false
     },
     "cardinality": "N:1",
     "bidirectional": false
@@ -605,7 +644,8 @@
      "target": "meeting_transcript",
      "foreignKey": "meeting_id",
      "resolved": true,
-     "onDelete": "restrict"
+     "holdsKey": false,
+     "owns": false
     },
     "cardinality": "1:N",
     "bidirectional": true
@@ -619,7 +659,9 @@
      "target": "meeting",
      "foreignKey": "meeting_id",
      "resolved": true,
-     "onDelete": "cascade"
+     "onDelete": "cascade",
+     "holdsKey": true,
+     "owns": false
     },
     "cardinality": "N:1",
     "bidirectional": true
@@ -633,7 +675,9 @@
      "target": "meeting_transcript",
      "foreignKey": "transcript_id",
      "resolved": true,
-     "onDelete": "cascade"
+     "onDelete": "cascade",
+     "holdsKey": true,
+     "owns": false
     },
     "cardinality": "N:1",
     "bidirectional": false
@@ -647,7 +691,9 @@
      "target": "communication_participant",
      "foreignKey": "participant_id",
      "resolved": true,
-     "onDelete": "restrict"
+     "onDelete": "restrict",
+     "holdsKey": true,
+     "owns": false
     },
     "cardinality": "N:1",
     "bidirectional": false

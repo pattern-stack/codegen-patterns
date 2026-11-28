@@ -51,6 +51,8 @@ import type {
 	RepositoryMethod,
 	ServiceMethod,
 } from './types.js';
+import { holdsKey } from '../../schema/relationship-kinds.js';
+import { partsOf } from '../../schema/parts.js';
 
 // ============================================================================
 // Input
@@ -141,6 +143,7 @@ export function projectEntityApiInputs(rel: ProjectApiContext['relations']): Ent
 			composition: patternComposition(definition.entity),
 			wiredTargets: allNames,
 			inheritanceChildren: inheritanceChildrenOf(definition.entity.name, definitions),
+			parts: partsOf(definition.entity.name, definitions),
 			inheritanceBase: inheritanceBaseOf(definition, definitions),
 			discriminatorKinds: discriminatorKindsOf(definition, definitions),
 			entityLookup,
@@ -362,7 +365,7 @@ function pairOf(d: Declared, all: readonly Declared[]): Declared | undefined {
 			o.entity === d.r.target &&
 			o.r.target === d.entity &&
 			o.r.foreign_key === d.r.foreign_key &&
-			((d.r.type === 'belongs_to' && toMany(o.r.type)) || (toMany(d.r.type) && o.r.type === 'belongs_to')),
+			((holdsKey(d.r) && toMany(o.r.type)) || (toMany(d.r.type) && holdsKey(o.r))),
 	);
 	return candidates.length === 1 ? candidates[0] : undefined;
 }

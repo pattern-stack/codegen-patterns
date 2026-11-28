@@ -25,6 +25,7 @@ import {
 	isUnscopedConfig,
 	type ScopeConfigLiteral,
 } from './types';
+import { holdsKey, ownsTarget } from '../../schema/relationship-kinds.js';
 
 export interface RelationGraph {
 	/** Edges grouped by source table, both levels in deterministic order. */
@@ -303,8 +304,8 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 			const key = camelCase(relName);
 			const fkColumn = camelCase(rel.foreign_key);
 
-			if (rel.type === 'belongs_to') {
-				// FK lives on THIS table.
+			if (holdsKey(rel)) {
+				// FK lives on THIS table (`belongs_to`, `part_of`).
 				push(byTable, {
 					sourceTable: entity.plural,
 					key,
@@ -322,6 +323,21 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 					targetScope: scopeOf(rel.target),
 					origin,
 				});
+				// ADR-048 §2 / PART-1: a part's owner gets its edge to the parts, keyed by `inverse`. The owner's
+				// YAML does not name it; it is read from the part's, as a base's edges to its children are. One
+				// relation, two edges, one origin (as `inherits:`).
+				if (ownsTarget(rel)) {
+					push(byTable, {
+						sourceTable: target.plural,
+						key: camelCase(rel.inverse ?? ''),
+						cardinality: 'many',
+						targetTable: entity.plural,
+						from: { table: target.plural, column: 'id' },
+						to: { table: entity.plural, column: fkColumn },
+						targetScope: scopeOf(entity.name),
+						origin,
+					});
+				}
 				continue;
 			}
 

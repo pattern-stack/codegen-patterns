@@ -28,6 +28,7 @@ import { inheritanceChildrenOf } from '../../schema/inheritance';
 import type { RelationGraph } from './build-graph';
 import { levenshtein } from '../../utils/edit-distance';
 import { camelCase, type RelationEdge, type RelationsEmitContext } from './types';
+import { partsOf } from '../../schema/parts.js';
 export { includePathKey } from './relation-key';
 
 /** An allowlist declaration that cannot be compiled. Fails the command. */
@@ -164,7 +165,7 @@ export function buildIncludeAllowlists(
     // compiles a perfectly valid allowlist that the controller never reads, and
     // every allowlisted path 400s with nothing to explain it. Fail here instead,
     // where the message can say why. Same asymmetry #679 settles.
-    if (!hasTypedInclude(def, inheritanceChildrenOf(entity.name, ctx.definitions.values()))) {
+    if (!hasTypedInclude(def, inheritanceChildrenOf(entity.name, ctx.definitions.values()), partsOf(entity.name, ctx.definitions.values()))) {
       throw new IncludeAllowlistError(
         `${entity.name}.api.includes: this entity declares no direct relationship of its own and is in no family, ` +
           `so no typed include is emitted for it and the allowlist would never be reached — ` +

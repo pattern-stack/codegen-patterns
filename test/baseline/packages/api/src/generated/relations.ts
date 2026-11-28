@@ -37,6 +37,7 @@ export const SCOPES = {
 	meeting_transcripts: tableScope(schema.meeting_transcripts, UNSCOPED),
 	meetings: MEETINGS_SCOPE,
 	opportunities: tableScope(schema.opportunities, UNSCOPED),
+	opportunity_line_items: tableScope(schema.opportunity_line_items, UNSCOPED),
 	organizations: tableScope(schema.organizations, UNSCOPED),
 	persons: tableScope(schema.persons, UNSCOPED),
 	tenants: tableScope(schema.tenants, UNSCOPED),
@@ -56,6 +57,7 @@ export const rootScope = {
 	meeting_transcripts: (owner: string) => scopedRoot(SCOPES.meeting_transcripts, owner),
 	meetings: (owner: string) => scopedRoot(SCOPES.meetings, owner),
 	opportunities: (owner: string) => scopedRoot(SCOPES.opportunities, owner),
+	opportunity_line_items: (owner: string) => scopedRoot(SCOPES.opportunity_line_items, owner),
 	organizations: (owner: string) => scopedRoot(SCOPES.organizations, owner),
 	persons: (owner: string) => scopedRoot(SCOPES.persons, owner),
 	tenants: (owner: string) => scopedRoot(SCOPES.tenants, owner),
@@ -91,9 +93,13 @@ export const relations = defineRelations(schema, (r) => ({
 		transcripts: r.many.meeting_transcripts({ from: r.meetings.id, to: r.meeting_transcripts.meetingId }),
 	},
 	opportunities: {
+		lineItems: r.many.opportunity_line_items({ from: r.opportunities.id, to: r.opportunity_line_items.opportunityId }),
 		organization: r.one.organizations({ from: r.opportunities.organizationId, to: r.organizations.id, optional: false }),
 		owner: r.one.users({ from: r.opportunities.ownerId, to: r.users.id, optional: false }),
 		state: r.one.deal_states({ from: r.opportunities.stateId, to: r.deal_states.id, optional: false }),
+	},
+	opportunity_line_items: {
+		opportunity: r.one.opportunities({ from: r.opportunity_line_items.opportunityId, to: r.opportunities.id, optional: false }),
 	},
 	organizations: {
 		children: r.many.organizations({ from: r.organizations.id, to: r.organizations.parentId }),

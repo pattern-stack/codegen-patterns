@@ -138,7 +138,12 @@ export async function crudCheck(url: string): Promise<void> {
     const updated = await crm.account.useCases.update.execute(account.id, { name: 'Acme 2' });
     assert(updated?.name === 'Acme 2', 'update writes');
 
+    // A part (PART-1, ADR-048 §2): the invoice reads its lines in one statement, and deleting it deletes them.
+    const line = await billing.invoiceLine.useCases.create.execute({ invoiceId: invoice.id, description: 'Seats', amountCents: 1200 });
+    const withLines = await billing.repositories.invoice.findById(invoice.id, { with: { lines: true } });
+    assert(withLines?.lines.length === 1 && withLines.lines[0]?.id === line.id, 'an owner reads its parts through the inverse edge');
     await billing.invoice.useCases.delete.execute(invoice.id);
+    assert((await billing.repositories.invoiceLine.findById(line.id)) === null, "a part is deleted with its owner (ON DELETE CASCADE)");
     await crm.contact.useCases.delete.execute(contact.id);
     await crm.account.useCases.delete.execute(account.id);
     let notFound: unknown;

@@ -1,0 +1,27 @@
+# Opportunity line item — a part of its opportunity (ADR-048 §2, PART-1).
+# It lives and dies with the opportunity, and comes back in full when the opportunity is read.
+
+entity:
+  name: opportunity_line_item
+  plural: opportunity_line_items
+
+fields:
+  product_name:
+    type: string
+    required: true
+    max_length: 255
+
+  quantity:
+    type: integer
+    required: true
+
+  unit_price:
+    type: decimal
+    nullable: true
+
+relationships:
+  opportunity:
+    type: part_of
+    target: opportunity
+    foreign_key: opportunity_id
+    inverse: line_items

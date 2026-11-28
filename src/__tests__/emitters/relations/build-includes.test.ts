@@ -430,7 +430,7 @@ describe('hasTypedInclude agrees with the locals the template computes', () => {
 				fields: { account_id: { type: 'uuid' } },
 				...(relationships === undefined ? {} : { relationships }),
 			};
-			expect(hasTypedInclude(parse(raw), [])).toBe(expected);
+			expect(hasTypedInclude(parse(raw), [], [])).toBe(expected);
 
 			// eslint-disable-next-line @typescript-eslint/ban-ts-comment
 			// @ts-ignore -- plain-ESM hygen extension, no types

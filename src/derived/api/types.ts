@@ -7,6 +7,7 @@
  * Deliberately NOT here (ADR-046 §4): TypeScript type strings, import paths, file paths, method bodies, SQL,
  * decorator text, DTO fields. Names, kinds, provenance, parameter names and result shape only.
  */
+import type { RelationshipType } from '../../schema/relationship-kinds.js';
 import type { CommandHttp } from '../../../runtime/commands.js';
 import type { Effect } from '@pattern-stack/wiring/commands';
 
@@ -283,7 +284,7 @@ export interface RelationApiSurface {
 	id: string;
 	from: string;
 	to: string;
-	kind: 'belongs_to' | 'has_many' | 'has_one' | 'role' | 'junction' | 'inherits';
+	kind: RelationshipType | 'role' | 'junction' | 'inherits';
 	inverseOf?: string;
 	generates: MethodRef[];
 	includeKeys: { table: string; key: string }[];

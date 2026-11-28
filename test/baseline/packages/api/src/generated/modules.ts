@@ -13,6 +13,7 @@ import { EmailThreadsModule } from '../modules/email-threads/email-threads.modul
 import { MeetingsModule } from '../modules/meetings/meetings.module';
 import { MeetingTranscriptsModule } from '../modules/meeting-transcripts/meeting-transcripts.module';
 import { OpportunitiesModule } from '../modules/opportunities/opportunities.module';
+import { OpportunityLineItemsModule } from '../modules/opportunity-line-items/opportunity-line-items.module';
 import { OrganizationsModule } from '../modules/organizations/organizations.module';
 import { PersonsModule } from '../modules/persons/persons.module';
 import { TenantsModule } from '../modules/tenants/tenants.module';
@@ -31,6 +32,7 @@ export const GENERATED_MODULES = [
 	MeetingsModule,
 	MeetingTranscriptsModule,
 	OpportunitiesModule,
+	OpportunityLineItemsModule,
 	OrganizationsModule,
 	PersonsModule,
 	TenantsModule,

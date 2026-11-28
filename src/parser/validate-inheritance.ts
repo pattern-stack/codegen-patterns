@@ -35,6 +35,7 @@ import {
 	tenantColumnName,
 	type TenancyEntityInput,
 } from '../schema/tenancy.js';
+import { holdsKey } from '../schema/relationship-kinds.js';
 
 export interface ValidateInheritanceOptions {
 	/** The project's `tenancy.column`, resolved through `TenancyConfigSchema` by the caller (the one owner of the default). */
@@ -44,7 +45,7 @@ export interface ValidateInheritanceOptions {
 }
 
 /** The parsed model as the tenancy helpers read it. */
-function tenancyInput(e: ParsedEntity): TenancyEntityInput {
+export function tenancyInput(e: ParsedEntity): TenancyEntityInput {
 	return {
 		entity: { pattern: e.pattern, patterns: e.patterns },
 		behaviors: e.behaviors,
@@ -67,7 +68,7 @@ function ownNames(e: ParsedEntity): Map<string, string> {
 	for (const f of e.fields.keys()) add(f, `field '${f}'`);
 	for (const [key, rel] of e.relationships) {
 		add(key, rel.role !== undefined ? `role '${key}'` : `relationship '${key}'`);
-		if (rel.type === 'belongs_to') {
+		if (holdsKey(rel)) {
 			add(
 				rel.foreignKey,
 				rel.role !== undefined
@@ -145,7 +146,7 @@ function resolveChoices(
 function sqlTypeKey(e: ParsedEntity, column: string): string | undefined {
 	const f = e.fields.get(column);
 	if (f === undefined) {
-		const isFk = [...e.relationships.values()].some((r) => r.type === 'belongs_to' && r.foreignKey === column);
+		const isFk = [...e.relationships.values()].some((r) => holdsKey(r) && r.foreignKey === column);
 		return isFk ? 'uuid' : undefined;
 	}
 	if (f.type === 'enum') return f.choicesOf !== undefined ? `enum:${f.choicesOf}` : `enum:${e.name}.${column}`;
@@ -155,7 +156,7 @@ function sqlTypeKey(e: ParsedEntity, column: string): string | undefined {
 /** Whether a declared column is NOT NULL; `undefined` when the entity does not declare it. */
 function columnNotNull(e: ParsedEntity, column: string): boolean | undefined {
 	for (const rel of e.relationships.values()) {
-		if (rel.type === 'belongs_to' && rel.foreignKey === column) {
+		if (holdsKey(rel) && rel.foreignKey === column) {
 			// `ParsedField.nullable` already folds the FK rule in for a declared FK field.
 			const field = e.fields.get(column);
 			return !foreignKeyColumnNullable(rel.nullable, field ? { nullable: field.nullable } : undefined);
@@ -169,7 +170,7 @@ function columnNotNull(e: ParsedEntity, column: string): boolean | undefined {
 function declaresColumn(e: ParsedEntity, column: string): 'field' | 'foreign key column' | undefined {
 	if (e.fields.has(column)) return 'field';
 	for (const rel of e.relationships.values()) {
-		if (rel.type === 'belongs_to' && rel.foreignKey === column) return 'foreign key column';
+		if (holdsKey(rel) && rel.foreignKey === column) return 'foreign key column';
 	}
 	return undefined;
 }
@@ -421,7 +422,7 @@ export function validateInheritance(
 		const claimed = new Map<string, { rel: string; target: string; col: string; type: string | undefined }>();
 
 		for (const [relName, rel] of e.relationships) {
-			if (rel.match === undefined || rel.type !== 'belongs_to') continue; // M1 (single-file half) is the schema's.
+			if (rel.match === undefined || !holdsKey(rel)) continue; // M1 (single-file half) is the schema's.
 			const target = byName.get(rel.target);
 			if (target === undefined) continue; // an unknown target is reported by reference resolution.
 			const where = `'${name}.${relName}' (match → '${rel.target}')`;

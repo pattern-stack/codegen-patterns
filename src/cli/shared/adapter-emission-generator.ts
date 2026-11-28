@@ -74,6 +74,7 @@ import {
 } from "../../schema/field-nullability";
 import { composePatterns, declaredPatternNames, getPattern } from "../../patterns/index.js";
 import pluralize from "pluralize";
+import { holdsKey } from "../../schema/relationship-kinds.js";
 
 // ============================================================================
 // Surface registry — which surfaces have an emittable <Surface>Port package
@@ -1394,7 +1395,7 @@ export function buildSinkInput(
   // FK column names (belongs_to foreign_key) — excluded from copy-through.
   const fkColumns = new Set<string>();
   for (const rel of Object.values(relationships)) {
-    if (rel.type === "belongs_to" && typeof rel.foreign_key === "string") {
+    if (holdsKey(rel) && typeof rel.foreign_key === "string") {
       fkColumns.add(rel.foreign_key);
     }
   }
@@ -1441,7 +1442,7 @@ export function buildSinkInput(
   const entityNamePlural = def.entity.plural ?? pluralize.plural(def.entity.name);
   const fkExternalKeys = Object.entries(relationships)
     .filter(
-      ([, rel]) => rel.type === "belongs_to" && rel.foreign_key !== adoptedTenantColumn,
+      ([, rel]) => holdsKey(rel) && rel.foreign_key !== adoptedTenantColumn,
     )
     .map(([relName, rel]) => {
       const target = rel.target ?? relName;
@@ -1456,7 +1457,7 @@ export function buildSinkInput(
   // which is camelCase(foreign_key). Enumerated in the find-side view as bare
   // scalar passthroughs after the copy-through fields, before timestamps.
   const localFkColumns = Object.entries(relationships)
-    .filter(([, rel]) => rel.type === "belongs_to")
+    .filter(([, rel]) => holdsKey(rel))
     .map(([relName, rel]) => {
       const foreignKey = rel.foreign_key ?? `${relName}_id`;
       return {

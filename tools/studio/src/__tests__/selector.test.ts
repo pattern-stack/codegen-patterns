@@ -45,7 +45,7 @@ function fk(child: string, parent: string, role?: string): Edge[] {
       to: parent,
       relationship: {
         name: role ? `${role}_${parent}` : parent,
-        type: 'belongs_to',
+        type: 'belongs_to', holdsKey: true, owns: false,
         target: parent,
         foreignKey: column,
         resolved: true,
@@ -57,7 +57,7 @@ function fk(child: string, parent: string, role?: string): Edge[] {
     {
       from: parent,
       to: child,
-      relationship: { name: `${child}s`, type: 'has_many', target: child, foreignKey: column, resolved: true },
+      relationship: { name: `${child}s`, type: 'has_many', holdsKey: false, owns: false, target: child, foreignKey: column, resolved: true },
       cardinality: '1:N',
       bidirectional: true,
     },

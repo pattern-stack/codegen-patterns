@@ -84,6 +84,7 @@ describe('api-surface parity — Subject A: the checked-in baseline', () => {
 			'meeting',
 			'meeting_transcript',
 			'opportunity',
+			'opportunity_line_item',
 			'organization',
 			'person',
 			'tenant',

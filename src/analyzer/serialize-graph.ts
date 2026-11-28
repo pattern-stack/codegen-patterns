@@ -4,6 +4,7 @@
  * Used by the CLI `codegen project graph` command to produce JSON
  * that the schema-graph-viewer can consume via its SchemaAdapter.
  */
+import { holdsKey, ownsTarget, type RelationshipType } from '../schema/relationship-kinds';
 import { inheritsRelationId } from '../schema/inheritance.js';
 import type {
   DomainGraph,
@@ -48,7 +49,7 @@ export interface SerializedField {
 
 export interface SerializedRelationship {
   name: string;
-  type: 'belongs_to' | 'has_many' | 'has_one';
+  type: RelationshipType;
   target: string;
   foreignKey: string;
   inverse?: string;
@@ -58,6 +59,12 @@ export interface SerializedRelationship {
   role?: string;
   /** The parsed `on_delete:` (ADR-021); `restrict` by default. Absent on a junction's synthesized edge. */
   onDelete?: 'restrict' | 'cascade' | 'set_null' | 'no_action';
+  /**
+   * The relationship-kinds table's facts (ADR-048 §2), so a reader of the payload never compares a type literal:
+   * the foreign key is on this entity (`belongs_to`, `part_of`), and this entity is a part of the target (`part_of`).
+   */
+  holdsKey: boolean;
+  owns: boolean;
 }
 
 export interface SerializedRelationshipDefinition {
@@ -121,6 +128,8 @@ function serializeRelationship(r: ParsedRelationship): SerializedRelationship {
     resolved: r.resolved,
     role: r.role,
     onDelete: r.onDelete,
+    holdsKey: holdsKey(r),
+    owns: ownsTarget(r),
   };
 }
 
