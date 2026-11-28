@@ -4,36 +4,163 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-### Added: jobs and the bridge under `wiring: pattern-stack`, the composition (J-1, part 2)
+## [0.36.0] — 2026-11-28
 
-`docs/specs/J-1.md`. `entity new` under pattern-stack writes the `jobs` system (`<generated>/jobs-system.ts`: the engine
-over the job registry, the pools and knobs, `JOBS_WORKER`), the `jobDeps` module (`<generated>/job-deps.ts`: each job
-factory's dependencies are composition parts, `injected<T>('<module or system>')`, provided typed by the factory; it
-stops the engine first), the YAML jobs, the job registry and the bridge registry; with the bridge, the events system's
-bus drains through `BridgeOutboxDrainer`, starting each trigger's run in the event's transaction. A factory dependency
-that names no part, or a part the composition lacks, is refused naming the job. New config: `jobs.lease_ttl_ms` (the
-in-process executor's claim and lease TTL). Every choice made from a config value is a table (`rowFor`). The pattern-stack
-smoke proves it with no Nest installed: an event starts a job and its step completes; a process killed mid-step is
-resumed by the next.
+Generated apps can run without NestJS. Under `target.wiring: pattern-stack` an app is composed with
+`@pattern-stack/wiring`, and entities, junctions, EAV, events, integrations, settings, auth, jobs, workspaces and
+commands all work there, with Hono routes and an OpenAPI document under `target.http: hono`. Nest output is unchanged.
+One breaking change for every app that uses jobs: they now run on `@pattern-stack/jobs` (0.2.0); follow
+[docs/MIGRATION-jobs-engine.md](docs/MIGRATION-jobs-engine.md). Also fixed: a junction's `detach` and `setPrimary`
+(regenerate junctions with `junction new --all`), and an EAV entity without a readable `user_id`.
 
-### Added: jobs and the bridge under `wiring: pattern-stack`, the runtime (J-1, part 1)
+### Breaking
 
-`docs/specs/J-1.md`. The jobs and bridge runtime run with no framework: `JobRunStarter` (Nest's `JobStarter` is it
-under tokens), `createJobsEngine` (the registry with each job factory's dependencies provided per factory, the Postgres
-store, the sinks, the limiters, the in-process executor; `start` checks every factory's values before it starts the
-loop), and `BridgeOutboxDrainer` (Nest's `BridgeOutboxDrainHook` is it with its check at bootstrap), behind Nest-free
-entries (`runtime/subsystems/{jobs,bridge}/core.ts`, held by the Nest-free gate). `@pattern-stack/jobs/host` is the
-package's framework-free host parts (the budget rule, the sinks, the limiter check), which its Nest layer wraps.
-`subsystem install jobs` and `bridge` are allowed under pattern-stack: no Nest file, no `worker.ts`, no `main.ts` hook;
-the bridge needs events on drizzle and jobs. `JOBS_WORKER` (`jobs.worker`, default `true`) joins SET-1's settings under
-pattern-stack (`format: 'boolean'` is new). The composition that starts the engine is part 2.
+#### Jobs run on `@pattern-stack/jobs` (#969)
+
+The old jobs subsystem is deleted. Generated apps run jobs on `@pattern-stack/jobs`, a new workspace package
+(`packages/jobs`): a job is a `defineJob` value (or a `jobFactory` when its
+steps need the app's services), runs are stored in the app's Postgres in the package's own tables, and an in-process
+executor advances them under a per-run lease. [docs/MIGRATION-jobs-engine.md](docs/MIGRATION-jobs-engine.md) is the
+upgrade; `docs/specs/JOBS-3.md` is the design and the full renamed-names table.
+
+- **Jobs:** `@JobHandler` classes → `defineJob` / `jobFactory` exports under `<backend_src>/jobs/`, listed in the
+  generated `<generated>/jobs.ts`. `JobsDomainModule` + `JobWorkerModule` → `JobsEngineModule.forRoot`.
+  `IJobOrchestrator.start` → `JobStarter.start(key, input, { tenantId, dedupeKey, collision }, tx?)`. Collisions on
+  a dedupe key: `join` (default), `queue`, `replace`; `dedupeWindowMs`. Priority is a pool.
+- **Tables:** `job` / `job_run` / `job_step` and their enums → `job_runs`, `job_run_steps`, `job_run_items`,
+  `job_run_chunks`, `job_run_events`, `job_run_values`, `job_item_results` (`timestamptz(3)`, text tenant).
+- **Bridge:** the outbox drain starts each trigger's run in the event's own transaction; the wrapper job,
+  the reserved `events_*` pools, `BridgeReservedPoolsNotPolledError` and `bridge_delivery.wrapper_run_id` are gone.
+  Triggers are `jobTriggers('<key>', [...])`; `BridgeTriggerEntry.jobType` → `jobKey`; `publishAndStart` drops
+  `parentRunId` and takes `dedupeKey`.
+- **Config:** `jobs.backend`, `extensions`, `worker_pools`, `all_pools`, `multi_tenant` and a pool's `queue` /
+  `reserved`, YAML jobs' `scope` / `concurrency` / `timeoutMs` / `replayFrom` / `dedupe.key`, and
+  `entity.scopeable` are errors naming themselves. New: `jobs.poll_interval_ms`, `open_sweep_every`,
+  `version_grace_ms`; a pool is `{ concurrency }`; YAML `collision`, `dedupe: { windowMs }`.
+- **YAML jobs** emit `define<Type>Job(arms)` and an emit-once factory; an existing emit-once `<type>.job.ts` is not
+  rewritten.
+- **Worker:** `src/worker.ts` boots `AppModule` and starts `JOBS_EXECUTOR`; an old one gets the edit printed.
+- **Observability:** `getPoolDepths`, `getRecentFailedJobs`, `listJobRuns` and the timeline's job runs are removed
+  (`JobsService` is the operator view).
+- **Packages:** `@pattern-stack/jobs` is an optional peer of `@pattern-stack/codegen`; `bullmq` no longer is.
+  The scope-entity-type generator is gone.
+
+#### `@pattern-stack/jobs` 0.2.0 (#984)
 
 - **`@pattern-stack/jobs` 0.2.0** (breaking, pre-1.0): the new `./host` entry holds the framework-free host parts.
   `./nest` no longer exports `AskedBudget`, `activeSpanSink`, `assertLimitersConfigured` or `limitersUnconfigured`:
   import them from `./host`. `nestLogSink` is gone. The Nest module is reworked on those parts. The root's optional
   peer is `^0.2.0`.
 
-### Added: settings, declared once and checked before the build (SET-1)
+#### Other
+
+- **Integration backends:** the cursor store and the run recorder are plain classes. A Nest module that provided
+  `PostgresCursorStore` or `DrizzleIntegrationRunRecorder` by class must now build it
+  (`new PostgresCursorStore(db, multiTenant)`); `IntegrationModule.forRoot` already does.
+
+### Added
+
+#### `@pattern-stack/wiring` 0.1.0 (#966)
+
+- A new package with no dependencies: typed module and system manifests, composed into one app in dependency order,
+  with a named error for a cycle, a duplicate or a missing need. Optional `start` / `stop` hooks run after every part
+  is created, in composition order.
+
+#### Generated apps without NestJS: `target.wiring: pattern-stack` (#963, #964, #967, #968, #970)
+
+- `target.wiring` (`nest` or `pattern-stack`) and `target.http` (`nest`, `none` or `hono`) are new, optional config
+  keys; an existing config is unchanged. An unsupported combination, and pattern-stack on SQLite, is refused by name.
+- Under pattern-stack, the repository, service and use cases have no decorators, and each context gets one
+  composition built on `@pattern-stack/wiring`: a CRUD app runs with no `@nestjs` package installed.
+- Each entity's repository has a port type, so a test can pass in a fake. Each context's module exports a
+  `<Context>Repositories` bundle for hand-written services. `<generated>/openapi.ts` registers every entity's DTO
+  schemas.
+- `junction new` works under pattern-stack. A junction shared by parents in two different modules is refused, naming
+  the cycle.
+- The runtime has a logger port (a Nest app still logs through Nest's `Logger`), plain errors (`NotFoundError`,
+  `BadRequestError`) whose bodies match Nest's, and Nest-free entries for the events, auth and integration subsystems.
+  The public API is unchanged.
+- Generation derives the class graph once, and refuses a constructor cycle between generated classes. Nest output is
+  unchanged, byte for byte.
+
+#### `project init --wiring pattern-stack` (#975)
+
+- `codegen project init --wiring pattern-stack` starts a project with no NestJS. It writes
+  `target: { wiring: pattern-stack, http: none }` and the app's own files:
+  - `src/database.ts`: the `database` system;
+  - `src/compose.ts`: `composeApp()`, its systems plus the generated `MODULES`;
+  - `src/main.ts`: start, run, stop, with SIGINT / SIGTERM stopping the app first;
+  - an empty composition, so the project compiles before the first entity.
+- It writes no Nest scaffold, vendors no file that imports `@nestjs/*`, and leaves the decorator flags out of
+  `tsconfig.json`.
+- With no `--wiring`, init follows the existing config's `target.wiring`, so re-running it on such a project writes
+  no Nest files.
+- `codegen update` re-syncs the same Nest-free closure under that wiring.
+- docs/CONSUMER-SETUP.md › A project without NestJS.
+
+#### EAV under `wiring: pattern-stack` (#976)
+
+- `eav: true` and `eav_value_table: true` are no longer refused under pattern-stack wiring.
+- An EAV entity's repository, service and create / update use cases take `FieldValueService`, built by its own
+  module or another one, which the entity's module then depends on. Create and update write the row and its custom
+  fields in one transaction.
+- The composition builds a module's classes in dependency order, keeping every other line where it was.
+- docs/specs/PW-EAV.md.
+
+#### Events under `wiring: pattern-stack` (#978)
+
+- `emits:` is no longer refused under pattern-stack wiring. `codegen subsystem install events` (drizzle or memory)
+  vendors the Nest-free closure: no `events.module.ts` and no Nest barrel.
+- The next `entity new` writes:
+  - the typed bus without decorators;
+  - `<generated>/events-system.ts`, an `events` system whose `start` runs the drain loop and the scheduler after
+    every system and module was created, and whose `stop` stops them;
+  - `SYSTEMS` in `<generated>/composition.ts`, which `compose.ts` composes after the database.
+- A module whose use cases publish uses the system. Its use cases take `db` and the typed bus, and publish in the
+  write's transaction.
+- The other subsystems are refused under pattern-stack, each naming the step that brings it.
+- Runtime, Nest unchanged:
+  - `DrizzleEventBus` and `MemoryEventBus` are plain classes with `start()` / `stop()`;
+  - `EventsModule.forRoot` builds them through factories, and Nest still runs their init and destroy hooks;
+  - `EventsModuleOptions` moved to `events-options.ts`, and `events/core` exports it.
+- Package mode augments `DomainEventRegistry` through `…/events/core`.
+- `project init --wiring pattern-stack` points drizzle-kit at the subsystem schema barrel too.
+- docs/specs/S-1.md.
+
+#### The integration subsystem under `wiring: pattern-stack` (#979)
+
+- `codegen subsystem install integration` (drizzle or memory) is no longer refused under pattern-stack wiring. It
+  vendors the Nest-free closure: no `integration.module.ts`, no Nest barrel, no `ExecuteIntegrationUseCase`.
+- The next `entity new` writes `<generated>/integration-system.ts`, an `integration` system holding the cursor store,
+  the run recorder, the default differ and the multi-tenant flag, and lists it in `SYSTEMS`.
+- A run is `new IntegrationRunner({ ...app.system('integration'), source, sink })`.
+- Runtime:
+  - `IntegrationRunner` is the orchestrator without a framework; `ExecuteIntegrationUseCase` is it under Nest's tokens,
+    so generated Nest assemblies are unchanged;
+  - the differ and the cursor-store and run-recorder backends are plain classes. `IntegrationModule.forRoot` builds
+    the Drizzle pair through factories. A Nest module that provided `PostgresCursorStore` or
+    `DrizzleIntegrationRunRecorder` by class must now build it (`new PostgresCursorStore(db, multiTenant)`);
+  - `IntegrationModule` binds Nest's logger, so the run's log lines keep Nest's format;
+  - `integration/core` exports the runner, the differ and the memory backends.
+- docs/specs/S-3.md.
+
+#### Integrations under `wiring: pattern-stack` (#980)
+
+- An entity's `surface:` is no longer refused under pattern-stack wiring. With providers in `definitions/providers/`,
+  `entity new` writes the integration layer as `@pattern-stack/wiring` manifests:
+  - each provider is a system (`<slug>Provider`), built by an emit-once `<slug>.provider.factory.ts` where the author
+    constructs the `auth.strategy` and `client.class` classes;
+  - each surface's adapters are a system (`<surface>Adapters`): `adapters.<provider>`, and `sources()`, the folded
+    change-source registry;
+  - the runs are the `integrations` module: `app.module('integrations').crm.contact.salesforce` is an
+    `IntegrationRunner` over the adapter's change source, the entity's sink and the `integration` system.
+- The adapter scaffold, the sinks and the change emitter are the Nest generators' own, without decorators. The Nest
+  output is unchanged.
+- Switching `target.wiring` removes the other wiring's generated integration files, and names its author-owned
+  scaffolds.
+- `IntegrationRunner` takes any record type (an entity's projection interface).
+
+#### Settings, declared once and checked before the build (#982)
 
 - A provider YAML declares the values its classes need at startup in a `settings:` block (`client_id: { secret: true
   }`; the env var defaults to `<SLUG>_<NAME>`). `client.base_url` is always one (`<SLUG>_BASE_URL`, defaulting to the
@@ -53,38 +180,60 @@ pattern-stack (`format: 'boolean'` is new). The composition that starts the engi
 - Nest output is unchanged; the auth install's `.env.config` names come from the settings table, byte for byte.
 - docs/specs/SET-1.md.
 
-### Added: integrations under `wiring: pattern-stack` (S-3, part 2)
+#### Auth under `wiring: pattern-stack` (#983)
 
-- An entity's `surface:` is no longer refused under pattern-stack wiring. With providers in `definitions/providers/`,
-  `entity new` writes the integration layer as `@pattern-stack/wiring` manifests:
-  - each provider is a system (`<slug>Provider`), built by an emit-once `<slug>.provider.factory.ts` where the author
-    constructs the `auth.strategy` and `client.class` classes;
-  - each surface's adapters are a system (`<surface>Adapters`): `adapters.<provider>`, and `sources()`, the folded
-    change-source registry;
-  - the runs are the `integrations` module: `app.module('integrations').crm.contact.salesforce` is an
-    `IntegrationRunner` over the adapter's change source, the entity's sink and the `integration` system.
-- The adapter scaffold, the sinks and the change emitter are the Nest generators' own, without decorators. The Nest
-  output is unchanged.
-- Switching `target.wiring` removes the other wiring's generated integration files, and names its author-owned
-  scaffolds.
-- `IntegrationRunner` takes any record type (an entity's projection interface).
+- `subsystem install auth` works under pattern-stack, on drizzle only (memory is refused: an OAuth state has to
+  outlive the process that created it). It vendors no module, controller, guard or middleware.
+- An `auth` system (`<generated>/auth-system.ts`) holds the encryption key from the settings, the OAuth state store and
+  `callbackUrl(provider)`. One builder, `createConnectionStore`, serves both wirings.
 
-### Added: the integration subsystem under `wiring: pattern-stack` (S-3, part 1)
+#### Jobs and the bridge under `wiring: pattern-stack`: the runtime (#984)
 
-- `codegen subsystem install integration` (drizzle or memory) is no longer refused under pattern-stack wiring. It
-  vendors the Nest-free closure: no `integration.module.ts`, no Nest barrel, no `ExecuteIntegrationUseCase`.
-- The next `entity new` writes `<generated>/integration-system.ts`, an `integration` system holding the cursor store,
-  the run recorder, the default differ and the multi-tenant flag, and lists it in `SYSTEMS`.
-- A run is `new IntegrationRunner({ ...app.system('integration'), source, sink })`.
-- Runtime:
-  - `IntegrationRunner` is the orchestrator without a framework; `ExecuteIntegrationUseCase` is it under Nest's tokens,
-    so generated Nest assemblies are unchanged;
-  - the differ and the cursor-store and run-recorder backends are plain classes. `IntegrationModule.forRoot` builds
-    the Drizzle pair through factories. A Nest module that provided `PostgresCursorStore` or
-    `DrizzleIntegrationRunRecorder` by class must now build it (`new PostgresCursorStore(db, multiTenant)`);
-  - `IntegrationModule` binds Nest's logger, so the run's log lines keep Nest's format;
-  - `integration/core` exports the runner, the differ and the memory backends.
-- docs/specs/S-3.md.
+`docs/specs/J-1.md`. The jobs and bridge runtime run with no framework: `JobRunStarter` (Nest's `JobStarter` is it
+under tokens), `createJobsEngine` (the registry with each job factory's dependencies provided per factory, the Postgres
+store, the sinks, the limiters, the in-process executor; `start` checks every factory's values before it starts the
+loop), and `BridgeOutboxDrainer` (Nest's `BridgeOutboxDrainHook` is it with its check at bootstrap), behind Nest-free
+entries (`runtime/subsystems/{jobs,bridge}/core.ts`, held by the Nest-free gate). `@pattern-stack/jobs/host` is the
+package's framework-free host parts (the budget rule, the sinks, the limiter check), which its Nest layer wraps.
+`subsystem install jobs` and `bridge` are allowed under pattern-stack: no Nest file, no `worker.ts`, no `main.ts` hook;
+the bridge needs events on drizzle and jobs. `JOBS_WORKER` (`jobs.worker`, default `true`) joins the settings under
+pattern-stack (`format: 'boolean'` is new).
+
+#### Jobs and the bridge under `wiring: pattern-stack`: the composition (#985)
+
+`docs/specs/J-1.md`. `entity new` under pattern-stack writes the `jobs` system (`<generated>/jobs-system.ts`: the engine
+over the job registry, the pools and knobs, `JOBS_WORKER`), the `jobDeps` module (`<generated>/job-deps.ts`: each job
+factory's dependencies are composition parts, `injected<T>('<module or system>')`, provided typed by the factory; it
+stops the engine first), the YAML jobs, the job registry and the bridge registry; with the bridge, the events system's
+bus drains through `BridgeOutboxDrainer`, starting each trigger's run in the event's transaction. A factory dependency
+that names no part, or a part the composition lacks, is refused naming the job. New config: `jobs.lease_ttl_ms` (the
+in-process executor's claim and lease TTL). Every choice made from a config value is a table (`rowFor`). The pattern-stack
+smoke proves it with no Nest installed: an event starts a job and its step completes; a process killed mid-step is
+resumed by the next.
+
+#### Commands, one per use case (#986)
+
+- Under pattern-stack, every use case except a declarative query is a command: a name (`contact create`), an effect
+  (read, idempotent or side effect), one flat Zod input, and a run that returns a result or a refusal. They are
+  gathered in `<generated>/commands.ts` (`COMMANDS`, `commandNamed`).
+- `Command` and `Outcome` are in `@pattern-stack/wiring/commands`. A refusal's HTTP status comes from one table.
+
+#### Workspaces, membership and the requester (#987, #989)
+
+- A requester port (`runtime/requester.ts`) turns a request's facts into a requester (user, workspace, role) or a
+  refusal that says what to do instead. `requesterFor` covers jobs and agents. New 401, 403 and 409 errors, with
+  Nest's bodies.
+- `subsystem install identity` (pattern-stack only, for now) vendors the user, workspace and membership entities.
+- Five workspace commands: `workspace create`, `workspace list-mine`, `membership add`, `membership change-role` and
+  `membership remove`. The service's errors come back as refusals (a taken slug as a unique violation).
+
+#### Hono routes and their OpenAPI paths: `target.http: hono` (#988, #990)
+
+- Under `target: { wiring: pattern-stack, http: hono }`, each entity's routes are views of its commands. A route reads
+  the id, the body and the query the way the Nest app does, and answers with Nest's statuses and bodies.
+  `createApp(app)` in `<generated>/http.ts` mounts them.
+- `/docs-json` carries the paths as well as the schemas. The summaries, descriptions and response codes print from the
+  same source as the Nest decorators, and the bearer scheme is in the document.
 
 ### Fixed
 
@@ -93,84 +242,7 @@ pattern-stack (`format: 'boolean'` is new). The composition that starts the engi
   installed backend.
 - `subsystem install integration --backend memory` pruned `detection-config.schema.ts` (a Zod schema, not a table)
   with the Drizzle schemas, so the vendored `core.ts` did not compile. A memory install keeps it.
-
-### Added: events under `wiring: pattern-stack` (S-1)
-
-- `emits:` is no longer refused under pattern-stack wiring. `codegen subsystem install events` (drizzle or memory)
-  vendors the Nest-free closure: no `events.module.ts` and no Nest barrel.
-- The next `entity new` writes:
-  - the typed bus without decorators;
-  - `<generated>/events-system.ts`, an `events` system whose `start` runs the drain loop and the scheduler after
-    every system and module was created, and whose `stop` stops them;
-  - `SYSTEMS` in `<generated>/composition.ts`, which `compose.ts` composes after the database.
-- A module whose use cases publish uses the system. Its use cases take `db` and the typed bus, and publish in the
-  write's transaction.
-- The other subsystems are refused under pattern-stack, each naming the step that brings it.
-- Runtime, Nest unchanged:
-  - `DrizzleEventBus` and `MemoryEventBus` are plain classes with `start()` / `stop()`;
-  - `EventsModule.forRoot` builds them through factories, and Nest still runs their init and destroy hooks;
-  - `EventsModuleOptions` moved to `events-options.ts`, and `events/core` exports it.
-- Package mode augments `DomainEventRegistry` through `…/events/core` (the PW-0 gap).
-- `project init --wiring pattern-stack` points drizzle-kit at the subsystem schema barrel too.
-- docs/specs/S-1.md.
-
-### Added: EAV under `wiring: pattern-stack`
-
-- `eav: true` and `eav_value_table: true` are no longer refused under pattern-stack wiring.
-- An EAV entity's repository, service and create / update use cases take `FieldValueService`, built by its own
-  module or another one, which the entity's module then depends on. Create and update write the row and its custom
-  fields in one transaction.
-- The composition builds a module's classes in dependency order, keeping every other line where it was.
-- docs/specs/PW-EAV.md.
-
-### Added: `project init --wiring pattern-stack`
-
-- `codegen project init --wiring pattern-stack` starts a project with no NestJS. It writes
-  `target: { wiring: pattern-stack, http: none }` and the app's own files:
-  - `src/database.ts`: the `database` system;
-  - `src/compose.ts`: `composeApp()`, its systems plus the generated `MODULES`;
-  - `src/main.ts`: start, run, stop, with SIGINT / SIGTERM stopping the app first;
-  - an empty composition, so the project compiles before the first entity.
-- It writes no Nest scaffold, vendors no file that imports `@nestjs/*`, and leaves the decorator flags out of
-  `tsconfig.json`.
-- With no `--wiring`, init follows the existing config's `target.wiring`, so re-running it on such a project writes
-  no Nest files.
-- `codegen update` re-syncs the same Nest-free closure under that wiring.
-- docs/CONSUMER-SETUP.md › A project without NestJS.
-
-### Breaking: jobs run on `@pattern-stack/jobs` (JOBS-3)
-
-ADR-022's jobs subsystem is deleted. Generated apps run jobs on `@pattern-stack/jobs`, a new workspace package
-(`packages/jobs`): a job is a `defineJob` value (or a `jobFactory` when its
-steps need the app's services), runs are stored in the app's Postgres in the package's own tables, and an in-process
-executor advances them under a per-run lease. [docs/MIGRATION-jobs-engine.md](docs/MIGRATION-jobs-engine.md) is the
-upgrade; `docs/specs/JOBS-3.md` the design and the full renamed-names table.
-
-- **Jobs:** `@JobHandler` classes → `defineJob` / `jobFactory` exports under `<backend_src>/jobs/`, listed in the
-  generated `<generated>/jobs.ts`. `JobsDomainModule` + `JobWorkerModule` → `JobsEngineModule.forRoot`.
-  `IJobOrchestrator.start` → `JobStarter.start(key, input, { tenantId, dedupeKey, collision }, tx?)`. Collisions on
-  a dedupe key: `join` (default), `queue`, `replace`; `dedupeWindowMs`. Priority is a pool.
-- **Tables:** `job` / `job_run` / `job_step` and their enums → `job_runs`, `job_run_steps`, `job_run_items`,
-  `job_run_chunks`, `job_run_events`, `job_run_values`, `job_item_results` (`timestamptz(3)`, text tenant).
-- **Bridge (ADR-023):** the outbox drain starts each trigger's run in the event's own transaction; the wrapper job,
-  the reserved `events_*` pools, `BridgeReservedPoolsNotPolledError` and `bridge_delivery.wrapper_run_id` are gone.
-  Triggers are `jobTriggers('<key>', [...])`; `BridgeTriggerEntry.jobType` → `jobKey`; `publishAndStart` drops
-  `parentRunId` and takes `dedupeKey`.
-- **Config:** `jobs.backend`, `extensions`, `worker_pools`, `all_pools`, `multi_tenant` and a pool's `queue` /
-  `reserved`, YAML jobs' `scope` / `concurrency` / `timeoutMs` / `replayFrom` / `dedupe.key`, and
-  `entity.scopeable` are errors naming themselves. New: `jobs.poll_interval_ms`, `open_sweep_every`,
-  `version_grace_ms`; a pool is `{ concurrency }`; YAML `collision`, `dedupe: { windowMs }`.
-- **YAML jobs** emit `define<Type>Job(arms)` and an emit-once factory; an existing emit-once `<type>.job.ts` is not
-  rewritten.
-- **Worker:** `src/worker.ts` boots `AppModule` and starts `JOBS_EXECUTOR`; an old one gets the edit printed.
-- **Observability:** `getPoolDepths`, `getRecentFailedJobs`, `listJobRuns` and the timeline's job runs are removed
-  (`JobsService` is the operator view).
-- **Packages:** `@pattern-stack/jobs` is an optional peer of `@pattern-stack/codegen`; `bullmq` no longer is.
-  The scope-entity-type generator is gone.
-
-### Fixed
-
-- **The publish builds `@pattern-stack/jobs` before the root.** Main's publish failed: the tarball smoke built the root
+- **The publish builds `@pattern-stack/jobs` before the root** (#991). Main's publish failed: the tarball smoke built the root
   first, and its type build could not resolve `@pattern-stack/jobs` (TS2307), whose `dist/` was not built yet.
   `scripts/publish-order.ts` now orders the publishable packages from their manifests (each after the packages it names
   in `dependencies` / `peerDependencies`), and both `just publish-ci` and the tarball smoke read it, so a new
@@ -194,6 +266,11 @@ upgrade; `docs/specs/JOBS-3.md` the design and the full renamed-names table.
   - `eav_value_table: true` needs the column.
   Each used to generate code that failed to compile, far from the cause. The message names the entity, the flag and
   the field to declare.
+
+### Internal
+
+- The table-naming CLI test hook has an explicit 60 s timeout; bun's 5 s default flaked in CI (#972).
+- Neutral wording in docs and comments (#992).
 
 ## [0.35.0] — 2026-11-27
 
