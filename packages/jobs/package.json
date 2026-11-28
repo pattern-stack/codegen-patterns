@@ -22,6 +22,11 @@
       "types": "./dist/postgres.d.ts",
       "default": "./dist/postgres.js"
     },
+    "./host": {
+      "bun": "./src/host.ts",
+      "types": "./dist/host.d.ts",
+      "default": "./dist/host.js"
+    },
     "./schema": {
       "bun": "./src/postgres/schema.ts",
       "types": "./dist/postgres/schema.d.ts",
@@ -83,7 +88,7 @@
     "@opentelemetry/sdk-trace-base": "^2.12.0",
     "bullmq": "^5.81.5"
   },
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Durable jobs for pattern-stack apps: typed jobs of steps, a deterministic engine, stores, executors, test contracts, and a Nest layer.",
   "license": "MIT",
   "repository": {
