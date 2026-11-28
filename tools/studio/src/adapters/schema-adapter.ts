@@ -16,7 +16,7 @@
  */
 import type { GraphNodeData } from '@pattern-stack/graph-components';
 import type { SerializedDomainGraph } from '@studio-shared';
-import { pairedLabel } from '../graph/edge-kinds';
+import { EDGE_KIND_STYLES, pairedLabel } from '../graph/edge-kinds';
 import type { StudioEdgeData, StudioEdgeKind } from '../graph/edge-kinds';
 import { DEFAULT_SPINE_ORDER, NO_SIGNALS, chooseSpines, secondaryReason } from '../graph/spine';
 import type { SpineCandidate, SpineOrder, SpineSignals } from '../graph/spine';
@@ -157,11 +157,9 @@ export function relationIdOf(edge: SerializedEdge): string {
     : `${edge.from}.${RELATIONSHIPS_KEY}.${edge.relationship.name}`;
 }
 
-/** The library's coarse renderer hint for a Studio edge kind. */
+/** The library's coarse renderer hint for a Studio edge kind: a column of `EDGE_KIND_STYLES`. */
 function libraryType(kind: StudioEdgeKind): StudioEdgeData['type'] {
-  if (kind === 'junction') return 'junction';
-  if (kind === 'belongs_to' || kind === 'part_of' || kind === 'role' || kind === 'inherits') return 'fk';
-  return 'inline';
+  return EDGE_KIND_STYLES[kind].libraryType;
 }
 
 /**

@@ -20,7 +20,7 @@ import type { AnalysisIssue, ParsedEntity, ParsedRelationship } from '../analyze
 import { camelCase } from '../config/file-naming.js';
 import { familyRelationKey } from '../schema/inheritance.js';
 import { holdsKey, ownsTarget } from '../schema/relationship-kinds.js';
-import { tenantColumnName, tenantColumnNotNullIssue } from '../schema/tenancy.js';
+import { memberTenantColumn, tenantColumnNotNullIssue } from '../schema/tenancy.js';
 import { tenancyInput } from './validate-inheritance.js';
 
 export interface ValidatePartsOptions {
@@ -45,11 +45,8 @@ export function validateParts(entities: ParsedEntity[], options: ValidatePartsOp
 
 	const partsOfEntity = (e: ParsedEntity): ParsedRelationship[] => [...e.relationships.values()].filter((r) => ownsTarget(r));
 
-	// A family member's tenant scope is its base's (RFC-0006 R5): the child declares none of its own.
-	const tenantColumnOf = (e: ParsedEntity): string | null => {
-		const scoped = e.inherits ? byName.get(e.inherits.base) ?? e : e;
-		return tenantColumnName(scoped.tenantScoped, options.tenancyColumn);
-	};
+	const tenantColumnOf = (e: ParsedEntity): string | null =>
+		memberTenantColumn(e.tenantScoped, e.inherits ? byName.get(e.inherits.base)?.tenantScoped : undefined, options.tenancyColumn);
 
 	for (const part of entities) {
 		const owned = partsOfEntity(part);

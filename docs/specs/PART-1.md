@@ -30,7 +30,8 @@ relationships:
 | `target`, `foreign_key` | as on `belongs_to` |
 | `inverse` | **required**. It names the owner's to-many edge. |
 | `match` | allowed (a composite key onto the owner, RFC-0006), as on `belongs_to` |
-| `nullable` | refused: "a part always has its owner; `part_of`'s key is required" |
+| `nullable` | refused: "a part always has its owner; `part_of`'s key is required". Also refused on the key's own `fields:` entry, which would otherwise make the column nullable on its own |
+| `index` (on the key's field) | optional: the key is indexed by default (`indexedByDefault`), since every include and cascade queries it; `index: false` on the field turns it off |
 | `on_delete` | refused: "a part is deleted with its owner; `part_of` is always `cascade`" |
 | `through` | refused: "`part_of` is a direct edge" |
 
@@ -43,12 +44,12 @@ read question (below), never a storage one.
 `src/schema/relationship-kinds.ts`, one row per `type`, typed `satisfies Record<RelationshipType, RelationshipKind>`
 so `tsc` refuses a type without a row, read through `rowFor`:
 
-| type | `holdsKey` | `cardinality` | `owns` | `onDelete` (default) | `nullable` allowed | `joinShape` |
-|---|---|---|---|---|---|---|
-| `belongs_to` | yes | one | no | `restrict` | yes | `belongs_to` |
-| `part_of` | yes | one | yes | `cascade` (fixed) | no | `belongs_to` |
-| `has_many` | no | many | no | — | — | `has_many` |
-| `has_one` | no | one | no | — | — | `has_one` |
+| type | `holdsKey` | `cardinality` | `owns` | `onDelete` (default) | `nullable` allowed | `indexedByDefault` | `joinShape` |
+|---|---|---|---|---|---|---|---|
+| `belongs_to` | yes | one | no | `restrict` | yes | no | `belongs_to` |
+| `part_of` | yes | one | yes | `cascade` (fixed) | no | yes | `belongs_to` |
+| `has_many` | no | many | no | — | — | — | `has_many` |
+| `has_one` | no | one | no | — | — | — | `has_one` |
 
 `joinShape` is how a reader that knows only the three join shapes sees the edge: the semantic model (which query-surface
 reads) gets a `part_of` as the `belongs_to` it stores.
@@ -140,8 +141,10 @@ owners. The include allowlist (`api.includes`) can name the inverse path.
   The owner declares no inverse, so a `part_of` is one line on its own.
 - **Render counterparts.** A part's owner is a counterpart of the part (`inheritanceCounterpartNames`): a single-file
   `entity new` of the part re-renders the owner, whose include, edge and `unique(id, tenant)` come from the part.
-- **Soft delete.** The cascade is the database's, so it fires on a hard delete only (ADR-021). The "soft-delete entity
-  declares a non-restrict on_delete" warning names declared actions only, so a part's implied cascade is not warned.
+- **Soft delete.** The cascade is the database's, so it fires on a hard delete only (ADR-021). A soft-deleted owner
+  leaves its parts live. The soft-delete warning (a soft-delete entity with a non-restrict `on_delete`) names a part's
+  implied cascade too, and the template's comment on the key says the same. Parts following a soft-deleted owner is a
+  follow-up, below.
 
 ## Fixtures and gates (as built)
 
@@ -180,6 +183,9 @@ sits.
 
 ## Follow-ups
 
+- **Parts follow a soft-deleted owner.** Today a soft delete of the owner is an UPDATE, so the cascade never fires and
+  the parts stay live: they still read on their own and still count. Either the owner's soft delete also marks its
+  parts, or every read of a part filters on its owner's `deleted_at`. Not built here; whether it blocks is Doug's call.
 - **Derive a part's context from its owner.** The part omits `context:`; the naming lookup reads the owner's.
 - **The single-part read.** A part whose foreign key sits alone in a unique index reads back as `T | null` (the owner
   edge is `one`), otherwise `T[]`. There is no YAML key for it. The cardinality has one home, the owner edge in

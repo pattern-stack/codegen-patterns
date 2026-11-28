@@ -40,16 +40,6 @@ export function partsOf(ownerName: string, definitions: Iterable<PartInput>): Ow
 	);
 }
 
-/** The `part_of` relationship an entity declares, with its name — `null` when it is not a part. */
-export function partOfDeclaration<R extends { type: string }>(
-	relationships: Readonly<Record<string, R>> | null | undefined,
-): { name: string; rel: R } | null {
-	for (const [name, rel] of Object.entries(relationships ?? {})) {
-		if (ownsTarget(rel)) return { name, rel };
-	}
-	return null;
-}
-
 /**
  * The composite-key pairs a key-holding relationship's foreign key carries beyond `id`: its `match:` pairs (RFC-0006
  * §2.4), and for a `part_of` from a tenant-scoped part, the tenant column onto the owner's (ADR-048 §2, PART-1). The

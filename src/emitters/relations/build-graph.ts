@@ -25,7 +25,7 @@ import {
 	isUnscopedConfig,
 	type ScopeConfigLiteral,
 } from './types';
-import { holdsKey, ownsTarget } from '../../schema/relationship-kinds.js';
+import { holdsKey, ownsTarget, relationshipKind } from '../../schema/relationship-kinds.js';
 
 export interface RelationGraph {
 	/** Edges grouped by source table, both levels in deterministic order. */
@@ -343,15 +343,16 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 
 			// `has_many` / `has_one`: the declared foreign_key is the inverse FK,
 			// living on the TARGET table (processHasMany, prompt-extension.js:391-398).
+			const { cardinality } = relationshipKind(rel.type);
 			push(byTable, {
 				sourceTable: entity.plural,
 				key,
-				cardinality: rel.type === 'has_many' ? 'many' : 'one',
+				cardinality,
 				targetTable: target.plural,
 				from: { table: entity.plural, column: 'id' },
 				to: { table: target.plural, column: fkColumn },
-				// An inverse `has_one` row may simply not exist.
-				...(rel.type === 'has_one' ? { optional: true } : {}),
+				// An inverse to-one row (`has_one`) may simply not exist.
+				...(cardinality === 'one' ? { optional: true } : {}),
 				targetScope: scopeOf(rel.target),
 				origin,
 			});

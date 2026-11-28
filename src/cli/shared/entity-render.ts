@@ -297,7 +297,7 @@ export async function preflightEntityTargets(
 		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: `inheritance: ${issue.message}` });
 	}
 	// ADR-048 / PART-1: a part's owner edge is in the relations manifest, which reads the whole directory, so a part
-	// violation (P1–P7) in any entity is a run-level rejection too.
+	// violation (P1–P8) in any entity is a run-level rejection too.
 	for (const issue of validateParts(allEntitiesForEmits, {
 		tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
 	})) {

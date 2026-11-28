@@ -799,6 +799,8 @@ describe('buildRelationGraph — part_of (PART-1, ADR-048 §2)', () => {
 				line_items: { type: 'belongs_to', target: 'order', foreign_key: 'parent_id' },
 			}),
 		};
-		expect(() => buildRelationGraph(context([clashing, line]))).toThrow();
+		expect(() => buildRelationGraph(context([clashing, line]))).toThrow(
+			"relation key collision on table 'orders': 'lineItems' is declared by order.relationships.line_items and by order_line.relationships.order",
+		);
 	});
 });

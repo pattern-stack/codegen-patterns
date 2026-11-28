@@ -22,7 +22,7 @@
 import { camelCase, emittedStem } from '../../src/config/file-naming.js';
 import { holdsKey } from '../../src/schema/relationship-kinds.js';
 import { keyPairsOf } from '../../src/schema/parts.js';
-import { resolveChildTenancy, resolveTenancy } from '../../src/schema/tenancy.js';
+import { memberTenantColumn, resolveChildTenancy, resolveTenancy } from '../../src/schema/tenancy.js';
 import { dtoFileStem, dtoSchemaNames, entityClassName, enumTypeNames, FAMILY_METHOD, repositoryClassName, serviceClassName } from '../../src/derived/api/names.js';
 import { baseOnlyKinds, enumChoices, familyRelationKey, inheritanceChildrenOf, inheritsOf } from '../../src/schema/inheritance.js';
 import { entityModuleNaming, relativeModuleDir } from './entity-naming.mjs';
@@ -120,17 +120,13 @@ function targetColumnField(targetDef, targetName, column, relName, entityName) {
 }
 
 /**
- * An entity's resolved tenant column: its own `tenant_scoped`, or its base's for a family child (R5) — `null` when it
- * is not tenant-scoped. What a part's tenant pin (`keyPairsOf`) reads for the part's side.
+ * An entity's resolved tenant column, from raw YAML: `memberTenantColumn` (the one rule, `src/schema/tenancy.ts`) with
+ * the base's declaration looked up. What a part's tenant pin (`keyPairsOf`) reads for the part's side.
  */
 export function ownTenantColumnOf(def, lookup, tenancyColumn) {
-  const own = resolveTenancy(def.entity.name, def, tenancyColumn);
-  if (own !== null) return own.column;
   const declaration = inheritsOf(def);
-  if (declaration === null) return null;
-  const baseDef = lookup?.definition ? lookup.definition(declaration.base) : null;
-  if (!baseDef) return null;
-  return resolveChildTenancy(declaration.base, baseDef, tenancyColumn)?.column ?? null;
+  const baseDef = declaration !== null && lookup?.definition ? lookup.definition(declaration.base) : null;
+  return memberTenantColumn(def.tenant_scoped, baseDef?.tenant_scoped, tenancyColumn);
 }
 
 /**

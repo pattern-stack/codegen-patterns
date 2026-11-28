@@ -261,8 +261,13 @@ relationships:
 
 - **Stored as its own rows.** A part is always its own table with a foreign key to its owner, never an array or a
   JSON column on the owner.
-- **What it implies, it does not let you write.** The key is NOT NULL (`nullable:` is refused) and `ON DELETE
-  CASCADE` (`on_delete:` is refused). `through:` is refused; `match:` is allowed, as on a `belongs_to`.
+- **What it implies, it does not let you write.** The key is NOT NULL (`nullable:` is refused, on the relationship
+  and on the key's own `fields:` entry) and `ON DELETE CASCADE` (`on_delete:` is refused). `through:` is refused;
+  `match:` is allowed, as on a `belongs_to`.
+- **Its key is indexed.** Every include of the owner and every cascade looks parts up by the key, so it gets a
+  single-column index unless its `fields:` entry writes `index: false`.
+- **Soft delete does not reach it.** The cascade fires on a hard delete only. A soft-deleted owner leaves its parts
+  live for now; the generator warns when the part is a soft-delete entity.
 - **The owner gets the edge.** `inverse: lines` gives the owner `with: { lines: true }` (and its typed include),
   though the owner's YAML never mentions the part. Do not also declare a `has_many` onto the part over the same key.
 - **The rules across files** (`entity validate`, `entity new`): one `part_of` per entity, an owner that exists and

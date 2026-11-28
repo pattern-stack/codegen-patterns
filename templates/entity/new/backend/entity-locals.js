@@ -99,7 +99,7 @@ import { resolvedBehaviorNames as resolveBehaviorNames } from '../../../../src/p
 import { foreignKeyColumnNullable } from '../../../../src/schema/field-nullability.js';
 import { behaviorWithTimezone } from '../../../../src/schema/field-timestamp.js';
 import { resolveTenancy } from '../../../../src/schema/tenancy.js';
-import { holdsKey, onDeleteOf, ownsTarget } from '../../../../src/schema/relationship-kinds.js';
+import { holdsKey, onDeleteOf, relationshipKind } from '../../../../src/schema/relationship-kinds.js';
 import { keyPairsOf, partsOf } from '../../../../src/schema/parts.js';
 import { sqlTableName } from '../../../../src/config/table-naming.js';
 import { rewriteSharedImport, runtimeImport, subsystemsImport } from '../../../../src/config/runtime-mode.mjs';
@@ -574,7 +574,12 @@ function processBelongsTo(relationships, naming, fields = {}, tenantColumn = nul
     // CAP-2: a role-derived FK is indexed by DEFAULT — a role edge exists to be
     // traversed. Declaring the FK column in `fields:` is still the way to say
     // otherwise, so an explicit field declaration wins in both directions.
-    const hasIndex = fieldDef ? fieldDef.index === true : rel.index === true;
+    // PART-1: a type's row may index its key by default too (a part's key, which
+    // every include and cascade queries); a field's written `index:` still wins.
+    const { indexedByDefault } = relationshipKind(rel.type);
+    const hasIndex = fieldDef
+      ? (fieldDef.index ?? indexedByDefault) === true
+      : rel.index === true || indexedByDefault;
     const resolved = resolveTargetNaming(target, naming, { required: true });
     const relatedPlural = resolved.plural;
     const isSelfFk = target === naming.entityName;
@@ -620,8 +625,6 @@ function processBelongsTo(relationships, naming, fields = {}, tenantColumn = nul
       isSelfFk,
       onDelete,
       onDeleteYaml,
-      // A part_of's cascade is implied, not declared (ADR-048 §2): the soft-delete warning below names declarations only.
-      owns: ownsTarget(rel),
       // `match:` (RFC-0006 §2.4): `[local, targetColumn]` pairs. A relationship
       // that has one is ONE composite FK (emitted in the extra-config list), so
       // its column carries no single-column `.references()`.
@@ -1892,13 +1895,14 @@ export function buildBackendLocals(definition, baseLocals) {
   // Issue #41 — warn when a soft-delete entity declares non-restrict on_delete on any
   // belongs_to relation. The FK constraint applies to hard-delete only;
   // developers expecting soft-delete cascade must use activeParentFilter() instead.
-  const declaredNonRestrict = belongsTo.filter((rel) => !rel.owns && rel.onDeleteYaml !== 'restrict');
-  if (hasSoftDelete && declaredNonRestrict.length > 0) {
-    const affectedRels = declaredNonRestrict
+  // A part_of's implied cascade counts too: a soft-deleted owner leaves its parts live (a PART-1 follow-up).
+  const nonRestrict = belongsTo.filter((rel) => rel.onDeleteYaml !== 'restrict');
+  if (hasSoftDelete && nonRestrict.length > 0) {
+    const affectedRels = nonRestrict
       .map((rel) => `${rel.field} (on_delete: ${rel.onDeleteYaml})`)
       .join(', ');
     console.warn(
-      `[codegen] WARNING: ${entityName} has soft_delete behavior but declares non-restrict on_delete on: ${affectedRels}. ` +
+      `[codegen] WARNING: ${entityName} has soft_delete behavior but has a non-restrict on_delete on: ${affectedRels}. ` +
       `on_delete is a no-op for soft-delete — only hard-DELETE triggers Postgres cascade rules. ` +
       `See ADR-021: docs/adrs/ADR-021-on-delete-semantics.md`,
     );
@@ -2298,16 +2302,19 @@ export function buildBackendLocals(definition, baseLocals) {
       source: `inherits / match: unique(id, ${u.columns.join(', ')})`,
     });
   }
-  // `match:` — one composite FK per relationship, in place of the column's single-column FK.
+  // A composite key — one FK per relationship, in place of the column's single-column FK. Its pairs are
+  // `keyPairsOf`'s: a `match:`, and a tenant-scoped part's tenant pin (ADR-048 / PART-1), so a part with no `match:`
+  // still lands here. The `_match_fk` suffix is the name `match:` constraints already carry in deployed schemas, kept
+  // for the pin too so one relationship's composite key has one name whatever made it composite.
   for (const fk of matched.fks) {
     const rel = belongsTo.find((r) => r.relName === fk.relName);
     const name = `${entityTableName}_${fk.relName}_match_fk`;
     tableConstraints.push({
-      comment: `match: (${[rel.field, ...fk.pairs.map(([l]) => l)].join(', ')}) → ${rel.relatedEntity}(id, ${fk.pairs.map(([, t]) => t).join(', ')})`,
+      comment: `composite key: (${[rel.field, ...fk.pairs.map(([l]) => l)].join(', ')}) → ${rel.relatedEntity}(id, ${fk.pairs.map(([, t]) => t).join(', ')})`,
       expr: fkExpr(name, [rel.field, ...fk.pairs.map(([l]) => l)], rel.relatedTable, sqlTableOf(rel.relatedEntity), ['id', ...fk.pairs.map(([, t]) => t)], rel.onDelete),
       name,
       builder: 'foreignKey',
-      source: `match: on relationship '${fk.relName}'`,
+      source: `composite key on relationship '${fk.relName}' (match:, or a part's tenant pin)`,
     });
   }
   // A derived column that is nullable (EVERY relationship matching it is nullable) would let a set FK skip its

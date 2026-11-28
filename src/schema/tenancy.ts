@@ -101,6 +101,20 @@ export function tenantColumnName(
 }
 
 /**
+ * An entity's resolved tenant column NAME: its own `tenant_scoped`, else its base's for a family child (RFC-0006 R5,
+ * the child declares none of its own); `null` when neither is tenant-scoped. THE rule for "which column carries this
+ * entity's tenant", read by P5/P8 (`validateParts`, from parsed entities) and the part's tenant pin
+ * (`ownTenantColumnOf`, from raw YAML). `baseDeclaration` is the base's `tenant_scoped`, `undefined` for a non-child.
+ */
+export function memberTenantColumn(
+	declaration: TenantScopedDeclaration,
+	baseDeclaration: TenantScopedDeclaration,
+	projectColumn: string,
+): string | null {
+	return tenantColumnName(declaration, projectColumn) ?? tenantColumnName(baseDeclaration, projectColumn);
+}
+
+/**
  * What already owns `column` on this entity's table — `id`, or a column a
  * behavior contributes — or `null` when nothing does. Names come from the
  * behavior definitions, so a new behavior column is covered without an edit here.

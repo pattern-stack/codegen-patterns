@@ -198,3 +198,4 @@ CREATE TABLE IF NOT EXISTS "opportunity_line_items" (
   "unit_price" TEXT,
   CONSTRAINT "opportunity_line_items_product_name_len" CHECK (length("product_name") <= 255)
 );
+CREATE INDEX IF NOT EXISTS "opportunity_line_items_opportunity_id_idx" ON "opportunity_line_items" ("opportunity_id");

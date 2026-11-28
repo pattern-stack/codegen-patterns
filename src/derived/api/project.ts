@@ -358,14 +358,15 @@ interface Declared {
 function pairOf(d: Declared, all: readonly Declared[]): Declared | undefined {
 	const explicit = d.r.inverse ?? all.find((o) => o.entity === d.r.target && o.r.inverse === d.name && o.r.target === d.entity)?.name;
 	if (explicit) return all.find((o) => o.entity === d.r.target && o.name === explicit);
-	const toMany = (t: string) => t === 'has_many' || t === 'has_one';
+	// One side holds the key (`belongs_to` / `part_of`), the other is its inverse over the same column (`has_many` /
+	// `has_one`): the table's `holdsKey` column says which is which.
 	const candidates = all.filter(
 		(o) =>
 			o !== d &&
 			o.entity === d.r.target &&
 			o.r.target === d.entity &&
 			o.r.foreign_key === d.r.foreign_key &&
-			((holdsKey(d.r) && toMany(o.r.type)) || (toMany(d.r.type) && holdsKey(o.r))),
+			holdsKey(d.r) !== holdsKey(o.r),
 	);
 	return candidates.length === 1 ? candidates[0] : undefined;
 }

@@ -116,7 +116,7 @@ export async function analyzeDomain(
 		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
 		syncMode: FrontendSyncConfigSchema.parse({ mode: opts.syncMode }).mode,
 	});
-	// ADR-048 / PART-1 — a part against its owner (P1–P7), over the whole set like inheritance.
+	// ADR-048 / PART-1 — a part against its owner (P1–P8), over the whole set like inheritance.
 	const partIssues = validateParts(entities, {
 		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
 	});

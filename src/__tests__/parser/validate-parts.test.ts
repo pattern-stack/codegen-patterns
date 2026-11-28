@@ -38,6 +38,29 @@ function line(over: (raw: RawYaml) => void = () => {}): RawYaml {
 	return raw;
 }
 
+/** A tenant-scoped family base, `doc`, with one kind. Its child `memo` declares no tenancy (R5): it is its base's. */
+function doc(over: (raw: RawYaml) => void = () => {}): RawYaml {
+	const raw: RawYaml = {
+		entity: { name: 'doc', plural: 'docs' },
+		tenant_scoped: true,
+		discriminator: 'kind',
+		fields: {
+			tenant_id: { type: 'uuid', required: true },
+			kind: { type: 'enum', choices: ['memo'], required: true },
+		},
+	};
+	over(raw);
+	return raw;
+}
+
+function memo(): RawYaml {
+	return {
+		entity: { name: 'memo', plural: 'memos' },
+		inherits: { base: 'doc', as: 'memo' },
+		fields: { body: { type: 'string', required: true } },
+	};
+}
+
 function errors(...raws: RawYaml[]): string {
 	return validateParts(raws.map((r, i) => parseRaw(r, `e${i}.yaml`)), OPTS)
 		.filter((i) => i.severity === 'error')
@@ -62,6 +85,15 @@ describe('the relationship-kinds table', () => {
 		expect(onDeleteOf({ type: 'has_many' })).toBeNull();
 	});
 
+	it('a declaration with no type holds no key and owns nothing', () => {
+		expect(holdsKey({})).toBe(false);
+		expect(ownsTarget({})).toBe(false);
+	});
+
+	it("indexes a part's key by default, and only a part's", () => {
+		expect(RELATIONSHIP_TYPES.filter((t) => RELATIONSHIP_KINDS[t].indexedByDefault)).toEqual(['part_of']);
+	});
+
 	it('refuses a type with no row, naming the rows', () => {
 		expect(() => holdsKey({ type: 'owns' })).toThrow(/relationship type 'owns' has no row; the rows are: belongs_to, part_of/);
 	});
@@ -76,6 +108,27 @@ describe('the schema: what a part_of may not write', () => {
 		expect(schemaIssues(line((r) => (r.relationships.order.nullable = true))).join('\n')).toContain(
 			"a part always has its owner: a 'part_of' key is required",
 		);
+	});
+
+	it("refuses nullable on the key's field: the field cannot reopen what the relationship refuses", () => {
+		const out = schemaIssues(
+			line((r) => {
+				r.fields.order_id = { type: 'uuid', nullable: true };
+			}),
+		).join('\n');
+		expect(out).toContain(
+			"a part always has its owner: 'order_id' is the key of 'part_of' relationship 'order', so its field cannot be 'nullable: true'",
+		);
+		// The same field without `nullable: true` is fine, and a belongs_to's field may still be nullable.
+		expect(schemaIssues(line((r) => (r.fields.order_id = { type: 'uuid', required: true })))).toEqual([]);
+		expect(
+			schemaIssues(
+				line((r) => {
+					r.fields.order_id = { type: 'uuid', nullable: true };
+					r.relationships.order = { type: 'belongs_to', target: 'order', foreign_key: 'order_id' };
+				}),
+			),
+		).toEqual([]);
 	});
 
 	it('refuses on_delete: a part is always deleted with its owner', () => {
@@ -159,6 +212,17 @@ describe('validateParts (P1–P8)', () => {
 		).toContain("P4 — 'order_line.relationships.order' (part_of 'order', key 'order_id'): a part lives in its owner's context. 'order' is in context 'sales', 'order_line' in context 'billing'");
 	});
 
+	it('P4 — the owner has a context and the part has none', () => {
+		expect(
+			errors(
+				order(),
+				line((r) => {
+					delete r.entity.context;
+				}),
+			),
+		).toContain("'order' is in context 'sales', 'order_line' in none. Declare 'context: sales' on 'order_line'");
+	});
+
 	it("P5 — a part whose tenancy is not its owner's", () => {
 		expect(
 			errors(
@@ -169,6 +233,19 @@ describe('validateParts (P1–P8)', () => {
 				}),
 			),
 		).toContain("P5 — 'order_line.relationships.order' (part_of 'order', key 'order_id'): a part shares its owner's tenant. 'order' is tenant_scoped on 'tenant_id', 'order_line' is not tenant_scoped");
+	});
+
+	it('P5 — both tenant-scoped, on different columns', () => {
+		expect(
+			errors(
+				order(),
+				line((r) => {
+					r.tenant_scoped = { column: 'org_id' };
+					delete r.fields.tenant_id;
+					r.fields.org_id = { type: 'uuid', required: true };
+				}),
+			),
+		).toContain("P5 — 'order_line.relationships.order' (part_of 'order', key 'order_id'): a part shares its owner's tenant. 'order' is tenant_scoped on 'tenant_id', 'order_line' is tenant_scoped on 'org_id'");
 	});
 
 	it('P6 — the owner repeats the inverse edge with a has_many', () => {
@@ -182,6 +259,17 @@ describe('validateParts (P1–P8)', () => {
 		).toContain("P6 — 'order.relationships.order_lines' (has_many 'order_line' over 'order_id') repeats");
 	});
 
+	it('P6 — the owner repeats the inverse edge with a has_one', () => {
+		expect(
+			errors(
+				order((r) => {
+					r.relationships = { line: { type: 'has_one', target: 'order_line', foreign_key: 'order_id' } };
+				}),
+				line(),
+			),
+		).toContain("P6 — 'order.relationships.line' (has_one 'order_line' over 'order_id') repeats");
+	});
+
 	it('P7 — the inverse names a relation the owner already has', () => {
 		expect(
 			errors(
@@ -192,6 +280,76 @@ describe('validateParts (P1–P8)', () => {
 				line(),
 			),
 		).toContain("P7 — 'order_line.relationships.order' (part_of 'order', key 'order_id'): 'inverse: lines' names 'lines' on 'order', which is already relationship 'lines'");
+	});
+
+	it("P7 — the inverse names one of the owner's roles", () => {
+		expect(
+			errors(
+				order((r) => {
+					r.roles = { lines: { target: 'contact', cardinality: 'one' } };
+				}),
+				line(),
+			),
+		).toContain("'inverse: lines' names 'lines' on 'order', which is already role 'lines'");
+	});
+
+	it("P7 — the inverse names one of the owner's family children", () => {
+		expect(
+			errors(
+				doc(),
+				memo(),
+				line((r) => {
+					r.entity.context = undefined;
+					r.relationships.order = { type: 'part_of', target: 'doc', foreign_key: 'doc_id', inverse: 'memo' };
+				}),
+			),
+		).toContain("'inverse: memo' names 'memo' on 'doc', which is already its child 'memo'");
+	});
+
+	it('P7 — two parts of one owner share an inverse', () => {
+		const note = line((r) => {
+			r.entity = { name: 'order_note', plural: 'order_notes', context: 'sales' };
+		});
+		expect(errors(order(), line(), note)).toContain(
+			"'inverse: lines' names 'lines' on 'order', which is already the parts 'order_line' (inverse 'lines')",
+		);
+	});
+
+	it("P8 — the part's own tenant column would be nullable", () => {
+		expect(
+			errors(
+				order(),
+				line((r) => {
+					delete r.fields.tenant_id;
+				}),
+			),
+		).toContain("P8 — 'order_line' is tenant_scoped but does not declare its tenant column 'tenant_id'");
+	});
+
+	it('P8 — a tenant column adopted from a nullable belongs_to', () => {
+		expect(
+			errors(
+				order(),
+				line((r) => {
+					delete r.fields.tenant_id;
+					r.relationships.tenant = { type: 'belongs_to', target: 'tenant', foreign_key: 'tenant_id', nullable: true };
+				}),
+			),
+		).toContain("P8 — 'order_line' adopts 'tenant_id' from its belongs_to 'tenant', which is nullable");
+	});
+
+	it('a family-child part of a family-child owner validates clean', () => {
+		const memoItem: RawYaml = {
+			entity: { name: 'memo_item', plural: 'memo_items' },
+			inherits: { base: 'doc_item', as: 'memo_item' },
+			fields: { label: { type: 'string', required: true } },
+			relationships: { memo: { type: 'part_of', target: 'memo', foreign_key: 'memo_id', inverse: 'items' } },
+		};
+		const docItem = doc((r) => {
+			r.entity = { name: 'doc_item', plural: 'doc_items' };
+			r.fields.kind.choices = ['memo_item'];
+		});
+		expect(errors(doc(), memo(), docItem, memoItem)).toBe('');
 	});
 
 	it('P8 — a tenant-scoped part or owner whose tenant column would be nullable', () => {

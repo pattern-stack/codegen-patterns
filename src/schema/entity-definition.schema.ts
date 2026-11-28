@@ -1621,6 +1621,20 @@ export const EntityDefinitionSchema = z
         });
       }
     }
+    // PART-1: a key whose type allows no NULL (a part's) cannot be made nullable through its field either; the
+    // relationship-level refusal alone leaves `fields: { <fk>: { nullable: true } }` open.
+    for (const [name, rel] of Object.entries(entity.relationships ?? {})) {
+      if (!holdsKey(rel) || relationshipKind(rel.type).nullableAllowed) continue;
+      if (entity.fields?.[rel.foreign_key]?.nullable === true) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['fields', rel.foreign_key, 'nullable'],
+          message:
+            `a part always has its owner: '${rel.foreign_key}' is the key of '${rel.type}' relationship '${name}', ` +
+            `so its field cannot be 'nullable: true'`,
+        });
+      }
+    }
   })
   .superRefine((entity, ctx) => {
     // RFC-0006 (#875): R1 (own-file half), R3, R5, R9, R11 and the v1 refusals.

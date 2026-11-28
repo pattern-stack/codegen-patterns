@@ -35,6 +35,11 @@ export interface RelationshipKind {
 	/** Whether `inverse:` must be written (a `part_of`'s inverse is the owner's edge to its parts). */
 	readonly inverseRequired: boolean;
 	/**
+	 * Whether the key column gets a single-column index when its field does not say (`index:`). A part's key is
+	 * queried by every include of the owner and every cascade, so it is indexed; a reference's is the author's call.
+	 */
+	readonly indexedByDefault: boolean;
+	/**
 	 * The join this edge is to a reader that knows only the three join shapes and not ownership (the semantic model,
 	 * which query-surface reads): a `part_of` joins as the `belongs_to` it stores.
 	 */
@@ -50,6 +55,7 @@ export const RELATIONSHIP_KINDS = {
 		onDeleteWritable: true,
 		nullableAllowed: true,
 		inverseRequired: false,
+		indexedByDefault: false,
 		joinShape: 'belongs_to',
 	},
 	part_of: {
@@ -60,6 +66,7 @@ export const RELATIONSHIP_KINDS = {
 		onDeleteWritable: false,
 		nullableAllowed: false,
 		inverseRequired: true,
+		indexedByDefault: true,
 		joinShape: 'belongs_to',
 	},
 	has_many: {
@@ -70,6 +77,7 @@ export const RELATIONSHIP_KINDS = {
 		onDeleteWritable: false,
 		nullableAllowed: false,
 		inverseRequired: false,
+		indexedByDefault: false,
 		joinShape: 'has_many',
 	},
 	has_one: {
@@ -80,6 +88,7 @@ export const RELATIONSHIP_KINDS = {
 		onDeleteWritable: false,
 		nullableAllowed: false,
 		inverseRequired: false,
+		indexedByDefault: false,
 		joinShape: 'has_one',
 	},
 } as const satisfies Record<RelationshipType, RelationshipKind>;
@@ -97,8 +106,9 @@ export function holdsKey(rel: { readonly type?: string | null }): boolean {
 }
 
 /** Is the declaring entity a part of the target (`part_of`)? */
-export function ownsTarget(rel: { readonly type: string }): boolean {
-	return relationshipKind(rel.type).owns;
+export function ownsTarget(rel: { readonly type?: string | null }): boolean {
+	// As `holdsKey`: a raw-YAML declaration with no `type` owns nothing.
+	return typeof rel.type === 'string' && relationshipKind(rel.type).owns;
 }
 
 /**

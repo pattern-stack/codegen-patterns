@@ -118,6 +118,8 @@ export interface EdgeKindStyle {
   width: number;
   /** Marker id rendered at the target end, or `null` for no arrowhead. */
   marker: string | null;
+  /** The graph library's coarse renderer hint: a key line (`fk`), an inverse (`inline`), or a junction. */
+  libraryType: StudioEdgeData['type'];
 }
 
 /**
@@ -134,6 +136,7 @@ export const EDGE_KIND_STYLES: Record<StudioEdgeKind, EdgeKindStyle> = {
     color: { light: '#2563eb', dark: '#60a5fa' },
     width: 1.75,
     marker: 'studio-arrow-belongs-to',
+    libraryType: 'fk',
   },
   part_of: {
     kind: 'part_of',
@@ -142,6 +145,7 @@ export const EDGE_KIND_STYLES: Record<StudioEdgeKind, EdgeKindStyle> = {
     color: { light: '#0f766e', dark: '#2dd4bf' },
     width: 2.5,
     marker: 'studio-arrow-part-of',
+    libraryType: 'fk',
   },
   has_many: {
     kind: 'has_many',
@@ -151,6 +155,7 @@ export const EDGE_KIND_STYLES: Record<StudioEdgeKind, EdgeKindStyle> = {
     dash: '7 4',
     width: 1.5,
     marker: 'studio-arrow-has-many',
+    libraryType: 'inline',
   },
   has_one: {
     kind: 'has_one',
@@ -160,6 +165,7 @@ export const EDGE_KIND_STYLES: Record<StudioEdgeKind, EdgeKindStyle> = {
     dash: '2 4',
     width: 1.5,
     marker: 'studio-arrow-has-many',
+    libraryType: 'inline',
   },
   junction: {
     kind: 'junction',
@@ -168,6 +174,7 @@ export const EDGE_KIND_STYLES: Record<StudioEdgeKind, EdgeKindStyle> = {
     color: { light: '#047857', dark: '#34d399' },
     width: 2.25,
     marker: null,
+    libraryType: 'junction',
   },
   role: {
     kind: 'role',
@@ -177,6 +184,7 @@ export const EDGE_KIND_STYLES: Record<StudioEdgeKind, EdgeKindStyle> = {
     dash: '1 5',
     width: 2,
     marker: 'studio-arrow-role',
+    libraryType: 'fk',
   },
   inherits: {
     kind: 'inherits',
@@ -185,6 +193,7 @@ export const EDGE_KIND_STYLES: Record<StudioEdgeKind, EdgeKindStyle> = {
     color: { light: '#be123c', dark: '#fb7185' },
     width: 2.75,
     marker: 'studio-arrow-inherits',
+    libraryType: 'fk',
   },
 };
 

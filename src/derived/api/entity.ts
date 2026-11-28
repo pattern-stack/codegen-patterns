@@ -64,7 +64,7 @@ import type {
 	YamlPath,
 	YamlRef,
 } from './types.js';
-import { holdsKey } from '../../schema/relationship-kinds.js';
+import { holdsKey, relationshipKind } from '../../schema/relationship-kinds.js';
 import type { OwnedPart } from '../../schema/parts.js';
 
 // ============================================================================
@@ -348,8 +348,6 @@ export interface EntityApiInput {
 // ============================================================================
 // Helpers
 // ============================================================================
-
-const TO_MANY = 'has_many';
 
 function splitMethodList(lines: readonly string[]): string[] {
 	return lines.flatMap((line) =>
@@ -756,7 +754,8 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 	}
 
 	for (const [name, rel] of Object.entries(relationships)) {
-		if (rel.type !== TO_MANY) continue;
+		// A to-many inverse (`has_many`): the key is on the target, many rows back.
+		if (holdsKey(rel) || relationshipKind(rel.type).cardinality !== 'many') continue;
 		const isSelf = rel.target === entityName;
 		const isWired = isSelf || (input.entityLookup(rel.target) !== null && wired.has(rel.target));
 		if (!isWired) continue;
