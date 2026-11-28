@@ -136,7 +136,10 @@ Keep this table true to the generator. It is the part of this guide that changes
 | Context | `context:` on the entity | the same key, later also a Postgres schema |
 | Entity root | an `entity:` file | the same |
 | Value part | value objects (settled 2026-11-26; check whether built) | the same |
-| Child part | `belongs_to` with `on_delete: cascade`, and a comment saying it is a part | `type: part_of` |
+| Child part | `type: part_of` on the part, with `inverse:` naming the owner's edge (its key is required and cascades; the YAML writes neither) | the single-part read, and deriving the part's context from its owner |
 | Refers to | `belongs_to` | the same |
-| `reference` | not declared; ask per read with a column mask, `with: { owner: { columns: { name: true } } }` | `shapes: { reference: [...] }` |
+| `reference` | `shapes: { reference: [...] }` on the entity referred to; `{ id }` when none is declared | the slug id joins it |
+| List row | `shapes: { summary: [...] }`; every column when none is declared, plus each referred entity as its reference | the same |
+| `detailed` | derived, never written: every column, each referred entity as its reference, the parts in full. Find-by-id returns it, list returns `summary` | a role as a reference, and families (a child reads flat today) |
+| Link | a `pattern: Junction` entity, or a `relationship:` file | an ordinary entity: a `part_of` the side that manages it plus a `belongs_to` the other (ADR-048), with the `Link` capability's columns |
 | Kinds | `Actor` and `Communication` capabilities, the `Activity` pattern for point-in-time facts | lifecycle facts, ported from backend-patterns' `EventPattern` |
