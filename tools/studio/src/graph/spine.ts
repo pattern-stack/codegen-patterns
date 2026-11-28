@@ -6,15 +6,18 @@
  * First match wins, in the reader's chosen order (STUDIO-6, `SpineOrder`):
  *
  *   inheritance first (the default)      ownership first
- *   1. `inherits:`                        1. `on_delete: cascade`
- *   2. `on_delete: cascade`               2. `inherits:`
- *   3. first declared                     3. first declared
+ *   1. `inherits:`                        1. `part_of`
+ *   2. `part_of`                          2. `on_delete: cascade`
+ *   3. `on_delete: cascade`               3. `inherits:`
+ *   4. first declared                     4. first declared
  *
  * - `inherits:` (#875, RFC-0006) — a child hangs under its base. Fed by `buildEdges` from
  *   `SerializedEntity.inherits`, not from a `belongs_to`. It replaced the unique-FK tier (a 1:1 `belongs_to`
  *   standing in for "is a"): STUDIO-3 recorded that when #875 landed that inference would be deleted, no shim,
  *   and it was — `inherits:` is how an is-a is stated.
- * - `on_delete: cascade` — an owning `belongs_to`: the child dies with its parent.
+ * - `part_of` (ADR-048 §2) — the part hangs under its owner: ownership stated, not inferred.
+ * - `on_delete: cascade` — a `belongs_to` that dies with its parent (a cascade is not ownership, so it ranks
+ *   below `part_of`).
  * - the first declared `belongs_to`.
  * Within a tier, the first declared wins. The two orders differ only in which of the first two tiers ranks
  * higher; ownership first lets a child that inherits a shared base hang under the parent that owns it.
@@ -29,11 +32,13 @@
 export interface SpineSignals {
   /** An explicit `inherits:` (#875): set only on the child → base edge `buildEdges` draws for it. */
   inherits: boolean;
+  /** A `part_of` (ADR-048 §2): the child is a part of the parent (`SerializedRelationship.owns`). */
+  partOf: boolean;
   /** `on_delete: cascade` (`SerializedRelationship.onDelete`). */
   cascade: boolean;
 }
 
-export const NO_SIGNALS: SpineSignals = { inherits: false, cascade: false };
+export const NO_SIGNALS: SpineSignals = { inherits: false, partOf: false, cascade: false };
 
 /** A line that could be a node's spine: the child holds an FK onto the parent. */
 export interface SpineCandidate {
@@ -45,7 +50,7 @@ export interface SpineCandidate {
   signals: SpineSignals;
 }
 
-export type SpineTier = 'inherits' | 'cascade' | 'first-declared';
+export type SpineTier = 'inherits' | 'part_of' | 'cascade' | 'first-declared';
 
 /** Which tier outranks which (STUDIO-6). The reader picks one in the header. */
 export type SpineOrder = 'inheritance-first' | 'ownership-first';
@@ -55,14 +60,15 @@ export const DEFAULT_SPINE_ORDER: SpineOrder = 'inheritance-first';
 /** The tiers in the default (inheritance-first) order, each with the words the line shows for it. */
 export const SPINE_TIERS: readonly { tier: SpineTier; reason: string; matches: (s: SpineSignals) => boolean }[] = [
   { tier: 'inherits', reason: 'inherits', matches: (s) => s.inherits },
+  { tier: 'part_of', reason: 'part_of', matches: (s) => s.partOf },
   { tier: 'cascade', reason: 'on_delete: cascade', matches: (s) => s.cascade },
   { tier: 'first-declared', reason: 'first declared', matches: () => true },
 ];
 
 /** Each order's tier ranking, best first. The one table both orders read; `first-declared` is last in both. */
 export const SPINE_ORDERS: Record<SpineOrder, readonly SpineTier[]> = {
-  'inheritance-first': ['inherits', 'cascade', 'first-declared'],
-  'ownership-first': ['cascade', 'inherits', 'first-declared'],
+  'inheritance-first': ['inherits', 'part_of', 'cascade', 'first-declared'],
+  'ownership-first': ['part_of', 'cascade', 'inherits', 'first-declared'],
 };
 
 export interface SpineChoice {

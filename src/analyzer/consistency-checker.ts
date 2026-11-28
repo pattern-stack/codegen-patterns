@@ -15,6 +15,7 @@ import type { ParsedEntity, DomainGraph, AnalysisIssue } from './types';
 import { findOrphanEntities, findCircularDependencies } from './graph-builder';
 import { resolveBehaviorFields } from '../behaviors/index';
 import { tenantColumnName } from '../schema/tenancy';
+import { holdsKey } from '../schema/relationship-kinds.js';
 
 /**
  * Run all consistency checks on the domain graph
@@ -98,7 +99,7 @@ function checkEntityConsistency(entity: ParsedEntity): AnalysisIssue[] {
 function emitsFkColumn(target: ParsedEntity, column: string, tenancyColumn: string): boolean {
 	if (target.fields.has(column)) return true;
 	for (const r of target.relationships.values()) {
-		if (r.type === 'belongs_to' && r.foreignKey === column) return true;
+		if (holdsKey(r) && r.foreignKey === column) return true;
 	}
 	return tenantColumnName(target.tenantScoped, tenancyColumn) === column;
 }
@@ -304,7 +305,7 @@ function checkMissingInverses(graph: DomainGraph): AnalysisIssue[] {
 
 		// belongs_to relationships typically don't need explicit inverses
 		// (the has_many on the other side serves as the inverse)
-		if (!hasInverse && relationship.type !== 'belongs_to') {
+		if (!hasInverse && !holdsKey(relationship)) {
 			issues.push({
 				severity: 'info',
 				type: 'missing_inverse',
@@ -330,7 +331,7 @@ function getAvailableFieldNames(entity: ParsedEntity): string[] {
 	const behaviorFieldNames = behaviorFields.map((f) => f.name);
 	const belongsToFkNames: string[] = [];
 	for (const rel of entity.relationships.values()) {
-		if (rel.type === 'belongs_to' && rel.foreignKey) {
+		if (holdsKey(rel) && rel.foreignKey) {
 			belongsToFkNames.push(rel.foreignKey);
 		}
 	}

@@ -1,0 +1,22 @@
+# Pattern-stack wiring smoke (PART-1, ADR-048 §2): a part of its invoice. Same context as its owner (P4); the invoice
+# reads its lines back through `with: { lines: true }` in one statement, and a hard delete of the invoice removes them.
+entity:
+  name: invoice_line
+  plural: invoice_lines
+  context: billing
+
+fields:
+  description:
+    type: string
+    required: true
+    max_length: 255
+  amount_cents:
+    type: integer
+    required: true
+
+relationships:
+  invoice:
+    type: part_of
+    target: invoice
+    foreign_key: invoice_id
+    inverse: lines

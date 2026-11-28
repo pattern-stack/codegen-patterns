@@ -53,8 +53,8 @@ describe('api-surface golden', () => {
 		return;
 	}
 
-	it('covers the 15 baseline entities and every matrix case, and nothing else', () => {
-		expect(snapshots.size).toBe(15 + RENDER_MATRIX.length);
+	it('covers the 16 baseline entities and every matrix case, and nothing else', () => {
+		expect(snapshots.size).toBe(16 + RENDER_MATRIX.length);
 		const onDisk = existsSync(SNAPSHOT_DIR) ? readdirSync(SNAPSHOT_DIR).sort() : [];
 		expect(onDisk).toEqual([...snapshots.keys()].map((n) => `${n}.json`).sort());
 	});

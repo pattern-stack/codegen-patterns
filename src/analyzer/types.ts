@@ -10,6 +10,7 @@ import type {
 	EntityDefinition,
 	MetricDefinition,
 } from '../schema/entity-definition.schema';
+import type { RelationshipType } from '../schema/relationship-kinds';
 
 // The semantic-model vocabulary is declared once, in the Zod schema; these
 // re-exports let the parser and emitters name the types without reaching past
@@ -94,7 +95,7 @@ export interface ParsedFieldAnalytics {
 
 export interface ParsedRelationship {
 	name: string;
-	type: 'belongs_to' | 'has_many' | 'has_one';
+	type: RelationshipType;
 	target: string;
 	foreignKey: string;
 	inverse?: string;
@@ -108,9 +109,9 @@ export interface ParsedRelationship {
 	 */
 	match?: Record<string, string>;
 	/**
-	 * The YAML `on_delete:` as parsed (ADR-021) — `restrict` when the YAML says
-	 * nothing, which is the schema's own default. Meaningful on a `belongs_to`
-	 * only; a role-derived `belongs_to` carries its role's `on_delete:`. Absent
+	 * The `on_delete:` the edge acts on (ADR-021): the YAML's, else its type's
+	 * default (`onDeleteOf`, `relationship-kinds.ts`: `restrict`, or `cascade`
+	 * for a `part_of`). Meaningful on a key-holding type only; a role-derived `belongs_to` carries its role's `on_delete:`. Absent
 	 * only on the `has_many` the graph builder synthesizes for a junction, which
 	 * was never parsed from an `on_delete:` of its own.
 	 */
@@ -251,6 +252,8 @@ export interface ParsedEntity {
 	behaviors: string[];
 	/** The entity's `tenant_scoped:` declaration (`true`, `{ column }`, absent). Read via `tenantColumnName`. */
 	tenantScoped?: TenantScopedDeclaration;
+	/** The entity's `context:` (one model, one vocabulary; ADR-048 §1) — absent when it declares none. */
+	context?: string;
 	/**
 	 * The entity's `unique_indexes:` entries as authored (#356, #784) — `[]` when
 	 * there are none. Raw: the generator's tenant prefix and naming are applied
@@ -451,7 +454,7 @@ export interface ManifestField {
 }
 
 export interface ManifestRelationship {
-	type: 'belongs_to' | 'has_many' | 'has_one';
+	type: RelationshipType;
 	target: string;
 	foreignKey: string;
 	through?: string;

@@ -1,0 +1,17 @@
+# PART-1 (ADR-048 §2): a tenant-scoped owner. Its parts (work-order-line-scaffold.yaml) are read back with it, deleted
+# with it, and pinned to its tenant by a composite key: (work_order_id, tenant_id) → work_orders(id, tenant_id).
+# P8: the tenant column is declared NOT NULL, on both sides, or the composite key would skip a NULL.
+entity:
+  name: work_order
+  plural: work_orders
+
+tenant_scoped: true
+
+fields:
+  tenant_id:
+    type: uuid
+    required: true
+  title:
+    type: string
+    required: true
+    max_length: 255

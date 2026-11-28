@@ -26,6 +26,7 @@ import { invokeEntityNew } from './hygen.js';
 import { collectMergedEvents } from './event-codegen-generator.js';
 import { validateEntityEmits } from '../../parser/validate-emits.js';
 import { inheritanceCounterparts, validateInheritance } from '../../parser/validate-inheritance.js';
+import { validateParts } from '../../parser/validate-parts.js';
 import { FrontendConfigSchema, TenancyConfigSchema } from '../../schema/codegen-config.schema.js';
 import {
 	loadProviderSet,
@@ -294,6 +295,13 @@ export async function preflightEntityTargets(
 		syncMode: frontendSync,
 	})) {
 		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: `inheritance: ${issue.message}` });
+	}
+	// ADR-048 / PART-1: a part's owner edge is in the relations manifest, which reads the whole directory, so a part
+	// violation (P1–P8) in any entity is a run-level rejection too.
+	for (const issue of validateParts(allEntitiesForEmits, {
+		tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
+	})) {
+		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: `parts: ${issue.message}` });
 	}
 
 	// TABLE-0: one SQL table, one owning definition — entities and junctions

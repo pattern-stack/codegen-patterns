@@ -25,6 +25,7 @@ import {
 	isUnscopedConfig,
 	type ScopeConfigLiteral,
 } from './types';
+import { holdsKey, ownsTarget, relationshipKind } from '../../schema/relationship-kinds.js';
 
 export interface RelationGraph {
 	/** Edges grouped by source table, both levels in deterministic order. */
@@ -303,8 +304,8 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 			const key = camelCase(relName);
 			const fkColumn = camelCase(rel.foreign_key);
 
-			if (rel.type === 'belongs_to') {
-				// FK lives on THIS table.
+			if (holdsKey(rel)) {
+				// FK lives on THIS table (`belongs_to`, `part_of`).
 				push(byTable, {
 					sourceTable: entity.plural,
 					key,
@@ -322,20 +323,36 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 					targetScope: scopeOf(rel.target),
 					origin,
 				});
+				// ADR-048 §2 / PART-1: a part's owner gets its edge to the parts, keyed by `inverse`. The owner's
+				// YAML does not name it; it is read from the part's, as a base's edges to its children are. One
+				// relation, two edges, one origin (as `inherits:`).
+				if (ownsTarget(rel)) {
+					push(byTable, {
+						sourceTable: target.plural,
+						key: camelCase(rel.inverse ?? ''),
+						cardinality: 'many',
+						targetTable: entity.plural,
+						from: { table: target.plural, column: 'id' },
+						to: { table: entity.plural, column: fkColumn },
+						targetScope: scopeOf(entity.name),
+						origin,
+					});
+				}
 				continue;
 			}
 
 			// `has_many` / `has_one`: the declared foreign_key is the inverse FK,
 			// living on the TARGET table (processHasMany, prompt-extension.js:391-398).
+			const { cardinality } = relationshipKind(rel.type);
 			push(byTable, {
 				sourceTable: entity.plural,
 				key,
-				cardinality: rel.type === 'has_many' ? 'many' : 'one',
+				cardinality,
 				targetTable: target.plural,
 				from: { table: entity.plural, column: 'id' },
 				to: { table: target.plural, column: fkColumn },
-				// An inverse `has_one` row may simply not exist.
-				...(rel.type === 'has_one' ? { optional: true } : {}),
+				// An inverse to-one row (`has_one`) may simply not exist.
+				...(cardinality === 'one' ? { optional: true } : {}),
 				targetScope: scopeOf(rel.target),
 				origin,
 			});

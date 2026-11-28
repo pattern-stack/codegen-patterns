@@ -15,6 +15,7 @@ import { buildDomainGraph } from '../../analyzer/graph-builder';
 import { checkConsistency } from '../../analyzer/consistency-checker';
 import { resolveBehaviors } from '../../behaviors/index';
 import { resolve } from 'path';
+import { onDeleteOf } from '../../schema/relationship-kinds';
 
 // ============================================================================
 // Pattern surface (ADR-031 — supersedes family:)
@@ -531,12 +532,13 @@ describe('on_delete field on belongs_to relationships', () => {
 		expect(result.success).toBe(false);
 	});
 
-	it('defaults on_delete to restrict when omitted', () => {
+	it('leaves an omitted on_delete absent; the type row supplies restrict (onDeleteOf, PART-1)', () => {
 		const result = EntityDefinitionSchema.safeParse(withBelongsTo());
 		expect(result.success).toBe(true);
 		if (result.success) {
 			const rel = result.data.relationships!['conversation'];
-			expect(rel.on_delete).toBe('restrict');
+			expect(rel.on_delete).toBeUndefined();
+			expect(onDeleteOf(rel)).toBe('restrict');
 		}
 	});
 

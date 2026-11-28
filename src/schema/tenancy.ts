@@ -42,6 +42,7 @@ import {
 	foreignKeyColumnNullable,
 	type FieldNullabilityDeclaration,
 } from './field-nullability.js';
+import { holdsKey } from './relationship-kinds.js';
 
 /** A tenant column name: snake_case. The config schema and the entity schema both validate against it. */
 export const TENANT_COLUMN_PATTERN = /^[a-z][a-z0-9_]*$/;
@@ -100,6 +101,20 @@ export function tenantColumnName(
 }
 
 /**
+ * An entity's resolved tenant column NAME: its own `tenant_scoped`, else its base's for a family child (RFC-0006 R5,
+ * the child declares none of its own); `null` when neither is tenant-scoped. THE rule for "which column carries this
+ * entity's tenant", read by P5/P8 (`validateParts`, from parsed entities) and the part's tenant pin
+ * (`ownTenantColumnOf`, from raw YAML). `baseDeclaration` is the base's `tenant_scoped`, `undefined` for a non-child.
+ */
+export function memberTenantColumn(
+	declaration: TenantScopedDeclaration,
+	baseDeclaration: TenantScopedDeclaration,
+	projectColumn: string,
+): string | null {
+	return tenantColumnName(declaration, projectColumn) ?? tenantColumnName(baseDeclaration, projectColumn);
+}
+
+/**
  * What already owns `column` on this entity's table — `id`, or a column a
  * behavior contributes — or `null` when nothing does. Names come from the
  * behavior definitions, so a new behavior column is covered without an edit here.
@@ -150,7 +165,7 @@ export function resolveTenancy(
 	}
 
 	for (const [name, rel] of Object.entries(def.relationships ?? {})) {
-		if (rel && rel.type === 'belongs_to' && rel.foreign_key === column) {
+		if (rel && holdsKey(rel) && rel.foreign_key === column) {
 			return { column, prop, adopted: { kind: 'belongs_to', relationship: name } };
 		}
 	}
@@ -243,6 +258,20 @@ export function baseTenantColumnIssue(
 	baseDef: TenancyEntityInput,
 	projectColumn: string,
 ): string | null {
+	return tenantColumnNotNullIssue(baseName, baseDef, projectColumn, 'A family base needs it NOT NULL (R10)');
+}
+
+/**
+ * The one "a composite FK pins this tenant column, so it must be NOT NULL" rule: a family base's (R10) and a part's
+ * and its owner's (P8, ADR-048 / PART-1 — the part's `(owner_id, tenant)` key is not checked for a NULL). `why` is
+ * the sentence that names whose rule it is. `null` when the rule holds, or the entity is not tenant-scoped.
+ */
+export function tenantColumnNotNullIssue(
+	baseName: string,
+	baseDef: TenancyEntityInput,
+	projectColumn: string,
+	why: string,
+): string | null {
 	const tenancy = resolveTenancy(baseName, baseDef, projectColumn);
 	if (tenancy === null) return null;
 	const how =
@@ -251,14 +280,14 @@ export function baseTenantColumnIssue(
 	if (tenancy.adopted === null) {
 		return (
 			`'${baseName}' is tenant_scoped but does not declare its tenant column '${tenancy.column}', ` +
-			`so it would be emitted nullable. A family base needs it NOT NULL (R10): ${how}.`
+			`so it would be emitted nullable. ${why}: ${how}.`
 		);
 	}
 	if (tenancy.adopted.kind === 'field') {
 		if (fieldColumnNullable(baseDef.fields?.[tenancy.column] ?? {})) {
 			return (
 				`'${baseName}' declares its tenant column '${tenancy.column}' as nullable. ` +
-				`A family base needs it NOT NULL (R10): ${how}.`
+				`${why}: ${how}.`
 			);
 		}
 		return null;
@@ -267,7 +296,7 @@ export function baseTenantColumnIssue(
 	if (foreignKeyColumnNullable(rel?.nullable, baseDef.fields?.[tenancy.column] ?? undefined)) {
 		return (
 			`'${baseName}' adopts '${tenancy.column}' from its belongs_to '${tenancy.adopted.relationship}', ` +
-			`which is nullable. A family base needs it NOT NULL (R10): ${how}.`
+			`which is nullable. ${why}: ${how}.`
 		);
 	}
 	return null;

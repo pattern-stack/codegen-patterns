@@ -43,9 +43,9 @@ function tree(order: SpineOrder): [string, string, string, string][] {
 }
 
 describe('the two orders', () => {
-  test('they rank the same three tiers, and differ only in the first two', () => {
-    expect(SPINE_ORDERS['inheritance-first']).toEqual(['inherits', 'cascade', 'first-declared']);
-    expect(SPINE_ORDERS['ownership-first']).toEqual(['cascade', 'inherits', 'first-declared']);
+  test('they rank the same four tiers; ownership first moves inherits below part_of and cascade', () => {
+    expect(SPINE_ORDERS['inheritance-first']).toEqual(['inherits', 'part_of', 'cascade', 'first-declared']);
+    expect(SPINE_ORDERS['ownership-first']).toEqual(['part_of', 'cascade', 'inherits', 'first-declared']);
   });
 
   test('inheritance first (the default): an `inherits` beats a cascade', () => {
@@ -183,5 +183,24 @@ describe('the floating-inheritance prototype (pure half)', () => {
     expect(hidesFloatedLine(audioInherits, floated, null, audioInherits.id)).toBe(false);
     // Only a floated `inherits` line is ever hidden.
     expect(hidesFloatedLine(owner, floated, null, null)).toBe(false);
+  });
+});
+
+describe('part_of (PART-1, ADR-048 §2)', () => {
+  test('a part hangs under its owner: part_of outranks a cascade in both orders, and inherits only in ownership first', () => {
+    const candidates = [
+      cand('c', 'cascader', 0, { cascade: true }),
+      cand('c', 'base', 1, { inherits: true }),
+      cand('c', 'owner', 2, { partOf: true }),
+    ];
+    expect(chooseSpines(candidates, 'ownership-first').get('c')?.parent).toBe('owner');
+    expect(chooseSpines(candidates, 'inheritance-first').get('c')?.parent).toBe('base');
+    const noBase = [cand('c', 'cascader', 0, { cascade: true }), cand('c', 'owner', 1, { partOf: true })];
+    for (const order of ['inheritance-first', 'ownership-first'] as const) {
+      expect([chooseSpines(noBase, order).get('c')?.parent, chooseSpines(noBase, order).get('c')?.reason]).toEqual([
+        'owner',
+        'spine: part_of',
+      ]);
+    }
   });
 });

@@ -52,13 +52,17 @@ function entity(name: string, over: Partial<Entity> = {}): Entity {
 }
 
 function relationship(over: Partial<Edge['relationship']> = {}): Edge['relationship'] {
+  const type = over.type ?? 'belongs_to';
   return {
     name: 'organization',
-    type: 'belongs_to',
     target: 'organization',
     foreignKey: 'organization_id',
     resolved: true,
     ...over,
+    type,
+    // The relationship-kinds table's facts, as the serialized graph carries them (ADR-048 §2).
+    holdsKey: over.holdsKey ?? (type === 'belongs_to' || type === 'part_of'),
+    owns: over.owns ?? type === 'part_of',
   };
 }
 
@@ -726,7 +730,7 @@ describe('buildEdges — spine and secondary lines (STUDIO-3)', () => {
           {
             from: 'owner',
             to: 'item',
-            relationship: relationship({ name: 'items', type: 'has_many', target: 'item', foreignKey: 'owner_id' }),
+            relationship: relationship({ name: 'items', type: 'has_many', holdsKey: false, owns: false, target: 'item', foreignKey: 'owner_id' }),
             cardinality: '1:N',
             bidirectional: false,
           },

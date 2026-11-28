@@ -5,6 +5,7 @@
  * Tracks bidirectional connections between entities.
  */
 
+import { relationshipKind } from '../schema/relationship-kinds';
 import type {
 	ParsedEntity,
 	ParsedRelationship,
@@ -18,16 +19,10 @@ import type {
  * Infer cardinality from relationship type
  */
 function inferCardinality(type: string): '1:1' | '1:N' | 'N:1' | 'N:M' {
-	switch (type) {
-		case 'belongs_to':
-			return 'N:1';
-		case 'has_many':
-			return '1:N';
-		case 'has_one':
-			return '1:1';
-		default:
-			return '1:N';
-	}
+	// The relationship-kinds row (ADR-048 §2): a key holder is many-to-one, its reverse is one-to-many or one-to-one.
+	const kind = relationshipKind(type);
+	if (kind.holdsKey) return 'N:1';
+	return kind.cardinality === 'many' ? '1:N' : '1:1';
 }
 
 /**

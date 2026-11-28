@@ -64,6 +64,8 @@ import type {
 	YamlPath,
 	YamlRef,
 } from './types.js';
+import { holdsKey, relationshipKind } from '../../schema/relationship-kinds.js';
+import type { OwnedPart } from '../../schema/parts.js';
 
 // ============================================================================
 // Input — the structure raw YAML and the zod-parsed definition share
@@ -206,12 +208,13 @@ function isFamilyReadKind(kind: RepositoryMethod['kind']): kind is 'with_base' |
 
 /**
  * Can this entity's repository name a `with` — is there a typed include? REL-2 (#587) §2.5: yes when its table
- * carries an edge in the relations manifest. Three things put one there: a direct relationship of its own
- * (`through:` ones emit no edge), a child's `inherits:` (its base edge), and a base's children (one edge per
- * child table, RFC-0006 §3.1) — edges its own YAML does not declare, so a family member has a typed include
- * whatever it writes under `relationships:`.
+ * carries an edge in the relations manifest. Four things put one there: a direct relationship of its own
+ * (`through:` ones emit no edge), a child's `inherits:` (its base edge), a base's children (one edge per
+ * child table, RFC-0006 §3.1), and an owner's parts (the `part_of` inverse, ADR-048 §2) — the last two are edges
+ * its own YAML does not declare, so a family member or an owner has a typed include whatever it writes under
+ * `relationships:`.
  *
- * A fourth input is counted without an edge: a `cardinality: one` role (CAP-2 — a belongs_to) is in
+ * A fifth input is counted without an edge: a `cardinality: one` role (CAP-2 — a belongs_to) is in
  * `mergedRelationships`, so the derivation and the gate agree, but REL-1 emits no manifest edge for it yet (the
  * CAP-2 seam, `build-graph.ts`). A role-only `api.includes` passes the gate and every role path is then refused at
  * path resolution (`names no relation at 'caller'`).
@@ -222,11 +225,13 @@ function isFamilyReadKind(kind: RepositoryMethod['kind']): kind is 'with_base' |
 export function hasTypedInclude(
 	definition: EntityDefinitionInput,
 	inheritanceChildren: readonly InheritanceChild[],
+	parts: readonly OwnedPart[],
 ): boolean {
 	return (
 		Object.values(mergedRelationships(definition)).some((rel) => !rel.through) ||
 		inheritsOf(definition) !== null ||
-		inheritanceChildren.length > 0
+		inheritanceChildren.length > 0 ||
+		parts.length > 0
 	);
 }
 
@@ -324,6 +329,11 @@ export interface EntityApiInput {
 	 * defaulted: an absent list would read as "no family" and silently drop a base's cross-kind reads.
 	 */
 	inheritanceChildren: readonly InheritanceChild[];
+	/**
+	 * The entities that are `part_of` THIS one, across the whole set (`partsOf`, ADR-048 §2). Required, not defaulted:
+	 * an absent list would read as "no parts" and drop the owner's typed include.
+	 */
+	parts: readonly OwnedPart[];
 	/** The base this entity inherits, with whether that base declares a natural key — `null` for a non-child. */
 	inheritanceBase: InheritanceBase | null;
 	/**
@@ -338,9 +348,6 @@ export interface EntityApiInput {
 // ============================================================================
 // Helpers
 // ============================================================================
-
-const TO_ONE = 'belongs_to';
-const TO_MANY = 'has_many';
 
 function splitMethodList(lines: readonly string[]): string[] {
 	return lines.flatMap((line) =>
@@ -395,11 +402,11 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 		rel.role ? ['roles', rel.role] : ['relationships', name];
 
 	// REL-2 §2.5 — a `with` exists only when this entity's own table carries an edge (its own, or its family's).
-	const typedInclude = hasTypedInclude(definition, input.inheritanceChildren);
+	const typedInclude = hasTypedInclude(definition, input.inheritanceChildren, input.parts);
 	const readOptions: ReadOptionsShape = typedInclude ? 'columns+with' : 'columns';
 
 	const belongsTo = Object.entries(relationships)
-		.filter(([, rel]) => rel.type === TO_ONE)
+		.filter(([, rel]) => holdsKey(rel))
 		.map(([name, rel]) => ({ name, rel, foreignKey: rel.foreign_key ?? '', path: relPath(name, rel) }));
 
 	// ── queries: ───────────────────────────────────────────────────────────
@@ -747,7 +754,8 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 	}
 
 	for (const [name, rel] of Object.entries(relationships)) {
-		if (rel.type !== TO_MANY) continue;
+		// A to-many inverse (`has_many`): the key is on the target, many rows back.
+		if (holdsKey(rel) || relationshipKind(rel.type).cardinality !== 'many') continue;
 		const isSelf = rel.target === entityName;
 		const isWired = isSelf || (input.entityLookup(rel.target) !== null && wired.has(rel.target));
 		if (!isWired) continue;

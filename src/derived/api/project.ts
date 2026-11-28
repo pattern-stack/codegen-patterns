@@ -51,6 +51,8 @@ import type {
 	RepositoryMethod,
 	ServiceMethod,
 } from './types.js';
+import { holdsKey } from '../../schema/relationship-kinds.js';
+import { partsOf } from '../../schema/parts.js';
 
 // ============================================================================
 // Input
@@ -141,6 +143,7 @@ export function projectEntityApiInputs(rel: ProjectApiContext['relations']): Ent
 			composition: patternComposition(definition.entity),
 			wiredTargets: allNames,
 			inheritanceChildren: inheritanceChildrenOf(definition.entity.name, definitions),
+			parts: partsOf(definition.entity.name, definitions),
 			inheritanceBase: inheritanceBaseOf(definition, definitions),
 			discriminatorKinds: discriminatorKindsOf(definition, definitions),
 			entityLookup,
@@ -355,14 +358,15 @@ interface Declared {
 function pairOf(d: Declared, all: readonly Declared[]): Declared | undefined {
 	const explicit = d.r.inverse ?? all.find((o) => o.entity === d.r.target && o.r.inverse === d.name && o.r.target === d.entity)?.name;
 	if (explicit) return all.find((o) => o.entity === d.r.target && o.name === explicit);
-	const toMany = (t: string) => t === 'has_many' || t === 'has_one';
+	// One side holds the key (`belongs_to` / `part_of`), the other is its inverse over the same column (`has_many` /
+	// `has_one`): the table's `holdsKey` column says which is which.
 	const candidates = all.filter(
 		(o) =>
 			o !== d &&
 			o.entity === d.r.target &&
 			o.r.target === d.entity &&
 			o.r.foreign_key === d.r.foreign_key &&
-			((d.r.type === 'belongs_to' && toMany(o.r.type)) || (toMany(d.r.type) && o.r.type === 'belongs_to')),
+			holdsKey(d.r) !== holdsKey(o.r),
 	);
 	return candidates.length === 1 ? candidates[0] : undefined;
 }

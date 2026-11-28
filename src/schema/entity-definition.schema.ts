@@ -1,5 +1,6 @@
 import { editorHints, z } from "./zod.js";
 import { TENANT_COLUMN_PATTERN } from "./tenancy.js";
+import { RELATIONSHIP_TYPES, holdsKey, relationshipKind } from "./relationship-kinds.js";
 import { inheritanceIssues } from "./inheritance.js";
 import { TABLE_NAME_IS_NOT_A_KEY, TABLE_NAME_PATTERN, TABLE_PREFIX_PATTERN } from "../config/table-naming.js";
 import { reservedGlobalFor, reservedNameMessage } from "./reserved-entity-names.js";
@@ -484,7 +485,8 @@ export type FieldDefinition = z.infer<typeof FieldDefinitionSchema>;
 // Relationship Definition
 // ============================================================================
 
-const RelationshipTypeSchema = z.enum(["belongs_to", "has_many", "has_one"]);
+// The list and what each type is live in one table (`relationship-kinds.ts`, ADR-048 §2 / PART-1).
+const RelationshipTypeSchema = z.enum(RELATIONSHIP_TYPES);
 
 /**
  * on_delete — governs database-level FK cascade behaviour for hard-deletes.
@@ -515,7 +517,9 @@ const RelationshipSchema = z
     through: z.string().optional(), // For transitive: "owned_opportunities.updates"
     inverse: z.string().optional(), // Name of inverse relationship on target entity
     nullable: z.boolean().optional(), // Whether the FK column allows NULL
-    on_delete: OnDeleteSchema.optional().default("restrict"), // FK cascade action (belongs_to only; hard-delete only)
+    // FK cascade action (key-holding types only; hard-delete only). No default here: an absent key means the type's
+    // default, read through `onDeleteOf` (`relationship-kinds.ts`), so a `part_of` can refuse a written one.
+    on_delete: OnDeleteSchema.optional(),
     // Composite FK (RFC-0006 §2.4, #787's explicit form): `{ <local column>: <target column> }`,
     // or a list of names as shorthand for same-name pairs. The cross-entity rules
     // (M1-M5) are in `src/parser/validate-inheritance.ts`.
@@ -529,11 +533,44 @@ const RelationshipSchema = z
       .optional().describe("belongs_to only: composite FK. { <local column>: <target column> }, or a list of names as shorthand for same-name pairs (RFC-0006)"),
   })
   .strict()
-  .refine((data) => data.match === undefined || data.type === "belongs_to", {
+  .refine((data) => data.match === undefined || relationshipKind(data.type).holdsKey, {
     // M1 (single-file half)
     message:
-      "'match' is only valid on a 'belongs_to' relationship (it makes the foreign key composite)",
+      "'match' is only valid on a 'belongs_to' or 'part_of' relationship (it makes the foreign key composite)",
     path: ["match"],
+  })
+  .superRefine((data, ctx) => {
+    // PART-1: what a `part_of` implies, the YAML does not write (ADR-048 §2). Each refusal reads the type's row.
+    const kind = relationshipKind(data.type);
+    if (kind.holdsKey && !kind.nullableAllowed && data.nullable === true) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "a part always has its owner: a 'part_of' key is required, so 'nullable' cannot be set",
+        path: ["nullable"],
+      });
+    }
+    if (kind.holdsKey && !kind.onDeleteWritable && data.on_delete !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `a part is deleted with its owner: a 'part_of' is always 'on_delete: ${kind.onDelete}', so 'on_delete' cannot be set`,
+        path: ["on_delete"],
+      });
+    }
+    if (kind.owns && data.through !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "'part_of' is a direct edge to the owner: 'through' cannot be set",
+        path: ["through"],
+      });
+    }
+    if (kind.inverseRequired && (data.inverse === undefined || data.inverse.length === 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message:
+          "a 'part_of' must name its 'inverse': the owner's relation to its parts (e.g. 'inverse: line_items')",
+        path: ["inverse"],
+      });
+    }
   })
   .refine(
     (data) => {
@@ -1529,7 +1566,7 @@ export const EntityDefinitionSchema = z
     // Collect FK column names (belongs_to foreign_key values).
     const fkColumns = new Set<string>();
     for (const rel of Object.values(entity.relationships ?? {})) {
-      if (rel.type === 'belongs_to' && typeof rel.foreign_key === 'string') {
+      if (holdsKey(rel) && typeof rel.foreign_key === 'string') {
         fkColumns.add(rel.foreign_key);
       }
     }
@@ -1570,7 +1607,7 @@ export const EntityDefinitionSchema = z
     // alone it would now emit NOT NULL without a word, so it is refused.
     const fkColumns = new Set<string>();
     for (const rel of Object.values(entity.relationships ?? {})) {
-      if (rel.type === 'belongs_to') fkColumns.add(rel.foreign_key);
+      if (holdsKey(rel)) fkColumns.add(rel.foreign_key);
     }
     for (const [role, def] of Object.entries(entity.roles ?? {})) {
       if (def.cardinality === 'one') fkColumns.add(roleForeignKey(role, def.target, def.column));
@@ -1581,6 +1618,20 @@ export const EntityDefinitionSchema = z
           code: 'custom',
           path: ['fields', fk, 'required'],
           message: FK_REQUIRED_FALSE_MESSAGE,
+        });
+      }
+    }
+    // PART-1: a key whose type allows no NULL (a part's) cannot be made nullable through its field either; the
+    // relationship-level refusal alone leaves `fields: { <fk>: { nullable: true } }` open.
+    for (const [name, rel] of Object.entries(entity.relationships ?? {})) {
+      if (!holdsKey(rel) || relationshipKind(rel.type).nullableAllowed) continue;
+      if (entity.fields?.[rel.foreign_key]?.nullable === true) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['fields', rel.foreign_key, 'nullable'],
+          message:
+            `a part always has its owner: '${rel.foreign_key}' is the key of '${rel.type}' relationship '${name}', ` +
+            `so its field cannot be 'nullable: true'`,
         });
       }
     }
@@ -1601,7 +1652,7 @@ export const EntityDefinitionSchema = z
     const declared = new Set(Object.keys(entity.relationships ?? {}));
     const fkColumns = new Map<string, string>();
     for (const [name, rel] of Object.entries(entity.relationships ?? {})) {
-      if (rel.type === 'belongs_to') fkColumns.set(rel.foreign_key, `relationship '${name}'`);
+      if (holdsKey(rel)) fkColumns.set(rel.foreign_key, `relationship '${name}'`);
     }
 
     for (const [role, def] of Object.entries(roles)) {

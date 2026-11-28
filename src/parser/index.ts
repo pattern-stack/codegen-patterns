@@ -34,6 +34,8 @@ export {
 	type ValidateInheritanceOptions,
 } from './validate-inheritance';
 
+export { validateParts, type ValidatePartsOptions } from './validate-parts';
+
 export {
 	validateProviders,
 	collectEntitySurfaces,

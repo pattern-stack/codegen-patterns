@@ -20,9 +20,11 @@
  */
 
 import { camelCase, emittedStem } from '../../src/config/file-naming.js';
-import { resolveChildTenancy, resolveTenancy } from '../../src/schema/tenancy.js';
+import { holdsKey } from '../../src/schema/relationship-kinds.js';
+import { keyPairsOf } from '../../src/schema/parts.js';
+import { memberTenantColumn, resolveChildTenancy, resolveTenancy } from '../../src/schema/tenancy.js';
 import { dtoFileStem, dtoSchemaNames, entityClassName, enumTypeNames, FAMILY_METHOD, repositoryClassName, serviceClassName } from '../../src/derived/api/names.js';
-import { baseOnlyKinds, enumChoices, familyRelationKey, inheritanceChildrenOf, inheritsOf, matchPairsOf } from '../../src/schema/inheritance.js';
+import { baseOnlyKinds, enumChoices, familyRelationKey, inheritanceChildrenOf, inheritsOf } from '../../src/schema/inheritance.js';
 import { entityModuleNaming, relativeModuleDir } from './entity-naming.mjs';
 
 function requireDefinition(lookup, name, why) {
@@ -110,7 +112,7 @@ function targetColumnField(targetDef, targetName, column, relName, entityName) {
   const field = targetDef.fields?.[column];
   if (field) return { kind: 'field', field };
   for (const rel of Object.values(targetDef.relationships ?? {})) {
-    if (rel?.type === 'belongs_to' && rel.foreign_key === column) return { kind: 'fk' };
+    if (holdsKey(rel ?? {}) && rel.foreign_key === column) return { kind: 'fk' };
   }
   throw new Error(
     `[codegen] '${entityName}' relationship '${relName}': match target column '${targetName}.${column}' is not a declared field or foreign key column of '${targetName}'.`,
@@ -118,11 +120,21 @@ function targetColumnField(targetDef, targetName, column, relName, entityName) {
 }
 
 /**
- * Every `belongs_to` with a `match:` that points at `targetName`, across the
- * whole entity set: the referrers whose composite FKs need a unique on the
- * target. `[{ referrer, relName, rel, pairs }]`, in lookup order.
+ * An entity's resolved tenant column, from raw YAML: `memberTenantColumn` (the one rule, `src/schema/tenancy.ts`) with
+ * the base's declaration looked up. What a part's tenant pin (`keyPairsOf`) reads for the part's side.
  */
-export function matchReferrers(lookup, targetName) {
+export function ownTenantColumnOf(def, lookup, tenancyColumn) {
+  const declaration = inheritsOf(def);
+  const baseDef = declaration !== null && lookup?.definition ? lookup.definition(declaration.base) : null;
+  return memberTenantColumn(def.tenant_scoped, baseDef?.tenant_scoped, tenancyColumn);
+}
+
+/**
+ * Every key-holding relationship with composite-key pairs that points at `targetName`, across the whole entity set:
+ * the referrers whose composite FKs need a unique on the target. The pairs are `keyPairsOf`'s — a `match:`, and a
+ * tenant-scoped part's tenant pin (ADR-048 / PART-1). `[{ referrer, relName, rel, pairs }]`, in lookup order.
+ */
+export function matchReferrers(lookup, targetName, tenancyColumn) {
   const out = [];
   if (!lookup?.definitions) {
     throw new Error(
@@ -132,8 +144,8 @@ export function matchReferrers(lookup, targetName) {
   }
   for (const def of lookup.definitions()) {
     for (const [relName, rel] of Object.entries(def.relationships ?? {})) {
-      if (rel?.type !== 'belongs_to' || rel.target !== targetName) continue;
-      const pairs = matchPairsOf(rel);
+      if (!holdsKey(rel ?? {}) || rel.target !== targetName) continue;
+      const pairs = keyPairsOf(rel, ownTenantColumnOf(def, lookup, tenancyColumn));
       if (pairs.length > 0) out.push({ referrer: def.entity.name, relName, rel, pairs });
     }
   }
@@ -224,7 +236,7 @@ export function inheritanceFor({
     const tenancy = resolveTenancy(entityName, definition, tenancyColumn);
     if (tenancy !== null) addSet([tenancy.column]);
   }
-  for (const { pairs } of matchReferrers(lookup, entityName)) addSet(pairs.map(([, target]) => target));
+  for (const { pairs } of matchReferrers(lookup, entityName, tenancyColumn)) addSet(pairs.map(([, target]) => target));
   const uniqueTargets = [...sets.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, v]) => v);
 
   return { child, uniqueTargets };
@@ -235,7 +247,8 @@ export function inheritanceFor({
  * relationships (RFC-0006 §2.4).
  *
  * `existing` are the columns the table already emits under that name (its own
- * discriminator and declared fields — M2's exception): a match on one of those derives nothing,
+ * discriminator and declared fields — M2's exception — and its tenant column, which a part's tenant pin matches,
+ * ADR-048 / PART-1): a match on one of those derives nothing,
  * and the FK uses the declared column. (A match on a child's carried kind / tenant is refused by M2,
  * so it never reaches here; the set is a defensive superset.)
  * Two relationships matching one local column share ONE derived column (M3).
@@ -248,13 +261,13 @@ export function inheritanceFor({
  *   fks: Array<{ relName: string, rel: object, pairs: Array<[string,string]> }>,
  * }}
  */
-export function matchColumns({ entityName, relationships, lookup, existing, nullableByRel, modulesDir, fromNaming }) {
+export function matchColumns({ entityName, relationships, lookup, existing, nullableByRel, modulesDir, fromNaming, tenantColumn }) {
   const derived = [];
   const byLocal = new Map();
   const fks = [];
   for (const [relName, rel] of Object.entries(relationships ?? {})) {
-    if (rel?.type !== 'belongs_to') continue;
-    const pairs = matchPairsOf(rel);
+    if (!holdsKey(rel ?? {})) continue;
+    const pairs = keyPairsOf(rel, tenantColumn);
     if (pairs.length === 0) continue;
     fks.push({ relName, rel, pairs });
     const targetDef = requireDefinition(lookup, rel.target, `'${entityName}' relationship '${relName}' (match:)`);

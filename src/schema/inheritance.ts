@@ -15,6 +15,7 @@ import { declaredPatternNames } from '../patterns/compose.js';
 import type { EntityDefinition } from './entity-definition.schema.js';
 import { fieldColumnNullable, foreignKeyColumnNullable } from './field-nullability.js';
 import { BASE_ONLY_BEHAVIORS, isTenantScoped, lifecycleBehaviorsDeclared } from './tenancy.js';
+import { holdsKey, ownsTarget } from './relationship-kinds.js';
 
 export interface InheritsDeclaration {
 	base: string;
@@ -178,8 +179,8 @@ export function matchPairsOf(rel: { match?: readonly string[] | Readonly<Record<
 /**
  * The entities a rendered entity's table depends on, besides itself (RFC-0006
  * §2): its BASE (whose table the child's two composite FKs point at,
- * and whose `.enums` module the child imports) and every `match:` relationship's TARGET (which carries
- * `unique(id, <matched columns>)`). Shape-neutral: the raw YAML and the parsed
+ * and whose `.enums` module the child imports), every `match:` relationship's TARGET (which carries
+ * `unique(id, <matched columns>)`), and a part's owner. Shape-neutral: the raw YAML and the parsed
  * model both reduce to it, so family discovery is written once.
  */
 export function inheritanceCounterpartNames(def: {
@@ -189,7 +190,10 @@ export function inheritanceCounterpartNames(def: {
 	const out: string[] = [];
 	if (def.base !== null) out.push(def.base);
 	for (const rel of def.relationships) {
-		if (rel.type === 'belongs_to' && matchPairsOf(rel).length > 0 && !out.includes(rel.target)) out.push(rel.target);
+		// A part's owner too (ADR-048 / PART-1): its typed include, its edge to the parts and, for a tenant-scoped
+		// part, its `unique(id, tenant)` are rendered from the part's YAML.
+		const composite = holdsKey(rel) && matchPairsOf(rel).length > 0;
+		if ((composite || ownsTarget(rel)) && !out.includes(rel.target)) out.push(rel.target);
 	}
 	return out;
 }
@@ -203,7 +207,7 @@ export interface InheritanceIssue {
 /** Whether the column is NOT NULL, for a declared field or FK column; `undefined` when not declared. */
 export function columnNotNull(def: EntityDefinition, column: string): boolean | undefined {
 	for (const rel of Object.values(def.relationships ?? {})) {
-		if (rel.type === 'belongs_to' && rel.foreign_key === column) {
+		if (holdsKey(rel) && rel.foreign_key === column) {
 			return !foreignKeyColumnNullable(rel.nullable, def.fields[column]);
 		}
 	}

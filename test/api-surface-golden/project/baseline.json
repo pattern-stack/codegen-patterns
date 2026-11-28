@@ -386,6 +386,34 @@
 			]
 		},
 		{
+			"id": "opportunity_line_item.relationships.opportunity",
+			"from": "opportunity_line_item",
+			"to": "opportunity",
+			"kind": "part_of",
+			"generates": [
+				{
+					"entity": "opportunity_line_item",
+					"layer": "repository",
+					"method": "findByOpportunityId"
+				},
+				{
+					"entity": "opportunity_line_item",
+					"layer": "service",
+					"method": "opportunity"
+				}
+			],
+			"includeKeys": [
+				{
+					"table": "opportunities",
+					"key": "lineItems"
+				},
+				{
+					"table": "opportunity_line_items",
+					"key": "opportunity"
+				}
+			]
+		},
+		{
 			"id": "opportunity.relationships.organization",
 			"from": "opportunity",
 			"to": "organization",

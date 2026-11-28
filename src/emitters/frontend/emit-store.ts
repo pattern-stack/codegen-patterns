@@ -29,6 +29,7 @@ import type { ParsedRelationship } from '../../analyzer/types';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { sortEntities } from './types';
 import { writeRoutes, withBanner, writeFile } from './emit-utils';
+import { holdsKey } from '../../schema/relationship-kinds.js';
 
 const SOURCE_DESC_SET = 'the entity set';
 
@@ -64,7 +65,7 @@ export function resolvableRels(
 
 	const out: ResolvableRel[] = [];
 	for (const rel of parsed.relationships.values()) {
-		if (rel.type !== 'belongs_to') continue;
+		if (!holdsKey(rel)) continue;
 		const target = registryByName.get(rel.target);
 		if (!target) continue; // target not in the set — skip (existingBelongsTo)
 		out.push({

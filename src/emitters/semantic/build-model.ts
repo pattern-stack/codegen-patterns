@@ -28,6 +28,7 @@ import type {
 	SemanticModel,
 	SemanticRelationship,
 } from './types';
+import { holdsKey, relationshipKind } from '../../schema/relationship-kinds.js';
 
 /**
  * YAML field type → the consuming package's `AggColType`.
@@ -259,7 +260,7 @@ function buildBehaviorFields(
 function foreignKeyColumns(entity: ParsedEntity): Set<string> {
 	const fks = new Set<string>();
 	for (const rel of entity.relationships.values()) {
-		if (rel.type === 'belongs_to' && rel.foreignKey) fks.add(rel.foreignKey);
+		if (holdsKey(rel) && rel.foreignKey) fks.add(rel.foreignKey);
 	}
 	return fks;
 }
@@ -343,7 +344,7 @@ function buildRelationships(
 			);
 			continue;
 		}
-		out[relName] = { kind: rel.type, target: rel.target, fk: rel.foreignKey };
+		out[relName] = { kind: relationshipKind(rel.type).joinShape, target: rel.target, fk: rel.foreignKey };
 	}
 	return out;
 }

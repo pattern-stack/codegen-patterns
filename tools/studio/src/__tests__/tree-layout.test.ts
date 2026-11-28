@@ -41,7 +41,7 @@ function fk(child: string, parent: string, over: Partial<Rel> = {}): Edge[] {
       to: parent,
       relationship: {
         name: parent,
-        type: 'belongs_to',
+        type: 'belongs_to', holdsKey: true, owns: false,
         target: parent,
         foreignKey: column,
         resolved: true,
@@ -54,7 +54,7 @@ function fk(child: string, parent: string, over: Partial<Rel> = {}): Edge[] {
     {
       from: parent,
       to: child,
-      relationship: { name: `${child}s`, type: 'has_many', target: child, foreignKey: column, resolved: true },
+      relationship: { name: `${child}s`, type: 'has_many', holdsKey: false, owns: false, target: child, foreignKey: column, resolved: true },
       cardinality: '1:N',
       bidirectional: true,
     },
@@ -674,7 +674,7 @@ describe('treeLayout — one-card trees dock under their referencer (STUDIO-4)',
     const hasMany: Edge = {
       from: 'kite',
       to: 'wing',
-      relationship: { name: 'wings', type: 'has_many', target: 'wing', foreignKey: 'kite_id', resolved: true },
+      relationship: { name: 'wings', type: 'has_many', holdsKey: false, owns: false, target: 'wing', foreignKey: 'kite_id', resolved: true },
       cardinality: '1:N',
       bidirectional: false,
     };

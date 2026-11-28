@@ -12,6 +12,7 @@ export * from '../modules/email-threads/email-thread.entity';
 export * from '../modules/meetings/meeting.entity';
 export * from '../modules/meeting-transcripts/meeting-transcript.entity';
 export * from '../modules/opportunities/opportunity.entity';
+export * from '../modules/opportunity-line-items/opportunity-line-item.entity';
 export * from '../modules/organizations/organization.entity';
 export * from '../modules/persons/person.entity';
 export * from '../modules/tenants/tenant.entity';

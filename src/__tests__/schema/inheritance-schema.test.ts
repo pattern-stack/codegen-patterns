@@ -44,7 +44,7 @@ describe('the keys', () => {
 					}),
 				),
 			),
-		).toContain("'match' is only valid on a 'belongs_to' relationship");
+		).toContain("'match' is only valid on a 'belongs_to' or 'part_of' relationship");
 		expect(schemaIssues(rawFixture('communication_part', (r) => (r.relationships.communication.match = {})))).not.toEqual([]);
 		expect(schemaIssues(rawFixture('communication_part', (r) => (r.relationships.communication.match = [])))).not.toEqual([]);
 	});

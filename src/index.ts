@@ -8,6 +8,7 @@
 import { loadEntities, loadRelationships, resolveReferences, resolveRelationshipReferences } from './parser';
 import { validateSemanticModel } from './parser/validate-semantic.js';
 import { validateInheritance } from './parser/validate-inheritance.js';
+import { validateParts } from './parser/validate-parts.js';
 import { buildDomainGraph, checkConsistency, computeStatistics } from './analyzer';
 import { validatePatternComposition } from './patterns/validate-composition.js';
 import { validateOrchestrationProject } from './patterns/validate-orchestration.js';
@@ -115,6 +116,10 @@ export async function analyzeDomain(
 		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
 		syncMode: FrontendSyncConfigSchema.parse({ mode: opts.syncMode }).mode,
 	});
+	// ADR-048 / PART-1 — a part against its owner (P1–P8), over the whole set like inheritance.
+	const partIssues = validateParts(entities, {
+		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
+	});
 	// CAP-2 — role targets must be Actors; many-roles must name a junction
 	// between the two entities.
 	const rolesProjectIssues = validateRolesProject({
@@ -149,6 +154,7 @@ export async function analyzeDomain(
 		...orchestrationProjectIssues,
 		...semanticIssues,
 		...inheritanceIssues,
+		...partIssues,
 		...rolesProjectIssues,
 		...tableCollisionIssues,
 	];

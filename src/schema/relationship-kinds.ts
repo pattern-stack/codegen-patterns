@@ -1,0 +1,125 @@
+/**
+ * What each relationship `type:` is (ADR-048 §2, PART-1) — the ONE table every reader asks instead of comparing a
+ * type literal. A site that wants "the foreign key lives on this table" reads `holdsKey`; a site that wants "this
+ * edge owns its target" reads `owns`. A new type is a new row, and `satisfies` makes `tsc` refuse a type with none.
+ *
+ * Two kinds of edge hold a key: **refers to** (`belongs_to`) and **owns** (`part_of`, declared on the part). The other
+ * two are the reverse of a `belongs_to`, declared on the side that is referred to.
+ *
+ * Hygen-safe: its one import (`rowFor`) imports nothing, so `entity-locals.js` and `templates/_shared/*.mjs` can read it.
+ */
+
+import { rowFor } from '../utils/keyed-row.js';
+
+/** Every relationship `type:` the entity YAML accepts. The schema's enum is built from this list. */
+export const RELATIONSHIP_TYPES = ['belongs_to', 'part_of', 'has_many', 'has_one'] as const;
+
+export type RelationshipType = (typeof RELATIONSHIP_TYPES)[number];
+
+/** The YAML's `on_delete:` values (ADR-021). Kept here so the row's default is typed without importing the schema. */
+export type RelationshipOnDelete = 'restrict' | 'cascade' | 'set_null' | 'no_action';
+
+export interface RelationshipKind {
+	/** The foreign key is on the declaring entity's own table. */
+	readonly holdsKey: boolean;
+	/** How many target rows one declaring row reaches. */
+	readonly cardinality: 'one' | 'many';
+	/** The declaring entity is a part of the target (ADR-048 §2): it lives and dies with it. */
+	readonly owns: boolean;
+	/** The `on_delete:` an absent key means — `null` where the type holds no key. */
+	readonly onDelete: RelationshipOnDelete | null;
+	/** Whether the YAML may write `on_delete:` (a `part_of` is always `cascade`). */
+	readonly onDeleteWritable: boolean;
+	/** Whether the YAML may write `nullable: true` (a part always has its owner). */
+	readonly nullableAllowed: boolean;
+	/** Whether `inverse:` must be written (a `part_of`'s inverse is the owner's edge to its parts). */
+	readonly inverseRequired: boolean;
+	/**
+	 * Whether the key column gets a single-column index when its field does not say (`index:`). A part's key is
+	 * queried by every include of the owner and every cascade, so it is indexed; a reference's is the author's call.
+	 */
+	readonly indexedByDefault: boolean;
+	/**
+	 * The join this edge is to a reader that knows only the three join shapes and not ownership (the semantic model,
+	 * which query-surface reads): a `part_of` joins as the `belongs_to` it stores.
+	 */
+	readonly joinShape: 'belongs_to' | 'has_many' | 'has_one';
+}
+
+export const RELATIONSHIP_KINDS = {
+	belongs_to: {
+		holdsKey: true,
+		cardinality: 'one',
+		owns: false,
+		onDelete: 'restrict',
+		onDeleteWritable: true,
+		nullableAllowed: true,
+		inverseRequired: false,
+		indexedByDefault: false,
+		joinShape: 'belongs_to',
+	},
+	part_of: {
+		holdsKey: true,
+		cardinality: 'one',
+		owns: true,
+		onDelete: 'cascade',
+		onDeleteWritable: false,
+		nullableAllowed: false,
+		inverseRequired: true,
+		indexedByDefault: true,
+		joinShape: 'belongs_to',
+	},
+	has_many: {
+		holdsKey: false,
+		cardinality: 'many',
+		owns: false,
+		onDelete: null,
+		onDeleteWritable: false,
+		nullableAllowed: false,
+		inverseRequired: false,
+		indexedByDefault: false,
+		joinShape: 'has_many',
+	},
+	has_one: {
+		holdsKey: false,
+		cardinality: 'one',
+		owns: false,
+		onDelete: null,
+		onDeleteWritable: false,
+		nullableAllowed: false,
+		inverseRequired: false,
+		indexedByDefault: false,
+		joinShape: 'has_one',
+	},
+} as const satisfies Record<RelationshipType, RelationshipKind>;
+
+/** The row for a relationship type; a type with no row is refused, naming the rows. */
+export function relationshipKind(type: string): RelationshipKind {
+	return rowFor<RelationshipType, RelationshipKind>('relationship type', RELATIONSHIP_KINDS, type);
+}
+
+/** Does this relationship put its foreign key on the declaring table (`belongs_to`, `part_of`)? */
+export function holdsKey(rel: { readonly type?: string | null }): boolean {
+	// A raw-YAML reader may hold a declaration whose `type` is absent; the schema refuses it before generation, and
+	// a missing type holds no key.
+	return typeof rel.type === 'string' && relationshipKind(rel.type).holdsKey;
+}
+
+/** Is the declaring entity a part of the target (`part_of`)? */
+export function ownsTarget(rel: { readonly type?: string | null }): boolean {
+	// As `holdsKey`: a raw-YAML declaration with no `type` owns nothing.
+	return typeof rel.type === 'string' && relationshipKind(rel.type).owns;
+}
+
+/**
+ * The `on_delete:` a key-holding relationship acts on: what the YAML wrote, else its type's default. The ONE reader of
+ * the default; `null` for a type that holds no key.
+ */
+export function onDeleteOf(rel: {
+	readonly type: string;
+	readonly on_delete?: RelationshipOnDelete | null;
+}): RelationshipOnDelete | null {
+	const kind = relationshipKind(rel.type);
+	if (!kind.holdsKey) return null;
+	return rel.on_delete ?? kind.onDelete;
+}
