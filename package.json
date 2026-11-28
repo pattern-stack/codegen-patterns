@@ -152,6 +152,7 @@
     "@nestjs/swagger": "^7.0.0 || ^8.0.0",
     "@pattern-stack/jobs": "^0.2.0",
     "@pattern-stack/query-surface": "^0.4.0",
+    "@pattern-stack/wiring": "^0.1.0",
     "class-transformer": ">=0.5.0",
     "class-validator": ">=0.14.0",
     "drizzle-orm": "^1.0.0-rc.4",
@@ -171,6 +172,9 @@
       "optional": true
     },
     "@pattern-stack/query-surface": {
+      "optional": true
+    },
+    "@pattern-stack/wiring": {
       "optional": true
     },
     "class-transformer": {
