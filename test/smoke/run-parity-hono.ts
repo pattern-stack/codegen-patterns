@@ -34,6 +34,8 @@ const POSTGRES_URL = (() => {
 	return i === -1 ? null : (process.argv[i + 1] ?? null);
 })();
 const KEEP = process.env.KEEP_SMOKE_DIR === '1';
+/** How long one request may take before the step fails. */
+const REQUEST_TIMEOUT_MS = 30_000;
 
 type Side = 'nest' | 'hono';
 
@@ -129,11 +131,16 @@ async function serve(side: Side, dir: string, dbUrl: string): Promise<{ base: st
 	const port = await freePort();
 	const child = spawn('bun', ['src/main.ts'], { cwd: dir, env: { ...process.env, PORT: String(port), DATABASE_URL: dbUrl } });
 	let out = '';
+	let spawnError: Error | null = null;
+	child.on('error', (err) => (spawnError = err));
 	child.stdout!.on('data', (d) => (out += String(d)));
 	child.stderr!.on('data', (d) => (out += String(d)));
 	const deadline = Date.now() + 60_000;
 	while (!out.includes(`listening on http://localhost:${port}`)) {
-		if (child.exitCode !== null) fail(`the ${side} app exited (${child.exitCode}) before serving:\n${out}`);
+		if (spawnError) fail(`the ${side} app could not start: ${(spawnError as Error).message}`);
+		if (child.exitCode !== null || child.signalCode !== null) {
+			fail(`the ${side} app exited (${child.exitCode ?? child.signalCode}) before serving:\n${out}`);
+		}
 		if (Date.now() > deadline) {
 			await stop(child);
 			fail(`the ${side} app did not listen on ${port} within 60s:\n${out}`);
@@ -163,7 +170,11 @@ async function transcriptOf(base: string): Promise<Transcript> {
 		if (body && 'json' in body) init.body = JSON.stringify(body.json);
 		if (body && 'raw' in body) init.body = body.raw;
 		if (body) init.headers = { 'content-type': 'raw' in body && body.type ? body.type : 'application/json' };
-		const res = await fetch(`${base}${urlPath}`, init);
+		// A route that never answers fails the step instead of hanging the job.
+		init.signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+		const res = await fetch(`${base}${urlPath}`, init).catch((err: unknown) =>
+			fail(`'${step}' (${method} ${urlPath}) got no answer: ${(err as Error).message}`),
+		);
 		const text = await res.text();
 		let parsed: unknown = text === '' ? null : text;
 		try {
@@ -176,7 +187,6 @@ async function transcriptOf(base: string): Promise<Transcript> {
 		return answer;
 	};
 	await requests(send);
-	await send('the OpenAPI document', 'GET', '/docs-json');
 	return out;
 }
 
@@ -242,11 +252,18 @@ async function main(): Promise<number> {
 		edit(routes, createRoute, createRoute.replace(/, 201\);$/m, ', 200);'));
 		edit(path.join(dirs.hono, 'src', 'shared', 'http', 'hono.ts'), "'Validation failed (uuid is expected)'", "'Validation failed (uuid expected)'");
 		const changed = await transcripts(dirs, dbNames);
-		const seen = holdToKnown(diffTranscripts(changed.nest, changed.hono), KNOWN_DIFFERENCES).unexpected.map((d) => d.at);
-		for (const expected of ['create an account › status', 'find: a malformed id is 400 › body.message']) {
-			if (!seen.includes(expected)) fail(`self-test: changing the Hono app should be reported at '${expected}'; reported:\n  ${seen.join('\n  ')}`);
+		const reported = holdToKnown(diffTranscripts(changed.nest, changed.hono), KNOWN_DIFFERENCES).unexpected;
+		// Each change reported where it was made, with both sides' values: Nest's as before, Hono's the edited one.
+		for (const expected of [
+			{ at: 'create an account › status', nest: 201, hono: 200 },
+			{ at: 'find: a malformed id is 400 › body.message', nest: 'Validation failed (uuid is expected)', hono: 'Validation failed (uuid expected)' },
+		]) {
+			const d = reported.find((r) => r.at === expected.at);
+			if (!d || d.nest !== expected.nest || d.hono !== expected.hono) {
+				fail(`self-test: expected ${JSON.stringify(expected)}; reported:\n${describe({ unexpected: reported, absent: [] })}`);
+			}
 		}
-		log(`self-test: a changed Hono status and body are reported (${seen.length} differences)`);
+		log(`self-test: a changed Hono status and body are reported, with their values (${reported.length} differences)`);
 
 		console.log('\nPASS — Hono parity');
 		return 0;

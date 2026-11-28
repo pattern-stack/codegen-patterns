@@ -63,6 +63,7 @@ export async function requests(send: Send): Promise<void> {
 	await send('find a contact', 'GET', `/contacts/${contact}`);
 	await send('find a contact: any include is 400', 'GET', `/contacts/${contact}?include=account`);
 	await send('find an account with its contacts', 'GET', `/accounts/${initech}?include=contacts`);
+	await send('list accounts with their contacts', 'GET', '/accounts?include=contacts');
 	await send('update a contact: a missing account is 422', 'PATCH', `/contacts/${contact}`, { json: { accountId: MISSING } });
 	await send('list contacts', 'GET', '/contacts');
 
@@ -79,6 +80,9 @@ export async function requests(send: Send): Promise<void> {
 	await send('an unknown route is 404', 'GET', '/nope?x=1');
 	await send('an unknown method is 404', 'PUT', '/accounts');
 	await send('a body over 100kb is 413', 'POST', '/accounts', { raw: JSON.stringify({ name: 'x'.repeat(200 * 1024) }) });
+
+	// The document: its examples hold fixed uuids, so it comes before any body that differs.
+	await send('the OpenAPI document', 'GET', '/docs-json');
 
 	// The bodies that differ on purpose (`known-differences.ts`), last.
 	await send('list: a path in another case', 'GET', '/ACCOUNTS');

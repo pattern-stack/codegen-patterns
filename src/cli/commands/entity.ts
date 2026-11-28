@@ -95,7 +95,7 @@ import {
 import { eventsGeneratedDir } from '../shared/pattern-stack-subsystems.js';
 import { integrationsRoot } from '../../config/integration-layout.js';
 import { envExamplePath } from '../shared/project-settings.js';
-import { writeAppConfig } from '../shared/app-config-generator.js';
+import { APP_CONFIG_FILE, writeAppConfig } from '../shared/app-config-generator.js';
 import { bridgePrerequisite } from '../shared/pattern-stack-subsystems.js';
 import { patternStackRelationshipYamlsRefusal } from '../shared/storage-only.js';
 
@@ -482,7 +482,7 @@ export class EntityNewCommand extends Command {
 				// SET-1: and `.env.example`, from the same settings as `<generated>/settings.ts`.
 				compositionFiles.push(envExamplePath(ctx));
 				// CFG-1: `app-config.ts`, refreshed on every run.
-				compositionFiles.push(path.resolve(generatedDir, 'app-config.ts'));
+				compositionFiles.push(path.resolve(generatedDir, APP_CONFIG_FILE));
 				const plannedIntegrations = writePatternStackIntegrations(ctx, { entitiesDir, generatedDir, dryRun: true });
 				integrationFiles = plannedIntegrations ? [...plannedIntegrations.written, ...plannedIntegrations.scaffoldsWritten] : [];
 				if (jobsInstalled(ctx)) {

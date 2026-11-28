@@ -79,7 +79,9 @@ export function canonicalDocument(body: unknown): unknown {
 	const key = (p: { in?: string; name?: string }) => `${p.in ?? ''}\u0000${p.name ?? ''}`;
 	const operation = (op: Record<string, unknown>) => {
 		const { parameters, ...rest } = op;
-		if (!Array.isArray(parameters) || parameters.length === 0) return rest;
+		// Not a list (`{}`, null): left as it is, so the diff reports it.
+		if (parameters !== undefined && !Array.isArray(parameters)) return op;
+		if (parameters === undefined || parameters.length === 0) return rest;
 		return { ...rest, parameters: [...parameters].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0)) };
 	};
 	const paths = Object.fromEntries(

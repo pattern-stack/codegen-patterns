@@ -8,7 +8,6 @@
  * the app answers outside any route, are Nest's too: a malformed `:id` (`ParseUUIDPipe`), an unknown route, a crash.
  */
 import type { Context, Hono } from 'hono';
-import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { bodyLimit } from 'hono/body-limit';
 import type { Outcome } from '@pattern-stack/wiring/commands';
 import { BadRequestError, errorBody } from '../errors';
@@ -19,9 +18,15 @@ const logger = createLogger('http');
 /** The content type Nest's JSON answers carry (Express's `res.json`): Hono's `c.json` names no charset. */
 const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
 
+/** An HTTP error status a refusal's body names (4xx). */
+type RefusalStatus = 400 | 401 | 403 | 404 | 409 | 413 | 422;
+
+/** A status a JSON answer is sent with: a body-less one (204, 304) is a compile error. */
+type JsonStatus = SuccessStatus | RefusalStatus | 500;
+
 /** A JSON answer, typed as Nest's are. Every JSON answer the Hono app sends goes through it. */
-export function nestJson(c: Context, body: unknown, status: number): Response {
-  return c.newResponse(JSON.stringify(body), status as ContentfulStatusCode, { 'content-type': JSON_CONTENT_TYPE });
+export function nestJson(c: Context, body: unknown, status: JsonStatus): Response {
+  return c.newResponse(JSON.stringify(body), status, { 'content-type': JSON_CONTENT_TYPE });
 }
 
 /** A result's status: what a route answers when its command succeeds (Nest's: 201 for a create, else 200). */
@@ -44,7 +49,7 @@ export function answer(c: Context, outcome: Outcome<unknown>, success: SuccessSt
   if (typeof status !== 'number' || status < 400 || status > 499) {
     throw new Error(`answer: refusal '${reason}' carries no 4xx statusCode in its body (${JSON.stringify(data)})`);
   }
-  return nestJson(c, data, status);
+  return nestJson(c, data, status as RefusalStatus);
 }
 
 /** `ParseUUIDPipe`'s check (Nest's default, any version): 8-4-4-4-12 hex. */

@@ -7,7 +7,7 @@ All notable changes to this project will be documented in this file.
 ### Added: the Hono parity gate (H-1c)
 
 `docs/specs/H-1.md` § H-1c. `test-integration` generates one YAML as the Nest target and as `pattern-stack` + Hono,
-serves each from its own `main.ts` on its own database, sends both the same 46 requests (every route's success path and
+serves each from its own `main.ts` on its own database, sends both the same 47 requests (every route's success path and
 each refusal) and compares every status, content type and masked body, and the whole `/docs-json`. The differences are
 held to a named list, each with its reason, present and sole; a self-test changes the Hono app and must be reported.
 `just test-parity-hono <url>` runs it alone.

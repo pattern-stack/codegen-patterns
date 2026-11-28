@@ -84,6 +84,14 @@ describe('canonicalDocument', () => {
 		});
 	});
 
+	it('leaves a parameters that is not a list as it is, so the diff reports it', () => {
+		const doc = (parameters: unknown) => ({ openapi: '3.0.0', paths: { '/a': { get: { parameters } } } });
+		expect(diffValues('d', canonicalDocument(doc([])), canonicalDocument(doc({})))).toEqual([
+			{ at: 'd.paths./a.get.parameters', nest: undefined, hono: {} },
+		]);
+		expect(canonicalDocument(doc(null))).toEqual(doc(null));
+	});
+
 	it('leaves any other body as it is', () => {
 		expect(canonicalDocument({ items: [] })).toEqual({ items: [] });
 	});
