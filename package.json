@@ -109,6 +109,7 @@
     "src/behaviors/*.ts",
     "src/patterns/implied-behaviors.ts",
     "src/utils/find-yaml-files.ts",
+    "src/utils/keyed-row.ts",
     "src/patterns/library/*.ts",
     "CHANGELOG.md",
     "README.md",
@@ -151,6 +152,7 @@
     "@nestjs/swagger": "^7.0.0 || ^8.0.0",
     "@pattern-stack/jobs": "^0.2.0",
     "@pattern-stack/query-surface": "^0.4.0",
+    "@pattern-stack/wiring": "^0.1.0",
     "class-transformer": ">=0.5.0",
     "class-validator": ">=0.14.0",
     "drizzle-orm": "^1.0.0-rc.4",
@@ -170,6 +172,9 @@
       "optional": true
     },
     "@pattern-stack/query-surface": {
+      "optional": true
+    },
+    "@pattern-stack/wiring": {
       "optional": true
     },
     "class-transformer": {
@@ -198,6 +203,7 @@
     "@pattern-stack/codegen-mail": "workspace:*",
     "@pattern-stack/codegen-messaging": "workspace:*",
     "@pattern-stack/codegen-transcript": "workspace:*",
+    "@pattern-stack/wiring": "workspace:*",
     "@pattern-stack/query-surface": "0.4.0",
     "@testcontainers/postgresql": "^12.0.0",
     "@types/bun": "latest",
