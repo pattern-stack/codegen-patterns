@@ -1,0 +1,280 @@
+#!/usr/bin/env bun
+/**
+ * Hono parity gate (H-1c, `docs/specs/H-1.md`): the same YAML generated as the Nest target and as pattern-stack +
+ * Hono answers every request the same way, over HTTP and in its OpenAPI document.
+ *
+ * 1. Two fresh tmp projects from `fixtures-hono-parity/` (account, contact): the Nest target (`project init`'s
+ *    default) and `--wiring pattern-stack --http hono`, each with `openapi.enabled: true` and its own deps.
+ * 2. On the Postgres `--postgres <url>` names (the integration job's), a database each, the schema pushed; each app's
+ *    own `main.ts` serves on a free port.
+ * 3. The request script (`fixtures-hono-parity/requests.ts`) runs against each; each answer's status, content type and
+ *    body (ids and timestamps masked) are compared, and so is `/docs-json`.
+ * 4. The differences are held to `fixtures-hono-parity/known-differences.ts`: each entry present, nothing else.
+ * 5. The gate fails on its own subject: the Hono app is changed (the create's status, the malformed-id body), its
+ *    database emptied and the script run again, and the comparison must report both changes.
+ *
+ * Runs in `just test-integration` (it needs Postgres); `just test-parity-hono <url>` runs it alone.
+ */
+
+import { execSync, spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import pg from 'pg';
+import { describe, diffTranscripts, holdToKnown, type Answer, type Transcript } from './_parity-diff';
+import { KNOWN_DIFFERENCES } from './fixtures-hono-parity/known-differences';
+import { requests, type Send } from './fixtures-hono-parity/requests';
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
+const CLI = `bun ${path.join(REPO_ROOT, 'src', 'cli', 'index.ts')}`;
+const FIXTURES_DIR = path.join(import.meta.dirname, 'fixtures-hono-parity');
+const POSTGRES_URL = (() => {
+	const i = process.argv.indexOf('--postgres');
+	return i === -1 ? null : (process.argv[i + 1] ?? null);
+})();
+const KEEP = process.env.KEEP_SMOKE_DIR === '1';
+/** How long one request may take before the step fails. */
+const REQUEST_TIMEOUT_MS = 30_000;
+
+type Side = 'nest' | 'hono';
+
+/** What each side's project is: its deps (the smokes' pins) and its `project init` flags. One row per side. */
+const SIDES: Record<Side, { deps: string[]; devDeps: string[]; init: string }> = {
+	nest: {
+		deps: [
+			'@nestjs/common@10',
+			'@nestjs/core@10',
+			'@nestjs/platform-express@10',
+			'@nestjs/swagger@7',
+			'drizzle-orm@1.0.0-rc.4',
+			'reflect-metadata@0.2',
+			'rxjs@7',
+			'pg@8',
+			'zod@4',
+		],
+		devDeps: ['typescript@5', 'drizzle-kit@1.0.0-rc.4', '@types/bun', '@types/pg@8'],
+		init: '--runtime vendored',
+	},
+	hono: {
+		deps: [
+			'drizzle-orm@1.0.0-rc.4',
+			'pg@8',
+			'zod@4',
+			'hono@4',
+			'@hono/node-server@1',
+			`@pattern-stack/wiring@file:${path.join(REPO_ROOT, 'packages', 'wiring')}`,
+		],
+		devDeps: ['typescript@5', 'drizzle-kit@1.0.0-rc.4', '@types/bun', '@types/pg@8'],
+		init: '--runtime vendored --wiring pattern-stack --http hono',
+	},
+};
+
+const t0 = Date.now();
+const log = (msg: string) => console.log(`[+${((Date.now() - t0) / 1000).toFixed(1)}s] ${msg}`);
+const fail = (msg: string): never => {
+	throw new Error(msg);
+};
+
+function run(cmd: string, cwd: string, env: NodeJS.ProcessEnv = {}): void {
+	log(`$ ${cmd}`);
+	execSync(cmd, { cwd, stdio: 'inherit', env: { ...process.env, FORCE_COLOR: '0', ...env } });
+}
+
+async function admin(sql: string): Promise<void> {
+	const client = new pg.Client({ connectionString: POSTGRES_URL! });
+	await client.connect();
+	try {
+		await client.query(sql);
+	} finally {
+		await client.end();
+	}
+}
+
+const databaseUrl = (name: string): string => {
+	const url = new URL(POSTGRES_URL!);
+	url.pathname = `/${name}`;
+	return url.toString();
+};
+
+async function freePort(): Promise<number> {
+	return new Promise((resolve, reject) => {
+		const srv = net.createServer();
+		srv.once('error', reject);
+		srv.listen(0, '127.0.0.1', () => {
+			const { port } = srv.address() as net.AddressInfo;
+			srv.close(() => resolve(port));
+		});
+	});
+}
+
+/** A side's project, generated from the fixtures. */
+function generate(side: Side, dir: string): void {
+	const row = SIDES[side];
+	run('bun init -y', dir);
+	run(`bun add ${row.deps.join(' ')}`, dir);
+	run(`bun add -D ${row.devDeps.join(' ')}`, dir);
+	fs.rmSync(path.join(dir, 'index.ts'), { force: true });
+	run(`${CLI} project init --yes --with-tsconfig ${row.init}`, dir);
+	// The document is served only when `openapi.enabled`, on either side.
+	fs.appendFileSync(path.join(dir, 'codegen.config.yaml'), 'openapi:\n  enabled: true\n');
+	const entitiesDir = path.join(dir, 'entities');
+	fs.mkdirSync(entitiesDir, { recursive: true });
+	for (const f of fs.readdirSync(FIXTURES_DIR).filter((f) => f.endsWith('.yaml'))) {
+		fs.copyFileSync(path.join(FIXTURES_DIR, f), path.join(entitiesDir, f));
+	}
+	run(`${CLI} entity new --all`, dir);
+}
+
+/** `bun src/main.ts` on a free port, once it says it listens. */
+async function serve(side: Side, dir: string, dbUrl: string): Promise<{ base: string; child: ChildProcess }> {
+	const port = await freePort();
+	const child = spawn('bun', ['src/main.ts'], { cwd: dir, env: { ...process.env, PORT: String(port), DATABASE_URL: dbUrl } });
+	let out = '';
+	let spawnError: Error | null = null;
+	child.on('error', (err) => (spawnError = err));
+	child.stdout!.on('data', (d) => (out += String(d)));
+	child.stderr!.on('data', (d) => (out += String(d)));
+	const deadline = Date.now() + 60_000;
+	while (!out.includes(`listening on http://localhost:${port}`)) {
+		if (spawnError) fail(`the ${side} app could not start: ${(spawnError as Error).message}`);
+		if (child.exitCode !== null || child.signalCode !== null) {
+			fail(`the ${side} app exited (${child.exitCode ?? child.signalCode}) before serving:\n${out}`);
+		}
+		if (Date.now() > deadline) {
+			await stop(child);
+			fail(`the ${side} app did not listen on ${port} within 60s:\n${out}`);
+		}
+		await new Promise((r) => setTimeout(r, 100));
+	}
+	log(`${side}: serving on ${port}`);
+	return { base: `http://localhost:${port}`, child };
+}
+
+/** SIGTERM, and SIGKILL if the app is still up after 10 s, so a stuck shutdown can't hang the job. */
+async function stop(child: ChildProcess): Promise<void> {
+	if (child.exitCode !== null || child.signalCode !== null) return;
+	const exited = new Promise((resolve) => child.once('exit', resolve));
+	child.kill('SIGTERM');
+	const timer = setTimeout(() => child.kill('SIGKILL'), 10_000);
+	await exited;
+	clearTimeout(timer);
+}
+
+/** The script against one app: each step's answer as a client reads it. */
+async function transcriptOf(base: string): Promise<Transcript> {
+	const out: Array<{ step: string; answer: Answer }> = [];
+	const send: Send = async (step, method, urlPath, body) => {
+		if (out.some((s) => s.step === step)) fail(`requests: two steps are named '${step}'`);
+		const init: RequestInit = { method };
+		if (body && 'json' in body) init.body = JSON.stringify(body.json);
+		if (body && 'raw' in body) init.body = body.raw;
+		if (body) init.headers = { 'content-type': 'raw' in body && body.type ? body.type : 'application/json' };
+		// A route that never answers fails the step instead of hanging the job.
+		init.signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+		const res = await fetch(`${base}${urlPath}`, init).catch((err: unknown) =>
+			fail(`'${step}' (${method} ${urlPath}) got no answer: ${(err as Error).message}`),
+		);
+		const text = await res.text();
+		let parsed: unknown = text === '' ? null : text;
+		try {
+			if (text !== '') parsed = JSON.parse(text);
+		} catch {
+			// not JSON: compared as text
+		}
+		const answer: Answer = { status: res.status, contentType: res.headers.get('content-type'), body: parsed };
+		out.push({ step, answer });
+		return answer;
+	};
+	await requests(send);
+	return out;
+}
+
+/** Each side's database, emptied and given the schema. */
+async function freshDatabase(dir: string, name: string): Promise<string> {
+	await admin(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+	await admin(`CREATE DATABASE ${name}`);
+	const url = databaseUrl(name);
+	run('bunx drizzle-kit push --force', dir, { DATABASE_URL: url });
+	return url;
+}
+
+/** Both apps on fresh databases, the script against each. */
+async function transcripts(dirs: Record<Side, string>, dbNames: Record<Side, string>): Promise<Record<Side, Transcript>> {
+	const out = {} as Record<Side, Transcript>;
+	for (const side of ['nest', 'hono'] as const) {
+		const url = await freshDatabase(dirs[side], dbNames[side]);
+		const app = await serve(side, dirs[side], url);
+		try {
+			out[side] = await transcriptOf(app.base);
+		} finally {
+			await stop(app.child);
+		}
+		log(`${side}: ${out[side].length} answers`);
+	}
+	return out;
+}
+
+/** A source edit the self-test makes, asserted to apply exactly once. */
+function edit(file: string, from: string, to: string): void {
+	const text = fs.readFileSync(file, 'utf8');
+	if (text.split(from).length !== 2) fail(`self-test: expected '${from}' once in ${file}`);
+	fs.writeFileSync(file, text.replace(from, to));
+}
+
+async function main(): Promise<number> {
+	if (!POSTGRES_URL) {
+		console.error('usage: run-parity-hono.ts --postgres <url> (the gate needs a Postgres; `just test-integration` passes one)');
+		return 2;
+	}
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codegen-parity-hono-'));
+	const dirs: Record<Side, string> = { nest: path.join(root, 'nest'), hono: path.join(root, 'hono') };
+	const dbNames: Record<Side, string> = { nest: `parity_nest_${process.pid}`, hono: `parity_hono_${process.pid}` };
+	log(`tmp dir: ${root}`);
+	try {
+		run('bun run build', path.join(REPO_ROOT, 'packages', 'wiring'));
+		for (const side of ['nest', 'hono'] as const) {
+			fs.mkdirSync(dirs[side]);
+			generate(side, dirs[side]);
+		}
+
+		// 3–4. The comparison, held to the known list.
+		const runs = await transcripts(dirs, dbNames);
+		const result = holdToKnown(diffTranscripts(runs.nest, runs.hono), KNOWN_DIFFERENCES);
+		if (result.unexpected.length > 0 || result.absent.length > 0) {
+			fail(`the Hono app answers differently from the Nest target:\n${describe(result)}`);
+		}
+		log(`parity: ${runs.nest.length} answers compared; they differ in the ${KNOWN_DIFFERENCES.length} known differences and nowhere else`);
+
+		// 5. The gate fails on its own subject: a changed status and a changed body in the Hono app are both reported.
+		const routes = path.join(dirs.hono, 'src', 'modules', 'crm', 'accounts', 'account.routes.ts');
+		const createRoute = fs.readFileSync(routes, 'utf8').split("app.post('/accounts'")[1]?.split('\n  });')[0] ?? fail(`self-test: no create route in ${routes}`);
+		edit(routes, createRoute, createRoute.replace(/, 201\);$/m, ', 200);'));
+		edit(path.join(dirs.hono, 'src', 'shared', 'http', 'hono.ts'), "'Validation failed (uuid is expected)'", "'Validation failed (uuid expected)'");
+		const changed = await transcripts(dirs, dbNames);
+		const reported = holdToKnown(diffTranscripts(changed.nest, changed.hono), KNOWN_DIFFERENCES).unexpected;
+		// Each change reported where it was made, with both sides' values: Nest's as before, Hono's the edited one.
+		for (const expected of [
+			{ at: 'create an account › status', nest: 201, hono: 200 },
+			{ at: 'find: a malformed id is 400 › body.message', nest: 'Validation failed (uuid is expected)', hono: 'Validation failed (uuid expected)' },
+		]) {
+			const d = reported.find((r) => r.at === expected.at);
+			if (!d || d.nest !== expected.nest || d.hono !== expected.hono) {
+				fail(`self-test: expected ${JSON.stringify(expected)}; reported:\n${describe({ unexpected: reported, absent: [] })}`);
+			}
+		}
+		log(`self-test: a changed Hono status and body are reported, with their values (${reported.length} differences)`);
+
+		console.log('\nPASS — Hono parity');
+		return 0;
+	} catch (err) {
+		console.error(`\nFAIL — ${(err as Error).message}`);
+		return 1;
+	} finally {
+		for (const name of Object.values(dbNames)) await admin(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`).catch(() => {});
+		if (KEEP) log(`kept ${root}`);
+		else fs.rmSync(root, { recursive: true, force: true });
+	}
+}
+
+process.exit(await main());

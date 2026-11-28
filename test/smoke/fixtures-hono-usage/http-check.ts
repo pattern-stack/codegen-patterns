@@ -120,7 +120,7 @@ export async function httpCheck(url: string): Promise<void> {
     // Nest's body parser refuses a body over 100kb with a 413 before reading it; so does the Hono app.
     const tooLarge = await call('POST', '/accounts', undefined, JSON.stringify({ name: 'x'.repeat(200 * 1024) }));
     assert(tooLarge.status === 413, `a body over 100kb is 413: ${tooLarge.status}`);
-    same(tooLarge.body, { message: 'request entity too large', error: 'Payload Too Large', statusCode: 413 }, "the 413 body is Nest's");
+    same(tooLarge.body, { message: 'request entity too large', statusCode: 413 }, "the 413 body is Nest's");
 
     // Express ignores a trailing slash; so does the Hono app.
     const slashed = await call('GET', '/accounts/');

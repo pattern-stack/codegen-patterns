@@ -28,7 +28,7 @@ import { DealSearchController } from './deal-search.controller';
     forwardRef(() => AccountsModule),
     // TODO: Add subsystem modules as needed (EventsSubsystemModule, IntegrationsSubsystemModule, etc.)
   ],
-  controllers: [DealController, DealSearchController],
+  controllers: [DealSearchController, DealController],
   providers: [
     DealRepository,
     DealService,

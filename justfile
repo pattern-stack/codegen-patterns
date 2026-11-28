@@ -251,6 +251,12 @@ test-smoke-pattern-stack:
 test-smoke-hono:
     bun test/smoke/run-smoke-hono.ts
 
+# Hono parity gate (H-1c): one YAML as the Nest target and as pattern-stack + Hono, one request script, every answer
+# and /docs-json compared and held to the named known differences. Needs a Postgres; runs in `test-integration`.
+#   just test-parity-hono postgresql://postgres:postgres@localhost:<port>/postgres
+test-parity-hono postgres:
+    bun test/smoke/run-parity-hono.ts --postgres "{{postgres}}"
+
 # @pattern-stack/wiring (PW-2): its tests (crew's, ported, plus start / stop), then `tsc` over the package,
 # tests included, so the type assertions (expect-error directives) are checked too.
 test-wiring:

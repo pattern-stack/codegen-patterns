@@ -47,7 +47,7 @@ const hono: HttpRenderers = {
  */
 import { Hono } from 'hono';
 import { OpenApiRegistry } from '${input.openApiImport}';
-import { useNestBodyLimit, useNestFallbacks } from '${input.runtimeImport}';
+import { nestJson, nestOpenApiDocument, useNestBodyLimit, useNestFallbacks } from '${input.runtimeImport}';
 import type { App } from './commands';
 import { openapiConfig } from './app-config';
 import { registerOpenApiSchemas } from './openapi';
@@ -74,12 +74,16 @@ export function createApp(app: App, options: CreateAppOptions = {}): Hono {
 ${input.entities.map((e) => `    ${e.registerPathsFunction}(openApi);`).join('\n')}
     if (docs.auth === 'bearer') openApi.registerSecurityScheme('bearer', { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' });
     http.get(\`\${docs.path}-json\`, async (c) =>
-      c.json(
-        await openApi.build({
-          title: docs.title,
-          version: docs.version,
-          ...(docs.description ? { description: docs.description } : {}),
-        }),
+      nestJson(
+        c,
+        nestOpenApiDocument(
+          await openApi.build({
+            title: docs.title,
+            version: docs.version,
+            ...(docs.description ? { description: docs.description } : {}),
+          }),
+        ),
+        200,
       ),
     );
   }

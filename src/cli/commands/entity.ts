@@ -95,7 +95,7 @@ import {
 import { eventsGeneratedDir } from '../shared/pattern-stack-subsystems.js';
 import { integrationsRoot } from '../../config/integration-layout.js';
 import { envExamplePath } from '../shared/project-settings.js';
-import { writeAppConfig } from '../shared/app-config-generator.js';
+import { APP_CONFIG_FILE, writeAppConfig } from '../shared/app-config-generator.js';
 import { bridgePrerequisite } from '../shared/pattern-stack-subsystems.js';
 import { patternStackRelationshipYamlsRefusal } from '../shared/storage-only.js';
 
@@ -474,13 +474,15 @@ export class EntityNewCommand extends Command {
 			let eventFiles: string[] = [];
 			// S-3: the integration files (systems, factories, adapters, sinks) the real run writes.
 			let integrationFiles: string[] = [];
-			// J-1: the YAML jobs' files, the pools and knobs (`app-config.ts`) and the bridge registry; the job registry
+			// J-1: the YAML jobs' files and the bridge registry; the job registry
 			// (`jobs.ts`) is the composition's, listed with it.
 			let jobFiles: string[] = [];
 			try {
 				compositionFiles = planPatternStackComposition(ctx).map((f) => f.path);
 				// SET-1: and `.env.example`, from the same settings as `<generated>/settings.ts`.
 				compositionFiles.push(envExamplePath(ctx));
+				// CFG-1: `app-config.ts`, refreshed on every run.
+				compositionFiles.push(path.resolve(generatedDir, APP_CONFIG_FILE));
 				const plannedIntegrations = writePatternStackIntegrations(ctx, { entitiesDir, generatedDir, dryRun: true });
 				integrationFiles = plannedIntegrations ? [...plannedIntegrations.written, ...plannedIntegrations.scaffoldsWritten] : [];
 				if (jobsInstalled(ctx)) {
@@ -491,7 +493,6 @@ export class EntityNewCommand extends Command {
 					jobFiles = [
 						...plannedJobs.basesWritten,
 						...plannedJobs.scaffoldsWritten,
-						path.resolve(generatedDir, 'app-config.ts'),
 						...(bridgeInstalled(ctx) ? [bridgeRegistryFile(ctx, generatedDir)] : []),
 					];
 				}
@@ -818,9 +819,16 @@ export class EntityNewCommand extends Command {
 					return reportRegenerationFailure('entity new', err);
 				}
 			}
+			// CFG-1: `app-config.ts`, the config values the app reads (the pools and knobs the jobs system reads, the
+			// `openapi:` block `createApp` serves the document from), on every run, as the Nest path's subsystem barrel does.
+			try {
+				writeAppConfig(generatedDir, ctx.config);
+			} catch (err: unknown) {
+				return reportRegenerationFailure('entity new', err);
+			}
 			// J-1: the YAML jobs (`define<Type>Job` and the emit-once factory), before the composition below writes the job
-			// registry from its scan; the pools and knobs the jobs system reads (`app-config.ts`), and the bridge registry the events system's drain
-			// reads (after the event codegen: it checks each trigger's event against the registry).
+			// registry from its scan, and the bridge registry the events system's drain reads (after the event codegen: it
+			// checks each trigger's event against the registry).
 			if (withJobs) {
 				try {
 					if (jobLoad.jobs.length > 0) {
@@ -829,7 +837,6 @@ export class EntityNewCommand extends Command {
 						);
 					}
 					// The job registry is the composition's (written below, from the same scan as the jobDeps module).
-					writeAppConfig(generatedDir, ctx.config);
 					if (withBridge) {
 						const registry = bridgeRegistryFile(ctx, generatedDir);
 						await generating(registry, () =>

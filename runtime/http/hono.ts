@@ -15,11 +15,22 @@ import { createLogger } from '../logger';
 
 const logger = createLogger('http');
 
-/** A result's status: what a route answers when its command succeeds (Nest's: 201 for a create, else 200). */
-export type SuccessStatus = 200 | 201;
+/** The content type Nest's JSON answers carry (Express's `res.json`): Hono's `c.json` names no charset. */
+const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
 
 /** An HTTP error status a refusal's body names (4xx). */
 type RefusalStatus = 400 | 401 | 403 | 404 | 409 | 413 | 422;
+
+/** A status a JSON answer is sent with: a body-less one (204, 304) is a compile error. */
+type JsonStatus = SuccessStatus | RefusalStatus | 500;
+
+/** A JSON answer, typed as Nest's are. Every JSON answer the Hono app sends goes through it. */
+export function nestJson(c: Context, body: unknown, status: JsonStatus): Response {
+  return c.newResponse(JSON.stringify(body), status, { 'content-type': JSON_CONTENT_TYPE });
+}
+
+/** A result's status: what a route answers when its command succeeds (Nest's: 201 for a create, else 200). */
+export type SuccessStatus = 200 | 201;
 
 /**
  * The answer to a command's outcome. A refusal answers with the status its own body names: every body a refusal
@@ -29,15 +40,16 @@ type RefusalStatus = 400 | 401 | 403 | 404 | 409 | 413 | 422;
 export function answer(c: Context, outcome: Outcome<unknown>, success: SuccessStatus): Response {
   if (outcome.ok) {
     // A command with no result (a delete) answers with an empty body, as a Nest handler returning void does.
-    if (outcome.result === undefined) return c.body(null, success);
-    return c.json(outcome.result as object, success);
+    // Nest's adapter sends nothing for a nil result (`null` too).
+    if (outcome.result === undefined || outcome.result === null) return c.body(null, success);
+    return nestJson(c, outcome.result, success);
   }
   const { reason, data } = outcome.refusal;
   const status = data?.['statusCode'];
   if (typeof status !== 'number' || status < 400 || status > 499) {
     throw new Error(`answer: refusal '${reason}' carries no 4xx statusCode in its body (${JSON.stringify(data)})`);
   }
-  return c.json(data as object, status as RefusalStatus);
+  return nestJson(c, data, status as RefusalStatus);
 }
 
 /** `ParseUUIDPipe`'s check (Nest's default, any version): 8-4-4-4-12 hex. */
@@ -46,7 +58,7 @@ const UUID = /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/i;
 /** A malformed `:id`'s answer, or null when it is well formed: the body `ParseUUIDPipe` throws. */
 export function badId(c: Context, id: string): Response | null {
   if (UUID.test(id)) return null;
-  return c.json(errorBody(new BadRequestError('Validation failed (uuid is expected)')), 400);
+  return nestJson(c, errorBody(new BadRequestError('Validation failed (uuid is expected)')), 400);
 }
 
 /**
@@ -59,7 +71,7 @@ export async function jsonBody(c: Context): Promise<{ ok: true; body: unknown } 
   if (type !== 'application/json') return { ok: true, body: {} };
   const text = await c.req.text();
   if (text.length === 0) return { ok: true, body: {} };
-  const refuse = (message: string) => ({ ok: false as const, response: c.json(errorBody(new BadRequestError(message)), 400) });
+  const refuse = (message: string) => ({ ok: false as const, response: nestJson(c, errorBody(new BadRequestError(message)), 400) });
   const first = /^[\x20\x09\x0a\x0d]*([^\x20\x09\x0a\x0d])/.exec(text)?.[1];
   if (first !== '{' && first !== '[') return refuse(strictViolationMessage(text, first));
   try {
@@ -97,12 +109,12 @@ export function useNestFallbacks(app: Hono): void {
   app.notFound((c) => {
     // Nest names the request's original URL, query string included.
     const url = new URL(c.req.url);
-    return c.json({ message: `Cannot ${c.req.method} ${url.pathname}${url.search}`, error: 'Not Found', statusCode: 404 }, 404);
+    return nestJson(c, { message: `Cannot ${c.req.method} ${url.pathname}${url.search}`, error: 'Not Found', statusCode: 404 }, 404);
   });
   app.onError((err, c) => {
     // A crash is the server's fault: logged, and answered without its detail, as Nest's exception filter does.
     logger.error(`${c.req.method} ${c.req.path} crashed`, err);
-    return c.json({ statusCode: 500, message: 'Internal server error' }, 500);
+    return nestJson(c, { statusCode: 500, message: 'Internal server error' }, 500);
   });
 }
 
@@ -127,7 +139,22 @@ export function useNestBodyLimit(app: Hono): void {
     '*',
     bodyLimit({
       maxSize: BODY_LIMIT_BYTES,
-      onError: (c) => c.json({ message: 'request entity too large', error: 'Payload Too Large', statusCode: 413 }, 413),
+      onError: (c) => nestJson(c, { message: 'request entity too large', statusCode: 413 }, 413),
     }),
   );
+}
+
+/**
+ * The OpenAPI document as Nest's `DocumentBuilder` writes it around the same paths and components: OpenAPI `3.0.0`,
+ * an `info` with an empty `description` and `contact`, and empty `servers` and `tags`. The registry's `build` writes
+ * the paths and components; this is only the envelope, so the two documents differ in nothing a client reads.
+ */
+export function nestOpenApiDocument<D extends { info: object }>(document: D): D {
+  return {
+    ...document,
+    openapi: '3.0.0',
+    info: { description: '', contact: {}, ...document.info },
+    tags: [],
+    servers: [],
+  };
 }

@@ -10,7 +10,7 @@
 import { junctionName } from '../../config/junction-naming.js';
 import type { EntityApiInput } from '../api/entity.js';
 import { publishedWriteEvent, repositoryClassName, serviceClassName } from '../api/names.js';
-import type { EntityApiSurface, MethodRef } from '../api/types.js';
+import type { EntityApiSurface, MethodRef, Route } from '../api/types.js';
 import type {
 	ClassEdge,
 	ClassEdgeReason,
@@ -131,12 +131,56 @@ export function entityClassGraph(input: EntityApiInput, surface: EntityApiSurfac
 	}
 
 	// ── The controllers: one per route's controller, taking the use cases its routes call ──
-	for (const route of surface.http.routes) {
-		if (!g.nodes.some((n) => n.id === route.controller)) node(route.controller, 'controller', []);
-		g.add({ from: route.controller, ...local(route.useCase), reason: 'route' });
-	}
+	for (const controller of controllerOrder(surface.http.routes)) node(controller, 'controller', []);
+	for (const route of surface.http.routes) g.add({ from: route.controller, ...local(route.useCase), reason: 'route' });
 
 	return { nodes: g.nodes, edges: g.edges };
+}
+
+/** Would `pattern` (`/accounts/:id`) answer a request for `path` (`/accounts/search`)? Same verb, segment by segment. */
+function shadows(pattern: Route, route: Route): boolean {
+	if (pattern.verb !== route.verb) return false;
+	const [p, r] = [pattern.path.split('/'), route.path.split('/')];
+	return p.length === r.length && p.every((seg, i) => seg === r[i] || seg.startsWith(':'));
+}
+
+/**
+ * The controllers in the order the module registers them. Nest registers a controller's routes together, in the
+ * module's order, and the first route that matches a request answers it; so a controller comes before every other
+ * controller with a route that would answer a request meant for one of its own (the entity controller's
+ * `GET /accounts/:id` would answer `GET /accounts/search`, so the search controller comes first). Otherwise, the
+ * order of their first route. Two controllers each needing to come first is a generation error.
+ */
+export function controllerOrder(routes: readonly Route[]): string[] {
+	const controllers = [...new Set(routes.map((r) => r.controller))];
+	const before = new Map(controllers.map((c) => [c, new Set<string>()]));
+	for (const route of routes) {
+		for (const other of routes) {
+			// `other` would answer a request meant for `route` (and not the other way round: two equal paths are no order).
+			if (other.controller !== route.controller && shadows(other, route) && !shadows(route, other)) {
+				before.get(other.controller)!.add(route.controller);
+			}
+		}
+	}
+	const out: string[] = [];
+	const pending = [...controllers];
+	while (pending.length > 0) {
+		const next = pending.find((c) => [...before.get(c)!].every((d) => out.includes(d)));
+		if (next === undefined) {
+			// Follow what each waits on until a controller repeats: those are the ones in the cycle.
+			const path: string[] = [];
+			let at = pending[0]!;
+			while (!path.includes(at)) {
+				path.push(at);
+				at = [...before.get(at)!].find((d) => pending.includes(d))!;
+			}
+			const cycle = path.slice(path.indexOf(at));
+			throw new Error(`[codegen] wiring: the controllers ${cycle.join(', ')} each have a route another's would answer`);
+		}
+		out.push(next);
+		pending.splice(pending.indexOf(next), 1);
+	}
+	return out;
 }
 
 export function junctionClassGraph(junction: JunctionClassInput): ClassGraph {

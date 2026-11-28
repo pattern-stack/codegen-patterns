@@ -1,0 +1,90 @@
+/**
+ * The Hono parity gate's request script (H-1c, `docs/specs/H-1.md`): run once against the Nest target and once
+ * against the pattern-stack + Hono app, each on its own empty database, which the script seeds itself (the same rows,
+ * in the same order, so the masked ids line up). Every route's success path and each refusal: 404, 400 invalid input,
+ * 409 unique, 409 still referenced, 422 foreign key, an include not allowed, a malformed `:id`; then the answers Nest
+ * gives outside any route (unknown route, too large, trailing slash). The steps whose bodies differ on purpose
+ * (`known-differences.ts`) come last, so a differing body can't shift the id masks of a step after it.
+ *
+ * Step names are unique: the transcripts are compared by them.
+ */
+import type { Answer } from '../_parity-diff';
+
+export type Send = (step: string, method: string, path: string, body?: { json: unknown } | { raw: string; type?: string }) => Promise<Answer>;
+
+const MISSING = '00000000-0000-4000-8000-000000000000';
+
+const idOf = (answer: Answer, what: string): string => {
+	const id = (answer.body as { id?: unknown } | null)?.id;
+	if (typeof id !== 'string') throw new Error(`requests: ${what} answered no id: ${JSON.stringify(answer)}`);
+	return id;
+};
+
+export async function requests(send: Send): Promise<void> {
+	// Accounts: create, and each create refusal.
+	const initech = idOf(await send('create an account', 'POST', '/accounts', { json: { name: 'Initech', status: 'active' } }), 'create');
+	const initrode = idOf(await send('create a second account', 'POST', '/accounts', { json: { name: 'Initrode', status: 'inactive' } }), 'create');
+	await send('create: a taken name is 409 unique', 'POST', '/accounts', { json: { name: 'Initech', status: 'active' } });
+	await send('create: no name is 400', 'POST', '/accounts', { json: { status: 'active' } });
+	await send('create: an unknown enum value is 400', 'POST', '/accounts', { json: { name: 'Hooli', status: 'gone' } });
+	await send('create: an array body is 400', 'POST', '/accounts', { json: [] });
+	await send('create: malformed JSON is 400', 'POST', '/accounts', { raw: '{"name":' });
+	await send('create: not JSON is an empty body (400)', 'POST', '/accounts', { raw: 'name=Hooli', type: 'text/plain' });
+
+	// Reads.
+	await send('find', 'GET', `/accounts/${initech}`);
+	await send('find: include allowed', 'GET', `/accounts/${initech}?include=contacts`);
+	await send('find: include not allowed', 'GET', `/accounts/${initech}?include=owner`);
+	await send('find: a malformed id is 400', 'GET', '/accounts/not-a-uuid');
+	await send('find: a missing row is 404', 'GET', `/accounts/${MISSING}`);
+	await send('list', 'GET', '/accounts');
+	await send('list: paged and sorted', 'GET', '/accounts?page=2&pageSize=1&sort_by=name&sort_order=asc');
+	await send('list: include allowed', 'GET', '/accounts?include=contacts');
+	await send('list: include not allowed', 'GET', '/accounts?include=owner');
+	await send('list: a page size over the cap is 400', 'GET', '/accounts?pageSize=500');
+	await send('list: a trailing slash lists', 'GET', '/accounts/');
+	await send('search: by a filter', 'GET', '/accounts/search?status=inactive');
+	await send('search: by text', 'GET', '/accounts/search?search=Init');
+	await send('search: a bad filter value is 400', 'GET', '/accounts/search?status=gone');
+
+	// Updates.
+	await send('update', 'PATCH', `/accounts/${initech}`, { json: { name: 'Initech 2' } });
+	await send('update: a taken name is 409 unique', 'PATCH', `/accounts/${initech}`, { json: { name: 'Initrode' } });
+	await send('update: an unknown enum value is 400', 'PATCH', `/accounts/${initech}`, { json: { status: 'gone' } });
+	await send('update: a malformed id is 400', 'PATCH', '/accounts/not-a-uuid', { json: { name: 'x' } });
+	await send('update: a missing row is 404', 'PATCH', `/accounts/${MISSING}`, { json: { name: 'x' } });
+
+	// Contacts: a foreign key, an entity with no include allowlist.
+	await send('create a contact: a missing account is 422', 'POST', '/contacts', { json: { email: 'o@x.test', accountId: MISSING } });
+	const contact = idOf(
+		await send('create a contact', 'POST', '/contacts', { json: { email: 'c@initech.test', accountId: initech } }),
+		'create a contact',
+	);
+	await send('find a contact', 'GET', `/contacts/${contact}`);
+	await send('find a contact: any include is 400', 'GET', `/contacts/${contact}?include=account`);
+	await send('find an account with its contacts', 'GET', `/accounts/${initech}?include=contacts`);
+	await send('list accounts with their contacts', 'GET', '/accounts?include=contacts');
+	await send('update a contact: a missing account is 422', 'PATCH', `/contacts/${contact}`, { json: { accountId: MISSING } });
+	await send('list contacts', 'GET', '/contacts');
+
+	// Deletes.
+	await send('delete: a referenced account is 409', 'DELETE', `/accounts/${initech}`);
+	await send('delete a contact', 'DELETE', `/contacts/${contact}`);
+	await send('delete an account', 'DELETE', `/accounts/${initech}`);
+	await send('delete: a deleted row again', 'DELETE', `/accounts/${initech}`);
+	await send('delete: a malformed id is 400', 'DELETE', '/accounts/not-a-uuid');
+	await send('find: a deleted row is 404', 'GET', `/accounts/${initech}`);
+	await send('delete the second account', 'DELETE', `/accounts/${initrode}`);
+
+	// Outside any route.
+	await send('an unknown route is 404', 'GET', '/nope?x=1');
+	await send('an unknown method is 404', 'PUT', '/accounts');
+	await send('a body over 100kb is 413', 'POST', '/accounts', { raw: JSON.stringify({ name: 'x'.repeat(200 * 1024) }) });
+
+	// The document: its examples hold fixed uuids, so it comes before any body that differs.
+	await send('the OpenAPI document', 'GET', '/docs-json');
+
+	// The bodies that differ on purpose (`known-differences.ts`), last.
+	await send('list: a path in another case', 'GET', '/ACCOUNTS');
+	await send('search: a bracket query key', 'GET', '/accounts/search?status[in]=active');
+}
