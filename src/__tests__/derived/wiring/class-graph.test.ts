@@ -5,10 +5,12 @@
 import { describe, expect, it } from 'bun:test';
 import path from 'node:path';
 
-import { loadProjectApiContext } from '../../../derived/api/project';
-import { moduleImports } from '../../../derived/wiring/classes';
+import { deriveEntityApiSurface } from '../../../derived/api/entity';
+import { loadProjectApiContext, projectEntityApiInputs } from '../../../derived/api/project';
+import { controllerOrder, moduleImports } from '../../../derived/wiring/classes';
 import { ClassCycleError, contextCycles, orderClasses } from '../../../derived/wiring/order';
 import { deriveProjectClassGraph } from '../../../derived/wiring/project';
+import type { Route } from '../../../derived/api/types';
 import type { ClassEdge, ClassGraph, ClassNode } from '../../../derived/wiring/types';
 
 const ROOT = path.resolve(import.meta.dir, '../../../..');
@@ -167,5 +169,69 @@ describe('moduleImports', () => {
 			'composes:alpha',
 			'eav_definition:def',
 		]);
+	});
+});
+
+// ── The controllers' order (H-1c: the parity gate found `GET /accounts/search` answered by `/accounts/:id`) ──
+
+const route = (controller: string, verb: Route['verb'], path: string): Route =>
+	({ controller, verb, path, handler: 'h', useCase: 'U', origin: { kind: 'derived' } }) as unknown as Route;
+
+describe('controllerOrder', () => {
+	it('puts a controller before one whose `:param` route would answer its static route', () => {
+		const routes = [
+			route('AccountController', 'GET', '/accounts'),
+			route('AccountController', 'GET', '/accounts/:id'),
+			route('AccountSearchController', 'GET', '/accounts/search'),
+		];
+		expect(controllerOrder(routes)).toEqual(['AccountSearchController', 'AccountController']);
+	});
+
+	it('keeps the order of their first route otherwise (another verb, another depth)', () => {
+		const routes = [
+			route('AController', 'PATCH', '/accounts/:id'),
+			route('BController', 'GET', '/accounts/search'),
+			route('BController', 'GET', '/accounts/search/deep'),
+		];
+		expect(controllerOrder(routes)).toEqual(['AController', 'BController']);
+	});
+
+	it('refuses two controllers that each need to come first', () => {
+		const routes = [
+			route('AController', 'GET', '/x/:id'),
+			route('AController', 'GET', '/y/static'),
+			route('BController', 'GET', '/x/static'),
+			route('BController', 'GET', '/y/:id'),
+		];
+		expect(() => controllerOrder(routes)).toThrow(/AController, BController/);
+	});
+
+	const shadows = (a: Route, b: Route) => {
+		const [p, q] = [a.path.split('/'), b.path.split('/')];
+		return a.verb === b.verb && p.length === q.length && p.every((seg, i) => seg === q[i] || seg.startsWith(':'));
+	};
+	let multiController = 0;
+	for (const set of SETS) {
+		it(`${set.name}: no module lists a controller whose route an earlier controller's route would answer`, () => {
+			const relations = load(set);
+			const { graph } = deriveProjectClassGraph(relations);
+			for (const input of projectEntityApiInputs(relations)) {
+				const routes = deriveEntityApiSurface(input).http.routes;
+				const controllers = graph.nodes.filter((c) => c.role === 'controller' && routes.some((r) => r.controller === c.id));
+				if (controllers.length > 1) multiController++;
+				controllers.forEach((earlier, i) => {
+					for (const later of controllers.slice(i + 1)) {
+						for (const a of routes.filter((r) => r.controller === earlier.id)) {
+							for (const b of routes.filter((r) => r.controller === later.id)) {
+								expect({ answers: `${a.verb} ${a.path}`, meant: `${b.verb} ${b.path}`, shadowed: shadows(a, b) && !shadows(b, a) }).toMatchObject({ shadowed: false });
+							}
+						}
+					}
+				});
+			}
+		});
+	}
+	it('some fixture set has an entity with more than one controller (the property above is not vacuous)', () => {
+		expect(multiController).toBeGreaterThan(0);
 	});
 });

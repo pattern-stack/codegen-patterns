@@ -1,0 +1,44 @@
+# Hono parity (H-1c): one YAML, generated as both the Nest target and pattern-stack + Hono, each request answered the
+# same way. A unique name (409 unique_violation), an enum, a search, and an include allowlist on both reads (a 200 with
+# `?include=contacts`, a 400 for anything else). `contacts` references it (409 still_referenced on delete).
+entity:
+  name: account
+  plural: accounts
+  context: crm
+
+fields:
+  name:
+    type: string
+    required: true
+    unique: true
+    max_length: 255
+  status:
+    type: enum
+    choices: [active, inactive]
+    required: true
+    default: active
+
+api:
+  includes:
+    find_by_id:
+      max_depth: 1
+      paths:
+        - contacts
+    list:
+      max_depth: 1
+      paths:
+        - contacts
+
+relationships:
+  contacts:
+    type: has_many
+    target: contact
+    foreign_key: account_id
+
+behaviors:
+  - timestamps
+
+queries:
+  - name: search
+    filters: [status]
+    search: name

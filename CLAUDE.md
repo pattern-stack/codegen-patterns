@@ -466,7 +466,10 @@ body the Nest target sends for it, from that error's own owner (`errorBody`, `co
 Under `http: hono` (H-1b) each entity's `<entity>.routes.ts` is a view of its commands: bind, `invokeCommand`,
 `answer` (`runtime/http/hono.ts`: a refusal answers with the `statusCode` its owner's body names, no table of its own); `<generated>/http.ts`'s
 `createApp(app)` mounts them. What an HTTP layer emits is its row in `HTTP_LAYERS` (`src/targets/http.ts`) and
-`HTTP_RENDERERS` (`src/emitters/http/`); the port is the layer's setting. `just test-smoke-hono` holds it.
+`HTTP_RENDERERS` (`src/emitters/http/`); the port is the layer's setting. `just test-smoke-hono` holds it. The parity
+gate (H-1c, `test/smoke/run-parity-hono.ts`, in `test-integration`) generates one YAML as both targets, sends both the
+same requests over HTTP, compares every answer and `/docs-json`, and holds the differences to a named list
+(`fixtures-hono-parity/known-differences.ts`, present and sole): a new difference is a fix or an entry with its reason.
 
 ### Entity Families
 

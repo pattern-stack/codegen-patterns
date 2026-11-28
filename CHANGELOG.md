@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added: the Hono parity gate (H-1c)
+
+`docs/specs/H-1.md` § H-1c. `test-integration` generates one YAML as the Nest target and as `pattern-stack` + Hono,
+serves each from its own `main.ts` on its own database, sends both the same 46 requests (every route's success path and
+each refusal) and compares every status, content type and masked body, and the whole `/docs-json`. The differences are
+held to a named list, each with its reason, present and sole; a self-test changes the Hono app and must be reported.
+`just test-parity-hono <url>` runs it alone.
+
+### Fixed: what the parity gate found
+
+- **A `queries:` search is reachable under Nest.** A module registered the entity controller before the search
+  controller, so `GET /<plural>/:id` answered `GET /<plural>/search` with a 400 (uuid expected). The class graph orders
+  the controllers so no route is answered by an earlier controller's.
+- **The Hono app's answers:** JSON answers say `application/json; charset=utf-8`, as Nest's do; the 413 body is Nest's
+  (`{ message, statusCode }`); `/docs-json` carries `DocumentBuilder`'s envelope, each parameter's example in its
+  schema, and no summary on search, as Nest's document does.
+- **`entity new` under pattern-stack refreshes `<generated>/app-config.ts` on every run** (it did only with jobs
+  installed), so an `openapi:` change reaches the Hono app.
+
 ## [0.36.0] — 2026-11-28
 
 Generated apps can run without NestJS. Under `target.wiring: pattern-stack` an app is composed with

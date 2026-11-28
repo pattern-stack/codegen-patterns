@@ -165,6 +165,15 @@ async function run() {
     );
     if (honoResult.exitCode !== 0) exitCode = honoResult.exitCode ?? 1;
 
+    // H-1c: the same YAML as the Nest target and as pattern-stack + Hono, each on a database of its own on this
+    // Postgres: every answer and the OpenAPI document compared, held to the named known differences.
+    console.log('==> Hono parity: the Nest target and the Hono app, one request script...');
+    const parityResult = Bun.spawnSync(
+      ['bun', 'test/smoke/run-parity-hono.ts', '--postgres', ENV.SCAFFOLD_DATABASE_URL],
+      { cwd: REPO_ROOT, stdio: ['inherit', 'inherit', 'inherit'], env: { ...process.env, ...ENV } },
+    );
+    if (parityResult.exitCode !== 0) exitCode = parityResult.exitCode ?? 1;
+
     if (exitCode === 0) {
       console.log('\n==> All integration tests passed');
     } else {

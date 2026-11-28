@@ -28,7 +28,7 @@ import { MeetingSearchController } from './meeting-search.controller';
     forwardRef(() => MeetingTranscriptsModule),
     // TODO: Add subsystem modules as needed (EventsSubsystemModule, IntegrationsSubsystemModule, etc.)
   ],
-  controllers: [MeetingController, MeetingSearchController],
+  controllers: [MeetingSearchController, MeetingController],
   providers: [
     MeetingRepository,
     MeetingService,

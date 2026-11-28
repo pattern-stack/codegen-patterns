@@ -1,0 +1,20 @@
+# Hono parity (H-1c): belongs_to account (422 foreign_key_violation on a missing one), no include allowlist (any
+# `?include=` is a 400).
+entity:
+  name: contact
+  plural: contacts
+  context: crm
+
+fields:
+  email:
+    type: string
+    required: true
+
+relationships:
+  account:
+    type: belongs_to
+    target: account
+    foreign_key: account_id
+
+behaviors:
+  - timestamps

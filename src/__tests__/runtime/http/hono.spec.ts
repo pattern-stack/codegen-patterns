@@ -3,7 +3,17 @@
  */
 import { describe, expect, it } from 'bun:test';
 import { Hono } from 'hono';
-import { answer, badId, bindInput, BODY_LIMIT_BYTES, jsonBody, queryOf, useNestBodyLimit, useNestFallbacks } from '../../../../runtime/http/hono';
+import {
+	answer,
+	badId,
+	bindInput,
+	BODY_LIMIT_BYTES,
+	jsonBody,
+	nestOpenApiDocument,
+	queryOf,
+	useNestBodyLimit,
+	useNestFallbacks,
+} from '../../../../runtime/http/hono';
 import { refusalOf } from '../../../../runtime/commands';
 import { NotFoundError } from '../../../../runtime/errors';
 
@@ -18,6 +28,27 @@ const appWith = (handler: Parameters<Hono['post']>[1]) => {
 };
 
 describe('the Hono view of the commands', () => {
+	it("names Nest's JSON content type on every JSON answer: results, refusals, fallbacks (H-1c)", async () => {
+		const app = new Hono();
+		app.get('/ok', (c) => answer(c, { ok: true, result: { a: 1 } }, 200));
+		app.get('/gone', (c) => answer(c, { ok: false, refusal: refusalOf(new NotFoundError('gone'))! }, 200));
+		app.get('/bad/:id', (c) => badId(c, c.req.param('id'))!);
+		useNestFallbacks(app);
+		for (const path of ['/ok', '/gone', '/bad/x', '/nope']) {
+			expect((await app.request(path)).headers.get('content-type')).toBe('application/json; charset=utf-8');
+		}
+	});
+
+	it("wraps a document in DocumentBuilder's envelope, keeping its info", () => {
+		expect(nestOpenApiDocument({ openapi: '3.0.3', info: { title: 'API', version: '1' }, paths: {} })).toEqual({
+			openapi: '3.0.0',
+			info: { description: '', contact: {}, title: 'API', version: '1' },
+			paths: {},
+			tags: [],
+			servers: [],
+		});
+	});
+
 	it("answers a refusal with the status its owner's body names", async () => {
 		const app = new Hono();
 		app.get('/gone', (c) => answer(c, { ok: false, refusal: refusalOf(new NotFoundError('gone'))! }, 200));
@@ -32,7 +63,7 @@ describe('the Hono view of the commands', () => {
 		app.post('/x', (c) => c.json({ ok: true }));
 		const big = await app.request('/x', { method: 'POST', headers: { 'content-type': 'application/json' }, body: 'x'.repeat(BODY_LIMIT_BYTES + 1) });
 		expect(big.status).toBe(413);
-		expect(await big.json()).toEqual({ message: 'request entity too large', error: 'Payload Too Large', statusCode: 413 });
+		expect(await big.json()).toEqual({ message: 'request entity too large', statusCode: 413 });
 		const small = await app.request('/x', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
 		expect(small.status).toBe(200);
 	});

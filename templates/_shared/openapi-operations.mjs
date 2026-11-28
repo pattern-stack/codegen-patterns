@@ -59,8 +59,9 @@ const STILL = { kind: 'response', status: 409, description: 'Another row still r
 
 /**
  * Each routed command kind's operation: its documentation items after the operation, whether the operation is
- * printed on several lines (the EAV ones), and whether it names the bearer security (`@ApiBearerAuth()` sits on the
- * entity controller; the search controller has none). One row per kind.
+ * printed on several lines (the EAV ones), whether it names the bearer security (`@ApiBearerAuth()` sits on the
+ * entity controller; the search controller has none), and whether it has a summary (an `@ApiOperation`; the search
+ * controller's handler has none, so Nest's document names only its default operationId). One row per kind.
  */
 const OPERATIONS = {
 	list: {
@@ -72,8 +73,9 @@ const OPERATIONS = {
 		],
 		block: false,
 		bearer: true,
+		summarised: true,
 	},
-	list_with_fields: { items: () => [{ kind: 'response', status: 200 }, ...errors(401)], block: true, bearer: true },
+	list_with_fields: { items: () => [{ kind: 'response', status: 200 }, ...errors(401)], block: true, bearer: true, summarised: true },
 	find_by_id: {
 		items: ({ paramExamples, includeRoutes, outputDto }) => [
 			{ kind: 'response', status: 200, schema: outputDto },
@@ -83,11 +85,13 @@ const OPERATIONS = {
 		],
 		block: false,
 		bearer: true,
+		summarised: true,
 	},
 	find_by_id_with_fields: {
 		items: ({ paramExamples }) => [{ kind: 'response', status: 200 }, ...errors(401, 404), idParam(paramExamples)],
 		block: true,
 		bearer: true,
+		summarised: true,
 	},
 	create: {
 		items: ({ createDto, outputDto }) => [
@@ -97,6 +101,7 @@ const OPERATIONS = {
 		],
 		block: false,
 		bearer: true,
+		summarised: true,
 	},
 	update: {
 		items: ({ paramExamples, updateDto, outputDto }) => [
@@ -107,16 +112,18 @@ const OPERATIONS = {
 		],
 		block: false,
 		bearer: true,
+		summarised: true,
 	},
 	// Nest's docs say 204 (`@ApiResponse({ status: 204 })`) though it sends 200; the document keeps what Nest's says.
 	delete: {
 		items: ({ paramExamples }) => [{ kind: 'response', status: 204 }, ...errors(401, 404), STILL, idParam(paramExamples)],
 		block: false,
 		bearer: true,
+		summarised: true,
 	},
 	// The search controller has no Swagger decorators: Nest's document gives it only its default 200 (its query is a
 	// Zod type Nest's scan can't read, so no parameters), and no security.
-	search: { items: () => [{ kind: 'response', status: 200 }], block: false, bearer: false },
+	search: { items: () => [{ kind: 'response', status: 200 }], block: false, bearer: false, summarised: false },
 };
 
 /**
@@ -135,7 +142,7 @@ export function openApiOperations(ctx) {
 				throw new Error(`[codegen] '${apiSurface.entity}': command '${c.name}' has no route with an operationId to document`);
 			}
 			const row = rowFor(`'${apiSurface.entity}' OpenAPI operation`, OPERATIONS, c.kind);
-			const operation = { kind: 'operation', summary: c.summary, operationId: route.operationId, block: row.block, bearer: row.bearer };
+			const operation = { kind: 'operation', summary: c.summary, summarised: row.summarised, operationId: route.operationId, block: row.block, bearer: row.bearer };
 			return { command: c, route, items: [operation, ...row.items(facts)] };
 		});
 }
@@ -208,12 +215,15 @@ export function openApiPathSpec(operation) {
 				name: i.name,
 				in: 'query',
 				required: false,
-				schema: i.enum ? { type: 'string', enum: i.enum } : { type: i.type },
-				...(i.example !== undefined && i.example !== null ? { example: i.example } : {}),
+				// Nest's scan writes a parameter's example inside its schema.
+				schema: {
+					...(i.enum ? { type: 'string', enum: i.enum } : { type: i.type }),
+					...(i.example !== undefined && i.example !== null ? { example: i.example } : {}),
+				},
 				description: literalValue(i.descriptionLiteral),
 			});
 		} else if (i.kind === 'param') {
-			parameters.push({ name: i.name, in: 'path', required: true, schema: { type: 'string', format: 'uuid' }, example: i.example, description: i.description });
+			parameters.push({ name: i.name, in: 'path', required: true, schema: { type: 'string', format: 'uuid', example: i.example }, description: i.description });
 		} else if (i.kind === 'body') {
 			requestBody = { required: true, content: { 'application/json': { schema: { $ref: ref(i.schema) } } } };
 		} else {
@@ -237,7 +247,7 @@ export function openApiPathSpec(operation) {
 		}
 	}
 	return {
-		summary: op.summary,
+		...(op.summarised ? { summary: op.summary } : {}),
 		operationId: op.operationId,
 		...(parameters.length > 0 ? { parameters } : {}),
 		...(requestBody ? { requestBody } : {}),
