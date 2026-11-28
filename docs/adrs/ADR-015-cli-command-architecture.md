@@ -147,6 +147,6 @@ Command-specific options live on the Command class.
 
 ## Implementation Notes
 
-- The CLI can be built and tested against a target project (e.g. Dealbrain) to validate the UX before merging. Dogfooding is the acceptance criterion, not a test suite.
+- The CLI can be built and tested against a target project (e.g. the reference app) to validate the UX before merging. Dogfooding is the acceptance criterion, not a test suite.
 - The `runtime/` directory (shipped code) is orthogonal to the CLI; the CLI installs runtime code into user projects, but does not depend on runtime at its own build time.
 - The `@clack/prompts` integration is preserved as the interactive prompt layer. Clipanion handles arg parsing; clack handles interactive multi-step prompts.

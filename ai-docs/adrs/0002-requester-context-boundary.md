@@ -68,6 +68,6 @@ natural follow-up.
 
 - `subsystem install auth` auto-patching the `installRequesterContext(app)` call
   into an existing `main.ts` (ast-patch), mirroring the Swagger block.
-- A tRPC equivalent middleware (dealbrain's original boundary), for consumers
+- A tRPC equivalent middleware (the reference app's original boundary), for consumers
   exposing tRPC instead of / alongside REST.
 - Junction-repo scoping (carried over from ADR-0001).

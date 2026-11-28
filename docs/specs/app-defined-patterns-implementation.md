@@ -4,7 +4,7 @@
 **ADR:** `docs/adrs/ADR-031-app-defined-patterns.md` (the binding decisions)
 **Status:** Accepted (ADR-locked)
 **Date:** 2026-04-19 (revised from 2026-04-18 draft)
-**Scope:** codegen-patterns library changes — Phase 1 only. First consumer integration (dealbrain-v2 `CrmEntityPattern`) is Phase 2.
+**Scope:** codegen-patterns library changes — Phase 1 only. First consumer integration (the reference app's `CrmEntityPattern`) is Phase 2.
 
 > **Vocabulary note (2026-05-30, ADR-0005):** This spec predates the `sync`→`integration` rename (shipped in 0.11.0). Where it references the `Synced` family / `SyncedEntityRepository` / `SyncedPattern` / `SyncUpsertConfig`, read `Integrated` / `IntegratedEntityRepository` / `IntegratedPattern` / `IntegrationUpsertConfig`. The pattern mechanism is unchanged. See swe-brain `ADR-0005-rename-sync-to-integration` and the 0.11.0 CHANGELOG.
 
@@ -544,7 +544,7 @@ Each PR is independently buildable, typechecks, and passes `just test-unit` + `j
 
 - `EventPattern` (state machine) — Phase 2
 - `ActorPattern` (identity / reference number) — Phase 3
-- App-defined `CrmEntityPattern` consumer integration in dealbrain-v2 — Phase 2 (consumer-side work)
+- App-defined `CrmEntityPattern` consumer integration in the reference app — Phase 2 (consumer-side work)
 - Multi-depth `extends` chain resolution — deferred until a real consumer asks
 - `eav_value_table: true` migration into a Pattern — orthogonal, future
 - The `clean` (full Clean Architecture) backend pipeline — currently does not consume `family`; pattern integration here is additive Phase 3+ work and not required by Phase 1 deliverable

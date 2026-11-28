@@ -253,7 +253,7 @@ The subsystem owns **no tables**. It's a read-only query facade over state
 that other subsystems (jobs, bridge, events, sync) already persist:
 `job_run`, `bridge_delivery`, `domain_events`, `sync_runs`, `sync_subscriptions`.
 
-**Build-first-extract-later trigger:** two concrete consumers in dealbrain
+**Build-first-extract-later trigger:** two concrete consumers in the reference app
 (`BridgeMetricsReporter` sampler and `StackStatusService` `/dev/status`
 endpoint) ran the same ad-hoc SQL over framework tables. That's the
 extraction trigger — #195.

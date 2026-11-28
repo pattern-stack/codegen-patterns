@@ -11,7 +11,7 @@
 
 ## Context
 
-ADR-005 introduced **entity families** — a closed set of library-shipped base classes (`SyncedEntityRepository`, `ActivityEntityRepository`, `KnowledgeEntityRepository`, `MetadataEntityRepository`) that the codegen-emitted concrete repos extend via `family: synced` in entity YAML. Families work for the four library-defined cases but cannot be extended by consumers: when an app needs a domain abstraction that sits between the library's family bases and concrete entities (e.g. dealbrain-v2's `CrmEntityRepository<T>` bundling EAV dual-write + canonical field routing), they hand-write the base class and break out of the codegen contract.
+ADR-005 introduced **entity families** — a closed set of library-shipped base classes (`SyncedEntityRepository`, `ActivityEntityRepository`, `KnowledgeEntityRepository`, `MetadataEntityRepository`) that the codegen-emitted concrete repos extend via `family: synced` in entity YAML. Families work for the four library-defined cases but cannot be extended by consumers: when an app needs a domain abstraction that sits between the library's family bases and concrete entities (e.g. the reference app's `CrmEntityRepository<T>` bundling EAV dual-write + canonical field routing), they hand-write the base class and break out of the codegen contract.
 
 The RFC (`docs/RFC-app-defined-patterns.md`) proposes **Patterns** as the consumer-extensible replacement: composable semantic archetypes that bundle columns + repository/service contributions + per-use config, and which can be defined by either the library or the consuming application. Two Phase-1 questions are left open by the RFC:
 
@@ -194,7 +194,7 @@ The 755-line implementation spec (`docs/specs/app-defined-patterns-implementatio
 
 ### Positive
 
-- **App authors gain a first-class extension seam.** dealbrain-v2's `CrmEntityRepository<T>` becomes `definePattern({ name: 'CrmEntity', extends: ['Synced'], … })` and stops being a hand-edit-after-regen liability.
+- **App authors gain a first-class extension seam.** The reference app's `CrmEntityRepository<T>` becomes `definePattern({ name: 'CrmEntity', extends: ['Synced'], … })` and stops being a hand-edit-after-regen liability.
 - **The library's four families collapse into the same shape they describe.** No more duality between "library-only families" and "anything else." `SyncedPattern` is the canonical example app authors learn from.
 - **Composition is explicit and validated.** Column conflicts surface at codegen time, not at migration time; pattern-config shape errors surface at parse time, not at request time.
 - **CLAUDE.md's "delete don't deprecate" rule is honoured.** No `family:` alias means future agents reading the schema see exactly one way to declare a pattern, with no "is this still supported?" question.

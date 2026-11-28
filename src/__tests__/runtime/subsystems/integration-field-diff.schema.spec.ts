@@ -2,7 +2,7 @@
  * FieldDiffSchema unit tests (SYNC-2)
  *
  * The Zod schema is the structural enforcement of `integration_run_items.changed_fields`
- * per ADR-0003 (dealbrain-v2). These tests document the shape the recorder
+ * per ADR-0003 (the reference app). These tests document the shape the recorder
  * service will enforce at write time.
  */
 import { describe, expect, it } from 'bun:test';
@@ -40,7 +40,7 @@ describe('FieldDiffValueSchema', () => {
   it('accepts `undefined` for `from` or `to` (z.unknown tolerates omitted keys)', () => {
     // Documents the relaxation: since `from`/`to` are `z.unknown()`, an
     // object with the key absent passes because `undefined` is a valid
-    // `unknown`. Writers in dealbrain-v2 always set both keys explicitly;
+    // `unknown`. Writers in the reference app always set both keys explicitly;
     // the recorder relies on convention, not schema enforcement here.
     expect(FieldDiffValueSchema.safeParse({ to: 'b' }).success).toBe(true);
     expect(FieldDiffValueSchema.safeParse({ from: 'a' }).success).toBe(true);

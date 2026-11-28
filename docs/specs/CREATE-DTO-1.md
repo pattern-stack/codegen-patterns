@@ -2,7 +2,7 @@
 
 **Status:** Draft — ready to build (small, bounded)
 **Date:** 2026-05-25
-**Origin:** dealbrain-integrations — `POST /accounts` rejected a payload omitting nullable fields (`domain`, `industry`, …) with "Required", because the generated create schema marks them `.nullable()` but not `.optional()`.
+**Origin:** crm-integrations — `POST /accounts` rejected a payload omitting nullable fields (`domain`, `industry`, …) with "Required", because the generated create schema marks them `.nullable()` but not `.optional()`.
 
 ---
 
@@ -54,9 +54,9 @@ This aligns the create DTO with the YAML's `required` semantics: `required: true
 
 `src/__tests__/clean-lite-ps/prompt-extension.test.ts` already asserts `.nullable()` presence — that still passes. **Add** an assertion that a nullable, non-required field's `zodChainCreate` **contains `.optional()`** (and that a required field does not). Run the clean-lite-ps suite (`bun test`).
 
-## Consumer note (dbi)
+## Consumer note (crm-integrations)
 
-Unblocks `POST` on Synced entities with optional columns. dbi regenerates (non-destructive on 0.8.1) to pick it up.
+Unblocks `POST` on Synced entities with optional columns. crm-integrations regenerates (non-destructive on 0.8.1) to pick it up.
 
 ## Related
 - [BULLMQ-1](BULLMQ-1.md), [OBS-LIST-1](OBS-LIST-1.md).

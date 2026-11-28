@@ -1,6 +1,6 @@
 # Relationship pattern audit — wave-1 CRM coverage + cross-entity emission reference
 
-**Audit issue:** [pattern-stack/dealbrain-integrations#62](https://github.com/pattern-stack/dealbrain-integrations/issues/62) ("Relationship pattern: audit + smoke test against crm-domain YAML")
+**Audit issue:** crm-integrations#62 ("Relationship pattern: audit + smoke test against crm-domain YAML")
 **Spec:** [`.ai-docs/stacks/codegen-app-patterns/specs/cgp-62.md`](../.ai-docs/stacks/codegen-app-patterns/specs/cgp-62.md) (revision 4)
 **Follow-up gap-closure:** [pattern-stack/codegen-patterns#358](https://github.com/pattern-stack/codegen-patterns/issues/358)
 **Upstream commits audited:** `8a5bc13`, `ef5e898`, `269ab3f`, `01bb917`
@@ -244,7 +244,7 @@ Each wave-1 `crm-domain` relationship shape, the entity that declares it, the up
 
 ### Tracker location
 
-`crm-domain` lives in `pattern-stack/dealbrain-integrations` (the wave-1 consumer repo), not in this codegen-patterns repo. The plan referenced here is `dealbrain-integrations/.ai-docs/stacks/crm-domain/plan.yaml`; the entity YAML lives in `dealbrain-integrations/definitions/crm/`.
+`crm-domain` lives in `crm-integrations` (the wave-1 consumer repo), not in this codegen-patterns repo. The plan referenced here is `crm-integrations/.ai-docs/stacks/crm-domain/plan.yaml`; the entity YAML lives in `crm-integrations/definitions/crm/`.
 
 ---
 
@@ -281,7 +281,7 @@ assertions in the same PR).
 
 ## 7. The r2 "Option A vs Option B" framing dissolves
 
-A prior strategy revision (cgp-62 r2, [comment 4432870852](https://github.com/pattern-stack/dealbrain-integrations/issues/62#issuecomment-4432870852)) asked: "Do both halves of a `relationships:` block need to be declared, or should codegen synthesise the inverse?" Recorded here for context — the question only mattered under a Drizzle-`with:`-centric framing.
+A prior strategy revision (cgp-62 r2, comment 4432870852 on crm-integrations#62) asked: "Do both halves of a `relationships:` block need to be declared, or should codegen synthesise the inverse?" Recorded here for context — the question only mattered under a Drizzle-`with:`-centric framing.
 
 `db.query.accounts.findMany({ with: { contacts: true } })` requires Drizzle's `relations()` graph to be bidirectional, which requires both halves declared. Under that framing, "synthesise the inverse" looked like an ergonomic win.
 

@@ -2373,7 +2373,7 @@ expose generic, config-resolved subject lookups. Surfaced by the swe-brain
 dogfood, whose interactions (meeting, email, transcript, message) reference
 `person`/`repo`/`team` subjects (ADR-0006), not CRM opportunities.
 
-Consumer census confirmed **no project used the Activity pattern** (dealbrain's
+Consumer census confirmed **no project used the Activity pattern** (the reference app's
 sole `findByOpportunityId` is a `JunctionSyncRepository` method, not the pattern;
 swe-brain's interactions are all `pattern: Integrated`), so this is a clean cut
 with no aliases per the "no backwards compatibility until users" rule. The
@@ -3133,7 +3133,7 @@ ADR-0002 (`ai-docs/adrs/0002-requester-context-boundary.md`).
 
 Adds **ambient tenant scoping** to `BaseRepository`: user-owned repos filter every
 read/write by the requester automatically, instead of relying on hand-threaded
-`userId` parameters. Ports the proven `dealbrain` `RequesterContext` pattern into
+`userId` parameters. Ports the reference app's proven `RequesterContext` pattern into
 the codegen substrate. See ADR-0001 (`ai-docs/adrs/0001-ambient-tenant-scoping.md`).
 
 ### Added
@@ -3144,7 +3144,7 @@ the codegen substrate. See ADR-0001 (`ai-docs/adrs/0001-ambient-tenant-scoping.m
   `withRequester(ctx, fn)` (set at a boundary), `requireRequester()` /
   `tryGetRequester()` (read inside repos), and `withUserScope` / `withOrgScope` /
   `withSuperuserScope` helpers. Scope model (`'user' | 'org' | 'superuser'`)
-  copied verbatim from `dealbrain` `packages/integrations/src/framework`.
+  copied verbatim from the reference app's `packages/integrations/src/framework`.
   Vendored into consumers via `init-scaffold` and exported from the base-classes
   barrel.
 - **`feat(runtime)` — `BaseRepository.scopePredicate()` + `scopeAnd()`.** When a
@@ -3166,7 +3166,7 @@ the codegen substrate. See ADR-0001 (`ai-docs/adrs/0001-ambient-tenant-scoping.m
   and isolation engages only once a boundary installs `withRequester(...)`. Set
   `protected readonly scopeEnforcement = 'strict'` on a repo or family base to
   make a missing boundary throw (fail-loud). Validated against
-  `dealbrain-integrations` (no `userTracking` repos today): typecheck + 737 tests
+  `crm-integrations` (no `userTracking` repos today): typecheck + 737 tests
   green, behavior unchanged.
 
 ### Fixed
@@ -3185,7 +3185,7 @@ the codegen substrate. See ADR-0001 (`ai-docs/adrs/0001-ambient-tenant-scoping.m
 
 ## [0.7.8] — 2026-05-25
 
-Fixes a NestJS DI-resolution bug in cross-entity module wiring. A generated service that injects a sibling entity's **repository** — junction `.list()` composition (CGP-60), EAV value→definition resolution (`eav_value_table`) — failed at runtime because the sibling module exported only its **service**, never its repository (ADR-002). The code typechecked (`tsc` can't see DI wiring), so it shipped and only surfaced on a consumer's first `NestFactory` boot (dealbrain-integrations).
+Fixes a NestJS DI-resolution bug in cross-entity module wiring. A generated service that injects a sibling entity's **repository** — junction `.list()` composition (CGP-60), EAV value→definition resolution (`eav_value_table`) — failed at runtime because the sibling module exported only its **service**, never its repository (ADR-002). The code typechecked (`tsc` can't see DI wiring), so it shipped and only surfaced on a consumer's first `NestFactory` boot (crm-integrations).
 
 ### Fixed
 

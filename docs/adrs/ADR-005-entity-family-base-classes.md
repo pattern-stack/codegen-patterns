@@ -17,7 +17,7 @@
 
 ## Context
 
-Dealbrain has roughly a dozen entity types that cluster into four distinct families based on their access patterns, sync model, and lifecycle:
+The reference app has roughly a dozen entity types that cluster into four distinct families based on their access patterns, sync model, and lifecycle:
 
 We have Documents and Notes coming - need to deide where these live.
 

@@ -2,7 +2,7 @@
 
 ## 1. Context
 
-Issue #226 makes change-source detection config-driven: poll/CDC/webhook adapters become reusable primitives (`PollChangeSource<T>`, `CdcChangeSource<T>`, `WebhookChangeSource<T>`) parameterized by a declarative `DetectionConfig` (field mappings, filters, cursor strategy) emitted from per-entity YAML. Loopback de-dup becomes a stock `ChangeMiddleware<T>`, deleting the orchestrator's special-case branch. The decision memo at `/tmp/issue-226-decisions.md` locks Q1–Q6: cursor passes through `listChanges(subscription, cursor)` (Q1), loopback ships as middleware (Q2), `SyncSubscriptionView` stays 3-field (Q3), `DetectionConfig` Zod schema lives in `runtime/subsystems/sync/` (Q4), `PollFetchContext` drops run-scoped fields (Q5), and `detection:` lives per-entity in YAML with a generated factory module (Q6). Phase 1 (PRs 1–5) is runtime + protocol; Phase 2 (PRs 6–7) is codegen; downstream Dealbrain migration is out of scope.
+Issue #226 makes change-source detection config-driven: poll/CDC/webhook adapters become reusable primitives (`PollChangeSource<T>`, `CdcChangeSource<T>`, `WebhookChangeSource<T>`) parameterized by a declarative `DetectionConfig` (field mappings, filters, cursor strategy) emitted from per-entity YAML. Loopback de-dup becomes a stock `ChangeMiddleware<T>`, deleting the orchestrator's special-case branch. The decision memo at `/tmp/issue-226-decisions.md` locks Q1–Q6: cursor passes through `listChanges(subscription, cursor)` (Q1), loopback ships as middleware (Q2), `SyncSubscriptionView` stays 3-field (Q3), `DetectionConfig` Zod schema lives in `runtime/subsystems/sync/` (Q4), `PollFetchContext` drops run-scoped fields (Q5), and `detection:` lives per-entity in YAML with a generated factory module (Q6). Phase 1 (PRs 1–5) is runtime + protocol; Phase 2 (PRs 6–7) is codegen; the reference app's downstream migration is out of scope.
 
 ## 2. Issue list
 
@@ -91,7 +91,7 @@ Issue #226 makes change-source detection config-driven: poll/CDC/webhook adapter
 - Orchestrator no longer references `loopback`; flow tests still pass.
 - `createLoopbackMiddleware` unit tests cover: matching fingerprint suppresses change, missing fingerprint passes through, store interaction.
 - `just test-unit` and `just test-baseline` green.
-**Out of scope:** Consumer migration (Dealbrain — downstream).
+**Out of scope:** Consumer migration (the reference app — downstream).
 **Skill/spec updates required:**
 - `.claude/skills/sync/SKILL.md` — update L80–82 orchestrator-flow row (loopback no longer orchestrator-side); update "Current runtime snapshot" to remove the orchestrator's loopback injection and add the middleware factory; remove the "no parallel old/new" risk by deleting cleanly per CLAUDE.md.
 - `runtime/subsystems/sync/sync.module.ts` header comment — drop loopback wiring example.
@@ -165,8 +165,8 @@ Issue #226 makes change-source detection config-driven: poll/CDC/webhook adapter
 
 ## 4. Out of scope (whole epic)
 
-- **Dealbrain consumer-side spec** — does not exist on any branch (per memo §Open coordination); consumer team owns authoring + scheduling.
-- **Dealbrain migration PR** — downstream; blocked-by `#226-7` merge; not a sub-issue here.
+- **The reference app's consumer-side spec** — does not exist on any branch (per memo §Open coordination); consumer team owns authoring + scheduling.
+- **The reference app's migration PR** — downstream; blocked-by `#226-7` merge; not a sub-issue here.
 - **Per-subscription filter overrides** — deferred per memo Q3. `SyncSubscriptionView` stays three fields. Per-tenant divergence achievable today by binding distinct `PollChangeSource` instances per tenant.
 - **Mode fallback semantics** (e.g. CDC-with-poll-backstop) — deferred per epic open Q2.
 - **Filter expression vocabulary beyond flat AND** (OR / NOT / nested) — deferred per epic open Q3.
@@ -177,7 +177,7 @@ Issue #226 makes change-source detection config-driven: poll/CDC/webhook adapter
 ## 5. Risks
 
 - **Cross-tree import (`src/schema/` → `runtime/subsystems/sync/`) may fail tsconfig path resolution.** → Mitigation: `#226-6` AC explicitly resolves the path issue in the same PR; if blocked, escalate to a small tsconfig-only follow-up rather than copying the schema.
-- **Removing `SYNC_LOOPBACK_FINGERPRINT_STORE` (`#226-5`) breaks any in-flight consumer experiment we don't see.** → Mitigation: per CLAUDE.md "no backwards compat," replace cleanly; coordinate via Dealbrain consumer-team channel before merging `#226-5`; ship loopback-middleware factory + migration note in `docs/guides/sync-migration.md` in the same PR.
+- **Removing `SYNC_LOOPBACK_FINGERPRINT_STORE` (`#226-5`) breaks any in-flight consumer experiment we don't see.** → Mitigation: per CLAUDE.md "no backwards compat," replace cleanly; coordinate via the consumer team's channel before merging `#226-5`; ship loopback-middleware factory + migration note in `docs/guides/sync-migration.md` in the same PR.
 - **`#226-2` cursor-signature change touches every test fake — diff sprawl could slip past 500 LOC.** → Mitigation: keep `#226-2` ruthlessly mechanical (signature change + arg passthrough only). If diff exceeds budget, split the test-fake updates into a follow-up PR landed back-to-back.
 - **Codegen baseline churn in `#226-7` may mask substantive regressions.** → Mitigation: review baseline diff hunk-by-hunk; require the factory module to be the ONLY new file; gate merge on `just test-smoke` green (typecheck, not just snapshot equality).
 - **Skill/spec drift across 7 PRs — easy to forget updates and accumulate stale docs.** → Mitigation: each issue's AC has explicit "Skill/spec updates required" bullets; reviewer checklist must verify the .md updates land in the same PR per CLAUDE.md "specs are living documentation."

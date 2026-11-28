@@ -5,7 +5,7 @@
 **Owner:** Doug
 **Related:** ADR-023 (Event-to-Job Bridge), ADR-024 (Events Domain Formalization), ADR-022 (Job Orchestration Domain Model), ADR-008 (Subsystem Architecture)
 **Depends on:** ADR-024 Phase 1 (shipped via EVT-1..EVT-8) — the typed event registry, the `domain_events` transactional outbox, direction-routed drain; ADR-023 (shipped via BRIDGE-1..9) — the three-tier activation model and the bridge.
-**Supersedes (pointer):** `docs/specs/BULLMQ-1.md` §Extensions and `docs/specs/dealbrain-bullmq-audit.md` both defer cron / `upsertJobScheduler` to "ADR-025 scheduling territory." ADR-025 is the Combiner Subsystems ADR — that pointer dangles. **This ADR is the scheduling territory.** The eventual BullMQ events/jobs backend maps this same YAML contract onto BullMQ's native `JobScheduler` / repeatable jobs; the Drizzle backend gets its own outbox-materializer loop (below). The YAML contract is identical across backends.
+**Supersedes (pointer):** `docs/specs/BULLMQ-1.md` §Extensions and `docs/specs/consumer-bullmq-audit.md` both defer cron / `upsertJobScheduler` to "ADR-025 scheduling territory." ADR-025 is the Combiner Subsystems ADR — that pointer dangles. **This ADR is the scheduling territory.** The eventual BullMQ events/jobs backend maps this same YAML contract onto BullMQ's native `JobScheduler` / repeatable jobs; the Drizzle backend gets its own outbox-materializer loop (below). The YAML contract is identical across backends.
 
 ---
 
@@ -37,14 +37,14 @@ This works, but it is ~290 lines of *scheduling concern living inside a handler*
 
 swe-brain worked around it with **slot-keyed dedupe** (`reconcile:slack:2026-06-05T15`). That workaround is load-bearing and subtle — and it lives at the *wrong layer* (a job inventing its own recurrence). The right layer is an event source that emits a fact on a cadence; existing tiers do the rest.
 
-### Prior art — dealbrain's production scheduler (read before reviewing)
+### Prior art — the reference app's production scheduler (read before reviewing)
 
-`dealbrain/apps/backend/src/infrastructure/events/scheduler.service.ts` is the proven shape this ADR generalizes. It runs **10 crons**; each tick **publishes a payload-free event** (`new SyncGmailEmailsEvent()`, a `HealthCheckEvent` heartbeat every 5 min, etc.); the scheduler is a **strict producer** — it does no work, it only emits facts. Handlers downstream are themselves strict producers that enumerate + fan out; all real work is ordinary event-driven jobs. Two operational lessons are encoded there and carried into this design:
+The reference app's `apps/backend/src/infrastructure/events/scheduler.service.ts` is the proven shape this ADR generalizes. It runs **10 crons**; each tick **publishes a payload-free event** (`new SyncGmailEmailsEvent()`, a `HealthCheckEvent` heartbeat every 5 min, etc.); the scheduler is a **strict producer** — it does no work, it only emits facts. Handlers downstream are themselves strict producers that enumerate + fan out; all real work is ordinary event-driven jobs. Two operational lessons are encoded there and carried into this design:
 
 1. **Reconcile-on-boot.** The schedule definitions are the source of truth. Each boot upserts every desired schedule *and prunes orphans* — schedulers that exist in the broker but are no longer in code. Skipping the prune left a removed cron firing forever (the ENG-605 "zombie scheduler" incident, 2026-04-29).
 2. **Cron-offset staggering.** Multiple 5-minute crons fire at `3,8,13,…` rather than all at `:00` to avoid a thundering herd. v1 here addresses the herd via boundary-aligned slots + the natural per-event-type key spread; explicit per-event offset is noted as v2.
 
-dealbrain runs on BullMQ (`upsertJobScheduler`). This ADR makes the **YAML contract** identical regardless of backend; the Drizzle backend implements the same semantics with an outbox materializer.
+The reference app runs on BullMQ (`upsertJobScheduler`). This ADR makes the **YAML contract** identical regardless of backend; the Drizzle backend implements the same semantics with an outbox materializer.
 
 ## Decision
 
@@ -60,7 +60,7 @@ schedule:
   every: 1h                 # the cadence
   align: true               # epoch-anchored slot boundaries (default)
   # catchUp: false          # run once on recovery, don't replay missed slots (default)
-payload: {}                 # scheduled events are payload-free facts (dealbrain pattern)
+payload: {}                 # scheduled events are payload-free facts (the reference app's pattern)
 ```
 
 A consumer then reacts through an existing tier — e.g. Tier 3:
@@ -110,7 +110,7 @@ interface EventSchedule {
 
 A framework-owned **`EventScheduler`** lives with the events subsystem (NOT the jobs subsystem — it produces events; jobs are downstream). It is wired by `EventsModule.forRoot()` and reads the scheduled-event set from the generated `eventRegistry` (each scheduled event carries its `schedule` block). Two entry points:
 
-- **Reconcile-on-boot** (`onModuleInit`) — for every scheduled event type, materialize the **current slot** (catch-up off) or bounded backfill (catch-up on). Boot is when a downtime-healing tick matters most. (The dealbrain "reconcile + prune orphans" lesson: in the outbox model there is no broker-side scheduler entry to leave dangling — a removed `schedule:` simply stops being materialized, so the zombie-scheduler class of bug is **structurally absent**. The reconcile half — materialize the current slot on boot — is what we keep.)
+- **Reconcile-on-boot** (`onModuleInit`) — for every scheduled event type, materialize the **current slot** (catch-up off) or bounded backfill (catch-up on). Boot is when a downtime-healing tick matters most. (The reference app's "reconcile + prune orphans" lesson: in the outbox model there is no broker-side scheduler entry to leave dangling — a removed `schedule:` simply stops being materialized, so the zombie-scheduler class of bug is **structurally absent**. The reconcile half — materialize the current slot on boot — is what we keep.)
 - **Tick pass** (an interval, coalesced to the smallest scheduled `every`, floored) — materialize each scheduled event's **next slot** so ticks self-perpetuate with no handler code.
 
 Materialization is a deterministic, idempotent **outbox insert** — NOT a read-then-insert:
@@ -147,7 +147,7 @@ Three rows, three provenance stamps, no ambiguity:
 #### 5. Validation — codegen-time, with a runtime backstop
 
 - **Codegen / schema** (`gen-validate` + `gen-all`): a malformed `schedule.every` is a hard error citing the file (the `EventDefinitionSchema` `every` is a regex-validated duration string OR a positive finite number; a bad value fails `safeValidateEventDefinition`, which the generator already surfaces). **A `schedule:` on an event that nothing consumes** would ideally WARN — a scheduled event with no Tier-1 subscriber and no Tier-3 trigger emits facts into the void. v1 does **not** emit that warn from the event generator: the consumer set (bridge registry + `subscribe()` call sites) is scanned by *separate* passes the event generator doesn't see, and a false-positive warn (the consumer wired a subscriber the generator can't observe) is worse than silence. Its natural home is the existing fanout CLI `codegen events consumers <type>` (ADR-023), which already cross-scans all three tiers — noted as the refinement, documented in the events skill.
-- **Schedule on `tier: audit` → rejected.** Audit events are observability-only and route to no pool (the `domain_events` CHECK constraint forbids pool/direction on audit). A scheduled fact needs to *drive* work, which means it needs a direction/pool to reach the bridge. v1 keeps `schedule:` domain-tier-only. (A scheduled audit heartbeat that only Tier-1 subscribers observe is conceivable; deferred — the dealbrain heartbeat is a domain event with subscribers, so this is not a v1 gap.)
+- **Schedule on `tier: audit` → rejected.** Audit events are observability-only and route to no pool (the `domain_events` CHECK constraint forbids pool/direction on audit). A scheduled fact needs to *drive* work, which means it needs a direction/pool to reach the bridge. v1 keeps `schedule:` domain-tier-only. (A scheduled audit heartbeat that only Tier-1 subscribers observe is conceivable; deferred — the reference app's heartbeat is a domain event with subscribers, so this is not a v1 gap.)
 - **Reserved-pool rules unchanged.** Scheduled events route by their `direction` into the same reserved `events_*` pools every other event uses; no new pool rules.
 - **Runtime backstop:** `EventScheduler` re-parses `every` at boot (defense in depth — a hand-edited registry or version skew). Bad value → `ScheduleConfigError`, loud, before the tick loop starts.
 
@@ -156,12 +156,12 @@ Three rows, three provenance stamps, no ambiguity:
 - **Drizzle** — `EventScheduler` runs `INSERT … ON CONFLICT DO NOTHING` against `domain_events`, gated by the partial unique expression index on the slot key. Reuses the existing `DrizzleEventBus.publish` insert shape (pool/direction/metadata), threaded so a LISTEN/NOTIFY wake fires for an immediately-due tick.
 - **Memory** — `MemoryEventBus` gains a slot-keyed guard: a Map of `(type, slotKey)` already-emitted markers mirrors the unique index (emit once per slot, no-op thereafter). Behavior parity with the DB index is the contract the unit suite pins. The memory scheduler runs the same `EventScheduler` driving the memory bus; tests drive its `materializeBoot` / `materializeTick` directly (no real timer).
 - **Redis** — the Redis event bus retains no outbox history, so slot-key idempotency can't be enforced there; the scheduler is **drizzle/memory only** (mirrors how the bridge is unsupported on Redis — `findById` returns null). Documented.
-- **BullMQ (future)** — when the BullMQ events/jobs backend lands, `schedule:` maps onto BullMQ's native `upsertJobScheduler` (a repeatable producer of the same event), with reconcile-on-boot = upsert-desired + prune-orphans (the dealbrain pattern verbatim). The YAML contract is unchanged; only the materializer swaps.
+- **BullMQ (future)** — when the BullMQ events/jobs backend lands, `schedule:` maps onto BullMQ's native `upsertJobScheduler` (a repeatable producer of the same event), with reconcile-on-boot = upsert-desired + prune-orphans (the reference app's pattern verbatim). The YAML contract is unchanged; only the materializer swaps.
 
 #### 7. Out of scope (explicit)
 
 - **Cron expressions** (deferred — additive `schedule: { cron }`, Decision 1).
-- **Per-event cron-offset staggering** — v1 relies on epoch-aligned slots; the thundering-herd mitigation dealbrain uses (`offset` minutes) is a future `schedule: { offset }` knob.
+- **Per-event cron-offset staggering** — v1 relies on epoch-aligned slots; the thundering-herd mitigation the reference app uses (`offset` minutes) is a future `schedule: { offset }` knob.
 - **Per-tenant schedules** — a scheduled event is emitted once for the whole process (cross-tenant fact). Per-tenant fan-out is future work.
 - **Pause / resume UI** — already free via the existing control plane (hold the reactor's pool at concurrency 0; ticks still emit but runs don't claim). A dedicated pause flag is future polish.
 - **Sub-second cadences** — `every` below a floor (1000ms == the default poll interval) is allowed but warned: materialize/drain latency dominates.
@@ -174,7 +174,7 @@ Three rows, three provenance stamps, no ambiguity:
 - **The self-perpetuating-chain pattern (and its dedupe trap) is retired at the right layer.** Scheduling leaves the handler entirely; the consumer collapses to a `schedule:` YAML + a `triggers:` entry.
 - **Exactly-once emission across instances, by construction.** A DB unique constraint on the slot key — not a windowed read, not a lock — guarantees one event per slot under multi-instance deploys and boot/tick races.
 - **Uniform observability + control plane.** A scheduled tick is an ordinary `domain_event` and its downstream work is ordinary `job_run`s — every dashboard, pause, throttle, and cancel knob applies for free.
-- **Reconcile-on-boot heals downtime + structurally avoids the zombie-scheduler bug.** A removed `schedule:` simply stops being materialized — there is no broker entry to prune (the failure mode dealbrain hit with `upsertJobScheduler` can't occur in the outbox model).
+- **Reconcile-on-boot heals downtime + structurally avoids the zombie-scheduler bug.** A removed `schedule:` simply stops being materialized — there is no broker entry to prune (the failure mode the reference app hit with `upsertJobScheduler` can't occur in the outbox model).
 
 ### Negative
 
@@ -243,7 +243,7 @@ payload: {}
 
 ## Future work — declarative-source lineage (not architected for here)
 
-`dealbrain-integrations/INTEGRATION-STACK.md` §8 sketches a "DetectionConfig YAML wiring" wave where a poll-mode source's cadence/window would live in provider/source YAML and codegen would emit the wiring. That is a *consumer/codegen-layer* concern that would *consume* this primitive (it would emit a `schedule:` event + a reactor from a higher-level source declaration), not change it. Recorded as lineage; this ADR deliberately does not depend on it.
+`crm-integrations/INTEGRATION-STACK.md` §8 sketches a "DetectionConfig YAML wiring" wave where a poll-mode source's cadence/window would live in provider/source YAML and codegen would emit the wiring. That is a *consumer/codegen-layer* concern that would *consume* this primitive (it would emit a `schedule:` event + a reactor from a higher-level source declaration), not change it. Recorded as lineage; this ADR deliberately does not depend on it.
 
 ## Cross-links
 
@@ -251,4 +251,4 @@ payload: {}
 - `ADR-024-events-domain-formalization.md` — the `domain_events` outbox + typed registry the scheduler materializes into.
 - `ADR-022-job-orchestration-domain-model.md` — the dormant `triggerSource: 'schedule'` enum (the correct stamp for the direct-start path; the bridge path stamps `'event'`).
 - `docs/specs/BULLMQ-1.md` §Extensions — the dangling "ADR-025 scheduling territory" pointer this ADR resolves; the `schedule:` → `upsertJobScheduler` mapping for the future BullMQ backend.
-- `dealbrain/apps/backend/src/infrastructure/events/scheduler.service.ts` — the production prior art (strict-producer scheduler, reconcile-on-boot, cron-offset staggering).
+- The reference app's `apps/backend/src/infrastructure/events/scheduler.service.ts` — the production prior art (strict-producer scheduler, reconcile-on-boot, cron-offset staggering).

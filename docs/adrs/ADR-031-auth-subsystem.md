@@ -27,7 +27,7 @@ field names in the refresh response, the credentials shape (SFDC ships an
 expiry-window math, force-refresh semantics, form-urlencoded POST, error
 mapping, rotation handling, encryption, state-parameter CSRF protection.
 
-The dealbrain-v2 project built this auth layer from scratch for Salesforce,
+The reference app built this auth layer from scratch for Salesforce,
 then validated the shape by shipping HubSpot as a second consumer
 (Gate-1 "build first, extract later"). The findings doc captures the
 details: four small hooks per subclass, zero base-class changes needed
@@ -105,7 +105,7 @@ without widening the hook surface.
 
 ### `SessionExpiredError` marker + `isSessionExpiredError` predicate
 
-Dealbrain's original `withAuthRetry` hardcoded `instanceof
+The reference app's original `withAuthRetry` hardcoded `instanceof
 SalesforceSessionExpiredError`. Upstream replaces that with a
 duck-typed marker — any error that is `instanceof SessionExpiredError` OR
 carries `isSessionExpired === true` gets retried. Provider error classes
@@ -179,7 +179,7 @@ starter (separate PR) ships canonical implementations out of the box.
 
 - Third consumer (Gmail, Slack) is the real test of whether four hooks
   are enough. Plan: ship Gmail on top of `OAuth2RefreshStrategy` in a
-  future dealbrain-v2 PR; if a fifth hook is needed, revise this ADR.
+  future reference-app PR; if a fifth hook is needed, revise this ADR.
 - PKCE support is explicitly out of scope for the initial extraction.
   Adding PKCE is additive (another subclass hook or a new strategy
   type); the existing refresh-token flow is orthogonal.
@@ -209,6 +209,6 @@ the adapter looks up.
 
 ## References
 
-- [Gate-1 auth extraction findings](https://github.com/pattern-stack/dealbrain/blob/main/docs/gate-1-auth-extraction-findings.md) — the upstream PR body cites this doc (also copied into the PR for reference).
+- Gate-1 auth extraction findings (a document in the reference app's repo) — the upstream PR body cites this doc (also copied into the PR for reference).
 - [ADR-008 — Subsystem architecture](./ADR-008-subsystem-architecture.md)
 - [Issue #59 — Add auth subsystem](https://github.com/pattern-stack/codegen-patterns/issues/59)

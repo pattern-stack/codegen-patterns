@@ -3,7 +3,7 @@
  * source). Materialises exactly one `domain_events` row per (scheduled event
  * type, slot) on a cadence; ADR-023's three activation tiers — unchanged — then
  * react. The scheduler is a STRICT PRODUCER: it emits facts and does no work
- * (the dealbrain `scheduler.service.ts` shape, generalised onto the outbox).
+ * (the reference app's `scheduler.service.ts` shape, generalised onto the outbox).
  *
  * Two entry points, both driven by `EventsModule`'s lifecycle:
  *
@@ -12,7 +12,7 @@
  *     once on recovery) or bounded backfill (catch-up on). Boot is when a
  *     downtime-healing tick matters most. In the outbox model a removed
  *     `schedule:` simply stops being materialised — there's no broker scheduler
- *     entry to leave dangling, so the dealbrain ENG-605 "zombie scheduler" class
+ *     entry to leave dangling, so the reference app's ENG-605 "zombie scheduler" class
  *     of bug is structurally absent; the reconcile half is what we keep.
  *   - **tick pass** (`materializeTick` on an interval) — materialise each
  *     scheduled event's NEXT (and current) slot so ticks self-perpetuate.

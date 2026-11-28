@@ -385,7 +385,7 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort, OnModuleInit,
     const base = {
       id: randomUUID(),
       type: spec.type,
-      // Payload-free scheduled fact (the dealbrain strict-producer pattern).
+      // Payload-free scheduled fact (the reference app's strict-producer pattern).
       aggregateId: spec.type,
       aggregateType: spec.type,
       payload: {} as Record<string, unknown>,

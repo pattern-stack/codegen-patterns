@@ -88,7 +88,7 @@ The base PROVIDES `read()` (filter-before-hydrate, keyed pairing, per-ref cursor
 (`RandomRead`, free as `toCanonical ∘ hydrate([id])` — the "list cheaply, fill on click" atom),
 and `listChanges()` (adapts `read()` → `Change<T>`).
 
-**North star — dealbrain's HubSpot `canonical-adapter.listSince`.** CRM search returns full
+**North star — the reference app's HubSpot `canonical-adapter.listSince`.** CRM search returns full
 objects, so it `async *`-streams, pushes the filter server-side (`filterGroups` + `GT`), and
 carries a per-record `systemModstamp` cursor. The enumerate/hydrate split generalizes that to
 vendors whose list returns id-stubs (Gmail `messages.list` → `messages.get`) or nested resources
@@ -327,7 +327,7 @@ orchestrator sees the validation failure, not a DB constraint error.
 cross-tenant. Matches JOB-3's pattern. Do not add a tenancy guard in
 `completeRun` without an ADR.
 
-**Not shipping a per-entity recorder.** Dealbrain's bespoke recorder
+**Not shipping a per-entity recorder.** The reference app's bespoke recorder
 had CRM-specific convenience methods (label resolution, entity-type
 narrowing). The subsystem extracted the generic write path only; those
 conveniences stay consumer-owned in a service layer above the recorder.
@@ -349,7 +349,7 @@ the poll interval, or in-memory for tests). `@Optional()` on the
 orchestrator's inject means absence is fine — the check is skipped and
 all changes are processed normally.
 
-**`entityType` is `string` — no CRM narrowing.** Dealbrain's original
+**`entityType` is `string` — no CRM narrowing.** The reference app's original
 port leaked `'opportunity' | 'account' | 'contact'` into the seam;
 HS-9 findings forced the fix before upstreaming. Don't re-introduce
 the narrowing; consumers narrow internally if they want.

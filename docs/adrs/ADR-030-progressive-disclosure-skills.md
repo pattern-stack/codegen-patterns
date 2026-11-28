@@ -15,7 +15,7 @@ Two failure modes to avoid:
 
 1. **Underloading.** An agent works on a `@JobHandler` class without knowing that reserved `events_*` pools cannot be targeted, that `parent_close_policy` defaults to `Terminate`, that step memoization happens via `ctx.step` and not by re-running the whole handler. Agent produces code that looks plausible and is wrong. ADR-022 contains the answers, but the agent did not read it because nothing told them to.
 
-2. **Overloading.** Every agent loads ADR-022, JOB-1 through JOB-8, the events plan, the dealbrain audit, and every adjacent spec "just in case." Agents working on entity templates pay context cost for jobs detail they will never use. Cache hit rate drops; responses slow; reasoning gets diluted.
+2. **Overloading.** Every agent loads ADR-022, JOB-1 through JOB-8, the events plan, the consumer BullMQ audit, and every adjacent spec "just in case." Agents working on entity templates pay context cost for jobs detail they will never use. Cache hit rate drops; responses slow; reasoning gets diluted.
 
 The prior practice in this repo was **flat skills**: one `SKILL.md` per domain (`codegen/`, `browser/`, `code-review/`, etc.) holding the entire body of knowledge. This works at small surface area. It does not scale to a domain with one ADR + eight specs.
 

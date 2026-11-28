@@ -30,7 +30,7 @@ that tenant. The body below is kept as the record of the design it replaced.
 
 The existing `jobs/` subsystem (ADR-008) ships `IJobQueue` — a narrow, four-method executor protocol (`enqueue`, `process`, `schedule`, `cancel`) with Drizzle, Redis, BullMQ, and Memory backends. It solves *how* to dispatch a unit of work; it does not model *what* a job is at the domain layer.
 
-In consumer apps (Dealbrain, demo app), this gap has produced known failure modes:
+In consumer apps (the reference app, demo app), this gap has produced known failure modes:
 
 1. **No hierarchy.** An onboarding flow enqueues `pull_emails`, `process_facts`, and `suggest_updates` as three independent `IJobQueue` tasks. When a user's onboarding is canceled, the children keep running. When one fails, the others have no awareness.
 2. **No ownership.** A BullMQ job carries `{ type, payload }`. There is no record linking it to the account, opportunity, or contact it was launched for. Queries like "show me every job for this account" or "reschedule everything tied to this opportunity" cannot be answered.
@@ -316,7 +316,7 @@ Rules:
 - Default user-job pool is `batch`. A handler must opt into `interactive` explicitly; this prevents accidental fast-lane assignment for heavy work.
 - `concurrency` is per-worker-process; horizontal scale multiplies it.
 
-Adding a custom pool is a config-only change. Example: a Dealbrain app could declare a fourth user pool `agents` for long-running LLM jobs so they don't share concurrency with ingest.
+Adding a custom pool is a config-only change. Example: the reference app could declare a fourth user pool `agents` for long-running LLM jobs so they don't share concurrency with ingest.
 
 ### Event lanes (forward reference)
 
@@ -505,7 +505,7 @@ These are caught here so they are not lost; they do not block Phase 1.
 
 **Positive:**
 - Jobs become first-class domain entities: queryable by scope, reorganizable by entity, cancelable as trees.
-- Lane isolation at the pool layer prevents the Dealbrain bleed where outbound webhooks stalled change events.
+- Lane isolation at the pool layer prevents the bleed seen in the reference app, where outbound webhooks stalled change events.
 - The `@JobHandler` + `JobContext` pair is a small, stable API surface. No YAML parser, no template DSL, no desugaring.
 - Replay, retry, dedupe, and concurrency are declarative properties — ops can tune them without code changes (retry policy overrides can live in config; structural properties stay on the class).
 - Forward-compatible with signals (Phase 3) and agent steps (Phase 5) — the schema reserves space without committing to semantics.

@@ -7,7 +7,7 @@ set -e
 
 WORKTREE_NAME="$1"
 WORKTREE_PATH="/Users/doug/Work/dev/worktrees/$WORKTREE_NAME"
-MAIN_REPO="/Users/doug/Work/dev/dealbrain"
+MAIN_REPO="/Users/doug/Work/dev/app"
 
 if [ -z "$WORKTREE_NAME" ]; then
   echo "Usage: $0 <worktree-name>"

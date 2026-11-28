@@ -2,24 +2,24 @@
 
 **Status:** Implemented (Phase 1 + Phase 2) — port-promotion gate pending a broker (see §Verification)
 **Date:** 2026-05-25
-**Source:** dbi `.ai-docs/rfcs/0003-bullmq-orchestrator-backend.md` (full design + rationale), ADR-022 §"core/extension" + §line 58 (the `JobRun → BullMQ` mapping), `docs/specs/dealbrain-bullmq-audit.md` (consumer requirements), `docs/specs/job-orchestration-research.md`
-**Origin:** dealbrain-integrations design sessions 2026-05-25. dbi is the first consumer (will flip `jobs.backend: bullmq`).
+**Source:** crm-integrations `.ai-docs/rfcs/0003-bullmq-orchestrator-backend.md` (full design + rationale), ADR-022 §"core/extension" + §line 58 (the `JobRun → BullMQ` mapping), `docs/specs/consumer-bullmq-audit.md` (consumer requirements), `docs/specs/job-orchestration-research.md`
+**Origin:** crm-integrations design sessions 2026-05-25. crm-integrations is the first consumer (will flip `jobs.backend: bullmq`).
 
 ---
 
 ## Problem & goal
 
-Phase 1 ships **Drizzle only**; ADR-022 §58 reserves a BullMQ orchestrator backend as Phase 6+. dealbrain proper runs heavily on BullMQ (FlowProducer, schedulers, Bull Board — see the audit). Build a **BullMQ backend behind the existing `IJobOrchestrator` core contract** so consumers flip `jobs.backend: bullmq` with no app-code change.
+Phase 1 ships **Drizzle only**; ADR-022 §58 reserves a BullMQ orchestrator backend as Phase 6+. The reference app itself runs heavily on BullMQ (FlowProducer, schedulers, Bull Board — see the audit). Build a **BullMQ backend behind the existing `IJobOrchestrator` core contract** so consumers flip `jobs.backend: bullmq` with no app-code change.
 
 **It is additive** — a new adapter + a `backend: 'bullmq'` factory branch. Do not touch the Drizzle backend, the core protocols, or app code. The domain layer (`job_run`/`job_step` as the source of truth, scoping, hierarchy) **stays in Postgres**; BullMQ replaces only the **claim/dispatch** half.
 
 ## Phase 1 — Prep (ships independently of BullMQ; done — commit `505e917`)
 
-These fix real defects surfaced in dbi and are valuable on the Drizzle backend too:
+These fix real defects surfaced in crm-integrations and are valuable on the Drizzle backend too:
 
 1. **Revive the dead bridge guard.** `JobWorkerModule` provided `JOB_WORKER_MODULE_OPTIONS` but `exports: []`, so `BridgeModule`'s reserved-pool guard (`bridge.module.ts` `onModuleInit`) injected `@Optional()` `undefined` and silently no-opped. **Done — token is now exported** (`exports: [JOB_WORKER_MODULE_OPTIONS]`). ✅ **Resolved discovery:** the spec warned existing tests mounting `JobWorkerModule.forRoot` + `BridgeModule` without reserved pools would newly throw. In practice **no such test exists** — `bridge.module.spec.ts` uses a `FakeWorkerOptionsModule` providing the token directly (and already exercises both the "all reserved pools present" and "missing reserved pools → throws" cases), and `job-worker.module.spec.ts` never mounts `BridgeModule`. So the revival broke nothing; no test fixes were needed. The guard is now genuinely live.
 2. **`allPools` option on `JobWorkerModule.forRoot`.** Done — added `allPools?: boolean`; `onModuleInit` resolves `activePools = allPoolNames(poolConfig)` (every pool, reserved incl.) when set, via a new `allPoolNames()` loader helper. **Precedence (discovered, now documented):** explicit `pools` > `allPools` > non-reserved default — explicit beats blanket. `BridgeModule`'s guard short-circuits pass when `workerOpts.allPools` is true (every reserved lane is provably polled).
-3. **Bridge/events-aware standalone worker template.** Done — `templates/subsystem/jobs/worker.ejs.t` now imports the generated `SUBSYSTEM_MODULES` barrel (via the `@generated/subsystems` alias) + `JobWorkerModule.forRoot({ mode:'standalone', allPools: true })`. This registers `EVENT_BUS`/`JOB_ORCHESTRATOR`/`BRIDGE_*` so `BridgeDeliveryHandler` resolves, and drains the reserved `events_*` lanes. Retires the hand-authored dbi `worker.ts`.
+3. **Bridge/events-aware standalone worker template.** Done — `templates/subsystem/jobs/worker.ejs.t` now imports the generated `SUBSYSTEM_MODULES` barrel (via the `@generated/subsystems` alias) + `JobWorkerModule.forRoot({ mode:'standalone', allPools: true })`. This registers `EVENT_BUS`/`JOB_ORCHESTRATOR`/`BRIDGE_*` so `BridgeDeliveryHandler` resolves, and drains the reserved `events_*` lanes. Retires the hand-authored crm-integrations `worker.ts`.
 
 ## Phase 2 — The backend
 
@@ -68,13 +68,13 @@ The port-promotion gate is the existing **job-orchestrator contract suite run ag
 
 **What could NOT run here, and why (honest gap — do not mistake the green unit suite for the gate):**
 - The behavioural claim/dispatch path (`start` → `queue.add` → `BullMQJobWorker` → `completed`/`failed`/retry/cancel-remove) requires BOTH a live Redis broker AND a live Postgres (`job_run` is the source of truth). **This codegen-patterns repo ships `runtime/` INTO consumer projects and does not depend on a Postgres driver (`pg`/`node-postgres`) itself** — every in-repo orchestrator test uses the Memory backend or a `drizzle(pg-proxy)` mock that never talks to a real DB. There is also **no reusable cross-backend contract harness** (the existing "contract suite" is `MemoryJobOrchestrator`-specific). A Redis container was reachable in the sandbox, but it belongs to other projects and is not ours to write test data into.
-- **Therefore the port-promotion gate is a CI/local follow-up in the dbi consumer repo**, which has a Postgres and the scaffolded `valkey` docker-compose service (see §dbi consumption / dbi RFC-0003 §5). Until that runs green, `jobs.backend: bullmq` stays opt-in (default `drizzle`), exactly as ADR-022 §claim requires. The unit suite here proves the wiring and the pure helpers; it does NOT prove the broker round-trip — and was not faked to.
+- **Therefore the port-promotion gate is a CI/local follow-up in the crm-integrations consumer repo**, which has a Postgres and the scaffolded `valkey` docker-compose service (see §crm-integrations consumption / crm-integrations RFC-0003 §5). Until that runs green, `jobs.backend: bullmq` stays opt-in (default `drizzle`), exactly as ADR-022 §claim requires. The unit suite here proves the wiring and the pure helpers; it does NOT prove the broker round-trip — and was not faked to.
 
-## dbi consumption (after this lands)
+## crm-integrations consumption (after this lands)
 
-dbi flips `jobs.backend: bullmq` + `jobs.extensions.bullmq.redis_url: redis://localhost:16379` (the `valkey` docker-compose service is already scaffolded), regenerates (regen is non-destructive on 0.8.1), boots the same `worker.ts`. See dbi RFC-0003 §5.
+crm-integrations flips `jobs.backend: bullmq` + `jobs.extensions.bullmq.redis_url: redis://localhost:16379` (the `valkey` docker-compose service is already scaffolded), regenerates (regen is non-destructive on 0.8.1), boots the same `worker.ts`. See crm-integrations RFC-0003 §5.
 
 ## Related codegen-patterns work (this batch)
 - [OBS-LIST-1](OBS-LIST-1.md) — observability combiner list reads (independent).
 - [CREATE-DTO-1](CREATE-DTO-1.md) — create-DTO `.optional()` fix (independent, small).
-- Deferred epic: dbi RFC-0004 (user-defined triggers / DB-backed `bridge_trigger` + composite registry) — extends the bridge; design locked, not in this batch.
+- Deferred epic: crm-integrations RFC-0004 (user-defined triggers / DB-backed `bridge_trigger` + composite registry) — extends the bridge; design locked, not in this batch.

@@ -1,10 +1,10 @@
-# Dealbrain BullMQ Audit
+# Consumer BullMQ Audit
 
-**Scope:** Read-only audit of `/Users/dug/Projects/dealbrain` (the actual project location — the nominal `dev/dealbrain-agent` path is empty). Single backend at `apps/backend/`.
+**Scope:** Read-only audit of the reference app's repo. Single backend at `apps/backend/`.
 
 ## Verdict — Pattern (2): "Native features," deeply
 
-Dealbrain uses BullMQ as a full job-orchestration platform, not a transport. It leans on FlowProducer, JobScheduler (cron), Bull Board, per-queue concurrency, and native deduplication. Ripping BullMQ out would require reimplementing ~5 distinct BullMQ capabilities. A thin `IJobQueue` transport port would leak.
+The reference app uses BullMQ as a full job-orchestration platform, not a transport. It leans on FlowProducer, JobScheduler (cron), Bull Board, per-queue concurrency, and native deduplication. Ripping BullMQ out would require reimplementing ~5 distinct BullMQ capabilities. A thin `IJobQueue` transport port would leak.
 
 ## Feature usage
 
@@ -31,7 +31,7 @@ Dealbrain uses BullMQ as a full job-orchestration platform, not a transport. It 
 
 ## Is BullMQ also the event bus? Yes — and Doug already considers this a problem
 
-There is no separate event bus. The `IQueueProvider` (`apps/backend/src/domain/events/queueProvider.interface.ts`) is the sole dispatch path; every `BaseEvent` subclass hardcodes a `queueName` and is enqueued as a BullMQ job. Doug's own architecture doc at `/Users/dug/Projects/dealbrain/docs/architecture/event-and-job-system.md` (authored 2026-04-17) explicitly says:
+There is no separate event bus. The `IQueueProvider` (`apps/backend/src/domain/events/queueProvider.interface.ts`) is the sole dispatch path; every `BaseEvent` subclass hardcodes a `queueName` and is enqueued as a BullMQ job. Doug's own architecture doc in that repo (`docs/architecture/event-and-job-system.md`, authored 2026-04-17) explicitly says:
 
 > "In our system, **events and jobs are the same thing.** … We should invest in separating a narrow event bus and a dedicated job queue…"
 > "Define `IEventBus` and `IJobQueue` as distinct interfaces — today both resolve to the same BullMQ-backed implementation under the hood."
@@ -45,8 +45,8 @@ There is no separate event bus. The `IQueueProvider` (`apps/backend/src/domain/e
 
 ## Recommendation for codegen-patterns
 
-**Yes, Dealbrain would adopt a BullMQ `IJobOrchestrator` backend — but would NOT benefit from a swappable `IJobQueue` transport port.**
+**Yes, the reference app would adopt a BullMQ `IJobOrchestrator` backend — but would NOT benefit from a swappable `IJobQueue` transport port.**
 
 - They need: FlowProducer (DAGs), cron scheduling, per-queue concurrency, dedup/TTL, Bull Board, retries+backoff. These are the orchestrator's job — they define what "orchestrator" means for them.
 - They don't need: low-level queue substrate abstraction. `Queue.add`/`Worker` are implementation details under the orchestrator; a transport port would only drag the same BullMQ semantics through a thinner interface (exactly the "domain imports BullMQ primitives" smell Doug flags).
-- Recommended codegen-patterns shape: keep BullMQ **only** at the high-level `IJobOrchestrator` port (with `enqueue`, `flow`, `schedule`, `dedup` as first-class operations). Pair it with a separate `IEventBus` port (memory/outbox) — exactly the split Doug's own ADR is proposing. Dealbrain would migrate to this on day one.
+- Recommended codegen-patterns shape: keep BullMQ **only** at the high-level `IJobOrchestrator` port (with `enqueue`, `flow`, `schedule`, `dedup` as first-class operations). Pair it with a separate `IEventBus` port (memory/outbox) — exactly the split Doug's own ADR is proposing. The reference app would migrate to this on day one.

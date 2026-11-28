@@ -247,7 +247,7 @@ describe('backend eav_value_table — module emission', () => {
 
 describe('backend eav_value_table — composition with eav on owning entities', () => {
   it('handles a graph where one entity is eav_value_table + another is eav-enabled', () => {
-    // Simulate the dealbrain-v2 shape: field_value is the value table,
+    // Simulate the reference app's shape: field_value is the value table,
     // opportunity is an eav-enabled owner.
     const valueLocals = buildBackendLocals(valueEntity, withEntities());
     const opportunityEntity = {

@@ -1,7 +1,7 @@
 # Emit the Synced/Junction sync-override (codegen-patterns implementation spec)
 
 **Issue:** #374 · **Rides on:** PR #373 (`@generated` banner), #372 (junction role-inclusive PK)
-**Contract spec (the WHAT):** `dealbrain-integrations/.ai-docs/specs/a2-codegen-sync-override.md`
+**Contract spec (the WHAT):** `crm-integrations/.ai-docs/specs/a2-codegen-sync-override.md`
 **This doc (the HOW):** resolves the 5 implementation decisions the contract spec left open.
 **Author:** Dug + Claude · **Date:** 2026-05-24
 
@@ -9,7 +9,7 @@
 
 ## Goal
 
-Lift the ~230-line hand-written inbound-sync write surface (currently duplicated across 5 `force:true` generated repos in dealbrain-integrations and silently wiped on every `codegen entity new --all`) into codegen. Generic logic lands in the runtime base classes; per-entity `syncConfig` literals + `TSyncWrite`/`TSyncProjection` types are emitted by the templates — same idiom as `behaviors` / `patternConfig`.
+Lift the ~230-line hand-written inbound-sync write surface (currently duplicated across 5 `force:true` generated repos in crm-integrations and silently wiped on every `codegen entity new --all`) into codegen. Generic logic lands in the runtime base classes; per-entity `syncConfig` literals + `TSyncWrite`/`TSyncProjection` types are emitted by the templates — same idiom as `behaviors` / `patternConfig`.
 
 ## Context
 
@@ -29,9 +29,9 @@ Lift the ~230-line hand-written inbound-sync write surface (currently duplicated
 - `leftEntity/rightEntity` (+ `…Pascal`, `…Plural`, `…Camel`), `leftColumn/rightColumn` (+ `…Camel`), `leftTable/rightTable` (parent table var names), `hasRole`, `roleEnumName`, `leftEntityImportFromJunction`/`rightEntityImportFromJunction` (`../<plural>/<entity>.entity`), `classNames`.
 
 ### Reference (the wiped hand-impl — read as spec-by-example, but see Decision 3)
-- Entity: `dealbrain-integrations/src/modules/accounts/account.repository.ts`
-- Junction: `dealbrain-integrations/src/modules/account_contacts/account_contact.repository.ts`
-- Sinks (the consumer contract the signatures must satisfy): `dealbrain-integrations/src/modules/crm_sync/sinks/*.sink.ts`
+- Entity: `crm-integrations/src/modules/accounts/account.repository.ts`
+- Junction: `crm-integrations/src/modules/account_contacts/account_contact.repository.ts`
+- Sinks (the consumer contract the signatures must satisfy): `crm-integrations/src/modules/crm_sync/sinks/*.sink.ts`
 
 ### Invariants to preserve (do NOT lose on the lift)
 Opportunistic-FK-null **+ no-clobber-with-null** in the conflict `set` (entity); strict-throw on unresolved FK (junction); provider scoping on **every** external-id lookup; self-FK as `refTable: 'self'`; tombstone-by-clearing when `soft_delete: false`; projection omits `provider`/`provider_metadata` (keeps `externalId`); batch `syncUpsert` reads `provider` per-input and skips incomplete rows.
@@ -84,11 +84,11 @@ fkResolvers: [
 
 The base resolves `refTable === 'self' ? this.table : refTable`, then `SELECT id WHERE (provider, externalId) = (provider, write[writeKey])`. Non-self FK parent tables are imported into the repo file from `clpBelongsTo[].importPath` (`../<plural>/<target>.entity`). **#368 watch:** dedupe parent-table imports against the entity's own import and each other (template-level `Set` of already-imported modules) — the multi-junction import-dedup bug lived exactly here.
 
-> Note: `account` only has a self-FK, so the DBI oracle does **not** exercise the non-self synced-FK import path. Cover it with a codegen unit test (a synced entity with a `belongs_to` a *different* synced entity).
+> Note: `account` only has a self-FK, so the crm-integrations oracle does **not** exercise the non-self synced-FK import path. Cover it with a codegen unit test (a synced entity with a `belongs_to` a *different* synced entity).
 
 ### Decision 3 — Junction base uses `onConflictDoUpdate` on the `(left,right,role)` PK (supersedes the stale reference)
 
-The DBI junction reference (`account_contact.repository.ts:117-128`) used SELECT-then-INSERT/UPDATE **because the role-inclusive constraint didn't exist when it was written**. Post-#372 it does. The lift emits the **better** version:
+The crm-integrations junction reference (`account_contact.repository.ts:117-128`) used SELECT-then-INSERT/UPDATE **because the role-inclusive constraint didn't exist when it was written**. Post-#372 it does. The lift emits the **better** version:
 
 ```ts
 await db.insert(this.table)
@@ -120,11 +120,11 @@ Emitted per entity, gated on `pattern === 'Synced'`. Field TS types come from `c
 - **`TSyncWrite`** = `externalId: string` + `pick(clpProcessedFields, writeColumns)` (typed, nullable-aware) + one `<writeKey>?: string | null` per `clpBelongsTo` FK + `fields?: Record<string, unknown>`. Excludes `id`, timestamps, `provider`, `providerMetadata`, and the resolved local FK columns.
 - **`TSyncProjection`** = `id` + `externalId` + `pick(clpProcessedFields)` + each FK local column + `createdAt`/`updatedAt`. Omits `provider`/`providerMetadata`.
 
-**FK-key naming (RESOLVED — Open Question 1, option a):** `writeKey = ${relationKey}ExternalId` (e.g. `parentAccount` → `parentAccountExternalId`). Deterministic, no new YAML surface. The DBI account sink renames its one write-key `parentExternalId → parentAccountExternalId` (sink is consumer-owned glue, not one of the 5 generated repos; method signatures unchanged, only the field name moves). Junction FK keys use `${camelCase(entity)}ExternalId` (e.g. `accountExternalId`) — already matches the reference.
+**FK-key naming (RESOLVED — Open Question 1, option a):** `writeKey = ${relationKey}ExternalId` (e.g. `parentAccount` → `parentAccountExternalId`). Deterministic, no new YAML surface. The crm-integrations account sink renames its one write-key `parentExternalId → parentAccountExternalId` (sink is consumer-owned glue, not one of the 5 generated repos; method signatures unchanged, only the field name moves). Junction FK keys use `${camelCase(entity)}ExternalId` (e.g. `accountExternalId`) — already matches the reference.
 
 ### Decision 5 — EAV seam: overridable no-op hook, config-gated (live path lands in #124)
 
-**No sink passes a `fields` bag today**, so the DBI oracle does not exercise the live EAV write — it activates downstream in #124. Emit the seam as an overridable hook on the base, default no-op:
+**No sink passes a `fields` bag today**, so the crm-integrations oracle does not exercise the live EAV write — it activates downstream in #124. Emit the seam as an overridable hook on the base, default no-op:
 
 ```ts
 protected async writeCustomFields(_db: DrizzleTx, _entityId: string, _userId: string, _fields: Record<string, unknown>): Promise<void> {}
@@ -180,18 +180,18 @@ protected async writeCustomFields(_db: DrizzleTx, _entityId: string, _userId: st
 - [x] `synced.pattern.ts` inherited-method list updated.
 - [x] `bun run build` + suite green; junction snapshots regenerated (clean baseline unaffected — see Implementation notes). *(Pristine `main` carries 3 pre-existing `junction.ts`/`barrel-generator.ts` typecheck errors + 1 smoke-junction regex failure — unrelated; not masked, not fixed here.)*
 
-**DBI validation oracle (the unambiguous "done", owned by dealbrain-integrations):**
-- [ ] Point DBI at `file:/Users/dug/Projects/codegen-patterns` → `bun install` → `bun run codegen`.
+**crm-integrations validation oracle (the unambiguous "done", owned by crm-integrations):**
+- [ ] Point crm-integrations at `file:/Users/dug/Projects/codegen-patterns` → `bun install` → `bun run codegen`.
 - [ ] `git diff` on the 5 repos (`accounts`, `contacts`, `opportunities`, `account_contacts`, `opportunity_contacts`) shows **only generated content** — no hand glue to lose.
 - [ ] `bun run typecheck` → **0 errors** (sinks resolve against generated/inherited methods). *(Gated on Open Question 1 — sinks may need the `parentExternalId → parentAccountExternalId` rename.)*
-- [ ] Full DBI unit suite green (**699** at last green).
-- [ ] Publish a `@pattern-stack/codegen` bump; DBI consumes; #124 re-emit lands clean.
+- [ ] Full crm-integrations unit suite green (**699** at last green).
+- [ ] Publish a `@pattern-stack/codegen` bump; crm-integrations consumes; #124 re-emit lands clean.
 
 ---
 
 ## Open Questions
 
-1. **✅ RESOLVED — FK-external-id write-key naming.** Option (a): emit `writeKey = ${relationKey}ExternalId` (→ `parentAccountExternalId`); DBI sink renames its one write-key `parentExternalId → parentAccountExternalId`. The contract-spec §6 "signatures unchanged" clause governs *method* signatures (unchanged); only the write *field* name moves. **Action carried into the DBI side of the oracle:** the typecheck-0 step includes the sink rename.
+1. **✅ RESOLVED — FK-external-id write-key naming.** Option (a): emit `writeKey = ${relationKey}ExternalId` (→ `parentAccountExternalId`); crm-integrations sink renames its one write-key `parentExternalId → parentAccountExternalId`. The contract-spec §6 "signatures unchanged" clause governs *method* signatures (unchanged); only the write *field* name moves. **Action carried into the crm-integrations side of the oracle:** the typecheck-0 step includes the sink rename.
 2. **✅ RESOLVED — syncConfig in `prompt-extension.js` vs inline EJS.** Pre-computed in JS: `buildSyncSurface(...)` in `prompt-extension.js` returns `clpSyncConfig` + `clpSyncFkResolvers` + `clpSyncWriteFields`/`clpSyncWriteFkFields` + `clpSyncProjectionFields` + `clpSyncParentTableImports` (+ `hasSyncSurface`). The junction side computes the equivalents in `templates/junction/new/prompt.js` (`junctionSyncConfig`, `syncWriteFields`, `syncProjectionFields`, `syncParentImports`, `leftSyncWriteKey`/`rightSyncWriteKey`, `roleColumnCamel`/`roleTsType`). EJS stays thin: it only hand-emits the literal (so `refTable` is a live identifier) and the interfaces. `buildSyncSurface` is exported for unit tests.
 3. **✅ RESOLVED — Type-param defaults vs abstract `syncConfig`.** `syncConfig` is abstract. One non-generated synced repo exists: the hand-written `TestCrmRepository` in `test/scaffold/tests/synced-entity-repository.test.ts` — given a minimal hand-written `syncConfig` in this PR. Its `syncUpsert throws not implemented` assertion was replaced (the method is now concrete; empty input → `[]`).
 4. **✅ RESOLVED — Junction `userId`.** Stays write-only context (no column), matching the reference. The base ignores it except as the `userId` arg for a hypothetical future junction-EAV write.

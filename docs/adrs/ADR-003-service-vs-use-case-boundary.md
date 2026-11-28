@@ -7,7 +7,7 @@
 
 ## Context
 
-The single largest source of architectural ambiguity in the current Dealbrain codebase is the fuzzy line between "use case" and "service." The NestJS community convention treats application services as an optional middle layer that a use case may or may not delegate to. The current codebase has:
+The single largest source of architectural ambiguity in the reference app's current codebase is the fuzzy line between "use case" and "service." The NestJS community convention treats application services as an optional middle layer that a use case may or may not delegate to. The current codebase has:
 
 - Simple CRUD use cases that are thin wrappers around a single repository call
 - Orchestrator use cases that compose other use cases

@@ -7,7 +7,7 @@
 
 ## Context
 
-The current Dealbrain backend uses a layer-first directory structure inherited from Clean Architecture:
+The reference app's current backend uses a layer-first directory structure inherited from Clean Architecture:
 
 ```
 apps/backend/src/
@@ -39,7 +39,7 @@ To work on the Opportunity domain, you have to touch five different directories.
 
 The layer-first pattern was optimized for a world where layers change independently. In practice, layers change together — features touch every layer at once.
 
-codegen-patterns Phase 3 (Clean-Lite) already documents a domain-first alternative. We now formalize it as the Dealbrain v2 default.
+codegen-patterns Phase 3 (Clean-Lite) already documents a domain-first alternative. We now formalize it as the reference app's v2 default.
 
 ## Decision
 

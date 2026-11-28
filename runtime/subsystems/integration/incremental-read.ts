@@ -25,7 +25,7 @@
  * single-record reader (the "list cheaply, fill on click" query-surface need)
  * without extra code.
  *
- * The shape generalizes dealbrain's proven HubSpot `listSince` (streams, pushes
+ * The shape generalizes the reference app's proven HubSpot `listSince` (streams, pushes
  * the filter server-side, carries a per-record cursor) to vendors whose list
  * returns id-stubs (Gmail) or nested resources (Meet). Calendar-style
  * full-object lists override `hydrate` as a passthrough.

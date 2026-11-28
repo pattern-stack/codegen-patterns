@@ -14,17 +14,17 @@
 
 ADR-031 shipped Phase 1 of App-Defined Patterns scoped to the domain trio — entity columns, repository base class, service base class. Its Decision 3 explicitly bounded the surface: "Patterns own the entity + repository + service trio … Controllers, DTOs, and frontend collections are projected downstream by codegen from that contract, not owned by the pattern." Cross-cutting orchestration — DI token registries, per-key factories, provider-dispatch tables — was named out of scope.
 
-Real consumer code has now made that scope visible. In dealbrain-v2, the CRM module hand-wires two co-keyed registries (`CRM_PORT_REGISTRY`, `CRM_AUTH_STRATEGY_REGISTRY`) and a 12-parameter dispatcher (`CrmSyncFactory`) that reads `integration.provider` at runtime and selects the matching backend pair. This shape is not domain-trio code: it has no entity, no base class, no `patternConfig`. It is pure orchestration, and today it lives as ~90 lines of hand-written `crm.module.ts` providers plus a 160-line factory class.
+Real consumer code has now made that scope visible. In the reference app, the CRM module hand-wires two co-keyed registries (`CRM_PORT_REGISTRY`, `CRM_AUTH_STRATEGY_REGISTRY`) and a 12-parameter dispatcher (`CrmSyncFactory`) that reads `integration.provider` at runtime and selects the matching backend pair. This shape is not domain-trio code: it has no entity, no base class, no `patternConfig`. It is pure orchestration, and today it lives as ~90 lines of hand-written `crm.module.ts` providers plus a 160-line factory class.
 
 This RFC proposes **Orchestration Patterns** as a second `pattern:` schema variant: a declarative way to describe a DI-token registry (or co-keyed registry group) keyed by a stable enum, with a generated dispatch skeleton that the consumer fills in at one or more named slots.
 
-**Decisions locked 2026-04-23.** Priorities: type safety, testability, customizability, architectural clarity. Migration friction is explicitly NOT a criterion — the only consumer (dealbrain-v2) is a dogfood project. See Decisions 3, 4, 6, 7 below for the locked answers to what were previously Q1–Q4.
+**Decisions locked 2026-04-23.** Priorities: type safety, testability, customizability, architectural clarity. Migration friction is explicitly NOT a criterion — the only consumer (the reference app) is a dogfood project. See Decisions 3, 4, 6, 7 below for the locked answers to what were previously Q1–Q4.
 
 ---
 
 ## Motivation
 
-### The trigger case: dealbrain-v2 CRM sync
+### The trigger case: the reference app's CRM sync
 
 From the research notes:
 
@@ -170,7 +170,7 @@ export type CrmPortsRegistryMap = Map<CrmAdapterDomain, ICrmPort>;
 **Rationale:** One source of truth (pattern name → token name) eliminates the "why did YAML say X but the generated file say Y" class of bugs. Unique `Symbol()` (not `Symbol.for(...)`) prevents cross-module collision. Typed map aliases give consumers a clean `@Inject(CRM_PORTS_REGISTRY) registry: CrmPortsRegistryMap` signature. The "no Nest vocabulary in YAML" invariant is preserved.
 
 **Alternatives rejected:**
-- **A (string symbols in YAML).** Preserves dealbrain-v2's existing `CRM_PORT_REGISTRY` identifier verbatim. Rejected — migration is not a criterion, and the YAML-to-emitted-code identifier drift isn't worth the verbatim-preservation win.
+- **A (string symbols in YAML).** Preserves the reference app's existing `CRM_PORT_REGISTRY` identifier verbatim. Rejected — migration is not a criterion, and the YAML-to-emitted-code identifier drift isn't worth the verbatim-preservation win.
 - **C (explicit `injectToken:` path-alias).** Honest about provenance, but forces every new pattern author to pre-create a token file — one more authoring step Phase 1 didn't require, and the "consumer picks the name" freedom isn't load-bearing when the only consumer is dogfood.
 
 ### 4. Type safety across registry entries: per-pattern typed dispatcher class (Q2 → B)
@@ -341,7 +341,7 @@ Implementation locked these refinements during Phase 3-2/3 build (see `docs/spec
 - O-7: Top-level `${orchestration_src}/index.ts` re-exports each pattern's per-pattern barrel; only emitted when ≥1 pattern is registered.
 - New CLI verb `codegen orchestration {gen|list|validate}`; `entity new` invokes the same generator as a non-fatal post-step so `just gen-all` keeps building everything.
 
-**Phase 3-4 — First consumer migration (dealbrain-v2).**
+**Phase 3-4 — First consumer migration (the reference app).**
 1. Author `src/patterns/crm-ports.pattern.ts` with the two co-keyed registries + dispatcher slot.
 2. Delete `CRM_PORT_REGISTRY` / `CRM_AUTH_STRATEGY_REGISTRY` provider blocks from `crm.module.ts:269–294`.
 3. Fill the assembly slot for `CrmSyncFactory.build`.
@@ -349,7 +349,7 @@ Implementation locked these refinements during Phase 3-2/3 build (see `docs/spec
 
 **Phase 3-5 — Override + testability (consumer validation).**
 1. `forRoot({ overrides })` was emitted in Phase 3-2 — this step validates it end-to-end.
-2. Port one dealbrain-v2 test to use the override pathway (mock HubSpot adapter via `forRoot({ overrides: { 'hubspot-crm': fake } })`).
+2. Port one of the reference app's tests to use the override pathway (mock HubSpot adapter via `forRoot({ overrides: { 'hubspot-crm': fake } })`).
 
 **Phase 3-6 — Catalog expansion.**
 1. Document the pattern for future consumers.
@@ -372,7 +372,7 @@ Implementation locked these refinements during Phase 3-2/3 build (see `docs/spec
 - ADR-031 — App-Defined Patterns (Phase 1): `docs/adrs/ADR-031-app-defined-patterns.md`
 - RFC-app-defined-patterns: `docs/RFC-app-defined-patterns.md`
 - Research notes (candidates + fit assessment): `docs/specs/RFC-orchestration-patterns-research.md`
-- Canonical consumer — CRM module: `/Users/dug/Downloads/dealbrain-v2/src/modules/crm/crm.module.ts:269–294`
-- Canonical consumer — dispatcher: `/Users/dug/Downloads/dealbrain-v2/src/modules/crm/use-cases/crm-sync.factory.ts:64–152`
-- Canonical consumer — token file: `/Users/dug/Downloads/dealbrain-v2/src/modules/crm/wiring/constants.ts`
+- Canonical consumer — CRM module: the reference app's `src/modules/crm/crm.module.ts:269–294`
+- Canonical consumer — dispatcher: the reference app's `src/modules/crm/use-cases/crm-sync.factory.ts:64–152`
+- Canonical consumer — token file: the reference app's `src/modules/crm/wiring/constants.ts`
 - ADR-008 — Subsystem architecture (sibling shape, not parent): `docs/adrs/ADR-008-*.md`
