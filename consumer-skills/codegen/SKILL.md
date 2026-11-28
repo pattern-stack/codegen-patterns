@@ -6,8 +6,8 @@ description: >-
   an entity / module / CRUD resource, generate code from `entities/*.yaml`, run
   the `codegen` (aka `cdp`) CLI, install or wire an infrastructure subsystem, or
   refresh the project after a package upgrade. This is the entry-point router;
-  it points at the focused `entities`, `subsystems`, `jobs`, `events`, `bridge`,
-  and `integration` skills for deep work.
+  it points at the focused `modelling`, `entities`, `subsystems`, `jobs`, `events`,
+  `bridge` and `integration` skills for deep work.
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash
 user-invocable: false
 ---
@@ -92,6 +92,7 @@ JWT scheme.
 
 | Task | Read |
 |---|---|
+| Model a new app, feature or concept before any YAML: entities, parts, references, contexts | the `modelling` skill |
 | Author / change an entity YAML (fields, families, queries, EAV, relationships) | the `entities` skill |
 | Install or wire an infrastructure subsystem; get the `forRoot` registration order right | the `subsystems` skill |
 | Write a background job (`defineJob` / `jobFactory`), configure pools, ordering | the `jobs` skill |

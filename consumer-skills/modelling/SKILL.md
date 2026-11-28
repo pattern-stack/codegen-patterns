@@ -83,7 +83,8 @@ A context is one model with one vocabulary.
 
 - Does this group have its own words? Could it exist without the other group? Emails and meetings exist without a
   deal, so communications is its own context.
-- An entity is in exactly one context. Parts take their owner's.
+- An entity is in exactly one context. A part is in its owner's: today the part declares the same `context:` as its
+  owner (or both leave it out), and codegen refuses a part whose context differs.
 - Contexts point into each other by id only.
 - Do not decide the context from the kind, and do not say "domain": it has meant three different levels.
 - Which vendor feeds an entity is a separate question (`surface:`). Leave it out of this conversation.
@@ -100,9 +101,11 @@ show?" Usually the id and a name. That is the entity's `reference`.
 
 - **Reads may cross; writes stay home.** A read can follow a reference into another entity. A change to two entities
   is a use case, never one entity writing another.
-- **Counts and totals are not part of an entity.** They belong to query-surface. "Aggregate" means measures only.
-- **A read rule travels only if it is declared** (tenant, soft delete, owner). Ask who may see each entity. If the
-  answer needs more than those three, flag it: a rule written in a use case does not cover rows reached through an edge.
+- **Counts and totals are not part of an entity.** They belong to `@pattern-stack/query-surface`. "Aggregate" means
+  measures only.
+- **A read rule travels only if it is declared** (`tenant_scoped`, `soft_delete`). Ask who may see each entity. If the
+  answer needs more than those two, flag it: a rule written in a use case does not cover rows reached through an edge.
+  Declared access rules (an owner rule among them) are coming, not yet scheduled.
 
 ## Wrong turns to catch
 
@@ -135,11 +138,11 @@ Keep this table true to the generator. It is the part of this guide that changes
 |---|---|---|
 | Context | `context:` on the entity | the same key, later also a Postgres schema |
 | Entity root | an `entity:` file | the same |
-| Value part | value objects (settled 2026-11-26; check whether built) | the same |
-| Child part | `type: part_of` on the part, with `inverse:` naming the owner's edge (its key is required and cascades; the YAML writes neither) | the single-part read, and deriving the part's context from its owner |
+| Value part | plain columns on the owner (`billing_street`, `billing_city`) | value objects |
+| Child part | `type: part_of` on the part, with `inverse:` naming the owner's edge (its key is required and cascades; the YAML writes neither). The part declares its owner's `context:` | the single-part read; the part's context derived from its owner |
 | Refers to | `belongs_to` | the same |
 | `reference` | `shapes: { reference: [...] }` on the entity referred to; `{ id }` when none is declared | the slug id joins it |
 | List row | `shapes: { summary: [...] }`; every column when none is declared, plus each referred entity as its reference | the same |
-| `detailed` | derived, never written: every column, each referred entity as its reference, the parts in full. Find-by-id returns it, list returns `summary` | a role as a reference, and families (a child reads flat today) |
-| Link | a `pattern: Junction` entity, or a `relationship:` file | an ordinary entity: a `part_of` the side that manages it plus a `belongs_to` the other (ADR-048), with the `Link` capability's columns |
-| Kinds | `Actor` and `Communication` capabilities, the `Activity` pattern for point-in-time facts | lifecycle facts, ported from backend-patterns' `EventPattern` |
+| `detailed` | derived, never written: every column, each referred entity as its reference, the parts in full. Find-by-id returns it, list returns `summary` | `roles:` as references, and shapes on an `inherits:` child (it reads flat today) |
+| Link | a `pattern: Junction` entity, or a `relationship:` file | an ordinary entity that is a `part_of` the side that manages it and a `belongs_to` the other side, with the optional link columns (primary flag, start and end) |
+| Kinds | the capabilities `patterns: [Actor]` and `patterns: [Communication]`, and `pattern: Activity` for point-in-time facts | lifecycle facts |
