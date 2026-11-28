@@ -13,6 +13,11 @@ The audit is structured around the architecture defined in cgp-62 r4 — service
 
 ## 1. Canonical API path (core) — service-layer composition via FK + repo
 
+> **Revision — 2026-11-27 (ADR-048):** the junction parts of this section are superseded: the junction example below,
+> the shape contract's junction rows, and the mirroring heuristic. There is no `Junction` pattern. A link is an
+> ordinary entity that is a part of its owner; its reads come from the relation graph in one statement, and its writes
+> sit on the owner's service only. ADR-044 had already superseded the rest of this section and §4.
+
 Cross-entity access in generated code goes through **service methods** that compose by calling multiple **single-table repos**. There is no SQL JOIN at this layer. The same composition pattern runs on the backend and on the ElectricSQL-replicated client (§2).
 
 ### Worked examples

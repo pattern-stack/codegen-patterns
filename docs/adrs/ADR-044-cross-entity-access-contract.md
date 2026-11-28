@@ -3,6 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-09-17
 **Owner:** Doug
+**Amended by:** ADR-048 (entities, parts and links), 2026-11-27
 **Related:** ADR-001 (DDD + hexagonal layering), ADR-038 (frontend emitter), ADR-041 (capability composition — `roles:` become named relations; see the 2026-09-17 revision note), ADR-042 (ALS-fed repository tenant scoping — precondition), ADR-043 (closed-by-default data plane — constrains traversal over HTTP), `docs/relationship-pattern-audit.md` §1/§4 (the cgp-62 r4 position this supersedes), `.ai-docs/stacks/relations-v2-and-semantic-model/PLAN.md` §2 (the tradeoff table this chose from)
 
 ## Context
@@ -22,6 +23,22 @@ Two things changed:
 Three options were weighed (PLAN §2): promote relations to core; keep both with relations opt-in; split reads/writes.
 
 ## Decision
+
+> **Revision, 2026-11-27 (ADR-048) — two kinds of edge, shapes, and links as parts.** The graph stays the contract,
+> and `with` still reaches every declared edge. ADR-048 adds what this ADR did not say:
+>
+> - **Two kinds of edge.** *Owns* (`part_of`, new, declared on the part) reads the part back in full. *Refers to*
+>   (`belongs_to`) reads the target back as its `reference` shape, one hop.
+> - **Shapes.** An entity declares `reference` and `summary`; `detailed` is derived. The generated use cases pass
+>   `detailed` (find by id) and `summary` (list); a repository read with no options stays the plain row.
+> - **§2 changes.** The service relationship methods are **deleted**, not re-bodied: the repository read replaces
+>   them. The navigator is no longer a precondition of anything; it stays a possible later convenience over the same
+>   include tree.
+> - **"Naming and junctions" changes.** There is no `Junction` pattern and no `relationship:` kind. A link is an
+>   ordinary entity that is a part of its owner and refers to the other side. Many-to-many is read through the link
+>   row; the `.through()` shortcut is not emitted.
+>
+> The words (context, entity, part), the deletions and the build order are in ADR-048.
 
 **Option 1. The YAML-declared relation graph is the core contract for cross-entity reads, on both sides of the wire.**
 
