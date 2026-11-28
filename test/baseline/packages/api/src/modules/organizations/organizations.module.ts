@@ -11,6 +11,8 @@ import { OrganizationController } from './organization.controller';
 import { CreateOrganizationSchema } from './dto/create-organization.dto';
 import { UpdateOrganizationSchema } from './dto/update-organization.dto';
 import { OrganizationOutputSchema } from './dto/organization-output.dto';
+import { OrganizationSummarySchema } from './organization.shapes';
+import { OrganizationDetailedSchema } from './organization.shapes';
 import { FindOrganizationByIdUseCase } from './use-cases/find-organization-by-id.use-case';
 import { ListOrganizationsUseCase } from './use-cases/list-organizations.use-case';
 import { CreateOrganizationUseCase } from './use-cases/create-organization.use-case';
@@ -53,5 +55,7 @@ export class OrganizationsModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('OrganizationOutputDto', OrganizationOutputSchema);
+    openApi.registerSchema('OrganizationSummaryDto', OrganizationSummarySchema);
+    openApi.registerSchema('OrganizationDetailedDto', OrganizationDetailedSchema);
   }
 }

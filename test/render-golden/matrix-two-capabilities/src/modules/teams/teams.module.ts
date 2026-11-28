@@ -11,6 +11,8 @@ import { TeamController } from './team.controller';
 import { CreateTeamSchema } from './dto/create-team.dto';
 import { UpdateTeamSchema } from './dto/update-team.dto';
 import { TeamOutputSchema } from './dto/team-output.dto';
+import { TeamSummarySchema } from './team.shapes';
+import { TeamDetailedSchema } from './team.shapes';
 import { FindTeamByIdUseCase } from './use-cases/find-team-by-id.use-case';
 import { ListTeamsUseCase } from './use-cases/list-teams.use-case';
 import { CreateTeamUseCase } from './use-cases/create-team.use-case';
@@ -53,5 +55,7 @@ export class TeamsModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('TeamOutputDto', TeamOutputSchema);
+    openApi.registerSchema('TeamSummaryDto', TeamSummarySchema);
+    openApi.registerSchema('TeamDetailedDto', TeamDetailedSchema);
   }
 }

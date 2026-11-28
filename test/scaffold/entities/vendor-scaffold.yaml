@@ -1,0 +1,13 @@
+# SHAPES-1: a referred entity with no HTTP data plane. Internal reads reach it as its reference; the HTTP defaults of
+# whatever refers to it leave it out (ADR-044's 2026-09-20 revision).
+entity:
+  name: vendor
+  plural: vendors
+
+api: false
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255

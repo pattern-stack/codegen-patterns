@@ -142,14 +142,17 @@ describe('backend search templates — use-case rendering', () => {
 
     expect(output).toContain('export class SearchOpportunitiesUseCase');
     expect(output).toContain('export interface SearchOpportunitiesInput extends ListQuery {');
-    expect(output).toContain('Promise<Page<Opportunity>>');
+    // SHAPES-1: the search is a way in from outside, so it reads the HTTP summary (no hop to an `api: false`
+    // entity), not the list use case's internal default.
+    expect(output).toContain('Promise<Page<OpportunityResultOfRead<typeof OpportunityShapes.http.summary>>>');
+    expect(output).toContain('read: OpportunityShapes.http.summary,');
     // The list endpoint's envelope, from the list's own specifier — never a
     // consumer-owned module (#744).
     expect(output).toContain(`import type { ListQuery, Page } from '${locals.paginationImport}';`);
     expect(output).not.toContain('@shared/http/pagination');
     expect(output).toContain('private readonly listUseCase: ListOpportunitiesUseCase');
     // A where only when a declared filter is set: an always-defined closure would read as "filtered" to a child's list.
-    expect(output).toContain('return this.listUseCase.execute(searchInput, hasFilter ? { where: rowFilter } : {});');
+    expect(output).toContain('...(hasFilter ? { where: rowFilter } : {}),');
     expect(output).toContain('Boolean(searchInput.search),');
     expect(output).toContain('searchInput.isClosed !== undefined,');
   });
@@ -193,7 +196,7 @@ describe('backend search templates — controller rendering', () => {
     );
     expect(output).not.toContain('@shared/http/pagination');
     expect(output).toContain('@Query(new ZodValidationPipe(OpportunityFiltersSchema))');
-    expect(output).toContain('): Promise<Page<Opportunity>> {');
+    expect(output).toContain('): Promise<Page<OpportunityApiSummary>> {');
   });
 
   it('emits correct zod types per filter kind', () => {

@@ -11,6 +11,8 @@ import { FieldValueController } from './field-value.controller';
 import { CreateFieldValueSchema } from './dto/create-field-value.dto';
 import { UpdateFieldValueSchema } from './dto/update-field-value.dto';
 import { FieldValueOutputSchema } from './dto/field-value-output.dto';
+import { FieldValueSummarySchema } from './field-value.shapes';
+import { FieldValueDetailedSchema } from './field-value.shapes';
 import { FindFieldValueByIdUseCase } from './use-cases/find-field-value-by-id.use-case';
 import { ListFieldValuesUseCase } from './use-cases/list-field-values.use-case';
 import { CreateFieldValueUseCase } from './use-cases/create-field-value.use-case';
@@ -53,5 +55,7 @@ export class FieldValuesModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('FieldValueOutputDto', FieldValueOutputSchema);
+    openApi.registerSchema('FieldValueSummaryDto', FieldValueSummarySchema);
+    openApi.registerSchema('FieldValueDetailedDto', FieldValueDetailedSchema);
   }
 }

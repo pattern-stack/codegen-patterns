@@ -34,3 +34,7 @@ relationships:
     type: has_many
     target: opportunity
     foreign_key: owner_id
+
+# SHAPES-1: a user referred to shows its email.
+shapes:
+  reference: [email]

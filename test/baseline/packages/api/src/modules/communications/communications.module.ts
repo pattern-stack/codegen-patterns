@@ -10,6 +10,8 @@ import { CommunicationController } from './communication.controller';
 import { CreateCommunicationSchema } from './dto/create-communication.dto';
 import { UpdateCommunicationSchema } from './dto/update-communication.dto';
 import { CommunicationOutputSchema } from './dto/communication-output.dto';
+import { CommunicationSummarySchema } from './communication.shapes';
+import { CommunicationDetailedSchema } from './communication.shapes';
 import { FindCommunicationByIdUseCase } from './use-cases/find-communication-by-id.use-case';
 import { ListCommunicationsUseCase } from './use-cases/list-communications.use-case';
 import { CreateCommunicationUseCase } from './use-cases/create-communication.use-case';
@@ -51,5 +53,7 @@ export class CommunicationsModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('CommunicationOutputDto', CommunicationOutputSchema);
+    openApi.registerSchema('CommunicationSummaryDto', CommunicationSummarySchema);
+    openApi.registerSchema('CommunicationDetailedDto', CommunicationDetailedSchema);
   }
 }

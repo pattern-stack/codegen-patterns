@@ -97,3 +97,33 @@ export function resolveAllowedInclude<TFragment>(
   }
   return merged as TFragment;
 }
+
+/** One relation of a read option widened by an allowlisted fragment (`true` or `{ with }`) — see {@link withInclude}. */
+function widenRelation(current: unknown, asked: unknown): unknown {
+  if (current === undefined || current === true) return asked === true ? true : asked;
+  const { columns: _mask, ...rest } = current as Record<string, unknown>;
+  if (asked === true) return Object.keys(rest).length === 0 ? true : rest;
+  const askedWith = (asked as { with?: Record<string, unknown> }).with ?? {};
+  const currentWith = (rest as { with?: Record<string, unknown> }).with ?? {};
+  const merged: Record<string, unknown> = { ...currentWith };
+  for (const [key, value] of Object.entries(askedWith)) merged[key] = widenRelation(currentWith[key], value);
+  return { ...rest, with: merged };
+}
+
+/**
+ * A route's default read (a shape, SHAPES-1) widened by the include the caller asked for, already resolved against the
+ * route's allowlist by {@link resolveAllowedInclude}. Returns `shape` itself when nothing was asked for.
+ *
+ * A relation the shape reads as a reference (a column mask) and the include names comes back as the full row: the
+ * allowlist is the explicit ask. A relation the shape does not read is added. Never mutates `shape`, an `as const`
+ * literal shared by every request. Typed as the shape: the HTTP result type (`<Entity>ApiResult`) is the widened form.
+ */
+export function withInclude<TShape extends object>(shape: TShape, include: unknown): TShape {
+  if (include === undefined) return shape;
+  const current = (shape as { with?: Record<string, unknown> }).with ?? {};
+  const merged: Record<string, unknown> = { ...current };
+  for (const [key, value] of Object.entries(include as Record<string, unknown>)) {
+    merged[key] = widenRelation(current[key], value);
+  }
+  return { ...shape, with: merged } as TShape;
+}

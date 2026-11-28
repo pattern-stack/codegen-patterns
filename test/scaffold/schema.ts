@@ -30,6 +30,9 @@ export * from '@gen/modules/site-sensors/site-sensor.entity';
 // PART-1 (ADR-048 §2): a tenant-scoped owner and its part, pinned to one tenant by a composite key.
 export * from '@gen/modules/work-orders/work-order.entity';
 export * from '@gen/modules/work-order-lines/work-order-line.entity';
+// SHAPES-1: the work order's referred entities (one with a declared reference, one with `api: false`).
+export * from '@gen/modules/work-sites/work-site.entity';
+export * from '@gen/modules/vendors/vendor.entity';
 // #511: field `unique: true` -> a unique index, per tenant under `tenant_scoped`.
 export * from '@gen/modules/account-profiles/account-profile.entity';
 export * from '@gen/modules/asset-tags/asset-tag.entity';

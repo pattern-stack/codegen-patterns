@@ -1,0 +1,22 @@
+# SHAPES-1 (ADR-048 §3): a referred entity with a declared reference. A work order reads its work site as
+# `{ id, name }`, never its address.
+entity:
+  name: work_site
+  plural: work_sites
+
+tenant_scoped: true
+
+fields:
+  tenant_id:
+    type: uuid
+    required: true
+  name:
+    type: string
+    required: true
+    max_length: 255
+  address:
+    type: string
+    max_length: 255
+
+shapes:
+  reference: [name]

@@ -12,6 +12,8 @@ import { DealController } from './deal.controller';
 import { CreateDealSchema } from './dto/create-deal.dto';
 import { UpdateDealSchema } from './dto/update-deal.dto';
 import { DealOutputSchema } from './dto/deal-output.dto';
+import { DealSummarySchema } from './deal.shapes';
+import { DealDetailedSchema } from './deal.shapes';
 import { FindDealByIdUseCase } from './use-cases/find-deal-by-id.use-case';
 import { ListDealsUseCase } from './use-cases/list-deals.use-case';
 import { CreateDealUseCase } from './use-cases/create-deal.use-case';
@@ -60,5 +62,7 @@ export class DealsModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('DealOutputDto', DealOutputSchema);
+    openApi.registerSchema('DealSummaryDto', DealSummarySchema);
+    openApi.registerSchema('DealDetailedDto', DealDetailedSchema);
   }
 }

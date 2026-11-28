@@ -784,16 +784,30 @@ describe('M5 — one Postgres enum type on both sides', () => {
 
 describe('inheritanceCounterparts — what a render must also re-render', () => {
 	const entities = () => loadFamily();
+	// SHAPES-1: an entity's referrers come too (their shapes print its `api:` and scope); each case lists them apart.
 	it('a child brings its base; a match: referrer brings its targets', () => {
-		expect(inheritanceCounterparts(entities(), new Set(['meeting']))).toEqual(['communication']);
+		// meeting_transcript refers to meeting.
+		expect(inheritanceCounterparts(entities(), new Set(['meeting'])).sort()).toEqual(['communication', 'meeting_transcript']);
+		// transcript_communication_part refers to communication_participant.
 		expect(inheritanceCounterparts(entities(), new Set(['communication_participant'])).sort()).toEqual([
 			'communication',
 			'communication_participant_role',
+			'transcript_communication_part',
 		]);
 	});
-	it('a base or a plain entity brings nothing, and what is already rendered is not repeated', () => {
-		expect(inheritanceCounterparts(entities(), new Set(['communication']))).toEqual([]);
-		expect(inheritanceCounterparts(entities(), new Set(['email_thread']))).toEqual([]);
-		expect(inheritanceCounterparts(entities(), new Set(['meeting', 'communication']))).toEqual([]);
+	it("a base brings no child, only its referrers; a plain entity brings its referrers; nothing already rendered repeats", () => {
+		// A child is not a counterpart of its base: adding one changes no byte of the base.
+		expect(inheritanceCounterparts(entities(), new Set(['communication'])).sort()).toEqual([
+			'communication_note',
+			'communication_part',
+			'communication_participant',
+		]);
+		expect(inheritanceCounterparts(entities(), new Set(['email_thread']))).toEqual(['email']);
+		expect(inheritanceCounterparts(entities(), new Set(['meeting', 'communication'])).sort()).toEqual([
+			'communication_note',
+			'communication_part',
+			'communication_participant',
+			'meeting_transcript',
+		]);
 	});
 });

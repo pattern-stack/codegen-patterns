@@ -9,18 +9,14 @@ import { NotFoundError } from '<%= errorsImport %>';
 import { Injectable, NotFoundException } from '@nestjs/common';
 <% } -%>
 import { <%= classNames.service %> } from '../<%= entityFileStem %>.service';
-<% if (apiSurface.repository.typedInclude) { -%>
+<% if (isInheritanceChild) { -%>
 import type {
   <%= classNames.entity %>Include,
   <%= classNames.entity %>NoInclude,
-<% if (isInheritanceChild) { -%>
   <%= classNames.entity %>Flat,
-<% } else { -%>
-  <%= classNames.entity %>Result,
-<% } -%>
 } from '../<%= entityFileStem %>.repository';
 <% } else { -%>
-import type { <%= classNames.entity %> } from '../<%= entityFileStem %>.entity';
+import { <%= shapes.shapesConst %>, type <%= classNames.entity %>ReadOptions, type <%= classNames.entity %>ResultOfRead } from '../<%= entityFileStem %>.shapes';
 <% } -%>
 
 <% if (!patternStackWiring) { -%>
@@ -29,7 +25,6 @@ import type { <%= classNames.entity %> } from '../<%= entityFileStem %>.entity';
 export class <%= classNames.findByIdUseCase %> {
   constructor(private readonly service: <%= classNames.service %>) {}
 
-<% if (apiSurface.repository.typedInclude) { -%>
 <% if (isInheritanceChild) { -%>
   /**
    * RFC-0006 §3.2, §5: a <%= entityName %> is read FLAT — `findWithBase`, one statement, the base's columns
@@ -46,24 +41,20 @@ export class <%= classNames.findByIdUseCase %> {
     );
 <% } else { -%>
   /**
-   * `include` is a typed include TREE, not a client string — the controller has
-   * already resolved `?include=` against the route's allowlist and rejected
-   * anything it does not name (REL-2 §5). An internal caller passes the tree
-   * directly and gets the exact nested result type back, because `TWith` is
-   * inferred at the call site.
+   * SHAPES-1 (ADR-048 §3): with no `read`, a <%= entityName %> comes back `detailed` — every column, each entity it
+   * refers to as its reference, its parts in full — in one statement. A caller passing its own read options (the
+   * controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets exactly those, and
+   * the exact nested result type, because `R` is inferred at the call site.
    */
-  async execute<TWith extends <%= classNames.entity %>Include = <%= classNames.entity %>NoInclude>(
+  async execute<R extends <%= classNames.entity %>ReadOptions = typeof <%= shapes.shapesConst %>.detailed>(
     id: string,
-    include?: TWith,
-  ): Promise<<%= classNames.entity %>Result<TWith>> {
-    const entity = await this.service.findById<TWith>(
-      id,
-      include === undefined ? undefined : { with: include },
-    );
-<% } -%>
-<% } else { -%>
-  async execute(id: string): Promise<<%= classNames.entity %>> {
-    const entity = await this.service.findById(id);
+    read?: R,
+  ): Promise<<%= classNames.entity %>ResultOfRead<R>> {
+    // The repository's result type is `ResultOf` over the same options; the service's generic parameters cannot be
+    // inferred through `R`, so the row is typed by the read that produced it.
+    const entity = (await this.service.findById(id, (read ?? <%= shapes.shapesConst %>.detailed) as never)) as unknown as
+      | <%= classNames.entity %>ResultOfRead<R>
+      | null;
 <% } -%>
     if (entity === null || entity === undefined) {
       throw new <%= patternStackWiring ? 'NotFoundError' : 'NotFoundException' %>(`<%= classNames.entity %> not found: ${id}`);

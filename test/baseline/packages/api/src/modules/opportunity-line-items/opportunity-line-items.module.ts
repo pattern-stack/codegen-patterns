@@ -11,6 +11,8 @@ import { OpportunityLineItemController } from './opportunity-line-item.controlle
 import { CreateOpportunityLineItemSchema } from './dto/create-opportunity-line-item.dto';
 import { UpdateOpportunityLineItemSchema } from './dto/update-opportunity-line-item.dto';
 import { OpportunityLineItemOutputSchema } from './dto/opportunity-line-item-output.dto';
+import { OpportunityLineItemSummarySchema } from './opportunity-line-item.shapes';
+import { OpportunityLineItemDetailedSchema } from './opportunity-line-item.shapes';
 import { FindOpportunityLineItemByIdUseCase } from './use-cases/find-opportunity-line-item-by-id.use-case';
 import { ListOpportunityLineItemsUseCase } from './use-cases/list-opportunity-line-items.use-case';
 import { CreateOpportunityLineItemUseCase } from './use-cases/create-opportunity-line-item.use-case';
@@ -53,5 +55,7 @@ export class OpportunityLineItemsModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('OpportunityLineItemOutputDto', OpportunityLineItemOutputSchema);
+    openApi.registerSchema('OpportunityLineItemSummaryDto', OpportunityLineItemSummarySchema);
+    openApi.registerSchema('OpportunityLineItemDetailedDto', OpportunityLineItemDetailedSchema);
   }
 }

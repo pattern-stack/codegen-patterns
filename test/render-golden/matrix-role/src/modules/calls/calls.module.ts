@@ -12,6 +12,8 @@ import { CallController } from './call.controller';
 import { CreateCallSchema } from './dto/create-call.dto';
 import { UpdateCallSchema } from './dto/update-call.dto';
 import { CallOutputSchema } from './dto/call-output.dto';
+import { CallSummarySchema } from './call.shapes';
+import { CallDetailedSchema } from './call.shapes';
 import { FindCallByIdUseCase } from './use-cases/find-call-by-id.use-case';
 import { ListCallsUseCase } from './use-cases/list-calls.use-case';
 import { CreateCallUseCase } from './use-cases/create-call.use-case';
@@ -55,5 +57,7 @@ export class CallsModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('CallOutputDto', CallOutputSchema);
+    openApi.registerSchema('CallSummaryDto', CallSummarySchema);
+    openApi.registerSchema('CallDetailedDto', CallDetailedSchema);
   }
 }

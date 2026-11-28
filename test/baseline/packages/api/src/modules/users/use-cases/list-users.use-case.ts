@@ -4,11 +4,7 @@ import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/
 import { hasColumn, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
 import { UserService } from '../user.service';
 import { users } from '../user.entity';
-import type {
-  UserInclude,
-  UserNoInclude,
-  UserResult,
-} from '../user.repository';
+import { UserShapes, type UserReadOptions, type UserResultOfRead } from '../user.shapes';
 
 /**
  * Paginated list use-case for users (pagination-by-default).
@@ -36,16 +32,16 @@ export class ListUsersUseCase {
   constructor(private readonly service: UserService) {}
 
   /**
-   * `include` is a typed include tree the controller already resolved against the
-   * route's allowlist (REL-2 §5); an internal caller passes one directly. Every
-   * hop of it is scoped by the relations manifest, so pagination composes with a
-   * nested read without widening what the reader can see.
+   * SHAPES-1 (ADR-048 §3): with no `read`, each row is the `summary` — every column, with each entity it refers to as its reference. A caller passing its own read
+   * options (the controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets
+   * exactly those. Every hop is scoped by the relations manifest, so pagination composes with a nested read without
+   * widening what the reader can see.
    */
-  async execute<TWith extends UserInclude = UserNoInclude>(
+  async execute<R extends UserReadOptions = typeof UserShapes.summary>(
     listQuery?: ListQuery,
-    listOptions: { include?: TWith; where?: RowFilter<typeof users> } = {},
-  ): Promise<Page<UserResult<TWith>>> {
-    const { include: includeTree, where: whereClause } = listOptions;
+    listOptions: { read?: R; where?: RowFilter<typeof users> } = {},
+  ): Promise<Page<UserResultOfRead<R>>> {
+    const { read: readShape = UserShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
     // Default sort: `id desc`. This entity has no `timestamps` behavior, so
@@ -84,13 +80,14 @@ export class ListUsersUseCase {
     // is nothing to seek from. Offset paging is the whole story until the YAML
     // adds the `timestamps` behavior.
     const [pageRows, rowTotal] = await Promise.all([
-      this.service.list<TWith>({
+      // As in find-by-id: the rows are typed by the read options that produced them.
+      this.service.list({
         where: whereClause,
         limit: resolvedQuery.pageSize,
         offset: resolvedQuery.offset,
         sort: sortTerms,
-        ...(includeTree === undefined ? {} : { with: includeTree }),
-      }),
+        ...readShape,
+      } as never) as unknown as Promise<Array<UserResultOfRead<R>>>,
       this.service.count(whereClause),
     ]);
 

@@ -13,6 +13,8 @@ import { BaseRepository } from '@shared/base-classes/base-repository';
 import type { ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
 import { asKind, assertBaseOnlyKind, flattenBase, KindImmutableError, type Flattened, type PairWrite } from '@shared/base-classes/inheritance';
 import { parcels, type Parcel } from './parcel.entity';
+// SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
+import type { ParcelShapes, ParcelResultOfRead } from './parcel.shapes';
 import { crates, type Crate } from '../crates/crate.entity';
 
 /**
@@ -59,8 +61,26 @@ export type ParcelResult<
  * Internal callers keep the exact inferred type, because `TWith` is inferred at
  * the call site (REL-2 §2.3/§5.2).
  */
-export type ParcelApiResult = Parcel &
-  globalThis.Partial<ParcelResult<ParcelInclude>>;
+/*
+ * SHAPES-1: the body is the route's default shape (`ParcelShapes.http.detailed` / `.http.summary`), exact, plus
+ * any RELATION an allowlisted `?include=` adds, optional. Only relation keys are added: a column the shape leaves out
+ * stays out of the type. A relation the shape already reads keeps the shape's type (an include that widens a
+ * reference to the full row returns more than it types, never less).
+ */
+type ParcelApiShape<TShape> = TShape &
+  globalThis.Partial<
+    globalThis.Omit<
+      globalThis.Pick<ParcelResult<ParcelInclude>, keyof ParcelInclude & keyof ParcelResult<ParcelInclude>>,
+      keyof TShape
+    >
+  >;
+export type ParcelApiResult = ParcelApiShape<
+  ParcelResultOfRead<typeof ParcelShapes.http.detailed>
+>;
+/** A row of the list route's page: the HTTP summary's columns and references, plus any allowlisted relation. */
+export type ParcelApiSummary = ParcelApiShape<
+  ParcelResultOfRead<typeof ParcelShapes.http.summary>
+>;
 
 /** The kinds of a parcel: the discriminator's choices. */
 export type ParcelKind = Parcel['kind'];

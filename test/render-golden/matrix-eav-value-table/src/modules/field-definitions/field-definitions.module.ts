@@ -10,6 +10,8 @@ import { FieldDefinitionController } from './field-definition.controller';
 import { CreateFieldDefinitionSchema } from './dto/create-field-definition.dto';
 import { UpdateFieldDefinitionSchema } from './dto/update-field-definition.dto';
 import { FieldDefinitionOutputSchema } from './dto/field-definition-output.dto';
+import { FieldDefinitionSummarySchema } from './field-definition.shapes';
+import { FieldDefinitionDetailedSchema } from './field-definition.shapes';
 import { FindFieldDefinitionByIdUseCase } from './use-cases/find-field-definition-by-id.use-case';
 import { ListFieldDefinitionsUseCase } from './use-cases/list-field-definitions.use-case';
 import { CreateFieldDefinitionUseCase } from './use-cases/create-field-definition.use-case';
@@ -51,5 +53,7 @@ export class FieldDefinitionsModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('FieldDefinitionOutputDto', FieldDefinitionOutputSchema);
+    openApi.registerSchema('FieldDefinitionSummaryDto', FieldDefinitionSummarySchema);
+    openApi.registerSchema('FieldDefinitionDetailedDto', FieldDefinitionDetailedSchema);
   }
 }

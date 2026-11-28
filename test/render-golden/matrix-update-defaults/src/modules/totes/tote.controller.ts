@@ -22,8 +22,11 @@ import type { Tote } from './tote.entity';
 import {
   IncludeNotAllowedError,
   resolveAllowedInclude,
+  withInclude,
 } from '@shared/http/includes';
-import type { ToteApiResult } from './tote.repository';
+// SHAPES-1: each read route's default is a shape (`ToteShapes.http`), widened by an allowlisted `?include=`.
+import { ToteShapes } from './tote.shapes';
+import type { ToteApiResult, ToteApiSummary } from './tote.repository';
 
 // OPENAPI-3: decorators reference registered schemas by `$ref` because
 // the DTOs are Zod-derived types (OPENAPI-2 registers them by name at
@@ -81,7 +84,7 @@ export class ToteController {
     schema: {
       type: 'object',
       properties: {
-        items: { type: 'array', items: { $ref: '#/components/schemas/ToteOutputDto' } },
+        items: { type: 'array', items: { $ref: '#/components/schemas/ToteSummaryDto' } },
         page: { type: 'integer' },
         pageCount: { type: 'integer' },
         total: { type: 'integer' },
@@ -96,14 +99,16 @@ export class ToteController {
   async getAll(
     @Query(new ZodValidationPipe(ListTotesQuerySchema)) query: ListTotesQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<ToteApiResult>> {
+  ): Promise<Page<ToteApiSummary>> {
+    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1). With no allowlist for this route
+    // any `?include=` is a 400, and nothing widens it (charter I6).
     return this.listUseCase.execute(query, {
-      include: this.resolveInclude(include, undefined),
+      read: withInclude(ToteShapes.http.summary, this.resolveInclude(include, undefined)),
     });
   }
 
   @ApiOperation({ summary: 'Find tote by id', operationId: 'findToteById' })
-  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/ToteOutputDto' } })
+  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/ToteDetailedDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 404, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid', example: '00000000-0000-4000-8000-000000000001', description: 'The tote\'s id (from a create or GET /totes response). The example is a placeholder: replace it with a real id before sending.' })
@@ -120,9 +125,11 @@ export class ToteController {
     @Query('include') include?: string,
   ): Promise<ToteApiResult> {
     // Use case throws NotFoundException on null/undefined (D2)
+    // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
+    // widens it (SHAPES-1).
     return this.findByIdUseCase.execute(
       id,
-      this.resolveInclude(include, undefined),
+      withInclude(ToteShapes.http.detailed, this.resolveInclude(include, undefined)),
     );
   }
 

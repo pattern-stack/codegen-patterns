@@ -12,6 +12,8 @@ import { ProjectController } from './project.controller';
 import { CreateProjectSchema } from './dto/create-project.dto';
 import { UpdateProjectSchema } from './dto/update-project.dto';
 import { ProjectOutputSchema } from './dto/project-output.dto';
+import { ProjectSummarySchema } from './project.shapes';
+import { ProjectDetailedSchema } from './project.shapes';
 import { FindProjectByIdUseCase } from './use-cases/find-project-by-id.use-case';
 import { ListProjectsUseCase } from './use-cases/list-projects.use-case';
 import { CreateProjectUseCase } from './use-cases/create-project.use-case';
@@ -55,5 +57,7 @@ export class ProjectsModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('ProjectOutputDto', ProjectOutputSchema);
+    openApi.registerSchema('ProjectSummaryDto', ProjectSummarySchema);
+    openApi.registerSchema('ProjectDetailedDto', ProjectDetailedSchema);
   }
 }

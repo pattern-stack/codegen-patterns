@@ -11,6 +11,8 @@ import { MemberController } from './member.controller';
 import { CreateMemberSchema } from './dto/create-member.dto';
 import { UpdateMemberSchema } from './dto/update-member.dto';
 import { MemberOutputSchema } from './dto/member-output.dto';
+import { MemberSummarySchema } from './member.shapes';
+import { MemberDetailedSchema } from './member.shapes';
 import { FindMemberByIdUseCase } from './use-cases/find-member-by-id.use-case';
 import { ListMembersUseCase } from './use-cases/list-members.use-case';
 import { CreateMemberUseCase } from './use-cases/create-member.use-case';
@@ -53,5 +55,7 @@ export class MembersModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('MemberOutputDto', MemberOutputSchema);
+    openApi.registerSchema('MemberSummaryDto', MemberSummarySchema);
+    openApi.registerSchema('MemberDetailedDto', MemberDetailedSchema);
   }
 }

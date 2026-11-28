@@ -11,6 +11,8 @@ import { MeetingTranscriptController } from './meeting-transcript.controller';
 import { CreateMeetingTranscriptSchema } from './dto/create-meeting-transcript.dto';
 import { UpdateMeetingTranscriptSchema } from './dto/update-meeting-transcript.dto';
 import { MeetingTranscriptOutputSchema } from './dto/meeting-transcript-output.dto';
+import { MeetingTranscriptSummarySchema } from './meeting-transcript.shapes';
+import { MeetingTranscriptDetailedSchema } from './meeting-transcript.shapes';
 import { FindMeetingTranscriptByIdUseCase } from './use-cases/find-meeting-transcript-by-id.use-case';
 import { ListMeetingTranscriptsUseCase } from './use-cases/list-meeting-transcripts.use-case';
 import { CreateMeetingTranscriptUseCase } from './use-cases/create-meeting-transcript.use-case';
@@ -53,5 +55,7 @@ export class MeetingTranscriptsModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('MeetingTranscriptOutputDto', MeetingTranscriptOutputSchema);
+    openApi.registerSchema('MeetingTranscriptSummaryDto', MeetingTranscriptSummarySchema);
+    openApi.registerSchema('MeetingTranscriptDetailedDto', MeetingTranscriptDetailedSchema);
   }
 }

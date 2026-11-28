@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
 import { ListQuerySchema, type Page } from '@shared/http/page';
 import { SearchTasksUseCase } from './use-cases/search-tasks.use-case';
-import type { Task } from './task.entity';
+import type { TaskApiSummary } from './task.repository';
 
 /**
  * The list endpoint's query (page / pageSize / cursor / sort_by / sort_order)
@@ -29,7 +29,7 @@ export class TaskSearchController {
   async search(
     @Query(new ZodValidationPipe(TaskFiltersSchema))
     query: z.infer<typeof TaskFiltersSchema>,
-  ): Promise<Page<Task>> {
+  ): Promise<Page<TaskApiSummary>> {
     return this.searchUseCase.execute(query);
   }
 }

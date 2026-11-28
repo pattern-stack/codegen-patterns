@@ -3,7 +3,8 @@ import { Injectable } from '@nestjs/common';
 import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
 import { hasColumn, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
 import { PersonService } from '../person.service';
-import { persons, type Person } from '../person.entity';
+import { persons } from '../person.entity';
+import { PersonShapes, type PersonReadOptions, type PersonResultOfRead } from '../person.shapes';
 
 /**
  * Paginated list use-case for persons (pagination-by-default).
@@ -30,11 +31,17 @@ import { persons, type Person } from '../person.entity';
 export class ListPersonsUseCase {
   constructor(private readonly service: PersonService) {}
 
-  async execute(
+  /**
+   * SHAPES-1 (ADR-048 §3): with no `read`, each row is the `summary` — every column, with each entity it refers to as its reference. A caller passing its own read
+   * options (the controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets
+   * exactly those. Every hop is scoped by the relations manifest, so pagination composes with a nested read without
+   * widening what the reader can see.
+   */
+  async execute<R extends PersonReadOptions = typeof PersonShapes.summary>(
     listQuery?: ListQuery,
-    listOptions: { where?: RowFilter<typeof persons> } = {},
-  ): Promise<Page<Person>> {
-    const { where: whereClause } = listOptions;
+    listOptions: { read?: R; where?: RowFilter<typeof persons> } = {},
+  ): Promise<Page<PersonResultOfRead<R>>> {
+    const { read: readShape = PersonShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
     // Default sort: `id desc`. This entity has no `timestamps` behavior, so
@@ -73,12 +80,14 @@ export class ListPersonsUseCase {
     // is nothing to seek from. Offset paging is the whole story until the YAML
     // adds the `timestamps` behavior.
     const [pageRows, rowTotal] = await Promise.all([
+      // As in find-by-id: the rows are typed by the read options that produced them.
       this.service.list({
         where: whereClause,
         limit: resolvedQuery.pageSize,
         offset: resolvedQuery.offset,
         sort: sortTerms,
-      }),
+        ...readShape,
+      } as never) as unknown as Promise<Array<PersonResultOfRead<R>>>,
       this.service.count(whereClause),
     ]);
 

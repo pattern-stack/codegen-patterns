@@ -2,6 +2,7 @@ import { editorHints, z } from "./zod.js";
 import { TENANT_COLUMN_PATTERN } from "./tenancy.js";
 import { RELATIONSHIP_TYPES, holdsKey, relationshipKind } from "./relationship-kinds.js";
 import { inheritanceIssues } from "./inheritance.js";
+import { ShapesSchema, shapesIssues } from "./shapes.js";
 import { TABLE_NAME_IS_NOT_A_KEY, TABLE_NAME_PATTERN, TABLE_PREFIX_PATTERN } from "../config/table-naming.js";
 import { reservedGlobalFor, reservedNameMessage } from "./reserved-entity-names.js";
 import { roleForeignKey } from "../roles/derive.js";
@@ -1317,6 +1318,10 @@ export const EntityDefinitionSchema = z
       .regex(SNAKE_NAME_PATTERN, "'discriminator' must name a snake_case field")
       .optional().describe("Base of a joined-table family: the enum field that holds each row's kind (RFC-0006)"),
 
+    // ADR-048 §3 (SHAPES-1): how this entity looks when read. `reference` and `summary` are written; `detailed` is
+    // derived (`src/derived/shapes/`). Rules S1–S6: `src/schema/shapes.ts`.
+    shapes: ShapesSchema.optional(),
+
     // Per-entity generation toggles (e.g. disable write-side emission)
     generate: GenerateConfigSchema.optional(),
 
@@ -1634,6 +1639,12 @@ export const EntityDefinitionSchema = z
             `so its field cannot be 'nullable: true'`,
         });
       }
+    }
+  })
+  .superRefine((entity, ctx) => {
+    // SHAPES-1: S2–S6, what a shape may name.
+    for (const issue of shapesIssues(entity)) {
+      ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
     }
   })
   .superRefine((entity, ctx) => {

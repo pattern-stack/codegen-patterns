@@ -13,6 +13,8 @@ import { BaseRepository } from '@shared/base-classes/base-repository';
 import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
 import { OutOfScopeWriteError, upsertSet } from '@shared/base-classes/inheritance';
 import { catalog_entries, type CatalogEntry } from './catalog-entry.entity';
+// SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
+import type { CatalogEntryShapes, CatalogEntryResultOfRead } from './catalog-entry.shapes';
 
 /**
  * The root column mask a catalog_entry read may take — `{ id?: boolean; … }`
@@ -58,8 +60,26 @@ export type CatalogEntryResult<
  * Internal callers keep the exact inferred type, because `TWith` is inferred at
  * the call site (REL-2 §2.3/§5.2).
  */
-export type CatalogEntryApiResult = CatalogEntry &
-  globalThis.Partial<CatalogEntryResult<CatalogEntryInclude>>;
+/*
+ * SHAPES-1: the body is the route's default shape (`CatalogEntryShapes.http.detailed` / `.http.summary`), exact, plus
+ * any RELATION an allowlisted `?include=` adds, optional. Only relation keys are added: a column the shape leaves out
+ * stays out of the type. A relation the shape already reads keeps the shape's type (an include that widens a
+ * reference to the full row returns more than it types, never less).
+ */
+type CatalogEntryApiShape<TShape> = TShape &
+  globalThis.Partial<
+    globalThis.Omit<
+      globalThis.Pick<CatalogEntryResult<CatalogEntryInclude>, keyof CatalogEntryInclude & keyof CatalogEntryResult<CatalogEntryInclude>>,
+      keyof TShape
+    >
+  >;
+export type CatalogEntryApiResult = CatalogEntryApiShape<
+  CatalogEntryResultOfRead<typeof CatalogEntryShapes.http.detailed>
+>;
+/** A row of the list route's page: the HTTP summary's columns and references, plus any allowlisted relation. */
+export type CatalogEntryApiSummary = CatalogEntryApiShape<
+  CatalogEntryResultOfRead<typeof CatalogEntryShapes.http.summary>
+>;
 
 /** The conflict target of `upsertByNaturalKey`: the declared `natural_key`, tenant-prefixed as its unique index is. */
 const CATALOG_ENTRY_NATURAL_KEY = ['tenantId', 'sku'] as const;

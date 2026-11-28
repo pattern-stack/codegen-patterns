@@ -323,6 +323,34 @@ fields:
 - **Frontend** (`generate.frontend`): both edges are in the graph; the child's hop to its base is an inner join; an
   `electric` child gets `useMeetingsWithBase()` / `useMeetingWithBase(id)` returning the flat `MeetingWithBase`.
 
+### `shapes:` — how an entity looks when read (ADR-048)
+
+```yaml
+# account.yaml
+shapes:
+  reference: [name]                         # how an account looks when something refers to it
+  summary:   [name, industry, owner_id]     # a list row
+```
+
+- **`reference`** is the id plus the listed columns. With none declared it is `{ id }`: nothing leaks until the entity
+  says so. The entity decides its own reference; whatever refers to it never picks the columns.
+- **`summary`** is a list row: the id plus the listed columns (every column when none are declared), plus each entity it
+  refers to as that entity's reference. On an entity with `timestamps` it also carries `created_at`, the list's paging
+  key.
+- **`detailed`** is derived and never written: every column, each referred entity as its reference, and the parts in
+  full (each part read as its own `detailed`, without its edge back to the owner).
+- **A shape names columns only:** any column the table has (a field, a key column, a behavior column such as
+  `updated_at`). Not `id` (always in), not a relationship or part, not the same name twice. `detailed:` is refused, and so is
+  `shapes:` on a family child (`inherits:`) for now.
+- **Emitted** per entity: `<entity>.reference.ts` (`<Entity>Reference`, a leaf) and `<entity>.shapes.ts`
+  (`<Entity>Shapes` with `reference`, `summary`, `detailed`, a part's `asPart`, and `http`; the result types
+  `<Entity>Summary` / `<Entity>Detailed`). A read is `repository.findById(id, AccountShapes.detailed)`: one statement,
+  every hop scoped.
+- **Defaults live in the use cases.** The find-by-id use case reads `detailed`, the list use case `summary`; a
+  repository read with no options is still the plain row. `GET /:id` returns `detailed` and `GET /` a page of
+  `summary` (and so does search), minus any hop to an `api: false` entity; `?include=` widens them through the route's `api.includes`
+  allowlist. A `find_by_id` include path that names only parts is refused: `detailed` already reads them.
+
 ### `choices_of:` — share an enum type
 
 ```yaml

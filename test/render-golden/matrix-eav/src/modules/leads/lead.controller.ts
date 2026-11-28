@@ -24,8 +24,11 @@ import type { Lead } from './lead.entity';
 import {
   IncludeNotAllowedError,
   resolveAllowedInclude,
+  withInclude,
 } from '@shared/http/includes';
-import type { LeadApiResult } from './lead.repository';
+// SHAPES-1: each read route's default is a shape (`LeadShapes.http`), widened by an allowlisted `?include=`.
+import { LeadShapes } from './lead.shapes';
+import type { LeadApiResult, LeadApiSummary } from './lead.repository';
 
 // OPENAPI-3: decorators reference registered schemas by `$ref` because
 // the DTOs are Zod-derived types (OPENAPI-2 registers them by name at
@@ -85,7 +88,7 @@ export class LeadController {
     schema: {
       type: 'object',
       properties: {
-        items: { type: 'array', items: { $ref: '#/components/schemas/LeadOutputDto' } },
+        items: { type: 'array', items: { $ref: '#/components/schemas/LeadSummaryDto' } },
         page: { type: 'integer' },
         pageCount: { type: 'integer' },
         total: { type: 'integer' },
@@ -100,12 +103,12 @@ export class LeadController {
   async getAll(
     @Query(new ZodValidationPipe(ListLeadsQuerySchema)) query: ListLeadsQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<LeadApiResult>> {
-    // lead has no relations in the generated graph, so there is no
-    // include to expose — but the parameter is still VALIDATED, so `?include=`
-    // is a 400 here exactly as it is on an un-allowlisted route (charter I6).
-    this.resolveInclude(include, undefined);
-    return this.listUseCase.execute(query);
+  ): Promise<Page<LeadApiSummary>> {
+    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1). With no allowlist for this route
+    // any `?include=` is a 400, and nothing widens it (charter I6).
+    return this.listUseCase.execute(query, {
+      read: withInclude(LeadShapes.http.summary, this.resolveInclude(include, undefined)),
+    });
   }
 
   @ApiOperation({
@@ -120,7 +123,7 @@ export class LeadController {
   }
 
   @ApiOperation({ summary: 'Find lead by id', operationId: 'findLeadById' })
-  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/LeadOutputDto' } })
+  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/LeadDetailedDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 404, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid', example: '00000000-0000-4000-8000-000000000001', description: 'The lead\'s id (from a create or GET /leads response). The example is a placeholder: replace it with a real id before sending.' })
@@ -137,8 +140,12 @@ export class LeadController {
     @Query('include') include?: string,
   ): Promise<LeadApiResult> {
     // Use case throws NotFoundException on null/undefined (D2)
-    this.resolveInclude(include, undefined);
-    return this.findByIdUseCase.execute(id);
+    // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
+    // widens it (SHAPES-1).
+    return this.findByIdUseCase.execute(
+      id,
+      withInclude(LeadShapes.http.detailed, this.resolveInclude(include, undefined)),
+    );
   }
 
   @ApiOperation({

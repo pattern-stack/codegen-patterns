@@ -4,11 +4,7 @@ import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/
 import { hasColumn, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
 import { ParcelService } from '../parcel.service';
 import { parcels } from '../parcel.entity';
-import type {
-  ParcelInclude,
-  ParcelNoInclude,
-  ParcelResult,
-} from '../parcel.repository';
+import { ParcelShapes, type ParcelReadOptions, type ParcelResultOfRead } from '../parcel.shapes';
 
 /**
  * Paginated list use-case for parcels (pagination-by-default).
@@ -36,16 +32,16 @@ export class ListParcelsUseCase {
   constructor(private readonly service: ParcelService) {}
 
   /**
-   * `include` is a typed include tree the controller already resolved against the
-   * route's allowlist (REL-2 §5); an internal caller passes one directly. Every
-   * hop of it is scoped by the relations manifest, so pagination composes with a
-   * nested read without widening what the reader can see.
+   * SHAPES-1 (ADR-048 §3): with no `read`, each row is the `summary` — every column, with each entity it refers to as its reference. A caller passing its own read
+   * options (the controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets
+   * exactly those. Every hop is scoped by the relations manifest, so pagination composes with a nested read without
+   * widening what the reader can see.
    */
-  async execute<TWith extends ParcelInclude = ParcelNoInclude>(
+  async execute<R extends ParcelReadOptions = typeof ParcelShapes.summary>(
     listQuery?: ListQuery,
-    listOptions: { include?: TWith; where?: RowFilter<typeof parcels> } = {},
-  ): Promise<Page<ParcelResult<TWith>>> {
-    const { include: includeTree, where: whereClause } = listOptions;
+    listOptions: { read?: R; where?: RowFilter<typeof parcels> } = {},
+  ): Promise<Page<ParcelResultOfRead<R>>> {
+    const { read: readShape = ParcelShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
     // Default sort: `id desc`. This entity has no `timestamps` behavior, so
@@ -84,13 +80,14 @@ export class ListParcelsUseCase {
     // is nothing to seek from. Offset paging is the whole story until the YAML
     // adds the `timestamps` behavior.
     const [pageRows, rowTotal] = await Promise.all([
-      this.service.list<TWith>({
+      // As in find-by-id: the rows are typed by the read options that produced them.
+      this.service.list({
         where: whereClause,
         limit: resolvedQuery.pageSize,
         offset: resolvedQuery.offset,
         sort: sortTerms,
-        ...(includeTree === undefined ? {} : { with: includeTree }),
-      }),
+        ...readShape,
+      } as never) as unknown as Promise<Array<ParcelResultOfRead<R>>>,
       this.service.count(whereClause),
     ]);
 

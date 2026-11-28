@@ -10,6 +10,8 @@ import { ToteController } from './tote.controller';
 import { CreateToteSchema } from './dto/create-tote.dto';
 import { UpdateToteSchema } from './dto/update-tote.dto';
 import { ToteOutputSchema } from './dto/tote-output.dto';
+import { ToteSummarySchema } from './tote.shapes';
+import { ToteDetailedSchema } from './tote.shapes';
 import { FindToteByIdUseCase } from './use-cases/find-tote-by-id.use-case';
 import { ListTotesUseCase } from './use-cases/list-totes.use-case';
 import { CreateToteUseCase } from './use-cases/create-tote.use-case';
@@ -51,5 +53,7 @@ export class TotesModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('ToteOutputDto', ToteOutputSchema);
+    openApi.registerSchema('ToteSummaryDto', ToteSummarySchema);
+    openApi.registerSchema('ToteDetailedDto', ToteDetailedSchema);
   }
 }

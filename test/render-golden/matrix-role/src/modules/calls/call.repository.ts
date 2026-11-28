@@ -13,6 +13,8 @@ import { ActivityEntityRepository } from '@shared/base-classes/activity-entity-r
 import { WithCommunication } from '@shared/base-classes/with-communication';
 import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
 import { calls, type Call } from './call.entity';
+// SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
+import type { CallShapes, CallResultOfRead } from './call.shapes';
 
 /**
  * The root column mask a call read may take — `{ id?: boolean; … }`
@@ -58,8 +60,26 @@ export type CallResult<
  * Internal callers keep the exact inferred type, because `TWith` is inferred at
  * the call site (REL-2 §2.3/§5.2).
  */
-export type CallApiResult = Call &
-  globalThis.Partial<CallResult<CallInclude>>;
+/*
+ * SHAPES-1: the body is the route's default shape (`CallShapes.http.detailed` / `.http.summary`), exact, plus
+ * any RELATION an allowlisted `?include=` adds, optional. Only relation keys are added: a column the shape leaves out
+ * stays out of the type. A relation the shape already reads keeps the shape's type (an include that widens a
+ * reference to the full row returns more than it types, never less).
+ */
+type CallApiShape<TShape> = TShape &
+  globalThis.Partial<
+    globalThis.Omit<
+      globalThis.Pick<CallResult<CallInclude>, keyof CallInclude & keyof CallResult<CallInclude>>,
+      keyof TShape
+    >
+  >;
+export type CallApiResult = CallApiShape<
+  CallResultOfRead<typeof CallShapes.http.detailed>
+>;
+/** A row of the list route's page: the HTTP summary's columns and references, plus any allowlisted relation. */
+export type CallApiSummary = CallApiShape<
+  CallResultOfRead<typeof CallShapes.http.summary>
+>;
 
 @Injectable()
 export class CallRepository extends WithCommunication(ActivityEntityRepository<Call, typeof calls, Relations>) {

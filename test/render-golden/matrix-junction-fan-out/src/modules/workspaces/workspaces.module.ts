@@ -11,6 +11,8 @@ import { WorkspaceController } from './workspace.controller';
 import { CreateWorkspaceSchema } from './dto/create-workspace.dto';
 import { UpdateWorkspaceSchema } from './dto/update-workspace.dto';
 import { WorkspaceOutputSchema } from './dto/workspace-output.dto';
+import { WorkspaceSummarySchema } from './workspace.shapes';
+import { WorkspaceDetailedSchema } from './workspace.shapes';
 import { FindWorkspaceByIdUseCase } from './use-cases/find-workspace-by-id.use-case';
 import { ListWorkspacesUseCase } from './use-cases/list-workspaces.use-case';
 import { CreateWorkspaceUseCase } from './use-cases/create-workspace.use-case';
@@ -53,5 +55,7 @@ export class WorkspacesModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('WorkspaceOutputDto', WorkspaceOutputSchema);
+    openApi.registerSchema('WorkspaceSummaryDto', WorkspaceSummarySchema);
+    openApi.registerSchema('WorkspaceDetailedDto', WorkspaceDetailedSchema);
   }
 }

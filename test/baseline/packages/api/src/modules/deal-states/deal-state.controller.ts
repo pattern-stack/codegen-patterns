@@ -22,8 +22,11 @@ import type { DealState } from './deal-state.entity';
 import {
   IncludeNotAllowedError,
   resolveAllowedInclude,
+  withInclude,
 } from '@shared/http/includes';
-import type { DealStateApiResult } from './deal-state.repository';
+// SHAPES-1: each read route's default is a shape (`DealStateShapes.http`), widened by an allowlisted `?include=`.
+import { DealStateShapes } from './deal-state.shapes';
+import type { DealStateApiResult, DealStateApiSummary } from './deal-state.repository';
 
 // OPENAPI-3: decorators reference registered schemas by `$ref` because
 // the DTOs are Zod-derived types (OPENAPI-2 registers them by name at
@@ -81,7 +84,7 @@ export class DealStateController {
     schema: {
       type: 'object',
       properties: {
-        items: { type: 'array', items: { $ref: '#/components/schemas/DealStateOutputDto' } },
+        items: { type: 'array', items: { $ref: '#/components/schemas/DealStateSummaryDto' } },
         page: { type: 'integer' },
         pageCount: { type: 'integer' },
         total: { type: 'integer' },
@@ -96,14 +99,16 @@ export class DealStateController {
   async getAll(
     @Query(new ZodValidationPipe(ListDealStatesQuerySchema)) query: ListDealStatesQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<DealStateApiResult>> {
+  ): Promise<Page<DealStateApiSummary>> {
+    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1). With no allowlist for this route
+    // any `?include=` is a 400, and nothing widens it (charter I6).
     return this.listUseCase.execute(query, {
-      include: this.resolveInclude(include, undefined),
+      read: withInclude(DealStateShapes.http.summary, this.resolveInclude(include, undefined)),
     });
   }
 
   @ApiOperation({ summary: 'Find deal_state by id', operationId: 'findDealStateById' })
-  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/DealStateOutputDto' } })
+  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/DealStateDetailedDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 404, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid', example: '00000000-0000-4000-8000-000000000001', description: 'The deal_state\'s id (from a create or GET /deal_states response). The example is a placeholder: replace it with a real id before sending.' })
@@ -120,9 +125,11 @@ export class DealStateController {
     @Query('include') include?: string,
   ): Promise<DealStateApiResult> {
     // Use case throws NotFoundException on null/undefined (D2)
+    // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
+    // widens it (SHAPES-1).
     return this.findByIdUseCase.execute(
       id,
-      this.resolveInclude(include, undefined),
+      withInclude(DealStateShapes.http.detailed, this.resolveInclude(include, undefined)),
     );
   }
 

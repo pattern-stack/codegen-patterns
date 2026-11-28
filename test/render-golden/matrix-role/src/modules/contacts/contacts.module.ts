@@ -10,6 +10,8 @@ import { ContactController } from './contact.controller';
 import { CreateContactSchema } from './dto/create-contact.dto';
 import { UpdateContactSchema } from './dto/update-contact.dto';
 import { ContactOutputSchema } from './dto/contact-output.dto';
+import { ContactSummarySchema } from './contact.shapes';
+import { ContactDetailedSchema } from './contact.shapes';
 import { FindContactByIdUseCase } from './use-cases/find-contact-by-id.use-case';
 import { ListContactsUseCase } from './use-cases/list-contacts.use-case';
 import { CreateContactUseCase } from './use-cases/create-contact.use-case';
@@ -51,5 +53,7 @@ export class ContactsModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('ContactOutputDto', ContactOutputSchema);
+    openApi.registerSchema('ContactSummaryDto', ContactSummarySchema);
+    openApi.registerSchema('ContactDetailedDto', ContactDetailedSchema);
   }
 }

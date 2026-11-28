@@ -82,8 +82,9 @@ describe('backend controller 404 semantics on :id routes', () => {
     expect(output).toMatch(
       /async getById\(\n\s*@Param\('id', ParseUUIDPipe\) id: string,\n\s*@Query\('include'\) include\?: string,\n\s*\): Promise<ContactApiResult> \{/,
     );
-    expect(output).toContain('this.resolveInclude(include, undefined);');
-    expect(output).toContain('return this.findByIdUseCase.execute(id);');
+    // SHAPES-1: the HTTP default is the `detailed` shape (minus any hop to an `api: false` entity), widened by an
+    // allowlisted include; with no allowlist any `?include=` is a 400 and nothing widens it.
+    expect(output).toContain('withInclude(ContactShapes.http.detailed, this.resolveInclude(include, undefined)),');
 
     // And the nullable return type is gone from the :id signature.
     expect(output).not.toContain('Promise<Contact | null>');
@@ -134,8 +135,9 @@ describe('backend controller 404 semantics on :id routes', () => {
     // pagination-by-default: @Get() returns Page<Contact>, binds the ListQuery,
     // and carries no 404 logic (an empty page is a valid result).
     expect(output).toMatch(/@Get\(\)\s+async getAll\(/);
-    expect(output).toContain('): Promise<Page<ContactApiResult>> {');
-    expect(output).toContain('return this.listUseCase.execute(query);');
+    // SHAPES-1: the list's rows are the HTTP summary.
+    expect(output).toContain('): Promise<Page<ContactApiSummary>> {');
+    expect(output).toContain('read: withInclude(ContactShapes.http.summary, this.resolveInclude(include, undefined)),');
     expect(output).not.toContain('Promise<Contact[]>');
   });
 });

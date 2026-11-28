@@ -9,6 +9,8 @@ import { AuditEntryService } from './audit-entry.service';
 import { CreateAuditEntrySchema } from './dto/create-audit-entry.dto';
 import { UpdateAuditEntrySchema } from './dto/update-audit-entry.dto';
 import { AuditEntryOutputSchema } from './dto/audit-entry-output.dto';
+import { AuditEntrySummarySchema } from './audit-entry.shapes';
+import { AuditEntryDetailedSchema } from './audit-entry.shapes';
 import { FindAuditEntryByIdUseCase } from './use-cases/find-audit-entry-by-id.use-case';
 import { ListAuditEntriesUseCase } from './use-cases/list-audit-entries.use-case';
 import { CreateAuditEntryUseCase } from './use-cases/create-audit-entry.use-case';
@@ -50,5 +52,7 @@ export class AuditEntriesModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('AuditEntryOutputDto', AuditEntryOutputSchema);
+    openApi.registerSchema('AuditEntrySummaryDto', AuditEntrySummarySchema);
+    openApi.registerSchema('AuditEntryDetailedDto', AuditEntryDetailedSchema);
   }
 }

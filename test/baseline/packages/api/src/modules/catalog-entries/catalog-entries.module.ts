@@ -10,6 +10,8 @@ import { CatalogEntryController } from './catalog-entry.controller';
 import { CreateCatalogEntrySchema } from './dto/create-catalog-entry.dto';
 import { UpdateCatalogEntrySchema } from './dto/update-catalog-entry.dto';
 import { CatalogEntryOutputSchema } from './dto/catalog-entry-output.dto';
+import { CatalogEntrySummarySchema } from './catalog-entry.shapes';
+import { CatalogEntryDetailedSchema } from './catalog-entry.shapes';
 import { FindCatalogEntryByIdUseCase } from './use-cases/find-catalog-entry-by-id.use-case';
 import { ListCatalogEntriesUseCase } from './use-cases/list-catalog-entries.use-case';
 import { CreateCatalogEntryUseCase } from './use-cases/create-catalog-entry.use-case';
@@ -51,5 +53,7 @@ export class CatalogEntriesModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('CatalogEntryOutputDto', CatalogEntryOutputSchema);
+    openApi.registerSchema('CatalogEntrySummaryDto', CatalogEntrySummarySchema);
+    openApi.registerSchema('CatalogEntryDetailedDto', CatalogEntryDetailedSchema);
   }
 }

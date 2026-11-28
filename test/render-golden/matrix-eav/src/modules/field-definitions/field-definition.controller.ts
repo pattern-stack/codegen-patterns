@@ -22,8 +22,11 @@ import type { FieldDefinition } from './field-definition.entity';
 import {
   IncludeNotAllowedError,
   resolveAllowedInclude,
+  withInclude,
 } from '@shared/http/includes';
-import type { FieldDefinitionApiResult } from './field-definition.repository';
+// SHAPES-1: each read route's default is a shape (`FieldDefinitionShapes.http`), widened by an allowlisted `?include=`.
+import { FieldDefinitionShapes } from './field-definition.shapes';
+import type { FieldDefinitionApiResult, FieldDefinitionApiSummary } from './field-definition.repository';
 
 // OPENAPI-3: decorators reference registered schemas by `$ref` because
 // the DTOs are Zod-derived types (OPENAPI-2 registers them by name at
@@ -81,7 +84,7 @@ export class FieldDefinitionController {
     schema: {
       type: 'object',
       properties: {
-        items: { type: 'array', items: { $ref: '#/components/schemas/FieldDefinitionOutputDto' } },
+        items: { type: 'array', items: { $ref: '#/components/schemas/FieldDefinitionSummaryDto' } },
         page: { type: 'integer' },
         pageCount: { type: 'integer' },
         total: { type: 'integer' },
@@ -96,16 +99,16 @@ export class FieldDefinitionController {
   async getAll(
     @Query(new ZodValidationPipe(ListFieldDefinitionsQuerySchema)) query: ListFieldDefinitionsQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<FieldDefinitionApiResult>> {
-    // field_definition has no relations in the generated graph, so there is no
-    // include to expose — but the parameter is still VALIDATED, so `?include=`
-    // is a 400 here exactly as it is on an un-allowlisted route (charter I6).
-    this.resolveInclude(include, undefined);
-    return this.listUseCase.execute(query);
+  ): Promise<Page<FieldDefinitionApiSummary>> {
+    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1). With no allowlist for this route
+    // any `?include=` is a 400, and nothing widens it (charter I6).
+    return this.listUseCase.execute(query, {
+      read: withInclude(FieldDefinitionShapes.http.summary, this.resolveInclude(include, undefined)),
+    });
   }
 
   @ApiOperation({ summary: 'Find field_definition by id', operationId: 'findFieldDefinitionById' })
-  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/FieldDefinitionOutputDto' } })
+  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/FieldDefinitionDetailedDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 404, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid', example: '00000000-0000-4000-8000-000000000001', description: 'The field_definition\'s id (from a create or GET /field_definitions response). The example is a placeholder: replace it with a real id before sending.' })
@@ -122,8 +125,12 @@ export class FieldDefinitionController {
     @Query('include') include?: string,
   ): Promise<FieldDefinitionApiResult> {
     // Use case throws NotFoundException on null/undefined (D2)
-    this.resolveInclude(include, undefined);
-    return this.findByIdUseCase.execute(id);
+    // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
+    // widens it (SHAPES-1).
+    return this.findByIdUseCase.execute(
+      id,
+      withInclude(FieldDefinitionShapes.http.detailed, this.resolveInclude(include, undefined)),
+    );
   }
 
 

@@ -10,6 +10,8 @@ import { PersonController } from './person.controller';
 import { CreatePersonSchema } from './dto/create-person.dto';
 import { UpdatePersonSchema } from './dto/update-person.dto';
 import { PersonOutputSchema } from './dto/person-output.dto';
+import { PersonSummarySchema } from './person.shapes';
+import { PersonDetailedSchema } from './person.shapes';
 import { FindPersonByIdUseCase } from './use-cases/find-person-by-id.use-case';
 import { ListPersonsUseCase } from './use-cases/list-persons.use-case';
 import { CreatePersonUseCase } from './use-cases/create-person.use-case';
@@ -51,5 +53,7 @@ export class PersonsModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('PersonOutputDto', PersonOutputSchema);
+    openApi.registerSchema('PersonSummaryDto', PersonSummarySchema);
+    openApi.registerSchema('PersonDetailedDto', PersonDetailedSchema);
   }
 }

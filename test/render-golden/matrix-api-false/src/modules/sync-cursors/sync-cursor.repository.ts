@@ -12,6 +12,8 @@ import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '../../generated/
 import { BaseRepository } from '@shared/base-classes/base-repository';
 import type { ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
 import { sync_cursors, type SyncCursor } from './sync-cursor.entity';
+// SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
+import type { SyncCursorShapes, SyncCursorResultOfRead } from './sync-cursor.shapes';
 
 /**
  * The root column mask a sync_cursor read may take — `{ id?: boolean; … }`
@@ -57,8 +59,26 @@ export type SyncCursorResult<
  * Internal callers keep the exact inferred type, because `TWith` is inferred at
  * the call site (REL-2 §2.3/§5.2).
  */
-export type SyncCursorApiResult = SyncCursor &
-  globalThis.Partial<SyncCursorResult<SyncCursorInclude>>;
+/*
+ * SHAPES-1: the body is the route's default shape (`SyncCursorShapes.http.detailed` / `.http.summary`), exact, plus
+ * any RELATION an allowlisted `?include=` adds, optional. Only relation keys are added: a column the shape leaves out
+ * stays out of the type. A relation the shape already reads keeps the shape's type (an include that widens a
+ * reference to the full row returns more than it types, never less).
+ */
+type SyncCursorApiShape<TShape> = TShape &
+  globalThis.Partial<
+    globalThis.Omit<
+      globalThis.Pick<SyncCursorResult<SyncCursorInclude>, keyof SyncCursorInclude & keyof SyncCursorResult<SyncCursorInclude>>,
+      keyof TShape
+    >
+  >;
+export type SyncCursorApiResult = SyncCursorApiShape<
+  SyncCursorResultOfRead<typeof SyncCursorShapes.http.detailed>
+>;
+/** A row of the list route's page: the HTTP summary's columns and references, plus any allowlisted relation. */
+export type SyncCursorApiSummary = SyncCursorApiShape<
+  SyncCursorResultOfRead<typeof SyncCursorShapes.http.summary>
+>;
 
 @Injectable()
 export class SyncCursorRepository extends BaseRepository<SyncCursor, typeof sync_cursors, Relations> {

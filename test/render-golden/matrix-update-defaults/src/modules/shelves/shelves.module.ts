@@ -10,6 +10,8 @@ import { ShelfController } from './shelf.controller';
 import { CreateShelfSchema } from './dto/create-shelf.dto';
 import { UpdateShelfSchema } from './dto/update-shelf.dto';
 import { ShelfOutputSchema } from './dto/shelf-output.dto';
+import { ShelfSummarySchema } from './shelf.shapes';
+import { ShelfDetailedSchema } from './shelf.shapes';
 import { FindShelfByIdUseCase } from './use-cases/find-shelf-by-id.use-case';
 import { ListShelvesUseCase } from './use-cases/list-shelves.use-case';
 import { CreateShelfUseCase } from './use-cases/create-shelf.use-case';
@@ -51,5 +53,7 @@ export class ShelvesModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('ShelfOutputDto', ShelfOutputSchema);
+    openApi.registerSchema('ShelfSummaryDto', ShelfSummarySchema);
+    openApi.registerSchema('ShelfDetailedDto', ShelfDetailedSchema);
   }
 }

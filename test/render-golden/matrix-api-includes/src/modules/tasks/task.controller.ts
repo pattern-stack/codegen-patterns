@@ -15,8 +15,11 @@ import type { Task } from './task.entity';
 import {
   IncludeNotAllowedError,
   resolveAllowedInclude,
+  withInclude,
 } from '@shared/http/includes';
-import type { TaskApiResult } from './task.repository';
+// SHAPES-1: each read route's default is a shape (`TaskShapes.http`), widened by an allowlisted `?include=`.
+import { TaskShapes } from './task.shapes';
+import type { TaskApiResult, TaskApiSummary } from './task.repository';
 
 // OPENAPI-3: decorators reference registered schemas by `$ref` because
 // the DTOs are Zod-derived types (OPENAPI-2 registers them by name at
@@ -71,7 +74,7 @@ export class TaskController {
     schema: {
       type: 'object',
       properties: {
-        items: { type: 'array', items: { $ref: '#/components/schemas/TaskOutputDto' } },
+        items: { type: 'array', items: { $ref: '#/components/schemas/TaskSummaryDto' } },
         page: { type: 'integer' },
         pageCount: { type: 'integer' },
         total: { type: 'integer' },
@@ -86,14 +89,16 @@ export class TaskController {
   async getAll(
     @Query(new ZodValidationPipe(ListTasksQuerySchema)) query: ListTasksQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<TaskApiResult>> {
+  ): Promise<Page<TaskApiSummary>> {
+    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1). With no allowlist for this route
+    // any `?include=` is a 400, and nothing widens it (charter I6).
     return this.listUseCase.execute(query, {
-      include: this.resolveInclude(include, undefined),
+      read: withInclude(TaskShapes.http.summary, this.resolveInclude(include, undefined)),
     });
   }
 
   @ApiOperation({ summary: 'Find task by id', operationId: 'findTaskById' })
-  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/TaskOutputDto' } })
+  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/TaskDetailedDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 404, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid', example: '00000000-0000-4000-8000-000000000001', description: 'The task\'s id (from a create or GET /tasks response). The example is a placeholder: replace it with a real id before sending.' })
@@ -110,9 +115,11 @@ export class TaskController {
     @Query('include') include?: string,
   ): Promise<TaskApiResult> {
     // Use case throws NotFoundException on null/undefined (D2)
+    // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
+    // widens it (SHAPES-1).
     return this.findByIdUseCase.execute(
       id,
-      this.resolveInclude(include, undefined),
+      withInclude(TaskShapes.http.detailed, this.resolveInclude(include, undefined)),
     );
   }
 

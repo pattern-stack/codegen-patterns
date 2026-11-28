@@ -22,8 +22,11 @@ import type { User } from './user.entity';
 import {
   IncludeNotAllowedError,
   resolveAllowedInclude,
+  withInclude,
 } from '@shared/http/includes';
-import type { UserApiResult } from './user.repository';
+// SHAPES-1: each read route's default is a shape (`UserShapes.http`), widened by an allowlisted `?include=`.
+import { UserShapes } from './user.shapes';
+import type { UserApiResult, UserApiSummary } from './user.repository';
 
 // OPENAPI-3: decorators reference registered schemas by `$ref` because
 // the DTOs are Zod-derived types (OPENAPI-2 registers them by name at
@@ -81,7 +84,7 @@ export class UserController {
     schema: {
       type: 'object',
       properties: {
-        items: { type: 'array', items: { $ref: '#/components/schemas/UserOutputDto' } },
+        items: { type: 'array', items: { $ref: '#/components/schemas/UserSummaryDto' } },
         page: { type: 'integer' },
         pageCount: { type: 'integer' },
         total: { type: 'integer' },
@@ -96,14 +99,16 @@ export class UserController {
   async getAll(
     @Query(new ZodValidationPipe(ListUsersQuerySchema)) query: ListUsersQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<UserApiResult>> {
+  ): Promise<Page<UserApiSummary>> {
+    // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1). With no allowlist for this route
+    // any `?include=` is a 400, and nothing widens it (charter I6).
     return this.listUseCase.execute(query, {
-      include: this.resolveInclude(include, undefined),
+      read: withInclude(UserShapes.http.summary, this.resolveInclude(include, undefined)),
     });
   }
 
   @ApiOperation({ summary: 'Find user by id', operationId: 'findUserById' })
-  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/UserOutputDto' } })
+  @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/UserDetailedDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 404, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid', example: '00000000-0000-4000-8000-000000000001', description: 'The user\'s id (from a create or GET /users response). The example is a placeholder: replace it with a real id before sending.' })
@@ -120,9 +125,11 @@ export class UserController {
     @Query('include') include?: string,
   ): Promise<UserApiResult> {
     // Use case throws NotFoundException on null/undefined (D2)
+    // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
+    // widens it (SHAPES-1).
     return this.findByIdUseCase.execute(
       id,
-      this.resolveInclude(include, undefined),
+      withInclude(UserShapes.http.detailed, this.resolveInclude(include, undefined)),
     );
   }
 

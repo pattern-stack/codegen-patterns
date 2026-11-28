@@ -10,6 +10,8 @@ import { EmailThreadController } from './email-thread.controller';
 import { CreateEmailThreadSchema } from './dto/create-email-thread.dto';
 import { UpdateEmailThreadSchema } from './dto/update-email-thread.dto';
 import { EmailThreadOutputSchema } from './dto/email-thread-output.dto';
+import { EmailThreadSummarySchema } from './email-thread.shapes';
+import { EmailThreadDetailedSchema } from './email-thread.shapes';
 import { FindEmailThreadByIdUseCase } from './use-cases/find-email-thread-by-id.use-case';
 import { ListEmailThreadsUseCase } from './use-cases/list-email-threads.use-case';
 import { CreateEmailThreadUseCase } from './use-cases/create-email-thread.use-case';
@@ -51,5 +53,7 @@ export class EmailThreadsModule {
     // but the generated code publishes OutputDto everywhere, so we
     // keep consistency. OPENAPI-3 decorators reference the same name.
     openApi.registerSchema('EmailThreadOutputDto', EmailThreadOutputSchema);
+    openApi.registerSchema('EmailThreadSummaryDto', EmailThreadSummarySchema);
+    openApi.registerSchema('EmailThreadDetailedDto', EmailThreadDetailedSchema);
   }
 }

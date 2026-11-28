@@ -25,7 +25,7 @@ import { <%= _search.useCase %> } from './use-cases/search-<%= entityPluralFileS
 <% if (isInheritanceChild) { -%>
 import type { <%= classNames.entity %>Flat } from './<%= entityFileStem %>.repository';
 <% } else { -%>
-import type { <%= classNames.entity %> } from './<%= entityFileStem %>.entity';
+import type { <%= classNames.entity %>ApiSummary } from './<%= entityFileStem %>.repository';
 <% } -%>
 
 /**
@@ -52,7 +52,7 @@ export class <%= _search.controller %> {
   async <%= _search.handler %>(
     @Query(new ZodValidationPipe(<%= searchQuery.filtersSchemaName %>))
     query: z.infer<typeof <%= searchQuery.filtersSchemaName %>>,
-  ): Promise<Page<<%= classNames.entity %><%= isInheritanceChild ? 'Flat' : '' %>>> {
+  ): Promise<Page<<%= classNames.entity %><%= isInheritanceChild ? 'Flat' : 'ApiSummary' %>>> {
     return this.searchUseCase.execute(query);
   }
 }
