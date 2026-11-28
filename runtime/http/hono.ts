@@ -8,6 +8,7 @@
  * the app answers outside any route, are Nest's too: a malformed `:id` (`ParseUUIDPipe`), an unknown route, a crash.
  */
 import type { Context, Hono } from 'hono';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { bodyLimit } from 'hono/body-limit';
 import type { Outcome } from '@pattern-stack/wiring/commands';
 import { BadRequestError, errorBody } from '../errors';
@@ -20,7 +21,7 @@ const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
 
 /** A JSON answer, typed as Nest's are. Every JSON answer the Hono app sends goes through it. */
 export function nestJson(c: Context, body: unknown, status: number): Response {
-  return c.body(JSON.stringify(body), status as Parameters<Context['body']>[1], { 'content-type': JSON_CONTENT_TYPE });
+  return c.newResponse(JSON.stringify(body), status as ContentfulStatusCode, { 'content-type': JSON_CONTENT_TYPE });
 }
 
 /** A result's status: what a route answers when its command succeeds (Nest's: 201 for a create, else 200). */
