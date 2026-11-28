@@ -30,7 +30,7 @@ describe('@pattern-stack/codegen-transcript public barrel', () => {
   it('CanonicalTranscript + TranscriptSegment are implementable surface-shaped types', () => {
     const segment: TranscriptSegment = {
       speaker: 'Doug',
-      speakerEmail: 'doug@findtempo.co',
+      speakerEmail: 'user@example.com',
       text: 'Let us ship the ledger.',
       startMs: 0,
       endMs: 2400,
@@ -45,8 +45,8 @@ describe('@pattern-stack/codegen-transcript public barrel', () => {
       segments: [segment],
       fullText: null,
       summary: null,
-      attendeeEmails: ['doug@findtempo.co'],
-      organizerEmail: 'doug@findtempo.co',
+      attendeeEmails: ['user@example.com'],
+      organizerEmail: 'user@example.com',
       externalLink: 'https://meet.google.com/abc',
     };
     expect(transcript.segments[0]?.speaker).toBe('Doug');

@@ -2,10 +2,10 @@ plan:
   slug: codegen-app-patterns
   summary: "Ship Junction pattern (definition + templates + association codegen + fixtures) and verify Relationship pattern against crm-domain YAML"
   type: epic
-  repo: pattern-stack/dealbrain-integrations  # cross-repo: tracker lives here; code lands per-issue `upstream_repo`
+  repo: crm-integrations  # cross-repo: tracker lives here; code lands per-issue `upstream_repo`
   parent_issue: wave-1-hubspot-crm # nests under wave-1 project issue
   milestone: wave-1-hubspot-crm
-  # Issues tracked HERE (pattern-stack/dealbrain-integrations) for wave-1 visibility.
+  # Issues tracked HERE (crm-integrations) for wave-1 visibility.
   # Branches and PRs land in the upstream repo declared per-issue via `upstream_repo`.
   epic_title: "App-Defined Patterns step 1: Junction (ship) + Relationship (verify)"
   epic_body: |
@@ -145,7 +145,7 @@ external_dependencies:
       `git grep` of templates — neither clean nor clean-lite-ps emit the
       target shape today.
     interim_workaround: |
-      Wave-1 consumer (`dealbrain-integrations` HubSpot CRM work) hand-writes
+      Wave-1 consumer (`crm-integrations` HubSpot CRM work) hand-writes
       the service-layer composition methods against the canonical shape
       defined in architectural_notes.cross_entity_access.canonical_shape.
       Hand-written code serves as the executable spec for #358; when #358
@@ -290,7 +290,7 @@ issues:
   - key: tracker-hygiene-close-stale
     title: "Tracker hygiene: close stale wave-1 issues (#13, #14, #15)"
     layer: L0
-    upstream_repo: pattern-stack/dealbrain-integrations
+    upstream_repo: crm-integrations
     depends_on:
       - junction-pattern-definition
       - junction-hygen-templates
@@ -302,13 +302,13 @@ issues:
     parallel_with: []
     labels: ["wave-1-hubspot-crm", "domain:codegen"]
     description: |
-      **Tracker repo:** [pattern-stack/dealbrain-integrations](https://github.com/pattern-stack/dealbrain-integrations) — no code change; tracker writes only.
+      **Tracker repo:** crm-integrations — no code change; tracker writes only.
 
       After the Junction PRs land and Relationship verification is green, reconcile the stale wave-1 tracker issues. Per Gate 0 decision (plan chat): all three are close-and-replace.
 
-      - [#14](https://github.com/pattern-stack/dealbrain-integrations/issues/14) (Junction, unimplemented) — close as superseded by the four new Junction leaves: `junction-pattern-definition`, `junction-hygen-templates`, `junction-association-codegen`, `junction-test-fixtures`. Closing comment lists the new tracker issue URLs and the merged upstream PRs.
-      - [#15](https://github.com/pattern-stack/dealbrain-integrations/issues/15) (Relationship) — close as already shipped upstream. Closing comment cites commits `8a5bc13` (schema/parser/analyzer), `ef5e898` (Hygen templates + CLI), `269ab3f` (self-ref belongs_to fix), `01bb917` (junction barrel import-depth fix), plus a pointer to the `relationship-verification` issue/PR for the consumer audit.
-      - [#13](https://github.com/pattern-stack/dealbrain-integrations/issues/13) (epic) — close once #14 and #15 are closed and all child leaves are done, with a summary of what shipped where (upstream PRs in `pattern-stack/codegen-patterns` + the verification + this hygiene leaf).
+      - #14 (Junction, unimplemented) — close as superseded by the four new Junction leaves: `junction-pattern-definition`, `junction-hygen-templates`, `junction-association-codegen`, `junction-test-fixtures`. Closing comment lists the new tracker issue URLs and the merged upstream PRs.
+      - #15 (Relationship) — close as already shipped upstream. Closing comment cites commits `8a5bc13` (schema/parser/analyzer), `ef5e898` (Hygen templates + CLI), `269ab3f` (self-ref belongs_to fix), `01bb917` (junction barrel import-depth fix), plus a pointer to the `relationship-verification` issue/PR for the consumer audit.
+      - #13 (epic) — close once #14 and #15 are closed and all child leaves are done, with a summary of what shipped where (upstream PRs in `pattern-stack/codegen-patterns` + the verification + this hygiene leaf).
 
       Acceptance:
       - All three issues (#13, #14, #15) have closing comments with full URLs to the superseding issues, the merged upstream PRs, and (for #15) the four supporting commit SHAs.

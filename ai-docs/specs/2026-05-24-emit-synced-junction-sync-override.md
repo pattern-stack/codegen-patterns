@@ -1,7 +1,7 @@
 # Emit the Synced/Junction sync-override (codegen-patterns implementation spec)
 
 **Issue:** #374 · **Rides on:** PR #373 (`@generated` banner), #372 (junction role-inclusive PK)
-**Contract spec (the WHAT):** `dealbrain-integrations/.ai-docs/specs/a2-codegen-sync-override.md`
+**Contract spec (the WHAT):** `crm-integrations/.ai-docs/specs/a2-codegen-sync-override.md`
 **This doc (the HOW):** resolves the 5 implementation decisions the contract spec left open.
 **Author:** Dug + Claude · **Date:** 2026-05-24
 
@@ -9,7 +9,7 @@
 
 ## Goal
 
-Lift the ~230-line hand-written inbound-sync write surface (currently duplicated across 5 `force:true` generated repos in dealbrain-integrations and silently wiped on every `codegen entity new --all`) into codegen. Generic logic lands in the runtime base classes; per-entity `syncConfig` literals + `TSyncWrite`/`TSyncProjection` types are emitted by the templates — same idiom as `behaviors` / `patternConfig`.
+Lift the ~230-line hand-written inbound-sync write surface (currently duplicated across 5 `force:true` generated repos in crm-integrations and silently wiped on every `codegen entity new --all`) into codegen. Generic logic lands in the runtime base classes; per-entity `syncConfig` literals + `TSyncWrite`/`TSyncProjection` types are emitted by the templates — same idiom as `behaviors` / `patternConfig`.
 
 ## Context
 
@@ -29,9 +29,9 @@ Lift the ~230-line hand-written inbound-sync write surface (currently duplicated
 - `leftEntity/rightEntity` (+ `…Pascal`, `…Plural`, `…Camel`), `leftColumn/rightColumn` (+ `…Camel`), `leftTable/rightTable` (parent table var names), `hasRole`, `roleEnumName`, `leftEntityImportFromJunction`/`rightEntityImportFromJunction` (`../<plural>/<entity>.entity`), `classNames`.
 
 ### Reference (the wiped hand-impl — read as spec-by-example, but see Decision 3)
-- Entity: `dealbrain-integrations/src/modules/accounts/account.repository.ts`
-- Junction: `dealbrain-integrations/src/modules/account_contacts/account_contact.repository.ts`
-- Sinks (the consumer contract the signatures must satisfy): `dealbrain-integrations/src/modules/crm_sync/sinks/*.sink.ts`
+- Entity: `crm-integrations/src/modules/accounts/account.repository.ts`
+- Junction: `crm-integrations/src/modules/account_contacts/account_contact.repository.ts`
+- Sinks (the consumer contract the signatures must satisfy): `crm-integrations/src/modules/crm_sync/sinks/*.sink.ts`
 
 ### Invariants to preserve (do NOT lose on the lift)
 Opportunistic-FK-null **+ no-clobber-with-null** in the conflict `set` (entity); strict-throw on unresolved FK (junction); provider scoping on **every** external-id lookup; self-FK as `refTable: 'self'`; tombstone-by-clearing when `soft_delete: false`; projection omits `provider`/`provider_metadata` (keeps `externalId`); batch `syncUpsert` reads `provider` per-input and skips incomplete rows.
@@ -180,7 +180,7 @@ protected async writeCustomFields(_db: DrizzleTx, _entityId: string, _userId: st
 - [x] `synced.pattern.ts` inherited-method list updated.
 - [x] `bun run build` + suite green; junction snapshots regenerated (clean baseline unaffected — see Implementation notes). *(Pristine `main` carries 3 pre-existing `junction.ts`/`barrel-generator.ts` typecheck errors + 1 smoke-junction regex failure — unrelated; not masked, not fixed here.)*
 
-**DBI validation oracle (the unambiguous "done", owned by dealbrain-integrations):**
+**DBI validation oracle (the unambiguous "done", owned by crm-integrations):**
 - [ ] Point DBI at `file:/Users/dug/Projects/codegen-patterns` → `bun install` → `bun run codegen`.
 - [ ] `git diff` on the 5 repos (`accounts`, `contacts`, `opportunities`, `account_contacts`, `opportunity_contacts`) shows **only generated content** — no hand glue to lose.
 - [ ] `bun run typecheck` → **0 errors** (sinks resolve against generated/inherited methods). *(Gated on Open Question 1 — sinks may need the `parentExternalId → parentAccountExternalId` rename.)*

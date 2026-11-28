@@ -91,7 +91,7 @@ error, not a DB constraint error.
 
 **Why structured, not freeform:**
 
-Dealbrain-v2's pre-subsystem audit log stored diffs as arbitrary
+The reference app's pre-subsystem audit log stored diffs as arbitrary
 payload objects. Drift-detection queries ("when did this opportunity
 first become Closed Won?") required scraping JSON with
 `jsonb_path_exists` + custom extraction per query. The structured

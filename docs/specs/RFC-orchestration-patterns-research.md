@@ -7,11 +7,11 @@
 
 ## Method
 
-Searched upstream (`/Users/dug/Projects/codegen-patterns`) and the canonical consumer (`/Users/dug/Downloads/dealbrain-v2`) for module-level `useFactory` + `inject` shapes that build `Map<K, V>`-typed providers, classes suffixed `Factory` that dispatch on a runtime key, and DI tokens named `*_REGISTRY`. Each candidate is assessed on whether a declarative `pattern:` schema could emit it without bloating the authoring surface.
+Searched upstream (`/Users/dug/Projects/codegen-patterns`) and the canonical consumer (the reference app) for module-level `useFactory` + `inject` shapes that build `Map<K, V>`-typed providers, classes suffixed `Factory` that dispatch on a runtime key, and DI tokens named `*_REGISTRY`. Each candidate is assessed on whether a declarative `pattern:` schema could emit it without bloating the authoring surface.
 
 ## Candidate 1 — `CRM_PORT_REGISTRY` (canonical)
 
-- **Path:** `/Users/dug/Downloads/dealbrain-v2/src/modules/crm/crm.module.ts:269–277`
+- **Path:** the reference app's `src/modules/crm/crm.module.ts:269–277`
 - **Token:** `CRM_PORT_REGISTRY` declared at `src/modules/crm/wiring/constants.ts:2`
 - **Registers:** `Map<CrmAdapterDomain, ICrmPort>` — keyed by `'salesforce-crm' | 'hubspot-crm'` (see `src/modules/crm/constants/adapter-domains.ts:8–14`), valued as the port interface at `src/integrations/ports/crm.port.ts:143–215`.
 - **Resolution at runtime:** `CrmSyncFactory` (`src/modules/crm/use-cases/crm-sync.factory.ts:68–71, 113–118`) loads an `integration` row, reads `integration.provider`, and calls `this.adapters.get(provider)` to select the adapter. Unknown provider → loud throw.
@@ -20,7 +20,7 @@ Searched upstream (`/Users/dug/Projects/codegen-patterns`) and the canonical con
 
 ## Candidate 2 — `CRM_AUTH_STRATEGY_REGISTRY` (sibling)
 
-- **Path:** `/Users/dug/Downloads/dealbrain-v2/src/modules/crm/crm.module.ts:278–294`
+- **Path:** the reference app's `src/modules/crm/crm.module.ts:278–294`
 - **Token:** `CRM_AUTH_STRATEGY_REGISTRY` at `src/modules/crm/wiring/constants.ts:22`
 - **Registers:** `Map<CrmAdapterDomain, IAuthStrategy>` — same key space as Candidate 1, values are `IAuthStrategy` (`src/integrations/ports/crm.port.ts:57–62`).
 - **Resolution at runtime:** Same factory as Candidate 1; `CrmSyncFactory` reads `this.authStrategies.get(provider)` at `crm-sync.factory.ts:120–125` one line after the port lookup. Sibling by design — the commit message notes that before it existed, SFDC auth leaked into HubSpot dispatch.
@@ -29,7 +29,7 @@ Searched upstream (`/Users/dug/Projects/codegen-patterns`) and the canonical con
 
 ## Candidate 3 — `CrmSyncFactory` itself (the dispatcher)
 
-- **Path:** `/Users/dug/Downloads/dealbrain-v2/src/modules/crm/use-cases/crm-sync.factory.ts:64–152`
+- **Path:** the reference app's `src/modules/crm/use-cases/crm-sync.factory.ts:64–152`
 - **Shape:** `@Injectable()` class whose `build(integrationId)` method: (a) loads a row, (b) reads the dispatch key, (c) validates it against a known-domain guard (`isKnownDomain`, line 154), (d) pulls one entry from each co-keyed registry, (e) constructs a configured `SyncCrmEntitiesUseCase` with ~12 collaborators.
 - **Injected deps:** `IntegrationRepository`, both registries, `SYNC_SUBSCRIPTION_STORE`, `LOOPBACK_FINGERPRINT_STORE`, `DRIZZLE`, four entity services + four repositories, `TYPED_EVENT_BUS`. Twelve constructor parameters.
 - **Fit for Phase 3 pattern:** **Partial.** The registry-lookup + not-found-throw boilerplate is pattern-friendly (codegen can emit that directly). The 12-arg constructor and the concrete `new SyncCrmEntitiesUseCase({...})` assembly is consumer-specific orchestration logic. A Phase 3 pattern should emit the *dispatch skeleton* (constructor boilerplate, registry lookups, not-found throws) and leave the *assembly body* as a named template slot the consumer fills in — attempting to declaratively describe "how to wire 12 services into a use case" bloats the schema into a mini-DSL.
@@ -48,7 +48,7 @@ Searched upstream (`/Users/dug/Projects/codegen-patterns`) and the canonical con
 
 ## Candidate 6 — `SyncCrmEntitiesUseCase` inner-wiring (sync ports)
 
-- **Path:** `/Users/dug/Downloads/dealbrain-v2/src/modules/crm/wiring/entity-sync-ports.ts:35–131`
+- **Path:** the reference app's `src/modules/crm/wiring/entity-sync-ports.ts:35–131`
 - **Shape:** Factory functions (`createOpportunitySyncPort`, `createAccountSyncPort`, etc.) that adapt codegen-generated services to narrow port interfaces. No DI token, no registry — plain module-level functions called from `CrmSyncFactory.build` (lines 133–147).
 - **Fit for Phase 3 pattern:** **Edge case — do not include.** This is adapter/translator code, not dispatch. The shape is per-entity-type translation — generic enough that it could be generated, but it belongs to the sync-engine RFC (#60 / `syncable:`), not orchestration.
 

@@ -2,7 +2,7 @@
 issue: CGP-62
 status: awaiting-strategy-review
 revision: 4
-supersedes_comment: https://github.com/pattern-stack/dealbrain-integrations/issues/62#issuecomment-4433157599
+supersedes_comment: crm-integrations#62 comment 4433157599
 related:
   - .ai-docs/plans/codegen-app-patterns.yaml  # leaf: relationship-verification
   - docs/RFC-app-defined-patterns.md
@@ -19,8 +19,8 @@ parallel_with: CGP-XX  # junction-pattern-definition (independent leaf)
 ## Revision history
 
 - **r1** — plan leaf description.
-- **r2** ([comment 4432870852](https://github.com/pattern-stack/dealbrain-integrations/issues/62#issuecomment-4432870852)) — initial spec; correctly mapped the Drizzle template anatomy (4-part: bucketing → targetExists → `relations()` → barrel), but framed Drizzle `relations()` as **the** cross-entity access mechanism. That framing is wrong for this project.
-- **r3** ([comment 4433157599](https://github.com/pattern-stack/dealbrain-integrations/issues/62#issuecomment-4433157599)) — reframed cross-entity access around **service-layer composition via FK + repo calls** (core), with Drizzle `relations()` demoted to **opt-in table metadata** for hand-written ad-hoc queries (extension). Left seven open questions unresolved.
+- **r2** (comment 4432870852 on crm-integrations#62) — initial spec; correctly mapped the Drizzle template anatomy (4-part: bucketing → targetExists → `relations()` → barrel), but framed Drizzle `relations()` as **the** cross-entity access mechanism. That framing is wrong for this project.
+- **r3** (comment 4433157599 on crm-integrations#62) — reframed cross-entity access around **service-layer composition via FK + repo calls** (core), with Drizzle `relations()` demoted to **opt-in table metadata** for hand-written ad-hoc queries (extension). Left seven open questions unresolved.
 - **r4 (this)** — folds maintainer answers into the architecture body. Empirically grepped current templates and confirmed a gap (no service-layer composition methods emitted today for `relationships:` blocks); filed follow-up [codegen-patterns#358](https://github.com/pattern-stack/codegen-patterns/issues/358) to close the gap. Locks the canonical shape (paginated `has_many`, mirrored junction association methods, composed-DTO list return) so `junction-association-codegen` inherits a definite contract. r3 file inventory and smoke fixtures preserved unchanged.
 
 ## Goal
@@ -208,7 +208,7 @@ Single docs file: `docs/relationship-pattern-audit.md`. Six sections:
 2. **ElectricSQL-parity rationale** — why the architecture is what it is. Cites CLAUDE.md's core-vs-extension principle. One-paragraph summary suitable for a fresh reader.
 3. **Empirical state today** — what each pipeline actually emits, by file:line. Names the gap. References the follow-up issue [codegen-patterns#358](https://github.com/pattern-stack/codegen-patterns/issues/358). Notes the maintainer's lean toward `domain/<name>/` layout under clean-lite-ps as a future-reapproach candidate (see Open questions Q7-equivalent below).
 4. **Drizzle `relations()` as table metadata (extension)** — documents what the templates emit, what it enables (hand-written ad-hoc queries), the rationale for keeping it (free table metadata, doesn't break Electric replication, gives extension-path code an ergonomic ad-hoc query option), and explicitly: generated service methods do not use `with:` joins.
-5. **CRM-domain coverage table** — each row pairs a relationship shape (e.g. "self-ref `belongs_to` on `account.parent_account_id`") to the supporting commit/file/line. Sourced from `dealbrain-integrations/.ai-docs/stacks/crm-domain/plan.yaml`.
+5. **CRM-domain coverage table** — each row pairs a relationship shape (e.g. "self-ref `belongs_to` on `account.parent_account_id`") to the supporting commit/file/line. Sourced from `crm-integrations/.ai-docs/stacks/crm-domain/plan.yaml`.
 6. **Appendix: anatomy of the Drizzle emission layers** — the 4-part Drizzle map (bucketing → targetExists → `relations()` emission → barrel) preserved from r2 as reference for implementers navigating the templates. Demoted from "the architecture" to "the table-metadata implementation".
 
 **Audit doc location** — implementer's choice (maintainer answer to the location question: "don't care"). The spec author's lean remains `docs/relationship-pattern-audit.md` (standalone — the audit verifies an already-merged pattern, not part of an in-flight implementation spec). The issue allows appending to `docs/specs/app-defined-patterns-implementation.md` as an alternative. Note the call in the audit doc so future readers see the rationale even though it's minor.

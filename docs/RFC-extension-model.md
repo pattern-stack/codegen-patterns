@@ -13,7 +13,7 @@
 
 Codegen-patterns today force-overwrites every generated file on regen. Consumers who hand-extend a generated file protect it by (a) adding a `HAND-EXTENDED GENERATED FILE` banner, (b) registering it in a project-local `docs/hand-extended-generated-files.md`, and (c) manually running `git checkout HEAD -- <path>` after regen to restore their edits. This is a paper policy. It works until it doesn't — and when it doesn't, it fails silently.
 
-**Field evidence (dealbrain-v2, session on 2026-04-19):** a single `pts codegen gen-all` run clobbered **6 hand-extended files**. 2 were registered and rescued. 4 were not registered and were caught only when TypeScript failed, after the regen had already rewritten them. One of the 4 introduced a dependency-injection failure that required investigation to diagnose.
+**Field evidence (the reference app, session on 2026-04-19):** a single `pts codegen gen-all` run clobbered **6 hand-extended files**. 2 were registered and rescued. 4 were not registered and were caught only when TypeScript failed, after the regen had already rewritten them. One of the 4 introduced a dependency-injection failure that required investigation to diagnose.
 
 This RFC proposes a **three-tier cascade** that replaces the paper policy with tool-enforced contracts. Each tier handles the class of hand-extension the previous can't express:
 
@@ -29,7 +29,7 @@ Consumers opt into whichever tier fits the edit. Tools enforce each. Paper regis
 
 ### Today's failure mode
 
-The `docs/hand-extended-generated-files.md` registry in dealbrain-v2 documents 5 files with hand extensions. This session's regen clobbered 4 files NOT in the registry — silently. The human layer (developer remembering to add an entry to the registry + a banner to the file) failed, and there was no tool to catch the regression.
+The `docs/hand-extended-generated-files.md` registry in the reference app documents 5 files with hand extensions. This session's regen clobbered 4 files NOT in the registry — silently. The human layer (developer remembering to add an entry to the registry + a banner to the file) failed, and there was no tool to catch the regression.
 
 Files clobbered this session:
 
@@ -279,7 +279,7 @@ For an existing project with a `docs/hand-extended-generated-files.md`-style reg
 4. **Leave residue on Tier 3** — files that can't fit 1 or 2 keep the banner, rely on halt-on-regen to enforce manual review.
 5. **Delete the registry's enforcement role** — `docs/hand-extended-generated-files.md` stays as architectural documentation. Regen no longer consults it.
 
-Dealbrain-v2 would be the first test case: 12 hand-extensions to classify. Expected distribution based on this session's evidence: ~8 Tier 1 (method/provider/export additions), ~3 Tier 2 (Drizzle pgTable constraint, module array literal), ~1 Tier 3 (if any).
+The reference app would be the first test case: 12 hand-extensions to classify. Expected distribution based on this session's evidence: ~8 Tier 1 (method/provider/export additions), ~3 Tier 2 (Drizzle pgTable constraint, module array literal), ~1 Tier 3 (if any).
 
 ---
 
@@ -351,8 +351,8 @@ If the banner is enforcement, is the registry obsolete? Proposal: keep registry 
 ## Next steps
 
 1. **Ship Phase A** — banner detection + halt — as a standalone PR. Smallest useful delta. Land-and-learn.
-2. **Port dealbrain-v2** — use the 12 hand-extensions from this session's evidence as the first stress test. Publish a retrospective document from consumer perspective.
-3. **Iterate Phase B design** — the mixin-factory convention in Tier 1 is the most debatable piece. Prototype in dealbrain-v2, then upstream.
+2. **Port the reference app** — use the 12 hand-extensions from this session's evidence as the first stress test. Publish a retrospective document from consumer perspective.
+3. **Iterate Phase B design** — the mixin-factory convention in Tier 1 is the most debatable piece. Prototype in the reference app, then upstream.
 4. **Defer Phase C** until A and B are stable and a real extension exists that genuinely needs Tier 2 (the Drizzle `pgTable` case from this session).
 
 Phased delivery means consumers get value immediately (Tier 3 stops silent clobbers today) without waiting for the full model to ship.

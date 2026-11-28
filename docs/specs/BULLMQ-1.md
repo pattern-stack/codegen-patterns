@@ -2,14 +2,14 @@
 
 **Status:** Implemented (Phase 1 + Phase 2) — port-promotion gate pending a broker (see §Verification)
 **Date:** 2026-05-25
-**Source:** dbi `.ai-docs/rfcs/0003-bullmq-orchestrator-backend.md` (full design + rationale), ADR-022 §"core/extension" + §line 58 (the `JobRun → BullMQ` mapping), `docs/specs/dealbrain-bullmq-audit.md` (consumer requirements), `docs/specs/job-orchestration-research.md`
-**Origin:** dealbrain-integrations design sessions 2026-05-25. dbi is the first consumer (will flip `jobs.backend: bullmq`).
+**Source:** dbi `.ai-docs/rfcs/0003-bullmq-orchestrator-backend.md` (full design + rationale), ADR-022 §"core/extension" + §line 58 (the `JobRun → BullMQ` mapping), `docs/specs/consumer-bullmq-audit.md` (consumer requirements), `docs/specs/job-orchestration-research.md`
+**Origin:** crm-integrations design sessions 2026-05-25. dbi is the first consumer (will flip `jobs.backend: bullmq`).
 
 ---
 
 ## Problem & goal
 
-Phase 1 ships **Drizzle only**; ADR-022 §58 reserves a BullMQ orchestrator backend as Phase 6+. dealbrain proper runs heavily on BullMQ (FlowProducer, schedulers, Bull Board — see the audit). Build a **BullMQ backend behind the existing `IJobOrchestrator` core contract** so consumers flip `jobs.backend: bullmq` with no app-code change.
+Phase 1 ships **Drizzle only**; ADR-022 §58 reserves a BullMQ orchestrator backend as Phase 6+. The reference app itself runs heavily on BullMQ (FlowProducer, schedulers, Bull Board — see the audit). Build a **BullMQ backend behind the existing `IJobOrchestrator` core contract** so consumers flip `jobs.backend: bullmq` with no app-code change.
 
 **It is additive** — a new adapter + a `backend: 'bullmq'` factory branch. Do not touch the Drizzle backend, the core protocols, or app code. The domain layer (`job_run`/`job_step` as the source of truth, scoping, hierarchy) **stays in Postgres**; BullMQ replaces only the **claim/dispatch** half.
 

@@ -2,14 +2,14 @@
 
 **Status:** Implemented (2026-05-25, branch `feat/obs-list-1-combiner-reads`)
 **Date:** 2026-05-25
-**Source:** dbi `.ai-docs/rfcs/0005-observability-runs-events-viewer.md`, ADR-025 (Combiner Subsystems) §70, dealbrain-v2 `specs/2026-04-22-jobs-events-viewer-mvp.md`
-**Origin:** The Jobs & Events viewer's row-level read endpoints are currently **app-level and duplicated** across dealbrain-v2 (`src/shared/observability/`) and dealbrain-integrations (`src/shared/observability/`, lifted this session). Per Hard Rule #5 (shows up twice → upstream), consolidate the *queries* into the observability combiner.
+**Source:** dbi `.ai-docs/rfcs/0005-observability-runs-events-viewer.md`, ADR-025 (Combiner Subsystems) §70, the reference app's `specs/2026-04-22-jobs-events-viewer-mvp.md`
+**Origin:** The Jobs & Events viewer's row-level read endpoints are currently **app-level and duplicated** across the reference app (`src/shared/observability/`) and crm-integrations (`src/shared/observability/`, lifted this session). Per Hard Rule #5 (shows up twice → upstream), consolidate the *queries* into the observability combiner.
 
 ---
 
 ## Problem & goal
 
-The observability combiner (`runtime/subsystems/observability/`, ADR-025) today exposes **aggregate** reads — `getPoolDepths`, `getRecentFailedJobs`, `getBridgeDeliveryHistogram`, `getRecentSyncRuns`, `getCursors`. It does **not** offer a general paginated list of `job_run` or `domain_events`, nor a correlation timeline. So every consumer hand-writes those (dealbrain-v2 + dbi both do).
+The observability combiner (`runtime/subsystems/observability/`, ADR-025) today exposes **aggregate** reads — `getPoolDepths`, `getRecentFailedJobs`, `getBridgeDeliveryHistogram`, `getRecentSyncRuns`, `getCursors`. It does **not** offer a general paginated list of `job_run` or `domain_events`, nor a correlation timeline. So every consumer hand-writes those (the reference app + dbi both do).
 
 **Goal:** add **row-level list reads** to the combiner so consumers expose only thin HTTP controllers over it. ADR-025 §70 sanctions exactly this: "new observability reads extend the existing ports and land in the existing backend classes; they do not introduce a repository layer."
 
@@ -36,15 +36,15 @@ Add to the `IObservability` facade (and the composing ports):
 ## Reference implementation (the queries to move upstream)
 
 The exact query logic already exists — lift it from the consumer into the composed ports:
-- `dealbrain-integrations/src/shared/observability/jobs.service.ts` — `list(q)` + `findByRootRunId` (job_run select/filter/paginate).
+- `crm-integrations/src/shared/observability/jobs.service.ts` — `list(q)` + `findByRootRunId` (job_run select/filter/paginate).
 - `.../events.service.ts` — `list(q)` (domain_events select + `metadata->>'rootRunId'`).
 - `.../correlations.service.ts` — the stitch + summary.
 
-These are pure `DRIZZLE` selects over `jobRuns` / `domainEvents` — they belong in the job-run service + an events read port, composed by the combiner. (dealbrain-v2 has byte-identical logic.)
+These are pure `DRIZZLE` selects over `jobRuns` / `domainEvents` — they belong in the job-run service + an events read port, composed by the combiner. (The reference app has byte-identical logic.)
 
 ## Out of scope (stays app-level)
 
-- **HTTP shapes + controllers.** `JobRunView`/`EventView` (the flattened HTTP DTOs) and the `@Controller('api/observability')` routes + auth are *consumer conventions* — keep them app-level (dealbrain-v2's `DevStatusModule` reasoning). After this lands, the consumer's `*.service.ts` shrink to thin controllers calling the combiner; the DTOs stay.
+- **HTTP shapes + controllers.** `JobRunView`/`EventView` (the flattened HTTP DTOs) and the `@Controller('api/observability')` routes + auth are *consumer conventions* — keep them app-level (the reference app's `DevStatusModule` reasoning). After this lands, the consumer's `*.service.ts` shrink to thin controllers calling the combiner; the DTOs stay.
 - The frontend (viewer UI on `@pattern-stack/frontend-patterns`).
 
 ## Verification

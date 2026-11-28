@@ -2,7 +2,7 @@
 
 Who this is for: consumers already running custom `CrmSyncService` /
 `ExecuteSync` / hand-rolled cursor-store code that predates the integration
-subsystem. The obvious reference case is dealbrain-v2's CRM sync —
+subsystem. The obvious reference case is the reference app's CRM sync —
 ~800 LOC across three commits that this subsystem extracted and
 generalized. The steps below describe the exact migration path that
 validated the subsystem's shape.
@@ -328,4 +328,4 @@ sales-patterns-ts#60 become deletable.
 - `.claude/skills/integration/SKILL.md` + L1 files — agent-facing decision
   map.
 - Epic #60 — design rationale, `IChangeSource<T>` compromise analysis,
-  ADR-0003 audit model shape, dealbrain-v2 extraction verdict.
+  ADR-0003 audit model shape, the reference app's extraction verdict.

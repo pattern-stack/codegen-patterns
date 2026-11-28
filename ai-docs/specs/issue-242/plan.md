@@ -2,7 +2,7 @@
 
 ## 1. Context
 
-PR #219 (`feat(events): tier: audit — bridge-inert events for lifecycle/observability`) ships the design + Zod schema for an audit event tier but is currently open and conflict-prone. The motivating incident is dealbrain-v2's CRM sync: 30 lifecycle events per no-op re-sync, all routed through `events_change`, each generating an inert wrapper job. The fix is structural — lifecycle/observability events are a different category from domain writes (subscribers may *observe* but jobs may *not* trigger), and routing them through a pool/direction was always a category error.
+PR #219 (`feat(events): tier: audit — bridge-inert events for lifecycle/observability`) ships the design + Zod schema for an audit event tier but is currently open and conflict-prone. The motivating incident is the reference app's CRM sync: 30 lifecycle events per no-op re-sync, all routed through `events_change`, each generating an inert wrapper job. The fix is structural — lifecycle/observability events are a different category from domain writes (subscribers may *observe* but jobs may *not* trigger), and routing them through a pool/direction was always a category error.
 
 This plan takes #219 from "design merged" to "consumers can rely on it." The work is sequenced as five PRs landing into the existing events subsystem: schema → generator → runtime → bridge guard → viewer. Audit-tier semantics are enforced at the codegen layer (registry rejects misuse) and at the bridge layer (defense-in-depth runtime guard); the bus API stays uniform across tiers.
 
@@ -14,7 +14,7 @@ This plan takes #219 from "design merged" to "consumers can rely on it." The wor
 - **Q4 — Viewer default is `tier=domain`,** with a `tier=all` toggle that visually demotes audit rows. Generic consumers want audit hidden by default; debugging the sync pipeline (or any audit-relevant scenario) toggles them in. Both are cheap; no compromise.
 - **Q5 — The bridge guard is defense-in-depth, not the primary enforcement.** Codegen errors are load-bearing. Guard exists to catch registry/runtime drift (out-of-band `bridge_trigger` inserts, version skew during deploy). Logs WARN + increments `bridge.audit_event_blocked` counter when triggered.
 
-**Consumer coordination:** dealbrain-v2 will land their consumer-side patch (lifecycle stamping at emit sites for `crm_sync_started/completed/failed`, plus the same bridge guard) locally before AUDIT-3 ships. The `metadata.tier` key/value shape MUST be locked in the Zod schema during the #219 rebase so dealbrain's local stamping matches byte-for-byte; otherwise they have a silent migration when AUDIT-2 ships.
+**Consumer coordination:** the reference app will land their consumer-side patch (lifecycle stamping at emit sites for `crm_sync_started/completed/failed`, plus the same bridge guard) locally before AUDIT-3 ships. The `metadata.tier` key/value shape MUST be locked in the Zod schema during the #219 rebase so the reference app's local stamping matches byte-for-byte; otherwise they have a silent migration when AUDIT-2 ships.
 
 **Pre-work (not part of this plan):** Rebase + merge PR #219. Verify whether the 32 test/baseline ride-along files in #219 are real diffs (registry output gaining a `tier` field changes every emitted entry) or stale regen — if real, they belong in AUDIT-2's baseline refresh, not the rebase.
 
@@ -134,7 +134,7 @@ This plan takes #219 from "design merged" to "consumers can rely on it." The wor
 > guard). See `ai-docs/specs/2026-06-07-bridge-audit-guard-false-positive.md`.
 > The bullets below are the *original* (superseded) design, kept for provenance.
 
-**Scope:** Update bridge outbox drain hook at `runtime/subsystems/bridge/bridge-outbox-drain-hook.ts` (path confirmed; matches dealbrain-v2). The hook already uses a once-per-process WARN dedup pattern (`warnedNullDirection`, L60/L86-97) for null-direction events — extend the same pattern for audit-tier blocks:
+**Scope:** Update bridge outbox drain hook at `runtime/subsystems/bridge/bridge-outbox-drain-hook.ts` (path confirmed; matches the reference app). The hook already uses a once-per-process WARN dedup pattern (`warnedNullDirection`, L60/L86-97) for null-direction events — extend the same pattern for audit-tier blocks:
 - **Position the guard at the top of `processEvent`** (above the existing `lookupTriggers` call at L72). If `event.metadata?.tier === 'audit'`, return `{ delivered: 0, dedupSkips: 0, triggerCount: 0, auditBlocked: 1 }` immediately. The existing trigger-lookup short-circuit at L73-75 (no triggers → return zeros) is the same shape; this just adds an earlier check.
 - **Extend `BridgeOutboxDrainResult` with `auditBlocked: number`** in `runtime/subsystems/bridge/bridge.protocol.ts`. Same idiom as existing `delivered` / `dedupSkips` / `triggerCount`: per-event observability data piggybacked on the return. `0` for non-audit paths, `1` when the guard fires. Update the doc comment on the type to document the field. No in-memory state on the hook; no test-only accessor.
 - **Per-`(event_type, process)` WARN dedup** via a private `Set<string>` on the hook (`warnedAuditTypes`). The existing `warnedNullDirection: boolean` is once-per-process; the audit case wants per-type granularity to surface drift in specific events without flooding logs across many event types.
@@ -209,7 +209,7 @@ AUDIT-5 *could* technically start in parallel with AUDIT-2 (API shape doesn't de
 ## 4. Risks & open items
 
 - **Baseline diff scope (AUDIT-2):** every existing registry entry gains a `tier` field, so the diff will touch every `test/baseline/` registry file. This is real, not noise. Reviewer should look for shape changes *beyond* the new field.
-- **Dealbrain stamping divergence:** if dealbrain-v2's local `metadata.tier = 'audit'` stamping diverges from the schema locked in AUDIT-1 (different key, different value casing, etc.), they have a silent migration when AUDIT-3 ships. **Mitigation:** lock the Zod schema during the #219 rebase and confirm with dealbrain-v2 maintainer before AUDIT-3 starts.
+- **Reference-app stamping divergence:** if the reference app's local `metadata.tier = 'audit'` stamping diverges from the schema locked in AUDIT-1 (different key, different value casing, etc.), they have a silent migration when AUDIT-3 ships. **Mitigation:** lock the Zod schema during the #219 rebase and confirm with the reference app's maintainer before AUDIT-3 starts.
 - **Caller-override edge case (AUDIT-3):** silently overriding `opts.metadata.pool` for audit events is the right call (callers shouldn't be specifying it), but if a consumer relies on inspecting their `opts.metadata` post-publish they'll be confused. The debug log is the documented escape hatch; if a real consumer hits it, revisit and consider hard-erroring instead.
 - **Bridge guard log volume (AUDIT-4):** per-`(event_type, process)` WARN dedup is a guess; if it logs too often in practice, downgrade to per-process or rate-limit. The counter is the canonical signal regardless.
 - **No third-tier escape hatch:** Q3 closes off `tier: 'metric'` for now. If a real metric-shaped event arrives that doesn't fit either `domain` or `audit`, the answer is to widen this design, not to stuff it under `audit`. Surface it explicitly rather than letting `audit` become a junk drawer.
@@ -221,4 +221,4 @@ AUDIT-5 *could* technically start in parallel with AUDIT-2 (API shape doesn't de
 - ADR-024 (events codegen formalization) and EVT-1..EVT-8 specs in `docs/specs/`
 - ADR-023 (event-to-job bridge) in `docs/adrs/`
 - Issue #226 plan in `ai-docs/specs/issue-226/plan.md` — pattern reference for this plan's shape
-- Motivating consumer: dealbrain-v2's CRM sync convergence epic (their issue #50)
+- Motivating consumer: the reference app's CRM sync convergence epic (their issue #50)

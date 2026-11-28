@@ -8,12 +8,12 @@
 
 ## Context
 
-Dealbrain currently runs its AI agents in `apps/agents/` as a separate Python package built on `agentic-patterns` (the pattern-stack Python framework). The NestJS backend communicates with the agents via a JSON-RPC stdio bridge (`apps/agents/scripts/stdio_bridge.py`, ~450 LoC). Three agencies are built out: `deal_assessment` (5 agents), `call_summaries` (3 agents), and `field_pipeline` (4 agents). Every agent composes pattern-stack primitives — Personas, Judgments, Responsibilities, Missions, Capabilities, Toolboxes — into roles and agents executed by the `AgentRunner`.
+The reference app currently runs its AI agents in `apps/agents/` as a separate Python package built on `agentic-patterns` (the pattern-stack Python framework). The NestJS backend communicates with the agents via a JSON-RPC stdio bridge (`apps/agents/scripts/stdio_bridge.py`, ~450 LoC). Three agencies are built out: `deal_assessment` (5 agents), `call_summaries` (3 agents), and `field_pipeline` (4 agents). Every agent composes pattern-stack primitives — Personas, Judgments, Responsibilities, Missions, Capabilities, Toolboxes — into roles and agents executed by the `AgentRunner`.
 
 The current setup works but introduces real friction:
 
 1. **Subprocess bridge overhead.** 450 lines of JSON-RPC framing, event forwarding, `uv run` process management, auth cookie resolution, and duplicate-event guards.
-2. **Tool duplication.** Dealbrain's 15 Python toolboxes wrap HTTP calls back into the NestJS backend. Every CRM read/write exists twice: once as a NestJS route, once as a Python HTTP wrapper.
+2. **Tool duplication.** The reference app's 15 Python toolboxes wrap HTTP calls back into the NestJS backend. Every CRM read/write exists twice: once as a NestJS route, once as a Python HTTP wrapper.
 3. **Schema duplication.** Pydantic schemas in Python (`src/domain/schemas/`) and Zod/TypeScript schemas in NestJS. Manual synchronization.
 4. **Debug pain.** Stack traces stop at the subprocess boundary. IDE features, type information, and refactoring all halt.
 5. **Upstream dependency risk.** `agentic-patterns 0.1.0` is pinned to Doug's personal repo. Every upstream change is unaudited.
@@ -33,7 +33,7 @@ Three parallel deep-research agents were dispatched to evaluate these options wi
 **Verdict: Don't adopt.**
 
 - Official TypeScript SDK exists (`@google/adk` v0.6.1, Dec 2025) but is Pre-GA with explicit "limited support" disclaimers. Java and Go shipped 1.0; TS did not.
-- **Gemini-locked in TypeScript.** The TS SDK has first-party support for Gemini and Apigee only. There is no Anthropic class, no OpenAI class, no LiteLLM class. To use Claude (which Dealbrain currently uses via Bifrost+LiteLLM), we would have to subclass `BaseLlm` ourselves and maintain a Claude provider shim against both SDKs as they evolve.
+- **Gemini-locked in TypeScript.** The TS SDK has first-party support for Gemini and Apigee only. There is no Anthropic class, no OpenAI class, no LiteLLM class. To use Claude (which the reference app currently uses via Bifrost+LiteLLM), we would have to subclass `BaseLlm` ourselves and maintain a Claude provider shim against both SDKs as they evolve.
 - **Missing persistent memory.** Only `InMemoryMemoryService` exists in TS. The Python SDK's `VertexAiRagMemoryService` has not been ported.
 - **Missing parallel tool calls.** Open feature request. Our retrieval agents (WorkspaceRetrievalAgent fanning out to Gmail + Slack + Calendar) would be sequential and slow.
 - **Missing human-in-the-loop.** Open feature request.
@@ -47,7 +47,7 @@ ADK's composition primitives (Sequential/Parallel/Loop workflow agents, subAgent
 **Verdict: Build thin primitives on Vercel AI SDK. Mastra is a viable fallback.**
 
 - **Mastra** — v1.0 Jan 2026, 22k stars, 300k+ weekly npm downloads, production users include Replit, PayPal, Brex, SoftBank. TypeScript-native, four types of memory, first-class Langfuse integration, MCP support, workflow DSL. Strongest "adopt a framework" choice. Risks: maturity (1.0 was January, sharp edges from March 2026 fixes), workflow DSL friction for complex branching, no SOC 2 yet, peer-dep conflicts with AI SDK versions.
-- **LangGraph JS** — mature, graph-based, best interrupt/HITL story, used by LinkedIn/Uber/Replit. But verbose (LangChain abstraction tax), bundle-heavy, and has had 2026 CVEs in adjacent packages. Overkill for Dealbrain's domain-boundary agent shape.
+- **LangGraph JS** — mature, graph-based, best interrupt/HITL story, used by LinkedIn/Uber/Replit. But verbose (LangChain abstraction tax), bundle-heavy, and has had 2026 CVEs in adjacent packages. Overkill for the reference app's domain-boundary agent shape.
 - **Vercel AI SDK** — 23k stars, 20M+ monthly downloads, native OTel, 25+ providers, Claude-first-class, used as the underlying model layer by Mastra itself. Deliberately unopinionated — it gives primitives, not a framework. Best-in-class TS quality and model abstraction.
 - **Claude Agent SDK** — Claude Code repurposed as a library. Great for filesystem/shell/subagent shapes, awkward for CRMRetrievalAgent shapes that don't fit the coding-agent mold.
 - **Inngest AgentKit** — only interesting if already on Inngest for durable execution. We aren't.
@@ -58,7 +58,7 @@ The landscape report's top recommendation was **Path A: build thin primitives on
 
 **Verdict: Port to TypeScript. Effort is bounded. Framework is genuinely portable.**
 
-The third research agent deeply inspected the Python `agentic-patterns` framework and Dealbrain's usage of it. Key findings:
+The third research agent deeply inspected the Python `agentic-patterns` framework and the reference app's usage of it. Key findings:
 
 **The framework is portable because it has almost no Python-specific magic.**
 
@@ -68,7 +68,7 @@ The third research agent deeply inspected the Python `agentic-patterns` framewor
 - The `AgentRunner` is ~970 LoC of a straightforward tool-loop built on LiteLLM.
 - The only Python-specific feature is `BaseToolbox`'s use of `inspect.signature` + `get_type_hints` to auto-generate OpenAI tool schemas from method signatures. **This is actually improved by porting**, because TS uses explicit Zod schemas (cleaner, type-safe, aligns with Vercel AI SDK's native model).
 
-**Dealbrain uses ~60% of the framework's surface area — specifically the well-trodden parts:**
+**The reference app uses ~60% of the framework's surface area — specifically the well-trodden parts:**
 
 - All 11 atom types (Persona, Judgment, Mission, Background, Awareness, Responsibility, Example, State, Tone, Methodology, Recovery)
 - Capability, Toolbox, Manual molecules
@@ -77,12 +77,12 @@ The third research agent deeply inspected the Python `agentic-patterns` framewor
 - Langfuse exporter for observability
 - Library presets (coordinator, orchestrator, analyst, retrieval role factories)
 
-**Dealbrain does NOT use the framework's aspirational layers:** Lineups, Steps, DomainTypes, Playbooks, Workflows, TaskLoop, EvaluatorLoop, Sequential, Parallel, the FastAPI app/, orchestrator server, TUI, sandbox, NATS, SQLAlchemy persistence, or the Claude Agent SDK bridge. All of this can be skipped.
+**The reference app does NOT use the framework's aspirational layers:** Lineups, Steps, DomainTypes, Playbooks, Workflows, TaskLoop, EvaluatorLoop, Sequential, Parallel, the FastAPI app/, orchestrator server, TUI, sandbox, NATS, SQLAlchemy persistence, or the Claude Agent SDK bridge. All of this can be skipped.
 
 **Effort estimate:**
 - ~5,600 LoC of core to port (atoms + molecules + organisms + runner + event bus + exporters + library orchestration presets)
 - ~3-4 weeks solo, ~2 weeks with a second engineer
-- Plus Dealbrain migration: 15 toolboxes become NestJS services, 11 agent factories become TS functions, judgments/personas/schemas/missions get mechanically translated
+- Plus the reference app's migration: 15 toolboxes become NestJS services, 11 agent factories become TS functions, judgments/personas/schemas/missions get mechanically translated
 
 **The port gives us wins the Python version cannot:**
 
@@ -95,7 +95,7 @@ The third research agent deeply inspected the Python `agentic-patterns` framewor
 
 ## Decision
 
-**Port `agentic-patterns` core to TypeScript as Dealbrain's agent framework. Ship as workspace packages. Build on Vercel AI SDK as the runner layer. Scope to the 60% of surface area Dealbrain actually uses. Defer the port to Track C (post-v2 cutover).**
+**Port `agentic-patterns` core to TypeScript as the reference app's agent framework. Ship as workspace packages. Build on Vercel AI SDK as the runner layer. Scope to the 60% of surface area the reference app actually uses. Defer the port to Track C (post-v2 cutover).**
 
 ### Why This Beats The Alternatives
 
@@ -132,8 +132,8 @@ The third research agent deeply inspected the Python `agentic-patterns` framewor
 
 - `app/` FastAPI admin UI — replaced by NestJS
 - `orchestrator/` FastAPI standalone server — we are in NestJS
-- Workflow primitives (`TaskLoop`, `EvaluatorLoop`, `Sequential`, `Parallel`) — Dealbrain doesn't use them
-- `Lineup` / `Step` / `DomainTypes` (aspirational layer) — Dealbrain implements agencies by convention
+- Workflow primitives (`TaskLoop`, `EvaluatorLoop`, `Sequential`, `Parallel`) — the reference app doesn't use them
+- `Lineup` / `Step` / `DomainTypes` (aspirational layer) — the reference app implements agencies by convention
 - `Playbook` — not used
 - Claude Agent SDK bridge — not used
 - Sandbox / NATS / SQLAlchemy persistence — not needed
@@ -196,7 +196,7 @@ After all three agencies are ported and in production, delete `apps/agents/`, de
 - **Owned primitives are ours forever.** We maintain the framework instead of delegating to a vendor. Expected given the rest of v2's philosophy, but worth naming.
 - **Python agents stay in production during Track B.** The stdio bridge persists for weeks-to-months. Known friction, but it doesn't block anything.
 - **Mastra/LangGraph/ADK features we don't get.** No pre-built checkpoint/resume, no pre-built graph DSL, no pre-built multi-agent interrupt. If we later decide we need these, we either build them or adopt a framework retroactively.
-- **Onboarding cost.** A new engineer joining Dealbrain learns our agent primitives, not an off-the-shelf framework. Trade-off: our primitives match our domain vocabulary; off-the-shelf primitives don't.
+- **Onboarding cost.** A new engineer joining the reference app learns our agent primitives, not an off-the-shelf framework. Trade-off: our primitives match our domain vocabulary; off-the-shelf primitives don't.
 
 ### Neutral
 
@@ -207,7 +207,7 @@ After all three agencies are ported and in production, delete `apps/agents/`, de
 ## Open Questions for Track C Start
 
 1. **Lineup/Step/DomainTypes aspirational layer.** Codify the coordinator-spawns-specialist pattern as a first-class primitive, or keep it as a convention? Decision deferred until the port begins — we will see whether the convention-based approach works in TS.
-2. **Memory backend.** Dealbrain agents currently have no persistent memory — just message history via `Conversation`. Do we add pgvector-backed semantic memory for the CRMRetrievalAgent / FactRetrievalSpecialist? If yes, the `MemoryPort` is a new subsystem or a sub-protocol of the Agents subsystem.
+2. **Memory backend.** The reference app agents currently have no persistent memory — just message history via `Conversation`. Do we add pgvector-backed semantic memory for the CRMRetrievalAgent / FactRetrievalSpecialist? If yes, the `MemoryPort` is a new subsystem or a sub-protocol of the Agents subsystem.
 3. **Structured output validation.** Python agentic-patterns uses Pydantic's `model_json_schema()` injected into the prompt. TS port uses Zod. Decision: use `zod-to-json-schema` for injection, and Vercel AI SDK's `generateObject<T>()` for type-safe structured output where the task fits that mold.
 4. **Event bus persistence.** Python AgentEventBus emits to in-memory subscribers by default. Do we persist events to Postgres (via the Events subsystem) for replay and audit? Probably yes, as a Langfuse/Events subscriber — but verify the perf impact.
 

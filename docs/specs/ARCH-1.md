@@ -74,7 +74,7 @@ caught by the baseline, which is byte-identical with them.
 - `project init` no longer writes a `naming:` or `database:` block; `project scan` no longer proposes `naming:`, and
   `ProposedConfig` drops `naming` / `folder_structure` / `file_grouping` with the scanner helpers behind them
   (`buildNamingConfig`, `deriveSuffixStyle`, `deriveTerminology`, `inferFolderStructure`).
-- `test/fixtures/codegen.config.dealbrain.yaml` and `codegen.config.custom-naming.yaml` — both existed to exercise
+- `test/fixtures/codegen.config.<consumer-app>.yaml` and `codegen.config.custom-naming.yaml` — both existed to exercise
   `naming:` / `locations.backend*`.
 - The layout keys were stripped from 32 entity fixture YAMLs.
 

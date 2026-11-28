@@ -1,4 +1,4 @@
-# ADR-001 — Adopt DDD + Hexagonal Architecture for Dealbrain Backend
+# ADR-001 — Adopt DDD + Hexagonal Architecture for the Reference App's Backend
 
 **Status:** Draft
 **Date:** 2026-04-11
@@ -7,7 +7,7 @@
 
 ## Context
 
-The current Dealbrain backend nominally follows Clean Architecture with `domain/`, `applications/`, `infrastructure/`, and `presentation/` layers. In practice the pattern has drifted:
+The reference app's current backend nominally follows Clean Architecture with `domain/`, `applications/`, `infrastructure/`, and `presentation/` layers. In practice the pattern has drifted:
 
 - Use cases and queries live in flat directories alongside orchestrators with no structural distinction. Reading a constructor is the only way to know whether a use case is atomic or composing.
 - Simple CRUD operations have dedicated use case classes that wrap a single repository call, inflating the file count without adding value.
@@ -18,11 +18,11 @@ The current Dealbrain backend nominally follows Clean Architecture with `domain/
 
 This fuzziness is the largest source of architectural drift. It is also the largest obstacle to AI-driven development: Claude and the team cannot reliably generate consistent code when the rules have exceptions.
 
-Dealbrain has zero customers and two internal users. A greenfield rebuild is viable.
+The reference app has zero customers and two internal users. A greenfield rebuild is viable.
 
 ## Decision
 
-Adopt proper Domain-Driven Design (DDD) with hexagonal ports for external systems as the foundational architectural pattern for Dealbrain v2.
+Adopt proper Domain-Driven Design (DDD) with hexagonal ports for external systems as the foundational architectural pattern for the reference app's v2.
 
 The architecture has four strict layers with enforced unidirectional dependencies:
 
@@ -116,7 +116,7 @@ Each feature/endpoint gets its own folder with all code (controller, handler, va
 
 ### Alternative 3 — Adopt Pattern Stack directly (Python or TypeScript port)
 
-Port the entire Pattern Stack atomic architecture (atoms/features/molecules/organisms) and its naming conventions to Dealbrain.
+Port the entire Pattern Stack atomic architecture (atoms/features/molecules/organisms) and its naming conventions to the reference app.
 
 **Rejected because:**
 - The vocabulary shift is high-friction for a team familiar with NestJS.
@@ -139,5 +139,5 @@ Build the architecture manually without evolving codegen-patterns.
 - [ADR-004 — Cross-domain access rules](./ADR-004-cross-domain-access-rules.md)
 - [ADR-005 — Entity-family base class inheritance tree](./ADR-005-entity-family-base-classes.md)
 - [v2 Initiative Overview](../v2-initiative-overview.md)
-- [Gong stack PRs #1144-#1150](the Dealbrain repo) — original hexagonal port/adapter implementation
+- Gong stack PRs #1144-#1150 (in the reference app's repo) — original hexagonal port/adapter implementation
 - [codegen-patterns CODEGEN-EVOLUTION-PLAN.md](../CODEGEN-EVOLUTION-PLAN.md)

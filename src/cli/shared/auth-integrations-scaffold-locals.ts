@@ -43,7 +43,7 @@ export interface AuthIntegrationsScaffoldLocals {
 	 * `<paths.backend_src>/modules`. Co-locates the vendored adapters,
 	 * facade, oauth use-cases, and `ConnectionsAuthModule` with the
 	 * codegen-emitted `connection` entity module so the whole
-	 * connections surface lives under one folder (matches dealbrain-v2
+	 * connections surface lives under one folder (matches the reference app
 	 * precedent; #303 fix #5).
 	 */
 	vendorRoot: string;

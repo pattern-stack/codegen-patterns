@@ -28,7 +28,7 @@ Entity YAML → codegen → Drizzle schema files (unchanged)
 
 ## Configuration
 
-### `atlas.hcl` (Dealbrain monorepo root)
+### `atlas.hcl` (the reference app's monorepo root)
 
 ```hcl
 data "external_schema" "drizzle" {
@@ -106,7 +106,7 @@ jobs:
 }
 ```
 
-## Files (in Dealbrain monorepo, not codegen-patterns)
+## Files (in the reference app's monorepo, not codegen-patterns)
 
 | File | Action | Purpose |
 |------|--------|---------|

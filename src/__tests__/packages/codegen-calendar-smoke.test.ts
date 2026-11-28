@@ -31,13 +31,13 @@ describe('@pattern-stack/codegen-calendar public barrel', () => {
       description: null,
       startAt: new Date('2026-05-31T15:00:00Z'),
       endAt: new Date('2026-05-31T16:00:00Z'),
-      organizerEmail: 'doug@findtempo.co',
-      attendeeEmails: ['doug@findtempo.co'],
+      organizerEmail: 'user@example.com',
+      attendeeEmails: ['user@example.com'],
       location: null,
       status: 'confirmed',
     };
     expect(meeting.externalId).toBe('google:abc123');
-    expect(meeting.attendeeEmails).toEqual(['doug@findtempo.co']);
+    expect(meeting.attendeeEmails).toEqual(['user@example.com']);
   });
 
   it('NO_CALENDAR_CAPABILITIES + spread declares entity coverage', () => {

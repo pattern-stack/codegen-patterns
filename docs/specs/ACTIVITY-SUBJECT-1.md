@@ -38,7 +38,7 @@ Searched both dogfood consumers' entity YAML and source:
 
 | Consumer | `pattern: Activity` / `family: activity` | `ActivityEntityRepository` extends | `findByOpportunityId` from the pattern |
 |---|---|---|---|
-| dealbrain-integrations (main tree) | **zero** entity YAML — patterns in use are `Synced`, `Base`, `Metadata` | none — the `src/shared/base-classes/activity-entity-*.ts` are dead vendored library copies | none. The one `findByOpportunityId` in `src/modules/opportunity_contacts/` is a **`JunctionSyncRepository`** hand/declarative method, not the Activity pattern |
+| crm-integrations (main tree) | **zero** entity YAML — patterns in use are `Synced`, `Base`, `Metadata` | none — the `src/shared/base-classes/activity-entity-*.ts` are dead vendored library copies | none. The one `findByOpportunityId` in `src/modules/opportunity_contacts/` is a **`JunctionSyncRepository`** hand/declarative method, not the Activity pattern |
 | swe-brain | **zero** — interaction entities are all `pattern: Integrated` / `pattern: Base` | none | none |
 
 **Result: no consumer uses the Activity pattern.** Per CLAUDE.md ("no backwards
@@ -188,7 +188,7 @@ rejects misspelled keys loudly, matching `JunctionPattern`.
   interaction (legible to the agent-aware query surface). If/when swe-brain wants the
   generic `findBySubjectId` inherited at runtime, it declares `pattern: Activity` (Activity
   primary) instead.
-- **dealbrain-integrations**: unaffected — it never used the Activity pattern. No regen
+- **crm-integrations**: unaffected — it never used the Activity pattern. No regen
   consequence.
 
 ## Out of scope

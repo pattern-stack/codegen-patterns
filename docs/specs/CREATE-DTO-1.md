@@ -2,7 +2,7 @@
 
 **Status:** Draft — ready to build (small, bounded)
 **Date:** 2026-05-25
-**Origin:** dealbrain-integrations — `POST /accounts` rejected a payload omitting nullable fields (`domain`, `industry`, …) with "Required", because the generated create schema marks them `.nullable()` but not `.optional()`.
+**Origin:** crm-integrations — `POST /accounts` rejected a payload omitting nullable fields (`domain`, `industry`, …) with "Required", because the generated create schema marks them `.nullable()` but not `.optional()`.
 
 ---
 

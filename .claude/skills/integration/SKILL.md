@@ -371,5 +371,5 @@ Generator pieces:
 - `docs/guides/integration-migration.md` — migrating from a bespoke integration
   pipeline.
 - Epic #60 — authoritative decision record; `IChangeSource<T>`
-  compromise analysis, ADR-0003 audit model rationale, dealbrain-v2
+  compromise analysis, ADR-0003 audit model rationale, the reference app
   extraction verdict.

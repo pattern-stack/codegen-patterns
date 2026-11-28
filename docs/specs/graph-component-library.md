@@ -11,7 +11,7 @@
 A renderer-agnostic React component library for visualizing entity-relationship graphs, built on atomic design principles. Serves two use cases from the same components:
 
 1. **Schema graph** — visualize codegen entity/relationship YAML definitions (the data model architecture)
-2. **Instance graph** — visualize live entity records and their relationships (knowledge graph, like dealbrain)
+2. **Instance graph** — visualize live entity records and their relationships (knowledge graph, like the reference app)
 
 The components are pure React with no rendering-engine dependency. Viewer applications compose them onto a ReactFlow canvas.
 
@@ -446,7 +446,7 @@ function relationshipToNode(rel: ParsedRelationshipDefinition): GraphNodeData<..
 
 ---
 
-## Viewer: Instance Graph (future, dealbrain)
+## Viewer: Instance Graph (future, the reference app)
 
 Second consumer. Visualizes live entity records and their relationships.
 
@@ -520,7 +520,7 @@ Each atom/molecule/organism gets a story with:
 
 ### Phase 4: Polish & Instance Viewer
 13. Detail panel, legend, status bar integration
-14. InstanceAdapter for dealbrain (separate project/PR)
+14. InstanceAdapter for the reference app (separate project/PR)
 15. Storybook (if desired)
 
 ---

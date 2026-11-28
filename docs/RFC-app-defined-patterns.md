@@ -3,7 +3,7 @@
 **Status:** Draft — proposal for discussion
 **Date:** 2026-04-18
 **Author:** Doug + Claude
-**Relates to:** `CODEGEN-EVOLUTION-PLAN.md`, `#59` (auth + integrations subsystem), `#60` (sync engine + `syncable:`), dealbrain-v2 CRM sync ADR-14
+**Relates to:** `CODEGEN-EVOLUTION-PLAN.md`, `#59` (auth + integrations subsystem), `#60` (sync engine + `syncable:`), the reference app's CRM sync ADR-14
 
 > **Vocabulary note (2026-05-30, ADR-0005):** This RFC predates the `sync`→`integration` rename (shipped in 0.11.0). Where it references the `Synced` family / `SyncedEntityRepository` / `SyncedPattern`, read `Integrated` / `IntegratedEntityRepository` / `IntegratedPattern`; the `#60` "sync engine" is now the **integration** subsystem. See swe-brain `ADR-0005-rename-sync-to-integration` and the 0.11.0 CHANGELOG.
 
@@ -11,7 +11,7 @@
 
 ## Revision — 2026-04-19: Patterns are a parallel track, not a prerequisite
 
-Dealbrain-v2 evidence (CRM epic, April 2026) confirms: subsystems can ship without patterns and retrofit cleanly when patterns land.
+Evidence from the reference app (CRM epic, April 2026) confirms: subsystems can ship without patterns and retrofit cleanly when patterns land.
 
 - **Integrations** (#59): adapter-per-provider (`ICrmPort` → `SalesforceCrmAdapter`) works today without a Patterns primitive. When patterns land, `patterns: [Integrations]` becomes an opt-in authoring surface; the runtime contract (`IAuthStrategy.resolve`, port/adapter dispatch) does not change.
 - **Sync engine** (#60): `ExecuteSyncUseCase<T>` + `syncable:` annotation is an orthogonal feature. `patterns: [Sync]` would add nicer declarative syntax, not change runtime behavior.
@@ -35,9 +35,9 @@ The model is lifted from Pattern Stack's Python library (`pattern_stack/atoms/pa
 
 ## Motivation
 
-### The trigger case: dealbrain-v2 CRM sync
+### The trigger case: the reference app's CRM sync
 
-The CRM sync spec (`specs/2026-04-16-crm-sync-engine-overhaul.md` in dealbrain-v2) needs three entities — `opportunity`, `account`, `contact` — to share:
+The CRM sync spec (`specs/2026-04-16-crm-sync-engine-overhaul.md` in the reference app) needs three entities — `opportunity`, `account`, `contact` — to share:
 
 - EAV dual-write on `upsert` (write entity columns **and** `field_values` in one transaction)
 - EAV merge on read (`findByIdWithFields` pulls custom fields alongside core columns)
@@ -92,7 +92,7 @@ The current `synced` / `activity` / `knowledge` / `metadata` families fold direc
 
 ### App-defined Patterns (the key move)
 
-An app — e.g. dealbrain — declares its own Pattern in `src/patterns/`:
+An app — e.g. the reference app — declares its own Pattern in `src/patterns/`:
 
 ```ts
 // src/patterns/crm-entity.pattern.ts
@@ -198,7 +198,7 @@ That's legible to a developer and tractable for an agent. Families-as-today aren
 4. YAML schema: add `patterns:` + `config:` keys. `family:` is removed.
 5. Codegen scans `<consumer>/src/patterns/*.pattern.ts` and merges app-defined Patterns into the registry.
 
-**Phase 2 — First consumer (dealbrain-v2):**
+**Phase 2 — First consumer (the reference app):**
 1. Define `CrmEntityPattern` in `src/patterns/crm-entity.pattern.ts` (migrating the planned `src/shared/base-classes/` work).
 2. Update `opportunity.yaml` / `account.yaml` / `contact.yaml` to use `pattern: CrmEntity`.
 3. Regenerate; verify the hand-edits in `HANDOFF.md`'s "generated files that were hand-edited" list are now clean output.
@@ -212,7 +212,7 @@ That's legible to a developer and tractable for an agent. Families-as-today aren
 
 ## Resolved Decisions
 
-_Decisions made 2026-04-19 based on dealbrain-v2 evidence and the operating principles in CLAUDE.md._
+_Decisions made 2026-04-19 based on evidence from the reference app and the operating principles in CLAUDE.md._
 
 1. **Pattern discovery — scan, not manifest.** Codegen scans `src/patterns/*.pattern.ts` at generation time. Zero-config matches how entities and subsystems already work; a manifest surface is over-engineering for a directory of `*.pattern.ts` files.
 2. **Config surface — YAML front door + Zod typed contract.** The YAML `config:` block is the authoring surface; the Zod schema on `definePattern({ config })` is the validated typed contract. No inner-class config.
@@ -254,5 +254,5 @@ _Decisions made 2026-04-19 based on dealbrain-v2 evidence and the operating prin
 
 1. Discuss this RFC; lock the core primitive (`definePattern`, YAML surface).
 2. Prototype the primitive in a codegen-patterns branch with `SyncedPattern` + `CrmEntityPattern` as the first consumer demo.
-3. Validate against dealbrain-v2's CRM sync stack (Stack 1 of the CRM spec).
+3. Validate against the reference app's CRM sync stack (Stack 1 of the CRM spec).
 4. Iterate; then port `EventPattern` / `ActorPattern` for broader reach.

@@ -3,7 +3,7 @@
  *
  * Uses a fake subclass so each hook can be asserted in isolation without
  * depending on any provider. Mirrors the shape of the SFDC + HubSpot
- * strategies shipped in dealbrain-v2 (Gate-1 extraction source).
+ * strategies shipped in the reference app (Gate-1 extraction source).
  */
 import { describe, it, expect, mock, beforeEach } from 'bun:test';
 import {

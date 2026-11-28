@@ -65,7 +65,7 @@ Decided: `getStatusHistogram(windowHours)` returns **plain status counts** for p
 ## 7. What's out of scope for phase 1
 
 - **Drizzle extensions** (`pg_stat_activity`, `pg_stat_statements`, `LISTEN/NOTIFY`). Defer to phase 2. Phase 1 ships only the core composer.
-- **StackStatusService wiring** (the incoming consumer). Consumer-side, belongs in dealbrain-v2, not in this framework epic.
+- **StackStatusService wiring** (the incoming consumer). Consumer-side, belongs in the reference app, not in this framework epic.
 - **Prometheus / OpenTelemetry exporters.** Belong in `reporters/` if added; not part of phase 1 core.
 - **Cross-table analytics JOINs.** Explicitly reserved for future Cube.js layer.
 

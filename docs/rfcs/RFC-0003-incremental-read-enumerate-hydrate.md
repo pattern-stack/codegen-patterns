@@ -14,7 +14,7 @@ This RFC introduces **`IncrementalRead<T, F>`** — a universal read capability 
 - **`enumerate(mode, filter) → AsyncIterable<Ref>`** — the cheap delta/backfill walk; streams lightweight refs (id + per-ref cursor + filterable metadata).
 - **`hydrate(ids) → Map<id, raw>`** — the expensive fetch-by-id, batched; where bounded concurrency / vendor `/batch` lives.
 
-The base owns the orchestration (drain, pre-hydrate filter placement, bounded-concurrency hydrate, `SourcedRecord` pairing, per-ref cursor emission) and produces a streaming `IChangeSource<T>`. **Codegen emits the base subclass as the read-side scaffold**, so the author fills only `enumerate` / `hydrate` / `toCanonical` — never a raw `listChanges` generator, never a buffer-all loop. The shape is the generalization of dealbrain's proven HubSpot adapter (`listSince`: streams, pushes filter server-side, per-record cursor) to vendors whose list returns id-stubs or nested resources.
+The base owns the orchestration (drain, pre-hydrate filter placement, bounded-concurrency hydrate, `SourcedRecord` pairing, per-ref cursor emission) and produces a streaming `IChangeSource<T>`. **Codegen emits the base subclass as the read-side scaffold**, so the author fills only `enumerate` / `hydrate` / `toCanonical` — never a raw `listChanges` generator, never a buffer-all loop. The shape is the generalization of the reference app's proven HubSpot adapter (`listSince`: streams, pushes filter server-side, per-record cursor) to vendors whose list returns id-stubs or nested resources.
 
 ## Context — why the current seam produces the wrong code
 
@@ -22,7 +22,7 @@ The base owns the orchestration (drain, pre-hydrate filter placement, bounded-co
 
 ### The motivating evidence — three read shapes, one wrong abstraction
 
-> _External evidence — not in this repo._ The swe-brain adapters and the dealbrain HubSpot reference below live in their own repos; they are not greppable from this branch. They motivate the design but are not citation targets for implementation.
+> _External evidence — not in this repo._ The swe-brain adapters and the reference app's HubSpot reference below live in their own repos; they are not greppable from this branch. They motivate the design but are not citation targets for implementation.
 
 swe-brain's three Google adapters have three *different* read shapes, and the current single-verb seam fits none of them well:
 
@@ -32,7 +32,7 @@ swe-brain's three Google adapters have three *different* read shapes, and the cu
 | Meeting (Calendar) | `events.list` returns **full** objects | no hydrate | fine — but accidentally |
 | Transcript (Meet) | `conferenceRecords.list` → per-record `transcripts.list` → per-transcript `entries.list` | **nested N+1** | serial nested drain |
 
-The proven reference — dealbrain HubSpot `canonical-adapter.listSince` — never hit this because CRM's search endpoint returns full objects (like Calendar): it already **streams** (`async *`), **pushes the filter server-side** (`filterGroups` + `GT`), and carries a **per-record cursor** (`systemModstamp`). swe-brain regressed from that shape on all three axes. The genuinely new axis swe-brain needs — and the one this RFC adds — is the **enumerate/hydrate split**, so the primitive absorbs Gmail's stub-list and Meet's nested-list as cleanly as it absorbs Calendar/CRM's full-object list (where `hydrate` is a passthrough).
+The proven reference — the reference app's HubSpot `canonical-adapter.listSince` — never hit this because CRM's search endpoint returns full objects (like Calendar): it already **streams** (`async *`), **pushes the filter server-side** (`filterGroups` + `GT`), and carries a **per-record cursor** (`systemModstamp`). swe-brain regressed from that shape on all three axes. The genuinely new axis swe-brain needs — and the one this RFC adds — is the **enumerate/hydrate split**, so the primitive absorbs Gmail's stub-list and Meet's nested-list as cleanly as it absorbs Calendar/CRM's full-object list (where `hydrate` is a passthrough).
 
 ## 1. The capability — `IncrementalRead<T, F>` + `RandomRead<T>`
 
@@ -259,7 +259,7 @@ Extend the RFC-0001 §7 / RFC-0002 §8 integration-emission snapshot fixture (`t
   > **Fixed alongside R3 — port contracts realigned to the post-E0 adapter.** `MailPort`/`CalendarPort`/`TranscriptPort`/`CrmPort` declared `readonly sources: IEntityChangeSourceRegistry`, but **E0** dropped that injection from the adapter (it now exposes `changeSources`, folded into the registry by the aggregator), so generated adapters failed `TS2420: Property 'sources' is missing`. The four surface-package ports + their conformance helpers (`assert-<surface>-adapter`) now require `readonly changeSources: Record<string, IChangeSource<unknown>>` instead — what the adapter actually contributes; the folded `sources` registry stays a surface-module concern. **Regression guards added:** each conformance test carries a strict-typed `const _postE0Shape: <Port> = { auth, capabilities, changeSources }` (no cast) that stops compiling if a port drifts back to requiring `sources`; and the emitted adapter is compiled against the live ports (the string-based emission tests + smoke can't see import-resolution / port-conformance failures — the recurring smoke gap).
 - **R4** — ✅ **DONE** (falsifier + docs; the manifest was dropped, not deferred).
   - **Falsifier (§8):** `incremental-read.spec.ts` asserts the core guarantee with two synthetic adapters — `PushdownRead` (`filterPushdown=true`, `matchesRef` pre-hydrate) and `FloorRead` (`filterPushdown=false`, `matchesRecord` post-hydrate) — both emit the *identical* matching set; only hydration cost differs (pushdown skips dropped refs; floor hydrates all then drops). No manifest / real-adapter values needed.
-  - **Docs:** integration skill `protocols-and-ports.md` gains an `IncrementalRead<T, F>` section — the enumerate/hydrate recipe (three vendor methods + `mapConcurrent`), filter-before-hydrate + `filterPushdown` floor, cursor divisibility, codegen-emits-the-subclass, and dealbrain HubSpot `listSince` as the north star.
+  - **Docs:** integration skill `protocols-and-ports.md` gains an `IncrementalRead<T, F>` section — the enumerate/hydrate recipe (three vendor methods + `mapConcurrent`), filter-before-hydrate + `filterPushdown` floor, cursor divisibility, codegen-emits-the-subclass, and the reference app's HubSpot `listSince` as the north star.
   - **❌ Manifest dropped (not built).** `filterPushdown` stays author-owned — it's a per-(provider, entity) vendor capability that no per-entity config/manifest can represent (the #414 multi-provider trap), and the falsifier needs no real-adapter values (see §4 callout). **Optional follow-up (separate, small):** a runtime post-hydrate-drop meter on the base — per-adapter, correctly per-provider — if "which adapters filter post-hydrate" telemetry is ever wanted.
 - **Release** — ship R1–R4 in **0.13 alongside RFC-0002 E1–E4** (one consumer-facing shape).
 
@@ -271,7 +271,7 @@ After 0.13: codegen emits an integration that is correct-by-construction on the 
 <!-- written by: reviewer · gate 1.5 · /sdlc:critique · lens=mixed · rerun (rev 2) -->
 
 **Target:** `docs/rfcs/RFC-0003-incremental-read-enumerate-hydrate.md` (rev 2)
-**Against:** cited-code (`src/cli/shared/adapter-emission-generator.ts`, `runtime/subsystems/integration/*`; swe-brain/dealbrain reference adapters NOT readable on this branch)
+**Against:** cited-code (`src/cli/shared/adapter-emission-generator.ts`, `runtime/subsystems/integration/*`; swe-brain and reference-app adapters NOT readable on this branch)
 **Verdict:** PASS_WITH_NOTES
 
 _Re-critique of rev 2. Both rev-1 blockers cleared — verified, not merely reworded:_
@@ -297,7 +297,7 @@ _All rev-1 notes also addressed substantively:_ `SourcedRecord<T>` is now formal
 
 **Surfaced by swe-brain (dogfood #2).** R1–R4 shipped the read primitive and swe-brain became the first app to drive the *generated* read path against a **multi-account** provider (Google Workspace: tokens are per-connection, not per-provider). Two things the pre-0.13 hand-rolled L7 fetch did have **no home** in the new model:
 
-1. **Per-connection auth.** The old fetch resolved credentials per run from `subscription.externalRef` (the connection id) — `surfaceFactory.forIntegration(connectionId)`. In the R1–R4 base the subscription reaches only `filterFor(subscription)`; it is **not** forwarded to `enumerate`/`hydrate`. A singleton change source therefore cannot hold connection-scoped credentials, and `hydrate(ids)` — where the vendor call happens — had no way to know *which* connection it was fetching for. (dealbrain, the first dogfood, never hit this: it builds its adapter stack **per connection in a harness**, sidestepping the generated singleton path. swe-brain is the first to exercise the generated path with per-connection auth.)
+1. **Per-connection auth.** The old fetch resolved credentials per run from `subscription.externalRef` (the connection id) — `surfaceFactory.forIntegration(connectionId)`. In the R1–R4 base the subscription reaches only `filterFor(subscription)`; it is **not** forwarded to `enumerate`/`hydrate`. A singleton change source therefore cannot hold connection-scoped credentials, and `hydrate(ids)` — where the vendor call happens — had no way to know *which* connection it was fetching for. (the reference app, the first dogfood, never hit this: it builds its adapter stack **per connection in a harness**, sidestepping the generated singleton path. swe-brain is the first to exercise the generated path with per-connection auth.)
 2. **Raw landing (ADR-0001).** The same old fetch landed the raw vendor payload (`rawObjects.land(...)`). `listChanges` adapts `read()`→`Change<T>` and drops `raw`, so persisted raw landing also lost its seam.
 
 **The gap is narrow.** The context already arrives at `listChanges(subscription, cursor)`; the base simply failed to forward it past `filterFor`. So the fix is surgical, not a rewrite.
