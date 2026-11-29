@@ -1447,7 +1447,7 @@ export function buildSinkInput(
   // (prompt-extension.js:440-441).
   const entityNamePlural = def.entity.plural ?? pluralize.plural(def.entity.name);
   //
-  // Only for a parent named by its external id (`parentKeyOf(...).resolves`, the derivation the repository's
+  // Only for a parent named by its external id (`parentKeyOf(...).lookup` is set, the derivation the repository's
   // `integrationConfig` reads too); a parent that is not integrated is named by its local id, the FK column itself,
   // which the canonical already carries (`localFkWrites`, below).
   const writtenParents = Object.entries(relationships)
@@ -1459,7 +1459,7 @@ export function buildSinkInput(
       return { relName, rel, target, key: parentKeyOf(target, def, definitionOf) };
     });
   const fkExternalKeys = writtenParents
-    .filter(({ key }) => key.resolves)
+    .filter(({ key }) => key.lookup !== null)
     .map(({ relName, rel, target }) => {
       const foreignKey = rel.foreign_key ?? `${target}_id`;
       const isSelfFk = pluralize.plural(target) === entityNamePlural;
@@ -1467,7 +1467,7 @@ export function buildSinkInput(
     });
   // Local FK columns the write carries as given — `homeId: record.homeId` (docs/specs/integration-local-parent-keys.md).
   const localFkWrites = writtenParents
-    .filter(({ key }) => !key.resolves)
+    .filter(({ key }) => key.lookup === null)
     .map(({ relName, rel }) => ({ camelName: snakeToCamel(rel.foreign_key ?? `${relName}_id`) }));
 
   // Local FK columns — the projection carries the FK column itself (e.g.

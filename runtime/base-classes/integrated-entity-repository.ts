@@ -9,13 +9,70 @@
  * params default to the entity, so a non-integrated subclass names only the
  * first two. `pattern: Integrated` repos declare all four plus `integrationConfig`.
  */
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, type SQL } from 'drizzle-orm';
 import type { AnyRelations } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import type { DrizzleTx } from '../types/drizzle';
 import { BaseRepository } from './base-repository';
 import { column } from './table-columns';
-import type { IntegrationUpsertConfig, IntegrationFkResolver, IntegrationLocalFk } from './integration-upsert-config';
+import type {
+  IntegrationFkLookup,
+  IntegrationFkResolver,
+  IntegrationLocalFk,
+  IntegrationUpsertConfig,
+} from './integration-upsert-config';
+
+/** What a resolver's lookup reads: the query, the resolver, this repository's own table and scope, and the identity. */
+interface FkLookupQuery {
+  db: DrizzleTx;
+  fk: IntegrationFkResolver;
+  /** Names the resolver in every refusal. */
+  owner: string;
+  self: PgTable;
+  scope: (predicate: SQL) => SQL | undefined;
+  /** `(provider, external_id)` equals the write's, on `table`. */
+  identity: (table: PgTable) => SQL;
+}
+
+/** A resolver's table, named by its config; a hand-written config that leaves it out is refused by name. */
+function tableOf(q: FkLookupQuery, key: 'refTable' | 'via'): PgTable {
+  const table = q.fk[key];
+  if (table === undefined) throw new Error(`${q.owner}: a '${q.fk.lookup}' lookup needs '${key}'`);
+  return table;
+}
+
+/**
+ * How each lookup finds the parent's id, one row per `IntegrationFkResolver.lookup` (the generator's `PARENT_KEYS`
+ * names the same lookups).
+ *
+ * A SELF lookup reads THIS table, so the repository's own guards apply and a tenant-scoped hierarchy cannot resolve a
+ * parent in another tenant. A CROSS-TABLE lookup cannot be scoped here: whether the PARENT entity is tenant-scoped is
+ * a fact about the parent's YAML, and recovering it by inspecting the parent table's columns would be introspecting
+ * generated output to learn what a declaration already says (charter I1). It travels as generated data in REL-1's
+ * manifest — see TEN-1 §8 and #702. Until then a cross-tenant parent external id resolves to that parent's local id:
+ * the CHILD row is still written in the caller's tenant and still reads back scoped, but the FK it carries can point
+ * across the boundary.
+ */
+const FK_LOOKUPS: Record<IntegrationFkLookup, (q: FkLookupQuery) => Promise<Array<{ id: unknown }>>> = {
+  self: (q) =>
+    q.db.select({ id: column(q.self, 'id', q.owner) }).from(q.self).where(q.scope(q.identity(q.self))).limit(1),
+  parent: (q) => {
+    const ref = tableOf(q, 'refTable');
+    return q.db.select({ id: column(ref, 'id', q.owner) }).from(ref).where(q.identity(ref)).limit(1);
+  },
+  // A family child's parent: resolved on its base's (provider, external_id), the id read through the child's own
+  // table, so another kind's row (or a base row with no child) is unresolved, not an id the FK would refuse.
+  base: (q) => {
+    const base = tableOf(q, 'refTable');
+    const child = tableOf(q, 'via');
+    return q.db
+      .select({ id: column(child, 'id', q.owner) })
+      .from(base)
+      .innerJoin(child, eq(column(child, 'id', q.owner), column(base, 'id', q.owner)))
+      .where(q.identity(base))
+      .limit(1);
+  },
+};
 
 export abstract class IntegratedEntityRepository<
   TEntity,
@@ -87,9 +144,12 @@ export abstract class IntegratedEntityRepository<
       for (const fk of cfg.fkResolvers) {
         resolvedFks[fk.column] = await this.resolveFk(db, fk, w[fk.writeKey], provider);
       }
-      // A parent that is not integrated is named by its local id: written as given.
+      // A parent that is not integrated is named by its local id, written as given: an absent key is left out (the
+      // column is left alone), an explicit null clears it.
+      const localFks: Record<string, string | null> = {};
       for (const fk of cfg.localFks) {
-        resolvedFks[fk.column] = this.localFk(fk, w[fk.column]);
+        const id = this.localFk(fk, w[fk.column] as string | null | undefined);
+        if (id !== undefined) localFks[fk.column] = id;
       }
 
       // 2. Canonical → Drizzle insert-or-update by the conflict target.
@@ -103,6 +163,7 @@ export abstract class IntegratedEntityRepository<
         provider,
         ...copyThrough,
         ...resolvedFks,
+        ...localFks,
         // `createdAt` is stamped here, not left to the column's `DEFAULT now()`:
         // on a `timestamp without time zone` column (#845) that default stores
         // the SESSION zone's wall time, while a JS Date is written as UTC. It is
@@ -119,9 +180,11 @@ export abstract class IntegratedEntityRepository<
         ...copyThrough,
         ...(this.behaviors.timestamps ? { updatedAt: now } : {}),
       };
-      for (const fk of [...cfg.fkResolvers, ...cfg.localFks]) {
+      for (const fk of cfg.fkResolvers) {
         if (resolvedFks[fk.column] !== null) written[fk.column] = resolvedFks[fk.column];
       }
+      // A local key is the change's own statement about the parent: written when present, null included.
+      Object.assign(written, localFks);
       // A foreign key this run resolved re-derives the `match:` column that follows it (and only then).
       const set = this.deriveColumns(written, 'update');
       // Belt-and-braces (#715): whatever a hand-written config lists, the
@@ -307,24 +370,24 @@ export abstract class IntegratedEntityRepository<
   }
 
   /**
-   * A local FK from the write, as given: the parent is not integrated, so the change names it by its local id. A strict
-   * (NOT NULL) column with no value throws; otherwise an absent value is null (and `set` leaves the column alone).
+   * A local FK from the write, as given: the parent is not integrated, so the change names it by its local id.
+   * `undefined` — the key is absent, leave the column alone; `null` — clear it (an empty string is no id either);
+   * otherwise the id. A strict (NOT NULL) column refuses all but an id, naming the column.
    */
-  private localFk(fk: IntegrationLocalFk, raw: unknown): string | null {
-    const id = (raw as string | null | undefined) ?? null;
-    if (id === null && fk.strict) {
+  private localFk(fk: IntegrationLocalFk, raw: string | null | undefined): string | null | undefined {
+    if (raw) return raw;
+    if (fk.strict) {
       throw new Error(
         `${this.constructor.name}.integrationUpsertOne: '${fk.column}' is required — its parent is not integrated, ` +
           `so the write carries the parent's local id (fill '${fk.column}' in the sink's buildWrite)`,
       );
     }
-    return id;
+    return raw === undefined ? undefined : null;
   }
 
   /**
-   * Resolve one FK from a parent external id (provider-scoped). `self` resolves
-   * against `this.table`. Strict resolvers throw when unresolved; non-strict
-   * return null. A null/absent write value short-circuits to null.
+   * Resolve one FK from a parent external id (provider-scoped), through the row of `FK_LOOKUPS` its `lookup` names.
+   * Strict resolvers throw when unresolved; non-strict return null. A null/absent write value short-circuits to null.
    */
   private async resolveFk(
     db: DrizzleTx,
@@ -342,39 +405,20 @@ export abstract class IntegratedEntityRepository<
       }
       return null;
     }
-    const refTable: PgTable =
-      fk.refTable === 'self' ? this.tableRef : fk.refTable;
-    const isSelf = fk.refTable === 'self';
     const owner = `${this.constructor.name}.integrationConfig.fkResolvers['${fk.column}']`;
-    const identity = and(
-      eq(column(refTable, 'provider', owner), provider),
-      eq(column(refTable, 'externalId', owner), parentExternalId),
-    );
-    // A SELF resolver reads THIS table, so the repository's own guards apply and
-    // a tenant-scoped hierarchy cannot resolve a parent in another tenant.
-    //
-    // A CROSS-TABLE resolver cannot be scoped here: whether the PARENT entity is
-    // tenant-scoped is a fact about the parent's YAML, and recovering it by
-    // inspecting the parent table's columns would be introspecting generated
-    // output to learn what a declaration already says (charter I1). It travels
-    // as generated data in REL-1's manifest — see TEN-1 §8 and #702. Until then
-    // a cross-tenant parent external id resolves to that parent's local id: the
-    // CHILD row is still written in the caller's tenant and still reads back
-    // scoped, but the FK it carries can point across the boundary.
-    // A family child's parent resolves on its base's (provider, external_id) and reads the id through the child's
-    // own table, so another kind's row (or a base row with no child) is unresolved, not an id the FK would refuse.
-    const rows = fk.via
-      ? await db
-          .select({ id: column(fk.via, 'id', owner) })
-          .from(refTable)
-          .innerJoin(fk.via, eq(column(fk.via, 'id', owner), column(refTable, 'id', owner)))
-          .where(identity)
-          .limit(1)
-      : await db
-          .select({ id: column(refTable, 'id', owner) })
-          .from(refTable)
-          .where(isSelf ? this.scopeAnd(identity) : identity)
-          .limit(1);
+    const lookup = FK_LOOKUPS[fk.lookup];
+    if (lookup === undefined) {
+      throw new Error(`${owner}: lookup '${fk.lookup}' has no row; the rows are: ${Object.keys(FK_LOOKUPS).join(', ')}`);
+    }
+    const rows = await lookup({
+      db,
+      fk,
+      owner,
+      self: this.tableRef,
+      scope: (predicate) => this.scopeAnd(predicate),
+      identity: (table) =>
+        and(eq(column(table, 'provider', owner), provider), eq(column(table, 'externalId', owner), parentExternalId))!,
+    });
     const id = (rows[0]?.id as string | undefined) ?? null;
     if (id === null && fk.strict) {
       throw new Error(

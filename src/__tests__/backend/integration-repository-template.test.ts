@@ -147,7 +147,8 @@ describe('buildIntegrationSurface derivation', () => {
         nullable: true, importPath: '../leads/lead.entity',
       },
     ];
-    const external = () => ({ kind: 'external_id', resolves: true, base: null });
+    const external = (rel: { isSelfFk: boolean }) =>
+      rel.isSelfFk ? { kind: 'self', lookup: 'self', base: null } : { kind: 'external_id', lookup: 'parent', base: null };
     const surface = buildIntegrationSurface('Integrated', [], belongsTo, true, false, false, null, null, external) as any;
     const byCol = Object.fromEntries(surface.fkResolvers.map((r: any) => [r.column, r]));
     // NOT NULL FK column → strict (unresolved parent = failed item)
@@ -187,8 +188,8 @@ describe('integrated repository emission — self-FK (account)', () => {
     expect(out).toContain('AccountIntegrationProjection');
   });
 
-  it('emits the integrationConfig literal with refTable: \'self\' (not HTML-escaped)', () => {
-    expect(out).toContain("refTable: 'self'");
+  it('emits the integrationConfig literal with lookup: \'self\' and no refTable (not HTML-escaped)', () => {
+    expect(out).toContain("{ column: 'parentAccountId', writeKey: 'parentAccountExternalId', lookup: 'self' },");
     expect(out).not.toContain('&#39;');
     expect(out).toContain("conflictTarget: ['provider', 'externalId']");
     expect(out).toContain('protected readonly integrationConfig: IntegrationUpsertConfig = {');
@@ -214,7 +215,7 @@ describe('integrated repository emission — non-self FK + eav (contact)', () =>
 
   it('imports the parent table as a live handle and uses it in fkResolvers', () => {
     expect(out).toContain("import { accounts } from '../accounts/account.entity';");
-    expect(out).toContain("{ column: 'accountId', writeKey: 'accountExternalId', refTable: accounts }");
+    expect(out).toContain("{ column: 'accountId', writeKey: 'accountExternalId', lookup: 'parent', refTable: accounts }");
   });
 
   it('emits eav: true + FieldValueService injection + writeCustomFields override', () => {
@@ -278,11 +279,46 @@ describe('integrated repository emission — a family child as the parent (light
 
   it("resolves on the base's table through the parent's own table, importing both", () => {
     expect(out).toContain(
-      "{ column: 'meetingId', writeKey: 'meetingExternalId', refTable: communications, via: meetings },",
+      "{ column: 'meetingId', writeKey: 'meetingExternalId', lookup: 'base', refTable: communications, via: meetings },",
     );
     expect(out).toContain("import { communications } from '../communications/communication.entity';");
     expect(out).toContain("import { meetings } from '../meetings/meeting.entity';");
     expect(out).toContain('readonly meetingExternalId?: string | null;');
+  });
+});
+
+// An Integrated family BASE whose parent is one of its own children: the lookup table is the base's own, and the
+// `via` table is a child the base's family reads already import — each imported once (else TS2300).
+describe('integrated repository emission — a family base whose parent is its own child (device → lamp)', () => {
+  const device = {
+    entity: { name: 'device', plural: 'devices', pattern: 'Integrated' },
+    discriminator: 'kind',
+    fields: {
+      kind: { type: 'enum', choices: ['lamp', 'plug'], required: true },
+      name: { type: 'string', required: true },
+    },
+    relationships: {
+      primary_lamp: { type: 'belongs_to', target: 'lamp', foreign_key: 'primary_lamp_id', nullable: true },
+    },
+  };
+  const family = [device, { entity: { name: 'lamp', plural: 'lamps' }, inherits: 'device', fields: {} }];
+  const out = render(
+    buildBackendLocals(device, {
+      ...withEntities(),
+      entityLookup: entityLookupFrom(family.map((d) => d.entity), { definitions: family }),
+    }) as Record<string, unknown>,
+  );
+  const importsOf = (table: string) => out.split('\n').filter((l) => new RegExp(`^import \\{ ${table}\\b`).test(l));
+
+  it('resolves on its own table through the child', () => {
+    expect(out).toContain(
+      "{ column: 'primaryLampId', writeKey: 'primary_lampExternalId', lookup: 'base', refTable: devices, via: lamps },",
+    );
+  });
+
+  it('imports each table once', () => {
+    expect(importsOf('devices')).toHaveLength(1);
+    expect(importsOf('lamps')).toHaveLength(1);
   });
 });
 

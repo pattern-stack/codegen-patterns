@@ -60,7 +60,7 @@ const baseConfig: IntegrationUpsertConfig = {
   conflictTarget: ['provider', 'externalId'],
   writeColumns: ['userId', 'name', 'domain'],
   fkResolvers: [
-    { column: 'parentAccountId', writeKey: 'parentAccountExternalId', refTable: 'self' },
+    { column: 'parentAccountId', writeKey: 'parentAccountExternalId', lookup: 'self' },
   ],
   localFks: [],
   projectionColumns: [
@@ -536,7 +536,18 @@ describe('IntegratedEntityRepository.integrationUpsertOne — local FKs (a paren
     expect(m.capture.values).toEqual([]);
   });
 
-  it('leaves a missing nullable local key null and out of set (no-clobber)', async () => {
+  it('leaves an absent nullable local key out of values and set: the change says nothing about the parent', async () => {
+    const m = makeMock();
+    m.enqueue([row()]);
+    const repo = new AccountRepository(m.db, localConfig(false));
+
+    await repo.integrationUpsertOne(write(undefined), 'hubspot');
+
+    expect('parentAccountId' in (m.capture.values[0] as Record<string, unknown>)).toBe(false);
+    expect('parentAccountId' in (m.capture.conflict[0] as { set: Record<string, unknown> }).set).toBe(false);
+  });
+
+  it('clears a nullable local key on an explicit null: the change says "no parent"', async () => {
     const m = makeMock();
     m.enqueue([row()]);
     const repo = new AccountRepository(m.db, localConfig(false));
@@ -544,7 +555,24 @@ describe('IntegratedEntityRepository.integrationUpsertOne — local FKs (a paren
     await repo.integrationUpsertOne(write(null), 'hubspot');
 
     expect((m.capture.values[0] as Record<string, unknown>).parentAccountId).toBeNull();
-    expect('parentAccountId' in (m.capture.conflict[0] as { set: Record<string, unknown> }).set).toBe(false);
+    const set = (m.capture.conflict[0] as { set: Record<string, unknown> }).set;
+    expect('parentAccountId' in set).toBe(true);
+    expect(set.parentAccountId).toBeNull();
+  });
+
+  it('treats an empty local key as no id: refused when NOT NULL, cleared when nullable', async () => {
+    const strict = new AccountRepository(makeMock().db, localConfig(true));
+    await expect(strict.integrationUpsertOne(write(''), 'hubspot')).rejects.toThrow("'parentAccountId' is required");
+
+    const m = makeMock();
+    m.enqueue([row()]);
+    await new AccountRepository(m.db, localConfig(false)).integrationUpsertOne(write(''), 'hubspot');
+    expect((m.capture.conflict[0] as { set: Record<string, unknown> }).set.parentAccountId).toBeNull();
+  });
+
+  it('refuses an explicit null for a NOT NULL local key', async () => {
+    const repo = new AccountRepository(makeMock().db, localConfig(true));
+    await expect(repo.integrationUpsertOne(write(null), 'hubspot')).rejects.toThrow("'parentAccountId' is required");
   });
 });
 
@@ -556,6 +584,20 @@ describe('IntegratedEntityRepository.integrationUpsertOne — a family child as 
   });
   const meetings = pgTable('meetings', { id: text('id').primaryKey() });
 
+  it('refuses a base lookup whose config leaves out via, naming the resolver', async () => {
+    const m = makeMock();
+    const repo = new AccountRepository(m.db, {
+      ...baseConfig,
+      fkResolvers: [{ column: 'parentAccountId', writeKey: 'parentAccountExternalId', lookup: 'base', refTable: communications }],
+    });
+    await expect(
+      repo.integrationUpsertOne(
+        { externalId: 'ext-1', userId: 'user-1', name: 'Acme', domain: null, parentAccountExternalId: 'x' },
+        'hubspot',
+      ),
+    ).rejects.toThrow("AccountRepository.integrationConfig.fkResolvers['parentAccountId']: a 'base' lookup needs 'via'");
+  });
+
   it("resolves on the base's (provider, external_id) through an inner join on the parent's own table", async () => {
     const m = makeMock();
     m.enqueue([{ id: 'meeting-1' }]); // the joined SELECT
@@ -563,7 +605,7 @@ describe('IntegratedEntityRepository.integrationUpsertOne — a family child as 
     const repo = new AccountRepository(m.db, {
       ...baseConfig,
       fkResolvers: [
-        { column: 'parentAccountId', writeKey: 'parentAccountExternalId', refTable: communications, via: meetings, strict: true },
+        { column: 'parentAccountId', writeKey: 'parentAccountExternalId', lookup: 'base', refTable: communications, via: meetings, strict: true },
       ],
     });
 
@@ -584,7 +626,7 @@ describe('IntegratedEntityRepository.integrationUpsertOne — a family child as 
     const repo = new AccountRepository(m.db, {
       ...baseConfig,
       fkResolvers: [
-        { column: 'parentAccountId', writeKey: 'parentAccountExternalId', refTable: communications, via: meetings, strict: true },
+        { column: 'parentAccountId', writeKey: 'parentAccountExternalId', lookup: 'base', refTable: communications, via: meetings, strict: true },
       ],
     });
     await expect(

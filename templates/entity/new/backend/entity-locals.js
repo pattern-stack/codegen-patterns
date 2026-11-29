@@ -1281,18 +1281,20 @@ export function resolveSoftDeleteBoolean(deleteKnob, hasSoftDelete) {
 }
 
 /**
- * The FK resolver each kind of resolved parent key gets (`PARENT_KEYS`, src/derived/integration/parent-keys.ts), one
- * row per kind; a `local_id` parent has no resolver (the write carries the FK column itself, a local FK).
+ * What each lookup of a resolved parent key emits (`lookup` on a `PARENT_KEYS` row, src/derived/integration/
+ * parent-keys.ts, which alone decides which kinds resolve), one row per lookup — the runtime's `FK_LOOKUPS` reads the
+ * same names. `refTable` / `via` are table var names the template emits as live identifiers (null: not emitted);
+ * `refImport` is the lookup table's import (null: none). A `local_id` parent has no lookup: the write carries the FK
+ * column itself (a local FK).
  */
 const PARENT_KEY_RESOLVERS = {
-  external_id: {
-    writeKey: (rel) => `${rel.relationKey}ExternalId`,
-    refTable: (rel) => (rel.isSelfFk ? 'self' : rel.relatedTable),
-    refImport: (rel) => (rel.isSelfFk ? null : { table: rel.relatedTable, importPath: rel.importPath }),
+  self: { refTable: () => null, refImport: () => null, via: () => null },
+  parent: {
+    refTable: (rel) => rel.relatedTable,
+    refImport: (rel) => ({ table: rel.relatedTable, importPath: rel.importPath }),
     via: () => null,
   },
-  base_external_id: {
-    writeKey: (rel) => `${rel.relationKey}ExternalId`,
+  base: {
     refTable: (_rel, key) => key.base.table,
     refImport: (_rel, key) => key.base,
     via: (rel) => rel.relatedTable,
@@ -1318,7 +1320,7 @@ const PARENT_KEY_RESOLVERS = {
  *   prefixes the ON CONFLICT target with the tenant column, and keeps an
  *   ADOPTED tenant column (a field or a belongs_to) out of the write surface:
  *   the runtime stamps it, and the upsert `set` must never rewrite it (#715).
- * @param {(rel: object) => { kind: string, resolves: boolean, base: { table: string, importPath: string } | null }} parentKeyFor
+ * @param {(rel: object) => { kind: string, lookup: string | null, base: { table: string, importPath: string } | null }} parentKeyFor
  *   each `belongs_to`'s parent key (`parentKeyOf`, src/derived/integration/parent-keys.ts), with the base's table
  *   export and import path resolved for a `base_external_id` parent. Required for an Integrated entity.
  */
@@ -1352,13 +1354,13 @@ export function buildIntegrationSurface(patternName, processedFields, belongsTo,
     .filter((rel) => rel.camelField !== tenantProp)
     .map((rel) => ({ rel, key: parentKeyFor(rel) }));
   const fkResolvers = parents
-    .filter(({ key }) => key.resolves)
-    .map(({ rel, key }) => ({ rel, key, write: rowFor(`'${rel.relatedEntity}' parent key`, PARENT_KEY_RESOLVERS, key.kind) }))
+    .filter(({ key }) => key.lookup !== null)
+    .map(({ rel, key }) => ({ rel, key, write: rowFor(`'${rel.relatedEntity}' parent lookup`, PARENT_KEY_RESOLVERS, key.lookup) }))
     .map(({ rel, key, write }) => ({
       column: rel.camelField,
-      writeKey: write.writeKey(rel),
-      // 'self' for a self-FK, else the table var name of the table holding (provider, external_id), emitted as a live
-      // identifier by the template; `via` is the parent's own table when that is a base's (else null).
+      writeKey: `${rel.relationKey}ExternalId`,
+      lookup: key.lookup,
+      // The table holding (provider, external_id), and the parent's own table when that is a base's (else null).
       refTable: write.refTable(rel, key),
       via: write.via(rel),
       isSelfFk: rel.isSelfFk,
@@ -1370,7 +1372,7 @@ export function buildIntegrationSurface(patternName, processedFields, belongsTo,
       refImport: write.refImport(rel, key),
     }));
   const localFks = parents
-    .filter(({ key }) => !key.resolves)
+    .filter(({ key }) => key.lookup === null)
     .map(({ rel }) => ({ column: rel.camelField, strict: !rel.nullable }));
 
   // Projection columns: id + externalId + ALL copy-through columns + local FK
@@ -3052,7 +3054,7 @@ export function buildBackendLocals(definition, baseLocals) {
       const baseNaming = key.base === null ? null : resolveTargetNaming(key.base, targetNaming, { required: true });
       return {
         kind: key.kind,
-        resolves: key.resolves,
+        lookup: key.lookup,
         base: baseNaming === null
           ? null
           : { table: baseNaming.plural, importPath: `${baseNaming.importDir}/${emittedStem(key.base)}.entity` },

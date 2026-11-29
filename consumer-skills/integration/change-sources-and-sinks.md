@@ -227,9 +227,10 @@ A `pattern: Integrated` entity's write names each `belongs_to` parent. Which key
 The last one is for a model like synced `light`s under a `home` the app owns. Home Assistant knows nothing about the
 home, but the adapter does: it is syncing *for* a home (a connection belongs to one), so its `toCanonical` puts the
 local id on the record. The default sink copies it (`homeId: record.homeId`); the canonical (the projection) already
-carries the column, so there is nothing to widen. A NOT NULL key that is missing is refused, naming the column; a
-nullable one is left alone on that run (no-clobber). Postgres still checks the id: one that names no home is a
-`foreign_key_violation`.
+carries the column, so there is nothing to widen. The record's value is the truth: an id is written, `null` clears the
+column (the light left its room), and a record without the key leaves it alone. A NOT NULL key that is missing, null
+or empty is refused, naming the column. Postgres checks that the id exists (one that names no home is a
+`foreign_key_violation`), but not its tenant: put only ids from the caller's own tenant on the record.
 
 Don't make the parent `pattern: Integrated` with a made-up external id to get past this: that puts provider columns
 on a table no provider writes. Spec: `docs/specs/integration-local-parent-keys.md`.

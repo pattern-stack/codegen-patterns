@@ -1,0 +1,22 @@
+# A tenant-scoped Integrated entity under a tenant-scoped parent that is not integrated (`region`, pattern: Base):
+# the write carries `regionId` as given, and the repository stamps the caller's tenant
+# (docs/specs/integration-local-parent-keys.md).
+entity:
+  name: region_beacon
+  plural: region_beacons
+  pattern: Integrated
+
+tenant_scoped: true
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255
+
+relationships:
+  region:
+    type: belongs_to
+    target: region
+    foreign_key: region_id
+    nullable: false

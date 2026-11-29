@@ -44,6 +44,12 @@ export * from '@gen/modules/org-leads/org-lead.entity';
 // An Integrated entity under a parent that is not integrated: the write carries the parent's local id.
 export * from '@gen/modules/households/household.entity';
 export * from '@gen/modules/smart-lights/smart-light.entity';
+export * from '@gen/modules/rooms/room.entity';
+export * from '@gen/modules/region-beacons/region-beacon.entity';
+// A family whose base tracks external ids, and an Integrated entity under its child.
+export * from '@gen/modules/devices/device.entity';
+export * from '@gen/modules/lamps/lamp.entity';
+export * from '@gen/modules/lamp-scenes/lamp-scene.entity';
 // #796: timestamptz columns, and the `timezone: false` opt-out (appointment).
 export * from '@gen/modules/appointments/appointment.entity';
 // #845: behavior columns switched to `timestamp without time zone` (ledger_entry).

@@ -3,6 +3,8 @@
  *
  * A `pattern: Integrated` entity's write carries its parents too. Which key it carries is a fact about the PARENT:
  *
+ *   - `self`             a self-FK: the entity is integrated, so the write carries the parent's external id, resolved on
+ *                        this table (under the repository's own scope).
  *   - `external_id`      the parent's own table has `external_id_tracking`: the write carries the parent's external id
  *                        (`<relationKey>ExternalId`), resolved on that table's `(provider, external_id)`.
  *   - `base_external_id` the parent is a family child (`inherits:`) whose base has `external_id_tracking` (R5 keeps it
@@ -25,7 +27,13 @@ import { inheritsOf } from '../../schema/inheritance.js';
 const EXTERNAL_ID_TRACKING = 'external_id_tracking';
 
 /** The kinds of parent key, one per row of {@link PARENT_KEYS}. */
-export type ParentKeyKind = 'external_id' | 'base_external_id' | 'local_id';
+export type ParentKeyKind = 'self' | 'external_id' | 'base_external_id' | 'local_id';
+
+/**
+ * Where a resolved parent key is looked up — the runtime's `IntegrationFkResolver.lookup`, one row each in its
+ * `FK_LOOKUPS`: this table (`self`), the parent's table (`parent`), or the base's table joined to the parent's (`base`).
+ */
+export type FkLookup = 'self' | 'parent' | 'base';
 
 /** What this reads of an entity definition: its patterns and behaviors, and its `inherits:`. */
 export interface ParentDefinition {
@@ -35,18 +43,20 @@ export interface ParentDefinition {
 }
 
 /**
- * A parent's key: its kind; whether the write names the parent by its external id and the repository resolves it
- * (`resolves`, else the write carries the FK column itself); and the base it resolves through (`base_external_id`
- * only, else `null`).
+ * A parent's key: its kind; where it is looked up (`lookup`: the write names the parent by its external id and the
+ * repository resolves it) or `null` (the write carries the FK column itself, written as given); and the base it
+ * resolves through (`base_external_id` only, else `null`).
  */
 export interface ParentKey {
 	kind: ParentKeyKind;
-	resolves: boolean;
+	lookup: FkLookup | null;
 	base: string | null;
 }
 
 /** The facts a row's predicate reads. */
 interface ParentFacts {
+	/** The parent is the entity itself (a self-FK). */
+	self: boolean;
 	/** The parent's own table has `external_id_tracking` (declared or pattern-implied). */
 	tracks: boolean;
 	/** The parent's base, when it is a family child, and whether the base's table has it. */
@@ -55,16 +65,18 @@ interface ParentFacts {
 
 interface ParentKeyRow {
 	kind: ParentKeyKind;
-	resolves: boolean;
+	/** Where the key is looked up; a row without one is written as given. The ONE owner of "which kinds resolve". */
+	lookup?: FkLookup;
 	applies: (parent: ParentFacts) => boolean;
 	base: (parent: ParentFacts) => string | null;
 }
 
 /** First row whose predicate holds wins; the last always holds. */
 export const PARENT_KEYS: readonly ParentKeyRow[] = [
-	{ kind: 'external_id', resolves: true, applies: (p) => p.tracks, base: () => null },
-	{ kind: 'base_external_id', resolves: true, applies: (p) => p.base?.tracks === true, base: (p) => p.base!.name },
-	{ kind: 'local_id', resolves: false, applies: () => true, base: () => null },
+	{ kind: 'self', lookup: 'self', applies: (p) => p.self, base: () => null },
+	{ kind: 'external_id', lookup: 'parent', applies: (p) => p.tracks, base: () => null },
+	{ kind: 'base_external_id', lookup: 'base', applies: (p) => p.base?.tracks === true, base: (p) => p.base!.name },
+	{ kind: 'local_id', applies: () => true, base: () => null },
 ];
 
 function tracksExternalIds(def: ParentDefinition): boolean {
@@ -72,7 +84,7 @@ function tracksExternalIds(def: ParentDefinition): boolean {
 }
 
 /**
- * The key a write of `child` carries for its `belongs_to` onto `target`. A self-FK reads the child's own definition;
+ * The key a write of `child` carries for its `belongs_to` onto `target`. A self-FK is `self`, whatever it declares;
  * any other target is read through `definitionOf` (the project's entity lookup), which must know it: a target with no
  * definition is refused, never guessed.
  */
@@ -93,9 +105,10 @@ export function parentKeyOf(
 	const parent = read(target);
 	const inherits = inheritsOf(parent as Parameters<typeof inheritsOf>[0]);
 	const facts: ParentFacts = {
+		self: target === child.entity.name,
 		tracks: tracksExternalIds(parent),
 		base: inherits === null ? null : { name: inherits.base, tracks: tracksExternalIds(read(inherits.base)) },
 	};
 	const row = PARENT_KEYS.find((r) => r.applies(facts))!;
-	return { kind: row.kind, resolves: row.resolves, base: row.base(facts) };
+	return { kind: row.kind, lookup: row.lookup ?? null, base: row.base(facts) };
 }

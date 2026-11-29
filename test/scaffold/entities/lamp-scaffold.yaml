@@ -1,0 +1,11 @@
+# A child of `device` (whose base tracks external ids); `lamp_scene` belongs_to it.
+entity:
+  name: lamp
+  plural: lamps
+
+inherits: device
+
+fields:
+  brightness:
+    type: integer
+    nullable: true

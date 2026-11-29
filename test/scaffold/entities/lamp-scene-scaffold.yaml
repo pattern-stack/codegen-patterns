@@ -1,0 +1,19 @@
+# `pattern: Integrated` under a family child whose base is integrated: the write names the lamp by its external id,
+# resolved on the base's table and read through the child's (`lookup: 'base'`, `via: lamps`).
+entity:
+  name: lamp_scene
+  plural: lamp_scenes
+  pattern: Integrated
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255
+
+relationships:
+  lamp:
+    type: belongs_to
+    target: lamp
+    foreign_key: lamp_id
+    nullable: false

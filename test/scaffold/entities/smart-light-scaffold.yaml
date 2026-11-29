@@ -1,6 +1,7 @@
 # `pattern: Integrated` under a parent that is not (docs/specs/integration-local-parent-keys.md): the write names its
 # household by the local id, `householdId`, written as given (the generated `integrationConfig.localFks`), not by an
-# external id resolved on the household's table (which has no `provider` / `external_id`).
+# external id resolved on the household's table (which has no `provider` / `external_id`). `room` is the nullable
+# case: an explicit null in the write clears it.
 entity:
   name: smart_light
   plural: smart_lights
@@ -18,6 +19,11 @@ relationships:
     target: household
     foreign_key: household_id
     nullable: false
+  room:
+    type: belongs_to
+    target: room
+    foreign_key: room_id
+    nullable: true
 
 behaviors:
   - timestamps

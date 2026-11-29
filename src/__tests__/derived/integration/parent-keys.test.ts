@@ -26,34 +26,34 @@ const light = byName.get('light')!;
 
 describe('parentKeyOf', () => {
 	it('names an integrated parent (pattern-implied tracking) by its external id', () => {
-		expect(parentKeyOf('account', light, definitionOf)).toEqual({ kind: 'external_id', resolves: true, base: null });
+		expect(parentKeyOf('account', light, definitionOf)).toEqual({ kind: 'external_id', lookup: 'parent', base: null });
 	});
 
 	it('names a parent that declares external_id_tracking by its external id', () => {
-		expect(parentKeyOf('tracked', light, definitionOf)).toEqual({ kind: 'external_id', resolves: true, base: null });
+		expect(parentKeyOf('tracked', light, definitionOf)).toEqual({ kind: 'external_id', lookup: 'parent', base: null });
 	});
 
-	it('names a self-FK by its external id, reading the entity itself', () => {
+	it('names a self-FK by its external id, looked up on its own table', () => {
 		// The lookup is never asked: a self-FK reads the child's own definition.
-		expect(parentKeyOf('light', light, () => null)).toEqual({ kind: 'external_id', resolves: true, base: null });
+		expect(parentKeyOf('light', light, () => null)).toEqual({ kind: 'self', lookup: 'self', base: null });
 	});
 
 	it('names a parent that is not integrated by its local id', () => {
-		expect(parentKeyOf('home', light, definitionOf)).toEqual({ kind: 'local_id', resolves: false, base: null });
-		expect(parentKeyOf('room', light, definitionOf)).toEqual({ kind: 'local_id', resolves: false, base: null });
+		expect(parentKeyOf('home', light, definitionOf)).toEqual({ kind: 'local_id', lookup: null, base: null });
+		expect(parentKeyOf('room', light, definitionOf)).toEqual({ kind: 'local_id', lookup: null, base: null });
 	});
 
 	it("names a family child whose base is integrated by its external id, resolved on the base", () => {
 		expect(parentKeyOf('meeting', light, definitionOf)).toEqual({
 			kind: 'base_external_id',
-			resolves: true,
+			lookup: 'base',
 			base: 'communication',
 		});
 		expect(parentKeyOf('call', light, definitionOf).base).toBe('communication');
 	});
 
 	it('names a family child whose base is not integrated by its local id', () => {
-		expect(parentKeyOf('memo', light, definitionOf)).toEqual({ kind: 'local_id', resolves: false, base: null });
+		expect(parentKeyOf('memo', light, definitionOf)).toEqual({ kind: 'local_id', lookup: null, base: null });
 	});
 
 	it('refuses a parent no entity YAML declares, naming both', () => {
@@ -65,6 +65,16 @@ describe('parentKeyOf', () => {
 	it('ends with a row that always holds', () => {
 		const last = PARENT_KEYS[PARENT_KEYS.length - 1]!;
 		expect(last.kind).toBe('local_id');
-		expect(last.applies({ tracks: false, base: null })).toBe(true);
+		expect(last.applies({ self: false, tracks: false, base: null })).toBe(true);
+		expect(last.lookup).toBeUndefined();
+	});
+
+	it('is the one owner of which kinds resolve: every row but local_id names a lookup', () => {
+		expect(PARENT_KEYS.map((r) => [r.kind, r.lookup ?? null])).toEqual([
+			['self', 'self'],
+			['external_id', 'parent'],
+			['base_external_id', 'base'],
+			['local_id', null],
+		]);
 	});
 });
