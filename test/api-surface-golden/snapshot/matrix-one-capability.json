@@ -349,35 +349,6 @@
 						}
 					},
 					{
-						"name": "host",
-						"kind": "relation_one",
-						"emitted": true,
-						"params": [
-							{
-								"name": "meetingId"
-							}
-						],
-						"returns": "one",
-						"delegatesTo": {
-							"entity": "contact",
-							"layer": "repository",
-							"method": "findById"
-						},
-						"origin": {
-							"from": "yaml",
-							"at": {
-								"doc": {
-									"kind": "entity",
-									"name": "meeting"
-								},
-								"path": [
-									"roles",
-									"host"
-								]
-							}
-						}
-					},
-					{
 						"name": "count",
 						"kind": "inherited",
 						"emitted": false,

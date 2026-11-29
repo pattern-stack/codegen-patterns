@@ -8,13 +8,17 @@
 			"to": "category",
 			"kind": "has_many",
 			"inverseOf": "category.relationships.parent",
-			"generates": [
-				{
-					"entity": "category",
-					"layer": "service",
-					"method": "children"
-				}
-			],
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "category"
+				},
+				"path": [
+					"relationships",
+					"children"
+				]
+			},
+			"generates": [],
 			"includeKeys": [
 				{
 					"table": "categories",
@@ -28,16 +32,21 @@
 			"to": "category",
 			"kind": "belongs_to",
 			"inverseOf": "category.relationships.children",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "category"
+				},
+				"path": [
+					"relationships",
+					"parent"
+				]
+			},
 			"generates": [
 				{
 					"entity": "category",
 					"layer": "repository",
 					"method": "findByParentCategoryId"
-				},
-				{
-					"entity": "category",
-					"layer": "service",
-					"method": "parentCategory"
 				}
 			],
 			"includeKeys": [

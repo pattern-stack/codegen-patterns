@@ -12,10 +12,6 @@ import type {
 } from './call.repository';
 import type { ListOptions, ReadOptions } from '@shared/base-classes/base-repository';
 import type { calls, Call } from './call.entity';
-import { AccountRepository } from '../accounts/account.repository';
-import type { Account } from '../accounts/account.entity';
-import { ContactRepository } from '../contacts/contact.repository';
-import type { Contact } from '../contacts/contact.entity';
 
 @Injectable()
 export class CallService extends WithAnalytics(
@@ -29,8 +25,6 @@ export class CallService extends WithAnalytics(
 
   constructor(
     protected override readonly repository: CallRepository,
-    private readonly accountRepo: AccountRepository,
-    private readonly contactRepo: ContactRepository,
   ) {
     super(repository);
     // findById / findByIds / list are forwarded below — an override of one on a
@@ -91,39 +85,5 @@ export class CallService extends WithAnalytics(
     ...args: globalThis.Parameters<CallRepository['participants']>
   ): globalThis.ReturnType<CallRepository['participants']> {
     return this.repository.participants(...args);
-  }
-  // ═══════════════════════════════════════════════════════════════════════
-  // Relationship composition methods (CGP-358b / CGP-62)
-  // Two queries, no SQL JOIN.
-  // ═══════════════════════════════════════════════════════════════════════
-
-  /**
-   * Fetch the Account parent for this Call.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async account(callId: string): Promise<Account | null> {
-    const entity = await this.repository.findById(callId);
-    if (!entity) return null;
-    return entity.accountId ? this.accountRepo.findById(entity.accountId) : null;
-  }
-
-  /**
-   * Fetch the Contact parent for this Call.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async caller(callId: string): Promise<Contact | null> {
-    const entity = await this.repository.findById(callId);
-    if (!entity) return null;
-    return entity.callerId ? this.contactRepo.findById(entity.callerId) : null;
-  }
-
-  /**
-   * Fetch the Account parent for this Call.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async regarding(callId: string): Promise<Account | null> {
-    const entity = await this.repository.findById(callId);
-    if (!entity) return null;
-    return entity.regardingAccountId ? this.accountRepo.findById(entity.regardingAccountId) : null;
   }
 }

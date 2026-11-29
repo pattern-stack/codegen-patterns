@@ -185,8 +185,8 @@ export class MeetingTranscriptRepository extends BaseRepository<MeetingTranscrip
   }
 
   // ═══════════════════════════════════════════════════════════════════════
-  // FK traversal methods (from belongs_to relationships — CGP-358b)
-  // Called by service-layer composition methods on the inverse (has_many) side.
+  // FK traversal methods (one per relationship that holds a key)
+  // The rows that hold a given parent's id.
   // A FK method whose name collides with a unique/via/select declarative query
   // is skipped — that declarative query is the more specific intent and wins.
   // ═══════════════════════════════════════════════════════════════════════

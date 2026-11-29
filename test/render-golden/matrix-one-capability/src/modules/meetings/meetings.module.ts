@@ -1,8 +1,7 @@
 
-import { Inject, Module, forwardRef } from '@nestjs/common';
+import { Inject, Module } from '@nestjs/common';
 import { OPENAPI_REGISTRY, type OpenApiRegistry } from '@shared/openapi';
 import { DatabaseModule } from '@shared/database/database.module';
-import { ContactsModule } from '../contacts/contacts.module';
 
 import { MeetingRepository } from './meeting.repository';
 import { MeetingService } from './meeting.service';
@@ -22,7 +21,6 @@ import { DeleteMeetingUseCase } from './use-cases/delete-meeting.use-case';
 @Module({
   imports: [
     DatabaseModule,
-    forwardRef(() => ContactsModule),
     // TODO: Add subsystem modules as needed (EventsSubsystemModule, IntegrationsSubsystemModule, etc.)
   ],
   controllers: [MeetingController],

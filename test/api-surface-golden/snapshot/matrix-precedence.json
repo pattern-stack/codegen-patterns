@@ -479,64 +479,6 @@
 						}
 					},
 					{
-						"name": "account",
-						"kind": "relation_one",
-						"emitted": true,
-						"params": [
-							{
-								"name": "ticketId"
-							}
-						],
-						"returns": "one",
-						"delegatesTo": {
-							"entity": "account",
-							"layer": "repository",
-							"method": "findById"
-						},
-						"origin": {
-							"from": "yaml",
-							"at": {
-								"doc": {
-									"kind": "entity",
-									"name": "ticket"
-								},
-								"path": [
-									"relationships",
-									"account"
-								]
-							}
-						}
-					},
-					{
-						"name": "assignee",
-						"kind": "relation_one",
-						"emitted": true,
-						"params": [
-							{
-								"name": "ticketId"
-							}
-						],
-						"returns": "one",
-						"delegatesTo": {
-							"entity": "user",
-							"layer": "repository",
-							"method": "findById"
-						},
-						"origin": {
-							"from": "yaml",
-							"at": {
-								"doc": {
-									"kind": "entity",
-									"name": "ticket"
-								},
-								"path": [
-									"relationships",
-									"assignee"
-								]
-							}
-						}
-					},
-					{
 						"name": "count",
 						"kind": "inherited",
 						"emitted": false,

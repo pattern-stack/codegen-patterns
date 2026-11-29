@@ -1,9 +1,7 @@
 
-import { Inject, Module, forwardRef } from '@nestjs/common';
+import { Inject, Module } from '@nestjs/common';
 import { OPENAPI_REGISTRY, type OpenApiRegistry } from '@shared/openapi';
 import { DatabaseModule } from '@shared/database/database.module';
-import { AccountsModule } from '../accounts/accounts.module';
-import { TasksModule } from '../tasks/tasks.module';
 
 import { ProjectRepository } from './project.repository';
 import { ProjectService } from './project.service';
@@ -23,8 +21,6 @@ import { DeleteProjectUseCase } from './use-cases/delete-project.use-case';
 @Module({
   imports: [
     DatabaseModule,
-    forwardRef(() => AccountsModule),
-    forwardRef(() => TasksModule),
     // TODO: Add subsystem modules as needed (EventsSubsystemModule, IntegrationsSubsystemModule, etc.)
   ],
   controllers: [ProjectController],

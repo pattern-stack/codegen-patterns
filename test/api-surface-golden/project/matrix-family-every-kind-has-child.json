@@ -7,6 +7,15 @@
 			"from": "air_freight",
 			"to": "shipment",
 			"kind": "inherits",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "air_freight"
+				},
+				"path": [
+					"inherits"
+				]
+			},
 			"generates": [
 				{
 					"entity": "air_freight",
@@ -95,6 +104,15 @@
 			"from": "sea_freight",
 			"to": "shipment",
 			"kind": "inherits",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "sea_freight"
+				},
+				"path": [
+					"inherits"
+				]
+			},
 			"generates": [
 				{
 					"entity": "sea_freight",

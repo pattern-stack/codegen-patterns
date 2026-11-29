@@ -237,67 +237,6 @@
 						}
 					},
 					{
-						"name": "account",
-						"kind": "relation_one",
-						"emitted": true,
-						"params": [
-							{
-								"name": "projectId"
-							}
-						],
-						"returns": "one",
-						"delegatesTo": {
-							"entity": "account",
-							"layer": "repository",
-							"method": "findById"
-						},
-						"origin": {
-							"from": "yaml",
-							"at": {
-								"doc": {
-									"kind": "entity",
-									"name": "project"
-								},
-								"path": [
-									"relationships",
-									"account"
-								]
-							}
-						}
-					},
-					{
-						"name": "tasks",
-						"kind": "relation_many",
-						"emitted": true,
-						"params": [
-							{
-								"name": "projectId"
-							},
-							{
-								"name": "opts"
-							}
-						],
-						"returns": "many",
-						"delegatesTo": {
-							"entity": "task",
-							"layer": "repository",
-							"method": "findByProjectId"
-						},
-						"origin": {
-							"from": "yaml",
-							"at": {
-								"doc": {
-									"kind": "entity",
-									"name": "project"
-								},
-								"path": [
-									"relationships",
-									"tasks"
-								]
-							}
-						}
-					},
-					{
 						"name": "count",
 						"kind": "inherited",
 						"emitted": false,

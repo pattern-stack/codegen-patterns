@@ -1,8 +1,7 @@
 
-import { Inject, Module, forwardRef } from '@nestjs/common';
+import { Inject, Module } from '@nestjs/common';
 import { OPENAPI_REGISTRY, type OpenApiRegistry } from '@shared/openapi';
 import { DatabaseModule } from '@shared/database/database.module';
-import { ProjectsModule } from '../projects/projects.module';
 
 import { TaskRepository } from './task.repository';
 import { TaskService } from './task.service';
@@ -22,7 +21,6 @@ import { TaskSearchController } from './task-search.controller';
 @Module({
   imports: [
     DatabaseModule,
-    forwardRef(() => ProjectsModule),
     // TODO: Add subsystem modules as needed (EventsSubsystemModule, IntegrationsSubsystemModule, etc.)
   ],
   controllers: [TaskSearchController, TaskController],

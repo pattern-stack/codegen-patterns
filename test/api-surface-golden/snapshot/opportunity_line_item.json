@@ -233,35 +233,6 @@
 				}
 			},
 			{
-				"name": "opportunity",
-				"kind": "relation_one",
-				"emitted": true,
-				"params": [
-					{
-						"name": "opportunityLineItemId"
-					}
-				],
-				"returns": "one",
-				"delegatesTo": {
-					"entity": "opportunity",
-					"layer": "repository",
-					"method": "findById"
-				},
-				"origin": {
-					"from": "yaml",
-					"at": {
-						"doc": {
-							"kind": "entity",
-							"name": "opportunity_line_item"
-						},
-						"path": [
-							"relationships",
-							"opportunity"
-						]
-					}
-				}
-			},
-			{
 				"name": "count",
 				"kind": "inherited",
 				"emitted": false,

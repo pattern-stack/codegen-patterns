@@ -7,16 +7,21 @@
 			"from": "meeting",
 			"to": "contact",
 			"kind": "role",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "meeting"
+				},
+				"path": [
+					"roles",
+					"host"
+				]
+			},
 			"generates": [
 				{
 					"entity": "meeting",
 					"layer": "repository",
 					"method": "findByHostContactId"
-				},
-				{
-					"entity": "meeting",
-					"layer": "service",
-					"method": "host"
 				}
 			],
 			"includeKeys": []

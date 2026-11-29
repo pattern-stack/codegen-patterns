@@ -405,70 +405,6 @@
               }
             },
             {
-              "name": "contacts",
-              "kind": "relation_many",
-              "emitted": true,
-              "params": [
-                {
-                  "name": "accountId"
-                },
-                {
-                  "name": "opts"
-                }
-              ],
-              "returns": "many",
-              "delegatesTo": {
-                "entity": "contact",
-                "layer": "repository",
-                "method": "findByAccountId"
-              },
-              "origin": {
-                "from": "yaml",
-                "at": {
-                  "doc": {
-                    "kind": "entity",
-                    "name": "account"
-                  },
-                  "path": [
-                    "relationships",
-                    "contacts"
-                  ]
-                }
-              }
-            },
-            {
-              "name": "opportunities",
-              "kind": "relation_many",
-              "emitted": true,
-              "params": [
-                {
-                  "name": "accountId"
-                },
-                {
-                  "name": "opts"
-                }
-              ],
-              "returns": "many",
-              "delegatesTo": {
-                "entity": "opportunity",
-                "layer": "repository",
-                "method": "findByAccountId"
-              },
-              "origin": {
-                "from": "yaml",
-                "at": {
-                  "doc": {
-                    "kind": "entity",
-                    "name": "account"
-                  },
-                  "path": [
-                    "relationships",
-                    "opportunities"
-                  ]
-                }
-              }
-            },
-            {
               "name": "count",
               "kind": "inherited",
               "emitted": false,
@@ -1292,35 +1228,6 @@
               }
             },
             {
-              "name": "account",
-              "kind": "relation_one",
-              "emitted": true,
-              "params": [
-                {
-                  "name": "contactId"
-                }
-              ],
-              "returns": "one",
-              "delegatesTo": {
-                "entity": "account",
-                "layer": "repository",
-                "method": "findById"
-              },
-              "origin": {
-                "from": "yaml",
-                "at": {
-                  "doc": {
-                    "kind": "entity",
-                    "name": "contact"
-                  },
-                  "path": [
-                    "relationships",
-                    "account"
-                  ]
-                }
-              }
-            },
-            {
               "name": "count",
               "kind": "inherited",
               "emitted": false,
@@ -2127,35 +2034,6 @@
               }
             },
             {
-              "name": "account",
-              "kind": "relation_one",
-              "emitted": true,
-              "params": [
-                {
-                  "name": "opportunityId"
-                }
-              ],
-              "returns": "one",
-              "delegatesTo": {
-                "entity": "account",
-                "layer": "repository",
-                "method": "findById"
-              },
-              "origin": {
-                "from": "yaml",
-                "at": {
-                  "doc": {
-                    "kind": "entity",
-                    "name": "opportunity"
-                  },
-                  "path": [
-                    "relationships",
-                    "account"
-                  ]
-                }
-              }
-            },
-            {
               "name": "count",
               "kind": "inherited",
               "emitted": false,
@@ -2449,13 +2327,17 @@
         "to": "contact",
         "kind": "has_many",
         "inverseOf": "contact.relationships.account",
-        "generates": [
-          {
-            "entity": "account",
-            "layer": "service",
-            "method": "contacts"
-          }
-        ],
+        "declaredAt": {
+          "doc": {
+            "kind": "entity",
+            "name": "account"
+          },
+          "path": [
+            "relationships",
+            "contacts"
+          ]
+        },
+        "generates": [],
         "includeKeys": [
           {
             "table": "accounts",
@@ -2469,13 +2351,17 @@
         "to": "opportunity",
         "kind": "has_many",
         "inverseOf": "opportunity.relationships.account",
-        "generates": [
-          {
-            "entity": "account",
-            "layer": "service",
-            "method": "opportunities"
-          }
-        ],
+        "declaredAt": {
+          "doc": {
+            "kind": "entity",
+            "name": "account"
+          },
+          "path": [
+            "relationships",
+            "opportunities"
+          ]
+        },
+        "generates": [],
         "includeKeys": [
           {
             "table": "accounts",
@@ -2489,16 +2375,21 @@
         "to": "account",
         "kind": "belongs_to",
         "inverseOf": "account.relationships.contacts",
+        "declaredAt": {
+          "doc": {
+            "kind": "entity",
+            "name": "contact"
+          },
+          "path": [
+            "relationships",
+            "account"
+          ]
+        },
         "generates": [
           {
             "entity": "contact",
             "layer": "repository",
             "method": "findByAccountId"
-          },
-          {
-            "entity": "contact",
-            "layer": "service",
-            "method": "account"
           }
         ],
         "includeKeys": [
@@ -2514,16 +2405,21 @@
         "to": "account",
         "kind": "belongs_to",
         "inverseOf": "account.relationships.opportunities",
+        "declaredAt": {
+          "doc": {
+            "kind": "entity",
+            "name": "opportunity"
+          },
+          "path": [
+            "relationships",
+            "account"
+          ]
+        },
         "generates": [
           {
             "entity": "opportunity",
             "layer": "repository",
             "method": "findByAccountId"
-          },
-          {
-            "entity": "opportunity",
-            "layer": "service",
-            "method": "account"
           }
         ],
         "includeKeys": [

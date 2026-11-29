@@ -670,64 +670,6 @@
 				}
 			},
 			{
-				"name": "account",
-				"kind": "relation_one",
-				"emitted": true,
-				"params": [
-					{
-						"name": "contactId"
-					}
-				],
-				"returns": "one",
-				"delegatesTo": {
-					"entity": "account",
-					"layer": "repository",
-					"method": "findById"
-				},
-				"origin": {
-					"from": "yaml",
-					"at": {
-						"doc": {
-							"kind": "entity",
-							"name": "contact"
-						},
-						"path": [
-							"relationships",
-							"account"
-						]
-					}
-				}
-			},
-			{
-				"name": "user",
-				"kind": "relation_one",
-				"emitted": true,
-				"params": [
-					{
-						"name": "contactId"
-					}
-				],
-				"returns": "one",
-				"delegatesTo": {
-					"entity": "user",
-					"layer": "repository",
-					"method": "findById"
-				},
-				"origin": {
-					"from": "yaml",
-					"at": {
-						"doc": {
-							"kind": "entity",
-							"name": "contact"
-						},
-						"path": [
-							"relationships",
-							"user"
-						]
-					}
-				}
-			},
-			{
 				"name": "count",
 				"kind": "inherited",
 				"emitted": false,

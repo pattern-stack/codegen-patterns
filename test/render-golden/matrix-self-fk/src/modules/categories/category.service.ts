@@ -67,26 +67,4 @@ export class CategoryService extends WithAnalytics(
   // Inherited from BaseService:
   //   findById, findByIds, list, count, exists, create, update, delete
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // Relationship composition methods (CGP-358b / CGP-62)
-  // Two queries, no SQL JOIN.
-  // ═══════════════════════════════════════════════════════════════════════
-
-  /**
-   * Fetch the Category parent for this Category.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async parentCategory(categoryId: string): Promise<Category | null> {
-    const entity = await this.repository.findById(categoryId);
-    if (!entity) return null;
-    return entity.parentCategoryId ? this.repository.findById(entity.parentCategoryId) : null;
-  }
-
-  /**
-   * Fetch children for this Category by FK traversal.
-   * Single repo call; `limit` caps it (ordered by `id`, so the subset is stable).
-   */
-  async children(categoryId: string, opts?: { limit?: number }): Promise<Category[]> {
-    return this.repository.findByParentCategoryId(categoryId, opts);
-  }
 }

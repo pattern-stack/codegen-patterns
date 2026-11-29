@@ -12,8 +12,6 @@ import type {
 } from './meeting.repository';
 import type { ListOptions, ReadOptions } from '@shared/base-classes/base-repository';
 import type { meetings, Meeting } from './meeting.entity';
-import { ContactRepository } from '../contacts/contact.repository';
-import type { Contact } from '../contacts/contact.entity';
 
 @Injectable()
 export class MeetingService extends WithAnalytics(
@@ -27,7 +25,6 @@ export class MeetingService extends WithAnalytics(
 
   constructor(
     protected override readonly repository: MeetingRepository,
-    private readonly contactRepo: ContactRepository,
   ) {
     super(repository);
     // findById / findByIds / list are forwarded below — an override of one on a
@@ -88,19 +85,5 @@ export class MeetingService extends WithAnalytics(
     ...args: globalThis.Parameters<MeetingRepository['participants']>
   ): globalThis.ReturnType<MeetingRepository['participants']> {
     return this.repository.participants(...args);
-  }
-  // ═══════════════════════════════════════════════════════════════════════
-  // Relationship composition methods (CGP-358b / CGP-62)
-  // Two queries, no SQL JOIN.
-  // ═══════════════════════════════════════════════════════════════════════
-
-  /**
-   * Fetch the Contact parent for this Meeting.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async host(meetingId: string): Promise<Contact | null> {
-    const entity = await this.repository.findById(meetingId);
-    if (!entity) return null;
-    return entity.hostContactId ? this.contactRepo.findById(entity.hostContactId) : null;
   }
 }
