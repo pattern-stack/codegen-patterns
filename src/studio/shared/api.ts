@@ -64,6 +64,31 @@ export interface SurfaceResponse {
 }
 
 // ---------------------------------------------------------------------------
+// GET /api/access (ACCESS-1, ADR-049 §4)
+// ---------------------------------------------------------------------------
+
+export type {
+	AccessContext,
+	AccessIssue,
+	AccessRole,
+	AccessTable,
+	GrantStep,
+	Permission,
+	PermissionCatalog,
+	ProjectAccess,
+	Tick,
+} from '../../derived/access/types.js';
+import type { ProjectAccess } from '../../derived/access/types.js';
+
+/**
+ * `codegen project access --json`'s `access` payload: the permission catalog, the roles, the resolved role ×
+ * permission table with where each tick came from, and the problems in the declarations. Re-exported, not mirrored.
+ */
+export interface AccessResponse {
+	access: ProjectAccess;
+}
+
+// ---------------------------------------------------------------------------
 // GET /api/files, GET|PUT /api/files/:path
 // ---------------------------------------------------------------------------
 

@@ -1,0 +1,4374 @@
+{
+  "command": "project access",
+  "ok": true,
+  "access": {
+    "actions": [
+      {
+        "name": "read",
+        "about": "See it.",
+        "writes": false
+      },
+      {
+        "name": "create",
+        "about": "Add one.",
+        "writes": true
+      },
+      {
+        "name": "update",
+        "about": "Change one.",
+        "writes": true
+      },
+      {
+        "name": "delete",
+        "about": "Remove one.",
+        "writes": true
+      }
+    ],
+    "catalog": {
+      "permissions": [
+        {
+          "name": "asset.read",
+          "entity": "asset",
+          "action": "read",
+          "builtIn": true,
+          "about": "See it.",
+          "context": "files",
+          "origin": {
+            "from": "action",
+            "action": "read"
+          },
+          "gates": [
+            {
+              "entity": "asset",
+              "layer": "service",
+              "name": "findById",
+              "kind": "read"
+            },
+            {
+              "entity": "asset",
+              "layer": "service",
+              "name": "findByIds",
+              "kind": "read"
+            },
+            {
+              "entity": "asset",
+              "layer": "service",
+              "name": "list",
+              "kind": "read"
+            },
+            {
+              "entity": "asset",
+              "layer": "service",
+              "name": "findAllKinds",
+              "kind": "all_kinds"
+            },
+            {
+              "entity": "asset",
+              "layer": "service",
+              "name": "findKindById",
+              "kind": "kind_by_id"
+            },
+            {
+              "entity": "asset",
+              "layer": "service",
+              "name": "listKind",
+              "kind": "list_kind"
+            },
+            {
+              "entity": "asset",
+              "layer": "service",
+              "name": "countKind",
+              "kind": "count_kind"
+            },
+            {
+              "entity": "asset",
+              "layer": "service",
+              "name": "findOrphans",
+              "kind": "orphans"
+            },
+            {
+              "entity": "asset",
+              "layer": "use_case",
+              "name": "FindAssetByIdUseCase",
+              "kind": "find_by_id"
+            },
+            {
+              "entity": "asset",
+              "layer": "use_case",
+              "name": "ListAssetsUseCase",
+              "kind": "list"
+            }
+          ]
+        },
+        {
+          "name": "asset.create",
+          "entity": "asset",
+          "action": "create",
+          "builtIn": true,
+          "about": "Add one.",
+          "context": "files",
+          "origin": {
+            "from": "action",
+            "action": "create"
+          },
+          "gates": [
+            {
+              "entity": "asset",
+              "layer": "use_case",
+              "name": "CreateAssetUseCase",
+              "kind": "create"
+            }
+          ]
+        },
+        {
+          "name": "asset.update",
+          "entity": "asset",
+          "action": "update",
+          "builtIn": true,
+          "about": "Change one.",
+          "context": "files",
+          "origin": {
+            "from": "action",
+            "action": "update"
+          },
+          "gates": [
+            {
+              "entity": "asset",
+              "layer": "use_case",
+              "name": "UpdateAssetUseCase",
+              "kind": "update"
+            }
+          ]
+        },
+        {
+          "name": "asset.delete",
+          "entity": "asset",
+          "action": "delete",
+          "builtIn": true,
+          "about": "Remove one.",
+          "context": "files",
+          "origin": {
+            "from": "action",
+            "action": "delete"
+          },
+          "gates": [
+            {
+              "entity": "asset",
+              "layer": "use_case",
+              "name": "DeleteAssetUseCase",
+              "kind": "delete"
+            }
+          ]
+        },
+        {
+          "name": "audit_entry.read",
+          "entity": "audit_entry",
+          "action": "read",
+          "builtIn": true,
+          "about": "See it.",
+          "origin": {
+            "from": "action",
+            "action": "read"
+          },
+          "gates": [
+            {
+              "entity": "audit_entry",
+              "layer": "service",
+              "name": "findById",
+              "kind": "read"
+            },
+            {
+              "entity": "audit_entry",
+              "layer": "service",
+              "name": "findByIds",
+              "kind": "read"
+            },
+            {
+              "entity": "audit_entry",
+              "layer": "service",
+              "name": "list",
+              "kind": "read"
+            },
+            {
+              "entity": "audit_entry",
+              "layer": "use_case",
+              "name": "FindAuditEntryByIdUseCase",
+              "kind": "find_by_id"
+            },
+            {
+              "entity": "audit_entry",
+              "layer": "use_case",
+              "name": "ListAuditEntriesUseCase",
+              "kind": "list"
+            }
+          ]
+        },
+        {
+          "name": "document.read",
+          "entity": "document",
+          "action": "read",
+          "builtIn": true,
+          "about": "See it.",
+          "context": "work",
+          "origin": {
+            "from": "action",
+            "action": "read"
+          },
+          "gates": [
+            {
+              "entity": "document",
+              "layer": "service",
+              "name": "findById",
+              "kind": "read"
+            },
+            {
+              "entity": "document",
+              "layer": "service",
+              "name": "findByIds",
+              "kind": "read"
+            },
+            {
+              "entity": "document",
+              "layer": "service",
+              "name": "list",
+              "kind": "read"
+            },
+            {
+              "entity": "document",
+              "layer": "service",
+              "name": "findAllKinds",
+              "kind": "all_kinds"
+            },
+            {
+              "entity": "document",
+              "layer": "service",
+              "name": "findKindById",
+              "kind": "kind_by_id"
+            },
+            {
+              "entity": "document",
+              "layer": "service",
+              "name": "listKind",
+              "kind": "list_kind"
+            },
+            {
+              "entity": "document",
+              "layer": "service",
+              "name": "countKind",
+              "kind": "count_kind"
+            },
+            {
+              "entity": "document",
+              "layer": "service",
+              "name": "findOrphans",
+              "kind": "orphans"
+            },
+            {
+              "entity": "document",
+              "layer": "use_case",
+              "name": "FindDocumentByIdUseCase",
+              "kind": "find_by_id"
+            },
+            {
+              "entity": "document",
+              "layer": "use_case",
+              "name": "ListDocumentsUseCase",
+              "kind": "list"
+            }
+          ]
+        },
+        {
+          "name": "document.update",
+          "entity": "document",
+          "action": "update",
+          "builtIn": true,
+          "about": "Change one.",
+          "context": "work",
+          "origin": {
+            "from": "action",
+            "action": "update"
+          },
+          "gates": [
+            {
+              "entity": "document",
+              "layer": "use_case",
+              "name": "UpdateDocumentUseCase",
+              "kind": "update"
+            }
+          ]
+        },
+        {
+          "name": "document.delete",
+          "entity": "document",
+          "action": "delete",
+          "builtIn": true,
+          "about": "Remove one.",
+          "context": "work",
+          "origin": {
+            "from": "action",
+            "action": "delete"
+          },
+          "gates": [
+            {
+              "entity": "document",
+              "layer": "use_case",
+              "name": "DeleteDocumentUseCase",
+              "kind": "delete"
+            }
+          ]
+        },
+        {
+          "name": "image.read",
+          "entity": "image",
+          "action": "read",
+          "builtIn": true,
+          "about": "See it.",
+          "context": "files",
+          "origin": {
+            "from": "action",
+            "action": "read"
+          },
+          "gates": [
+            {
+              "entity": "image",
+              "layer": "service",
+              "name": "findById",
+              "kind": "read"
+            },
+            {
+              "entity": "image",
+              "layer": "service",
+              "name": "findByIds",
+              "kind": "read"
+            },
+            {
+              "entity": "image",
+              "layer": "service",
+              "name": "list",
+              "kind": "read"
+            },
+            {
+              "entity": "image",
+              "layer": "service",
+              "name": "findWithBase",
+              "kind": "with_base"
+            },
+            {
+              "entity": "image",
+              "layer": "service",
+              "name": "findManyWithBase",
+              "kind": "with_base"
+            },
+            {
+              "entity": "image",
+              "layer": "service",
+              "name": "listFlat",
+              "kind": "list_flat"
+            },
+            {
+              "entity": "image",
+              "layer": "service",
+              "name": "countFlat",
+              "kind": "count_flat"
+            },
+            {
+              "entity": "image",
+              "layer": "use_case",
+              "name": "FindImageByIdUseCase",
+              "kind": "find_by_id"
+            },
+            {
+              "entity": "image",
+              "layer": "use_case",
+              "name": "ListImagesUseCase",
+              "kind": "list"
+            }
+          ]
+        },
+        {
+          "name": "image.create",
+          "entity": "image",
+          "action": "create",
+          "builtIn": true,
+          "about": "Add one.",
+          "context": "files",
+          "origin": {
+            "from": "action",
+            "action": "create"
+          },
+          "gates": [
+            {
+              "entity": "image",
+              "layer": "service",
+              "name": "create",
+              "kind": "pair_create"
+            },
+            {
+              "entity": "image",
+              "layer": "use_case",
+              "name": "CreateImageUseCase",
+              "kind": "create"
+            }
+          ]
+        },
+        {
+          "name": "image.update",
+          "entity": "image",
+          "action": "update",
+          "builtIn": true,
+          "about": "Change one.",
+          "context": "files",
+          "origin": {
+            "from": "action",
+            "action": "update"
+          },
+          "gates": [
+            {
+              "entity": "image",
+              "layer": "service",
+              "name": "update",
+              "kind": "pair_update"
+            },
+            {
+              "entity": "image",
+              "layer": "use_case",
+              "name": "UpdateImageUseCase",
+              "kind": "update"
+            }
+          ]
+        },
+        {
+          "name": "image.delete",
+          "entity": "image",
+          "action": "delete",
+          "builtIn": true,
+          "about": "Remove one.",
+          "context": "files",
+          "origin": {
+            "from": "action",
+            "action": "delete"
+          },
+          "gates": [
+            {
+              "entity": "image",
+              "layer": "service",
+              "name": "delete",
+              "kind": "pair_delete"
+            },
+            {
+              "entity": "image",
+              "layer": "use_case",
+              "name": "DeleteImageUseCase",
+              "kind": "delete"
+            }
+          ]
+        },
+        {
+          "name": "invoice.read",
+          "entity": "invoice",
+          "action": "read",
+          "builtIn": true,
+          "about": "See it.",
+          "context": "billing",
+          "origin": {
+            "from": "action",
+            "action": "read"
+          },
+          "gates": [
+            {
+              "entity": "invoice",
+              "layer": "service",
+              "name": "findById",
+              "kind": "read"
+            },
+            {
+              "entity": "invoice",
+              "layer": "service",
+              "name": "findByIds",
+              "kind": "read"
+            },
+            {
+              "entity": "invoice",
+              "layer": "service",
+              "name": "list",
+              "kind": "read"
+            },
+            {
+              "entity": "invoice",
+              "layer": "use_case",
+              "name": "FindInvoiceByIdUseCase",
+              "kind": "find_by_id"
+            },
+            {
+              "entity": "invoice",
+              "layer": "use_case",
+              "name": "ListInvoicesUseCase",
+              "kind": "list"
+            },
+            {
+              "entity": "invoice_line",
+              "layer": "service",
+              "name": "findById",
+              "kind": "read"
+            },
+            {
+              "entity": "invoice_line",
+              "layer": "service",
+              "name": "findByIds",
+              "kind": "read"
+            },
+            {
+              "entity": "invoice_line",
+              "layer": "service",
+              "name": "list",
+              "kind": "read"
+            },
+            {
+              "entity": "invoice_line",
+              "layer": "service",
+              "name": "invoice",
+              "kind": "relation_one"
+            },
+            {
+              "entity": "invoice_line",
+              "layer": "use_case",
+              "name": "FindInvoiceLineByIdUseCase",
+              "kind": "find_by_id"
+            },
+            {
+              "entity": "invoice_line",
+              "layer": "use_case",
+              "name": "ListInvoiceLinesUseCase",
+              "kind": "list"
+            },
+            {
+              "entity": "invoice_note",
+              "layer": "service",
+              "name": "findById",
+              "kind": "read"
+            },
+            {
+              "entity": "invoice_note",
+              "layer": "service",
+              "name": "findByIds",
+              "kind": "read"
+            },
+            {
+              "entity": "invoice_note",
+              "layer": "service",
+              "name": "list",
+              "kind": "read"
+            },
+            {
+              "entity": "invoice_note",
+              "layer": "service",
+              "name": "invoice",
+              "kind": "relation_one"
+            },
+            {
+              "entity": "invoice_note",
+              "layer": "use_case",
+              "name": "FindInvoiceNoteByIdUseCase",
+              "kind": "find_by_id"
+            },
+            {
+              "entity": "invoice_note",
+              "layer": "use_case",
+              "name": "ListInvoiceNotesUseCase",
+              "kind": "list"
+            }
+          ]
+        },
+        {
+          "name": "invoice.create",
+          "entity": "invoice",
+          "action": "create",
+          "builtIn": true,
+          "about": "Add one.",
+          "context": "billing",
+          "origin": {
+            "from": "action",
+            "action": "create"
+          },
+          "gates": [
+            {
+              "entity": "invoice",
+              "layer": "use_case",
+              "name": "CreateInvoiceUseCase",
+              "kind": "create"
+            }
+          ]
+        },
+        {
+          "name": "invoice.update",
+          "entity": "invoice",
+          "action": "update",
+          "builtIn": true,
+          "about": "Change one.",
+          "context": "billing",
+          "origin": {
+            "from": "action",
+            "action": "update"
+          },
+          "gates": [
+            {
+              "entity": "invoice",
+              "layer": "use_case",
+              "name": "UpdateInvoiceUseCase",
+              "kind": "update"
+            },
+            {
+              "entity": "invoice_line",
+              "layer": "use_case",
+              "name": "CreateInvoiceLineUseCase",
+              "kind": "create"
+            },
+            {
+              "entity": "invoice_line",
+              "layer": "use_case",
+              "name": "UpdateInvoiceLineUseCase",
+              "kind": "update"
+            },
+            {
+              "entity": "invoice_line",
+              "layer": "use_case",
+              "name": "DeleteInvoiceLineUseCase",
+              "kind": "delete"
+            },
+            {
+              "entity": "invoice_note",
+              "layer": "use_case",
+              "name": "CreateInvoiceNoteUseCase",
+              "kind": "create"
+            },
+            {
+              "entity": "invoice_note",
+              "layer": "use_case",
+              "name": "UpdateInvoiceNoteUseCase",
+              "kind": "update"
+            }
+          ]
+        },
+        {
+          "name": "invoice.delete",
+          "entity": "invoice",
+          "action": "delete",
+          "builtIn": true,
+          "about": "Remove one.",
+          "context": "billing",
+          "origin": {
+            "from": "action",
+            "action": "delete"
+          },
+          "gates": [
+            {
+              "entity": "invoice",
+              "layer": "use_case",
+              "name": "DeleteInvoiceUseCase",
+              "kind": "delete"
+            }
+          ]
+        },
+        {
+          "name": "invoice_note.delete",
+          "entity": "invoice_note",
+          "action": "delete",
+          "builtIn": true,
+          "about": "Remove one.",
+          "context": "billing",
+          "origin": {
+            "from": "yaml",
+            "at": {
+              "doc": {
+                "kind": "entity",
+                "name": "invoice_note"
+              },
+              "path": [
+                "permissions",
+                0
+              ]
+            }
+          },
+          "gates": [
+            {
+              "entity": "invoice_note",
+              "layer": "use_case",
+              "name": "DeleteInvoiceNoteUseCase",
+              "kind": "delete"
+            }
+          ]
+        },
+        {
+          "name": "memo.read",
+          "entity": "memo",
+          "action": "read",
+          "builtIn": true,
+          "about": "See it.",
+          "context": "work",
+          "origin": {
+            "from": "action",
+            "action": "read"
+          },
+          "gates": [
+            {
+              "entity": "memo",
+              "layer": "service",
+              "name": "findById",
+              "kind": "read"
+            },
+            {
+              "entity": "memo",
+              "layer": "service",
+              "name": "findByIds",
+              "kind": "read"
+            },
+            {
+              "entity": "memo",
+              "layer": "service",
+              "name": "list",
+              "kind": "read"
+            },
+            {
+              "entity": "memo",
+              "layer": "service",
+              "name": "findWithBase",
+              "kind": "with_base"
+            },
+            {
+              "entity": "memo",
+              "layer": "service",
+              "name": "findManyWithBase",
+              "kind": "with_base"
+            },
+            {
+              "entity": "memo",
+              "layer": "service",
+              "name": "listFlat",
+              "kind": "list_flat"
+            },
+            {
+              "entity": "memo",
+              "layer": "service",
+              "name": "countFlat",
+              "kind": "count_flat"
+            },
+            {
+              "entity": "memo",
+              "layer": "use_case",
+              "name": "FindMemoByIdUseCase",
+              "kind": "find_by_id"
+            },
+            {
+              "entity": "memo",
+              "layer": "use_case",
+              "name": "ListMemosUseCase",
+              "kind": "list"
+            }
+          ]
+        },
+        {
+          "name": "memo.create",
+          "entity": "memo",
+          "action": "create",
+          "builtIn": true,
+          "about": "Add one.",
+          "context": "work",
+          "origin": {
+            "from": "action",
+            "action": "create"
+          },
+          "gates": [
+            {
+              "entity": "memo",
+              "layer": "service",
+              "name": "create",
+              "kind": "pair_create"
+            },
+            {
+              "entity": "memo",
+              "layer": "use_case",
+              "name": "CreateMemoUseCase",
+              "kind": "create"
+            }
+          ]
+        },
+        {
+          "name": "memo.update",
+          "entity": "memo",
+          "action": "update",
+          "builtIn": true,
+          "about": "Change one.",
+          "context": "work",
+          "origin": {
+            "from": "action",
+            "action": "update"
+          },
+          "gates": [
+            {
+              "entity": "memo",
+              "layer": "service",
+              "name": "update",
+              "kind": "pair_update"
+            },
+            {
+              "entity": "memo",
+              "layer": "use_case",
+              "name": "UpdateMemoUseCase",
+              "kind": "update"
+            }
+          ]
+        },
+        {
+          "name": "memo.delete",
+          "entity": "memo",
+          "action": "delete",
+          "builtIn": true,
+          "about": "Remove one.",
+          "context": "work",
+          "origin": {
+            "from": "action",
+            "action": "delete"
+          },
+          "gates": [
+            {
+              "entity": "memo",
+              "layer": "service",
+              "name": "delete",
+              "kind": "pair_delete"
+            },
+            {
+              "entity": "memo",
+              "layer": "use_case",
+              "name": "DeleteMemoUseCase",
+              "kind": "delete"
+            }
+          ]
+        },
+        {
+          "name": "project.read",
+          "entity": "project",
+          "action": "read",
+          "builtIn": true,
+          "about": "See it.",
+          "context": "work",
+          "origin": {
+            "from": "action",
+            "action": "read"
+          },
+          "gates": [
+            {
+              "entity": "project",
+              "layer": "service",
+              "name": "findById",
+              "kind": "read"
+            },
+            {
+              "entity": "project",
+              "layer": "service",
+              "name": "findByIds",
+              "kind": "read"
+            },
+            {
+              "entity": "project",
+              "layer": "service",
+              "name": "list",
+              "kind": "read"
+            },
+            {
+              "entity": "project",
+              "layer": "use_case",
+              "name": "FindProjectByIdUseCase",
+              "kind": "find_by_id"
+            },
+            {
+              "entity": "project",
+              "layer": "use_case",
+              "name": "ListProjectsUseCase",
+              "kind": "list"
+            }
+          ]
+        },
+        {
+          "name": "project.create",
+          "entity": "project",
+          "action": "create",
+          "builtIn": true,
+          "about": "Add one.",
+          "context": "work",
+          "origin": {
+            "from": "action",
+            "action": "create"
+          },
+          "gates": [
+            {
+              "entity": "project",
+              "layer": "use_case",
+              "name": "CreateProjectUseCase",
+              "kind": "create"
+            }
+          ]
+        },
+        {
+          "name": "project.update",
+          "entity": "project",
+          "action": "update",
+          "builtIn": true,
+          "about": "Change one.",
+          "context": "work",
+          "origin": {
+            "from": "action",
+            "action": "update"
+          },
+          "gates": [
+            {
+              "entity": "project",
+              "layer": "use_case",
+              "name": "UpdateProjectUseCase",
+              "kind": "update"
+            }
+          ]
+        },
+        {
+          "name": "project.delete",
+          "entity": "project",
+          "action": "delete",
+          "builtIn": true,
+          "about": "Remove one.",
+          "context": "work",
+          "origin": {
+            "from": "action",
+            "action": "delete"
+          },
+          "gates": [
+            {
+              "entity": "project",
+              "layer": "use_case",
+              "name": "DeleteProjectUseCase",
+              "kind": "delete"
+            }
+          ]
+        },
+        {
+          "name": "project.archive",
+          "entity": "project",
+          "action": "archive",
+          "builtIn": false,
+          "about": "Put a finished project away, out of every list.",
+          "context": "work",
+          "origin": {
+            "from": "yaml",
+            "at": {
+              "doc": {
+                "kind": "entity",
+                "name": "project"
+              },
+              "path": [
+                "permissions",
+                0
+              ]
+            }
+          },
+          "gates": []
+        },
+        {
+          "name": "report.read",
+          "entity": "report",
+          "action": "read",
+          "builtIn": true,
+          "about": "See it.",
+          "context": "work",
+          "origin": {
+            "from": "action",
+            "action": "read"
+          },
+          "gates": [
+            {
+              "entity": "report",
+              "layer": "service",
+              "name": "findById",
+              "kind": "read"
+            },
+            {
+              "entity": "report",
+              "layer": "service",
+              "name": "findByIds",
+              "kind": "read"
+            },
+            {
+              "entity": "report",
+              "layer": "service",
+              "name": "list",
+              "kind": "read"
+            },
+            {
+              "entity": "report",
+              "layer": "service",
+              "name": "findWithBase",
+              "kind": "with_base"
+            },
+            {
+              "entity": "report",
+              "layer": "service",
+              "name": "findManyWithBase",
+              "kind": "with_base"
+            },
+            {
+              "entity": "report",
+              "layer": "service",
+              "name": "listFlat",
+              "kind": "list_flat"
+            },
+            {
+              "entity": "report",
+              "layer": "service",
+              "name": "countFlat",
+              "kind": "count_flat"
+            },
+            {
+              "entity": "report",
+              "layer": "use_case",
+              "name": "FindReportByIdUseCase",
+              "kind": "find_by_id"
+            },
+            {
+              "entity": "report",
+              "layer": "use_case",
+              "name": "ListReportsUseCase",
+              "kind": "list"
+            }
+          ]
+        },
+        {
+          "name": "report.create",
+          "entity": "report",
+          "action": "create",
+          "builtIn": true,
+          "about": "Add one.",
+          "context": "work",
+          "origin": {
+            "from": "action",
+            "action": "create"
+          },
+          "gates": [
+            {
+              "entity": "report",
+              "layer": "service",
+              "name": "create",
+              "kind": "pair_create"
+            },
+            {
+              "entity": "report",
+              "layer": "use_case",
+              "name": "CreateReportUseCase",
+              "kind": "create"
+            }
+          ]
+        },
+        {
+          "name": "report.update",
+          "entity": "report",
+          "action": "update",
+          "builtIn": true,
+          "about": "Change one.",
+          "context": "work",
+          "origin": {
+            "from": "action",
+            "action": "update"
+          },
+          "gates": [
+            {
+              "entity": "report",
+              "layer": "service",
+              "name": "update",
+              "kind": "pair_update"
+            },
+            {
+              "entity": "report",
+              "layer": "use_case",
+              "name": "UpdateReportUseCase",
+              "kind": "update"
+            }
+          ]
+        },
+        {
+          "name": "report.delete",
+          "entity": "report",
+          "action": "delete",
+          "builtIn": true,
+          "about": "Remove one.",
+          "context": "work",
+          "origin": {
+            "from": "action",
+            "action": "delete"
+          },
+          "gates": [
+            {
+              "entity": "report",
+              "layer": "service",
+              "name": "delete",
+              "kind": "pair_delete"
+            },
+            {
+              "entity": "report",
+              "layer": "use_case",
+              "name": "DeleteReportUseCase",
+              "kind": "delete"
+            }
+          ]
+        },
+        {
+          "name": "task.read",
+          "entity": "task",
+          "action": "read",
+          "builtIn": true,
+          "about": "See it.",
+          "context": "work",
+          "origin": {
+            "from": "action",
+            "action": "read"
+          },
+          "gates": [
+            {
+              "entity": "task",
+              "layer": "service",
+              "name": "findById",
+              "kind": "read"
+            },
+            {
+              "entity": "task",
+              "layer": "service",
+              "name": "findByIds",
+              "kind": "read"
+            },
+            {
+              "entity": "task",
+              "layer": "service",
+              "name": "list",
+              "kind": "read"
+            },
+            {
+              "entity": "task",
+              "layer": "service",
+              "name": "project",
+              "kind": "relation_one"
+            },
+            {
+              "entity": "task",
+              "layer": "use_case",
+              "name": "FindTaskByIdUseCase",
+              "kind": "find_by_id"
+            },
+            {
+              "entity": "task",
+              "layer": "use_case",
+              "name": "ListTasksUseCase",
+              "kind": "list"
+            }
+          ]
+        },
+        {
+          "name": "task.create",
+          "entity": "task",
+          "action": "create",
+          "builtIn": true,
+          "about": "Add one.",
+          "context": "work",
+          "origin": {
+            "from": "action",
+            "action": "create"
+          },
+          "gates": [
+            {
+              "entity": "task",
+              "layer": "use_case",
+              "name": "CreateTaskUseCase",
+              "kind": "create"
+            }
+          ]
+        },
+        {
+          "name": "task.update",
+          "entity": "task",
+          "action": "update",
+          "builtIn": true,
+          "about": "Change one.",
+          "context": "work",
+          "origin": {
+            "from": "action",
+            "action": "update"
+          },
+          "gates": [
+            {
+              "entity": "task",
+              "layer": "use_case",
+              "name": "UpdateTaskUseCase",
+              "kind": "update"
+            }
+          ]
+        },
+        {
+          "name": "task.delete",
+          "entity": "task",
+          "action": "delete",
+          "builtIn": true,
+          "about": "Remove one.",
+          "context": "work",
+          "origin": {
+            "from": "action",
+            "action": "delete"
+          },
+          "gates": [
+            {
+              "entity": "task",
+              "layer": "use_case",
+              "name": "DeleteTaskUseCase",
+              "kind": "delete"
+            }
+          ]
+        },
+        {
+          "name": "task.reassign",
+          "entity": "task",
+          "action": "reassign",
+          "builtIn": false,
+          "about": "",
+          "context": "work",
+          "origin": {
+            "from": "yaml",
+            "at": {
+              "doc": {
+                "kind": "entity",
+                "name": "task"
+              },
+              "path": [
+                "permissions",
+                0
+              ]
+            }
+          },
+          "gates": []
+        }
+      ],
+      "requirements": [
+        {
+          "entity": "asset",
+          "layer": "service",
+          "name": "findById",
+          "kind": "read",
+          "requires": [
+            "asset.read"
+          ]
+        },
+        {
+          "entity": "asset",
+          "layer": "service",
+          "name": "findByIds",
+          "kind": "read",
+          "requires": [
+            "asset.read"
+          ]
+        },
+        {
+          "entity": "asset",
+          "layer": "service",
+          "name": "list",
+          "kind": "read",
+          "requires": [
+            "asset.read"
+          ]
+        },
+        {
+          "entity": "asset",
+          "layer": "service",
+          "name": "findAllKinds",
+          "kind": "all_kinds",
+          "requires": [
+            "asset.read"
+          ]
+        },
+        {
+          "entity": "asset",
+          "layer": "service",
+          "name": "findKindById",
+          "kind": "kind_by_id",
+          "requires": [
+            "asset.read"
+          ]
+        },
+        {
+          "entity": "asset",
+          "layer": "service",
+          "name": "listKind",
+          "kind": "list_kind",
+          "requires": [
+            "asset.read"
+          ]
+        },
+        {
+          "entity": "asset",
+          "layer": "service",
+          "name": "countKind",
+          "kind": "count_kind",
+          "requires": [
+            "asset.read"
+          ]
+        },
+        {
+          "entity": "asset",
+          "layer": "service",
+          "name": "findOrphans",
+          "kind": "orphans",
+          "requires": [
+            "asset.read"
+          ]
+        },
+        {
+          "entity": "asset",
+          "layer": "use_case",
+          "name": "FindAssetByIdUseCase",
+          "kind": "find_by_id",
+          "requires": [
+            "asset.read"
+          ]
+        },
+        {
+          "entity": "asset",
+          "layer": "use_case",
+          "name": "ListAssetsUseCase",
+          "kind": "list",
+          "requires": [
+            "asset.read"
+          ]
+        },
+        {
+          "entity": "asset",
+          "layer": "use_case",
+          "name": "CreateAssetUseCase",
+          "kind": "create",
+          "requires": [
+            "asset.create"
+          ]
+        },
+        {
+          "entity": "asset",
+          "layer": "use_case",
+          "name": "UpdateAssetUseCase",
+          "kind": "update",
+          "requires": [
+            "asset.update"
+          ]
+        },
+        {
+          "entity": "asset",
+          "layer": "use_case",
+          "name": "DeleteAssetUseCase",
+          "kind": "delete",
+          "requires": [
+            "asset.delete"
+          ]
+        },
+        {
+          "entity": "audit_entry",
+          "layer": "service",
+          "name": "findById",
+          "kind": "read",
+          "requires": [
+            "audit_entry.read"
+          ]
+        },
+        {
+          "entity": "audit_entry",
+          "layer": "service",
+          "name": "findByIds",
+          "kind": "read",
+          "requires": [
+            "audit_entry.read"
+          ]
+        },
+        {
+          "entity": "audit_entry",
+          "layer": "service",
+          "name": "list",
+          "kind": "read",
+          "requires": [
+            "audit_entry.read"
+          ]
+        },
+        {
+          "entity": "audit_entry",
+          "layer": "use_case",
+          "name": "FindAuditEntryByIdUseCase",
+          "kind": "find_by_id",
+          "requires": [
+            "audit_entry.read"
+          ]
+        },
+        {
+          "entity": "audit_entry",
+          "layer": "use_case",
+          "name": "ListAuditEntriesUseCase",
+          "kind": "list",
+          "requires": [
+            "audit_entry.read"
+          ]
+        },
+        {
+          "entity": "document",
+          "layer": "service",
+          "name": "findById",
+          "kind": "read",
+          "requires": [
+            "document.read"
+          ]
+        },
+        {
+          "entity": "document",
+          "layer": "service",
+          "name": "findByIds",
+          "kind": "read",
+          "requires": [
+            "document.read"
+          ]
+        },
+        {
+          "entity": "document",
+          "layer": "service",
+          "name": "list",
+          "kind": "read",
+          "requires": [
+            "document.read"
+          ]
+        },
+        {
+          "entity": "document",
+          "layer": "service",
+          "name": "findAllKinds",
+          "kind": "all_kinds",
+          "requires": [
+            "document.read"
+          ]
+        },
+        {
+          "entity": "document",
+          "layer": "service",
+          "name": "findKindById",
+          "kind": "kind_by_id",
+          "requires": [
+            "document.read"
+          ]
+        },
+        {
+          "entity": "document",
+          "layer": "service",
+          "name": "listKind",
+          "kind": "list_kind",
+          "requires": [
+            "document.read"
+          ]
+        },
+        {
+          "entity": "document",
+          "layer": "service",
+          "name": "countKind",
+          "kind": "count_kind",
+          "requires": [
+            "document.read"
+          ]
+        },
+        {
+          "entity": "document",
+          "layer": "service",
+          "name": "findOrphans",
+          "kind": "orphans",
+          "requires": [
+            "document.read"
+          ]
+        },
+        {
+          "entity": "document",
+          "layer": "use_case",
+          "name": "FindDocumentByIdUseCase",
+          "kind": "find_by_id",
+          "requires": [
+            "document.read"
+          ]
+        },
+        {
+          "entity": "document",
+          "layer": "use_case",
+          "name": "ListDocumentsUseCase",
+          "kind": "list",
+          "requires": [
+            "document.read"
+          ]
+        },
+        {
+          "entity": "document",
+          "layer": "use_case",
+          "name": "UpdateDocumentUseCase",
+          "kind": "update",
+          "requires": [
+            "document.update"
+          ]
+        },
+        {
+          "entity": "document",
+          "layer": "use_case",
+          "name": "DeleteDocumentUseCase",
+          "kind": "delete",
+          "requires": [
+            "document.delete"
+          ]
+        },
+        {
+          "entity": "image",
+          "layer": "service",
+          "name": "findById",
+          "kind": "read",
+          "requires": [
+            "image.read"
+          ]
+        },
+        {
+          "entity": "image",
+          "layer": "service",
+          "name": "findByIds",
+          "kind": "read",
+          "requires": [
+            "image.read"
+          ]
+        },
+        {
+          "entity": "image",
+          "layer": "service",
+          "name": "list",
+          "kind": "read",
+          "requires": [
+            "image.read"
+          ]
+        },
+        {
+          "entity": "image",
+          "layer": "service",
+          "name": "findWithBase",
+          "kind": "with_base",
+          "requires": [
+            "image.read"
+          ]
+        },
+        {
+          "entity": "image",
+          "layer": "service",
+          "name": "findManyWithBase",
+          "kind": "with_base",
+          "requires": [
+            "image.read"
+          ]
+        },
+        {
+          "entity": "image",
+          "layer": "service",
+          "name": "listFlat",
+          "kind": "list_flat",
+          "requires": [
+            "image.read"
+          ]
+        },
+        {
+          "entity": "image",
+          "layer": "service",
+          "name": "countFlat",
+          "kind": "count_flat",
+          "requires": [
+            "image.read"
+          ]
+        },
+        {
+          "entity": "image",
+          "layer": "service",
+          "name": "create",
+          "kind": "pair_create",
+          "requires": [
+            "image.create"
+          ]
+        },
+        {
+          "entity": "image",
+          "layer": "service",
+          "name": "update",
+          "kind": "pair_update",
+          "requires": [
+            "image.update"
+          ]
+        },
+        {
+          "entity": "image",
+          "layer": "service",
+          "name": "delete",
+          "kind": "pair_delete",
+          "requires": [
+            "image.delete"
+          ]
+        },
+        {
+          "entity": "image",
+          "layer": "use_case",
+          "name": "FindImageByIdUseCase",
+          "kind": "find_by_id",
+          "requires": [
+            "image.read"
+          ]
+        },
+        {
+          "entity": "image",
+          "layer": "use_case",
+          "name": "ListImagesUseCase",
+          "kind": "list",
+          "requires": [
+            "image.read"
+          ]
+        },
+        {
+          "entity": "image",
+          "layer": "use_case",
+          "name": "CreateImageUseCase",
+          "kind": "create",
+          "requires": [
+            "image.create"
+          ]
+        },
+        {
+          "entity": "image",
+          "layer": "use_case",
+          "name": "UpdateImageUseCase",
+          "kind": "update",
+          "requires": [
+            "image.update"
+          ]
+        },
+        {
+          "entity": "image",
+          "layer": "use_case",
+          "name": "DeleteImageUseCase",
+          "kind": "delete",
+          "requires": [
+            "image.delete"
+          ]
+        },
+        {
+          "entity": "invoice",
+          "layer": "service",
+          "name": "findById",
+          "kind": "read",
+          "requires": [
+            "invoice.read"
+          ]
+        },
+        {
+          "entity": "invoice",
+          "layer": "service",
+          "name": "findByIds",
+          "kind": "read",
+          "requires": [
+            "invoice.read"
+          ]
+        },
+        {
+          "entity": "invoice",
+          "layer": "service",
+          "name": "list",
+          "kind": "read",
+          "requires": [
+            "invoice.read"
+          ]
+        },
+        {
+          "entity": "invoice",
+          "layer": "use_case",
+          "name": "FindInvoiceByIdUseCase",
+          "kind": "find_by_id",
+          "requires": [
+            "invoice.read"
+          ]
+        },
+        {
+          "entity": "invoice",
+          "layer": "use_case",
+          "name": "ListInvoicesUseCase",
+          "kind": "list",
+          "requires": [
+            "invoice.read"
+          ]
+        },
+        {
+          "entity": "invoice",
+          "layer": "use_case",
+          "name": "CreateInvoiceUseCase",
+          "kind": "create",
+          "requires": [
+            "invoice.create"
+          ]
+        },
+        {
+          "entity": "invoice",
+          "layer": "use_case",
+          "name": "UpdateInvoiceUseCase",
+          "kind": "update",
+          "requires": [
+            "invoice.update"
+          ]
+        },
+        {
+          "entity": "invoice",
+          "layer": "use_case",
+          "name": "DeleteInvoiceUseCase",
+          "kind": "delete",
+          "requires": [
+            "invoice.delete"
+          ]
+        },
+        {
+          "entity": "invoice_line",
+          "layer": "service",
+          "name": "findById",
+          "kind": "read",
+          "requires": [
+            "invoice.read"
+          ],
+          "through": [
+            "invoice_line",
+            "invoice"
+          ]
+        },
+        {
+          "entity": "invoice_line",
+          "layer": "service",
+          "name": "findByIds",
+          "kind": "read",
+          "requires": [
+            "invoice.read"
+          ],
+          "through": [
+            "invoice_line",
+            "invoice"
+          ]
+        },
+        {
+          "entity": "invoice_line",
+          "layer": "service",
+          "name": "list",
+          "kind": "read",
+          "requires": [
+            "invoice.read"
+          ],
+          "through": [
+            "invoice_line",
+            "invoice"
+          ]
+        },
+        {
+          "entity": "invoice_line",
+          "layer": "service",
+          "name": "invoice",
+          "kind": "relation_one",
+          "requires": [
+            "invoice.read"
+          ],
+          "through": [
+            "invoice_line",
+            "invoice"
+          ]
+        },
+        {
+          "entity": "invoice_line",
+          "layer": "use_case",
+          "name": "FindInvoiceLineByIdUseCase",
+          "kind": "find_by_id",
+          "requires": [
+            "invoice.read"
+          ],
+          "through": [
+            "invoice_line",
+            "invoice"
+          ]
+        },
+        {
+          "entity": "invoice_line",
+          "layer": "use_case",
+          "name": "ListInvoiceLinesUseCase",
+          "kind": "list",
+          "requires": [
+            "invoice.read"
+          ],
+          "through": [
+            "invoice_line",
+            "invoice"
+          ]
+        },
+        {
+          "entity": "invoice_line",
+          "layer": "use_case",
+          "name": "CreateInvoiceLineUseCase",
+          "kind": "create",
+          "requires": [
+            "invoice.update"
+          ],
+          "through": [
+            "invoice_line",
+            "invoice"
+          ]
+        },
+        {
+          "entity": "invoice_line",
+          "layer": "use_case",
+          "name": "UpdateInvoiceLineUseCase",
+          "kind": "update",
+          "requires": [
+            "invoice.update"
+          ],
+          "through": [
+            "invoice_line",
+            "invoice"
+          ]
+        },
+        {
+          "entity": "invoice_line",
+          "layer": "use_case",
+          "name": "DeleteInvoiceLineUseCase",
+          "kind": "delete",
+          "requires": [
+            "invoice.update"
+          ],
+          "through": [
+            "invoice_line",
+            "invoice"
+          ]
+        },
+        {
+          "entity": "invoice_note",
+          "layer": "service",
+          "name": "findById",
+          "kind": "read",
+          "requires": [
+            "invoice.read"
+          ],
+          "through": [
+            "invoice_note",
+            "invoice"
+          ]
+        },
+        {
+          "entity": "invoice_note",
+          "layer": "service",
+          "name": "findByIds",
+          "kind": "read",
+          "requires": [
+            "invoice.read"
+          ],
+          "through": [
+            "invoice_note",
+            "invoice"
+          ]
+        },
+        {
+          "entity": "invoice_note",
+          "layer": "service",
+          "name": "list",
+          "kind": "read",
+          "requires": [
+            "invoice.read"
+          ],
+          "through": [
+            "invoice_note",
+            "invoice"
+          ]
+        },
+        {
+          "entity": "invoice_note",
+          "layer": "service",
+          "name": "invoice",
+          "kind": "relation_one",
+          "requires": [
+            "invoice.read"
+          ],
+          "through": [
+            "invoice_note",
+            "invoice"
+          ]
+        },
+        {
+          "entity": "invoice_note",
+          "layer": "use_case",
+          "name": "FindInvoiceNoteByIdUseCase",
+          "kind": "find_by_id",
+          "requires": [
+            "invoice.read"
+          ],
+          "through": [
+            "invoice_note",
+            "invoice"
+          ]
+        },
+        {
+          "entity": "invoice_note",
+          "layer": "use_case",
+          "name": "ListInvoiceNotesUseCase",
+          "kind": "list",
+          "requires": [
+            "invoice.read"
+          ],
+          "through": [
+            "invoice_note",
+            "invoice"
+          ]
+        },
+        {
+          "entity": "invoice_note",
+          "layer": "use_case",
+          "name": "CreateInvoiceNoteUseCase",
+          "kind": "create",
+          "requires": [
+            "invoice.update"
+          ],
+          "through": [
+            "invoice_note",
+            "invoice"
+          ]
+        },
+        {
+          "entity": "invoice_note",
+          "layer": "use_case",
+          "name": "UpdateInvoiceNoteUseCase",
+          "kind": "update",
+          "requires": [
+            "invoice.update"
+          ],
+          "through": [
+            "invoice_note",
+            "invoice"
+          ]
+        },
+        {
+          "entity": "invoice_note",
+          "layer": "use_case",
+          "name": "DeleteInvoiceNoteUseCase",
+          "kind": "delete",
+          "requires": [
+            "invoice_note.delete"
+          ]
+        },
+        {
+          "entity": "memo",
+          "layer": "service",
+          "name": "findById",
+          "kind": "read",
+          "requires": [
+            "memo.read"
+          ]
+        },
+        {
+          "entity": "memo",
+          "layer": "service",
+          "name": "findByIds",
+          "kind": "read",
+          "requires": [
+            "memo.read"
+          ]
+        },
+        {
+          "entity": "memo",
+          "layer": "service",
+          "name": "list",
+          "kind": "read",
+          "requires": [
+            "memo.read"
+          ]
+        },
+        {
+          "entity": "memo",
+          "layer": "service",
+          "name": "findWithBase",
+          "kind": "with_base",
+          "requires": [
+            "memo.read"
+          ]
+        },
+        {
+          "entity": "memo",
+          "layer": "service",
+          "name": "findManyWithBase",
+          "kind": "with_base",
+          "requires": [
+            "memo.read"
+          ]
+        },
+        {
+          "entity": "memo",
+          "layer": "service",
+          "name": "listFlat",
+          "kind": "list_flat",
+          "requires": [
+            "memo.read"
+          ]
+        },
+        {
+          "entity": "memo",
+          "layer": "service",
+          "name": "countFlat",
+          "kind": "count_flat",
+          "requires": [
+            "memo.read"
+          ]
+        },
+        {
+          "entity": "memo",
+          "layer": "service",
+          "name": "create",
+          "kind": "pair_create",
+          "requires": [
+            "memo.create"
+          ]
+        },
+        {
+          "entity": "memo",
+          "layer": "service",
+          "name": "update",
+          "kind": "pair_update",
+          "requires": [
+            "memo.update"
+          ]
+        },
+        {
+          "entity": "memo",
+          "layer": "service",
+          "name": "delete",
+          "kind": "pair_delete",
+          "requires": [
+            "memo.delete"
+          ]
+        },
+        {
+          "entity": "memo",
+          "layer": "use_case",
+          "name": "FindMemoByIdUseCase",
+          "kind": "find_by_id",
+          "requires": [
+            "memo.read"
+          ]
+        },
+        {
+          "entity": "memo",
+          "layer": "use_case",
+          "name": "ListMemosUseCase",
+          "kind": "list",
+          "requires": [
+            "memo.read"
+          ]
+        },
+        {
+          "entity": "memo",
+          "layer": "use_case",
+          "name": "CreateMemoUseCase",
+          "kind": "create",
+          "requires": [
+            "memo.create"
+          ]
+        },
+        {
+          "entity": "memo",
+          "layer": "use_case",
+          "name": "UpdateMemoUseCase",
+          "kind": "update",
+          "requires": [
+            "memo.update"
+          ]
+        },
+        {
+          "entity": "memo",
+          "layer": "use_case",
+          "name": "DeleteMemoUseCase",
+          "kind": "delete",
+          "requires": [
+            "memo.delete"
+          ]
+        },
+        {
+          "entity": "project",
+          "layer": "service",
+          "name": "findById",
+          "kind": "read",
+          "requires": [
+            "project.read"
+          ]
+        },
+        {
+          "entity": "project",
+          "layer": "service",
+          "name": "findByIds",
+          "kind": "read",
+          "requires": [
+            "project.read"
+          ]
+        },
+        {
+          "entity": "project",
+          "layer": "service",
+          "name": "list",
+          "kind": "read",
+          "requires": [
+            "project.read"
+          ]
+        },
+        {
+          "entity": "project",
+          "layer": "use_case",
+          "name": "FindProjectByIdUseCase",
+          "kind": "find_by_id",
+          "requires": [
+            "project.read"
+          ]
+        },
+        {
+          "entity": "project",
+          "layer": "use_case",
+          "name": "ListProjectsUseCase",
+          "kind": "list",
+          "requires": [
+            "project.read"
+          ]
+        },
+        {
+          "entity": "project",
+          "layer": "use_case",
+          "name": "CreateProjectUseCase",
+          "kind": "create",
+          "requires": [
+            "project.create"
+          ]
+        },
+        {
+          "entity": "project",
+          "layer": "use_case",
+          "name": "UpdateProjectUseCase",
+          "kind": "update",
+          "requires": [
+            "project.update"
+          ]
+        },
+        {
+          "entity": "project",
+          "layer": "use_case",
+          "name": "DeleteProjectUseCase",
+          "kind": "delete",
+          "requires": [
+            "project.delete"
+          ]
+        },
+        {
+          "entity": "report",
+          "layer": "service",
+          "name": "findById",
+          "kind": "read",
+          "requires": [
+            "report.read"
+          ]
+        },
+        {
+          "entity": "report",
+          "layer": "service",
+          "name": "findByIds",
+          "kind": "read",
+          "requires": [
+            "report.read"
+          ]
+        },
+        {
+          "entity": "report",
+          "layer": "service",
+          "name": "list",
+          "kind": "read",
+          "requires": [
+            "report.read"
+          ]
+        },
+        {
+          "entity": "report",
+          "layer": "service",
+          "name": "findWithBase",
+          "kind": "with_base",
+          "requires": [
+            "report.read"
+          ]
+        },
+        {
+          "entity": "report",
+          "layer": "service",
+          "name": "findManyWithBase",
+          "kind": "with_base",
+          "requires": [
+            "report.read"
+          ]
+        },
+        {
+          "entity": "report",
+          "layer": "service",
+          "name": "listFlat",
+          "kind": "list_flat",
+          "requires": [
+            "report.read"
+          ]
+        },
+        {
+          "entity": "report",
+          "layer": "service",
+          "name": "countFlat",
+          "kind": "count_flat",
+          "requires": [
+            "report.read"
+          ]
+        },
+        {
+          "entity": "report",
+          "layer": "service",
+          "name": "create",
+          "kind": "pair_create",
+          "requires": [
+            "report.create"
+          ]
+        },
+        {
+          "entity": "report",
+          "layer": "service",
+          "name": "update",
+          "kind": "pair_update",
+          "requires": [
+            "report.update"
+          ]
+        },
+        {
+          "entity": "report",
+          "layer": "service",
+          "name": "delete",
+          "kind": "pair_delete",
+          "requires": [
+            "report.delete"
+          ]
+        },
+        {
+          "entity": "report",
+          "layer": "use_case",
+          "name": "FindReportByIdUseCase",
+          "kind": "find_by_id",
+          "requires": [
+            "report.read"
+          ]
+        },
+        {
+          "entity": "report",
+          "layer": "use_case",
+          "name": "ListReportsUseCase",
+          "kind": "list",
+          "requires": [
+            "report.read"
+          ]
+        },
+        {
+          "entity": "report",
+          "layer": "use_case",
+          "name": "CreateReportUseCase",
+          "kind": "create",
+          "requires": [
+            "report.create"
+          ]
+        },
+        {
+          "entity": "report",
+          "layer": "use_case",
+          "name": "UpdateReportUseCase",
+          "kind": "update",
+          "requires": [
+            "report.update"
+          ]
+        },
+        {
+          "entity": "report",
+          "layer": "use_case",
+          "name": "DeleteReportUseCase",
+          "kind": "delete",
+          "requires": [
+            "report.delete"
+          ]
+        },
+        {
+          "entity": "task",
+          "layer": "service",
+          "name": "findById",
+          "kind": "read",
+          "requires": [
+            "task.read"
+          ]
+        },
+        {
+          "entity": "task",
+          "layer": "service",
+          "name": "findByIds",
+          "kind": "read",
+          "requires": [
+            "task.read"
+          ]
+        },
+        {
+          "entity": "task",
+          "layer": "service",
+          "name": "list",
+          "kind": "read",
+          "requires": [
+            "task.read"
+          ]
+        },
+        {
+          "entity": "task",
+          "layer": "service",
+          "name": "project",
+          "kind": "relation_one",
+          "requires": [
+            "task.read"
+          ]
+        },
+        {
+          "entity": "task",
+          "layer": "use_case",
+          "name": "FindTaskByIdUseCase",
+          "kind": "find_by_id",
+          "requires": [
+            "task.read"
+          ]
+        },
+        {
+          "entity": "task",
+          "layer": "use_case",
+          "name": "ListTasksUseCase",
+          "kind": "list",
+          "requires": [
+            "task.read"
+          ]
+        },
+        {
+          "entity": "task",
+          "layer": "use_case",
+          "name": "CreateTaskUseCase",
+          "kind": "create",
+          "requires": [
+            "task.create"
+          ]
+        },
+        {
+          "entity": "task",
+          "layer": "use_case",
+          "name": "UpdateTaskUseCase",
+          "kind": "update",
+          "requires": [
+            "task.update"
+          ]
+        },
+        {
+          "entity": "task",
+          "layer": "use_case",
+          "name": "DeleteTaskUseCase",
+          "kind": "delete",
+          "requires": [
+            "task.delete"
+          ]
+        }
+      ],
+      "ungated": [],
+      "entities": [
+        {
+          "name": "asset",
+          "context": "files",
+          "children": [
+            "image"
+          ],
+          "grantChildrenAutomatically": false,
+          "actions": [
+            "read",
+            "create",
+            "update",
+            "delete"
+          ]
+        },
+        {
+          "name": "audit_entry",
+          "children": [],
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "name": "document",
+          "context": "work",
+          "children": [
+            "memo",
+            "report"
+          ],
+          "grantChildrenAutomatically": true,
+          "actions": [
+            "read",
+            "update",
+            "delete"
+          ]
+        },
+        {
+          "name": "image",
+          "context": "files",
+          "base": "asset",
+          "children": [],
+          "actions": [
+            "read",
+            "create",
+            "update",
+            "delete"
+          ]
+        },
+        {
+          "name": "invoice",
+          "context": "billing",
+          "children": [],
+          "actions": [
+            "read",
+            "create",
+            "update",
+            "delete"
+          ]
+        },
+        {
+          "name": "invoice_line",
+          "context": "billing",
+          "owner": "invoice",
+          "children": [],
+          "actions": []
+        },
+        {
+          "name": "invoice_note",
+          "context": "billing",
+          "owner": "invoice",
+          "children": [],
+          "actions": [
+            "delete"
+          ]
+        },
+        {
+          "name": "memo",
+          "context": "work",
+          "base": "document",
+          "children": [],
+          "actions": [
+            "read",
+            "create",
+            "update",
+            "delete"
+          ]
+        },
+        {
+          "name": "project",
+          "context": "work",
+          "children": [],
+          "actions": [
+            "read",
+            "create",
+            "update",
+            "delete",
+            "archive"
+          ]
+        },
+        {
+          "name": "report",
+          "context": "work",
+          "base": "document",
+          "children": [],
+          "actions": [
+            "read",
+            "create",
+            "update",
+            "delete"
+          ]
+        },
+        {
+          "name": "task",
+          "context": "work",
+          "children": [],
+          "actions": [
+            "read",
+            "create",
+            "update",
+            "delete",
+            "reassign"
+          ]
+        }
+      ]
+    },
+    "table": {
+      "configured": true,
+      "source": "config",
+      "roles": [
+        {
+          "name": "member",
+          "about": "Does the work. Hands tasks on, and sees the audit trail.",
+          "includes": [],
+          "default": true,
+          "permissions": [
+            "audit_entry.read",
+            "document.read",
+            "document.update",
+            "document.delete",
+            "memo.read",
+            "memo.create",
+            "memo.update",
+            "memo.delete",
+            "project.read",
+            "project.create",
+            "project.update",
+            "project.delete",
+            "report.read",
+            "report.create",
+            "report.update",
+            "report.delete",
+            "task.read",
+            "task.create",
+            "task.update",
+            "task.delete",
+            "task.reassign"
+          ]
+        },
+        {
+          "name": "bookkeeper",
+          "about": "Sends invoices. Sees the work, and changes none of it.",
+          "includes": [],
+          "default": false,
+          "permissions": [
+            "document.read",
+            "invoice.read",
+            "invoice.create",
+            "invoice.update",
+            "memo.read",
+            "project.read",
+            "report.read",
+            "task.read"
+          ]
+        },
+        {
+          "name": "admin",
+          "about": "Runs the app. Removes invoices and their notes, archives projects, and manages the asset library.",
+          "includes": [
+            "member",
+            "bookkeeper"
+          ],
+          "default": false,
+          "permissions": [
+            "asset.read",
+            "asset.create",
+            "asset.update",
+            "asset.delete",
+            "audit_entry.read",
+            "document.read",
+            "document.update",
+            "document.delete",
+            "image.read",
+            "image.create",
+            "image.update",
+            "invoice.read",
+            "invoice.create",
+            "invoice.update",
+            "invoice.delete",
+            "invoice_note.delete",
+            "memo.read",
+            "memo.create",
+            "memo.update",
+            "memo.delete",
+            "project.read",
+            "project.create",
+            "project.update",
+            "project.delete",
+            "project.archive",
+            "report.read",
+            "report.create",
+            "report.update",
+            "report.delete",
+            "task.read",
+            "task.create",
+            "task.update",
+            "task.delete",
+            "task.reassign"
+          ]
+        }
+      ],
+      "grantSets": [
+        {
+          "name": "do_the_work",
+          "about": "Read and change everything in the work context."
+        },
+        {
+          "name": "send_invoices",
+          "about": "Raise and correct invoices. Removing one is kept for an admin."
+        }
+      ],
+      "defaultRole": "member",
+      "nobody": [
+        "image.delete"
+      ],
+      "contexts": [
+        {
+          "name": "billing",
+          "grantChildrenAutomatically": false,
+          "declared": true,
+          "entities": [
+            "invoice",
+            "invoice_line",
+            "invoice_note"
+          ]
+        },
+        {
+          "name": "files",
+          "grantChildrenAutomatically": false,
+          "declared": false,
+          "entities": [
+            "asset",
+            "image"
+          ]
+        },
+        {
+          "name": "work",
+          "grantChildrenAutomatically": true,
+          "declared": true,
+          "entities": [
+            "document",
+            "memo",
+            "project",
+            "report",
+            "task"
+          ]
+        }
+      ],
+      "ticks": [
+        {
+          "role": "member",
+          "permission": "audit_entry.read",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "member",
+          "permission": "document.read",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "member",
+          "permission": "document.update",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "member",
+          "permission": "document.delete",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "member",
+          "permission": "memo.read",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              },
+              {
+                "kind": "base",
+                "name": "document"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "member",
+          "permission": "memo.create",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              },
+              {
+                "kind": "base",
+                "name": "document"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "member",
+          "permission": "memo.update",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              },
+              {
+                "kind": "base",
+                "name": "document"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "member",
+          "permission": "memo.delete",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              },
+              {
+                "kind": "base",
+                "name": "document"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "member",
+          "permission": "project.read",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "member",
+          "permission": "project.create",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "member",
+          "permission": "project.update",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "member",
+          "permission": "project.delete",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "member",
+          "permission": "report.read",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              },
+              {
+                "kind": "base",
+                "name": "document"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "member",
+          "permission": "report.create",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              },
+              {
+                "kind": "base",
+                "name": "document"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "member",
+          "permission": "report.update",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              },
+              {
+                "kind": "base",
+                "name": "document"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "member",
+          "permission": "report.delete",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              },
+              {
+                "kind": "base",
+                "name": "document"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "member",
+          "permission": "task.read",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "member",
+          "permission": "task.create",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "member",
+          "permission": "task.update",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "member",
+          "permission": "task.delete",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "member",
+          "permission": "task.reassign",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "member"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "bookkeeper",
+          "permission": "document.read",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "bookkeeper"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "bookkeeper",
+          "permission": "invoice.read",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "bookkeeper"
+              },
+              {
+                "kind": "grant_set",
+                "name": "send_invoices"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "bookkeeper",
+          "permission": "invoice.create",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "bookkeeper"
+              },
+              {
+                "kind": "grant_set",
+                "name": "send_invoices"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "bookkeeper",
+          "permission": "invoice.update",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "bookkeeper"
+              },
+              {
+                "kind": "grant_set",
+                "name": "send_invoices"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "bookkeeper",
+          "permission": "memo.read",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "bookkeeper"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "bookkeeper"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              },
+              {
+                "kind": "base",
+                "name": "document"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "bookkeeper",
+          "permission": "project.read",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "bookkeeper"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "bookkeeper",
+          "permission": "report.read",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "bookkeeper"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "bookkeeper"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              },
+              {
+                "kind": "base",
+                "name": "document"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "bookkeeper",
+          "permission": "task.read",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "bookkeeper"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "asset.read",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "asset.create",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "asset.update",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "asset.delete",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "audit_entry.read",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "document.read",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "bookkeeper"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "document.update",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "document.delete",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "image.read",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "image.create",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "image.update",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "invoice.read",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "bookkeeper"
+              },
+              {
+                "kind": "grant_set",
+                "name": "send_invoices"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "invoice.create",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "bookkeeper"
+              },
+              {
+                "kind": "grant_set",
+                "name": "send_invoices"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "invoice.update",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "bookkeeper"
+              },
+              {
+                "kind": "grant_set",
+                "name": "send_invoices"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "invoice.delete",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "invoice_note.delete",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "memo.read",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "bookkeeper"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "bookkeeper"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              },
+              {
+                "kind": "base",
+                "name": "document"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              },
+              {
+                "kind": "base",
+                "name": "document"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "memo.create",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              },
+              {
+                "kind": "base",
+                "name": "document"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "memo.update",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              },
+              {
+                "kind": "base",
+                "name": "document"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "memo.delete",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              },
+              {
+                "kind": "base",
+                "name": "document"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "project.read",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "bookkeeper"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "project.create",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "project.update",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "project.delete",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "project.archive",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "report.read",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "bookkeeper"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "bookkeeper"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              },
+              {
+                "kind": "base",
+                "name": "document"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              },
+              {
+                "kind": "base",
+                "name": "document"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "report.create",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              },
+              {
+                "kind": "base",
+                "name": "document"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "report.update",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              },
+              {
+                "kind": "base",
+                "name": "document"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "report.delete",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              },
+              {
+                "kind": "base",
+                "name": "document"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "task.read",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "bookkeeper"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ],
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "task.create",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "task.update",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "task.delete",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              },
+              {
+                "kind": "grant_set",
+                "name": "do_the_work"
+              },
+              {
+                "kind": "context",
+                "name": "work"
+              }
+            ]
+          ]
+        },
+        {
+          "role": "admin",
+          "permission": "task.reassign",
+          "scope": "all",
+          "via": [
+            [
+              {
+                "kind": "role",
+                "name": "admin"
+              },
+              {
+                "kind": "role",
+                "name": "member"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    "issues": []
+  }
+}

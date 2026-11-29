@@ -43,6 +43,7 @@ import {
 import { CliFailureError, getGraph, validateProject } from './graph.js';
 import { getDiff } from './diff.js';
 import { getSurface } from './surface.js';
+import { getAccess } from './access.js';
 import {
 	FileNotFoundError,
 	UnknownFileKindError,
@@ -480,6 +481,13 @@ export function createStudioServer(options: StudioServerOptions): Promise<Studio
 			// Its own route, so a surface failure cannot blank the canvas.
 			if (pathname === '/api/surface' && method === 'GET') {
 				sendJson(res, 200, await getSurface(projectDir));
+				return;
+			}
+
+			// --- access ---------------------------------------------------
+			// Who can do what (ACCESS-1). Its own route, for the same reason.
+			if (pathname === '/api/access' && method === 'GET') {
+				sendJson(res, 200, await getAccess(projectDir));
 				return;
 			}
 

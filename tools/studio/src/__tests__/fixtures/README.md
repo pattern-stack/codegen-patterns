@@ -18,3 +18,10 @@ the derived surface lists. Regenerate when either output changes for the family.
 `part`, `audio_part` and `text_part` inheriting it, each owned (cascade) by `recording` / `message` (config `runtime: vendored`,
 `paths.entities: entities`; `sourcePath` made project-relative). `spine-order.test.ts` reads it to pin the spine choice under
 both orders. Regenerate when the graph output changes for those YAMLs.
+
+`access-fixture.json` is the real `codegen project access --json --cwd test/fixtures/access` payload (ACCESS-1): the access
+fixture project, which uses every rule the access derivation has. `access-fixture-with-problems.json` is the same project
+with two edits to its `codegen.config.yaml`: admin's `{ entity: invoice, actions: [delete] }` line removed (so
+`invoice.delete` is granted to no one) and member's `{ entity: task, … }` line renamed to `tsak` (a grant that resolves to
+nothing, which also leaves `task.reassign` uncovered). `access-view.test.ts` reads both. Regenerate when the output changes
+for that project.
