@@ -63,6 +63,12 @@ case.
 exceptions, each with the step that removes it, and the list only shrinks:
 
 - **Junction fan-out.** A parent's service calls its junction's service until links become parts (ADR-048 step 5).
+- **Integration sinks.** A sink writes through the entity's repository, so it skips the service's events and access
+  check. It moves onto the service, running as the `system` actor, in a follow-up.
+
+**Custom fields (EAV) belong to the entity they're attached to.** They sit in one shared table keyed by entity type
+and id, so they can't be a `part_of`. The owner's repository still writes them, in the owner's transaction, which is
+what makes create and update one call.
 
 ### 2. Services emit their own entity's events
 
@@ -142,6 +148,13 @@ contexts:
 - **The defaults keep today's behaviour:** a member may do everything in the work context except manage the
   workspace.
 
+**An actor with no role.** Some ways in name no role: a signed-in user under the Nest wiring with no identity
+subsystem, or a user with no workspace yet (identity's `workspace create` and `workspace list-mine`). They get
+`access.default_role`, which is shown in the printed table like any other role. The init scaffold sets it to `member`,
+so today's behaviour holds; identity sets it to a small `visitor` role that can only create a workspace and list its
+own. With no `default_role`, such an actor is refused. **An anonymous request is always refused.** The dev switch
+`auth.devAllowAnonymous` becomes a named dev actor with a role, or it goes.
+
 **Children.** A grant on a parent can cover its children:
 
 | Parent | Children | Rule |
@@ -174,8 +187,11 @@ a `forbidden` refusal.
 ## What changes in codegen
 
 - Every generated use case becomes a service method or is deleted: create, update, delete, find by id, list, search,
-  the with-fields reads and the declarative queries. The find-by-id and list defaults (`detailed`, `summary`) and the
-  not-found error move into the service.
+  the with-fields reads and the declarative queries.
+- The service gains two API reads: `get(id, read?)` (default `detailed`, throws not-found) and
+  `page(query, { read, where })` (default `summary`, returns a page). The plain `findById` and `list` stay as they
+  are, with no options meaning the plain row and a missing row meaning `null` (READ-1 §2.3). The base classes and
+  internal callers depend on that.
 - Commands derive from service methods. The Nest controller, the Hono routes, and every other surface call the service
   (or an app-written use case) once.
 - The base service checks access in each generated operation and emits events in its transaction.
