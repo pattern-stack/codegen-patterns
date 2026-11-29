@@ -46,7 +46,7 @@ describe('buildSubsystemSchemaBarrel', () => {
 
 		// jobs: the seven @pattern-stack/jobs tables, no pgEnums (JOBS-3).
 		expect(out.content).toContain(
-			'jobRuns, jobRunSteps, jobRunItems, jobRunChunks, jobRunEvents, jobRunValues, jobItemResults',
+			'jobRuns, jobRunSteps, jobRunItems, jobRunChunks, jobRunEvents, jobRunValues, jobItemResults, jobRunCalls',
 		);
 		expect(out.content).not.toContain('jobRunStatusEnum');
 		expect(out.content).toContain(

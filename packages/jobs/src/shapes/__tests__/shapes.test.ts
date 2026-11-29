@@ -70,6 +70,7 @@ const run = {
       status: 'completed' as const,
       attempts: 1,
       counts: { ...zeros, total: 3, done: 3 },
+      calls: {},
       speculation: null,
       wait: null,
       error: null,

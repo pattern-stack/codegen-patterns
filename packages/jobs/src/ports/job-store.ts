@@ -1,3 +1,4 @@
+import type { CallDecision, CallRecord, CallSettle, NewCall } from '../model/calls.ts';
 import type { NewChild, Slot } from '../model/children.ts';
 import type {
   Chunk,
@@ -17,7 +18,7 @@ import type {
   Spend,
 } from '../model/run.ts';
 import type { RunLeases } from './run-lease.ts';
-import type { Speculation, StepState, WaitKind } from '../model/step-state.ts';
+import type { Speculation, StepKind, StepState, WaitKind } from '../model/step-state.ts';
 
 /** How a reservation went: granted; refused and this call paused the run; or refused, the run not running. */
 /** Part of a step's items by ordinal: from `from` (default 0), at most `limit` (default all). */
@@ -95,7 +96,7 @@ export interface JobStore {
    */
   startStep(
     runId: string,
-    step: { name: string; index: number; kind: 'step' | 'map' },
+    step: { name: string; index: number; kind: StepKind },
     expect: { attempts: number },
   ): Promise<StepState | null>;
   /** Completes a step (or skips it): its small output (only on a store that keeps values), or a map step's speculation. */
@@ -195,6 +196,33 @@ export interface JobStore {
    * worker still on one loses its claim. The step is planned from then on: a page planned after the stop adds nothing.
    */
   stopStep(runId: string, name: string, used: number): Promise<void>;
+
+  // ── calls ─────────────────────────────────────────────────────────────────
+  /** A step's remembered calls, in the order they were first written. Not tenant-scoped, as `stepStates`. */
+  callsOf(runId: string, step: string): Promise<CallRecord[]>;
+  /**
+   * Writes a call's record before it runs: `started` (a side-effect call) or `awaiting` (a tool waiting for approval).
+   * A call that already has a record keeps it: the existing record is returned, never overwritten.
+   */
+  startCall(runId: string, step: string, call: NewCall): Promise<CallRecord>;
+  /**
+   * Settles a call (`done` with its result, or `denied`), inserting its record if it has none. The first settle wins:
+   * a call already settled keeps its result, and the winner's record is returned with `won: false`. Only the winning
+   * settle adds the call's spend to the run, in the same write, so a replay never counts it twice.
+   */
+  settleCall(runId: string, step: string, settle: CallSettle): Promise<{ record: CallRecord; won: boolean }>;
+  /**
+   * A person's answer to an awaiting tool call, as a CAS on `awaiting`: approve makes it `approved` (it runs on the
+   * step's next attempt), deny makes it `denied` with the decision as its result. When no call of the step is left
+   * awaiting, the step's approval wait ends in the same write (`unpark`). `decided: false` when the call wasn't
+   * awaiting; `woke`: this answer ended the wait.
+   */
+  decideCall(
+    runId: string,
+    step: string,
+    callId: string,
+    decision: CallDecision,
+  ): Promise<{ decided: boolean; woke: boolean }>;
 
   // ── items ─────────────────────────────────────────────────────────────────
   /** One planned page of a map step: its items, the chunks it fills, and the cursor, in one write. */

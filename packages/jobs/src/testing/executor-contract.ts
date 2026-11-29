@@ -6,6 +6,7 @@ import { systemClock } from '../adapters/system-clock.ts';
 import { defineJob } from '../define/define-job.ts';
 import { mapStep } from '../define/map-step.ts';
 import { createRegistry } from '../define/registry.ts';
+import { agentStep } from '../define/agent-step.ts';
 import { step, waitFor } from '../define/step.ts';
 import { signalRun } from '../engine/signals.ts';
 import { startRun } from '../engine/start-run.ts';
@@ -13,6 +14,7 @@ import { TERMINAL_RUN, type Run } from '../model/run.ts';
 import type { JobStore } from '../ports/job-store.ts';
 import type { RunScope } from '../ports/run-scope.ts';
 import type { ContractCase } from './contract.ts';
+import { scriptedAgent } from './toy-agents.ts';
 
 /** A store several in-process executors share, as several processes would. Every call makes a fresh, empty store. */
 export interface ExecutorHarness {
@@ -87,6 +89,62 @@ export function executorContract(make: () => ExecutorHarness): ContractCase[] {
     }
     assert.equal((await store.getRun(run.id)).status, 'completed');
     assert.equal(attempts, 2);
+  });
+
+  it('an agent step killed after its third model call resumes on a fresh executor: 5 model calls in all, 0 repeated', async () => {
+    const { store, tenants } = make();
+    const counts = { model: 0, tool: 0 };
+    let hung = false;
+    const Out = z.object({ answer: z.string(), tools: z.array(z.string()) });
+    const job = defineJob({
+      key: 'contract.agent-resume',
+      input: z.object({ topic: z.string() }),
+      output: Out,
+      steps: (s) =>
+        s.add(
+          'research',
+          agentStep({
+            agent: scriptedAgent({
+              name: 'researcher',
+              models: 5,
+              tools: { 2: { name: 'search', args: { q: 'jobs' } }, 4: { name: 'send', args: { to: 'ops' } } },
+              counts,
+              // The fourth model call never returns: its process dies with three model calls (and one tool call) recorded.
+              onModel: async (n, signal) => {
+                if (n !== 4 || hung) return;
+                hung = true;
+                await new Promise<never>((_, reject) =>
+                  signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+                );
+              },
+            }),
+            input: ({ input }) => input.topic,
+            output: Out,
+          }),
+        ),
+    });
+    const registry = createRegistry([job]);
+    const a = new InProcessExecutor({ store, registry, ...fast, owner: 'a' });
+    await a.start();
+    const { run } = await startRun({ registry, store }, { jobKey: job.key, input: { topic: 'jobs' }, tenantId: tenants[0], trigger: 'eval', requestedBy: null, budget: { maxItems: 100 } });
+    await a.submit(run.id);
+    await until(async () => hung, 5_000, 'the fourth model call to start');
+    assert.equal((await store.callsOf(run.id, 'research')).filter((c) => c.kind === 'model' && c.state === 'done').length, 3);
+    await a.kill();
+
+    const b = new InProcessExecutor({ store, registry, ...fast, owner: 'b' });
+    await b.start();
+    try {
+      await until(ended(store, run.id), 10_000, 'the restarted executor to finish the run');
+    } finally {
+      await b.stop();
+    }
+    assert.equal((await store.getRun(run.id)).status, 'completed');
+    assert.deepEqual(counts, { model: 5, tool: 2 });
+    const calls = await store.callsOf(run.id, 'research');
+    assert.equal(calls.filter((c) => c.kind === 'model').length, 5);
+    assert.ok(calls.every((c) => c.state === 'done'));
+    assert.equal((await store.getRun(run.id)).spend.calls, 5);
   });
 
   it('a run another process created, and never submitted, is found and completed', async () => {

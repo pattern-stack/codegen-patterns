@@ -98,6 +98,7 @@ export * from '@shared/subsystems/events/domain-events.schema';
 // JOBS-3: the job tables are @pattern-stack/jobs' own (text columns, no pgEnums).
 export {
   jobItemResults,
+  jobRunCalls,
   jobRunChunks,
   jobRunEvents,
   jobRunItems,

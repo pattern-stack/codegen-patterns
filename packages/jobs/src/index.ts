@@ -87,10 +87,73 @@ export {
   type StepDefinition,
   type StepOptions,
   step,
+  type WorkKind,
   type WaitStepDefinition,
   waitFor,
 } from './define/step.ts';
-export { definitionVersion } from './define/version.ts';
+export { definitionVersion, fingerprintOf } from './define/version.ts';
+// J-3: agents as steps of workflow jobs.
+export {
+  AgentOutputInvalidError,
+  type AgentStepDefinition,
+  type AgentStepOptions,
+  agentStep,
+} from './define/agent-step.ts';
+export {
+  type BranchOn,
+  type BranchStepDefinition,
+  branch,
+  type RouteChain,
+  type RouteOutputs,
+  STEP_NAME_MAX,
+} from './define/branch.ts';
+export type {
+  AgentRunnable,
+  AgentSeams,
+  ApprovalRule,
+  Remember,
+  RememberOptions,
+  SessionMessage,
+  SessionRef,
+  SessionStore,
+} from './define/calls.ts';
+export {
+  type DecideOptions,
+  type DecideStepDefinition,
+  type Decided,
+  type DeciderAnswer,
+  type DeciderRunnable,
+  type DecisionRecord,
+  decide,
+} from './define/decide.ts';
+export {
+  LOOP_MODES,
+  type LoopMode,
+  type LoopModeRow,
+  type LoopOptions,
+  type LoopOutput,
+  type LoopStepDefinition,
+  loop,
+} from './define/loop.ts';
+export {
+  DEFAULT_AGENT_PROFILE,
+  JOB_PROFILE_NAMES,
+  JOB_PROFILES,
+  type JobProfile,
+  type JobProfileName,
+} from './define/profiles.ts';
+export {
+  CALL_EFFECTS,
+  CALL_KINDS,
+  CALL_STATES,
+  type CallCounts,
+  type CallDecision,
+  type CallEffect,
+  type CallKind,
+  type CallRecord,
+  type CallState,
+  callCountsOf,
+} from './model/calls.ts';
 export {
   assertResolvable,
   buildJobs,
@@ -114,6 +177,8 @@ export {
 export { outputReader, readRunOutput } from './engine/context.ts';
 export type { EmitterOptions } from './engine/emitter.ts';
 export {
+  type ApprovalValue,
+  approvalValue,
   type SignalRequest,
   signalAuthorityOf,
   signalRun,
@@ -127,6 +192,14 @@ export {
 export { MAX_STORED_VALUE_BYTES } from './engine/values.ts';
 export { openGate } from './engine/waits.ts';
 export {
+  CallOutcomeUnknownError,
+  DecisionUnusableError,
+  LoopMaxError,
+  ModelCallLimitError,
+  ReplayDivergedError,
+  RouteMissingError,
+  RunCollisionError,
+  ToolDeniedError,
   errorTypeOf,
   GateClosedError,
   GateTimedOutError,
@@ -143,6 +216,7 @@ export {
   WaitTimedOutError,
 } from './model/errors.ts';
 export {
+  type CallEvent,
   type ItemEvent,
   JOB_EVENT_TYPES,
   type JobEvent,
@@ -180,6 +254,7 @@ export {
 export { SYSTEM_TENANT } from './model/tenant.ts';
 export { withSpend } from './model/spent.ts';
 export {
+  APPROVAL_SIGNAL,
   type Counts,
   type Speculation,
   type StepState,

@@ -1,4 +1,5 @@
-import type { PauseReason } from './run.ts';
+import type { CallKind } from './calls.ts';
+import type { PauseReason, Spend } from './run.ts';
 import type { Counts, Speculation, WaitKind } from './step-state.ts';
 
 /**
@@ -78,7 +79,20 @@ export type ChildEvent =
       errorType: string | null;
     });
 
-export type JobEvent = RunEvent | StepEvent | ItemEvent | ChildEvent;
+/**
+ * A remembered call (J-3 §1.1): recorded once, with its spend, or replayed from its record on a later attempt. By its
+ * id and kind only, never its content.
+ */
+export type CallEvent =
+  | (StepBase & {
+      type: 'call.recorded';
+      callId: string;
+      callKind: CallKind;
+      spend: Partial<Spend> | null;
+    })
+  | (StepBase & { type: 'call.replayed'; callId: string; callKind: CallKind });
+
+export type JobEvent = RunEvent | StepEvent | ItemEvent | ChildEvent | CallEvent;
 export type JobEventType = JobEvent['type'];
 
 export const JOB_EVENT_TYPES = [
@@ -100,6 +114,8 @@ export const JOB_EVENT_TYPES = [
   'child.started',
   'child.ended',
   'item.failed',
+  'call.recorded',
+  'call.replayed',
 ] as const satisfies readonly JobEventType[];
 // Every event type is listed: a new one fails to compile here until it is.
 true satisfies [Exclude<JobEventType, (typeof JOB_EVENT_TYPES)[number]>] extends [never] ? true : never;

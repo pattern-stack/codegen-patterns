@@ -9,7 +9,15 @@ import {
   type JobAuthority,
   type JobLimits,
 } from './facts.ts';
+import {
+  type BranchSpec,
+  checkDecidedRoutes,
+  expandBranch,
+  type RouteOf,
+  STEP_NAME_MAX,
+} from './branch.ts';
 import { checkCacheScopes } from './map-step.ts';
+import { type JobProfileName, profileOf } from './profiles.ts';
 import {
   type ErasedStep,
   type NoneFor,
@@ -28,6 +36,12 @@ export interface StepEntry {
   name: string;
   index: number;
   erased: ErasedStep;
+  /** A branch route's step: it runs only when its branch takes its route, and is `skipped` otherwise. */
+  route?: RouteOf;
+  /** A decide step's keys (its choices), for a branch that reads it to cover. */
+  decideKeys?: readonly string[];
+  /** A branch's own step (its join): how it reads its key, and its routes. */
+  branch?: BranchSpec;
 }
 
 /**
@@ -53,12 +67,25 @@ function chain<I, O, Last>(
     add(name, def) {
       if ((RESERVED_STEP_NAMES as readonly string[]).includes(name))
         throw new JobDefinitionError(`a step may not be named ${name}`);
-      if (entries.some((e) => e.name === name))
-        throw new JobDefinitionError(`two steps are named ${name}`);
-      return chain([
-        ...entries,
-        { name, index: entries.length, erased: def.erased },
-      ]);
+      if (name.length > STEP_NAME_MAX)
+        throw new JobDefinitionError(`step ${name}: a step name is at most ${STEP_NAME_MAX} characters`);
+      const spec = (def as { branch?: BranchSpec }).branch;
+      const added: StepEntry[] =
+        spec && def.erased.kind === 'step'
+          ? expandBranch(name, spec, entries.length, def.erased)
+          : [
+              {
+                name,
+                index: entries.length,
+                erased: def.erased,
+                ...((def as { decideKeys?: { choices: readonly string[] } }).decideKeys
+                  ? { decideKeys: (def as unknown as { decideKeys: { choices: readonly string[] } }).decideKeys.choices }
+                  : {}),
+              },
+            ];
+      for (const a of added)
+        if (entries.some((e) => e.name === a.name)) throw new JobDefinitionError(`two steps are named ${a.name}`);
+      return chain([...entries, ...added]);
     },
   };
 }
@@ -112,6 +139,12 @@ export interface JobOptions<I, O, Outs> {
   collision?: Collision;
   /** Duplicate starts within a window after a run on the key ended (`RunRequest.dedupeWindowMs`). Default 0. */
   dedupeWindowMs?: number;
+  /**
+   * A named set of defaults (`JOB_PROFILES`, J-3 §1.6): the job's `limits` and `collision` when it declares none, and
+   * its agent steps' model retry, approval timeout and model-call cap. Without one, a job has today's defaults, and
+   * its agent steps take `task`'s. Never in the version hash.
+   */
+  profile?: JobProfileName;
 }
 
 /** The facts as every job holds them, resolved. */
@@ -126,6 +159,8 @@ interface JobFacts {
   readonly cacheFor: ((input: unknown) => CacheMode) | undefined;
   readonly collision: Collision;
   readonly dedupeWindowMs: number;
+  /** Its profile's name, when it names one. */
+  readonly profile: JobProfileName | undefined;
 }
 
 /** A job: code, registered once per process, never data. */
@@ -172,6 +207,7 @@ export function defineJob<I, O, Outs>(
     throw new JobDefinitionError(`${options.key}: a job needs a step`);
   const facts = factsOf(options, steps);
   checkCacheScopes(options.key, steps);
+  checkBranches(options.key, steps);
   return {
     ...facts,
     key: options.key,
@@ -221,7 +257,9 @@ function factsOf<I, O, Outs>(
   options: JobOptions<I, O, Outs>,
   steps: readonly StepEntry[],
 ): JobFacts {
-  const { key, limits, admit, subject, cacheFor } = options;
+  const { key, admit, subject, cacheFor } = options;
+  const profile = options.profile === undefined ? undefined : profileOf(options.profile);
+  const limits = options.limits ?? profile?.limits;
   const audience = options.audience ?? 'internal';
   const start = options.authority?.start ?? 'admin';
   const authority: JobAuthority = {
@@ -265,7 +303,14 @@ function factsOf<I, O, Outs>(
     admit: admit ? (input, request) => admit(input as I, request) : undefined,
     subject: subject ? (input) => subject(input as I) : undefined,
     cacheFor: cacheFor ? (input) => cacheFor(input as I) : undefined,
-    collision: options.collision ?? 'join',
+    collision: options.collision ?? profile?.collision ?? 'join',
     dedupeWindowMs: dedupeWindowOf(key, options.dedupeWindowMs),
+    profile: options.profile,
   };
+}
+
+/** Every branch that reads a decide step covers every key it may take. */
+function checkBranches(key: string, steps: readonly StepEntry[]): void {
+  const decideKeys = (name: string) => steps.find((s) => s.name === name)?.decideKeys;
+  for (const s of steps) if (s.branch) checkDecidedRoutes(key, s.name, s.branch, decideKeys);
 }

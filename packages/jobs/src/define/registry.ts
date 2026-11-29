@@ -12,7 +12,7 @@ import {
 } from './facts.ts';
 import type { StepLimiter } from './limits.ts';
 import { checkCacheScopes } from './map-step.ts';
-import type { ErasedStep } from './step.ts';
+import type { ErasedStep, WorkKind } from './step.ts';
 import { schemaOf, waitTimeoutOf } from './version.ts';
 
 /** A wait step's signal as a form asks for it: its name, its ask, who may send it, and its value's JSON Schema. */
@@ -31,7 +31,8 @@ export interface JobDescription {
   key: string;
   version: string;
   steps: (
-    | { name: string; kind: 'step'; limiters: StepLimiter[] }
+    /** A plain step, under its row kind: `step`, or a J-3 kind (`agent`, `decide`, `branch`, `loop`). */
+    | { name: string; kind: WorkKind; limiters: StepLimiter[] }
     | { name: string; kind: 'map'; batchMax: number; limiters: StepLimiter[] }
     | {
         name: string;
@@ -154,7 +155,7 @@ function describeStep(
     case 'step':
       return {
         name,
-        kind: 'step',
+        kind: erased.rowKind,
         limiters: erased.limiters.map((l) => ({ ...l })),
       };
   }

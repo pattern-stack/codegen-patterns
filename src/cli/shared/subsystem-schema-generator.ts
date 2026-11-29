@@ -81,6 +81,7 @@ export const SCHEMA_SYMBOLS: Partial<Record<SubsystemName, string[]>> = {
 		'jobRunEvents',
 		'jobRunValues',
 		'jobItemResults',
+		'jobRunCalls',
 	],
 	bridge: ['bridgeDelivery', 'bridgeDeliveryStatusEnum'],
 	integration: [

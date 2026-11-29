@@ -6,6 +6,15 @@ import {
   type Slot,
   type SlotStatus,
 } from '../model/children.ts';
+import {
+  type CallDecision,
+  callCountsOf,
+  type CallRecord,
+  type CallSettle,
+  fullSpendOf,
+  type NewCall,
+  SETTLED_CALL,
+} from '../model/calls.ts';
 import type {
   Chunk,
   ChunkClaim,
@@ -48,6 +57,7 @@ import {
 } from '../model/run.ts';
 import {
   type Speculation,
+  type StepKind,
   type StepState,
   type StepStatus,
   type WaitKind,
@@ -99,7 +109,7 @@ export type Op =
       runId: string;
       name: string;
       index: number;
-      kind: 'step' | 'map';
+      kind: StepKind;
       at: string;
     }
   | {
@@ -198,7 +208,13 @@ export type Op =
       outcome: WireOutcome;
       at: string;
     }
-  | { op: 'sweep'; chunks: ChunkRef[]; at: string };
+  | { op: 'sweep'; chunks: ChunkRef[]; at: string }
+  /** A call's record written before it runs; an `approved` one moves to `started`. */
+  | { op: 'call-start'; runId: string; step: string; call: NewCall; at: string }
+  /** A call settled; the first settle wins, and only it adds its spend to the run. */
+  | { op: 'call-settle'; runId: string; step: string; settle: CallSettle; at: string }
+  /** A person's answer to an awaiting call; the answer that leaves none awaiting ends the step's wait. */
+  | { op: 'call-decide'; runId: string; step: string; callId: string; decision: CallDecision; at: string };
 
 type OpOf<K extends Op['op']> = Extract<Op, { op: K }>;
 
@@ -222,7 +238,7 @@ export type WireResult = Omit<ItemResult<unknown>, 'createdAt'> & {
 };
 
 interface StepRecord {
-  state: Omit<StepState, 'chunks'>;
+  state: Omit<StepState, 'chunks' | 'calls'>;
   output: unknown;
 }
 
@@ -278,6 +294,8 @@ export class MemoryJobStore implements JobStore {
   private readonly stored = new Map<string, ItemResult<unknown>>();
   /** Each run's kept input, beside its bookkeeping. */
   private readonly inputs = new Map<string, unknown>();
+  /** Each step's calls, by run and step, then call id, in the order first written. */
+  private readonly calls = new Map<string, Map<string, CallRecord>>();
   /** Each run's advance lease (`RunLeases`): this process's executors share it; never persisted. */
   private readonly leases = new Map<string, RunLease>();
 
@@ -377,7 +395,8 @@ export class MemoryJobStore implements JobStore {
     for (const c of this.chunkLists.get(stepKey(runId, record.state.name)) ??
       [])
       chunks[c.status]++;
-    return structuredClone({ ...record.state, chunks });
+    const calls = callCountsOf([...(this.calls.get(stepKey(runId, record.state.name))?.values() ?? [])]);
+    return structuredClone({ ...record.state, chunks, calls });
   }
 
   // ── runs ──────────────────────────────────────────────────────────────────
@@ -625,7 +644,7 @@ export class MemoryJobStore implements JobStore {
 
   async startStep(
     runId: string,
-    step: { name: string; index: number; kind: 'step' | 'map' },
+    step: { name: string; index: number; kind: StepKind },
     expect: { attempts: number },
   ): Promise<StepState | null> {
     this.run(runId);
@@ -1398,13 +1417,141 @@ export class MemoryJobStore implements JobStore {
       case 'sweep':
         this.applySweep(op);
         break;
+      case 'call-start':
+        this.applyCallStart(op);
+        break;
+      case 'call-settle':
+        this.applyCallSettle(op);
+        break;
+      case 'call-decide':
+        this.applyCallDecide(op);
+        break;
       default:
         // A durable store replays a log, and an op this code doesn't know (a log written by other code) changes nothing.
         break;
     }
   }
 
+  // ── calls ─────────────────────────────────────────────────────────────────
+
+  private callsAt(runId: string, step: string): Map<string, CallRecord> {
+    const key = stepKey(runId, step);
+    let calls = this.calls.get(key);
+    if (!calls) {
+      calls = new Map();
+      this.calls.set(key, calls);
+    }
+    return calls;
+  }
+
+  async callsOf(runId: string, step: string): Promise<CallRecord[]> {
+    this.run(runId);
+    return [...(this.calls.get(stepKey(runId, step))?.values() ?? [])].map((c) => structuredClone(c));
+  }
+
+  async startCall(runId: string, step: string, call: NewCall): Promise<CallRecord> {
+    this.run(runId);
+    const existing = this.calls.get(stepKey(runId, step))?.get(call.callId);
+    if (!existing || (existing.state === 'approved' && call.state === 'started'))
+      this.commit({ op: 'call-start', runId, step, call, at: this.now().toISOString() });
+    return structuredClone(this.callsAt(runId, step).get(call.callId) as CallRecord);
+  }
+
+  async settleCall(
+    runId: string,
+    step: string,
+    settle: CallSettle,
+  ): Promise<{ record: CallRecord; won: boolean }> {
+    this.run(runId);
+    const existing = this.calls.get(stepKey(runId, step))?.get(settle.callId);
+    if (existing && SETTLED_CALL.includes(existing.state)) return { record: structuredClone(existing), won: false };
+    this.refuseValue('a call result', settle.result);
+    this.commit({ op: 'call-settle', runId, step, settle, at: this.now().toISOString() });
+    return { record: structuredClone(this.callsAt(runId, step).get(settle.callId) as CallRecord), won: true };
+  }
+
+  async decideCall(
+    runId: string,
+    step: string,
+    callId: string,
+    decision: CallDecision,
+  ): Promise<{ decided: boolean; woke: boolean }> {
+    if (TERMINAL_RUN.includes(this.run(runId).status)) return { decided: false, woke: false };
+    if (this.calls.get(stepKey(runId, step))?.get(callId)?.state !== 'awaiting') return { decided: false, woke: false };
+    const before = this.steps.get(runId)?.get(step)?.state.status;
+    this.commit({ op: 'call-decide', runId, step, callId, decision, at: this.now().toISOString() });
+    const after = this.steps.get(runId)?.get(step)?.state.status;
+    return { decided: true, woke: before === 'waiting' && after !== 'waiting' };
+  }
+
   // ── ops, one handler each ────────────────────────────────────────────────
+
+  private applyCallStart(op: OpOf<'call-start'>): void {
+    const calls = this.callsAt(op.runId, op.step);
+    const existing = calls.get(op.call.callId);
+    if (existing) {
+      existing.state = op.call.state;
+      return;
+    }
+    calls.set(op.call.callId, {
+      runId: op.runId,
+      step: op.step,
+      callId: op.call.callId,
+      kind: op.call.kind,
+      state: op.call.state,
+      fingerprint: op.call.fingerprint,
+      result: null,
+      spend: null,
+      decidedBy: null,
+      summary: op.call.summary ?? null,
+      createdAt: new Date(op.at),
+      settledAt: null,
+    });
+  }
+
+  private applyCallSettle(op: OpOf<'call-settle'>): void {
+    const calls = this.callsAt(op.runId, op.step);
+    const { settle } = op;
+    const at = new Date(op.at);
+    const existing = calls.get(settle.callId);
+    calls.set(settle.callId, {
+      runId: op.runId,
+      step: op.step,
+      callId: settle.callId,
+      kind: settle.kind,
+      state: settle.state,
+      fingerprint: existing?.fingerprint ?? settle.fingerprint,
+      result: structuredClone(settle.result),
+      spend: settle.spend ? { ...settle.spend } : null,
+      decidedBy: settle.decidedBy ?? existing?.decidedBy ?? null,
+      summary: existing?.summary ?? null,
+      createdAt: existing?.createdAt ?? at,
+      settledAt: at,
+    });
+    const spend = fullSpendOf(settle.spend);
+    const run = this.run(op.runId);
+    run.spend.calls += spend.calls;
+    run.spend.inputTokens += spend.inputTokens;
+    run.spend.costUsd += spend.costUsd;
+  }
+
+  private applyCallDecide(op: OpOf<'call-decide'>): void {
+    const calls = this.callsAt(op.runId, op.step);
+    const call = calls.get(op.callId);
+    if (!call) return;
+    call.decidedBy = op.decision.by;
+    if (op.decision.decision === 'approve') call.state = 'approved';
+    else {
+      call.state = 'denied';
+      call.result = structuredClone(op.decision);
+      call.settledAt = new Date(op.at);
+    }
+    if ([...calls.values()].some((c) => c.state === 'awaiting')) return;
+    const record = this.steps.get(op.runId)?.get(op.step);
+    if (record?.state.status !== 'waiting') return;
+    record.state.status = 'running';
+    this.endWait(op.runId, record);
+  }
 
   private applyCreate(op: OpOf<'create'>): void {
     const { run: req } = op;
@@ -1431,6 +1578,7 @@ export class MemoryJobStore implements JobStore {
       parentStep: req.parent?.step ?? null,
       childKey: req.parent?.key ?? null,
       depth: req.parent?.depth ?? 0,
+      chain: null,
       createdAt: new Date(op.at),
       startedAt: null,
       completedAt: null,

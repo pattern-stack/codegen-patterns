@@ -8,6 +8,7 @@ import { JOB_HEALTH_WINDOW } from './health.ts';
 import { JOB_REF_KIND_PATTERN, jobsOpsInputFormSchema } from './input-form.ts';
 import { JOB_AUDIENCES } from '../define/facts.ts';
 import { itemViewSchema, stepViewSchema } from '../define/item-view.ts';
+import { CALL_KINDS, CALL_STATES } from '../model/calls.ts';
 import { JOB_EVENT_TYPES } from '../model/events.ts';
 import { ITEM_STATUSES } from '../model/item.ts';
 import { RUN_SUBJECT_ID_MAX, RUN_SUBJECT_KIND_MAX } from '../model/run.ts';
@@ -492,6 +493,27 @@ export type JobsOpsRefOptionsInput = z.output<
 export type JobsOpsRefOption = z.output<typeof jobsOpsRefOptionSchema>;
 export type JobsOpsRefOptions = z.output<typeof jobsOpsRefOptionsSchema>;
 
+/**
+ * A step's remembered calls (J-3 §1.1), for an agent step's row on a run page: each call's id, kind, state and spend,
+ * an awaiting tool call's summary (its name and argument keys), and who answered an approval. Never a call's result.
+ */
+export const jobsOpsStepCallsSchema = z.object({
+  calls: z.array(
+    z.object({
+      callId: z.string(),
+      kind: z.enum(CALL_KINDS),
+      state: z.enum(CALL_STATES),
+      spend: z
+        .object({ calls: count.optional(), inputTokens: count.optional(), costUsd: z.number().nonnegative().optional() })
+        .nullable(),
+      summary: z.string().nullable(),
+      decidedBy: z.string().nullable(),
+      createdAt: datetime,
+      settledAt: datetime.nullable(),
+    }),
+  ),
+});
+
 export type JobsOpsJob = z.output<typeof jobsOpsJobSchema>;
 export type JobsOpsHealth = z.output<typeof jobsOpsHealthSchema>;
 export type JobsOpsJobs = z.output<typeof jobsOpsJobsSchema>;
@@ -510,6 +532,7 @@ export type JobsOpsStepOutputInput = z.output<
 >;
 export type JobsOpsStepView = z.output<typeof jobsOpsStepViewSchema>;
 export type JobsOpsStepOutput = z.output<typeof jobsOpsStepOutputSchema>;
+export type JobsOpsStepCalls = z.output<typeof jobsOpsStepCallsSchema>;
 export type JobsOpsEvent = z.output<typeof jobsOpsEventSchema>;
 export type JobsOpsRunEventsInput = z.output<
   typeof jobsOpsRunEventsInputSchema

@@ -14,6 +14,16 @@ import {
   RunNotFoundError,
 } from '../model/errors.ts';
 import type { JobEvent } from '../model/events.ts';
+import {
+  type CallCounts,
+  type CallDecision,
+  type CallKind,
+  type CallRecord,
+  type CallState,
+  type CallSettle,
+  fullSpendOf,
+  type NewCall,
+} from '../model/calls.ts';
 import type { Done, Failed, Item, ItemRef, ItemResult } from '../model/item.ts';
 import {
   ACTIVE_RUN,
@@ -31,7 +41,7 @@ import {
   type Spend,
   TERMINAL_RUN,
 } from '../model/run.ts';
-import type { Speculation, StepState, WaitKind } from '../model/step-state.ts';
+import type { Speculation, StepKind, StepState, WaitKind } from '../model/step-state.ts';
 import type { ItemRange, JobStore, Reservation } from '../ports/job-store.ts';
 import { type JobTables, jobTables } from './tables.ts';
 import type {
@@ -45,6 +55,7 @@ import type {
   StoredJobEvent,
 } from './operator-reads.ts';
 import {
+  callOf,
   chunkOf,
   claimRowOf,
   itemOf,
@@ -553,6 +564,9 @@ export class PostgresJobStore implements JobStore, JobOperatorReads {
       E.waitKind,
       E.waitName,
       E.childRunId,
+      E.callId,
+      E.callKind,
+      E.costUsd,
       E.at,
     ];
     await rowsOf(
@@ -569,7 +583,9 @@ export class PostgresJobStore implements JobStore, JobOperatorReads {
           ${counts?.total ?? null}::int, ${counts?.done ?? null}::int, ${counts?.cached ?? null}::int,
           ${counts?.failed ?? null}::int, ${counts?.skipped ?? null}::int,
           ${'waitKind' in event ? event.waitKind : null}, ${'waitName' in event ? event.waitName : null},
-          ${'childRunId' in event ? event.childRunId : null}::uuid, ${tsOf(event.at)}
+          ${'childRunId' in event ? event.childRunId : null}::uuid,
+          ${'callId' in event ? event.callId : null}, ${'callKind' in event ? event.callKind : null},
+          ${event.type === 'call.recorded' ? (event.spend?.costUsd ?? null) : null}::float8, ${tsOf(event.at)}
         FROM ${R} WHERE ${R.id} = ${event.runId}::uuid`,
     );
   }
@@ -842,19 +858,43 @@ export class PostgresJobStore implements JobStore, JobOperatorReads {
       counts[status] = n;
       byStep.set(step ?? '', counts);
     }
+    const calls = await this.callCountsOn(runId);
     const rows = await rowsOf(
       this.db,
       sql`SELECT ${selectOf(S)} FROM ${S} WHERE ${S.runId} = ${runId} ORDER BY ${S.stepIndex}`,
     );
     return rows.map((raw) => {
       const state = stepOf(raw);
-      return { ...state, chunks: byStep.get(state.name) ?? zeroChunkCounts() };
+      return {
+        ...state,
+        chunks: byStep.get(state.name) ?? zeroChunkCounts(),
+        calls: calls.get(state.name) ?? {},
+      };
     });
+  }
+
+  /** A run's calls counted by step, kind and state (`StepState.calls`). */
+  private async callCountsOn(runId: string, step?: string): Promise<Map<string, CallCounts>> {
+    const K = this.tables.calls;
+    const out = new Map<string, CallCounts>();
+    for (const raw of await rowsOf(
+      this.db,
+      sql`SELECT ${K.step} AS "step", ${K.kind} AS "kind", ${K.state} AS "state", count(*)::int AS "n" FROM ${K}
+        WHERE ${K.runId} = ${runId}${step === undefined ? sql`` : sql` AND ${K.step} = ${step}`}
+        GROUP BY ${K.step}, ${K.kind}, ${K.state}`,
+    )) {
+      const r = raw as { step: string; kind: CallKind; state: CallState; n: number };
+      const counts = out.get(r.step) ?? {};
+      const byState = (counts[r.kind] ??= {});
+      byState[r.state] = Number(r.n);
+      out.set(r.step, counts);
+    }
+    return out;
   }
 
   async startStep(
     runId: string,
-    step: { name: string; index: number; kind: 'step' | 'map' },
+    step: { name: string; index: number; kind: StepKind },
     expect: { attempts: number },
   ): Promise<StepState | null> {
     const S = this.tables.steps;
@@ -885,6 +925,7 @@ export class PostgresJobStore implements JobStore, JobOperatorReads {
   }
 
   private async withChunks(state: StepState): Promise<StepState> {
+    const calls = (await this.callCountsOn(state.runId, state.name)).get(state.name) ?? {};
     const C = this.tables.chunks;
     const chunks = zeroChunkCounts();
     for (const raw of await rowsOf(
@@ -895,7 +936,7 @@ export class PostgresJobStore implements JobStore, JobOperatorReads {
       const { status, n } = statusCountOf(raw);
       chunks[status] = n;
     }
-    return { ...state, chunks };
+    return { ...state, chunks, calls };
   }
 
   private async updateStep(
@@ -1324,6 +1365,134 @@ export class PostgresJobStore implements JobStore, JobOperatorReads {
           WHERE ${R.id} = ${runId} AND ${R.status} = 'waiting'`,
       );
       return true;
+    });
+  }
+
+  // ── calls ─────────────────────────────────────────────────────────────────
+
+  async callsOf(runId: string, step: string): Promise<CallRecord[]> {
+    await this.runRow(this.db, runId);
+    const K = this.tables.calls;
+    const rows = await rowsOf(
+      this.db,
+      sql`SELECT ${selectOf(K)} FROM ${K} WHERE ${K.runId} = ${runId} AND ${K.step} = ${step} ORDER BY ${K.seq}`,
+    );
+    return rows.map(callOf);
+  }
+
+  private async callRow(db: JobDatabase, runId: string, step: string, callId: string): Promise<CallRecord | null> {
+    const K = this.tables.calls;
+    const [row] = await rowsOf(
+      db,
+      sql`SELECT ${selectOf(K)} FROM ${K} WHERE ${K.runId} = ${runId} AND ${K.step} = ${step} AND ${K.callId} = ${callId}`,
+    );
+    return row ? callOf(row) : null;
+  }
+
+  async startCall(runId: string, step: string, call: NewCall): Promise<CallRecord> {
+    if (!UUID.test(runId)) throw new RunNotFoundError(runId);
+    const R = this.tables.runs;
+    const K = this.tables.calls;
+    const now = tsOf(this.now());
+    await this.runRow(this.db, runId);
+    // A new call's record; an approved one moves to started (it is about to run); any other record is kept.
+    await rowsOf(
+      this.db,
+      sql`INSERT INTO ${K} (${refOf(K.runId)}, ${refOf(K.tenantId)}, ${refOf(K.step)}, ${refOf(K.callId)}, ${refOf(K.kind)},
+          ${refOf(K.state)}, ${refOf(K.fingerprint)}, ${refOf(K.summary)}, ${refOf(K.createdAt)})
+        SELECT ${R.id}, ${R.tenantId}, ${step}, ${call.callId}, ${call.kind}, ${call.state}, ${call.fingerprint},
+          ${call.summary ?? null}, ${now} FROM ${R} WHERE ${R.id} = ${runId}
+        ON CONFLICT (${refOf(K.runId)}, ${refOf(K.step)}, ${refOf(K.callId)}) DO UPDATE SET ${refOf(K.state)} = 'started'
+          WHERE ${K.state} = 'approved' AND excluded.${refOf(K.state)} = 'started'`,
+    );
+    return (await this.callRow(this.db, runId, step, call.callId)) as CallRecord;
+  }
+
+  async settleCall(
+    runId: string,
+    step: string,
+    settle: CallSettle,
+  ): Promise<{ record: CallRecord; won: boolean }> {
+    if (!UUID.test(runId)) throw new RunNotFoundError(runId);
+    const R = this.tables.runs;
+    const K = this.tables.calls;
+    return this.db.transaction(async (tx) => {
+      await this.lockRun(tx, runId);
+      const now = tsOf(this.now());
+      const set = sql`${refOf(K.state)} = excluded.${refOf(K.state)}, ${refOf(K.result)} = excluded.${refOf(K.result)},
+        ${refOf(K.spend)} = excluded.${refOf(K.spend)}, ${refOf(K.settledAt)} = excluded.${refOf(K.settledAt)},
+        ${refOf(K.decidedByUserId)} = coalesce(excluded.${refOf(K.decidedByUserId)}, ${K.decidedByUserId})`;
+      // The first settle wins: a settled call is never written again.
+      const won = await rowsOf(
+        tx,
+        sql`INSERT INTO ${K} (${refOf(K.runId)}, ${refOf(K.tenantId)}, ${refOf(K.step)}, ${refOf(K.callId)}, ${refOf(K.kind)},
+            ${refOf(K.state)}, ${refOf(K.fingerprint)}, ${refOf(K.result)}, ${refOf(K.spend)}, ${refOf(K.decidedByUserId)},
+            ${refOf(K.createdAt)}, ${refOf(K.settledAt)})
+          SELECT ${R.id}, ${R.tenantId}, ${step}, ${settle.callId}, ${settle.kind}, ${settle.state}, ${settle.fingerprint},
+            ${jsonOf(settle.result ?? null)}, ${settle.spend ? jsonOf(settle.spend) : null}, ${settle.decidedBy ?? null},
+            ${now}, ${now} FROM ${R} WHERE ${R.id} = ${runId}
+          ON CONFLICT (${refOf(K.runId)}, ${refOf(K.step)}, ${refOf(K.callId)}) DO UPDATE SET ${set}
+            WHERE ${K.state} NOT IN ('done', 'denied')
+          RETURNING 1 AS "one"`,
+      );
+      if (won.length) {
+        const spend = fullSpendOf(settle.spend);
+        if (spend.calls || spend.inputTokens || spend.costUsd)
+          await rowsOf(
+            tx,
+            sql`UPDATE ${R} SET ${refOf(R.calls)} = ${R.calls} + ${spend.calls},
+                ${refOf(R.inputTokens)} = ${R.inputTokens} + ${spend.inputTokens},
+                ${refOf(R.costUsd)} = ${R.costUsd} + ${spend.costUsd}, ${refOf(R.updatedAt)} = ${now}
+              WHERE ${R.id} = ${runId}`,
+          );
+      }
+      const record = (await this.callRow(tx, runId, step, settle.callId)) as CallRecord;
+      return { record, won: won.length > 0 };
+    });
+  }
+
+  async decideCall(
+    runId: string,
+    step: string,
+    callId: string,
+    decision: CallDecision,
+  ): Promise<{ decided: boolean; woke: boolean }> {
+    if (!UUID.test(runId)) throw new RunNotFoundError(runId);
+    const R = this.tables.runs;
+    const S = this.tables.steps;
+    const K = this.tables.calls;
+    return this.db.transaction(async (tx) => {
+      // The run's lock orders this answer against another (two approvals of one step) and against a cancel.
+      const run = runOf(await this.lockedRunRow(tx, runId));
+      if (TERMINAL_RUN.includes(run.status)) return { decided: false, woke: false };
+      const now = tsOf(this.now());
+      const approve = decision.decision === 'approve';
+      const decided = await rowsOf(
+        tx,
+        sql`UPDATE ${K} SET ${refOf(K.state)} = ${approve ? 'approved' : 'denied'}, ${refOf(K.decidedByUserId)} = ${decision.by},
+            ${refOf(K.result)} = ${approve ? null : jsonOf(decision)}, ${refOf(K.settledAt)} = ${approve ? null : now}
+          WHERE ${K.runId} = ${runId} AND ${K.step} = ${step} AND ${K.callId} = ${callId} AND ${K.state} = 'awaiting'
+          RETURNING 1 AS "one"`,
+      );
+      if (!decided.length) return { decided: false, woke: false };
+      const [left] = await rowsOf(
+        tx,
+        sql`SELECT count(*)::int AS "n" FROM ${K} WHERE ${K.runId} = ${runId} AND ${K.step} = ${step} AND ${K.state} = 'awaiting'`,
+      );
+      if ((left as { n: number }).n > 0) return { decided: true, woke: false };
+      // The last answer ends the step's approval wait, as `unpark` does.
+      const moved = await rowsOf(
+        tx,
+        sql`UPDATE ${S} SET ${refOf(S.status)} = 'running', ${refOf(S.wakeAt)} = NULL, ${refOf(S.updatedAt)} = ${now}
+          WHERE ${S.runId} = ${runId} AND ${S.name} = ${step} AND ${S.status} = 'waiting' RETURNING 1 AS "one"`,
+      );
+      if (!moved.length) return { decided: true, woke: false };
+      await rowsOf(
+        tx,
+        sql`UPDATE ${R} SET ${refOf(R.status)} = 'running', ${refOf(R.updatedAt)} = ${now}
+          WHERE ${R.id} = ${runId} AND ${R.status} = 'waiting'`,
+      );
+      return { decided: true, woke: true };
     });
   }
 

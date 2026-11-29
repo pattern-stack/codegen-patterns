@@ -1895,5 +1895,187 @@ export function storeContract(make: () => StoreHarness): ContractCase[] {
     assert.equal(other.created, true);
   });
 
+  // ── calls (J-3 §1.1) ──────────────────────────────────────────────────────
+
+  /** A running run with a plain step started, for its calls. */
+  const withStep = async (h: StoreHarness, name = 'agent') => {
+    const run = await createdRun(h.store, newRun(h));
+    await h.store.transition(run.id, { to: 'running', from: 'pending' });
+    await h.store.startStep(run.id, { name, index: 0, kind: 'agent' }, { attempts: 0 });
+    return run;
+  };
+
+  it('a call is written once: a started record is kept, the first settle wins, and only it adds its spend', async () => {
+    const h = make();
+    if (!h.store.keepsValues) return;
+    const { store } = h;
+    const run = await withStep(h);
+    assert.deepEqual(await store.callsOf(run.id, 'agent'), []);
+    const started = await store.startCall(run.id, 'agent', {
+      callId: 'tool#1.send',
+      kind: 'tool',
+      state: 'started',
+      fingerprint: 'f1',
+    });
+    assert.equal(started.state, 'started');
+    assert.equal(started.result, null);
+    // A second start keeps the record it found.
+    const again = await store.startCall(run.id, 'agent', {
+      callId: 'tool#1.send',
+      kind: 'tool',
+      state: 'awaiting',
+      fingerprint: 'other',
+    });
+    assert.equal(again.state, 'started');
+    assert.equal(again.fingerprint, 'f1');
+    const first = await store.settleCall(run.id, 'agent', {
+      callId: 'tool#1.send',
+      kind: 'tool',
+      state: 'done',
+      fingerprint: 'f1',
+      result: { sent: true },
+      spend: { calls: 1, costUsd: 0.5 },
+    });
+    assert.equal(first.won, true);
+    assert.deepEqual(first.record.result, { sent: true });
+    const second = await store.settleCall(run.id, 'agent', {
+      callId: 'tool#1.send',
+      kind: 'tool',
+      state: 'done',
+      fingerprint: 'f1',
+      result: { sent: 'twice' },
+      spend: { calls: 1, costUsd: 0.5 },
+    });
+    assert.equal(second.won, false);
+    assert.deepEqual(second.record.result, { sent: true });
+    // An idempotent call settles with no started record; calls read back in the order first written.
+    await store.settleCall(run.id, 'agent', {
+      callId: 'model#2',
+      kind: 'model',
+      state: 'done',
+      fingerprint: 'f2',
+      result: 'hello',
+      spend: { calls: 1, inputTokens: 10 },
+    });
+    const calls = await store.callsOf(run.id, 'agent');
+    assert.deepEqual(
+      calls.map((c) => [c.callId, c.kind, c.state]),
+      [
+        ['tool#1.send', 'tool', 'done'],
+        ['model#2', 'model', 'done'],
+      ],
+    );
+    assert.ok(calls.every((c) => c.settledAt instanceof Date));
+    const { spend } = await store.getRun(run.id);
+    assert.equal(spend.calls, 2);
+    assert.equal(spend.inputTokens, 10);
+    assert.equal(spend.costUsd, 0.5);
+    // Another step's calls are its own.
+    assert.deepEqual(await store.callsOf(run.id, 'other'), []);
+  });
+
+  it('two attempts racing to settle one call: one wins, and the other reads the winner’s result', async () => {
+    const h = make();
+    if (!h.store.keepsValues) return;
+    const { store } = h;
+    const run = await withStep(h);
+    const settle = (answer: string) =>
+      store.settleCall(run.id, 'agent', {
+        callId: 'model#1',
+        kind: 'model',
+        state: 'done',
+        fingerprint: 'f',
+        result: answer,
+        spend: { calls: 1 },
+      });
+    const [a, b] = await Promise.all([settle('a'), settle('b')]);
+    assert.equal([a, b].filter((r) => r.won).length, 1);
+    assert.equal(a.record.result, b.record.result);
+    assert.equal((await store.getRun(run.id)).spend.calls, 1);
+  });
+
+  it('an approval: approve makes an awaiting call approved, and its start moves it to started; an answer is a CAS', async () => {
+    const h = make();
+    if (!h.store.keepsValues) return;
+    const { store } = h;
+    const run = await withStep(h);
+    const awaiting = await store.startCall(run.id, 'agent', {
+      callId: 'tool#1.send',
+      kind: 'tool',
+      state: 'awaiting',
+      fingerprint: 'f',
+      summary: 'send(to)',
+    });
+    assert.equal(awaiting.summary, 'send(to)');
+    const decision = { decision: 'approve' as const, by: h.user };
+    assert.deepEqual(await store.decideCall(run.id, 'agent', 'tool#1.send', decision), { decided: true, woke: false });
+    assert.deepEqual(await store.decideCall(run.id, 'agent', 'tool#1.send', decision), { decided: false, woke: false });
+    const [approved] = await store.callsOf(run.id, 'agent');
+    assert.equal(approved?.state, 'approved');
+    assert.equal(approved?.decidedBy, h.user);
+    const started = await store.startCall(run.id, 'agent', {
+      callId: 'tool#1.send',
+      kind: 'tool',
+      state: 'started',
+      fingerprint: 'f',
+    });
+    assert.equal(started.state, 'started');
+    assert.equal(started.decidedBy, h.user);
+  });
+
+  it('a denial is the call’s result; the last answer of a parked step ends its approval wait', async () => {
+    const h = make();
+    if (!h.store.keepsValues) return;
+    const { store } = h;
+    const run = await withStep(h);
+    for (const callId of ['tool#1.a', 'tool#2.b'])
+      await store.startCall(run.id, 'agent', { callId, kind: 'tool', state: 'awaiting', fingerprint: callId });
+    assert.ok(
+      await store.park(
+        run.id,
+        { name: 'agent', index: 0, kind: 'agent' },
+        { kind: 'signal', name: 'approval', wakeAt: new Date(h.clock.now().getTime() + 60_000), returnAttempt: true },
+      ),
+    );
+    assert.equal((await store.getRun(run.id)).status, 'waiting');
+    const deny = { decision: 'deny' as const, by: h.user, note: 'no' };
+    assert.deepEqual(await store.decideCall(run.id, 'agent', 'tool#1.a', deny), { decided: true, woke: false });
+    const [denied] = await store.callsOf(run.id, 'agent');
+    assert.equal(denied?.state, 'denied');
+    assert.deepEqual(denied?.result, deny);
+    assert.ok(denied?.settledAt instanceof Date);
+    // A denied call is settled: a later settle loses.
+    const late = await store.settleCall(run.id, 'agent', {
+      callId: 'tool#1.a',
+      kind: 'tool',
+      state: 'done',
+      fingerprint: 'tool#1.a',
+      result: 'ran',
+    });
+    assert.equal(late.won, false);
+    assert.deepEqual(
+      await store.decideCall(run.id, 'agent', 'tool#2.b', { decision: 'approve', by: h.user }),
+      { decided: true, woke: true },
+    );
+    const [state] = await store.stepStates(run.id);
+    assert.equal(state?.status, 'running');
+    assert.equal(state?.wait?.wakeAt, null);
+    assert.equal(state?.attempts, 0);
+    assert.equal((await store.getRun(run.id)).status, 'running');
+  });
+
+  it('an ended run takes no answer', async () => {
+    const h = make();
+    if (!h.store.keepsValues) return;
+    const { store } = h;
+    const run = await withStep(h);
+    await store.startCall(run.id, 'agent', { callId: 'tool#1.a', kind: 'tool', state: 'awaiting', fingerprint: 'f' });
+    await store.transition(run.id, { to: 'canceled' });
+    assert.deepEqual(
+      await store.decideCall(run.id, 'agent', 'tool#1.a', { decision: 'approve', by: h.user }),
+      { decided: false, woke: false },
+    );
+  });
+
   return cases;
 }

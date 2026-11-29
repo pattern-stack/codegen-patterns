@@ -4,8 +4,9 @@ import { localLimiters } from '../adapters/local-limiter.ts';
 import { MemoryJobStore } from '../adapters/memory-store.ts';
 import type { JobDefinition, StepEntry } from '../define/define-job.ts';
 import { type ErasedGate, gate } from '../define/gate.ts';
+import type { CallScope } from '../define/calls.ts';
 import { createRegistry } from '../define/registry.ts';
-import type { ErasedContext, ErasedStep } from '../define/step.ts';
+import type { ErasedContext, ErasedMapStep, ErasedStep } from '../define/step.ts';
 import { signalRun } from '../engine/signals.ts';
 import { GateClosedError, SignalRefusedError } from '../model/errors.ts';
 import type { RunRequest } from '../model/run.ts';
@@ -161,9 +162,9 @@ function instrument<I, O>(
         erased: {
           ...erased,
           gates,
-          run: async (ctx: ErasedContext) => {
+          run: async (ctx: ErasedContext, scope: CallScope) => {
             await hold({ step: entry.name, keys: null }, ctx.signal);
-            const out = await erased.run(ctx);
+            const out = await erased.run(ctx, scope);
             count(entry.name, ['(step)']);
             return out;
           },
@@ -174,7 +175,7 @@ function instrument<I, O>(
       erased: {
         ...erased,
         gates,
-        run: async (batch, ctx) => {
+        run: async (batch: Parameters<ErasedMapStep['run']>[0], ctx: ErasedContext) => {
           const keys = batch.map((b) => b.key);
           await hold({ step: entry.name, keys }, ctx.signal);
           const out = await erased.run(batch, ctx);

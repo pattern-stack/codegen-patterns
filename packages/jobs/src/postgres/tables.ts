@@ -19,6 +19,7 @@ import {
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core';
+import { CALL_KINDS, CALL_STATES, type CallKind, type CallState } from '../model/calls.ts';
 import { CHUNK_STATUSES, type ChunkStatus } from '../model/chunk.ts';
 import { JOB_EVENT_TYPES, type JobEventType } from '../model/events.ts';
 import { ITEM_STATUSES, type ItemStatus } from '../model/item.ts';
@@ -118,6 +119,11 @@ export const jobRuns = pgTable(
     // subject's id, both null or both set. No registry of kinds yet (provisional, Indicators m15).
     subjectKind: text('subject_kind'),
     subjectId: text('subject_id'),
+    // A chain loop's link (J-3 §1.5.2): the run before this one in its chain, the chain's first run, and this run's
+    // iteration. All null for a run in no chain, or all set. `parent_run_id` keeps its own meaning, "child of".
+    previousRunId: uuid('previous_run_id'),
+    chainRootId: uuid('chain_root_id'),
+    chainIteration: integer('chain_iteration'),
     // The advance lease (`RunLeases`): which executor advances the run now, by which token, until when. Null when
     // none holds it; an expired one is anyone's.
     advanceOwner: varchar('advance_owner', { length: 255 }),
@@ -146,6 +152,25 @@ export const jobRuns = pgTable(
     index('job_runs_parent_idx')
       .on(table.parentRunId, table.createdAt, table.id)
       .where(sql`${table.parentRunId} IS NOT NULL`),
+    check(
+      'job_runs_chain_check',
+      sql`(${table.previousRunId} IS NULL AND ${table.chainRootId} IS NULL AND ${table.chainIteration} IS NULL) OR (${table.previousRunId} IS NOT NULL AND ${table.chainRootId} IS NOT NULL AND ${table.chainIteration} >= 2)`,
+    ),
+    // A chain stays in one tenant, as a child does: the composite keys make another tenant's run impossible.
+    foreignKey({
+      name: 'job_runs_previous_fk',
+      columns: [table.tenantId, table.previousRunId],
+      foreignColumns: [table.tenantId, table.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'job_runs_chain_root_fk',
+      columns: [table.tenantId, table.chainRootId],
+      foreignColumns: [table.tenantId, table.id],
+    }).onDelete('cascade'),
+    // A chain read and summed in one query, in order.
+    index('job_runs_chain_idx')
+      .on(table.chainRootId, table.createdAt)
+      .where(sql`${table.chainRootId} IS NOT NULL`),
     check(
       'job_runs_trigger_check',
       sql`${table.trigger} IN ${literalsOf(RUN_TRIGGERS)}`,
@@ -460,6 +485,10 @@ export const jobRunEvents = pgTable(
     waitKind: varchar('wait_kind', { length: 16 }).$type<WaitKind>(),
     waitName: varchar('wait_name', { length: 128 }),
     childRunId: uuid('child_run_id'),
+    // A remembered call (`call.recorded`, `call.replayed`): its id and kind, and what it cost when recorded.
+    callId: varchar('call_id', { length: 128 }),
+    callKind: varchar('call_kind', { length: 16 }).$type<CallKind>(),
+    costUsd: doublePrecision('cost_usd'),
     at: timestamp('at', ms).notNull(),
   },
   (table): PgTableExtraConfigValue[] => [
@@ -486,6 +515,54 @@ export const jobRunEvents = pgTable(
       table.id,
     ),
     index('job_run_events_job_at_idx').on(table.jobKey, table.at, table.id),
+  ],
+);
+
+// One remembered call of a step (J-3 §1.1): a model call, a tool call, an author's `remember`, a decision, a loop's
+// iteration. Its result is plain JSON the engine checked (under 1 MB), written once: the first settle wins, and only
+// it adds the call's spend to its run. Its own table, not `job_run_values`: a call has a state, a fingerprint and spend,
+// and a step may make any number of them.
+export const jobRunCalls = pgTable(
+  'job_run_calls',
+  {
+    runId: uuid('run_id').notNull(),
+    tenantId: text('tenant_id').notNull(),
+    step: varchar('step', { length: 64 }).notNull(),
+    callId: varchar('call_id', { length: 128 }).notNull(),
+    kind: varchar('kind', { length: 16 }).$type<CallKind>().notNull(),
+    state: varchar('state', { length: 16 }).$type<CallState>().notNull(),
+    fingerprint: varchar('fingerprint', { length: 32 }).notNull(),
+    // The recorded result; null until settled (a denial's is the decision).
+    result: jsonb('result').$type<unknown>(),
+    // Partial<Spend>; null for none.
+    spend: jsonb('spend').$type<unknown>(),
+    // The approver of a tool call; null for none, or for a timeout.
+    decidedByUserId: text('decided_by_user_id'),
+    // An awaiting tool call's name and argument keys, never their values.
+    summary: text('summary'),
+    // Orders a step's calls as they were first written (a timestamp can tie).
+    seq: bigint('seq', { mode: 'number' }).generatedAlwaysAsIdentity(),
+    createdAt: timestamp('created_at', ms).notNull(),
+    settledAt: timestamp('settled_at', ms),
+  },
+  (table): PgTableExtraConfigValue[] => [
+    primaryKey({
+      name: 'job_run_calls_pk',
+      columns: [table.runId, table.step, table.callId],
+    }),
+    foreignKey({
+      name: 'job_run_calls_run_fk',
+      columns: [table.tenantId, table.runId],
+      foreignColumns: [jobRuns.tenantId, jobRuns.id],
+    }).onDelete('cascade'),
+    check('job_run_calls_kind_check', sql`${table.kind} IN ${literalsOf(CALL_KINDS)}`),
+    check('job_run_calls_state_check', sql`${table.state} IN ${literalsOf(CALL_STATES)}`),
+    check(
+      'job_run_calls_settled_check',
+      sql`(${table.state} IN ('done', 'denied')) = (${table.settledAt} IS NOT NULL)`,
+    ),
+    // A step's calls in order, and its awaiting ones.
+    index('job_run_calls_step_idx').on(table.runId, table.step, table.seq),
   ],
 );
 
@@ -553,6 +630,7 @@ export const jobTables = {
   values: jobRunValues,
   results: jobItemResults,
   events: jobRunEvents,
+  calls: jobRunCalls,
 };
 
 /** The tables the Postgres store reads and writes: the package's own, the one definition. */

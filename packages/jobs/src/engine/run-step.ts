@@ -17,6 +17,14 @@ import {
   DEFAULT_RETRY,
 } from '../policy/retry.ts';
 import type { Permit } from '../ports/limiter.ts';
+import { DEFAULT_AGENT_PROFILE, profileOf } from '../define/profiles.ts';
+import type { CallScope } from '../define/calls.ts';
+import {
+  type AttemptCalls,
+  attemptCalls,
+  CallLeftError,
+  createCallScope,
+} from './calls.ts';
 import type { AdvanceDeps } from './deps.ts';
 import { eventBase } from './emitter.ts';
 import { acquireAll } from './limits.ts';
@@ -29,7 +37,9 @@ export type PlainStepOutcome =
   /** The run left running (a cancel or a pause): the step stops where it is, and a resume runs it again. */
   | { kind: 'left' }
   /** It threw `GateClosedError`: the step parks on that gate, never fails. */
-  | { kind: 'gateClosed'; gate: string; attempt: number };
+  | { kind: 'gateClosed'; gate: string; attempt: number }
+  /** A tool call waits for a person's approval: the step parks on the approval signal, its attempt given back. */
+  | { kind: 'parked'; attempt: number; approvalTimeoutMs: number };
 
 /**
  * One run of a plain step's code under its limiters, held for the whole call and released however it ends. A throttle
@@ -41,6 +51,7 @@ async function runThrottled(
   run: Run,
   entry: StepEntry & { erased: ErasedPlainStep },
   ctx: ErasedContext,
+  scope: CallScope,
 ): Promise<unknown> {
   const { signal, clock } = deps;
   const { limiters } = entry.erased;
@@ -55,7 +66,7 @@ async function runThrottled(
         )
       : null;
     try {
-      const output = await entry.erased.run(ctx);
+      const output = await entry.erased.run(ctx, scope);
       await permit?.release();
       return output;
     } catch (err) {
@@ -109,6 +120,7 @@ export async function runPlainStep(
 ): Promise<PlainStepOutcome> {
   const { store, clock, events, signal } = deps;
   const retry = entry.erased.retry ?? DEFAULT_RETRY;
+  const profile = profileOf(deps.registry.get(run.jobKey).profile ?? DEFAULT_AGENT_PROFILE);
   // The attempts the step is at now (a crashed advance's attempt included); each start is a CAS on them.
   let attempts =
     (await store.stepStates(run.id)).find((s) => s.name === entry.name)
@@ -119,7 +131,7 @@ export async function runPlainStep(
       return { kind: 'left' };
     const state = await store.startStep(
       run.id,
-      { name: entry.name, index: entry.index, kind: 'step' },
+      { name: entry.name, index: entry.index, kind: entry.erased.rowKind },
       { attempts },
     );
     // Another advance started this attempt (or ended the step): it runs it, and this one leaves.
@@ -144,9 +156,21 @@ export async function runPlainStep(
       };
     }
     await events.emit({ ...base, type: 'step.started' });
+    const calls = await attemptCalls(deps, run, entry.name);
+    const attemptSignal = AbortSignal.any([signal, calls.aborter.signal]);
+    const scope = createCallScope(deps, run, entry, profile, calls, attempt, attemptSignal);
     try {
-      const output = await runThrottled(deps, run, entry, ctx);
+      const output = await runThrottled(
+        deps,
+        run,
+        entry,
+        { ...ctx, signal: attemptSignal, remember: scope.remember },
+        scope,
+      );
       if (signal.aborted) return { kind: 'aborted' };
+      // Parked: whatever the step's code did with the park (an agent may catch a tool's error), the attempt parks.
+      const parked = parkedOf(calls, attempt);
+      if (parked) return parked;
       await recordOutput(deps.store, run, entry, output);
       await events.emit({
         ...base,
@@ -156,10 +180,20 @@ export async function runPlainStep(
       });
       return { kind: 'completed', output };
     } catch (err) {
+      if (signal.aborted) return { kind: 'aborted' };
+      const parked = parkedOf(calls, attempt);
+      if (parked) return parked;
+      if (err instanceof CallLeftError) return { kind: 'left' };
       const after = await afterFailure(deps, run, entry, base, err);
       if (after !== 'retry') return after;
     }
   }
+}
+
+/** The attempt's park on its awaiting calls, if it parked. */
+function parkedOf(calls: AttemptCalls, attempt: number): PlainStepOutcome | null {
+  if (!calls.parked.length) return null;
+  return { kind: 'parked', attempt, approvalTimeoutMs: calls.approvalTimeoutMs ?? 0 };
 }
 
 /** The attempt's event fields, stamped when it started: its retried and failed events carry the attempt's start. */

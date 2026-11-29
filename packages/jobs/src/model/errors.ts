@@ -186,3 +186,113 @@ export const errorRecordOf = (err: unknown): { type: string; message: string } =
   type: errorTypeOf(err),
   message: err instanceof Error ? err.message : String(err),
 });
+
+/**
+ * A replayed call was asked something other than what its record answers: the code changed under an open run. The
+ * step fails rather than return an answer to a different question. Bump the job's `version` to strand open runs
+ * deliberately. Never retried.
+ */
+export class ReplayDivergedError extends NonRetryableError {
+  constructor(
+    readonly step: string,
+    readonly callId: string,
+    readonly recorded: string,
+    readonly asked: string,
+  ) {
+    super(
+      `${step}: call ${callId} was recorded for fingerprint ${recorded}, and is now asked ${asked}; the code changed under an open run`,
+    );
+    this.name = 'ReplayDivergedError';
+  }
+}
+
+/**
+ * A side-effect call has a `started` record and no result: it may have happened. The engine doesn't guess; an
+ * operator decides. Never retried.
+ */
+export class CallOutcomeUnknownError extends NonRetryableError {
+  constructor(
+    readonly step: string,
+    readonly callId: string,
+  ) {
+    super(`${step}: call ${callId} started and never recorded a result; it may have happened`);
+    this.name = 'CallOutcomeUnknownError';
+  }
+}
+
+/** An agent step reached its `maxModelCalls`. Never retried; the run's budget applies on top. */
+export class ModelCallLimitError extends NonRetryableError {
+  constructor(
+    readonly step: string,
+    readonly limit: number,
+  ) {
+    super(`${step}: the agent made more than ${limit} model calls`);
+    this.name = 'ModelCallLimitError';
+  }
+}
+
+/** A tool call a person (or the approval's timeout) denied. An agent receives it as the tool's error and carries on. */
+export class ToolDeniedError extends NonRetryableError {
+  constructor(
+    readonly tool: string,
+    readonly by: string | null,
+    readonly note: string | undefined,
+    readonly timedOut: boolean,
+  ) {
+    super(
+      timedOut
+        ? `${tool}: denied: no approval came in time`
+        : `${tool}: denied by ${by ?? 'unknown'}${note ? `: ${note}` : ''}`,
+    );
+    this.name = 'ToolDeniedError';
+  }
+}
+
+/** A branch was asked for a route it doesn't declare. Never retried. */
+export class RouteMissingError extends NonRetryableError {
+  constructor(
+    readonly step: string,
+    readonly route: string,
+    readonly routes: readonly string[],
+  ) {
+    super(`${step}: no route ${route}; the routes are ${routes.join(', ')}`);
+    this.name = 'RouteMissingError';
+  }
+}
+
+/** A decide step got no usable answer (a refusal, or a key it doesn't declare) and has no `default`. Never retried. */
+export class DecisionUnusableError extends NonRetryableError {
+  constructor(
+    readonly step: string,
+    readonly answer: string | null,
+  ) {
+    super(
+      answer === null
+        ? `${step}: the decider gave no answer, and the step has no default`
+        : `${step}: the decider answered ${answer}, which is not one of its choices, and the step has no default`,
+    );
+    this.name = 'DecisionUnusableError';
+  }
+}
+
+/** An in-run loop reached `max` iterations without its `until`, with `onMax: 'fail'`. Never retried. */
+export class LoopMaxError extends NonRetryableError {
+  constructor(
+    readonly step: string,
+    readonly max: number,
+  ) {
+    super(`${step}: ${max} iterations ran and the loop's condition never held`);
+    this.name = 'LoopMaxError';
+  }
+}
+
+/** A start with `collision: 'reject'` found an open run on its dedupe key. Never retried: the caller decides. */
+export class RunCollisionError extends InputRefusedError {
+  constructor(
+    readonly jobKey: string,
+    readonly openRunId: string,
+  ) {
+    super('run_open_on_key', `${jobKey}: run ${openRunId} is open on this dedupe key`);
+    this.name = 'RunCollisionError';
+  }
+}

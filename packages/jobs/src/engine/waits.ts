@@ -2,6 +2,7 @@ import type { StepEntry } from '../define/define-job.ts';
 import { type ErasedGate, firstClosed, nextPoll } from '../define/gate.ts';
 import type { ErasedContext } from '../define/step.ts';
 import { GateTimedOutError, WaitTimedOutError } from '../model/errors.ts';
+import { APPROVAL_SIGNAL } from '../model/step-state.ts';
 import type { Run, RunStatus } from '../model/run.ts';
 import type { StepState } from '../model/step-state.ts';
 import type { Executor } from '../ports/executor.ts';
@@ -21,7 +22,9 @@ export type WakeOutcome =
   | { kind: 'rests'; status: RunStatus }
   | { kind: 'fails'; error: unknown };
 
-const kindOf = (entry: StepEntry): StepState['kind'] => entry.erased.kind;
+/** The kind a step's row carries: a plain step's is its row kind (`agent`, `decide`, ...). */
+const kindOf = (entry: StepEntry): StepState['kind'] =>
+  entry.erased.kind === 'step' ? entry.erased.rowKind : entry.erased.kind;
 
 /**
  * Parks a step on a closed gate (a CAS: the run and step must still take it), its first poll `initialPollMs` from now,
@@ -94,6 +97,80 @@ export async function parkOnSignal(
 }
 
 /**
+ * Parks a step on the approval signal, after an attempt whose tool call waits for a person (J-3 §1.3): its attempt
+ * given back, its `wakeAt` the approval timeout. If every awaiting call was answered before the park landed, the
+ * wait is ended at once and `running` is returned, so the caller runs the step again.
+ */
+export async function parkOnApproval(
+  deps: Deps,
+  run: Run,
+  entry: StepEntry,
+  attempt: number,
+  approvalTimeoutMs: number,
+): Promise<RunStatus> {
+  const { store, clock, events } = deps;
+  const wakeAt = new Date(clock.now().getTime() + approvalTimeoutMs);
+  const parked = await store.park(
+    run.id,
+    { name: entry.name, index: entry.index, kind: kindOf(entry) },
+    { kind: 'signal', name: APPROVAL_SIGNAL, wakeAt, returnAttempt: true },
+  );
+  if (!parked) return (await store.getRun(run.id)).status;
+  await events.emit({
+    ...eventBase(run, clock),
+    type: 'step.waiting',
+    step: entry.name,
+    attempt,
+    waitKind: 'signal',
+    waitName: APPROVAL_SIGNAL,
+    wakeAt,
+  });
+  const calls = await store.callsOf(run.id, entry.name);
+  if (!calls.some((c) => c.state === 'awaiting') && (await store.unpark(run.id, entry.name)))
+    return 'running';
+  return 'waiting';
+}
+
+/**
+ * An approval wait the advance reached: before its timeout it rests; past it, every call still awaiting is denied
+ * (`timedOut`, failing closed), the last denial ends the wait, and the step runs again (`step.woke`).
+ */
+async function wakeApproval(deps: Deps, run: Run, entry: StepEntry, state: StepState): Promise<WakeOutcome> {
+  const { store, clock, events } = deps;
+  const wait = state.wait;
+  if (!wait) return { kind: 'rests', status: run.status };
+  const now = clock.now();
+  const step = { name: entry.name, index: entry.index, kind: kindOf(entry) };
+  if (!wait.wakeAt || wait.wakeAt > now) {
+    if (run.status === 'running')
+      await store.park(run.id, step, { kind: 'signal', name: wait.name, wakeAt: wait.wakeAt });
+    return { kind: 'rests', status: (await store.getRun(run.id)).status };
+  }
+  let woke = false;
+  for (const call of await store.callsOf(run.id, entry.name))
+    if (call.state === 'awaiting') {
+      const answered = await store.decideCall(run.id, entry.name, call.callId, {
+        decision: 'deny',
+        by: null,
+        timedOut: true,
+      });
+      woke ||= answered.woke;
+    }
+  // None left awaiting (a race with the last answer): end the wait here.
+  if (!woke) woke = await store.unpark(run.id, entry.name);
+  if (woke)
+    await events.emit({
+      ...eventBase(run, clock),
+      type: 'step.woke',
+      step: entry.name,
+      attempt: state.attempts,
+      waitKind: 'signal',
+      waitName: wait.name,
+    });
+  return { kind: 'woke' };
+}
+
+/**
  * A signal wait that the advance reached: a signal settles it (`signalRun`), so the advance only meets its timeout.
  * Before `wakeAt` (or with none) it rests, parked again after a resume; past it, `fallback: 'fail'` fails the step and a
  * default value settles it as a signal would (`step.signaled`, `byTimeout`).
@@ -106,6 +183,8 @@ async function wakeSignal(
 ): Promise<WakeOutcome> {
   const { store, clock, events } = deps;
   const wait = state.wait;
+  if (entry.erased.kind === 'step' && wait?.kind === 'signal' && wait.name === APPROVAL_SIGNAL)
+    return wakeApproval(deps, run, entry, state);
   if (entry.erased.kind !== 'wait' || wait?.kind !== 'signal')
     return { kind: 'rests', status: run.status };
   const now = clock.now();

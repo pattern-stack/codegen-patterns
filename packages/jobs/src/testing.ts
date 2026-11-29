@@ -44,3 +44,9 @@ export {
   toyPublicPublishing,
   toyPublicReadOnly,
 } from './testing/toy-public-jobs.ts';
+export {
+  type AgentCounts,
+  fixedDecider,
+  type ScriptedOutput,
+  scriptedAgent,
+} from './testing/toy-agents.ts';

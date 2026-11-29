@@ -2,7 +2,9 @@ import { getColumns, type SQL, sql } from 'drizzle-orm';
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import type { Slot } from '../model/children.ts';
+import { CALL_KINDS, CALL_STATES, type CallRecord } from '../model/calls.ts';
 import { type Chunk, CHUNK_STATUSES, type ChunkStatus } from '../model/chunk.ts';
+import { JOB_EVENT_TYPES } from '../model/events.ts';
 import { type Item, ITEM_STATUSES } from '../model/item.ts';
 import { type Budget, CACHE_MODES, PAUSE_REASONS, type Run, RUN_STATUSES, RUN_TRIGGERS } from '../model/run.ts';
 import { STEP_KINDS, STEP_STATUSES, type StepState, WAIT_KINDS } from '../model/step-state.ts';
@@ -92,6 +94,9 @@ const runRow = z.object({
   parentStep: z.string().nullable(),
   childKey: z.string().nullable(),
   depth: num,
+  previousRunId: z.string().nullable(),
+  chainRootId: z.string().nullable(),
+  chainIteration: num.nullable(),
   // Not columns of the run: the sums of its chunks' outstanding reservations (`runSelectOf`).
   reservedUsd: num,
   reservedCalls: num,
@@ -134,6 +139,10 @@ export function runOf(raw: unknown): Run {
     parentStep: r.parentStep,
     childKey: r.childKey,
     depth: r.depth,
+    chain:
+      r.previousRunId !== null && r.chainRootId !== null && r.chainIteration !== null
+        ? { previousRunId: r.previousRunId, rootRunId: r.chainRootId, iteration: r.chainIteration }
+        : null,
     error:
       r.errorType === null
         ? null
@@ -208,6 +217,7 @@ export function stepOf(
       skipped: r.itemsSkipped,
     },
     chunks,
+    calls: {},
     planned: r.planned,
     sourceCursor: r.sourceCursor,
     speculation:
@@ -355,31 +365,48 @@ export const itemResultRowOf = (raw: unknown) =>
 export const valueRowOf = (raw: unknown) =>
   z.object({ value: z.unknown(), kept: z.boolean() }).parse(raw);
 
+const callRow = z.object({
+  runId: z.string(),
+  step: z.string(),
+  callId: z.string(),
+  kind: z.enum(CALL_KINDS),
+  state: z.enum(CALL_STATES),
+  fingerprint: z.string(),
+  result: z.unknown(),
+  spend: z
+    .object({ calls: num.optional(), inputTokens: num.optional(), costUsd: num.optional() })
+    .nullable(),
+  decidedByUserId: z.string().nullable(),
+  summary: z.string().nullable(),
+  createdAt: date,
+  settledAt: date.nullable(),
+});
+
+/** A `job_run_calls` row as the model's call record. */
+export function callOf(raw: unknown): CallRecord {
+  const r = callRow.parse(raw);
+  return {
+    runId: r.runId,
+    step: r.step,
+    callId: r.callId,
+    kind: r.kind,
+    state: r.state,
+    fingerprint: r.fingerprint,
+    result: r.result ?? null,
+    spend: r.spend,
+    decidedBy: r.decidedByUserId,
+    summary: r.summary,
+    createdAt: r.createdAt,
+    settledAt: r.settledAt,
+  };
+}
+
 const eventRow = z.object({
   id: z.string(),
   tenantId: z.string(),
   runId: z.string(),
   jobKey: z.string(),
-  type: z.enum([
-    'run.started',
-    'run.paused',
-    'run.resumed',
-    'run.completed',
-    'run.failed',
-    'run.canceled',
-    'step.started',
-    'step.progress',
-    'step.completed',
-    'step.failed',
-    'step.skipped',
-    'step.retried',
-    'step.waiting',
-    'step.woke',
-    'step.signaled',
-    'child.started',
-    'child.ended',
-    'item.failed',
-  ]),
+  type: z.enum(JOB_EVENT_TYPES),
   step: z.string().nullable(),
   attempt: num.nullable(),
   pauseReason: PAUSE_REASON.nullable(),
@@ -393,6 +420,9 @@ const eventRow = z.object({
   itemsCached: num.nullable(),
   itemsFailed: num.nullable(),
   itemsSkipped: num.nullable(),
+  callId: z.string().nullable(),
+  callKind: z.enum(CALL_KINDS).nullable(),
+  costUsd: num.nullable(),
   at: date,
 });
 
@@ -413,6 +443,9 @@ export function storedEventOf(raw: unknown): StoredJobEvent {
     itemKey: r.itemKey,
     waitKind: r.waitKind,
     waitName: r.waitName,
+    callId: r.callId,
+    callKind: r.callKind,
+    costUsd: r.costUsd,
     counts:
       r.itemsTotal === null ||
       r.itemsDone === null ||

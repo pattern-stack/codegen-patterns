@@ -93,6 +93,7 @@ const stepViewOf = (state: StepState): StepView => ({
   status: state.status,
   attempts: state.attempts,
   counts: { ...state.counts },
+  calls: structuredClone(state.calls),
   speculation: state.speculation ? { ...state.speculation } : null,
   wait: state.wait
     ? {
@@ -125,10 +126,11 @@ export function stepsOf(
       (entry): StepView => ({
         name: entry.name,
         index: entry.index,
-        kind: entry.erased.kind,
+        kind: entry.erased.kind === 'step' ? entry.erased.rowKind : entry.erased.kind,
         status: 'pending',
         attempts: 0,
         counts: zeroCounts(),
+        calls: {},
         speculation: null,
         wait: null,
         error: null,

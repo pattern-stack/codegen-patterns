@@ -11,6 +11,7 @@ import {
   errorTypeOf,
   JobDefinitionError,
   JobVersionGoneError,
+  RouteMissingError,
   RunPlanningError,
 } from '../model/errors.ts';
 import { budgetStop, type Run, type RunStatus } from '../model/run.ts';
@@ -22,7 +23,7 @@ import { eventBase } from './emitter.ts';
 import { advanceMapStep } from './run-map-step.ts';
 import { runPlainStep } from './run-step.ts';
 import { submitSoon } from './submit-soon.ts';
-import { parkOnGate, parkOnSignal, wakeStep } from './waits.ts';
+import { parkOnApproval, parkOnGate, parkOnSignal, wakeStep } from './waits.ts';
 
 /** Where a run stands after an advance: working its chunks, or a status it rests in (`waiting` among them). */
 export type AdvanceOutcome = 'chunks' | 'aborted' | RunStatus;
@@ -134,6 +135,12 @@ async function stepTurn(
   if (run.status === 'waiting' && state?.status !== 'waiting')
     return run.status;
 
+  // A branch route's step that hasn't started: it runs when its branch takes its route, and is skipped otherwise.
+  if (entry.route && !state) {
+    const skipped = await skipUntakenRoute(deps, job, run, entry);
+    if (skipped !== 'runs') return skipped;
+  }
+
   let gatesRead = false;
   if (state?.status === 'waiting' && entry.erased.kind !== 'children') {
     const resumed = await resumeWait(deps, job, run, entry, state);
@@ -212,6 +219,43 @@ async function resumeWait(
   if (reread.status !== 'running') return { kind: 'ends', turn: reread.status };
   if (restate?.status === 'completed') return { kind: 'ends', turn: 'next' };
   return { kind: 'woke', run: reread, state: restate };
+}
+
+/**
+ * A route's step before it starts: its branch's key is read from the context (pure, so a replay reads the same key).
+ * The taken route's step runs; another route's is recorded `skipped` (`step.skipped`), and the advance goes on. A key
+ * with no route fails the run (`RouteMissingError`).
+ */
+async function skipUntakenRoute(
+  deps: AdvanceDeps,
+  job: AnyJob,
+  run: Run,
+  entry: StepEntry,
+): Promise<Turn | 'runs'> {
+  const route = entry.route as NonNullable<StepEntry['route']>;
+  const built = await buildContextOrFailRun(deps, job, run, entry);
+  if (built.kind === 'failed') return built.outcome;
+  let key: string;
+  try {
+    key = route.on(built.ctx);
+  } catch (err) {
+    return failRun(deps, run, err);
+  }
+  if (!route.routes.includes(key))
+    return failRun(deps, run, new RouteMissingError(route.branch, key, route.routes));
+  if (key === route.key) return 'runs';
+  const kind = entry.erased.kind === 'step' ? entry.erased.rowKind : entry.erased.kind;
+  const started = await deps.store.startStep(run.id, { name: entry.name, index: entry.index, kind }, { attempts: 0 });
+  if (started) {
+    await deps.store.recordStep(run.id, entry.name, { status: 'skipped' });
+    await deps.events.emit({
+      ...eventBase(run, deps.clock),
+      type: 'step.skipped',
+      step: entry.name,
+      attempt: started.attempts,
+    });
+  }
+  return 'next';
 }
 
 /** A spent budget pauses the run (`run.paused`): the status it rests in, or null while budget is left. */
@@ -322,6 +366,12 @@ async function plainTurn(
       return (await deps.store.getRun(run.id)).status;
     case 'failed':
       return failRun(deps, run, outcome.error);
+    case 'parked': {
+      const status = await parkOnApproval(deps, run, entry, outcome.attempt, outcome.approvalTimeoutMs);
+      // Every awaiting call was answered before the park landed: nothing ends the wait, so the step runs again now.
+      if (status === 'running') return plainTurn(deps, job, await deps.store.getRun(run.id), entry, ctx);
+      return status;
+    }
     case 'gateClosed': {
       const gate = entry.erased.gates.find((g) => g.name === outcome.gate);
       if (!gate)
