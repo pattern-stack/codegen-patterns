@@ -14,26 +14,57 @@
  *   - identity      (`conflictTarget`) — only in `values`, never in `set`
  *   - copy-through  (`writeColumns`)   — in both `values` and `set`
  *   - resolved FK   (`fkResolvers`)    — conditional in `set` (no-clobber)
+ *   - local FK      (`localFks`)       — conditional in `set` (no-clobber)
+ *
+ * Which of the last two a `belongs_to` is depends on its parent (docs/specs/integration-local-parent-keys.md): an
+ * integrated parent is named by its external id and resolved; a parent that is not integrated is named by its local id.
  */
 import type { PgTable } from 'drizzle-orm/pg-core';
 
 /**
- * Resolves a local FK column from a parent's external id, provider-scoped.
- *
- * The base does `SELECT id FROM <refTable> WHERE (provider, externalId) =
- * (provider, write[writeKey])`. `refTable === 'self'` resolves to `this.table`
- * (self-FK). `strict: true` throws when the parent is unresolved (junction
- * posture); falsy leaves the column null this run (opportunistic, entity
- * posture).
+ * Where a resolver looks its parent up, one row each in the repository's `FK_LOOKUPS` (the generator's
+ * `PARENT_KEYS` decides it, src/derived/integration/parent-keys.ts):
+ *   - `self`   — a self-FK: `this.table`, under the repository's own scope.
+ *   - `parent` — the parent's table (`refTable`).
+ *   - `base`   — the parent is a family child (`inherits:`) whose BASE tracks external ids: the base's table
+ *                (`refTable`), inner-joined to the parent's own (`via`), so a base row of another kind, or one with no
+ *                child row, is unresolved rather than an id the FK would refuse.
+ */
+export type IntegrationFkLookup = 'self' | 'parent' | 'base';
+
+/**
+ * Resolves a local FK column from a parent's external id, provider-scoped:
+ * `SELECT id … WHERE (provider, externalId) = (provider, write[writeKey])` on the table `lookup` names.
+ * `strict: true` throws when the parent is unresolved (junction posture); falsy leaves the column null this run
+ * (opportunistic, entity posture).
  */
 export interface IntegrationFkResolver {
   /** Local FK column — camel key into `this.table`, e.g. `'parentAccountId'`. */
   column: string;
   /** Key on `TIntegrationWrite` carrying the parent external id (see Decision 4). */
   writeKey: string;
-  /** Parent table to resolve against; `'self'` → `this.table`. */
-  refTable: PgTable | 'self';
+  /** Where the parent is looked up. */
+  lookup: IntegrationFkLookup;
+  /** The table holding the parent's (provider, external_id) — `parent` and `base` lookups. */
+  refTable?: PgTable;
+  /** The parent's own table, when `refTable` is its base's — `base` lookups. */
+  via?: PgTable;
   /** true = throw on unresolved (junction); falsy = opportunistic null (entity). */
+  strict?: boolean;
+}
+
+/**
+ * A local FK column the write carries as given — the parent is not integrated, so the inbound change names it by its
+ * local id (the sink fills it from the canonical). Unlike a resolved FK, the write's value is the truth:
+ *   - absent (`undefined`) — the change says nothing about the parent: the column is left alone;
+ *   - `null`               — the change says "no parent": the column is cleared;
+ *   - an id                — written.
+ * `strict: true` (a NOT NULL column) refuses an absent, null or empty value, naming the column.
+ */
+export interface IntegrationLocalFk {
+  /** Local FK column — camel key into `this.table` and into the write, e.g. `'homeId'`. */
+  column: string;
+  /** true = refuse a write with no value (a NOT NULL column). */
   strict?: boolean;
 }
 
@@ -45,8 +76,10 @@ export interface IntegrationUpsertConfig {
    * `externalId`, `provider`, FK columns, and behavior-managed timestamps.
    */
   writeColumns: string[];
-  /** Conditional, provider-scoped FK resolvers. */
+  /** Conditional, provider-scoped FK resolvers — parents named by their external id. */
   fkResolvers: IntegrationFkResolver[];
+  /** Conditional local FK columns — parents that are not integrated, named by their local id. */
+  localFks: IntegrationLocalFk[];
   /** Columns picked into the projection (camel), incl. id/externalId/timestamps. */
   projectionColumns: string[];
   /** When true, `integrationUpsertOne` calls `writeCustomFields` for a non-empty `fields` bag. */

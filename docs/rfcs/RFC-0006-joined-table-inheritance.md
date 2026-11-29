@@ -698,7 +698,7 @@ carries". #780 keeps the batch form and the update policies (overwrite, coalesce
 | Declared by | `pattern: Integrated` (implies `external_id_tracking`) | `natural_key: true` on a unique index |
 | Conflict target | `(tenant, provider, external_id)` (`integrated-entity-repository.ts:265-270`) | the declared columns, tenant-prefixed |
 | Tables | one | base, then child |
-| Foreign keys | resolved from a parent's external id (`fkResolvers`, `integration-upsert-config.ts:29-38`) | the caller passes ids |
+| Foreign keys | resolved from a parent's external id (`fkResolvers`, `integration-upsert-config.ts`); a parent that is not integrated is written as its local id (`localFks`), and a family child as the parent resolves on its base's external id through its own table (`via`) — 2026-11-28, `docs/specs/integration-local-parent-keys.md` | the caller passes ids |
 | EAV, projection, tombstone | yes (`integrated-entity-repository.ts:75-148`) | no |
 | Caller | the generated sink (RFC-0002) | a hand-written pivot or use case |
 

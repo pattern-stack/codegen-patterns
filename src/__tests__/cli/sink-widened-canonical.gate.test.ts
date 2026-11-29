@@ -59,6 +59,7 @@ const MESSAGE_SINK_INPUT = {
     { camelName: 'conversationExternalId', tsType: 'string | null' },
   ],
   fkExternalKeys: [],
+  localFkWrites: [],
   repoImportSpecifier: './message.stub.repository',
   hasTimestamps: true,
   deleteMode: 'noop' as const,

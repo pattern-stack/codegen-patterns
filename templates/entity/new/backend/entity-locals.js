@@ -102,6 +102,7 @@ import { resolvedBehaviorNames as resolveBehaviorNames } from '../../../../src/p
 import { foreignKeyColumnNullable } from '../../../../src/schema/field-nullability.js';
 import { behaviorWithTimezone } from '../../../../src/schema/field-timestamp.js';
 import { resolveTenancy } from '../../../../src/schema/tenancy.js';
+import { parentKeyOf } from '../../../../src/derived/integration/parent-keys.js';
 import { holdsKey, onDeleteOf, ownsTarget, relationshipKind } from '../../../../src/schema/relationship-kinds.js';
 import { keyPairsOf, partsOf } from '../../../../src/schema/parts.js';
 import { sqlTableName } from '../../../../src/config/table-naming.js';
@@ -1282,6 +1283,27 @@ export function resolveSoftDeleteBoolean(deleteKnob, hasSoftDelete) {
 }
 
 /**
+ * What each lookup of a resolved parent key emits (`lookup` on a `PARENT_KEYS` row, src/derived/integration/
+ * parent-keys.ts, which alone decides which kinds resolve), one row per lookup — the runtime's `FK_LOOKUPS` reads the
+ * same names. `refTable` / `via` are table var names the template emits as live identifiers (null: not emitted);
+ * `refImport` is the lookup table's import (null: none). A `local_id` parent has no lookup: the write carries the FK
+ * column itself (a local FK).
+ */
+const PARENT_KEY_RESOLVERS = {
+  self: { refTable: () => null, refImport: () => null, via: () => null },
+  parent: {
+    refTable: (rel) => rel.relatedTable,
+    refImport: (rel) => ({ table: rel.relatedTable, importPath: rel.importPath }),
+    via: () => null,
+  },
+  base: {
+    refTable: (_rel, key) => key.base.table,
+    refImport: (_rel, key) => key.base,
+    via: (rel) => rel.relatedTable,
+  },
+};
+
+/**
  * Pre-compute the inbound-integration write surface for a `pattern: Integrated` entity.
  * Keeps the EJS thin + unit-testable: the template hand-emits the integrationConfig
  * literal (so `refTable` can carry a LIVE Drizzle table handle, which
@@ -1300,8 +1322,11 @@ export function resolveSoftDeleteBoolean(deleteKnob, hasSoftDelete) {
  *   prefixes the ON CONFLICT target with the tenant column, and keeps an
  *   ADOPTED tenant column (a field or a belongs_to) out of the write surface:
  *   the runtime stamps it, and the upsert `set` must never rewrite it (#715).
+ * @param {(rel: object) => { kind: string, lookup: string | null, base: { table: string, importPath: string } | null }} parentKeyFor
+ *   each `belongs_to`'s parent key (`parentKeyOf`, src/derived/integration/parent-keys.ts), with the base's table
+ *   export and import path resolved for a `base_external_id` parent. Required for an Integrated entity.
  */
-export function buildIntegrationSurface(patternName, processedFields, belongsTo, hasTimestamps, eavEnabled, hasSoftDelete, sinkPolicy, tenancy = null) {
+export function buildIntegrationSurface(patternName, processedFields, belongsTo, hasTimestamps, eavEnabled, hasSoftDelete, sinkPolicy, tenancy = null, parentKeyFor = null) {
   if (patternName !== 'Integrated') return null;
   const tenantProp = tenancy ? tenancy.prop : null;
 
@@ -1321,25 +1346,36 @@ export function buildIntegrationSurface(patternName, processedFields, belongsTo,
     .filter((f) => !excludeSet.has(f.name) && f.camelName !== tenantProp)
     .map((f) => f.camelName);
 
-  // FK resolvers — one per belongs_to. writeKey = `${relationKey}ExternalId`
-  // (Decision 4). refTable is the string 'self' for self-FKs, else the parent
-  // table var name (emitted as a live identifier by the template).
-  const fkResolvers = belongsTo.filter((rel) => rel.camelField !== tenantProp).map((rel) => ({
-    column: rel.camelField,
-    writeKey: `${rel.relationKey}ExternalId`,
-    refTable: rel.isSelfFk ? 'self' : rel.relatedTable,
-    isSelfFk: rel.isSelfFk,
-    nullable: rel.nullable,
-    // Strict resolution (throw on unresolved parent → failed item) when the FK
-    // COLUMN is NOT NULL — writing null there would fail the insert anyway;
-    // opportunistic null otherwise. `rel.nullable` is the column's resolved
-    // nullability (`foreignKeyColumnNullable`). Nullable FKs (e.g. self-FK
-    // hierarchies) stay opportunistic. (#374, #613)
-    strict: !rel.nullable,
-    relatedTable: rel.relatedTable,
-    relatedEntity: rel.relatedEntity,
-    importPath: rel.importPath,
-  }));
+  // Each belongs_to's parent key (docs/specs/integration-local-parent-keys.md): an integrated parent (or a family
+  // child whose base is integrated) is named by its external id and resolved — an FK resolver, writeKey
+  // `${relationKey}ExternalId` (Decision 4); a parent that is not integrated is named by the FK column itself, written
+  // as given — a local FK. Strictness is the FK COLUMN's nullability either way: a NOT NULL key that is missing (or,
+  // for a resolver, unresolved) fails the item, since writing null there would fail the insert anyway; a nullable
+  // one stays opportunistic. `rel.nullable` is the column's resolved nullability (`foreignKeyColumnNullable`). (#374, #613)
+  const parents = belongsTo
+    .filter((rel) => rel.camelField !== tenantProp)
+    .map((rel) => ({ rel, key: parentKeyFor(rel) }));
+  const fkResolvers = parents
+    .filter(({ key }) => key.lookup !== null)
+    .map(({ rel, key }) => ({ rel, key, write: rowFor(`'${rel.relatedEntity}' parent lookup`, PARENT_KEY_RESOLVERS, key.lookup) }))
+    .map(({ rel, key, write }) => ({
+      column: rel.camelField,
+      writeKey: `${rel.relationKey}ExternalId`,
+      lookup: key.lookup,
+      // The table holding (provider, external_id), and the parent's own table when that is a base's (else null).
+      refTable: write.refTable(rel, key),
+      via: write.via(rel),
+      isSelfFk: rel.isSelfFk,
+      nullable: rel.nullable,
+      strict: !rel.nullable,
+      relatedTable: rel.relatedTable,
+      relatedEntity: rel.relatedEntity,
+      importPath: rel.importPath,
+      refImport: write.refImport(rel, key),
+    }));
+  const localFks = parents
+    .filter(({ key }) => key.lookup === null)
+    .map(({ rel }) => ({ column: rel.camelField, strict: !rel.nullable }));
 
   // Projection columns: id + externalId + ALL copy-through columns + local FK
   // columns + timestamps. Omits provider/provider_metadata.
@@ -1383,10 +1419,10 @@ export function buildIntegrationSurface(patternName, processedFields, belongsTo,
       camelName: f.camelName,
       tsType: f.nullable ? `${f.tsType} | null` : f.tsType,
     }));
-  const writeFkFields = fkResolvers.map((fk) => ({
-    name: fk.writeKey,
-    tsType: 'string | null',
-  }));
+  const writeFkFields = [
+    ...fkResolvers.map((fk) => ({ name: fk.writeKey, tsType: 'string | null' })),
+    ...localFks.map((fk) => ({ name: fk.column, tsType: 'string | null' })),
+  ];
 
   // TIntegrationProjection fields: id + externalId + copy-through (typed) + each local
   // FK column (typed string, nullable per rel) + createdAt/updatedAt.
@@ -1409,24 +1445,23 @@ export function buildIntegrationSurface(patternName, processedFields, belongsTo,
       : []),
   ];
 
-  // Parent-table imports for non-self FKs, deduped (#368). Each entry imports
-  // the parent table var from its entity file. The entity's OWN table import is
-  // emitted separately by the template; we exclude self-FKs here.
+  // Parent-table imports for non-self FKs, deduped (#368): each resolver's lookup table, and its parent's own table
+  // when the lookup is a base's. The entity's OWN table import is emitted separately by the template; a self-FK
+  // imports nothing. A local FK writes the column as given and imports nothing either.
   const parentImportMap = new Map();
+  const addImport = (imp) => {
+    if (imp !== null && !parentImportMap.has(imp.table)) parentImportMap.set(imp.table, imp);
+  };
   for (const fk of fkResolvers) {
-    if (fk.isSelfFk) continue;
-    if (!parentImportMap.has(fk.relatedTable)) {
-      parentImportMap.set(fk.relatedTable, {
-        table: fk.relatedTable,
-        importPath: fk.importPath,
-      });
-    }
+    addImport(fk.refImport);
+    if (fk.via !== null) addImport({ table: fk.via, importPath: fk.importPath });
   }
   const parentTableImports = Array.from(parentImportMap.values());
 
   return {
     integrationConfig,
     fkResolvers,
+    localFks,
     writeFields,
     writeFkFields,
     projectionFields,
@@ -3024,6 +3059,19 @@ export function buildBackendLocals(definition, baseLocals) {
     hasSoftDelete,
     sinkPolicy,
     tenancy,
+    // The parent key of each belongs_to (docs/specs/integration-local-parent-keys.md), read from the parent's YAML; a
+    // `base_external_id` parent resolves on its base's table, named and imported as any target is.
+    (rel) => {
+      const key = parentKeyOf(rel.relatedEntity, definition, (name) => entityLookup?.definition(name) ?? null);
+      const baseNaming = key.base === null ? null : resolveTargetNaming(key.base, targetNaming, { required: true });
+      return {
+        kind: key.kind,
+        lookup: key.lookup,
+        base: baseNaming === null
+          ? null
+          : { table: baseNaming.plural, importPath: `${baseNaming.importDir}/${emittedStem(key.base)}.entity` },
+      };
+    },
   );
 
   // ── ADR-041 emission ──────────────────────────────────────────────────────
@@ -3226,6 +3274,7 @@ export function buildBackendLocals(definition, baseLocals) {
     hasIntegrationSurface: integrationSurface !== null,
     integrationConfig: integrationSurface?.integrationConfig ?? null,
     integrationFkResolvers: integrationSurface?.fkResolvers ?? [],
+    integrationLocalFks: integrationSurface?.localFks ?? [],
     integrationWriteFields: integrationSurface?.writeFields ?? [],
     integrationWriteFkFields: integrationSurface?.writeFkFields ?? [],
     integrationProjectionFields: integrationSurface?.projectionFields ?? [],

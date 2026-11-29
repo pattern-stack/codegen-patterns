@@ -86,6 +86,11 @@ const _needsTx = eavValueTable || hasIntegrationSurface || _child || _baseWrites
 // Parent tables a derived column is read from, not already imported by the entity / family blocks.
 const _tableAlready = new Set([entityNamePlural, ...(_child ? [_child.baseTable] : []), ...(_base ? _base.children.map((c) => c.plural) : [])]);
 const _parentImports = [...new Map(matchFills.flatMap((f) => f.sources).filter((x) => !_tableAlready.has(x.parentTable)).map((x) => [x.parentTable, x])).values()];
+// The integration resolvers' lookup tables, not already imported above (an Integrated base can resolve on its own table,
+// through its own child): one import per table.
+const _integrationImports = integrationParentTableImports.filter(
+  (imp) => !_tableAlready.has(imp.table) && !_parentImports.some((p) => p.parentTable === imp.table),
+);
 _%>
 <%# READ-1: `eq` / `inArray` are unconditional — `findById` / `findByIds` use them. %>
 import { <%- _orm.join(', ') %> } from 'drizzle-orm';
@@ -141,7 +146,7 @@ import { <%= c.plural %>, type <%= c.className %> } from '<%= c.entityImportPath
 import { <%= imp.name %> } from '<%= imp.importPath %>';
 <%_ }) _%>
 <%_ if (hasIntegrationSurface) { _%>
-<%_ integrationParentTableImports.forEach((imp) => { _%>
+<%_ _integrationImports.forEach((imp) => { _%>
 import { <%= imp.table %> } from '<%= imp.importPath %>';
 <%_ }); _%>
 <%_ } _%>
@@ -152,6 +157,10 @@ import { <%= imp.table %> } from '<%= imp.importPath %>';
  * columns are typed from the entity; each FK is named by its parent's external
  * id and resolved <%= integrationFkResolvers.length > 0 ? 'in integrationUpsertOne' : 'as configured' %>. Provider/providerMetadata are persistence
  * seam, not carried here.
+<%_ if (integrationLocalFks.length > 0) { _%>
+ * A parent that is not integrated (<%= integrationLocalFks.map((fk) => fk.column).join(', ') %>) is named by its local
+ * id, the FK column itself, written as given.
+<%_ } _%>
  */
 export interface <%= classNames.entity %>IntegrationWrite {
   readonly externalId: string;
@@ -467,7 +476,12 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
     writeColumns: [<%- integrationConfig.writeColumns.map((c) => `'${c}'`).join(', ') %>],
     fkResolvers: [
 <%_ integrationFkResolvers.forEach((fk) => { _%>
-      { column: '<%= fk.column %>', writeKey: '<%= fk.writeKey %>', refTable: <%- fk.isSelfFk ? "'self'" : fk.refTable %><%= fk.strict ? ', strict: true' : '' %> },
+      { column: '<%= fk.column %>', writeKey: '<%= fk.writeKey %>', lookup: '<%= fk.lookup %>'<%- fk.refTable !== null ? `, refTable: ${fk.refTable}` : '' %><%- fk.via !== null ? `, via: ${fk.via}` : '' %><%= fk.strict ? ', strict: true' : '' %> },
+<%_ }); _%>
+    ],
+    localFks: [
+<%_ integrationLocalFks.forEach((fk) => { _%>
+      { column: '<%= fk.column %>'<%= fk.strict ? ', strict: true' : '' %> },
 <%_ }); _%>
     ],
     projectionColumns: [<%- integrationConfig.projectionColumns.map((c) => `'${c}'`).join(', ') %>],

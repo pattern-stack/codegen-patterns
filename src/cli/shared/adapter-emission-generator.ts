@@ -54,6 +54,7 @@ import type {
 import { providerConstantCase, providerPascalCase } from "./provider-module-generator";
 import { generateChangeEmitter } from "./change-emitter-emission-generator";
 import { generateSinkBase, generateSinkSubclass, type SinkEmitInput } from "./sink-emission-generator";
+import { type ParentDefinition, parentKeyOf } from "../../derived/integration/parent-keys.js";
 import {
   generateAssemblyModule,
   generateIntegrationAggregator,
@@ -937,6 +938,9 @@ export interface EmitAdaptersEntity {
     string,
     { type?: string; target?: string; foreign_key?: string; nullable?: boolean }
   >;
+  /** `inherits:` (RFC-0006) — a family child as a `belongs_to` target resolves through its base
+   *  (`parentKeyOf`, src/derived/integration/parent-keys.ts). */
+  inherits?: string | { base: string; as?: string };
   /** `tenant_scoped:` (ADR-042, #791) — an adopted tenant column leaves the sink's
    *  write surface, exactly as it leaves `buildIntegrationSurface`'s. */
   tenant_scoped?: TenantScopedDeclaration;
@@ -1234,6 +1238,7 @@ export function emitAdapters(opts: EmitAdaptersOptions): EmitAdaptersResult {
           slugs[0],
           sinkRepoImportSpecifier,
           opts.tenancyColumn,
+          (name) => entityByName.get(name) ?? null,
         );
         const basePath = join(sinksDir, `${emittedStem(entityName)}.sink.generated.ts`);
         const baseContent = generateSinkBase({ ...sinkInput, mode });
@@ -1380,6 +1385,7 @@ export function buildSinkInput(
   provider: string,
   repoImportSpecifier: string,
   tenancyColumn: string,
+  definitionOf: (name: string) => ParentDefinition | null,
 ): SinkEmitInput {
   const fields = def.fields ?? {};
   const relationships = def.relationships ?? {};
@@ -1440,16 +1446,29 @@ export function buildSinkInput(
   // detected the same way the template does: pluralize(target) === entityNamePlural
   // (prompt-extension.js:440-441).
   const entityNamePlural = def.entity.plural ?? pluralize.plural(def.entity.name);
-  const fkExternalKeys = Object.entries(relationships)
+  //
+  // Only for a parent named by its external id (`parentKeyOf(...).lookup` is set, the derivation the repository's
+  // `integrationConfig` reads too); a parent that is not integrated is named by its local id, the FK column itself,
+  // which the canonical already carries (`localFkWrites`, below).
+  const writtenParents = Object.entries(relationships)
     .filter(
       ([, rel]) => holdsKey(rel) && rel.foreign_key !== adoptedTenantColumn,
     )
     .map(([relName, rel]) => {
       const target = rel.target ?? relName;
+      return { relName, rel, target, key: parentKeyOf(target, def, definitionOf) };
+    });
+  const fkExternalKeys = writtenParents
+    .filter(({ key }) => key.lookup !== null)
+    .map(({ relName, rel, target }) => {
       const foreignKey = rel.foreign_key ?? `${target}_id`;
       const isSelfFk = pluralize.plural(target) === entityNamePlural;
       return { writeKey: fkWriteKey(relName, foreignKey, isSelfFk) };
     });
+  // Local FK columns the write carries as given — `homeId: record.homeId` (docs/specs/integration-local-parent-keys.md).
+  const localFkWrites = writtenParents
+    .filter(({ key }) => key.lookup === null)
+    .map(({ relName, rel }) => ({ camelName: snakeToCamel(rel.foreign_key ?? `${relName}_id`) }));
 
   // Local FK columns — the projection carries the FK column itself (e.g.
   // `accountId`), NOT the external key. Mirrors `projectionFields` in
@@ -1494,6 +1513,7 @@ export function buildSinkInput(
     copyThroughFields,
     viewCopyThroughFields,
     fkExternalKeys,
+    localFkWrites,
     localFkColumns,
     hasTimestamps,
     repoImportSpecifier,

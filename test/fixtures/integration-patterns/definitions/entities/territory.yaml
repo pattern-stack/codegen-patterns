@@ -1,0 +1,11 @@
+# A parent that is not integrated (docs/specs/integration-local-parent-keys.md): the app's own table, with no
+# external_id_tracking. `lead` belongs_to it (NOT NULL), so a lead's write carries `territoryId` as given, and the
+# default sink fills it from the canonical.
+entity:
+  name: territory
+  plural: territories
+  pattern: Base
+fields:
+  name:
+    type: string
+    required: true

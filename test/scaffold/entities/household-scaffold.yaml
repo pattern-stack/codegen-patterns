@@ -1,0 +1,13 @@
+# A parent that is not integrated (docs/specs/integration-local-parent-keys.md): the app's own table, with no
+# external_id_tracking. `smart_light` syncs from a provider and belongs_to it; integration-local-parent.test.ts drives
+# the write against real Postgres.
+entity:
+  name: household
+  plural: households
+  pattern: Base
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255

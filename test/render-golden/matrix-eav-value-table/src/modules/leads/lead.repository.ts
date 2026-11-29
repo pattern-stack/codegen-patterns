@@ -136,6 +136,8 @@ export class LeadRepository extends IntegratedEntityRepository<
     writeColumns: ['name', 'userId'],
     fkResolvers: [
     ],
+    localFks: [
+    ],
     projectionColumns: ['id', 'externalId', 'name', 'userId', 'createdAt', 'updatedAt'],
     eav: true,
     softDelete: false,

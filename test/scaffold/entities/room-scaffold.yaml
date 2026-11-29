@@ -1,0 +1,12 @@
+# A nullable parent that is not integrated (docs/specs/integration-local-parent-keys.md): `smart_light.room` is
+# optional, so an explicit `roomId: null` in a change clears it (a light left its room), and the next diff is empty.
+entity:
+  name: room
+  plural: rooms
+  pattern: Base
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255

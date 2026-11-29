@@ -148,6 +148,10 @@ export interface SinkEmitInput {
   /** External FK join-keys — one per belongs_to, exactly as the repo template's
    *  `writeFkFields`. */
   fkExternalKeys: SinkFkExternalKey[];
+  /** Local FK columns the write carries as given — one per `belongs_to` whose parent is not integrated, named by its
+   *  local id (docs/specs/integration-local-parent-keys.md). Emitted as `<column>: record.<column>`: the canonical
+   *  already carries the column (`localFkColumns`), so there is no seam. */
+  localFkWrites: Array<{ camelName: string }>;
   /** Module specifier the generated repo + projection + write types import
    *  from (e.g. `../../../crm/contacts/contact.repository`). Caller-computed. */
   repoImportSpecifier: string;
@@ -255,6 +259,12 @@ function buildWriteBodyLines(input: SinkEmitInput, _n: SinkNames): string[] {
     lines.push(
       `      // copy-through fields (one line per \`fields:\` entry):`,
       ...copyThroughLines,
+    );
+  }
+  if (input.localFkWrites.length > 0) {
+    lines.push(
+      `      // local FK columns (a parent that is not integrated is named by its local id, as the canonical carries it):`,
+      ...input.localFkWrites.map((fk) => `      ${fk.camelName}: record.${fk.camelName},`),
     );
   }
   if (fkLines.length > 0) {

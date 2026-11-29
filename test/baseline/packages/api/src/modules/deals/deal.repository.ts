@@ -15,14 +15,14 @@ import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@share
 import { deals, type Deal } from './deal.entity';
 // SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
 import type { DealShapes, DealResultOfRead } from './deal.shapes';
-import { users } from '../users/user.entity';
-import { accounts } from '../accounts/account.entity';
 
 /**
  * Canonical fields a integrated deal write carries (#374). Copy-through
  * columns are typed from the entity; each FK is named by its parent's external
- * id and resolved in integrationUpsertOne. Provider/providerMetadata are persistence
+ * id and resolved as configured. Provider/providerMetadata are persistence
  * seam, not carried here.
+ * A parent that is not integrated (ownerId, closedById, accountId) is named by its local
+ * id, the FK column itself, written as given.
  */
 export interface DealIntegrationWrite {
   readonly externalId: string;
@@ -31,9 +31,9 @@ export interface DealIntegrationWrite {
   readonly stage: 'prospecting' | 'qualification' | 'proposal' | 'negotiation' | 'closed_won' | 'closed_lost';
   readonly closeDate: Date | null;
   readonly probability: number | null;
-  readonly ownerExternalId?: string | null;
-  readonly closerExternalId?: string | null;
-  readonly accountExternalId?: string | null;
+  readonly ownerId?: string | null;
+  readonly closedById?: string | null;
+  readonly accountId?: string | null;
   /** Flat custom-field bag (EAV). */
   readonly fields?: globalThis.Record<string, unknown>;
 }
@@ -148,9 +148,11 @@ export class DealRepository extends IntegratedEntityRepository<
     conflictTarget: ['provider', 'externalId'],
     writeColumns: ['name', 'amount', 'stage', 'closeDate', 'probability'],
     fkResolvers: [
-      { column: 'ownerId', writeKey: 'ownerExternalId', refTable: users, strict: true },
-      { column: 'closedById', writeKey: 'closerExternalId', refTable: users },
-      { column: 'accountId', writeKey: 'accountExternalId', refTable: accounts, strict: true },
+    ],
+    localFks: [
+      { column: 'ownerId', strict: true },
+      { column: 'closedById' },
+      { column: 'accountId', strict: true },
     ],
     projectionColumns: ['id', 'externalId', 'name', 'amount', 'stage', 'closeDate', 'probability', 'ownerId', 'closedById', 'accountId', 'createdAt', 'updatedAt'],
     eav: false,

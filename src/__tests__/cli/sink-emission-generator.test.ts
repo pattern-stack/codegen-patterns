@@ -44,7 +44,7 @@ import {
   generateSinkSubclass,
   type SinkEmitInput,
 } from "../../cli/shared/sink-emission-generator";
-import { fkWriteKey } from "../../cli/shared/adapter-emission-generator";
+import { buildSinkInput, fkWriteKey } from "../../cli/shared/adapter-emission-generator";
 
 /** The "no ` as ` cast" rule (CLAUDE.md) is about the emitted *code*, not the
  *  English prose in doc comments (which legitimately contains the word "as").
@@ -68,6 +68,7 @@ function contactInput(overrides: Partial<SinkEmitInput> = {}): SinkEmitInput {
     provider: "hubspot",
     copyThroughFields: [{ camelName: "email", tsType: "string" }],
     fkExternalKeys: [],
+    localFkWrites: [],
     repoImportSpecifier: "../../../crm/contacts/contact.repository",
     ...overrides,
   };
@@ -240,6 +241,7 @@ describe("generateSinkBase — belongs_to FK entity (single-word non-self)", () 
   const out = generateSinkBase(
     contactInput({
       fkExternalKeys: [{ writeKey: "accountExternalId" }],
+      localFkWrites: [],
     }),
   );
 
@@ -269,6 +271,7 @@ describe("generateSinkBase — belongs_to FK entity (multi-word non-self, snake-
   const out = generateSinkBase(
     contactInput({
       fkExternalKeys: [{ writeKey: "sales_accountExternalId" }],
+      localFkWrites: [],
     }),
   );
 
@@ -300,6 +303,7 @@ describe("generateSinkBase — belongs_to FK entity (self-FK, camelCase derived)
       entityName: "account",
       entityClass: "Account",
       fkExternalKeys: [{ writeKey: "parentAccountExternalId" }],
+      localFkWrites: [],
     }),
   );
 
@@ -336,6 +340,7 @@ describe("generateSinkBase — json copy-through field", () => {
         { camelName: "body", tsType: "string" },
       ],
       fkExternalKeys: [],
+      localFkWrites: [],
     }),
   );
 
@@ -369,6 +374,7 @@ describe("generateSinkBase — FK + json + userId together", () => {
         { camelName: "body", tsType: "string" },
       ],
       fkExternalKeys: [{ writeKey: "channelExternalId" }],
+      localFkWrites: [],
     }),
   );
 
@@ -497,6 +503,7 @@ describe("generateSinkSubclass — FK-bearing input: subclass STILL compiles une
       entityName: "lead",
       entityClass: "Lead",
       fkExternalKeys: [{ writeKey: "accountExternalId" }],
+      localFkWrites: [],
       copyThroughFields: [{ camelName: "name", tsType: "string" }],
       hasTimestamps: true,
     }),
@@ -903,6 +910,7 @@ describe("generateSinkBase — #490 excluded field absent from write object, pre
         { camelName: "conversationExternalId", tsType: "string | null" },
       ],
       fkExternalKeys: [],
+      localFkWrites: [],
     }),
   );
 
@@ -954,3 +962,41 @@ describe("generateSinkBase — #490 exclusion does not affect localFkColumns or 
   });
 });
 
+
+// ============================================================================
+// A parent that is not integrated (docs/specs/integration-local-parent-keys.md)
+// ============================================================================
+
+describe("buildSinkInput — a parent that is not integrated is written as its local id", () => {
+  const defs = [
+    { entity: { name: "home", plural: "homes", pattern: "Base" } },
+    { entity: { name: "communication", plural: "communications" }, behaviors: ["external_id_tracking"] },
+    { entity: { name: "meeting", plural: "meetings" }, inherits: "communication" },
+  ];
+  const byName = new Map(defs.map((d) => [d.entity.name, d]));
+  const light = {
+    entity: { name: "light", plural: "lights", pattern: "Integrated", surface: "home" },
+    fields: { name: { type: "string", required: true } },
+    relationships: {
+      home: { type: "belongs_to", target: "home", foreign_key: "home_id", nullable: false },
+      meeting: { type: "belongs_to", target: "meeting", foreign_key: "meeting_id", nullable: true },
+    },
+  };
+  const input = buildSinkInput(light, "home", "home_assistant", "../repo", "user_id", (name) => byName.get(name) ?? null);
+
+  it("keeps an external join-key only for a parent named by its external id", () => {
+    expect(input.fkExternalKeys).toEqual([{ writeKey: "meetingExternalId" }]);
+    expect(input.localFkWrites).toEqual([{ camelName: "homeId" }]);
+  });
+
+  it("writes the local key from the canonical, with no seam", () => {
+    const out = generateSinkBase(input);
+    expect(out).toContain("      homeId: record.homeId,");
+    expect(out).not.toContain("homeExternalId");
+    expect(out).toContain("      meetingExternalId: null,");
+  });
+
+  it("emits no local-key lines for an entity whose parents are all integrated", () => {
+    expect(generateSinkBase(contactInput())).not.toContain("local FK columns");
+  });
+});

@@ -1,0 +1,19 @@
+# A family whose BASE tracks external ids (RFC-0006 R5 keeps `external_id_tracking` on the base): an Integrated
+# `lamp_scene` under a `lamp` resolves the lamp on `devices`' (provider, external_id), read through `lamps`, so a
+# device of another kind (a plug) is unresolved (docs/specs/integration-local-parent-keys.md).
+entity:
+  name: device
+  plural: devices
+
+discriminator: kind
+behaviors: [external_id_tracking]
+
+fields:
+  kind:
+    type: enum
+    choices: [lamp, plug]
+    required: true
+  name:
+    type: string
+    required: true
+    max_length: 255

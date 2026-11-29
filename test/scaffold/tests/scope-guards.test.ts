@@ -92,6 +92,7 @@ beforeAll(async () => {
       conflictTarget: ['provider', 'externalId'],
       writeColumns: ['name'],
       fkResolvers: [],
+      localFks: [],
       projectionColumns: ['id', 'externalId', 'name'],
       eav: false,
       softDelete: true,

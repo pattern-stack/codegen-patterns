@@ -5,6 +5,8 @@
 # flags directly into generateDefaultSink rather than through buildSinkInput):
 #   - behaviors: [timestamps] → hasTimestamps:true → createdAt/updatedAt in find view
 #   - belongs_to: account     → localFkColumns:[{camelName:'accountId'}] in find view
+#   - belongs_to: territory   → a parent that is not integrated: `territoryId` is written as given
+#                               (localFks; docs/specs/integration-local-parent-keys.md)
 #
 # Surface: crm (salesforce serves crm; no new provider needed).
 entity:
@@ -24,3 +26,8 @@ relationships:
     target: account
     foreign_key: account_id
     nullable: true
+  territory:
+    type: belongs_to
+    target: territory
+    foreign_key: territory_id
+    nullable: false

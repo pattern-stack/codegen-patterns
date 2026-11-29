@@ -158,6 +158,14 @@ softDeleteByExternalId(userId, externalId): Promise<{ id: string } | null>
 
 So the default sink is a **scaffold**: codegen emits the plumbing and a `canonical ↔ local` field-mapping seam the author fills. For the common case — FK-free entities (scalar `fields:` only, like every entity in the `integration-patterns` fixture) — the generated `<Entity>IntegrationProjection` *is* the canonical shape, so the scaffold compiles as a passthrough with no author edits. For entities carrying external FK join-keys, the scaffold leaves those as a marked author TODO. The scaffold types `T` as `<Entity>IntegrationProjection` by default (an exported `<Entity>Canonical` alias the author can widen).
 
+> **Revision 2026-11-28: a parent that is not integrated.** An external FK join-key is only for a parent the provider
+> knows: one whose table has `external_id_tracking`, or a family child whose base has it. A `belongs_to` onto any other
+> parent (the app's own `pattern: Base` entity, such as a `home` that synced `light`s sit under) has no external id to
+> resolve. The write carries the parent's **local id**, the FK column itself, and the default sink fills it from the
+> canonical (`homeId: record.homeId`), with no seam, because the projection already carries the column. The one
+> derivation is `parentKeyOf` (`src/derived/integration/parent-keys.ts`); spec:
+> `docs/specs/integration-local-parent-keys.md`.
+
 > **The fully-mechanical sink is deferred to a future canonical-model RFC ("B", provisionally RFC-0004 — RFC-0003 is the disjoint incremental-read reshape).** Making codegen *own* the canonical type — emit `<Entity>IntegrationCanonical`, constrain adapters to yield it, and generate the whole mapping — requires integration entities to adopt the **join-key model** (store external FK keys as columns, resolve via downstream read-only joins, retire ingest-time FK resolution). That is a *pattern-layer* change (Integrated repo write contract + query layer), not a sink-emission change, and it carries real decisions (which refs become join-keys; where the canonical type is emitted; migrating existing resolve-based entities). It gets its own RFC, coordinated with RFC-0003 so both land in the 0.13 train. This RFC ships the scaffold; "B" upgrades it to `@generated`.
 
 **Precondition (E1):** the default sink is emittable only for `pattern: Integrated` entities (the only family with the `integrationUpsertOne`/projection path). A non-integrated `surface:` entity → E1 **hard-errors** (clear message naming the entity + the missing `pattern: Integrated`), never emits a non-compiling sink.
