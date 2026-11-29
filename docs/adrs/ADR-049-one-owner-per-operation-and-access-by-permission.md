@@ -65,6 +65,8 @@ exceptions, each with the step that removes it, and the list only shrinks:
 - **Junction fan-out.** A parent's service calls its junction's service until links become parts (ADR-048 step 5).
 - **Integration sinks.** A sink writes through the entity's repository, so it skips the service's events and access
   check. It moves onto the service, running as the `system` actor, in a follow-up.
+- **Custom fields (EAV), until LAYER-4.** An entity with custom fields takes `FieldValueService` and the field
+  definition repository, both owned by another module. LAYER-4 moves those writes into the owner's repository.
 
 **Custom fields (EAV) belong to the entity they're attached to.** They sit in one shared table keyed by entity type
 and id, so they can't be a `part_of`. The owner's repository still writes them, in the owner's transaction, which is
