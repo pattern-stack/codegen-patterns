@@ -53,8 +53,6 @@ export const ACTIONS = {
 			service: [
 				'read',
 				'finder',
-				'relation_one',
-				'relation_many',
 				'junction_list',
 				'eav_read',
 				'with_base',
