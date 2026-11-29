@@ -427,6 +427,6 @@ describe('JobDefinitionSchema — the job-level fields (JOBS-3)', () => {
 	it('exports the enum constants the emitter/validator consume', () => {
 		expect(ARM_KINDS).toEqual(['poll', 'reconcile', 'realtime']);
 		// `@pattern-stack/jobs`' collision modes (codegen-targets d36): join is the default.
-		expect(COLLISION_MODES).toEqual(['join', 'queue', 'replace']);
+		expect(COLLISION_MODES).toEqual(['join', 'queue', 'replace', 'reject']);
 	});
 });

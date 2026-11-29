@@ -62,7 +62,12 @@ function plan(jobs: CompositionJobsInput | null, events: typeof EVENTS | { backe
 		banner: '// @generated',
 		events,
 		settings: {
-			settings: deriveProjectSettings({ providers: [], installedSubsystems: ['jobs'], wiring: 'pattern-stack' }),
+			settings: deriveProjectSettings({
+				providers: [],
+				installedSubsystems: ['jobs'],
+				wiring: 'pattern-stack',
+				jobsProviders: jobs?.modelProviders ?? [],
+			}),
 			runtimeImport: '@shared/settings',
 		},
 		jobs,
@@ -98,6 +103,21 @@ describe('the jobs system (J-1)', () => {
 		const { get } = plan(jobsInput());
 		expect(get('/generated/jobs.ts')).toBe('// the job registry, from the same scan');
 		expect(get('/generated/job-deps.ts')).toContain('deps.jobs.provide(invoiceFollowUp');
+	});
+
+	it('J-3: each model provider is a limiter rated by its setting, and the spend ceiling caps every run', () => {
+		const { get } = plan(jobsInput({ modelProviders: ['anthropic', 'openai'] }));
+		const system = get('/generated/jobs-system.ts');
+		expect(system).toContain("import { createJobsEngine, type JobsEngine, modelLimiters } from '@shared/subsystems/jobs/core';");
+		expect(system).toContain(
+			'limiters: { ...jobLimiters, ...modelLimiters({ "anthropic": settings.jobs.anthropicCallsPerMinute, "openai": settings.jobs.openaiCallsPerMinute }) },',
+		);
+		expect(system).toContain('maxUsdPerRun: Number(settings.jobs.maxUsdPerRun),');
+		const settings = get('/generated/settings.ts');
+		expect(settings).toContain('JOBS_MODEL_ANTHROPIC_CALLS_PER_MINUTE');
+		expect(settings).toContain('JOBS_MAX_USD_PER_RUN');
+		// No providers: the system is as it was.
+		expect(plan(jobsInput()).get('/generated/jobs-system.ts')).toContain('limiters: jobLimiters,');
 	});
 
 	it('no jobs system without the subsystem', () => {

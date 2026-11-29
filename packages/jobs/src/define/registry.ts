@@ -55,6 +55,11 @@ export interface JobDescription {
 }
 
 export interface Registry {
+  /**
+   * The most any run of this process may spend (`jobs.maxUsdPerRun`, J-3 §1.7): a start's `maxUsd` is capped at it,
+   * and a start that names none takes it. Undefined: no ceiling.
+   */
+  readonly maxUsdPerRun: number | undefined;
   /** Throws `JobDefinitionError` for a key no job has. */
   get(key: string): AnyJob;
   has(key: string): boolean;
@@ -165,7 +170,13 @@ function describeStep(
  * Every job definition of the process, by key. Two jobs with one key are a definition error, and so are two steps (of
  * any jobs) sharing a `cacheScope` with different result schemas.
  */
-export function createRegistry(jobs: readonly AnyJob[]): Registry {
+export function createRegistry(
+  jobs: readonly AnyJob[],
+  options: { maxUsdPerRun?: number } = {},
+): Registry {
+  const { maxUsdPerRun } = options;
+  if (maxUsdPerRun !== undefined && !(Number.isFinite(maxUsdPerRun) && maxUsdPerRun > 0))
+    throw new JobDefinitionError('maxUsdPerRun must be a positive finite number');
   const byKey = new Map<string, AnyJob>();
   const scopes = new Map<string, { at: string; schema: unknown }>();
   for (const job of jobs) {
@@ -181,6 +192,7 @@ export function createRegistry(jobs: readonly AnyJob[]): Registry {
     return job;
   };
   return {
+    maxUsdPerRun,
     get,
     has: (key) => byKey.has(key),
     list: () => [...byKey.values()],

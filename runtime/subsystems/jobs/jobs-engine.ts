@@ -47,6 +47,8 @@ export interface CreateJobsEngineOptions {
   store?: EngineStore;
   /** The in-process executor's knobs (poll, open-run sweep, lease, drain window), over `IN_PROCESS_DEFAULTS`. */
   inProcess?: InProcessKnobs;
+  /** The most any run may spend (`JOBS_MAX_USD_PER_RUN`, J-3 §1.7): every start's `maxUsd` is capped at it. */
+  maxUsdPerRun?: number;
 }
 
 export interface JobsEngine {
@@ -76,7 +78,7 @@ export function createJobsEngine(options: CreateJobsEngineOptions): JobsEngine {
     return values[at.name];
   };
   const jobs: AnyJob[] = buildJobs(options.definitions, resolve);
-  const registry = createRegistry(jobs);
+  const registry = createRegistry(jobs, options.maxUsdPerRun === undefined ? {} : { maxUsdPerRun: options.maxUsdPerRun });
   const store = options.store ?? new PostgresJobStore(options.db as JobDatabase, jobTables);
   const sinks = engineSinks(store, (line) => logger.log(line));
   const events = fanOutSinks(sinks, (message) => logger.warn(message));

@@ -39,6 +39,11 @@ export const JOBS_CLOCK = Symbol.for('@pattern-stack/jobs.JOBS_CLOCK');
  * one that enters its repositories' tenant scope).
  */
 export const JOBS_RUN_SCOPE = Symbol.for('@pattern-stack/jobs.JOBS_RUN_SCOPE');
+/**
+ * Optional, bound by the host: the most any run may spend (`jobs.maxUsdPerRun`, J-3 §1.7), handed to the registry,
+ * which caps every start's `maxUsd` at it.
+ */
+export const JOBS_MAX_USD_PER_RUN = Symbol.for('@pattern-stack/jobs.JOBS_MAX_USD_PER_RUN');
 /** The package's: whether this process starts the in-process executor's loop (`JobsModule.forRoot({ worker })`). */
 export const JOBS_WORKER = Symbol.for('@pattern-stack/jobs.JOBS_WORKER');
 

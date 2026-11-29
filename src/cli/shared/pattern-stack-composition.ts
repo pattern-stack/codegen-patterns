@@ -151,6 +151,8 @@ export function patternStackJobsInput(ctx: Context, generatedDir: string): Compo
 	return {
 		coreImport: subsystemCoreImport(mode, 'jobs'),
 		factories,
+		// J-3 §1.7: the model providers, each a limiter rated by its setting.
+		modelProviders: ctx.config?.jobs?.providers ?? [],
 		bridge: bridgeInstalled(ctx)
 			? { coreImport: subsystemCoreImport(mode, 'bridge'), registryFile: bridgeRegistryFile(ctx, generatedDir) }
 			: null,

@@ -473,6 +473,25 @@ describe('profiles (J-3 §1.6)', () => {
     await expect(startRun({ registry, store }, req)).rejects.toBeInstanceOf(RunCollisionError);
   });
 
+  test('the process’s spend ceiling caps every start’s maxUsd, a start naming none included (J-3 §1.7)', async () => {
+    const job = defineJob({
+      key: 'toy.ceiling',
+      input: z.object({}),
+      output: z.number(),
+      steps: (s) => s.add('one', step({ run: () => 1 })),
+    });
+    const store = new MemoryJobStore();
+    const registry = createRegistry([job], { maxUsdPerRun: 2 });
+    const req = { jobKey: job.key, input: {}, tenantId: TENANT, trigger: 'eval' as const, requestedBy: null };
+    const asked = await startRun({ registry, store }, { ...req, budget: { maxItems: 1, maxUsd: 9 } });
+    expect(asked.run.budget.maxUsd).toBe(2);
+    const none = await startRun({ registry, store }, { ...req, budget: { maxItems: 1 } });
+    expect(none.run.budget.maxUsd).toBe(2);
+    const under = await startRun({ registry, store }, { ...req, budget: { maxItems: 1, maxUsd: 0.5 } });
+    expect(under.run.budget.maxUsd).toBe(0.5);
+    expect(() => createRegistry([job], { maxUsdPerRun: 0 })).toThrow(JobDefinitionError);
+  });
+
   test('a profile is not in the version hash', () => {
     const make = (profile?: 'task' | 'routine') =>
       defineJob({

@@ -795,6 +795,9 @@ const JobsPoolSchema = z
  *   runs the executor (J-1).
  * - A run's tenant is the start's (`JobStarter.start({ tenantId })`; the bridge passes the event's), so there is no
  *   `multi_tenant` key.
+ * - `providers` (J-3 §1.7): the model providers agent steps call. Each one's rate is a setting
+ *   (`JOBS_MODEL_<PROVIDER>_CALLS_PER_MINUTE`), read by its `model.<provider>` limiter, and listing any adds the
+ *   per-run spend ceiling (`JOBS_MAX_USD_PER_RUN`). A new provider is a config line, never code.
  */
 export const JobsConfigSchema = z
   .object({
@@ -805,6 +808,9 @@ export const JobsConfigSchema = z
     open_sweep_every: z.number().int().positive().optional(),
     version_grace_ms: z.number().int().nonnegative().optional(),
     lease_ttl_ms: z.number().int().positive().optional(),
+    // J-3 §1.7: the model providers agent steps call (`anthropic`, `openai`). Each is a `model.<provider>` limiter
+    // whose rate is the setting `JOBS_MODEL_<PROVIDER>_CALLS_PER_MINUTE`; listing any adds `JOBS_MAX_USD_PER_RUN`.
+    providers: z.array(z.string().regex(/^[a-z][a-z0-9-]*$/, { error: 'a provider is a lowercase slug (anthropic)' })).optional(),
     backend: removedJobsKey('jobs.backend', "the store is always the app's Postgres; delete the key"),
     extensions: removedJobsKey('jobs.extensions', 'use poll_interval_ms / open_sweep_every; there is no BullMQ or LISTEN option'),
     worker_pools: removedJobsKey('jobs.worker_pools', 'every executor runs every pool; delete the key'),

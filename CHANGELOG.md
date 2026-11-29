@@ -4,6 +4,64 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### `@pattern-stack/jobs` 0.3.0: agents as steps of workflow jobs (J-3 Part 1)
+
+A workflow job is an ordinary `defineJob` whose steps may run agents, decide, branch and loop. Every model and tool
+call inside a step is remembered, so a run killed mid-step resumes with no model call repeated. Jobs stays
+framework-free: it knows an agent only as a port, and the adapter to agentic-patterns is the next release (J-3 Part 2).
+Spec: `docs/specs/J-3.md`.
+
+#### Added
+
+- **Remembered calls.** `ctx.remember(id, fn, { effect?, retry?, fingerprint? })` on every step, recorded in a new
+  table, `job_run_calls`.
+  - A recorded call returns its result on every later attempt, after checking a fingerprint of what was asked.
+    A mismatch is `ReplayDivergedError`.
+  - A side-effect call writes a `started` record first. One that started and never recorded a result is
+    `CallOutcomeUnknownError`, so an operator decides.
+  - Spend is added to the run once, by the settle that wins. A spent budget pauses the run at a call boundary.
+  - The store port gains `startCall`, `settleCall`, `decideCall` and `callsOf`; `storeContract` covers them on both
+    stores, two settles racing included.
+- **`agentStep`** runs an `AgentRunnable` (the `name` and `run(input, seams)` port) as one step.
+  - Each model call (`seams.model`) and tool call (`seams.tool`) is a remembered call, numbered by its place.
+  - Only a model call's final response is recorded; live tokens go out on a side channel.
+  - It takes `maxModelCalls` (`ModelCallLimitError`), `modelRetry`, a `model.<provider>` limiter per call, and a
+    session (`SessionRef`, remembered).
+- **Durable approvals.** A tool named in an agent step's `approvals` parks the step on the `approval` signal.
+  - `signalRun` answers one call (`{ call, decision, note? }`); the last answer ends the wait.
+  - A denial reaches the agent as `ToolDeniedError`. No answer by the timeout denies it, failing closed.
+- **`decide`** picks one of its declared keys through a `DeciderRunnable`, as one remembered sub-step. The decision
+  is recorded with its odds and the facts it saw, and confidence routes it to the choice, `below` or `default`.
+- **`branch`** runs one of a fixed set of routes, whose steps are real rows (`<branch>.<route>.<step>`); the other
+  routes' steps are `skipped`. `on: { decided: '<step>' }` reads a decide step, whose keys the routes must cover.
+- **`loop`** with `mode: 'in-run'`: each iteration is one remembered call holding its state (checked by `state`), and
+  a restart goes on from the first unfinished iteration. `chain` is designed and refused by name until it is built.
+- **Profiles.** `JOB_PROFILES` (`chat-turn`, `task`, `routine`) and `defineJob({ profile })`: a job's limits and
+  collision, and its agent steps' retry, approval timeout and model-call cap. Never in the version hash.
+- **A `reject` collision mode** (`RunCollisionError`), `chat-turn`'s default.
+- **A spend ceiling**: `createRegistry(jobs, { maxUsdPerRun })` caps every start's `maxUsd`.
+- **Run pages**: `StepState.calls` counts a step's calls by kind and state; the operator's `loadStepCalls` lists them
+  with their spend. New events: `call.recorded` and `call.replayed`.
+- **The chain columns** on `job_runs` (`previous_run_id`, `chain_root_id`, `chain_iteration`), added now so the schema
+  changes once.
+- **The kill-mid-run proof** is in `executorContract`, so it runs on memory and on Postgres: an agent step killed
+  after its third model call resumes on a fresh executor with five model calls in all, none repeated.
+
+#### Codegen
+
+- `jobs.providers` in `codegen.config.yaml` (`[anthropic, openai]`): each provider is a `model.<provider>` limiter
+  rated by its setting `JOBS_MODEL_<PROVIDER>_CALLS_PER_MINUTE`, and listing any adds `JOBS_MAX_USD_PER_RUN`. Both
+  print into `.env.example`, `project settings --check` and `<generated>/settings.ts`, and both hosts read them: the
+  pattern-stack `jobs` system and Nest's `JobsEngineModule.forRoot`.
+- A new setting format, `number`.
+- The job YAML's `collision` takes `reject`.
+
+#### Upgrading
+
+- Migrate: one new table (`job_run_calls`), three columns on `job_runs`, and three on `job_run_events`. An app's
+  schema barrel re-exports the package's tables, so its next migration has them.
+- The codegen peer range is `@pattern-stack/jobs ^0.3.0`.
+
 ## [0.37.1] — 2026-11-29
 
 Two fixes to 0.37.0's data model.

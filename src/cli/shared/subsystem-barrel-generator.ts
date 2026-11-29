@@ -35,6 +35,7 @@ import {
 import { writeAppConfig } from './app-config-generator.js';
 import { generateJobRegistry, JOB_REGISTRY_FILE } from './job-registry-generator.js';
 import { JobsConfigSchema } from '../../schema/codegen-config.schema.js';
+import { JOBS_MAX_USD_PER_RUN_ENV, jobsAgentSettings, jobsModelRateEnv } from '../../derived/settings/index.js';
 import { GeneratedFileError, generating } from '../../utils/generated-file.js';
 import { projectLayout } from './project-layout.js';
 import { resolveRuntimeMode, type RuntimeMode } from './runtime-import.js';
@@ -204,17 +205,31 @@ const COMPOSERS: Partial<Record<SubsystemName, Composer>> = {
 	jobs: ({ moduleImport, cfg }) => {
 		// JOBS-3: @pattern-stack/jobs, in process. `worker_mode: embedded` (the default; the schema owns it) starts the
 		// executor in this process; `standalone` leaves it to `src/worker.ts`, whose sweep finds the runs this one starts.
-		const workerMode = JobsConfigSchema.parse(cfg ?? {}).worker_mode;
+		const parsed = JobsConfigSchema.parse(cfg ?? {});
+		const workerMode = parsed.worker_mode;
+		// J-3 §1.7: each model provider is a limiter rated by its setting, and the spend ceiling caps every run. Under
+		// Nest the env is read here, each name and default from the derived settings (never re-listed).
+		const agentRows = jobsAgentSettings(parsed.providers ?? []);
+		const envOf = (env: string) => {
+			const row = agentRows.find((r) => r.env === env);
+			return `process.env.${env} ?? ${JSON.stringify(row?.default ?? '')}`;
+		};
+		const providers = parsed.providers ?? [];
+		const limiters = providers.length
+			? `{ ...jobLimiters, ...modelLimiters({ ${providers.map((p) => `${JSON.stringify(p)}: ${envOf(jobsModelRateEnv(p))}`).join(', ')} }) }`
+			: 'jobLimiters';
+		const ceiling = providers.length ? `, maxUsdPerRun: Number(${envOf(JOBS_MAX_USD_PER_RUN_ENV)})` : '';
 		return {
 			imports: [
 				`import { JobsEngineModule } from '${moduleImport('jobs', 'jobs-engine.module')}';`,
+				...(providers.length ? [`import { modelLimiters } from '${moduleImport('jobs', 'model-limiters')}';`] : []),
 				// The pools as limiters and the executor's knobs, regenerated from the YAML (CFG-1), and every job the
 				// app defines (the generated job registry).
 				`import { jobLimiters, jobsInProcessOptions } from './app-config';`,
 				`import { jobDefinitions } from './jobs';`,
 			],
 			calls: [
-				`\tJobsEngineModule.forRoot({ definitions: jobDefinitions, worker: ${workerMode === 'embedded'}, limiters: jobLimiters, inProcess: jobsInProcessOptions }),`,
+				`\tJobsEngineModule.forRoot({ definitions: jobDefinitions, worker: ${workerMode === 'embedded'}, limiters: ${limiters}, inProcess: jobsInProcessOptions${ceiling} }),`,
 			],
 		};
 	},
