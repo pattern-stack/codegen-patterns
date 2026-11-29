@@ -131,14 +131,14 @@ access:
       about: Runs the workspace. Adds and removes members, but not owners.
       includes: [member]
       grants: [{ entity: workspace, actions: [manage_members] }]
-
-contexts:
-  work:
-    grant_children_automatically: true     # so "{ context: work }" also covers entities added to work later
     owner:
       about: Owns the workspace. The only role that can add or remove owners.
       includes: [admin]
       grants: [{ entity: workspace, actions: [manage_owners] }]
+
+contexts:
+  work:
+    grant_children_automatically: true     # so "{ context: work }" also covers entities added to work later
 ```
 
 - **Grants only add.** There are no wildcards and no exclusions. Each line reads as a sentence.
