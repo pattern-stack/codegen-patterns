@@ -147,6 +147,58 @@ export function executorContract(make: () => ExecutorHarness): ContractCase[] {
     assert.equal((await store.getRun(run.id)).spend.calls, 5);
   });
 
+  it('a run killed during a side-effect tool call is not run again: the restart fails it, its outcome unknown', async () => {
+    const { store, tenants } = make();
+    let sends = 0;
+    const job = defineJob({
+      key: 'contract.tool-kill',
+      input: z.object({}),
+      output: z.unknown(),
+      steps: (s) =>
+        s.add(
+          'act',
+          agentStep({
+            agent: {
+              name: 'sender',
+              run: async (_input, seams) => {
+                const sent = await seams.tool('send', { to: 'ops' }, async () => {
+                  sends++;
+                  // The send is in flight when its process dies: it may have happened.
+                  await new Promise<never>((_, reject) =>
+                    seams.signal.addEventListener('abort', () => reject(seams.signal.reason), { once: true }),
+                  );
+                  return 'sent';
+                });
+                return { output: sent };
+              },
+            },
+            input: () => null,
+            output: z.unknown(),
+          }),
+        ),
+    });
+    const registry = createRegistry([job]);
+    const a = new InProcessExecutor({ store, registry, ...fast, owner: 'a' });
+    await a.start();
+    const { run } = await startRun({ registry, store }, { jobKey: job.key, input: {}, tenantId: tenants[0], trigger: 'eval', requestedBy: null, budget: { maxItems: 100 } });
+    await a.submit(run.id);
+    await until(async () => sends === 1, 5_000, 'the send to start');
+    await a.kill();
+    const [started] = await store.callsOf(run.id, 'act');
+    assert.equal(started?.state, 'started');
+
+    const b = new InProcessExecutor({ store, registry, ...fast, owner: 'b' });
+    await b.start();
+    try {
+      await until(ended(store, run.id), 10_000, 'the restarted executor to end the run');
+    } finally {
+      await b.stop();
+    }
+    assert.equal((await store.getRun(run.id)).status, 'failed');
+    assert.equal((await store.stepStates(run.id))[0]?.error?.type, 'CallOutcomeUnknownError');
+    assert.equal(sends, 1);
+  });
+
   it('a run another process created, and never submitted, is found and completed', async () => {
     const { store, tenants } = make();
     const job = defineJob({

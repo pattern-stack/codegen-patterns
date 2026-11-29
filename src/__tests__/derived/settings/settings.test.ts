@@ -276,3 +276,21 @@ describe('jobs (J-3 §1.7): model providers and the spend ceiling', () => {
 		expect(settingValueProblem({ env: 'X', secret: false, format: 'number' } as never, '2.5')).toBeNull();
 	});
 });
+
+describe('jobs (J-3 §1.7): one owner for the defaults and the wiring', () => {
+	it("the spend ceiling's default is the task profile's maxUsd, held equal here (codegen doesn't load the package at runtime)", async () => {
+		const { JOB_PROFILES } = await import('@pattern-stack/jobs');
+		const { DEFAULT_JOBS_MAX_USD_PER_RUN } = await import('../../../derived/settings');
+		expect(DEFAULT_JOBS_MAX_USD_PER_RUN).toBe(String(JOB_PROFILES.task.limits.maxUsd));
+	});
+
+	it('both hosts print the limiters and the ceiling through one helper, each with its own reader', async () => {
+		const { jobsAgentWiring } = await import('../../../emitters/jobs/agent-wiring');
+		const nest = jobsAgentWiring(['anthropic'], (row) => `process.env.${row.env} ?? ${JSON.stringify(row.default)}`);
+		expect(nest.limiters).toBe(
+			'{ ...jobLimiters, ...modelLimiters({ "anthropic": process.env.JOBS_MODEL_ANTHROPIC_CALLS_PER_MINUTE ?? "60" }) }',
+		);
+		expect(nest.maxUsdPerRun).toBe('Number(process.env.JOBS_MAX_USD_PER_RUN ?? "5")');
+		expect(jobsAgentWiring([], () => 'x')).toEqual({ limiters: 'jobLimiters', maxUsdPerRun: null, modelLimiters: false });
+	});
+});

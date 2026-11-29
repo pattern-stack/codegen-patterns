@@ -10,6 +10,7 @@ import type {
   RunProgress,
   StepState,
 } from '../index.ts';
+import { rowKindOf } from '../define/step.ts';
 import { fingerprintOf } from './fingerprint.ts';
 import type { PublicJob } from './public-job-catalog.ts';
 
@@ -126,7 +127,7 @@ export function stepsOf(
       (entry): StepView => ({
         name: entry.name,
         index: entry.index,
-        kind: entry.erased.kind === 'step' ? entry.erased.rowKind : entry.erased.kind,
+        kind: rowKindOf(entry.erased),
         status: 'pending',
         attempts: 0,
         counts: zeroCounts(),

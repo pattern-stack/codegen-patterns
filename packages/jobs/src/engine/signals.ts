@@ -76,6 +76,11 @@ async function answerApproval(
   return { run: after };
 }
 
+/** The signals a plain step parks on mid-attempt, by name, each with its answer: one row today, the approval. */
+const PLAIN_STEP_SIGNAL_ANSWERS: Readonly<Record<string, typeof answerApproval>> = {
+  [APPROVAL_SIGNAL]: answerApproval,
+};
+
 /** The wait step named `step` of `job` waiting on `signal`, or `wait_not_open`. */
 function waitStepOf(job: AnyJob, step: string, signal: string): ErasedWaitStep {
   const entry = job.steps.find((s) => s.name === step);
@@ -131,13 +136,17 @@ export async function signalRun(
       `run ${run.id} is ${run.status}: its waits are closed`,
     );
   const job = registry.get(run.jobKey);
-  // A plain step (an agent step, or a loop or route holding one) parked on a tool call's approval.
+  // A plain step (an agent step, or a loop or route holding one) parked on a signal of its own: its row's answer.
   const plain = job.steps.find((s) => s.name === request.step);
-  if (plain?.erased.kind === 'step' && request.signal === APPROVAL_SIGNAL) {
+  const answer =
+    plain?.erased.kind === 'step' && Object.hasOwn(PLAIN_STEP_SIGNAL_ANSWERS, request.signal)
+      ? PLAIN_STEP_SIGNAL_ANSWERS[request.signal]
+      : undefined;
+  if (answer) {
     const parked = (await store.stepStates(run.id)).find((s) => s.name === request.step);
-    if (parked?.status !== 'waiting' || parked.wait?.kind !== 'signal' || parked.wait.name !== APPROVAL_SIGNAL)
-      throw new SignalRefusedError('wait_not_open', `step ${request.step} is not waiting for ${APPROVAL_SIGNAL}`);
-    return answerApproval(deps, run, request, parked.attempts);
+    if (parked?.status !== 'waiting' || parked.wait?.kind !== 'signal' || parked.wait.name !== request.signal)
+      throw new SignalRefusedError('wait_not_open', `step ${request.step} is not waiting for ${request.signal}`);
+    return answer(deps, run, request, parked.attempts);
   }
   const wait = waitStepOf(job, request.step, request.signal);
   const state = (await store.stepStates(run.id)).find(

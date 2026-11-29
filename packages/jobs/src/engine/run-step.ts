@@ -157,16 +157,15 @@ export async function runPlainStep(
     }
     await events.emit({ ...base, type: 'step.started' });
     const calls = await attemptCalls(deps, run, entry.name);
-    const attemptSignal = AbortSignal.any([signal, calls.aborter.signal]);
-    const scope = createCallScope(deps, run, entry, profile, calls, attempt, attemptSignal);
+    const scope = createCallScope(deps, run, entry, profile, calls, attempt, signal);
+    // Every call the attempt started settles (or is released) before the attempt decides anything: a park never
+    // strands a call started beside the parked one.
+    const settled = async () => {
+      if (!signal.aborted) await Promise.allSettled([...calls.inflight]);
+    };
     try {
-      const output = await runThrottled(
-        deps,
-        run,
-        entry,
-        { ...ctx, signal: attemptSignal, remember: scope.remember },
-        scope,
-      );
+      const output = await runThrottled(deps, run, entry, { ...ctx, remember: scope.remember }, scope);
+      await settled();
       if (signal.aborted) return { kind: 'aborted' };
       // Parked: whatever the step's code did with the park (an agent may catch a tool's error), the attempt parks.
       const parked = parkedOf(calls, attempt);
@@ -180,6 +179,7 @@ export async function runPlainStep(
       });
       return { kind: 'completed', output };
     } catch (err) {
+      await settled();
       if (signal.aborted) return { kind: 'aborted' };
       const parked = parkedOf(calls, attempt);
       if (parked) return parked;

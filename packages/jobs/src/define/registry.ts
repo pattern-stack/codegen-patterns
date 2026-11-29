@@ -56,8 +56,8 @@ export interface JobDescription {
 
 export interface Registry {
   /**
-   * The most any run of this process may spend (`jobs.maxUsdPerRun`, J-3 §1.7): a start's `maxUsd` is capped at it,
-   * and a start that names none takes it. Undefined: no ceiling.
+   * The most any run of this process may spend (`jobs.maxUsdPerRun`, J-3 §1.7). The budget rule (`resolveBudget`)
+   * caps a start's `maxUsd` at it, and a start that names none takes it; every host passes it there. Undefined: none.
    */
   readonly maxUsdPerRun: number | undefined;
   /** Throws `JobDefinitionError` for a key no job has. */

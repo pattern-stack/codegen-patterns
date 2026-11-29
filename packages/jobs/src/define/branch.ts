@@ -160,7 +160,9 @@ export function checkDecidedRoutes(
   if (spec.decided === undefined) return;
   const keys = keysOf(spec.decided);
   if (!keys)
-    throw new JobDefinitionError(`${jobKey}/${branchName}: it reads ${spec.decided}, which is not an earlier decide step`);
+    throw new JobDefinitionError(
+      `${jobKey}/${branchName}: it reads ${spec.decided}, which is not a decide step before the branch`,
+    );
   const missing = keys.filter((k) => !(k in spec.routes));
   if (missing.length)
     throw new JobDefinitionError(

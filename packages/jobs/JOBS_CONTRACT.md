@@ -54,13 +54,20 @@ kind run as one attempt of code, under a **call scope**; the spec is codegen's `
 - **Fingerprints.** Every record stores a hash of what was asked (`fingerprintOf`: a model call's request, a tool
   call's name and arguments, a remember's `fingerprint` option or its id). A replay checks it first; a mismatch fails
   the step with `ReplayDivergedError`, never an answer to a different question. Bump `version` to strand open runs.
+  A remember's `fn` is a closure, so its arguments can't be read: pass `fingerprint` (what it asks, plain JSON)
+  whenever the question can change under the same id. A call id is at most `CALL_ID_MAX` (128) characters
+  (`CallIdTooLongError`).
 - **Effects** are `CALL_EFFECTS` rows. `idempotent` (a remember's and a model call's default) runs again when it died
   before its record. `side-effect` (a tool call's default; `repeatSafe: true` makes it idempotent) writes `started`
-  first, and a later attempt that finds `started` with no result fails with `CallOutcomeUnknownError`.
+  first, and a later attempt that finds `started` with no result fails with `CallOutcomeUnknownError`. A call that
+  throws has a known outcome (it failed): its `started` record is released (`failCall`; an approved one goes back to
+  `approved`), so the step's retry runs it again. Only a call interrupted by the executor stopping (or a crash) keeps
+  its record: it may have happened.
 - **Spend** is added to the run by the settle that wins, once, never on replay; a model call counts one call. The
   budget is checked before each new call: a spent one pauses the run at that call boundary (`CallLeftError` inside the
   engine), and a cancel or pause between calls stops the step. A call's transient failures retry inside it (`retry`);
-  a call that fails for good fails its step, whose own retry replays what was recorded.
+  a call that fails for good fails its step, whose own retry replays what was recorded. What a failed try paid
+  (`withSpend` on its error) lands on the run too.
 - **`agentStep({ agent, input, output, approvals?, session?, modelRetry?, limiter?, maxModelCalls?, approvalTimeoutMs? })`**
   runs an `AgentRunnable` (`name`, `run(input, seams)`) as one step, row kind `agent`. Every model call goes through
   `seams.model(request, fn, { provider? })` (`model#<n>`) and every tool call through `seams.tool(name, args, fn)`
@@ -78,6 +85,9 @@ kind run as one attempt of code, under a **call scope**; the spec is codegen's `
   wait in the same write, and the step runs again, replaying up to the tool. Approved, the tool runs (an approved
   side-effect call moves to `started` first); denied, the agent gets `ToolDeniedError` (`denied by <by>: <note>`) as
   the tool's error. No answer by the timeout denies it (`timedOut`, failing closed). Parallel approvals park once.
+  A park aborts nothing: no new call starts once the attempt parked (it runs on the next attempt), and the attempt
+  waits for every call already running to settle before it parks, so a tool started beside the parked one is
+  recorded. A call recorded `awaiting` waits for its answer even when the rule no longer asks: a person was asked.
 - **`decide({ decider, instructions, choices, facts?, minConfidence?, below?, default? })`** picks one key, row kind
   `decide`: one remembered call of kind `decide` over a `DeciderRunnable` (`name`, `answers`, `ask`). Its record is
   the decision with its odds and the facts it saw; a replay takes the recorded route without asking again. A usable,
@@ -88,18 +98,22 @@ kind run as one attempt of code, under a **call scope**; the spec is codegen's `
   '<decide step>' }`, whose keys the routes must all cover (checked by `defineJob`). Each route's steps are real
   steps, `<branch>.<route>.<step>` (at most `STEP_NAME_MAX`, 64), reading their route's earlier steps by their own
   names; the taken route's run, the others' are `skipped`. The branch step outputs `{ route, output }`. A key with no
-  route fails the run (`RouteMissingError`). A route holds no branch in v1.
+  route fails the run (`RouteMissingError`). A route holds no branch in v1. A route's step that hasn't settled reads
+  its key on every turn (it is pure), so a crash between its start and its skip never runs an untaken route. The
+  decide step `{ decided }` names must come before the branch.
 - **`loop({ mode: 'in-run', state, start, body: (b) => b.step(...) | b.agent(...), until, max, onMax? })`** repeats its
   body, row kind `loop`: each iteration is one call (`<loop>#<n>`) holding its output state, checked by `state`, and
   the body's own calls are recorded under it (`<loop>#<n>/model#1`), so a restart goes on from the first unfinished
   iteration. `until` is pure, re-run on replay. `max` ends it (`exit: 'max'`) or fails it (`onMax: 'fail'`,
-  `LoopMaxError`). `LOOP_MODES` has `chain` (each iteration its own run) designed and not built: refused by name.
+  `LoopMaxError`; `LOOP_ON_MAX`). `LOOP_MODES` has `chain` (each iteration its own run) designed and not built: refused
+  by name. A body's limiter or gates are refused by name: an iteration is a call of the loop step.
 - **Profiles** (`JOB_PROFILES`: `chat-turn`, `task`, `routine`; `defineJob({ profile })`) give a job its `limits` and
   `collision` when it declares none, and its agent steps' model retry, approval timeout, model-call cap and
   `model.<provider>` limiter scope (`task` for a job that names none). Never in the version hash. `chat-turn`'s
   collision is `reject` (`RunCollisionError` for a start on a key with an open run).
-- **The spend ceiling** (`createRegistry(jobs, { maxUsdPerRun })`, the Nest host's `JOBS_MAX_USD_PER_RUN`) caps every
-  start's `maxUsd`, a start naming none included.
+- **The spend ceiling** (`createRegistry(jobs, { maxUsdPerRun })`, the Nest host's `JOBS_MAX_USD_PER_RUN`) is read by
+  the one budget rule, `resolveBudget(job, asked, { maxUsdPerRun })`, which caps a start's `maxUsd` (a start naming
+  none takes it); the system start and the Nest service pass the registry's.
 - **Run pages:** `StepState.calls` counts a step's calls by kind and state; the operator's `loadStepCalls` lists them
   with their spend, never their results. Events: `call.recorded` (with its spend) and `call.replayed`, by id and kind.
 - **The chain columns** (`job_runs.previous_run_id`, `chain_root_id`, `chain_iteration`, all null or all set; `Run.chain`)

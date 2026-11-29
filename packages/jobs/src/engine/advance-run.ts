@@ -1,10 +1,11 @@
 import type { AnyJob, StepEntry } from '../define/define-job.ts';
 import { firstClosed } from '../define/gate.ts';
-import type {
-  ErasedChildrenStep,
-  ErasedContext,
-  ErasedMapStep,
-  ErasedPlainStep,
+import {
+  type ErasedChildrenStep,
+  type ErasedContext,
+  type ErasedMapStep,
+  type ErasedPlainStep,
+  rowKindOf,
 } from '../define/step.ts';
 import {
   errorRecordOf,
@@ -135,8 +136,9 @@ async function stepTurn(
   if (run.status === 'waiting' && state?.status !== 'waiting')
     return run.status;
 
-  // A branch route's step that hasn't started: it runs when its branch takes its route, and is skipped otherwise.
-  if (entry.route && !state) {
+  // A branch route's step that hasn't settled (no row, or a row a crash left between its start and its skip): it runs
+  // when its branch takes its route, and is skipped otherwise. The key is pure, so it is read again on every turn.
+  if (entry.route && state?.status !== 'waiting') {
     const skipped = await skipUntakenRoute(deps, job, run, entry);
     if (skipped !== 'runs') return skipped;
   }
@@ -244,17 +246,19 @@ async function skipUntakenRoute(
   if (!route.routes.includes(key))
     return failRun(deps, run, new RouteMissingError(route.branch, key, route.routes));
   if (key === route.key) return 'runs';
-  const kind = entry.erased.kind === 'step' ? entry.erased.rowKind : entry.erased.kind;
-  const started = await deps.store.startStep(run.id, { name: entry.name, index: entry.index, kind }, { attempts: 0 });
-  if (started) {
-    await deps.store.recordStep(run.id, entry.name, { status: 'skipped' });
-    await deps.events.emit({
-      ...eventBase(run, deps.clock),
-      type: 'step.skipped',
-      step: entry.name,
-      attempt: started.attempts,
-    });
-  }
+  // The row first when it has none; a row a crash left (`running`, not yet skipped) is skipped as it is.
+  const state = await stateOf(deps, run, entry);
+  const started =
+    state ??
+    (await deps.store.startStep(run.id, { name: entry.name, index: entry.index, kind: rowKindOf(entry.erased) }, { attempts: 0 }));
+  if (!started) return (await deps.store.getRun(run.id)).status;
+  await deps.store.recordStep(run.id, entry.name, { status: 'skipped' });
+  await deps.events.emit({
+    ...eventBase(run, deps.clock),
+    type: 'step.skipped',
+    step: entry.name,
+    attempt: started.attempts,
+  });
   return 'next';
 }
 

@@ -15,6 +15,8 @@ import {
 } from '../model/errors.ts';
 import type { JobEvent } from '../model/events.ts';
 import {
+  assertCallId,
+  CALL_DECISIONS,
   type CallCounts,
   type CallDecision,
   type CallKind,
@@ -1391,6 +1393,7 @@ export class PostgresJobStore implements JobStore, JobOperatorReads {
 
   async startCall(runId: string, step: string, call: NewCall): Promise<CallRecord> {
     if (!UUID.test(runId)) throw new RunNotFoundError(runId);
+    assertCallId(step, call.callId);
     const R = this.tables.runs;
     const K = this.tables.calls;
     const now = tsOf(this.now());
@@ -1414,6 +1417,7 @@ export class PostgresJobStore implements JobStore, JobOperatorReads {
     settle: CallSettle,
   ): Promise<{ record: CallRecord; won: boolean }> {
     if (!UUID.test(runId)) throw new RunNotFoundError(runId);
+    assertCallId(step, settle.callId);
     const R = this.tables.runs;
     const K = this.tables.calls;
     return this.db.transaction(async (tx) => {
@@ -1435,19 +1439,41 @@ export class PostgresJobStore implements JobStore, JobOperatorReads {
             WHERE ${K.state} NOT IN ('done', 'denied')
           RETURNING 1 AS "one"`,
       );
-      if (won.length) {
-        const spend = fullSpendOf(settle.spend);
-        if (spend.calls || spend.inputTokens || spend.costUsd)
-          await rowsOf(
-            tx,
-            sql`UPDATE ${R} SET ${refOf(R.calls)} = ${R.calls} + ${spend.calls},
-                ${refOf(R.inputTokens)} = ${R.inputTokens} + ${spend.inputTokens},
-                ${refOf(R.costUsd)} = ${R.costUsd} + ${spend.costUsd}, ${refOf(R.updatedAt)} = ${now}
-              WHERE ${R.id} = ${runId}`,
-          );
-      }
+      if (won.length) await this.callSpendOn(tx, runId, fullSpendOf(settle.spend));
       const record = (await this.callRow(tx, runId, step, settle.callId)) as CallRecord;
       return { record, won: won.length > 0 };
+    });
+  }
+
+  /** Adds a call's spend to its run. The caller holds the run row's lock. */
+  private async callSpendOn(db: JobDatabase, runId: string, spend: Spend): Promise<void> {
+    if (!spend.calls && !spend.inputTokens && !spend.costUsd) return;
+    const R = this.tables.runs;
+    await rowsOf(
+      db,
+      sql`UPDATE ${R} SET ${refOf(R.calls)} = ${R.calls} + ${spend.calls},
+          ${refOf(R.inputTokens)} = ${R.inputTokens} + ${spend.inputTokens},
+          ${refOf(R.costUsd)} = ${R.costUsd} + ${spend.costUsd}, ${refOf(R.updatedAt)} = ${tsOf(this.now())}
+        WHERE ${R.id} = ${runId}`,
+    );
+  }
+
+  async failCall(
+    runId: string,
+    step: string,
+    failed: { callId: string; release: boolean; spend: Spend | null },
+  ): Promise<void> {
+    if (!UUID.test(runId)) throw new RunNotFoundError(runId);
+    const K = this.tables.calls;
+    await this.db.transaction(async (tx) => {
+      await this.lockRun(tx, runId);
+      if (failed.release) {
+        const where = sql`${K.runId} = ${runId} AND ${K.step} = ${step} AND ${K.callId} = ${failed.callId} AND ${K.state} = 'started'`;
+        // An approval's record (it has a summary) keeps its answer; any other started record goes, so it runs again.
+        await rowsOf(tx, sql`UPDATE ${K} SET ${refOf(K.state)} = 'approved' WHERE ${where} AND ${K.summary} IS NOT NULL`);
+        await rowsOf(tx, sql`DELETE FROM ${K} WHERE ${where} AND ${K.summary} IS NULL`);
+      }
+      if (failed.spend) await this.callSpendOn(tx, runId, failed.spend);
     });
   }
 
@@ -1466,11 +1492,12 @@ export class PostgresJobStore implements JobStore, JobOperatorReads {
       const run = runOf(await this.lockedRunRow(tx, runId));
       if (TERMINAL_RUN.includes(run.status)) return { decided: false, woke: false };
       const now = tsOf(this.now());
-      const approve = decision.decision === 'approve';
+      const row = CALL_DECISIONS[decision.decision];
+      const settles = row.settles ? { result: jsonOf(decision), at: now } : { result: null, at: null };
       const decided = await rowsOf(
         tx,
-        sql`UPDATE ${K} SET ${refOf(K.state)} = ${approve ? 'approved' : 'denied'}, ${refOf(K.decidedByUserId)} = ${decision.by},
-            ${refOf(K.result)} = ${approve ? null : jsonOf(decision)}, ${refOf(K.settledAt)} = ${approve ? null : now}
+        sql`UPDATE ${K} SET ${refOf(K.state)} = ${row.state}, ${refOf(K.decidedByUserId)} = ${decision.by},
+            ${refOf(K.result)} = ${settles.result}, ${refOf(K.settledAt)} = ${settles.at}
           WHERE ${K.runId} = ${runId} AND ${K.step} = ${step} AND ${K.callId} = ${callId} AND ${K.state} = 'awaiting'
           RETURNING 1 AS "one"`,
       );

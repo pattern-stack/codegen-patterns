@@ -2064,6 +2064,39 @@ export function storeContract(make: () => StoreHarness): ContractCase[] {
     assert.equal((await store.getRun(run.id)).status, 'running');
   });
 
+  it('a call that threw is released: a started one goes, an approved one keeps its answer, a settled one stays; its spend lands', async () => {
+    const h = make();
+    if (!h.store.keepsValues) return;
+    const { store } = h;
+    const run = await withStep(h);
+    await store.startCall(run.id, 'agent', { callId: 'tool#1.a', kind: 'tool', state: 'started', fingerprint: 'f' });
+    await store.failCall(run.id, 'agent', { callId: 'tool#1.a', release: true, spend: null });
+    assert.deepEqual(await store.callsOf(run.id, 'agent'), []);
+    await store.startCall(run.id, 'agent', { callId: 'tool#2.b', kind: 'tool', state: 'awaiting', fingerprint: 'g', summary: 'b()' });
+    await store.decideCall(run.id, 'agent', 'tool#2.b', { decision: 'approve', by: h.user });
+    await store.startCall(run.id, 'agent', { callId: 'tool#2.b', kind: 'tool', state: 'started', fingerprint: 'g' });
+    await store.failCall(run.id, 'agent', { callId: 'tool#2.b', release: true, spend: null });
+    const [approved] = await store.callsOf(run.id, 'agent');
+    assert.equal(approved?.state, 'approved');
+    assert.equal(approved?.decidedBy, h.user);
+    await store.settleCall(run.id, 'agent', { callId: 'model#3', kind: 'model', state: 'done', fingerprint: 'm', result: 'x' });
+    await store.failCall(run.id, 'agent', { callId: 'model#3', release: true, spend: { calls: 1, inputTokens: 5, costUsd: 0.25 } });
+    assert.equal((await store.callsOf(run.id, 'agent')).find((c) => c.callId === 'model#3')?.state, 'done');
+    const { spend } = await store.getRun(run.id);
+    assert.equal(spend.calls, 1);
+    assert.equal(spend.costUsd, 0.25);
+  });
+
+  it('a call id past CALL_ID_MAX is refused by name', async () => {
+    const h = make();
+    if (!h.store.keepsValues) return;
+    const run = await withStep(h);
+    await assert.rejects(
+      h.store.startCall(run.id, 'agent', { callId: 'x'.repeat(129), kind: 'remember', state: 'started', fingerprint: 'f' }),
+      { name: 'CallIdTooLongError' },
+    );
+  });
+
   it('an ended run takes no answer', async () => {
     const h = make();
     if (!h.store.keepsValues) return;

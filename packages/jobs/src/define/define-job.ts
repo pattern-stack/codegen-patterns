@@ -311,6 +311,11 @@ function factsOf<I, O, Outs>(
 
 /** Every branch that reads a decide step covers every key it may take. */
 function checkBranches(key: string, steps: readonly StepEntry[]): void {
-  const decideKeys = (name: string) => steps.find((s) => s.name === name)?.decideKeys;
-  for (const s of steps) if (s.branch) checkDecidedRoutes(key, s.name, s.branch, decideKeys);
+  // Only a decide step before the branch's routes counts: one after it hasn't run when the branch reads it.
+  for (const s of steps)
+    if (s.branch) {
+      const firstRoute = steps.find((r) => r.route?.branch === s.name)?.index ?? s.index;
+      const decideKeys = (name: string) => steps.find((d) => d.name === name && d.index < firstRoute)?.decideKeys;
+      checkDecidedRoutes(key, s.name, s.branch, decideKeys);
+    }
 }

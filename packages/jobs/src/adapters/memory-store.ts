@@ -7,6 +7,8 @@ import {
   type SlotStatus,
 } from '../model/children.ts';
 import {
+  assertCallId,
+  CALL_DECISIONS,
   type CallDecision,
   callCountsOf,
   type CallRecord,
@@ -214,7 +216,9 @@ export type Op =
   /** A call settled; the first settle wins, and only it adds its spend to the run. */
   | { op: 'call-settle'; runId: string; step: string; settle: CallSettle; at: string }
   /** A person's answer to an awaiting call; the answer that leaves none awaiting ends the step's wait. */
-  | { op: 'call-decide'; runId: string; step: string; callId: string; decision: CallDecision; at: string };
+  | { op: 'call-decide'; runId: string; step: string; callId: string; decision: CallDecision; at: string }
+  /** A call that threw: its started record released, and the spend its error carried added to the run. */
+  | { op: 'call-fail'; runId: string; step: string; callId: string; release: boolean; spend: Spend | null };
 
 type OpOf<K extends Op['op']> = Extract<Op, { op: K }>;
 
@@ -1426,6 +1430,9 @@ export class MemoryJobStore implements JobStore {
       case 'call-decide':
         this.applyCallDecide(op);
         break;
+      case 'call-fail':
+        this.applyCallFail(op);
+        break;
       default:
         // A durable store replays a log, and an op this code doesn't know (a log written by other code) changes nothing.
         break;
@@ -1451,6 +1458,7 @@ export class MemoryJobStore implements JobStore {
 
   async startCall(runId: string, step: string, call: NewCall): Promise<CallRecord> {
     this.run(runId);
+    assertCallId(step, call.callId);
     const existing = this.calls.get(stepKey(runId, step))?.get(call.callId);
     if (!existing || (existing.state === 'approved' && call.state === 'started'))
       this.commit({ op: 'call-start', runId, step, call, at: this.now().toISOString() });
@@ -1463,11 +1471,21 @@ export class MemoryJobStore implements JobStore {
     settle: CallSettle,
   ): Promise<{ record: CallRecord; won: boolean }> {
     this.run(runId);
+    assertCallId(step, settle.callId);
     const existing = this.calls.get(stepKey(runId, step))?.get(settle.callId);
     if (existing && SETTLED_CALL.includes(existing.state)) return { record: structuredClone(existing), won: false };
     this.refuseValue('a call result', settle.result);
     this.commit({ op: 'call-settle', runId, step, settle, at: this.now().toISOString() });
     return { record: structuredClone(this.callsAt(runId, step).get(settle.callId) as CallRecord), won: true };
+  }
+
+  async failCall(
+    runId: string,
+    step: string,
+    failed: { callId: string; release: boolean; spend: Spend | null },
+  ): Promise<void> {
+    this.run(runId);
+    this.commit({ op: 'call-fail', runId, step, ...failed });
   }
 
   async decideCall(
@@ -1535,14 +1553,30 @@ export class MemoryJobStore implements JobStore {
     run.spend.costUsd += spend.costUsd;
   }
 
+  private applyCallFail(op: OpOf<'call-fail'>): void {
+    const calls = this.callsAt(op.runId, op.step);
+    const call = calls.get(op.callId);
+    if (op.release && call?.state === 'started') {
+      // An approval's record keeps its answer; any other started record goes, so the call runs again.
+      if (call.summary !== null) call.state = 'approved';
+      else calls.delete(op.callId);
+    }
+    if (op.spend) {
+      const run = this.run(op.runId);
+      run.spend.calls += op.spend.calls;
+      run.spend.inputTokens += op.spend.inputTokens;
+      run.spend.costUsd += op.spend.costUsd;
+    }
+  }
+
   private applyCallDecide(op: OpOf<'call-decide'>): void {
     const calls = this.callsAt(op.runId, op.step);
     const call = calls.get(op.callId);
     if (!call) return;
+    const row = CALL_DECISIONS[op.decision.decision];
     call.decidedBy = op.decision.by;
-    if (op.decision.decision === 'approve') call.state = 'approved';
-    else {
-      call.state = 'denied';
+    call.state = row.state;
+    if (row.settles) {
       call.result = structuredClone(op.decision);
       call.settledAt = new Date(op.at);
     }

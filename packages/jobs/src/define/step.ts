@@ -99,6 +99,11 @@ export interface MapStepOutput<R> {
  */
 export type WorkKind = 'step' | 'agent' | 'decide' | 'branch' | 'loop';
 
+/** The kind a step's row carries: a plain step's is its row kind (`agent`, `decide`, ...); any other, its own kind. */
+export function rowKindOf(erased: ErasedStep): StepKind {
+  return erased.kind === 'step' ? erased.rowKind : erased.kind;
+}
+
 /** A plain step as the engine holds it, its types closed over. */
 export interface ErasedPlainStep {
   kind: 'step';

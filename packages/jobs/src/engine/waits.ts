@@ -1,6 +1,6 @@
 import type { StepEntry } from '../define/define-job.ts';
 import { type ErasedGate, firstClosed, nextPoll } from '../define/gate.ts';
-import type { ErasedContext } from '../define/step.ts';
+import { type ErasedContext, rowKindOf } from '../define/step.ts';
 import { GateTimedOutError, WaitTimedOutError } from '../model/errors.ts';
 import { APPROVAL_SIGNAL } from '../model/step-state.ts';
 import type { Run, RunStatus } from '../model/run.ts';
@@ -22,9 +22,7 @@ export type WakeOutcome =
   | { kind: 'rests'; status: RunStatus }
   | { kind: 'fails'; error: unknown };
 
-/** The kind a step's row carries: a plain step's is its row kind (`agent`, `decide`, ...). */
-const kindOf = (entry: StepEntry): StepState['kind'] =>
-  entry.erased.kind === 'step' ? entry.erased.rowKind : entry.erased.kind;
+const kindOf = (entry: StepEntry): StepState['kind'] => rowKindOf(entry.erased);
 
 /**
  * Parks a step on a closed gate (a CAS: the run and step must still take it), its first poll `initialPollMs` from now,
@@ -170,6 +168,16 @@ async function wakeApproval(deps: Deps, run: Run, entry: StepEntry, state: StepS
   return { kind: 'woke' };
 }
 
+/** The signals a plain step parks on mid-attempt, by name, each with its wake: one row today, the approval. */
+const PLAIN_STEP_SIGNAL_WAKES: Readonly<
+  Record<string, (deps: Deps, run: Run, entry: StepEntry, state: StepState) => Promise<WakeOutcome>>
+> = {
+  [APPROVAL_SIGNAL]: wakeApproval,
+};
+
+const plainSignalWakeOf = (name: string) =>
+  Object.hasOwn(PLAIN_STEP_SIGNAL_WAKES, name) ? PLAIN_STEP_SIGNAL_WAKES[name] : undefined;
+
 /**
  * A signal wait that the advance reached: a signal settles it (`signalRun`), so the advance only meets its timeout.
  * Before `wakeAt` (or with none) it rests, parked again after a resume; past it, `fallback: 'fail'` fails the step and a
@@ -183,8 +191,9 @@ async function wakeSignal(
 ): Promise<WakeOutcome> {
   const { store, clock, events } = deps;
   const wait = state.wait;
-  if (entry.erased.kind === 'step' && wait?.kind === 'signal' && wait.name === APPROVAL_SIGNAL)
-    return wakeApproval(deps, run, entry, state);
+  // A plain step's own signal (an agent step's approval): its row's wake.
+  const own = entry.erased.kind === 'step' && wait?.kind === 'signal' ? plainSignalWakeOf(wait.name) : undefined;
+  if (own) return own(deps, run, entry, state);
   if (entry.erased.kind !== 'wait' || wait?.kind !== 'signal')
     return { kind: 'rests', status: run.status };
   const now = clock.now();

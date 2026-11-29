@@ -26,6 +26,13 @@ export const LOOP_MODES = {
 } as const satisfies Record<string, LoopModeRow>;
 export type LoopMode = keyof typeof LOOP_MODES;
 
+/** What reaching `max` does: end the loop (`exit: 'max'`), or fail it (`LoopMaxError`). */
+export const LOOP_ON_MAX = {
+  stop: { fails: false },
+  fail: { fails: true },
+} as const satisfies Record<string, { fails: boolean }>;
+export type LoopOnMax = keyof typeof LOOP_ON_MAX;
+
 /** How a loop ended: its `until` held, or it reached `max` (with `onMax: 'stop'`). */
 export interface LoopOutput<S> {
   state: S;
@@ -63,7 +70,7 @@ export interface LoopOptions<C, S> {
   until: (state: NoInfer<S>, iteration: number) => boolean;
   /** The hard cap. Reaching it ends the loop, `exit: 'max'`, or fails it when `onMax: 'fail'`. */
   max: number;
-  onMax?: 'stop' | 'fail';
+  onMax?: LoopOnMax;
 }
 
 export interface LoopStepDefinition<C, Out> extends StepDef<C, Out> {
@@ -91,7 +98,19 @@ export function loop<C, S>(options: LoopOptions<C, S>): LoopStepDefinition<C, Lo
     throw new JobDefinitionError(
       `loop: its body is a ${body.kind === 'step' ? body.rowKind : body.kind} step; a body is one of ${BODY_KINDS.join(', ')}`,
     );
-  const onMax = options.onMax ?? 'stop';
+  // A body's limiter or gates would be held for nothing: an iteration is a call of the loop step, so refuse them.
+  if (body.limiters.length)
+    throw new JobDefinitionError(
+      `loop: its body names the limiter ${body.limiters.map((l) => l.name).join(', ')}, which a body doesn't hold; a model call's limiter is per call (an agent body's provider)`,
+    );
+  if (body.gates.length)
+    throw new JobDefinitionError(
+      `loop: its body names the gate ${body.gates.map((g) => g.name).join(', ')}, which a body doesn't read; gate the step before the loop`,
+    );
+  const onMax: LoopOnMax = options.onMax ?? 'stop';
+  const onMaxRow = (LOOP_ON_MAX as Record<string, { fails: boolean }>)[onMax];
+  if (!onMaxRow)
+    throw new JobDefinitionError(`loop: no onMax ${onMax}; the rows are ${Object.keys(LOOP_ON_MAX).join(', ')}`);
   const run: ErasedPlainStep['run'] = async (ctx, scope) => {
     let state = options.start(ctx as C);
     for (let iteration = 1; iteration <= options.max; iteration++) {
@@ -114,7 +133,7 @@ export function loop<C, S>(options: LoopOptions<C, S>): LoopStepDefinition<C, Lo
       );
       if (options.until(state, iteration)) return { state, iterations: iteration, exit: 'until' };
     }
-    if (onMax === 'fail') throw new LoopMaxError(scope.step, options.max);
+    if (onMaxRow.fails) throw new LoopMaxError(scope.step, options.max);
     return { state, iterations: options.max, exit: 'max' };
   };
   const erased: ErasedPlainStep = {

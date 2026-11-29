@@ -219,6 +219,14 @@ export function providerSettings(provider: LoadedProvider, cwd?: string): Projec
 	return [...declared.values()];
 }
 
+/**
+ * The subsystem settings a project's config adds (included when the subsystem is installed): jobs' model providers
+ * and spend ceiling, from `jobs.providers` (J-3 §1.7). A subsystem with settings from its config is one row here.
+ */
+const SUBSYSTEM_SETTINGS_FROM_CONFIG: Readonly<Record<string, (input: DeriveProjectSettingsInput) => readonly Declared[]>> = {
+	jobs: (input) => jobsAgentSettings(input.jobsProviders ?? []),
+};
+
 export interface DeriveProjectSettingsInput {
 	/** The loaded provider YAMLs (active and planned; a planned one has no settings). */
 	providers: readonly LoadedProvider[];
@@ -244,11 +252,11 @@ export function deriveProjectSettings(input: DeriveProjectSettingsInput): Projec
 		out.push({ ...s, secret: false, owner: { kind: 'project', name: 'project' }, source: `src/targets/http (codegen): ${input.http}` });
 	}
 	const byWiring = rowFor('target.wiring', SUBSYSTEM_SETTINGS_BY_WIRING, input.wiring ?? 'nest');
-	const names = [...Object.keys(SUBSYSTEM_SETTINGS), ...Object.keys(byWiring), ...(input.jobsProviders?.length ? ['jobs'] : [])];
+	const names = [...Object.keys(SUBSYSTEM_SETTINGS), ...Object.keys(byWiring), ...Object.keys(SUBSYSTEM_SETTINGS_FROM_CONFIG)];
 	for (const name of [...new Set(names)].sort()) {
 		if (!input.installedSubsystems.includes(name)) continue;
-		const agents = name === 'jobs' ? jobsAgentSettings(input.jobsProviders ?? []) : [];
-		for (const s of [...(SUBSYSTEM_SETTINGS[name] ?? []), ...(byWiring[name] ?? []), ...agents]) {
+		const fromConfig = SUBSYSTEM_SETTINGS_FROM_CONFIG[name]?.(input) ?? [];
+		for (const s of [...(SUBSYSTEM_SETTINGS[name] ?? []), ...(byWiring[name] ?? []), ...fromConfig]) {
 			out.push({ ...s, owner: { kind: 'subsystem', name }, source: `${TABLE}: ${name}` });
 		}
 	}

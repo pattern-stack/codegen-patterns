@@ -13,6 +13,7 @@ import {
   CALL_EFFECTS,
   type CallDecision,
   type CallRecord,
+  assertCallId,
   SETTLED_CALL,
 } from '../model/calls.ts';
 import {
@@ -24,6 +25,7 @@ import {
   ToolDeniedError,
 } from '../model/errors.ts';
 import { budgetStop, type Run, type Spend } from '../model/run.ts';
+import { spendOfError } from '../model/spent.ts';
 import { byCodeUnit } from '../model/order.ts';
 import { classifyError, computeBackoff, type RetryPolicy } from '../policy/retry.ts';
 import type { AdvanceDeps } from './deps.ts';
@@ -62,14 +64,17 @@ export interface AttemptCalls {
   parked: string[];
   /** The approval timeout of the step that parked (its seams' `approvalTimeoutMs`). */
   approvalTimeoutMs: number | null;
-  /** Aborted when the attempt parks, so in-flight work stops. */
-  aborter: AbortController;
+  /**
+   * Calls still running. A park never aborts them: the attempt waits for each to settle (or be released) before it
+   * parks or ends, so a call started beside a parked one (parallel tool calls) is recorded, never stranded `started`.
+   */
+  inflight: Set<Promise<unknown>>;
 }
 
 /** Reads a step's calls at the start of an attempt. */
 export async function attemptCalls(deps: AdvanceDeps, run: Run, step: string): Promise<AttemptCalls> {
   const records = new Map((await deps.store.callsOf(run.id, step)).map((r) => [r.callId, r]));
-  return { records, parked: [], approvalTimeoutMs: null, aborter: new AbortController() };
+  return { records, parked: [], approvalTimeoutMs: null, inflight: new Set() };
 }
 
 /** A tool call's summary on a run page: its name and its argument keys, never their values. */
@@ -118,6 +123,7 @@ export function createCallScope(
 
   /** Runs `fn` under the limiters, its transient failures retried in the call; a throttle waits, never spends a try. */
   const runRetried = async <T>(
+    callId: string,
     fn: () => Promise<T>,
     retry: RetryPolicy | undefined,
     limiters: readonly StepLimiter[],
@@ -133,6 +139,9 @@ export function createCallScope(
       } catch (err) {
         const throttle = throttleOf(err);
         await permit?.release(throttle ? { throttled: true, retryAfterMs: throttle.retryAfterMs } : {});
+        // What a failed try paid (a provider that charged and then failed, `withSpend`) lands on the run now.
+        const spent = spendOfError(err);
+        if (spent) await store.failCall(run.id, step, { callId, release: false, spend: spent });
         if (signal.aborted) throw err;
         if (throttle) {
           if (!permit) await clock.sleep(throttle.retryAfterMs ?? DEFAULT_THROTTLE_MS, signal);
@@ -160,6 +169,7 @@ export function createCallScope(
     options: CallOptions,
   ): Promise<T> => {
     const callId = `${prefix}${id}`;
+    assertCallId(step, callId);
     const fingerprint = fingerprintOf(options.fingerprint);
     const writesStarted = CALL_EFFECTS[options.effect].writesStarted;
     let existing = attempt.records.get(callId);
@@ -167,9 +177,29 @@ export function createCallScope(
       throw new ReplayDivergedError(step, callId, existing.fingerprint, fingerprint);
     if (existing && SETTLED_CALL.includes(existing.state)) return (await replayed(existing)) as T;
     if (existing?.state === 'started' && writesStarted) throw new CallOutcomeUnknownError(step, callId);
-    // Nothing new starts once the attempt parked: it runs on the next attempt.
+    // Nothing new starts once the attempt parked: it runs on the next attempt. Read again after the gate's await, since
+    // a call beside this one (parallel tool calls) may have parked meanwhile.
     if (attempt.parked.length) throw new CallParkedError(attempt.parked[0] as string);
     await gate(options.countsCall ?? false);
+    if (attempt.parked.length) throw new CallParkedError(attempt.parked[0] as string);
+    const running = settleOf(callId, fn, options, fingerprint, writesStarted);
+    attempt.inflight.add(running);
+    try {
+      return await running;
+    } finally {
+      attempt.inflight.delete(running);
+    }
+  };
+
+  /** A new call: its started record (a side effect), the call under its retry, and its settle. */
+  const settleOf = async <T>(
+    callId: string,
+    fn: () => Promise<{ value: T; spend?: Partial<Spend> }>,
+    options: CallOptions,
+    fingerprint: string,
+    writesStarted: boolean,
+  ): Promise<T> => {
+    let existing: CallRecord | undefined;
     if (writesStarted) {
       existing = await store.startCall(run.id, step, {
         callId,
@@ -181,8 +211,18 @@ export function createCallScope(
       // Another attempt settled it first: its answer is this one's.
       if (SETTLED_CALL.includes(existing.state)) return (await replayed(existing)) as T;
     }
-    const { value, spend } = await runRetried(fn, options.retry, options.limiters ?? []);
-    if (signal.aborted) throw signal.reason;
+    let outcome: { value: T; spend?: Partial<Spend> };
+    try {
+      outcome = await runRetried(callId, fn, options.retry, options.limiters ?? []);
+    } catch (err) {
+      // It threw: its outcome is known (it failed), so its started record is released and the step's retry runs it
+      // again. Interrupted by the executor stopping, it may have happened: the record stays, as after a crash.
+      if (writesStarted && !signal.aborted) await store.failCall(run.id, step, { callId, release: true, spend: null });
+      if (writesStarted && !signal.aborted) attempt.records.delete(callId);
+      throw err;
+    }
+    // Whatever stopped meanwhile (a park, the executor), a call that returned is recorded: it ran.
+    const { value, spend } = outcome;
     assertStorable(value, `${run.jobKey}/${step}: call ${callId}'s result`);
     const counted = options.countsCall ? { calls: 1, ...spend } : (spend ?? null);
     const { record, won } = await store.settleCall(run.id, step, {
@@ -219,9 +259,7 @@ export function createCallScope(
     const park = (callId: string): never => {
       if (!attempt.parked.includes(callId)) attempt.parked.push(callId);
       attempt.approvalTimeoutMs = options.approvalTimeoutMs;
-      const err = new CallParkedError(callId);
-      attempt.aborter.abort(err);
-      throw err;
+      throw new CallParkedError(callId);
     };
     return {
       session: options.session,
@@ -260,13 +298,16 @@ export function createCallScope(
         const id = `tool#${place}.${name}`;
         const callId = `${prefix}${id}`;
         const asked = { tool: name, args };
+        assertCallId(step, callId);
         const rule = options.approvals[name];
         const needs = rule !== undefined && (rule === 'always' || rule(args, options.ctx));
+        const fingerprint = fingerprintOf(asked);
+        let existing = attempt.records.get(callId);
+        if (existing && existing.fingerprint !== fingerprint)
+          throw new ReplayDivergedError(step, callId, existing.fingerprint, fingerprint);
+        // A person was asked: the answer is owed whatever the rule says now, so an awaiting call waits for it.
+        if (existing?.state === 'awaiting') park(callId);
         if (needs) {
-          const fingerprint = fingerprintOf(asked);
-          let existing = attempt.records.get(callId);
-          if (existing && existing.fingerprint !== fingerprint)
-            throw new ReplayDivergedError(step, callId, existing.fingerprint, fingerprint);
           if (!existing) {
             existing = await store.startCall(run.id, step, {
               callId,

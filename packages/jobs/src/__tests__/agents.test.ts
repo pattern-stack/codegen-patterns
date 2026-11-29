@@ -241,6 +241,186 @@ describe('agentStep (J-3 §1.2)', () => {
   });
 });
 
+describe('the review of 789d605e', () => {
+  const retry = { initialIntervalMs: 1, backoffCoefficient: 1, maximumAttempts: 3 };
+  const toolJob = (agent: import('../define/calls.ts').AgentRunnable<unknown>, approvals?: Record<string, 'always'>) =>
+    defineJob({
+      key: 'toy.tools',
+      input: z.object({}),
+      output: z.unknown(),
+      steps: (s) =>
+        s.add('act', agentStep({ agent, input: () => null, output: z.unknown(), retry, ...(approvals ? { approvals } : {}) })),
+    });
+
+  test('a side-effect tool that throws is released: the step’s retry runs it again', async () => {
+    let sends = 0;
+    const agent = {
+      name: 'sender',
+      async run(_input: unknown, seams: import('../define/calls.ts').AgentSeams) {
+        const sent = await seams.tool('send', { to: 'a' }, async () => {
+          if (++sends === 1) throw Object.assign(new Error('unavailable'), { status: 503 });
+          return 'sent';
+        });
+        return { output: sent };
+      },
+    };
+    const h = await harness(toolJob(agent), {});
+    expect(await h.advance()).toBe('completed');
+    expect(sends).toBe(2);
+    expect(await h.output('act')).toBe('sent');
+  });
+
+  test('parallel tool calls park once: a tool beside the parked one is recorded, and runs once', async () => {
+    const ran = { send: 0, drop: 0 };
+    const agent = {
+      name: 'parallel',
+      async run(_input: unknown, seams: import('../define/calls.ts').AgentSeams) {
+        const [a, b] = await Promise.all([
+          seams.tool('send', {}, async () => {
+            await new Promise((r) => setTimeout(r, 5));
+            ran.send++;
+            return 'sent';
+          }),
+          // Asked a moment later, so send is already running when drop parks the attempt.
+          (async () => {
+            await new Promise((r) => setTimeout(r, 1));
+            return seams.tool('drop', {}, async () => {
+              ran.drop++;
+              return 'dropped';
+            });
+          })(),
+        ]);
+        return { output: [a, b] };
+      },
+    };
+    const h = await harness(toolJob(agent, { drop: 'always' }), {});
+    expect(await h.advance()).toBe('waiting');
+    const calls = await h.store.callsOf(h.runId, 'act');
+    expect(calls.map((c) => [c.callId, c.state])).toEqual([
+      ['tool#1.send', 'done'],
+      ['tool#2.drop', 'awaiting'],
+    ]);
+    await h.approve('act', 'tool#2.drop', 'approve');
+    expect(await h.advance()).toBe('completed');
+    expect(ran).toEqual({ send: 1, drop: 1 });
+    expect(await h.output('act')).toEqual(['sent', 'dropped']);
+  });
+
+  test('an awaiting call waits for its answer even when the rule no longer asks', async () => {
+    let asks = true;
+    const job = defineJob({
+      key: 'toy.rule',
+      input: z.object({}),
+      output: z.unknown(),
+      steps: (s) =>
+        s.add(
+          'act',
+          agentStep({
+            agent: { name: 'r', run: async (_i, seams) => ({ output: await seams.tool('send', {}, async () => 'sent') }) },
+            input: () => null,
+            output: z.unknown(),
+            approvals: { send: () => asks },
+          }),
+        ),
+    });
+    const h = await harness(job, {});
+    expect(await h.advance()).toBe('waiting');
+    asks = false;
+    h.clock.advance(1);
+    await h.store.unpark(h.runId, 'act');
+    expect(await h.advance()).toBe('waiting');
+  });
+
+  test('a failed model call’s spend lands on the run (withSpend)', async () => {
+    const { withSpend } = await import('../model/spent.ts');
+    let tries = 0;
+    const agent = {
+      name: 'm',
+      async run(_input: unknown, seams: import('../define/calls.ts').AgentSeams) {
+        const r = await seams.model({ q: 1 }, async () => {
+          if (++tries === 1) throw withSpend(new Error('cut off'), { calls: 1, costUsd: 0.25 });
+          return { response: 'ok', spend: { costUsd: 0.5 } };
+        });
+        return { output: r };
+      },
+    };
+    const h = await harness(toolJob(agent), {});
+    expect(await h.advance()).toBe('completed');
+    const run = await h.store.getRun(h.runId);
+    expect(run.spend.costUsd).toBeCloseTo(0.75);
+    expect(run.spend.calls).toBe(2);
+  });
+
+  test('a call id past 128 characters is refused by name', async () => {
+    const job = defineJob({
+      key: 'toy.long',
+      input: z.object({}),
+      output: z.unknown(),
+      steps: (s) => s.add('w', step({ run: async ({ remember }) => remember('x'.repeat(129), async () => 1) })),
+    });
+    const h = await harness(job, {});
+    expect(await h.advance()).toBe('failed');
+    expect((await h.store.stepStates(h.runId))[0]?.error?.type).toBe('CallIdTooLongError');
+  });
+
+  test('a crash between a route step’s start and its skip: the restart skips it, never runs it', async () => {
+    const ran = { dim: 0 };
+    const job = defineJob({
+      key: 'toy.route-crash',
+      input: z.object({ k: z.enum(['a', 'b']) }),
+      output: z.unknown(),
+      steps: (s) =>
+        s.add(
+          'act',
+          branch({
+            on: ({ input }) => input.k,
+            routes: {
+              a: (r) => r.add('x', step({ run: () => 'a' })),
+              b: (r) => r.add('dim', step({ run: () => ++ran.dim })),
+            },
+          }),
+        ),
+    });
+    const h = await harness(job, { k: 'a' });
+    await h.store.transition(h.runId, { to: 'running', from: 'pending' });
+    // What a crash leaves: the untaken route's row started, never skipped.
+    await h.store.startStep(h.runId, { name: 'act.b.dim', index: 1, kind: 'step' }, { attempts: 0 });
+    expect(await h.advance()).toBe('completed');
+    expect(ran.dim).toBe(0);
+    expect((await h.store.stepStates(h.runId)).find((s) => s.name === 'act.b.dim')?.status).toBe('skipped');
+  });
+
+  test('a loop body’s limiter or gate is refused by name, not dropped', () => {
+    expect(() =>
+      loop({ mode: 'in-run', state: z.number(), start: () => 0, body: (b) => b.step({ run: () => 1, limiter: 'llm' }), until: () => true, max: 2 }),
+    ).toThrow(/limiter llm/);
+  });
+
+  test('a decide step after the branch that reads it is refused', () => {
+    expect(() =>
+      defineJob({
+        key: 'toy.order',
+        input: z.object({}),
+        output: z.unknown(),
+        steps: (s) =>
+          s
+            .add(
+              'act',
+              branch({
+                on: { decided: 'pick' },
+                routes: {
+                  movie: (r) => r.add('a', step({ run: () => 1 })),
+                  dim: (r) => r.add('b', step({ run: () => 2 })),
+                  ask: (r) => r.add('c', step({ run: () => 3 })),
+                },
+              }),
+            )
+            .add('pick', lights({ choice: 'movie', confidence: 1 }, { asks: 0 })),
+      }),
+    ).toThrow(/not a decide step before the branch/);
+  });
+});
+
 describe('approvals (J-3 §1.3)', () => {
   test('a tool that needs approval parks the step; approve runs it, with no model call repeated', async () => {
     const counts = { model: 0, tool: 0 };
@@ -480,15 +660,22 @@ describe('profiles (J-3 §1.6)', () => {
       output: z.number(),
       steps: (s) => s.add('one', step({ run: () => 1 })),
     });
-    const store = new MemoryJobStore();
     const registry = createRegistry([job], { maxUsdPerRun: 2 });
-    const req = { jobKey: job.key, input: {}, tenantId: TENANT, trigger: 'eval' as const, requestedBy: null };
-    const asked = await startRun({ registry, store }, { ...req, budget: { maxItems: 1, maxUsd: 9 } });
-    expect(asked.run.budget.maxUsd).toBe(2);
-    const none = await startRun({ registry, store }, { ...req, budget: { maxItems: 1 } });
-    expect(none.run.budget.maxUsd).toBe(2);
-    const under = await startRun({ registry, store }, { ...req, budget: { maxItems: 1, maxUsd: 0.5 } });
-    expect(under.run.budget.maxUsd).toBe(0.5);
+    const { resolveBudget } = await import('../host/budget.ts');
+    const { startSystemRun } = await import('../host/system-start.ts');
+    const now = new Date();
+    const budget = (asked: { maxItems: number; maxUsd?: number }) =>
+      resolveBudget(job, asked, { now, ceiling: false, maxUsdPerRun: registry.maxUsdPerRun as number }).maxUsd;
+    expect(budget({ maxItems: 1, maxUsd: 9 })).toBe(2);
+    expect(budget({ maxItems: 1 })).toBe(2);
+    expect(budget({ maxItems: 1, maxUsd: 0.5 })).toBe(0.5);
+    // The system start passes the registry's ceiling to the rule.
+    const store = new MemoryJobStore();
+    const { run } = await startSystemRun(
+      { registry, store, executor: { submit: async () => {} }, clock: fakeClock(), events: recordingSink(), warn: () => {} },
+      { jobKey: job.key, input: {}, tenantId: TENANT, trigger: 'eval', requestedBy: null, budget: { maxItems: 1, maxUsd: 9 } },
+    );
+    expect(run.budget.maxUsd).toBe(2);
     expect(() => createRegistry([job], { maxUsdPerRun: 0 })).toThrow(JobDefinitionError);
   });
 

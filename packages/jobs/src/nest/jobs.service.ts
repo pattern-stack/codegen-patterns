@@ -202,6 +202,12 @@ export class JobsService {
     private readonly worker?: boolean,
   ) {}
 
+  /** The process's spend ceiling (`JOBS_MAX_USD_PER_RUN`), held by the registry, for the budget rule. */
+  private spendCeiling(): { maxUsdPerRun?: number } {
+    const max = this.registry.maxUsdPerRun;
+    return max === undefined ? {} : { maxUsdPerRun: max };
+  }
+
   // ── The public view (tenant actors) ─────────────────────────────────────────────────────────────────────────────────
 
   /** Every public job whose runs the actor may read (its `read` level). */
@@ -245,6 +251,7 @@ export class JobsService {
     const budget = budgetFor(job, body.budget, {
       now: this.clock.now(),
       ceiling: true,
+      ...this.spendCeiling(),
     });
     await this.assertRefsResolve(job, input, actor.tenantId);
     let started: { run: Run; created: boolean };
@@ -692,6 +699,7 @@ export class JobsService {
     await this.requireTenant(input.tenantId);
     const budget = budgetFor(job, input.budget, {
       now: this.clock.now(),
+      ...this.spendCeiling(),
       ceiling: false,
     });
     // Ids are read from the input as the job parses it; an input it refuses is the engine's to answer.
@@ -838,7 +846,7 @@ export class JobsService {
     return startSystemRun(
       this.systemParts(),
       { ...request, tenantId: actor.tenantId, requestedBy: requesterOf(actor) },
-      { ...options, budget: (job, asked, now) => budgetFor(job, asked, { now, ceiling: false }) },
+      { ...options, budget: (job, asked, now) => budgetFor(job, asked, { now, ceiling: false, ...this.spendCeiling() }) },
     );
   }
 

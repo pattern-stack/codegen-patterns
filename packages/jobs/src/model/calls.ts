@@ -1,3 +1,4 @@
+import { NonRetryableError } from './errors.ts';
 import type { Spend } from './run.ts';
 
 /**
@@ -67,6 +68,32 @@ export interface CallRecord {
   createdAt: Date;
   settledAt: Date | null;
 }
+
+/** The longest a call id may be: its column (`job_run_calls.call_id`). */
+export const CALL_ID_MAX = 128;
+
+/** A call id the store can hold, or a definition error naming the step and the id. Never retried. */
+export function assertCallId(step: string, callId: string): void {
+  if (callId.length > CALL_ID_MAX)
+    throw new CallIdTooLongError(step, callId);
+}
+
+/** A call id past `CALL_ID_MAX`: a loop nested too deep, or an author's id too long. */
+export class CallIdTooLongError extends NonRetryableError {
+  constructor(step: string, callId: string) {
+    super(`${step}: call id ${callId.slice(0, 40)}… is ${callId.length} characters; at most ${CALL_ID_MAX}`);
+    this.name = 'CallIdTooLongError';
+  }
+}
+
+/**
+ * A person's answer, as the store writes it: the state it moves an awaiting call to, and whether that settles it (a
+ * denial is the call's result; an approval runs it on the step's next attempt).
+ */
+export const CALL_DECISIONS = {
+  approve: { state: 'approved', settles: false },
+  deny: { state: 'denied', settles: true },
+} as const satisfies Record<CallDecision['decision'], { state: CallState; settles: boolean }>;
 
 /** A call's record as written before it runs: `started` (a side-effect call) or `awaiting` (an approval). */
 export interface NewCall {

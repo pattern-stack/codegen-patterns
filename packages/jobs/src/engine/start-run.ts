@@ -74,16 +74,9 @@ export async function startRun(
   assertStoreHoldsValues(job, deps.store);
   assertStoreSafeFor(job, deps.store);
   const mode = COLLISIONS[request.collision ?? job.collision];
-  // The process's spend ceiling (`jobs.maxUsdPerRun`) caps every run's maxUsd, a start naming none included.
-  const ceiling = deps.registry.maxUsdPerRun;
-  const budget =
-    ceiling === undefined
-      ? request.budget
-      : { ...request.budget, maxUsd: Math.min(request.budget.maxUsd ?? ceiling, ceiling) };
   const create = (as: StoreCollision, dedupeWindowMs = request.dedupeWindowMs ?? job.dedupeWindowMs) =>
     deps.store.createRun({
       ...request,
-      budget,
       input: inputForStore(job, parsed.data),
       jobVersion: job.version,
       // The request's cache mode, else the job's for this input, else read-write.

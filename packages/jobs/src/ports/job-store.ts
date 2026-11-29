@@ -212,6 +212,16 @@ export interface JobStore {
    */
   settleCall(runId: string, step: string, settle: CallSettle): Promise<{ record: CallRecord; won: boolean }>;
   /**
+   * A call that threw. `release`: its `started` record is released (an approval's goes back to `approved`, any other
+   * is removed), so the step's retry runs it again; a record in any other state is kept. `spend`: what its error
+   * carried (`withSpend`) is added to the run, unfenced, as a map step's `addSpend` is.
+   */
+  failCall(
+    runId: string,
+    step: string,
+    failed: { callId: string; release: boolean; spend: Spend | null },
+  ): Promise<void>;
+  /**
    * A person's answer to an awaiting tool call, as a CAS on `awaiting`: approve makes it `approved` (it runs on the
    * step's next attempt), deny makes it `denied` with the decision as its result. When no call of the step is left
    * awaiting, the step's approval wait ends in the same write (`unpark`). `decided: false` when the call wasn't

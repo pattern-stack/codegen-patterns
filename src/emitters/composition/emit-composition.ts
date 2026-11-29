@@ -55,12 +55,8 @@ import { camelCase, emittedDir } from '../../config/file-naming.js';
 import { entityModuleNaming, entityRoutesFile, type EntityModuleNaming } from '../../config/module-tree.js';
 import { generating } from '../../utils/generated-file.js';
 import { relativeImport } from '../../utils/import-path.js';
-import {
-	JOBS_MAX_USD_PER_RUN_ENV,
-	JOBS_WORKER_ENV,
-	jobsModelRateEnv,
-	type ProjectSetting,
-} from '../../derived/settings/index.js';
+import { JOBS_WORKER_ENV, type ProjectSetting } from '../../derived/settings/index.js';
+import { jobsAgentWiring } from '../jobs/agent-wiring.js';
 import { SETTINGS_FILE, settingsContent } from '../settings/emit-settings.js';
 import { IDENTITY_ENTITIES, type WorkspaceFieldLimits } from '../../../runtime/subsystems/identity/names.js';
 import { HTTP_APP_FILE, HTTP_RENDERERS } from '../http/index.js';
@@ -1519,13 +1515,12 @@ function jobsSettingOf(settings: CompositionInput['settings'], env: string): str
 
 function jobsSystemContent(jobs: CompositionJobsInput, settings: CompositionInput['settings'], banner: string): string {
 	const worker = workerSettingOf(settings);
-	const providers = jobs.modelProviders ?? [];
-	// J-3 §1.7: each model provider is a limiter rated by its setting, and the spend ceiling caps every run.
-	const limiters = providers.length
-		? `{ ...jobLimiters, ...modelLimiters({ ${providers.map((p) => `${JSON.stringify(p)}: ${jobsSettingOf(settings, jobsModelRateEnv(p))}`).join(', ')} }) }`
-		: 'jobLimiters';
-	const ceiling = providers.length ? `\n      maxUsdPerRun: Number(${jobsSettingOf(settings, JOBS_MAX_USD_PER_RUN_ENV)}),` : '';
-	const engineImport = providers.length ? 'createJobsEngine, type JobsEngine, modelLimiters' : 'createJobsEngine, type JobsEngine';
+	// J-3 §1.7: each model provider is a limiter rated by its setting, and the spend ceiling caps every run, read from the
+	// settings system.
+	const agents = jobsAgentWiring(jobs.modelProviders ?? [], (row) => jobsSettingOf(settings, row.env));
+	const limiters = agents.limiters;
+	const ceiling = agents.maxUsdPerRun ? `\n      maxUsdPerRun: ${agents.maxUsdPerRun},` : '';
+	const engineImport = ['createJobsEngine', 'type JobsEngine', ...(agents.modelLimiters ? ['modelLimiters'] : [])].join(', ');
 	return `${banner}
 /**
  * The \`jobs\` system (J-1): \`@pattern-stack/jobs\` on the app's Postgres, run in process. \`create\` builds the engine

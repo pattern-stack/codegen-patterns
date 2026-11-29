@@ -60,7 +60,11 @@ export async function startSystemRun(
   } = {},
 ): Promise<{ run: Run; created: boolean }> {
   const job = parts.registry.get(request.jobKey);
-  const budget = options.budget ?? ((j, asked, now) => resolveBudget(j, asked, { now, ceiling: false }));
+  const maxUsdPerRun = parts.registry.maxUsdPerRun;
+  const budget =
+    options.budget ??
+    ((j, asked, now) =>
+      resolveBudget(j, asked, { now, ceiling: false, ...(maxUsdPerRun === undefined ? {} : { maxUsdPerRun }) }));
   const started = await startRun(
     {
       registry: parts.registry,
