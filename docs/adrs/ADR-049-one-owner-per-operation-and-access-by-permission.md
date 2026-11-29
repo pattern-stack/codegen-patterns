@@ -47,7 +47,7 @@ This ADR settles both: where each operation lives, and how access to it is decid
 | **Repository** | Every database statement for its entity. Returns the entity whole in one statement: parts in full, each referred entity as its `reference` (ADR-048). Writes only its own entity: the root and its parts (the entity, not a single table). Scopes rows from the requester, as today. | The database, through the transaction handle it is given. | Business rules. Writing another entity. |
 | **Service** | The entity's operations. **Its public methods are the entity's API**; private methods are helpers that never leave it. An operation that is one call lives here, even when it owns a transaction. Checks access first (§4). Emits its own entity's events (§2). | Its own repository. | Another service. Another entity's repository. Knowing which surface called it. |
 | **Use case / query** | A named workflow of two or more service calls (a use case: writes, their order, the transaction they share) or a read composed from two or more services (a query). A write plus a follow-up after its commit counts. | Services only. | A repository or a port. Another use case or query. A rule of its own. An access check of its own. Wrapping one service call. |
-| **Surface** | The wire: HTTP (Nest or Hono), MCP, a CLI, a job step, an event handler. Sets the requester at its boundary, makes **one** call (a service method or a use case) through its command, and formats the answer. | One service method or one use case. | Business logic, access decisions, a second call. |
+| **Surface** | The wire: HTTP (Nest or Hono), MCP, a CLI, a job step, an event handler. Sets the requester at its boundary, makes **one** call (a service method or a use case) and formats the answer. Under `wiring: pattern-stack` the call goes through its command (H-1). The Nest wiring has no commands, so a Nest controller calls the service directly, and the HTTP parity gate keeps the two targets' answers equal. | One service method or one use case. | Business logic, access decisions, a second call. |
 
 Two rules follow from the table and are worth stating on their own:
 
@@ -58,6 +58,11 @@ Two rules follow from the table and are worth stating on their own:
 
 A surface needs more than one call only when something is missing below it. Add it to the service, or write the use
 case.
+
+**Named exceptions, each temporary.** The layer check that enforces these rules on the class graph carries a list of
+exceptions, each with the step that removes it, and the list only shrinks:
+
+- **Junction fan-out.** A parent's service calls its junction's service until links become parts (ADR-048 step 5).
 
 ### 2. Services emit their own entity's events
 
@@ -117,7 +122,11 @@ access:
     admin:
       about: Runs the workspace. Adds and removes members, but not owners.
       includes: [member]
-      grants: [{ entity: workspace, actions: [update, manage_members] }]
+      grants: [{ entity: workspace, actions: [manage_members] }]
+
+contexts:
+  work:
+    grant_children_automatically: true     # so "{ context: work }" also covers entities added to work later
     owner:
       about: Owns the workspace. The only role that can add or remove owners.
       includes: [admin]
@@ -128,6 +137,8 @@ access:
 - **A grant set** is a named, described list of grants. A role's grant is either a set's name or a line. Sets do not
   include sets.
 - **`includes:`** is the one inheritance, and only roles have it.
+- **A grant names only permissions that exist.** `workspace` is `writes: false`, so there is no `workspace.update`
+  to grant; its member management is the declared actions `manage_members` and `manage_owners`.
 - **The defaults keep today's behaviour:** a member may do everything in the work context except manage the
   workspace.
 
@@ -137,7 +148,7 @@ access:
 |---|---|---|
 | Owner (`part_of`) | its parts | Always. A part has no life outside its owner, so writing a part checks the owner's `update`, and reading it the owner's `read`. A part may declare its own permission. |
 | Base (`inherits:`) | its kinds | `access: { grant_children_automatically: true }` on the base. Default **true**. |
-| Context | its entities | `contexts: { <name>: { grant_children_automatically: … } }` in `codegen.config.yaml`. Default **false**. |
+| Context | its entities | `contexts: { <name>: { grant_children_automatically: … } }` in `codegen.config.yaml`. Default **false**, and then a grant may not name the context: it lists the context's entities, and the coverage error asks about each new one. With **true**, `{ context: <name> }` covers every entity in it, including later ones. |
 
 **Nothing is open or closed by accident.** Generation fails on a permission no role grants, naming it: grant it, or
 mark it `nobody`.
