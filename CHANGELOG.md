@@ -4,6 +4,72 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.37.1] — 2026-11-29
+
+Two fixes to 0.37.0's data model.
+- Parts now follow a soft-deleted owner: the stated follow-up of `part_of`.
+- An Integrated entity can sit under a parent that is not integrated, such as the app's own `pattern: Base` record.
+  Every write of such an entity used to throw.
+
+Regenerate entities (`entity new --all`) to pick up both. One change reaches hand-written code: an
+`IntegrationUpsertConfig` written by hand needs `localFks` and a `lookup` on each resolver.
+
+### Fixed
+
+#### Parts follow their owner's lifecycle on every read (#999)
+
+- A part is in scope exactly when its owner is. Soft-delete an owner, or hide it by user tracking, and its parts leave
+  every read:
+  - by id, list, count, the `queries:` finders and search;
+  - every include and every manifest hop into the part, from any entity.
+- Restore the owner and the parts come back. Nothing is written to a part, and a hard delete still cascades.
+- How: the part's scope gains one `EXISTS` on the owner row, under the owner's own scope (`ownerScope`).
+  - It is nested, so a part of a part follows its owner two levels down.
+  - It skips the owner's tenant check, because the composite key already pins the tenant.
+  - It is printed once, in the manifest's `<TABLE>_SCOPE`, and the repository reads it from there.
+- A by-id write of such a part still matches it, as a family child's write does.
+- Types:
+  - A part's edge to its owner is never null.
+  - A reference from another entity to a part with an owner scope is now optional, since the part can leave with its
+    owner.
+- Nothing new is emitted unless the owner can drop a row.
+- Refusing to create a part under a soft-deleted owner is a recorded follow-up.
+- Spec: `docs/specs/PART-2.md`. ADR-021 has a dated revision note.
+
+#### An Integrated entity under a parent that is not integrated (#1000)
+
+- An Integrated entity's write named every `belongs_to` parent by its external id, resolved on the parent table's
+  `(provider, external_id)`. A parent without `external_id_tracking` has neither column, so every write threw.
+- The parent now decides how a write names it, through one table (`PARENT_KEYS`,
+  `src/derived/integration/parent-keys.ts`). The repository config, the default sink and the runtime all read it.
+
+  | The parent | The write carries | The repository |
+  |---|---|---|
+  | the entity itself (a self-FK) | `<relation>ExternalId` | resolves it on its own table |
+  | tracks external ids (e.g. `pattern: Integrated`) | `<relation>ExternalId` | resolves it on the parent's `(provider, external_id)` |
+  | a family child whose base tracks them | `<relation>ExternalId` | resolves it on the base's, joined to the child's table, so another kind's row is unresolved, not a foreign-key error |
+  | none of these (e.g. `pattern: Base`) | the FK column itself, e.g. `homeId` | writes it as given |
+
+- A local key is the record's own statement about the parent:
+  - an id is written;
+  - `null` (or `''`) clears the column;
+  - an absent key leaves the column as it is.
+- A NOT NULL local key that is missing, null or empty is refused, naming the column.
+- The default sink fills a local key from the canonical (`homeId: record.homeId`), with no seam.
+- Postgres checks that a local id exists, not its tenant. That is the same exposure as `create()` and the cross-table
+  resolvers, and both are recorded follow-ups.
+- Output that changes:
+  - Every Integrated repository's `integrationConfig` gains `localFks`.
+  - Every resolver states its `lookup` (`self`, `parent` or `base`). A self-FK no longer emits `refTable: 'self'`.
+  - **The baseline `contact` and `deal` were this bug.** Their parents, `account` and `user`, are not integrated, so
+    their resolvers on `account` / `user` are now local keys (`accountId`, `userId`, `ownerId`, `closedById`). The
+    write types carry those columns instead of `<relation>ExternalId`.
+  - A sink with a local-key parent copies the key from the record.
+- A hand-written `IntegrationUpsertConfig` needs `localFks: []` and a `lookup` on each resolver. A `parent` or `base`
+  lookup needs `refTable`, and a `base` lookup needs `via`.
+- Spec: `docs/specs/integration-local-parent-keys.md`. The consumer skill's "How a write names each parent" covers
+  the author's side.
+
 ## [0.37.0] — 2026-11-28
 
 Parts and shapes. An entity can now own parts (`part_of`): rows with no life outside their owner, read with it and
