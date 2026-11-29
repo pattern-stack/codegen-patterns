@@ -240,16 +240,19 @@ relationships:
   or the target is tenant-scoped and this entity is not (an unscoped row can point
   into another tenant). When both sides are tenant-scoped, the tenant alone does
   not widen it, because a NOT NULL FK onto another tenant's row is a data error.
-- `has_many` / `has_one` are the inverse side (no column here; drives the
-  service-layer composition method on the declaring entity's service).
+- `has_many` / `has_one` are the inverse side (no column here). They add the
+  edge to the relations manifest, so the repository's typed `with` and the
+  shapes can read it: `accountRepo.findById(id, { with: { contacts: true } })`.
+- A relationship adds no method to the service. Read related rows through the
+  repository (`contactRepo.findById(id, ContactShapes.detailed)` for the
+  referred `account`, or `{ with: { account: true } }`); the key holder's
+  repository also keeps its FK finder (`contactRepo.findByAccountId(accountId)`).
 - Cross-entity targets must resolve at generation time — regenerate the set with
-  `codegen entity new --all`. One run is enough: every `has_many` onto an entity
-  in the run is wired. A single-file `entity new <parent>.yaml` wires a
-  `has_many` only when its target has already been generated.
+  `codegen entity new --all`.
 - The target's table export and folder come from the target's own YAML (`plural:`,
   `context:`), never from pluralizing its name. A `belongs_to` (or field
   `foreign_key:`) whose target has no YAML in the entities directory is a
-  generation error; a `has_many` onto one is simply not wired.
+  generation error; a `has_many` onto one simply gets no edge.
 
 ### `part_of` — a part of its owner (ADR-048)
 

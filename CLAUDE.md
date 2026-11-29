@@ -134,6 +134,11 @@ list use cases default to `detailed` / `summary`, and the controller and command
 .<shape>, include)` (`runtime/http/includes.ts`). A family child keeps its flat reads (S6). Rules S1–S6:
 `src/schema/shapes.ts`.
 
+**A generated service takes only its own repository** (LAYER-1, ADR-049 §1 / ADR-048 step 4, `docs/specs/LAYER-1.md`):
+a relationship derives no service method, no sibling-repository argument, no module import and no class edge. Related
+rows are read through the repository's typed `with` and the shapes above. The named exceptions are the junction
+fan-out (until ADR-048 step 5) and the EAV classes (until LAYER-4); `class-graph.test.ts` holds the list.
+
 ### Joined-table inheritance (`inherits:`, RFC-0006, #875)
 
 A child entity IS a kind of its base: one row in each table under one `id`. `docs/rfcs/RFC-0006-joined-table-inheritance.md`
@@ -174,8 +179,8 @@ is the design and, in its "as built" notes, the truth; `consumer-skills/entities
   children share one sync mode (R8). Studio draws one `inherits` edge, child → base, and it is the child's spine.
 - **Generator-wide changes this build made** (any entity, not only a family): enums live in a leaf `<entity>.enums.ts` that
   imports only `drizzle-orm/pg-core` (importing an owner's enum from its entity file is a boot-time `ReferenceError` in a
-  cycle); every table callback's one parameter is `tCols`; a module that composes another entity's repository imports that
-  entity's **home module** instead of providing the repository locally; every constraint and index name over 63 bytes is a
+  cycle); every table callback's one parameter is `tCols`; a module whose class takes another module's class (a child's
+  base repository, the EAV classes, a junction's service) imports that **home module** instead of providing the class locally; every constraint and index name over 63 bytes is a
   generation error; the frontend drops the `Date` parsers from a collection whose table has no date column, and names a
   `belongs_to` target that has no edge of its own.
 - Fixtures: the family is copied into five harness directories (`test/fixtures/inheritance/entities/`, the baseline,
@@ -673,7 +678,7 @@ late), and the smoke gate fails on a dangling `$ref` or a prefill its own DTO re
   `test/smoke/fixtures-frontend/consumer/`; no template writes to either location, so they are fixtures, not stubs.
 - **Smoke tsc scoping**: every smoke (`test-smoke`, `-subsystems`, `-junction`, `-frontend`, `test-smoke-integration`) fails on **any** `tsc` diagnostic located in the project it generated. The shared `test/smoke/_consumer-errors.ts` drops a diagnostic only by **location** — outside the generated project, or in `node_modules` — never by message and never by directory. It is unit-tested (`src/__tests__/smoke/consumer-errors.test.ts`); do not add a predicate to it (charter I9).
 - **Tarball smoke**: `just test-post-publish` — pack all publishable packages, install into a fresh tmp project via npm, verify the consumer contract (files manifest, exports, bins, peer ranges), then re-run the smoke harness with the CLI/templates/runtime coming from the installed tarball (`SMOKE_TARBALL` mode). Gates every CI publish via `just publish-ci`. Catches the works-from-checkout-broken-from-tarball class (#190)
-- **Baseline tests**: `just test-baseline` — generate the closed entity set in `test/fixtures/entities/` (config `test/fixtures/codegen.config.yaml`) into repo-root `packages/api/src/` — the clean-lite-ps module tree plus the two cross-entity post-steps the CLI runs (the ADR-017 `modules.ts` / `schema.ts` barrels and REL-1's `relations.ts` manifest) — typecheck it against the in-repo runtime (`test/tsconfig.baseline.json`, which maps `@shared/*` onto `runtime/` and `@gen/*` onto the generated backend root so the scaffold's `database.module.ts` resolves its manifest import), and compare to `test/baseline/` snapshots. One pass, as `entity new --all` runs it: every hygen call gets the whole fixture set as `--renderSet` (`entityNewArgs`, #815), so a `has_many` onto an entity later in the run is wired without a seeding pass. Start from pristine state — the runner wipes the generated directories on each run.
+- **Baseline tests**: `just test-baseline` — generate the closed entity set in `test/fixtures/entities/` (config `test/fixtures/codegen.config.yaml`) into repo-root `packages/api/src/` — the clean-lite-ps module tree plus the two cross-entity post-steps the CLI runs (the ADR-017 `modules.ts` / `schema.ts` barrels and REL-1's `relations.ts` manifest) — typecheck it against the in-repo runtime (`test/tsconfig.baseline.json`, which maps `@shared/*` onto `runtime/` and `@gen/*` onto the generated backend root so the scaffold's `database.module.ts` resolves its manifest import), and compare to `test/baseline/` snapshots. One pass, as `entity new --all` runs it (`entityNewArgs`): a render reads the whole set from the YAML, never from what an earlier render left on disk. Start from pristine state — the runner wipes the generated directories on each run.
 - **CI** (`.github/workflows/ci.yml`), on every PR to `main` and every push to `main`:
   - job `test-all` → `just test-all` = `typecheck` + `test-unit` + `test-baseline` + `test-smoke` + `test-smoke-subsystems` + `test-smoke-relationship` + `test-smoke-junction` + `test-smoke-junction-cross-domain` + `test-smoke-capability` + `test-smoke-frontend` + `test-junction` + `test-sqlite` + `test-integration-emit` + `test-smoke-integration` + `test-studio` + `test-wiring` + `test-smoke-pattern-stack` + `test-smoke-hono`
   - job `test-integration` → `just test-integration` (needs Docker, hence its own job)

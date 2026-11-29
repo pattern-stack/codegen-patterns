@@ -424,7 +424,7 @@ entity:
   `<entity>.composed-base.ts`; exactly one is wrapped inline.
 - A capability's `forwarderMethods` are emitted as typed pass-throughs on the **service**, and
   are checked for name collisions against each other, the `queries:` methods and the
-  relationship forwarders **at generation time**.
+  FK-traversal finders **at generation time**.
 - A capability's `config:` block lands on the generated repository as a property its mixin
   declares (`<camelName>Config` by default), emitted `override readonly`.
 - A pattern name is unique across library and app patterns: an app pattern that reuses a library

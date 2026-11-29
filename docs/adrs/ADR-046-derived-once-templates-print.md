@@ -113,7 +113,8 @@ these details:
   primitives from `src/config/file-naming.ts` / `src/derived/api/names.ts`; the allowlist has no entry for any of them.
 - **Type text beside the names (decision 4).** A template prints a derived name and takes the TypeScript beside it
   from a local keyed by that name: `queryTypes` (finder param / return types and `order:`) and `relationTypes` (a
-  relation method's target class, FK property and composed repository). Slice 2 absorbs both.
+  relation method's target class, FK property and composed repository). Slice 2 absorbs both. (*Revision 2026-11-29,
+  LAYER-1:* the relation methods are deleted, and `relationTypes` with them.)
 - **A forwarder's body follows its callee.** Service kinds that share one `kind` (`read`, `finder`, `eav_read`) choose
   their body by the kind of the repository method `delegatesTo` names — no template branches on a method name.
 - **The inherited-methods comments** print the pattern's declared lines verbatim (`repositoryInheritedMethods` /
@@ -122,7 +123,7 @@ these details:
 - **Projections kept for their test readers.** Some locals no template reads any more are still asserted by unit
   tests, so they stay, each a one-line projection of the derivation or of `names.ts`: `apiEnabled`, `includes`,
   `capabilityForwarders`, `declarativeQueryClasses`, `processedQueries[].methodName` / `.useCaseClassName`, the
-  `belongsTo[].relationKey` (now `relationMethodName`) and the fan-out `*Method` / `*IdParam` keys. Deleting them,
+  `belongsTo[].relationKey` (now `relationKeyName`: since LAYER-1 it names only the Integrated write key) and the fan-out `*Method` / `*IdParam` keys. Deleting them,
   with their assertions repointed at `apiSurface`, is the owner's call.
 - Generated output is byte-identical across Phase B: `test/baseline`, the junction snapshots, the render goldens
   (every file every backend template renders, for every entity of each matrix case) and the API-surface golden.

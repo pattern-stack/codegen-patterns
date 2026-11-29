@@ -73,6 +73,10 @@ after it are skipped by name.
   refusal at generation, not a circular type at `tsc` or a cycle at `compose()`.
 - **Module names are a context's own.** A context whose camelCased name is `entities` (the root module) or
   `database` (the system) is refused, and so are two contexts that camelCase to one name.
+- *Revision 2026-11-29 (LAYER-1):* the next bullet's subject is gone. A service takes no other entity's repository
+  for a relationship, so `composedRepositoryOwners` and `repositoryDeps` are deleted, a relationship across two
+  contexts makes neither module depend on the other, and the one repository of another entity a service still takes
+  (an EAV value table's definition) is read with `eavDefinitionOwner`.
 - **One set of composed repositories.** The composition passes each service its repositories from the class
   graph's service edges (`composedRepositoryOwners`, `src/derived/wiring/classes.ts`), and `<entity>.wiring.ts`
   declares them from `repositoryDeps`, which the Nest service's constructor also reads. Under pattern-stack,

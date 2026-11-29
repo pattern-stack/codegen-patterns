@@ -86,7 +86,8 @@ the relations to the same target. Many-to-many uses `.through()` over the `Junct
 - `docs/relationship-pattern-audit.md` §1 and §4 are superseded; its rule "generated service methods MUST NOT use
   `with:`" is deleted with a dated note.
 - Generated services stop injecting sibling repositories; cross-module import coupling from CGP-358b goes away
-  (to be confirmed when REL-3 traces the module wiring).
+  (to be confirmed when REL-3 traces the module wiring). *Revision 2026-11-29:* done by LAYER-1
+  (`docs/specs/LAYER-1.md`), by deleting the methods (ADR-048 §6), not by giving them new bodies.
 - New obligations: per-hop scoping correctness is now a security property and needs integration tests (cross-tenant and
   soft-deleted rows must not appear at any depth); include allowlists are a new YAML surface.
 - Deep includes can be expensive; the depth cap and allowlist are the control. Internal callers are trusted with the

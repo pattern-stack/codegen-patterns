@@ -66,6 +66,8 @@ Every one of these also assumed the target's folder is a sibling (`../<plural>/`
      *Revision 2026-10-31 (#815):* the check is the file on disk **or** membership in the run's render set
      (`--renderSet`, written by `entityNewArgs`), so one `entity new --all` wires every `has_many` and two-pass
      generation is gone. The soft skip for a target with no YAML is unchanged.
+     *Revision 2026-11-29 (LAYER-1):* there is no `targetExists`, no file check and no `--renderSet` any more: a
+     `has_many` wires nothing into the service, so nothing depends on the run's order or the disk.
    - A self-reference needs no lookup; it is the entity's own naming.
 4. **Where YAMLs are read: one rule, `src/config/entities-dir.ts`.** Read by the CLI context and the prompts.
    - Find `codegen.config.yaml` by walking upward from the working directory.

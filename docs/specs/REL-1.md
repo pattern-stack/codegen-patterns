@@ -341,7 +341,7 @@ A unit test pins the same property directly.
 Adding `contact belongs_to account` made the generated `ContactService` inject `AccountRepository` for its CGP-358b
 `account(contactId)` composition method. `ScaffoldContactsModule` now provides it, with a comment pointing at REL-3 —
 that provider goes away with the composition it exists for. **Service composition itself was not touched** (out of
-scope, ADR-044 §2).
+scope, ADR-044 §2). *Revision 2026-11-29:* LAYER-1 deleted the composition methods and the provider with them.
 
 ### Found #5 — the scaffold schema barrel must re-export entity files wholesale
 
