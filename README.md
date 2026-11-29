@@ -113,6 +113,8 @@ Each subsystem generates a protocol (interface), Drizzle backend (Postgres), mem
 codegen project init             # scaffold a new consumer project (alias: codegen init) — then docs/CONSUMER-SETUP.md › Start a project
 codegen project scan             # detect conventions → propose config
 codegen project config           # view resolved config
+codegen project access           # who can do what: every permission, every role, where each grant comes from
+codegen project access --check   # exit 1 on a grant that names nothing, or a permission no role is granted
 ```
 
 ### Studio
@@ -579,9 +581,42 @@ behaviors:
                                  # `timestamp without time zone` (a host's naive UTC columns). A behavior's
                                  # own `options: { timezone }` in an entity's `behaviors:` overrides it
 
+access:                          # who can do what (ADR-049). Optional: without it no role is declared
+  default_role: member           # the role of an actor whose way in names none; absent, such an actor is refused
+  grant_sets:
+    do_the_work:
+      about: Read and change everything in the work context.
+      grants:
+        - { context: work, actions: [read, create, update, delete] }
+  roles:
+    member:
+      about: Does the work.
+      grants: [do_the_work]      # a grant set's name, or a line: { entity | context, actions }
+    admin:
+      about: Runs the app.
+      includes: [member]         # the one inheritance; only roles have it
+      grants: [{ entity: invoice, actions: [delete] }]
+  nobody: [audit_entry.delete]   # permissions granted to no role, on purpose
+
+contexts:
+  work:
+    grant_children_automatically: true   # default false. true: a grant may name the context, and it covers
+                                         # every entity in it, including ones added later
+
 # frontend:                      # inert unless generate.frontend: true
 #   ...                          # see "Frontend generation" above for the full block
 ```
+
+### Access (`access:`, `contexts:`)
+
+A permission is `<entity>.<action>`. The actions are `read`, `create`, `update`, `delete` for the operations an entity
+generates (a `generate: { writes: false }` entity has only `read`), plus any the entity declares
+(`permissions: [reassign]` gives `task.reassign`). A part has no permission of its own: reading it checks its owner's
+`read`, writing it its owner's `update`. A role is granted permissions in `access:`; grants only add, and a grant that
+names something that does not exist is an error. `codegen project access` prints the resolved table and where each
+grant comes from; `entity new` writes it to `<generated>/ACCESS.md` and the catalog to `<generated>/permissions.ts`
+(`Permission`, `Role`, `ROLE_GRANTS`). **Nothing checks a permission at runtime yet**: this release derives, validates
+and prints. `docs/specs/ACCESS-1.md` has every rule.
 
 The `frontend:` block (auth, parsers, sync) is documented under
 [Frontend generation](#frontend-generation). Auto-detect your project's

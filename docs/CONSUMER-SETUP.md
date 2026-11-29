@@ -635,7 +635,25 @@ generate:
   frontend: false                   # emit Electric-SQL frontend pipeline?
   semantic: false                   # emit the semantic model? (needs @pattern-stack/query-surface, below)
 
+access:                             # who can do what (ADR-049): three roles, one grant set over the `work` context
+  default_role: member
+  grant_sets:
+    do_the_work:
+      about: Read and change everything in the work context.
+      grants:
+        - { context: work, actions: [read, create, update, delete] }
+  roles:
+    member: { about: Does the work., grants: [do_the_work] }
+    admin: { about: Runs the app. Has what a member has until you grant it more., includes: [member] }
+    owner: { about: Owns the app. Has what an admin has until you grant it more., includes: [admin] }
+
+contexts:
+  work:
+    grant_children_automatically: true   # an entity that says `context: work` is covered, now and later
 ```
+
+An entity in no context, or in one of your own, is reported by `entity new` as granted to no role until a grant names
+it (`{ entity: task, actions: [...] }`) or its context. `codegen project access` prints the table.
 
 ### `generate.semantic: true` — install `@pattern-stack/query-surface`
 
@@ -676,6 +694,8 @@ blocks are:
 | `frontend` | the frontend emitter (README › Frontend generation) |
 | `dev` | `port` for `codegen dev` |
 | `auth` | `devAllowAnonymous` (ADR-043), `redirect_uri_base` (auth subsystem) |
+| `access` | who can do what (ADR-049): `roles` (each `about`, `includes`, `grants`), `grant_sets` (each `about`, `grants`), `default_role`, `nobody`. A grant is a grant set's name or a line, `{ entity, actions }` or `{ context, actions }`. `project init` writes member / admin / owner and one grant set over the `work` context. Read by `codegen project access`, `<generated>/permissions.ts` and `ACCESS.md`; nothing checks a permission at runtime yet (`docs/specs/ACCESS-1.md`) |
+| `contexts` | keyed by an entity `context:` name: `grant_children_automatically` (default `false`). `true` lets a grant name the context and makes it cover every entity in it, including ones added later |
 | `subsystems` | `install:` — the installed-subsystem list in package mode |
 | `events`, `jobs`, `bridge`, `integration`, `observability`, `openapi`, `cache`, `storage` | written by `codegen subsystem install <name>`; see each subsystem's section |
 
