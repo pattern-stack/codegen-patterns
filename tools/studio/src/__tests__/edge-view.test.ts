@@ -10,7 +10,7 @@ import type { ProjectApiSurface } from '@studio-shared';
 import { edgeStyle } from '../graph/edge-kinds';
 import { edgePanelView, relationChip } from '../inspector/edge-view';
 import type { EdgePanelView } from '../inspector/edge-view';
-import { EDGE_GROUPS, EDGE_PANEL_STATES } from '../inspector/surface-kinds';
+import { EDGE_GROUPS, EDGE_INVERSE_NO_METHODS, EDGE_PANEL_STATES } from '../inspector/surface-kinds';
 
 import demo from './fixtures/demo-surface.json';
 
@@ -34,21 +34,21 @@ describe('edge panel — contact → account (belongs_to)', () => {
     // Order and words come from EDGE_GROUPS; this pins both.
     expect(view.groups.map((g) => g.id)).toEqual(['declaring', 'other', 'inverse', 'includes']);
     expect(outline(view)).toEqual([
-      'on contact: findByAccountId(id, opts) → many | account(contactId) → one',
+      'on contact: findByAccountId(id, opts) → many',
       `on account: (${EDGE_GROUPS.other.empty})`,
-      'inverse: contacts(accountId, opts) → many',
+      `inverse: (${EDGE_INVERSE_NO_METHODS})`,
       'Include keys: contacts.account | accounts.contacts',
     ]);
   });
 
   test("rows are the entity surface's own entries — kind label, origin, what they are", () => {
-    const [finder, accessor] = view.groups[0]!.rows;
-    expect(finder).toMatchObject({
+    // LAYER-1: a belongs_to generates one method, the repository's FK finder. There is no service accessor.
+    expect(view.groups[0]!.rows).toHaveLength(1);
+    expect(view.groups[0]!.rows[0]).toMatchObject({
       kindLabel: 'FK finder',
       calls: 'contact.repository.findByAccountId',
       origin: { text: '← relationships.account', edgeKind: 'belongs_to' },
     });
-    expect(accessor).toMatchObject({ kindLabel: 'relation · one', calls: 'contact.service.account' });
   });
 
   test("the relation chip is the relation's id, in its edge kind, linked to its declaration", () => {
@@ -64,7 +64,8 @@ describe('edge panel — contact → account (belongs_to)', () => {
   test("the inverse group carries the inverse's chip, in the inverse's edge kind", () => {
     const inverse = view.groups.find((g) => g.id === 'inverse');
     expect(inverse?.chip).toMatchObject({ text: 'account.relationships.contacts', edgeKind: 'has_many' });
-    expect(inverse?.rows.map((r) => r.calls)).toEqual(['account.service.contacts']);
+    // The inverse `has_many` generates no method (LAYER-1): it is read through the include key below.
+    expect(inverse?.rows).toEqual([]);
   });
 });
 
@@ -73,12 +74,11 @@ describe('edge panel — account → contacts (has_many)', () => {
 
   test("the declaring side is account; the inverse is contact's belongs_to", () => {
     expect(outline(view)).toEqual([
-      'on account: contacts(accountId, opts) → many',
+      `on account: (${EDGE_GROUPS.declaring.empty})`,
       `on contact: (${EDGE_GROUPS.other.empty})`,
-      'inverse: findByAccountId(id, opts) → many | account(contactId) → one',
+      'inverse: findByAccountId(id, opts) → many',
       'Include keys: accounts.contacts | contacts.account',
     ]);
-    expect(view.groups[0]!.rows[0]).toMatchObject({ kindLabel: 'relation · many' });
   });
 });
 
@@ -125,7 +125,7 @@ describe('edge panel — never an empty list', () => {
 describe('relationChip', () => {
   test('every demo relation gets a linked chip in its own edge kind', () => {
     for (const relation of DEMO.relations) {
-      const chip = relationChip(DEMO, relation);
+      const chip = relationChip(relation);
       expect(chip.edgeKind).toBe(relation.kind);
       expect(chip.yaml?.doc).toEqual({ kind: 'entity', name: relation.from });
     }

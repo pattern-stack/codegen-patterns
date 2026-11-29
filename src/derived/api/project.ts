@@ -1,17 +1,15 @@
 /**
  * `deriveProjectApiSurface` — the whole project's generated API surface (ADR-046, PLAN §4.3).
  *
- * The per-entity derivation for every entity, answering "what `entity new --all` emits" (every entity of the set
- * is a wired `has_many` target, Q4), then one link pass over the result:
+ * The per-entity derivation for every entity, answering "what `entity new --all` emits", then one link pass over
+ * the result:
  *
  * 1. REL-1's own `buildRelationGraph` and `buildIncludeAllowlists`, over the context `loadRelationsEmitContext`
  *    builds — the relation graph is never re-walked from the YAML here (charter I1; the frontend's
  *    `graph-model.ts` is the precedent). The compiled include allowlists are attached as `http.includes`.
- * 2. Every `delegatesTo` is resolved against the target's surface. Two rules, each a warning — the command still
- *    succeeds, because the generator emits these files today and the consumer's `tsc` is what fails (Q5):
- *    - the delegate must be a method the target's surface lists, emitted or inherited (F7 V1, D4);
- *    - a `relation_many` must reach an `fk_finder` — a `queries:` finder of the same name takes different
- *      arguments or returns one row (F7 V2/V3).
+ * 2. Every `delegatesTo` is resolved against the target's surface: the delegate must be a method the target's
+ *    surface lists, emitted or inherited (D4). A miss is a warning — the command still succeeds, because the
+ *    generator emits these files today and the consumer's `tsc` is what fails (Q5).
  * 3. Declarations are paired into `RelationApiSurface`s, and `generates` is indexed from the methods' origins.
  * 4. Junction and `relationship:` definitions are listed under `unmodelled` (#679).
  *
@@ -31,7 +29,7 @@ import type { RelationEdge, RelationsEmitContext } from '../../emitters/relation
 import type { PatternDeclaringEntity } from '../../patterns/compose.js';
 import { resolvePatternComposition } from '../../patterns/resolve-composition.js';
 import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
-import { discriminatorKindsOf, inheritanceBaseOf, inheritanceChildrenOf, inheritsOf, inheritsRelationId } from '../../schema/inheritance.js';
+import { discriminatorKindsOf, INHERITS_PATH, inheritanceBaseOf, inheritanceChildrenOf, inheritsOf, inheritsRelationId } from '../../schema/inheritance.js';
 import { findYamlFiles } from '../../utils/find-yaml-files.js';
 import { loadRelationshipFromYaml } from '../../utils/yaml-loader.js';
 import { invalidDefinitionError, relationshipFileFailure } from '../../utils/definition-invariant.js';
@@ -50,6 +48,7 @@ import type {
 	RelationApiSurface,
 	RepositoryMethod,
 	ServiceMethod,
+	YamlPath,
 } from './types.js';
 import { holdsKey } from '../../schema/relationship-kinds.js';
 import { partsOf } from '../../schema/parts.js';
@@ -128,20 +127,18 @@ const UNMODELLED_RELATIONSHIP =
 
 /**
  * Each entity's derivation input over the whole set, in entity-name order: what `deriveEntityApiSurface` reads, and
- * what the class graph (`src/derived/wiring/`) reads beside the surface. Every `has_many` target in the set is wired.
+ * what the class graph (`src/derived/wiring/`) reads beside the surface.
  */
 export function projectEntityApiInputs(rel: ProjectApiContext['relations']): EntityApiInput[] {
 	const definitions = [...rel.definitions.values()].sort((a, b) => a.entity.name.localeCompare(b.entity.name));
 	const blocks = new Map<string, EntityBlockInput>(definitions.map((d) => [d.entity.name, d.entity]));
 	const entityLookup = (name: string): EntityBlockInput | null => blocks.get(name) ?? null;
-	const allNames = definitions.map((d) => d.entity.name);
 	return definitions.map((definition) => {
 		const input: EntityDefinitionInput = definition;
 		return {
 			definition: input,
 			junctions: rel.junctions,
 			composition: patternComposition(definition.entity),
-			wiredTargets: allNames,
 			inheritanceChildren: inheritanceChildrenOf(definition.entity.name, definitions),
 			parts: partsOf(definition.entity.name, definitions),
 			inheritanceBase: inheritanceBaseOf(definition, definitions),
@@ -233,12 +230,8 @@ export function checkDelegate(
 	const listed = target
 		? (to.layer === 'repository' ? target.repository.methods : target.service.methods).find((m) => m.name === to.method)
 		: undefined;
-	// Rule 1 — the delegate exists on the target, emitted or inherited (F7 V1, D4).
+	// The delegate exists on the target, emitted or inherited (D4).
 	if (!listed) return `${head}, which ${to.entity} does not emit`;
-	// Rule 2 — a to-many relation reaches an FK finder, not a `queries:` finder of the same name (F7 V2/V3).
-	if (method.kind === 'relation_many' && listed.kind !== 'fk_finder') {
-		return `${head}, which is a \`queries:\` finder, not an FK finder`;
-	}
 	return undefined;
 }
 
@@ -281,6 +274,8 @@ function relationSurfaces(
 		from: string,
 		to: string,
 		kind: RelationApiSurface['kind'],
+		/** The key of `from`'s YAML that declares it; null for a junction (its own file). */
+		declaredAt: YamlPath | null,
 		inverseOf?: string,
 	): RelationApiSurface => {
 		return {
@@ -289,6 +284,7 @@ function relationSurfaces(
 			to,
 			kind,
 			...(inverseOf ? { inverseOf } : {}),
+			...(declaredAt ? { declaredAt: { doc: { kind: 'entity' as const, name: from }, path: declaredAt } } : {}),
 			generates: generatesById.get(id) ?? [],
 			includeKeys: (edgesByOrigin.get(id) ?? []).map((e) => ({ table: e.sourceTable, key: e.key })),
 		};
@@ -303,14 +299,14 @@ function relationSurfaces(
 	);
 	for (const d of declared) {
 		const inverse = pairOf(d, declared);
-		relations.push(surfaceOf(d.id, d.entity, d.r.target, d.r.type as RelationApiSurface['kind'], inverse?.id));
+		relations.push(surfaceOf(d.id, d.entity, d.r.target, d.r.type as RelationApiSurface['kind'], ['relationships', d.name], inverse?.id));
 	}
 
 	// Roles (CAP-2). REL-1's graph carries no role edge (`build-graph.ts`, the CAP-2 seam), so `includeKeys` is
 	// empty; a `cardinality: one` role's belongs_to methods name the role as their origin.
 	for (const def of definitions) {
 		for (const [role, r] of Object.entries(def.roles ?? {})) {
-			relations.push(surfaceOf(`${def.entity.name}.roles.${role}`, def.entity.name, r.target, 'role'));
+			relations.push(surfaceOf(`${def.entity.name}.roles.${role}`, def.entity.name, r.target, 'role', ['roles', role]));
 		}
 	}
 
@@ -320,7 +316,7 @@ function relationSurfaces(
 	// empty; the methods that name `<child>.inherits` as their origin are what it generates.
 	for (const def of definitions) {
 		const decl = inheritsOf(def);
-		if (decl) relations.push(surfaceOf(inheritsRelationId(def.entity.name), def.entity.name, decl.base, 'inherits'));
+		if (decl) relations.push(surfaceOf(inheritsRelationId(def.entity.name), def.entity.name, decl.base, 'inherits', [...INHERITS_PATH]));
 	}
 
 	// Junctions — REL-1's `junction <name>` origin; the fan-out methods on each parent name the junction.
@@ -336,6 +332,7 @@ function relationSurfaces(
 				(between && tableToEntity.get(between.sourceTable)) ?? name,
 				(between && tableToEntity.get(between.targetTable)) ?? name,
 				'junction',
+				null,
 			),
 		);
 	}

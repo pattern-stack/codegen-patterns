@@ -107,11 +107,13 @@ describe('project surface — relations', () => {
 	it('indexes generates from origins — the winning method on each layer, never the inverse side', () => {
 		expect(relation(project, 'contact.relationships.account').generates).toEqual([
 			{ entity: 'contact', layer: 'repository', method: 'findByAccountId' },
-			{ entity: 'contact', layer: 'service', method: 'account' },
 		]);
-		expect(relation(project, 'account.relationships.contacts').generates).toEqual([
-			{ entity: 'account', layer: 'service', method: 'contacts' },
-		]);
+		// LAYER-1: the inverse side generates no method; it is read through the typed `with` (its include key).
+		expect(relation(project, 'account.relationships.contacts').generates).toEqual([]);
+		expect(relation(project, 'account.relationships.contacts').declaredAt).toEqual({
+			doc: { kind: 'entity', name: 'account' },
+			path: ['relationships', 'contacts'],
+		});
 	});
 
 	it("carries REL-1's own manifest keys", () => {
@@ -135,10 +137,8 @@ describe('project surface — relations', () => {
 			from: 'call',
 			to: 'contact',
 			kind: 'role',
-			generates: [
-				{ entity: 'call', layer: 'repository', method: 'findByCallerId' },
-				{ entity: 'call', layer: 'service', method: 'caller' },
-			],
+			declaredAt: { doc: { kind: 'entity', name: 'call' }, path: ['roles', 'caller'] },
+			generates: [{ entity: 'call', layer: 'repository', method: 'findByCallerId' }],
 			includeKeys: [],
 		});
 	});

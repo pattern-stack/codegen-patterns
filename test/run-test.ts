@@ -10,7 +10,6 @@
  */
 
 import { execSync } from 'node:child_process';
-import { parse as parseYaml } from 'yaml';
 import { entityNewArgs } from '../src/cli/shared/hygen';
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, cpSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -175,9 +174,8 @@ function runCodegen() {
   // Sort fixtures alphabetically so run order is deterministic regardless of
   // the underlying filesystem's `readdir` semantics. Without this, Linux
   // (ext4 insertion-order) and macOS (APFS effectively stable-but-implementation-defined)
-  // can process the same fixture set in different orders, producing different
-  // output (the order is kept for deterministic logs and output; the has_many
-  // wiring no longer depends on it).
+  // can process the same fixture set in different orders (the order is kept for
+  // deterministic logs; no render depends on it).
   const fixtures = readdirSync(ENTITY_FIXTURES_DIR)
     .filter(f => f.endsWith('.yaml'))
     .sort();
@@ -185,17 +183,8 @@ function runCodegen() {
   // Use env var or compute from script location (works when running from any directory)
   const templatesDir = process.env.CODEGEN_TEMPLATES_DIR || join(CODEGEN_DIR, 'templates');
 
-  // One pass, as `entity new --all` runs it (#815). Every hygen call gets the
-  // whole fixture set as `--renderSet`, so a has_many onto an entity later in
-  // the run is wired without a seeding pass. Fixtures run sorted, so the output
+  // One pass, as `entity new --all` runs it. Fixtures run sorted, so the output
   // does not depend on the filesystem's readdir order.
-  const renderSet = fixtures.map(f => {
-    const parsed = parseYaml(readFileSync(join(ENTITY_FIXTURES_DIR, f), 'utf8'));
-    if (typeof parsed?.entity?.name !== 'string') {
-      throw new Error(`fixture ${f} has no entity.name; cannot build the render set`);
-    }
-    return parsed.entity.name;
-  });
 
   try {
     for (const fixture of fixtures) {
@@ -203,7 +192,7 @@ function runCodegen() {
       console.log(`     Generating: ${fixture}`);
 
       try {
-        execSync(`HYGEN_TMPLS="${templatesDir}" bunx --bun hygen entity new ${entityNewArgs(yamlPath, renderSet).map(a => `"${a}"`).join(' ')}`, {
+        execSync(`HYGEN_TMPLS="${templatesDir}" bunx --bun hygen entity new ${entityNewArgs(yamlPath).map(a => `"${a}"`).join(' ')}`, {
           cwd: ROOT,
           stdio: 'pipe',
         });

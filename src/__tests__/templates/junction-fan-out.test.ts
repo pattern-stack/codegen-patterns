@@ -227,12 +227,13 @@ describe('the parent templates render the fan-out', () => {
 		expect(mod).toContain('    DatabaseModule,\n    forwardRef(() => CrewPeopleModule),\n');
 	});
 
-	it('the counterparty type is imported once when a composed repository already imports it', () => {
+	it('the counterparty type is imported once, by the fan-out, when a belongs_to reaches the same entity', () => {
+		// Before LAYER-1 the belongs_to imported `Person` for its relation method, and the fan-out skipped it.
 		const badge = { name: 'badge', plural: 'badges' };
 		const l = localsFor(badge, [{ pattern: 'Junction', between: ['badge', 'person'] }], {
 			holder: { type: 'belongs_to', target: 'person', foreign_key: 'holder_person_id' },
 		});
-		expect(l.junctionFanOut[0].importCounterparty).toBe(false);
+		expect(l.junctionFanOut[0].importCounterparty).toBe(true);
 		const svc = render('service.ejs.t', l);
 		expect(svc.match(/import type \{ Person \} from '\.\.\/persons\/person\.entity';/g)).toHaveLength(1);
 	});

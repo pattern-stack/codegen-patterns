@@ -150,6 +150,12 @@ function assertContains(haystack: string, needle: RegExp, label: string): void {
   }
 }
 
+function assertNotContains(haystack: string, needle: RegExp, label: string): void {
+  if (needle.test(haystack)) {
+    throw new Error(`Smoke assertion failed [${label}]: expected NOT to find ${needle} in generated output.`);
+  }
+}
+
 function assertAbsent(haystack: string, needle: RegExp, label: string): void {
   if (needle.test(haystack)) {
     throw new Error(
@@ -310,12 +316,12 @@ function assertJunctionEmission(
   assertContains(rightParentSvc, new RegExp(`${pluralize(leftEnt)}List\\s*\\(`), `right parent: ${pluralize(leftEnt)}List`);
   assertContains(rightParentSvc, new RegExp(`${pluralize(leftEnt)}SetPrimary\\s*\\(`), `right parent: ${pluralize(leftEnt)}SetPrimary`);
 
-  // Coexistence: contact.service.ts (right parent in the `junction`
-  // scenario) carries #358's belongs_to `account()` method AND #60's
-  // junction fan-out methods. Both must be present after junction
-  // codegen — the implicit coexistence test for CGP-60.
+  // contact.service.ts (right parent in the `junction` scenario) also
+  // `belongs_to` account. LAYER-1: that adds no `account()` method and no
+  // AccountRepository beside the fan-out; the junction's service is the only
+  // other class the parent's service takes.
   if (scenario === 'junction' && rightEnt === 'contact') {
-    assertContains(rightParentSvc, /async\s+account\s*\(/, 'right parent: #358 account() coexists');
+    assertNotContains(rightParentSvc, /async\s+account\s*\(|AccountRepository/, 'right parent: no belongs_to relation method or sibling repository (LAYER-1)');
   }
 
   log(`assertions passed: ${scenario}`);

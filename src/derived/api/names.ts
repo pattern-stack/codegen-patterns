@@ -84,8 +84,9 @@ export function repositoryClassName(entityName: string): string {
 }
 
 /**
- * The name a service gives a composed entity's repository (#632): its constructor parameter, and under pattern-stack wiring
- * its key in `<Entity>ServiceDeps` (PW-3). One rule for the template and the composition emitter.
+ * The name another entity's repository goes by where a class is handed one: under pattern-stack wiring, its key in
+ * `<Entity>ServiceDeps` (PW-3; today only an EAV value table's definition repository). One rule for the template and
+ * the composition emitter.
  */
 export function repositoryPropertyName(entityName: string): string {
 	return `${camelCase(entityName)}Repo`;
@@ -273,12 +274,10 @@ export function fkFinderName(foreignKey: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// Service relation methods
+// Relation keys
 // ---------------------------------------------------------------------------
 
-export interface RelationMethodNameInput {
-	/** `one` for a `belongs_to` (or a `cardinality: one` role), `many` for a `has_many`. */
-	cardinality: 'one' | 'many';
+export interface RelationKeyNameInput {
 	/** The relationship's YAML key. */
 	name: string;
 	/** The role that derived it, when a role did. */
@@ -289,16 +288,15 @@ export interface RelationMethodNameInput {
 }
 
 /**
- * The service's relation method.
+ * The key that names one key-holding edge's members: today the Integrated write key, `<relationKey>ExternalId`.
+ * (It also named the service's two-query parent fetch, deleted by LAYER-1.)
  *
- * - to-many: the YAML key, verbatim (#697 — not camel-cased).
- * - to-one from a role: the role, camel-cased.
- * - to-one onto self: the FK column without `_id`, camel-cased (`parent_account_id` → `parentAccount`), so it
- *   cannot collide with the entity's own name.
- * - any other to-one: the YAML key, verbatim (#731 — two edges onto one target are two methods).
+ * - from a role: the role, camel-cased.
+ * - onto self: the FK column without `_id`, camel-cased (`parent_account_id` → `parentAccount`), so it cannot
+ *   collide with the entity's own name.
+ * - any other: the YAML key, verbatim (#731 — two edges onto one target are two keys).
  */
-export function relationMethodName(rel: RelationMethodNameInput): string {
-	if (rel.cardinality === 'many') return rel.name;
+export function relationKeyName(rel: RelationKeyNameInput): string {
 	if (rel.role) return camelCase(rel.role);
 	if (rel.isSelf) {
 		const base = rel.foreignKey.endsWith('_id') ? rel.foreignKey.slice(0, -3) : rel.foreignKey;

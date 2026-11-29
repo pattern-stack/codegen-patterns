@@ -29,7 +29,7 @@
  *      and a `context:`-nested one (`crew`) — belongs_to, has_many, junction
  *      endpoint, relationship endpoint — addresses it by its own YAML's
  *      naming; that `person`, which both belongs_to and has_many `crew`,
- *      composes one `CrewRepository` (#632) through the one `CrewsModule` import; and that the `crew` ↔ `person`
+ *      takes no `CrewRepository` (LAYER-1: a service takes only its own repository); and that the `crew` ↔ `person`
  *      FK cycle compiles (#631).
  *   6. `tsc --noEmit` — FAIL on any diagnostic located in the generated project.
  *   7. Two NEGATIVE gates through the CLI: two spine bases, and a capability
@@ -349,18 +349,18 @@ function assertEmission(tmpDir: string, mode: Mode): void {
 		/attendees/i,
 		'meeting.entity.ts has no column for the many-role',
 	);
-	// The relation key is the ROLE name, so two roles to one target stay two
-	// methods — `host`, not `contact`.
+	// A `one` role derives no service method (LAYER-1 deleted the two-query `host(meetingId)` / `about(meetingId)`)
+	// and puts no sibling repository in the service. What it does derive is the repository's FK finder, one per role.
 	const meetingService = reads('modules/meetings/meeting.service.ts');
-	assertContains(
+	assertNotContains(
 		meetingService,
-		/async host\(meetingId: string\): Promise<Contact \| null>/,
-		'meeting.service.ts host(meetingId) — keyed by role',
+		/async (host|about)\(|ContactRepository|AccountRepository/,
+		'meeting.service.ts has no role relation method and takes no sibling repository (LAYER-1)',
 	);
 	assertContains(
-		meetingService,
-		/async about\(meetingId: string\): Promise<Account \| null>/,
-		'meeting.service.ts about(meetingId) — keyed by role',
+		reads('modules/meetings/meeting.repository.ts'),
+		/async findByHostContactId</,
+		"meeting.repository.ts findByHostContactId — the role's FK finder, keyed by its column",
 	);
 	// The spine is Activity; Communication layers inline.
 	const meetingRepo = reads('modules/meetings/meeting.repository.ts');
@@ -468,17 +468,19 @@ function assertTargetNaming(tmpDir: string): void {
 	expectImport('org/crews/crew.entity.ts', "import { persons } from '../../persons/person.entity';");
 	assertContains(reads('org/crews/crew.entity.ts'), /\.references\(\(\): AnyPgColumn => persons\.id/, 'crew.entity.ts FK table');
 	expectImport('shifts/shift.entity.ts', "import { crews } from '../org/crews/crew.entity';");
-	// has_many — irregular plural and nested target
-	expectImport('squads/squad.service.ts', "import { PersonRepository } from '../persons/person.repository';");
-	expectImport('persons/person.service.ts', "import { CrewRepository } from '../org/crews/crew.repository';");
+	// has_many (squad.members → person, person.led_crews → crew): no import at all. LAYER-1 deleted the sibling
+	// repository a has_many put in the service; the edge lives in the relations manifest, under the target's own plural.
+	for (const [file, gone] of [['squads/squad.service.ts', 'PersonRepository'], ['persons/person.service.ts', 'CrewRepository']] as const) {
+		if (reads(file).includes(gone)) throw new Error(`${file}: imports ${gone}; a has_many adds nothing to the service (LAYER-1)`);
+	}
+	assertContains(fs.readFileSync(path.join(tmpDir, 'src/generated/relations.ts'), 'utf8'), /\bmembers: r\.many\.persons\(/, 'relations.ts: squad.members reaches person by its declared plural');
 	// junction — both endpoints, both directions, and the parent injects
 	expectImport('crew-people/crew-person.entity.ts', "import { crews } from '../org/crews/crew.entity';");
 	expectImport('crew-people/crew-person.entity.ts', "import { persons } from '../persons/person.entity';");
 	expectImport('crew-people/crew-people.module.ts', "import { PersonsModule } from '../persons/persons.module';");
 	expectImport('org/crews/crews.module.ts', "import { CrewPeopleModule } from '../../crew-people/crew-people.module';");
 	expectImport('persons/persons.module.ts', "import { CrewPeopleModule } from '../crew-people/crew-people.module';");
-	// The counterparty import and crew's own belongs_to import are one line —
-	// the inject's skip_if only dedupes them when both use the same path.
+	// The fan-out's counterparty type is imported once (a belongs_to onto the same entity imports nothing, LAYER-1).
 	const crewService = reads('org/crews/crew.service.ts');
 	const personTypeImports = crewService.match(/^import type \{ Person \} from '\.\.\/\.\.\/persons\/person\.entity';$/gm) ?? [];
 	if (personTypeImports.length !== 1) {
@@ -489,18 +491,13 @@ function assertTargetNaming(tmpDir: string): void {
 	expectImport('crew-assignments/crew-assignment.entity.ts', "import { persons } from '../persons/person.entity';");
 	expectImport('crew-assignments/crew-assignment.entity.ts', "import { crews } from '../org/crews/crew.entity';");
 
-	// #632 — `person` belongs_to AND has_many `crew`: one repository, once.
-	// A literal line compare: `escapeRe` does not escape parentheses, which `forwardRef(() => …)` has.
-	const countLines = (file: string, line: string): number => reads(file).split('\n').filter((l) => l === line).length;
-	for (const [file, line] of [
-		['persons/person.service.ts', "import { CrewRepository } from '../org/crews/crew.repository';"],
-		['persons/person.service.ts', '    private readonly crewRepo: CrewRepository,'],
-		// ADR-002: the module imports the target's HOME module once; `person` ↔ `crew` is a real module cycle, so it is a forwardRef.
-		['persons/persons.module.ts', "import { CrewsModule } from '../org/crews/crews.module';"],
-		['persons/persons.module.ts', '    forwardRef(() => CrewsModule),'],
-	] as const) {
-		const n = countLines(file, line);
-		if (n !== 1) throw new Error(`${file}: expected exactly one \`${line.trim()}\` (#632), found ${n}`);
+	// LAYER-1 — `person` belongs_to AND has_many `crew`: its service takes its own repository and no other.
+	const personService = reads('persons/person.service.ts');
+	if (!personService.includes('protected override readonly repository: PersonRepository,')) {
+		throw new Error('persons/person.service.ts: expected the constructor to take PersonRepository');
+	}
+	if (/CrewRepository|crewRepo/.test(personService)) {
+		throw new Error('persons/person.service.ts: takes CrewRepository; a service takes only its own repository (LAYER-1)');
 	}
 
 	// #631 — `crew.lead` ↔ `person.crew` is an FK cycle; every FK callback is annotated.

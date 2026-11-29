@@ -289,7 +289,11 @@ async function main(): Promise<number> {
 		if (!/invoice_created/.test(bridgeRegistry) || !/invoice\.follow_up/.test(bridgeRegistry)) fail(`the bridge registry should carry the trigger:\n${bridgeRegistry}`);
 		for (const s of ['/account.wiring.ts', '/contact.wiring.ts', '/invoice.wiring.ts', '/note.wiring.ts', '/person.wiring.ts']) expectOne(s);
 		const billing = fs.readFileSync(path.join(tmpDir, generated.find((f) => f.endsWith('/billing/module.ts'))!), 'utf8');
-		if (!/dependsOn: \['crm'\]/.test(billing)) fail("billing's module should dependsOn ['crm'] (invoice belongs_to account)");
+		// LAYER-1: `invoice belongs_to account` (crm) gives billing no dependency: a service takes only its own repository.
+		if (!/dependsOn: \[\]/.test(billing) || /deps\.crm\b/.test(billing)) fail(`billing's module should depend on no module (a relationship is no module dependency):\n${billing}`);
+		// A module still depends on another for the classes it does take: crm's lead is EAV, so crm takes custom_fields' FieldValueService.
+		const crm = fs.readFileSync(path.join(tmpDir, generated.find((f) => f.endsWith('/crm/module.ts'))!), 'utf8');
+		if (!/dependsOn: \['customFields'\]/.test(crm) || !crm.includes('deps.customFields.fieldValue.service')) fail(`crm's module should dependsOn ['customFields'] and take its FieldValueService:\n${crm}`);
 		if (!/uses: \['database', 'events'\]/.test(billing)) fail("billing's module should use the events system (invoice emits invoice_created)");
 		for (const s of ['.controller.ts', '.module.ts']) {
 			const nest = generated.filter((f) => f.endsWith(s) && !f.endsWith('/module.ts'));
@@ -302,7 +306,7 @@ async function main(): Promise<number> {
 		if (/\b(userCommands|workspaceCommands|membershipCommands)\b/.test(fs.readFileSync(path.join(tmpDir, 'src/generated/commands.ts'), 'utf8'))) {
 			fail('the commands table should list no identity entity');
 		}
-		log('composition files present; billing dependsOn crm; no controllers or Nest modules');
+		log('composition files present; crm dependsOn customFields, billing on nothing; no controllers or Nest modules');
 
 		// 5c. tsc, scoped by location only.
 		log('running bunx tsc --noEmit --skipLibCheck');
@@ -318,7 +322,7 @@ async function main(): Promise<number> {
 		// No database here, so this process runs no executor loop (JOBS_WORKER=false): it composes, starts and stops.
 		const main = spawnSync('bun', ['src/main.ts'], { cwd: tmpDir, encoding: 'utf8', env: { ...process.env, JOBS_WORKER: 'false' } });
 		if (main.status !== 0) fail(`bun src/main.ts exited ${main.status}:\n${main.stdout}${main.stderr}`);
-		if (!/composed: settings, database, jobs, events, integration, auth, connections, requester, .*crm.*billing.*workspaces, jobDeps/.test(main.stdout)) {
+		if (!/composed: settings, database, jobs, events, integration, auth, connections, requester, .*customFields.*crm.*workspaces, jobDeps/.test(main.stdout)) {
 			fail(`main.ts should print the composed order: ${main.stdout}`);
 		}
 		log(`main.ts: ${main.stdout.trim()}`);

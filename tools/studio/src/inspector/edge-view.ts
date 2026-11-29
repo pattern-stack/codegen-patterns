@@ -11,12 +11,13 @@
  * `../__tests__/edge-view.test.ts` against real `project surface --json`
  * payloads of the demo.
  */
-import type { EntityApiSurface, ProjectApiSurface, RelationApiSurface, YamlRef } from '@studio-shared';
+import type { EntityApiSurface, ProjectApiSurface, RelationApiSurface } from '@studio-shared';
 
 import type { StudioEdgeData, StudioEdgeKind } from '../graph/edge-kinds';
 import {
   EDGE_GROUPS,
   EDGE_INVERSE_MISSING,
+  EDGE_INVERSE_NO_METHODS,
   EDGE_METHOD_MISSING,
   EDGE_PANEL_STATES,
   REPOSITORY_KINDS,
@@ -97,24 +98,10 @@ function includeRow(owner: string, inc: RelationApiSurface['includeKeys'][number
 
 // ── The relation chip ───────────────────────────────────────────────────────
 
-/**
- * The declaration a relation came from, read off the provenance of a method it
- * generates on its declaring entity — the derivation's own answer, so the
- * relation id is never taken apart to rebuild a YAML path.
- */
-function declarationOf(surface: ProjectApiSurface, relation: RelationApiSurface): YamlRef | undefined {
-  for (const ref of relation.generates) {
-    const origin = lookup(surface, ref)?.m.origin;
-    if (origin?.from === 'yaml' && origin.at.doc.kind === 'entity' && origin.at.doc.name === relation.from) {
-      return origin.at;
-    }
-  }
-  return undefined;
-}
-
 /** A relation as a chip: its id, its edge kind's colour, a link to its declaration. */
-export function relationChip(surface: ProjectApiSurface, relation: RelationApiSurface): OriginChip {
-  const yaml = declarationOf(surface, relation);
+export function relationChip(relation: RelationApiSurface): OriginChip {
+  // The derivation's own answer (`declaredAt`), so the relation id is never taken apart to rebuild a YAML path.
+  const yaml = relation.declaredAt;
   const edgeKind: StudioEdgeKind = relation.kind;
   return { kind: 'yaml', text: relation.id, edgeKind, ...(yaml ? { yaml } : {}) };
 }
@@ -165,7 +152,7 @@ export function edgePanelView(surface: ProjectApiSurface, edge: PanelEdge): Edge
               'inverse',
               '',
               inverse.generates.map((ref) => methodRow(surface, ref)),
-              { chip: relationChip(surface, inverse) },
+              { chip: relationChip(inverse), empty: EDGE_INVERSE_NO_METHODS },
             ),
     includes: group('includes', '', [
       ...relation.includeKeys.map((inc) => includeRow(relation.id, inc)),
@@ -175,7 +162,7 @@ export function edgePanelView(surface: ProjectApiSurface, edge: PanelEdge): Edge
 
   return {
     state: 'relation',
-    relation: relationChip(surface, relation),
+    relation: relationChip(relation),
     from: relation.from,
     to: relation.to,
     groups: Object.values(EDGE_GROUPS)

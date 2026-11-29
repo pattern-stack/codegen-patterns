@@ -2,8 +2,8 @@
  * `deriveEntityApiSurface` — one entity's generated API surface, derived once (ADR-046).
  *
  * Pure: everything it reads is in its input, and every input is something `buildBackendLocals` already holds —
- * the entity definition, the junction set, the resolved pattern composition, the `has_many` targets that will
- * exist, and the cross-entity lookup. It reads no file and resolves no pattern.
+ * the entity definition, the junction set, the resolved pattern composition and the cross-entity lookup. It reads
+ * no file and resolves no pattern.
  *
  * One input, two spellings: hygen hands it raw YAML, the CLI zod-parsed definitions. The input types below are
  * the narrow structure both satisfy, and every read tolerates a key the schema would have defaulted (`api`
@@ -34,7 +34,6 @@ import {
 	FAMILY_METHOD,
 	paramName,
 	queryUseCaseClassName,
-	relationMethodName,
 	repositoryClassName,
 	routePath,
 	searchControllerClassName,
@@ -65,7 +64,7 @@ import type {
 	YamlPath,
 	YamlRef,
 } from './types.js';
-import { holdsKey, relationshipKind } from '../../schema/relationship-kinds.js';
+import { holdsKey } from '../../schema/relationship-kinds.js';
 import type { OwnedPart } from '../../schema/parts.js';
 
 // ============================================================================
@@ -321,11 +320,6 @@ export interface EntityApiInput {
 	junctions: readonly JunctionInput[];
 	composition: PatternCompositionInput;
 	/**
-	 * The `has_many` targets that will exist once the run finishes (PLAN F3): the render set ∪ what is on disk.
-	 * A self-reference is always wired; a target with no YAML never is.
-	 */
-	wiredTargets: Iterable<string>;
-	/**
 	 * The entities that `inherits:` THIS one, across the whole set (`inheritanceChildrenOf`). Required, not
 	 * defaulted: an absent list would read as "no family" and silently drop a base's cross-kind reads.
 	 */
@@ -387,7 +381,6 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 	const { definition, composition } = input;
 	const entityName = definition.entity.name;
 	const plural = pluralOf(definition.entity);
-	const wired = new Set(input.wiredTargets);
 
 	const ref = (path: YamlPath): YamlRef => ({ doc: { kind: 'entity', name: entityName }, path });
 	const fromYaml = (path: YamlPath, shadows: YamlRef[] = []): Origin =>
@@ -735,43 +728,6 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 	}
 
 	const selfIdParam = idParamName(entityName);
-	for (const b of belongsTo) {
-		const isSelf = b.rel.target === entityName;
-		service.push({
-			name: relationMethodName({
-				cardinality: 'one',
-				name: b.name,
-				role: b.rel.role,
-				foreignKey: b.foreignKey,
-				isSelf,
-			}),
-			kind: 'relation_one',
-			emitted: true,
-			params: [{ name: selfIdParam }],
-			returns: 'one',
-			delegatesTo: repoRef(isSelf ? entityName : b.rel.target, 'findById'),
-			origin: fromYaml(b.path),
-		});
-	}
-
-	for (const [name, rel] of Object.entries(relationships)) {
-		// A to-many inverse (`has_many`): the key is on the target, many rows back.
-		if (holdsKey(rel) || relationshipKind(rel.type).cardinality !== 'many') continue;
-		const isSelf = rel.target === entityName;
-		const isWired = isSelf || (input.entityLookup(rel.target) !== null && wired.has(rel.target));
-		if (!isWired) continue;
-		const foreignKey = rel.foreign_key ?? '';
-		service.push({
-			name: relationMethodName({ cardinality: 'many', name, foreignKey, isSelf }),
-			kind: 'relation_many',
-			emitted: true,
-			params: [{ name: selfIdParam }, { name: 'opts' }],
-			returns: 'many',
-			delegatesTo: repoRef(isSelf ? entityName : rel.target, fkFinderName(foreignKey)),
-			origin: fromYaml(relPath(name, rel)),
-		});
-	}
-
 	for (const fan of junctionFanOut(entityName, input)) {
 		const at: YamlRef = { doc: { kind: 'junction', name: fan.junction }, path: ['between', fan.side === 'left' ? 0 : 1] };
 		const origin: Origin = { from: 'yaml', at };

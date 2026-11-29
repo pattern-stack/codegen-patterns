@@ -79,7 +79,6 @@ describe('sections', () => {
       'read:list',
       'finder:findByAccountId',
       'finder:findByEmail',
-      'relation · one:account',
     ]);
   });
 
@@ -137,9 +136,11 @@ describe('row anatomy', () => {
 
   test('a service row with delegatesTo shows what it calls', () => {
     const svc = sectionOf(DEMO, 'contact', 'service');
-    expect(row(svc, 'account').calls).toBe('account.repository.findById');
     expect(row(svc, 'findByAccountId').calls).toBe('contact.repository.findByAccountId');
-    expect(row(sectionOf(DEMO, 'account', 'service'), 'contacts').calls).toBe('contact.repository.findByAccountId');
+    // LAYER-1: no service method calls another entity's class.
+    for (const [name, entity] of Object.entries(DEMO.entities)) {
+      for (const m of entity.service.methods) expect(m.delegatesTo?.entity ?? name).toBe(name);
+    }
   });
 });
 
@@ -199,7 +200,6 @@ describe('origin chips', () => {
 
   test('a relation origin borrows its REL-1 edge kind; others are neutral', () => {
     expect(row(sectionOf(DEMO, 'contact', 'repository'), 'findByAccountId').origin?.edgeKind).toBe('belongs_to');
-    expect(row(sectionOf(DEMO, 'account', 'service'), 'contacts').origin?.edgeKind).toBe('has_many');
     expect(row(sectionOf(DEMO, 'contact', 'repository'), 'findByEmail').origin?.edgeKind).toBeUndefined();
     expect(chip(examples.junction.origin).edgeKind).toBe('junction');
     expect(chip({ from: 'base' }).edgeKind).toBeUndefined();

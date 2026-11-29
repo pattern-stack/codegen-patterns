@@ -74,15 +74,8 @@ import { FieldValueService } from '<%= eavFieldValueImportDir %>/<%= eavFieldVal
 <% if (eavValueTable) { -%>
 import { toEavRows, mergeEavRows } from '<%= eavHelpersImport %>';
 import type { DrizzleTx } from '<%= drizzleTypeImport %>';
-<% if (!eavDefinitionRepositoryImported) { -%>
 import { <%= eavDefinitionPascal %>Repository } from '<%= eavDefinitionImportDir %>/<%= eavDefinitionEntityStem %>.repository';
 <% } -%>
-<% } -%>
-<%_ /* #632 — one import per composed repository (belongs_to + has_many targets, deduped) */ _%>
-<%_ repositoryDeps.forEach(dep => { _%>
-import { <%= dep.repositoryClass %> } from '<%= dep.importDir %>/<%= dep.fileStem %>.repository';
-import type { <%= dep.entityClass %> } from '<%= dep.importDir %>/<%= dep.fileStem %>.entity';
-<%_ }) _%>
 <%_ /* JUNC-0 — each junction this entity is mirrored onto: its service, link + row types, and the counterparty type */ _%>
 <%_ junctionFanOut.forEach(fan => { _%>
 import { <%= fan.junction.serviceClass %>, <%= fan.junction.linkInputType %> } from '<%= fan.junctionServiceImport %>';
@@ -117,13 +110,9 @@ export class <%= classNames.service %> extends WithAnalytics(
 <% if (eavEnabled) { -%>
     private readonly fieldValues: FieldValueService,
 <% } -%>
-<% if (eavValueTable && !eavDefinitionRepositoryImported) { -%>
-    private readonly definitionRepo: <%= eavDefinitionPascal %>Repository,
+<% if (eavValueTable) { -%>
+    private readonly <%= eavDefinitionRepoProperty %>: <%= eavDefinitionPascal %>Repository,
 <% } -%>
-<%_ /* #632 — one constructor parameter per composed repository */ _%>
-<%_ repositoryDeps.forEach(dep => { _%>
-    private readonly <%= dep.property %>: <%= dep.repositoryClass %>,
-<%_ }) _%>
 <%_ /* PW-3c — under pattern-stack wiring each fanned-out junction's service is a constructor argument (Nest injects a property) */ _%>
 <%_ if (patternStackWiring) junctionFanOut.forEach(fan => { _%>
     private readonly <%= fan.junction.serviceProperty %>: <%= fan.junction.serviceClass %>,
@@ -149,7 +138,7 @@ export class <%= classNames.service %> extends WithAnalytics(
 // Every method name, parameter name and callee (`m.delegatesTo.method`) is
 // printed, never built. A forwarder's body follows its callee's shape — the
 // repository method it delegates to. The TS text beside the names comes from
-// `queryTypes` / `relationTypes`, keyed by the derived name (PLAN §4.3).
+// `queryTypes`, keyed by the derived name (PLAN §4.3).
 const _methods = apiSurface.service.methods.filter((m) => m.emitted);
 const _repoMethods = apiSurface.repository.methods;
 const _calleeKind = (m) => {
@@ -160,7 +149,6 @@ const _calleeKind = (m) => {
 // inherited-methods comment, the `queries:` forwarders with a blank line.
 const _group = (m) =>
   m.kind.startsWith('junction_') ? 'junction'
-  : m.kind === 'relation_one' || m.kind === 'relation_many' ? 'relation'
   : m.kind === 'eav_read' || m.kind === 'eav_write' ? 'eav'
   : m.kind === 'with_base' || m.kind === 'list_flat' || m.kind === 'count_flat' || _isAcross(m) || m.kind === 'orphans' || _isWrite(m) ? 'read'
   : m.kind;
@@ -386,40 +374,6 @@ _%>
   ): globalThis.ReturnType<<%= classNames.repository %>['<%= _callee %>']> {
     return this.repository.<%= _callee %>(<%= m.params[0].name %>);
   }
-<%_ } else if (m.kind === 'relation_one' || m.kind === 'relation_many') { _%>
-<%_ /* CGP-358b — service-layer composition methods for relationships. The
-      repository a method reads is this entity's own (a self-reference) or the
-      composed one `relationTypes` names. */ _%>
-<%_ if (_first) { _%>
-  // ═══════════════════════════════════════════════════════════════════════
-  // Relationship composition methods (CGP-358b / CGP-62)
-  // Two queries, no SQL JOIN.
-  // ═══════════════════════════════════════════════════════════════════════
-<%_ } _%>
-<%_ const _r = relationTypes[m.name]; _%>
-<%_ const _repo = _r.repoProperty ? `this.${_r.repoProperty}` : 'this.repository'; _%>
-<%_ const _id = m.params[0].name; _%>
-<%_ if (m.kind === 'relation_one') { _%>
-
-  /**
-   * Fetch the <%= _r.targetClass %> parent for this <%= entityNamePascal %>.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async <%= m.name %>(<%- _id %>: string): Promise<<%= _r.targetClass %> | null> {
-    const entity = await this.repository.findById(<%- _id %>);
-    if (!entity) return null;
-    return entity.<%= _r.fkProperty %> ? <%- _repo %>.<%= m.delegatesTo.method %>(entity.<%= _r.fkProperty %>) : null;
-  }
-<%_ } else { _%>
-
-  /**
-   * Fetch <%= _r.relationship %> for this <%= entityNamePascal %> by FK traversal.
-   * Single repo call; `limit` caps it (ordered by `id`, so the subset is stable).
-   */
-  async <%= m.name %>(<%- _id %>: string, <%= m.params[1].name %>?: { limit?: number }): Promise<<%= _r.targetClass %>[]> {
-    return <%- _repo %>.<%= m.delegatesTo.method %>(<%- _id %>, <%= m.params[1].name %>);
-  }
-<%_ } _%>
 <%_ } else if (m.kind.startsWith('junction_')) { _%>
 <%_ /* JUNC-0 (#678) — junction fan-out, mirrored on both parents (CGP-60;
       docs/relationship-pattern-audit.md §1). Rendered here from the junction
@@ -429,8 +383,8 @@ _%>
       the counterparty type) are the fan-out block's; the names are the
       derivation's. */ _%>
 <%_ if (_first) { _%>
-<%_ /* the queries block ends on a blank line; the forwarder / composition blocks do not */ _%>
-<%_ if (_prev === 'capability_forwarder' || _prev === 'relation') { _%>
+<%_ /* the queries block ends on a blank line; the forwarder block does not */ _%>
+<%_ if (_prev === 'capability_forwarder') { _%>
 
 <%_ } _%>
   // ═══════════════════════════════════════════════════════════════════════

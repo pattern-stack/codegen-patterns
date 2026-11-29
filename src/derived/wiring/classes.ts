@@ -3,8 +3,8 @@
  *
  * An entity's classes and edges are read from its API surface (the class names, the use cases, the routes, and each
  * service / repository method's `delegatesTo`) and from its derivation input (the base it inherits, EAV, `emits:`).
- * No YAML is re-walked here: a `belongs_to` / `has_many` composition is the surface's delegate onto another
- * entity's repository, and a junction fan-out its delegate onto a junction's service.
+ * No YAML is re-walked here: a junction fan-out is the surface's delegate onto a junction's service. A plain
+ * entity's service takes only its own repository (LAYER-1, ADR-049 §1): a relationship adds no class edge.
  */
 
 import { junctionName } from '../../config/junction-naming.js';
@@ -24,10 +24,11 @@ import type {
 /** The entity whose service an EAV entity's classes take (`FieldValueService`, ADR-13). Its name is fixed. */
 export const EAV_FIELD_VALUE_ENTITY = 'field_value';
 
-/** The service methods whose delegate onto another owner is a constructor argument of the service. */
+/**
+ * The service methods whose delegate onto another owner is a constructor argument of the service: the junction
+ * fan-out, ADR-049's named exception until links become parts (ADR-048 step 5).
+ */
 const CONSTRUCTOR_DELEGATES = new Set<string>([
-	'relation_one',
-	'relation_many',
 	'junction_attach',
 	'junction_detach',
 	'junction_list',
@@ -95,20 +96,22 @@ export function entityClassGraph(input: EntityApiInput, surface: EntityApiSurfac
 	if (base) g.add({ from: repository, ...repositoryOf(base), reason: 'inherits' });
 	if (eav) g.add({ from: repository, ...fieldValues, reason: 'eav_field_values' });
 
-	// ── The service: its repository, EAV, then every other entity's repository or junction's service it delegates to ──
+	// ── The service: its repository, EAV, then each junction's service it fans out to ──
 	// The event bus is Nest's optional property injection, not a constructor argument; pattern-stack wiring has none until S-1.
 	node(service, 'service', []);
 	g.add({ from: service, ...local(repository), reason: 'own' });
 	if (eav) g.add({ from: service, ...fieldValues, reason: 'eav_field_values' });
 	if (eavDefinition) g.add({ from: service, ...repositoryOf(eavDefinition), reason: 'eav_definition' });
-	// The service's constructor takes another owner's class for a relation method (a `belongs_to` / wired `has_many`
-	// target's repository, #632) or a junction fan-out method (the junction's service). Its other delegates onto
-	// another entity (a child's flat reads onto its base) go through its own repository, which holds the base's.
+	// The service's constructor takes another owner's class only for a junction fan-out method (the junction's
+	// service). Its other delegates onto another entity (a child's flat reads onto its base) go through its own
+	// repository, which holds the base's.
 	for (const m of surface.service.methods) {
 		const to = m.delegatesTo;
 		if (!to || to.entity === self || !CONSTRUCTOR_DELEGATES.has(m.kind)) continue;
-		const reason: ClassEdgeReason = junctions.has(to.entity) ? 'junction_fan_out' : to.entity === base ? 'inherits' : 'composes';
-		g.add({ from: service, ...targetOf(to, junctions), reason });
+		if (!junctions.has(to.entity)) {
+			throw new Error(`[codegen] wiring: ${service}.${m.name} (${m.kind}) delegates to '${to.entity}', which is not a junction`);
+		}
+		g.add({ from: service, ...targetOf(to, junctions), reason: 'junction_fan_out' });
 	}
 
 	// ── The use cases ──
@@ -197,16 +200,14 @@ export function junctionClassGraph(junction: JunctionClassInput): ClassGraph {
 }
 
 /**
- * The other entities whose repositories `entity`'s service takes, in the order the graph adds them (constructor
- * order): the composition passes them, and `<entity>.wiring.ts` declares them. One test for "a composed
- * repository" for both: an edge from the service onto another owner's repository class.
+ * The definition entity whose repository `entity`'s service takes (an `eav_value_table: true` entity), or null: the
+ * composition passes it, and `<entity>.wiring.ts` declares it. It is the one repository of another entity a
+ * generated entity service takes; LAYER-4 moves it under the owner's repository.
  */
-export function composedRepositoryOwners(graph: ClassGraph, entity: string): string[] {
+export function eavDefinitionOwner(graph: ClassGraph, entity: string): string | null {
 	const service = graph.nodes.find((n) => n.owner === entity && n.role === 'service');
 	if (!service) throw new Error(`[codegen] wiring: '${entity}' has no service in the class graph`);
-	return graph.edges
-		.filter((e) => e.from === service.id && e.toOwner !== entity && e.to === repositoryClassName(e.toOwner))
-		.map((e) => e.toOwner);
+	return graph.edges.find((e) => e.from === service.id && e.reason === 'eav_definition')?.toOwner ?? null;
 }
 
 /**
@@ -242,7 +243,6 @@ export function useCaseSystems(graph: ClassGraph, entity: string): SystemDepende
 /** The order a module files its imports in: the base it is a kind of first, the EAV blocks last. */
 const MODULE_IMPORT_ORDER: readonly ModuleImportReason[] = [
 	'inherits',
-	'composes',
 	'junction_end',
 	'junction_fan_out',
 	'eav_field_values',
@@ -251,8 +251,7 @@ const MODULE_IMPORT_ORDER: readonly ModuleImportReason[] = [
 
 /**
  * Which reason a module reached for several is filed under: `inherits` over everything (a child's base comes
- * first, once, even when the child also relates to it); then the EAV blocks and junction fan-out over a plain
- * composition (the EAV definition's module is the EAV block's, even when a relationship composes it too).
+ * first, once), then the EAV blocks, then the junction reasons.
  */
 const FILED_UNDER: readonly ModuleImportReason[] = [
 	'inherits',
@@ -260,7 +259,6 @@ const FILED_UNDER: readonly ModuleImportReason[] = [
 	'eav_field_values',
 	'junction_fan_out',
 	'junction_end',
-	'composes',
 ];
 
 const CROSSES_MODULES = new Set<ClassEdgeReason>(MODULE_IMPORT_ORDER);
