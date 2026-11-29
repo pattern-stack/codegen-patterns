@@ -1,0 +1,15 @@
+# PART-2: a family child of a part. It is in scope only while its base row is, and so only while the base's checklist
+# is: the child's base scope carries the base's owner scope.
+entity:
+  name: checklist_photo
+  plural: checklist_photos
+
+inherits:
+  base: checklist_item
+  as: photo
+
+fields:
+  url:
+    type: string
+    required: true
+    max_length: 512

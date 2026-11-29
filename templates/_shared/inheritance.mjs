@@ -306,8 +306,8 @@ export function matchColumns({ entityName, relationships, lookup, existing, null
  * What the READ surface of a joined-table family needs (RFC-0006 §3, §6; S3).
  *
  * `child` — this entity inherits: the relation key of its base edge, the base's
- * table export and entity file, and which of the base's lifecycle behaviors
- * reach it through `baseScope` (the child declares none, R5). `baseBehaviors` is
+ * table export and entity file. (Its scope through the base, `baseScope`, is
+ * REL-1's `scopeOfEntity`, printed once in the manifest.) `baseBehaviors` is
  * the BASE's resolved behavior names (declared plus pattern-implied), computed by
  * the caller the way the base's own repository computes them.
  *
@@ -317,7 +317,6 @@ export function matchColumns({ entityName, relationships, lookup, existing, null
  *
  * @returns {{
  *   child: null | { relKey: string, baseTable: string, baseImportPath: string,
- *                   baseScope: null | { softDelete: boolean, userTracking: boolean },
  *                   as: string, baseName: string, baseClass: string, baseRepositoryClass: string,
  *                   baseRepositoryImportPath: string, baseModuleDir: string,
  *                   discriminatorProp: string, baseTimestamps: boolean,
@@ -337,15 +336,12 @@ export function familyReads({ entityName, definition, lookup, ownNaming, modules
   if (declaration !== null) {
     const why = `'${entityName}' inherits '${declaration.base}'`;
     const ref = moduleRef(lookup, ownNaming, modulesDir, declaration.base, why);
-    const softDelete = baseBehaviors.includes('soft_delete');
-    const userTracking = baseBehaviors.includes('user_tracking');
     const baseDef = requireDefinition(lookup, declaration.base, why);
     const baseClass = entityClassName(declaration.base);
     child = {
       relKey: familyRelationKey(declaration.base),
       baseTable: ref.plural,
       baseImportPath: ref.importPath,
-      baseScope: softDelete || userTracking ? { softDelete, userTracking } : null,
       // S4 — the pair write: the kind this child writes, and the base's repository and module (the child's
       // repository injects the base repository; its module imports the base's module).
       as: declaration.as,

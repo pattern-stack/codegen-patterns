@@ -30,6 +30,13 @@ export * from '@gen/modules/site-sensors/site-sensor.entity';
 // PART-1 (ADR-048 §2): a tenant-scoped owner and its part, pinned to one tenant by a composite key.
 export * from '@gen/modules/work-orders/work-order.entity';
 export * from '@gen/modules/work-order-lines/work-order-line.entity';
+// PART-2: a part of a part, for the owner chain (a note follows its line, which follows its work order).
+export * from '@gen/modules/work-order-line-notes/work-order-line-note.entity';
+// PART-2: a third entity referring to a part; a user-tracking, soft-delete owner whose part is a family base.
+export * from '@gen/modules/inspections/inspection.entity';
+export * from '@gen/modules/checklists/checklist.entity';
+export * from '@gen/modules/checklist-items/checklist-item.entity';
+export * from '@gen/modules/checklist-photos/checklist-photo.entity';
 // SHAPES-1: the work order's referred entities (one with a declared reference, one with `api: false`).
 export * from '@gen/modules/work-sites/work-site.entity';
 export * from '@gen/modules/vendors/vendor.entity';

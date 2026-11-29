@@ -114,6 +114,14 @@ required `inverse:` naming the owner's edge). What each relationship `type:` is 
   `keyPairsOf(rel, tenantColumn)` adds the pair to the `match:` pairs, so the part's composite FK, the owner's
   `unique(id, tenant)` (`matchReferrers`) and the derived-column skip all read one list.
 - A part keeps its own module, service and routes, and reads back as a list (the single-part read is a follow-up).
+- **A part is in scope exactly when its owner is** (PART-2, `docs/specs/PART-2.md`). A part of an owner that can drop
+  a row (soft delete, user tracking, a family base, an owner of its own) carries `ownerScope` in its scope: one
+  `EXISTS` on the owner row under the owner's own scope, nested for a chain. It rides `scopeFilter`, so every root read,
+  count and hop gets it. Nothing is written to the parts; a restore brings them back. It is printed once, in the
+  manifest's `<TABLE>_SCOPE`, and the repository's `behaviors` read it from there. A family child's `baseScope` has
+  the same shape (`{ table, scope }`, the base's whole scope, its tenant axis off), so a base that is a part passes its
+  owner on to its children; the runtime has one predicate for both (`followedRowPredicate`). A part's owner edge is never
+  null (`belongsToOptional` reads `owns`); a reference to such a part is optional.
 
 ### Shapes (`shapes:`, ADR-048 §3, `docs/specs/SHAPES-1.md`)
 

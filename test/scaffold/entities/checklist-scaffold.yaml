@@ -1,0 +1,20 @@
+# PART-2: an owner whose parts follow both its lifecycle (soft_delete) and its user axis (user_tracking). Its part,
+# checklist_item, is also a family base (checklist_photo inherits it), so the owner's scope reaches a child through its
+# base. Not tenant-scoped, so its parts are not either (P5).
+entity:
+  name: checklist
+  plural: checklists
+
+behaviors: [soft_delete, user_tracking]
+
+fields:
+  # The user axis filters `user_id`, which `user_tracking` does not emit (it emits created_by / updated_by, #712), so
+  # it is declared here, as the REL-2 scaffold entities declare it.
+  user_id:
+    type: uuid
+    required: false
+    index: true
+  title:
+    type: string
+    required: true
+    max_length: 255

@@ -30,3 +30,7 @@ relationships:
     target: vendor
     foreign_key: vendor_id
     nullable: true
+
+# PART-2: a finder, so a declarative query on a part of a soft-deleted owner is tested too.
+queries:
+  - by: [vendor_id]

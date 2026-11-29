@@ -134,14 +134,17 @@ describe('inherits — the child`s scope (RFC-0006 §2.3)', () => {
 			softDelete: false,
 			userTracking: false,
 			enforcement: 'strict',
-			baseScope: { table: 'communication_parts', softDelete: true, userTracking: false },
+			baseScope: {
+				table: 'communication_parts',
+				scope: { tenantScoped: false, softDelete: true, userTracking: false, enforcement: 'strict' },
+			},
 		});
 	});
 
 	it('the manifest renders it, and the two edges', () => {
 		const out = buildRelationsManifest(buildRelationGraph(ctx));
 		expect(out).toContain(
-			"export const TRANSCRIPT_COMMUNICATION_PARTS_SCOPE = tableScope(schema.transcript_communication_parts, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false, enforcement: 'strict', baseScope: { table: schema.communication_parts, softDelete: true, userTracking: false } });",
+			"export const TRANSCRIPT_COMMUNICATION_PARTS_SCOPE = tableScope(schema.transcript_communication_parts, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false, enforcement: 'strict', baseScope: { table: schema.communication_parts, scope: { tenantScoped: false, softDelete: true, userTracking: false, enforcement: 'strict' } } });",
 		);
 		expect(out).toMatch(
 			/communication: r\.one\.communications\(\{ from: r\.meetings\.id, to: r\.communications\.id, optional: false, where: \{ RAW: \(t\) => hopScope\(t, COMMUNICATIONS_SCOPE, 'meetings\.communication'\) \} \}\),/,
@@ -249,7 +252,12 @@ describe('inherits — a user_tracking base (RFC-0006 §2.3)', () => {
 		};
 		const graph = buildRelationGraph(ctx);
 		const scope = graph.entityScopes.find((s) => s.table === 'memos')?.scope;
-		expect(scope?.baseScope).toEqual({ table: 'note_bases', softDelete: false, userTracking: true });
-		expect(buildRelationsManifest(graph)).toContain('baseScope: { table: schema.note_bases, softDelete: false, userTracking: true }');
+		expect(scope?.baseScope).toEqual({
+			table: 'note_bases',
+			scope: { tenantScoped: false, softDelete: false, userTracking: true, enforcement: 'lenient' },
+		});
+		expect(buildRelationsManifest(graph)).toContain(
+			"baseScope: { table: schema.note_bases, scope: { tenantScoped: false, softDelete: false, userTracking: true, enforcement: 'lenient' } }",
+		);
 	});
 });

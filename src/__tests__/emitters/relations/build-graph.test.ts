@@ -804,3 +804,145 @@ describe('buildRelationGraph — part_of (PART-1, ADR-048 §2)', () => {
 		);
 	});
 });
+
+describe('buildRelationGraph — a part follows its owner (PART-2)', () => {
+	const order = {
+		entry: registryEntry('order', 'orders'),
+		def: definition('order', 'orders', {}, {}, { behaviors: ['soft_delete'] }),
+	};
+	const line = {
+		entry: registryEntry('order_line', 'order_lines'),
+		def: definition('order_line', 'order_lines', {}, {
+			order: { type: 'part_of', target: 'order', foreign_key: 'order_id', inverse: 'lines' },
+		}),
+	};
+	const note = {
+		entry: registryEntry('line_note', 'line_notes'),
+		def: definition('line_note', 'line_notes', {}, {
+			line: { type: 'part_of', target: 'order_line', foreign_key: 'order_line_id', inverse: 'notes' },
+		}),
+	};
+	// Another entity refers to a line: its hop can drop the line once the line's order is soft-deleted.
+	const ticket = {
+		entry: registryEntry('ticket', 'tickets'),
+		def: definition('ticket', 'tickets', { order_line_id: { type: 'uuid', required: true } }, {
+			line: { type: 'belongs_to', target: 'order_line', foreign_key: 'order_line_id' },
+		}),
+	};
+	const ctx = context([order, line, note, ticket]);
+	const scopes = () => new Map(buildRelationGraph(ctx).entityScopes.map((e) => [e.table, e.scope]));
+	const orderScope = { tenantScoped: false, softDelete: true, userTracking: false, enforcement: 'lenient' };
+
+	it("a part's scope carries its owner's, and a part of a part nests it", () => {
+		const lineScope = {
+			tenantScoped: false,
+			softDelete: false,
+			userTracking: false,
+			enforcement: 'lenient',
+			ownerScope: { table: 'orders', key: 'orderId', scope: orderScope },
+		};
+		expect(scopes().get('order_lines')).toEqual(lineScope);
+		expect(scopes().get('line_notes')).toEqual({
+			tenantScoped: false,
+			softDelete: false,
+			userTracking: false,
+			enforcement: 'lenient',
+			ownerScope: { table: 'order_lines', key: 'orderLineId', scope: lineScope },
+		});
+	});
+
+	it("a part of an owner that cannot drop a row emits nothing new (tenant-only or unscoped)", () => {
+		const plain = { entry: order.entry, def: definition('order', 'orders') };
+		const tenantOnly = {
+			entry: order.entry,
+			def: definition('order', 'orders', { tenant_id: { type: 'uuid', required: true } }, {}, { tenant_scoped: true }),
+		};
+		const tenantLine = {
+			entry: line.entry,
+			def: definition('order_line', 'order_lines', { tenant_id: { type: 'uuid', required: true } }, {
+				order: { type: 'part_of', target: 'order', foreign_key: 'order_id', inverse: 'lines' },
+			}, { tenant_scoped: true }),
+		};
+		const of = (c: RelationsEmitContext) =>
+			buildRelationGraph(c).entityScopes.find((e) => e.table === 'order_lines')?.scope;
+		expect(of(context([plain, line]))).toBeNull();
+		expect(of(context([tenantOnly, tenantLine]))?.ownerScope).toBeUndefined();
+	});
+
+	it("a part's edge to its owner is never null; the owner's soft delete would otherwise make it so", () => {
+		expect(edge(ctx, 'order_lines', 'order').optional).toBe(false);
+		expect(edge(ctx, 'line_notes', 'line').optional).toBe(false);
+	});
+
+	it('a reference to a part is optional once the part has an owner scope, over a NOT NULL key', () => {
+		expect(edge(ctx, 'tickets', 'line').optional).toBe(true);
+	});
+
+	it("the manifest prints the owner's scope inside the part's constant", () => {
+		const manifest = buildRelationsManifest(buildRelationGraph(ctx));
+		expect(manifest).toContain(
+			"export const ORDER_LINES_SCOPE = tableScope(schema.order_lines, { tenantScoped: false, softDelete: false, " +
+				"userTracking: false, enforcement: 'lenient', ownerScope: { table: schema.orders, key: 'orderId', " +
+				"scope: { tenantScoped: false, softDelete: true, userTracking: false, enforcement: 'lenient' } } });",
+		);
+	});
+
+	it("an owner's tenant axis is not repeated inside the EXISTS (the composite key pins it)", () => {
+		const tenantOrder = {
+			entry: order.entry,
+			def: definition('order', 'orders', { tenant_id: { type: 'uuid', required: true } }, {}, {
+				tenant_scoped: true,
+				behaviors: ['soft_delete'],
+			}),
+		};
+		const tenantLine = {
+			entry: line.entry,
+			def: definition('order_line', 'order_lines', { tenant_id: { type: 'uuid', required: true } }, {
+				order: { type: 'part_of', target: 'order', foreign_key: 'order_id', inverse: 'lines' },
+			}, { tenant_scoped: true }),
+		};
+		const scope = buildRelationGraph(context([tenantOrder, tenantLine])).entityScopes.find(
+			(e) => e.table === 'order_lines',
+		)?.scope;
+		expect(scope?.tenantScoped).toBe(true);
+		expect(scope?.ownerScope?.scope).toEqual({ ...orderScope, enforcement: 'strict' });
+	});
+
+	it('a part given no owner throws, as a child given no base does', () => {
+		expect(() => entityScope(line.def, 'tenant_id')).toThrow(/is part_of 'order' but its owner was not supplied/);
+	});
+
+	// The review's case: `order_line` is a part AND a family base. Its child's scope follows the base's whole scope, so
+	// the base's owner scope reaches the child with no rule of its own.
+	it("a family base that is a part passes its owner's scope on to its children", () => {
+		const base = {
+			entry: line.entry,
+			def: definition(
+				'order_line',
+				'order_lines',
+				{ kind: { type: 'enum', choices: ['labor', 'other'], required: true } },
+				{ order: { type: 'part_of', target: 'order', foreign_key: 'order_id', inverse: 'lines' } },
+				{ discriminator: 'kind' },
+			),
+		};
+		const labor = {
+			entry: registryEntry('labor', 'labors'),
+			def: definition('labor', 'labors', {}, {}, { inherits: 'order_line' }),
+		};
+		const graph = buildRelationGraph(context([order, base, labor]));
+		expect(graph.entityScopes.find((e) => e.table === 'labors')?.scope?.baseScope).toEqual({
+			table: 'order_lines',
+			scope: {
+				tenantScoped: false,
+				softDelete: false,
+				userTracking: false,
+				enforcement: 'lenient',
+				ownerScope: { table: 'orders', key: 'orderId', scope: orderScope },
+			},
+		});
+		// The child's edge to its base stays never-null: the child's own scope requires a base row that is in scope.
+		expect(
+			graph.tables.find((t) => t.table === 'labors')?.edges.find((e) => e.key === 'orderLine')?.optional,
+		).toBe(false);
+	});
+});
