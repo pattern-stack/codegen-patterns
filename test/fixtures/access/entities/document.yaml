@@ -1,0 +1,16 @@
+# A base: a grant on it also covers its kinds (the default).
+entity:
+  name: document
+  plural: documents
+  context: work
+
+discriminator: kind
+
+fields:
+  kind:
+    type: enum
+    choices: [memo, report]
+    required: true
+  title:
+    type: string
+    required: true

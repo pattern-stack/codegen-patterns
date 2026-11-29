@@ -37,6 +37,7 @@ import { theme } from '../ui/theme.js';
 import { icons } from '../ui/icons.js';
 import { printError, printInfo, printSuccess, printWarning } from '../ui/output.js';
 import { regenerateRelationsManifest } from '../shared/relations-generator.js';
+import { runAccessPostStep } from '../shared/project-access.js';
 import { isJsonMode, printJson, setJsonMode } from '../ui/json.js';
 import { reportRegenerationFailure } from '../shared/generated-file.js';
 import type { PaneOutput } from '../ui/pane.js';
@@ -382,6 +383,9 @@ export class JunctionNewCommand extends Command {
 			printError(`relations manifest generation failed — ${msg}`);
 		}
 
+		// Access (ACCESS-1): a junction's fan-out adds methods to its parents' services, and each needs a permission.
+		const accessStep = await runAccessPostStep({ ctx, entitiesDir, junctionsDir, generatedDir });
+
 		// PW-3c: under pattern-stack wiring the composition holds each junction in its ends' module, so it is rewritten too.
 		let patternStackResult: ReturnType<typeof writePatternStackComposition> | null = null;
 		// A failed relations manifest skips it and falls through to the summary, as the Nest path does.
@@ -441,7 +445,7 @@ export class JunctionNewCommand extends Command {
 			}
 		}
 
-		return failed.length === 0 && parentResult.failed.length === 0 && !relationsFailed
+		return failed.length === 0 && parentResult.failed.length === 0 && !relationsFailed && accessStep.ok
 			? 0
 			: 1;
 	}

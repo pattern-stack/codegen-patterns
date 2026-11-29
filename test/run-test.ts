@@ -229,16 +229,19 @@ function runCodegen() {
   // `@gen/generated/relations`. Without the manifest the baseline typecheck
   // cannot resolve that import, and with it the generated repositories are
   // checked against a relation-typed Drizzle client rather than a bare one.
-  console.log('   Generating: generated/ (modules + schema barrels, relations manifest)');
+  console.log('   Generating: generated/ (modules + schema barrels, relations manifest, permissions + ACCESS.md)');
   const generatedDir = join(ROOT, 'packages/api/src/generated');
   execSync(
     `bun -e "` +
       `import { regenerateBarrels } from './src/cli/shared/barrel-generator.js'; ` +
       `import { regenerateRelationsManifest } from './src/cli/shared/relations-generator.js'; ` +
+      `import { regenerateAccess } from './src/cli/shared/project-access.js'; ` +
       `import { loadCodegenConfig } from './src/config/project-config.js'; ` +
       `const ctx = { cwd: '${ROOT}', configPath: '${TEST_CONFIG}', config: loadCodegenConfig('${TEST_CONFIG}'), isInitialized: true, framework: null, installedSubsystems: [], entityCount: 0, json: false, verbose: false }; ` +
       `await regenerateBarrels({ ctx, entitiesDir: '${ENTITY_FIXTURES_DIR}', nonEntityDirs: [], generatedDir: '${generatedDir}' }); ` +
-      `await regenerateRelationsManifest({ ctx, entitiesDir: '${ENTITY_FIXTURES_DIR}', generatedDir: '${generatedDir}' });` +
+      `await regenerateRelationsManifest({ ctx, entitiesDir: '${ENTITY_FIXTURES_DIR}', generatedDir: '${generatedDir}' }); ` +
+      // ACCESS-1: `permissions.ts` and `ACCESS.md`, from the fixture config's `access:` block.
+      `await regenerateAccess({ ctx, entitiesDir: '${ENTITY_FIXTURES_DIR}', generatedDir: '${generatedDir}' });` +
       `"`,
     { cwd: CODEGEN_DIR, stdio: 'pipe' },
   );

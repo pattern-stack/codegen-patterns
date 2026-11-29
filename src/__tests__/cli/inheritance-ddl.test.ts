@@ -397,7 +397,9 @@ describe('natural_key: emits the upsert and nothing else (S4)', () => {
 		// The key is the unique index it already was (S2): the table, the DTOs and every other file are unchanged.
 		// What it adds is `upsertByNaturalKey` (RFC-0006 §4.2), on the repository and forwarded by the service.
 		const differing = Object.keys({ ...a, ...b }).filter((k) => a[k] !== b[k]).sort();
-		expect(differing).toEqual(['src/modules/items/item.repository.ts', 'src/modules/items/item.service.ts']);
+		// ACCESS.md counts it (ACCESS-1): the upsert is one more operation `item.create` and `item.update` gate. The
+		// permissions themselves are the same, so `permissions.ts` is not in the list.
+		expect(differing).toEqual(['src/generated/ACCESS.md', 'src/modules/items/item.repository.ts', 'src/modules/items/item.service.ts']);
 		const repository = a['src/modules/items/item.repository.ts']!;
 		expect(repository).toContain('async upsertByNaturalKey(');
 		expect(repository).toContain("const ITEM_NATURAL_KEY = ['source', 'externalId'] as const;");

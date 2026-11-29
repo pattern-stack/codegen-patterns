@@ -1,0 +1,91 @@
+Roles
+  viewer (default)  Signed in, with no role of their own. Reads, and changes nothing.
+  member            Does the selling. Cannot remove a customer record or change how the app is set up. (includes viewer)
+  admin             Runs the app. Removes records, and manages the catalog, the deal states, people and organizations. (includes member)
+
+Who can do what (3 roles, 60 permissions)
+  permission                 viewer  member  admin
+  account.read               yes     yes     yes
+  account.create                     yes     yes
+  account.update                     yes     yes
+  account.delete                             yes
+  catalog_entry.read         yes     yes     yes
+  catalog_entry.create                       yes
+  catalog_entry.update                       yes
+  catalog_entry.delete                       yes
+  communication.read         yes     yes     yes
+  communication.create               yes     yes
+  communication.update               yes     yes
+  communication.delete               yes     yes
+  contact.read               yes     yes     yes
+  contact.create                     yes     yes
+  contact.update                     yes     yes
+  contact.delete                             yes
+  deal.read                  yes     yes     yes
+  deal.create                        yes     yes
+  deal.update                        yes     yes
+  deal.delete                                yes
+  deal_state.read            yes     yes     yes
+  deal_state.create                          yes
+  deal_state.update                          yes
+  deal_state.delete                          yes
+  email.read                 yes     yes     yes
+  email.create                       yes     yes
+  email.update                       yes     yes
+  email.delete                       yes     yes
+  email_thread.read          yes     yes     yes
+  email_thread.create                yes     yes
+  email_thread.update                yes     yes
+  email_thread.delete                yes     yes
+  meeting.read               yes     yes     yes
+  meeting.create                     yes     yes
+  meeting.update                     yes     yes
+  meeting.delete                     yes     yes
+  meeting_transcript.read    yes     yes     yes
+  meeting_transcript.create          yes     yes
+  meeting_transcript.update          yes     yes
+  meeting_transcript.delete          yes     yes
+  opportunity.read           yes     yes     yes
+  opportunity.create                 yes     yes
+  opportunity.update                 yes     yes
+  opportunity.delete                         yes
+  organization.read          yes     yes     yes
+  organization.create                        yes
+  organization.update                        yes
+  organization.delete                        yes
+  person.read                yes     yes     yes
+  person.create                      yes     yes
+  person.update                      yes     yes
+  person.delete                              yes
+  tenant.read                yes     yes     yes
+  tenant.create                                     nobody
+  tenant.update                                     nobody
+  tenant.delete                                     nobody
+  user.read                  yes     yes     yes
+  user.create                                yes
+  user.update                                yes
+  user.delete                                yes
+
+Where each grant comes from
+  viewer ← see_everything
+    account.read, catalog_entry.read, communication.read, contact.read, deal.read, deal_state.read, email_thread.read, meeting_transcript.read, opportunity.read, organization.read, person.read, tenant.read, user.read
+  viewer ← see_everything ← base communication
+    email.read, meeting.read
+  member ← viewer ← see_everything
+    account.read, catalog_entry.read, communication.read, contact.read, deal.read, deal_state.read, email_thread.read, meeting_transcript.read, opportunity.read, organization.read, person.read, tenant.read, user.read
+  member ← work_the_pipeline
+    account.create, account.update, communication.create, communication.update, communication.delete, contact.create, contact.update, deal.create, deal.update, email_thread.create, email_thread.update, email_thread.delete, meeting_transcript.create, meeting_transcript.update, meeting_transcript.delete, opportunity.create, opportunity.update, person.create, person.update
+  member ← viewer ← see_everything ← base communication
+    email.read, meeting.read
+  member ← work_the_pipeline ← base communication
+    email.create, email.update, email.delete, meeting.create, meeting.update, meeting.delete
+  admin ← member ← viewer ← see_everything
+    account.read, catalog_entry.read, communication.read, contact.read, deal.read, deal_state.read, email_thread.read, meeting_transcript.read, opportunity.read, organization.read, person.read, tenant.read, user.read
+  admin ← member ← work_the_pipeline
+    account.create, account.update, communication.create, communication.update, communication.delete, contact.create, contact.update, deal.create, deal.update, email_thread.create, email_thread.update, email_thread.delete, meeting_transcript.create, meeting_transcript.update, meeting_transcript.delete, opportunity.create, opportunity.update, person.create, person.update
+  admin
+    account.delete, catalog_entry.create, catalog_entry.update, catalog_entry.delete, contact.delete, deal.delete, deal_state.create, deal_state.update, deal_state.delete, opportunity.delete, organization.create, organization.update, organization.delete, person.delete, user.create, user.update, user.delete
+  admin ← member ← viewer ← see_everything ← base communication
+    email.read, meeting.read
+  admin ← member ← work_the_pipeline ← base communication
+    email.create, email.update, email.delete, meeting.create, meeting.update, meeting.delete

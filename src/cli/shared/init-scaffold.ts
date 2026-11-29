@@ -1110,6 +1110,43 @@ export const INSTALL_LINES: Record<TargetWiring, readonly string[]> = {
 export const CONFIG_SCHEMA_MODELINE =
 	'# yaml-language-server: $schema=./node_modules/@pattern-stack/codegen/src/schema/codegen-config.schema.json';
 
+/** The context the scaffold's grants cover: an entity that says `context: work` is in it. */
+export const SCAFFOLD_CONTEXT = 'work';
+
+/**
+ * The `access:` and `contexts:` blocks init writes (ADR-049 §4, ACCESS-1): three roles, one grant set over the `work`
+ * context, and `member` as the role of an actor whose way in names none. Written as text, not through the YAML
+ * stringifier, so each line reads as the sentence it is and carries its comment.
+ */
+export const DEFAULT_ACCESS_YAML = `
+# Who can do what (ADR-049). A permission is <entity>.<action>. A role is granted permissions here; a service checks a
+# permission, never a role. \`codegen project access\` prints the resolved table and where each grant comes from.
+access:
+  # The role of an actor whose way in names none.
+  default_role: member
+  grant_sets:
+    do_the_work:
+      about: Read and change everything in the ${SCAFFOLD_CONTEXT} context.
+      grants:
+        - { context: ${SCAFFOLD_CONTEXT}, actions: [read, create, update, delete] }
+  roles:
+    member:
+      about: Does the work.
+      grants: [do_the_work]
+    admin:
+      about: Runs the app. Has what a member has until you grant it more.
+      includes: [member]
+    owner:
+      about: Owns the app. Has what an admin has until you grant it more.
+      includes: [admin]
+
+contexts:
+  # A grant on this context covers every entity that says \`context: ${SCAFFOLD_CONTEXT}\`, including ones added later.
+  # An entity in no context, or in one without this flag, is granted by name.
+  ${SCAFFOLD_CONTEXT}:
+    grant_children_automatically: true
+`;
+
 /** `drizzle.config.ts` for a new project: drizzle-kit 1.0, Postgres, `DATABASE_URL`. */
 export function drizzleConfigContent(schemaRelPath: string | string[]): string {
 	const dot = (p: string) => (p.startsWith('.') ? p : `./${p}`);
@@ -1282,7 +1319,7 @@ export async function buildInitPlan(
 				frontend,
 			},
 		};
-		const content = `${CONFIG_SCHEMA_MODELINE}\n${stringifyYaml(config, { indent: 2 })}`;
+		const content = `${CONFIG_SCHEMA_MODELINE}\n${stringifyYaml(config, { indent: 2 })}${DEFAULT_ACCESS_YAML}`;
 		entries.push(fileEntry(cwd, configPath, content, { force }));
 	}
 

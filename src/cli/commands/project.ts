@@ -9,6 +9,7 @@
  *   - codegen project inspect   legacy analyze/stats/doc/manifest/suggestions
  *   - codegen project graph     visualize entity-relationship graph in browser
  *   - codegen project surface   the derived backend API surface (ADR-046)
+ *   - codegen project access    who can do what: permissions, roles, where each grant comes from (ADR-049)
  *
  * Legacy verbs (`analyze`, `stats`, `doc`, `manifest`, `suggestions`) from
  * `src/cli.ts` are hosted under `codegen project inspect --kind <k>` to keep
@@ -64,6 +65,7 @@ import { ProjectUpgradeOpenapiCommand } from './project-upgrade-openapi.js';
 import { ProjectUpgradeAuthCommand } from './project-upgrade-auth.js';
 import { ProjectUpdateCommand } from './project-update.js';
 import { ProjectSettingsCommand } from './project-settings.js';
+import { ProjectAccessCommand } from './project-access.js';
 import { runSkillsInstall } from './skills.js';
 
 import { theme } from '../ui/theme.js';
@@ -1131,6 +1133,7 @@ const projectNoun: NounModule = {
 		ProjectUpgradeAuthCommand,
 		ProjectUpdateCommand,
 		ProjectSettingsCommand,
+		ProjectAccessCommand,
 	] as CommandClass[],
 	summary,
 	hints,

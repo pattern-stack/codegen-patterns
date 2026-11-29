@@ -1,0 +1,70 @@
+Roles
+  member (default)  Does the work. Hands tasks on, and sees the audit trail.
+  bookkeeper        Sends invoices. Sees the work, and changes none of it.
+  admin             Runs the app. Removes invoices and their notes, archives projects, and manages the asset library. (includes member, bookkeeper)
+
+Who can do what (3 roles, 35 permissions)
+  permission           member  bookkeeper  admin
+  asset.read                               yes
+  asset.create                             yes
+  asset.update                             yes
+  asset.delete                             yes
+  audit_entry.read     yes                 yes
+  document.read        yes     yes         yes
+  document.update      yes                 yes
+  document.delete      yes                 yes
+  image.read                               yes
+  image.create                             yes
+  image.update                             yes
+  image.delete                                    nobody
+  invoice.read                 yes         yes
+  invoice.create               yes         yes
+  invoice.update               yes         yes
+  invoice.delete                           yes
+  invoice_note.delete                      yes
+  memo.read            yes     yes         yes
+  memo.create          yes                 yes
+  memo.update          yes                 yes
+  memo.delete          yes                 yes
+  project.read         yes     yes         yes
+  project.create       yes                 yes
+  project.update       yes                 yes
+  project.delete       yes                 yes
+  project.archive                          yes
+  report.read          yes     yes         yes
+  report.create        yes                 yes
+  report.update        yes                 yes
+  report.delete        yes                 yes
+  task.read            yes     yes         yes
+  task.create          yes                 yes
+  task.update          yes                 yes
+  task.delete          yes                 yes
+  task.reassign        yes                 yes
+
+Where each grant comes from
+  member
+    audit_entry.read, task.reassign
+  member ← do_the_work ← context work
+    document.read, document.update, document.delete, memo.read, memo.create, memo.update, memo.delete, project.read, project.create, project.update, project.delete, report.read, report.create, report.update, report.delete, task.read, task.create, task.update, task.delete
+  member ← do_the_work ← context work ← base document
+    memo.read, memo.create, memo.update, memo.delete, report.read, report.create, report.update, report.delete
+  bookkeeper ← context work
+    document.read, memo.read, project.read, report.read, task.read
+  bookkeeper ← send_invoices
+    invoice.read, invoice.create, invoice.update
+  bookkeeper ← context work ← base document
+    memo.read, report.read
+  admin
+    asset.read, asset.create, asset.update, asset.delete, image.read, image.create, image.update, invoice.delete, invoice_note.delete, project.archive
+  admin ← member
+    audit_entry.read, task.reassign
+  admin ← bookkeeper ← context work
+    document.read, memo.read, project.read, report.read, task.read
+  admin ← member ← do_the_work ← context work
+    document.read, document.update, document.delete, memo.read, memo.create, memo.update, memo.delete, project.read, project.create, project.update, project.delete, report.read, report.create, report.update, report.delete, task.read, task.create, task.update, task.delete
+  admin ← bookkeeper ← send_invoices
+    invoice.read, invoice.create, invoice.update
+  admin ← bookkeeper ← context work ← base document
+    memo.read, report.read
+  admin ← member ← do_the_work ← context work ← base document
+    memo.read, memo.create, memo.update, memo.delete, report.read, report.create, report.update, report.delete

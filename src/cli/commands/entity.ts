@@ -47,6 +47,7 @@ import {
 	regenerateSemanticModel,
 } from '../shared/semantic-generator.js';
 import { regenerateRelationsManifest } from '../shared/relations-generator.js';
+import { runAccessPostStep } from '../shared/project-access.js';
 import { validateSemanticModel } from '../../parser/validate-semantic.js';
 import { emitAdapters } from '../shared/adapter-emission-generator.js';
 import { resolveRuntimeMode } from '../shared/runtime-import.js';
@@ -507,6 +508,9 @@ export class EntityNewCommand extends Command {
 				printError(err instanceof Error ? err.message : String(err));
 				return 1;
 			}
+			// ACCESS-1: `permissions.ts` and `ACCESS.md`, or the refusal the real run would stop on.
+			const accessPlan = await runAccessPostStep({ ctx, entitiesDir, generatedDir, dryRun: true });
+			if (!accessPlan.ok) return 1;
 			if (isJsonMode()) {
 				printJson({
 					command: 'entity new',
@@ -578,6 +582,9 @@ export class EntityNewCommand extends Command {
 			} catch (err: unknown) {
 				relationsError = err instanceof Error ? err.message : String(err);
 			}
+
+			// ACCESS-1: the same failure contract: a grant that names nothing fails the dry run as it fails the real one.
+			const accessPlan = await runAccessPostStep({ ctx, entitiesDir, generatedDir, dryRun: true });
 
 			const eventCodegenPlan = await runEventCodegen({ dryRun: true });
 
@@ -707,7 +714,7 @@ export class EntityNewCommand extends Command {
 			// A dry run predicts the real run's exit code: a relation-key collision
 			// (REL-1) and rejected entities (CLI-0) each fail it, the latter
 			// whatever `--continue-on-error` says.
-			if (relationsError !== null) return 1;
+			if (relationsError !== null || !accessPlan.ok) return 1;
 			return invalid.length > 0 ? 1 : 0;
 		}
 
@@ -789,6 +796,11 @@ export class EntityNewCommand extends Command {
 			relationsFailed = true;
 			printError(`relations manifest generation failed — ${msg}`);
 		}
+
+		// Access (ACCESS-1, ADR-049 §4): `<generated>/permissions.ts` (the catalog as types, the resolved grants as data)
+		// and `ACCESS.md`, whole-set like the manifest above and under either wiring. A grant that names something that
+		// does not exist fails the command; a permission no role is granted is printed (nothing checks one yet).
+		const accessStep = await runAccessPostStep({ ctx, entitiesDir, generatedDir });
 
 		// PW-3: under `target.wiring: pattern-stack` the per-context composition (one `@pattern-stack/wiring` module per context)
 		// replaces the Nest modules. The Nest post-steps below (subsystems, events, the bridge, jobs, orchestration, the
@@ -924,7 +936,7 @@ export class EntityNewCommand extends Command {
 					behind: patternStackResult.behind,
 				});
 			}
-			return failed.length === 0 ? 0 : 1;
+			return failed.length === 0 && accessStep.ok ? 0 : 1;
 		}
 
 		// PW-3a: the pattern-stack wiring files an earlier `wiring: pattern-stack` run left behind (they import @pattern-stack/wiring).
@@ -1314,7 +1326,7 @@ export class EntityNewCommand extends Command {
 			}
 		}
 
-		return failed.length === 0 && !relationsFailed && !frontendFailed ? 0 : 1;
+		return failed.length === 0 && !relationsFailed && !frontendFailed && accessStep.ok ? 0 : 1;
 	}
 }
 
