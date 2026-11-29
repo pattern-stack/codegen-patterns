@@ -41,7 +41,8 @@ export const <%= entityNamePlural %> = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
 <%_ } _%>
 <%_ belongsTo.forEach(rel => { _%>
-<%_ if (hasSoftDelete) { _%>
+<%_ /* PART-2: a part's key is not warned on: the part follows its owner's soft delete on every read (`ownerScope`). */ _%>
+<%_ if (hasSoftDelete && !rel.owns) { _%>
     // WARNING: on_delete: '<%= rel.onDeleteYaml %>' is a no-op when this entity uses soft_delete.
     // BaseService.delete() issues UPDATE … SET deleted_at = now(), not DELETE, so Postgres
     // cascade rules never fire for a soft-deleted parent. This FK constraint only applies on

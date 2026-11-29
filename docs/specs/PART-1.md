@@ -141,10 +141,9 @@ owners. The include allowlist (`api.includes`) can name the inverse path.
   The owner declares no inverse, so a `part_of` is one line on its own.
 - **Render counterparts.** A part's owner is a counterpart of the part (`inheritanceCounterpartNames`): a single-file
   `entity new` of the part re-renders the owner, whose include, edge and `unique(id, tenant)` come from the part.
-- **Soft delete.** The cascade is the database's, so it fires on a hard delete only (ADR-021). A soft-deleted owner
-  leaves its parts live. The soft-delete warning (a soft-delete entity with a non-restrict `on_delete`) names a part's
-  implied cascade too, and the template's comment on the key says the same. Parts following a soft-deleted owner is a
-  follow-up, below.
+- **Soft delete.** The cascade is the database's, so it fires on a hard delete only (ADR-021). *Since PART-2*
+  (`docs/specs/PART-2.md`), a soft-deleted owner hides its parts on every read (`ownerScope`), and the soft-delete
+  warning no longer names a part's key.
 
 ## Fixtures and gates (as built)
 
@@ -183,9 +182,15 @@ sits.
 
 ## Follow-ups
 
-- **Parts follow a soft-deleted owner.** Today a soft delete of the owner is an UPDATE, so the cascade never fires and
-  the parts stay live: they still read on their own and still count. Either the owner's soft delete also marks its
-  parts, or every read of a part filters on its owner's `deleted_at`. Not built here; whether it blocks is Doug's call.
+- ~~**Parts follow a soft-deleted owner.**~~ Built in PART-2: every read of a part filters on its owner's scope (an
+  `EXISTS`), nothing is written to the parts.
+- **Refuse a part's create under a soft-deleted owner** (from PART-2). The key accepts it today, the create returns the
+  row, and the part reads as missing until the owner is restored. Refusing it means the insert checks the owner under
+  its scope (an `INSERT … SELECT … WHERE EXISTS`, as `match:` columns are filled by a subquery).
+- **A change event for a write to a part of a soft-deleted owner** (from PART-2's review). Such a part can be updated
+  by id but not read, so `readBeforeUpdate` returns `null` and the update emits no change event.
+- **`upsertByNaturalKey`'s conflict guard** checks only the user axis, not `baseScope` / `ownerScope`, so a natural-key
+  upsert can update a row whose base or owner is out of scope. This predates PART-2.
 - **Derive a part's context from its owner.** The part omits `context:`; the naming lookup reads the owner's.
 - **The single-part read.** A part whose foreign key sits alone in a unique index reads back as `T | null` (the owner
   edge is `one`), otherwise `T[]`. There is no YAML key for it. The cardinality has one home, the owner edge in

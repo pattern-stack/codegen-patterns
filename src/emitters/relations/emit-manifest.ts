@@ -7,6 +7,7 @@
  */
 
 import { buildRelationGraph, type RelationGraph } from './build-graph';
+import { scopeConstName } from './scope.js';
 import type {
 	ColumnRef,
 	RelationEdge,
@@ -20,29 +21,23 @@ export const RELATIONS_MANIFEST_FILE = 'relations.ts';
 export const DEFAULT_SCOPE_FILTERS_IMPORT = '@shared/base-classes/scope-filters';
 
 /**
- * The constant a hop into `table` reads its scope from — derived from the TABLE
- * identifier, not the entity name, because the manifest already keys on tables
- * and those are unique by construction (`opportunityContacts` →
- * `OPPORTUNITY_CONTACTS_SCOPE`).
- */
-export function scopeConstName(table: string): string {
-	return `${table.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase()}_SCOPE`;
-}
-
-/**
  * `{ tenantScoped: true, softDelete: true, userTracking: false, enforcement: 'strict' }`,
  * and `tenantColumn: '<key>'` after `tenantScoped` ALWAYS when the entity is
  * tenant-scoped (#791) — the runtime's `ScopeConfig` requires it then.
  */
 function renderScopeLiteral(cfg: ScopeConfigLiteral): string {
 	const tenantColumn = cfg.tenantColumn ? `tenantColumn: '${cfg.tenantColumn}', ` : '';
+	// RFC-0006 §2.3 / PART-2: the row this one follows (a child's base, a part's owner), its own literal inside.
 	const baseScope = cfg.baseScope
-		? `, baseScope: { table: schema.${cfg.baseScope.table}, softDelete: ${cfg.baseScope.softDelete}, ` +
-			`userTracking: ${cfg.baseScope.userTracking} }`
+		? `, baseScope: { table: schema.${cfg.baseScope.table}, scope: ${renderScopeLiteral(cfg.baseScope.scope)} }`
+		: '';
+	const ownerScope = cfg.ownerScope
+		? `, ownerScope: { table: schema.${cfg.ownerScope.table}, key: '${cfg.ownerScope.key}', ` +
+			`scope: ${renderScopeLiteral(cfg.ownerScope.scope)} }`
 		: '';
 	return (
 		`{ tenantScoped: ${cfg.tenantScoped}, ${tenantColumn}softDelete: ${cfg.softDelete}, ` +
-		`userTracking: ${cfg.userTracking}, enforcement: '${cfg.enforcement}'${baseScope} }`
+		`userTracking: ${cfg.userTracking}, enforcement: '${cfg.enforcement}'${baseScope}${ownerScope} }`
 	);
 }
 

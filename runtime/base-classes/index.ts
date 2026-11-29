@@ -20,8 +20,9 @@ export {
   UNSCOPED,
   tenantPredicateFor,
   userScopePredicateFor,
+  withoutLifecycle,
 } from './scope-filters';
-export type { BaseScope, ScopeConfig, TableScope, TenantAxis } from './scope-filters';
+export type { BaseScope, OwnerScope, ScopeConfig, TableScope, TenantAxis } from './scope-filters';
 
 // Joined-table inheritance (RFC-0006, #875) — the read helpers and the pair writes' parts
 // (`splitByOwner`, `inTransaction`, `upsertSet`, the write errors).

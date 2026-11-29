@@ -42,8 +42,8 @@ export {
 	DEFAULT_SCOPE_FILTERS_IMPORT,
 	emptyRelationsManifest,
 	RELATIONS_MANIFEST_FILE,
-	scopeConstName,
 } from './emit-manifest';
+export { scopeConstName } from './scope.js';
 export {
 	loadEntityDefinitions,
 	loadJunctionDefinitions,

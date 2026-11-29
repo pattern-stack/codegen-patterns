@@ -1,0 +1,22 @@
+# PART-2: a third entity that refers to a part. Its reference to the line reads back null while the line's work order
+# is soft-deleted, over a NOT NULL key (the reference is optional).
+entity:
+  name: inspection
+  plural: inspections
+
+tenant_scoped: true
+
+fields:
+  tenant_id:
+    type: uuid
+    required: true
+  outcome:
+    type: string
+    required: true
+    max_length: 255
+
+relationships:
+  work_order_line:
+    type: belongs_to
+    target: work_order_line
+    foreign_key: work_order_line_id

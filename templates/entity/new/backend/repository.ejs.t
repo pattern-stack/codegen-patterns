@@ -103,6 +103,10 @@ import type { DrizzleClient<% if (_needsTx) { %>, DrizzleTx<% } %> } from '<%= d
 // typed. Generated code reaching a generated manifest — the runtime package never
 // sees it (REL-1 §4).
 import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '<%= relationsImport %>';
+<%_ if (followedScopes) { _%>
+// The rows this one follows (a child's base, a part's owner), printed once in the manifest's scope constant.
+import { <%= followedScopes.scopeConst %> } from '<%= relationsImport %>';
+<%_ } _%>
 <%_ if (composedBaseClass) { _%>
 import { <%= composedBaseClass %> } from '<%= composedBaseImport %>';
 <%_ } else { _%>
@@ -114,7 +118,7 @@ import { <%= cap.mixin %> } from '<%= cap.importPath %>';
 <% if (hasIntegrationSurface) { -%>
 import type { IntegrationUpsertConfig } from '<%= integrationUpsertConfigImport %>';
 <% } -%>
-import type { <% if (hasTimestamps || hasSoftDelete || hasUserTracking || scopeTenantScoped || _child?.baseScope) { %>BehaviorConfig, <% } %>ListOptions, ReadOptions, RowFilter } from '<%= baseRepositoryImport %>';
+import type { <% if (hasTimestamps || hasSoftDelete || hasUserTracking || scopeTenantScoped || followedScopes) { %>BehaviorConfig, <% } %>ListOptions, ReadOptions, RowFilter } from '<%= baseRepositoryImport %>';
 <% if (_inhValues.length > 0) { -%>
 import { <%- [..._inhValues, ..._inhTypes.map((t) => `type ${t}`)].join(', ') %> } from '<%= inheritanceImport %>';
 <% } -%>
@@ -407,11 +411,11 @@ const <%= _C('UPSERT_NEVER') %>: globalThis.ReadonlySet<string> = new globalThis
       carries the manifest exactly as a bare spine does. */ _%>
 export class <%= classNames.repository %> extends <%- repositoryExtendsClause %> {
   readonly table = <%= entityNamePlural %>;
-<% if (hasTimestamps || hasSoftDelete || hasUserTracking || scopeTenantScoped || _child?.baseScope) { -%>
+<% if (hasTimestamps || hasSoftDelete || hasUserTracking || scopeTenantScoped || followedScopes) { -%>
 
 <% if (_child) { -%>
   // Behaviors of a joined-table child (RFC-0006 §2.3). The child declares none of the lifecycle behaviors
-  // (R5): its tenant column is a copy of the base's, pinned by a composite FK<% if (_child.baseScope) { %>, and its row is in scope only
+  // (R5): its tenant column is a copy of the base's, pinned by a composite FK<% if (followedScopes?.baseScope) { %>, and its row is in scope only
   // while its base row is (`baseScope`)<% } %>.
 <% } else { -%>
   // Behaviors declared in YAML -> generated as config object
@@ -424,8 +428,12 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
 <% if (scopeTenantScoped) { -%>
     tenantColumn: '<%= scopeTenantColumn %>',
 <% } -%>
-<% if (_child?.baseScope) { -%>
-    baseScope: { table: <%= _child.baseTable %>, softDelete: <%= _child.baseScope.softDelete %>, userTracking: <%= _child.baseScope.userTracking %> },
+<% if (followedScopes?.baseScope) { -%>
+    baseScope: <%= followedScopes.scopeConst %>.baseScope,
+<% } -%>
+<% if (followedScopes?.ownerScope) { -%>
+    // PART-2: in scope only while the owner's row is (the owner's own scope, its tenant axis pinned by the key).
+    ownerScope: <%= followedScopes.scopeConst %>.ownerScope,
 <% } -%>
   };
 <% } -%>

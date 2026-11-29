@@ -25,7 +25,9 @@ import {
   tenantAxisPredicate,
   tenantPredicateFor,
   userScopePredicateFor,
+  withoutLifecycle,
   type BaseScope,
+  type OwnerScope,
   type ScopeConfig,
   type TenantAxis,
 } from './scope-filters';
@@ -116,10 +118,16 @@ export type BehaviorConfig = TenantAxis & {
   userTracking: boolean;
   /**
    * `inherits:` (RFC-0006 §2.3): a child's reads are in scope only while its
-   * base row is — the base's `soft_delete` / `user_tracking`, which the child
-   * does not declare. Absent for a plain entity and for a tenant-only family.
+   * base row is — the base's scope, which the child does not declare. Absent for
+   * a plain entity and for a tenant-only family.
    */
   baseScope?: BaseScope;
+  /**
+   * `part_of` (PART-2): a part's reads are in scope only while its owner's row
+   * is. Absent unless the owner can drop a row. The generated repository reads
+   * both from the relations manifest's `<TABLE>_SCOPE`, the one printed copy.
+   */
+  ownerScope?: OwnerScope;
 };
 
 /** One ordering term, as a COLUMN KEY rather than a rendered expression. */
@@ -550,19 +558,20 @@ export abstract class BaseRepository<
   protected scopeConfigFor(opts?: { softDelete?: boolean }): ScopeConfig {
     // `opts.softDelete` means "apply the lifecycle guards": every READ passes `true`, a by-id write passes nothing
     // (or `false`) and still matches a soft-deleted row. What it applies is decided by the declaration — this
-    // entity's own `soft_delete`, and a joined-table child's base's (`baseScope`) — so the flag has one meaning,
-    // and a caller that wants deleted rows gets them on the child as on the table.
-    const guards = opts?.softDelete === true;
-    const base = this.behaviors.baseScope;
+    // entity's own `soft_delete`, a joined-table child's base's (`baseScope`) and a part's owner's (`ownerScope`,
+    // PART-2) — so the flag has one meaning, and `withoutLifecycle` is the one place it is turned off.
+    const { baseScope, ownerScope } = this.behaviors;
     const rest = {
-      softDelete: guards && this.behaviors.softDelete,
+      softDelete: this.behaviors.softDelete,
       userTracking: this.behaviors.userTracking,
       enforcement: this.scopeEnforcement,
-      ...(base === undefined ? {} : { baseScope: { ...base, softDelete: guards && base.softDelete } }),
+      ...(baseScope === undefined ? {} : { baseScope }),
+      ...(ownerScope === undefined ? {} : { ownerScope }),
     };
-    return this.behaviors.tenantScoped
+    const cfg: ScopeConfig = this.behaviors.tenantScoped
       ? { tenantScoped: true, tenantColumn: this.tenantColumn, ...rest }
       : { tenantScoped: false, ...rest };
+    return opts?.softDelete === true ? cfg : withoutLifecycle(cfg);
   }
 
   /**

@@ -70,29 +70,53 @@ export type ScopeConfig = TenantAxis & {
   /** What a MISSING ambient context means: silence, or a throw. */
   enforcement: 'lenient' | 'strict';
   /**
-   * `inherits:` (RFC-0006 §2.3) — the BASE's lifecycle scope, for a child table.
+   * `inherits:` (RFC-0006 §2.3) — the BASE's scope, for a child table.
    * `soft_delete` and `user_tracking` live on the base only, with no copy on the
    * child (`deleted_at` is mutable, a copy would drift), so a child row is in
-   * scope only if its base row is. Emitted only when the base declares one of
-   * them; a tenant-only family emits nothing here, because the child's own tenant
-   * column carries the tenant axis.
+   * scope only if its base row is. Emitted only when the base's scope can drop a
+   * row (its `soft_delete` / `user_tracking`, or — a base that is a part — its
+   * `ownerScope`, PART-2); a tenant-only family emits nothing here, because the
+   * child's own tenant column carries the tenant axis.
    */
   baseScope?: BaseScope;
+  /**
+   * `part_of` (ADR-048 §2, PART-2): the OWNER's scope, for a part. A part is in
+   * scope exactly when its owner is — a soft-deleted owner, or one the requester
+   * may not read, takes its parts with it, on every read path. Emitted only when
+   * the owner can drop a row (its own `soft_delete` / `user_tracking`, a
+   * `baseScope`, or an `ownerScope` of its own: chains are allowed, P3).
+   */
+  ownerScope?: OwnerScope;
 };
 
 /**
- * The base-row half of a child's scope: `EXISTS (SELECT 1 FROM <base> b WHERE
- * b.id = <child>.id AND <the base's soft-delete / user axes on b>)`. The tenant
- * axis is not repeated — the child's own tenant column is pinned to the base's by
- * a composite FK.
+ * The owner-row half of a part's scope: `EXISTS (SELECT 1 FROM <owner> WHERE
+ * <owner>.id = <part>.<key> AND <the owner's own scope>)`. `scope` is the owner's
+ * whole scope without its tenant axis — the part's tenant column is pinned to the
+ * owner's by the composite key (PART-1's tenant pin) — so it carries the owner's
+ * own `baseScope` / `ownerScope`, and a chain is one nested `EXISTS` per level.
+ */
+export interface OwnerScope {
+  /** The owner's table, as exported from the generated schema. */
+  table: PgTable;
+  /** The part's key column's property key, e.g. `'workOrderId'`. */
+  key: string;
+  /** The owner's scope, its tenant axis off. */
+  scope: ScopeConfig;
+}
+
+/**
+ * The base-row half of a child's scope: `EXISTS (SELECT 1 FROM <base> WHERE
+ * <base>.id = <child>.id AND <the base's own scope>)`. `scope` is the base's whole
+ * scope without its tenant axis — the child's own tenant column is pinned to the
+ * base's by a composite FK — so a base that is itself a part carries its
+ * `ownerScope` to its children (PART-2), with no rule of its own.
  */
 export interface BaseScope {
   /** The base table, as exported from the generated schema. */
   table: PgTable;
-  /** The base's `soft_delete` behavior. */
-  softDelete: boolean;
-  /** The base's `user_tracking` behavior. */
-  userTracking: boolean;
+  /** The base's scope, its tenant axis off. */
+  scope: ScopeConfig;
 }
 
 /**
@@ -117,7 +141,30 @@ export type TenantAxis =
 
 /** A config with nothing on — no predicate, no `where` emitted for it. */
 export function isUnscoped(cfg: ScopeConfig): boolean {
-  return !cfg.tenantScoped && !cfg.softDelete && !cfg.userTracking && cfg.baseScope === undefined;
+  return (
+    !cfg.tenantScoped &&
+    !cfg.softDelete &&
+    !cfg.userTracking &&
+    cfg.baseScope === undefined &&
+    cfg.ownerScope === undefined
+  );
+}
+
+/**
+ * A scope with its lifecycle guards off — what a by-id WRITE applies
+ * (`BaseRepository.scopeConfigFor` with no guards): `softDelete` off here and at
+ * every level below it (a child's base, an owner chain); the user and tenant axes
+ * stay. So an `update` / `delete` of a part whose owner is soft-deleted still
+ * matches the part, as one of a child whose base is soft-deleted does.
+ */
+export function withoutLifecycle(cfg: ScopeConfig): ScopeConfig {
+  const { baseScope, ownerScope } = cfg;
+  return {
+    ...cfg,
+    softDelete: false,
+    ...(baseScope === undefined ? {} : { baseScope: { ...baseScope, scope: withoutLifecycle(baseScope.scope) } }),
+    ...(ownerScope === undefined ? {} : { ownerScope: { ...ownerScope, scope: withoutLifecycle(ownerScope.scope) } }),
+  };
 }
 
 /**
@@ -209,40 +256,38 @@ export function userScopePredicateFor(
 }
 
 /**
- * A child table's base-row guard (RFC-0006 §2.3): the child's row is in scope
- * only while its base row is. One `EXISTS` on the primary key, so it is one
- * statement and it rides every call site of {@link scopeFilter} — the root and
+ * The guard on a row this one follows — a child's base row (RFC-0006 §2.3) or a
+ * part's owner row (PART-2): this row is in scope only while that one is. One
+ * `EXISTS` on that row's primary key, that row's own scope inside it (so a base
+ * that is a part, or an owner that is itself a part or a family child, nests its
+ * own `EXISTS`), riding every call site of {@link scopeFilter} — the root and
  * every hop — from this one place (charter I3, I4).
  *
- * `undefined` when the config carries no base scope, or when the base's own
- * guards resolve to nothing (a `user_tracking` base read under `lenient` with no
- * ambient context, or a superuser) and it declares no `soft_delete`.
+ * `undefined` when that row's guards resolve to nothing at runtime (a
+ * `user_tracking`-only base or owner read under `lenient` with no ambient
+ * context, a superuser, or a by-id write that turned the lifecycle off —
+ * {@link withoutLifecycle}).
  *
- * The subquery names the base by its real table name. Inside the subquery that
- * name is the innermost FROM entry, so it also holds when the outer query is
- * aliased (RQBv2's `"d0"`).
+ * The subquery names the followed table by its real name, the innermost FROM
+ * entry, so it holds when the outer query is aliased (RQBv2's `"d0"`); R-rules
+ * and P2/P3 keep a chain from naming one table twice.
  */
-function baseScopePredicate(
+function followedRowPredicate(
   table: PgTable,
-  cfg: ScopeConfig,
+  followed: { table: PgTable; scope: ScopeConfig },
+  key: string,
   owner: string,
 ): SQL | undefined {
-  const base = cfg.baseScope;
-  if (base === undefined) return undefined;
-  const guards: SQL[] = [];
-  if (base.softDelete) guards.push(isNull(column(base.table, 'deletedAt', owner)));
-  if (base.userTracking) {
-    const user = userScopePredicateFor(base.table, cfg.enforcement, owner);
-    if (user) guards.push(user);
-  }
-  if (guards.length === 0) return undefined;
-  const sameRow = eq(column(base.table, 'id', owner), column(table, 'id', owner));
-  return sql`exists (select 1 from ${base.table} where ${and(sameRow, ...guards)})`;
+  const guards = scopeFilter(followed.table, followed.scope, owner);
+  if (guards === undefined) return undefined;
+  const sameRow = eq(column(followed.table, 'id', owner), column(table, key, owner));
+  return sql`exists (select 1 from ${followed.table} where ${and(sameRow, guards)})`;
 }
 
 /**
  * The full scope predicate for one table: soft-delete, then the user axis, then
- * the tenant axis, then (for an inheriting child) the base row's own scope.
+ * the tenant axis, then (for an inheriting child) the base row's own scope, then
+ * (for a part) the owner row's.
  * `undefined` when nothing applies.
  *
  * Conjunct order is fixed (and asserted) so the SQL a query renders is stable
@@ -265,8 +310,13 @@ export function scopeFilter(
   const tenant = tenantAxisPredicate(table, cfg, owner);
   if (tenant) conditions.push(tenant);
 
-  const inherited = baseScopePredicate(table, cfg, owner);
+  // A child's base row joins on the child's own id (one id across the family).
+  const inherited = cfg.baseScope && followedRowPredicate(table, cfg.baseScope, 'id', owner);
   if (inherited) conditions.push(inherited);
+
+  // A part's owner row joins on the part's key.
+  const owned = cfg.ownerScope && followedRowPredicate(table, cfg.ownerScope, cfg.ownerScope.key, owner);
+  if (owned) conditions.push(owned);
 
   if (conditions.length === 0) return undefined;
   if (conditions.length === 1) return conditions[0];

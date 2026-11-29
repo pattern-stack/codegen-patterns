@@ -162,10 +162,10 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 					targetTable: target.plural,
 					from: { table: entity.plural, column: fkColumn },
 					to: { table: target.plural, column: 'id' },
+					// A part's edge to its owner is never null (PART-2): `belongsToOptional` reads `owns`.
 					optional: belongsToOptional(
 						def,
-						rel.foreign_key,
-						rel.nullable,
+						{ type: rel.type, foreign_key: rel.foreign_key, nullable: rel.nullable },
 						scopeOf(entity.name),
 						scopeOf(rel.target),
 					),
