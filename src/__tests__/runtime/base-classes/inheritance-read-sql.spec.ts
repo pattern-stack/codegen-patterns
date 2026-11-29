@@ -85,7 +85,7 @@ const TRANSCRIPT_PARTS_SCOPE = tableScope(transcriptParts, {
 	...tenant,
 	softDelete: false,
 	userTracking: false,
-	baseScope: { table: parts, softDelete: true, userTracking: false },
+	baseScope: { table: parts, scope: { tenantScoped: false, softDelete: true, userTracking: false, enforcement: 'strict' } },
 });
 
 const relations = defineRelations(schema, (r) => ({
@@ -281,7 +281,7 @@ class TranscriptPartRepository extends BaseRepository<TranscriptPart, typeof tra
 		userTracking: false,
 		tenantScoped: true,
 		tenantColumn: 'tenantId',
-		baseScope: { table: parts, softDelete: true, userTracking: false },
+		baseScope: { table: parts, scope: { tenantScoped: false, softDelete: true, userTracking: false, enforcement: 'strict' } },
 	};
 	protected override readonly scopeEnforcement = 'strict' as const;
 	constructor(

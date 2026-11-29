@@ -187,6 +187,10 @@ sits.
 - **Refuse a part's create under a soft-deleted owner** (from PART-2). The key accepts it today, the create returns the
   row, and the part reads as missing until the owner is restored. Refusing it means the insert checks the owner under
   its scope (an `INSERT … SELECT … WHERE EXISTS`, as `match:` columns are filled by a subquery).
+- **A change event for a write to a part of a soft-deleted owner** (from PART-2's review). Such a part can be updated
+  by id but not read, so `readBeforeUpdate` returns `null` and the update emits no change event.
+- **`upsertByNaturalKey`'s conflict guard** checks only the user axis, not `baseScope` / `ownerScope`, so a natural-key
+  upsert can update a row whose base or owner is out of scope. This predates PART-2.
 - **Derive a part's context from its owner.** The part omits `context:`; the naming lookup reads the owner's.
 - **The single-part read.** A part whose foreign key sits alone in a unique index reads back as `T | null` (the owner
   edge is `one`), otherwise `T[]`. There is no YAML key for it. The cardinality has one home, the owner edge in

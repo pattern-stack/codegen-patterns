@@ -33,18 +33,25 @@ export interface ScopeConfigLiteral {
 	userTracking: boolean;
 	enforcement: 'lenient' | 'strict';
 	/**
-	 * `inherits:` (RFC-0006 §2.3): the BASE's lifecycle scope, on a child. Present
-	 * only when the base declares `soft_delete` or `user_tracking`; `table` is the
-	 * base's schema export. The runtime renders it as one `EXISTS` on the base row.
+	 * `inherits:` (RFC-0006 §2.3): the BASE's scope, on a child — `table` the base's schema export, `scope` the base's
+	 * whole scope with its tenant axis off (the child's tenant column is pinned to the base's). Present only when that
+	 * scope can drop a row: the base's `soft_delete` / `user_tracking`, or — a base that is a part — its `ownerScope`
+	 * (PART-2). The runtime renders it as one `EXISTS` on the base row.
 	 */
-	baseScope?: { table: string; softDelete: boolean; userTracking: boolean };
+	baseScope?: FollowedScope;
 	/**
 	 * `part_of` (ADR-048 §2, PART-2): the OWNER's scope, on a part — a part is in scope exactly when its owner is.
-	 * `table` is the owner's schema export, `key` the part's key column prop, `owner` the owner's whole scope with its
+	 * `table` is the owner's schema export, `key` the part's key column prop, `scope` the owner's whole scope with its
 	 * tenant axis off (the part's tenant is pinned to the owner's by the composite key). Present only when that scope
 	 * can drop a row. The runtime renders it as one `EXISTS` on the owner row, nested for a chain.
 	 */
-	ownerScope?: { table: string; key: string; owner: ScopeConfigLiteral };
+	ownerScope?: FollowedScope & { key: string };
+}
+
+/** A row this one follows (a child's base, a part's owner): its table export and its scope, tenant axis off. */
+export interface FollowedScope {
+	table: string;
+	scope: ScopeConfigLiteral;
 }
 
 /**
@@ -69,17 +76,33 @@ export function isUnscopedConfig(cfg: ScopeConfigLiteral): boolean {
 }
 
 /**
- * A part's `ownerScope` from its owner's scope (PART-2): the owner's scope with its tenant axis off, or nothing when
- * what is left cannot drop a row (a tenant-only or unscoped owner) — so a part of such an owner is byte-identical to
- * one before PART-2.
+ * The scope a row follows (a child's base, a part's owner): that row's scope with its tenant axis off (the follower's
+ * tenant is pinned to it by a composite key), or `null` when what is left cannot drop a row (a tenant-only or unscoped
+ * base or owner) — so such a family or part emits what it did before PART-2.
  */
-function ownerScopeOf(
-	owner: { table: string; key: string; scope: ScopeConfigLiteral | null } | null | undefined,
-): Pick<ScopeConfigLiteral, 'ownerScope'> {
-	if (!owner?.scope) return {};
-	const { tenantColumn: _tenantColumn, ...rest } = owner.scope;
-	const scope: ScopeConfigLiteral = { ...rest, tenantScoped: false };
-	return isUnscopedConfig(scope) ? {} : { ownerScope: { table: owner.table, key: owner.key, owner: scope } };
+function followed(table: string, scope: ScopeConfigLiteral | null): FollowedScope | null {
+	if (scope === null) return null;
+	const { tenantColumn: _tenantColumn, ...rest } = scope;
+	const off: ScopeConfigLiteral = { ...rest, tenantScoped: false };
+	return isUnscopedConfig(off) ? null : { table, scope: off };
+}
+
+/** The `ownerScope` key of a part's scope literal (PART-2), or none. */
+function ownerScopeOf(owner: EntityOwner | null): Pick<ScopeConfigLiteral, 'ownerScope'> {
+	const f = owner === null ? null : followed(owner.table, owner.scope);
+	return f === null ? {} : { ownerScope: { ...f, key: owner!.key } };
+}
+
+/** A part's owner, as `entityScope` takes it: the owner's table export, the part's key prop, the owner's own scope. */
+export interface EntityOwner {
+	table: string;
+	key: string;
+	scope: ScopeConfigLiteral | null;
+}
+
+/** The `part_of` relationship of a definition (P1: at most one), or none. */
+function partOfRelationship(def: Pick<EntityDefinition, 'relationships'>) {
+	return Object.values(def.relationships ?? {}).find((rel) => rel && ownsTarget(rel)) ?? null;
 }
 
 /**
@@ -125,20 +148,26 @@ export function entityScope(
 	def: EntityDefinition,
 	tenancyColumn: string,
 	/**
-	 * A child's base (`inherits:`, RFC-0006 §2.3) with the base's table export. The
-	 * child's tenancy is the base's (`resolveChildTenancy`, the column it carries a
-	 * copy of), and its `soft_delete` / `user_tracking` are the base's, reached
-	 * through `baseScope` — the child declares none of them (R5). Required for a
-	 * child: a child scoped without its base would read unscoped, an absent input
-	 * read as permissive (CLAUDE.md gate rule (c)).
+	 * A child's base (`inherits:`, RFC-0006 §2.3): the base's definition, table export and own scope. The child's
+	 * tenancy is the base's (`resolveChildTenancy`, the column it carries a copy of), and its lifecycle is the base's,
+	 * reached through `baseScope` — the child declares none of it (R5) — including a base's `ownerScope` when the base is
+	 * a part (PART-2). Required for a child: a child scoped without its base would read unscoped, an absent input read as
+	 * permissive (CLAUDE.md gate rule (c)).
 	 */
-	base?: { def: EntityDefinition; table: string } | null,
+	base?: { def: EntityDefinition; table: string; scope: ScopeConfigLiteral | null } | null,
 	/**
 	 * A part's owner (`part_of`, PART-2): the owner's table export, the part's key prop, and the owner's own scope.
-	 * Required for a part whose owner is scoped, as `base` is for a child: `scopeOfEntity` supplies it.
+	 * Required for a part, as `base` is for a child; `scopeOfEntity` supplies both.
 	 */
-	owner?: { table: string; key: string; scope: ScopeConfigLiteral | null } | null,
+	owner?: EntityOwner | null,
 ): ScopeConfigLiteral | null {
+	const partOf = partOfRelationship(def);
+	if (partOf !== null && !owner) {
+		throw new Error(
+			`relations: '${def.entity.name}' is part_of '${partOf.target}' but its owner was not supplied — ` +
+				'its scope cannot be derived.',
+		);
+	}
 	if (inheritsOf(def) !== null) {
 		if (!base) {
 			throw new Error(
@@ -147,9 +176,7 @@ export function entityScope(
 			);
 		}
 		const tenancy = resolveChildTenancy(base.def.entity.name, base.def, tenancyColumn);
-		const baseNames = behaviorNames(base.def);
-		const baseSoftDelete = baseNames.has('soft_delete');
-		const baseUserTracking = baseNames.has('user_tracking');
+		const baseScope = followed(base.table, base.scope);
 		const cfg: ScopeConfigLiteral = {
 			tenantScoped: tenancy !== null,
 			...(tenancy ? { tenantColumn: tenancy.prop } : {}),
@@ -158,10 +185,8 @@ export function entityScope(
 			enforcement: tenancy !== null ? 'strict' : 'lenient',
 			// A tenant-only family emits nothing here: the child's own tenant column
 			// carries the scope.
-			...(baseSoftDelete || baseUserTracking
-				? { baseScope: { table: base.table, softDelete: baseSoftDelete, userTracking: baseUserTracking } }
-				: {}),
-			...ownerScopeOf(owner),
+			...(baseScope === null ? {} : { baseScope }),
+			...ownerScopeOf(owner ?? null),
 		};
 		return isUnscopedConfig(cfg) ? null : cfg;
 	}
@@ -173,7 +198,7 @@ export function entityScope(
 		softDelete: names.has('soft_delete'),
 		userTracking: names.has('user_tracking'),
 		enforcement: tenancy !== null ? 'strict' : 'lenient',
-		...ownerScopeOf(owner),
+		...ownerScopeOf(owner ?? null),
 	};
 	return isUnscopedConfig(cfg) ? null : cfg;
 }
@@ -254,7 +279,10 @@ export function scopeOfEntity(
 	return scopeWalk(entityName, input, []);
 }
 
-/** `scopeOfEntity`, carrying the owner chain walked so far: a part's scope holds its owner's (PART-2). */
+/**
+ * `scopeOfEntity`, carrying the chain walked so far: a part's scope holds its owner's, and a child's its base's (which
+ * holds the base's owner's when the base is a part, PART-2).
+ */
 function scopeWalk(
 	entityName: string,
 	input: Parameters<typeof scopeOfEntity>[1],
@@ -282,7 +310,8 @@ function scopeWalk(
 				"the child's scope cannot be derived.",
 		);
 	}
-	return entityScope(def, input.tenancyColumn, { def: baseDef, table: basePlural }, owner);
+	const baseScope = scopeWalk(decl.base, input, [...chain, entityName]);
+	return entityScope(def, input.tenancyColumn, { def: baseDef, table: basePlural, scope: baseScope }, owner);
 }
 
 /**
@@ -295,8 +324,8 @@ function ownerOf(
 	def: EntityDefinition,
 	input: Parameters<typeof scopeOfEntity>[1],
 	chain: readonly string[],
-): { table: string; key: string; scope: ScopeConfigLiteral | null } | null {
-	const owned = Object.values(def.relationships ?? {}).find((rel) => rel && ownsTarget(rel));
+): EntityOwner | null {
+	const owned = partOfRelationship(def);
 	if (!owned?.target || !owned.foreign_key) return null;
 	if (chain.includes(owned.target) || owned.target === entityName) {
 		throw new Error(

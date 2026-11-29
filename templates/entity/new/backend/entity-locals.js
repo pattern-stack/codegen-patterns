@@ -2058,11 +2058,13 @@ export function buildBackendLocals(definition, baseLocals) {
     },
     tenancyColumn: projectTenancyColumn,
   };
-  // PART-2: a part is in scope exactly when its owner is. The relations manifest prints the owner scope once, in this
-  // table's `<TABLE>_SCOPE`; the repository's `behaviors` read it from there (`null` when the part's owner cannot drop a
-  // row, or this is not a part). Locals built by hand (a unit test) carry no lookup, and have no owner to read.
-  const ownerScopeConst = entityLookup && scopeOfEntity(entityName, scopeInput)?.ownerScope
-    ? scopeConstName(entityNamePlural)
+  // RFC-0006 §2.3 / PART-2: the rows this entity's rows follow — a child's base (`baseScope`), a part's owner
+  // (`ownerScope`). The relations manifest prints both once, in this table's `<TABLE>_SCOPE`; the repository's
+  // `behaviors` read them from there. `null` when there is neither (no base or owner, or one that cannot drop a row).
+  // Locals built by hand (a unit test) carry no lookup, and have nothing to follow.
+  const ownScope = entityLookup ? scopeOfEntity(entityName, scopeInput) : null;
+  const followedScopes = ownScope?.baseScope || ownScope?.ownerScope
+    ? { scopeConst: scopeConstName(entityNamePlural), baseScope: !!ownScope.baseScope, ownerScope: !!ownScope.ownerScope }
     : null;
 
   // The columns a child carries from its base, right after `id`: the kind (the
@@ -3376,7 +3378,7 @@ export function buildBackendLocals(definition, baseLocals) {
     // The child's tenant column (a copy of the base row's, written by the pair write), or null.
     childTenantProp: isChild && inheritedChild.tenant ? inheritedChild.tenant.prop : null,
     scopeTenantScoped,
-    ownerScopeConst,
+    followedScopes,
     scopeTenantColumn,
 
     // Declarative queries

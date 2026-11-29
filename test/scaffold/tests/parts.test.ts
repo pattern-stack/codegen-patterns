@@ -17,7 +17,13 @@
  *        parts' parts too; a restore brings them all back
  *   P-7  a hop INTO a part drops it while its owner is soft-deleted (the manifest's hop scope, on a hand-written
  *        `db.query.*` whose root is not scoped)
- *   P-8  a by-id write of such a part still matches it (the lifecycle guards are a read's, as for a family child)
+ *   P-8  a by-id write of such a part still matches it, update and delete (the lifecycle guards are a read's, as
+ *        for a family child)
+ *   P-9  findByIds and a declarative finder (`queries:`) drop such a part too
+ *   P-10 a third entity's include into the part reads it back as null (`inspection.workOrderLine`)
+ *   P-11 the owner's own detailed read nests its parts' parts (lines → notes), each hop with its EXISTS
+ *   P-12 a user_tracking owner hides its parts from another user, and a family child of a part (`checklist_photo`
+ *        under `checklist_item`) follows its base's owner: soft delete and user axis alike
  *
  * Inserts go through raw Drizzle where the point is what the DATABASE refuses, not what a write path refuses.
  *
@@ -32,6 +38,11 @@ import type {
 	work_orders as WorkOrders,
 	work_order_lines as WorkOrderLines,
 	work_order_line_notes as WorkOrderLineNotes,
+	inspections as Inspections,
+	vendors as Vendors,
+	checklists as Checklists,
+	checklist_items as ChecklistItems,
+	checklist_photos as ChecklistPhotos,
 } from '../schema';
 
 let getTestDb: typeof GetTestDb;
@@ -40,11 +51,19 @@ let closeDb: typeof CloseDb;
 let workOrders: typeof WorkOrders;
 let workOrderLines: typeof WorkOrderLines;
 let workOrderLineNotes: typeof WorkOrderLineNotes;
+let inspections: typeof Inspections;
+let vendors: typeof Vendors;
+let checklists: typeof Checklists;
+let checklistItems: typeof ChecklistItems;
+let checklistPhotos: typeof ChecklistPhotos;
 let withRequester: typeof import('@shared/base-classes/tenant-context').withRequester;
 // Codegen OUTPUT, imported once the CLI has run, so there is no type to name here (as in relation-scope.test.ts).
 let WorkOrderRepository: any;
 let WorkOrderLineRepository: any;
 let WorkOrderLineNoteRepository: any;
+let InspectionRepository: any;
+let ChecklistItemRepository: any;
+let ChecklistPhotoRepository: any;
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111';
 const TENANT_B = '22222222-2222-4222-8222-222222222222';
@@ -56,11 +75,19 @@ beforeAll(async () => {
 		work_orders: workOrders,
 		work_order_lines: workOrderLines,
 		work_order_line_notes: workOrderLineNotes,
+		inspections,
+		vendors,
+		checklists,
+		checklist_items: checklistItems,
+		checklist_photos: checklistPhotos,
 	} = await import('../schema'));
 	({ withRequester } = await import('@shared/base-classes/tenant-context'));
 	({ WorkOrderRepository } = await import('@gen/modules/work-orders/work-order.repository'));
 	({ WorkOrderLineRepository } = await import('@gen/modules/work-order-lines/work-order-line.repository'));
 	({ WorkOrderLineNoteRepository } = await import('@gen/modules/work-order-line-notes/work-order-line-note.repository'));
+	({ InspectionRepository } = await import('@gen/modules/inspections/inspection.repository'));
+	({ ChecklistItemRepository } = await import('@gen/modules/checklist-items/checklist-item.repository'));
+	({ ChecklistPhotoRepository } = await import('@gen/modules/checklist-photos/checklist-photo.repository'));
 });
 
 beforeEach(async () => {
@@ -225,12 +252,101 @@ d("PART-2 — a part is in scope exactly when its owner is", () => {
 		expect((after as { workOrderLine: unknown } | undefined)?.workOrderLine).toBeNull();
 	});
 
-	test('P-8 — a by-id write of a part of a soft-deleted owner still matches it', async () => {
+	test('P-8 — a by-id write of a part of a soft-deleted owner still matches it: update and delete', async () => {
 		const db = getTestDb();
 		const { order, line } = await seed();
 		await db.update(workOrders).set({ deletedAt: new Date() }).where(eq(workOrders.id, order.id));
+		const lines = new WorkOrderLineRepository(db);
 
-		const updated = await asA(() => new WorkOrderLineRepository(db).update(line.id, { description: 'Primer' }));
+		const updated = await asA(() => lines.update(line.id, { description: 'Primer' }));
 		expect(updated?.description).toBe('Primer');
+
+		// The line has no soft_delete of its own, so its delete is a hard delete (its note goes with it, by cascade).
+		await asA(() => lines.delete(line.id));
+		const left = await db.select().from(workOrderLines).where(eq(workOrderLines.id, line.id));
+		expect(left).toEqual([]);
+	});
+
+	test('P-9 — findByIds and a declarative finder drop a part of a soft-deleted owner', async () => {
+		const db = getTestDb();
+		const [vendor] = await db.insert(vendors).values({ name: 'Acme' }).returning();
+		const { order, line } = await seed();
+		await db.update(workOrderLines).set({ vendorId: vendor!.id }).where(eq(workOrderLines.id, line.id));
+		const lines = new WorkOrderLineRepository(db);
+		const read = () =>
+			asA(async () => ({
+				byIds: await lines.findByIds([line.id]),
+				byVendor: await lines.findByVendorId(vendor!.id),
+			}));
+
+		const before = await read();
+		expect(before.byIds.map((r: { id: string }) => r.id)).toEqual([line.id]);
+		expect(before.byVendor.map((r: { id: string }) => r.id)).toEqual([line.id]);
+
+		await db.update(workOrders).set({ deletedAt: new Date() }).where(eq(workOrders.id, order.id));
+		const after = await read();
+		expect(after.byIds).toEqual([]);
+		expect(after.byVendor).toEqual([]);
+	});
+
+	test("P-10 — a third entity's include into the part reads it back as null while its owner is soft-deleted", async () => {
+		const db = getTestDb();
+		const { order, line } = await seed();
+		const [inspection] = await db
+			.insert(inspections)
+			.values({ outcome: 'Pass', workOrderLineId: line.id, tenantId: TENANT_A })
+			.returning();
+		const repo = new InspectionRepository(db);
+		const read = () => asA(() => repo.findById(inspection!.id, { with: { workOrderLine: true } }));
+
+		expect((await read())?.workOrderLine?.id).toBe(line.id);
+		await db.update(workOrders).set({ deletedAt: new Date() }).where(eq(workOrders.id, order.id));
+		const after = await read();
+		// The inspection is not a part: it stays. Its reference to the line is optional, and reads null.
+		expect(after?.id).toBe(inspection!.id);
+		expect(after?.workOrderLine).toBeNull();
+	});
+
+	test("P-11 — the owner's detailed read nests its parts' parts (lines → notes)", async () => {
+		const db = getTestDb();
+		const { order, line, note } = await seed();
+		const row = await asA(() =>
+			new WorkOrderRepository(db).findById(order.id, { with: { lines: { with: { notes: true } } } }),
+		);
+		expect(row?.lines.map((l: { id: string }) => l.id)).toEqual([line.id]);
+		expect(row?.lines[0].notes.map((n: { id: string }) => n.id)).toEqual([note.id]);
+	});
+
+	test("P-12 — a user_tracking owner hides its parts from another user, and a family child of a part follows its base's owner", async () => {
+		const db = getTestDb();
+		const U1 = '33333333-3333-4333-8333-333333333333';
+		const U2 = '44444444-4444-4444-8444-444444444444';
+		const [list] = await db.insert(checklists).values({ title: 'Handover', userId: U1 }).returning();
+		const [item] = await db
+			.insert(checklistItems)
+			.values({ kind: 'photo', label: 'Meter', checklistId: list!.id })
+			.returning();
+		await db.insert(checklistPhotos).values({ id: item!.id, url: 'https://example.test/meter.jpg' });
+		const items = new ChecklistItemRepository(db);
+		const photos = new ChecklistPhotoRepository(db);
+		const as = (userId: string) =>
+			withRequester({ userId, organizationId: null }, async () => ({
+				item: await items.findById(item!.id),
+				photo: await photos.findById(item!.id),
+			}));
+
+		const mine = await as(U1);
+		expect(mine.item?.id).toBe(item!.id);
+		expect(mine.photo?.id).toBe(item!.id);
+		// Another user cannot read the owner, so cannot read its part, or the part's family child.
+		const theirs = await as(U2);
+		expect(theirs.item).toBeNull();
+		expect(theirs.photo).toBeNull();
+
+		// The owner's soft delete reaches the child through its base, too (the review's case).
+		await db.update(checklists).set({ deletedAt: new Date() }).where(eq(checklists.id, list!.id));
+		const gone = await as(U1);
+		expect(gone.item).toBeNull();
+		expect(gone.photo).toBeNull();
 	});
 });

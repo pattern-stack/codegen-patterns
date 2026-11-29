@@ -326,7 +326,7 @@ describe('baseScope — a user_tracking base (RFC-0006 §2.3)', () => {
 		softDelete: false,
 		userTracking: false,
 		enforcement,
-		baseScope: { table: baseRows, softDelete: false, userTracking: true },
+		baseScope: { table: baseRows, scope: { tenantScoped: false, softDelete: false, userTracking: true, enforcement } },
 	});
 	const U1 = '11111111-1111-4111-8111-111111111111';
 
@@ -374,7 +374,7 @@ describe('ownerScope — a part follows its owner (PART-2)', () => {
 		softDelete: false,
 		userTracking: false,
 		enforcement: 'lenient',
-		ownerScope: { table: orders, key: 'orderId', owner },
+		ownerScope: { table: orders, key: 'orderId', scope: owner },
 	});
 	const existsOnOrders = (part: string) =>
 		`exists \\(select 1 from "orders" where \\(*"orders"\\."id" = "${part}"\\."order_id"\\)* and \\(*"orders"\\."deleted_at" is null\\)*\\)`;
@@ -397,7 +397,7 @@ describe('ownerScope — a part follows its owner (PART-2)', () => {
 			softDelete: false,
 			userTracking: false,
 			enforcement: 'lenient',
-			ownerScope: { table: lines, key: 'lineId', owner: lineScope(orderScope()) },
+			ownerScope: { table: lines, key: 'lineId', scope: lineScope(orderScope()) },
 		};
 		const out = render(scopeFilter(notes, noteScope, 'notes'));
 		expect(out.sql).toMatch(
@@ -428,17 +428,36 @@ describe('ownerScope — a part follows its owner (PART-2)', () => {
 			softDelete: true,
 			userTracking: false,
 			enforcement: 'lenient',
-			ownerScope: { table: lines, key: 'lineId', owner: lineScope(orderScope({ userTracking: true, enforcement: 'strict' })) },
+			ownerScope: { table: lines, key: 'lineId', scope: lineScope(orderScope({ userTracking: true, enforcement: 'strict' })) },
 		};
 		const off = withoutLifecycle(chain);
 		expect(off.softDelete).toBe(false);
-		expect(off.ownerScope?.owner.ownerScope?.owner.softDelete).toBe(false);
-		expect(off.ownerScope?.owner.ownerScope?.owner.userTracking).toBe(true);
+		expect(off.ownerScope?.scope.ownerScope?.scope.softDelete).toBe(false);
+		expect(off.ownerScope?.scope.ownerScope?.scope.userTracking).toBe(true);
 		// Only soft delete in the chain: nothing left to apply.
-		expect(scopeFilter(notes, withoutLifecycle({ ...chain, ownerScope: { table: lines, key: 'lineId', owner: lineScope(orderScope()) } }), 'notes')).toBeUndefined();
+		expect(scopeFilter(notes, withoutLifecycle({ ...chain, ownerScope: { table: lines, key: 'lineId', scope: lineScope(orderScope()) } }), 'notes')).toBeUndefined();
 	});
 
 	it('a part with an owner scope is not unscoped', () => {
 		expect(isUnscoped(lineScope(orderScope()))).toBe(false);
+	});
+
+	it("a family base that is a part: the child's base EXISTS carries the base's owner EXISTS", () => {
+		const labors = pgTable('labors', { id: uuid('id').primaryKey() });
+		const child: ScopeConfig = {
+			tenantScoped: false,
+			softDelete: false,
+			userTracking: false,
+			enforcement: 'lenient',
+			baseScope: { table: lines, scope: lineScope(orderScope()) },
+		};
+		const out = render(scopeFilter(labors, child, 'labors'));
+		expect(out.sql).toMatch(
+			new RegExp(
+				`^exists \\(select 1 from "lines" where \\(*"lines"\\."id" = "labors"\\."id"\\)* and \\(*${existsOnOrders('lines')}\\)*\\)$`,
+			),
+		);
+		// A by-id write: the owner's soft delete is the only guard below, so nothing is left.
+		expect(scopeFilter(labors, withoutLifecycle(child), 'labors')).toBeUndefined();
 	});
 });

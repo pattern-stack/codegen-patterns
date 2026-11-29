@@ -118,8 +118,10 @@ required `inverse:` naming the owner's edge). What each relationship `type:` is 
   a row (soft delete, user tracking, a family base, an owner of its own) carries `ownerScope` in its scope: one
   `EXISTS` on the owner row under the owner's own scope, nested for a chain. It rides `scopeFilter`, so every root read,
   count and hop gets it. Nothing is written to the parts; a restore brings them back. It is printed once, in the
-  manifest's `<TABLE>_SCOPE`, and the repository's `behaviors` read it from there. A part's owner edge is never null
-  (`belongsToOptional` reads `owns`); a reference to such a part is optional.
+  manifest's `<TABLE>_SCOPE`, and the repository's `behaviors` read it from there. A family child's `baseScope` has
+  the same shape (`{ table, scope }`, the base's whole scope, its tenant axis off), so a base that is a part passes its
+  owner on to its children; the runtime has one predicate for both (`followedRowPredicate`). A part's owner edge is never
+  null (`belongsToOptional` reads `owns`); a reference to such a part is optional.
 
 ### Shapes (`shapes:`, ADR-048 §3, `docs/specs/SHAPES-1.md`)
 

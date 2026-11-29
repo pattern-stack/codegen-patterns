@@ -116,6 +116,14 @@ ownerScope?: {
     and no root scope reads the note, with its line `null`, while the order is soft-deleted.
   - **P-8:** a by-id `update` of a line of a soft-deleted order still matches.
 
+  After the review:
+  - P-8 covers the delete too;
+  - **P-9:** `findByIds` and a declarative finder (`queries: - by: [vendor_id]` on the line) drop the part;
+  - **P-10:** a third entity's include (`inspection.workOrderLine`) reads `null`, and the inspection itself stays;
+  - **P-11:** the owner's detailed read nests lines → notes;
+  - **P-12:** a `user_tracking` owner (`checklist`, also `soft_delete`) hides its part (`checklist_item`, a family base)
+    and the part's family child (`checklist_photo`) from another user, and its soft delete hides both.
+
   P-1 to P-5 stay.
 - **Unit:**
   - `scope-filters.spec.ts` (`ownerScope`): the `EXISTS` (owner id = part key, owner's soft delete); on an aliased root
@@ -124,7 +132,9 @@ ownerScope?: {
   - `build-graph.test.ts` (PART-2): the derived `ownerScope` and its nesting; nothing for a tenant-only or unscoped
     owner; the owner's tenant axis left out; a part's owner edge never optional; a reference to a part optional; the
     manifest's literal.
-- **Goldens:** none moved. The baseline's parts have unscoped owners.
+- **Goldens:** none moved, in the build or the review fix. The baseline's parts have unscoped owners, and no golden
+  holds a `baseScope`: the only soft-delete family base is the scaffold's `communication_part`, which runs in the
+  integration suite and has no golden.
 - **Checks:**
   - typecheck;
   - `test-unit` (the 4 known server-host failures only);
@@ -132,6 +142,34 @@ ownerScope?: {
   - `test-integration` (Postgres, with the Hono parity gate);
   - `test-smoke-capability`;
   - `test-smoke-pattern-stack`.
+
+## Review fixes (as built)
+
+- **A family base that is a part passes its owner's scope on to its children.** Validation accepts a part that is a
+  family base (`entity validate` on the scaffold set, `checklist_item`). `baseScope` was built by hand from the base's
+  own `soft_delete` / `user_tracking`, so the base's `ownerScope` never reached the child. A child of such a base read
+  its row while the owner was soft-deleted, and its never-null base edge read `null`. Now `baseScope` carries the base's
+  whole scope, `{ table, scope }`, with its tenant axis off, as `ownerScope` does (`{ table, key, scope }`). The
+  runtime has one predicate for both, `followedRowPredicate`. The case falls out with no rule of its own, and the
+  repository reads `baseScope` from the manifest constant too (`followedScopes` in `entity-locals.js`; `familyReads`
+  no longer builds one).
+- `scopeConfigFor` builds the declared scope once and turns the lifecycle off in one place:
+  `guards ? cfg : withoutLifecycle(cfg)`.
+- `scopeConstName` is exported from `scope.ts` only. `relations/index.ts` points there, and the re-export in
+  `emit-manifest.ts` is gone.
+- `entityScope` throws for a part given no owner, as it does for a child given no base.
+
+## Known limits
+
+- **A part of a soft-deleted owner can be written but not read.** `PATCH` and `DELETE` by id match it (the lifecycle
+  guards are a read's, as for a family child of a soft-deleted base), while `GET` answers 404. The service's
+  `readBeforeUpdate` reads it as `null`, so an update of such a part emits no change event. That's by design for now,
+  and recorded as a follow-up beside refusing the create.
+- **`upsertByNaturalKey`'s conflict guard checks only the user axis**, not `baseScope` or `ownerScope`
+  (`repository.ejs.t`, the `onConflictDoUpdate` `setWhere`). This was already the case before PART-2 and is recorded
+  as a follow-up.
+- **The SQLite target gets none of this.** Its row emits storage only (the table module, the DDL, the schema barrel):
+  no repository and no relations manifest, so there is no scope to carry.
 
 ## Not in this PR
 
