@@ -20,6 +20,7 @@ import {
   buildIntegrationSurface,
 } from '../../../templates/entity/new/backend/entity-locals.js';
 import { withEntities } from './_entity-lookup';
+import { entityLookupFrom } from '../../../templates/_shared/entity-naming.mjs';
 
 const REPO_TEMPLATE = readFileSync(
   resolve(import.meta.dir, '../../../templates/entity/new/backend/repository.ejs.t'),
@@ -146,7 +147,8 @@ describe('buildIntegrationSurface derivation', () => {
         nullable: true, importPath: '../leads/lead.entity',
       },
     ];
-    const surface = buildIntegrationSurface('Integrated', [], belongsTo, true, false, false) as any;
+    const external = () => ({ kind: 'external_id', resolves: true, base: null });
+    const surface = buildIntegrationSurface('Integrated', [], belongsTo, true, false, false, null, null, external) as any;
     const byCol = Object.fromEntries(surface.fkResolvers.map((r: any) => [r.column, r]));
     // NOT NULL FK column → strict (unresolved parent = failed item)
     expect(byCol.accountId.strict).toBe(true);
@@ -225,6 +227,70 @@ describe('integrated repository emission — non-self FK + eav (contact)', () =>
 
   it('threads softDelete: true into the integrationConfig', () => {
     expect(out).toContain('softDelete: true');
+  });
+});
+
+// ============================================================================
+// Parents that are not integrated, and a family child as the parent
+// (docs/specs/integration-local-parent-keys.md)
+// ============================================================================
+
+// `light` syncs from a provider; `home` is the app's own (Base), `meeting` is a family child whose base
+// (`communication`) tracks external ids.
+const light = {
+  entity: { name: 'light', plural: 'lights', pattern: 'Integrated' },
+  fields: { name: { type: 'string', required: true } },
+  behaviors: ['timestamps'],
+  relationships: {
+    home: { type: 'belongs_to', target: 'home', foreign_key: 'home_id', nullable: false },
+    meeting: { type: 'belongs_to', target: 'meeting', foreign_key: 'meeting_id', nullable: true },
+  },
+};
+const parentDefinitions = [
+  { entity: { name: 'home', plural: 'homes', pattern: 'Base' } },
+  { entity: { name: 'communication', plural: 'communications' }, behaviors: ['external_id_tracking'] },
+  { entity: { name: 'meeting', plural: 'meetings' }, inherits: 'communication' },
+];
+const lightLocals = () =>
+  buildBackendLocals(light, {
+    ...withEntities(),
+    entityLookup: entityLookupFrom(parentDefinitions.map((d) => d.entity), { definitions: parentDefinitions }),
+  }) as Record<string, unknown>;
+
+describe('integrated repository emission — a parent that is not integrated (light under home)', () => {
+  const out = render(lightLocals());
+
+  it('writes the local key as given: a localFks entry, no resolver, no parent import', () => {
+    expect(out).toContain("localFks: [\n      { column: 'homeId', strict: true },\n    ],");
+    expect(out).not.toContain("writeKey: 'homeExternalId'");
+    expect(out).not.toContain("import { homes }");
+  });
+
+  it('carries the local key itself on the write type, and says why', () => {
+    expect(out).toContain('readonly homeId?: string | null;');
+    expect(out).not.toContain('homeExternalId');
+    expect(out).toContain(' * A parent that is not integrated (homeId) is named by its local');
+  });
+});
+
+describe('integrated repository emission — a family child as the parent (light under meeting)', () => {
+  const out = render(lightLocals());
+
+  it("resolves on the base's table through the parent's own table, importing both", () => {
+    expect(out).toContain(
+      "{ column: 'meetingId', writeKey: 'meetingExternalId', refTable: communications, via: meetings },",
+    );
+    expect(out).toContain("import { communications } from '../communications/communication.entity';");
+    expect(out).toContain("import { meetings } from '../meetings/meeting.entity';");
+    expect(out).toContain('readonly meetingExternalId?: string | null;');
+  });
+});
+
+describe('integrated repository emission — every config lists localFks', () => {
+  it('emits an empty localFks for an entity whose parents are all integrated', () => {
+    const out = render(buildBackendLocals(contact, withEntities()) as Record<string, unknown>);
+    expect(out).toContain('localFks: [\n    ],');
+    expect(out).not.toContain('A parent that is not integrated');
   });
 });
 

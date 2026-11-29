@@ -82,7 +82,9 @@ const ACCOUNT: EmitAdaptersEntity = {
 };
 
 /** contact — declares user_id (copy-through, but sourced from the param) AND a
- *  belongs_to(account) FK. The single richest entity for the sink contract. */
+ *  belongs_to(account) FK. The single richest entity for the sink contract. Emit it
+ *  with ACCOUNT: the CLI passes every entity, and a parent's key is read from the
+ *  parent's YAML (docs/specs/integration-local-parent-keys.md). */
 const CONTACT: EmitAdaptersEntity = {
   entity: { name: "contact", surface: "crm", pattern: "Integrated", plural: "contacts" },
   fields: {
@@ -186,7 +188,7 @@ describe("E4 · assembly module contract — emitAdapters(crm/account ← salesf
 // ============================================================================
 
 describe("E4 · sink two-file seam — both files emitted, correct buckets (contact via emitAdapters)", () => {
-  const { read, result } = run({ providers: [SALESFORCE], entities: [CONTACT] });
+  const { read, result } = run({ providers: [SALESFORCE], entities: [ACCOUNT, CONTACT] });
 
   test("base file (*.sink.generated.ts) is on result.written (the @generated bucket)", () => {
     expect(result.written.some((p) => p.endsWith("contact.sink.generated.ts"))).toBe(true);
@@ -202,7 +204,7 @@ describe("E4 · sink two-file seam — both files emitted, correct buckets (cont
 });
 
 describe("E4 · sink base file (@generated) assertions — FK belongs_to + user_id (contact)", () => {
-  const { read } = run({ providers: [SALESFORCE], entities: [CONTACT] });
+  const { read } = run({ providers: [SALESFORCE], entities: [ACCOUNT, CONTACT] });
   const base = read("crm/sinks/contact.sink.generated.ts");
 
   test("carries @generated banner (NOT the CODEGEN-SCAFFOLD-V1 sentinel)", () => {
@@ -284,7 +286,7 @@ describe("E4 · sink base file (@generated) assertions — FK belongs_to + user_
 });
 
 describe("E4 · sink subclass file (emit-once) assertions — FK belongs_to + user_id (contact)", () => {
-  const { read } = run({ providers: [SALESFORCE], entities: [CONTACT] });
+  const { read } = run({ providers: [SALESFORCE], entities: [ACCOUNT, CONTACT] });
   const sub = read("crm/sinks/contact.sink.ts");
 
   test("class ContactSink extends ContactSinkBase", () => {

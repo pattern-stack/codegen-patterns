@@ -744,6 +744,8 @@ export function defaultLeadBuildWrite(record: LeadIntegrationProjection): LeadIn
       externalId: record.externalId,
       // copy-through fields (one line per \`fields:\` entry):
       fullName: record.fullName,
+      // local FK columns (a parent that is not integrated is named by its local id, as the canonical carries it):
+      territoryId: record.territoryId,
       // FK external join-keys (null until canonical widens to carry them):
       // SEAM (FK external key — null until you widen LeadIntegrationProjection to carry \`accountExternalId\`):
       // Replace null with record.accountExternalId after widening. Write-safe: repo skips null FKs.
@@ -760,6 +762,7 @@ export function defaultLeadToCanonicalView(row: LeadIntegrationProjection): Lead
       externalId: row.externalId,
       fullName: row.fullName,
       accountId: row.accountId,
+      territoryId: row.territoryId,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
   };
@@ -3123,6 +3126,8 @@ export function defaultLeadBuildWrite(record: LeadIntegrationProjection): LeadIn
       externalId: record.externalId,
       // copy-through fields (one line per \`fields:\` entry):
       fullName: record.fullName,
+      // local FK columns (a parent that is not integrated is named by its local id, as the canonical carries it):
+      territoryId: record.territoryId,
       // FK external join-keys (null until canonical widens to carry them):
       // SEAM (FK external key — null until you widen LeadIntegrationProjection to carry \`accountExternalId\`):
       // Replace null with record.accountExternalId after widening. Write-safe: repo skips null FKs.
@@ -3139,6 +3144,7 @@ export function defaultLeadToCanonicalView(row: LeadIntegrationProjection): Lead
       externalId: row.externalId,
       fullName: row.fullName,
       accountId: row.accountId,
+      territoryId: row.territoryId,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
   };

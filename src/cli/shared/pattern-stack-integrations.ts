@@ -425,6 +425,7 @@ export interface EmitPatternStackIntegrationsResult {
 /** Write the pattern-stack integration files. The `integrations` module is the composition's. */
 export function emitPatternStackIntegrations(opts: EmitPatternStackIntegrationsOptions): EmitPatternStackIntegrationsResult {
 	const plan = planPatternStackIntegrations(opts);
+	const entityDefinitions = new Map(opts.entities.map((e) => [e.entity.name, e]));
 	const result: EmitPatternStackIntegrationsResult = { plan, written: [], scaffoldsWritten: [], scaffoldsSkipped: [] };
 	const generated = (file: string, content: string) => {
 		if (!opts.dryRun) writeGeneratedFileIfChanged(file, content);
@@ -464,6 +465,7 @@ export function emitPatternStackIntegrations(opts: EmitPatternStackIntegrationsO
 				s.slugs[0]!,
 				toImportSpecifier(k.location.repoFileAbs, k.files.dir, opts.aliases ?? {}),
 				opts.tenancyColumn,
+				(name) => entityDefinitions.get(name) ?? null,
 			);
 			const sink = { ...sinkInput, mode: opts.mode, wiring: 'pattern-stack' as const };
 			generated(k.files.base, generateSinkBase(sink));

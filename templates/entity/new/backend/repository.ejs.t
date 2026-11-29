@@ -148,6 +148,10 @@ import { <%= imp.table %> } from '<%= imp.importPath %>';
  * columns are typed from the entity; each FK is named by its parent's external
  * id and resolved <%= integrationFkResolvers.length > 0 ? 'in integrationUpsertOne' : 'as configured' %>. Provider/providerMetadata are persistence
  * seam, not carried here.
+<%_ if (integrationLocalFks.length > 0) { _%>
+ * A parent that is not integrated (<%= integrationLocalFks.map((fk) => fk.column).join(', ') %>) is named by its local
+ * id, the FK column itself, written as given.
+<%_ } _%>
  */
 export interface <%= classNames.entity %>IntegrationWrite {
   readonly externalId: string;
@@ -459,7 +463,12 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
     writeColumns: [<%- integrationConfig.writeColumns.map((c) => `'${c}'`).join(', ') %>],
     fkResolvers: [
 <%_ integrationFkResolvers.forEach((fk) => { _%>
-      { column: '<%= fk.column %>', writeKey: '<%= fk.writeKey %>', refTable: <%- fk.isSelfFk ? "'self'" : fk.refTable %><%= fk.strict ? ', strict: true' : '' %> },
+      { column: '<%= fk.column %>', writeKey: '<%= fk.writeKey %>', refTable: <%- fk.isSelfFk ? "'self'" : fk.refTable %><%- fk.via !== null ? `, via: ${fk.via}` : '' %><%= fk.strict ? ', strict: true' : '' %> },
+<%_ }); _%>
+    ],
+    localFks: [
+<%_ integrationLocalFks.forEach((fk) => { _%>
+      { column: '<%= fk.column %>'<%= fk.strict ? ', strict: true' : '' %> },
 <%_ }); _%>
     ],
     projectionColumns: [<%- integrationConfig.projectionColumns.map((c) => `'${c}'`).join(', ') %>],

@@ -19,7 +19,8 @@ import { runtimeImportLocals } from '../../../src/config/runtime-mode.mjs';
 import { DEFAULT_CODEGEN_CONFIG } from '../../../src/config/project-config';
 
 const TARGETS = [
-	{ name: 'account', plural: 'accounts' },
+	// Integrated, as the template tests' `account` is: a `belongs_to: account` is named by its external id.
+	{ name: 'account', plural: 'accounts', pattern: 'Integrated' },
 	{ name: 'contact', plural: 'contacts' },
 	{ name: 'conversation', plural: 'conversations' },
 	{ name: 'field_definition', plural: 'field_definitions' },

@@ -214,6 +214,26 @@ export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpp
   `ON CONFLICT (external_id) DO UPDATE` with no-op semantics when nothing
   changed).
 
+### How a write names each parent
+
+A `pattern: Integrated` entity's write names each `belongs_to` parent. Which key it carries depends on the parent:
+
+| The parent | The write carries | The generated repository |
+|---|---|---|
+| is integrated (its table has `external_id_tracking`, e.g. `pattern: Integrated`) | `<relation>ExternalId`, the parent's external id | resolves it on the parent's `(provider, external_id)` (`fkResolvers`) |
+| is a family child (`inherits:`) whose base is integrated | `<relation>ExternalId` | resolves it on the **base's** `(provider, external_id)` and reads the id through the parent's own table (`via`), so a base row of another kind is unresolved |
+| is not integrated (the app's own, `pattern: Base`) | the FK column itself, e.g. `homeId` | writes it as given (`localFks`) |
+
+The last one is for a model like synced `light`s under a `home` the app owns. Home Assistant knows nothing about the
+home, but the adapter does: it is syncing *for* a home (a connection belongs to one), so its `toCanonical` puts the
+local id on the record. The default sink copies it (`homeId: record.homeId`); the canonical (the projection) already
+carries the column, so there is nothing to widen. A NOT NULL key that is missing is refused, naming the column; a
+nullable one is left alone on that run (no-clobber). Postgres still checks the id: one that names no home is a
+`foreign_key_violation`.
+
+Don't make the parent `pattern: Integrated` with a made-up external id to get past this: that puts provider columns
+on a table no provider writes. Spec: `docs/specs/integration-local-parent-keys.md`.
+
 ## The `detection:` block — provider-keyed codegen factory
 
 For poll-mode integrations you can declare detection config in the entity YAML

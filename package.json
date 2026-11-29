@@ -74,6 +74,7 @@
     "src/derived/tables/types.ts",
     "src/derived/tables/columns.ts",
     "src/derived/examples/index.ts",
+    "src/derived/integration/parent-keys.ts",
     "src/derived/shapes/index.ts",
     "src/emitters/relations/relation-key.ts",
     "src/emitters/relations/scope.ts",

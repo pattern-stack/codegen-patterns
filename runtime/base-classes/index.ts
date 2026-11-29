@@ -80,7 +80,7 @@ export { BaseFindByIdUseCase, BaseListUseCase } from './base-read-use-cases';
 export type { IFindByIdService, IListService } from './base-read-use-cases';
 
 // Integration upsert config (consumed by IntegratedEntityRepository + JunctionIntegrationRepository)
-export type { IntegrationUpsertConfig, IntegrationFkResolver } from './integration-upsert-config';
+export type { IntegrationUpsertConfig, IntegrationFkResolver, IntegrationLocalFk } from './integration-upsert-config';
 
 // Family-specific repository base classes
 export { IntegratedEntityRepository } from './integrated-entity-repository';

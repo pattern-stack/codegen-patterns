@@ -15,7 +15,7 @@ import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import type { DrizzleTx } from '../types/drizzle';
 import { BaseRepository } from './base-repository';
 import { column } from './table-columns';
-import type { IntegrationUpsertConfig, IntegrationFkResolver } from './integration-upsert-config';
+import type { IntegrationUpsertConfig, IntegrationFkResolver, IntegrationLocalFk } from './integration-upsert-config';
 
 export abstract class IntegratedEntityRepository<
   TEntity,
@@ -58,7 +58,8 @@ export abstract class IntegratedEntityRepository<
    * Upsert ONE entity by its `(provider, externalId)` identity, in a single
    * transaction:
    *   1. resolve each `integrationConfig.fkResolvers` FK (provider-scoped). Strict
-   *      resolvers throw on unresolved; non-strict leave the column null.
+   *      resolvers throw on unresolved; non-strict leave the column null. Each
+   *      `localFks` column is taken from the write as given (strict: throw when absent).
    *   2. insert-or-update the canonical columns via `onConflictDoUpdate` on the
    *      `conflictTarget`. Resolved FKs are only written into `set` when
    *      non-null this run (no-clobber).
@@ -85,6 +86,10 @@ export abstract class IntegratedEntityRepository<
       const resolvedFks: Record<string, string | null> = {};
       for (const fk of cfg.fkResolvers) {
         resolvedFks[fk.column] = await this.resolveFk(db, fk, w[fk.writeKey], provider);
+      }
+      // A parent that is not integrated is named by its local id: written as given.
+      for (const fk of cfg.localFks) {
+        resolvedFks[fk.column] = this.localFk(fk, w[fk.column]);
       }
 
       // 2. Canonical → Drizzle insert-or-update by the conflict target.
@@ -114,7 +119,7 @@ export abstract class IntegratedEntityRepository<
         ...copyThrough,
         ...(this.behaviors.timestamps ? { updatedAt: now } : {}),
       };
-      for (const fk of cfg.fkResolvers) {
+      for (const fk of [...cfg.fkResolvers, ...cfg.localFks]) {
         if (resolvedFks[fk.column] !== null) written[fk.column] = resolvedFks[fk.column];
       }
       // A foreign key this run resolved re-derives the `match:` column that follows it (and only then).
@@ -302,6 +307,21 @@ export abstract class IntegratedEntityRepository<
   }
 
   /**
+   * A local FK from the write, as given: the parent is not integrated, so the change names it by its local id. A strict
+   * (NOT NULL) column with no value throws; otherwise an absent value is null (and `set` leaves the column alone).
+   */
+  private localFk(fk: IntegrationLocalFk, raw: unknown): string | null {
+    const id = (raw as string | null | undefined) ?? null;
+    if (id === null && fk.strict) {
+      throw new Error(
+        `${this.constructor.name}.integrationUpsertOne: '${fk.column}' is required — its parent is not integrated, ` +
+          `so the write carries the parent's local id (fill '${fk.column}' in the sink's buildWrite)`,
+      );
+    }
+    return id;
+  }
+
+  /**
    * Resolve one FK from a parent external id (provider-scoped). `self` resolves
    * against `this.table`. Strict resolvers throw when unresolved; non-strict
    * return null. A null/absent write value short-circuits to null.
@@ -341,11 +361,20 @@ export abstract class IntegratedEntityRepository<
     // a cross-tenant parent external id resolves to that parent's local id: the
     // CHILD row is still written in the caller's tenant and still reads back
     // scoped, but the FK it carries can point across the boundary.
-    const rows = await db
-      .select({ id: column(refTable, 'id', owner) })
-      .from(refTable)
-      .where(isSelf ? this.scopeAnd(identity) : identity)
-      .limit(1);
+    // A family child's parent resolves on its base's (provider, external_id) and reads the id through the child's
+    // own table, so another kind's row (or a base row with no child) is unresolved, not an id the FK would refuse.
+    const rows = fk.via
+      ? await db
+          .select({ id: column(fk.via, 'id', owner) })
+          .from(refTable)
+          .innerJoin(fk.via, eq(column(fk.via, 'id', owner), column(refTable, 'id', owner)))
+          .where(identity)
+          .limit(1)
+      : await db
+          .select({ id: column(refTable, 'id', owner) })
+          .from(refTable)
+          .where(isSelf ? this.scopeAnd(identity) : identity)
+          .limit(1);
     const id = (rows[0]?.id as string | undefined) ?? null;
     if (id === null && fk.strict) {
       throw new Error(

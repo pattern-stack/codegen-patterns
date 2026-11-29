@@ -15,14 +15,14 @@ import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@share
 import { contacts, type Contact } from './contact.entity';
 // SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
 import type { ContactShapes, ContactResultOfRead } from './contact.shapes';
-import { accounts } from '../accounts/account.entity';
-import { users } from '../users/user.entity';
 
 /**
  * Canonical fields a integrated contact write carries (#374). Copy-through
  * columns are typed from the entity; each FK is named by its parent's external
- * id and resolved in integrationUpsertOne. Provider/providerMetadata are persistence
+ * id and resolved as configured. Provider/providerMetadata are persistence
  * seam, not carried here.
+ * A parent that is not integrated (accountId, userId) is named by its local
+ * id, the FK column itself, written as given.
  */
 export interface ContactIntegrationWrite {
   readonly externalId: string;
@@ -32,8 +32,8 @@ export interface ContactIntegrationWrite {
   readonly title: string | null;
   readonly phone: string | null;
   readonly linkedinUrl: string | null;
-  readonly accountExternalId?: string | null;
-  readonly userExternalId?: string | null;
+  readonly accountId?: string | null;
+  readonly userId?: string | null;
   /** Flat custom-field bag (EAV). */
   readonly fields?: globalThis.Record<string, unknown>;
 }
@@ -148,8 +148,10 @@ export class ContactRepository extends IntegratedEntityRepository<
     conflictTarget: ['provider', 'externalId'],
     writeColumns: ['firstName', 'lastName', 'email', 'title', 'phone', 'linkedinUrl'],
     fkResolvers: [
-      { column: 'accountId', writeKey: 'accountExternalId', refTable: accounts },
-      { column: 'userId', writeKey: 'userExternalId', refTable: users, strict: true },
+    ],
+    localFks: [
+      { column: 'accountId' },
+      { column: 'userId', strict: true },
     ],
     projectionColumns: ['id', 'externalId', 'firstName', 'lastName', 'email', 'title', 'phone', 'linkedinUrl', 'accountId', 'userId', 'createdAt', 'updatedAt'],
     eav: false,

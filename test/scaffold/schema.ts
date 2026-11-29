@@ -41,6 +41,9 @@ export * from '@gen/modules/revisions/revision.entity';
 export * from '@gen/modules/categories/category.entity';
 // #791: `pattern: Integrated` + an adopted tenant column (organization_id) — the ON CONFLICT target.
 export * from '@gen/modules/org-leads/org-lead.entity';
+// An Integrated entity under a parent that is not integrated: the write carries the parent's local id.
+export * from '@gen/modules/households/household.entity';
+export * from '@gen/modules/smart-lights/smart-light.entity';
 // #796: timestamptz columns, and the `timezone: false` opt-out (appointment).
 export * from '@gen/modules/appointments/appointment.entity';
 // #845: behavior columns switched to `timestamp without time zone` (ledger_entry).

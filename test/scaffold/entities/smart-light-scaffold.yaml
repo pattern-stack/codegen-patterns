@@ -1,0 +1,23 @@
+# `pattern: Integrated` under a parent that is not (docs/specs/integration-local-parent-keys.md): the write names its
+# household by the local id, `householdId`, written as given (the generated `integrationConfig.localFks`), not by an
+# external id resolved on the household's table (which has no `provider` / `external_id`).
+entity:
+  name: smart_light
+  plural: smart_lights
+  pattern: Integrated
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255
+
+relationships:
+  household:
+    type: belongs_to
+    target: household
+    foreign_key: household_id
+    nullable: false
+
+behaviors:
+  - timestamps
