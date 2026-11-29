@@ -24,9 +24,10 @@ import {
  * resolved by bun), so it may import only `zod`, other shipped schema files,
  * and pure shipped runtime modules.
  *
- * Only two blocks are open maps, because they model a map: `jobs.pools` (keyed
- * by pool name; each value is strict) and `frontend.parsers` (keyed by Electric
- * column type).
+ * A few blocks are open maps, because they model a map: `jobs.pools` (keyed
+ * by pool name; each value is strict), `frontend.parsers` (keyed by Electric
+ * column type), `access.roles` / `access.grant_sets` (keyed by name) and
+ * `contexts` (keyed by context name).
  */
 
 // ============================================================================
@@ -540,6 +541,106 @@ export const AuthConfigSchema = z
 export type AuthConfig = z.infer<typeof AuthConfigSchema>;
 
 // ============================================================================
+// Access (ADR-049 §4, ACCESS-1)
+// ============================================================================
+
+/** A role, grant set, context, entity or action name: lowercase snake_case. */
+export const ACCESS_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
+/** A permission as written: `<entity>.<action>`. */
+export const PERMISSION_NAME_PATTERN = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/;
+
+const accessName = (what: string) => z.string().regex(ACCESS_NAME_PATTERN, `${what} must be lowercase snake_case`);
+const grantActions = z.array(accessName('an action')).min(1);
+
+/**
+ * One grant line: the actions it gives on one entity, or on every entity of one context. A line only adds; there are
+ * no wildcards and no exclusions. A context line needs `contexts.<name>.grant_children_automatically: true`.
+ */
+const GrantLineSchema = z.union(
+  [
+    z.object({ entity: accessName('an entity name'), actions: grantActions }).strict(),
+    z.object({ context: accessName('a context name'), actions: grantActions }).strict(),
+  ],
+  { error: 'a grant line is { entity, actions } or { context, actions }' },
+);
+
+export type GrantLine = z.infer<typeof GrantLineSchema>;
+
+/** A grant set: a named, described list of grant lines. Sets do not include sets. */
+const GrantSetSchema = z
+  .object({
+    about: z.string().min(1).describe('What the set lets someone do, in plain words'),
+    grants: z
+      .array(GrantLineSchema, { error: "a grant set's grants are lines ({ entity | context, actions }); a set can't include another set" })
+      .min(1),
+  })
+  .strict();
+
+/** A role: what it is for, the roles it includes (the one inheritance), and its grants (a set's name, or a line). */
+const RoleSchema = z
+  .object({
+    about: z.string().min(1).describe('Who has the role and what it is for, in plain words'),
+    includes: z.array(accessName('a role name')).default([]).describe('Roles whose grants this role also has'),
+    grants: z
+      .array(
+        z.union([accessName('a grant set name'), GrantLineSchema], {
+          error: 'a grant is a grant set name, { entity, actions } or { context, actions }',
+        }),
+      )
+      .default([]),
+  })
+  .strict();
+
+/**
+ * `access:` (ADR-049 §4, ACCESS-1) — who can do what. Read by `src/derived/access/` (`resolveAccessTable`), which
+ * `codegen project access`, `<generated>/permissions.ts`, `ACCESS.md` and Studio print from.
+ *
+ * - `roles`: keyed by name. Roles are data: a service names a permission, never a role.
+ * - `grant_sets`: keyed by name.
+ * - `default_role`: the role of an actor whose way in names none (a signed-in user with no membership). Absent: such
+ *   an actor is refused. An anonymous request is always refused.
+ * - `nobody`: permissions granted to no role on purpose. Every permission is granted to a role or listed here;
+ *   generation fails otherwise.
+ *
+ * `.strict()` — an unknown key under `access:` is an error naming it.
+ */
+export const AccessConfigSchema = z
+  .object({
+    default_role: accessName('access.default_role').optional().describe("The role of an actor whose way in names none"),
+    grant_sets: z.record(accessName('a grant set name'), GrantSetSchema).default({}),
+    roles: z.record(accessName('a role name'), RoleSchema),
+    nobody: z
+      .array(z.string().regex(PERMISSION_NAME_PATTERN, 'access.nobody lists permissions, each <entity>.<action>'))
+      .default([])
+      .describe('Permissions granted to no role on purpose'),
+  })
+  .strict();
+
+export type AccessConfig = z.infer<typeof AccessConfigSchema>;
+
+/**
+ * `contexts:` (ADR-049 §4, ACCESS-1) — one entry per `context:` the access rules say something about. Read by
+ * `src/derived/access/`.
+ *
+ * - `grant_children_automatically`: `true` lets a grant name the context (`{ context: <name>, actions }`) and makes it
+ *   cover every entity in the context, including ones added later. Default `false`: a grant lists the context's
+ *   entities, and each new entity is a decision.
+ */
+export const ContextsConfigSchema = z.record(
+  accessName('a context name'),
+  z
+    .object({
+      grant_children_automatically: z
+        .boolean()
+        .default(false)
+        .describe('true: a grant on this context covers every entity in it, including ones added later'),
+    })
+    .strict(),
+);
+
+export type ContextsConfig = z.infer<typeof ContextsConfigSchema>;
+
+// ============================================================================
 // Tenancy (ADR-042, #791)
 // ============================================================================
 
@@ -931,6 +1032,8 @@ export const CodegenConfigObjectSchema = z
     locations: LocationsConfigSchema.optional(),
     frontend: FrontendConfigSchema,
     auth: AuthConfigSchema,
+    access: AccessConfigSchema.optional(),
+    contexts: ContextsConfigSchema.optional(),
     tenancy: TenancyConfigSchema,
     tables: TablesConfigSchema,
     behaviors: BehaviorsConfigSchema,
