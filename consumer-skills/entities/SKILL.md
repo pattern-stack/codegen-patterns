@@ -106,16 +106,25 @@ one thing and you list across kinds; use a `belongs_to` when X merely **has** a 
 Generated code is layered; your hand-written use cases must respect the same
 boundaries:
 
-- **Repository** — single table. Extends a family base. No business logic.
-  Write methods take an optional `tx?: DrizzleTx`.
-- **Service** — one aggregate. Composes repositories; may read cross-domain;
-  may call same-domain services. **May NOT write cross-domain.** This is the
-  mandatory API boundary.
-- **Use case** — a workflow. Composes services (including cross-domain), owns
-  the transaction for cross-domain writes, emits events, calls external ports.
-- **Controller** — thin adapter. Calls use cases only. `@Body()` is run through
-  `ZodValidationPipe` (422 on failure); `GET :id` throws 404 when the row is
-  missing or soft-deleted.
+ADR-049 sets the rules; the generated code is moving onto them step by step
+(LAYER-1 … LAYER-6). Write new code to the rules:
+
+- **Repository** — every database statement for its entity. Returns the entity
+  whole in one statement (parts in full, referred entities as their
+  `reference`). Writes only its own entity (root and parts). Takes a `tx`.
+- **Service** — its public methods are the entity's API; private methods are
+  helpers. A one-call operation lives here, even when it owns a transaction.
+  Never calls another service or another entity's repository.
+- **Use case / query** — only for two or more service calls (or a write plus a
+  follow-up after its commit). Injects services only. No access check and no
+  rule of its own. Never wraps a single service call.
+- **Controller / routes** — thin adapter: one call, a service method or a use
+  case. `@Body()` is run through `ZodValidationPipe` (422 on failure); `GET :id`
+  throws 404 when the row is missing or soft-deleted.
+
+**Today** the generator still emits a pass-through use case per operation and
+the controller calls it. That changes at LAYER-5; don't copy the pattern into
+hand-written code.
 
 ## Non-obvious rules
 

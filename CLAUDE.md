@@ -511,6 +511,18 @@ gate (H-1c, `test/smoke/run-parity-hono.ts`, in `test-integration`) generates on
 same requests over HTTP, compares every answer and `/docs-json`, and holds the differences to a named list
 (`fixtures-hono-parity/known-differences.ts`, present and sole): a new difference is a fix or an entry with its reason.
 
+### Layers and access (ADR-049)
+
+`docs/adrs/ADR-049-one-owner-per-operation-and-access-by-permission.md` (supersedes ADR-003) is the target: a
+repository holds every statement and reads its entity whole; a **service's public methods are the entity's API**, each
+checks a permission first and emits its own events; a use case exists only for two or more service calls; a surface
+makes one call. **Codegen will generate no use cases.** Access is by permission (`<entity>.<action>`, derived from the
+`ACTIONS` table and declared `permissions:`); roles and grant sets are data in `codegen.config.yaml` (`access:`,
+`contexts:`), additive only, and codegen prints the resolved role × permission table. Services name permissions, never
+roles. Spec keys: `LAYER-N`, `ACCESS-N`. **Landed so far: LAYER-0 (this ADR).** Until LAYER-5 the generator still
+emits a pass-through use case per operation; don't add new ones, and don't add generated code that calls a use case
+for a one-call operation. Each later step updates this paragraph.
+
 ### Entity Families
 
 Base classes in `runtime/base-classes/`:

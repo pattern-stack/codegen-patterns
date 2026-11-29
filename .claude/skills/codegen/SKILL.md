@@ -439,14 +439,19 @@ context. `<Entity>Result<TWith, TColumns>` (both defaulted — REL-2's
 - Controllers pipe `@Body()` through `ZodValidationPipe` (422, RFC 7807), return
   404 from `GET :id` for missing or soft-deleted rows, and carry Swagger decorators
   including `@ApiBearerAuth()`.
-- Tenant scoping at the repository level is designed in ADR-042 but not built yet.
+- Tenant scoping at the repository level is built (ADR-042, TEN-1): a `tenant_scoped` entity's reads and writes are scoped from the requester.
 
-## Layer rules (ADR-003 / ADR-004)
+## Layer rules (ADR-049)
 
-- **Repository** — one table, extends a pattern base, no business logic.
-- **Service** — aggregate API boundary. May read across domains; must not write across domains.
-- **Use case** — workflow. Composes services, owns the transaction for cross-domain writes, emits events.
-- **Controller** — thin; calls use cases only.
+- **Repository** — every database statement for its entity; reads it whole in one statement; writes only its own
+  entity (root and parts).
+- **Service** — its public methods are the entity's API; checks access; emits its own events (as of LAYER-3). Never
+  calls another service or another entity's repository.
+- **Use case / query** — only for two or more service calls. Services only, no access check of its own.
+- **Controller / routes** — one call: a service method or a use case.
+
+**Today** each operation still has a generated pass-through use case that the controller calls; LAYER-5 removes them
+(`docs/adrs/ADR-049-*`, plan steps LAYER-1 … LAYER-6, ACCESS-1 … ACCESS-3).
 
 ## Emitted names (NAME-2, #695/#684)
 

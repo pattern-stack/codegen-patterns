@@ -12,7 +12,9 @@
 > hand-author services." They do not — the clean-lite-ps service is fully regenerated (`force: true`, `@generated`);
 > ADR-001's hand-written inventory is **use-cases**. The conclusion is unchanged and stronger: the hand-written layer
 > is where a scope parameter would be forgotten, and a use-case may inject a repository directly, so the repository
-> remains the only layer every path must traverse.
+> remains the only layer every path must traverse. *(2026-11-29: ADR-049 corrects the middle clause: a use case
+> takes services only, never a repository. The conclusion stands: the repository is still the one layer every read
+> and write passes through.)*
 
 > **Revision note — 2026-09-20 (implemented as TEN-1, #585; seven corrections).** The decision stands; these are
 > facts the implementation measured that the text above gets wrong. Full detail in `docs/specs/TEN-1.md`.
