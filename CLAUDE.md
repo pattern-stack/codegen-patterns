@@ -235,7 +235,8 @@ src/                    # Generator source code
   parser/               # YAML loading, cross-reference resolution (+ entity registry)
   scanner/              # Project pattern detection (framework, ORM, naming)
   schema/               # Zod schemas for entity definitions + codegen config (Zod 4 via schema/zod.ts; ZOD-0)
-  derived/              # Derived once from the YAML (ADR-046): api/ names + existence, columns/ field facts, constraints/ constraint facts, tables/ table columns, wiring/ the class graph (PW-1)
+  access/               # ACTIONS: the built-in actions a permission names (ADR-049, ACCESS-1)
+  derived/              # Derived once from the YAML (ADR-046): api/ names + existence, columns/ field facts, constraints/ constraint facts, tables/ table columns, wiring/ the class graph (PW-1), access/ the permission catalog + who can do what (ACCESS-1)
   targets/              # Per-target text rendered from derived facts, keyed by `target:` (ADR-047)
   utils/                # YAML and config loaders
   __tests__/            # Unit tests (mirrors src/ structure)
@@ -370,7 +371,7 @@ The header names every count's unit: entities, junction **files**, relationship
 **files** (first-class relationship YAMLs — a model of plain foreign keys has
 none), and the canvas's **lines**, split spine / secondary.
 
-Two vocabularies are single tables, and every surface renders *from* them rather
+Three vocabularies are single tables, and every surface renders *from* them rather
 than branching on a literal:
 
 - `src/inspector/relationship-kinds.ts` — the `RelationshipKind` descriptors
@@ -381,6 +382,10 @@ than branching on a literal:
 - `src/graph/edge-kinds.ts` — colour, dash, width, arrowhead and legend copy per
   edge kind. The legend is generated from it, so it cannot drift from what the
   canvas draws.
+- `src/drawer/access-kinds.ts` — what the Access tab (the drawer's third tab, ACCESS-1) calls each kind of problem,
+  and the tone of each severity, cell and coverage state. The chain text, a problem's severity and a row's coverage
+  are the payload's; `access-view.test.ts` reads the access golden's own `access.json` files. `GET /api/access`
+  shells `project access --json`.
 
 Studio is themed light and dark from one switch: every colour token in
 `tools/studio/src/index.css` (and in the graph library's `graph-theme.css`) is a
@@ -391,7 +396,7 @@ Never add a colour literal to a component — it will be right in one theme only
 
 `tools/` is outside the root workspace, so the app resolves its own deps;
 `just test-studio` installs them if absent, typechecks the app (`bun run typecheck`), and runs its unit tests
-(graph adapter, YAML-issue line mapping, surface and edge-panel view models, diff parser, run reducer).
+(graph adapter, YAML-issue line mapping, surface, edge-panel and access view models, diff parser, run reducer).
 
 `tools/studio/tsconfig.json` deliberately leaves `noUnusedLocals` /
 `noUnusedParameters` off and sets `experimentalDecorators`: importing
@@ -494,6 +499,36 @@ Every value an app reads at startup is a **setting**, declared once and derived 
 sources (the environment, `.env`, `layered`): a new place values come from (sops, a committed config file) is a new
 source, not a new kind of setting.
 
+### Access (ADR-049 §4, ACCESS-1, `docs/specs/ACCESS-1.md`)
+
+ADR-049 (one owner per operation, access by permission) is on its own branch; its "Layers and access" paragraph is not
+in this file yet, so this section stands in for the access half. Spec keys: `LAYER-N` (the layers), `ACCESS-N`
+(permissions, roles, the check). **Landed: ACCESS-1. Nothing in a generated app checks a permission yet** (ACCESS-2).
+
+A permission is `<entity>.<action>`. The built-in actions are ONE table, `ACTIONS` (`src/access/actions.ts`): what each
+means, whether it writes, the generated operation kinds it gates, what a part's operation checks on its owner
+(`onOwner`), which of a base's operations reach a kind's row (`onKindRows`), and the effect of a command it gates
+(`COMMAND_SHAPES` has no `effect`; it reads the row). A service method kind is gated by a row or named in
+`UNGATED_SERVICE_KINDS` with its reason, and `tsc` refuses a kind in neither; every ungated method (a capability's
+forwarders, a pattern's inherited base-class methods) is listed in the catalog. An entity adds actions with
+`permissions: [reassign]`. The catalog and the role × permission table are derived once (`src/derived/access/`,
+`deriveProjectAccess`), each permission with why it exists, each operation with what it requires (`requires[]`, with
+the part → owner path, and `onRowKind` for a base that does not grant its kinds automatically: its operations over a
+kind's row also check that kind's permission), and each tick with every chain that granted it, its printed `label`
+included (`member ← do_the_work ← context work`). Roles, grant sets, `default_role` and `nobody` are the `access:`
+block of `codegen.config.yaml`; `contexts.<name>.grant_children_automatically` (default false) lets a grant name a
+context, which then covers exactly the entities that say `context: <name>`; `access: { grant_children_automatically }`
+on a base (default true) passes a grant on the base to its kinds; a part follows its owner. The two defaults live in
+`src/schema/access-rules.ts`. `codegen project access [--check]`, `<generated>/permissions.ts`,
+`<generated>/ACCESS.md` and Studio's Access tab all print that one derivation (chains by `label`, problems by
+`severity`, rows by `table.coverage`): never re-list a permission, re-resolve a grant or rebuild a chain's text. The
+whole-set reads go through `loadProjectSurface` (`src/cli/shared/project-surface.ts`), as `project surface` does. Each
+problem's rule (`reference`, `coverage`, `unused`) has one row in `ISSUE_RULES` (`src/derived/access/issues.ts`) giving
+its `severity`: a grant that names nothing is an `error` and fails `entity new`; an ungranted permission (every one,
+with no `access:` block) and a `contexts:` entry no entity is in are warnings until ACCESS-2 makes coverage fatal with
+the check. `project access --check` fails on all three today. `entity new` / `junction new` carry the step's report as
+`access: { files, warnings, error }` in every `--json` payload.
+
 ### Commands (H-1, `docs/specs/H-1.md`)
 
 Under `wiring: pattern-stack` every use case but a declarative query is also a **command**: a name (`contact create`),
@@ -594,7 +629,7 @@ queries:
 
 ### Configuration
 
-Project config in `codegen.config.yaml`. Key sections: `runtime`, `target`, `paths`, `locations`, `generate`, `tenancy`, `tables`, `frontend`. See README.md for full reference.
+Project config in `codegen.config.yaml`. Key sections: `runtime`, `target`, `paths`, `locations`, `generate`, `tenancy`, `tables`, `frontend`, `access`, `contexts`. See README.md for full reference.
 
 Auto-detect: `just scan` generates a config from project conventions.
 

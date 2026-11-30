@@ -1,0 +1,10 @@
+# An owner, in a context whose entities a grant must list.
+entity:
+  name: invoice
+  plural: invoices
+  context: billing
+
+fields:
+  number:
+    type: string
+    required: true

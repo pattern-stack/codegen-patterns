@@ -1,0 +1,50 @@
+# The access fixture project (ACCESS-1, ADR-049 §4): one small app that uses every rule the access derivation has.
+# `src/__tests__/derived/access/access-golden.test.ts` derives it and compares what is printed with
+# `test/access-golden/`.
+runtime: vendored
+
+paths:
+  entities: entities
+
+contexts:
+  # A grant may name this context, and covers entities added to it later.
+  work:
+    grant_children_automatically: true
+  # Named, with the flag off: a grant lists billing's entities.
+  billing:
+    grant_children_automatically: false
+
+access:
+  default_role: member
+  grant_sets:
+    do_the_work:
+      about: Read and change everything in the work context.
+      grants:
+        - { context: work, actions: [read, create, update, delete] }
+    send_invoices:
+      about: Raise and correct invoices. Removing one is kept for an admin.
+      grants:
+        - { entity: invoice, actions: [read, create, update] }
+  roles:
+    member:
+      about: Does the work. Hands tasks on, and sees the audit trail.
+      grants:
+        - do_the_work
+        - { entity: task, actions: [reassign] }
+        - { entity: audit_entry, actions: [read] }
+    bookkeeper:
+      about: Sends invoices. Sees the work, and changes none of it.
+      grants:
+        - send_invoices
+        - { context: work, actions: [read] }
+    admin:
+      about: Runs the app. Removes invoices and their notes, archives projects, and manages the asset library.
+      includes: [member, bookkeeper]
+      grants:
+        - { entity: invoice, actions: [delete] }
+        - { entity: invoice_note, actions: [delete] }
+        - { entity: project, actions: [archive] }
+        - { entity: asset, actions: [read, create, update, delete] }
+        - { entity: image, actions: [read, create, update] }
+  # An image is only ever removed by the storage sweep.
+  nobody: [image.delete]

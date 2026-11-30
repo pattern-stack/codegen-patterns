@@ -14,6 +14,7 @@
  */
 
 import { NEST_SUCCESS_STATUS } from '../../../runtime/commands.js';
+import { ACTIONS, actionGatingUseCase } from '../../access/actions.js';
 import { entityModuleNaming } from '../../config/module-tree.js';
 import { junctionName } from '../../config/junction-naming.js';
 import { baseOnlyKinds, INHERITS_PATH, inheritsOf, naturalKeyIndexOf, type InheritanceBase, type InheritanceChild } from '../../schema/inheritance.js';
@@ -1132,7 +1133,8 @@ export function deriveCommands(
 			useCase: u.className,
 			kind,
 			useCaseKey: useCaseKey(kind),
-			effect: shape.effect,
+			// The effect is the `ACTIONS` row's that gates this kind, so a command's effect and its permission have one source.
+			effect: ACTIONS[actionGatingUseCase(kind)].effect,
 			input: shape.input,
 			...(shape.includeKey ? includeRoute(shape.includeKey) : {}),
 			...(route
@@ -1146,8 +1148,9 @@ export function deriveCommands(
 
 
 /**
- * Each use case kind's command: its summary, effect and input; the `api.includes` key its include resolves against;
- * and how an HTTP request carries the input (the path, the query — `'all'` for a list or search — and the body).
+ * Each use case kind's command: its summary and input (its effect is its `ACTIONS` row's, `src/access/actions.ts`);
+ * the `api.includes` key its include resolves against; and how an HTTP request carries the input (the path, the
+ * query — `'all'` for a list or search — and the body).
  * The Nest controller prints its `@ApiOperation` summaries from the same rows.
  */
 const COMMAND_SHAPES: Readonly<
@@ -1155,7 +1158,6 @@ const COMMAND_SHAPES: Readonly<
 		EntityCommand['kind'],
 		{
 			summary: (entityName: string, plural: string) => string;
-			effect: EntityCommand['effect'];
 			input: EntityCommand['input'];
 			includeKey?: 'list' | 'find_by_id';
 			binding: NonNullable<EntityCommand['http']>['binding'];
@@ -1164,51 +1166,43 @@ const COMMAND_SHAPES: Readonly<
 > = {
 	list: {
 		summary: (_e, p) => `List ${p}`,
-		effect: 'read',
 		input: { id: false, include: true, query: 'list' },
 		includeKey: 'list',
 		binding: { path: [], query: 'all', body: false },
 	},
 	find_by_id: {
 		summary: (e) => `Find ${e} by id`,
-		effect: 'read',
 		input: { id: true, include: true },
 		includeKey: 'find_by_id',
 		binding: { path: ['id'], query: ['include'], body: false },
 	},
 	list_with_fields: {
 		summary: (_e, p) => `List ${p} with EAV fields`,
-		effect: 'read',
 		input: { id: false, include: false },
 		binding: { path: [], query: [], body: false },
 	},
 	find_by_id_with_fields: {
 		summary: (e) => `Find ${e} with EAV fields`,
-		effect: 'read',
 		input: { id: true, include: false },
 		binding: { path: ['id'], query: [], body: false },
 	},
 	search: {
 		summary: (_e, p) => `Search ${p}`,
-		effect: 'read',
 		input: { id: false, include: false, query: 'search' },
 		binding: { path: [], query: 'all', body: false },
 	},
 	create: {
 		summary: (e) => `Create ${e}`,
-		effect: 'side-effect',
 		input: { id: false, include: false, dto: 'create' },
 		binding: { path: [], query: [], body: true },
 	},
 	update: {
 		summary: (e) => `Update ${e}`,
-		effect: 'idempotent',
 		input: { id: true, include: false, dto: 'update' },
 		binding: { path: ['id'], query: [], body: true },
 	},
 	delete: {
 		summary: (e) => `Delete ${e}`,
-		effect: 'side-effect',
 		input: { id: true, include: false },
 		binding: { path: ['id'], query: [], body: false },
 	},

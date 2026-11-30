@@ -1,0 +1,10 @@
+# The actor a meeting's role points at, in the work context.
+entity:
+  name: contact
+  plural: contacts
+  context: work
+
+fields:
+  name:
+    type: string
+    required: true

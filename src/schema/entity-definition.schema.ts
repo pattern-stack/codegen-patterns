@@ -23,8 +23,7 @@ import {
 import { getAllBehaviorNames, getBehavior, timestampBehaviorNames } from "../behaviors/index.js";
 import { DetectionConfigSchema } from "../../runtime/subsystems/integration";
 
-/** A snake_case name as written in YAML: an entity, a kind value, a field. */
-const SNAKE_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
+import { BASE_GRANTS_CHILDREN_BY_DEFAULT, SNAKE_NAME_PATTERN } from "./access-rules.js";
 
 /**
  * Entity Definition Schema
@@ -1325,6 +1324,35 @@ export const EntityDefinitionSchema = z
     // Per-entity generation toggles (e.g. disable write-side emission)
     generate: GenerateConfigSchema.optional(),
 
+    // ADR-049 §4 (ACCESS-1): the actions this entity adds to the built-in ones (`ACTIONS`: read, create, update,
+    // delete), each giving the permission `<entity>.<action>` for a hand-written method to check. On a part, naming a
+    // built-in action gives the part its own permission for it instead of its owner's. Read by `src/derived/access/`.
+    permissions: z
+      .array(
+        z.union([
+          z.string().regex(SNAKE_NAME_PATTERN, "a 'permissions' entry must be a snake_case action name"),
+          z
+            .object({
+              name: z.string().regex(SNAKE_NAME_PATTERN, "'permissions[].name' must be a snake_case action name"),
+              about: z.string().min(1).describe("What the action lets someone do, in plain words"),
+            })
+            .strict(),
+        ]),
+      )
+      .optional()
+      .describe("Actions beyond read / create / update / delete: each gives the permission <entity>.<action> (ADR-049)"),
+    // ADR-049 §4: on a base (`discriminator:`), whether a grant on it covers the same action on each of its kinds.
+    access: z
+      .object({
+        grant_children_automatically: z
+          .boolean()
+          .default(BASE_GRANTS_CHILDREN_BY_DEFAULT)
+          .describe("true (default): a grant on this base also covers the same action on each of its kinds"),
+      })
+      .strict()
+      .optional()
+      .describe("Access rules of a base entity (ADR-049)"),
+
     // HTTP surface emission (ADR-043 §6, #557). When `false`, codegen emits NO
     // HTTP-facing surface for this entity — no REST controller, no Electric
     // controller, no tRPC router, and no routes. The entity, repository,
@@ -1546,6 +1574,26 @@ export const EntityDefinitionSchema = z
       path: ['eav_definition_table'],
     },
   )
+  .superRefine((entity, ctx) => {
+    // ADR-049 §4: `access:` says how a grant on a base reaches its kinds, so only a base has it.
+    if (entity.access && typeof entity.discriminator !== 'string') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['access'],
+        message:
+          "`access:` belongs on a base entity (one with `discriminator:`): it says whether a grant on the base covers its kinds. " +
+          "A context's rule is `contexts.<name>.grant_children_automatically` in codegen.config.yaml.",
+      });
+    }
+    const seen = new Set<string>();
+    (entity.permissions ?? []).forEach((entry, i) => {
+      const name = typeof entry === 'string' ? entry : entry.name;
+      if (seen.has(name)) {
+        ctx.addIssue({ code: 'custom', path: ['permissions', i], message: `permissions: '${name}' is listed twice` });
+      }
+      seen.add(name);
+    });
+  })
   .superRefine((entity, ctx) => {
     if (!entity.detection) return;
     const declared = new Set(Object.keys(entity.integration?.providers ?? {}));

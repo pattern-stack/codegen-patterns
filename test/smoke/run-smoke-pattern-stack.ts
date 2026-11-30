@@ -37,6 +37,7 @@ const JUNCTIONS_DIR = path.join(import.meta.dirname, 'fixtures-pattern-stack-jun
 const USAGE_FILE = path.join(import.meta.dirname, 'fixtures-pattern-stack-usage', 'crud-check.ts');
 /** J-1: the jobs check (the bridge, the kill and restart) and the jobs it runs, copied into `src/` and `src/jobs/`. */
 const JOBS_USAGE_FILE = path.join(import.meta.dirname, 'fixtures-pattern-stack-usage', 'jobs-check.ts');
+const ACCESS_USAGE_FILE = path.join(import.meta.dirname, 'fixtures-pattern-stack-usage', 'access-check.ts');
 const JOBS_FIXTURES_DIR = path.join(import.meta.dirname, 'fixtures-pattern-stack-jobs');
 // `--postgres <url>` (the integration job): after the compile gate, push the schema into a fresh database on that
 // server and run CRUD through the composed use cases (`fixtures-pattern-stack-usage/crud-check.ts`).
@@ -119,6 +120,17 @@ async function main(): Promise<number> {
 		run(`${CLI} project init --yes --with-tsconfig --runtime vendored --wiring pattern-stack`, tmpDir);
 		const config = fs.readFileSync(path.join(tmpDir, 'codegen.config.yaml'), 'utf8');
 		if (!/^target:\n(?:[ \t]+.*\n)*?[ \t]+wiring: pattern-stack\n/m.test(config)) fail(`init should write target.wiring: pattern-stack:\n${config}`);
+		// ACCESS-1: init wrote the `access:` block, granting its `work` context. This project's entities are in `billing`
+		// and `crm`, so point the grant at `billing`, as an author renames the scaffold's context to their own.
+		let accessConfig = config;
+		for (const [from, to] of [
+			['{ context: work, actions: [read, create, update, delete] }', '{ context: billing, actions: [read, create, update, delete] }'],
+			['\n  work:\n    grant_children_automatically: true\n', '\n  billing:\n    grant_children_automatically: true\n'],
+		] as const) {
+			if (accessConfig.split(from).length !== 2) fail(`init should write the access scaffold (expected exactly one ${JSON.stringify(from)}):\n${config}`);
+			accessConfig = accessConfig.replace(from, to);
+		}
+		fs.writeFileSync(path.join(tmpDir, 'codegen.config.yaml'), accessConfig);
 		const initLeaks = sourceFiles(tmpDir).filter((f) => NEST_IMPORT.test(fs.readFileSync(f, 'utf8')));
 		if (initLeaks.length > 0) fail(`init wrote files that import @nestjs:\n  ${initLeaks.map((f) => path.relative(tmpDir, f)).join('\n  ')}`);
 		for (const f of ['src/database.ts', 'src/compose.ts', 'src/main.ts', 'src/generated/wiring.ts', 'src/generated/composition.ts']) {
@@ -243,6 +255,12 @@ async function main(): Promise<number> {
 		// The consumer's usage, compiled with the project: every key it reads is the composition's real API.
 		fs.copyFileSync(USAGE_FILE, path.join(tmpDir, 'src', 'crud-check.ts'));
 		fs.copyFileSync(JOBS_USAGE_FILE, path.join(tmpDir, 'src', 'jobs-check.ts'));
+		// ACCESS-1: the permission catalog and the resolved grants, as a consumer reads them (its `@ts-expect-error`s
+		// hold "an unknown permission is a compile error").
+		fs.copyFileSync(ACCESS_USAGE_FILE, path.join(tmpDir, 'src', 'access-check.ts'));
+		for (const f of ['src/generated/permissions.ts', 'src/generated/ACCESS.md']) {
+			if (!fs.existsSync(path.join(tmpDir, f))) fail(`entity new should write ${f}`);
+		}
 		fs.copyFileSync(path.join(import.meta.dirname, '_openapi-refs.ts'), path.join(tmpDir, 'src', 'openapi-refs.ts'));
 
 		// 5a. Nest-free: no import of it anywhere, and none installed.

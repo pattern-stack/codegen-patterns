@@ -1,0 +1,18 @@
+# A plain entity with a declared action in its short form.
+entity:
+  name: task
+  plural: tasks
+  context: work
+
+fields:
+  title:
+    type: string
+    required: true
+
+relationships:
+  project:
+    type: belongs_to
+    target: project
+    foreign_key: project_id
+
+permissions: [reassign]

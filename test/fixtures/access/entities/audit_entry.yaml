@@ -1,0 +1,12 @@
+# Read only, in no context: it has one permission, and a grant names it.
+entity:
+  name: audit_entry
+  plural: audit_entries
+
+generate:
+  writes: false
+
+fields:
+  summary:
+    type: string
+    required: true

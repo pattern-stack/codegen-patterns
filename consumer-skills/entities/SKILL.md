@@ -45,6 +45,7 @@ module — plus an entry in the `GENERATED_MODULES` and schema barrels.
 | The full YAML block reference — fields, types, behaviors, relationships, EAV flags, `generate:`, `api:` (HTTP surface, include allowlist) | `yaml-reference.md` |
 | Choosing a family, the methods each family adds, and the `queries:` block shapes | `families-and-queries.md` |
 | One entity that IS a kind of another (`inherits:` / `discriminator:`), `choices_of:`, `match:`, `natural_key:` | `yaml-reference.md` → "`inherits:` + `discriminator:`" |
+| Permissions (`permissions:`), who is granted them (`access:` / `contexts:` in `codegen.config.yaml`), `codegen project access` | `yaml-reference.md` → "`permissions:` and `access:`" |
 
 ## Minimum viable entity
 
