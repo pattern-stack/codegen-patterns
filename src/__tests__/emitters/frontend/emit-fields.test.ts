@@ -4,9 +4,8 @@
  * Two layers: pure UI-derivation unit tests (label humanization, importance
  * heuristic, type inference, choices, FK reference, ui-hint passthrough,
  * key-field curation, external-sync defaults, the EAV contract) and the
- * rendered metadata shape (primaryFields / keyFields / searchFields /
- * defaultSort / capabilities / timestamps + soft_delete rows / belongs_to
- * relation rows).
+ * rendered metadata shape (context / surface / keyFields / defaultSort /
+ * capabilities / timestamps + soft_delete rows / belongs_to relation rows).
  *
  * Also covers `frontend.fields.textareaThreshold` inference knob (§3–4 of
  * the textarea-threshold spec) — default, custom, null-disables, ui_type wins,
@@ -152,7 +151,7 @@ describe('emit-fields — entity metadata file', () => {
 		return { deal, c: ctx([account, deal], {}, parsed) };
 	}
 
-	it('renders the FieldMeta map; skips id; primary/search/sort derived', () => {
+	it('renders the FieldMeta map; skips id; importance/filterable on the rows; sort derived', () => {
 		const { deal, c } = dealCtx();
 		const out = buildEntityFieldsFile(deal, c);
 
@@ -166,8 +165,9 @@ describe('emit-fields — entity metadata file', () => {
 		expect(out).toContain('filterable: true,');
 		// FK reference table
 		expect(out).toContain("reference: 'accounts',");
-		// primaryFields + searchFields
-		expect(out).toContain("'name',");
+		// importance / filterable live on the rows only: no derived lists.
+		expect(out).not.toContain('primaryFields');
+		expect(out).not.toContain('searchFields');
 		// defaultSort uses createdAt because timestamps behavior present
 		expect(out).toContain("defaultSort: { field: 'createdAt', direction: 'desc' as const }");
 	});
@@ -285,11 +285,22 @@ describe('emit-fields — belongs_to relation row keys on the FK column (TS2820)
 		expect(out).not.toContain("field: 'personId',\n\t\tlabel: 'Person Id',");
 	});
 
-	it('preserves the FK column in primaryFields (required FK ⇒ primary)', () => {
-		const { ip, c } = interactionPartyCtx();
-		const out = buildEntityFieldsFile(ip, c);
-		// person_id is required → primary; the key survives the relation rewrite.
-		expect(out).toContain("primaryFields: [\n\t\t'personId',\n\t],");
+});
+
+describe('emit-fields — context and surface (the parsed entity block)', () => {
+	it("prints the parsed entity's context and surface, typed string | null", () => {
+		const contact = entry('contact', 'contacts');
+		const c = ctx([contact], {}, parsedMap(parsedEntity(contact, { context: 'sales', surface: 'crm' })));
+		const out = buildEntityFieldsFile(contact, c);
+		expect(out).toContain('\tcontext: "sales" as string | null,');
+		expect(out).toContain('\tsurface: "crm" as string | null,');
+	});
+
+	it('prints null for an entity that declares neither', () => {
+		const tag = entry('tag', 'tags');
+		const out = buildEntityFieldsFile(tag, ctx([tag], {}, parsedMap(parsedEntity(tag))));
+		expect(out).toContain('\tcontext: null as string | null,');
+		expect(out).toContain('\tsurface: null as string | null,');
 	});
 });
 

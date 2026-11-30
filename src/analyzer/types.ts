@@ -255,6 +255,11 @@ export interface ParsedEntity {
 	/** The entity's `context:` (one model, one vocabulary; ADR-048 §1) — absent when it declares none. */
 	context?: string;
 	/**
+	 * The entity's `surface:` (the integration surface it belongs to, e.g. `crm`; RFC-0001 §1) — absent when it
+	 * declares none. Orthogonal to `context` (ADR-0006).
+	 */
+	surface?: string;
+	/**
 	 * The entity's `unique_indexes:` entries as authored (#356, #784) — `[]` when
 	 * there are none. Raw: the generator's tenant prefix and naming are applied
 	 * where the constraint is emitted, not here.

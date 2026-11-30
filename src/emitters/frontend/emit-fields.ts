@@ -7,9 +7,16 @@
  * per-entity `fields/<name>.ts` (`<camel>Fields` + `<camel>Metadata`) and a
  * `fields/index.ts` barrel.
  *
- * The metadata shape (primaryFields / searchFields / defaultSort / capabilities,
- * the timestamp rows, the belongs_to relation rows) matches the old template.
+ * The metadata object carries the entity's names, `context` / `surface`, the
+ * `fields` map, `keyFields`, `defaultSort` and `capabilities`. A field's
+ * `importance` and `filterable` live on its row only: no list re-derives them
+ * (the old template's `primaryFields` / `searchFields` had no reader).
  * UI derivation lives in `field-meta.ts`; this module renders the derived shape.
+ *
+ * `context` / `surface` are the entity's `context:` / `surface:` as parsed
+ * (`ParsedEntity`, the same declaration the backend's module folders and
+ * integration surfaces read), printed as `string | null`; an admin UI groups its
+ * navigation by them.
  *
  * Capabilities rule (adapted from `exposeRepository || exposeTrpc`): the old
  * template gated create/update/delete on whether the entity exposed the
@@ -296,10 +303,6 @@ export function buildEntityFieldsFile(
 		'\n',
 	);
 
-	const primaryFields = fields
-		.filter((f) => f.importance === 'primary')
-		.map((f) => `\t\t'${f.field}',`)
-		.join('\n');
 	// Key-field curation (ADR-040): ordered by keyFieldOrder, declaration order
 	// for ties / unordered (stable sort). Only YAML-declared fields participate.
 	const keyFields = fields
@@ -309,10 +312,6 @@ export function buildEntityFieldsFile(
 				(a.keyFieldOrder ?? Number.MAX_SAFE_INTEGER) -
 				(b.keyFieldOrder ?? Number.MAX_SAFE_INTEGER),
 		)
-		.map((f) => `\t\t'${f.field}',`)
-		.join('\n');
-	const searchFields = fields
-		.filter((f) => f.filterable)
 		.map((f) => `\t\t'${f.field}',`)
 		.join('\n');
 
@@ -340,17 +339,15 @@ export const ${camelName}Metadata = {
 \tplural: '${plural}',
 \tdisplayName: '${humanizeClass(className)}',
 \tdisplayNamePlural: '${humanizeClass(classNamePlural)}',
+\t/** The entity's \`context:\` (the model it belongs to), or null when it declares none. */
+\tcontext: ${JSON.stringify(parsed?.context ?? null)} as string | null,
+\t/** The entity's \`surface:\` (the integration surface it belongs to), or null when it declares none. */
+\tsurface: ${JSON.stringify(parsed?.surface ?? null)} as string | null,
 
 \tfields: ${camelName}Fields,
 
-\tprimaryFields: [
-${primaryFields}
-\t],
 \tkeyFields: [
 ${keyFields}
-\t],
-\tsearchFields: [
-${searchFields}
 \t],
 \tdefaultSort: { field: '${defaultSortField}', direction: 'desc' as const },
 

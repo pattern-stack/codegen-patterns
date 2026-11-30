@@ -60,6 +60,10 @@ Every file is a **complete-file write** with the `@generated` banner. No inject 
 - `frontend.auth.function` (+ null-disables convention), `frontend.parsers`, `frontend.sync.shapeUrl/useTableParam/columnMapper/columnMapperNeedsCall/apiBaseUrlImport/apiUrl` — consumed by the emitter
 - `frontend.sync.mode` — becomes the **global default**; per-entity `sync:` overrides
 - `generate.fieldMetadata` toggle; field-meta emission shape (`FieldMeta`, `<entity>Fields`, `<entity>Metadata`) unchanged
+  - *Revised 2026-11-29:* `<entity>Metadata` gained `context` and `surface` (`string | null`, from the parsed `entity:`
+    block, for an admin UI that groups its nav by them) and lost `primaryFields` / `searchFields`, which copied each
+    row's `importance` / `filterable` and had no reader here, in the smoke fixtures or in
+    `@pattern-stack/frontend-patterns`. A field's importance and filterability live on its `FieldMeta` row only.
 - `locations.frontend*` path/import pairs
 
 ## New

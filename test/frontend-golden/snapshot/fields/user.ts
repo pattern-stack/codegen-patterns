@@ -46,16 +46,14 @@ export const userMetadata = {
 	plural: 'users',
 	displayName: 'User',
 	displayNamePlural: 'Users',
+	/** The entity's `context:` (the model it belongs to), or null when it declares none. */
+	context: null as string | null,
+	/** The entity's `surface:` (the integration surface it belongs to), or null when it declares none. */
+	surface: null as string | null,
 
 	fields: userFields,
 
-	primaryFields: [
-		'email',
-	],
 	keyFields: [
-
-	],
-	searchFields: [
 
 	],
 	defaultSort: { field: 'id', direction: 'desc' as const },

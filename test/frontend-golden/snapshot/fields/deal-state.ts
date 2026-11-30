@@ -39,19 +39,15 @@ export const dealStateMetadata = {
 	plural: 'deal_states',
 	displayName: 'Deal State',
 	displayNamePlural: 'Deal States',
+	/** The entity's `context:` (the model it belongs to), or null when it declares none. */
+	context: null as string | null,
+	/** The entity's `surface:` (the integration surface it belongs to), or null when it declares none. */
+	surface: null as string | null,
 
 	fields: dealStateFields,
 
-	primaryFields: [
-		'name',
-		'sortOrder',
-		'isClosed',
-	],
 	keyFields: [
 		'name',
-	],
-	searchFields: [
-
 	],
 	defaultSort: { field: 'id', direction: 'desc' as const },
 

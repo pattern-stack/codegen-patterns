@@ -15,7 +15,14 @@ entity:
                            #   Exclusive with table.
   pattern: Synced          # the family — Base | Synced | Activity | Metadata | Knowledge
                            #   (or an app-defined pattern). See families-and-queries.md.
+  context: sales           # optional. the model it belongs to (lowercase snake_case); nests its module folder
+  surface: crm             # optional. the integration surface it belongs to (calendar, mail, crm, …)
 ```
+
+**`context:` and `surface:`** are orthogonal: `context` is which model the entity belongs to, `surface` which
+integration feeds it. The backend nests the module under `<modules>/<context>/` and groups a surface's entities into its
+adapters. The frontend prints both into `<camel>Metadata` (`fields/<entity>.ts`) as `context: string | null` and
+`surface: string | null`, `null` when the key is absent, so an admin UI can group its navigation by them.
 
 **The SQL table name** (TABLE-0) is `table:` if set, else `<table_prefix ?? tables.prefix><plural>`. With neither
 key and no project prefix it is `plural`. Only SQL-facing names follow it: `pgTable('…')`, index / constraint names

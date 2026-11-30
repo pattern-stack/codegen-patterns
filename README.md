@@ -216,7 +216,7 @@ generated/
   collections/<entity>.ts  createCollection, branched on the entity's sync mode
   entities/<entity>.ts     createEntityHooks({ collection, api }) wiring
   store/index.ts           createStore over the full set (+ resolvers, lookups)
-  fields/<entity>.ts       field metadata (FieldMeta, <entity>Fields)
+  fields/<entity>.ts       field metadata (FieldMeta, <entity>Fields, <entity>Metadata with context/surface)
   providers.ts             providers catalog — only when definitions/providers/ exists
 ```
 
