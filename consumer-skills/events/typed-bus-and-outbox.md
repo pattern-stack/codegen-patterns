@@ -10,13 +10,15 @@ Every write that emits an event **must pass the transaction** so the event row i
 
 ```ts
 import { Inject, Injectable } from '@nestjs/common';
+import { DRIZZLE } from '@shared/constants/tokens';
+import type { DrizzleClient } from '@shared/types/drizzle';
 import { TypedEventBus, TYPED_EVENT_BUS } from '@shared/subsystems/events';
 
 @Injectable()
 export class CreateContactUseCase {
   constructor(
     @Inject(TYPED_EVENT_BUS) private readonly events: TypedEventBus,
-    private readonly db: DrizzleClient,
+    @Inject(DRIZZLE) private readonly db: DrizzleClient,
     private readonly contacts: ContactService,
   ) {}
 

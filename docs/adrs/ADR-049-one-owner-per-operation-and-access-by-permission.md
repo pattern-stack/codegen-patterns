@@ -94,7 +94,7 @@ what makes create and update one call.
 
 | Today | Removed by |
 |---|---|
-| A service takes the repository of each entity it `belongs_to` (and a role's target) for its two-query relation methods (the `composes` edge). | LAYER-1 |
+| A service takes the repository of each `belongs_to` or `has_many` target (and a to-one role's target) for its two-query relation methods (the `composes` edge). | LAYER-1 |
 | The generated create, update and delete use cases publish the entity's typed event; `BaseService` fires lifecycle events with `emitSafely`, outside any transaction. | LAYER-3 |
 | Custom fields: an `eav: true` entity's repository, service, and create and update use cases take `FieldValueService` (the `eav_field_values` edge). An `eav_value_table: true` entity's service takes the field definition's repository (the `eav_definition` edge). | LAYER-4 |
 | Every operation has a generated use case, and every surface calls it. | LAYER-5 |

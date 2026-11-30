@@ -451,7 +451,8 @@ table). Each line says what holds today and what changes, and when.
   *Today* an `eav: true` entity's repository also takes `FieldValueService` (until LAYER-4).
 - **Service** — its public methods are the entity's API. Calls its own repository and the ports its own operations
   need (event bus, job starter, mail, an external system); never another service or another entity's repository.
-  *Today:* a service takes the repository of each `belongs_to` target for its relation methods (until LAYER-1); an
+  *Today:* a service takes the repository of each `belongs_to` or `has_many` target (and a to-one role's) for its
+  relation methods (until LAYER-1); an
   EAV entity's service takes `FieldValueService` and an `eav_value_table` entity's service the definition's
   repository (until LAYER-4); a parent's service calls its junction's service (until ADR-048 step 5).
 - **Events** — *today* the generated create / update / delete use cases publish the typed event in a transaction

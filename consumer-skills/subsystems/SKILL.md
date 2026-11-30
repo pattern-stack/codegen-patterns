@@ -16,7 +16,8 @@ user-invocable: false
 
 # Infrastructure subsystems
 
-Subsystems are the generated infrastructure your use cases call: an event bus,
+Subsystems are the generated infrastructure your services call (a port belongs
+to the service whose operation needs it, never to a use case): an event bus,
 a job queue, a cache, file storage, an external-integration engine, the event-to-job
 bridge, a read-only observability facade, and OAuth auth. Each follows one
 pattern — **Protocol (port) → Backend (adapter) → Factory (`DynamicModule.
