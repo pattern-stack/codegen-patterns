@@ -382,8 +382,10 @@ than branching on a literal:
 - `src/graph/edge-kinds.ts` — colour, dash, width, arrowhead and legend copy per
   edge kind. The legend is generated from it, so it cannot drift from what the
   canvas draws.
-- `src/drawer/access-kinds.ts` — what the Access tab (the drawer's third tab, ACCESS-1) calls each step of a
-  grant's chain, each kind of problem and each cell, and its tone. `GET /api/access` shells `project access --json`.
+- `src/drawer/access-kinds.ts` — what the Access tab (the drawer's third tab, ACCESS-1) calls each kind of problem,
+  and the tone of each severity, cell and coverage state. The chain text, a problem's severity and a row's coverage
+  are the payload's; `access-view.test.ts` reads the access golden's own `access.json` files. `GET /api/access`
+  shells `project access --json`.
 
 Studio is themed light and dark from one switch: every colour token in
 `tools/studio/src/index.css` (and in the graph library's `graph-theme.css`) is a
@@ -504,19 +506,28 @@ in this file yet, so this section stands in for the access half. Spec keys: `LAY
 (permissions, roles, the check). **Landed: ACCESS-1. Nothing in a generated app checks a permission yet** (ACCESS-2).
 
 A permission is `<entity>.<action>`. The built-in actions are ONE table, `ACTIONS` (`src/access/actions.ts`): what each
-means, whether it writes, the generated operation kinds it gates, what a part's operation checks on its owner, and the
-effect of a command it gates (`COMMAND_SHAPES` has no `effect`; it reads the row). A service method kind is gated by a
-row or named in `UNGATED_SERVICE_KINDS` with its reason, and `tsc` refuses a kind in neither. An entity adds actions
-with `permissions: [reassign]`. The catalog and the role × permission table are derived once (`src/derived/access/`,
-`deriveProjectAccess`), each permission with why it exists and each tick with every chain that granted it
-(`member ← do_the_work ← context work ← base document`). Roles, grant sets, `default_role` and `nobody` are the
-`access:` block of `codegen.config.yaml`; `contexts.<name>.grant_children_automatically` (default false) lets a grant
-name a context; `access: { grant_children_automatically }` on a base (default true) passes a grant on to its kinds; a
-part follows its owner. `codegen project access [--check]`, `<generated>/permissions.ts`, `<generated>/ACCESS.md` and
-Studio's Access tab all print that one derivation: never re-list a permission or re-resolve a grant. What generation
-does with a problem is one table, `GENERATION_SEVERITY` (`src/cli/shared/project-access.ts`): a grant that names
-nothing fails `entity new`; an ungranted permission warns until ACCESS-2 makes it fatal with the check, and fails
-`project access --check` today.
+means, whether it writes, the generated operation kinds it gates, what a part's operation checks on its owner
+(`onOwner`), which of a base's operations reach a kind's row (`onKindRows`), and the effect of a command it gates
+(`COMMAND_SHAPES` has no `effect`; it reads the row). A service method kind is gated by a row or named in
+`UNGATED_SERVICE_KINDS` with its reason, and `tsc` refuses a kind in neither; every ungated method (a capability's
+forwarders, a pattern's inherited base-class methods) is listed in the catalog. An entity adds actions with
+`permissions: [reassign]`. The catalog and the role × permission table are derived once (`src/derived/access/`,
+`deriveProjectAccess`), each permission with why it exists, each operation with what it requires (`requires[]`, with
+the part → owner path, and `onRowKind` for a base that does not grant its kinds automatically: its operations over a
+kind's row also check that kind's permission), and each tick with every chain that granted it, its printed `label`
+included (`member ← do_the_work ← context work`). Roles, grant sets, `default_role` and `nobody` are the `access:`
+block of `codegen.config.yaml`; `contexts.<name>.grant_children_automatically` (default false) lets a grant name a
+context, which then covers exactly the entities that say `context: <name>`; `access: { grant_children_automatically }`
+on a base (default true) passes a grant on the base to its kinds; a part follows its owner. The two defaults live in
+`src/schema/access-rules.ts`. `codegen project access [--check]`, `<generated>/permissions.ts`,
+`<generated>/ACCESS.md` and Studio's Access tab all print that one derivation (chains by `label`, problems by
+`severity`, rows by `table.coverage`): never re-list a permission, re-resolve a grant or rebuild a chain's text. The
+whole-set reads go through `loadProjectSurface` (`src/cli/shared/project-surface.ts`), as `project surface` does. Each
+problem's rule (`reference`, `coverage`, `unused`) has one row in `ISSUE_RULES` (`src/derived/access/issues.ts`) giving
+its `severity`: a grant that names nothing is an `error` and fails `entity new`; an ungranted permission (every one,
+with no `access:` block) and a `contexts:` entry no entity is in are warnings until ACCESS-2 makes coverage fatal with
+the check. `project access --check` fails on all three today. `entity new` / `junction new` carry the step's report as
+`access: { files, warnings, error }` in every `--json` payload.
 
 ### Commands (H-1, `docs/specs/H-1.md`)
 

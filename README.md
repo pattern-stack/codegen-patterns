@@ -581,7 +581,7 @@ behaviors:
                                  # `timestamp without time zone` (a host's naive UTC columns). A behavior's
                                  # own `options: { timezone }` in an entity's `behaviors:` overrides it
 
-access:                          # who can do what (ADR-049). Optional: without it no role is declared
+access:                          # who can do what (ADR-049). Without it no role is declared and nothing is granted
   default_role: member           # the role of an actor whose way in names none; absent, such an actor is refused
   grant_sets:
     do_the_work:
@@ -596,12 +596,12 @@ access:                          # who can do what (ADR-049). Optional: without 
       about: Runs the app.
       includes: [member]         # the one inheritance; only roles have it
       grants: [{ entity: invoice, actions: [delete] }]
-  nobody: [audit_entry.delete]   # permissions granted to no role, on purpose
+  nobody: [image.delete]         # permissions granted to no role, on purpose (images go only by the storage sweep)
 
 contexts:
   work:
     grant_children_automatically: true   # default false. true: a grant may name the context, and it covers
-                                         # every entity in it, including ones added later
+                                         # every entity that says `context: work`, including ones added later
 
 # frontend:                      # inert unless generate.frontend: true
 #   ...                          # see "Frontend generation" above for the full block
@@ -610,10 +610,18 @@ contexts:
 ### Access (`access:`, `contexts:`)
 
 A permission is `<entity>.<action>`. The actions are `read`, `create`, `update`, `delete` for the operations an entity
-generates (a `generate: { writes: false }` entity has only `read`), plus any the entity declares
-(`permissions: [reassign]` gives `task.reassign`). A part has no permission of its own: reading it checks its owner's
-`read`, writing it its owner's `update`. A role is granted permissions in `access:`; grants only add, and a grant that
-names something that does not exist is an error. `codegen project access` prints the resolved table and where each
+generates, plus any the entity declares (`permissions: [reassign]` gives `task.reassign`). A `generate: { writes:
+false }` entity has no write use cases, so it has only `read` unless a generated write on it still exists: the writes
+of a part it owns check its `update`; a junction's attach, detach and set-primary on it check its `update`; a
+natural-key upsert keeps `create` and `update`. (Its service still has the base class's `create` / `update` /
+`delete`; no permission gates those yet, and every printer lists them under "Not gated yet".) A part has no permission
+of its own: reading it checks its owner's `read`, writing it its owner's `update`. A role is granted permissions in
+`access:`; grants only add, and a grant that names something that does not exist is an error. A grant on a context
+covers exactly the entities that say `context: <name>`; a grant on a base covers its kinds unless the base says
+`access: { grant_children_automatically: false }`, and then each of the base's operations that reaches a kind's row
+(a delete, an update, `findKindById`, `listKind`, …) also checks that kind's permission on a row of that kind. Every
+permission is granted to a role or listed under `nobody`: `codegen project access --check` fails otherwise, as it does
+with no `access:` block at all, and `entity new` warns. `codegen project access` prints the resolved table and where each
 grant comes from; `entity new` writes it to `<generated>/ACCESS.md` and the catalog to `<generated>/permissions.ts`
 (`Permission`, `Role`, `ROLE_GRANTS`). **Nothing checks a permission at runtime yet**: this release derives, validates
 and prints. `docs/specs/ACCESS-1.md` has every rule.

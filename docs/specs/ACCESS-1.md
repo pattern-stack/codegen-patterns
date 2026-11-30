@@ -24,7 +24,8 @@ A permission is atomic and named `<entity>.<action>`.
 ### `ACTIONS` (`src/access/actions.ts`)
 
 One row per built-in action. A row says what the action means, whether it writes, the effect of a command it gates,
-what a part's operation gated by it checks on the part's owner, and the generated operations it gates, by derived kind.
+what a part's operation gated by it checks on the part's owner, the generated operations it gates, by derived kind, and
+which of a base's operations among those reach a kind's row (`onKindRows`).
 
 | Action | About | Writes | Command effect | On a part's owner | Gates: use cases | Gates: service methods |
 |---|---|---|---|---|---|---|
@@ -34,6 +35,10 @@ what a part's operation gated by it checks on the part's owner, and the generate
 | `delete` | Remove one. | yes | `side-effect` | `update` | `delete` | `pair_delete` |
 
 - An upsert may add a row or change one, so two rows gate it and it requires both permissions.
+- `onKindRows`: `read` → `all_kinds`, `kind_by_id`, `list_kind`, `count_kind` (a base's own `findById`, `list` and
+  `findOrphans` return its own columns only); `create` → none (a base creates only its base-only kinds); `update` →
+  the `update` use case and `upsert_own`; `delete` → the `delete` use case (the child's key cascades). Each is in its
+  row's `gates` (a test holds it). See "A base that does not grant its kinds".
 - A junction's fan-out onto a parent's service changes the parent's links, so it checks the parent's `update`. A junction
   is not an entity and has no permissions.
 - **A command's effect comes from this table.** `COMMAND_SHAPES` (`src/derived/api/entity.ts`) no longer carries
@@ -47,8 +52,13 @@ Two kinds are named as ungated, and both wait for ACCESS-2:
 
 | Kind | Why no row gates it |
 |---|---|
-| `inherited` | A pattern's base-class method, listed by name only. It is not generated code: the base class checks its own methods when the check lands. |
-| `capability_forwarder` | A capability declares its forwarders by name, with no read-or-write. Its definition gains an action per forwarder when the check is printed. Until then the catalog lists each such method under `ungated`, and every printer shows them, so none is silently missing. |
+| `inherited` | A method the service inherits from its pattern's base class (`count`, `exists`, `create`, `update`, `delete`, a family's finders), listed by name only. It is not generated code: the base class checks its own methods when the check lands. |
+| `capability_forwarder` | A capability declares its forwarders by name, with no read-or-write. Its definition gains an action per forwarder when the check is printed. |
+
+The catalog lists every method of both kinds under `ungated`, emitted or not (an inherited method is never emitted,
+and can be called all the same), each with its kind's reason. `project access` and `ACCESS.md` print them under "Not
+gated yet", grouped by that reason, and Studio's tab lists them, so none is silently missing. `permissions.ts` does
+not: it is the data app code imports.
 
 ### The catalog (`src/derived/access/catalog.ts`, `derivePermissionCatalog`)
 
@@ -58,16 +68,38 @@ A permission exists for one of two reasons, and its `origin` says which:
    method on the surface is looked up in `ACTIONS` by kind. The permission's `gates` lists those operations.
 2. **The entity's YAML declares it** (`origin: { from: 'yaml', at }`), for a hand-written method to check.
 
-So `generate: { writes: false }` gives no write permissions: the entity has no write use cases, and nothing is
-hand-listed. A base whose every kind has a child has no `create`, for the same reason (`createDisabledBy`).
+So `generate: { writes: false }` removes the write use cases, and with them the write permissions, unless a generated
+write on the entity still exists. Something has to gate a method that can be called, so there are three exceptions:
 
-One consequence to know: an entity keeps a write permission when a generated write on it still exists with writes
-off. A read-only owner of a writable part has `update` (the part's writes check it), and a `writes: false` entity with
-a natural-key upsert keeps `create` and `update` (the upsert is a public service method). Something has to gate a
-method that can be called.
+1. **It owns a part that can be written.** The part's create, update and delete check the owner's `update`.
+2. **It is a parent in a junction.** The junction's attach, detach and set-primary on its service check its `update`.
+3. **It has a natural-key upsert.** `upsertByNaturalKey` is a public service method and checks `create` and `update`.
 
-The catalog also carries `requirements` (every gated operation and the permissions it checks, with the part → owner
-path when the permission is an owner's), `ungated`, and `entities` (context, owner, base, kinds, the base's flag).
+Its service also keeps the base class's `create` / `update` / `delete` (`inherited`): those are listed as not gated
+yet, never as a permission. A base whose every kind has a child has no `create`, for the same reason
+(`createDisabledBy`).
+
+The catalog also carries `requirements`, `ungated`, and `entities` (context, owner, base, kinds in kind-value order
+from `inheritanceChildrenOf`, the base's flag). A requirement is every gated operation with what it checks, one entry
+per permission (`Requirement`):
+
+- `permission`;
+- `through`: the part → owner path, when the permission is an owner's (each permission has its own: an upsert on a
+  part that declares `create` checks the part's `create` and, through the owner, `invoice.update`);
+- `onRowKind: { discriminator, value, entity, label }`: checked only on a row whose discriminator is `value`; `label` (`image.delete on a row whose kind is image`) is the line every printer shows.
+
+### A base that does not grant its kinds
+
+With `access: { grant_children_automatically: false }` on a base, a grant on the base does not reach its kinds, and its
+own operations must not either. Each base operation that reaches a kind's row (`ACTIONS[action].onKindRows`) also
+requires, for each kind with a child, that kind's permission for the same action, with `onRowKind` naming the
+discriminator and the kind's value. ACCESS-2 checks it against the row it read or is about to change.
+
+In the access fixture, `nobody: [image.delete]` says images are removed only by the storage sweep. Admin holds
+`asset.delete`, and `DeleteAssetUseCase` requires `asset.delete` and, on a row whose `kind` is `image`, `image.delete`:
+so an admin removes uploads and cannot remove an image through its base. `findKindById`, `listKind`, `findAllKinds`
+and `countKind` check the kind's `read` the same way, and the base's update its `update`. The kind's permission lists
+the base operation in its `gates`. With the flag on there is nothing to add: a grant on the base already ticks the kind.
 
 ### `permissions:` on an entity
 
@@ -152,10 +184,17 @@ access:
 |---|---|---|
 | Owner (`part_of`) | its parts | Always, and in the catalog, not here: a part's operations require the owner's permission, so a grant on the owner covers them. |
 | Base (`discriminator:`) | its kinds | A grant on the base also ticks the same action on each kind that has it. Default on; `access: { grant_children_automatically: false }` on the base turns it off, and then each kind is granted by name. |
-| Context | its entities | A grant may name a context only when `contexts:` turns its flag on; it then covers every entity in the context, including ones added later. Default off: a grant lists the context's entities. |
+| Context | its entities | A grant may name a context only when `contexts:` turns its flag on; it then covers exactly the entities that say `context: <name>`, including ones added later. Default off: a grant lists the context's entities. |
 
-Each tick carries every way the role got the permission, as a chain of steps (`role`, `grant_set`, `context`, `base`),
-shortest first: `admin ← member ← do_the_work ← context work ← base document`. A tick also carries `scope: 'all'`.
+A context grant does not go on through a base to its kinds: a kind is in a context by its own `context:`, so the two
+rules never stack. A kind in the granted context is covered by the context, whatever its base's flag says (the flag is
+about grants on the base); a kind in another context is not reached through a base in this one. Only a grant on the
+base entity itself reaches its kinds.
+
+Each tick carries every way the role got the permission, shortest first, each as `{ steps, label }`: the steps (`role`,
+`grant_set`, `context`, `base`) and the line every printer shows, `admin ← member ← send_invoices` or
+`member ← base document`. No printer rebuilds the line from the steps. A tick also carries `scope: 'all'`. The table
+also carries `coverage`: each permission's state, `granted`, `nobody` or `ungranted`, in catalog order.
 
 Two rules follow from "a grant names only permissions that exist":
 
@@ -166,8 +205,9 @@ Two rules follow from "a grant names only permissions that exist":
 
 ### What is refused
 
-Every problem is collected, so one run names them all. Each has a `rule`, a location (`at`) and a message that says
-what exists.
+Every problem is collected, so one run names them all. Each has a `rule`, its rule's `severity`, a location (`at`) and
+a message that says what exists. The rules and their severities are one table, `ISSUE_RULES`
+(`src/derived/access/issues.ts`).
 
 `reference`: a declaration that resolves to nothing, or that the rules refuse.
 
@@ -175,6 +215,7 @@ what exists.
 |---|---|
 | A grant on an unknown entity | `access.roles.member.grants[0]: grants on the entity 'tsak', which does not exist. Entities: audit_entry, task.` |
 | A grant of a permission that does not exist | `…: grants audit_entry.update, which does not exist. audit_entry has: audit_entry.read.` |
+| A grant of a part's built-in action | `…: grants invoice_line.read, which does not exist. invoice_line has: none. invoice_line is a part of invoice, and its operations check its owner's permissions: grant invoice.read.` |
 | An unknown grant set | `…: names the grant set 'do_the_work', which does not exist. Grant sets: none.` |
 | A grant on an unknown context | `…: grants on the context 'wrok', which no entity is in and \`contexts:\` does not name.` |
 | A grant on a context whose flag is off | `…: grants on the context 'work', which does not grant its entities automatically. List its entities (task), or set \`contexts: { work: { grant_children_automatically: true } }\`…` |
@@ -193,32 +234,49 @@ task.delete: task.delete is granted to no role. Grant it (`{ entity: task, actio
 set), or list it under `access.nobody`.
 ```
 
+With no `access:` block and at least one permission, coverage is one issue, at `access`: `codegen.config.yaml has no
+\`access:\` block, so none of the 43 permissions is granted to a role. …`
+
+`unused`: a declaration that reaches nothing. Today one: a `contexts:` entry no entity is in, reported once a project
+has an entity (a project with none has nothing in any context, so a new one is not told).
+
+```
+contexts.wrok: no entity is in the context 'wrok', so a grant on it covers nothing. Contexts your entities are in:
+work. Put an entity in it (`context: wrok`), or remove the entry.
+```
+
 ### What each command does with a problem
 
-| | `reference` | `coverage` |
+| | `reference` (`error`) | `coverage`, `unused` (`warning`) |
 |---|---|---|
-| `entity new`, `junction new` (the post-step) | Fails the command. Neither file is written. | Printed as one warning line; both files are written. |
+| `entity new`, `junction new` (the post-step) | Fails the command. Neither file is written. | One warning line for all of them; both files are written. |
 | `codegen project access` | Printed; exit 0. | Printed; exit 0. |
 | `codegen project access --check` | Exit 1. | Exit 1. |
 
 **At ACCESS-1 an ungranted permission is a warning, and `project access --check` exits 1; ACCESS-2 makes it a
 generation error.**
 
-The post-step's choice is one table, `GENERATION_SEVERITY` (`src/cli/shared/project-access.ts`). ADR-049 says
-generation fails on an ungranted permission. Here it warns, because nothing checks a permission yet: an ungranted one
-refuses nobody, and failing would stop every new project at its first entity (see "Decided in this step"). **ACCESS-2
-turns the check on and sets that cell to `error` in the same change.** `--check` is the gate until then.
+The post-step reads each issue's `severity`. ADR-049 says generation fails on an ungranted permission. Here it warns,
+because nothing checks a permission yet: an ungranted one refuses nobody, and failing would stop every new project at
+its first entity (see "Decided in this step"). **ACCESS-2 turns the check on and sets `coverage`'s row in
+`ISSUE_RULES` to `error` in the same change.** `--check` is the gate until then.
+
+Every `--json` payload of `entity new` and `junction new` (the dry runs, both wirings, the real runs) carries the step
+as `access: { files, warnings, error }`: the two files written or planned, every warning, and why the step failed. A
+failed step fails the exit code, and the dry runs predict it (`junction new --dry-run` plans the step too).
 
 ### No `access:` block
 
-The catalog is still derived and printed. There are no roles, no ticks, and coverage is not checked
-(`table.configured: false`). `permissions.ts` has `PERMISSIONS`, an empty `ROLES`, `DEFAULT_ROLE = null` and an empty
-`ROLE_GRANTS`; `ACCESS.md` and the CLI say that no roles are declared. A wrong `permissions:` declaration is still
-reported. This keeps every existing project generating; ACCESS-2 decides what an app with a check and no roles does.
+The catalog is still derived and printed. There are no roles and no ticks (`table.configured: false`), every
+permission's coverage is `ungranted`, and that is one `coverage` issue at `access` (none when there is no permission
+yet). So `project access --check` fails, and `entity new` warns and writes both files: `permissions.ts` has
+`PERMISSIONS`, an empty `ROLES`, `DEFAULT_ROLE = null` and an empty `ROLE_GRANTS`, and `ACCESS.md`, the CLI and Studio
+say the derivation's notice (`ProjectAccess.notices`) that no roles are declared. A wrong `permissions:` declaration is
+still a `reference` error. ACCESS-2 makes the coverage issue fatal with the rest.
 
 ## The printers
 
-All four print `deriveProjectAccess` (`src/derived/access/index.ts`). None resolves a grant or builds a permission
+All four print `deriveProjectAccess` (`src/derived/access/index.ts`). None resolves a grant, writes a chain's text or builds a permission
 name.
 
 ### `codegen project access [--check] [--json]`
@@ -242,12 +300,22 @@ Who can do what (3 roles, 35 permissions)
 
 Where each grant comes from
   member ← do_the_work ← context work
-    document.read, document.update, document.delete, memo.read, …
-  member ← do_the_work ← context work ← base document
-    memo.read, memo.create, memo.update, memo.delete, report.read, …
+    contact.read, contact.create, …, document.read, document.update, document.delete, memo.read, …
   admin ← bookkeeper ← send_invoices
     invoice.read, invoice.create, invoice.update
   …
+
+Checked on the row's kind (a base that does not grant its kinds automatically)
+  asset.DeleteAssetUseCase
+    image.delete on a row whose kind is image
+  …
+
+Not gated yet (62 service methods)
+  a method the service inherits from its pattern's base class, not generated code: …:
+    asset: count, exists, create, update, delete
+    …
+  a capability's forwarder, declared by name with no read-or-write: …:
+    meeting: findByRole, participants
 ```
 
 `--json` prints `{ command, ok, access }`, where `access` is the whole `ProjectAccess`. A run with no table at all (a
@@ -271,7 +339,8 @@ reads in ACCESS-2.
 ### `<generated>/ACCESS.md`
 
 The roles, the grant sets, the matrix, where each grant comes from, every permission with what it means and why it
-exists, the actions and the contexts. It is the diff to review when a role changes.
+exists, the actions, the contexts, the base operations checked on the row's kind, and the methods not gated yet with
+why. It is the diff to review when a role changes.
 
 Both files are written by a post-step of `entity new` and `junction new` (`runAccessPostStep`), under either wiring,
 after the relations manifest. A storage-only target (SQLite) stops at the schema barrel and writes neither.
@@ -281,9 +350,13 @@ after the relations manifest. A storage-only target (SQLite) stops at the schema
 An **Access** tab in the bottom drawer, beside Log and Diff: it is about the whole project, so it does not sit in the
 per-entity inspector. `GET /api/access` (`src/studio/server/access.ts`) shells `project access --json` and returns its
 `access` payload; the wire types are re-exported from `src/derived/access/types.ts` in `src/studio/shared/api.ts`. The
-tab shows the matrix, the problems (counted on the tab's badge), and, for a clicked cell, every chain that granted it.
-Its vocabulary is one file, `tools/studio/src/drawer/access-kinds.ts`; `access-view.ts` is the pure view model.
-Problems in the declarations are part of the payload, not a failed request.
+tab shows the matrix, the problems (shown whether or not there is a permission yet, and counted on the tab's badge in
+the tone of the loudest severity), and, for a clicked cell, every chain that granted it. It prints the payload's
+facts: a chain's `label`, a problem's `severity`, a row's `table.coverage` state, the `notices`. Its vocabulary (what
+each rule is called, the tone of each severity and state) is one file, `tools/studio/src/drawer/access-kinds.ts`;
+`access-view.ts` is the pure view model, tested over the access golden's own `access.json` files (`fixture/` and
+`fixture-with-problems/`), so it is held to what the CLI derives. Problems in the declarations are part of the payload,
+not a failed request.
 
 ## Defaults
 
@@ -307,12 +380,14 @@ contexts:
     grant_children_automatically: true
 ```
 
-An entity that says `context: work` is covered. An entity in no context, or in another, is reported as granted to no
-role until a grant names it or its context.
+An entity that says `context: work` is covered, and the example entity init writes into `<entities>/README.md` says
+`context: work`, so a project started from it has no warning (a test holds the example to the block). An entity in no
+context, or in another, is reported as granted to no role until a grant names it or its context, and `work` as
+reaching nothing until an entity is in it.
 
 ## Decided in this step
 
-1. **No `access:` block: catalog only, no coverage check.** Above.
+1. **No `access:` block: the catalog, no roles, one coverage issue.** Above, and 10 below.
 2. **An ungranted permission warns in generation and fails `--check`.** The plan had it fail generation now. Every
    smoke and every new project runs `project init` then `entity new`, and the scaffold's grant covers the `work`
    context only; fixture entities are in no context or in their own. Failing would turn every smoke red and stop a new
@@ -330,6 +405,22 @@ role until a grant names it or its context.
 6. **`nobody` lives in config** (`access.nobody`), because who gets a permission is config.
 7. **A part declares its own permission by naming a built-in action.** ADR-049 says "a part may declare its own
    permission" without the syntax.
+8. **A base that does not grant its kinds is not a way around them** (review A1). Its operations over a kind's row
+   record the kind's permission with `onRowKind` (its `label` is the line `project access`, `ACCESS.md` and Studio
+   print), so `nobody: [image.delete]` is true of what ACCESS-2 checks. There is
+   no interim generation error for "the base's action is granted and the kind's is not": that is a policy the
+   requirement makes hold ("admins remove uploads; nobody removes an image"), and nothing is checked anywhere until
+   ACCESS-2, so an error would refuse a correct config and close no hole.
+9. **A context grant covers exactly the entities in the context** (reviews A3, adherence 6). The base step applies to a
+   grant on the base entity only. Otherwise a kind filed under a context whose flag is off would be granted by a
+   grant on another context, breaking that context's "a grant lists its entities".
+10. **No `access:` block fails `--check`** (it was "coverage is not checked", a compatibility reason). With
+    permissions and no block, nothing is granted, which is what coverage exists to say.
+11. **A `contexts:` entry no entity is in is a warning** (`unused`). A typo'd context name otherwise gave a grant that
+    covered nothing and said nothing. It is a warning, not an error, because the scaffold's `work` is empty until the
+    first entity is in it.
+12. **Inherited base-class methods are listed as not gated** (review A2). They were skipped because they are not
+    emitted, so a `writes: false` entity's `BaseService.create` was silently missing.
 
 ## Open for ACCESS-2
 
@@ -344,7 +435,25 @@ role until a grant names it or its context.
 - **Every smoke runs `project init` then `entity new`** on fixtures that are in no context or in their own. They pass
   today on the warning. With the error fatal they need grants (the pattern-stack smoke already points the scaffold's
   grant at its `billing` context) as well as an actor.
-- **`GENERATION_SEVERITY.coverage` becomes `error`**, in the same change that turns the check on.
+- **`ISSUE_RULES.coverage` becomes `error`**, in the same change that turns the check on.
+- **The check reads `requires[]`**, including `onRowKind` (the row's discriminator against the kind's value, on the
+  row a base operation read or is about to change). **ACCESS-2 must enforce the per-kind requirement, and a
+  conformance test must hold it**: on the access fixture, an admin deleting an image through its base
+  (`DeleteAssetUseCase` on a row whose `kind` is `image`) is refused for want of `image.delete`, while deleting an
+  upload the same way succeeds. Until that test exists, "`image.delete`: nobody" is true of the requirements and of
+  nothing that runs.
+
+## Follow-ups (left from the review, each with its reason)
+
+- **The Studio demo's entities are in no context**, so its Access tab shows 12 coverage warnings and `work` as
+  reaching nothing. Putting them in `context: work` moves their module folders and regenerates the demo's surface
+  fixtures, which LAYER-1 (#1004, stacked on this branch) also regenerates: done after it lands, to keep the rebase
+  clean. A new project started from init's README example has no warning today.
+- **ADR-049 §4 still says generation fails on an ungranted permission and that `writes: false` gives no write
+  permission.** The ADR is on its own branch (#1002); its note that coverage warns until ACCESS-2, and the three
+  `writes: false` exceptions, go in there.
+- **`permissions.ts` does not list the ungated methods.** It is the data app code imports; the three printers people
+  read list them.
 
 ## Where the code differed from the plan
 
@@ -377,9 +486,9 @@ role until a grant names it or its context.
 
 | Gate | What holds ACCESS-1 |
 |---|---|
-| `just test-unit` | `access/actions.test.ts` (every kind placed, one row per use case kind, the nine effects); `derived/access/catalog.test.ts` (what exists and why, parts, chains); `derived/access/table.test.ts` (every rule and every refusal, by message); `derived/access/access-golden.test.ts`; `cli/project-access.test.ts` (the command, `--check`, `--json`, the post-step); `schema/access-config.test.ts` (the schemas and the scaffold's block); `emitters/access-printers.test.ts` |
-| The access golden (`test/access-golden/`) | The derivation with provenance and the printed table for the baseline set and for the access fixture project (`test/fixtures/access/`, which uses every rule); the fixture's `ACCESS.md` and `permissions.ts` too. It fails on its own subject: a test removes one grant and expects `invoice.delete` named. |
+| `just test-unit` | `access/actions.test.ts` (every kind placed, one row per use case kind, the nine effects, `onKindRows` inside `gates` and pinned); `derived/access/catalog.test.ts` (what exists and why, parts, chains, a base that does not grant its kinds, a junction's methods on its parents, `writes: false` exceptions, what is not gated); `derived/access/table.test.ts` (every rule and every refusal, by message; chain labels; coverage states; the context rule; no `access:` block); `derived/access/access-golden.test.ts`; `cli/project-access.test.ts` (the command, `--check`, `--json`, `regenerateAccess`); `cli/access-post-step.test.ts` (`entity new` and `junction new` at the command level: the exit code, the one warning line, the `--json` `access` report, the dry runs under both wirings); `schema/access-config.test.ts` (the schemas, the scaffold's block, the README example it covers); `emitters/access-printers.test.ts` |
+| The access golden (`test/access-golden/`) | Read through the CLI's own loader (`projectAccess`). The derivation with provenance and the printed table for the baseline set and for the access fixture project (`test/fixtures/access/`, which uses every rule, a capability's forwarders included); the fixture's `ACCESS.md` and `permissions.ts` too; and `fixture-with-problems/access.json` (the fixture with two edits) for Studio. It fails on its own subject: a test removes one grant and expects `invoice.delete` named. |
 | `just test-baseline` | `permissions.ts` and `ACCESS.md` are in the snapshots, and `permissions.ts` typechecks. No other baseline file changed. |
 | `just test-smoke-pattern-stack` | `permissions.ts` compiles in a fresh project; `fixtures-pattern-stack-usage/access-check.ts` holds four `@ts-expect-error`s (an unknown permission, a part's, an undeclared role, a grant outside the granted context). |
-| `just test-studio` | `access-view.test.ts` over real `project access --json` payloads; the e2e's `GET /api/access` step. |
+| `just test-studio` | `access-view.test.ts` over the access golden's `access.json` files; the e2e's `GET /api/access` step. |
 | The editor schemas | `just gen-config-schema`, `just gen-entity-schema`; a unit test fails on drift. |

@@ -652,8 +652,10 @@ contexts:
     grant_children_automatically: true   # an entity that says `context: work` is covered, now and later
 ```
 
-An entity in no context, or in one of your own, is reported by `entity new` as granted to no role until a grant names
-it (`{ entity: task, actions: [...] }`) or its context. `codegen project access` prints the table.
+The example entity in `<entities>/README.md` says `context: work`, so a project that starts from it has no warning. An
+entity in no context, or in one of your own, is reported by `entity new` as granted to no role until a grant names it
+(`{ entity: task, actions: [...] }`) or its context, and the `work` entry is reported as reaching nothing until an
+entity is in it. `codegen project access` prints the table; `--check` fails on each of these.
 
 ### `generate.semantic: true` — install `@pattern-stack/query-surface`
 
@@ -695,7 +697,7 @@ blocks are:
 | `dev` | `port` for `codegen dev` |
 | `auth` | `devAllowAnonymous` (ADR-043), `redirect_uri_base` (auth subsystem) |
 | `access` | who can do what (ADR-049): `roles` (each `about`, `includes`, `grants`), `grant_sets` (each `about`, `grants`), `default_role`, `nobody`. A grant is a grant set's name or a line, `{ entity, actions }` or `{ context, actions }`. `project init` writes member / admin / owner and one grant set over the `work` context. Read by `codegen project access`, `<generated>/permissions.ts` and `ACCESS.md`; nothing checks a permission at runtime yet (`docs/specs/ACCESS-1.md`) |
-| `contexts` | keyed by an entity `context:` name: `grant_children_automatically` (default `false`). `true` lets a grant name the context and makes it cover every entity in it, including ones added later |
+| `contexts` | keyed by an entity `context:` name: `grant_children_automatically` (default `false`). `true` lets a grant name the context and makes it cover every entity that says `context: <name>`, including ones added later. An entry no entity is in is reported |
 | `subsystems` | `install:` — the installed-subsystem list in package mode |
 | `events`, `jobs`, `bridge`, `integration`, `observability`, `openapi`, `cache`, `storage` | written by `codegen subsystem install <name>`; see each subsystem's section |
 

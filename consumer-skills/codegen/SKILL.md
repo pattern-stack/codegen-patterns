@@ -141,7 +141,7 @@ codegen init                       # scaffold this project's shared layer + conf
 codegen project scan               # detect framework/ORM/architecture → propose config
 codegen project config             # print the resolved codegen.config.yaml
 codegen project access             # who can do what: permissions, roles, where each grant comes from
-codegen project access --check     # exit 1 on a grant that names nothing or a permission no role is granted
+codegen project access --check     # exit 1 on any problem: a grant that names nothing, a permission no role is granted, no access: block
 codegen update                     # re-sync vendored runtime + subsystems + skills after a package bump
 codegen project upgrade-auth       # wire the ADR-043 auth guard + boot check (idempotent)
 

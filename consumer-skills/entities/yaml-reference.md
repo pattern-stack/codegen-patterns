@@ -485,7 +485,18 @@ Set `writes: false` for a read-only resource (only GET routes + read use cases).
 ## `permissions:` and `access:` — who can do what (ADR-049)
 
 Every entity has a permission per built-in action it has an operation for: `<entity>.read`, `.create`, `.update`,
-`.delete`. A `writes: false` entity has only `read`. You write nothing to get these.
+`.delete`. You write nothing to get these.
+
+A `writes: false` entity has no write use cases, so it has only `read`, unless a generated write on it still exists.
+There are three, and each keeps the permission that gates it:
+
+- **It owns a part that can be written.** The part's create, update and delete check the owner's `update`.
+- **It is a parent in a junction.** The junction's attach, detach and set-primary on it check its `update`.
+- **It has a natural-key upsert** (`natural_key: true`). The upsert is a public service method and checks `create`
+  and `update`.
+
+Its service also keeps the base class's `create` / `update` / `delete`. No permission gates those yet: `codegen project
+access` and `ACCESS.md` list them under "Not gated yet".
 
 ```yaml
 permissions: [reassign]            # adds task.reassign, for a hand-written method to check
@@ -508,7 +519,10 @@ permissions:                       # the long form says what it means (printed i
     grant_children_automatically: false   # default true; then each kind is granted by name
   ```
 
-  `access:` is only valid on a base (an entity with `discriminator:`).
+  `access:` is only valid on a base (an entity with `discriminator:`). With it off, the base's own operations do not
+  get around a kind's permissions: each one that reaches a kind's row (a delete or update of the base row,
+  `findKindById`, `listKind`, `findAllKinds`, `countKind`) also checks that kind's permission on a row of that kind. So
+  `nobody: [image.delete]` holds even for a role granted `asset.delete`.
 
 Who is granted what is not in the entity YAML. It is the `access:` block of `codegen.config.yaml`:
 
@@ -528,7 +542,7 @@ access:
       about: Runs the app.
       includes: [member]
       grants: [{ entity: project, actions: [archive] }]
-  nobody: [audit_entry.delete]
+  nobody: [image.delete]
 
 contexts:
   work:
@@ -539,11 +553,13 @@ contexts:
   is no wildcard and no "all but".
 - `includes:` is the one inheritance, and only roles have it. A grant set does not include a set.
 - A line may name a context only when `contexts:` turns `grant_children_automatically` on for it. It then covers every
-  entity in the context, including ones you add later. An entity in no context is granted by name.
+  entity that says `context: <name>`, including ones you add later, and only those: a kind in another context than its
+  base is not reached through the base. An entity in no context is granted by name.
+- A `contexts:` entry no entity is in reaches nothing, and is reported (a warning, like coverage).
 - A grant that names an entity, context, action, role or set that does not exist is an error that stops `entity new`.
 - Every permission must be granted to a role or listed under `nobody`. `entity new` warns about each that is not;
   `codegen project access --check` fails on them.
-- With no `access:` block, no role is declared and nothing is checked for coverage.
+- With no `access:` block, no role is declared and nothing is granted: `--check` fails on it, and `entity new` warns.
 
 `codegen project access` prints the table and where each grant comes from (`member ← do_the_work ← context work`).
 `entity new` writes the same to `<generated>/ACCESS.md`, and `<generated>/permissions.ts` (`PERMISSIONS`, `Permission`,
