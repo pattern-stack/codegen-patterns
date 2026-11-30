@@ -129,6 +129,7 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 		behaviors: definition.behaviors.map((b) => (typeof b === 'string' ? b : b.name)),
 		tenantScoped: definition.tenant_scoped,
 		...(definition.entity.context ? { context: definition.entity.context } : {}),
+		...(definition.entity.surface ? { surface: definition.entity.surface } : {}),
 		uniqueIndexes: (definition.unique_indexes ?? []).map((ui) => ({ ...ui, fields: [...ui.fields] })),
 		queries,
 		sourcePath: filePath,

@@ -52,20 +52,16 @@ export const personMetadata = {
 	plural: 'persons',
 	displayName: 'Person',
 	displayNamePlural: 'Persons',
+	/** The entity's `context:` (the model it belongs to), or null when it declares none. */
+	context: "directory" as string | null,
+	/** The entity's `surface:` (the integration surface it belongs to), or null when it declares none. */
+	surface: "crm" as string | null,
 
 	fields: personFields,
 
-	primaryFields: [
-		'email',
-		'firstName',
-		'lastName',
-	],
 	keyFields: [
 		'firstName',
 		'email',
-	],
-	searchFields: [
-
 	],
 	defaultSort: { field: 'id', direction: 'desc' as const },
 

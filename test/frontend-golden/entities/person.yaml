@@ -7,10 +7,14 @@
 # - key-field curation (ui_key_field / ui_key_field_order — first_name is
 #   ordered BEFORE email despite declaration order, locking the sort)
 # - the soft_delete behavior bundle (deletedAt row).
+# - `context:` / `surface:` printed into `personMetadata` (the other two
+#   fixtures declare neither, so they print null).
 entity:
   name: person
   plural: persons
   sync: electric
+  context: directory
+  surface: crm
 
 fields:
   tenant_id:
