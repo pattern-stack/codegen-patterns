@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'bun:test';
 
-import { ACTIONS, ACTION_NAMES, UNGATED_SERVICE_KINDS, actionGatingUseCase, actionsGatingService, isBuiltInAction } from '../../access/actions';
+import { ACTIONS, ACTION_NAMES, UNGATED_SERVICE_KINDS, actionGatingUseCase, actionsGatingService, actionsReachingKindRows, isBuiltInAction } from '../../access/actions';
 import type { ServiceMethod, UseCase } from '../../derived/api/types';
 import { deriveSet } from '../derived/_inputs';
 import { RENDER_MATRIX } from '../derived/_render-matrix';
@@ -79,10 +79,23 @@ describe('ACTIONS', () => {
 	});
 });
 
-describe('a command takes its effect from the row that gates its use case', () => {
-	it('for every command the baseline derives', () => {
-		const commands = [...deriveSet(baselineSet()).values()].flatMap((s) => s.commands);
-		expect(commands.length).toBeGreaterThan(20);
-		for (const c of commands) expect(c.effect).toBe(ACTIONS[actionGatingUseCase(c.kind)].effect);
+describe("a base's operations that reach a kind's row", () => {
+	it('are each among the operations their row gates', () => {
+		for (const [name, row] of Object.entries(ACTIONS)) {
+			for (const k of row.onKindRows.useCases) expect([name, (row.gates.useCases as readonly string[]).includes(k)]).toEqual([name, true]);
+			for (const k of row.onKindRows.service) expect([name, (row.gates.service as readonly string[]).includes(k)]).toEqual([name, true]);
+		}
+	});
+
+	it('are the kind-row reads, the update and upsert, and the delete; a base creates no kind row', () => {
+		expect(Object.fromEntries(Object.entries(ACTIONS).map(([name, row]) => [name, row.onKindRows]))).toEqual({
+			read: { useCases: [], service: ['all_kinds', 'kind_by_id', 'list_kind', 'count_kind'] },
+			create: { useCases: [], service: [] },
+			update: { useCases: ['update'], service: ['upsert_own'] },
+			delete: { useCases: ['delete'], service: [] },
+		});
+		expect(actionsReachingKindRows({ layer: 'use_case', kind: 'delete' })).toEqual(['delete']);
+		expect(actionsReachingKindRows({ layer: 'service', kind: 'upsert_own' })).toEqual(['update']);
+		expect(actionsReachingKindRows({ layer: 'service', kind: 'read' })).toEqual([]);
 	});
 });

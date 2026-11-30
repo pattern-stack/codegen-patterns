@@ -9,32 +9,32 @@
  *   names it and says what exists.
  * - **Children.** A grant on a base also ticks the same action on each kind that has it, unless the base says
  *   `access: { grant_children_automatically: false }`. A grant may name a context only when the config turns
- *   `contexts.<name>.grant_children_automatically` on; it then covers every entity in the context.
+ *   `contexts.<name>.grant_children_automatically` on; it then covers exactly the entities that say `context: <name>`,
+ *   whatever their base says (a kind is in a context by its own `context:`, and only a grant on the entity itself
+ *   reaches through a base to its kinds).
  * - **Nothing is open or closed by accident.** A permission no role is granted is a coverage issue unless
- *   `access.nobody` lists it; one that `nobody` lists and a role is granted is an issue too.
- *
- * With no `access:` block there are no roles and coverage is not checked (`configured: false`): nothing reads the
- * table yet (the check lands with ACCESS-2), so an absent block declares nothing rather than failing every project.
+ *   `access.nobody` lists it; one that `nobody` lists and a role is granted is an issue too. A project with
+ *   permissions and no `access:` block grants none of them, which is one coverage issue.
  *
  * Pure. Every issue is collected, so one run names them all.
  */
 
-import { isBuiltInAction } from '../../access/actions.js';
+import { ACTIONS, isBuiltInAction } from '../../access/actions.js';
+import { CONTEXT_GRANTS_CHILDREN_BY_DEFAULT } from '../../schema/access-rules.js';
 import type { AccessConfig, ContextsConfig, GrantLine } from '../../schema/codegen-config.schema.js';
 import { permissionName } from './catalog.js';
+import { accessIssue } from './issues.js';
 import type {
 	AccessContext,
 	AccessEntity,
 	AccessIssue,
 	AccessRole,
 	AccessTable,
+	CoverageState,
 	GrantStep,
 	PermissionCatalog,
 	Tick,
 } from './types.js';
-
-/** A context's default: a grant lists its entities (ADR-049 §4, "Children"). */
-export const CONTEXT_GRANTS_CHILDREN_BY_DEFAULT = false;
 
 /** How each kind of step reads in a printed chain: `member ← do_the_work ← context work ← base communication`. */
 const STEP_LABEL: Readonly<Record<GrantStep['kind'], (name: string) => string>> = {
@@ -44,7 +44,7 @@ const STEP_LABEL: Readonly<Record<GrantStep['kind'], (name: string) => string>> 
 	base: (name) => `base ${name}`,
 };
 
-/** A tick's provenance as one line, the role first. */
+/** A tick's provenance as one line, the role first: the `label` every printer shows. */
 export function formatChain(chain: readonly GrantStep[]): string {
 	return chain.map((step) => STEP_LABEL[step.kind](step.name)).join(' ← ');
 }
@@ -78,9 +78,48 @@ export function resolveAccessTable(input: ResolveAccessInput): { table: AccessTa
 	}));
 	const contextByName = new Map(contexts.map((c) => [c.name, c]));
 
+	// A `contexts:` entry no entity is in reaches nothing: a typo, or a context whose entities are not written yet. A
+	// project with no entity at all (a new one) has nothing in any context, so it is not told.
+	if (catalog.entities.length > 0) {
+		const used = list([...new Set(catalog.entities.flatMap((e) => (e.context ? [e.context] : [])))].sort());
+		for (const c of contexts) {
+			if (!c.declared || c.entities.length > 0) continue;
+			issues.push(
+				accessIssue(
+					'unused',
+					`contexts.${c.name}`,
+					`no entity is in the context '${c.name}', so a grant on it covers nothing. Contexts your entities are in: ${used}. ` +
+						`Put an entity in it (\`context: ${c.name}\`), or remove the entry.`,
+				),
+			);
+		}
+	}
+
+	const coverageOf = (state: (permission: string) => CoverageState) =>
+		catalog.permissions.map((p) => ({ permission: p.name, state: state(p.name) }));
+
 	if (!access) {
+		if (catalog.permissions.length > 0) {
+			issues.push(
+				accessIssue(
+					'coverage',
+					'access',
+					`codegen.config.yaml has no \`access:\` block, so none of the ${catalog.permissions.length} permissions is granted to a role. ` +
+						'Add the block: roles and their grants, and `nobody` for a permission no role is granted (`codegen project init` writes a starting one).',
+				),
+			);
+		}
 		return {
-			table: { configured: false, source: 'config', roles: [], grantSets: [], nobody: [], contexts, ticks: [] },
+			table: {
+				configured: false,
+				source: 'config',
+				roles: [],
+				grantSets: [],
+				nobody: [],
+				contexts,
+				ticks: [],
+				coverage: coverageOf(() => 'ungranted'),
+			},
 			issues,
 		};
 	}
@@ -98,15 +137,15 @@ export function resolveAccessTable(input: ResolveAccessInput): { table: AccessTa
 		perms.set(permission, chains);
 	};
 
-	/** Tick `entity.action` for `role`, and the same action on each kind of a base that grants its children. */
-	const tickEntity = (role: string, entity: AccessEntity, action: string, chain: GrantStep[]): number => {
+	/** Tick `entity.action` for `role`; through a grant on the entity itself, also each kind of a base that grants its kinds. */
+	const tickEntity = (role: string, entity: AccessEntity, action: string, chain: GrantStep[], throughBase: boolean): number => {
 		let ticked = 0;
 		const own = permissionName(entity.name, action);
 		if (exists.has(own)) {
 			tick(role, own, chain);
 			ticked++;
 		}
-		if (entity.grantChildrenAutomatically) {
+		if (throughBase && entity.grantChildrenAutomatically) {
 			for (const childName of entity.children) {
 				const child = permissionName(childName, action);
 				if (!exists.has(child)) continue;
@@ -117,58 +156,81 @@ export function resolveAccessTable(input: ResolveAccessInput): { table: AccessTa
 		return ticked;
 	};
 
+	/** The entity a part's operations check, for a part granted an action it does not have: its top owner. */
+	const ownerAnswer = (entity: AccessEntity, action: string): string => {
+		if (entity.owner === undefined || !isBuiltInAction(action)) return '';
+		let at = entity;
+		let needs: keyof typeof ACTIONS = action;
+		while (at.owner !== undefined && entities.has(at.owner) && !at.actions.includes(needs)) {
+			needs = ACTIONS[needs].onOwner;
+			at = entities.get(at.owner)!;
+		}
+		return ` ${entity.name} is a part of ${entity.owner}, and its operations check its owner's permissions: grant ${permissionName(at.name, needs)}.`;
+	};
+
 	const expandLine = (role: string, line: GrantLine, chain: GrantStep[], at: string) => {
 		if ('entity' in line) {
 			const entity = entities.get(line.entity);
 			if (!entity) {
-				issues.push({ rule: 'reference', at, message: `grants on the entity '${line.entity}', which does not exist. Entities: ${list([...entities.keys()])}.` });
+				issues.push(accessIssue('reference', at, `grants on the entity '${line.entity}', which does not exist. Entities: ${list([...entities.keys()])}.`));
 				return;
 			}
 			for (const action of line.actions) {
-				if (tickEntity(role, entity, action, chain) > 0) continue;
+				if (tickEntity(role, entity, action, chain, true) > 0) continue;
 				const childActions = entity.grantChildrenAutomatically
 					? entity.children.flatMap((c) => (entities.get(c)?.actions ?? []).map((a) => permissionName(c, a)))
 					: [];
-				issues.push({
-					rule: 'reference',
-					at,
-					message:
+				issues.push(
+					accessIssue(
+						'reference',
+						at,
 						`grants ${permissionName(line.entity, action)}, which does not exist. ${line.entity} has: ` +
-						`${list(entity.actions.map((a) => permissionName(line.entity, a)))}` +
-						(childActions.length > 0 ? `; its kinds have: ${list(childActions)}` : '') +
-						'.',
-				});
+							`${list(entity.actions.map((a) => permissionName(line.entity, a)))}` +
+							(childActions.length > 0 ? `; its kinds have: ${list(childActions)}` : '') +
+							'.' +
+							ownerAnswer(entity, action),
+					),
+				);
 			}
 			return;
 		}
 		const context = contextByName.get(line.context);
-		if (!context || (!context.declared && context.entities.length === 0)) {
-			issues.push({ rule: 'reference', at, message: `grants on the context '${line.context}', which no entity is in and \`contexts:\` does not name. Contexts: ${list(contexts.map((c) => c.name))}.` });
+		if (!context) {
+			issues.push(
+				accessIssue(
+					'reference',
+					at,
+					`grants on the context '${line.context}', which no entity is in and \`contexts:\` does not name. Contexts: ${list(contexts.map((c) => c.name))}.`,
+				),
+			);
 			return;
 		}
 		if (!context.grantChildrenAutomatically) {
-			issues.push({
-				rule: 'reference',
-				at,
-				message:
+			issues.push(
+				accessIssue(
+					'reference',
+					at,
 					`grants on the context '${line.context}', which does not grant its entities automatically. List its entities ` +
-					`(${list(context.entities)}), or set \`contexts: { ${line.context}: { grant_children_automatically: true } }\` ` +
-					'so the grant also covers entities added to it later.',
-			});
+						`(${list(context.entities)}), or set \`contexts: { ${line.context}: { grant_children_automatically: true } }\` ` +
+						'so the grant also covers entities added to it later.',
+				),
+			);
 			return;
 		}
 		const members = context.entities.map((n) => entities.get(n)!);
 		const step: GrantStep = { kind: 'context', name: line.context };
 		for (const action of line.actions) {
 			let ticked = 0;
-			for (const entity of members) ticked += tickEntity(role, entity, action, [...chain, step]);
+			for (const entity of members) ticked += tickEntity(role, entity, action, [...chain, step], false);
 			// A context may have no entity with the action yet (a new project); a built-in action is still a real one.
 			if (ticked === 0 && !isBuiltInAction(action)) {
-				issues.push({
-					rule: 'reference',
-					at,
-					message: `grants '${action}' on the context '${line.context}', but no entity in it has that action. Its actions: ${list([...new Set(members.flatMap((e) => e.actions))])}.`,
-				});
+				issues.push(
+					accessIssue(
+						'reference',
+						at,
+						`grants '${action}' on the context '${line.context}', but no entity in it has that action. Its actions: ${list([...new Set(members.flatMap((e) => e.actions))])}.`,
+					),
+				);
 			}
 		}
 	};
@@ -184,7 +246,7 @@ export function resolveAccessTable(input: ResolveAccessInput): { table: AccessTa
 			}
 			const set = access.grant_sets[grant];
 			if (!set) {
-				issues.push({ rule: 'reference', at, message: `names the grant set '${grant}', which does not exist. Grant sets: ${list(setNames)}.` });
+				issues.push(accessIssue('reference', at, `names the grant set '${grant}', which does not exist. Grant sets: ${list(setNames)}.`));
 				return;
 			}
 			set.grants.forEach((line, j) =>
@@ -202,18 +264,20 @@ export function resolveAccessTable(input: ResolveAccessInput): { table: AccessTa
 	}
 
 	// ── `includes:`: a role has every grant of the roles it includes ────────
-	const own = new Map([...granted].map(([role, perms]) => [role, new Map(perms)]));
+	// Each role's own chains, copied down to the arrays: `tick` below adds to a role's chain lists, and an included
+	// role's must stay its own grants only (a cycle would otherwise read back what it just added).
+	const own = new Map([...granted].map(([role, perms]) => [role, new Map([...perms].map(([p, chains]) => [p, [...chains]]))]));
 	const inherit = (root: string, at: string, path: readonly string[]) => {
 		access.roles[at]!.includes.forEach((included, i) => {
 			const where = `access.roles.${at}.includes[${i}]`;
 			if (!Object.hasOwn(access.roles, included)) {
-				issues.push({ rule: 'reference', at: where, message: `includes the role '${included}', which does not exist. Roles: ${list(roleNames)}.` });
+				issues.push(accessIssue('reference', where, `includes the role '${included}', which does not exist. Roles: ${list(roleNames)}.`));
 				return;
 			}
 			if (path.includes(included)) {
 				// Reported where the cycle closes on the role being resolved; each role of a cycle reports its own.
 				if (included === root) {
-					issues.push({ rule: 'reference', at: where, message: `roles include each other in a cycle: ${[...path, included].join(' → ')}.` });
+					issues.push(accessIssue('reference', where, `roles include each other in a cycle: ${[...path, included].join(' → ')}.`));
 				}
 				return;
 			}
@@ -228,24 +292,32 @@ export function resolveAccessTable(input: ResolveAccessInput): { table: AccessTa
 
 	// ── `default_role`, `nobody`, coverage ──────────────────────────────────
 	if (access.default_role !== undefined && !Object.hasOwn(access.roles, access.default_role)) {
-		issues.push({ rule: 'reference', at: 'access.default_role', message: `names the role '${access.default_role}', which does not exist. Roles: ${list(roleNames)}.` });
+		issues.push(accessIssue('reference', 'access.default_role', `names the role '${access.default_role}', which does not exist. Roles: ${list(roleNames)}.`));
 	}
 	const order = new Map(catalog.permissions.map((p, i) => [p.name, i]));
 	const grantedBy = (permission: string) => roleNames.filter((r) => granted.get(r)!.has(permission));
 	access.nobody.forEach((permission, i) => {
 		const at = `access.nobody[${i}]`;
 		if (!exists.has(permission)) {
-			issues.push({ rule: 'reference', at, message: `lists ${permission}, which does not exist.` });
+			issues.push(accessIssue('reference', at, `lists ${permission}, which does not exist.`));
 			return;
 		}
 		const roles = grantedBy(permission);
 		if (roles.length > 0) {
-			issues.push({ rule: 'reference', at, message: `lists ${permission} as granted to nobody, but ${list(roles)} ${roles.length === 1 ? 'is' : 'are'} granted it. Remove one or the other.` });
+			issues.push(
+				accessIssue(
+					'reference',
+					at,
+					`lists ${permission} as granted to nobody, but ${list(roles)} ${roles.length === 1 ? 'is' : 'are'} granted it. Remove one or the other.`,
+				),
+			);
 		}
 	});
 	const nobody = new Set(access.nobody);
+	const stateOf = (permission: string): CoverageState =>
+		grantedBy(permission).length > 0 ? 'granted' : nobody.has(permission) ? 'nobody' : 'ungranted';
 	for (const permission of catalog.permissions) {
-		if (nobody.has(permission.name) || grantedBy(permission.name).length > 0) continue;
+		if (stateOf(permission.name) !== 'ungranted') continue;
 		const entity = entities.get(permission.entity);
 		const context = entity?.context ? contextByName.get(entity.context) : undefined;
 		const open = contexts.filter((c) => c.grantChildrenAutomatically).map((c) => c.name);
@@ -255,13 +327,14 @@ export function resolveAccessTable(input: ResolveAccessInput): { table: AccessTa
 			: !entity?.context && open.length > 0
 				? `, or put ${permission.entity} in a context a grant covers (\`context: ${open[0]}\`)`
 				: '';
-		issues.push({
-			rule: 'coverage',
-			at: permission.name,
-			message:
+		issues.push(
+			accessIssue(
+				'coverage',
+				permission.name,
 				`${permission.name} is granted to no role. Grant it (\`{ entity: ${permission.entity}, actions: [${permission.action}] }\` ` +
-				`in a role or a grant set${otherWay}), or list it under \`access.nobody\`.`,
-		});
+					`in a role or a grant set${otherWay}), or list it under \`access.nobody\`.`,
+			),
+		);
 	}
 
 	// A grant set several roles name is expanded once per role, and an included role is walked once per includer, so
@@ -286,7 +359,11 @@ export function resolveAccessTable(input: ResolveAccessInput): { table: AccessTa
 			role: role.name,
 			permission,
 			scope: 'all' as const,
-			via: [...granted.get(role.name)!.get(permission)!].sort((a, b) => a.length - b.length || formatChain(a).localeCompare(formatChain(b))),
+			via: granted
+				.get(role.name)!
+				.get(permission)!
+				.map((steps) => ({ steps, label: formatChain(steps) }))
+				.sort((a, b) => a.steps.length - b.steps.length || a.label.localeCompare(b.label)),
 		})),
 	);
 
@@ -300,6 +377,7 @@ export function resolveAccessTable(input: ResolveAccessInput): { table: AccessTa
 			nobody: [...access.nobody],
 			contexts,
 			ticks,
+			coverage: coverageOf(stateOf),
 		},
 		issues: distinct,
 	};

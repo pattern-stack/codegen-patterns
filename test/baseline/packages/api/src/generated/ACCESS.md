@@ -180,3 +180,25 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 | create | Add one. | yes |
 | update | Change one. | yes |
 | delete | Remove one. | yes |
+
+## Not gated yet
+
+Service methods no permission gates yet, by why:
+
+- a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2):
+  - `account`: `count`, `exists`, `create`, `update`, `delete`
+  - `catalog_entry`: `count`, `exists`, `create`, `update`, `delete`
+  - `communication`: `count`, `exists`, `create`, `update`, `delete`, `findByDateRange`, `findByUser`, `findBySubject`, `findRecent`
+  - `contact`: `count`, `exists`, `create`, `update`, `delete`, `findByExternalId`, `findManyByExternalIds`
+  - `deal`: `count`, `exists`, `create`, `update`, `delete`, `findByExternalId`, `findManyByExternalIds`
+  - `deal_state`: `count`, `exists`, `create`, `update`, `delete`
+  - `email`: `count`, `exists`
+  - `email_thread`: `count`, `exists`, `create`, `update`, `delete`
+  - `meeting`: `count`, `exists`
+  - `meeting_transcript`: `count`, `exists`, `create`, `update`, `delete`
+  - `opportunity`: `count`, `exists`, `create`, `update`, `delete`
+  - `opportunity_line_item`: `count`, `exists`, `create`, `update`, `delete`
+  - `organization`: `count`, `exists`, `create`, `update`, `delete`
+  - `person`: `count`, `exists`, `create`, `update`, `delete`
+  - `tenant`: `count`, `exists`, `create`, `update`, `delete`
+  - `user`: `count`, `exists`, `create`, `update`, `delete`

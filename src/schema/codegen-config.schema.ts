@@ -2,6 +2,7 @@ import { z } from "./zod.js";
 import { DEFAULT_TARGET_PAIR, supportedTargetPairs, TARGET_PAIRS, targetPairRow } from '../targets/pairs.js';
 import { supportedTargetApps, TARGET_APPS, TARGET_HTTPS, TARGET_WIRINGS, targetAppRow, type TargetHttp, type TargetWiring } from '../targets/apps.js';
 import { DEFAULT_TENANT_COLUMN, TENANT_COLUMN_PATTERN } from "./tenancy.js";
+import { CONTEXT_GRANTS_CHILDREN_BY_DEFAULT, PERMISSION_NAME_PATTERN, SNAKE_NAME_PATTERN } from "./access-rules.js";
 import { TABLE_PREFIX_PATTERN } from "../config/table-naming.js";
 import {
   IDENTITY_DEFAULTS,
@@ -544,12 +545,8 @@ export type AuthConfig = z.infer<typeof AuthConfigSchema>;
 // Access (ADR-049 §4, ACCESS-1)
 // ============================================================================
 
-/** A role, grant set, context, entity or action name: lowercase snake_case. */
-export const ACCESS_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
-/** A permission as written: `<entity>.<action>`. */
-export const PERMISSION_NAME_PATTERN = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/;
-
-const accessName = (what: string) => z.string().regex(ACCESS_NAME_PATTERN, `${what} must be lowercase snake_case`);
+/** A role, grant set, context, entity or action name: lowercase snake_case, the entity schema's own rule. */
+const accessName = (what: string) => z.string().regex(SNAKE_NAME_PATTERN, `${what} must be lowercase snake_case`);
 const grantActions = z.array(accessName('an action')).min(1);
 
 /**
@@ -599,8 +596,8 @@ const RoleSchema = z
  * - `grant_sets`: keyed by name.
  * - `default_role`: the role of an actor whose way in names none (a signed-in user with no membership). Absent: such
  *   an actor is refused. An anonymous request is always refused.
- * - `nobody`: permissions granted to no role on purpose. Every permission is granted to a role or listed here;
- *   generation fails otherwise.
+ * - `nobody`: permissions granted to no role on purpose. Every permission is granted to a role or listed here:
+ *   `codegen project access --check` fails otherwise, and generation warns (an error once ACCESS-2 checks them).
  *
  * `.strict()` — an unknown key under `access:` is an error naming it.
  */
@@ -632,7 +629,7 @@ export const ContextsConfigSchema = z.record(
     .object({
       grant_children_automatically: z
         .boolean()
-        .default(false)
+        .default(CONTEXT_GRANTS_CHILDREN_BY_DEFAULT)
         .describe('true: a grant on this context covers every entity in it, including ones added later'),
     })
     .strict(),

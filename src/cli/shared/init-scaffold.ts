@@ -770,7 +770,7 @@ export {};
  * schema is a rejection of the next command (#915), so init seeds a note
  * instead of a file a loader would read.
  */
-function entitiesReadme(): string {
+export function entitiesReadme(): string {
 	return `# Entities
 
 One YAML file per entity in this directory; \`codegen entity new <file>.yaml\` (or
@@ -782,6 +782,7 @@ entity:
   name: account
   plural: accounts
   pattern: Base   # Base | Integrated | Activity | Metadata | Knowledge (or app-defined)
+  context: ${SCAFFOLD_CONTEXT}   # the context codegen.config.yaml's \`access:\` block grants: every role can work with it
 
 fields:
   name:

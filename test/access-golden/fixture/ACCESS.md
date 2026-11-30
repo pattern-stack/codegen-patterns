@@ -29,6 +29,10 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 | asset.update |  |  | yes |  |
 | asset.delete |  |  | yes |  |
 | audit_entry.read | yes |  | yes |  |
+| contact.read | yes | yes | yes |  |
+| contact.create | yes |  | yes |  |
+| contact.update | yes |  | yes |  |
+| contact.delete | yes |  | yes |  |
 | document.read | yes | yes | yes |  |
 | document.update | yes |  | yes |  |
 | document.delete | yes |  | yes |  |
@@ -41,6 +45,10 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 | invoice.update |  | yes | yes |  |
 | invoice.delete |  |  | yes |  |
 | invoice_note.delete |  |  | yes |  |
+| meeting.read | yes | yes | yes |  |
+| meeting.create | yes |  | yes |  |
+| meeting.update | yes |  | yes |  |
+| meeting.delete | yes |  | yes |  |
 | memo.read | yes | yes | yes |  |
 | memo.create | yes |  | yes |  |
 | memo.update | yes |  | yes |  |
@@ -65,24 +73,20 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 ### member
 
 - `member`: audit_entry.read, task.reassign
-- `member ← do_the_work ← context work`: document.read, document.update, document.delete, memo.read, memo.create, memo.update, memo.delete, project.read, project.create, project.update, project.delete, report.read, report.create, report.update, report.delete, task.read, task.create, task.update, task.delete
-- `member ← do_the_work ← context work ← base document`: memo.read, memo.create, memo.update, memo.delete, report.read, report.create, report.update, report.delete
+- `member ← do_the_work ← context work`: contact.read, contact.create, contact.update, contact.delete, document.read, document.update, document.delete, meeting.read, meeting.create, meeting.update, meeting.delete, memo.read, memo.create, memo.update, memo.delete, project.read, project.create, project.update, project.delete, report.read, report.create, report.update, report.delete, task.read, task.create, task.update, task.delete
 
 ### bookkeeper
 
-- `bookkeeper ← context work`: document.read, memo.read, project.read, report.read, task.read
+- `bookkeeper ← context work`: contact.read, document.read, meeting.read, memo.read, project.read, report.read, task.read
 - `bookkeeper ← send_invoices`: invoice.read, invoice.create, invoice.update
-- `bookkeeper ← context work ← base document`: memo.read, report.read
 
 ### admin
 
 - `admin`: asset.read, asset.create, asset.update, asset.delete, image.read, image.create, image.update, invoice.delete, invoice_note.delete, project.archive
 - `admin ← member`: audit_entry.read, task.reassign
-- `admin ← bookkeeper ← context work`: document.read, memo.read, project.read, report.read, task.read
-- `admin ← member ← do_the_work ← context work`: document.read, document.update, document.delete, memo.read, memo.create, memo.update, memo.delete, project.read, project.create, project.update, project.delete, report.read, report.create, report.update, report.delete, task.read, task.create, task.update, task.delete
+- `admin ← bookkeeper ← context work`: contact.read, document.read, meeting.read, memo.read, project.read, report.read, task.read
+- `admin ← member ← do_the_work ← context work`: contact.read, contact.create, contact.update, contact.delete, document.read, document.update, document.delete, meeting.read, meeting.create, meeting.update, meeting.delete, memo.read, memo.create, memo.update, memo.delete, project.read, project.create, project.update, project.delete, report.read, report.create, report.update, report.delete, task.read, task.create, task.update, task.delete
 - `admin ← bookkeeper ← send_invoices`: invoice.read, invoice.create, invoice.update
-- `admin ← bookkeeper ← context work ← base document`: memo.read, report.read
-- `admin ← member ← do_the_work ← context work ← base document`: memo.read, memo.create, memo.update, memo.delete, report.read, report.create, report.update, report.delete
 
 ## Permissions
 
@@ -93,18 +97,26 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 | asset.update | Change one. | built-in action `update` | 1 generated operation |
 | asset.delete | Remove one. | built-in action `delete` | 1 generated operation |
 | audit_entry.read | See it. | built-in action `read` | 5 generated operations |
+| contact.read | See it. | built-in action `read` | 5 generated operations |
+| contact.create | Add one. | built-in action `create` | 1 generated operation |
+| contact.update | Change one. | built-in action `update` | 1 generated operation |
+| contact.delete | Remove one. | built-in action `delete` | 1 generated operation |
 | document.read | See it. | built-in action `read` | 10 generated operations |
 | document.update | Change one. | built-in action `update` | 1 generated operation |
 | document.delete | Remove one. | built-in action `delete` | 1 generated operation |
-| image.read | See it. | built-in action `read` | 9 generated operations |
+| image.read | See it. | built-in action `read` | 13 generated operations |
 | image.create | Add one. | built-in action `create` | 2 generated operations |
-| image.update | Change one. | built-in action `update` | 2 generated operations |
-| image.delete | Remove one. | built-in action `delete` | 2 generated operations |
+| image.update | Change one. | built-in action `update` | 3 generated operations |
+| image.delete | Remove one. | built-in action `delete` | 3 generated operations |
 | invoice.read | See it. | built-in action `read` | 17 generated operations |
 | invoice.create | Add one. | built-in action `create` | 1 generated operation |
 | invoice.update | Change one. | built-in action `update` | 6 generated operations |
 | invoice.delete | Remove one. | built-in action `delete` | 1 generated operation |
 | invoice_note.delete | Remove one. | declared by invoice_note (`permissions:`) | 1 generated operation |
+| meeting.read | See it. | built-in action `read` | 6 generated operations |
+| meeting.create | Add one. | built-in action `create` | 1 generated operation |
+| meeting.update | Change one. | built-in action `update` | 1 generated operation |
+| meeting.delete | Remove one. | built-in action `delete` | 1 generated operation |
 | memo.read | See it. | built-in action `read` | 9 generated operations |
 | memo.create | Add one. | built-in action `create` | 2 generated operations |
 | memo.update | Change one. | built-in action `update` | 2 generated operations |
@@ -139,4 +151,39 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 | --- | --- | --- |
 | billing | no: a grant lists them | invoice, invoice_line, invoice_note |
 | files | no: a grant lists them | asset, image |
-| work | yes, including ones added later | document, memo, project, report, task |
+| work | yes, including ones added later | contact, document, meeting, memo, project, report, task |
+
+## Checked on the row's kind
+
+A base that does not grant its kinds automatically: each of its operations that reaches a kind's row also checks
+that kind's permission, on a row of that kind.
+
+| Operation | Also checks |
+| --- | --- |
+| `asset.findAllKinds` | image.read on a row whose kind is image |
+| `asset.findKindById` | image.read on a row whose kind is image |
+| `asset.listKind` | image.read on a row whose kind is image |
+| `asset.countKind` | image.read on a row whose kind is image |
+| `asset.UpdateAssetUseCase` | image.update on a row whose kind is image |
+| `asset.DeleteAssetUseCase` | image.delete on a row whose kind is image |
+
+## Not gated yet
+
+Service methods no permission gates yet, by why:
+
+- a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2):
+  - `asset`: `count`, `exists`, `create`, `update`, `delete`
+  - `audit_entry`: `count`, `exists`, `create`, `update`, `delete`
+  - `contact`: `count`, `exists`, `create`, `update`, `delete`
+  - `document`: `count`, `exists`, `create`, `update`, `delete`
+  - `image`: `count`, `exists`
+  - `invoice`: `count`, `exists`, `create`, `update`, `delete`
+  - `invoice_line`: `count`, `exists`, `create`, `update`, `delete`
+  - `invoice_note`: `count`, `exists`, `create`, `update`, `delete`
+  - `meeting`: `count`, `exists`, `create`, `update`, `delete`, `findByDateRange`, `findByUser`, `findBySubject`, `findRecent`
+  - `memo`: `count`, `exists`
+  - `project`: `count`, `exists`, `create`, `update`, `delete`
+  - `report`: `count`, `exists`
+  - `task`: `count`, `exists`, `create`, `update`, `delete`
+- a capability's forwarder, declared by name with no read-or-write: it gains an action when the check lands (ACCESS-2):
+  - `meeting`: `findByRole`, `participants`

@@ -1,64 +1,28 @@
 /**
- * The CLI side of the access derivation (ACCESS-1): load the project's set as `project surface` does, derive
- * (`src/derived/access/`), and write `<generated>/permissions.ts` and `ACCESS.md` as an `entity new` post-step.
+ * The CLI side of the access derivation (ACCESS-1): load the project's surface as `project surface` does
+ * (`loadProjectSurface`), derive (`src/derived/access/`), and write `<generated>/permissions.ts` and `ACCESS.md` as an
+ * `entity new` / `junction new` post-step.
  */
 
 import path from 'node:path';
 
-import { junctionsDirFor, relationshipsDirFor } from '../../config/junctions-dir.js';
-import { deriveProjectAccess, formatAccessIssues, type AccessIssue, type ProjectAccess } from '../../derived/access/index.js';
-import { deriveProjectApiSurface, loadProjectApiContext } from '../../derived/api/project.js';
+import { deriveProjectAccess, formatAccessIssues, issuesOfSeverity, type AccessIssue, type ProjectAccess } from '../../derived/access/index.js';
 import { emitAccess, type EmitAccessResult } from '../../emitters/access/index.js';
-import type { RelationsConfigInput } from '../../emitters/relations/index.js';
 import { isJsonMode } from '../ui/json.js';
 import { printError, printInfo, printWarning } from '../ui/output.js';
 import type { Context } from './context.js';
-import { loadAppPatternsForCli } from './pattern-globs.js';
 import { projectLayout } from './project-layout.js';
+import { loadProjectSurface, type ProjectSurfaceDirs } from './project-surface.js';
 
-export interface ProjectAccessDirs {
-	/** Absolute path to the entities directory. Defaults to the project layout's. */
-	entitiesDir?: string;
-	/** Absolute path to the junctions directory. Defaults to `<cwd>/junctions`. */
-	junctionsDir?: string;
-}
+export type ProjectAccessDirs = ProjectSurfaceDirs;
 
-/**
- * The project's access model. Loads the app patterns first, as every whole-set step does: a pattern decides an
- * entity's service methods, and so what a permission gates.
- */
+/** The project's access model, from the surface every whole-set reader loads. */
 export async function projectAccess(ctx: Context, dirs: ProjectAccessDirs = {}): Promise<ProjectAccess> {
-	const loadErrors = await loadAppPatternsForCli(ctx);
-	if (loadErrors.length > 0) {
-		throw new Error(
-			'app patterns could not be loaded, so the permissions their methods need cannot be derived:\n' +
-				loadErrors.map((e) => `  ${e.file}: ${e.message}`).join('\n'),
-		);
-	}
-	const api = loadProjectApiContext(ctx.cwd, ctx.config as RelationsConfigInput | null | undefined, {
-		entitiesDir: dirs.entitiesDir ?? projectLayout(ctx.cwd, ctx.config).entities,
-		junctionsDir: dirs.junctionsDir ?? junctionsDirFor(ctx.cwd),
-		relationshipsDir: relationshipsDirFor(ctx.cwd),
-	});
-	return deriveProjectAccess({
-		surface: deriveProjectApiSurface(api),
-		definitions: api.relations.definitions.values(),
-		config: ctx.config,
-	});
+	const { api, surface } = await loadProjectSurface(ctx, dirs);
+	return deriveProjectAccess({ surface, definitions: api.relations.definitions.values(), config: ctx.config });
 }
 
-/**
- * What generation does with each rule's issues. A `reference` issue (a grant naming something that does not exist)
- * always stops the files being written. A `coverage` issue (a permission no role is granted) is printed and the
- * files are still written: nothing checks a permission yet, so an ungranted one refuses nobody. ACCESS-2 turns the
- * check on and this cell to `error` in the same change. `codegen project access --check` fails on both today.
- */
-export const GENERATION_SEVERITY: Readonly<Record<AccessIssue['rule'], 'error' | 'warning'>> = {
-	reference: 'error',
-	coverage: 'warning',
-};
-
-/** The declarations are wrong: the message lists every issue, one per line. */
+/** The declarations are wrong: the message lists every issue generation stops on, one per line. */
 export class AccessIssuesError extends Error {
 	override readonly name = 'AccessIssuesError';
 	constructor(readonly issues: readonly AccessIssue[]) {
@@ -71,43 +35,50 @@ export class AccessIssuesError extends Error {
 
 export interface RegenerateAccessResult extends EmitAccessResult {
 	access: ProjectAccess;
-	/** The issues generation reports and goes on past (`GENERATION_SEVERITY`: `warning`). */
+	/** The issues generation reports and goes on past (their rule's severity is `warning`, `ISSUE_RULES`). */
 	warnings: AccessIssue[];
 }
 
 /**
- * Regenerate `<generated>/permissions.ts` and `ACCESS.md`. Throws `AccessIssuesError`, writing nothing, when an issue's
- * rule is an `error` in `GENERATION_SEVERITY`.
+ * Regenerate `<generated>/permissions.ts` and `ACCESS.md`. Throws `AccessIssuesError`, writing nothing, on any issue
+ * whose severity is `error`.
  */
 export async function regenerateAccess(
 	opts: ProjectAccessDirs & { ctx: Context; generatedDir?: string; dryRun?: boolean },
 ): Promise<RegenerateAccessResult> {
 	const { ctx, dryRun = false } = opts;
 	const access = await projectAccess(ctx, opts);
-	const errors = access.issues.filter((i) => GENERATION_SEVERITY[i.rule] === 'error');
+	const errors = issuesOfSeverity(access, 'error');
 	if (errors.length > 0) throw new AccessIssuesError(errors);
 	const generatedDir = opts.generatedDir ?? projectLayout(ctx.cwd, ctx.config).generated;
-	return {
-		access,
-		warnings: access.issues.filter((i) => GENERATION_SEVERITY[i.rule] === 'warning'),
-		...emitAccess(access, generatedDir, { dryRun }),
-	};
+	return { access, warnings: issuesOfSeverity(access, 'warning'), ...emitAccess(access, generatedDir, { dryRun }) };
 }
 
-/** How many ungranted permissions the post-step names before it says "and N more". */
-const UNGRANTED_NAMED = 12;
+/** How many warnings the post-step names before it says "and N more". */
+const WARNINGS_NAMED = 12;
 
-function ungrantedLine(permissions: readonly string[]): string {
-	const named = permissions.slice(0, UNGRANTED_NAMED).join(', ');
-	const more = permissions.length > UNGRANTED_NAMED ? ` and ${permissions.length - UNGRANTED_NAMED} more` : '';
+/** One line for every warning, not one per permission: a new entity brings four at once, a new project dozens. */
+export function accessWarningLine(warnings: readonly AccessIssue[]): string {
+	const named = warnings.slice(0, WARNINGS_NAMED).map((i) => i.at).join(', ');
+	const more = warnings.length > WARNINGS_NAMED ? ` and ${warnings.length - WARNINGS_NAMED} more` : '';
 	return (
-		`access: ${permissions.length} permission${permissions.length === 1 ? ' is' : 's are'} granted to no role: ${named}${more}. ` +
-		'Grant each in the `access:` block of codegen.config.yaml, or list it under `access.nobody`. ' +
-		'`codegen project access` prints the table; `--check` fails on these.'
+		`access: ${warnings.length} warning${warnings.length === 1 ? '' : 's'} (${named}${more}): a permission no role is ` +
+		'granted, or a declaration that reaches nothing. `codegen project access` names each and says how to fix it; ' +
+		'`--check` fails on them.'
 	);
 }
 
-/** The post-step's lines for a run that wrote the files: where, and each warning. */
+/** What the post-step reports: printed as lines, and carried as the `access` key of every `--json` payload. */
+export interface AccessStepReport {
+	/** `permissions.ts` and `ACCESS.md`, written (or, on a dry run, planned). Empty when the step failed. */
+	files: string[];
+	/** Every issue generation goes past. */
+	warnings: AccessIssue[];
+	/** Why the step failed (the files were not written), or null. */
+	error: string | null;
+}
+
+/** The post-step's lines for a run that wrote the files: where, and the warnings. */
 export function accessReportLines(cwd: string, result: RegenerateAccessResult): { info: string[]; warnings: string[] } {
 	const { access } = result;
 	return {
@@ -115,30 +86,30 @@ export function accessReportLines(cwd: string, result: RegenerateAccessResult): 
 			`access: ${access.catalog.permissions.length} permissions, ${access.table.roles.length} roles → ` +
 				`${path.relative(cwd, result.permissionsFile)}, ${path.relative(cwd, result.docFile)}`,
 		],
-		// One line, not one per permission: a new entity brings four at once, a new project dozens.
-		warnings: result.warnings.length === 0 ? [] : [ungrantedLine(result.warnings.map((i) => i.at))],
+		warnings: result.warnings.length === 0 ? [] : [accessWarningLine(result.warnings)],
 	};
 }
 
 /**
  * The post-step as `entity new` and `junction new` run it: regenerate (or plan, on a dry run), print what was written
- * and each warning, and say whether it failed. A failure prints its error and fails the command: `permissions.ts` is
- * imported by app code, so a stale one is not optional output.
+ * and the warnings (text mode), and return the report the `--json` payload carries. A failure fails the command:
+ * `permissions.ts` is imported by app code, so a stale one is not optional output.
  */
 export async function runAccessPostStep(
 	opts: ProjectAccessDirs & { ctx: Context; generatedDir?: string; dryRun?: boolean },
-): Promise<{ ok: boolean; result: RegenerateAccessResult | null }> {
+): Promise<{ ok: boolean; report: AccessStepReport }> {
 	let result: RegenerateAccessResult;
 	try {
 		result = await regenerateAccess(opts);
 	} catch (err: unknown) {
-		printError(err instanceof Error ? err.message : String(err));
-		return { ok: false, result: null };
+		const error = err instanceof Error ? err.message : String(err);
+		if (!isJsonMode()) printError(error);
+		return { ok: false, report: { files: [], warnings: [], error } };
 	}
 	if (!isJsonMode()) {
 		const lines = accessReportLines(opts.ctx.cwd, result);
 		for (const line of lines.info) printInfo(opts.dryRun ? `[dry run] ${line}` : line);
 		for (const line of lines.warnings) printWarning(line);
 	}
-	return { ok: true, result };
+	return { ok: true, report: { files: [result.permissionsFile, result.docFile], warnings: result.warnings, error: null } };
 }

@@ -6,8 +6,7 @@
 
 import path from 'node:path';
 
-import { formatChain } from '../../derived/access/index.js';
-import type { Permission, ProjectAccess, Tick } from '../../derived/access/types.js';
+import type { Permission, PermissionCatalog, ProjectAccess, Tick } from '../../derived/access/types.js';
 import { CODEGEN_BANNER, writeGeneratedFile } from '../../utils/generated-file.js';
 
 export const PERMISSIONS_FILE = 'permissions.ts';
@@ -76,10 +75,7 @@ export function ticksByChain(ticks: readonly Tick[], role: string): { chain: str
 	const groups = new Map<string, string[]>();
 	for (const tick of ticks) {
 		if (tick.role !== role) continue;
-		for (const chain of tick.via) {
-			const key = formatChain(chain);
-			groups.set(key, [...(groups.get(key) ?? []), tick.permission]);
-		}
+		for (const chain of tick.via) groups.set(chain.label, [...(groups.get(chain.label) ?? []), tick.permission]);
 	}
 	return [...groups].map(([chain, permissions]) => ({ chain, permissions }));
 }
@@ -88,13 +84,26 @@ function roleLabel(role: { name: string; default: boolean }): string {
 	return role.default ? `${role.name} (default)` : role.name;
 }
 
-/** What a reader must know before the table: said by every printer. */
-function noticeLines(access: ProjectAccess): string[] {
-	if (access.table.configured) return [];
-	return [
-		'No `access:` block in codegen.config.yaml: no roles are declared, so no permission is granted to anyone and ' +
-			'coverage is not checked.',
-	];
+/** The ungated methods, grouped by why (the derivation's `reason`), each group's methods by entity. */
+export function ungatedGroups(catalog: PermissionCatalog): { reason: string; entities: { entity: string; methods: string[] }[] }[] {
+	const byReason = new Map<string, Map<string, string[]>>();
+	for (const u of catalog.ungated) {
+		const entities = byReason.get(u.reason) ?? new Map<string, string[]>();
+		entities.set(u.entity, [...(entities.get(u.entity) ?? []), u.name]);
+		byReason.set(u.reason, entities);
+	}
+	return [...byReason].map(([reason, entities]) => ({
+		reason,
+		entities: [...entities].map(([entity, methods]) => ({ entity, methods })),
+	}));
+}
+
+/** Each base operation that also checks a kind's permission on a row of that kind, in requirement order. */
+function kindRowChecks(catalog: PermissionCatalog): { operation: string; checks: string[] }[] {
+	return catalog.requirements.flatMap((r) => {
+		const checks = r.requires.flatMap((q) => (q.onRowKind ? [q.onRowKind.label] : []));
+		return checks.length > 0 ? [{ operation: `${r.entity}.${r.name}`, checks }] : [];
+	});
 }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -136,12 +145,20 @@ export function formatAccessTable(access: ProjectAccess): string[] {
 		}
 	}
 
-	if (catalog.ungated.length > 0) {
-		lines.push('', `Not gated yet (${plural(catalog.ungated.length, 'generated method')}; docs/specs/ACCESS-1.md says why)`);
-		for (const u of catalog.ungated) lines.push(`  ${u.entity}.${u.name}  (${u.kind})`);
+	const kindChecks = kindRowChecks(catalog);
+	if (kindChecks.length > 0) {
+		lines.push('', 'Checked on the row\'s kind (a base that does not grant its kinds automatically)');
+		for (const k of kindChecks) lines.push(`  ${k.operation}`, ...k.checks.map((c) => `    ${c}`));
 	}
-	const notices = noticeLines(access);
-	if (notices.length > 0) lines.push('', ...notices);
+
+	if (catalog.ungated.length > 0) {
+		lines.push('', `Not gated yet (${plural(catalog.ungated.length, 'service method')})`);
+		for (const group of ungatedGroups(catalog)) {
+			lines.push(`  ${group.reason}:`);
+			for (const e of group.entities) lines.push(`    ${e.entity}: ${e.methods.join(', ')}`);
+		}
+	}
+	if (access.notices.length > 0) lines.push('', ...access.notices);
 	return lines;
 }
 
@@ -172,7 +189,7 @@ export function renderAccessMarkdown(access: ProjectAccess): string {
 		'blocks of `codegen.config.yaml` (the roles and their grants). `codegen project access` prints the same table.',
 		'',
 	];
-	out.push(...noticeLines(access).flatMap((l) => [l, '']));
+	out.push(...access.notices.flatMap((l) => [l, '']));
 
 	if (roles.length > 0) {
 		out.push('## Roles', '');
@@ -248,10 +265,24 @@ export function renderAccessMarkdown(access: ProjectAccess): string {
 		);
 	}
 
+	const kindChecks = kindRowChecks(catalog);
+	if (kindChecks.length > 0) {
+		out.push('## Checked on the row\'s kind', '');
+		out.push(
+			'A base that does not grant its kinds automatically: each of its operations that reaches a kind\'s row also checks',
+			'that kind\'s permission, on a row of that kind.',
+			'',
+		);
+		out.push(...mdTable(['Operation', 'Also checks'], kindChecks.map((k) => [`\`${k.operation}\``, k.checks.join('; ')])), '');
+	}
+
 	if (catalog.ungated.length > 0) {
 		out.push('## Not gated yet', '');
-		out.push('Generated methods no permission gates yet (capability forwarders):', '');
-		for (const u of catalog.ungated) out.push(`- \`${u.entity}.${u.name}\``);
+		out.push('Service methods no permission gates yet, by why:', '');
+		for (const group of ungatedGroups(catalog)) {
+			out.push(`- ${mdCell(group.reason)}:`);
+			for (const e of group.entities) out.push(`  - \`${e.entity}\`: ${e.methods.map((m) => `\`${m}\``).join(', ')}`);
+		}
 		out.push('');
 	}
 	return out.join('\n');

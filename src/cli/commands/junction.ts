@@ -287,6 +287,14 @@ export class JunctionNewCommand extends Command {
 		}
 
 		if (this.dryRun) {
+			// ACCESS-1: the access step the real run ends with, so the dry run predicts its exit code.
+			const accessPlan = await runAccessPostStep({
+				ctx,
+				entitiesDir: projectLayout(ctx.cwd, ctx.config).entities,
+				junctionsDir,
+				generatedDir: projectLayout(ctx.cwd, ctx.config).generated,
+				dryRun: true,
+			});
 			if (isJsonMode()) {
 				printJson({
 					command: 'junction new',
@@ -295,6 +303,7 @@ export class JunctionNewCommand extends Command {
 					parents: parentNamesToRender,
 					...(patternStackWiring ? { composition: plannedComposition } : {}),
 					totals: { planned: validated.length },
+					access: accessPlan.report,
 				});
 			} else {
 				printInfo(`Dry run — ${validated.length} junctions would be generated:`);
@@ -304,7 +313,7 @@ export class JunctionNewCommand extends Command {
 				printInfo(`and ${parentNamesToRender.length} parent entities re-rendered: ${parentNamesToRender.join(', ')}`);
 				for (const f of plannedComposition) printInfo(`[dry run] composition: ${path.relative(ctx.cwd, f)}`);
 			}
-			return 0;
+			return accessPlan.ok ? 0 : 1;
 		}
 
 		// Invoke Hygen for each validated target.
@@ -415,6 +424,7 @@ export class JunctionNewCommand extends Command {
 					schema: barrelResult.schemaBarrel,
 					entityCount: barrelResult.entityCount,
 				},
+				access: accessStep.report,
 			});
 		} else {
 			const total = validated.length;

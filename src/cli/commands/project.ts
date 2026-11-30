@@ -48,8 +48,8 @@ import {
 	parseCodegenConfig,
 } from '../../config/project-config.js';
 import { projectLayout } from '../shared/project-layout.js';
-import { definitionSetRejections } from '../shared/entity-render.js';
-import { printRejections, rejectionEntry, type RejectionEntry, type RunRejection } from '../shared/run-rejections.js';
+import { loadProjectSurface, rejectionsPayload, surfacePreflight } from '../shared/project-surface.js';
+import { printRejections, type RejectionEntry, type RunRejection } from '../shared/run-rejections.js';
 
 import { loadContext, type Context } from '../shared/context.js';
 import {
@@ -76,9 +76,7 @@ import type { PaneOutput } from '../ui/pane.js';
 import type { Hint } from '../ui/hints.js';
 import type { NounModule } from '../noun-module.js';
 import { FrontendConfigSchema, TablesConfigSchema, TenancyConfigSchema } from '../../schema/codegen-config.schema.js';
-import { deriveProjectApiSurface, loadProjectApiContext } from '../../derived/api/project.js';
 import type { EntityApiSurface, ProjectApiSurface } from '../../derived/api/types.js';
-import type { RelationsConfigInput } from '../../emitters/relations/load-context.js';
 
 // ---------------------------------------------------------------------------
 // summary + hints
@@ -996,10 +994,7 @@ function reportSurfaceRejections(rejections: RunRejection[]): 1 {
 		printRejections(rejections);
 		return 1;
 	}
-	const failed = rejections.map(rejectionEntry);
-	const error = failed
-		.map((f) => [`${f.name ?? 'definition'} — ${f.message}`, ...f.details.map((d) => `   • ${d}`)].join('\n'))
-		.join('\n');
+	const { error, failed } = rejectionsPayload(rejections);
 	return reportSurfaceError(error, failed);
 }
 
@@ -1029,33 +1024,12 @@ export class ProjectSurfaceCommand extends Command {
 		});
 
 		const entitiesDir = projectLayout(ctx.cwd, ctx.config).entities;
-		if (!fs.existsSync(entitiesDir)) {
-			return reportSurfaceError(`Entity directory not found: ${entitiesDir}`);
-		}
-
-		const rejections = definitionSetRejections(ctx);
-		if (rejections.length > 0) return reportSurfaceRejections(rejections);
-
-		// App patterns decide an entity's base classes and inherited methods — load them first, as every
-		// whole-set step does, or an app pattern's entity derives against `Base`.
-		const loadErrors = await loadAppPatternsForCli(ctx);
-		if (loadErrors.length > 0) {
-			return reportSurfaceError(
-				'app patterns could not be loaded, so the surface they contribute cannot be derived:\n' +
-					loadErrors.map((e) => `  ${e.file}: ${e.message}`).join('\n'),
-			);
-		}
+		const stop = surfacePreflight(ctx);
+		if (stop !== null) return 'missing' in stop ? reportSurfaceError(stop.missing) : reportSurfaceRejections(stop.rejections);
 
 		let surface: ProjectApiSurface;
 		try {
-			surface = deriveProjectApiSurface(
-				loadProjectApiContext(ctx.cwd, ctx.config as RelationsConfigInput | null | undefined, {
-					entitiesDir,
-					junctionsDir: junctionsDirFor(ctx.cwd),
-					// Where `relationship new` writes and `entity new` reads them.
-					relationshipsDir: relationshipsDirFor(ctx.cwd),
-				}),
-			);
+			({ surface } = await loadProjectSurface(ctx, { entitiesDir }));
 		} catch (err) {
 			return reportSurfaceError(err instanceof Error ? err.message : String(err));
 		}

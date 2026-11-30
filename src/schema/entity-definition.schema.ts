@@ -23,8 +23,7 @@ import {
 import { getAllBehaviorNames, getBehavior, timestampBehaviorNames } from "../behaviors/index.js";
 import { DetectionConfigSchema } from "../../runtime/subsystems/integration";
 
-/** A snake_case name as written in YAML: an entity, a kind value, a field. */
-const SNAKE_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
+import { BASE_GRANTS_CHILDREN_BY_DEFAULT, SNAKE_NAME_PATTERN } from "./access-rules.js";
 
 /**
  * Entity Definition Schema
@@ -1347,7 +1346,7 @@ export const EntityDefinitionSchema = z
       .object({
         grant_children_automatically: z
           .boolean()
-          .default(true)
+          .default(BASE_GRANTS_CHILDREN_BY_DEFAULT)
           .describe("true (default): a grant on this base also covers the same action on each of its kinds"),
       })
       .strict()

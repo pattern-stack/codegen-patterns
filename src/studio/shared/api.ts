@@ -72,10 +72,14 @@ export type {
 	AccessIssue,
 	AccessRole,
 	AccessTable,
+	CoverageState,
+	GrantChain,
 	GrantStep,
+	OperationRequirement,
 	Permission,
 	PermissionCatalog,
 	ProjectAccess,
+	Requirement,
 	Tick,
 } from '../../derived/access/types.js';
 import type { ProjectAccess } from '../../derived/access/types.js';

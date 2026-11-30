@@ -2,17 +2,17 @@
  * `codegen project access` (ACCESS-1, ADR-049 §4): who can do what. The permission catalog derived from the entity
  * YAML, the roles and grants from `codegen.config.yaml`, and the resolved table, role by permission, with where each
  * tick came from. Works under either wiring, with no build. `--check` exits 1 naming each problem: a grant that names
- * something that does not exist, or a permission no role is granted and `access.nobody` does not list.
+ * something that does not exist, a permission no role is granted and `access.nobody` does not list (every permission,
+ * when there is no `access:` block), or a `contexts:` entry no entity is in.
  */
 
-import fs from 'node:fs';
 import { Command, Option } from 'clipanion';
 
-import { definitionSetRejections } from '../shared/entity-render.js';
-import { printRejections, rejectionEntry } from '../shared/run-rejections.js';
+import { printRejections } from '../shared/run-rejections.js';
 import { loadContext } from '../shared/context.js';
 import { projectAccess } from '../shared/project-access.js';
 import { projectLayout } from '../shared/project-layout.js';
+import { rejectionsPayload, surfacePreflight } from '../shared/project-surface.js';
 import { formatAccessTable } from '../../emitters/access/index.js';
 import type { ProjectAccess } from '../../derived/access/index.js';
 import { printError, printInfo, printSuccess, printWarning } from '../ui/output.js';
@@ -40,8 +40,9 @@ export class ProjectAccessCommand extends Command {
 			The same table is written to \`<generated>/ACCESS.md\` by \`entity new\`, and \`<generated>/permissions.ts\` carries
 			it as types and data.
 
-			\`--check\` exits 1 when a grant names something that does not exist, or a permission is granted to no role and
-			\`access.nobody\` does not list it.
+			\`--check\` exits 1 on every problem: a grant that names something that does not exist, a permission granted to no
+			role that \`access.nobody\` does not list (every permission, when there is no \`access:\` block), or a
+			\`contexts:\` entry no entity is in.
 		`,
 		examples: [
 			['Print the table', 'codegen project access'],
@@ -60,20 +61,15 @@ export class ProjectAccessCommand extends Command {
 		const ctx = await loadContext({ cwd: this.cwd, configPath: this.configPath, json: this.json, skipDetection: true });
 
 		const entitiesDir = projectLayout(ctx.cwd, ctx.config).entities;
-		if (!fs.existsSync(entitiesDir)) return reportAccessError(`Entity directory not found: ${entitiesDir}`);
-		// The same pre-flight `entity new` runs: a definition that does not validate has no surface to derive from.
-		const rejections = definitionSetRejections(ctx);
-		if (rejections.length > 0) {
+		// The same pre-flight `project surface` runs: a definition that does not validate has no surface to derive from.
+		const stop = surfacePreflight(ctx);
+		if (stop !== null) {
+			if ('missing' in stop) return reportAccessError(stop.missing);
 			if (!isJsonMode()) {
-				printRejections(rejections);
+				printRejections(stop.rejections);
 				return 1;
 			}
-			return reportAccessError(
-				rejections
-					.map(rejectionEntry)
-					.map((f) => [`${f.name ?? 'definition'} — ${f.message}`, ...f.details.map((d) => `   • ${d}`)].join('\n'))
-					.join('\n'),
-			);
+			return reportAccessError(rejectionsPayload(stop.rejections).error);
 		}
 
 		let access: ProjectAccess;
@@ -101,7 +97,7 @@ export class ProjectAccessCommand extends Command {
 		}
 		for (const issue of access.issues) {
 			const line = `${issue.at}: ${issue.message}`;
-			if (issue.rule === 'reference' || failed) printError(line);
+			if (issue.severity === 'error' || failed) printError(line);
 			else printWarning(line);
 		}
 		return failed ? 1 : 0;

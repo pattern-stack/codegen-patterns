@@ -32,6 +32,14 @@ export interface ActionRow {
 	onOwner: 'read' | 'update';
 	/** The generated operations this action gates, by derived kind. */
 	gates: { useCases: readonly UseCaseKind[]; service: readonly ServiceKind[] };
+	/**
+	 * The base's operations among `gates` that reach a kind's row (ADR-049 §4, "Children"): a delete or update of a base
+	 * row is a delete or update of its kind's row, and `findKindById` / `listKind` / `findAllKinds` / `countKind` read
+	 * the kinds' rows. When the base does not grant its kinds automatically, such an operation also checks the row
+	 * kind's permission for this action, against the row's discriminator. Every kind here is also in `gates` (a test
+	 * holds it).
+	 */
+	onKindRows: { useCases: readonly UseCaseKind[]; service: readonly ServiceKind[] };
 }
 
 export const ACTIONS = {
@@ -59,6 +67,8 @@ export const ACTIONS = {
 				'orphans',
 			],
 		},
+		// A base's own reads (`findById`, `list`, `findOrphans`) return its own columns only; these return the kind's row.
+		onKindRows: { useCases: [], service: ['all_kinds', 'kind_by_id', 'list_kind', 'count_kind'] },
 	},
 	create: {
 		about: 'Add one.',
@@ -67,6 +77,8 @@ export const ACTIONS = {
 		onOwner: 'update',
 		// An upsert may add a row or change one, so it is gated by both `create` and `update` and needs both.
 		gates: { useCases: ['create'], service: ['pair_create', 'upsert_own', 'upsert_through_base', 'eav_write'] },
+		// A base creates only its base-only kinds (a kind with a child is created through the child), so no kind's row.
+		onKindRows: { useCases: [], service: [] },
 	},
 	update: {
 		about: 'Change one.',
@@ -87,6 +99,8 @@ export const ACTIONS = {
 				'junction_set_primary',
 			],
 		},
+		// An update of a base row, or an upsert that matches one, changes a kind's row when the row is of that kind.
+		onKindRows: { useCases: ['update'], service: ['upsert_own'] },
 	},
 	delete: {
 		about: 'Remove one.',
@@ -94,6 +108,8 @@ export const ACTIONS = {
 		effect: 'side-effect',
 		onOwner: 'update',
 		gates: { useCases: ['delete'], service: ['pair_delete'] },
+		// Deleting a base row deletes its kind's row with it (the child's key cascades).
+		onKindRows: { useCases: ['delete'], service: [] },
 	},
 } as const satisfies Record<string, ActionRow>;
 
@@ -108,11 +124,11 @@ export const ACTION_NAMES = Object.keys(ACTIONS) as ActionName[];
  */
 export const UNGATED_SERVICE_KINDS = {
 	inherited:
-		"a pattern's base-class method, listed by name only: the base class checks its own methods when the check " +
-		'lands (ACCESS-2), so codegen prints nothing for it',
+		"a method the service inherits from its pattern's base class, not generated code: the base class checks it " +
+		'when the check lands (ACCESS-2)',
 	capability_forwarder:
-		'a capability declares its forwarders by name, with no read-or-write: its definition gains an action per ' +
-		'forwarder when the check is printed (ACCESS-2)',
+		"a capability's forwarder, declared by name with no read-or-write: it gains an action when the check lands " +
+		'(ACCESS-2)',
 } as const satisfies Partial<Record<ServiceKind, string>>;
 
 type GatedServiceKind = (typeof ACTIONS)[ActionName]['gates']['service'][number];
@@ -143,6 +159,15 @@ export function actionGatingUseCase(kind: UseCaseKind): ActionName {
 		);
 	}
 	return gating[0]!;
+}
+
+/** The actions under which a base's operation of this kind reaches a kind's row (`onKindRows`). */
+export function actionsReachingKindRows(op: { layer: 'service'; kind: ServiceKind } | { layer: 'use_case'; kind: UseCaseKind }): ActionName[] {
+	return rows
+		.filter(([, row]) =>
+			op.layer === 'service' ? row.onKindRows.service.includes(op.kind) : row.onKindRows.useCases.includes(op.kind),
+		)
+		.map(([name]) => name);
 }
 
 /** Whether a name is a built-in action. */

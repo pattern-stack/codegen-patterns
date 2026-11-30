@@ -14,7 +14,8 @@ import { Cli } from 'clipanion';
 
 import projectNoun from '../../cli/commands/project.js';
 import { loadContext } from '../../cli/shared/context.js';
-import { AccessIssuesError, GENERATION_SEVERITY, regenerateAccess } from '../../cli/shared/project-access.js';
+import { AccessIssuesError, regenerateAccess } from '../../cli/shared/project-access.js';
+import { ISSUE_RULES } from '../../derived/access/index.js';
 import { setJsonMode } from '../../cli/ui/json.js';
 import type { ProjectAccess } from '../../derived/access/index.js';
 
@@ -80,8 +81,10 @@ describe('project access', () => {
 		const { code, out } = await run(['project', 'access', '--check', '--cwd', mkProject()]);
 		expect(code).toBe(0);
 		expect(out).toContain('member (default)');
-		expect(out).toContain('Who can do what (3 roles, 35 permissions)');
-		expect(out).toContain('member ← do_the_work ← context work ← base document');
+		expect(out).toContain('Who can do what (3 roles, 43 permissions)');
+		expect(out).toContain('admin ← bookkeeper ← send_invoices');
+		// A base that does not grant its kinds: its delete checks the kind's delete on a row of that kind.
+		expect(out).toContain('asset.DeleteAssetUseCase\n    image.delete on a row whose kind is image');
 		expect(out).toMatch(/image\.delete\s+nobody/);
 		expect(out).toContain('each is granted to a role or listed under nobody');
 	});
@@ -111,14 +114,18 @@ describe('project access', () => {
 		expect(payload.ok).toBe(false);
 		expect(payload.access.issues.map((i) => [i.rule, i.at])).toEqual([['coverage', 'invoice.delete']]);
 		expect(payload.access.table.roles.map((r) => r.name)).toEqual(['member', 'bookkeeper', 'admin']);
-		expect(payload.access.catalog.permissions).toHaveLength(35);
+		expect(payload.access.catalog.permissions).toHaveLength(43);
 	});
 
-	test('with no `access:` block: the catalog, no roles, and nothing to fail on', async () => {
-		const { code, out } = await run(['project', 'access', '--check', '--cwd', mkProject(withoutAccess)]);
-		expect(code).toBe(0);
-		expect(out).toContain('Who can do what (0 roles, 35 permissions)');
-		expect(out).toContain('No `access:` block in codegen.config.yaml');
+	test('with no `access:` block: the catalog, no roles, and --check fails, since nothing is granted', async () => {
+		const root = mkProject(withoutAccess);
+		const checked = await run(['project', 'access', '--check', '--cwd', root]);
+		expect(checked.code).toBe(1);
+		expect(checked.out).toContain('Who can do what (0 roles, 43 permissions)');
+		expect(checked.out).toContain('No `access:` block in codegen.config.yaml');
+		expect(checked.out).toContain('access: codegen.config.yaml has no `access:` block, so none of the 43 permissions is granted to a role');
+		// A view still exits 0.
+		expect((await run(['project', 'access', '--cwd', root])).code).toBe(0);
 	});
 
 	test('a definition that does not validate is an error envelope in --json, never an empty stdout', async () => {
@@ -164,7 +171,7 @@ describe('the `entity new` post-step', () => {
 
 	test('a permission no role is granted is reported, and the files are written', async () => {
 		// Nothing checks a permission yet (ACCESS-2 turns the check on and this rule to an error in one change).
-		expect(GENERATION_SEVERITY).toEqual({ reference: 'error', coverage: 'warning' });
+		expect(ISSUE_RULES).toEqual({ reference: { severity: 'error' }, coverage: { severity: 'warning' }, unused: { severity: 'warning' } });
 		const root = mkProject(withoutInvoiceDelete);
 		const result = await regenerateAccess({ ctx: await loadContext({ cwd: root, skipDetection: true }) });
 		expect(result.warnings.map((w) => w.at)).toEqual(['invoice.delete']);

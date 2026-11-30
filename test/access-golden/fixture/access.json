@@ -201,6 +201,110 @@
 				]
 			},
 			{
+				"name": "contact.read",
+				"entity": "contact",
+				"action": "read",
+				"builtIn": true,
+				"about": "See it.",
+				"context": "work",
+				"origin": {
+					"from": "action",
+					"action": "read"
+				},
+				"gates": [
+					{
+						"entity": "contact",
+						"layer": "service",
+						"name": "findById",
+						"kind": "read"
+					},
+					{
+						"entity": "contact",
+						"layer": "service",
+						"name": "findByIds",
+						"kind": "read"
+					},
+					{
+						"entity": "contact",
+						"layer": "service",
+						"name": "list",
+						"kind": "read"
+					},
+					{
+						"entity": "contact",
+						"layer": "use_case",
+						"name": "FindContactByIdUseCase",
+						"kind": "find_by_id"
+					},
+					{
+						"entity": "contact",
+						"layer": "use_case",
+						"name": "ListContactsUseCase",
+						"kind": "list"
+					}
+				]
+			},
+			{
+				"name": "contact.create",
+				"entity": "contact",
+				"action": "create",
+				"builtIn": true,
+				"about": "Add one.",
+				"context": "work",
+				"origin": {
+					"from": "action",
+					"action": "create"
+				},
+				"gates": [
+					{
+						"entity": "contact",
+						"layer": "use_case",
+						"name": "CreateContactUseCase",
+						"kind": "create"
+					}
+				]
+			},
+			{
+				"name": "contact.update",
+				"entity": "contact",
+				"action": "update",
+				"builtIn": true,
+				"about": "Change one.",
+				"context": "work",
+				"origin": {
+					"from": "action",
+					"action": "update"
+				},
+				"gates": [
+					{
+						"entity": "contact",
+						"layer": "use_case",
+						"name": "UpdateContactUseCase",
+						"kind": "update"
+					}
+				]
+			},
+			{
+				"name": "contact.delete",
+				"entity": "contact",
+				"action": "delete",
+				"builtIn": true,
+				"about": "Remove one.",
+				"context": "work",
+				"origin": {
+					"from": "action",
+					"action": "delete"
+				},
+				"gates": [
+					{
+						"entity": "contact",
+						"layer": "use_case",
+						"name": "DeleteContactUseCase",
+						"kind": "delete"
+					}
+				]
+			},
+			{
 				"name": "document.read",
 				"entity": "document",
 				"action": "read",
@@ -327,6 +431,30 @@
 				},
 				"gates": [
 					{
+						"entity": "asset",
+						"layer": "service",
+						"name": "findAllKinds",
+						"kind": "all_kinds"
+					},
+					{
+						"entity": "asset",
+						"layer": "service",
+						"name": "findKindById",
+						"kind": "kind_by_id"
+					},
+					{
+						"entity": "asset",
+						"layer": "service",
+						"name": "listKind",
+						"kind": "list_kind"
+					},
+					{
+						"entity": "asset",
+						"layer": "service",
+						"name": "countKind",
+						"kind": "count_kind"
+					},
+					{
 						"entity": "image",
 						"layer": "service",
 						"name": "findById",
@@ -421,6 +549,12 @@
 				},
 				"gates": [
 					{
+						"entity": "asset",
+						"layer": "use_case",
+						"name": "UpdateAssetUseCase",
+						"kind": "update"
+					},
+					{
 						"entity": "image",
 						"layer": "service",
 						"name": "update",
@@ -446,6 +580,12 @@
 					"action": "delete"
 				},
 				"gates": [
+					{
+						"entity": "asset",
+						"layer": "use_case",
+						"name": "DeleteAssetUseCase",
+						"kind": "delete"
+					},
 					{
 						"entity": "image",
 						"layer": "service",
@@ -691,6 +831,116 @@
 						"entity": "invoice_note",
 						"layer": "use_case",
 						"name": "DeleteInvoiceNoteUseCase",
+						"kind": "delete"
+					}
+				]
+			},
+			{
+				"name": "meeting.read",
+				"entity": "meeting",
+				"action": "read",
+				"builtIn": true,
+				"about": "See it.",
+				"context": "work",
+				"origin": {
+					"from": "action",
+					"action": "read"
+				},
+				"gates": [
+					{
+						"entity": "meeting",
+						"layer": "service",
+						"name": "findById",
+						"kind": "read"
+					},
+					{
+						"entity": "meeting",
+						"layer": "service",
+						"name": "findByIds",
+						"kind": "read"
+					},
+					{
+						"entity": "meeting",
+						"layer": "service",
+						"name": "list",
+						"kind": "read"
+					},
+					{
+						"entity": "meeting",
+						"layer": "service",
+						"name": "host",
+						"kind": "relation_one"
+					},
+					{
+						"entity": "meeting",
+						"layer": "use_case",
+						"name": "FindMeetingByIdUseCase",
+						"kind": "find_by_id"
+					},
+					{
+						"entity": "meeting",
+						"layer": "use_case",
+						"name": "ListMeetingsUseCase",
+						"kind": "list"
+					}
+				]
+			},
+			{
+				"name": "meeting.create",
+				"entity": "meeting",
+				"action": "create",
+				"builtIn": true,
+				"about": "Add one.",
+				"context": "work",
+				"origin": {
+					"from": "action",
+					"action": "create"
+				},
+				"gates": [
+					{
+						"entity": "meeting",
+						"layer": "use_case",
+						"name": "CreateMeetingUseCase",
+						"kind": "create"
+					}
+				]
+			},
+			{
+				"name": "meeting.update",
+				"entity": "meeting",
+				"action": "update",
+				"builtIn": true,
+				"about": "Change one.",
+				"context": "work",
+				"origin": {
+					"from": "action",
+					"action": "update"
+				},
+				"gates": [
+					{
+						"entity": "meeting",
+						"layer": "use_case",
+						"name": "UpdateMeetingUseCase",
+						"kind": "update"
+					}
+				]
+			},
+			{
+				"name": "meeting.delete",
+				"entity": "meeting",
+				"action": "delete",
+				"builtIn": true,
+				"about": "Remove one.",
+				"context": "work",
+				"origin": {
+					"from": "action",
+					"action": "delete"
+				},
+				"gates": [
+					{
+						"entity": "meeting",
+						"layer": "use_case",
+						"name": "DeleteMeetingUseCase",
 						"kind": "delete"
 					}
 				]
@@ -1253,7 +1503,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"asset.read"
+					{
+						"permission": "asset.read"
+					}
 				]
 			},
 			{
@@ -1262,7 +1514,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"asset.read"
+					{
+						"permission": "asset.read"
+					}
 				]
 			},
 			{
@@ -1271,7 +1525,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"asset.read"
+					{
+						"permission": "asset.read"
+					}
 				]
 			},
 			{
@@ -1280,7 +1536,18 @@
 				"name": "findAllKinds",
 				"kind": "all_kinds",
 				"requires": [
-					"asset.read"
+					{
+						"permission": "asset.read"
+					},
+					{
+						"permission": "image.read",
+						"onRowKind": {
+							"discriminator": "kind",
+							"value": "image",
+							"entity": "image",
+							"label": "image.read on a row whose kind is image"
+						}
+					}
 				]
 			},
 			{
@@ -1289,7 +1556,18 @@
 				"name": "findKindById",
 				"kind": "kind_by_id",
 				"requires": [
-					"asset.read"
+					{
+						"permission": "asset.read"
+					},
+					{
+						"permission": "image.read",
+						"onRowKind": {
+							"discriminator": "kind",
+							"value": "image",
+							"entity": "image",
+							"label": "image.read on a row whose kind is image"
+						}
+					}
 				]
 			},
 			{
@@ -1298,7 +1576,18 @@
 				"name": "listKind",
 				"kind": "list_kind",
 				"requires": [
-					"asset.read"
+					{
+						"permission": "asset.read"
+					},
+					{
+						"permission": "image.read",
+						"onRowKind": {
+							"discriminator": "kind",
+							"value": "image",
+							"entity": "image",
+							"label": "image.read on a row whose kind is image"
+						}
+					}
 				]
 			},
 			{
@@ -1307,7 +1596,18 @@
 				"name": "countKind",
 				"kind": "count_kind",
 				"requires": [
-					"asset.read"
+					{
+						"permission": "asset.read"
+					},
+					{
+						"permission": "image.read",
+						"onRowKind": {
+							"discriminator": "kind",
+							"value": "image",
+							"entity": "image",
+							"label": "image.read on a row whose kind is image"
+						}
+					}
 				]
 			},
 			{
@@ -1316,7 +1616,9 @@
 				"name": "findOrphans",
 				"kind": "orphans",
 				"requires": [
-					"asset.read"
+					{
+						"permission": "asset.read"
+					}
 				]
 			},
 			{
@@ -1325,7 +1627,9 @@
 				"name": "FindAssetByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"asset.read"
+					{
+						"permission": "asset.read"
+					}
 				]
 			},
 			{
@@ -1334,7 +1638,9 @@
 				"name": "ListAssetsUseCase",
 				"kind": "list",
 				"requires": [
-					"asset.read"
+					{
+						"permission": "asset.read"
+					}
 				]
 			},
 			{
@@ -1343,7 +1649,9 @@
 				"name": "CreateAssetUseCase",
 				"kind": "create",
 				"requires": [
-					"asset.create"
+					{
+						"permission": "asset.create"
+					}
 				]
 			},
 			{
@@ -1352,7 +1660,18 @@
 				"name": "UpdateAssetUseCase",
 				"kind": "update",
 				"requires": [
-					"asset.update"
+					{
+						"permission": "asset.update"
+					},
+					{
+						"permission": "image.update",
+						"onRowKind": {
+							"discriminator": "kind",
+							"value": "image",
+							"entity": "image",
+							"label": "image.update on a row whose kind is image"
+						}
+					}
 				]
 			},
 			{
@@ -1361,7 +1680,18 @@
 				"name": "DeleteAssetUseCase",
 				"kind": "delete",
 				"requires": [
-					"asset.delete"
+					{
+						"permission": "asset.delete"
+					},
+					{
+						"permission": "image.delete",
+						"onRowKind": {
+							"discriminator": "kind",
+							"value": "image",
+							"entity": "image",
+							"label": "image.delete on a row whose kind is image"
+						}
+					}
 				]
 			},
 			{
@@ -1370,7 +1700,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"audit_entry.read"
+					{
+						"permission": "audit_entry.read"
+					}
 				]
 			},
 			{
@@ -1379,7 +1711,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"audit_entry.read"
+					{
+						"permission": "audit_entry.read"
+					}
 				]
 			},
 			{
@@ -1388,7 +1722,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"audit_entry.read"
+					{
+						"permission": "audit_entry.read"
+					}
 				]
 			},
 			{
@@ -1397,7 +1733,9 @@
 				"name": "FindAuditEntryByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"audit_entry.read"
+					{
+						"permission": "audit_entry.read"
+					}
 				]
 			},
 			{
@@ -1406,7 +1744,97 @@
 				"name": "ListAuditEntriesUseCase",
 				"kind": "list",
 				"requires": [
-					"audit_entry.read"
+					{
+						"permission": "audit_entry.read"
+					}
+				]
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "findById",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "contact.read"
+					}
+				]
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "findByIds",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "contact.read"
+					}
+				]
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "list",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "contact.read"
+					}
+				]
+			},
+			{
+				"entity": "contact",
+				"layer": "use_case",
+				"name": "FindContactByIdUseCase",
+				"kind": "find_by_id",
+				"requires": [
+					{
+						"permission": "contact.read"
+					}
+				]
+			},
+			{
+				"entity": "contact",
+				"layer": "use_case",
+				"name": "ListContactsUseCase",
+				"kind": "list",
+				"requires": [
+					{
+						"permission": "contact.read"
+					}
+				]
+			},
+			{
+				"entity": "contact",
+				"layer": "use_case",
+				"name": "CreateContactUseCase",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "contact.create"
+					}
+				]
+			},
+			{
+				"entity": "contact",
+				"layer": "use_case",
+				"name": "UpdateContactUseCase",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "contact.update"
+					}
+				]
+			},
+			{
+				"entity": "contact",
+				"layer": "use_case",
+				"name": "DeleteContactUseCase",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "contact.delete"
+					}
 				]
 			},
 			{
@@ -1415,7 +1843,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"document.read"
+					{
+						"permission": "document.read"
+					}
 				]
 			},
 			{
@@ -1424,7 +1854,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"document.read"
+					{
+						"permission": "document.read"
+					}
 				]
 			},
 			{
@@ -1433,7 +1865,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"document.read"
+					{
+						"permission": "document.read"
+					}
 				]
 			},
 			{
@@ -1442,7 +1876,9 @@
 				"name": "findAllKinds",
 				"kind": "all_kinds",
 				"requires": [
-					"document.read"
+					{
+						"permission": "document.read"
+					}
 				]
 			},
 			{
@@ -1451,7 +1887,9 @@
 				"name": "findKindById",
 				"kind": "kind_by_id",
 				"requires": [
-					"document.read"
+					{
+						"permission": "document.read"
+					}
 				]
 			},
 			{
@@ -1460,7 +1898,9 @@
 				"name": "listKind",
 				"kind": "list_kind",
 				"requires": [
-					"document.read"
+					{
+						"permission": "document.read"
+					}
 				]
 			},
 			{
@@ -1469,7 +1909,9 @@
 				"name": "countKind",
 				"kind": "count_kind",
 				"requires": [
-					"document.read"
+					{
+						"permission": "document.read"
+					}
 				]
 			},
 			{
@@ -1478,7 +1920,9 @@
 				"name": "findOrphans",
 				"kind": "orphans",
 				"requires": [
-					"document.read"
+					{
+						"permission": "document.read"
+					}
 				]
 			},
 			{
@@ -1487,7 +1931,9 @@
 				"name": "FindDocumentByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"document.read"
+					{
+						"permission": "document.read"
+					}
 				]
 			},
 			{
@@ -1496,7 +1942,9 @@
 				"name": "ListDocumentsUseCase",
 				"kind": "list",
 				"requires": [
-					"document.read"
+					{
+						"permission": "document.read"
+					}
 				]
 			},
 			{
@@ -1505,7 +1953,9 @@
 				"name": "UpdateDocumentUseCase",
 				"kind": "update",
 				"requires": [
-					"document.update"
+					{
+						"permission": "document.update"
+					}
 				]
 			},
 			{
@@ -1514,7 +1964,9 @@
 				"name": "DeleteDocumentUseCase",
 				"kind": "delete",
 				"requires": [
-					"document.delete"
+					{
+						"permission": "document.delete"
+					}
 				]
 			},
 			{
@@ -1523,7 +1975,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"image.read"
+					{
+						"permission": "image.read"
+					}
 				]
 			},
 			{
@@ -1532,7 +1986,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"image.read"
+					{
+						"permission": "image.read"
+					}
 				]
 			},
 			{
@@ -1541,7 +1997,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"image.read"
+					{
+						"permission": "image.read"
+					}
 				]
 			},
 			{
@@ -1550,7 +2008,9 @@
 				"name": "findWithBase",
 				"kind": "with_base",
 				"requires": [
-					"image.read"
+					{
+						"permission": "image.read"
+					}
 				]
 			},
 			{
@@ -1559,7 +2019,9 @@
 				"name": "findManyWithBase",
 				"kind": "with_base",
 				"requires": [
-					"image.read"
+					{
+						"permission": "image.read"
+					}
 				]
 			},
 			{
@@ -1568,7 +2030,9 @@
 				"name": "listFlat",
 				"kind": "list_flat",
 				"requires": [
-					"image.read"
+					{
+						"permission": "image.read"
+					}
 				]
 			},
 			{
@@ -1577,7 +2041,9 @@
 				"name": "countFlat",
 				"kind": "count_flat",
 				"requires": [
-					"image.read"
+					{
+						"permission": "image.read"
+					}
 				]
 			},
 			{
@@ -1586,7 +2052,9 @@
 				"name": "create",
 				"kind": "pair_create",
 				"requires": [
-					"image.create"
+					{
+						"permission": "image.create"
+					}
 				]
 			},
 			{
@@ -1595,7 +2063,9 @@
 				"name": "update",
 				"kind": "pair_update",
 				"requires": [
-					"image.update"
+					{
+						"permission": "image.update"
+					}
 				]
 			},
 			{
@@ -1604,7 +2074,9 @@
 				"name": "delete",
 				"kind": "pair_delete",
 				"requires": [
-					"image.delete"
+					{
+						"permission": "image.delete"
+					}
 				]
 			},
 			{
@@ -1613,7 +2085,9 @@
 				"name": "FindImageByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"image.read"
+					{
+						"permission": "image.read"
+					}
 				]
 			},
 			{
@@ -1622,7 +2096,9 @@
 				"name": "ListImagesUseCase",
 				"kind": "list",
 				"requires": [
-					"image.read"
+					{
+						"permission": "image.read"
+					}
 				]
 			},
 			{
@@ -1631,7 +2107,9 @@
 				"name": "CreateImageUseCase",
 				"kind": "create",
 				"requires": [
-					"image.create"
+					{
+						"permission": "image.create"
+					}
 				]
 			},
 			{
@@ -1640,7 +2118,9 @@
 				"name": "UpdateImageUseCase",
 				"kind": "update",
 				"requires": [
-					"image.update"
+					{
+						"permission": "image.update"
+					}
 				]
 			},
 			{
@@ -1649,7 +2129,9 @@
 				"name": "DeleteImageUseCase",
 				"kind": "delete",
 				"requires": [
-					"image.delete"
+					{
+						"permission": "image.delete"
+					}
 				]
 			},
 			{
@@ -1658,7 +2140,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"invoice.read"
+					{
+						"permission": "invoice.read"
+					}
 				]
 			},
 			{
@@ -1667,7 +2151,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"invoice.read"
+					{
+						"permission": "invoice.read"
+					}
 				]
 			},
 			{
@@ -1676,7 +2162,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"invoice.read"
+					{
+						"permission": "invoice.read"
+					}
 				]
 			},
 			{
@@ -1685,7 +2173,9 @@
 				"name": "FindInvoiceByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"invoice.read"
+					{
+						"permission": "invoice.read"
+					}
 				]
 			},
 			{
@@ -1694,7 +2184,9 @@
 				"name": "ListInvoicesUseCase",
 				"kind": "list",
 				"requires": [
-					"invoice.read"
+					{
+						"permission": "invoice.read"
+					}
 				]
 			},
 			{
@@ -1703,7 +2195,9 @@
 				"name": "CreateInvoiceUseCase",
 				"kind": "create",
 				"requires": [
-					"invoice.create"
+					{
+						"permission": "invoice.create"
+					}
 				]
 			},
 			{
@@ -1712,7 +2206,9 @@
 				"name": "UpdateInvoiceUseCase",
 				"kind": "update",
 				"requires": [
-					"invoice.update"
+					{
+						"permission": "invoice.update"
+					}
 				]
 			},
 			{
@@ -1721,7 +2217,9 @@
 				"name": "DeleteInvoiceUseCase",
 				"kind": "delete",
 				"requires": [
-					"invoice.delete"
+					{
+						"permission": "invoice.delete"
+					}
 				]
 			},
 			{
@@ -1730,11 +2228,13 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"invoice.read"
-				],
-				"through": [
-					"invoice_line",
-					"invoice"
+					{
+						"permission": "invoice.read",
+						"through": [
+							"invoice_line",
+							"invoice"
+						]
+					}
 				]
 			},
 			{
@@ -1743,11 +2243,13 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"invoice.read"
-				],
-				"through": [
-					"invoice_line",
-					"invoice"
+					{
+						"permission": "invoice.read",
+						"through": [
+							"invoice_line",
+							"invoice"
+						]
+					}
 				]
 			},
 			{
@@ -1756,11 +2258,13 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"invoice.read"
-				],
-				"through": [
-					"invoice_line",
-					"invoice"
+					{
+						"permission": "invoice.read",
+						"through": [
+							"invoice_line",
+							"invoice"
+						]
+					}
 				]
 			},
 			{
@@ -1769,11 +2273,13 @@
 				"name": "invoice",
 				"kind": "relation_one",
 				"requires": [
-					"invoice.read"
-				],
-				"through": [
-					"invoice_line",
-					"invoice"
+					{
+						"permission": "invoice.read",
+						"through": [
+							"invoice_line",
+							"invoice"
+						]
+					}
 				]
 			},
 			{
@@ -1782,11 +2288,13 @@
 				"name": "FindInvoiceLineByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"invoice.read"
-				],
-				"through": [
-					"invoice_line",
-					"invoice"
+					{
+						"permission": "invoice.read",
+						"through": [
+							"invoice_line",
+							"invoice"
+						]
+					}
 				]
 			},
 			{
@@ -1795,11 +2303,13 @@
 				"name": "ListInvoiceLinesUseCase",
 				"kind": "list",
 				"requires": [
-					"invoice.read"
-				],
-				"through": [
-					"invoice_line",
-					"invoice"
+					{
+						"permission": "invoice.read",
+						"through": [
+							"invoice_line",
+							"invoice"
+						]
+					}
 				]
 			},
 			{
@@ -1808,11 +2318,13 @@
 				"name": "CreateInvoiceLineUseCase",
 				"kind": "create",
 				"requires": [
-					"invoice.update"
-				],
-				"through": [
-					"invoice_line",
-					"invoice"
+					{
+						"permission": "invoice.update",
+						"through": [
+							"invoice_line",
+							"invoice"
+						]
+					}
 				]
 			},
 			{
@@ -1821,11 +2333,13 @@
 				"name": "UpdateInvoiceLineUseCase",
 				"kind": "update",
 				"requires": [
-					"invoice.update"
-				],
-				"through": [
-					"invoice_line",
-					"invoice"
+					{
+						"permission": "invoice.update",
+						"through": [
+							"invoice_line",
+							"invoice"
+						]
+					}
 				]
 			},
 			{
@@ -1834,11 +2348,13 @@
 				"name": "DeleteInvoiceLineUseCase",
 				"kind": "delete",
 				"requires": [
-					"invoice.update"
-				],
-				"through": [
-					"invoice_line",
-					"invoice"
+					{
+						"permission": "invoice.update",
+						"through": [
+							"invoice_line",
+							"invoice"
+						]
+					}
 				]
 			},
 			{
@@ -1847,11 +2363,13 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"invoice.read"
-				],
-				"through": [
-					"invoice_note",
-					"invoice"
+					{
+						"permission": "invoice.read",
+						"through": [
+							"invoice_note",
+							"invoice"
+						]
+					}
 				]
 			},
 			{
@@ -1860,11 +2378,13 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"invoice.read"
-				],
-				"through": [
-					"invoice_note",
-					"invoice"
+					{
+						"permission": "invoice.read",
+						"through": [
+							"invoice_note",
+							"invoice"
+						]
+					}
 				]
 			},
 			{
@@ -1873,11 +2393,13 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"invoice.read"
-				],
-				"through": [
-					"invoice_note",
-					"invoice"
+					{
+						"permission": "invoice.read",
+						"through": [
+							"invoice_note",
+							"invoice"
+						]
+					}
 				]
 			},
 			{
@@ -1886,11 +2408,13 @@
 				"name": "invoice",
 				"kind": "relation_one",
 				"requires": [
-					"invoice.read"
-				],
-				"through": [
-					"invoice_note",
-					"invoice"
+					{
+						"permission": "invoice.read",
+						"through": [
+							"invoice_note",
+							"invoice"
+						]
+					}
 				]
 			},
 			{
@@ -1899,11 +2423,13 @@
 				"name": "FindInvoiceNoteByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"invoice.read"
-				],
-				"through": [
-					"invoice_note",
-					"invoice"
+					{
+						"permission": "invoice.read",
+						"through": [
+							"invoice_note",
+							"invoice"
+						]
+					}
 				]
 			},
 			{
@@ -1912,11 +2438,13 @@
 				"name": "ListInvoiceNotesUseCase",
 				"kind": "list",
 				"requires": [
-					"invoice.read"
-				],
-				"through": [
-					"invoice_note",
-					"invoice"
+					{
+						"permission": "invoice.read",
+						"through": [
+							"invoice_note",
+							"invoice"
+						]
+					}
 				]
 			},
 			{
@@ -1925,11 +2453,13 @@
 				"name": "CreateInvoiceNoteUseCase",
 				"kind": "create",
 				"requires": [
-					"invoice.update"
-				],
-				"through": [
-					"invoice_note",
-					"invoice"
+					{
+						"permission": "invoice.update",
+						"through": [
+							"invoice_note",
+							"invoice"
+						]
+					}
 				]
 			},
 			{
@@ -1938,11 +2468,13 @@
 				"name": "UpdateInvoiceNoteUseCase",
 				"kind": "update",
 				"requires": [
-					"invoice.update"
-				],
-				"through": [
-					"invoice_note",
-					"invoice"
+					{
+						"permission": "invoice.update",
+						"through": [
+							"invoice_note",
+							"invoice"
+						]
+					}
 				]
 			},
 			{
@@ -1951,7 +2483,108 @@
 				"name": "DeleteInvoiceNoteUseCase",
 				"kind": "delete",
 				"requires": [
-					"invoice_note.delete"
+					{
+						"permission": "invoice_note.delete"
+					}
+				]
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "findById",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "meeting.read"
+					}
+				]
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "findByIds",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "meeting.read"
+					}
+				]
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "list",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "meeting.read"
+					}
+				]
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "host",
+				"kind": "relation_one",
+				"requires": [
+					{
+						"permission": "meeting.read"
+					}
+				]
+			},
+			{
+				"entity": "meeting",
+				"layer": "use_case",
+				"name": "FindMeetingByIdUseCase",
+				"kind": "find_by_id",
+				"requires": [
+					{
+						"permission": "meeting.read"
+					}
+				]
+			},
+			{
+				"entity": "meeting",
+				"layer": "use_case",
+				"name": "ListMeetingsUseCase",
+				"kind": "list",
+				"requires": [
+					{
+						"permission": "meeting.read"
+					}
+				]
+			},
+			{
+				"entity": "meeting",
+				"layer": "use_case",
+				"name": "CreateMeetingUseCase",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "meeting.create"
+					}
+				]
+			},
+			{
+				"entity": "meeting",
+				"layer": "use_case",
+				"name": "UpdateMeetingUseCase",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "meeting.update"
+					}
+				]
+			},
+			{
+				"entity": "meeting",
+				"layer": "use_case",
+				"name": "DeleteMeetingUseCase",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "meeting.delete"
+					}
 				]
 			},
 			{
@@ -1960,7 +2593,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"memo.read"
+					{
+						"permission": "memo.read"
+					}
 				]
 			},
 			{
@@ -1969,7 +2604,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"memo.read"
+					{
+						"permission": "memo.read"
+					}
 				]
 			},
 			{
@@ -1978,7 +2615,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"memo.read"
+					{
+						"permission": "memo.read"
+					}
 				]
 			},
 			{
@@ -1987,7 +2626,9 @@
 				"name": "findWithBase",
 				"kind": "with_base",
 				"requires": [
-					"memo.read"
+					{
+						"permission": "memo.read"
+					}
 				]
 			},
 			{
@@ -1996,7 +2637,9 @@
 				"name": "findManyWithBase",
 				"kind": "with_base",
 				"requires": [
-					"memo.read"
+					{
+						"permission": "memo.read"
+					}
 				]
 			},
 			{
@@ -2005,7 +2648,9 @@
 				"name": "listFlat",
 				"kind": "list_flat",
 				"requires": [
-					"memo.read"
+					{
+						"permission": "memo.read"
+					}
 				]
 			},
 			{
@@ -2014,7 +2659,9 @@
 				"name": "countFlat",
 				"kind": "count_flat",
 				"requires": [
-					"memo.read"
+					{
+						"permission": "memo.read"
+					}
 				]
 			},
 			{
@@ -2023,7 +2670,9 @@
 				"name": "create",
 				"kind": "pair_create",
 				"requires": [
-					"memo.create"
+					{
+						"permission": "memo.create"
+					}
 				]
 			},
 			{
@@ -2032,7 +2681,9 @@
 				"name": "update",
 				"kind": "pair_update",
 				"requires": [
-					"memo.update"
+					{
+						"permission": "memo.update"
+					}
 				]
 			},
 			{
@@ -2041,7 +2692,9 @@
 				"name": "delete",
 				"kind": "pair_delete",
 				"requires": [
-					"memo.delete"
+					{
+						"permission": "memo.delete"
+					}
 				]
 			},
 			{
@@ -2050,7 +2703,9 @@
 				"name": "FindMemoByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"memo.read"
+					{
+						"permission": "memo.read"
+					}
 				]
 			},
 			{
@@ -2059,7 +2714,9 @@
 				"name": "ListMemosUseCase",
 				"kind": "list",
 				"requires": [
-					"memo.read"
+					{
+						"permission": "memo.read"
+					}
 				]
 			},
 			{
@@ -2068,7 +2725,9 @@
 				"name": "CreateMemoUseCase",
 				"kind": "create",
 				"requires": [
-					"memo.create"
+					{
+						"permission": "memo.create"
+					}
 				]
 			},
 			{
@@ -2077,7 +2736,9 @@
 				"name": "UpdateMemoUseCase",
 				"kind": "update",
 				"requires": [
-					"memo.update"
+					{
+						"permission": "memo.update"
+					}
 				]
 			},
 			{
@@ -2086,7 +2747,9 @@
 				"name": "DeleteMemoUseCase",
 				"kind": "delete",
 				"requires": [
-					"memo.delete"
+					{
+						"permission": "memo.delete"
+					}
 				]
 			},
 			{
@@ -2095,7 +2758,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"project.read"
+					{
+						"permission": "project.read"
+					}
 				]
 			},
 			{
@@ -2104,7 +2769,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"project.read"
+					{
+						"permission": "project.read"
+					}
 				]
 			},
 			{
@@ -2113,7 +2780,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"project.read"
+					{
+						"permission": "project.read"
+					}
 				]
 			},
 			{
@@ -2122,7 +2791,9 @@
 				"name": "FindProjectByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"project.read"
+					{
+						"permission": "project.read"
+					}
 				]
 			},
 			{
@@ -2131,7 +2802,9 @@
 				"name": "ListProjectsUseCase",
 				"kind": "list",
 				"requires": [
-					"project.read"
+					{
+						"permission": "project.read"
+					}
 				]
 			},
 			{
@@ -2140,7 +2813,9 @@
 				"name": "CreateProjectUseCase",
 				"kind": "create",
 				"requires": [
-					"project.create"
+					{
+						"permission": "project.create"
+					}
 				]
 			},
 			{
@@ -2149,7 +2824,9 @@
 				"name": "UpdateProjectUseCase",
 				"kind": "update",
 				"requires": [
-					"project.update"
+					{
+						"permission": "project.update"
+					}
 				]
 			},
 			{
@@ -2158,7 +2835,9 @@
 				"name": "DeleteProjectUseCase",
 				"kind": "delete",
 				"requires": [
-					"project.delete"
+					{
+						"permission": "project.delete"
+					}
 				]
 			},
 			{
@@ -2167,7 +2846,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"report.read"
+					{
+						"permission": "report.read"
+					}
 				]
 			},
 			{
@@ -2176,7 +2857,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"report.read"
+					{
+						"permission": "report.read"
+					}
 				]
 			},
 			{
@@ -2185,7 +2868,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"report.read"
+					{
+						"permission": "report.read"
+					}
 				]
 			},
 			{
@@ -2194,7 +2879,9 @@
 				"name": "findWithBase",
 				"kind": "with_base",
 				"requires": [
-					"report.read"
+					{
+						"permission": "report.read"
+					}
 				]
 			},
 			{
@@ -2203,7 +2890,9 @@
 				"name": "findManyWithBase",
 				"kind": "with_base",
 				"requires": [
-					"report.read"
+					{
+						"permission": "report.read"
+					}
 				]
 			},
 			{
@@ -2212,7 +2901,9 @@
 				"name": "listFlat",
 				"kind": "list_flat",
 				"requires": [
-					"report.read"
+					{
+						"permission": "report.read"
+					}
 				]
 			},
 			{
@@ -2221,7 +2912,9 @@
 				"name": "countFlat",
 				"kind": "count_flat",
 				"requires": [
-					"report.read"
+					{
+						"permission": "report.read"
+					}
 				]
 			},
 			{
@@ -2230,7 +2923,9 @@
 				"name": "create",
 				"kind": "pair_create",
 				"requires": [
-					"report.create"
+					{
+						"permission": "report.create"
+					}
 				]
 			},
 			{
@@ -2239,7 +2934,9 @@
 				"name": "update",
 				"kind": "pair_update",
 				"requires": [
-					"report.update"
+					{
+						"permission": "report.update"
+					}
 				]
 			},
 			{
@@ -2248,7 +2945,9 @@
 				"name": "delete",
 				"kind": "pair_delete",
 				"requires": [
-					"report.delete"
+					{
+						"permission": "report.delete"
+					}
 				]
 			},
 			{
@@ -2257,7 +2956,9 @@
 				"name": "FindReportByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"report.read"
+					{
+						"permission": "report.read"
+					}
 				]
 			},
 			{
@@ -2266,7 +2967,9 @@
 				"name": "ListReportsUseCase",
 				"kind": "list",
 				"requires": [
-					"report.read"
+					{
+						"permission": "report.read"
+					}
 				]
 			},
 			{
@@ -2275,7 +2978,9 @@
 				"name": "CreateReportUseCase",
 				"kind": "create",
 				"requires": [
-					"report.create"
+					{
+						"permission": "report.create"
+					}
 				]
 			},
 			{
@@ -2284,7 +2989,9 @@
 				"name": "UpdateReportUseCase",
 				"kind": "update",
 				"requires": [
-					"report.update"
+					{
+						"permission": "report.update"
+					}
 				]
 			},
 			{
@@ -2293,7 +3000,9 @@
 				"name": "DeleteReportUseCase",
 				"kind": "delete",
 				"requires": [
-					"report.delete"
+					{
+						"permission": "report.delete"
+					}
 				]
 			},
 			{
@@ -2302,7 +3011,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"task.read"
+					{
+						"permission": "task.read"
+					}
 				]
 			},
 			{
@@ -2311,7 +3022,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"task.read"
+					{
+						"permission": "task.read"
+					}
 				]
 			},
 			{
@@ -2320,7 +3033,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"task.read"
+					{
+						"permission": "task.read"
+					}
 				]
 			},
 			{
@@ -2329,7 +3044,9 @@
 				"name": "project",
 				"kind": "relation_one",
 				"requires": [
-					"task.read"
+					{
+						"permission": "task.read"
+					}
 				]
 			},
 			{
@@ -2338,7 +3055,9 @@
 				"name": "FindTaskByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"task.read"
+					{
+						"permission": "task.read"
+					}
 				]
 			},
 			{
@@ -2347,7 +3066,9 @@
 				"name": "ListTasksUseCase",
 				"kind": "list",
 				"requires": [
-					"task.read"
+					{
+						"permission": "task.read"
+					}
 				]
 			},
 			{
@@ -2356,7 +3077,9 @@
 				"name": "CreateTaskUseCase",
 				"kind": "create",
 				"requires": [
-					"task.create"
+					{
+						"permission": "task.create"
+					}
 				]
 			},
 			{
@@ -2365,7 +3088,9 @@
 				"name": "UpdateTaskUseCase",
 				"kind": "update",
 				"requires": [
-					"task.update"
+					{
+						"permission": "task.update"
+					}
 				]
 			},
 			{
@@ -2374,11 +3099,448 @@
 				"name": "DeleteTaskUseCase",
 				"kind": "delete",
 				"requires": [
-					"task.delete"
+					{
+						"permission": "task.delete"
+					}
 				]
 			}
 		],
-		"ungated": [],
+		"ungated": [
+			{
+				"entity": "asset",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "asset",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "asset",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "asset",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "asset",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "audit_entry",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "audit_entry",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "audit_entry",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "audit_entry",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "audit_entry",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "document",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "document",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "document",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "document",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "document",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "image",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "image",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "invoice",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "invoice",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "invoice",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "invoice",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "invoice",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "invoice_line",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "invoice_line",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "invoice_line",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "invoice_line",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "invoice_line",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "invoice_note",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "invoice_note",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "invoice_note",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "invoice_note",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "invoice_note",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "findByRole",
+				"kind": "capability_forwarder",
+				"reason": "a capability's forwarder, declared by name with no read-or-write: it gains an action when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "participants",
+				"kind": "capability_forwarder",
+				"reason": "a capability's forwarder, declared by name with no read-or-write: it gains an action when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "findByDateRange",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "findByUser",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "findBySubject",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "findRecent",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "memo",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "memo",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "project",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "project",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "project",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "project",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "project",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "report",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "report",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "task",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "task",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "task",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "task",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "task",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			}
+		],
 		"entities": [
 			{
 				"name": "asset",
@@ -2399,6 +3561,17 @@
 				"children": [],
 				"actions": [
 					"read"
+				]
+			},
+			{
+				"name": "contact",
+				"context": "work",
+				"children": [],
+				"actions": [
+					"read",
+					"create",
+					"update",
+					"delete"
 				]
 			},
 			{
@@ -2451,6 +3624,17 @@
 				"owner": "invoice",
 				"children": [],
 				"actions": [
+					"delete"
+				]
+			},
+			{
+				"name": "meeting",
+				"context": "work",
+				"children": [],
+				"actions": [
+					"read",
+					"create",
+					"update",
 					"delete"
 				]
 			},
@@ -2515,9 +3699,17 @@
 				"default": true,
 				"permissions": [
 					"audit_entry.read",
+					"contact.read",
+					"contact.create",
+					"contact.update",
+					"contact.delete",
 					"document.read",
 					"document.update",
 					"document.delete",
+					"meeting.read",
+					"meeting.create",
+					"meeting.update",
+					"meeting.delete",
 					"memo.read",
 					"memo.create",
 					"memo.update",
@@ -2543,10 +3735,12 @@
 				"includes": [],
 				"default": false,
 				"permissions": [
+					"contact.read",
 					"document.read",
 					"invoice.read",
 					"invoice.create",
 					"invoice.update",
+					"meeting.read",
 					"memo.read",
 					"project.read",
 					"report.read",
@@ -2567,6 +3761,10 @@
 					"asset.update",
 					"asset.delete",
 					"audit_entry.read",
+					"contact.read",
+					"contact.create",
+					"contact.update",
+					"contact.delete",
 					"document.read",
 					"document.update",
 					"document.delete",
@@ -2578,6 +3776,10 @@
 					"invoice.update",
 					"invoice.delete",
 					"invoice_note.delete",
+					"meeting.read",
+					"meeting.create",
+					"meeting.update",
+					"meeting.delete",
 					"memo.read",
 					"memo.create",
 					"memo.update",
@@ -2638,7 +3840,9 @@
 				"grantChildrenAutomatically": true,
 				"declared": true,
 				"entities": [
+					"contact",
 					"document",
+					"meeting",
 					"memo",
 					"project",
 					"report",
@@ -2652,12 +3856,111 @@
 				"permission": "audit_entry.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							}
+						],
+						"label": "member"
+					}
+				]
+			},
+			{
+				"role": "member",
+				"permission": "contact.read",
+				"scope": "all",
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
+				]
+			},
+			{
+				"role": "member",
+				"permission": "contact.create",
+				"scope": "all",
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
+				]
+			},
+			{
+				"role": "member",
+				"permission": "contact.update",
+				"scope": "all",
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
+				]
+			},
+			{
+				"role": "member",
+				"permission": "contact.delete",
+				"scope": "all",
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -2665,20 +3968,23 @@
 				"permission": "document.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -2686,20 +3992,23 @@
 				"permission": "document.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -2707,20 +4016,119 @@
 				"permission": "document.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
+				]
+			},
+			{
+				"role": "member",
+				"permission": "meeting.read",
+				"scope": "all",
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
+				]
+			},
+			{
+				"role": "member",
+				"permission": "meeting.create",
+				"scope": "all",
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
+				]
+			},
+			{
+				"role": "member",
+				"permission": "meeting.update",
+				"scope": "all",
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
+				]
+			},
+			{
+				"role": "member",
+				"permission": "meeting.delete",
+				"scope": "all",
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -2728,38 +4136,23 @@
 				"permission": "memo.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						},
-						{
-							"kind": "base",
-							"name": "document"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -2767,38 +4160,23 @@
 				"permission": "memo.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						},
-						{
-							"kind": "base",
-							"name": "document"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -2806,38 +4184,23 @@
 				"permission": "memo.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						},
-						{
-							"kind": "base",
-							"name": "document"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -2845,38 +4208,23 @@
 				"permission": "memo.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						},
-						{
-							"kind": "base",
-							"name": "document"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -2884,20 +4232,23 @@
 				"permission": "project.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -2905,20 +4256,23 @@
 				"permission": "project.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -2926,20 +4280,23 @@
 				"permission": "project.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -2947,20 +4304,23 @@
 				"permission": "project.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -2968,38 +4328,23 @@
 				"permission": "report.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						},
-						{
-							"kind": "base",
-							"name": "document"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -3007,38 +4352,23 @@
 				"permission": "report.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						},
-						{
-							"kind": "base",
-							"name": "document"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -3046,38 +4376,23 @@
 				"permission": "report.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						},
-						{
-							"kind": "base",
-							"name": "document"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -3085,38 +4400,23 @@
 				"permission": "report.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						},
-						{
-							"kind": "base",
-							"name": "document"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -3124,20 +4424,23 @@
 				"permission": "task.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -3145,20 +4448,23 @@
 				"permission": "task.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -3166,20 +4472,23 @@
 				"permission": "task.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -3187,20 +4496,23 @@
 				"permission": "task.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -3208,12 +4520,35 @@
 				"permission": "task.reassign",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							}
+						],
+						"label": "member"
+					}
+				]
+			},
+			{
+				"role": "bookkeeper",
+				"permission": "contact.read",
+				"scope": "all",
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "bookkeeper"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "bookkeeper ← context work"
+					}
 				]
 			},
 			{
@@ -3221,16 +4556,19 @@
 				"permission": "document.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "bookkeeper"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "bookkeeper"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "bookkeeper ← context work"
+					}
 				]
 			},
 			{
@@ -3238,16 +4576,19 @@
 				"permission": "invoice.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "bookkeeper"
-						},
-						{
-							"kind": "grant_set",
-							"name": "send_invoices"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "bookkeeper"
+							},
+							{
+								"kind": "grant_set",
+								"name": "send_invoices"
+							}
+						],
+						"label": "bookkeeper ← send_invoices"
+					}
 				]
 			},
 			{
@@ -3255,16 +4596,19 @@
 				"permission": "invoice.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "bookkeeper"
-						},
-						{
-							"kind": "grant_set",
-							"name": "send_invoices"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "bookkeeper"
+							},
+							{
+								"kind": "grant_set",
+								"name": "send_invoices"
+							}
+						],
+						"label": "bookkeeper ← send_invoices"
+					}
 				]
 			},
 			{
@@ -3272,16 +4616,39 @@
 				"permission": "invoice.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "bookkeeper"
-						},
-						{
-							"kind": "grant_set",
-							"name": "send_invoices"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "bookkeeper"
+							},
+							{
+								"kind": "grant_set",
+								"name": "send_invoices"
+							}
+						],
+						"label": "bookkeeper ← send_invoices"
+					}
+				]
+			},
+			{
+				"role": "bookkeeper",
+				"permission": "meeting.read",
+				"scope": "all",
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "bookkeeper"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "bookkeeper ← context work"
+					}
 				]
 			},
 			{
@@ -3289,30 +4656,19 @@
 				"permission": "memo.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "bookkeeper"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "bookkeeper"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						},
-						{
-							"kind": "base",
-							"name": "document"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "bookkeeper"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "bookkeeper ← context work"
+					}
 				]
 			},
 			{
@@ -3320,16 +4676,19 @@
 				"permission": "project.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "bookkeeper"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "bookkeeper"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "bookkeeper ← context work"
+					}
 				]
 			},
 			{
@@ -3337,30 +4696,19 @@
 				"permission": "report.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "bookkeeper"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "bookkeeper"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						},
-						{
-							"kind": "base",
-							"name": "document"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "bookkeeper"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "bookkeeper ← context work"
+					}
 				]
 			},
 			{
@@ -3368,16 +4716,19 @@
 				"permission": "task.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "bookkeeper"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "bookkeeper"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "bookkeeper ← context work"
+					}
 				]
 			},
 			{
@@ -3385,12 +4736,15 @@
 				"permission": "asset.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -3398,12 +4752,15 @@
 				"permission": "asset.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -3411,12 +4768,15 @@
 				"permission": "asset.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -3424,12 +4784,15 @@
 				"permission": "asset.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -3437,16 +4800,148 @@
 				"permission": "audit_entry.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							}
+						],
+						"label": "admin ← member"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "contact.read",
+				"scope": "all",
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "bookkeeper"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← bookkeeper ← context work"
+					},
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "contact.create",
+				"scope": "all",
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "contact.update",
+				"scope": "all",
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "contact.delete",
+				"scope": "all",
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -3454,38 +4949,44 @@
 				"permission": "document.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "bookkeeper"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "bookkeeper"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← bookkeeper ← context work"
+					},
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -3493,24 +4994,27 @@
 				"permission": "document.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -3518,24 +5022,27 @@
 				"permission": "document.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -3543,12 +5050,15 @@
 				"permission": "image.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -3556,12 +5066,15 @@
 				"permission": "image.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -3569,12 +5082,15 @@
 				"permission": "image.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -3582,20 +5098,23 @@
 				"permission": "invoice.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "bookkeeper"
-						},
-						{
-							"kind": "grant_set",
-							"name": "send_invoices"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "bookkeeper"
+							},
+							{
+								"kind": "grant_set",
+								"name": "send_invoices"
+							}
+						],
+						"label": "admin ← bookkeeper ← send_invoices"
+					}
 				]
 			},
 			{
@@ -3603,20 +5122,23 @@
 				"permission": "invoice.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "bookkeeper"
-						},
-						{
-							"kind": "grant_set",
-							"name": "send_invoices"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "bookkeeper"
+							},
+							{
+								"kind": "grant_set",
+								"name": "send_invoices"
+							}
+						],
+						"label": "admin ← bookkeeper ← send_invoices"
+					}
 				]
 			},
 			{
@@ -3624,20 +5146,23 @@
 				"permission": "invoice.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "bookkeeper"
-						},
-						{
-							"kind": "grant_set",
-							"name": "send_invoices"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "bookkeeper"
+							},
+							{
+								"kind": "grant_set",
+								"name": "send_invoices"
+							}
+						],
+						"label": "admin ← bookkeeper ← send_invoices"
+					}
 				]
 			},
 			{
@@ -3645,12 +5170,15 @@
 				"permission": "invoice.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -3658,12 +5186,144 @@
 				"permission": "invoice_note.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "meeting.read",
+				"scope": "all",
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "bookkeeper"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← bookkeeper ← context work"
+					},
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "meeting.create",
+				"scope": "all",
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "meeting.update",
+				"scope": "all",
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "meeting.delete",
+				"scope": "all",
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -3671,78 +5331,44 @@
 				"permission": "memo.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "bookkeeper"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "bookkeeper"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						},
-						{
-							"kind": "base",
-							"name": "document"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						},
-						{
-							"kind": "base",
-							"name": "document"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "bookkeeper"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← bookkeeper ← context work"
+					},
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -3750,46 +5376,27 @@
 				"permission": "memo.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						},
-						{
-							"kind": "base",
-							"name": "document"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -3797,46 +5404,27 @@
 				"permission": "memo.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						},
-						{
-							"kind": "base",
-							"name": "document"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -3844,46 +5432,27 @@
 				"permission": "memo.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						},
-						{
-							"kind": "base",
-							"name": "document"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -3891,38 +5460,44 @@
 				"permission": "project.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "bookkeeper"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "bookkeeper"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← bookkeeper ← context work"
+					},
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -3930,24 +5505,27 @@
 				"permission": "project.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -3955,24 +5533,27 @@
 				"permission": "project.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -3980,24 +5561,27 @@
 				"permission": "project.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -4005,12 +5589,15 @@
 				"permission": "project.archive",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -4018,78 +5605,44 @@
 				"permission": "report.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "bookkeeper"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "bookkeeper"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						},
-						{
-							"kind": "base",
-							"name": "document"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						},
-						{
-							"kind": "base",
-							"name": "document"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "bookkeeper"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← bookkeeper ← context work"
+					},
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -4097,46 +5650,27 @@
 				"permission": "report.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						},
-						{
-							"kind": "base",
-							"name": "document"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -4144,46 +5678,27 @@
 				"permission": "report.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						},
-						{
-							"kind": "base",
-							"name": "document"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -4191,46 +5706,27 @@
 				"permission": "report.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						},
-						{
-							"kind": "base",
-							"name": "document"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -4238,38 +5734,44 @@
 				"permission": "task.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "bookkeeper"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					],
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "bookkeeper"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← bookkeeper ← context work"
+					},
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -4277,24 +5779,27 @@
 				"permission": "task.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -4302,24 +5807,27 @@
 				"permission": "task.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -4327,24 +5835,27 @@
 				"permission": "task.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "do_the_work"
-						},
-						{
-							"kind": "context",
-							"name": "work"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "do_the_work"
+							},
+							{
+								"kind": "context",
+								"name": "work"
+							}
+						],
+						"label": "admin ← member ← do_the_work ← context work"
+					}
 				]
 			},
 			{
@@ -4352,19 +5863,197 @@
 				"permission": "task.reassign",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							}
+						],
+						"label": "admin ← member"
+					}
 				]
+			}
+		],
+		"coverage": [
+			{
+				"permission": "asset.read",
+				"state": "granted"
+			},
+			{
+				"permission": "asset.create",
+				"state": "granted"
+			},
+			{
+				"permission": "asset.update",
+				"state": "granted"
+			},
+			{
+				"permission": "asset.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "audit_entry.read",
+				"state": "granted"
+			},
+			{
+				"permission": "contact.read",
+				"state": "granted"
+			},
+			{
+				"permission": "contact.create",
+				"state": "granted"
+			},
+			{
+				"permission": "contact.update",
+				"state": "granted"
+			},
+			{
+				"permission": "contact.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "document.read",
+				"state": "granted"
+			},
+			{
+				"permission": "document.update",
+				"state": "granted"
+			},
+			{
+				"permission": "document.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "image.read",
+				"state": "granted"
+			},
+			{
+				"permission": "image.create",
+				"state": "granted"
+			},
+			{
+				"permission": "image.update",
+				"state": "granted"
+			},
+			{
+				"permission": "image.delete",
+				"state": "nobody"
+			},
+			{
+				"permission": "invoice.read",
+				"state": "granted"
+			},
+			{
+				"permission": "invoice.create",
+				"state": "granted"
+			},
+			{
+				"permission": "invoice.update",
+				"state": "granted"
+			},
+			{
+				"permission": "invoice.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "invoice_note.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "meeting.read",
+				"state": "granted"
+			},
+			{
+				"permission": "meeting.create",
+				"state": "granted"
+			},
+			{
+				"permission": "meeting.update",
+				"state": "granted"
+			},
+			{
+				"permission": "meeting.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "memo.read",
+				"state": "granted"
+			},
+			{
+				"permission": "memo.create",
+				"state": "granted"
+			},
+			{
+				"permission": "memo.update",
+				"state": "granted"
+			},
+			{
+				"permission": "memo.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "project.read",
+				"state": "granted"
+			},
+			{
+				"permission": "project.create",
+				"state": "granted"
+			},
+			{
+				"permission": "project.update",
+				"state": "granted"
+			},
+			{
+				"permission": "project.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "project.archive",
+				"state": "granted"
+			},
+			{
+				"permission": "report.read",
+				"state": "granted"
+			},
+			{
+				"permission": "report.create",
+				"state": "granted"
+			},
+			{
+				"permission": "report.update",
+				"state": "granted"
+			},
+			{
+				"permission": "report.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "task.read",
+				"state": "granted"
+			},
+			{
+				"permission": "task.create",
+				"state": "granted"
+			},
+			{
+				"permission": "task.update",
+				"state": "granted"
+			},
+			{
+				"permission": "task.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "task.reassign",
+				"state": "granted"
 			}
 		]
 	},
-	"issues": []
+	"issues": [],
+	"notices": []
 }

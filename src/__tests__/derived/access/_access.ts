@@ -52,6 +52,9 @@ export const entity = (name: string, extra: Doc = {}, block: Doc = {}): Doc => (
 export const partOf = (name: string, owner: string, inverse: string, extra: Doc = {}, block: Doc = {}): Doc =>
 	entity(name, { relationships: { [owner]: { type: 'part_of', target: owner, foreign_key: `${owner}_id`, inverse } }, ...extra }, block);
 
+/** A junction between two entities. */
+export const junction = (a: string, b: string): Doc => ({ pattern: 'Junction', between: [a, b] });
+
 export const names = (access: ProjectAccess): string[] => access.catalog.permissions.map((p) => p.name);
 
 /** One role that is granted `lines`: enough config for a test about something else. */
@@ -60,5 +63,5 @@ export const oneRole = (grants: unknown[], extra: Doc = {}): Doc => ({
 	...extra,
 });
 
-export const messages = (access: ProjectAccess, rule?: 'reference' | 'coverage'): string[] =>
+export const messages = (access: ProjectAccess, rule?: ProjectAccess['issues'][number]['rule']): string[] =>
 	access.issues.filter((i) => rule === undefined || i.rule === rule).map((i) => `${i.at}: ${i.message}`);

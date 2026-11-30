@@ -5,7 +5,11 @@
 
 import { describe, expect, it } from 'bun:test';
 
-import { accessOf, entity, messages, names, partOf } from './_access';
+import type { OperationRequirement } from '../../../derived/access';
+import { accessOf, entity, junction, messages, names, partOf } from './_access';
+
+/** The permissions an operation checks, by name. */
+const perms = (r: OperationRequirement) => r.requires.map((q) => q.permission);
 
 const family = [
 	entity('document', { discriminator: 'kind', fields: { kind: { type: 'enum', choices: ['memo', 'letter'], required: true } } }),
@@ -27,7 +31,7 @@ describe('which permissions exist', () => {
 	it('`generate: { writes: false }` gives no write permission', () => {
 		const access = accessOf([entity('audit_entry', { generate: { writes: false } })]);
 		expect(names(access)).toEqual(['audit_entry.read']);
-		expect(access.catalog.requirements.every((r) => r.requires.join() === 'audit_entry.read')).toBe(true);
+		expect(access.catalog.requirements.every((r) => perms(r).join() === 'audit_entry.read')).toBe(true);
 	});
 
 	it('a base whose every kind has a child has no create; its kind has all four', () => {
@@ -44,7 +48,7 @@ describe('which permissions exist', () => {
 		const [reassign, escalate] = access.catalog.permissions.slice(4);
 		expect(reassign).toMatchObject({ builtIn: false, about: '', gates: [], origin: { from: 'yaml', at: { doc: { kind: 'entity', name: 'task' }, path: ['permissions', 0] } } });
 		expect(escalate).toMatchObject({ about: 'Send it up a level.', origin: { from: 'yaml', at: { path: ['permissions', 1] } } });
-		expect(access.issues).toEqual([]);
+		expect(messages(access, 'reference')).toEqual([]);
 	});
 
 	it('a built-in action declared on an entity that is not a part is refused, naming it', () => {
@@ -73,12 +77,13 @@ describe('parts follow their owner', () => {
 	it("a part's read checks the owner's read, and every write the owner's update", () => {
 		const access = accessOf(set);
 		const line = access.catalog.requirements.filter((r) => r.entity === 'invoice_line' && r.layer === 'use_case');
-		expect(line.map((r) => [r.kind, r.requires, r.through])).toEqual([
-			['find_by_id', ['invoice.read'], ['invoice_line', 'invoice']],
-			['list', ['invoice.read'], ['invoice_line', 'invoice']],
-			['create', ['invoice.update'], ['invoice_line', 'invoice']],
-			['update', ['invoice.update'], ['invoice_line', 'invoice']],
-			['delete', ['invoice.update'], ['invoice_line', 'invoice']],
+		const through = ['invoice_line', 'invoice'];
+		expect(line.map((r) => [r.kind, r.requires])).toEqual([
+			['find_by_id', [{ permission: 'invoice.read', through }]],
+			['list', [{ permission: 'invoice.read', through }]],
+			['create', [{ permission: 'invoice.update', through }]],
+			['update', [{ permission: 'invoice.update', through }]],
+			['delete', [{ permission: 'invoice.update', through }]],
 		]);
 		// The owner's permission lists the part's operations among what it gates.
 		const update = access.catalog.permissions.find((p) => p.name === 'invoice.update')!;
@@ -89,8 +94,7 @@ describe('parts follow their owner', () => {
 		const access = accessOf([entity('invoice'), partOf('invoice_line', 'invoice', 'lines'), partOf('line_tax', 'invoice_line', 'taxes')]);
 		expect(names(access)).toEqual(['invoice.read', 'invoice.create', 'invoice.update', 'invoice.delete']);
 		const tax = access.catalog.requirements.find((r) => r.entity === 'line_tax' && r.kind === 'delete')!;
-		expect(tax.requires).toEqual(['invoice.update']);
-		expect(tax.through).toEqual(['line_tax', 'invoice_line', 'invoice']);
+		expect(tax.requires).toEqual([{ permission: 'invoice.update', through: ['line_tax', 'invoice_line', 'invoice'] }]);
 	});
 
 	it('a part that declares a built-in action gets its own permission for it, and still follows its owner for the rest', () => {
@@ -99,14 +103,14 @@ describe('parts follow their owner', () => {
 		const own = access.catalog.permissions.find((p) => p.name === 'invoice_note.delete')!;
 		expect(own.origin).toMatchObject({ from: 'yaml', at: { path: ['permissions', 0] } });
 		const note = access.catalog.requirements.filter((r) => r.entity === 'invoice_note' && r.layer === 'use_case');
-		expect(note.map((r) => [r.kind, r.requires])).toEqual([
+		expect(note.map((r) => [r.kind, perms(r)])).toEqual([
 			['find_by_id', ['invoice.read']],
 			['list', ['invoice.read']],
 			['create', ['invoice.update']],
 			['update', ['invoice.update']],
 			['delete', ['invoice_note.delete']],
 		]);
-		expect(access.issues).toEqual([]);
+		expect(messages(access, 'reference')).toEqual([]);
 	});
 
 	it("a part's own action stops a chain below it", () => {
@@ -115,7 +119,9 @@ describe('parts follow their owner', () => {
 			partOf('invoice_line', 'invoice', 'lines', { permissions: ['update'] }),
 			partOf('line_tax', 'invoice_line', 'taxes'),
 		]);
-		expect(access.catalog.requirements.find((r) => r.entity === 'line_tax' && r.kind === 'delete')!.requires).toEqual(['invoice_line.update']);
+		expect(access.catalog.requirements.find((r) => r.entity === 'line_tax' && r.kind === 'delete')!.requires).toEqual([
+			{ permission: 'invoice_line.update', through: ['line_tax', 'invoice_line'] },
+		]);
 	});
 
 	it('a read-only owner still has `update` when a part of it can be written: something must gate that write', () => {
@@ -160,7 +166,87 @@ describe('families and what the table reads', () => {
 			}),
 		]);
 		const upsert = access.catalog.requirements.find((r) => r.name === 'upsertByNaturalKey')!;
-		expect(upsert.requires).toEqual(['catalog_entry.create', 'catalog_entry.update']);
+		expect(upsert.requires).toEqual([{ permission: 'catalog_entry.create' }, { permission: 'catalog_entry.update' }]);
+	});
+
+	it("each permission of an upsert on a part says its own path: the part's own create, the owner's update", () => {
+		const access = accessOf([
+			entity('invoice'),
+			partOf('invoice_line', 'invoice', 'lines', {
+				permissions: ['create'],
+				fields: { sku: { type: 'string', required: true } },
+				unique_indexes: [{ fields: ['sku'], natural_key: true }],
+			}),
+		]);
+		const upsert = access.catalog.requirements.find((r) => r.entity === 'invoice_line' && r.name === 'upsertByNaturalKey')!;
+		expect(upsert.requires).toEqual([
+			{ permission: 'invoice_line.create' },
+			{ permission: 'invoice.update', through: ['invoice_line', 'invoice'] },
+		]);
+	});
+});
+
+describe('a base that does not grant its kinds automatically', () => {
+	const asset = (grantChildren: boolean) => [
+		entity('asset', {
+			discriminator: 'kind',
+			fields: { kind: { type: 'enum', choices: ['image', 'upload'], required: true } },
+			access: { grant_children_automatically: grantChildren },
+		}),
+		entity('image', { inherits: 'asset' }),
+	];
+	const onImage = (action: string) => ({ discriminator: 'kind', value: 'image', entity: 'image', label: `image.${action} on a row whose kind is image` });
+
+	it("each base operation that reaches a kind's row also checks the kind's permission, on a row of that kind", () => {
+		const access = accessOf(asset(false));
+		const base = access.catalog.requirements.filter((r) => r.entity === 'asset');
+		expect(base.map((r) => [r.name, r.requires])).toEqual([
+			// The base's own reads return its own columns only.
+			['findById', [{ permission: 'asset.read' }]],
+			['findByIds', [{ permission: 'asset.read' }]],
+			['list', [{ permission: 'asset.read' }]],
+			['findAllKinds', [{ permission: 'asset.read' }, { permission: 'image.read', onRowKind: onImage('read') }]],
+			['findKindById', [{ permission: 'asset.read' }, { permission: 'image.read', onRowKind: onImage('read') }]],
+			['listKind', [{ permission: 'asset.read' }, { permission: 'image.read', onRowKind: onImage('read') }]],
+			['countKind', [{ permission: 'asset.read' }, { permission: 'image.read', onRowKind: onImage('read') }]],
+			['findOrphans', [{ permission: 'asset.read' }]],
+			['FindAssetByIdUseCase', [{ permission: 'asset.read' }]],
+			['ListAssetsUseCase', [{ permission: 'asset.read' }]],
+			// A base creates only its base-only kinds.
+			['CreateAssetUseCase', [{ permission: 'asset.create' }]],
+			['UpdateAssetUseCase', [{ permission: 'asset.update' }, { permission: 'image.update', onRowKind: onImage('update') }]],
+			['DeleteAssetUseCase', [{ permission: 'asset.delete' }, { permission: 'image.delete', onRowKind: onImage('delete') }]],
+		]);
+		// The kind's permission lists the base operation among what it gates.
+		const imageDelete = access.catalog.permissions.find((p) => p.name === 'image.delete')!;
+		expect(imageDelete.gates.map((g) => `${g.entity}.${g.name}`)).toEqual(['asset.DeleteAssetUseCase', 'image.delete', 'image.DeleteImageUseCase']);
+	});
+
+	it('with the flag on, a grant on the base covers its kinds, so its operations check the base only', () => {
+		const access = accessOf(asset(true));
+		expect(access.catalog.requirements.some((r) => r.requires.some((q) => q.onRowKind !== undefined))).toBe(false);
+	});
+});
+
+describe('junctions gate their parents', () => {
+	it("a junction's fan-out onto a parent checks the parent's update to change links and its read to list them", () => {
+		const access = accessOf([entity('post'), entity('tag')], {}, [junction('post', 'tag')]);
+		const ofKind = (entity: string, kind: string) =>
+			access.catalog.requirements.filter((r) => r.entity === entity && r.kind === kind).map((r) => `${r.name}: ${perms(r).join(', ')}`);
+		for (const [parent] of [['post'], ['tag']] as const) {
+			expect(ofKind(parent, 'junction_attach').length).toBeGreaterThan(0);
+			expect(ofKind(parent, 'junction_attach').every((l) => l.endsWith(`: ${parent}.update`))).toBe(true);
+			expect(ofKind(parent, 'junction_detach').every((l) => l.endsWith(`: ${parent}.update`))).toBe(true);
+			expect(ofKind(parent, 'junction_list').length).toBeGreaterThan(0);
+			expect(ofKind(parent, 'junction_list').every((l) => l.endsWith(`: ${parent}.read`))).toBe(true);
+		}
+		// A junction is not an entity: it has no permission of its own.
+		expect(names(access).filter((n) => n.startsWith('post_tag'))).toEqual([]);
+	});
+
+	it('a `writes: false` parent of a junction keeps `update`: the attach and detach methods are callable', () => {
+		const access = accessOf([entity('post'), entity('tag', { generate: { writes: false } })], {}, [junction('post', 'tag')]);
+		expect(names(access).filter((n) => n.startsWith('tag.'))).toEqual(['tag.read', 'tag.update']);
 	});
 });
 
@@ -170,15 +256,18 @@ describe('what is not gated yet', () => {
 			entity('contact'),
 			entity('meeting', { roles: { host: { target: 'contact', cardinality: 'one' } } }, { patterns: ['Activity', 'Communication'] }),
 		]);
-		expect(access.catalog.ungated.map((u) => `${u.entity}.${u.name} (${u.kind})`)).toEqual([
-			'meeting.findByRole (capability_forwarder)',
-			'meeting.participants (capability_forwarder)',
-		]);
-		expect(access.catalog.ungated[0]!.reason).toContain('ACCESS-2');
+		const forwarders = access.catalog.ungated.filter((u) => u.kind === 'capability_forwarder');
+		expect(forwarders.map((u) => `${u.entity}.${u.name}`)).toEqual(['meeting.findByRole', 'meeting.participants']);
+		expect(forwarders[0]!.reason).toContain('ACCESS-2');
 		expect(access.catalog.requirements.some((r) => r.name === 'findByRole')).toBe(false);
 	});
 
-	it('a plain entity has nothing ungated', () => {
-		expect(accessOf([entity('task')]).catalog.ungated).toEqual([]);
+	it("the pattern's base-class methods an entity's service has without generating them are listed too", () => {
+		const access = accessOf([entity('audit_entry', { generate: { writes: false } })]);
+		const inherited = access.catalog.ungated.filter((u) => u.kind === 'inherited');
+		// A read-only entity still has BaseService's writes: nothing gates them until the base class checks them.
+		expect(inherited.map((u) => u.name)).toEqual(expect.arrayContaining(['create', 'update', 'delete']));
+		expect(inherited.every((u) => u.entity === 'audit_entry' && u.layer === 'service')).toBe(true);
+		expect(inherited[0]!.reason).toContain("inherits from its pattern's base class");
 	});
 });

@@ -39,14 +39,35 @@ export interface Permission {
 	/** The entity's `context:`, when it has one. */
 	context?: string;
 	origin: PermissionOrigin;
-	/** The generated operations that check it, its own entity's and its parts'. Empty for a declared action. */
+	/**
+	 * The generated operations that check it: its own entity's, its parts', and, for a kind of a base that does not
+	 * grant its kinds automatically, the base's operations that reach the kind's rows. Empty for a declared action.
+	 */
 	gates: OperationRef[];
 }
 
-/** What one generated operation checks. `through` names the part → owner path when the permission is an owner's. */
-export interface OperationRequirement extends OperationRef {
-	requires: string[];
+/** One permission an operation checks, and when. */
+export interface Requirement {
+	permission: string;
+	/** The part → owner path, when the permission is an owner's (a part follows its owner). */
 	through?: string[];
+	/**
+	 * Checked only on a row of one kind: a base's operation that reaches its kinds' rows, when the base does not grant
+	 * its kinds automatically (`ACTIONS[action].onKindRows`). The check reads the row's `discriminator` column: a row
+	 * whose value is `value` needs this permission too. Absent: checked on every call.
+	 */
+	onRowKind?: {
+		discriminator: string;
+		value: string;
+		entity: string;
+		/** `image.delete on a row whose kind is image`: what every printer shows for this requirement. */
+		label: string;
+	};
+}
+
+/** What one generated operation checks. */
+export interface OperationRequirement extends OperationRef {
+	requires: Requirement[];
 }
 
 /** What the table resolution needs to know about an entity, beside its permissions. */
@@ -57,7 +78,7 @@ export interface AccessEntity {
 	owner?: string;
 	/** A family child's base (`inherits:`). */
 	base?: string;
-	/** A base's kinds that have their own entity. */
+	/** A base's kinds that have their own entity, in kind-value order (`inheritanceChildrenOf`). */
 	children: string[];
 	/**
 	 * On a base: whether a grant on it covers the same action on each child (`access.grant_children_automatically`,
@@ -73,7 +94,10 @@ export interface PermissionCatalog {
 	permissions: Permission[];
 	/** Every gated generated operation and what it checks, in surface order. */
 	requirements: OperationRequirement[];
-	/** Generated (emitted) service methods no `ACTIONS` row gates yet, with the reason (`UNGATED_SERVICE_KINDS`). */
+	/**
+	 * The service methods no `ACTIONS` row gates yet, with the reason (`UNGATED_SERVICE_KINDS`): a capability's
+	 * forwarders, and the pattern's base-class methods an entity's service has without generating them.
+	 */
 	ungated: (OperationRef & { reason: string })[];
 	entities: AccessEntity[];
 }
@@ -87,13 +111,20 @@ export interface GrantStep {
 	name: string;
 }
 
-/** One role's grant of one permission, with every way it got it. Each chain starts at the role. */
+/** One way a role got a permission: its steps, the role first, and the line every printer shows for it. */
+export interface GrantChain {
+	/** `[role admin, role member, grant_set do_the_work, context work]`. */
+	steps: GrantStep[];
+	/** `admin ← member ← do_the_work ← context work`: printed as is, never rebuilt from `steps`. */
+	label: string;
+}
+
+/** One role's grant of one permission, with every way it got it, shortest first. */
 export interface Tick {
 	role: string;
 	permission: string;
 	scope: GrantScope;
-	/** `[role admin, role member, grant_set do_the_work, context work]`: admin ← member ← do_the_work ← context work. */
-	via: GrantStep[][];
+	via: GrantChain[];
 }
 
 export interface AccessRole {
@@ -116,19 +147,27 @@ export interface AccessContext {
 }
 
 /**
- * A problem with the access declarations. `reference`: a name that resolves to nothing, or a declaration the rules
- * refuse. `coverage`: a permission no role is granted and `nobody` does not list ("nothing is open or closed by
- * accident").
+ * A problem with the access declarations, by rule (`ISSUE_RULES`, `src/derived/access/issues.ts`):
+ *
+ * - `reference`: a name that resolves to nothing, or a declaration the rules refuse.
+ * - `coverage`: a permission no role is granted and `nobody` does not list ("nothing is open or closed by accident"),
+ *   or a project with permissions and no `access:` block.
+ * - `unused`: a declaration that reaches nothing: a `contexts:` entry no entity is in.
  */
 export interface AccessIssue {
-	rule: 'reference' | 'coverage';
-	/** Where: `access.roles.member.grants[1]`, `task.yaml: permissions[0]`. */
+	rule: 'reference' | 'coverage' | 'unused';
+	/** What generation does with it: `error` stops `entity new`, `warning` is printed. Its rule's row says which. */
+	severity: 'error' | 'warning';
+	/** Where: `access.roles.member.grants[1]`, `entity task: permissions[0]`, `contexts.wrok`, or a permission's name. */
 	at: string;
 	message: string;
 }
 
+/** Whether a permission is covered: granted to a role, listed under `nobody`, or neither. */
+export type CoverageState = 'granted' | 'nobody' | 'ungranted';
+
 export interface AccessTable {
-	/** Whether the config has an `access:` block. Without one there are no roles and coverage is not checked. */
+	/** Whether the config has an `access:` block. Without one there are no roles, so nothing is granted. */
 	configured: boolean;
 	/** Where roles come from. One source today (the config file); `database` is the room ADR-049 leaves. */
 	source: 'config';
@@ -140,6 +179,8 @@ export interface AccessTable {
 	contexts: AccessContext[];
 	/** In role order, then catalog order. */
 	ticks: Tick[];
+	/** Every permission's coverage, in catalog order. With no `access:` block, every permission is `ungranted`. */
+	coverage: { permission: string; state: CoverageState }[];
 }
 
 /** The whole derivation: what `codegen project access --json` prints. */
@@ -149,4 +190,6 @@ export interface ProjectAccess {
 	catalog: PermissionCatalog;
 	table: AccessTable;
 	issues: AccessIssue[];
+	/** What a reader must know before the table (no `access:` block), said by every printer as written here. */
+	notices: string[];
 }

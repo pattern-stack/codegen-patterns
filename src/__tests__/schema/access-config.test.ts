@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'bun:test';
 import yaml from 'yaml';
 
-import { DEFAULT_ACCESS_YAML, SCAFFOLD_CONTEXT } from '../../cli/shared/init-scaffold';
+import { DEFAULT_ACCESS_YAML, SCAFFOLD_CONTEXT, entitiesReadme } from '../../cli/shared/init-scaffold';
 import { parseCodegenConfig } from '../../config/project-config';
 import { safeValidateEntityDefinition } from '../../schema/entity-definition.schema';
 import { accessOf, entity } from '../derived/access/_access';
@@ -89,6 +89,13 @@ describe("the init scaffold's block", () => {
 		expect(accessOf([], scaffold).issues).toEqual([]);
 	});
 
+	it("covers the entity init's README shows an author how to write: a new project starts with no warning", () => {
+		const example = /```yaml\n([\s\S]*?)```/.exec(entitiesReadme())![1]!;
+		const doc = yaml.parse(example) as { entity: { context?: string } };
+		expect(doc.entity.context).toBe(SCAFFOLD_CONTEXT);
+		expect(accessOf([doc], scaffold).issues).toEqual([]);
+	});
+
 	it('lets every role do everything to an entity in the scaffold context, including one added later', () => {
 		const access = accessOf([entity('task', {}, { context: SCAFFOLD_CONTEXT }), entity('project', {}, { context: SCAFFOLD_CONTEXT })], scaffold);
 		expect(access.issues).toEqual([]);
@@ -98,12 +105,14 @@ describe("the init scaffold's block", () => {
 	it('leaves an entity outside that context uncovered, and says so', () => {
 		const access = accessOf([entity('task')], scaffold);
 		expect(access.issues.map((i) => [i.rule, i.at])).toEqual([
+			// The scaffold's context has no entity yet: its grant covers nothing.
+			['unused', `contexts.${SCAFFOLD_CONTEXT}`],
 			['coverage', 'task.read'],
 			['coverage', 'task.create'],
 			['coverage', 'task.update'],
 			['coverage', 'task.delete'],
 		]);
-		expect(access.issues[0]!.message).toContain(`or put task in a context a grant covers (\`context: ${SCAFFOLD_CONTEXT}\`)`);
+		expect(access.issues[1]!.message).toContain(`or put task in a context a grant covers (\`context: ${SCAFFOLD_CONTEXT}\`)`);
 	});
 });
 

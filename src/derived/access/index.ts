@@ -16,8 +16,9 @@ import { resolveAccessTable } from './table.js';
 import type { AccessIssue, ProjectAccess } from './types.js';
 
 export * from './types.js';
-export { derivePermissionCatalog, permissionName, BASE_GRANTS_CHILDREN_BY_DEFAULT, type AccessEntityInput } from './catalog.js';
-export { resolveAccessTable, formatChain, CONTEXT_GRANTS_CHILDREN_BY_DEFAULT } from './table.js';
+export { derivePermissionCatalog, permissionName, type AccessEntityInput } from './catalog.js';
+export { resolveAccessTable, formatChain } from './table.js';
+export { ISSUE_RULES, accessIssue } from './issues.js';
 
 export interface DeriveProjectAccessInput {
 	surface: ProjectApiSurface;
@@ -38,12 +39,15 @@ export function deriveProjectAccess(input: DeriveProjectAccessInput): ProjectAcc
 		catalog,
 		table,
 		issues: [...catalogIssues, ...tableIssues],
+		notices: table.configured
+			? []
+			: ['No `access:` block in codegen.config.yaml: no roles are declared, so no permission is granted to anyone.'],
 	};
 }
 
-/** The issues of one rule. */
-export function issuesOf(access: ProjectAccess, rule: AccessIssue['rule']): AccessIssue[] {
-	return access.issues.filter((i) => i.rule === rule);
+/** The issues of one severity: what generation stops on (`error`) or prints and goes past (`warning`). */
+export function issuesOfSeverity(access: ProjectAccess, severity: AccessIssue['severity']): AccessIssue[] {
+	return access.issues.filter((i) => i.severity === severity);
 }
 
 /** Every issue as one message, one per line: what a failed command prints. */

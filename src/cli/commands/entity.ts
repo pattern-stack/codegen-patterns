@@ -505,12 +505,11 @@ export class EntityNewCommand extends Command {
 					];
 				}
 			} catch (err: unknown) {
-				printError(err instanceof Error ? err.message : String(err));
-				return 1;
+				// JSON mode gets the reason too, never an empty stdout.
+				return reportRegenerationFailure('entity new', err);
 			}
 			// ACCESS-1: `permissions.ts` and `ACCESS.md`, or the refusal the real run would stop on.
 			const accessPlan = await runAccessPostStep({ ctx, entitiesDir, generatedDir, dryRun: true });
-			if (!accessPlan.ok) return 1;
 			if (isJsonMode()) {
 				printJson({
 					command: 'entity new',
@@ -521,6 +520,7 @@ export class EntityNewCommand extends Command {
 					events: eventFiles,
 					integrations: integrationFiles,
 					jobs: jobFiles,
+					access: accessPlan.report,
 				});
 			} else {
 				for (const f of compositionFiles) printInfo(`[dry run] composition: ${path.relative(ctx.cwd, f)}`);
@@ -528,7 +528,7 @@ export class EntityNewCommand extends Command {
 				for (const f of integrationFiles) printInfo(`[dry run] integrations: ${path.relative(ctx.cwd, f)}`);
 				for (const f of jobFiles) printInfo(`[dry run] jobs: ${path.relative(ctx.cwd, f)}`);
 			}
-			return invalid.length === 0 ? 0 : 1;
+			return invalid.length === 0 && accessPlan.ok ? 0 : 1;
 		}
 
 		if (this.dryRun && storageOnly) {
@@ -635,6 +635,7 @@ export class EntityNewCommand extends Command {
 						warnings: relationsPlan?.warnings ?? [],
 						error: relationsError,
 					},
+					access: accessPlan.report,
 					eventCodegen: {
 						outputDir: eventCodegenPlan.outputDir,
 						eventCount: eventCodegenPlan.eventCount,
@@ -934,6 +935,7 @@ export class EntityNewCommand extends Command {
 						: null,
 					removed: patternStackResult.removed,
 					behind: patternStackResult.behind,
+					access: accessStep.report,
 				});
 			}
 			return failed.length === 0 && accessStep.ok ? 0 : 1;
@@ -1275,6 +1277,7 @@ export class EntityNewCommand extends Command {
 							fileCount: frontendResult.written.length,
 						}
 					: null,
+				access: accessStep.report,
 				emits: {
 					warnings: emitsWarnings.map((w) => ({
 						entity: w.entity ?? null,

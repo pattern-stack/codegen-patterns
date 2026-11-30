@@ -3,13 +3,17 @@ Roles
   bookkeeper        Sends invoices. Sees the work, and changes none of it.
   admin             Runs the app. Removes invoices and their notes, archives projects, and manages the asset library. (includes member, bookkeeper)
 
-Who can do what (3 roles, 35 permissions)
+Who can do what (3 roles, 43 permissions)
   permission           member  bookkeeper  admin
   asset.read                               yes
   asset.create                             yes
   asset.update                             yes
   asset.delete                             yes
   audit_entry.read     yes                 yes
+  contact.read         yes     yes         yes
+  contact.create       yes                 yes
+  contact.update       yes                 yes
+  contact.delete       yes                 yes
   document.read        yes     yes         yes
   document.update      yes                 yes
   document.delete      yes                 yes
@@ -22,6 +26,10 @@ Who can do what (3 roles, 35 permissions)
   invoice.update               yes         yes
   invoice.delete                           yes
   invoice_note.delete                      yes
+  meeting.read         yes     yes         yes
+  meeting.create       yes                 yes
+  meeting.update       yes                 yes
+  meeting.delete       yes                 yes
   memo.read            yes     yes         yes
   memo.create          yes                 yes
   memo.update          yes                 yes
@@ -45,26 +53,50 @@ Where each grant comes from
   member
     audit_entry.read, task.reassign
   member ← do_the_work ← context work
-    document.read, document.update, document.delete, memo.read, memo.create, memo.update, memo.delete, project.read, project.create, project.update, project.delete, report.read, report.create, report.update, report.delete, task.read, task.create, task.update, task.delete
-  member ← do_the_work ← context work ← base document
-    memo.read, memo.create, memo.update, memo.delete, report.read, report.create, report.update, report.delete
+    contact.read, contact.create, contact.update, contact.delete, document.read, document.update, document.delete, meeting.read, meeting.create, meeting.update, meeting.delete, memo.read, memo.create, memo.update, memo.delete, project.read, project.create, project.update, project.delete, report.read, report.create, report.update, report.delete, task.read, task.create, task.update, task.delete
   bookkeeper ← context work
-    document.read, memo.read, project.read, report.read, task.read
+    contact.read, document.read, meeting.read, memo.read, project.read, report.read, task.read
   bookkeeper ← send_invoices
     invoice.read, invoice.create, invoice.update
-  bookkeeper ← context work ← base document
-    memo.read, report.read
   admin
     asset.read, asset.create, asset.update, asset.delete, image.read, image.create, image.update, invoice.delete, invoice_note.delete, project.archive
   admin ← member
     audit_entry.read, task.reassign
   admin ← bookkeeper ← context work
-    document.read, memo.read, project.read, report.read, task.read
+    contact.read, document.read, meeting.read, memo.read, project.read, report.read, task.read
   admin ← member ← do_the_work ← context work
-    document.read, document.update, document.delete, memo.read, memo.create, memo.update, memo.delete, project.read, project.create, project.update, project.delete, report.read, report.create, report.update, report.delete, task.read, task.create, task.update, task.delete
+    contact.read, contact.create, contact.update, contact.delete, document.read, document.update, document.delete, meeting.read, meeting.create, meeting.update, meeting.delete, memo.read, memo.create, memo.update, memo.delete, project.read, project.create, project.update, project.delete, report.read, report.create, report.update, report.delete, task.read, task.create, task.update, task.delete
   admin ← bookkeeper ← send_invoices
     invoice.read, invoice.create, invoice.update
-  admin ← bookkeeper ← context work ← base document
-    memo.read, report.read
-  admin ← member ← do_the_work ← context work ← base document
-    memo.read, memo.create, memo.update, memo.delete, report.read, report.create, report.update, report.delete
+
+Checked on the row's kind (a base that does not grant its kinds automatically)
+  asset.findAllKinds
+    image.read on a row whose kind is image
+  asset.findKindById
+    image.read on a row whose kind is image
+  asset.listKind
+    image.read on a row whose kind is image
+  asset.countKind
+    image.read on a row whose kind is image
+  asset.UpdateAssetUseCase
+    image.update on a row whose kind is image
+  asset.DeleteAssetUseCase
+    image.delete on a row whose kind is image
+
+Not gated yet (62 service methods)
+  a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2):
+    asset: count, exists, create, update, delete
+    audit_entry: count, exists, create, update, delete
+    contact: count, exists, create, update, delete
+    document: count, exists, create, update, delete
+    image: count, exists
+    invoice: count, exists, create, update, delete
+    invoice_line: count, exists, create, update, delete
+    invoice_note: count, exists, create, update, delete
+    meeting: count, exists, create, update, delete, findByDateRange, findByUser, findBySubject, findRecent
+    memo: count, exists
+    project: count, exists, create, update, delete
+    report: count, exists
+    task: count, exists, create, update, delete
+  a capability's forwarder, declared by name with no read-or-write: it gains an action when the check lands (ACCESS-2):
+    meeting: findByRole, participants

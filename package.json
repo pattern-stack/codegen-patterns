@@ -108,6 +108,7 @@
     "src/schema/field-example.ts",
     "src/schema/field-timestamp.ts",
     "src/schema/tenancy.ts",
+    "src/schema/access-rules.ts",
     "src/schema/inheritance.ts",
     "src/schema/relationship-kinds.ts",
     "src/schema/parts.ts",

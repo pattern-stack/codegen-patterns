@@ -1981,7 +1981,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"account.read"
+					{
+						"permission": "account.read"
+					}
 				]
 			},
 			{
@@ -1990,7 +1992,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"account.read"
+					{
+						"permission": "account.read"
+					}
 				]
 			},
 			{
@@ -1999,7 +2003,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"account.read"
+					{
+						"permission": "account.read"
+					}
 				]
 			},
 			{
@@ -2008,7 +2014,9 @@
 				"name": "FindAccountByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"account.read"
+					{
+						"permission": "account.read"
+					}
 				]
 			},
 			{
@@ -2017,7 +2025,9 @@
 				"name": "ListAccountsUseCase",
 				"kind": "list",
 				"requires": [
-					"account.read"
+					{
+						"permission": "account.read"
+					}
 				]
 			},
 			{
@@ -2026,7 +2036,9 @@
 				"name": "CreateAccountUseCase",
 				"kind": "create",
 				"requires": [
-					"account.create"
+					{
+						"permission": "account.create"
+					}
 				]
 			},
 			{
@@ -2035,7 +2047,9 @@
 				"name": "UpdateAccountUseCase",
 				"kind": "update",
 				"requires": [
-					"account.update"
+					{
+						"permission": "account.update"
+					}
 				]
 			},
 			{
@@ -2044,7 +2058,9 @@
 				"name": "DeleteAccountUseCase",
 				"kind": "delete",
 				"requires": [
-					"account.delete"
+					{
+						"permission": "account.delete"
+					}
 				]
 			},
 			{
@@ -2053,7 +2069,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"catalog_entry.read"
+					{
+						"permission": "catalog_entry.read"
+					}
 				]
 			},
 			{
@@ -2062,7 +2080,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"catalog_entry.read"
+					{
+						"permission": "catalog_entry.read"
+					}
 				]
 			},
 			{
@@ -2071,7 +2091,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"catalog_entry.read"
+					{
+						"permission": "catalog_entry.read"
+					}
 				]
 			},
 			{
@@ -2080,8 +2102,12 @@
 				"name": "upsertByNaturalKey",
 				"kind": "upsert_own",
 				"requires": [
-					"catalog_entry.create",
-					"catalog_entry.update"
+					{
+						"permission": "catalog_entry.create"
+					},
+					{
+						"permission": "catalog_entry.update"
+					}
 				]
 			},
 			{
@@ -2090,7 +2116,9 @@
 				"name": "FindCatalogEntryByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"catalog_entry.read"
+					{
+						"permission": "catalog_entry.read"
+					}
 				]
 			},
 			{
@@ -2099,7 +2127,9 @@
 				"name": "ListCatalogEntriesUseCase",
 				"kind": "list",
 				"requires": [
-					"catalog_entry.read"
+					{
+						"permission": "catalog_entry.read"
+					}
 				]
 			},
 			{
@@ -2108,7 +2138,9 @@
 				"name": "CreateCatalogEntryUseCase",
 				"kind": "create",
 				"requires": [
-					"catalog_entry.create"
+					{
+						"permission": "catalog_entry.create"
+					}
 				]
 			},
 			{
@@ -2117,7 +2149,9 @@
 				"name": "UpdateCatalogEntryUseCase",
 				"kind": "update",
 				"requires": [
-					"catalog_entry.update"
+					{
+						"permission": "catalog_entry.update"
+					}
 				]
 			},
 			{
@@ -2126,7 +2160,9 @@
 				"name": "DeleteCatalogEntryUseCase",
 				"kind": "delete",
 				"requires": [
-					"catalog_entry.delete"
+					{
+						"permission": "catalog_entry.delete"
+					}
 				]
 			},
 			{
@@ -2135,7 +2171,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"communication.read"
+					{
+						"permission": "communication.read"
+					}
 				]
 			},
 			{
@@ -2144,7 +2182,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"communication.read"
+					{
+						"permission": "communication.read"
+					}
 				]
 			},
 			{
@@ -2153,7 +2193,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"communication.read"
+					{
+						"permission": "communication.read"
+					}
 				]
 			},
 			{
@@ -2162,7 +2204,9 @@
 				"name": "findAllKinds",
 				"kind": "all_kinds",
 				"requires": [
-					"communication.read"
+					{
+						"permission": "communication.read"
+					}
 				]
 			},
 			{
@@ -2171,7 +2215,9 @@
 				"name": "findKindById",
 				"kind": "kind_by_id",
 				"requires": [
-					"communication.read"
+					{
+						"permission": "communication.read"
+					}
 				]
 			},
 			{
@@ -2180,7 +2226,9 @@
 				"name": "listKind",
 				"kind": "list_kind",
 				"requires": [
-					"communication.read"
+					{
+						"permission": "communication.read"
+					}
 				]
 			},
 			{
@@ -2189,7 +2237,9 @@
 				"name": "countKind",
 				"kind": "count_kind",
 				"requires": [
-					"communication.read"
+					{
+						"permission": "communication.read"
+					}
 				]
 			},
 			{
@@ -2198,7 +2248,9 @@
 				"name": "findOrphans",
 				"kind": "orphans",
 				"requires": [
-					"communication.read"
+					{
+						"permission": "communication.read"
+					}
 				]
 			},
 			{
@@ -2207,8 +2259,12 @@
 				"name": "upsertByNaturalKey",
 				"kind": "upsert_own",
 				"requires": [
-					"communication.create",
-					"communication.update"
+					{
+						"permission": "communication.create"
+					},
+					{
+						"permission": "communication.update"
+					}
 				]
 			},
 			{
@@ -2217,7 +2273,9 @@
 				"name": "FindCommunicationByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"communication.read"
+					{
+						"permission": "communication.read"
+					}
 				]
 			},
 			{
@@ -2226,7 +2284,9 @@
 				"name": "ListCommunicationsUseCase",
 				"kind": "list",
 				"requires": [
-					"communication.read"
+					{
+						"permission": "communication.read"
+					}
 				]
 			},
 			{
@@ -2235,7 +2295,9 @@
 				"name": "CreateCommunicationUseCase",
 				"kind": "create",
 				"requires": [
-					"communication.create"
+					{
+						"permission": "communication.create"
+					}
 				]
 			},
 			{
@@ -2244,7 +2306,9 @@
 				"name": "UpdateCommunicationUseCase",
 				"kind": "update",
 				"requires": [
-					"communication.update"
+					{
+						"permission": "communication.update"
+					}
 				]
 			},
 			{
@@ -2253,7 +2317,9 @@
 				"name": "DeleteCommunicationUseCase",
 				"kind": "delete",
 				"requires": [
-					"communication.delete"
+					{
+						"permission": "communication.delete"
+					}
 				]
 			},
 			{
@@ -2262,7 +2328,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"contact.read"
+					{
+						"permission": "contact.read"
+					}
 				]
 			},
 			{
@@ -2271,7 +2339,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"contact.read"
+					{
+						"permission": "contact.read"
+					}
 				]
 			},
 			{
@@ -2280,7 +2350,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"contact.read"
+					{
+						"permission": "contact.read"
+					}
 				]
 			},
 			{
@@ -2289,7 +2361,9 @@
 				"name": "findByUserId",
 				"kind": "finder",
 				"requires": [
-					"contact.read"
+					{
+						"permission": "contact.read"
+					}
 				]
 			},
 			{
@@ -2298,7 +2372,9 @@
 				"name": "findByEmail",
 				"kind": "finder",
 				"requires": [
-					"contact.read"
+					{
+						"permission": "contact.read"
+					}
 				]
 			},
 			{
@@ -2307,7 +2383,9 @@
 				"name": "findByAccountId",
 				"kind": "finder",
 				"requires": [
-					"contact.read"
+					{
+						"permission": "contact.read"
+					}
 				]
 			},
 			{
@@ -2316,7 +2394,9 @@
 				"name": "findByUserIdAndAccountId",
 				"kind": "finder",
 				"requires": [
-					"contact.read"
+					{
+						"permission": "contact.read"
+					}
 				]
 			},
 			{
@@ -2325,7 +2405,9 @@
 				"name": "findByOpportunityId",
 				"kind": "finder",
 				"requires": [
-					"contact.read"
+					{
+						"permission": "contact.read"
+					}
 				]
 			},
 			{
@@ -2334,7 +2416,9 @@
 				"name": "findEmailsByOpportunityId",
 				"kind": "finder",
 				"requires": [
-					"contact.read"
+					{
+						"permission": "contact.read"
+					}
 				]
 			},
 			{
@@ -2343,7 +2427,9 @@
 				"name": "account",
 				"kind": "relation_one",
 				"requires": [
-					"contact.read"
+					{
+						"permission": "contact.read"
+					}
 				]
 			},
 			{
@@ -2352,7 +2438,9 @@
 				"name": "user",
 				"kind": "relation_one",
 				"requires": [
-					"contact.read"
+					{
+						"permission": "contact.read"
+					}
 				]
 			},
 			{
@@ -2361,7 +2449,9 @@
 				"name": "FindContactByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"contact.read"
+					{
+						"permission": "contact.read"
+					}
 				]
 			},
 			{
@@ -2370,7 +2460,9 @@
 				"name": "ListContactsUseCase",
 				"kind": "list",
 				"requires": [
-					"contact.read"
+					{
+						"permission": "contact.read"
+					}
 				]
 			},
 			{
@@ -2379,7 +2471,9 @@
 				"name": "CreateContactUseCase",
 				"kind": "create",
 				"requires": [
-					"contact.create"
+					{
+						"permission": "contact.create"
+					}
 				]
 			},
 			{
@@ -2388,7 +2482,9 @@
 				"name": "UpdateContactUseCase",
 				"kind": "update",
 				"requires": [
-					"contact.update"
+					{
+						"permission": "contact.update"
+					}
 				]
 			},
 			{
@@ -2397,7 +2493,9 @@
 				"name": "DeleteContactUseCase",
 				"kind": "delete",
 				"requires": [
-					"contact.delete"
+					{
+						"permission": "contact.delete"
+					}
 				]
 			},
 			{
@@ -2406,7 +2504,9 @@
 				"name": "FindContactByUserIdUseCase",
 				"kind": "query",
 				"requires": [
-					"contact.read"
+					{
+						"permission": "contact.read"
+					}
 				]
 			},
 			{
@@ -2415,7 +2515,9 @@
 				"name": "FindContactByEmailUseCase",
 				"kind": "query",
 				"requires": [
-					"contact.read"
+					{
+						"permission": "contact.read"
+					}
 				]
 			},
 			{
@@ -2424,7 +2526,9 @@
 				"name": "FindContactByAccountIdUseCase",
 				"kind": "query",
 				"requires": [
-					"contact.read"
+					{
+						"permission": "contact.read"
+					}
 				]
 			},
 			{
@@ -2433,7 +2537,9 @@
 				"name": "FindContactByUserIdAndAccountIdUseCase",
 				"kind": "query",
 				"requires": [
-					"contact.read"
+					{
+						"permission": "contact.read"
+					}
 				]
 			},
 			{
@@ -2442,7 +2548,9 @@
 				"name": "FindContactByOpportunityIdUseCase",
 				"kind": "query",
 				"requires": [
-					"contact.read"
+					{
+						"permission": "contact.read"
+					}
 				]
 			},
 			{
@@ -2451,7 +2559,9 @@
 				"name": "FindContactEmailsByOpportunityIdUseCase",
 				"kind": "query",
 				"requires": [
-					"contact.read"
+					{
+						"permission": "contact.read"
+					}
 				]
 			},
 			{
@@ -2460,7 +2570,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"deal.read"
+					{
+						"permission": "deal.read"
+					}
 				]
 			},
 			{
@@ -2469,7 +2581,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"deal.read"
+					{
+						"permission": "deal.read"
+					}
 				]
 			},
 			{
@@ -2478,7 +2592,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"deal.read"
+					{
+						"permission": "deal.read"
+					}
 				]
 			},
 			{
@@ -2487,7 +2603,9 @@
 				"name": "findByOwnerId",
 				"kind": "finder",
 				"requires": [
-					"deal.read"
+					{
+						"permission": "deal.read"
+					}
 				]
 			},
 			{
@@ -2496,7 +2614,9 @@
 				"name": "findByAccountId",
 				"kind": "finder",
 				"requires": [
-					"deal.read"
+					{
+						"permission": "deal.read"
+					}
 				]
 			},
 			{
@@ -2505,7 +2625,9 @@
 				"name": "findByStage",
 				"kind": "finder",
 				"requires": [
-					"deal.read"
+					{
+						"permission": "deal.read"
+					}
 				]
 			},
 			{
@@ -2514,7 +2636,9 @@
 				"name": "findByOwnerIdAndStage",
 				"kind": "finder",
 				"requires": [
-					"deal.read"
+					{
+						"permission": "deal.read"
+					}
 				]
 			},
 			{
@@ -2523,7 +2647,9 @@
 				"name": "owner",
 				"kind": "relation_one",
 				"requires": [
-					"deal.read"
+					{
+						"permission": "deal.read"
+					}
 				]
 			},
 			{
@@ -2532,7 +2658,9 @@
 				"name": "closer",
 				"kind": "relation_one",
 				"requires": [
-					"deal.read"
+					{
+						"permission": "deal.read"
+					}
 				]
 			},
 			{
@@ -2541,7 +2669,9 @@
 				"name": "account",
 				"kind": "relation_one",
 				"requires": [
-					"deal.read"
+					{
+						"permission": "deal.read"
+					}
 				]
 			},
 			{
@@ -2550,7 +2680,9 @@
 				"name": "FindDealByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"deal.read"
+					{
+						"permission": "deal.read"
+					}
 				]
 			},
 			{
@@ -2559,7 +2691,9 @@
 				"name": "ListDealsUseCase",
 				"kind": "list",
 				"requires": [
-					"deal.read"
+					{
+						"permission": "deal.read"
+					}
 				]
 			},
 			{
@@ -2568,7 +2702,9 @@
 				"name": "CreateDealUseCase",
 				"kind": "create",
 				"requires": [
-					"deal.create"
+					{
+						"permission": "deal.create"
+					}
 				]
 			},
 			{
@@ -2577,7 +2713,9 @@
 				"name": "UpdateDealUseCase",
 				"kind": "update",
 				"requires": [
-					"deal.update"
+					{
+						"permission": "deal.update"
+					}
 				]
 			},
 			{
@@ -2586,7 +2724,9 @@
 				"name": "DeleteDealUseCase",
 				"kind": "delete",
 				"requires": [
-					"deal.delete"
+					{
+						"permission": "deal.delete"
+					}
 				]
 			},
 			{
@@ -2595,7 +2735,9 @@
 				"name": "FindDealByOwnerIdUseCase",
 				"kind": "query",
 				"requires": [
-					"deal.read"
+					{
+						"permission": "deal.read"
+					}
 				]
 			},
 			{
@@ -2604,7 +2746,9 @@
 				"name": "FindDealByAccountIdUseCase",
 				"kind": "query",
 				"requires": [
-					"deal.read"
+					{
+						"permission": "deal.read"
+					}
 				]
 			},
 			{
@@ -2613,7 +2757,9 @@
 				"name": "FindDealByStageUseCase",
 				"kind": "query",
 				"requires": [
-					"deal.read"
+					{
+						"permission": "deal.read"
+					}
 				]
 			},
 			{
@@ -2622,7 +2768,9 @@
 				"name": "FindDealByOwnerIdAndStageUseCase",
 				"kind": "query",
 				"requires": [
-					"deal.read"
+					{
+						"permission": "deal.read"
+					}
 				]
 			},
 			{
@@ -2631,7 +2779,9 @@
 				"name": "SearchDealsUseCase",
 				"kind": "search",
 				"requires": [
-					"deal.read"
+					{
+						"permission": "deal.read"
+					}
 				]
 			},
 			{
@@ -2640,7 +2790,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"deal_state.read"
+					{
+						"permission": "deal_state.read"
+					}
 				]
 			},
 			{
@@ -2649,7 +2801,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"deal_state.read"
+					{
+						"permission": "deal_state.read"
+					}
 				]
 			},
 			{
@@ -2658,7 +2812,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"deal_state.read"
+					{
+						"permission": "deal_state.read"
+					}
 				]
 			},
 			{
@@ -2667,7 +2823,9 @@
 				"name": "opportunities",
 				"kind": "relation_many",
 				"requires": [
-					"deal_state.read"
+					{
+						"permission": "deal_state.read"
+					}
 				]
 			},
 			{
@@ -2676,7 +2834,9 @@
 				"name": "FindDealStateByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"deal_state.read"
+					{
+						"permission": "deal_state.read"
+					}
 				]
 			},
 			{
@@ -2685,7 +2845,9 @@
 				"name": "ListDealStatesUseCase",
 				"kind": "list",
 				"requires": [
-					"deal_state.read"
+					{
+						"permission": "deal_state.read"
+					}
 				]
 			},
 			{
@@ -2694,7 +2856,9 @@
 				"name": "CreateDealStateUseCase",
 				"kind": "create",
 				"requires": [
-					"deal_state.create"
+					{
+						"permission": "deal_state.create"
+					}
 				]
 			},
 			{
@@ -2703,7 +2867,9 @@
 				"name": "UpdateDealStateUseCase",
 				"kind": "update",
 				"requires": [
-					"deal_state.update"
+					{
+						"permission": "deal_state.update"
+					}
 				]
 			},
 			{
@@ -2712,7 +2878,9 @@
 				"name": "DeleteDealStateUseCase",
 				"kind": "delete",
 				"requires": [
-					"deal_state.delete"
+					{
+						"permission": "deal_state.delete"
+					}
 				]
 			},
 			{
@@ -2721,7 +2889,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"email.read"
+					{
+						"permission": "email.read"
+					}
 				]
 			},
 			{
@@ -2730,7 +2900,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"email.read"
+					{
+						"permission": "email.read"
+					}
 				]
 			},
 			{
@@ -2739,7 +2911,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"email.read"
+					{
+						"permission": "email.read"
+					}
 				]
 			},
 			{
@@ -2748,7 +2922,9 @@
 				"name": "findWithBase",
 				"kind": "with_base",
 				"requires": [
-					"email.read"
+					{
+						"permission": "email.read"
+					}
 				]
 			},
 			{
@@ -2757,7 +2933,9 @@
 				"name": "findManyWithBase",
 				"kind": "with_base",
 				"requires": [
-					"email.read"
+					{
+						"permission": "email.read"
+					}
 				]
 			},
 			{
@@ -2766,7 +2944,9 @@
 				"name": "listFlat",
 				"kind": "list_flat",
 				"requires": [
-					"email.read"
+					{
+						"permission": "email.read"
+					}
 				]
 			},
 			{
@@ -2775,7 +2955,9 @@
 				"name": "countFlat",
 				"kind": "count_flat",
 				"requires": [
-					"email.read"
+					{
+						"permission": "email.read"
+					}
 				]
 			},
 			{
@@ -2784,7 +2966,9 @@
 				"name": "create",
 				"kind": "pair_create",
 				"requires": [
-					"email.create"
+					{
+						"permission": "email.create"
+					}
 				]
 			},
 			{
@@ -2793,7 +2977,9 @@
 				"name": "update",
 				"kind": "pair_update",
 				"requires": [
-					"email.update"
+					{
+						"permission": "email.update"
+					}
 				]
 			},
 			{
@@ -2802,7 +2988,9 @@
 				"name": "delete",
 				"kind": "pair_delete",
 				"requires": [
-					"email.delete"
+					{
+						"permission": "email.delete"
+					}
 				]
 			},
 			{
@@ -2811,8 +2999,12 @@
 				"name": "upsertByNaturalKey",
 				"kind": "upsert_through_base",
 				"requires": [
-					"email.create",
-					"email.update"
+					{
+						"permission": "email.create"
+					},
+					{
+						"permission": "email.update"
+					}
 				]
 			},
 			{
@@ -2821,7 +3013,9 @@
 				"name": "thread",
 				"kind": "relation_one",
 				"requires": [
-					"email.read"
+					{
+						"permission": "email.read"
+					}
 				]
 			},
 			{
@@ -2830,7 +3024,9 @@
 				"name": "FindEmailByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"email.read"
+					{
+						"permission": "email.read"
+					}
 				]
 			},
 			{
@@ -2839,7 +3035,9 @@
 				"name": "ListEmailsUseCase",
 				"kind": "list",
 				"requires": [
-					"email.read"
+					{
+						"permission": "email.read"
+					}
 				]
 			},
 			{
@@ -2848,7 +3046,9 @@
 				"name": "CreateEmailUseCase",
 				"kind": "create",
 				"requires": [
-					"email.create"
+					{
+						"permission": "email.create"
+					}
 				]
 			},
 			{
@@ -2857,7 +3057,9 @@
 				"name": "UpdateEmailUseCase",
 				"kind": "update",
 				"requires": [
-					"email.update"
+					{
+						"permission": "email.update"
+					}
 				]
 			},
 			{
@@ -2866,7 +3068,9 @@
 				"name": "DeleteEmailUseCase",
 				"kind": "delete",
 				"requires": [
-					"email.delete"
+					{
+						"permission": "email.delete"
+					}
 				]
 			},
 			{
@@ -2875,7 +3079,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"email_thread.read"
+					{
+						"permission": "email_thread.read"
+					}
 				]
 			},
 			{
@@ -2884,7 +3090,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"email_thread.read"
+					{
+						"permission": "email_thread.read"
+					}
 				]
 			},
 			{
@@ -2893,7 +3101,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"email_thread.read"
+					{
+						"permission": "email_thread.read"
+					}
 				]
 			},
 			{
@@ -2902,7 +3112,9 @@
 				"name": "FindEmailThreadByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"email_thread.read"
+					{
+						"permission": "email_thread.read"
+					}
 				]
 			},
 			{
@@ -2911,7 +3123,9 @@
 				"name": "ListEmailThreadsUseCase",
 				"kind": "list",
 				"requires": [
-					"email_thread.read"
+					{
+						"permission": "email_thread.read"
+					}
 				]
 			},
 			{
@@ -2920,7 +3134,9 @@
 				"name": "CreateEmailThreadUseCase",
 				"kind": "create",
 				"requires": [
-					"email_thread.create"
+					{
+						"permission": "email_thread.create"
+					}
 				]
 			},
 			{
@@ -2929,7 +3145,9 @@
 				"name": "UpdateEmailThreadUseCase",
 				"kind": "update",
 				"requires": [
-					"email_thread.update"
+					{
+						"permission": "email_thread.update"
+					}
 				]
 			},
 			{
@@ -2938,7 +3156,9 @@
 				"name": "DeleteEmailThreadUseCase",
 				"kind": "delete",
 				"requires": [
-					"email_thread.delete"
+					{
+						"permission": "email_thread.delete"
+					}
 				]
 			},
 			{
@@ -2947,7 +3167,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"meeting.read"
+					{
+						"permission": "meeting.read"
+					}
 				]
 			},
 			{
@@ -2956,7 +3178,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"meeting.read"
+					{
+						"permission": "meeting.read"
+					}
 				]
 			},
 			{
@@ -2965,7 +3189,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"meeting.read"
+					{
+						"permission": "meeting.read"
+					}
 				]
 			},
 			{
@@ -2974,7 +3200,9 @@
 				"name": "findWithBase",
 				"kind": "with_base",
 				"requires": [
-					"meeting.read"
+					{
+						"permission": "meeting.read"
+					}
 				]
 			},
 			{
@@ -2983,7 +3211,9 @@
 				"name": "findManyWithBase",
 				"kind": "with_base",
 				"requires": [
-					"meeting.read"
+					{
+						"permission": "meeting.read"
+					}
 				]
 			},
 			{
@@ -2992,7 +3222,9 @@
 				"name": "listFlat",
 				"kind": "list_flat",
 				"requires": [
-					"meeting.read"
+					{
+						"permission": "meeting.read"
+					}
 				]
 			},
 			{
@@ -3001,7 +3233,9 @@
 				"name": "countFlat",
 				"kind": "count_flat",
 				"requires": [
-					"meeting.read"
+					{
+						"permission": "meeting.read"
+					}
 				]
 			},
 			{
@@ -3010,7 +3244,9 @@
 				"name": "create",
 				"kind": "pair_create",
 				"requires": [
-					"meeting.create"
+					{
+						"permission": "meeting.create"
+					}
 				]
 			},
 			{
@@ -3019,7 +3255,9 @@
 				"name": "update",
 				"kind": "pair_update",
 				"requires": [
-					"meeting.update"
+					{
+						"permission": "meeting.update"
+					}
 				]
 			},
 			{
@@ -3028,7 +3266,9 @@
 				"name": "delete",
 				"kind": "pair_delete",
 				"requires": [
-					"meeting.delete"
+					{
+						"permission": "meeting.delete"
+					}
 				]
 			},
 			{
@@ -3037,8 +3277,12 @@
 				"name": "upsertByNaturalKey",
 				"kind": "upsert_through_base",
 				"requires": [
-					"meeting.create",
-					"meeting.update"
+					{
+						"permission": "meeting.create"
+					},
+					{
+						"permission": "meeting.update"
+					}
 				]
 			},
 			{
@@ -3047,7 +3291,9 @@
 				"name": "transcripts",
 				"kind": "relation_many",
 				"requires": [
-					"meeting.read"
+					{
+						"permission": "meeting.read"
+					}
 				]
 			},
 			{
@@ -3056,7 +3302,9 @@
 				"name": "FindMeetingByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"meeting.read"
+					{
+						"permission": "meeting.read"
+					}
 				]
 			},
 			{
@@ -3065,7 +3313,9 @@
 				"name": "ListMeetingsUseCase",
 				"kind": "list",
 				"requires": [
-					"meeting.read"
+					{
+						"permission": "meeting.read"
+					}
 				]
 			},
 			{
@@ -3074,7 +3324,9 @@
 				"name": "CreateMeetingUseCase",
 				"kind": "create",
 				"requires": [
-					"meeting.create"
+					{
+						"permission": "meeting.create"
+					}
 				]
 			},
 			{
@@ -3083,7 +3335,9 @@
 				"name": "UpdateMeetingUseCase",
 				"kind": "update",
 				"requires": [
-					"meeting.update"
+					{
+						"permission": "meeting.update"
+					}
 				]
 			},
 			{
@@ -3092,7 +3346,9 @@
 				"name": "DeleteMeetingUseCase",
 				"kind": "delete",
 				"requires": [
-					"meeting.delete"
+					{
+						"permission": "meeting.delete"
+					}
 				]
 			},
 			{
@@ -3101,7 +3357,9 @@
 				"name": "SearchMeetingsUseCase",
 				"kind": "search",
 				"requires": [
-					"meeting.read"
+					{
+						"permission": "meeting.read"
+					}
 				]
 			},
 			{
@@ -3110,7 +3368,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"meeting_transcript.read"
+					{
+						"permission": "meeting_transcript.read"
+					}
 				]
 			},
 			{
@@ -3119,7 +3379,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"meeting_transcript.read"
+					{
+						"permission": "meeting_transcript.read"
+					}
 				]
 			},
 			{
@@ -3128,7 +3390,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"meeting_transcript.read"
+					{
+						"permission": "meeting_transcript.read"
+					}
 				]
 			},
 			{
@@ -3137,7 +3401,9 @@
 				"name": "meeting",
 				"kind": "relation_one",
 				"requires": [
-					"meeting_transcript.read"
+					{
+						"permission": "meeting_transcript.read"
+					}
 				]
 			},
 			{
@@ -3146,7 +3412,9 @@
 				"name": "FindMeetingTranscriptByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"meeting_transcript.read"
+					{
+						"permission": "meeting_transcript.read"
+					}
 				]
 			},
 			{
@@ -3155,7 +3423,9 @@
 				"name": "ListMeetingTranscriptsUseCase",
 				"kind": "list",
 				"requires": [
-					"meeting_transcript.read"
+					{
+						"permission": "meeting_transcript.read"
+					}
 				]
 			},
 			{
@@ -3164,7 +3434,9 @@
 				"name": "CreateMeetingTranscriptUseCase",
 				"kind": "create",
 				"requires": [
-					"meeting_transcript.create"
+					{
+						"permission": "meeting_transcript.create"
+					}
 				]
 			},
 			{
@@ -3173,7 +3445,9 @@
 				"name": "UpdateMeetingTranscriptUseCase",
 				"kind": "update",
 				"requires": [
-					"meeting_transcript.update"
+					{
+						"permission": "meeting_transcript.update"
+					}
 				]
 			},
 			{
@@ -3182,7 +3456,9 @@
 				"name": "DeleteMeetingTranscriptUseCase",
 				"kind": "delete",
 				"requires": [
-					"meeting_transcript.delete"
+					{
+						"permission": "meeting_transcript.delete"
+					}
 				]
 			},
 			{
@@ -3191,7 +3467,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"opportunity.read"
+					{
+						"permission": "opportunity.read"
+					}
 				]
 			},
 			{
@@ -3200,7 +3478,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"opportunity.read"
+					{
+						"permission": "opportunity.read"
+					}
 				]
 			},
 			{
@@ -3209,7 +3489,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"opportunity.read"
+					{
+						"permission": "opportunity.read"
+					}
 				]
 			},
 			{
@@ -3218,7 +3500,9 @@
 				"name": "organization",
 				"kind": "relation_one",
 				"requires": [
-					"opportunity.read"
+					{
+						"permission": "opportunity.read"
+					}
 				]
 			},
 			{
@@ -3227,7 +3511,9 @@
 				"name": "owner",
 				"kind": "relation_one",
 				"requires": [
-					"opportunity.read"
+					{
+						"permission": "opportunity.read"
+					}
 				]
 			},
 			{
@@ -3236,7 +3522,9 @@
 				"name": "state",
 				"kind": "relation_one",
 				"requires": [
-					"opportunity.read"
+					{
+						"permission": "opportunity.read"
+					}
 				]
 			},
 			{
@@ -3245,7 +3533,9 @@
 				"name": "FindOpportunityByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"opportunity.read"
+					{
+						"permission": "opportunity.read"
+					}
 				]
 			},
 			{
@@ -3254,7 +3544,9 @@
 				"name": "ListOpportunitiesUseCase",
 				"kind": "list",
 				"requires": [
-					"opportunity.read"
+					{
+						"permission": "opportunity.read"
+					}
 				]
 			},
 			{
@@ -3263,7 +3555,9 @@
 				"name": "CreateOpportunityUseCase",
 				"kind": "create",
 				"requires": [
-					"opportunity.create"
+					{
+						"permission": "opportunity.create"
+					}
 				]
 			},
 			{
@@ -3272,7 +3566,9 @@
 				"name": "UpdateOpportunityUseCase",
 				"kind": "update",
 				"requires": [
-					"opportunity.update"
+					{
+						"permission": "opportunity.update"
+					}
 				]
 			},
 			{
@@ -3281,7 +3577,9 @@
 				"name": "DeleteOpportunityUseCase",
 				"kind": "delete",
 				"requires": [
-					"opportunity.delete"
+					{
+						"permission": "opportunity.delete"
+					}
 				]
 			},
 			{
@@ -3290,11 +3588,13 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"opportunity.read"
-				],
-				"through": [
-					"opportunity_line_item",
-					"opportunity"
+					{
+						"permission": "opportunity.read",
+						"through": [
+							"opportunity_line_item",
+							"opportunity"
+						]
+					}
 				]
 			},
 			{
@@ -3303,11 +3603,13 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"opportunity.read"
-				],
-				"through": [
-					"opportunity_line_item",
-					"opportunity"
+					{
+						"permission": "opportunity.read",
+						"through": [
+							"opportunity_line_item",
+							"opportunity"
+						]
+					}
 				]
 			},
 			{
@@ -3316,11 +3618,13 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"opportunity.read"
-				],
-				"through": [
-					"opportunity_line_item",
-					"opportunity"
+					{
+						"permission": "opportunity.read",
+						"through": [
+							"opportunity_line_item",
+							"opportunity"
+						]
+					}
 				]
 			},
 			{
@@ -3329,11 +3633,13 @@
 				"name": "opportunity",
 				"kind": "relation_one",
 				"requires": [
-					"opportunity.read"
-				],
-				"through": [
-					"opportunity_line_item",
-					"opportunity"
+					{
+						"permission": "opportunity.read",
+						"through": [
+							"opportunity_line_item",
+							"opportunity"
+						]
+					}
 				]
 			},
 			{
@@ -3342,11 +3648,13 @@
 				"name": "FindOpportunityLineItemByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"opportunity.read"
-				],
-				"through": [
-					"opportunity_line_item",
-					"opportunity"
+					{
+						"permission": "opportunity.read",
+						"through": [
+							"opportunity_line_item",
+							"opportunity"
+						]
+					}
 				]
 			},
 			{
@@ -3355,11 +3663,13 @@
 				"name": "ListOpportunityLineItemsUseCase",
 				"kind": "list",
 				"requires": [
-					"opportunity.read"
-				],
-				"through": [
-					"opportunity_line_item",
-					"opportunity"
+					{
+						"permission": "opportunity.read",
+						"through": [
+							"opportunity_line_item",
+							"opportunity"
+						]
+					}
 				]
 			},
 			{
@@ -3368,11 +3678,13 @@
 				"name": "CreateOpportunityLineItemUseCase",
 				"kind": "create",
 				"requires": [
-					"opportunity.update"
-				],
-				"through": [
-					"opportunity_line_item",
-					"opportunity"
+					{
+						"permission": "opportunity.update",
+						"through": [
+							"opportunity_line_item",
+							"opportunity"
+						]
+					}
 				]
 			},
 			{
@@ -3381,11 +3693,13 @@
 				"name": "UpdateOpportunityLineItemUseCase",
 				"kind": "update",
 				"requires": [
-					"opportunity.update"
-				],
-				"through": [
-					"opportunity_line_item",
-					"opportunity"
+					{
+						"permission": "opportunity.update",
+						"through": [
+							"opportunity_line_item",
+							"opportunity"
+						]
+					}
 				]
 			},
 			{
@@ -3394,11 +3708,13 @@
 				"name": "DeleteOpportunityLineItemUseCase",
 				"kind": "delete",
 				"requires": [
-					"opportunity.update"
-				],
-				"through": [
-					"opportunity_line_item",
-					"opportunity"
+					{
+						"permission": "opportunity.update",
+						"through": [
+							"opportunity_line_item",
+							"opportunity"
+						]
+					}
 				]
 			},
 			{
@@ -3407,7 +3723,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"organization.read"
+					{
+						"permission": "organization.read"
+					}
 				]
 			},
 			{
@@ -3416,7 +3734,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"organization.read"
+					{
+						"permission": "organization.read"
+					}
 				]
 			},
 			{
@@ -3425,7 +3745,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"organization.read"
+					{
+						"permission": "organization.read"
+					}
 				]
 			},
 			{
@@ -3434,7 +3756,9 @@
 				"name": "parent",
 				"kind": "relation_one",
 				"requires": [
-					"organization.read"
+					{
+						"permission": "organization.read"
+					}
 				]
 			},
 			{
@@ -3443,7 +3767,9 @@
 				"name": "children",
 				"kind": "relation_many",
 				"requires": [
-					"organization.read"
+					{
+						"permission": "organization.read"
+					}
 				]
 			},
 			{
@@ -3452,7 +3778,9 @@
 				"name": "opportunities",
 				"kind": "relation_many",
 				"requires": [
-					"organization.read"
+					{
+						"permission": "organization.read"
+					}
 				]
 			},
 			{
@@ -3461,7 +3789,9 @@
 				"name": "FindOrganizationByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"organization.read"
+					{
+						"permission": "organization.read"
+					}
 				]
 			},
 			{
@@ -3470,7 +3800,9 @@
 				"name": "ListOrganizationsUseCase",
 				"kind": "list",
 				"requires": [
-					"organization.read"
+					{
+						"permission": "organization.read"
+					}
 				]
 			},
 			{
@@ -3479,7 +3811,9 @@
 				"name": "CreateOrganizationUseCase",
 				"kind": "create",
 				"requires": [
-					"organization.create"
+					{
+						"permission": "organization.create"
+					}
 				]
 			},
 			{
@@ -3488,7 +3822,9 @@
 				"name": "UpdateOrganizationUseCase",
 				"kind": "update",
 				"requires": [
-					"organization.update"
+					{
+						"permission": "organization.update"
+					}
 				]
 			},
 			{
@@ -3497,7 +3833,9 @@
 				"name": "DeleteOrganizationUseCase",
 				"kind": "delete",
 				"requires": [
-					"organization.delete"
+					{
+						"permission": "organization.delete"
+					}
 				]
 			},
 			{
@@ -3506,7 +3844,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"person.read"
+					{
+						"permission": "person.read"
+					}
 				]
 			},
 			{
@@ -3515,7 +3855,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"person.read"
+					{
+						"permission": "person.read"
+					}
 				]
 			},
 			{
@@ -3524,7 +3866,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"person.read"
+					{
+						"permission": "person.read"
+					}
 				]
 			},
 			{
@@ -3533,7 +3877,9 @@
 				"name": "FindPersonByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"person.read"
+					{
+						"permission": "person.read"
+					}
 				]
 			},
 			{
@@ -3542,7 +3888,9 @@
 				"name": "ListPersonsUseCase",
 				"kind": "list",
 				"requires": [
-					"person.read"
+					{
+						"permission": "person.read"
+					}
 				]
 			},
 			{
@@ -3551,7 +3899,9 @@
 				"name": "CreatePersonUseCase",
 				"kind": "create",
 				"requires": [
-					"person.create"
+					{
+						"permission": "person.create"
+					}
 				]
 			},
 			{
@@ -3560,7 +3910,9 @@
 				"name": "UpdatePersonUseCase",
 				"kind": "update",
 				"requires": [
-					"person.update"
+					{
+						"permission": "person.update"
+					}
 				]
 			},
 			{
@@ -3569,7 +3921,9 @@
 				"name": "DeletePersonUseCase",
 				"kind": "delete",
 				"requires": [
-					"person.delete"
+					{
+						"permission": "person.delete"
+					}
 				]
 			},
 			{
@@ -3578,7 +3932,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"tenant.read"
+					{
+						"permission": "tenant.read"
+					}
 				]
 			},
 			{
@@ -3587,7 +3943,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"tenant.read"
+					{
+						"permission": "tenant.read"
+					}
 				]
 			},
 			{
@@ -3596,7 +3954,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"tenant.read"
+					{
+						"permission": "tenant.read"
+					}
 				]
 			},
 			{
@@ -3605,7 +3965,9 @@
 				"name": "FindTenantByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"tenant.read"
+					{
+						"permission": "tenant.read"
+					}
 				]
 			},
 			{
@@ -3614,7 +3976,9 @@
 				"name": "ListTenantsUseCase",
 				"kind": "list",
 				"requires": [
-					"tenant.read"
+					{
+						"permission": "tenant.read"
+					}
 				]
 			},
 			{
@@ -3623,7 +3987,9 @@
 				"name": "CreateTenantUseCase",
 				"kind": "create",
 				"requires": [
-					"tenant.create"
+					{
+						"permission": "tenant.create"
+					}
 				]
 			},
 			{
@@ -3632,7 +3998,9 @@
 				"name": "UpdateTenantUseCase",
 				"kind": "update",
 				"requires": [
-					"tenant.update"
+					{
+						"permission": "tenant.update"
+					}
 				]
 			},
 			{
@@ -3641,7 +4009,9 @@
 				"name": "DeleteTenantUseCase",
 				"kind": "delete",
 				"requires": [
-					"tenant.delete"
+					{
+						"permission": "tenant.delete"
+					}
 				]
 			},
 			{
@@ -3650,7 +4020,9 @@
 				"name": "findById",
 				"kind": "read",
 				"requires": [
-					"user.read"
+					{
+						"permission": "user.read"
+					}
 				]
 			},
 			{
@@ -3659,7 +4031,9 @@
 				"name": "findByIds",
 				"kind": "read",
 				"requires": [
-					"user.read"
+					{
+						"permission": "user.read"
+					}
 				]
 			},
 			{
@@ -3668,7 +4042,9 @@
 				"name": "list",
 				"kind": "read",
 				"requires": [
-					"user.read"
+					{
+						"permission": "user.read"
+					}
 				]
 			},
 			{
@@ -3677,7 +4053,9 @@
 				"name": "person",
 				"kind": "relation_one",
 				"requires": [
-					"user.read"
+					{
+						"permission": "user.read"
+					}
 				]
 			},
 			{
@@ -3686,7 +4064,9 @@
 				"name": "owned_opportunities",
 				"kind": "relation_many",
 				"requires": [
-					"user.read"
+					{
+						"permission": "user.read"
+					}
 				]
 			},
 			{
@@ -3695,7 +4075,9 @@
 				"name": "FindUserByIdUseCase",
 				"kind": "find_by_id",
 				"requires": [
-					"user.read"
+					{
+						"permission": "user.read"
+					}
 				]
 			},
 			{
@@ -3704,7 +4086,9 @@
 				"name": "ListUsersUseCase",
 				"kind": "list",
 				"requires": [
-					"user.read"
+					{
+						"permission": "user.read"
+					}
 				]
 			},
 			{
@@ -3713,7 +4097,9 @@
 				"name": "CreateUserUseCase",
 				"kind": "create",
 				"requires": [
-					"user.create"
+					{
+						"permission": "user.create"
+					}
 				]
 			},
 			{
@@ -3722,7 +4108,9 @@
 				"name": "UpdateUserUseCase",
 				"kind": "update",
 				"requires": [
-					"user.update"
+					{
+						"permission": "user.update"
+					}
 				]
 			},
 			{
@@ -3731,11 +4119,588 @@
 				"name": "DeleteUserUseCase",
 				"kind": "delete",
 				"requires": [
-					"user.delete"
+					{
+						"permission": "user.delete"
+					}
 				]
 			}
 		],
-		"ungated": [],
+		"ungated": [
+			{
+				"entity": "account",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "account",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "account",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "account",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "account",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "catalog_entry",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "catalog_entry",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "catalog_entry",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "catalog_entry",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "catalog_entry",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "communication",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "communication",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "communication",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "communication",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "communication",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "communication",
+				"layer": "service",
+				"name": "findByDateRange",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "communication",
+				"layer": "service",
+				"name": "findByUser",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "communication",
+				"layer": "service",
+				"name": "findBySubject",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "communication",
+				"layer": "service",
+				"name": "findRecent",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "findByExternalId",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "findManyByExternalIds",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "deal",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "deal",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "deal",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "deal",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "deal",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "deal",
+				"layer": "service",
+				"name": "findByExternalId",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "deal",
+				"layer": "service",
+				"name": "findManyByExternalIds",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "deal_state",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "deal_state",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "deal_state",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "deal_state",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "deal_state",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "email",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "email",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "email_thread",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "email_thread",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "email_thread",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "email_thread",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "email_thread",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "meeting_transcript",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "meeting_transcript",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "meeting_transcript",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "meeting_transcript",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "meeting_transcript",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "opportunity",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "opportunity",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "opportunity",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "opportunity",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "opportunity",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "opportunity_line_item",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "opportunity_line_item",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "opportunity_line_item",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "opportunity_line_item",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "opportunity_line_item",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "organization",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "organization",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "organization",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "organization",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "organization",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "person",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "person",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "person",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "person",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "person",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "tenant",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "tenant",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "tenant",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "tenant",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "tenant",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "user",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "user",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "user",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "user",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "user",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			}
+		],
 		"entities": [
 			{
 				"name": "account",
@@ -4069,16 +5034,19 @@
 				"permission": "account.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -4086,16 +5054,19 @@
 				"permission": "catalog_entry.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -4103,16 +5074,19 @@
 				"permission": "communication.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -4120,16 +5094,19 @@
 				"permission": "contact.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -4137,16 +5114,19 @@
 				"permission": "deal.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -4154,16 +5134,19 @@
 				"permission": "deal_state.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -4171,20 +5154,23 @@
 				"permission": "email.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						},
-						{
-							"kind": "base",
-							"name": "communication"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							},
+							{
+								"kind": "base",
+								"name": "communication"
+							}
+						],
+						"label": "viewer ← see_everything ← base communication"
+					}
 				]
 			},
 			{
@@ -4192,16 +5178,19 @@
 				"permission": "email_thread.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -4209,20 +5198,23 @@
 				"permission": "meeting.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						},
-						{
-							"kind": "base",
-							"name": "communication"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							},
+							{
+								"kind": "base",
+								"name": "communication"
+							}
+						],
+						"label": "viewer ← see_everything ← base communication"
+					}
 				]
 			},
 			{
@@ -4230,16 +5222,19 @@
 				"permission": "meeting_transcript.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -4247,16 +5242,19 @@
 				"permission": "opportunity.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -4264,16 +5262,19 @@
 				"permission": "organization.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -4281,16 +5282,19 @@
 				"permission": "person.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -4298,16 +5302,19 @@
 				"permission": "tenant.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -4315,16 +5322,19 @@
 				"permission": "user.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -4332,20 +5342,23 @@
 				"permission": "account.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -4353,16 +5366,19 @@
 				"permission": "account.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -4370,16 +5386,19 @@
 				"permission": "account.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -4387,20 +5406,23 @@
 				"permission": "catalog_entry.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -4408,20 +5430,23 @@
 				"permission": "communication.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -4429,16 +5454,19 @@
 				"permission": "communication.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -4446,16 +5474,19 @@
 				"permission": "communication.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -4463,16 +5494,19 @@
 				"permission": "communication.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -4480,20 +5514,23 @@
 				"permission": "contact.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -4501,16 +5538,19 @@
 				"permission": "contact.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -4518,16 +5558,19 @@
 				"permission": "contact.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -4535,20 +5578,23 @@
 				"permission": "deal.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -4556,16 +5602,19 @@
 				"permission": "deal.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -4573,16 +5622,19 @@
 				"permission": "deal.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -4590,20 +5642,23 @@
 				"permission": "deal_state.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -4611,24 +5666,27 @@
 				"permission": "email.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						},
-						{
-							"kind": "base",
-							"name": "communication"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							},
+							{
+								"kind": "base",
+								"name": "communication"
+							}
+						],
+						"label": "member ← viewer ← see_everything ← base communication"
+					}
 				]
 			},
 			{
@@ -4636,20 +5694,23 @@
 				"permission": "email.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						},
-						{
-							"kind": "base",
-							"name": "communication"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							},
+							{
+								"kind": "base",
+								"name": "communication"
+							}
+						],
+						"label": "member ← work_the_pipeline ← base communication"
+					}
 				]
 			},
 			{
@@ -4657,20 +5718,23 @@
 				"permission": "email.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						},
-						{
-							"kind": "base",
-							"name": "communication"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							},
+							{
+								"kind": "base",
+								"name": "communication"
+							}
+						],
+						"label": "member ← work_the_pipeline ← base communication"
+					}
 				]
 			},
 			{
@@ -4678,20 +5742,23 @@
 				"permission": "email.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						},
-						{
-							"kind": "base",
-							"name": "communication"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							},
+							{
+								"kind": "base",
+								"name": "communication"
+							}
+						],
+						"label": "member ← work_the_pipeline ← base communication"
+					}
 				]
 			},
 			{
@@ -4699,20 +5766,23 @@
 				"permission": "email_thread.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -4720,16 +5790,19 @@
 				"permission": "email_thread.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -4737,16 +5810,19 @@
 				"permission": "email_thread.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -4754,16 +5830,19 @@
 				"permission": "email_thread.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -4771,24 +5850,27 @@
 				"permission": "meeting.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						},
-						{
-							"kind": "base",
-							"name": "communication"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							},
+							{
+								"kind": "base",
+								"name": "communication"
+							}
+						],
+						"label": "member ← viewer ← see_everything ← base communication"
+					}
 				]
 			},
 			{
@@ -4796,20 +5878,23 @@
 				"permission": "meeting.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						},
-						{
-							"kind": "base",
-							"name": "communication"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							},
+							{
+								"kind": "base",
+								"name": "communication"
+							}
+						],
+						"label": "member ← work_the_pipeline ← base communication"
+					}
 				]
 			},
 			{
@@ -4817,20 +5902,23 @@
 				"permission": "meeting.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						},
-						{
-							"kind": "base",
-							"name": "communication"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							},
+							{
+								"kind": "base",
+								"name": "communication"
+							}
+						],
+						"label": "member ← work_the_pipeline ← base communication"
+					}
 				]
 			},
 			{
@@ -4838,20 +5926,23 @@
 				"permission": "meeting.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						},
-						{
-							"kind": "base",
-							"name": "communication"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							},
+							{
+								"kind": "base",
+								"name": "communication"
+							}
+						],
+						"label": "member ← work_the_pipeline ← base communication"
+					}
 				]
 			},
 			{
@@ -4859,20 +5950,23 @@
 				"permission": "meeting_transcript.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -4880,16 +5974,19 @@
 				"permission": "meeting_transcript.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -4897,16 +5994,19 @@
 				"permission": "meeting_transcript.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -4914,16 +6014,19 @@
 				"permission": "meeting_transcript.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -4931,20 +6034,23 @@
 				"permission": "opportunity.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -4952,16 +6058,19 @@
 				"permission": "opportunity.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -4969,16 +6078,19 @@
 				"permission": "opportunity.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -4986,20 +6098,23 @@
 				"permission": "organization.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -5007,20 +6122,23 @@
 				"permission": "person.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -5028,16 +6146,19 @@
 				"permission": "person.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -5045,16 +6166,19 @@
 				"permission": "person.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -5062,20 +6186,23 @@
 				"permission": "tenant.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -5083,20 +6210,23 @@
 				"permission": "user.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -5104,24 +6234,27 @@
 				"permission": "account.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "admin ← member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -5129,20 +6262,23 @@
 				"permission": "account.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -5150,20 +6286,23 @@
 				"permission": "account.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -5171,12 +6310,15 @@
 				"permission": "account.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -5184,24 +6326,27 @@
 				"permission": "catalog_entry.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "admin ← member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -5209,12 +6354,15 @@
 				"permission": "catalog_entry.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -5222,12 +6370,15 @@
 				"permission": "catalog_entry.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -5235,12 +6386,15 @@
 				"permission": "catalog_entry.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -5248,24 +6402,27 @@
 				"permission": "communication.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "admin ← member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -5273,20 +6430,23 @@
 				"permission": "communication.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -5294,20 +6454,23 @@
 				"permission": "communication.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -5315,20 +6478,23 @@
 				"permission": "communication.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -5336,24 +6502,27 @@
 				"permission": "contact.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "admin ← member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -5361,20 +6530,23 @@
 				"permission": "contact.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -5382,20 +6554,23 @@
 				"permission": "contact.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -5403,12 +6578,15 @@
 				"permission": "contact.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -5416,24 +6594,27 @@
 				"permission": "deal.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "admin ← member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -5441,20 +6622,23 @@
 				"permission": "deal.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -5462,20 +6646,23 @@
 				"permission": "deal.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -5483,12 +6670,15 @@
 				"permission": "deal.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -5496,24 +6686,27 @@
 				"permission": "deal_state.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "admin ← member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -5521,12 +6714,15 @@
 				"permission": "deal_state.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -5534,12 +6730,15 @@
 				"permission": "deal_state.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -5547,12 +6746,15 @@
 				"permission": "deal_state.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -5560,28 +6762,31 @@
 				"permission": "email.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						},
-						{
-							"kind": "base",
-							"name": "communication"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							},
+							{
+								"kind": "base",
+								"name": "communication"
+							}
+						],
+						"label": "admin ← member ← viewer ← see_everything ← base communication"
+					}
 				]
 			},
 			{
@@ -5589,24 +6794,27 @@
 				"permission": "email.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						},
-						{
-							"kind": "base",
-							"name": "communication"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							},
+							{
+								"kind": "base",
+								"name": "communication"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline ← base communication"
+					}
 				]
 			},
 			{
@@ -5614,24 +6822,27 @@
 				"permission": "email.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						},
-						{
-							"kind": "base",
-							"name": "communication"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							},
+							{
+								"kind": "base",
+								"name": "communication"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline ← base communication"
+					}
 				]
 			},
 			{
@@ -5639,24 +6850,27 @@
 				"permission": "email.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						},
-						{
-							"kind": "base",
-							"name": "communication"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							},
+							{
+								"kind": "base",
+								"name": "communication"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline ← base communication"
+					}
 				]
 			},
 			{
@@ -5664,24 +6878,27 @@
 				"permission": "email_thread.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "admin ← member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -5689,20 +6906,23 @@
 				"permission": "email_thread.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -5710,20 +6930,23 @@
 				"permission": "email_thread.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -5731,20 +6954,23 @@
 				"permission": "email_thread.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -5752,28 +6978,31 @@
 				"permission": "meeting.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						},
-						{
-							"kind": "base",
-							"name": "communication"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							},
+							{
+								"kind": "base",
+								"name": "communication"
+							}
+						],
+						"label": "admin ← member ← viewer ← see_everything ← base communication"
+					}
 				]
 			},
 			{
@@ -5781,24 +7010,27 @@
 				"permission": "meeting.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						},
-						{
-							"kind": "base",
-							"name": "communication"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							},
+							{
+								"kind": "base",
+								"name": "communication"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline ← base communication"
+					}
 				]
 			},
 			{
@@ -5806,24 +7038,27 @@
 				"permission": "meeting.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						},
-						{
-							"kind": "base",
-							"name": "communication"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							},
+							{
+								"kind": "base",
+								"name": "communication"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline ← base communication"
+					}
 				]
 			},
 			{
@@ -5831,24 +7066,27 @@
 				"permission": "meeting.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						},
-						{
-							"kind": "base",
-							"name": "communication"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							},
+							{
+								"kind": "base",
+								"name": "communication"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline ← base communication"
+					}
 				]
 			},
 			{
@@ -5856,24 +7094,27 @@
 				"permission": "meeting_transcript.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "admin ← member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -5881,20 +7122,23 @@
 				"permission": "meeting_transcript.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -5902,20 +7146,23 @@
 				"permission": "meeting_transcript.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -5923,20 +7170,23 @@
 				"permission": "meeting_transcript.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -5944,24 +7194,27 @@
 				"permission": "opportunity.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "admin ← member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -5969,20 +7222,23 @@
 				"permission": "opportunity.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -5990,20 +7246,23 @@
 				"permission": "opportunity.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -6011,12 +7270,15 @@
 				"permission": "opportunity.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -6024,24 +7286,27 @@
 				"permission": "organization.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "admin ← member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -6049,12 +7314,15 @@
 				"permission": "organization.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -6062,12 +7330,15 @@
 				"permission": "organization.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -6075,12 +7346,15 @@
 				"permission": "organization.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -6088,24 +7362,27 @@
 				"permission": "person.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "admin ← member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -6113,20 +7390,23 @@
 				"permission": "person.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -6134,20 +7414,23 @@
 				"permission": "person.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "grant_set",
-							"name": "work_the_pipeline"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
 				]
 			},
 			{
@@ -6155,12 +7438,15 @@
 				"permission": "person.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -6168,24 +7454,27 @@
 				"permission": "tenant.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "admin ← member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -6193,24 +7482,27 @@
 				"permission": "user.read",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						},
-						{
-							"kind": "role",
-							"name": "member"
-						},
-						{
-							"kind": "role",
-							"name": "viewer"
-						},
-						{
-							"kind": "grant_set",
-							"name": "see_everything"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "admin ← member ← viewer ← see_everything"
+					}
 				]
 			},
 			{
@@ -6218,12 +7510,15 @@
 				"permission": "user.create",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -6231,12 +7526,15 @@
 				"permission": "user.update",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
 			},
 			{
@@ -6244,15 +7542,261 @@
 				"permission": "user.delete",
 				"scope": "all",
 				"via": [
-					[
-						{
-							"kind": "role",
-							"name": "admin"
-						}
-					]
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
 				]
+			}
+		],
+		"coverage": [
+			{
+				"permission": "account.read",
+				"state": "granted"
+			},
+			{
+				"permission": "account.create",
+				"state": "granted"
+			},
+			{
+				"permission": "account.update",
+				"state": "granted"
+			},
+			{
+				"permission": "account.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "catalog_entry.read",
+				"state": "granted"
+			},
+			{
+				"permission": "catalog_entry.create",
+				"state": "granted"
+			},
+			{
+				"permission": "catalog_entry.update",
+				"state": "granted"
+			},
+			{
+				"permission": "catalog_entry.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "communication.read",
+				"state": "granted"
+			},
+			{
+				"permission": "communication.create",
+				"state": "granted"
+			},
+			{
+				"permission": "communication.update",
+				"state": "granted"
+			},
+			{
+				"permission": "communication.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "contact.read",
+				"state": "granted"
+			},
+			{
+				"permission": "contact.create",
+				"state": "granted"
+			},
+			{
+				"permission": "contact.update",
+				"state": "granted"
+			},
+			{
+				"permission": "contact.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "deal.read",
+				"state": "granted"
+			},
+			{
+				"permission": "deal.create",
+				"state": "granted"
+			},
+			{
+				"permission": "deal.update",
+				"state": "granted"
+			},
+			{
+				"permission": "deal.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "deal_state.read",
+				"state": "granted"
+			},
+			{
+				"permission": "deal_state.create",
+				"state": "granted"
+			},
+			{
+				"permission": "deal_state.update",
+				"state": "granted"
+			},
+			{
+				"permission": "deal_state.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "email.read",
+				"state": "granted"
+			},
+			{
+				"permission": "email.create",
+				"state": "granted"
+			},
+			{
+				"permission": "email.update",
+				"state": "granted"
+			},
+			{
+				"permission": "email.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "email_thread.read",
+				"state": "granted"
+			},
+			{
+				"permission": "email_thread.create",
+				"state": "granted"
+			},
+			{
+				"permission": "email_thread.update",
+				"state": "granted"
+			},
+			{
+				"permission": "email_thread.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "meeting.read",
+				"state": "granted"
+			},
+			{
+				"permission": "meeting.create",
+				"state": "granted"
+			},
+			{
+				"permission": "meeting.update",
+				"state": "granted"
+			},
+			{
+				"permission": "meeting.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "meeting_transcript.read",
+				"state": "granted"
+			},
+			{
+				"permission": "meeting_transcript.create",
+				"state": "granted"
+			},
+			{
+				"permission": "meeting_transcript.update",
+				"state": "granted"
+			},
+			{
+				"permission": "meeting_transcript.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "opportunity.read",
+				"state": "granted"
+			},
+			{
+				"permission": "opportunity.create",
+				"state": "granted"
+			},
+			{
+				"permission": "opportunity.update",
+				"state": "granted"
+			},
+			{
+				"permission": "opportunity.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "organization.read",
+				"state": "granted"
+			},
+			{
+				"permission": "organization.create",
+				"state": "granted"
+			},
+			{
+				"permission": "organization.update",
+				"state": "granted"
+			},
+			{
+				"permission": "organization.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "person.read",
+				"state": "granted"
+			},
+			{
+				"permission": "person.create",
+				"state": "granted"
+			},
+			{
+				"permission": "person.update",
+				"state": "granted"
+			},
+			{
+				"permission": "person.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "tenant.read",
+				"state": "granted"
+			},
+			{
+				"permission": "tenant.create",
+				"state": "nobody"
+			},
+			{
+				"permission": "tenant.update",
+				"state": "nobody"
+			},
+			{
+				"permission": "tenant.delete",
+				"state": "nobody"
+			},
+			{
+				"permission": "user.read",
+				"state": "granted"
+			},
+			{
+				"permission": "user.create",
+				"state": "granted"
+			},
+			{
+				"permission": "user.update",
+				"state": "granted"
+			},
+			{
+				"permission": "user.delete",
+				"state": "granted"
 			}
 		]
 	},
-	"issues": []
+	"issues": [],
+	"notices": []
 }
