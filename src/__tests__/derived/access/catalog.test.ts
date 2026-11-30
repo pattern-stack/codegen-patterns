@@ -23,8 +23,16 @@ describe('which permissions exist', () => {
 		const read = access.catalog.permissions[0]!;
 		expect(read.origin).toEqual({ from: 'action', action: 'read' });
 		expect(read.about).toBe('See it.');
-		// The service's reads and the two read use cases.
-		expect(read.gates.map((g) => `${g.layer}:${g.kind}`)).toEqual(['service:read', 'service:read', 'service:read', 'use_case:find_by_id', 'use_case:list']);
+		// The service's three plain reads, its two API reads (LAYER-2), and the two read use cases.
+		expect(read.gates.map((g) => `${g.layer}:${g.kind}`)).toEqual([
+			'service:read',
+			'service:read',
+			'service:read',
+			'service:get',
+			'service:page',
+			'use_case:find_by_id',
+			'use_case:list',
+		]);
 		expect(access.catalog.permissions[1]!.gates.map((g) => `${g.layer}:${g.kind}`)).toEqual(['use_case:create']);
 	});
 

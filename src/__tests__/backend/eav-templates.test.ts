@@ -168,9 +168,11 @@ describe('backend eav templates — paired read use cases', () => {
     expect(output).toContain(
       "import { OpportunityService } from '../opportunity.service';",
     );
+    // LAYER-2: the service throws on a missing row, so the read is no longer nullable.
     expect(output).toContain(
-      '(Opportunity & { fields: globalThis.Record<string, unknown> }) | null',
+      'Promise<Opportunity & { fields: globalThis.Record<string, unknown> }>',
     );
+    expect(output).not.toContain('| null');
     expect(output).toContain('return this.service.findByIdWithFields(id);');
   });
 
@@ -323,8 +325,8 @@ describe('backend eav templates — controller rendering', () => {
     expect(output).toContain("@Get('with-fields')");
     expect(output).toContain("@Get(':id/with-fields')");
     expect(output).toContain('return this.listWithFieldsUseCase.execute();');
-    expect(output).toContain('const entity = await this.findByIdWithFieldsUseCase.execute(id);');
-    expect(output).toContain('throw new NotFoundException');
+    // LAYER-2: the service throws the 404; the handler makes one call.
+    expect(output).toContain('return this.findByIdWithFieldsUseCase.execute(id);');
 
     // Ordering: static /with-fields route must be declared before the :id
     // param route so NestJS doesn't capture "with-fields" as an id.

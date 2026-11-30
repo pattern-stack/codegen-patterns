@@ -152,12 +152,30 @@ export interface ServiceMethod {
 		| 'upsert_own'
 		/** `upsertByNaturalKey` through the base's natural key, forwarded; emits the pair's events. */
 		| 'upsert_through_base'
+		/**
+		 * The entity's API read of one row (LAYER-2, ADR-049): `get(id, read?)`, `detailed` by default (a family child
+		 * reads flat, through its base row), and a missing row throws not-found. What the find-by-id route and command
+		 * read.
+		 */
+		| 'get'
+		/**
+		 * The entity's API read of a page (LAYER-2): `page(listQuery?, { read?, where? })`, `summary` by default: paging,
+		 * sort, the count, and a child's two roots. What the list route and command read.
+		 */
+		| 'page'
+		/** The `queries: - name: search` read (LAYER-2): the declared filters ANDed into a `where`, paged by `page`. */
+		| 'search'
 		| 'inherited';
 	emitted: boolean;
 	params: Param[];
 	returns: Shape;
 	/** The method this one calls. Resolved against the target's surface in the whole-set pass. */
 	delegatesTo?: MethodRef;
+	/**
+	 * Further methods it calls on another path: a child's `page` reads `listFlat` / `countFlat` by default and `list` /
+	 * `count` when a child column sorts or a filter applies (RFC-0006 §3.3, S5); a plain entity's reads `count`.
+	 */
+	alsoCalls?: MethodRef[];
 	origin: Origin;
 }
 
@@ -174,11 +192,6 @@ export interface UseCase {
 		| 'query'
 		| 'search';
 	calls: MethodRef;
-	/**
-	 * Further methods the use case calls on another path: a child's list reads `service.listFlat` / `countFlat` by
-	 * default and `service.list` / `count` when a child column sorts or a filter applies (RFC-0006 §3.3, S5).
-	 */
-	alsoCalls?: MethodRef[];
 	/**
 	 * The read a delete makes before it deletes, because the event it publishes (`<entity>_deleted`) takes its payload
 	 * from the row — `findById`, or a child's `findWithBase` (RFC-0006 §5). Absent when the delete publishes nothing.

@@ -3,8 +3,9 @@
  * generation (task #16).
  *
  * A `queries: - name: search` block in entity YAML should emit:
- *   - SearchXsUseCase with filter-AND + optional ilike, paged through the
- *     list use case so it returns the list's own `Page<T>` (#744)
+ *   - the service's `search` with filter-AND + optional ilike, paged through the
+ *     service's `page` so it returns the list's own `Page<T>` (#744), and
+ *     SearchXsUseCase calling it in one line (LAYER-2)
  *   - <entity>-search.controller.ts validating the list's `ListQuerySchema`
  *     extended with the filters
  *   - Module wires both into controllers[] and providers[]
@@ -135,49 +136,69 @@ describe('backend search templates — prompt-extension wiring', () => {
   });
 });
 
-describe('backend search templates — use-case rendering', () => {
-  it('pages the filter-AND through the list use case, returning its Page<T> (#744)', () => {
+describe('backend search templates — service and use-case rendering', () => {
+  it('pages the filter-AND through the service\'s page, returning its Page<T> (#744)', () => {
     const locals = buildBackendLocals(baseEntity, withEntities());
-    const output = render('use-cases/search.ejs.t', locals);
+    const output = render('service.ejs.t', locals);
 
-    expect(output).toContain('export class SearchOpportunitiesUseCase');
     expect(output).toContain('export interface SearchOpportunitiesInput extends ListQuery {');
     // SHAPES-1: the search is a way in from outside, so it reads the HTTP summary (no hop to an `api: false`
-    // entity), not the list use case's internal default.
-    expect(output).toContain('Promise<Page<OpportunityResultOfRead<typeof OpportunityShapes.http.summary>>>');
+    // entity), not the page's internal default.
+    expect(output).toContain(
+      'async search(searchInput: SearchOpportunitiesInput): Promise<Page<OpportunityResultOfRead<typeof OpportunityShapes.http.summary>>> {',
+    );
     expect(output).toContain('read: OpportunityShapes.http.summary,');
+    expect(output).toContain('return this.page(searchInput, {');
     // The list endpoint's envelope, from the list's own specifier — never a
     // consumer-owned module (#744).
-    expect(output).toContain(`import type { ListQuery, Page } from '${locals.paginationImport}';`);
+    expect(output).toContain(`import { buildPage, resolveListQuery, type ListQuery, type Page } from '${locals.paginationImport}';`);
     expect(output).not.toContain('@shared/http/pagination');
-    expect(output).toContain('private readonly listUseCase: ListOpportunitiesUseCase');
     // A where only when a declared filter is set: an always-defined closure would read as "filtered" to a child's list.
     expect(output).toContain('...(hasFilter ? { where: rowFilter } : {}),');
     expect(output).toContain('Boolean(searchInput.search),');
     expect(output).toContain('searchInput.isClosed !== undefined,');
   });
 
-  it('emits an ilike guard for the search field when declared', () => {
+  it('the use case is one line onto the service, and takes nothing else', () => {
     const locals = buildBackendLocals(baseEntity, withEntities());
     const output = render('use-cases/search.ejs.t', locals);
 
-    expect(output).toContain('ilike');
+    expect(output).toContain('export class SearchOpportunitiesUseCase');
+    expect(output).toContain('constructor(private readonly service: OpportunityService) {}');
+    expect(output).toContain("import { OpportunityService, type SearchOpportunitiesInput } from '../opportunity.service';");
+    expect(output).toContain('return this.service.search(searchInput);');
+    expect(output).not.toContain('ListOpportunitiesUseCase');
+  });
+
+  it('emits an ilike guard for the search field when declared', () => {
+    const locals = buildBackendLocals(baseEntity, withEntities());
+    const output = render('service.ejs.t', locals);
+
+    expect(output).toContain("import { and, eq, ilike, type SQL } from 'drizzle-orm';");
     expect(output).toContain('if (searchInput.search) whereTerms.push(ilike(t.name,');
   });
 
   it('emits boolean-aware filter guard (`!== undefined`) for boolean columns', () => {
     const locals = buildBackendLocals(baseEntity, withEntities());
-    const output = render('use-cases/search.ejs.t', locals);
+    const output = render('service.ejs.t', locals);
 
     expect(output).toContain('if (searchInput.isClosed !== undefined) whereTerms.push(eq(t.isClosed, searchInput.isClosed));');
   });
 
   it('emits truthy-check filter guard for non-boolean columns', () => {
     const locals = buildBackendLocals(baseEntity, withEntities());
-    const output = render('use-cases/search.ejs.t', locals);
+    const output = render('service.ejs.t', locals);
 
     expect(output).toContain('if (searchInput.userId) whereTerms.push(eq(t.userId, searchInput.userId));');
     expect(output).toContain('if (searchInput.accountId) whereTerms.push(eq(t.accountId, searchInput.accountId));');
+  });
+
+  it('an entity with no search has no search method and imports no drizzle operators', () => {
+    const locals = buildBackendLocals(entityWithoutSearch, withEntities());
+    const output = render('service.ejs.t', locals);
+
+    expect(output).not.toContain('async search(');
+    expect(output).not.toContain("from 'drizzle-orm'");
   });
 });
 

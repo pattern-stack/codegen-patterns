@@ -52,6 +52,9 @@ export const ACTIONS = {
 			useCases: ['find_by_id', 'list', 'find_by_id_with_fields', 'list_with_fields', 'query', 'search'],
 			service: [
 				'read',
+				'get',
+				'page',
+				'search',
 				'finder',
 				'junction_list',
 				'eav_read',

@@ -183,7 +183,7 @@ function serviceSection(surface: ProjectApiSurface, e: EntityApiSurface): Surfac
     signature: signature(m.name, m.params, m.returns),
     kindLabel: kinds(m).label,
     flags: [],
-    calls: m.delegatesTo ? methodRefText(m.delegatesTo) : undefined,
+    calls: m.delegatesTo ? [m.delegatesTo, ...(m.alsoCalls ?? [])].map(methodRefText).join(', ') : undefined,
     origin: originChip(surface, m.origin),
     shadows: shadowsOf(surface, m.origin),
   });
@@ -218,7 +218,7 @@ function useCaseSection(surface: ProjectApiSurface, e: EntityApiSurface): Surfac
       signature: u.className,
       kindLabel: kinds(u).label,
       flags: [],
-      calls: [u.calls, ...(u.preRead ? [u.preRead] : []), ...(u.alsoCalls ?? [])].map(methodRefText).join(', '),
+      calls: [u.calls, ...(u.preRead ? [u.preRead] : [])].map(methodRefText).join(', '),
       origin: originChip(surface, u.origin),
       shadows: shadowsOf(surface, u.origin),
     })),

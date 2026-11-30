@@ -42,7 +42,7 @@ const _summary = (kind) => apiSurface.commands.find((c) => c.kind === kind).summ
 const _docs = (kind) => openApiDocs.nestDecorators(openApiOperations.find((o) => o.command.kind === kind).items);
 _%>
 <% if (_list) { -%>
-import { BadRequestException, Controller, Get<% if (_create) { %>, Post<% } %><% if (_writes) { %>, Patch, Delete, Body<% } %>, NotFoundException, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import { BadRequestException, Controller, Get<% if (_create) { %>, Post<% } %><% if (_writes) { %>, Patch, Delete, Body, NotFoundException<% } %>, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, <% if (_writes) { %>ApiBody, <% } %>ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { ZodValidationPipe } from '<%= zodValidationPipeImport %>';
 import type { Page } from '<%= paginationImport %>';
@@ -171,7 +171,7 @@ export class <%= _list.controller %> {
     @Param('id', ParseUUIDPipe) id: string,
     @Query('include') include?: string,
   ): Promise<<%= classNames.entity %>ApiResult> {
-    // Use case throws NotFoundException on null/undefined (D2)
+    // The service's API read throws NotFoundException on a missing row (LAYER-2).
 <% if (isInheritanceChild) { -%>
     return this.findByIdUseCase.execute(
       id,
@@ -192,9 +192,8 @@ export class <%= _list.controller %> {
   async <%= _findByIdWithFields.handler %>(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<<%= classNames.entity %> & { fields: globalThis.Record<string, unknown> }> {
-    const entity = await this.findByIdWithFieldsUseCase.execute(id);
-    if (!entity) throw new NotFoundException(`<%= apiSurface.notFoundMessage.before %>${id}<%= apiSurface.notFoundMessage.after %>`);
-    return entity;
+    // The service throws NotFoundException on a missing row (LAYER-2).
+    return this.findByIdWithFieldsUseCase.execute(id);
   }
 <% } %>
 <%_ const _W = isInheritanceChild ? `${classNames.entity}Flat` : classNames.entity; _%>

@@ -38,7 +38,7 @@ _%>
  */
 import { z } from 'zod';
 import { defineCommand } from '@pattern-stack/wiring/commands';
-import { attempt<% if (_update || _of('find_by_id_with_fields')) { %>, orNotFound<% } %> } from '<%= commandsImport %>';
+import { attempt<% if (_update) { %>, orNotFound<% } %> } from '<%= commandsImport %>';
 import { resolveAllowedInclude<% if (!isInheritanceChild && _cmds.some((c) => c.kind === 'list' || c.kind === 'find_by_id')) { %>, withInclude<% } %> } from '<%= includesImport %>';
 <% if (!isInheritanceChild && _cmds.some((c) => c.kind === 'list' || c.kind === 'find_by_id')) { -%>
 // SHAPES-1: a read command's default is the entity's HTTP shape, widened by an allowlisted include. A command is a way
@@ -105,8 +105,8 @@ export const <%= apiSurface.commandsConst %> = [
 <%_ } else if (c.kind === 'list_with_fields') { _%>
     run: (useCases: UseCases) => attempt(() => useCases.<%= c.useCaseKey %>.execute()),
 <%_ } else if (c.kind === 'find_by_id_with_fields') { _%>
-    run: (useCases: UseCases, { id }) =>
-      attempt(async () => orNotFound(await useCases.<%= c.useCaseKey %>.execute(id), `<%= apiSurface.notFoundMessage.before %>${id}<%= apiSurface.notFoundMessage.after %>`)),
+    // The service throws not-found itself (LAYER-2); `attempt` turns it into the refusal.
+    run: (useCases: UseCases, { id }) => attempt(() => useCases.<%= c.useCaseKey %>.execute(id)),
 <%_ } else if (c.kind === 'search') { _%>
     run: (useCases: UseCases, query) => attempt(() => useCases.<%= c.useCaseKey %>.execute(query)),
 <%_ } else if (c.kind === 'create') { _%>

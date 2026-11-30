@@ -15,12 +15,15 @@
  * is the default — already a total order, which is the property the `id`
  * tie-break exists for.
  *
- * REL-2 (#587) changed the SHAPE, not the rule: the list use-case now emits the
+ * REL-2 (#587) changed the SHAPE, not the rule: the list read now emits the
  * sort as column KEYS (`ListOptions.sort`) rather than a rendered SQL fragment,
  * because the `with`-include path goes through the relational query builder,
  * which ALIASES the root table — so a fragment naming `accounts` references a
  * table that is not in scope there (measured; REL-2 §2.4). The assertions below
  * follow the new shape and keep asserting the same property.
+ *
+ * LAYER-2 moved the list's body from the list use case into the service's `page` (and the search's into its
+ * `search`), so these render the service and read the one method.
  */
 
 import { describe, it, expect } from 'bun:test';
@@ -49,6 +52,18 @@ function render(relPath: string, definition: unknown): string {
   return ejs.render(body, locals, { rmWhitespace: false });
 }
 
+/** One method of the rendered service, from its doc comment to its closing brace. */
+function serviceMethod(definition: unknown, name: string): string {
+  const out = render('service.ejs.t', definition);
+  const start = out.indexOf(`  async ${name}`);
+  if (start === -1) throw new Error(`the service has no '${name}'`);
+  const docStart = out.lastIndexOf('  /**', start);
+  const end = out.indexOf('\n  }\n', start);
+  return out.slice(docStart, end + 4);
+}
+
+const page = (definition: unknown) => serviceMethod(definition, 'page<');
+
 // ---------------------------------------------------------------------------
 // Fixtures: the same entity with and without the `timestamps` behavior.
 // ---------------------------------------------------------------------------
@@ -69,12 +84,12 @@ const searchWithoutTimestamps = { ...withoutTimestamps, queries: searchQuery };
 const searchWithTimestamps = { ...withTimestamps, queries: searchQuery };
 
 // ===========================================================================
-// list.ejs.t
+// service.ejs.t — `page`
 // ===========================================================================
 
-describe('backend list use-case — default sort', () => {
+describe('backend service page — default sort', () => {
   it('never accesses a createdAt column for an entity without timestamps (#604)', () => {
-    const out = render('use-cases/list.ejs.t', withoutTimestamps);
+    const out = page(withoutTimestamps);
 
     // The assertion that would have caught #604. Matched as a PROPERTY ACCESS
     // (`<table>.createdAt`), not as a substring: the emitted prose explains why
@@ -92,13 +107,13 @@ describe('backend list use-case — default sort', () => {
   });
 
   it('defaults to the primary key alone when there are no timestamps', () => {
-    const out = render('use-cases/list.ejs.t', withoutTimestamps);
+    const out = page(withoutTimestamps);
 
     expect(out).toContain(": [{ column: 'id', direction: 'desc' }];");
   });
 
   it('keeps created_at + id as the default when timestamps are declared', () => {
-    const out = render('use-cases/list.ejs.t', withTimestamps);
+    const out = page(withTimestamps);
 
     expect(out).toContain("{ column: 'createdAt', direction: 'desc' },");
     expect(out).toContain("{ column: 'id', direction: 'desc' },");
@@ -108,7 +123,7 @@ describe('backend list use-case — default sort', () => {
     const tieBreak = "{ column: sortColumn, direction: resolvedQuery.sortOrder },";
 
     for (const definition of [withoutTimestamps, withTimestamps]) {
-      const out = render('use-cases/list.ejs.t', definition);
+      const out = page(definition);
       expect(out).toContain(tieBreak);
       // The tie-break follows the caller's column in the SAME array literal.
       const callerBranch = out.slice(out.indexOf(tieBreak));
@@ -119,14 +134,14 @@ describe('backend list use-case — default sort', () => {
   });
 
   it('documents the sort it actually emits, in both shapes', () => {
-    expect(render('use-cases/list.ejs.t', withTimestamps)).toContain(
+    expect(page(withTimestamps)).toContain(
       'sort `created_at desc, id desc`',
     );
-    expect(render('use-cases/list.ejs.t', withoutTimestamps)).toContain('sort `id desc`');
+    expect(page(withoutTimestamps)).toContain('sort `id desc`');
   });
 
   it('does not promise a keyset seam it cannot have without timestamps', () => {
-    const out = render('use-cases/list.ejs.t', withoutTimestamps);
+    const out = page(withoutTimestamps);
 
     // The seam directive itself (`// KEYSET SEAM (deferred …`) must be gone —
     // the replacement comment explains its absence, so match the directive, not
@@ -135,14 +150,14 @@ describe('backend list use-case — default sort', () => {
     expect(out).toContain('No KEYSET SEAM here');
     expect(out).toContain('nextCursor` is always null here');
     // …and it is still there where it is real.
-    expect(render('use-cases/list.ejs.t', withTimestamps)).toMatch(
+    expect(page(withTimestamps)).toMatch(
       /^\s*\/\/ KEYSET SEAM \(/m,
     );
   });
 
   it('renders valid TypeScript in both shapes (balanced ternary, one sort)', () => {
     for (const definition of [withoutTimestamps, withTimestamps]) {
-      const out = render('use-cases/list.ejs.t', definition);
+      const out = page(definition);
       expect(out.match(/const sortTerms: SortTerm\[\] = isKnownColumn/g)).toHaveLength(1);
       // Exactly one `?` branch and one `:` branch survive the EJS conditionals.
       expect(out.match(/^\s+\? \[/gm)).toHaveLength(1);
@@ -154,17 +169,23 @@ describe('backend list use-case — default sort', () => {
 });
 
 // ===========================================================================
-// search.ejs.t — no sort of its own: it pages through the list use case (#744),
+// service.ejs.t — `search`: no sort of its own: it pages through `page` (#744),
 // so the rule above is the search's rule too, in one place.
 // ===========================================================================
 
-describe('backend search use-case — sorts through the list', () => {
-  it('names no sort column and delegates to the list use case, in both shapes', () => {
+describe('backend service search — sorts through the page', () => {
+  it('names no sort column and pages through `page`, in both shapes', () => {
     for (const definition of [searchWithoutTimestamps, searchWithTimestamps]) {
-      const out = render('use-cases/search.ejs.t', definition);
+      const out = serviceMethod(definition, 'search(');
 
-      expect(out).not.toMatch(/orderBy|\.createdAt\b|this\.service\./);
-      expect(out.match(/this\.listUseCase\.execute\(/g)).toHaveLength(1);
+      expect(out).not.toMatch(/orderBy|\.createdAt\b|this\.repository\./);
+      expect(out.match(/this\.page\(/g)).toHaveLength(1);
     }
+  });
+
+  it('the search use case is one line onto it', () => {
+    const out = render('use-cases/search.ejs.t', searchWithTimestamps);
+    expect(out.match(/return this\.service\.search\(searchInput\);/g)).toHaveLength(1);
+    expect(out).not.toMatch(/listUseCase|rowFilter/);
   });
 });

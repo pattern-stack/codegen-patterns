@@ -3,8 +3,17 @@ to: "<%= outputPaths.service %>"
 force: true
 ---
 <%- generatedBanner %>
+<%_
+// LAYER-2 — the entity's API reads (`get`, `page`, `search`) are the derivation's; a child's read flat (S6), so
+// their bodies, and the errors they throw, follow whether the entity is one.
+const _apiReads = apiSurface.service.methods.filter((m) => m.emitted && (m.kind === 'get' || m.kind === 'page' || m.kind === 'search'));
+const _childApi = isInheritanceChild && _apiReads.length > 0;
+const _searchApi = _apiReads.find((m) => m.kind === 'search');
+_%>
 <% if (!patternStackWiring) { -%>
-import { Injectable, Inject, Optional<% if (junctionFanOut.length > 0) { %>, forwardRef<% } %> } from '@nestjs/common';
+import { <% if (_childApi) { %>BadRequestException, <% } %>Injectable, Inject, NotFoundException, Optional<% if (junctionFanOut.length > 0) { %>, forwardRef<% } %> } from '@nestjs/common';
+<% } else { -%>
+import { <% if (_childApi) { %>BadRequestError, <% } %>NotFoundError } from '<%= errorsImport %>';
 <% } -%>
 import { WithAnalytics } from '<%= withAnalyticsImport %>';
 <% if (!patternStackWiring) { -%>
@@ -63,10 +72,17 @@ import { <%= _C('BASE_KEYS') %> } from './<%= entityFileStem %>.repository';
 <% if (_writes && !eavValueTable) { -%>
 import type { DrizzleTx } from '<%= drizzleTypeImport %>';
 <% } -%>
-import type { ListOptions, ReadOptions<%= _base || _child ? ', RowFilter' : '' %> } from '<%= baseRepositoryImport %>';
-import type { <%= entityNamePlural %>, <%= classNames.entity %> } from './<%= entityFileStem %>.entity';
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '<%= baseRepositoryImport %>';
+import { buildPage, resolveListQuery, type ListQuery, type Page } from '<%= paginationImport %>';
+import { <%= entityNamePlural %>, type <%= classNames.entity %> } from './<%= entityFileStem %>.entity';
 <% if (_child) { -%>
-import type { <%= _child.baseTable %> } from '<%= _child.baseImportPath %>';
+import { <%= _child.baseTable %> } from '<%= _child.baseImportPath %>';
+import { flattenBase } from '<%= inheritanceImport %>';
+<% } else { -%>
+import { <%= shapes.shapesConst %>, type <%= classNames.entity %>ReadOptions, type <%= classNames.entity %>ResultOfRead } from './<%= entityFileStem %>.shapes';
+<% } -%>
+<% if (_searchApi) { -%>
+import { and, eq<% if (searchQuery.searchField) { %>, ilike<% } %>, type SQL } from 'drizzle-orm';
 <% } -%>
 <% if (eavEnabled) { -%>
 import { FieldValueService } from '<%= eavFieldValueImportDir %>/<%= eavFieldValueStem %>.service';
@@ -85,6 +101,18 @@ import type { <%= fan.counterpartyPascal %> } from '<%= fan.counterpartyEntityIm
 <%_ } _%>
 <%_ }) _%>
 
+<% if (_searchApi) { -%>
+/** The list query (paging + sort) plus the filters declared in <%= entityName %>.yaml's `queries: - name: search`. */
+export interface <%= searchQuery.inputTypeName %> extends ListQuery {
+<% searchQuery.filters.forEach((f) => { -%>
+  <%= f.camelName %>?: <%- f.hasChoices ? f.choices.map((c) => `'${c}'`).join(' | ') : f.tsType %>;
+<% }) -%>
+<% if (searchQuery.searchField) { -%>
+  search?: string;
+<% } -%>
+}
+
+<% } -%>
 <% if (!patternStackWiring) { -%>
 @Injectable()
 <% } -%>
@@ -143,6 +171,7 @@ const _calleeKind = (m) => {
 const _group = (m) =>
   m.kind.startsWith('junction_') ? 'junction'
   : m.kind === 'eav_read' || m.kind === 'eav_write' ? 'eav'
+  : m.kind === 'get' || m.kind === 'page' || m.kind === 'search' ? 'api'
   : m.kind === 'with_base' || m.kind === 'list_flat' || m.kind === 'count_flat' || _isAcross(m) || m.kind === 'orphans' || _isWrite(m) ? 'read'
   : m.kind;
 _%>
@@ -312,6 +341,352 @@ _%>
     this.emitUpserted(result.row, result.created, result.created);
     return result;
   }
+<%_ } else if (m.kind === 'get' || m.kind === 'page' || m.kind === 'search') { _%>
+<%_
+// LAYER-2 — the bodies the read use cases had, moved here as they were; the use cases call these in one line. Each
+// reads through this service's own repository (`m.delegatesTo`). The default sort's table and timestamps are a child's
+// base's, since its default list is base-rooted (S5).
+const _NotFound = patternStackWiring ? 'NotFoundError' : 'NotFoundException';
+const _sortTable = _child ? _child.baseTable : entityNamePlural;
+const _sortTimestamps = _child ? familyChild.baseTimestamps : hasTimestamps;
+const _repoKind = (kind) => _repoMethods.find((r) => r.kind === kind);
+_%>
+<%_ if (_first) { _%>
+  // ═══════════════════════════════════════════════════════════════════════
+  // The entity's API reads (LAYER-2, ADR-049)
+  //
+  // What the read routes and commands call: the default shape and the
+  // not-found live here, not in a use case. The plain forwarders above stay
+  // plain (no options → the plain row, a missing one → null, READ-1 §2.3).
+  // ═══════════════════════════════════════════════════════════════════════
+<%_ } _%>
+<%_ if (m.kind === 'get') { _%>
+<%_ const [_id, _read] = m.params.map((p) => p.name); _%>
+<%_ if (_child) { _%>
+
+  /**
+   * RFC-0006 §3.2, §5: a <%= entityName %> is read FLAT — `<%= m.delegatesTo.method %>`, one statement, the base's columns
+   * hoisted to the root — so the base relation is never an include. `<%= _read %>` is a typed include TREE, not a client
+   * string: the controller already resolved `?include=` against the route's allowlist (REL-2 §5). A missing row throws.
+   */
+  async <%= m.name %><TWith extends <%= E %>Include & { <%= familyChild.relKey %>?: never } = <%= E %>NoInclude>(
+    <%= _id %>: string,
+    <%= _read %>?: TWith,
+  ): Promise<<%= E %>Flat<TWith>> {
+    const entity = await this.repository.<%= m.delegatesTo.method %><TWith>(
+      <%= _id %>,
+      <%= _read %> === undefined ? undefined : { with: <%= _read %> },
+    );
+<%_ } else { _%>
+
+  /**
+   * SHAPES-1 (ADR-048 §3): with no `<%= _read %>`, a <%= entityName %> comes back `detailed` — every column, each entity it
+   * refers to as its reference, its parts in full — in one statement. A caller passing its own read options (the
+   * controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets exactly those, and
+   * the exact nested result type, because `R` is inferred at the call site. A missing row throws.
+   */
+  async <%= m.name %><R extends <%= E %>ReadOptions = typeof <%= shapes.shapesConst %>.detailed>(
+    <%= _id %>: string,
+    <%= _read %>?: R,
+  ): Promise<<%= E %>ResultOfRead<R>> {
+    // The repository's result type is `ResultOf` over the same options; its generic parameters cannot be inferred
+    // through `R`, so the row is typed by the read that produced it.
+    const entity = (await this.repository.<%= m.delegatesTo.method %>(<%= _id %>, (<%= _read %> ?? <%= shapes.shapesConst %>.detailed) as never)) as unknown as
+      | <%= E %>ResultOfRead<R>
+      | null;
+<%_ } _%>
+    if (entity === null || entity === undefined) {
+      throw new <%= _NotFound %>(`<%= E %> not found: ${<%= _id %>}`);
+    }
+    return entity;
+  }
+<%_ } else if (m.kind === 'page') { _%>
+<%_ const [_query, _opts] = m.params.map((p) => p.name); _%>
+<%_ const _count = _repoKind('count'); _%>
+
+  /**
+   * Paginated list of <%= entityNamePlural %> (pagination-by-default).
+   *
+<%_ if (_child) { _%>
+   * Composes the flat list read (`<%= _repoKind('list_flat').name %>`, or `<%= m.delegatesTo.method %>` + `flattenBase` when it is child-rooted) + its
+   * count into a `Page<<%- E %>Flat>` envelope. Defaults: page 1,
+<%_ } else { _%>
+   * Composes `<%= m.delegatesTo.method %>({ where, limit, offset, sort })` + `<%= _count.name %>(where)`
+   * into a `Page<<%- E %>>` envelope. Defaults: page 1,
+<%_ } _%>
+<%_ if (_sortTimestamps) { _%>
+   * pageSize 50 (max 200), sort `created_at desc, id desc`. `total`/`pageCount`
+<%_ } else { _%>
+   * pageSize 50 (max 200), sort `id desc` — <%= _sortTable %> declares no
+   * `timestamps` behavior, so there is no `created_at` to sort by; the uuid
+   * primary key is already a total order, which is what the tie-break is for.
+   * `total`/`pageCount`
+<%_ } _%>
+   * reflect the (optionally filtered) set, so pagination composes with where
+   * filters orthogonally — it works fully unfiltered too. `<%= _opts %>.where` is the
+   * filter seam — a ROW FILTER, `(t) => eq(t.name, x)`, handed whichever table
+   * handle the executing path holds (READ-1 §4); the same value reaches the list and
+   * the count, so the page and its total describe one set: the entity's search, when its YAML declares one, ANDs
+   * its predicates and pages through here, so search and list share one
+   * envelope (#744).
+   *
+<%_ if (_sortTimestamps) { _%>
+   * v1 ENGINE = OFFSET. `nextCursor` is computed from the last row and emitted
+   * (contract-stable), but cursor-REQUEST honoring (keyset seek) is DEFERRED:
+   * `resolved.cursor` is accepted and ignored here. The keyset swap belongs in
+   * the marked seam below — fetch by `WHERE (created_at, id) < decodeCursor(cursor)`
+   * instead of `offset` — and is otherwise invisible to the controller/UI.
+<%_ } else { _%>
+   * v1 ENGINE = OFFSET, and `nextCursor` is always null here: the cursor encodes
+   * `(created_at, id)`, which this entity has no `created_at` for. Add the
+   * `timestamps` behavior to the YAML if you want cursor paging.
+<%_ } _%>
+<%_ if (_child) { _%>
+   *
+   * RFC-0006 §3.2, §3.3, §5: a <%= entityName %> list is FLAT. `include` is the typed include tree the controller
+   * resolved against the allowlist (REL-2 §5); the base relation is never one (it is in the body).
+   *
+   * Two roots, both ONE statement (charter I4):
+   *  - BASE-rooted (default): `<%= _repoKind('list_flat').name %>` is the base's `listKind('<%= familyChild.as %>')`, so the default
+   *    sort and a sort on a base column work. The include rides the same statement.
+   *  - CHILD-rooted: a sort on a column of this table, or any `where` (a row filter on `<%= entityNamePlural %>`; a
+   *    search names only this table's columns, R7). It reads `<%= m.delegatesTo.method %>` with the base joined in and hoists the
+   *    base's columns (`flattenBase`). A base column cannot order this root (RFC-0006 §8), so a `sort_by` that names
+   *    one together with a `where` is a 400 (`sort_not_combinable`); with no `sort_by` the order is `id desc`.
+   *
+   * The roots treat a base row with no child row differently, on purpose: the base-rooted read throws
+   * `OrphanBaseError` (a whole page fails loudly, as the corruption it is), while the child-rooted read starts at
+   * this table and never sees the row.
+   */
+  async <%= m.name %><TWith extends <%= E %>Include = <%= E %>NoInclude>(
+    <%= _query %>?: ListQuery,
+    <%= _opts %>: { include?: TWith; where?: RowFilter<typeof <%= entityNamePlural %>> } = {},
+  ): Promise<Page<<%= E %>Flat<TWith>>> {
+    const { include: includeTree, where: whereClause } = <%= _opts %>;
+<%_ } else { _%>
+   *
+   * SHAPES-1 (ADR-048 §3): with no `read`, each row is the `summary` — <% if (shapes.summaryOrigin) { %>the columns
+   * `<%= shapes.summaryOrigin %>` lists<% } else { %>every column<% } %>, with each entity it refers to as its reference. A caller passing its own read
+   * options (the controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets
+   * exactly those. Every hop is scoped by the relations manifest, so pagination composes with a nested read without
+   * widening what the reader can see.
+   */
+  async <%= m.name %><R extends <%= E %>ReadOptions = typeof <%= shapes.shapesConst %>.summary>(
+    <%= _query %>?: ListQuery,
+    <%= _opts %>: { read?: R; where?: RowFilter<typeof <%= _sortTable %>> } = {},
+  ): Promise<Page<<%= E %>ResultOfRead<R>>> {
+    const { read: readShape = <%= shapes.shapesConst %>.summary, where: whereClause } = <%= _opts %>;
+<%_ } _%>
+    const resolvedQuery = resolveListQuery(<%= _query %>);
+
+<%_ if (_sortTimestamps) { _%>
+    // Default sort: `created_at desc, id desc` (id is the stable keyset
+    // tie-break). A caller `sort_by` that names a real column is honored in the
+    // requested direction with the id tie-break appended; an unknown column
+    // falls back to the default.
+<%_ } else { _%>
+    // Default sort: `id desc`. This entity has no `timestamps` behavior, so
+    // there is no `created_at` column to sort by — and none is needed: the uuid
+    // primary key is already a total order, which is the property the tie-break
+    // exists for. `resolveListQuery` still defaults `sort_by` to `created_at`,
+    // which simply does not resolve to a column here and falls through to this
+    // branch. A caller `sort_by` that names a real column is honored in the
+    // requested direction with the id tie-break appended.
+<%_ } _%>
+    //
+    // Expressed as COLUMN KEYS, not a rendered SQL fragment: the repository
+    // renders it against whichever table handle the executing path holds, and the
+    // relational query builder (the `with`-include path) aliases the root table
+    // (REL-2 §2.4). A pre-rendered fragment would name `<%= _sortTable %>`,
+    // which is not in scope there.
+    const sortColumn = resolvedQuery.sortBy.replace(
+      /_([a-z])/g,
+      (_m: string, c: string) => c.toUpperCase(),
+    );
+<%_ if (_child) { _%>
+    // `hasColumn` — the repository's own column test (an own-key check, so `?sort_by=to_string` is unknown).
+    // A column BOTH tables carry (`id`, `kind`, the tenant column) orders this table's own read when a filter makes
+    // the read child-rooted, and the base's otherwise — it is only a base column to refuse when this table lacks it.
+    const inBase = hasColumn(<%= _child.baseTable %>, sortColumn);
+    const inChild = hasColumn(<%= entityNamePlural %>, sortColumn);
+    const isChildColumn = inChild && (whereClause !== undefined || !inBase);
+    const isBaseColumn = inBase && !isChildColumn;
+    const childRooted = whereClause !== undefined || isChildColumn;
+    // RFC-0006 §8: no single read filters on this table's columns and sorts on the base's. A caller who NAMES a base
+    // column with a filter is refused, not answered in another order. (A request that names no `sort_by` is not
+    // refused: it gets the child-rooted default, `id desc`.)
+    if (whereClause !== undefined && isBaseColumn && <%= _query %>?.sort_by !== undefined) {
+<%_ if (patternStackWiring) { _%>
+      throw new BadRequestError(
+        `sort_by '${resolvedQuery.sortBy}' is a column of <%= familyChild.baseName %> and cannot be combined with this filter in v1: sort on a <%= entityName %> column, or drop the filter.`,
+        { code: 'sort_not_combinable' },
+      );
+<%_ } else { _%>
+      throw new BadRequestException({
+        statusCode: 400,
+        error: 'Bad Request',
+        code: 'sort_not_combinable',
+        message: `sort_by '${resolvedQuery.sortBy}' is a column of <%= familyChild.baseName %> and cannot be combined with this filter in v1: sort on a <%= entityName %> column, or drop the filter.`,
+      });
+<%_ } _%>
+    }
+    const sortTerms: SortTerm[] = childRooted
+      ? isChildColumn
+        ? [
+            { column: sortColumn, direction: resolvedQuery.sortOrder },
+            { column: 'id', direction: 'desc' },
+          ]
+        : [{ column: 'id', direction: 'desc' }]
+      : isBaseColumn
+        ? [
+            { column: sortColumn, direction: resolvedQuery.sortOrder },
+            { column: 'id', direction: 'desc' },
+          ]
+<%_ if (_sortTimestamps) { _%>
+        : [
+            { column: 'createdAt', direction: 'desc' },
+            { column: 'id', direction: 'desc' },
+          ];
+<%_ } else { _%>
+        : [{ column: 'id', direction: 'desc' }];
+<%_ } _%>
+<%_ } else { _%>
+    // `hasColumn` — the repository's own column test (an own-key check, so
+    // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
+    const isKnownColumn = hasColumn(<%= _sortTable %>, sortColumn);
+    const sortTerms: SortTerm[] = isKnownColumn
+      ? [
+          { column: sortColumn, direction: resolvedQuery.sortOrder },
+          { column: 'id', direction: 'desc' },
+        ]
+<%_ if (_sortTimestamps) { _%>
+      : [
+          { column: 'createdAt', direction: 'desc' },
+          { column: 'id', direction: 'desc' },
+        ];
+<%_ } else { _%>
+      : [{ column: 'id', direction: 'desc' }];
+<%_ } _%>
+<%_ } _%>
+
+    // The ListQuery owns only pagination + sort; filtering is the caller's
+    // `where` (undefined = unfiltered). The same `where` goes to both the list
+    // and the count, so `total`/`pageCount` describe the filtered set.
+
+<%_ if (_sortTimestamps) { _%>
+    // KEYSET SEAM (deferred — v1 fetches by offset). When the keyset upgrade
+    // lands, branch here on `resolvedQuery.cursor`: decode it and fetch by
+    // `WHERE (created_at, id) < (cursorCreatedAt, cursorId)` LIMIT pageSize,
+    // dropping the offset. The envelope + nextCursor below are unchanged.
+<%_ } else { _%>
+    // No KEYSET SEAM here: the cursor codec encodes `(created_at, id)` and this
+    // entity has no `created_at`, so `computeNextCursor` yields null and there
+    // is nothing to seek from. Offset paging is the whole story until the YAML
+    // adds the `timestamps` behavior.
+<%_ } _%>
+<%_ if (_child) { _%>
+    if (childRooted) {
+      const [childRows, childTotal] = await Promise.all([
+        this.repository.<%= m.delegatesTo.method %>({
+          where: whereClause,
+          limit: resolvedQuery.pageSize,
+          offset: resolvedQuery.offset,
+          sort: sortTerms,
+          // The one cast: the typed `with` of a child read cannot name the base relation (it is not an include).
+          with: { ...includeTree, <%= familyChild.relKey %>: true as const } as never,
+        }),
+        this.repository.<%= _count.name %>(whereClause),
+      ]);
+      const flatChildRows = (childRows as unknown as globalThis.Array<globalThis.Record<string, unknown>>).map(
+        (row) => flattenBase(row as never, '<%= familyChild.relKey %>'),
+      ) as unknown as Array<<%= E %>Flat<TWith>>;
+      return buildPage(flatChildRows, childTotal, resolvedQuery);
+    }
+    const [pageRows, rowTotal] = await Promise.all([
+      this.repository.<%= _repoKind('list_flat').name %><TWith>(
+        { limit: resolvedQuery.pageSize, offset: resolvedQuery.offset, sort: sortTerms },
+        includeTree === undefined ? undefined : { with: includeTree },
+      ),
+      this.repository.<%= _repoKind('count_flat').name %>(),
+    ]);
+
+<%_ } else { _%>
+    const [pageRows, rowTotal] = await Promise.all([
+      // As in `<%= apiSurface.service.methods.find((x) => x.kind === 'get').name %>`: the rows are typed by the read options that produced them.
+      this.repository.<%= m.delegatesTo.method %>({
+        where: whereClause,
+        limit: resolvedQuery.pageSize,
+        offset: resolvedQuery.offset,
+        sort: sortTerms,
+        ...readShape,
+      } as never) as unknown as Promise<Array<<%= E %>ResultOfRead<R>>>,
+      this.repository.<%= _count.name %>(whereClause),
+    ]);
+
+<%_ } _%>
+    return buildPage(pageRows, rowTotal, resolvedQuery);
+  }
+<%_ } else { _%>
+<%_ const _in = m.params[0].name; _%>
+
+  /**
+   * Filtered search — generated from the `queries: - name: search` block.
+   *
+   * A search is the list with a `where`: it ANDs the declared filters<% if (searchQuery.searchField) { %>
+   * (and an ilike on `<%= searchQuery.searchField %>`)<% } %> and pages through `<%= m.delegatesTo.method %>`,
+   * so paging, sort and the `Page<T>` envelope are the list endpoint's own (#744).
+   */
+  async <%= m.name %>(<%= _in %>: <%= searchQuery.inputTypeName %>): Promise<Page<<%- _child ? `${E}Flat` : `${E}ResultOfRead<typeof ${shapes.shapesConst}.http.summary>` %>>> {
+    // A ROW FILTER, not a rendered SQL: the list renders it against the table
+    // handle its executing path holds — the aliased root on the relational path
+    // (READ-1 §4). Built from `t`, never from the imported table.
+    const rowFilter = (t: typeof <%= entityNamePlural %>): SQL | undefined => {
+      const whereTerms: SQL[] = [];
+<%_ searchQuery.filters.forEach((f) => { _%>
+<%_ if (f.isBoolean) { _%>
+      if (<%= _in %>.<%= f.camelName %> !== undefined) whereTerms.push(eq(t.<%= f.camelName %>, <%= _in %>.<%= f.camelName %>));
+<%_ } else { _%>
+      if (<%= _in %>.<%= f.camelName %>) whereTerms.push(eq(t.<%= f.camelName %>, <%= _in %>.<%= f.camelName %>));
+<%_ } _%>
+<%_ }) _%>
+<%_ if (searchQuery.searchField) { _%>
+      if (<%= _in %>.search) whereTerms.push(ilike(t.<%= searchQuery.searchFieldCamel %>, `%${<%= _in %>.search}%`));
+<%_ } _%>
+
+      return and(...whereTerms);
+    };
+
+    // No declared filter set = no `where`. A row filter that happens to render to nothing is still a defined
+    // closure, and a child's list routes on whether a `where` is present (RFC-0006 §8): an empty search must read
+    // as the plain list, with its default order, not as a filtered one.
+    const hasFilter = [
+<%_ searchQuery.filters.forEach((f) => { _%>
+<%_ if (f.isBoolean) { _%>
+      <%= _in %>.<%= f.camelName %> !== undefined,
+<%_ } else { _%>
+      globalThis.Boolean(<%= _in %>.<%= f.camelName %>),
+<%_ } _%>
+<%_ }) _%>
+<%_ if (searchQuery.searchField) { _%>
+      globalThis.Boolean(<%= _in %>.search),
+<%_ } _%>
+    ].some(globalThis.Boolean);
+
+<%_ if (_child) { _%>
+    return this.<%= m.delegatesTo.method %>(<%= _in %>, hasFilter ? { where: rowFilter } : {});
+<%_ } else { _%>
+    // SHAPES-1: a search is a way in from outside (the search route, its command), so its rows are the HTTP summary,
+    // which leaves out any hop to an entity with no HTTP data plane.
+    return this.<%= m.delegatesTo.method %>(<%= _in %>, {
+      read: <%= shapes.shapesConst %>.http.summary,
+      ...(hasFilter ? { where: rowFilter } : {}),
+    });
+<%_ } _%>
+  }
+<%_ } _%>
+<%_ if (_last) { _%>
+
+<%_ } _%>
 <%_ } else if (m.kind === 'finder') { _%>
 <%_ if (_first) { _%>
   // ═══════════════════════════════════════════════════════════════════════
@@ -460,13 +835,15 @@ _%>
    * EAV paired read (ADR-13): fetch the entity and merge dynamic `field_values`
    * into a single `fields` bag. FieldValueService owns the FieldDefinition
    * lookup internally. Use this for frontend detail views, LLM context,
-   * exports.
+   * exports. An API read (LAYER-2): a missing row throws.
    */
   async <%= m.name %>(
     <%= _id %>: string,
-  ): Promise<(<%= classNames.entity %> & { fields: globalThis.Record<string, unknown> }) | null> {
+  ): Promise<<%= classNames.entity %> & { fields: globalThis.Record<string, unknown> }> {
     const entity = await this.repository.<%= m.delegatesTo.method %>(<%= _id %>);
-    if (!entity) return null;
+    if (!entity) {
+      throw new <%= patternStackWiring ? 'NotFoundError' : 'NotFoundException' %>(`<%= apiSurface.notFoundMessage.before %>${<%= _id %>}<%= apiSurface.notFoundMessage.after %>`);
+    }
     const fields = await this.fieldValues.findMergedByEntity('<%= entityName %>', <%= _id %>);
     return { ...entity, fields };
   }
