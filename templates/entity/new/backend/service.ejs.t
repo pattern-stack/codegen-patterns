@@ -105,17 +105,10 @@ export class <%= classNames.service %> extends WithAnalytics(
   protected override eventBus: any = undefined;
 
 <% } -%>
+<%_ /* L1 — the parameters are the class graph's edges from this service (`serviceConstructorParams`); a junction's service is one under pattern-stack wiring (PW-3c), a Nest property below otherwise */ _%>
   constructor(
-    protected override readonly repository: <%= classNames.repository %>,
-<% if (eavEnabled) { -%>
-    private readonly fieldValues: FieldValueService,
-<% } -%>
-<% if (eavValueTable) { -%>
-    private readonly <%= eavDefinitionRepoProperty %>: <%= eavDefinitionPascal %>Repository,
-<% } -%>
-<%_ /* PW-3c — under pattern-stack wiring each fanned-out junction's service is a constructor argument (Nest injects a property) */ _%>
-<%_ if (patternStackWiring) junctionFanOut.forEach(fan => { _%>
-    private readonly <%= fan.junction.serviceProperty %>: <%= fan.junction.serviceClass %>,
+<%_ serviceConstructorParams.forEach((p) => { _%>
+    <%= p.modifier %> <%= p.property %>: <%= p.type %>,
 <%_ }) _%>
   ) {
     super(repository);

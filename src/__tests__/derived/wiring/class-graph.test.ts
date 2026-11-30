@@ -12,7 +12,7 @@ import { controllerOrder, moduleImports } from '../../../derived/wiring/classes'
 import { ClassCycleError, contextCycles, orderClasses } from '../../../derived/wiring/order';
 import { deriveProjectClassGraph } from '../../../derived/wiring/project';
 import type { Route } from '../../../derived/api/types';
-import type { ClassEdge, ClassGraph, ClassNode } from '../../../derived/wiring/types';
+import type { ClassEdge, ClassEdgeReason, ClassGraph, ClassNode } from '../../../derived/wiring/types';
 
 const ROOT = path.resolve(import.meta.dir, '../../../..');
 
@@ -31,6 +31,8 @@ const SETS: Array<{ name: string; entities: string; junctions?: string }> = [
 		junctions: 'test/smoke/fixtures-junction-cross-domain/junctions',
 	},
 	{ name: 'smoke-frontend', entities: 'test/smoke/fixtures-frontend/entities', junctions: 'test/smoke/fixtures-frontend/junctions' },
+	// The one cross-context pattern-stack set, and the one with both EAV blocks (`lead: eav`, `field_value`).
+	{ name: 'smoke-pattern-stack', entities: 'test/smoke/fixtures-pattern-stack', junctions: 'test/smoke/fixtures-pattern-stack-junctions' },
 ];
 
 function load(set: (typeof SETS)[number]) {
@@ -175,36 +177,45 @@ describe('moduleImports', () => {
 
 // ── LAYER-1 (ADR-049 §1): a service takes its own repository, and nothing of another entity's but the named exceptions ──
 
-/** Why a generated entity service may take a class that is not its own repository. Each row names the step that removes it. */
-const SERVICE_EDGE_EXCEPTIONS: Record<string, string> = {
+/**
+ * Why a generated entity service may take a class that is not its own repository. Each row names the step that removes
+ * it. Keyed by the edge reason, so `tsc` refuses a stale or misspelled one; every row must be used by a set below.
+ */
+const SERVICE_EDGE_EXCEPTIONS: Partial<Record<ClassEdgeReason, string>> = {
 	junction_fan_out: 'a parent\'s service calls its junction\'s service until links become parts (ADR-048 step 5)',
 	eav_field_values: 'an EAV entity\'s service takes FieldValueService until the owner\'s repository writes its custom fields (LAYER-4)',
 	eav_definition: 'an EAV value table\'s service takes its definition entity\'s repository until LAYER-4',
 };
 
+/** Each entity service of a set, with its edges: `own` and every other. */
+function serviceEdges(set: (typeof SETS)[number]) {
+	const { graph } = deriveProjectClassGraph(load(set));
+	return graph.nodes
+		.filter((c) => c.role === 'service' && c.ownerKind === 'entity')
+		.map((service) => ({ service, edges: graph.edges.filter((edge) => edge.from === service.id) }));
+}
+
 describe('a service takes only its own repository (LAYER-1)', () => {
-	const seen = new Set<string>();
-	let services = 0;
 	for (const set of SETS) {
 		it(`${set.name}: every entity service's edges are its own repository or a named exception`, () => {
-			const { graph } = deriveProjectClassGraph(load(set));
-			for (const service of graph.nodes.filter((c) => c.role === 'service' && c.ownerKind === 'entity')) {
-				services++;
-				const edges = graph.edges.filter((edge) => edge.from === service.id);
+			for (const { service, edges } of serviceEdges(set)) {
 				const own = edges.filter((edge) => edge.reason === 'own');
 				expect(own.map((edge) => `${edge.toOwner}:${edge.to}`)).toEqual([`${service.owner}:${repositoryClassName(service.owner)}`]);
 				for (const edge of edges.filter((x) => x.reason !== 'own')) {
 					expect({ service: service.id, takes: edge.to, reason: edge.reason, allowed: edge.reason in SERVICE_EDGE_EXCEPTIONS }).toMatchObject({ allowed: true });
-					seen.add(edge.reason);
 				}
 			}
 		});
 	}
-	it('the fixture sets have services with relationships, and the junction exception is exercised (not vacuous)', () => {
-		expect(services).toBeGreaterThan(0);
-		expect(seen.has('junction_fan_out')).toBe(true);
-		const relations = load(SETS[0]!);
-		const related = projectEntityApiInputs(relations).filter((i) => Object.keys(i.definition.relationships ?? {}).length > 0);
+
+	it('is not vacuous: the sets have services with relationships, and every exception row is used', () => {
+		const all = SETS.flatMap((set) => serviceEdges(set));
+		expect(all.length).toBeGreaterThan(0);
+		const seen = new Set(all.flatMap(({ edges }) => edges.map((edge) => edge.reason)).filter((reason) => reason !== 'own'));
+		expect([...seen].sort()).toEqual(Object.keys(SERVICE_EDGE_EXCEPTIONS).sort());
+		const related = SETS.flatMap((set) => projectEntityApiInputs(load(set))).filter(
+			(i) => Object.keys(i.definition.relationships ?? {}).length > 0 || Object.keys(i.definition.roles ?? {}).length > 0,
+		);
 		expect(related.length).toBeGreaterThan(0);
 	});
 });

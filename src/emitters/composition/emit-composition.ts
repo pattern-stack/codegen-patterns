@@ -536,12 +536,13 @@ export function planComposition(input: CompositionInput): CompositionFile[] {
 			// EAV: the service takes FieldValueService; and each system a use case takes (`db`, for a write's one
 			// transaction) is a field, named by the same table the template declares them from.
 			const eav = takesFieldValues(service.id);
+			const eavDefinition = eavDefinitionOwner(graph, entity);
 			// S-1: its publishing use cases take `db` and the typed bus.
 			const fields = [
 				`repository: ${repoVar(entity)}`,
 				...(eav ? [`${FIELD_VALUES_DEPS_FIELD}: ${serviceRef(EAV_FIELD_VALUE_ENTITY)}`] : []),
 				...useCaseSystems(graph, entity).map((s) => property(SYSTEM_DEPS_FIELD[s], SYSTEM_DEPS_VALUE[s]())),
-				...[eavDefinitionOwner(graph, entity)].flatMap((owner) => (owner === null ? [] : [`${repositoryPropertyName(owner)}: ${repoRef(owner)}`])),
+				...(eavDefinition === null ? [] : [`${repositoryPropertyName(eavDefinition)}: ${repoRef(eavDefinition)}`]),
 				...fannedOut.map((e) => `${junctionServicePropertyName(e.toOwner)}: ${junctionServicePropertyName(e.toOwner)}`),
 			];
 			serviceLines.push({
