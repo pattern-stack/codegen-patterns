@@ -5,8 +5,8 @@ description: >-
   @pattern-stack/codegen — creating `entities/<name>.yaml`, choosing an entity
   family (Synced / Activity / Metadata / Knowledge / Base), adding fields,
   behaviors, relationships, declarative `queries:`, or opting an entity into EAV
-  custom fields. Covers what each YAML block generates and the layer rules the
-  generated code obeys.
+  custom fields. Covers what each YAML block generates and the layer rules,
+  with what the generated code does today.
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash
 user-invocable: false
 ---
@@ -101,21 +101,46 @@ pair as one thing, HTTP is flat, and a base whose every kind has a child has no 
 one thing and you list across kinds; use a `belongs_to` when X merely **has** a part. Rules and the other keys
 (`choices_of:`, `match:`, `natural_key:`) are in `yaml-reference.md`.
 
-## Layer rules the generated code obeys
+## Layer rules: the target, and what the generated code does today
 
-Generated code is layered; your hand-written use cases must respect the same
-boundaries:
+codegen's ADR-049 sets one owner per operation. The generated code is moving onto
+it over the coming releases; each line below says what holds today. Write new
+hand-written code to the rules, except where a line says it can't be done yet.
 
-- **Repository** — single table. Extends a family base. No business logic.
-  Write methods take an optional `tx?: DrizzleTx`.
-- **Service** — one aggregate. Composes repositories; may read cross-domain;
-  may call same-domain services. **May NOT write cross-domain.** This is the
-  mandatory API boundary.
-- **Use case** — a workflow. Composes services (including cross-domain), owns
-  the transaction for cross-domain writes, emits events, calls external ports.
-- **Controller** — thin adapter. Calls use cases only. `@Body()` is run through
-  `ZodValidationPipe` (422 on failure); `GET :id` throws 404 when the row is
-  missing or soft-deleted.
+- **Repository** — every database statement for its entity. Given
+  `<Entity>Shapes.detailed` or a `with`, it returns the entity whole in one
+  statement (parts in full, referred entities as their `reference`); with no
+  options it returns the plain row. Writes only its own entity (root and parts).
+  Takes a `tx`. *Today* an `eav: true` entity's repository also takes
+  `FieldValueService`.
+- **Service** — its public methods are the entity's API; private methods are
+  helpers. It calls its own repository and the ports its own operations need
+  (the event bus, `JobStarter`, mail, an external system's client). Never
+  another service or another entity's repository. *Today* the generated service
+  still takes the repository of each `belongs_to` target (for its relation
+  methods), `FieldValueService` on an EAV entity, and a junction's service on a
+  junction's parent; a coming release removes each. *Today* a service has no
+  transaction helper (`BaseRepository.db` is protected), so a hand-written
+  operation that must open its own transaction (to publish an event in it,
+  say) stays in a use case written like the generated `emits:` one, which
+  takes `db` and the event bus, until a coming release moves writes and
+  events into the service.
+- **Use case / query** — only for two or more service calls (or a write plus a
+  follow-up after its commit). Injects services only, and orders their calls:
+  starting a job, sending mail or publishing an event is a service method the
+  use case calls. Never wraps a single service call.
+- **Access** — *today* nothing checks a permission. Keep your hand-written
+  authorization exactly where it is (a use case or a controller). A coming
+  release checks a permission in every public service method (roles and grants
+  in `codegen.config.yaml`); your checks move there then.
+- **Controller / routes** — thin adapter: one call, a service method or a use
+  case. `@Body()` is run through `ZodValidationPipe` (422 on failure); `GET :id`
+  throws 404 when the row is missing or soft-deleted. *Today* the generator
+  emits a one-call use case per operation (the list one pages, find-by-id adds
+  the default shape and the 404, a write publishes its event) and the
+  controller calls it. A coming release moves those bodies into the service and
+  stops generating the use cases; don't copy the one-call pattern into
+  hand-written code.
 
 ## Non-obvious rules
 
@@ -132,8 +157,9 @@ boundaries:
 
 - **Do not hand-edit generated module files.** Override by composing in your own
   module / subclassing the generated service.
-- **Do not put business logic in a repository** or cross-domain writes in a
-  service — the layer rules above are enforced by convention and reviewed.
+- **Do not put business logic in a repository**, and do not have a service
+  write, or call, another entity's repository or service: work across two
+  entities is a use case over their services (the layer rules above).
 - **Do not declare `timestamps`, `soft_delete`, `user_tracking` or `tenant_scoped` on a child** of `inherits:` — the base owns
   them — and **do not put a `kind` in a request body**: the kind is the route (`POST /meetings`), and a kind cannot change.
 - **Do not invent field types.** Use the documented set (`yaml-reference.md`);

@@ -1,9 +1,15 @@
 # ADR-003 — Service vs Use Case Boundary Rules
 
-**Status:** Draft
+**Status:** Superseded by ADR-049
 **Date:** 2026-04-11
 **Owner:** Doug
 **Related:** ADR-001, ADR-004, ADR-005
+
+> **Superseded — 2026-11-29.** ADR-049 replaces this ADR. Its two rules contradicted each other ("a pass-through
+> use case does not exist" against "controllers always call use cases"), and codegen built the second. ADR-049 keeps
+> the first: a service's public methods are the entity's API, a surface calls the service for one-call operations,
+> and a use case exists only for two or more service calls. Services also emit their own entity's events, which this
+> ADR forbade.
 
 ## Context
 
