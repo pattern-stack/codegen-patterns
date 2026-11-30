@@ -662,12 +662,6 @@
 					},
 					{
 						"entity": "invoice_line",
-						"layer": "service",
-						"name": "invoice",
-						"kind": "relation_one"
-					},
-					{
-						"entity": "invoice_line",
 						"layer": "use_case",
 						"name": "FindInvoiceLineByIdUseCase",
 						"kind": "find_by_id"
@@ -695,12 +689,6 @@
 						"layer": "service",
 						"name": "list",
 						"kind": "read"
-					},
-					{
-						"entity": "invoice_note",
-						"layer": "service",
-						"name": "invoice",
-						"kind": "relation_one"
 					},
 					{
 						"entity": "invoice_note",
@@ -864,12 +852,6 @@
 						"layer": "service",
 						"name": "list",
 						"kind": "read"
-					},
-					{
-						"entity": "meeting",
-						"layer": "service",
-						"name": "host",
-						"kind": "relation_one"
 					},
 					{
 						"entity": "meeting",
@@ -1392,12 +1374,6 @@
 						"layer": "service",
 						"name": "list",
 						"kind": "read"
-					},
-					{
-						"entity": "task",
-						"layer": "service",
-						"name": "project",
-						"kind": "relation_one"
 					},
 					{
 						"entity": "task",
@@ -2269,21 +2245,6 @@
 			},
 			{
 				"entity": "invoice_line",
-				"layer": "service",
-				"name": "invoice",
-				"kind": "relation_one",
-				"requires": [
-					{
-						"permission": "invoice.read",
-						"through": [
-							"invoice_line",
-							"invoice"
-						]
-					}
-				]
-			},
-			{
-				"entity": "invoice_line",
 				"layer": "use_case",
 				"name": "FindInvoiceLineByIdUseCase",
 				"kind": "find_by_id",
@@ -2404,21 +2365,6 @@
 			},
 			{
 				"entity": "invoice_note",
-				"layer": "service",
-				"name": "invoice",
-				"kind": "relation_one",
-				"requires": [
-					{
-						"permission": "invoice.read",
-						"through": [
-							"invoice_note",
-							"invoice"
-						]
-					}
-				]
-			},
-			{
-				"entity": "invoice_note",
 				"layer": "use_case",
 				"name": "FindInvoiceNoteByIdUseCase",
 				"kind": "find_by_id",
@@ -2515,17 +2461,6 @@
 				"layer": "service",
 				"name": "list",
 				"kind": "read",
-				"requires": [
-					{
-						"permission": "meeting.read"
-					}
-				]
-			},
-			{
-				"entity": "meeting",
-				"layer": "service",
-				"name": "host",
-				"kind": "relation_one",
 				"requires": [
 					{
 						"permission": "meeting.read"
@@ -3032,17 +2967,6 @@
 				"layer": "service",
 				"name": "list",
 				"kind": "read",
-				"requires": [
-					{
-						"permission": "task.read"
-					}
-				]
-			},
-			{
-				"entity": "task",
-				"layer": "service",
-				"name": "project",
-				"kind": "relation_one",
 				"requires": [
 					{
 						"permission": "task.read"
