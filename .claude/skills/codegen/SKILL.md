@@ -286,7 +286,7 @@ analytics: { ... }              # composite metrics: ratio | derived | cumulativ
 
 Full field reference: `consumer-skills/entities/yaml-reference.md`.
 
-**EAV.** `eav: true` gives the service `findByIdWithFields` / `listWithFields`, and
+**EAV.** `eav: true` gives the service `findByIdWithFields` (throws not-found on a missing row) / `listWithFields`, and
 create/update use cases accept a `fields` bag written through
 `FieldValueService.upsertFieldsTransactional` inside one transaction. The service
 never injects the value repository directly. `eav_value_table: true` gives the
@@ -414,6 +414,13 @@ one on a class between it and the base (a pattern base class, a capability mixin
 never run: construction THROWS, naming the method and the class (READ-1 §3.4). `count`
 is exempt (the generated one calls `super`); a subclass of the generated class is not
 checked. To narrow every read, override `scopeAndOn`.
+Those three forwarders stay plain (no options → the plain row, missing → `null`). The
+read routes and commands go through the service's **API reads** (LAYER-2,
+`docs/specs/LAYER-2.md`): `get(id, read?)` (`detailed`, throws not-found),
+`page(listQuery?, { read?, where? })` (`summary`, paging, sort, count) and, with a
+`queries: - name: search`, `search(input)`. A family child's `get` / `page` take its include tree.
+The read use cases call them in one line; to change what `GET /:id` returns, override
+`get`, not `findById`.
 `withRequester` awaits its callback inside the ALS, so a lazy thenable builds in
 context. `<Entity>Result<TWith, TColumns>` (both defaulted — REL-2's
 `<Entity>Result<W>` keeps its meaning); `ResultOf<T, W, C?>`.
