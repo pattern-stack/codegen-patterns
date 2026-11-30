@@ -288,8 +288,9 @@ export interface RelationKeyNameInput {
 }
 
 /**
- * The key that names one key-holding edge's members: today the Integrated write key, `<relationKey>ExternalId`.
- * (It also named the service's two-query parent fetch, deleted by LAYER-1.)
+ * The key that names one key-holding edge's members: today the Integrated write key, `<relationKey>ExternalId`, which
+ * the template's write type (`processBelongsTo`) and the sink (`buildSinkInput`) both name by it. (It also named the
+ * service's two-query parent fetch, deleted by LAYER-1.)
  *
  * - from a role: the role, camel-cased.
  * - onto self: the FK column without `_id`, camel-cased (`parent_account_id` → `parentAccount`), so it cannot
