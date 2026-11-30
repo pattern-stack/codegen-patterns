@@ -7,8 +7,8 @@
  * 1. REL-1's own `buildRelationGraph` and `buildIncludeAllowlists`, over the context `loadRelationsEmitContext`
  *    builds — the relation graph is never re-walked from the YAML here (charter I1; the frontend's
  *    `graph-model.ts` is the precedent). The compiled include allowlists are attached as `http.includes`.
- * 2. Every `delegatesTo` is resolved against the target's surface: the delegate must be a method the target's
- *    surface lists, emitted or inherited (D4). A miss is a warning — the command still succeeds, because the
+ * 2. Every `delegatesTo` (and a service method's `alsoCalls`) is resolved against the target's surface: the delegate
+ *    must be a method the target's surface lists, emitted or inherited (D4). A miss is a warning — the command still succeeds, because the
  *    generator emits these files today and the consumer's `tsc` is what fails (Q5).
  * 3. Declarations are paired into `RelationApiSurface`s, and `generates` is indexed from the methods' origins.
  * 4. Junction and `relationship:` definitions are listed under `unmodelled` (#679).
@@ -207,10 +207,13 @@ function delegateWarnings(entities: Record<string, EntityApiSurface>, junctionNa
 	for (const surface of Object.values(entities)) {
 		for (const layer of ['repository', 'service'] as const) {
 			for (const method of layer === 'repository' ? surface.repository.methods : surface.service.methods) {
-				const to = method.delegatesTo;
-				if (!to || junctionNames.has(to.entity)) continue;
-				const warning = checkDelegate(surface, layer, method, to, entities[to.entity]);
-				if (warning) warnings.push(warning);
+				// A service method's other paths (`alsoCalls`, a child's `page`) resolve as its delegate does.
+				const calls = [method.delegatesTo, ...('alsoCalls' in method ? (method.alsoCalls ?? []) : [])];
+				for (const to of calls) {
+					if (!to || junctionNames.has(to.entity)) continue;
+					const warning = checkDelegate(surface, layer, method, to, entities[to.entity]);
+					if (warning) warnings.push(warning);
+				}
 			}
 		}
 	}

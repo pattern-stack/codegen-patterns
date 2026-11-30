@@ -60,26 +60,38 @@ const baseEntity = {
   behaviors: ['timestamps'],
 };
 
-describe('backend find-by-id use case — throws NotFoundException (D2)', () => {
-  it('imports NotFoundException and throws when the service returns null', () => {
+describe("backend service get — throws NotFoundException (D2, LAYER-2)", () => {
+  it('imports NotFoundException and throws when the repository returns null', () => {
     const locals = buildBackendLocals(baseEntity, withEntities());
-    const output = render('use-cases/find-by-id.ejs.t', locals);
+    const output = render('service.ejs.t', locals);
 
-    expect(output).toContain(
-      "import { Injectable, NotFoundException } from '@nestjs/common';",
-    );
-    expect(output).toContain('throw new NotFoundException(');
-    expect(output).toContain('Contact not found:');
+    expect(output).toMatch(/import \{[^}]*\bNotFoundException\b[^}]*\} from '@nestjs\/common';/);
+    expect(output).toContain('throw new NotFoundException(`Contact not found: ${id}`);');
   });
 
   it('return type is non-nullable (Promise<Entity>, not Promise<Entity | null>)', () => {
     const locals = buildBackendLocals(baseEntity, withEntities());
-    const output = render('use-cases/find-by-id.ejs.t', locals);
+    const output = render('service.ejs.t', locals);
 
     // SHAPES-1: the read defaults to `detailed` and its type is the read's own result, never `| null`.
-    expect(output).toContain('async execute<R extends ContactReadOptions = typeof ContactShapes.detailed>(');
+    expect(output).toContain('async get<R extends ContactReadOptions = typeof ContactShapes.detailed>(');
     expect(output).toContain('): Promise<ContactResultOfRead<R>> {');
-    expect(output).not.toContain('Promise<Contact | null>');
+  });
+
+  it('the plain findById forwarder stays nullable (READ-1 §2.3)', () => {
+    const locals = buildBackendLocals(baseEntity, withEntities());
+    const output = render('service.ejs.t', locals);
+
+    expect(output).toMatch(/override findById<[^]*?\): Promise<ContactResult<[^>]*> \| null> \{/);
+  });
+
+  it('the find-by-id use case is one line onto it', () => {
+    const locals = buildBackendLocals(baseEntity, withEntities());
+    const output = render('use-cases/find-by-id.ejs.t', locals);
+
+    expect(output).toContain('return this.service.get(id, read);');
+    expect(output).not.toContain('NotFoundException');
+    expect(output).toContain('execute<R extends ContactReadOptions = typeof ContactShapes.detailed>(');
   });
 });
 

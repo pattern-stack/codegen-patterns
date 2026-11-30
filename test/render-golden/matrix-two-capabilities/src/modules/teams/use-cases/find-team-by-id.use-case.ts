@@ -1,30 +1,17 @@
 
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { TeamService } from '../team.service';
-import { TeamShapes, type TeamReadOptions, type TeamResultOfRead } from '../team.shapes';
+import type { TeamShapes, TeamReadOptions, TeamResultOfRead } from '../team.shapes';
 
+/** One line (LAYER-2): the service's `get` owns the default shape and the not-found. */
 @Injectable()
 export class FindTeamByIdUseCase {
   constructor(private readonly service: TeamService) {}
 
-  /**
-   * SHAPES-1 (ADR-048 §3): with no `read`, a team comes back `detailed` — every column, each entity it
-   * refers to as its reference, its parts in full — in one statement. A caller passing its own read options (the
-   * controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets exactly those, and
-   * the exact nested result type, because `R` is inferred at the call site.
-   */
-  async execute<R extends TeamReadOptions = typeof TeamShapes.detailed>(
+  execute<R extends TeamReadOptions = typeof TeamShapes.detailed>(
     id: string,
     read?: R,
   ): Promise<TeamResultOfRead<R>> {
-    // The repository's result type is `ResultOf` over the same options; the service's generic parameters cannot be
-    // inferred through `R`, so the row is typed by the read that produced it.
-    const entity = (await this.service.findById(id, (read ?? TeamShapes.detailed) as never)) as unknown as
-      | TeamResultOfRead<R>
-      | null;
-    if (entity === null || entity === undefined) {
-      throw new NotFoundException(`Team not found: ${id}`);
-    }
-    return entity;
+    return this.service.get(id, read);
   }
 }

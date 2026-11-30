@@ -12,8 +12,8 @@
  *   SH-4  the GENERATED controller's GET /:id leaves out the hop to the `api: false` vendor, on the order and inside
  *         each line (the part's own hop); the internal `detailed` keeps both
  *
- * The use cases are constructed over a stub service that forwards to the generated repository, so what is under test
- * is the default each use case passes, not the service's wiring.
+ * The use cases are constructed over the generated service, built over the generated repository: since LAYER-2 the
+ * defaults are the service's API reads' (`get`, `page`), and the use cases call them in one line.
  *
  * Gated behind SCAFFOLD_INTEGRATION=1 — see ./_skip-guard.ts.
  */
@@ -39,6 +39,7 @@ let withRequester: typeof import('@shared/base-classes/tenant-context').withRequ
 // Codegen OUTPUT, imported once the CLI has run, so there is no type to name here (as in parts.test.ts).
 let WorkOrderRepository: any;
 let WorkOrderShapes: any;
+let WorkOrderService: any;
 let FindWorkOrderByIdUseCase: any;
 let ListWorkOrdersUseCase: any;
 let WorkOrderController: any;
@@ -56,6 +57,7 @@ beforeAll(async () => {
 	({ withRequester } = await import('@shared/base-classes/tenant-context'));
 	({ WorkOrderRepository } = await import('@gen/modules/work-orders/work-order.repository'));
 	({ WorkOrderShapes } = await import('@gen/modules/work-orders/work-order.shapes'));
+	({ WorkOrderService } = await import('@gen/modules/work-orders/work-order.service'));
 	({ FindWorkOrderByIdUseCase } = await import('@gen/modules/work-orders/use-cases/find-work-order-by-id.use-case'));
 	({ ListWorkOrdersUseCase } = await import('@gen/modules/work-orders/use-cases/list-work-orders.use-case'));
 	({ WorkOrderController } = await import('@gen/modules/work-orders/work-order.controller'));
@@ -90,12 +92,9 @@ function asA<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /** The service surface the read use cases call, forwarded to the generated repository. */
+/** The generated service over a repository: it takes only its own (LAYER-1). */
 function serviceOver(repo: any) {
-	return {
-		findById: (id: string, opts?: unknown) => repo.findById(id, opts),
-		list: (opts?: unknown) => repo.list(opts),
-		count: (where?: unknown) => repo.count(where),
-	};
+	return new WorkOrderService(repo);
 }
 
 async function seed() {

@@ -1,5 +1,5 @@
 
-import { Injectable, Inject, Optional } from '@nestjs/common';
+import { Injectable, Inject, NotFoundException, Optional } from '@nestjs/common';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { BaseService } from '@shared/base-classes/base-service';
@@ -10,8 +10,10 @@ import type {
   CategoryNoInclude,
   CategoryResult,
 } from './category.repository';
-import type { ListOptions, ReadOptions } from '@shared/base-classes/base-repository';
-import type { categories, Category } from './category.entity';
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
+import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
+import { categories, type Category } from './category.entity';
+import { CategoryShapes, type CategoryReadOptions, type CategoryResultOfRead } from './category.shapes';
 
 @Injectable()
 export class CategoryService extends WithAnalytics(
@@ -66,5 +68,117 @@ export class CategoryService extends WithAnalytics(
   //
   // Inherited from BaseService:
   //   findById, findByIds, list, count, exists, create, update, delete
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // The entity's API reads (LAYER-2, ADR-049)
+  //
+  // What the read routes and commands call: the default shape and the
+  // not-found live here, not in a use case. The plain forwarders above stay
+  // plain (no options → the plain row, a missing one → null, READ-1 §2.3).
+  // ═══════════════════════════════════════════════════════════════════════
+
+  /**
+   * SHAPES-1 (ADR-048 §3): with no `read`, a category comes back `detailed` — every column, each entity it
+   * refers to as its reference, its parts in full — in one statement. A caller passing its own read options (the
+   * controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets exactly those, and
+   * the exact nested result type, because `R` is inferred at the call site. A missing row throws.
+   */
+  async get<R extends CategoryReadOptions = typeof CategoryShapes.detailed>(
+    id: string,
+    read?: R,
+  ): Promise<CategoryResultOfRead<R>> {
+    // The repository's result type is `ResultOf` over the same options; its generic parameters cannot be inferred
+    // through `R`, so the row is typed by the read that produced it.
+    const entity = (await this.repository.findById(id, (read ?? CategoryShapes.detailed) as never)) as unknown as
+      | CategoryResultOfRead<R>
+      | null;
+    if (entity === null || entity === undefined) {
+      throw new NotFoundException(`Category not found: ${id}`);
+    }
+    return entity;
+  }
+
+  /**
+   * Paginated list of categories (pagination-by-default).
+   *
+   * Composes `list({ where, limit, offset, sort })` + `count(where)`
+   * into a `Page<Category>` envelope. Defaults: page 1,
+   * pageSize 50 (max 200), sort `id desc` — categories declares no
+   * `timestamps` behavior, so there is no `created_at` to sort by; the uuid
+   * primary key is already a total order, which is what the tie-break is for.
+   * `total`/`pageCount`
+   * reflect the (optionally filtered) set, so pagination composes with where
+   * filters orthogonally — it works fully unfiltered too. `listOptions.where` is the
+   * filter seam — a ROW FILTER, `(t) => eq(t.name, x)`, handed whichever table
+   * handle the executing path holds (READ-1 §4); the same value reaches the list and
+   * the count, so the page and its total describe one set: the entity's search, when its YAML declares one, ANDs
+   * its predicates and pages through here, so search and list share one
+   * envelope (#744).
+   *
+   * v1 ENGINE = OFFSET, and `nextCursor` is always null here: the cursor encodes
+   * `(created_at, id)`, which this entity has no `created_at` for. Add the
+   * `timestamps` behavior to the YAML if you want cursor paging.
+   *
+   * SHAPES-1 (ADR-048 §3): with no `read`, each row is the `summary` — every column, with each entity it refers to as its reference. A caller passing its own read
+   * options (the controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets
+   * exactly those. Every hop is scoped by the relations manifest, so pagination composes with a nested read without
+   * widening what the reader can see.
+   */
+  async page<R extends CategoryReadOptions = typeof CategoryShapes.summary>(
+    listQuery?: ListQuery,
+    listOptions: { read?: R; where?: RowFilter<typeof categories> } = {},
+  ): Promise<Page<CategoryResultOfRead<R>>> {
+    const { read: readShape = CategoryShapes.summary, where: whereClause } = listOptions;
+    const resolvedQuery = resolveListQuery(listQuery);
+
+    // Default sort: `id desc`. This entity has no `timestamps` behavior, so
+    // there is no `created_at` column to sort by — and none is needed: the uuid
+    // primary key is already a total order, which is the property the tie-break
+    // exists for. `resolveListQuery` still defaults `sort_by` to `created_at`,
+    // which simply does not resolve to a column here and falls through to this
+    // branch. A caller `sort_by` that names a real column is honored in the
+    // requested direction with the id tie-break appended.
+    //
+    // Expressed as COLUMN KEYS, not a rendered SQL fragment: the repository
+    // renders it against whichever table handle the executing path holds, and the
+    // relational query builder (the `with`-include path) aliases the root table
+    // (REL-2 §2.4). A pre-rendered fragment would name `categories`,
+    // which is not in scope there.
+    const sortColumn = resolvedQuery.sortBy.replace(
+      /_([a-z])/g,
+      (_m: string, c: string) => c.toUpperCase(),
+    );
+    // `hasColumn` — the repository's own column test (an own-key check, so
+    // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
+    const isKnownColumn = hasColumn(categories, sortColumn);
+    const sortTerms: SortTerm[] = isKnownColumn
+      ? [
+          { column: sortColumn, direction: resolvedQuery.sortOrder },
+          { column: 'id', direction: 'desc' },
+        ]
+      : [{ column: 'id', direction: 'desc' }];
+
+    // The ListQuery owns only pagination + sort; filtering is the caller's
+    // `where` (undefined = unfiltered). The same `where` goes to both the list
+    // and the count, so `total`/`pageCount` describe the filtered set.
+
+    // No KEYSET SEAM here: the cursor codec encodes `(created_at, id)` and this
+    // entity has no `created_at`, so `computeNextCursor` yields null and there
+    // is nothing to seek from. Offset paging is the whole story until the YAML
+    // adds the `timestamps` behavior.
+    const [pageRows, rowTotal] = await Promise.all([
+      // As in `get`: the rows are typed by the read options that produced them.
+      this.repository.list({
+        where: whereClause,
+        limit: resolvedQuery.pageSize,
+        offset: resolvedQuery.offset,
+        sort: sortTerms,
+        ...readShape,
+      } as never) as unknown as Promise<Array<CategoryResultOfRead<R>>>,
+      this.repository.count(whereClause),
+    ]);
+
+    return buildPage(pageRows, rowTotal, resolvedQuery);
+  }
 
 }

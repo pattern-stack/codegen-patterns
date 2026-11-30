@@ -202,7 +202,7 @@ describe('the parent templates render the fan-out', () => {
 
 	it('service: one @nestjs/common import, the junction imports, the four methods', () => {
 		const svc = render('service.ejs.t', localsFor(CREW, [CREW_PERSON]));
-		expect(svc).toContain("import { Injectable, Inject, Optional, forwardRef } from '@nestjs/common';");
+		expect(svc).toContain("import { Injectable, Inject, NotFoundException, Optional, forwardRef } from '@nestjs/common';");
 		expect(svc.match(/from '@nestjs\/common'/g)).toHaveLength(1);
 		expect(svc).toContain(
 			"import { CrewPersonService, CrewPersonLinkInput } from '../../crew-people/crew-person.service';",

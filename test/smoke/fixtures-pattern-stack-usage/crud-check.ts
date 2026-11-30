@@ -153,6 +153,15 @@ export async function crudCheck(url: string): Promise<void> {
       notFound = err;
     }
     assert(notFound instanceof NotFoundError && notFound.status === 404, 'a deleted id is a NotFoundError (404)');
+    // LAYER-2: the not-found is the service's API read's (`get`); the plain forwarder beside it stays nullable.
+    assert((await crm.account.service.findById(account.id)) === null, "the service's plain findById still answers null");
+    let fieldsNotFound: unknown;
+    try {
+      await crm.lead.useCases.findByIdWithFields.execute(account.id);
+    } catch (err) {
+      fieldsNotFound = err;
+    }
+    assert(fieldsNotFound instanceof NotFoundError, 'a missing row is a NotFoundError from the custom-field read too');
 
     await commandsCheck(app);
   } finally {

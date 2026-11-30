@@ -366,8 +366,10 @@ shapes:
   (`<Entity>Shapes` with `reference`, `summary`, `detailed`, a part's `asPart`, and `http`; the result types
   `<Entity>Summary` / `<Entity>Detailed`). A read is `repository.findById(id, AccountShapes.detailed)`: one statement,
   every hop scoped.
-- **Defaults live in the use cases.** The find-by-id use case reads `detailed`, the list use case `summary`; a
-  repository read with no options is still the plain row. `GET /:id` returns `detailed` and `GET /` a page of
+- **Defaults live in the service's API reads** (LAYER-2). `service.get(id, read?)` reads `detailed` and throws
+  not-found; `service.page(query, { read?, where? })` reads a page of `summary`; the read use cases call them. A
+  repository read with no options is still the plain row, and so are the service's `findById` / `list`, which return
+  null for a missing row. `GET /:id` returns `detailed` and `GET /` a page of
   `summary` (and so does search), minus any hop to an `api: false` entity; `?include=` widens them through the route's `api.includes`
   allowlist. A `find_by_id` include path that names only parts is refused: `detailed` already reads them.
 
@@ -636,7 +638,8 @@ name.
 
 When `eav: true`:
 - Service gains **paired reads**: `findById` (typed entity) and
-  `findByIdWithFields` (entity + merged `fields` bag); same for `list`.
+  `findByIdWithFields` (entity + merged `fields` bag; a missing row throws
+  not-found, LAYER-2); same for `list`.
 - `Create*` / `Update*` use cases accept `{ ...core, fields?: Record<string,
   unknown> }` and run a transactional dual-write.
 - Controller adds `GET /:id/with-fields`, `GET /with-fields`, and accepts the

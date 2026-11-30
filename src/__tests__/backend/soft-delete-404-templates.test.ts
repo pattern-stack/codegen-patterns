@@ -8,9 +8,9 @@
  * verbatim, yielding 200 null. That's convention-wrong; REST clients
  * expect 404.
  *
- * Fix: on every `:id` GET + PATCH route, template guards the service
- * result with `if (!entity) throw new NotFoundException(...)`. Applies
- * to findById, findByIdWithFields (EAV), and update routes.
+ * Fix: on every `:id` GET + PATCH route, a missing row throws
+ * NotFoundException. Since LAYER-2 the service's API reads throw it (`get`,
+ * `findByIdWithFields`); the update route still guards the use case's result.
  *
  * DELETE already returns Promise<void> (see PR #52 dogfooding fix) —
  * idempotent, no 404 needed.
@@ -117,15 +117,19 @@ describe('backend controller 404 semantics on :id routes', () => {
     expect(output).not.toMatch(/remove[\s\S]*?throw new NotFoundException/);
   });
 
-  it('EAV paired read /:id/with-fields also throws 404 on null', () => {
+  it('EAV paired read /:id/with-fields also throws 404 on null — in the service (LAYER-2)', () => {
     const locals = buildBackendLocals(eavEntity, withEntities());
-    const output = render('controller.ejs.t', locals);
+    const controller = render('controller.ejs.t', locals);
+    const service = render('service.ejs.t', locals);
 
-    expect(output).toContain('const entity = await this.findByIdWithFieldsUseCase.execute(id);');
-    expect(output).toContain('if (!entity) throw new NotFoundException(`Contact ${id} not found`);');
+    // The controller makes one call; the service throws, with the message the controller used to.
+    expect(controller).toContain('return this.findByIdWithFieldsUseCase.execute(id);');
+    expect(controller).not.toContain('const entity = await this.findByIdWithFieldsUseCase');
+    expect(service).toContain('throw new NotFoundException(`Contact ${id} not found`);');
     // Signature type widens to include the fields bag but drops | null.
-    expect(output).toMatch(/Promise<Contact & \{ fields: globalThis\.Record<string, unknown> \}>/);
-    expect(output).not.toContain('Promise<(Contact & { fields: globalThis.Record<string, unknown> }) | null>');
+    expect(controller).toMatch(/Promise<Contact & \{ fields: globalThis\.Record<string, unknown> \}>/);
+    expect(service).toMatch(/async findByIdWithFields\(\n\s*id: string,\n\s*\): Promise<Contact & \{ fields: globalThis\.Record<string, unknown> \}> \{/);
+    expect(service).not.toContain('Promise<(Contact & { fields: globalThis.Record<string, unknown> }) | null>');
   });
 
   it('list route (no :id) returns a Page<T> envelope, not a bare array (no 404 logic)', () => {

@@ -419,6 +419,21 @@ export const FAMILY_METHOD = {
 } as const;
 
 // ----------------------------------------------------------------------------
+// The service's API reads (LAYER-2, ADR-049)
+// ----------------------------------------------------------------------------
+
+/**
+ * The service's API reads: what the find-by-id, list and search routes and commands read. Fixed names, beside the plain
+ * forwarders (`findById`, `list`: no options → the plain row, nullable), which hand-written code and the base classes
+ * call (READ-1 §2.3). A capability forwarder or a pattern's inherited method of the same name is a generation error.
+ */
+export const API_READ_METHOD = {
+	get: 'get',
+	page: 'page',
+	search: 'search',
+} as const;
+
+// ----------------------------------------------------------------------------
 // The event a write publishes (EVT-7 `emits:`)
 // ----------------------------------------------------------------------------
 

@@ -146,13 +146,14 @@ queries:
     search: name                  # ilike column for free-text
 ```
 
-A `name: search` query generates a search use case and a `GET /<plural>/search`
-route. Search is the list endpoint with filters: the route takes the list's
+A `name: search` query generates the service's `search(input)` method, a search
+use case that calls it, and a `GET /<plural>/search` route. Search is the list endpoint with filters: the route takes the list's
 query (`page`, `pageSize`, `cursor`, `sort_by`, `sort_order`) plus one optional
 param per filter (and `search`), and returns the same `Page<T>` envelope as
 `GET /<plural>` (`{ items, page, pageCount, total, pageSize, nextCursor }`). The
-use case ANDs the filters into a `where` and pages through the list use case, so
-paging defaults, the page-size clamp and sort are the list's. There is no
+service's `search` ANDs the filters into a `where` and pages through its `page`
+(the list's read), so paging defaults, the page-size clamp and sort are the
+list's. There is no
 `paginate:` or `order:` key on a search — either is a validation error.
 
 ## Non-obvious rules

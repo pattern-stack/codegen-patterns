@@ -32,6 +32,7 @@ import {
 	junctionSetPrimaryName,
 	operationId,
 	FAMILY_METHOD,
+	API_READ_METHOD,
 	paramName,
 	queryUseCaseClassName,
 	repositoryClassName,
@@ -193,6 +194,11 @@ function mergedRelationships(definition: EntityDefinitionInput): Record<string, 
 }
 
 /** The repository kinds the service forwards verbatim (RFC-0006 S3). */
+/** The service's API reads (LAYER-2): the methods the read routes and commands reach. */
+function isApiReadKind(kind: ServiceMethod['kind']): kind is 'get' | 'page' | 'search' {
+	return kind === 'get' || kind === 'page' || kind === 'search';
+}
+
 function isFamilyReadKind(kind: RepositoryMethod['kind']): kind is 'with_base' | 'list_flat' | 'count_flat' | 'all_kinds' | 'kind_by_id' | 'list_kind' | 'count_kind' | 'orphans' {
 	return (
 		kind === 'with_base' ||
@@ -699,6 +705,51 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 		});
 	}
 
+	// ── The entity's API reads (LAYER-2, ADR-049) ──
+	// What the find-by-id, list and search routes and commands read, with the defaults and the not-found that used to
+	// live in the read use cases: `get` reads one row (`detailed`; a child flat, through its base row) and throws when
+	// it is missing; `page` reads a page (`summary`; a child's two roots) with its count; `search` ANDs the declared
+	// filters into a `where` and pages through `page`. Each calls its own repository. The plain forwarders above stay
+	// as they are: no options → the plain row, a missing one → null (READ-1 §2.3).
+	service.push(
+		{
+			name: API_READ_METHOD.get,
+			kind: 'get',
+			emitted: true,
+			// A child has no shapes (S6): it takes the typed include tree its flat read takes, not read options.
+			params: [{ name: 'id' }, { name: family.child ? 'include' : 'read' }],
+			returns: 'one',
+			delegatesTo: repoRef(entityName, family.child ? FAMILY_METHOD.findWithBase : 'findById'),
+			origin: BASE,
+		},
+		{
+			name: API_READ_METHOD.page,
+			kind: 'page',
+			emitted: true,
+			params: [{ name: 'listQuery' }, { name: 'listOptions' }],
+			returns: 'many',
+			delegatesTo: repoRef(entityName, 'list'),
+			// A child's list has two roots (S5): child-rooted (`list` / `count`) for a child-column sort or a filter,
+			// base-rooted (`listFlat` / `countFlat`) otherwise. Both paths are named.
+			alsoCalls: family.child
+				? [repoRef(entityName, 'count'), repoRef(entityName, FAMILY_METHOD.listFlat), repoRef(entityName, FAMILY_METHOD.countFlat)]
+				: [repoRef(entityName, 'count')],
+			origin: BASE,
+		},
+	);
+	if (hasSearch && searchQuery) {
+		service.push({
+			name: API_READ_METHOD.search,
+			kind: 'search',
+			emitted: true,
+			params: [{ name: 'searchInput' }],
+			returns: 'many',
+			// A search is the list with a `where`, so paging, sort and the envelope are the list's own (#744).
+			delegatesTo: serviceRef(entityName, API_READ_METHOD.page),
+			origin: fromYaml(['queries', searchQuery.index]),
+		});
+	}
+
 	// Every finder is forwarded — the service applies no precedence skip; a forwarder whose finder lost to an
 	// FK finder calls the FK finder of the same name.
 	for (const f of finders) {
@@ -823,8 +874,24 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 		);
 	}
 
+	// An API read's name is the service's own: a capability forwarder or a pattern's inherited method of the same
+	// name would shadow it (or be shadowed), so it is refused by name. No other service method can take one of these
+	// names: finders are `findBy…`, and the family, junction and EAV names are fixed.
+	const apiReads = new Map(service.filter((m) => isApiReadKind(m.kind)).map((m) => [m.name, m]));
+	const apiReadClash = (name: string, what: string) => {
+		const read = apiReads.get(name);
+		if (!read) return;
+		throw new Error(
+			`[codegen] '${entityName}': ${what} is named '${name}', which is the service's ${read.kind} read (LAYER-2, ADR-049). Rename it.`,
+		);
+	};
+	for (const cap of composition.capabilities) {
+		for (const name of cap.forwarderMethods ?? []) apiReadClash(name, `the '${cap.name}' capability's forwarder`);
+	}
+
 	const emittedService = new Set(service.map((m) => m.name));
 	for (const name of splitMethodList(composition.serviceInheritedMethods)) {
+		apiReadClash(name, `the '${composition.patternName}' pattern's inherited service method`);
 		if (emittedService.has(name)) continue;
 		emittedService.add(name);
 		service.push({
@@ -847,25 +914,14 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 		{
 			className: useCaseClassName('find_by_id', entityName, plural),
 			kind: 'find_by_id',
-			// A child is read FLAT, through its base row (RFC-0006 §3.2, S5).
-			calls: serviceRef(entityName, family.child ? FAMILY_METHOD.findWithBase : 'findById'),
+			// One line: the service's API read owns the default shape and the not-found (LAYER-2).
+			calls: serviceRef(entityName, API_READ_METHOD.get),
 			origin: BASE,
 		},
 		{
 			className: useCaseClassName('list', entityName, plural),
 			kind: 'list',
-			calls: serviceRef(entityName, 'list'),
-			// A child's list has two roots (S5): base-rooted by default (`listFlat` / `countFlat`), child-rooted
-			// (`list` / `count`) for a child-column sort or a filter. Both paths are named.
-			...(family.child
-				? {
-						alsoCalls: [
-							serviceRef(entityName, 'count'),
-							serviceRef(entityName, FAMILY_METHOD.listFlat),
-							serviceRef(entityName, FAMILY_METHOD.countFlat),
-						],
-					}
-				: {}),
+			calls: serviceRef(entityName, API_READ_METHOD.page),
 			origin: BASE,
 		},
 	];
@@ -919,9 +975,7 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 		useCases.push({
 			className: useCaseClassName('search', entityName, plural),
 			kind: 'search',
-			// A search ANDs its filters into a `where` and pages through the list use case, so it reaches the
-			// service's `list` (#744).
-			calls: serviceRef(entityName, 'list'),
+			calls: serviceRef(entityName, API_READ_METHOD.search),
 			origin: fromYaml(['queries', searchQuery.index]),
 		});
 	}

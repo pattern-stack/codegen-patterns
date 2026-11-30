@@ -2722,10 +2722,8 @@ export function buildBackendLocals(definition, baseLocals) {
   });
   // PW-EAV: what each use case's constructor takes, as `<entity>.wiring.ts` passes it — read from the class graph
   // (`constructorParts`: its edges, then its systems), each mapped to its argument here. The template prints the list.
-  const listUseCaseKey = camelCase('list');
   const USE_CASE_ARG = {
     own: () => 'service',
-    list_use_case: () => listUseCaseKey,
     eav_field_values: () => `deps.${FIELD_VALUES_DEPS_FIELD}`,
   };
   const useCaseArgs = (className) =>

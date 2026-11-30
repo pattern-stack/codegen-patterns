@@ -643,6 +643,57 @@
        }
       },
       {
+       "name": "get",
+       "kind": "get",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "read"
+        }
+       ],
+       "returns": "one",
+       "delegatesTo": {
+        "entity": "communication",
+        "layer": "repository",
+        "method": "findById"
+       },
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
+       "name": "page",
+       "kind": "page",
+       "emitted": true,
+       "params": [
+        {
+         "name": "listQuery"
+        },
+        {
+         "name": "listOptions"
+        }
+       ],
+       "returns": "many",
+       "delegatesTo": {
+        "entity": "communication",
+        "layer": "repository",
+        "method": "list"
+       },
+       "alsoCalls": [
+        {
+         "entity": "communication",
+         "layer": "repository",
+         "method": "count"
+        }
+       ],
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
        "name": "count",
        "kind": "inherited",
        "emitted": false,
@@ -750,7 +801,7 @@
       "calls": {
        "entity": "communication",
        "layer": "service",
-       "method": "findById"
+       "method": "get"
       },
       "origin": {
        "from": "base"
@@ -762,7 +813,7 @@
       "calls": {
        "entity": "communication",
        "layer": "service",
-       "method": "list"
+       "method": "page"
       },
       "origin": {
        "from": "base"
@@ -1278,6 +1329,57 @@
        }
       },
       {
+       "name": "get",
+       "kind": "get",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "read"
+        }
+       ],
+       "returns": "one",
+       "delegatesTo": {
+        "entity": "communication_note",
+        "layer": "repository",
+        "method": "findById"
+       },
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
+       "name": "page",
+       "kind": "page",
+       "emitted": true,
+       "params": [
+        {
+         "name": "listQuery"
+        },
+        {
+         "name": "listOptions"
+        }
+       ],
+       "returns": "many",
+       "delegatesTo": {
+        "entity": "communication_note",
+        "layer": "repository",
+        "method": "list"
+       },
+       "alsoCalls": [
+        {
+         "entity": "communication_note",
+         "layer": "repository",
+         "method": "count"
+        }
+       ],
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
        "name": "count",
        "kind": "inherited",
        "emitted": false,
@@ -1341,7 +1443,7 @@
       "calls": {
        "entity": "communication_note",
        "layer": "service",
-       "method": "findById"
+       "method": "get"
       },
       "origin": {
        "from": "base"
@@ -1353,7 +1455,7 @@
       "calls": {
        "entity": "communication_note",
        "layer": "service",
-       "method": "list"
+       "method": "page"
       },
       "origin": {
        "from": "base"
@@ -2228,6 +2330,57 @@
        }
       },
       {
+       "name": "get",
+       "kind": "get",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "read"
+        }
+       ],
+       "returns": "one",
+       "delegatesTo": {
+        "entity": "communication_part",
+        "layer": "repository",
+        "method": "findById"
+       },
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
+       "name": "page",
+       "kind": "page",
+       "emitted": true,
+       "params": [
+        {
+         "name": "listQuery"
+        },
+        {
+         "name": "listOptions"
+        }
+       ],
+       "returns": "many",
+       "delegatesTo": {
+        "entity": "communication_part",
+        "layer": "repository",
+        "method": "list"
+       },
+       "alsoCalls": [
+        {
+         "entity": "communication_part",
+         "layer": "repository",
+         "method": "count"
+        }
+       ],
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
        "name": "count",
        "kind": "inherited",
        "emitted": false,
@@ -2291,7 +2444,7 @@
       "calls": {
        "entity": "communication_part",
        "layer": "service",
-       "method": "findById"
+       "method": "get"
       },
       "origin": {
        "from": "base"
@@ -2303,7 +2456,7 @@
       "calls": {
        "entity": "communication_part",
        "layer": "service",
-       "method": "list"
+       "method": "page"
       },
       "origin": {
        "from": "base"
@@ -2810,6 +2963,57 @@
        }
       },
       {
+       "name": "get",
+       "kind": "get",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "read"
+        }
+       ],
+       "returns": "one",
+       "delegatesTo": {
+        "entity": "communication_participant",
+        "layer": "repository",
+        "method": "findById"
+       },
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
+       "name": "page",
+       "kind": "page",
+       "emitted": true,
+       "params": [
+        {
+         "name": "listQuery"
+        },
+        {
+         "name": "listOptions"
+        }
+       ],
+       "returns": "many",
+       "delegatesTo": {
+        "entity": "communication_participant",
+        "layer": "repository",
+        "method": "list"
+       },
+       "alsoCalls": [
+        {
+         "entity": "communication_participant",
+         "layer": "repository",
+         "method": "count"
+        }
+       ],
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
        "name": "count",
        "kind": "inherited",
        "emitted": false,
@@ -2873,7 +3077,7 @@
       "calls": {
        "entity": "communication_participant",
        "layer": "service",
-       "method": "findById"
+       "method": "get"
       },
       "origin": {
        "from": "base"
@@ -2885,7 +3089,7 @@
       "calls": {
        "entity": "communication_participant",
        "layer": "service",
-       "method": "list"
+       "method": "page"
       },
       "origin": {
        "from": "base"
@@ -3341,6 +3545,57 @@
        }
       },
       {
+       "name": "get",
+       "kind": "get",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "read"
+        }
+       ],
+       "returns": "one",
+       "delegatesTo": {
+        "entity": "communication_participant_role",
+        "layer": "repository",
+        "method": "findById"
+       },
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
+       "name": "page",
+       "kind": "page",
+       "emitted": true,
+       "params": [
+        {
+         "name": "listQuery"
+        },
+        {
+         "name": "listOptions"
+        }
+       ],
+       "returns": "many",
+       "delegatesTo": {
+        "entity": "communication_participant_role",
+        "layer": "repository",
+        "method": "list"
+       },
+       "alsoCalls": [
+        {
+         "entity": "communication_participant_role",
+         "layer": "repository",
+         "method": "count"
+        }
+       ],
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
        "name": "count",
        "kind": "inherited",
        "emitted": false,
@@ -3404,7 +3659,7 @@
       "calls": {
        "entity": "communication_participant_role",
        "layer": "service",
-       "method": "findById"
+       "method": "get"
       },
       "origin": {
        "from": "base"
@@ -3416,7 +3671,7 @@
       "calls": {
        "entity": "communication_participant_role",
        "layer": "service",
-       "method": "list"
+       "method": "page"
       },
       "origin": {
        "from": "base"
@@ -4346,6 +4601,67 @@
        }
       },
       {
+       "name": "get",
+       "kind": "get",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "include"
+        }
+       ],
+       "returns": "one",
+       "delegatesTo": {
+        "entity": "email",
+        "layer": "repository",
+        "method": "findWithBase"
+       },
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
+       "name": "page",
+       "kind": "page",
+       "emitted": true,
+       "params": [
+        {
+         "name": "listQuery"
+        },
+        {
+         "name": "listOptions"
+        }
+       ],
+       "returns": "many",
+       "delegatesTo": {
+        "entity": "email",
+        "layer": "repository",
+        "method": "list"
+       },
+       "alsoCalls": [
+        {
+         "entity": "email",
+         "layer": "repository",
+         "method": "count"
+        },
+        {
+         "entity": "email",
+         "layer": "repository",
+         "method": "listFlat"
+        },
+        {
+         "entity": "email",
+         "layer": "repository",
+         "method": "countFlat"
+        }
+       ],
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
        "name": "count",
        "kind": "inherited",
        "emitted": false,
@@ -4376,7 +4692,7 @@
       "calls": {
        "entity": "email",
        "layer": "service",
-       "method": "findWithBase"
+       "method": "get"
       },
       "origin": {
        "from": "base"
@@ -4388,25 +4704,8 @@
       "calls": {
        "entity": "email",
        "layer": "service",
-       "method": "list"
+       "method": "page"
       },
-      "alsoCalls": [
-       {
-        "entity": "email",
-        "layer": "service",
-        "method": "count"
-       },
-       {
-        "entity": "email",
-        "layer": "service",
-        "method": "listFlat"
-       },
-       {
-        "entity": "email",
-        "layer": "service",
-        "method": "countFlat"
-       }
-      ],
       "origin": {
        "from": "base"
       }
@@ -5335,6 +5634,67 @@
        }
       },
       {
+       "name": "get",
+       "kind": "get",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "include"
+        }
+       ],
+       "returns": "one",
+       "delegatesTo": {
+        "entity": "email_communication_part",
+        "layer": "repository",
+        "method": "findWithBase"
+       },
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
+       "name": "page",
+       "kind": "page",
+       "emitted": true,
+       "params": [
+        {
+         "name": "listQuery"
+        },
+        {
+         "name": "listOptions"
+        }
+       ],
+       "returns": "many",
+       "delegatesTo": {
+        "entity": "email_communication_part",
+        "layer": "repository",
+        "method": "list"
+       },
+       "alsoCalls": [
+        {
+         "entity": "email_communication_part",
+         "layer": "repository",
+         "method": "count"
+        },
+        {
+         "entity": "email_communication_part",
+         "layer": "repository",
+         "method": "listFlat"
+        },
+        {
+         "entity": "email_communication_part",
+         "layer": "repository",
+         "method": "countFlat"
+        }
+       ],
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
        "name": "count",
        "kind": "inherited",
        "emitted": false,
@@ -5365,7 +5725,7 @@
       "calls": {
        "entity": "email_communication_part",
        "layer": "service",
-       "method": "findWithBase"
+       "method": "get"
       },
       "origin": {
        "from": "base"
@@ -5377,25 +5737,8 @@
       "calls": {
        "entity": "email_communication_part",
        "layer": "service",
-       "method": "list"
+       "method": "page"
       },
-      "alsoCalls": [
-       {
-        "entity": "email_communication_part",
-        "layer": "service",
-        "method": "count"
-       },
-       {
-        "entity": "email_communication_part",
-        "layer": "service",
-        "method": "listFlat"
-       },
-       {
-        "entity": "email_communication_part",
-        "layer": "service",
-        "method": "countFlat"
-       }
-      ],
       "origin": {
        "from": "base"
       }
@@ -5850,6 +6193,57 @@
        }
       },
       {
+       "name": "get",
+       "kind": "get",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "read"
+        }
+       ],
+       "returns": "one",
+       "delegatesTo": {
+        "entity": "email_thread",
+        "layer": "repository",
+        "method": "findById"
+       },
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
+       "name": "page",
+       "kind": "page",
+       "emitted": true,
+       "params": [
+        {
+         "name": "listQuery"
+        },
+        {
+         "name": "listOptions"
+        }
+       ],
+       "returns": "many",
+       "delegatesTo": {
+        "entity": "email_thread",
+        "layer": "repository",
+        "method": "list"
+       },
+       "alsoCalls": [
+        {
+         "entity": "email_thread",
+         "layer": "repository",
+         "method": "count"
+        }
+       ],
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
        "name": "count",
        "kind": "inherited",
        "emitted": false,
@@ -5913,7 +6307,7 @@
       "calls": {
        "entity": "email_thread",
        "layer": "service",
-       "method": "findById"
+       "method": "get"
       },
       "origin": {
        "from": "base"
@@ -5925,7 +6319,7 @@
       "calls": {
        "entity": "email_thread",
        "layer": "service",
-       "method": "list"
+       "method": "page"
       },
       "origin": {
        "from": "base"
@@ -6825,6 +7219,96 @@
        }
       },
       {
+       "name": "get",
+       "kind": "get",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "include"
+        }
+       ],
+       "returns": "one",
+       "delegatesTo": {
+        "entity": "meeting",
+        "layer": "repository",
+        "method": "findWithBase"
+       },
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
+       "name": "page",
+       "kind": "page",
+       "emitted": true,
+       "params": [
+        {
+         "name": "listQuery"
+        },
+        {
+         "name": "listOptions"
+        }
+       ],
+       "returns": "many",
+       "delegatesTo": {
+        "entity": "meeting",
+        "layer": "repository",
+        "method": "list"
+       },
+       "alsoCalls": [
+        {
+         "entity": "meeting",
+         "layer": "repository",
+         "method": "count"
+        },
+        {
+         "entity": "meeting",
+         "layer": "repository",
+         "method": "listFlat"
+        },
+        {
+         "entity": "meeting",
+         "layer": "repository",
+         "method": "countFlat"
+        }
+       ],
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
+       "name": "search",
+       "kind": "search",
+       "emitted": true,
+       "params": [
+        {
+         "name": "searchInput"
+        }
+       ],
+       "returns": "many",
+       "delegatesTo": {
+        "entity": "meeting",
+        "layer": "service",
+        "method": "page"
+       },
+       "origin": {
+        "from": "yaml",
+        "at": {
+         "doc": {
+          "kind": "entity",
+          "name": "meeting"
+         },
+         "path": [
+          "queries",
+          0
+         ]
+        }
+       }
+      },
+      {
        "name": "count",
        "kind": "inherited",
        "emitted": false,
@@ -6855,7 +7339,7 @@
       "calls": {
        "entity": "meeting",
        "layer": "service",
-       "method": "findWithBase"
+       "method": "get"
       },
       "origin": {
        "from": "base"
@@ -6867,25 +7351,8 @@
       "calls": {
        "entity": "meeting",
        "layer": "service",
-       "method": "list"
+       "method": "page"
       },
-      "alsoCalls": [
-       {
-        "entity": "meeting",
-        "layer": "service",
-        "method": "count"
-       },
-       {
-        "entity": "meeting",
-        "layer": "service",
-        "method": "listFlat"
-       },
-       {
-        "entity": "meeting",
-        "layer": "service",
-        "method": "countFlat"
-       }
-      ],
       "origin": {
        "from": "base"
       }
@@ -6932,7 +7399,7 @@
       "calls": {
        "entity": "meeting",
        "layer": "service",
-       "method": "list"
+       "method": "search"
       },
       "origin": {
        "from": "yaml",
@@ -7465,6 +7932,57 @@
        }
       },
       {
+       "name": "get",
+       "kind": "get",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "read"
+        }
+       ],
+       "returns": "one",
+       "delegatesTo": {
+        "entity": "meeting_transcript",
+        "layer": "repository",
+        "method": "findById"
+       },
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
+       "name": "page",
+       "kind": "page",
+       "emitted": true,
+       "params": [
+        {
+         "name": "listQuery"
+        },
+        {
+         "name": "listOptions"
+        }
+       ],
+       "returns": "many",
+       "delegatesTo": {
+        "entity": "meeting_transcript",
+        "layer": "repository",
+        "method": "list"
+       },
+       "alsoCalls": [
+        {
+         "entity": "meeting_transcript",
+         "layer": "repository",
+         "method": "count"
+        }
+       ],
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
        "name": "count",
        "kind": "inherited",
        "emitted": false,
@@ -7528,7 +8046,7 @@
       "calls": {
        "entity": "meeting_transcript",
        "layer": "service",
-       "method": "findById"
+       "method": "get"
       },
       "origin": {
        "from": "base"
@@ -7540,7 +8058,7 @@
       "calls": {
        "entity": "meeting_transcript",
        "layer": "service",
-       "method": "list"
+       "method": "page"
       },
       "origin": {
        "from": "base"
@@ -8440,6 +8958,67 @@
        }
       },
       {
+       "name": "get",
+       "kind": "get",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "include"
+        }
+       ],
+       "returns": "one",
+       "delegatesTo": {
+        "entity": "message_communication_part",
+        "layer": "repository",
+        "method": "findWithBase"
+       },
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
+       "name": "page",
+       "kind": "page",
+       "emitted": true,
+       "params": [
+        {
+         "name": "listQuery"
+        },
+        {
+         "name": "listOptions"
+        }
+       ],
+       "returns": "many",
+       "delegatesTo": {
+        "entity": "message_communication_part",
+        "layer": "repository",
+        "method": "list"
+       },
+       "alsoCalls": [
+        {
+         "entity": "message_communication_part",
+         "layer": "repository",
+         "method": "count"
+        },
+        {
+         "entity": "message_communication_part",
+         "layer": "repository",
+         "method": "listFlat"
+        },
+        {
+         "entity": "message_communication_part",
+         "layer": "repository",
+         "method": "countFlat"
+        }
+       ],
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
        "name": "count",
        "kind": "inherited",
        "emitted": false,
@@ -8470,7 +9049,7 @@
       "calls": {
        "entity": "message_communication_part",
        "layer": "service",
-       "method": "findWithBase"
+       "method": "get"
       },
       "origin": {
        "from": "base"
@@ -8482,25 +9061,8 @@
       "calls": {
        "entity": "message_communication_part",
        "layer": "service",
-       "method": "list"
+       "method": "page"
       },
-      "alsoCalls": [
-       {
-        "entity": "message_communication_part",
-        "layer": "service",
-        "method": "count"
-       },
-       {
-        "entity": "message_communication_part",
-        "layer": "service",
-        "method": "listFlat"
-       },
-       {
-        "entity": "message_communication_part",
-        "layer": "service",
-        "method": "countFlat"
-       }
-      ],
       "origin": {
        "from": "base"
       }
@@ -8955,6 +9517,57 @@
        }
       },
       {
+       "name": "get",
+       "kind": "get",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "read"
+        }
+       ],
+       "returns": "one",
+       "delegatesTo": {
+        "entity": "party",
+        "layer": "repository",
+        "method": "findById"
+       },
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
+       "name": "page",
+       "kind": "page",
+       "emitted": true,
+       "params": [
+        {
+         "name": "listQuery"
+        },
+        {
+         "name": "listOptions"
+        }
+       ],
+       "returns": "many",
+       "delegatesTo": {
+        "entity": "party",
+        "layer": "repository",
+        "method": "list"
+       },
+       "alsoCalls": [
+        {
+         "entity": "party",
+         "layer": "repository",
+         "method": "count"
+        }
+       ],
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
        "name": "count",
        "kind": "inherited",
        "emitted": false,
@@ -9018,7 +9631,7 @@
       "calls": {
        "entity": "party",
        "layer": "service",
-       "method": "findById"
+       "method": "get"
       },
       "origin": {
        "from": "base"
@@ -9030,7 +9643,7 @@
       "calls": {
        "entity": "party",
        "layer": "service",
-       "method": "list"
+       "method": "page"
       },
       "origin": {
        "from": "base"
@@ -9990,6 +10603,67 @@
        }
       },
       {
+       "name": "get",
+       "kind": "get",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "include"
+        }
+       ],
+       "returns": "one",
+       "delegatesTo": {
+        "entity": "transcript_communication_part",
+        "layer": "repository",
+        "method": "findWithBase"
+       },
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
+       "name": "page",
+       "kind": "page",
+       "emitted": true,
+       "params": [
+        {
+         "name": "listQuery"
+        },
+        {
+         "name": "listOptions"
+        }
+       ],
+       "returns": "many",
+       "delegatesTo": {
+        "entity": "transcript_communication_part",
+        "layer": "repository",
+        "method": "list"
+       },
+       "alsoCalls": [
+        {
+         "entity": "transcript_communication_part",
+         "layer": "repository",
+         "method": "count"
+        },
+        {
+         "entity": "transcript_communication_part",
+         "layer": "repository",
+         "method": "listFlat"
+        },
+        {
+         "entity": "transcript_communication_part",
+         "layer": "repository",
+         "method": "countFlat"
+        }
+       ],
+       "origin": {
+        "from": "base"
+       }
+      },
+      {
        "name": "count",
        "kind": "inherited",
        "emitted": false,
@@ -10020,7 +10694,7 @@
       "calls": {
        "entity": "transcript_communication_part",
        "layer": "service",
-       "method": "findWithBase"
+       "method": "get"
       },
       "origin": {
        "from": "base"
@@ -10032,25 +10706,8 @@
       "calls": {
        "entity": "transcript_communication_part",
        "layer": "service",
-       "method": "list"
+       "method": "page"
       },
-      "alsoCalls": [
-       {
-        "entity": "transcript_communication_part",
-        "layer": "service",
-        "method": "count"
-       },
-       {
-        "entity": "transcript_communication_part",
-        "layer": "service",
-        "method": "listFlat"
-       },
-       {
-        "entity": "transcript_communication_part",
-        "layer": "service",
-        "method": "countFlat"
-       }
-      ],
       "origin": {
        "from": "base"
       }

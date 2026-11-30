@@ -77,6 +77,9 @@ describe('sections', () => {
       'read:findById',
       'read:findByIds',
       'read:list',
+      // LAYER-2: the service's API reads, after the plain forwarders.
+      'API get:get',
+      'API page:page',
       'finder:findByAccountId',
       'finder:findByEmail',
     ]);
