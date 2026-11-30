@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { LogView } from './LogView';
 import { DiffView } from './DiffView';
 import { AccessView } from './AccessView';
 import type { AccessState } from './AccessView';
+import { accessTabView } from './access-view';
 import { isRunInFlight } from './run-state';
 import type { RunState } from './run-state';
 import { Button, CountBadge, Dot, Spinner, Tabs } from '../ui/primitives';
@@ -46,7 +47,8 @@ export function Drawer({ run, open, onToggle, tab, onTabChange, height, onResize
   const [dragging, setDragging] = useState(false);
   const inFlight = isRunInFlight(run);
   const fileCount = run.diff?.files.length ?? 0;
-  const accessProblems = access.status === 'ready' ? access.access.issues.length : 0;
+  // The badge counts the problems, in the tone of the loudest (a warning is not an error).
+  const accessBadge = useMemo(() => (access.status === 'ready' ? accessTabView(access.access).badge : undefined), [access]);
 
   const statusDot = () => {
     if (inFlight) return <Spinner size={10} />;
@@ -111,7 +113,7 @@ export function Drawer({ run, open, onToggle, tab, onTabChange, height, onResize
           {
             id: 'access',
             label: 'Access',
-            badge: accessProblems > 0 ? <CountBadge count={accessProblems} tone="danger" /> : undefined,
+            badge: accessBadge ? <CountBadge count={accessBadge.count} tone={accessBadge.tone} /> : undefined,
           },
         ]}
         active={tab}

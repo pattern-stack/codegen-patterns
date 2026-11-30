@@ -464,7 +464,7 @@ async function main(): Promise<number> {
 		// ── 2c. who can do what ──────────────────────────────────────────────
 		// The demo is `project init` plus three entities in no context. So the scaffold's roles are there, every
 		// entity has its four permissions, and none is granted yet: the scaffold's grant covers the `work` context
-		// only, and each ungranted permission is a named problem in the payload, not a failed request.
+		// only, which no demo entity is in, and each problem is named in the payload, not a failed request.
 		step('GET /api/access — the demo set');
 		const access = (await expectApi<AccessResponse>('GET', '/api/access', 200)).access;
 		assertDeepEqual(
@@ -483,9 +483,9 @@ async function main(): Promise<number> {
 		);
 		assertDeepEqual(access.table.ticks, [], 'no role is granted anything yet: no demo entity is in the work context');
 		assertDeepEqual(
-			access.issues.map((i) => `${i.rule} ${i.at}`),
-			access.catalog.permissions.map((p) => `coverage ${p.name}`),
-			'each of the 12 permissions is reported as granted to no one, by name',
+			access.issues.map((i) => `${i.severity} ${i.rule} ${i.at}`),
+			['warning unused contexts.work', ...access.catalog.permissions.map((p) => `warning coverage ${p.name}`)],
+			"the scaffold's `work` context is reported as reaching nothing, and each of the 12 permissions as granted to no one, by name: warnings, not errors",
 		);
 		assertDeepEqual(
 			access.table.contexts,
