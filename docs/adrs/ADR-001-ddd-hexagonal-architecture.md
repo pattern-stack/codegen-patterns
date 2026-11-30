@@ -5,6 +5,14 @@
 **Owner:** Doug
 **Supersedes:** informal Clean Architecture adoption
 
+> **Amended — 2026-11-29 (ADR-049).** Four rules here change. A use case takes services only and orders their
+> calls; it does not invoke ports. A port (an external system, a job starter, mail, the event bus) belongs to the
+> service whose operation needs it, and sits beside its repository. And a surface makes one call, a service method or
+> a use case, for writes as well as reads, so Strict rules 1 and 2 are replaced by ADR-049's layer table. A use case
+> exists only for two or more service calls. Strict rule 4 stands: externals still go through a port and its
+> adapters, now owned by a service. The Domain Service's "may read from any repository in the project" changes too, as
+> ADR-004's note says: a service reads related data through its own repository's declared edges.
+
 ## Context
 
 The reference app's current backend nominally follows Clean Architecture with `domain/`, `applications/`, `infrastructure/`, and `presentation/` layers. In practice the pattern has drifted:

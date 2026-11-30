@@ -106,7 +106,8 @@ When on, `entity new` (and `--all`) ends with a **whole-set frontend emitter**
 (ADR-038): the complete data layer is rendered into
 `locations.frontendGenerated` (default `apps/frontend/src/generated/`) from the
 full entity set — REST api client, TanStack DB collections (per-entity
-`sync: api | electric`), `createEntityHooks` wiring, field metadata, a
+`sync: api | electric`), `createEntityHooks` wiring, field metadata
+(`<camel>Metadata` carries the entity's `context` / `surface`, `string | null`), a
 plural-keyed `createStore`, `config.ts`, `query-client.ts`, root barrel. Every
 file is a complete write with a `@generated` banner; re-runs are byte-identical.
 

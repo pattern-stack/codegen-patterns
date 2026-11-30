@@ -48,7 +48,7 @@ Three-tier model (see ADR-023 §*Three tiers of event-driven work*):
 A new CLI — `codegen events consumers <type>` — indexes all three tiers and ships in Phase 2 (BRIDGE-9).
 
 Depends on the shipped events registry (Phase 1) — that's why EVT-1..EVT-8 had to land first. Until BRIDGE-1..9 merge:
-- **Do NOT** subscribe a heavy handler directly to `IEventBus` inside a consumer service. Publish the event from the use case (inside the transaction), and enqueue a job from a separate use case call site rather than inside a subscriber. Subscribers that make HTTP/external calls block the outbox drain.
+- **Do NOT** subscribe a heavy handler directly to `IEventBus` inside a consumer service. Publish the event inside the write's transaction (today from the generated `emits:` use case; from LAYER-3 the entity's service writes it, ADR-049), and start a job from the service method whose operation needs it, never inside a subscriber. Subscribers that make HTTP/external calls block the outbox drain.
 - If you absolutely need a reactive bridge today, write a thin subscriber that calls `IJobOrchestrator.start(...)` and nothing else. Leave a `// TODO(ADR-023)` comment so the generated bridge can replace it cleanly.
 
 ## Phase B — Selective JobEvent broadcast (ADR-026)

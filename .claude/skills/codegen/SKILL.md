@@ -439,14 +439,37 @@ context. `<Entity>Result<TWith, TColumns>` (both defaulted — REL-2's
 - Controllers pipe `@Body()` through `ZodValidationPipe` (422, RFC 7807), return
   404 from `GET :id` for missing or soft-deleted rows, and carry Swagger decorators
   including `@ApiBearerAuth()`.
-- Tenant scoping at the repository level is designed in ADR-042 but not built yet.
+- Tenant scoping at the repository level is built (ADR-042, TEN-1): a `tenant_scoped` entity's reads and writes are scoped from the requester.
 
-## Layer rules (ADR-003 / ADR-004)
+## Layer rules (ADR-049)
 
-- **Repository** — one table, extends a pattern base, no business logic.
-- **Service** — aggregate API boundary. May read across domains; must not write across domains.
-- **Use case** — workflow. Composes services, owns the transaction for cross-domain writes, emits events.
-- **Controller** — thin; calls use cases only.
+ADR-049 (`docs/adrs/ADR-049-*`) is the target; the generated code reaches it one step at a time (its "The steps"
+table). Each line says what holds today and what changes, and when.
+
+- **Repository** — every database statement for its entity. Given a shape or a `with`, it reads the entity whole in
+  one statement; with no options it returns the plain row (READ-1 §2.3). Writes its own entity (root and parts).
+  *Today* an `eav: true` entity's repository also takes `FieldValueService` (until LAYER-4).
+- **Service** — its public methods are the entity's API. Calls its own repository and the ports its own operations
+  need (event bus, job starter, mail, an external system); never another service or another entity's repository.
+  *Today:* a service takes the repository of each `belongs_to` or `has_many` target (and a to-one role's) for its
+  relation methods (until LAYER-1); an
+  EAV entity's service takes `FieldValueService` and an `eav_value_table` entity's service the definition's
+  repository (until LAYER-4); a parent's service calls its junction's service (until ADR-048 step 5).
+- **Events** — *today* the generated create / update / delete use cases publish the typed event in a transaction
+  when the entity declares `emits:`, and `BaseService` fires lifecycle events through `emitSafely`, outside any
+  transaction. From LAYER-3 the service writes both in its own transaction.
+- **Access** — *today* nothing checks a permission. From ACCESS-2 every public service method does
+  (`this.access.require('<entity>.<action>')`). Until then an app's own authorization stays where it is written
+  today, in a use case or a controller (ADR-043); it moves into the service's check at ACCESS-2.
+- **Use case / query** — only for two or more service calls; injects services only and orders their calls. *Today*
+  every operation has a generated use case: the list ones page (`list` + `count`), search calls the list use case,
+  find-by-id adds the default shape and the 404, a write publishes its event. LAYER-2 to LAYER-4 move those bodies
+  into the service, and LAYER-5 deletes the files.
+- **Controller / routes / commands** — one call. *Today* that call is the operation's use case; from LAYER-5 it is
+  the service method (or an app-written use case). Until LAYER-5 a new generated operation goes through a one-line
+  use case, because a route or command binds only to a use case (`Route.useCase`, `EntityCommand.useCaseKey`).
+- **The layer check** — none yet; LAYER-5 adds it to `class-graph.test.ts`, with the junction kinds as its only
+  named exceptions.
 
 ## Emitted names (NAME-2, #695/#684)
 

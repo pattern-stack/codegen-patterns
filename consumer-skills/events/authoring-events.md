@@ -155,7 +155,7 @@ An entity's YAML may keep an `events:` block. At parse time each entry desugars 
 
 ## Entity `emits:` for typed auto-emission
 
-An entity can declare which change events its generated use cases emit:
+An entity can declare which change events its generated writes emit:
 
 ```yaml
 # entities/contact.yaml
@@ -165,7 +165,7 @@ emits:
   - contact_deleted
 ```
 
-Each entry must resolve to an `events/<type>.yaml` with `direction: change` and `aggregate: contact`, or codegen hard-errors. With `emits:` present, generated use cases call the typed facade inside the domain transaction:
+Each entry must resolve to an `events/<type>.yaml` with `direction: change` and `aggregate: contact`, or codegen hard-errors. With `emits:` present, the generated create / update / delete use cases call the typed facade inside the domain transaction today; a coming release moves this into the entity's service, in its own transaction (ADR-049):
 
 ```ts
 async execute(input: CreateContactInput): Promise<Contact> {

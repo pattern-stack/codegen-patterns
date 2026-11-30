@@ -511,6 +511,34 @@ gate (H-1c, `test/smoke/run-parity-hono.ts`, in `test-integration`) generates on
 same requests over HTTP, compares every answer and `/docs-json`, and holds the differences to a named list
 (`fixtures-hono-parity/known-differences.ts`, present and sole): a new difference is a fix or an entry with its reason.
 
+### Layers and access (ADR-049)
+
+`docs/adrs/ADR-049-one-owner-per-operation-and-access-by-permission.md` (supersedes ADR-003) is the target: a
+repository holds every statement and, given a shape or a `with`, reads its entity whole; a **service's public methods
+are the entity's API**, and it calls its own repository and the ports its operations need (event bus, jobs, mail,
+external systems), never another service; a use case exists only for two or more service calls and injects services
+only; a surface makes one call. Access is by permission (`<entity>.<action>`, derived from the `ACTIONS` table and
+declared `permissions:`); roles and grant sets are data in `codegen.config.yaml` (`access:`, `contexts:`), additive
+only, and codegen prints the resolved role × permission table. Services name permissions, never roles. Spec keys:
+`LAYER-N`, `ACCESS-N`; the ADR's "The steps" table lists them. **Landed so far: LAYER-0 (the ADR).** What is still
+true of the generated code, each until the step named:
+
+- a service takes the repository of each `belongs_to` or `has_many` target (and a to-one role's) for its relation
+  methods (LAYER-1);
+- the read use cases hold real bodies: paging (`list` + `count`), the default shape and 404, search calling the list
+  use case (LAYER-2);
+- when the entity declares `emits:`, the write use cases publish typed events in a transaction; `BaseService` fires
+  lifecycle events through `emitSafely` with no transaction (LAYER-3);
+- EAV's repository, service and write use cases take `FieldValueService`, and an `eav_value_table` entity's service
+  takes the definition's repository (LAYER-4);
+- every operation has a generated use case and every surface calls it, because `Route.useCase` and
+  `EntityCommand.useCaseKey` bind only to a use case (LAYER-5);
+- a parent's service calls its junction's service (ADR-048 step 5);
+- nothing checks a permission, and an app's own authorization stays in its use case or controller (ACCESS-2).
+
+Don't add a new use-case kind: a new generated operation waits for LAYER-5 or goes through a one-line use case. Each
+step updates this paragraph.
+
 ### Entity Families
 
 Base classes in `runtime/base-classes/`:

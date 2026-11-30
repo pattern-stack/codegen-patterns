@@ -1,6 +1,6 @@
 ---
 name: jobs
-description: Load when authoring a job (`defineJob`, `step`, `mapStep`, `children`, `waitFor`), starting one from a use case (`JobStarter.start`), running the standalone worker, or editing the `jobs:` block of `codegen.config.yaml` in a project that ran `codegen subsystem install jobs`. Triggers include `@pattern-stack/jobs`, `defineJob`, `JobStarter`, `JobsEngineModule`, `JOBS_EXECUTOR`, `JobsService`, `jobs.pools`, `worker_mode`, and the generated `<generated>/jobs.ts`.
+description: Load when authoring a job (`defineJob`, `step`, `mapStep`, `children`, `waitFor`), starting one (`JobStarter.start`, from the service whose operation needs it), running the standalone worker, or editing the `jobs:` block of `codegen.config.yaml` in a project that ran `codegen subsystem install jobs`. Triggers include `@pattern-stack/jobs`, `defineJob`, `JobStarter`, `JobsEngineModule`, `JOBS_EXECUTOR`, `JobsService`, `jobs.pools`, `worker_mode`, and the generated `<generated>/jobs.ts`.
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash
 user-invocable: false
 ---
@@ -40,7 +40,9 @@ covers the app side codegen generates.
 
 - **A job is registered by being exported** from a file under `<backend_src>/jobs/`. Run `codegen entity new` after
   adding one; the generated `jobs.ts` lists it. Two exports with the same name are a generation error.
-- **Start runs with `JobStarter`** (`start(key, input, opts, tx?)`), injected by class. Pass `tx` to create the run
+- **Start runs with `JobStarter`** (`start(key, input, opts, tx?)`), injected by class into the service whose
+  operation starts the job: a job starter is a port, and a port belongs to a service, never to a use case (codegen's
+  ADR-049). A workflow that starts a job calls that service method. Pass `tx` to create the run
   in your transaction: it commits with your writes, and the executor's sweep picks it up after the commit.
 - **A step names its pool as a limiter**: `step({ limiter: 'batch', run })`. `interactive` (20) and `batch` (5)
   always exist; a step naming a pool the config doesn't declare stops the boot.
@@ -60,7 +62,8 @@ covers the app side codegen generates.
 - Do not register `JobsEngineModule` in `app.module.ts` by hand; `SUBSYSTEM_MODULES` composes it.
 - Do not create a table per job. A job's values live in the job tables; domain data goes to its domain's tables,
   written by a step.
-- Do not reach for a job when the caller waits synchronously on the result — that is a use case.
+- Do not reach for a job when the caller waits synchronously on the result — that is a service method, or a use case
+  when it spans services.
 
 ## Under `target.wiring: pattern-stack` (no Nest)
 
