@@ -77,7 +77,7 @@ export const BACKOFF_COEFFICIENT = { fixed: 1, exponential: 2 } as const satisfi
  * What a start whose dedupe key already has an open run does: the package's own `Collision`, tied both ways, so a
  * mode the package adds or renames fails to compile here.
  */
-export const COLLISION_MODES = ["join", "queue", "replace"] as const satisfies readonly Collision[];
+export const COLLISION_MODES = ["join", "queue", "replace", "reject"] as const satisfies readonly Collision[];
 export type CollisionMode = (typeof COLLISION_MODES)[number];
 true satisfies [Exclude<Collision, CollisionMode>] extends [never] ? true : never;
 

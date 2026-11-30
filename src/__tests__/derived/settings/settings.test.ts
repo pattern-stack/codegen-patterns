@@ -248,3 +248,49 @@ describe('jobs (J-1): the worker flag', () => {
 		expect(settingValueProblem({ format: 'boolean' }, 'yes')).toBe('expected true or false');
 	});
 });
+
+describe('jobs (J-3 §1.7): model providers and the spend ceiling', () => {
+	it('each provider in jobs.providers is one rate setting, and listing any adds the ceiling, under either wiring', () => {
+		for (const wiring of ['nest', 'pattern-stack'] as const) {
+			const rows = deriveProjectSettings({ providers: [], installedSubsystems: ['jobs'], wiring, jobsProviders: ['anthropic', 'open-ai'] });
+			const jobs = rows.filter((r) => r.group === 'jobs' && r.key !== 'worker');
+			expect(jobs.map((r) => [r.key, r.env, r.default, r.format])).toEqual([
+				['anthropicCallsPerMinute', 'JOBS_MODEL_ANTHROPIC_CALLS_PER_MINUTE', '60', 'number'],
+				['openAiCallsPerMinute', 'JOBS_MODEL_OPEN_AI_CALLS_PER_MINUTE', '60', 'number'],
+				['maxUsdPerRun', 'JOBS_MAX_USD_PER_RUN', '5', 'number'],
+			]);
+		}
+	});
+
+	it('no providers, or jobs not installed: no agent settings', () => {
+		expect(deriveProjectSettings({ providers: [], installedSubsystems: ['jobs'], wiring: 'nest' }).some((r) => r.group === 'jobs')).toBe(false);
+		expect(
+			deriveProjectSettings({ providers: [], installedSubsystems: [], wiring: 'nest', jobsProviders: ['anthropic'] }).some(
+				(r) => r.group === 'jobs',
+			),
+		).toBe(false);
+	});
+
+	it('a number setting must be a positive number', () => {
+		expect(settingValueProblem({ env: 'X', secret: false, format: 'number' } as never, '0')).not.toBeNull();
+		expect(settingValueProblem({ env: 'X', secret: false, format: 'number' } as never, '2.5')).toBeNull();
+	});
+});
+
+describe('jobs (J-3 §1.7): one owner for the defaults and the wiring', () => {
+	it("the spend ceiling's default is the task profile's maxUsd, held equal here (codegen doesn't load the package at runtime)", async () => {
+		const { JOB_PROFILES } = await import('@pattern-stack/jobs');
+		const { DEFAULT_JOBS_MAX_USD_PER_RUN } = await import('../../../derived/settings');
+		expect(DEFAULT_JOBS_MAX_USD_PER_RUN).toBe(String(JOB_PROFILES.task.limits.maxUsd));
+	});
+
+	it('both hosts print the limiters and the ceiling through one helper, each with its own reader', async () => {
+		const { jobsAgentWiring } = await import('../../../emitters/jobs/agent-wiring');
+		const nest = jobsAgentWiring(['anthropic'], (row) => `process.env.${row.env} ?? ${JSON.stringify(row.default)}`);
+		expect(nest.limiters).toBe(
+			'{ ...jobLimiters, ...modelLimiters({ "anthropic": process.env.JOBS_MODEL_ANTHROPIC_CALLS_PER_MINUTE ?? "60" }) }',
+		);
+		expect(nest.maxUsdPerRun).toBe('Number(process.env.JOBS_MAX_USD_PER_RUN ?? "5")');
+		expect(jobsAgentWiring([], () => 'x')).toEqual({ limiters: 'jobLimiters', maxUsdPerRun: null, modelLimiters: false });
+	});
+});

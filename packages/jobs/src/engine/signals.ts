@@ -1,4 +1,6 @@
+import { z } from 'zod';
 import { inScope, type RunScope } from '../ports/run-scope.ts';
+import { APPROVAL_SIGNAL } from '../model/step-state.ts';
 import type { AnyJob } from '../define/define-job.ts';
 import type { JobAuthorityLevel } from '../define/facts.ts';
 import type { Registry } from '../define/registry.ts';
@@ -22,6 +24,62 @@ export interface SignalRequest {
   value: unknown;
   by: string | null;
 }
+
+/**
+ * The value an approval carries (J-3 §1.3): which awaiting call, approve or deny, and an optional note, which a
+ * denial gives the agent as the tool's error (`denied by <by>: <note>`).
+ */
+export const approvalValue = z.object({
+  call: z.string().min(1).max(128),
+  decision: z.enum(['approve', 'deny']),
+  note: z.string().max(1_000).optional(),
+});
+export type ApprovalValue = z.infer<typeof approvalValue>;
+
+/**
+ * Answers a plain step's awaiting tool call: a CAS on that call (`decideCall`); the answer that leaves no call
+ * awaiting ends the step's wait, and the run is submitted, so the step runs again and replays up to the tool.
+ */
+async function answerApproval(
+  deps: Parameters<typeof signalRun>[0],
+  run: Run,
+  request: SignalRequest,
+  attempt: number,
+): Promise<{ run: Run }> {
+  const { store, clock, events } = deps;
+  const parsed = approvalValue.safeParse(request.value);
+  if (!parsed.success)
+    throw new SignalRefusedError(
+      'signal_value_invalid',
+      `the ${APPROVAL_SIGNAL} signal's value does not match its schema`,
+      parsed.error.issues.map((i) => ({ path: i.path.join('.') || '(root)', code: i.code })),
+    );
+  const { call, decision, note } = parsed.data;
+  const answered = await store.decideCall(run.id, request.step, call, {
+    decision,
+    by: request.by,
+    ...(note === undefined ? {} : { note }),
+  });
+  if (!answered.decided)
+    throw new SignalRefusedError('wait_not_open', `step ${request.step} has no call ${call} awaiting approval`);
+  await events.emit({
+    ...eventBase(run, clock),
+    type: 'step.signaled',
+    step: request.step,
+    attempt,
+    waitKind: 'signal',
+    waitName: APPROVAL_SIGNAL,
+    byTimeout: false,
+  });
+  const after = await store.getRun(run.id);
+  if (answered.woke && after.status === 'running') await submitSoon(deps.executor, run.id);
+  return { run: after };
+}
+
+/** The signals a plain step parks on mid-attempt, by name, each with its answer: one row today, the approval. */
+const PLAIN_STEP_SIGNAL_ANSWERS: Readonly<Record<string, typeof answerApproval>> = {
+  [APPROVAL_SIGNAL]: answerApproval,
+};
 
 /** The wait step named `step` of `job` waiting on `signal`, or `wait_not_open`. */
 function waitStepOf(job: AnyJob, step: string, signal: string): ErasedWaitStep {
@@ -78,6 +136,18 @@ export async function signalRun(
       `run ${run.id} is ${run.status}: its waits are closed`,
     );
   const job = registry.get(run.jobKey);
+  // A plain step (an agent step, or a loop or route holding one) parked on a signal of its own: its row's answer.
+  const plain = job.steps.find((s) => s.name === request.step);
+  const answer =
+    plain?.erased.kind === 'step' && Object.hasOwn(PLAIN_STEP_SIGNAL_ANSWERS, request.signal)
+      ? PLAIN_STEP_SIGNAL_ANSWERS[request.signal]
+      : undefined;
+  if (answer) {
+    const parked = (await store.stepStates(run.id)).find((s) => s.name === request.step);
+    if (parked?.status !== 'waiting' || parked.wait?.kind !== 'signal' || parked.wait.name !== request.signal)
+      throw new SignalRefusedError('wait_not_open', `step ${request.step} is not waiting for ${request.signal}`);
+    return answer(deps, run, request, parked.attempts);
+  }
   const wait = waitStepOf(job, request.step, request.signal);
   const state = (await store.stepStates(run.id)).find(
     (s) => s.name === request.step,

@@ -56,6 +56,7 @@ import { entityModuleNaming, entityRoutesFile, type EntityModuleNaming } from '.
 import { generating } from '../../utils/generated-file.js';
 import { relativeImport } from '../../utils/import-path.js';
 import { JOBS_WORKER_ENV, type ProjectSetting } from '../../derived/settings/index.js';
+import { jobsAgentWiring } from '../jobs/agent-wiring.js';
 import { SETTINGS_FILE, settingsContent } from '../settings/emit-settings.js';
 import { IDENTITY_ENTITIES, type WorkspaceFieldLimits } from '../../../runtime/subsystems/identity/names.js';
 import { HTTP_APP_FILE, HTTP_RENDERERS } from '../http/index.js';
@@ -196,6 +197,11 @@ export interface CompositionJobsInput {
 	}>;
 	/** The bridge, when installed: the `events` system passes its drain to the bus. */
 	bridge: { coreImport: string; registryFile: string } | null;
+	/**
+	 * `jobs.providers` (J-3 §1.7): each model provider's `model.<provider>` limiter, rated by its setting, and the
+	 * per-run spend ceiling. Absent or empty: neither.
+	 */
+	modelProviders?: readonly string[];
 	/**
 	 * The job registry (`<generated>/jobs.ts`, `jobDefinitions`), built from the same scan as `factories`: the
 	 * composition writes it beside `job-deps.ts`, so every command that writes one writes the other, and a factory the
@@ -1500,8 +1506,21 @@ function workerSettingOf(settings: CompositionInput['settings']): string {
 	return `settings.${row.group}.${row.key}`;
 }
 
+/** A jobs setting the jobs system reads, by its env var, as `settings.<group>.<key>`; refused by name when absent. */
+function jobsSettingOf(settings: CompositionInput['settings'], env: string): string {
+	const row = settings?.settings.find((s) => s.env === env);
+	if (!row) throw new Error(`[codegen] wiring: pattern-stack: the jobs system reads ${env} from the settings system, which declares no such row`);
+	return `settings.${row.group}.${row.key}`;
+}
+
 function jobsSystemContent(jobs: CompositionJobsInput, settings: CompositionInput['settings'], banner: string): string {
 	const worker = workerSettingOf(settings);
+	// J-3 §1.7: each model provider is a limiter rated by its setting, and the spend ceiling caps every run, read from the
+	// settings system.
+	const agents = jobsAgentWiring(jobs.modelProviders ?? [], (row) => jobsSettingOf(settings, row.env));
+	const limiters = agents.limiters;
+	const ceiling = agents.maxUsdPerRun ? `\n      maxUsdPerRun: ${agents.maxUsdPerRun},` : '';
+	const engineImport = ['createJobsEngine', 'type JobsEngine', ...(agents.modelLimiters ? ['modelLimiters'] : [])].join(', ');
 	return `${banner}
 /**
  * The \`jobs\` system (J-1): \`@pattern-stack/jobs\` on the app's Postgres, run in process. \`create\` builds the engine
@@ -1510,7 +1529,7 @@ function jobsSystemContent(jobs: CompositionJobsInput, settings: CompositionInpu
  * every job factory got its dependencies, then runs the executor's loop when this process is a worker
  * (\`JOBS_WORKER\`, default true; \`codegen project settings\` lists it). \`stop\` stops the loop, in-flight work settling.
  */
-import { createJobsEngine, type JobsEngine } from '${jobs.coreImport}';
+import { ${engineImport} } from '${jobs.coreImport}';
 import { jobLimiters, jobsInProcessOptions } from './app-config';
 import { jobDefinitions } from './jobs';
 import { defineSystem } from './wiring';
@@ -1525,8 +1544,8 @@ export const jobsSystem = defineSystem({
       db: database.db,
       definitions: jobDefinitions,
       worker: ${worker} === 'true',
-      limiters: jobLimiters,
-      inProcess: jobsInProcessOptions,
+      limiters: ${limiters},
+      inProcess: jobsInProcessOptions,${ceiling}
     }),
   start: (jobs) => jobs.start(),
   stop: (jobs) => jobs.stop(),

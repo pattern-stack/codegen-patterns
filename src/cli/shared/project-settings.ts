@@ -52,6 +52,8 @@ export function projectSettings(ctx: Context): ProjectSetting[] {
 		wiring: targetApp(configOrDefaults(ctx.config).target).wiring,
 		// H-1b: the HTTP layer's settings (the port), from its row; Nest's and `none`'s have none.
 		http: targetApp(configOrDefaults(ctx.config).target).http,
+		// J-3 §1.7: each model provider's rate and the spend ceiling, when the project lists its providers.
+		jobsProviders: ctx.config?.jobs?.providers ?? [],
 	});
 }
 

@@ -6,6 +6,7 @@ import type { RetryPolicy } from '../policy/retry.ts';
 import type { StopPredicate } from '../policy/stop.ts';
 import type { ResultRecorder } from '../ports/result-recorder.ts';
 import type { StepRecorder } from '../ports/step-recorder.ts';
+import type { CallScope, Remember } from './calls.ts';
 import type { ChildBudget, ChildFailure } from './children.ts';
 import type { AnyJob } from './define-job.ts';
 import type { JobAuthorityLevel, OutputOf } from './facts.ts';
@@ -36,10 +37,16 @@ export type StepContext<I, O> = {
   readonly signal: AbortSignal;
   /** Another run's output, typed by its job (`OutputOf`): only a completed run of the reader's tenant. */
   readonly outputOf: OutputOf;
+  /**
+   * Runs `fn` once per run and step under `id`, records its result, and returns the recorded result on every later
+   * attempt (a retry, a restart, a wake). `id` is the author's, unique within the step; a call in a loop names its
+   * turn (`fetch#${page}`). J-3 §1.1.
+   */
+  readonly remember: Remember;
 } & Readonly<O>;
 
 /** Names a step may not take: the context's own fields. */
-export const RESERVED_STEP_NAMES = ['input', 'tenantId', 'runId', 'dryRun', 'signal', 'outputOf'] as const;
+export const RESERVED_STEP_NAMES = ['input', 'tenantId', 'runId', 'dryRun', 'signal', 'outputOf', 'remember'] as const;
 export type ReservedStepName = (typeof RESERVED_STEP_NAMES)[number];
 
 /**
@@ -86,10 +93,26 @@ export interface MapStepOutput<R> {
   failed: { key: string; ref: ItemRef; errorType: string }[];
 }
 
+/**
+ * The kinds a plain step's row may carry. Each runs as one attempt of code under the call scope; they differ in what
+ * the code is (an agent, a decision, a loop, a branch's join) and so in what their version hash adds.
+ */
+export type WorkKind = 'step' | 'agent' | 'decide' | 'branch' | 'loop';
+
+/** The kind a step's row carries: a plain step's is its row kind (`agent`, `decide`, ...); any other, its own kind. */
+export function rowKindOf(erased: ErasedStep): StepKind {
+  return erased.kind === 'step' ? erased.rowKind : erased.kind;
+}
+
 /** A plain step as the engine holds it, its types closed over. */
 export interface ErasedPlainStep {
   kind: 'step';
-  run(ctx: ErasedContext): Promise<unknown>;
+  /** Its row's kind: `step`, or the J-3 kind it was built as (`agentStep`, `decide`, `loop`, `branch`'s join). */
+  rowKind: WorkKind;
+  /** Runs the step's code. `scope` records its calls; the context's `remember` is the scope's. */
+  run(ctx: ErasedContext, scope: CallScope): Promise<unknown>;
+  /** What the kind adds to the version hash, beside a plain step's fields; undefined for a plain step. */
+  shape: Record<string, unknown> | undefined;
   /** Read before the step runs: a closed one parks it. */
   gates: ErasedGate[];
   /** Where its output lives: a recorder, nowhere ('none', a void output), or the store (undefined). */
@@ -226,7 +249,9 @@ export function step<C, Out>(
   const { recorder, present } = def;
   const erased: ErasedPlainStep = {
     kind: 'step',
-    run: async (ctx) => def.run(ctx as C),
+    rowKind: 'step',
+    shape: undefined,
+    run: async (ctx, scope) => def.run({ ...ctx, remember: scope.remember } as C),
     recorder:
       recorder === undefined || recorder === 'none'
         ? recorder

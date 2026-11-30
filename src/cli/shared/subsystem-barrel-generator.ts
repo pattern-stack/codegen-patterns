@@ -35,6 +35,7 @@ import {
 import { writeAppConfig } from './app-config-generator.js';
 import { generateJobRegistry, JOB_REGISTRY_FILE } from './job-registry-generator.js';
 import { JobsConfigSchema } from '../../schema/codegen-config.schema.js';
+import { jobsAgentWiring } from '../../emitters/jobs/agent-wiring.js';
 import { GeneratedFileError, generating } from '../../utils/generated-file.js';
 import { projectLayout } from './project-layout.js';
 import { resolveRuntimeMode, type RuntimeMode } from './runtime-import.js';
@@ -204,17 +205,27 @@ const COMPOSERS: Partial<Record<SubsystemName, Composer>> = {
 	jobs: ({ moduleImport, cfg }) => {
 		// JOBS-3: @pattern-stack/jobs, in process. `worker_mode: embedded` (the default; the schema owns it) starts the
 		// executor in this process; `standalone` leaves it to `src/worker.ts`, whose sweep finds the runs this one starts.
-		const workerMode = JobsConfigSchema.parse(cfg ?? {}).worker_mode;
+		const parsed = JobsConfigSchema.parse(cfg ?? {});
+		const workerMode = parsed.worker_mode;
+		// J-3 §1.7: each model provider is a limiter rated by its setting, and the spend ceiling caps every run. Under
+		// Nest each setting is read from the env here (its name and default are the derived row's).
+		const agents = jobsAgentWiring(
+			parsed.providers ?? [],
+			(row) => `process.env.${row.env} ?? ${JSON.stringify(row.default ?? '')}`,
+		);
+		const limiters = agents.limiters;
+		const ceiling = agents.maxUsdPerRun ? `, maxUsdPerRun: ${agents.maxUsdPerRun}` : '';
 		return {
 			imports: [
 				`import { JobsEngineModule } from '${moduleImport('jobs', 'jobs-engine.module')}';`,
+				...(agents.modelLimiters ? [`import { modelLimiters } from '${moduleImport('jobs', 'model-limiters')}';`] : []),
 				// The pools as limiters and the executor's knobs, regenerated from the YAML (CFG-1), and every job the
 				// app defines (the generated job registry).
 				`import { jobLimiters, jobsInProcessOptions } from './app-config';`,
 				`import { jobDefinitions } from './jobs';`,
 			],
 			calls: [
-				`\tJobsEngineModule.forRoot({ definitions: jobDefinitions, worker: ${workerMode === 'embedded'}, limiters: jobLimiters, inProcess: jobsInProcessOptions }),`,
+				`\tJobsEngineModule.forRoot({ definitions: jobDefinitions, worker: ${workerMode === 'embedded'}, limiters: ${limiters}, inProcess: jobsInProcessOptions${ceiling} }),`,
 			],
 		};
 	},

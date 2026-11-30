@@ -18,6 +18,7 @@ import {
   JOBS_DEFINITIONS,
   JOBS_DRIZZLE,
   JOBS_LIMITER_CONFIG,
+  JOBS_MAX_USD_PER_RUN,
   JOBS_RUN_SCOPE,
   JOBS_TABLES,
   JOBS_TENANTS,
@@ -46,6 +47,8 @@ export interface JobsEngineOptions {
   limiters?: Readonly<Record<string, LimiterConfig>>;
   /** The in-process executor's knobs (poll, open-run sweep, lease, drain window). */
   inProcess?: InProcessKnobs;
+  /** The most any run may spend (`JOBS_MAX_USD_PER_RUN`, J-3 §1.7): every start's `maxUsd` is capped at it. */
+  maxUsdPerRun?: number;
 }
 
 // The runtime's logger port prints through Nest's Logger in a Nest app (PW-0): `JobStarter`'s lines go through it.
@@ -72,6 +75,7 @@ export class JobsEngineModule {
         { provide: JOBS_TABLES, useValue: jobTables },
         { provide: JOBS_DEFINITIONS, useValue: options.definitions },
         { provide: JOBS_LIMITER_CONFIG, useValue: options.limiters ?? {} },
+        ...(options.maxUsdPerRun === undefined ? [] : [{ provide: JOBS_MAX_USD_PER_RUN, useValue: options.maxUsdPerRun }]),
         { provide: JOBS_TENANTS, useValue: anyTenant },
         { provide: JOBS_RUN_SCOPE, useValue: tenantRunScope },
         JobStarter,

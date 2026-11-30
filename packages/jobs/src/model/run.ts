@@ -12,22 +12,30 @@ export type RunTrigger = (typeof RUN_TRIGGERS)[number];
  */
 export const CACHE_MODES = ['read-write', 'refresh'] as const;
 export type CacheMode = (typeof CACHE_MODES)[number];
-/** What a start does when its dedupe key already has an open run (`RunRequest.collision`). */
-export const COLLISION_MODES = ['join', 'queue', 'replace'] as const;
+/**
+ * What a start does when its dedupe key already has an open run (`RunRequest.collision`). `reject`: the start is
+ * refused (`RunCollisionError`), so a second turn while one is answering is the caller's to handle.
+ */
+export const COLLISION_MODES = ['join', 'queue', 'replace', 'reject'] as const;
 export type Collision = (typeof COLLISION_MODES)[number];
 
 /** What a store does with a start on a key with an open run: return it (`join`), or hold a new run behind it. */
 export type StoreCollision = 'join' | 'queue';
 
 /**
- * Each collision mode, as the engine runs it: what the store is asked to do, and whether the engine cancels the open
- * run first and asks again. A replace asks again with no dedupe window: the run it just canceled ended inside it.
+ * Each collision mode, as the engine runs it: what the store is asked to do, whether the engine cancels the open
+ * run first and asks again, and whether finding an open run refuses the start. A replace asks again with no dedupe
+ * window: the run it just canceled ended inside it.
  */
 export const COLLISIONS = {
-  join: { storeAs: 'join', replaces: false },
-  queue: { storeAs: 'queue', replaces: false },
-  replace: { storeAs: 'join', replaces: true },
-} as const satisfies Record<Collision, { storeAs: StoreCollision; replaces: boolean }>;
+  join: { storeAs: 'join', replaces: false, refuses: false },
+  queue: { storeAs: 'queue', replaces: false, refuses: false },
+  replace: { storeAs: 'join', replaces: true, refuses: false },
+  reject: { storeAs: 'join', replaces: false, refuses: true },
+} as const satisfies Record<
+  Collision,
+  { storeAs: StoreCollision; replaces: boolean; refuses: boolean }
+>;
 /**
  * A run's statuses. `queued`: held behind the open run on its dedupe key (a start with `collision: 'queue'`): not
  * open, so not in the one-open-run index and never advanced; the store makes the oldest one `pending` when the run
@@ -177,6 +185,11 @@ export interface Run {
   childKey: string | null;
   /** 0 for a run nobody started; its parent's + 1 otherwise, at most `MAX_DEPTH`. */
   depth: number;
+  /**
+   * A chain loop's link (J-3 §1.5.2; the columns ship in 0.3.0, chain loops come second): the run before this one,
+   * the chain's first run, and this run's iteration (2 or more). All null for a run in no chain.
+   */
+  chain: { previousRunId: string; rootRunId: string; iteration: number } | null;
   createdAt: Date;
   startedAt: Date | null;
   completedAt: Date | null;

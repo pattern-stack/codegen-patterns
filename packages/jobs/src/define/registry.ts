@@ -12,7 +12,7 @@ import {
 } from './facts.ts';
 import type { StepLimiter } from './limits.ts';
 import { checkCacheScopes } from './map-step.ts';
-import type { ErasedStep } from './step.ts';
+import type { ErasedStep, WorkKind } from './step.ts';
 import { schemaOf, waitTimeoutOf } from './version.ts';
 
 /** A wait step's signal as a form asks for it: its name, its ask, who may send it, and its value's JSON Schema. */
@@ -31,7 +31,8 @@ export interface JobDescription {
   key: string;
   version: string;
   steps: (
-    | { name: string; kind: 'step'; limiters: StepLimiter[] }
+    /** A plain step, under its row kind: `step`, or a J-3 kind (`agent`, `decide`, `branch`, `loop`). */
+    | { name: string; kind: WorkKind; limiters: StepLimiter[] }
     | { name: string; kind: 'map'; batchMax: number; limiters: StepLimiter[] }
     | {
         name: string;
@@ -54,6 +55,11 @@ export interface JobDescription {
 }
 
 export interface Registry {
+  /**
+   * The most any run of this process may spend (`jobs.maxUsdPerRun`, J-3 §1.7). The budget rule (`resolveBudget`)
+   * caps a start's `maxUsd` at it, and a start that names none takes it; every host passes it there. Undefined: none.
+   */
+  readonly maxUsdPerRun: number | undefined;
   /** Throws `JobDefinitionError` for a key no job has. */
   get(key: string): AnyJob;
   has(key: string): boolean;
@@ -154,7 +160,7 @@ function describeStep(
     case 'step':
       return {
         name,
-        kind: 'step',
+        kind: erased.rowKind,
         limiters: erased.limiters.map((l) => ({ ...l })),
       };
   }
@@ -164,7 +170,13 @@ function describeStep(
  * Every job definition of the process, by key. Two jobs with one key are a definition error, and so are two steps (of
  * any jobs) sharing a `cacheScope` with different result schemas.
  */
-export function createRegistry(jobs: readonly AnyJob[]): Registry {
+export function createRegistry(
+  jobs: readonly AnyJob[],
+  options: { maxUsdPerRun?: number } = {},
+): Registry {
+  const { maxUsdPerRun } = options;
+  if (maxUsdPerRun !== undefined && !(Number.isFinite(maxUsdPerRun) && maxUsdPerRun > 0))
+    throw new JobDefinitionError('maxUsdPerRun must be a positive finite number');
   const byKey = new Map<string, AnyJob>();
   const scopes = new Map<string, { at: string; schema: unknown }>();
   for (const job of jobs) {
@@ -180,6 +192,7 @@ export function createRegistry(jobs: readonly AnyJob[]): Registry {
     return job;
   };
   return {
+    maxUsdPerRun,
     get,
     has: (key) => byKey.has(key),
     list: () => [...byKey.values()],

@@ -17,6 +17,28 @@ function cyrb53(text: string, seed: number): number {
   return 4294967296 * (2097151 & h2) + (h1 >>> 0);
 }
 
+/** Plain JSON with every object's keys sorted, so two equal values read as one text. */
+function stableJson(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) => {
+    if (v === null || typeof v !== 'object' || Array.isArray(v)) return v;
+    const sorted: Record<string, unknown> = {};
+    for (const k of Object.keys(v as object).sort())
+      sorted[k] = (v as Record<string, unknown>)[k];
+    return sorted;
+  }) ?? 'undefined';
+}
+
+/**
+ * A call's fingerprint: a 28-hex-digit hash of what it was asked (a model call's prompt, messages, tools and settings;
+ * a tool call's name and arguments), key order ignored. Checked on replay, so a changed question never gets an old
+ * answer (J-3 §1.1).
+ */
+export function fingerprintOf(asked: unknown): string {
+  const text = stableJson(asked);
+  const hex = (n: number) => n.toString(16).padStart(14, '0');
+  return `${hex(cyrb53(text, 11))}${hex(cyrb53(text, 12))}`;
+}
+
 /**
  * A schema as JSON Schema, for `describe` and the version. A part JSON Schema can't express (a date, a custom check)
  * reads as `{}` in place, so the rest of the shape still counts: two shapes that differ outside such a part get
@@ -94,6 +116,9 @@ function stepShape(name: string, erased: ErasedStep): Record<string, unknown> {
         retry: erased.retry ?? null,
         effect: erased.effect,
         recorded: whereRecorded(erased.recorder),
+        // A J-3 kind's own facts (an agent's name and output, a decision's keys, a loop's max, a branch's routes),
+        // only for those kinds, so a plain step keeps the version it had.
+        ...(erased.rowKind === 'step' ? {} : { as: erased.rowKind, ...erased.shape }),
       };
   }
 }

@@ -31,7 +31,15 @@ export class JobBudgetError extends Error {
 export function resolveBudget(
   job: AnyJob,
   asked: AskedBudget | undefined,
-  options: { now: Date; ceiling: boolean },
+  options: {
+    now: Date;
+    ceiling: boolean;
+    /**
+     * The process's spend ceiling (`jobs.maxUsdPerRun`, J-3 §1.7; `Registry.maxUsdPerRun`): it caps the budget's
+     * `maxUsd`, a start naming none included, for every caller (public, operator and system alike).
+     */
+    maxUsdPerRun?: number;
+  },
 ): Budget {
   const limits: Partial<JobLimits> = job.limits ?? {};
   const ask = asked ?? {};
@@ -51,8 +59,12 @@ export function resolveBudget(
   const maxDurationMs = ask.maxDurationMs ?? limits.maxDurationMs;
   return {
     maxItems,
-    maxUsd: ask.maxUsd ?? limits.maxUsd,
+    maxUsd: capped(ask.maxUsd ?? limits.maxUsd, options.maxUsdPerRun),
     maxCalls: ask.maxCalls ?? limits.maxCalls,
     deadline: maxDurationMs === undefined ? undefined : new Date(options.now.getTime() + maxDurationMs),
   };
 }
+
+/** A `maxUsd` under the ceiling: the lower of the two, or the ceiling when none was named. */
+const capped = (maxUsd: number | undefined, ceiling: number | undefined): number | undefined =>
+  ceiling === undefined ? maxUsd : Math.min(maxUsd ?? ceiling, ceiling);

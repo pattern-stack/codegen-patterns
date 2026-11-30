@@ -1,3 +1,4 @@
+import { CALL_KINDS, CALL_STATES } from '../model/calls.ts';
 import { z } from 'zod';
 import { defineShape } from './define-shape.ts';
 import {
@@ -38,6 +39,9 @@ export const stepStateSchema = z.object({
   status: z.enum(STEP_STATUSES),
   attempts: count,
   counts: itemCountsSchema,
+  calls: z
+    .partialRecord(z.enum(CALL_KINDS), z.partialRecord(z.enum(CALL_STATES), count))
+    .describe("Its remembered calls by kind, then state: an agent step's model and tool calls (J-3)"),
   speculation: z
     .object({ speculated: count, used: count, overshoot: count })
     .nullable()

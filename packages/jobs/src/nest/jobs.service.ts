@@ -37,6 +37,7 @@ import {
   type JobsOpsSignalInput,
   type JobsOpsStart,
   type JobsOpsStartInput,
+  type JobsOpsStepCalls,
   type JobsOpsStepOutput,
 } from '../shapes/ops.ts';
 import type { StepEntry } from '../define/define-job.ts';
@@ -201,6 +202,12 @@ export class JobsService {
     private readonly worker?: boolean,
   ) {}
 
+  /** The process's spend ceiling (`JOBS_MAX_USD_PER_RUN`), held by the registry, for the budget rule. */
+  private spendCeiling(): { maxUsdPerRun?: number } {
+    const max = this.registry.maxUsdPerRun;
+    return max === undefined ? {} : { maxUsdPerRun: max };
+  }
+
   // ── The public view (tenant actors) ─────────────────────────────────────────────────────────────────────────────────
 
   /** Every public job whose runs the actor may read (its `read` level). */
@@ -244,6 +251,7 @@ export class JobsService {
     const budget = budgetFor(job, body.budget, {
       now: this.clock.now(),
       ceiling: true,
+      ...this.spendCeiling(),
     });
     await this.assertRefsResolve(job, input, actor.tenantId);
     let started: { run: Run; created: boolean };
@@ -581,6 +589,32 @@ export class JobsService {
     return { view, output, error, records };
   }
 
+  /**
+   * A step's remembered calls (J-3 §1.1), first written first, without their results: an agent step's model and tool
+   * calls with their spend, an awaiting call's summary and who answered it. 404 `step_not_found` for a step the job
+   * doesn't define.
+   */
+  async loadStepCalls(operator: JobOperatorActor, runId: string, stepName: string): Promise<JobsOpsStepCalls> {
+    requireOperator(operator);
+    const run = await this.runOf(runId);
+    const job = this.registeredJob(run.jobKey);
+    if (!job.steps.some((s) => s.name === stepName))
+      throw new NotFoundException({ message: 'The job has no step with this name', code: 'step_not_found' });
+    const calls = await this.store.callsOf(run.id, stepName);
+    return {
+      calls: calls.map((c) => ({
+        callId: c.callId,
+        kind: c.kind,
+        state: c.state,
+        spend: c.spend ? { ...c.spend } : null,
+        summary: c.summary,
+        decidedBy: c.decidedBy,
+        createdAt: c.createdAt.toISOString(),
+        settledAt: c.settledAt?.toISOString() ?? null,
+      })),
+    };
+  }
+
   /** A run's events, oldest first; keyset paged. */
   async listRunEvents(
     operator: JobOperatorActor,
@@ -665,6 +699,7 @@ export class JobsService {
     await this.requireTenant(input.tenantId);
     const budget = budgetFor(job, input.budget, {
       now: this.clock.now(),
+      ...this.spendCeiling(),
       ceiling: false,
     });
     // Ids are read from the input as the job parses it; an input it refuses is the engine's to answer.
@@ -811,7 +846,7 @@ export class JobsService {
     return startSystemRun(
       this.systemParts(),
       { ...request, tenantId: actor.tenantId, requestedBy: requesterOf(actor) },
-      { ...options, budget: (job, asked, now) => budgetFor(job, asked, { now, ceiling: false }) },
+      { ...options, budget: (job, asked, now) => budgetFor(job, asked, { now, ceiling: false, ...this.spendCeiling() }) },
     );
   }
 

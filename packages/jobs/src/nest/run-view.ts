@@ -10,6 +10,7 @@ import type {
   RunProgress,
   StepState,
 } from '../index.ts';
+import { rowKindOf } from '../define/step.ts';
 import { fingerprintOf } from './fingerprint.ts';
 import type { PublicJob } from './public-job-catalog.ts';
 
@@ -93,6 +94,7 @@ const stepViewOf = (state: StepState): StepView => ({
   status: state.status,
   attempts: state.attempts,
   counts: { ...state.counts },
+  calls: structuredClone(state.calls),
   speculation: state.speculation ? { ...state.speculation } : null,
   wait: state.wait
     ? {
@@ -125,10 +127,11 @@ export function stepsOf(
       (entry): StepView => ({
         name: entry.name,
         index: entry.index,
-        kind: entry.erased.kind,
+        kind: rowKindOf(entry.erased),
         status: 'pending',
         attempts: 0,
         counts: zeroCounts(),
+        calls: {},
         speculation: null,
         wait: null,
         error: null,

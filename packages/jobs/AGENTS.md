@@ -81,6 +81,8 @@ deprecation:
 - A spent budget pauses a run, never fails it; budget checks sit between steps and chunks, and a plain step re-reads its run before every attempt so a cancel or pause stops its retries. Guard: `src/__tests__/engine.test.ts`.
 - The result never depends on how far ahead the engine worked: `stopWhen` reads only the contiguous settled prefix, and items past the stop are discarded. Guard: `src/__tests__/replay.test.ts`.
 - A wait is durable state on the step's row, never in the executor: an executor only submits, and the advance decides. Guard: `src/__tests__/replay.test.ts`.
+- Work inside a step that must not repeat goes through a remembered call (`ctx.remember`, an agent's seams): a replay returns its record and checks its fingerprint first, and its spend lands once, when it settles. Guard: `src/__tests__/agents.test.ts`, the executor contract's kill-mid-run case.
+- An approval is a wait on the step's row and an `awaiting` call, never a promise in memory; nothing new starts once an attempt parked. Guard: `src/__tests__/agents.test.ts`.
 
 ## Review rules
 
@@ -97,6 +99,8 @@ deprecation:
 - An unknown run id throws `RunNotFoundError` in every store, so a surface tells not found by type, never by message. Guard: `src/__tests__/adapters.test.ts`.
 - A step starts as a CAS on its attempts, so of two advancers racing on one attempt only one runs it and an ended step is never restarted. Guard: `src/__tests__/adapters.test.ts`.
 - Keep gates and limiters out of a definition's version: they change when work runs, never what it computes. Guard: `src/__tests__/define.test.ts`.
+- Keep profiles and a decision's facts out of the version; an agent step's version is its agent's name, output, approval tools and session, never its prompt. Guard: `src/__tests__/agents.test.ts`.
+- A choice made from a word (a call's effect, a loop's mode, a profile, a collision) is a typed table read by its key (`CALL_EFFECTS`, `LOOP_MODES`, `JOB_PROFILES`, `COLLISIONS`), refused by name for a key with no row. Guard: judgment.
 - A gate's name is a code constant, and a closed gate is never a failure or a skip. Guard: `src/__tests__/engine.test.ts`.
 - `GateClosedError` for a gate the step doesn't declare is a definition error. Guard: `src/__tests__/engine.test.ts`.
 - A throttle is never a failed attempt: a 429 releases the permit throttled and the same batch is asked again in the same attempt. Guard: `src/__tests__/adapters.test.ts`.

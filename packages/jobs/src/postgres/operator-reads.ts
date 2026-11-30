@@ -1,3 +1,4 @@
+import type { CallKind } from '../model/calls.ts';
 import type { JobEventType } from '../model/events.ts';
 import type { ItemStatus } from '../model/item.ts';
 import type { PauseReason, Run, RunStatus, RunSubject } from '../model/run.ts';
@@ -81,6 +82,10 @@ export interface StoredJobEvent {
   /** A wait's kind and name (`step.waiting`, `step.woke`); null on every other event. */
   waitKind: WaitKind | null;
   waitName: string | null;
+  /** A remembered call's id and kind (`call.recorded`, `call.replayed`), and its cost when recorded. */
+  callId: string | null;
+  callKind: CallKind | null;
+  costUsd: number | null;
   counts: Counts | null;
   at: Date;
 }

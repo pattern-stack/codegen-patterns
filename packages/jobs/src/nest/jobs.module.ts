@@ -51,6 +51,7 @@ import {
   JOBS_PUBLIC_CATALOG,
   JOBS_QUEUE,
   JOBS_REDIS,
+  JOBS_MAX_USD_PER_RUN,
   JOBS_REGISTRY,
   JOBS_STORE,
   JOBS_RUN_SCOPE,
@@ -109,9 +110,9 @@ const SHARED: Provider[] = [
     JobFactoryDependencies,
     {
       provide: JOBS_REGISTRY,
-      useFactory: (definitions: readonly AnyJob[]): Registry =>
-        createRegistry([...definitions]),
-      inject: [JOBS_BUILT],
+      useFactory: (definitions: readonly AnyJob[], maxUsdPerRun?: number): Registry =>
+        createRegistry([...definitions], maxUsdPerRun === undefined ? {} : { maxUsdPerRun }),
+      inject: [JOBS_BUILT, { token: JOBS_MAX_USD_PER_RUN, optional: true }],
     },
     // Every public job, built once: a public job whose shapes cannot be published stops the boot.
     {

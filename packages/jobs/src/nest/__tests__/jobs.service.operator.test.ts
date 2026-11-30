@@ -372,6 +372,7 @@ describe('JobsService, the operator view', () => {
           parentStep: null,
           childKey: null,
           depth: 0,
+          chain: null,
           createdAt: new Date(at),
           startedAt: null,
           completedAt: null,

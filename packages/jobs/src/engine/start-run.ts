@@ -4,6 +4,7 @@ import type { AnyJob } from '../define/define-job.ts';
 import type { Registry } from '../define/registry.ts';
 import {
   JobDefinitionError,
+  RunCollisionError,
   RunPlanningError,
   RunVersionConflictError,
 } from '../model/errors.ts';
@@ -97,6 +98,9 @@ export async function startRun(
       await deps.events.emit({ ...eventBase(canceled, deps.clock), type: 'run.canceled' });
     ({ run, created } = await create(mode.storeAs, 0));
   }
+  // Reject: an open run on the key refuses the start; one that ended inside the dedupe window is returned, as for join.
+  if (mode.refuses && !created && ACTIVE_RUN.includes(run.status))
+    throw new RunCollisionError(job.key, run.id);
   if (run.jobVersion !== job.version)
     throw new RunVersionConflictError(run.id, run.jobVersion, job.version);
   if (created) await recordInput(job, run.id, parsed.data);

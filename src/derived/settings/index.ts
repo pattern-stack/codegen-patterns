@@ -67,6 +67,47 @@ export const JOBS_WORKER_ENV = 'JOBS_WORKER';
 
 const TABLE = 'src/derived/settings (codegen)';
 
+/** The env var the jobs engine's per-run spend ceiling is read from (J-3 §1.7). */
+export const JOBS_MAX_USD_PER_RUN_ENV = 'JOBS_MAX_USD_PER_RUN';
+/** The ceiling when unset: the `task` profile's `maxUsd`, so no profile is capped below its own limit. */
+export const DEFAULT_JOBS_MAX_USD_PER_RUN = '5';
+/** A model provider's calls per minute when unset. */
+export const DEFAULT_JOBS_MODEL_CALLS_PER_MINUTE = '60';
+
+/** The env var a model provider's `model.<provider>` limiter reads its rate from (`anthropic` → `JOBS_MODEL_ANTHROPIC_…`). */
+export const jobsModelRateEnv = (provider: string): string => `JOBS_MODEL_${constantCase(provider)}_CALLS_PER_MINUTE`;
+
+/**
+ * The jobs settings a project's model providers add (J-3 §1.7, `jobs.providers` in codegen.config.yaml): one rate per
+ * provider, read by its `model.<provider>` limiter, and the ceiling over every run's `maxUsd`. A provider is one config
+ * line, never code. None when the project lists no providers (it runs no agent steps).
+ */
+export function jobsAgentSettings(providers: readonly string[]): Declared[] {
+	if (providers.length === 0) return [];
+	return [
+		...providers.map(
+			(provider): Declared => ({
+				group: 'jobs',
+				key: `${camelCase(provider.replace(/-/g, '_'))}CallsPerMinute`,
+				env: jobsModelRateEnv(provider),
+				secret: false,
+				default: DEFAULT_JOBS_MODEL_CALLS_PER_MINUTE,
+				format: 'number',
+				description: `Model calls per minute to ${provider}: the rate of its model.${provider} limiter.`,
+			}),
+		),
+		{
+			group: 'jobs',
+			key: 'maxUsdPerRun',
+			env: JOBS_MAX_USD_PER_RUN_ENV,
+			secret: false,
+			default: DEFAULT_JOBS_MAX_USD_PER_RUN,
+			format: 'number',
+			description: "The most one job run may spend, in US dollars: a ceiling over every profile's and run's maxUsd.",
+		},
+	];
+}
+
 /** The project's own settings: every project has a database. */
 export const PROJECT_SETTINGS: readonly Declared[] = [
 	{
@@ -178,6 +219,14 @@ export function providerSettings(provider: LoadedProvider, cwd?: string): Projec
 	return [...declared.values()];
 }
 
+/**
+ * The subsystem settings a project's config adds (included when the subsystem is installed): jobs' model providers
+ * and spend ceiling, from `jobs.providers` (J-3 §1.7). A subsystem with settings from its config is one row here.
+ */
+const SUBSYSTEM_SETTINGS_FROM_CONFIG: Readonly<Record<string, (input: DeriveProjectSettingsInput) => readonly Declared[]>> = {
+	jobs: (input) => jobsAgentSettings(input.jobsProviders ?? []),
+};
+
 export interface DeriveProjectSettingsInput {
 	/** The loaded provider YAMLs (active and planned; a planned one has no settings). */
 	providers: readonly LoadedProvider[];
@@ -189,6 +238,8 @@ export interface DeriveProjectSettingsInput {
 	wiring?: TargetWiring;
 	/** The pattern-stack target's `http` (H-1b): its layer's settings (`HTTP_LAYERS`, the port) are included. */
 	http?: TargetHttp;
+	/** `jobs.providers` (J-3 §1.7): each model provider's rate, and the spend ceiling, join the jobs subsystem's settings. */
+	jobsProviders?: readonly string[];
 }
 
 /**
@@ -201,9 +252,11 @@ export function deriveProjectSettings(input: DeriveProjectSettingsInput): Projec
 		out.push({ ...s, secret: false, owner: { kind: 'project', name: 'project' }, source: `src/targets/http (codegen): ${input.http}` });
 	}
 	const byWiring = rowFor('target.wiring', SUBSYSTEM_SETTINGS_BY_WIRING, input.wiring ?? 'nest');
-	for (const name of [...new Set([...Object.keys(SUBSYSTEM_SETTINGS), ...Object.keys(byWiring)])].sort()) {
+	const names = [...Object.keys(SUBSYSTEM_SETTINGS), ...Object.keys(byWiring), ...Object.keys(SUBSYSTEM_SETTINGS_FROM_CONFIG)];
+	for (const name of [...new Set(names)].sort()) {
 		if (!input.installedSubsystems.includes(name)) continue;
-		for (const s of [...(SUBSYSTEM_SETTINGS[name] ?? []), ...(byWiring[name] ?? [])]) {
+		const fromConfig = SUBSYSTEM_SETTINGS_FROM_CONFIG[name]?.(input) ?? [];
+		for (const s of [...(SUBSYSTEM_SETTINGS[name] ?? []), ...(byWiring[name] ?? []), ...fromConfig]) {
 			out.push({ ...s, owner: { kind: 'subsystem', name }, source: `${TABLE}: ${name}` });
 		}
 	}

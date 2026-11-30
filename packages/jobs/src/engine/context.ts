@@ -193,8 +193,13 @@ export async function contextFor(
       throw new RunPlanningError(
         `${run.jobKey}/${job.steps[index]?.name}: step ${entry.name} before it has not completed`,
       );
-    ctx[entry.name] = await stepOutputOf(store, run, entry, state);
+    // A route's skipped step has no output: nothing after its branch reads it.
+    ctx[entry.name] =
+      entry.route && state.status === 'skipped' ? undefined : await stepOutputOf(store, run, entry, state);
   }
+  // A route's step reads its route's earlier steps by their own names (`draft`, not `pick.a.draft`).
+  const route = job.steps[index]?.route;
+  if (route) for (const [local, full] of Object.entries(route.locals)) ctx[local] = ctx[full];
   return ctx as ErasedContext;
 }
 

@@ -10,7 +10,7 @@ import { JobBudgetOverLimitError } from './jobs.errors.ts';
 export function budgetFor(
   job: AnyJob,
   asked: AskedBudget | undefined,
-  options: { now: Date; ceiling: boolean },
+  options: { now: Date; ceiling: boolean; maxUsdPerRun?: number },
 ): Budget {
   try {
     return resolveBudget(job, asked, options);

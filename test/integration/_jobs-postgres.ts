@@ -20,6 +20,7 @@ export async function jobsDdl(): Promise<string[]> {
     jobRunValues: tables.jobRunValues,
     jobItemResults: tables.jobItemResults,
     jobRunEvents: tables.jobRunEvents,
+    jobRunCalls: tables.jobRunCalls,
   };
   const empty = await generateDrizzleJson({});
   const full = await generateDrizzleJson(schema);
