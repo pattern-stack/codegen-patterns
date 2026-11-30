@@ -6,7 +6,7 @@ How to publish events transactionally, how the outbox drain works, how to subscr
 
 ## Publishing inside a transaction
 
-Every use case that mutates domain state and emits an event **must pass the transaction** so the event row is part of the same atomic write. Inject the typed facade:
+Every write that emits an event **must pass the transaction** so the event row is part of the same atomic write. *Today* that transaction is opened where the generated `emits:` use cases open it, in the use case, which hands `tx` to the entity's service and to the typed facade. A coming release moves the write and its events into the service itself (ADR-049); until then, write it like this:
 
 ```ts
 import { Inject, Injectable } from '@nestjs/common';
@@ -17,7 +17,7 @@ export class CreateContactUseCase {
   constructor(
     @Inject(TYPED_EVENT_BUS) private readonly events: TypedEventBus,
     private readonly db: DrizzleClient,
-    private readonly contacts: ContactRepository,
+    private readonly contacts: ContactService,
   ) {}
 
   async execute(input: CreateContactInput): Promise<Contact> {

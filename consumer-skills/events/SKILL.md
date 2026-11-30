@@ -1,6 +1,6 @@
 ---
 name: events
-description: Load when authoring a domain event, publishing one from a use case, or subscribing to one in a project that ran `codegen subsystem install events`. Triggers include `events/*.yaml` files, the generated `TypedEventBus` facade, injecting `TYPED_EVENT_BUS` / `EVENT_BUS`, `publish(...)` inside a Drizzle transaction (the outbox), `subscribe(...)`, the `domain_events` table, and event directions / pools.
+description: Load when authoring a domain event, publishing one inside a write's transaction, or subscribing to one in a project that ran `codegen subsystem install events`. Triggers include `events/*.yaml` files, the generated `TypedEventBus` facade, injecting `TYPED_EVENT_BUS` / `EVENT_BUS`, `publish(...)` inside a Drizzle transaction (the outbox), `subscribe(...)`, the `domain_events` table, and event directions / pools.
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash
 user-invocable: false
 ---
@@ -21,7 +21,9 @@ The vendored code lives under `<backend_src>/shared/subsystems/events/` (default
 
 Publishing an event is an `INSERT` into the `domain_events` table, performed **inside the same transaction as your domain write**. Either both commit or neither does — no phantom events, no domain drift if the process crashes between commit and publish. A separate polling loop drains pending rows and dispatches them to subscribers. This is strictly stronger than `await commit(); await publish()`.
 
-The single most important rule: **always pass the transaction (`tx`) when publishing from a use case that also writes domain state.** Dropping it silently detaches the event from the transaction.
+The single most important rule: **always pass the transaction (`tx`) when publishing alongside a domain write.** Dropping it silently detaches the event from the transaction. The guarantee is the Drizzle backend's; the memory backend ignores `tx`.
+
+**Who publishes.** An event is a fact about one entity, so that entity's service records it (codegen's ADR-049). *Today* the service has no transaction of its own: the generated `emits:` create / update / delete use cases open the transaction, pass `tx` to the service and publish, and a hand-written write that publishes follows that shape. A coming release moves the write and its events into the service, in its own transaction; then a use case only calls services, and an event about a workflow (a merge) is published by a method on the service of the entity it is about.
 
 ### Directions and pools
 
@@ -53,7 +55,7 @@ To run a durable background job *when an event fires*, that is the Event-to-Job 
 
 ## Non-obvious rules
 
-- **Always pass `tx` to `publish` inside a use-case transaction.** It is the entire outbox guarantee. There is no type-level enforcement of this yet — it is a discipline.
+- **Always pass `tx` to `publish` inside the write's transaction.** It is the entire outbox guarantee. There is no type-level enforcement of this yet — it is a discipline.
 - **Events have no lifecycle; jobs do.** The `status` column on `domain_events` (`pending | processed | failed`) is delivery state for the drain loop, not a domain state machine.
 - **Use `TypedEventBus.publish<'type'>(...)` once the type is generated.** Misspelled event names and wrong payload shapes become compile errors.
 - **Subscribers must be fast.** A subscriber that makes an HTTP call blocks the drain batch (it dispatches ~50 rows serially). Heavy reactions belong in a job — subscribe, then enqueue.
