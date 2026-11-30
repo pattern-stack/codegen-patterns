@@ -139,7 +139,7 @@ export class LeadController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query('include') include?: string,
   ): Promise<LeadApiResult> {
-    // Use case throws NotFoundException on null/undefined (D2)
+    // The service's API read throws NotFoundException on a missing row (LAYER-2).
     // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
     // widens it (SHAPES-1).
     return this.findByIdUseCase.execute(
@@ -160,9 +160,8 @@ export class LeadController {
   async getByIdWithFields(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<Lead & { fields: globalThis.Record<string, unknown> }> {
-    const entity = await this.findByIdWithFieldsUseCase.execute(id);
-    if (!entity) throw new NotFoundException(`Lead ${id} not found`);
-    return entity;
+    // The service throws NotFoundException on a missing row (LAYER-2).
+    return this.findByIdWithFieldsUseCase.execute(id);
   }
 
 

@@ -119,7 +119,7 @@ export class BinController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query('include') include?: string,
   ): Promise<BinApiResult> {
-    // Use case throws NotFoundException on null/undefined (D2)
+    // The service's API read throws NotFoundException on a missing row (LAYER-2).
     return this.findByIdUseCase.execute(
       id,
       this.resolveInclude(include, undefined),

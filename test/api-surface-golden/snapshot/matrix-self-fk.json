@@ -237,6 +237,57 @@
 						}
 					},
 					{
+						"name": "get",
+						"kind": "get",
+						"emitted": true,
+						"params": [
+							{
+								"name": "id"
+							},
+							{
+								"name": "read"
+							}
+						],
+						"returns": "one",
+						"delegatesTo": {
+							"entity": "category",
+							"layer": "repository",
+							"method": "findById"
+						},
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
+						"name": "page",
+						"kind": "page",
+						"emitted": true,
+						"params": [
+							{
+								"name": "listQuery"
+							},
+							{
+								"name": "listOptions"
+							}
+						],
+						"returns": "many",
+						"delegatesTo": {
+							"entity": "category",
+							"layer": "repository",
+							"method": "list"
+						},
+						"alsoCalls": [
+							{
+								"entity": "category",
+								"layer": "repository",
+								"method": "count"
+							}
+						],
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
 						"name": "count",
 						"kind": "inherited",
 						"emitted": false,
@@ -300,7 +351,7 @@
 					"calls": {
 						"entity": "category",
 						"layer": "service",
-						"method": "findById"
+						"method": "get"
 					},
 					"origin": {
 						"from": "base"
@@ -312,7 +363,7 @@
 					"calls": {
 						"entity": "category",
 						"layer": "service",
-						"method": "list"
+						"method": "page"
 					},
 					"origin": {
 						"from": "base"

@@ -677,6 +677,67 @@
 				}
 			},
 			{
+				"name": "get",
+				"kind": "get",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "include"
+					}
+				],
+				"returns": "one",
+				"delegatesTo": {
+					"entity": "email",
+					"layer": "repository",
+					"method": "findWithBase"
+				},
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "page",
+				"kind": "page",
+				"emitted": true,
+				"params": [
+					{
+						"name": "listQuery"
+					},
+					{
+						"name": "listOptions"
+					}
+				],
+				"returns": "many",
+				"delegatesTo": {
+					"entity": "email",
+					"layer": "repository",
+					"method": "list"
+				},
+				"alsoCalls": [
+					{
+						"entity": "email",
+						"layer": "repository",
+						"method": "count"
+					},
+					{
+						"entity": "email",
+						"layer": "repository",
+						"method": "listFlat"
+					},
+					{
+						"entity": "email",
+						"layer": "repository",
+						"method": "countFlat"
+					}
+				],
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
 				"name": "count",
 				"kind": "inherited",
 				"emitted": false,
@@ -707,7 +768,7 @@
 			"calls": {
 				"entity": "email",
 				"layer": "service",
-				"method": "findWithBase"
+				"method": "get"
 			},
 			"origin": {
 				"from": "base"
@@ -719,25 +780,8 @@
 			"calls": {
 				"entity": "email",
 				"layer": "service",
-				"method": "list"
+				"method": "page"
 			},
-			"alsoCalls": [
-				{
-					"entity": "email",
-					"layer": "service",
-					"method": "count"
-				},
-				{
-					"entity": "email",
-					"layer": "service",
-					"method": "listFlat"
-				},
-				{
-					"entity": "email",
-					"layer": "service",
-					"method": "countFlat"
-				}
-			],
 			"origin": {
 				"from": "base"
 			}

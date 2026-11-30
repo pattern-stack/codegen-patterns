@@ -54,6 +54,18 @@
 					},
 					{
 						"entity": "account",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "account",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "account",
 						"layer": "use_case",
 						"name": "FindAccountByIdUseCase",
 						"kind": "find_by_id"
@@ -151,6 +163,18 @@
 						"layer": "service",
 						"name": "list",
 						"kind": "read"
+					},
+					{
+						"entity": "catalog_entry",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "catalog_entry",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
 					},
 					{
 						"entity": "catalog_entry",
@@ -296,6 +320,18 @@
 					},
 					{
 						"entity": "communication",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "communication",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "communication",
 						"layer": "use_case",
 						"name": "FindCommunicationByIdUseCase",
 						"kind": "find_by_id"
@@ -405,6 +441,18 @@
 						"layer": "service",
 						"name": "list",
 						"kind": "read"
+					},
+					{
+						"entity": "contact",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "contact",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
 					},
 					{
 						"entity": "contact",
@@ -581,6 +629,24 @@
 					{
 						"entity": "deal",
 						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "deal",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "deal",
+						"layer": "service",
+						"name": "search",
+						"kind": "search"
+					},
+					{
+						"entity": "deal",
+						"layer": "service",
 						"name": "findByOwnerId",
 						"kind": "finder"
 					},
@@ -734,6 +800,18 @@
 					},
 					{
 						"entity": "deal_state",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "deal_state",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "deal_state",
 						"layer": "use_case",
 						"name": "FindDealStateByIdUseCase",
 						"kind": "find_by_id"
@@ -855,6 +933,18 @@
 						"layer": "service",
 						"name": "countFlat",
 						"kind": "count_flat"
+					},
+					{
+						"entity": "email",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "email",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
 					},
 					{
 						"entity": "email",
@@ -988,6 +1078,18 @@
 					},
 					{
 						"entity": "email_thread",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "email_thread",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "email_thread",
 						"layer": "use_case",
 						"name": "FindEmailThreadByIdUseCase",
 						"kind": "find_by_id"
@@ -1109,6 +1211,24 @@
 						"layer": "service",
 						"name": "countFlat",
 						"kind": "count_flat"
+					},
+					{
+						"entity": "meeting",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "meeting",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "meeting",
+						"layer": "service",
+						"name": "search",
+						"kind": "search"
 					},
 					{
 						"entity": "meeting",
@@ -1248,6 +1368,18 @@
 					},
 					{
 						"entity": "meeting_transcript",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "meeting_transcript",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "meeting_transcript",
 						"layer": "use_case",
 						"name": "FindMeetingTranscriptByIdUseCase",
 						"kind": "find_by_id"
@@ -1348,6 +1480,18 @@
 					},
 					{
 						"entity": "opportunity",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "opportunity",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "opportunity",
 						"layer": "use_case",
 						"name": "FindOpportunityByIdUseCase",
 						"kind": "find_by_id"
@@ -1375,6 +1519,18 @@
 						"layer": "service",
 						"name": "list",
 						"kind": "read"
+					},
+					{
+						"entity": "opportunity_line_item",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "opportunity_line_item",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
 					},
 					{
 						"entity": "opportunity_line_item",
@@ -1496,6 +1652,18 @@
 					},
 					{
 						"entity": "organization",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "organization",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "organization",
 						"layer": "use_case",
 						"name": "FindOrganizationByIdUseCase",
 						"kind": "find_by_id"
@@ -1593,6 +1761,18 @@
 						"layer": "service",
 						"name": "list",
 						"kind": "read"
+					},
+					{
+						"entity": "person",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "person",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
 					},
 					{
 						"entity": "person",
@@ -1696,6 +1876,18 @@
 					},
 					{
 						"entity": "tenant",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "tenant",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "tenant",
 						"layer": "use_case",
 						"name": "FindTenantByIdUseCase",
 						"kind": "find_by_id"
@@ -1793,6 +1985,18 @@
 						"layer": "service",
 						"name": "list",
 						"kind": "read"
+					},
+					{
+						"entity": "user",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "user",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
 					},
 					{
 						"entity": "user",
@@ -1902,6 +2106,28 @@
 			},
 			{
 				"entity": "account",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "account.read"
+					}
+				]
+			},
+			{
+				"entity": "account",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "account.read"
+					}
+				]
+			},
+			{
+				"entity": "account",
 				"layer": "use_case",
 				"name": "FindAccountByIdUseCase",
 				"kind": "find_by_id",
@@ -1999,6 +2225,28 @@
 					},
 					{
 						"permission": "catalog_entry.update"
+					}
+				]
+			},
+			{
+				"entity": "catalog_entry",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "catalog_entry.read"
+					}
+				]
+			},
+			{
+				"entity": "catalog_entry",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "catalog_entry.read"
 					}
 				]
 			},
@@ -2161,6 +2409,28 @@
 			},
 			{
 				"entity": "communication",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "communication.read"
+					}
+				]
+			},
+			{
+				"entity": "communication",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "communication.read"
+					}
+				]
+			},
+			{
+				"entity": "communication",
 				"layer": "use_case",
 				"name": "FindCommunicationByIdUseCase",
 				"kind": "find_by_id",
@@ -2241,6 +2511,28 @@
 				"layer": "service",
 				"name": "list",
 				"kind": "read",
+				"requires": [
+					{
+						"permission": "contact.read"
+					}
+				]
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "contact.read"
+					}
+				]
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
 				"requires": [
 					{
 						"permission": "contact.read"
@@ -2470,6 +2762,39 @@
 			{
 				"entity": "deal",
 				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "deal.read"
+					}
+				]
+			},
+			{
+				"entity": "deal",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "deal.read"
+					}
+				]
+			},
+			{
+				"entity": "deal",
+				"layer": "service",
+				"name": "search",
+				"kind": "search",
+				"requires": [
+					{
+						"permission": "deal.read"
+					}
+				]
+			},
+			{
+				"entity": "deal",
+				"layer": "service",
 				"name": "findByOwnerId",
 				"kind": "finder",
 				"requires": [
@@ -2648,6 +2973,28 @@
 				"layer": "service",
 				"name": "list",
 				"kind": "read",
+				"requires": [
+					{
+						"permission": "deal_state.read"
+					}
+				]
+			},
+			{
+				"entity": "deal_state",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "deal_state.read"
+					}
+				]
+			},
+			{
+				"entity": "deal_state",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
 				"requires": [
 					{
 						"permission": "deal_state.read"
@@ -2835,6 +3182,28 @@
 			},
 			{
 				"entity": "email",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "email.read"
+					}
+				]
+			},
+			{
+				"entity": "email",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "email.read"
+					}
+				]
+			},
+			{
+				"entity": "email",
 				"layer": "use_case",
 				"name": "FindEmailByIdUseCase",
 				"kind": "find_by_id",
@@ -2915,6 +3284,28 @@
 				"layer": "service",
 				"name": "list",
 				"kind": "read",
+				"requires": [
+					{
+						"permission": "email_thread.read"
+					}
+				]
+			},
+			{
+				"entity": "email_thread",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "email_thread.read"
+					}
+				]
+			},
+			{
+				"entity": "email_thread",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
 				"requires": [
 					{
 						"permission": "email_thread.read"
@@ -3102,6 +3493,39 @@
 			},
 			{
 				"entity": "meeting",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "meeting.read"
+					}
+				]
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "meeting.read"
+					}
+				]
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "search",
+				"kind": "search",
+				"requires": [
+					{
+						"permission": "meeting.read"
+					}
+				]
+			},
+			{
+				"entity": "meeting",
 				"layer": "use_case",
 				"name": "FindMeetingByIdUseCase",
 				"kind": "find_by_id",
@@ -3201,6 +3625,28 @@
 			},
 			{
 				"entity": "meeting_transcript",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "meeting_transcript.read"
+					}
+				]
+			},
+			{
+				"entity": "meeting_transcript",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "meeting_transcript.read"
+					}
+				]
+			},
+			{
+				"entity": "meeting_transcript",
 				"layer": "use_case",
 				"name": "FindMeetingTranscriptByIdUseCase",
 				"kind": "find_by_id",
@@ -3281,6 +3727,28 @@
 				"layer": "service",
 				"name": "list",
 				"kind": "read",
+				"requires": [
+					{
+						"permission": "opportunity.read"
+					}
+				]
+			},
+			{
+				"entity": "opportunity",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "opportunity.read"
+					}
+				]
+			},
+			{
+				"entity": "opportunity",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
 				"requires": [
 					{
 						"permission": "opportunity.read"
@@ -3377,6 +3845,36 @@
 				"layer": "service",
 				"name": "list",
 				"kind": "read",
+				"requires": [
+					{
+						"permission": "opportunity.read",
+						"through": [
+							"opportunity_line_item",
+							"opportunity"
+						]
+					}
+				]
+			},
+			{
+				"entity": "opportunity_line_item",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "opportunity.read",
+						"through": [
+							"opportunity_line_item",
+							"opportunity"
+						]
+					}
+				]
+			},
+			{
+				"entity": "opportunity_line_item",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
 				"requires": [
 					{
 						"permission": "opportunity.read",
@@ -3497,6 +3995,28 @@
 			},
 			{
 				"entity": "organization",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "organization.read"
+					}
+				]
+			},
+			{
+				"entity": "organization",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "organization.read"
+					}
+				]
+			},
+			{
+				"entity": "organization",
 				"layer": "use_case",
 				"name": "FindOrganizationByIdUseCase",
 				"kind": "find_by_id",
@@ -3577,6 +4097,28 @@
 				"layer": "service",
 				"name": "list",
 				"kind": "read",
+				"requires": [
+					{
+						"permission": "person.read"
+					}
+				]
+			},
+			{
+				"entity": "person",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "person.read"
+					}
+				]
+			},
+			{
+				"entity": "person",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
 				"requires": [
 					{
 						"permission": "person.read"
@@ -3673,6 +4215,28 @@
 			},
 			{
 				"entity": "tenant",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "tenant.read"
+					}
+				]
+			},
+			{
+				"entity": "tenant",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "tenant.read"
+					}
+				]
+			},
+			{
+				"entity": "tenant",
 				"layer": "use_case",
 				"name": "FindTenantByIdUseCase",
 				"kind": "find_by_id",
@@ -3753,6 +4317,28 @@
 				"layer": "service",
 				"name": "list",
 				"kind": "read",
+				"requires": [
+					{
+						"permission": "user.read"
+					}
+				]
+			},
+			{
+				"entity": "user",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "user.read"
+					}
+				]
+			},
+			{
+				"entity": "user",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
 				"requires": [
 					{
 						"permission": "user.read"
