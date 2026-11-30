@@ -42,6 +42,19 @@ controller and the command used (`<E> <id> not found`). The controller's `if (!e
 `orNotFound` for it are gone. `listWithFields` and the declarative-query finders needed no move: each was already one
 service call.
 
+## Roles
+
+A `cardinality: one` role is an edge of the relation graph and a reference hop in the shapes (LAYER-1). `get` and
+`page` default to `<E>Shapes.detailed` / `summary`, so they carry each role as the actor's reference with no code of
+their own. `role-reads.test.ts` RR-4 holds it on Postgres: `service.get(id)` in one statement and `service.page()` in
+two (rows, count), each row's `caller` and `handler` the actor's `{ id, name }`.
+
+## A base's reads and its kinds' permissions
+
+ACCESS-1 records which of a base's operations reach a kind's row (`ACTIONS[action].onKindRows`). A base's `get` and
+`page` read its own shape (its columns and references), never a kind's row, so like `findById` and `list` they require
+the base's `read` only (`catalog.test.ts`).
+
 ## Family children (S6)
 
 A family child has no shapes (S6): it reads flat. Its `get` and `page` keep its use cases' signatures:
@@ -150,6 +163,8 @@ found` from the with-fields read and the update route.
   `controller-hardening.test.ts` (`get` throws; `findById` stays nullable; the use case is one line),
   `soft-delete-404-templates.test.ts` and `eav-templates.test.ts` (the with-fields 404 is the service's),
   `junction-fan-out.test.ts`, `access/catalog.test.ts` (the read permission's gates).
+- **`role-reads.test.ts`** RR-4 (scaffold, Postgres): `get` and `page` carry each role as the actor's reference.
+- **`access/catalog.test.ts`**: a base's `get` and `page` require the base's `read` only.
 - **`test-smoke-pattern-stack`**: the usage check asserts that the service's plain `findById` still answers `null`
   for a deleted row and that the with-fields read of a missing row is a `NotFoundError`.
 - **`test-integration`** is the oracle: the Hono parity gate passes with `known-differences.ts` unchanged (48 answers,
@@ -169,8 +184,9 @@ found` from the with-fields read and the update route.
 - `test/api-surface-golden`: the three service methods, `alsoCalls` on `page`, the use cases' `calls`.
 - `test/access-golden`: the read operations' counts and lists.
 - `test/junction` snapshots: the four parents' services.
-- Studio's four surface fixtures and two access fixtures, each regenerated from the CLI as their README says; each
-  differs from the old one only by the three reads, `alsoCalls` and the use cases' targets (checked with `jq -S`).
+- Studio's four surface fixtures, each regenerated from the CLI as their README says; each differs from the old one
+  only by the three reads, `alsoCalls` and the use cases' targets (checked with `jq -S`). Studio reads the access
+  golden directly (ACCESS-1's review), so it has no access fixture of its own.
 
 ## Out of scope
 
