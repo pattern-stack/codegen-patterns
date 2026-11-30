@@ -171,14 +171,23 @@ describe('deriveEntityShapes', () => {
 		expect(shapesOf(order).detailed.hops.find((h) => h.key === 'account')).toMatchObject({ exposed: true, nullable: false });
 	});
 
-	it('a role is not a hop yet: the relations manifest carries no edge for it (merged or declared)', () => {
-		const withRole = { ...order, roles: { host: { target: 'account', cardinality: 'one' } } } as Def;
-		expect(shapesOf(withRole).detailed.hops.map((h) => h.key)).toEqual(['account', 'vault', 'lines']);
+	it("a to-one role is a reference hop, keyed and originated by the role (declared or merged); a many-role is none", () => {
+		const withRole = {
+			...order,
+			roles: {
+				host: { target: 'account', cardinality: 'one' },
+				attendees: { target: 'account', cardinality: 'many', via: 'account_order' },
+			},
+		} as Def;
+		const hops = shapesOf(withRole).detailed.hops;
+		expect(hops.map((h) => h.key)).toEqual(['account', 'vault', 'host', 'lines']);
+		expect(hops.find((h) => h.key === 'host')).toMatchObject({ kind: 'reference', target: 'account', origin: 'order.roles.host' });
+		expect(shapesOf(withRole).summary.hops.map((h) => h.key)).toEqual(['account', 'vault', 'host']);
 		const merged = {
 			...order,
 			relationships: { ...order.relationships, host: { type: 'belongs_to', target: 'account', foreign_key: 'host_account_id', role: 'host' } },
 		} as Def;
-		expect(shapesOf(merged).detailed.hops.map((h) => h.key)).toEqual(['account', 'vault', 'lines']);
+		expect(shapesOf(merged).detailed.hops).toEqual(shapesOf({ ...order, roles: { host: { target: 'account', cardinality: 'one' } } } as Def).detailed.hops);
 	});
 });
 

@@ -52,6 +52,7 @@ import type {
 } from './types.js';
 import { holdsKey } from '../../schema/relationship-kinds.js';
 import { partsOf } from '../../schema/parts.js';
+import { roleRelationId } from '../../roles/derive.js';
 
 // ============================================================================
 // Input
@@ -302,11 +303,11 @@ function relationSurfaces(
 		relations.push(surfaceOf(d.id, d.entity, d.r.target, d.r.type as RelationApiSurface['kind'], ['relationships', d.name], inverse?.id));
 	}
 
-	// Roles (CAP-2). REL-1's graph carries no role edge (`build-graph.ts`, the CAP-2 seam), so `includeKeys` is
-	// empty; a `cardinality: one` role's belongs_to methods name the role as their origin.
+	// Roles (CAP-2). REL-1's graph carries one edge per role (`build-graph.ts`), keyed by the role name, so
+	// `includeKeys` is that edge; a `cardinality: one` role's FK finder names the role as its origin.
 	for (const def of definitions) {
 		for (const [role, r] of Object.entries(def.roles ?? {})) {
-			relations.push(surfaceOf(`${def.entity.name}.roles.${role}`, def.entity.name, r.target, 'role', ['roles', role]));
+			relations.push(surfaceOf(roleRelationId(def.entity.name, role), def.entity.name, r.target, 'role', ['roles', role]));
 		}
 	}
 

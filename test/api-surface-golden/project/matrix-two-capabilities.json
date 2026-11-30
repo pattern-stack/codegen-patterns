@@ -24,7 +24,12 @@
 					"method": "findByLeadContactId"
 				}
 			],
-			"includeKeys": []
+			"includeKeys": [
+				{
+					"table": "teams",
+					"key": "lead"
+				}
+			]
 		}
 	],
 	"unmodelled": [],

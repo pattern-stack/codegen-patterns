@@ -12,6 +12,7 @@ import pluralize from 'pluralize';
 import type { EntityDefinition } from '../../schema/entity-definition.schema';
 import type { JunctionDefinition } from '../../schema/junction-definition.schema';
 import { familyRelationKey, inheritsOf, inheritsRelationId } from '../../schema/inheritance';
+import { deriveRoleRelationships, roleRelationId, type RoleDefinition } from '../../roles/derive';
 // The scope rule (and `belongsToOptional`) is its own hygen-safe module; re-exported here, where the manifest reads it.
 import { belongsToOptional, entityScope, hopCanDropTarget, scopeOfEntity } from './scope.js';
 export { belongsToOptional, entityScope, hopCanDropTarget, scopeOfEntity };
@@ -191,7 +192,7 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 			}
 
 			// `has_many` / `has_one`: the declared foreign_key is the inverse FK,
-			// living on the TARGET table (processHasMany, prompt-extension.js:391-398).
+			// living on the TARGET table.
 			const { cardinality } = relationshipKind(rel.type);
 			push(byTable, {
 				sourceTable: entity.plural,
@@ -365,11 +366,65 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 		});
 	}
 
-	// CAP-2 seam (ADR-041 `roles:`): a role is one more edge from the source
-	// table to the actor table — append it to this map the same way the blocks
-	// above do. No `alias` is needed for it either: every edge emitted here
-	// carries explicit `from`/`to`, which is the only reason Drizzle would ever
-	// consult one (docs/specs/REL-1.md R2).
+	// ── `roles:` (CAP-2, ADR-041): a role is one more edge from the source table to the actor table ──
+	//
+	// Keyed by the role name camelCased, so two roles onto one actor (`host`, `organizer`) are two edges, and each
+	// carries the actor's scope as every other hop does. No `alias` is needed: every edge here carries explicit
+	// `from`/`to`, the only reason Drizzle would consult one (docs/specs/REL-1.md R2).
+	//
+	//  - `cardinality: one` is a `belongs_to` with a name. Its key column, nullability and the rest come from
+	//    `deriveRoleRelationships`, the one place that equivalence is written, so the edge joins the column the
+	//    table has, and `belongsToOptional` decides its optional exactly as for a declared `belongs_to`.
+	//  - `cardinality: many` names the junction (`via:`) that already owns the pair: the same hop as the junction's
+	//    own `<target plural>` edge, keyed by the role. Both stay; `push` refuses a role named like that edge.
+	for (const entity of ctx.entities) {
+		const def = ctx.definitions.get(entity.name);
+		if (!def?.roles) continue;
+		const derived = deriveRoleRelationships(def.roles as Record<string, RoleDefinition>);
+
+		for (const [role, decl] of Object.entries(def.roles)) {
+			const origin = roleRelationId(entity.name, role);
+			const target = registry.get(decl.target);
+			if (!target) {
+				warnings.push(`${origin}: target entity '${decl.target}' has no YAML in the entity set — relation skipped`);
+				continue;
+			}
+			const key = camelCase(role);
+
+			if (decl.cardinality === 'one') {
+				const rel = derived[role]!;
+				push(byTable, {
+					sourceTable: entity.plural,
+					key,
+					cardinality: 'one',
+					targetTable: target.plural,
+					from: { table: entity.plural, column: camelCase(rel.foreign_key) },
+					to: { table: target.plural, column: 'id' },
+					optional: belongsToOptional(def, rel, scopeOf(entity.name), scopeOf(decl.target)),
+					targetScope: scopeOf(decl.target),
+					origin,
+				});
+				continue;
+			}
+
+			const junction = ctx.junctions.find((j) => junctionIdentity(j).name === decl.via);
+			if (!junction) {
+				warnings.push(`${origin}: junction '${decl.via}' has no YAML in the junction set — relation skipped`);
+				continue;
+			}
+			const { tableVar } = junctionIdentity(junction);
+			push(byTable, {
+				sourceTable: entity.plural,
+				key,
+				cardinality: 'many',
+				targetTable: target.plural,
+				from: { table: entity.plural, column: 'id', through: { table: tableVar, column: junctionFkColumn(entity.name) } },
+				to: { table: target.plural, column: 'id', through: { table: tableVar, column: junctionFkColumn(decl.target) } },
+				targetScope: scopeOf(decl.target),
+				origin,
+			});
+		}
+	}
 
 	const tables = [...byTable.entries()]
 		.sort((a, b) => a[0].localeCompare(b[0]))

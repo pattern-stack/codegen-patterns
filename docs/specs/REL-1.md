@@ -227,7 +227,10 @@ Written into the emitter as comments and into this spec, so the next agent does 
   the same actor table. Because REL-1 emits explicit `from`/`to`, adding them needs **no `alias`** (R2) — a role
   contributes one more entry to `build-graph.ts`'s edge list with `key = camelCase(role name)` and
   `to = r.<actor.plural>.id` through the role's own FK or junction. The seam is a single `// CAP-2:` marker in
-  `build-graph.ts` where edge sources are concatenated.
+  `build-graph.ts` where edge sources are concatenated. *Revision 2026-11-29:* built (LAYER-1's review,
+  `docs/specs/LAYER-1.md`): a `cardinality: one` role is the `belongs_to` edge `deriveRoleRelationships` describes;
+  a `cardinality: many` role is its `via:` junction's hop, beside the junction's own `<target plural>` edge. Origin
+  `<entity>.roles.<role>`; each carries the actor's scope.
 - **Per-hop scope (REL-2).** v2 exposes a predefined `where` on both `one()` and `many()` configs
   (`OneConfig.where` / `ManyConfig.where`, `relations.d.ts:322-334`). REL-2's spike (charter Q2) decides between baking
   the tenant/soft-delete/userTracking predicates in there and rewriting the include tree in the repository. REL-1

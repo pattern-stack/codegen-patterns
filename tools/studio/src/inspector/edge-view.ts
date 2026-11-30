@@ -18,6 +18,7 @@ import {
   EDGE_GROUPS,
   EDGE_INVERSE_MISSING,
   EDGE_INVERSE_NO_METHODS,
+  EDGE_NO_METHOD_NO_INCLUDE,
   EDGE_METHOD_MISSING,
   EDGE_PANEL_STATES,
   REPOSITORY_KINDS,
@@ -137,6 +138,7 @@ export function edgePanelView(surface: ProjectApiSurface, edge: PanelEdge): Edge
       'declaring',
       relation.from,
       own.filter(({ ref }) => ref.entity === relation.from).map(({ row }) => row),
+      relation.includeKeys.length === 0 ? { empty: EDGE_NO_METHOD_NO_INCLUDE } : {},
     ),
     other: group(
       'other',
@@ -152,7 +154,7 @@ export function edgePanelView(surface: ProjectApiSurface, edge: PanelEdge): Edge
               'inverse',
               '',
               inverse.generates.map((ref) => methodRow(surface, ref)),
-              { chip: relationChip(inverse), empty: EDGE_INVERSE_NO_METHODS },
+              { chip: relationChip(inverse), empty: inverse.includeKeys.length === 0 ? EDGE_NO_METHOD_NO_INCLUDE : EDGE_INVERSE_NO_METHODS },
             ),
     includes: group('includes', '', [
       ...relation.includeKeys.map((inc) => includeRow(relation.id, inc)),

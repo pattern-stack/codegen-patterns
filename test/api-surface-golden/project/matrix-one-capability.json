@@ -24,7 +24,12 @@
 					"method": "findByHostContactId"
 				}
 			],
-			"includeKeys": []
+			"includeKeys": [
+				{
+					"table": "meetings",
+					"key": "host"
+				}
+			]
 		}
 	],
 	"unmodelled": [],

@@ -140,7 +140,9 @@ integration sink's strict FK resolution, REL-1's `optional` (and the frontend gr
 belongs_to + field `foreign_key:`, junction and relationship endpoints. Two tables with FKs to each other (or any
 longer FK cycle) therefore compile; the annotation is type-only. A generated service takes only its own
 repository (LAYER-1, `docs/specs/LAYER-1.md`): a relationship adds no method, import or constructor argument to it;
-related rows are read through the repository's typed `with` and the shapes.
+related rows are read through the repository's typed `with` and the shapes. A role (CAP-2 `roles:`) is an edge of
+the relations manifest keyed by the role name (`build-graph.ts`): `callRepo.findById(id, { with: { caller: true } })`,
+and a `cardinality: one` role is the actor's reference in the shapes.
 
 `entity new` also runs the whole-set post-steps, all from the full definition set:
 

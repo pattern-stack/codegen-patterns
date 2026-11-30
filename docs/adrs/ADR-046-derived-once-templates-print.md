@@ -104,7 +104,9 @@ these details:
   `['roles', <role>]` on both the hygen and the CLI path. The pattern composition is an input, resolved by
   `resolvePatternComposition`, which moved into `src/patterns/resolve-composition.ts` so the CLI no longer restates it.
 - **Decision 5, roles.** REL-1 has no role edge, so a role's relation comes from the definitions' `roles:` blocks
-  (kind `role`, `includeKeys: []`); every other relation comes from REL-1's edges, as decided.
+  (kind `role`, `includeKeys: []`); every other relation comes from REL-1's edges, as decided. *Revision 2026-11-29:*
+  REL-1 now emits one edge per role (LAYER-1's review); the relation still comes from the `roles:` block, and its
+  `includeKeys` is that edge.
 - **The copies are gone.** The `queries:` finder name has one rule (`finderName`; `src/schema/query-routes.ts` and
   `deriveQueryMethodName` deleted, #711); `apiEnabled`, `declaresOwnRelation` and `includesConstName` have one reader
   each under `src/derived/api/` (*revision 2026-11-15:* `declaresOwnRelation` is replaced by `hasTypedInclude`, which also

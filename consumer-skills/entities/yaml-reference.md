@@ -247,6 +247,13 @@ relationships:
   repository (`contactRepo.findById(id, ContactShapes.detailed)` for the
   referred `account`, or `{ with: { account: true } }`); the key holder's
   repository also keeps its FK finder (`contactRepo.findByAccountId(accountId)`).
+- A role (`roles:`, on a `Communication` entity) is an edge too, keyed by the
+  role name, so `callRepo.findById(id, { with: { caller: true } })` reads the
+  actor in the same statement, scoped like any hop. A `cardinality: one` role
+  is the actor's reference in `detailed` and `summary`; a `cardinality: many`
+  role (`attendees`, `via:` a junction) is the list through that junction,
+  read with `{ with: { attendees: true } }`. Its FK finder is
+  `findBy<Role><Target>Id` (`findByCallerContactId`): the calls a contact made.
 - Cross-entity targets must resolve at generation time — regenerate the set with
   `codegen entity new --all`.
 - The target's table export and folder come from the target's own YAML (`plural:`,

@@ -1,0 +1,26 @@
+# CAP-2 role edges: the actor a call's roles point at. Soft-deletable, so the tests can show the actor's scope rides
+# a role hop as it rides any other. `shapes.reference: [name]` makes the role's reference in `detailed` visible.
+entity:
+  name: agent
+  plural: agents
+  patterns: [Actor]
+  config:
+    Actor:
+      kind: individual
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255
+  email:
+    type: string
+    required: true
+    max_length: 255
+
+behaviors:
+  - timestamps
+  - soft_delete
+
+shapes:
+  reference: [name]

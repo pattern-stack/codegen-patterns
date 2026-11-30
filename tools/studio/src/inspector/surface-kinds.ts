@@ -265,6 +265,13 @@ export const EDGE_INVERSE_MISSING = 'is not in the derived surface.';
 /** The inverse group's sentence when the inverse is declared and generates no method (a `has_many`). */
 export const EDGE_INVERSE_NO_METHODS = 'The inverse generates no method: read it through its include key.';
 
+/**
+ * The declaring or inverse group's sentence when the relation generates no method there AND has no include key (a
+ * `has_many … through:`, or a relation onto a target with no YAML: REL-1 skips both). The group's own `empty` (and
+ * `EDGE_INVERSE_NO_METHODS`) says "read it through its include key", which is true only when there is one.
+ */
+export const EDGE_NO_METHOD_NO_INCLUDE = 'No method here, and no include key reaches it.';
+
 /** A `generates` entry whose method the entity's own surface does not list — a derivation gap, said plainly. */
 export const EDGE_METHOD_MISSING = 'not on the entity surface';
 

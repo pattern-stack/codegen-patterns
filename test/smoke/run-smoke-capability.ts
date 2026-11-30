@@ -350,7 +350,9 @@ function assertEmission(tmpDir: string, mode: Mode): void {
 		'meeting.entity.ts has no column for the many-role',
 	);
 	// A `one` role derives no service method (LAYER-1 deleted the two-query `host(meetingId)` / `about(meetingId)`)
-	// and puts no sibling repository in the service. What it does derive is the repository's FK finder, one per role.
+	// and puts no sibling repository in the service. What it does derive is the repository's FK finder, one per role,
+	// and a relation edge keyed by the role, so `findById(id, { with: { host: true } })` reads the actor in one
+	// statement (`checks/roles.check.ts` type-checks that read).
 	const meetingService = reads('modules/meetings/meeting.service.ts');
 	assertNotContains(
 		meetingService,
@@ -361,6 +363,27 @@ function assertEmission(tmpDir: string, mode: Mode): void {
 		reads('modules/meetings/meeting.repository.ts'),
 		/async findByHostContactId</,
 		"meeting.repository.ts findByHostContactId — the role's FK finder, keyed by its column",
+	);
+	const relationsTs = reads('generated/relations.ts');
+	assertContains(
+		relationsTs,
+		/\bhost: r\.one\.contacts\(\{ from: r\.meetings\.hostContactId, to: r\.contacts\.id,/,
+		'relations.ts: the host role is an edge onto contacts, keyed by the role',
+	);
+	assertContains(
+		relationsTs,
+		/\babout: r\.one\.accounts\(\{ from: r\.meetings\.aboutAccountId, to: r\.accounts\.id, optional: true/,
+		'relations.ts: the nullable about role is an optional edge onto accounts',
+	);
+	assertContains(
+		relationsTs,
+		/\battendees: r\.many\.contacts\(\{ from: r\.meetings\.id\.through\(r\.meetingContacts\.meetingId\), to: r\.contacts\.id\.through\(r\.meetingContacts\.contactId\)/,
+		"relations.ts: the attendees many-role is its junction's hop, keyed by the role",
+	);
+	assertContains(
+		reads('modules/meetings/meeting.shapes.ts'),
+		/detailed: \{ with: \{ host: ContactReference, about: AccountReference \} \}/,
+		"meeting.shapes.ts: a to-one role is a reference in detailed (the actor's reference)",
 	);
 	// The spine is Activity; Communication layers inline.
 	const meetingRepo = reads('modules/meetings/meeting.repository.ts');

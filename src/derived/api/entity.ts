@@ -214,10 +214,9 @@ function isFamilyReadKind(kind: RepositoryMethod['kind']): kind is 'with_base' |
  * its own YAML does not declare, so a family member or an owner has a typed include whatever it writes under
  * `relationships:`.
  *
- * A fifth input is counted without an edge: a `cardinality: one` role (CAP-2 — a belongs_to) is in
- * `mergedRelationships`, so the derivation and the gate agree, but REL-1 emits no manifest edge for it yet (the
- * CAP-2 seam, `build-graph.ts`). A role-only `api.includes` passes the gate and every role path is then refused at
- * path resolution (`names no relation at 'caller'`).
+ * A fifth is a role (CAP-2): REL-1 emits one edge per role, keyed by the role name (`build-graph.ts`). A
+ * `cardinality: one` role is a belongs_to, so `mergedRelationships` holds it; a `cardinality: many` role is its
+ * junction hop, counted here by itself.
  *
  * The ONE owner: `deriveEntityApiSurface` reads it for `typedInclude` and every read's `readOptions`, and the
  * include-allowlist gate (`build-includes.ts`) for "would this allowlist ever be reached".
@@ -229,6 +228,7 @@ export function hasTypedInclude(
 ): boolean {
 	return (
 		Object.values(mergedRelationships(definition)).some((rel) => !rel.through) ||
+		Object.values(definition.roles ?? {}).some((role) => role.cardinality === 'many') ||
 		inheritsOf(definition) !== null ||
 		inheritanceChildren.length > 0 ||
 		parts.length > 0

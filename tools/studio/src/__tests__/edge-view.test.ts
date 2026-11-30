@@ -10,7 +10,7 @@ import type { ProjectApiSurface } from '@studio-shared';
 import { edgeStyle } from '../graph/edge-kinds';
 import { edgePanelView, relationChip } from '../inspector/edge-view';
 import type { EdgePanelView } from '../inspector/edge-view';
-import { EDGE_GROUPS, EDGE_INVERSE_NO_METHODS, EDGE_PANEL_STATES } from '../inspector/surface-kinds';
+import { EDGE_GROUPS, EDGE_INVERSE_NO_METHODS, EDGE_NO_METHOD_NO_INCLUDE, EDGE_PANEL_STATES } from '../inspector/surface-kinds';
 
 import demo from './fixtures/demo-surface.json';
 
@@ -108,6 +108,24 @@ describe('edge panel — never an empty list', () => {
     const inverse = view.groups.find((g) => g.id === 'inverse')!;
     expect(inverse.rows).toEqual([]);
     expect(inverse.empty).toBe(EDGE_GROUPS.inverse.empty);
+  });
+
+  test('a relation with no method and no include key does not say to read it through one', () => {
+    // A `has_many … through:`, or a relation onto a target with no YAML: REL-1 emits no edge for either.
+    const has = DEMO.relations.find((r) => r.id === 'account.relationships.contacts')!;
+    const belongs = DEMO.relations.find((r) => r.id === 'contact.relationships.account')!;
+    const surface: ProjectApiSurface = {
+      ...DEMO,
+      relations: [
+        { ...has, includeKeys: [] },
+        { ...belongs, generates: [], includeKeys: [] },
+      ],
+    };
+    const view = edgePanelView(surface, { relationId: has.id });
+    if (view.state !== 'relation') throw new Error('expected a relation view');
+    expect(view.groups.find((g) => g.id === 'declaring')!.empty).toBe(EDGE_NO_METHOD_NO_INCLUDE);
+    expect(view.groups.find((g) => g.id === 'inverse')!.empty).toBe(EDGE_NO_METHOD_NO_INCLUDE);
+    expect(view.groups.find((g) => g.id === 'includes')!.empty).toBe(EDGE_GROUPS.includes.empty);
   });
 
   test('a generated method its entity does not list is flagged, not dropped', () => {
