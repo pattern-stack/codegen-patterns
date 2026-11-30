@@ -229,7 +229,7 @@ This is the difference between "the boundary exists and you must remember to cal
 **Neutral.**
 
 - **`@ApiBearerAuth()` stays** on generated controllers — it was already emitted; it now describes an enforced requirement instead of an aspirational one.
-- **The guard is authentication, not authorization.** It answers "is there a verified principal," not "may this principal do this." Per-action authorization (RBAC, ownership checks beyond row-scoping) remains a consumer concern, layered on top — same boundary as `IUserContext` resolving *who*, not *what they may do*. *(2026-11-29: ADR-049 makes it codegen's. Each service method checks a derived permission, and roles are data. This guard still answers only "is there a verified principal".)*
+- **The guard is authentication, not authorization.** It answers "is there a verified principal," not "may this principal do this." Per-action authorization (RBAC, ownership checks beyond row-scoping) remains a consumer concern, layered on top — same boundary as `IUserContext` resolving *who*, not *what they may do*. *(2026-11-29: ADR-049 will make it codegen's: from its ACCESS-2 step, each service method checks a derived permission, and roles are data. Until then an app's own authorization stays where it is written today, in a use case or a controller. This guard still answers only "is there a verified principal".)*
 - **`api: false` is orthogonal to auth** — it removes the route; the guard governs routes that remain.
 
 ## Alternatives considered

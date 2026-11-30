@@ -5,6 +5,13 @@
 **Owner:** Doug
 **Related:** ADR-001, ADR-003, ADR-005
 
+> **Amended — 2026-11-29 (ADR-049).** Two rules here change. **Reads:** a service no longer imports another entity's
+> repository. Related data comes through the service's own repository, along its declared edges (ADR-048: parts in
+> full, a referred entity as its `reference`), and a read composed from two or more services is a query. **Side
+> effects:** an event about one entity is written by that entity's service, in its own transaction, not by the use
+> case. The writes rule stands, made stricter: a service writes only its own entity, and work across two entities is
+> a use case composing their services.
+
 ## Context
 
 ADR-003 establishes the service vs use case boundary but does not answer: when is a service allowed to reach across domains?
