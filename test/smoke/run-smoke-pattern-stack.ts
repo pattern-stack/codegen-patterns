@@ -325,6 +325,11 @@ async function main(): Promise<number> {
 		if (!/composed: settings, database, jobs, events, integration, auth, connections, requester, .*customFields.*crm.*workspaces, jobDeps/.test(main.stdout)) {
 			fail(`main.ts should print the composed order: ${main.stdout}`);
 		}
+		// billing is composed too; its place is free since it depends on no module (LAYER-1: invoice's belongs_to onto
+		// crm's account is no module dependency).
+		if (!/composed: [^\n]*\bbilling\b/.test(main.stdout)) {
+			fail(`main.ts should compose billing: ${main.stdout}`);
+		}
 		log(`main.ts: ${main.stdout.trim()}`);
 
 		// 5d. The OpenAPI document needs no database: every schema registers, every $ref resolves, every prefill parses.

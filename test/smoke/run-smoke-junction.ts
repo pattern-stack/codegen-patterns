@@ -150,12 +150,6 @@ function assertContains(haystack: string, needle: RegExp, label: string): void {
   }
 }
 
-function assertNotContains(haystack: string, needle: RegExp, label: string): void {
-  if (needle.test(haystack)) {
-    throw new Error(`Smoke assertion failed [${label}]: expected NOT to find ${needle} in generated output.`);
-  }
-}
-
 function assertAbsent(haystack: string, needle: RegExp, label: string): void {
   if (needle.test(haystack)) {
     throw new Error(
@@ -321,7 +315,7 @@ function assertJunctionEmission(
   // AccountRepository beside the fan-out; the junction's service is the only
   // other class the parent's service takes.
   if (scenario === 'junction' && rightEnt === 'contact') {
-    assertNotContains(rightParentSvc, /async\s+account\s*\(|AccountRepository/, 'right parent: no belongs_to relation method or sibling repository (LAYER-1)');
+    assertAbsent(rightParentSvc, /async\s+account\s*\(|AccountRepository/, 'right parent: no belongs_to relation method or sibling repository (LAYER-1)');
   }
 
   log(`assertions passed: ${scenario}`);

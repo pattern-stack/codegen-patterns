@@ -40,6 +40,15 @@ replacement method.
 |---|---|
 | `contactService.account(contactId)` | `contactRepo.findById(contactId, ContactShapes.detailed)` (the account as its reference), or `contactRepo.findById(contactId, { with: { account: true } })` (the account's row) |
 | `accountService.contacts(accountId, { limit })` | `accountRepo.findById(accountId, { with: { contacts: true } })`, or the key holder's own finder `contactRepo.findByAccountId(accountId, { limit })` |
+| `callService.caller(callId)` (a `cardinality: one` role) | `callRepo.findById(callId, { with: { caller: true } })` (the actor's row), or `CallShapes.detailed` (the actor as its reference) |
+| a `cardinality: many` role (`attendees`, `via:` a junction; it had no method) | `meetingRepo.findById(meetingId, { with: { attendees: true } })` |
+
+A role reads like a relationship because REL-1 emits an edge for it, keyed by the role name (`build-graph.ts`, the
+former CAP-2 seam): a `cardinality: one` role is the `belongs_to` edge `deriveRoleRelationships` describes (its key
+column, its `optional` by `belongsToOptional`), and a `cardinality: many` role is its junction's hop, beside the
+junction's own `<target plural>` edge. Each carries the actor's scope, as every hop does. The role edge was not in the
+first cut of this step: the review (`PR-1004-adherence.md`, blocker 1) found that deleting the role methods left no
+one-statement read of the actor, and the edge was added in the same PR. See "After the review".
 
 The service's `findById` / `findByIds` / `list` forward the same read options, so a caller that holds the service
 passes the same `with` or shape to it.
@@ -89,6 +98,11 @@ stops compiling after regeneration. Both fixes are the table above.
 
 - `SERVICE_KINDS` loses the two kinds.
 
+**The access catalog (ACCESS-1)**
+
+- `ACTIONS`' `read` row (`src/access/actions.ts`) no longer gates the two kinds, so the `read` permissions gate fewer
+  operations (`contact.read` 19 → 17, `opportunity.read` 14 → 10 in the baseline's `ACCESS.md`).
+
 ## What stays, and why
 
 - **The repository's FK finder** (`fk_finder`, `contactRepo.findByAccountId`) and its `{ limit }` option. It is a read
@@ -116,7 +130,9 @@ stops compiling after regeneration. Both fixes are the table above.
   off a method the relation generates on its declaring entity; a `has_many` now generates none, so the derivation
   says it directly. `codegen project surface --json` gains the field.
 - **Studio's edge panel** shows, for a `has_many`, no method on the declaring entity and says to read it through its
-  include key; for a `belongs_to`, the FK finder only, and the same sentence in the inverse group.
+  include key; for a `belongs_to`, the FK finder only, and the same sentence in the inverse group. When the relation
+  has no include key either (a `has_many … through:`, or a target with no YAML: REL-1 skips both), it says that
+  instead (`EDGE_NO_METHOD_NO_INCLUDE`).
 
 ## Where the code disagreed with the plan
 
@@ -139,17 +155,31 @@ The plan (`PLAN-layers-and-access`, step 1) was written from a read of the code.
 6. **More goldens moved than the three named.** Eight render matrices change (every one with a relationship), not
    `matrix-self-fk`, `matrix-role` and `matrix-precedence` only.
 
-One thing in ADR-049 is narrower than the code: its list of named exceptions has the junction fan-out and the
-integration sinks. The class graph has two more edges from an entity's service onto another owner's class, both EAV
-(above). ADR-049 does plan their removal (LAYER-4), so the check below lists them with that step.
+The class graph's named exceptions match ADR-049 §1's (the junction fan-out until ADR-048 step 5, the EAV classes
+until LAYER-4); the integration sinks are no service edge.
 
 ## Gates
 
-- **`class-graph.test.ts`, "a service takes only its own repository".** Over every fixture set a gate generates: each
-  entity service has exactly one `own` edge, onto its own repository, and every other edge's reason is a row of
-  `SERVICE_EDGE_EXCEPTIONS` (`junction_fan_out`, `eav_field_values`, `eav_definition`), each row naming the step that
-  removes it. It asserts the sets do have services with relationships and do exercise the junction exception, so it
-  is not vacuous. LAYER-5 replaces it with the full layer check.
+- **`class-graph.test.ts`, "a service takes only its own repository".** Over the ten fixture sets in its `SETS` (the
+  baseline, inheritance, scaffold, relations, semantic and frontend goldens, the junction, cross-domain junction and
+  frontend smokes, and the pattern-stack smoke, which has both EAV blocks): each entity service has exactly one `own`
+  edge, onto its own repository, and every other edge's reason is a row of `SERVICE_EDGE_EXCEPTIONS`
+  (`junction_fan_out`, `eav_field_values`, `eav_definition`; keyed by `ClassEdgeReason`), each row naming the step that
+  removes it. It asserts the sets have services with relationships or roles and that **every row is used**, computed
+  inside the test, so a stale row fails it. LAYER-5 replaces it with the full layer check.
+- **`class-graph-agreement.test.ts`.** The class graph and the backend locals agree or generation stops, naming both:
+  a non-junction constructor delegate (`entityClassGraph`), an EAV definition owner or a junction the locals do not
+  print, an edge reason with no constructor row (`resolveServiceConstructorParams`), an owner whose module folder is
+  unknown (`resolveModuleImport`). The graph and the locals come from one YAML, so each is driven with a graph that
+  disagrees.
+- **Role edges.** `build-graph.test.ts` (roles: the edge, its key column, its `optional`, the actor's scope, the
+  many-role's junction hop, the skip warning, a collision with the junction's edge, and the manifest text);
+  `shapes.test.ts` (a to-one role is a reference hop, merged or declared; a many-role is none); `build-includes.test.ts`
+  (a role path compiles); the capability smoke (the three edges in `relations.ts`, the shape, and
+  `checks/roles.check.ts`, which type-checks `findById(id, { with: { host, about, attendees } })` and the shape's
+  reference, with `@ts-expect-error`s that fail if the edge goes); `test/scaffold/tests/role-reads.test.ts` (two roles
+  onto one actor read in one statement through the generated repository, a soft-deleted actor out of scope, the
+  detailed shape's reference), over the scaffold's new `call` / `agent` fixtures.
 - **`delegate-rules.test.ts`.** Neither side of a `belongs_to` / `has_many` pair gets a service method; the key holder
   keeps its FK finder; no service method delegates to another entity.
 - **`target-naming.test.ts`.** The rendered service's constructor has one `readonly` parameter; the target's
@@ -163,9 +193,41 @@ integration sinks. The class graph has two more edges from an entity's service o
   `billing` (whose invoice `belongs_to` crm's account) depends on no module, and that `crm` still depends on
   `customFields` for the EAV service it does take.
 - **`test-integration`.** The scaffold's `ScaffoldContactsModule` provides no `AccountRepository`.
-- **Goldens regenerated:** `test/baseline` (10 services, 10 modules, 8 repositories: 18 methods gone),
-  `test/render-golden` (8 matrices), `test/api-surface-golden` (the two kinds gone; `declaredAt` on every relation),
-  the `opportunity_contact` junction snapshot (the right parent's service), Studio's four surface fixtures.
+- **Goldens regenerated:** `test/baseline` (10 services, 10 modules, 8 repositories: 18 methods gone; its
+  `ACCESS.md`), `test/render-golden` (8 matrices; then the three role matrices' shapes, for the role edge),
+  `test/api-surface-golden` (the two kinds gone; `declaredAt` on every relation; then the role relations'
+  `includeKeys`), `test/access-golden` (`baseline/access.json`, `fixture/access.json`, `fixture/ACCESS.md`), the
+  `opportunity_contact` junction snapshot (the right parent's service), and six Studio fixtures: the four surface
+  fixtures and the two access fixtures.
+
+## After the review
+
+The PR's reviews (`PR-1004-adherence.md`, `PR-1004-quality.md`, the access/layer review's L1 and L2) changed it:
+
+- **Role edges** (adherence blocker 1): above, under "What a caller uses instead". `hasTypedInclude` counts a
+  many-role (its junction hop is an edge of the entity's own table); `includeKeys` of a role relation is its edge;
+  Studio's sentence follows `includeKeys`.
+- **The service's constructor is printed from the class graph** (L1, quality N1): `resolveServiceConstructorParams`
+  (`entity-locals.js`) maps each edge `constructorParts` lists to its parameter, as the use cases' already were.
+  `service.ejs.t` prints the parameters, `<entity>.wiring.ts` the arguments, and the composition passes the same
+  edges' owners; an EAV definition owner the EAV block does not print is a generation error naming both (the EAV half
+  of the agreement check deleted above, now structural). A junction's service is a constructor parameter under
+  pattern-stack wiring and a Nest property otherwise (`JUNCTION_SERVICE_INJECTION`, read with `rowFor`).
+- **One write-key rule** (quality N3): the sink's `fkWriteKey` is deleted; `buildSinkInput` names a write key with
+  `relationKeyName`, and detects a self-FK as the template does (`target === entity`).
+- The cheap nits: the unused `fs` import and `resolveTargetNaming`'s dead `required: false` branch, the junction
+  smoke's duplicate `assertNotContains`, the composition's nullable spread, the pattern-stack smoke's lost `billing`
+  check, the stale `processHasMany` comment, and dated revision notes in ADR-044 §2, ADR-046, RFC-0006, SHAPES-1 and
+  REL-1.
+
+### Left, with the reason
+
+- **Commits that do not typecheck alone** (adherence nit 3): `73367eac`, `88068104` and `9b9008d7` fail `tsc` until
+  `bbab7ab1`. The branch is pushed and the lead rebases it; fold `bbab7ab1` into `73367eac` if the stack merges by
+  rebase rather than squash.
+- **`declaredAt` typed by kind** (quality nit 6): a type split of `RelationApiSurface` by kind touches every reader;
+  it is its own change. The relation path is still built in `relPath` and in `project.ts`.
+- **A Studio fixture freshness gate** (quality nit 7, known since #912): not in this step.
 
 ## Out of scope
 

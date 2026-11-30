@@ -126,7 +126,7 @@ required `inverse:` naming the owner's edge). What each relationship `type:` is 
 ### Shapes (`shapes:`, ADR-048 §3, `docs/specs/SHAPES-1.md`)
 
 `shapes: { reference, summary }` lists columns; `detailed` is derived (every column, each `belongs_to` target as its
-reference, the parts in full as their `asPart`; a role has no manifest edge yet, so no hop). The facts are `deriveEntityShapes`
+reference, each `cardinality: one` role's actor as its reference, the parts in full as their `asPart`). The facts are `deriveEntityShapes`
 (`src/derived/shapes/`); `templates/_shared/shapes.mjs` prints them into `<entity>.reference.ts` (a leaf: referrers import
 it, so there is no import cycle) and `<entity>.shapes.ts` (`<Entity>Shapes`, its `http` variants without hops to `api:
 false` entities, the result types and the HTTP schemas). The repository stays plain with no options; the find-by-id and
@@ -136,8 +136,11 @@ list use cases default to `detailed` / `summary`, and the controller and command
 
 **A generated service takes only its own repository** (LAYER-1, ADR-049 §1 / ADR-048 step 4, `docs/specs/LAYER-1.md`):
 a relationship derives no service method, no sibling-repository argument, no module import and no class edge. Related
-rows are read through the repository's typed `with` and the shapes above. The named exceptions are the junction
-fan-out (until ADR-048 step 5) and the EAV classes (until LAYER-4); `class-graph.test.ts` holds the list.
+rows are read through the repository's typed `with` and the shapes above; a role (CAP-2) is a manifest edge keyed by
+the role name, so `callRepo.findById(id, { with: { caller: true } })` reads the actor too. The named exceptions are the
+junction fan-out (until ADR-048 step 5) and the EAV classes (until LAYER-4); `class-graph.test.ts` holds the list, and
+uses every row. The service's constructor is printed from the class graph (`resolveServiceConstructorParams`), as the
+use cases' are.
 
 ### Joined-table inheritance (`inherits:`, RFC-0006, #875)
 

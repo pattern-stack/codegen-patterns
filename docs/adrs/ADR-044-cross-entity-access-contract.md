@@ -34,6 +34,9 @@ Three options were weighed (PLAN §2): promote relations to core; keep both with
    The service also exposes a generated typed **navigator** (`service.from(id).opportunity().account()…fetch()`), a
    builder that compiles to one include tree and executes once. All declared relationships are navigable internally by
    default; declaring the relationship is what permits the path.
+   *Revision 2026-11-29:* the relationship methods are deleted, not kept (LAYER-1, ADR-048 §6): a service takes only
+   its own repository, and a caller reads related rows through the repository's typed `with` or a shape. A role
+   (CAP-2) is an edge like any relationship, keyed by the role name. See Consequences.
 3. **The hand-written layer is use-cases and queries, composed on top.** Cross-entity writes, transactions and
    workflows are use-cases. Invariants that must hold on every write are declared (DTO/Zod validation) or the entity's
    raw route is suppressed with `api: false` so the use-case is the only write path.
