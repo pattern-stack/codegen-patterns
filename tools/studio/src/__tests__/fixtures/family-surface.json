@@ -241,6 +241,36 @@
        }
       },
       {
+       "name": "create",
+       "kind": "create_guard",
+       "emitted": true,
+       "params": [
+        {
+         "name": "input"
+        },
+        {
+         "name": "tx"
+        },
+        {
+         "name": "via"
+        }
+       ],
+       "returns": "one",
+       "readOptions": "none",
+       "origin": {
+        "from": "yaml",
+        "at": {
+         "doc": {
+          "kind": "entity",
+          "name": "communication"
+         },
+         "path": [
+          "discriminator"
+         ]
+        }
+       }
+      },
+      {
        "name": "upsertByNaturalKey",
        "kind": "upsert_own",
        "emitted": true,
@@ -250,6 +280,9 @@
         },
         {
          "name": "tx"
+        },
+        {
+         "name": "via"
         }
        ],
        "returns": "one",
@@ -271,18 +304,6 @@
       },
       {
        "name": "exists",
-       "kind": "inherited",
-       "emitted": false,
-       "params": [],
-       "returns": "forwarded",
-       "readOptions": "none",
-       "origin": {
-        "from": "pattern",
-        "pattern": "Activity"
-       }
-      },
-      {
-       "name": "create",
        "kind": "inherited",
        "emitted": false,
        "params": [],
@@ -589,32 +610,6 @@
        }
       },
       {
-       "name": "create",
-       "kind": "kind_guard",
-       "emitted": true,
-       "params": [
-        {
-         "name": "input"
-        },
-        {
-         "name": "tx"
-        }
-       ],
-       "returns": "one",
-       "origin": {
-        "from": "yaml",
-        "at": {
-         "doc": {
-          "kind": "entity",
-          "name": "communication"
-         },
-         "path": [
-          "discriminator"
-         ]
-        }
-       }
-      },
-      {
        "name": "upsertByNaturalKey",
        "kind": "upsert_own",
        "emitted": true,
@@ -660,6 +655,17 @@
       },
       {
        "name": "exists",
+       "kind": "inherited",
+       "emitted": false,
+       "params": [],
+       "returns": "forwarded",
+       "origin": {
+        "from": "pattern",
+        "pattern": "Activity"
+       }
+      },
+      {
+       "name": "create",
        "kind": "inherited",
        "emitted": false,
        "params": [],
@@ -794,13 +800,6 @@
        "layer": "service",
        "method": "delete"
       },
-      "alsoCalls": [
-       {
-        "entity": "communication",
-        "layer": "service",
-        "method": "findById"
-       }
-      ],
       "origin": {
        "from": "base"
       }
@@ -1279,64 +1278,6 @@
        }
       },
       {
-       "name": "communication",
-       "kind": "relation_one",
-       "emitted": true,
-       "params": [
-        {
-         "name": "communicationNoteId"
-        }
-       ],
-       "returns": "one",
-       "delegatesTo": {
-        "entity": "communication",
-        "layer": "repository",
-        "method": "findById"
-       },
-       "origin": {
-        "from": "yaml",
-        "at": {
-         "doc": {
-          "kind": "entity",
-          "name": "communication_note"
-         },
-         "path": [
-          "relationships",
-          "communication"
-         ]
-        }
-       }
-      },
-      {
-       "name": "role",
-       "kind": "relation_one",
-       "emitted": true,
-       "params": [
-        {
-         "name": "communicationNoteId"
-        }
-       ],
-       "returns": "one",
-       "delegatesTo": {
-        "entity": "communication_participant_role",
-        "layer": "repository",
-        "method": "findById"
-       },
-       "origin": {
-        "from": "yaml",
-        "at": {
-         "doc": {
-          "kind": "entity",
-          "name": "communication_note"
-         },
-         "path": [
-          "relationships",
-          "role"
-         ]
-        }
-       }
-      },
-      {
        "name": "count",
        "kind": "inherited",
        "emitted": false,
@@ -1450,13 +1391,6 @@
        "layer": "service",
        "method": "delete"
       },
-      "alsoCalls": [
-       {
-        "entity": "communication_note",
-        "layer": "service",
-        "method": "findById"
-       }
-      ],
       "origin": {
        "from": "base"
       }
@@ -1910,6 +1844,36 @@
        }
       },
       {
+       "name": "create",
+       "kind": "create_guard",
+       "emitted": true,
+       "params": [
+        {
+         "name": "input"
+        },
+        {
+         "name": "tx"
+        },
+        {
+         "name": "via"
+        }
+       ],
+       "returns": "one",
+       "readOptions": "none",
+       "origin": {
+        "from": "yaml",
+        "at": {
+         "doc": {
+          "kind": "entity",
+          "name": "communication_part"
+         },
+         "path": [
+          "discriminator"
+         ]
+        }
+       }
+      },
+      {
        "name": "upsertByNaturalKey",
        "kind": "upsert_own",
        "emitted": true,
@@ -1919,6 +1883,9 @@
         },
         {
          "name": "tx"
+        },
+        {
+         "name": "via"
         }
        ],
        "returns": "one",
@@ -1970,18 +1937,6 @@
       },
       {
        "name": "exists",
-       "kind": "inherited",
-       "emitted": false,
-       "params": [],
-       "returns": "forwarded",
-       "readOptions": "none",
-       "origin": {
-        "from": "pattern",
-        "pattern": "Base"
-       }
-      },
-      {
-       "name": "create",
        "kind": "inherited",
        "emitted": false,
        "params": [],
@@ -2240,32 +2195,6 @@
        }
       },
       {
-       "name": "create",
-       "kind": "kind_guard",
-       "emitted": true,
-       "params": [
-        {
-         "name": "input"
-        },
-        {
-         "name": "tx"
-        }
-       ],
-       "returns": "one",
-       "origin": {
-        "from": "yaml",
-        "at": {
-         "doc": {
-          "kind": "entity",
-          "name": "communication_part"
-         },
-         "path": [
-          "discriminator"
-         ]
-        }
-       }
-      },
-      {
        "name": "upsertByNaturalKey",
        "kind": "upsert_own",
        "emitted": true,
@@ -2299,35 +2228,6 @@
        }
       },
       {
-       "name": "communication",
-       "kind": "relation_one",
-       "emitted": true,
-       "params": [
-        {
-         "name": "communicationPartId"
-        }
-       ],
-       "returns": "one",
-       "delegatesTo": {
-        "entity": "communication",
-        "layer": "repository",
-        "method": "findById"
-       },
-       "origin": {
-        "from": "yaml",
-        "at": {
-         "doc": {
-          "kind": "entity",
-          "name": "communication_part"
-         },
-         "path": [
-          "relationships",
-          "communication"
-         ]
-        }
-       }
-      },
-      {
        "name": "count",
        "kind": "inherited",
        "emitted": false,
@@ -2340,6 +2240,17 @@
       },
       {
        "name": "exists",
+       "kind": "inherited",
+       "emitted": false,
+       "params": [],
+       "returns": "forwarded",
+       "origin": {
+        "from": "pattern",
+        "pattern": "Base"
+       }
+      },
+      {
+       "name": "create",
        "kind": "inherited",
        "emitted": false,
        "params": [],
@@ -2418,13 +2329,6 @@
        "layer": "service",
        "method": "delete"
       },
-      "alsoCalls": [
-       {
-        "entity": "communication_part",
-        "layer": "service",
-        "method": "findById"
-       }
-      ],
       "origin": {
        "from": "base"
       }
@@ -2906,93 +2810,6 @@
        }
       },
       {
-       "name": "communication",
-       "kind": "relation_one",
-       "emitted": true,
-       "params": [
-        {
-         "name": "communicationParticipantId"
-        }
-       ],
-       "returns": "one",
-       "delegatesTo": {
-        "entity": "communication",
-        "layer": "repository",
-        "method": "findById"
-       },
-       "origin": {
-        "from": "yaml",
-        "at": {
-         "doc": {
-          "kind": "entity",
-          "name": "communication_participant"
-         },
-         "path": [
-          "relationships",
-          "communication"
-         ]
-        }
-       }
-      },
-      {
-       "name": "role",
-       "kind": "relation_one",
-       "emitted": true,
-       "params": [
-        {
-         "name": "communicationParticipantId"
-        }
-       ],
-       "returns": "one",
-       "delegatesTo": {
-        "entity": "communication_participant_role",
-        "layer": "repository",
-        "method": "findById"
-       },
-       "origin": {
-        "from": "yaml",
-        "at": {
-         "doc": {
-          "kind": "entity",
-          "name": "communication_participant"
-         },
-         "path": [
-          "relationships",
-          "role"
-         ]
-        }
-       }
-      },
-      {
-       "name": "party",
-       "kind": "relation_one",
-       "emitted": true,
-       "params": [
-        {
-         "name": "communicationParticipantId"
-        }
-       ],
-       "returns": "one",
-       "delegatesTo": {
-        "entity": "party",
-        "layer": "repository",
-        "method": "findById"
-       },
-       "origin": {
-        "from": "yaml",
-        "at": {
-         "doc": {
-          "kind": "entity",
-          "name": "communication_participant"
-         },
-         "path": [
-          "relationships",
-          "party"
-         ]
-        }
-       }
-      },
-      {
        "name": "count",
        "kind": "inherited",
        "emitted": false,
@@ -3106,13 +2923,6 @@
        "layer": "service",
        "method": "delete"
       },
-      "alsoCalls": [
-       {
-        "entity": "communication_participant",
-        "layer": "service",
-        "method": "findById"
-       }
-      ],
       "origin": {
        "from": "base"
       }
@@ -3644,13 +3454,6 @@
        "layer": "service",
        "method": "delete"
       },
-      "alsoCalls": [
-       {
-        "entity": "communication_participant_role",
-        "layer": "service",
-        "method": "findById"
-       }
-      ],
       "origin": {
        "from": "base"
       }
@@ -4478,6 +4281,37 @@
        }
       },
       {
+       "name": "delete",
+       "kind": "pair_delete",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "tx"
+        }
+       ],
+       "returns": "none",
+       "delegatesTo": {
+        "entity": "email",
+        "layer": "repository",
+        "method": "delete"
+       },
+       "origin": {
+        "from": "yaml",
+        "at": {
+         "doc": {
+          "kind": "entity",
+          "name": "email"
+         },
+         "path": [
+          "inherits"
+         ]
+        }
+       }
+      },
+      {
        "name": "upsertByNaturalKey",
        "kind": "upsert_through_base",
        "emitted": true,
@@ -4512,35 +4346,6 @@
        }
       },
       {
-       "name": "thread",
-       "kind": "relation_one",
-       "emitted": true,
-       "params": [
-        {
-         "name": "emailId"
-        }
-       ],
-       "returns": "one",
-       "delegatesTo": {
-        "entity": "email_thread",
-        "layer": "repository",
-        "method": "findById"
-       },
-       "origin": {
-        "from": "yaml",
-        "at": {
-         "doc": {
-          "kind": "entity",
-          "name": "email"
-         },
-         "path": [
-          "relationships",
-          "thread"
-         ]
-        }
-       }
-      },
-      {
        "name": "count",
        "kind": "inherited",
        "emitted": false,
@@ -4553,17 +4358,6 @@
       },
       {
        "name": "exists",
-       "kind": "inherited",
-       "emitted": false,
-       "params": [],
-       "returns": "forwarded",
-       "origin": {
-        "from": "pattern",
-        "pattern": "Base"
-       }
-      },
-      {
-       "name": "delete",
        "kind": "inherited",
        "emitted": false,
        "params": [],
@@ -4649,13 +4443,6 @@
        "layer": "service",
        "method": "delete"
       },
-      "alsoCalls": [
-       {
-        "entity": "email",
-        "layer": "service",
-        "method": "findWithBase"
-       }
-      ],
       "origin": {
        "from": "base"
       }
@@ -5483,6 +5270,37 @@
        }
       },
       {
+       "name": "delete",
+       "kind": "pair_delete",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "tx"
+        }
+       ],
+       "returns": "none",
+       "delegatesTo": {
+        "entity": "email_communication_part",
+        "layer": "repository",
+        "method": "delete"
+       },
+       "origin": {
+        "from": "yaml",
+        "at": {
+         "doc": {
+          "kind": "entity",
+          "name": "email_communication_part"
+         },
+         "path": [
+          "inherits"
+         ]
+        }
+       }
+      },
+      {
        "name": "upsertByNaturalKey",
        "kind": "upsert_through_base",
        "emitted": true,
@@ -5517,35 +5335,6 @@
        }
       },
       {
-       "name": "resolves_to",
-       "kind": "relation_one",
-       "emitted": true,
-       "params": [
-        {
-         "name": "emailCommunicationPartId"
-        }
-       ],
-       "returns": "one",
-       "delegatesTo": {
-        "entity": "email",
-        "layer": "repository",
-        "method": "findById"
-       },
-       "origin": {
-        "from": "yaml",
-        "at": {
-         "doc": {
-          "kind": "entity",
-          "name": "email_communication_part"
-         },
-         "path": [
-          "relationships",
-          "resolves_to"
-         ]
-        }
-       }
-      },
-      {
        "name": "count",
        "kind": "inherited",
        "emitted": false,
@@ -5558,17 +5347,6 @@
       },
       {
        "name": "exists",
-       "kind": "inherited",
-       "emitted": false,
-       "params": [],
-       "returns": "forwarded",
-       "origin": {
-        "from": "pattern",
-        "pattern": "Base"
-       }
-      },
-      {
-       "name": "delete",
        "kind": "inherited",
        "emitted": false,
        "params": [],
@@ -5654,13 +5432,6 @@
        "layer": "service",
        "method": "delete"
       },
-      "alsoCalls": [
-       {
-        "entity": "email_communication_part",
-        "layer": "service",
-        "method": "findWithBase"
-       }
-      ],
       "origin": {
        "from": "base"
       }
@@ -6192,13 +5963,6 @@
        "layer": "service",
        "method": "delete"
       },
-      "alsoCalls": [
-       {
-        "entity": "email_thread",
-        "layer": "service",
-        "method": "findById"
-       }
-      ],
       "origin": {
        "from": "base"
       }
@@ -6996,6 +6760,37 @@
        }
       },
       {
+       "name": "delete",
+       "kind": "pair_delete",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "tx"
+        }
+       ],
+       "returns": "none",
+       "delegatesTo": {
+        "entity": "meeting",
+        "layer": "repository",
+        "method": "delete"
+       },
+       "origin": {
+        "from": "yaml",
+        "at": {
+         "doc": {
+          "kind": "entity",
+          "name": "meeting"
+         },
+         "path": [
+          "inherits"
+         ]
+        }
+       }
+      },
+      {
        "name": "upsertByNaturalKey",
        "kind": "upsert_through_base",
        "emitted": true,
@@ -7030,38 +6825,6 @@
        }
       },
       {
-       "name": "transcripts",
-       "kind": "relation_many",
-       "emitted": true,
-       "params": [
-        {
-         "name": "meetingId"
-        },
-        {
-         "name": "opts"
-        }
-       ],
-       "returns": "many",
-       "delegatesTo": {
-        "entity": "meeting_transcript",
-        "layer": "repository",
-        "method": "findByMeetingId"
-       },
-       "origin": {
-        "from": "yaml",
-        "at": {
-         "doc": {
-          "kind": "entity",
-          "name": "meeting"
-         },
-         "path": [
-          "relationships",
-          "transcripts"
-         ]
-        }
-       }
-      },
-      {
        "name": "count",
        "kind": "inherited",
        "emitted": false,
@@ -7074,17 +6837,6 @@
       },
       {
        "name": "exists",
-       "kind": "inherited",
-       "emitted": false,
-       "params": [],
-       "returns": "forwarded",
-       "origin": {
-        "from": "pattern",
-        "pattern": "Base"
-       }
-      },
-      {
-       "name": "delete",
        "kind": "inherited",
        "emitted": false,
        "params": [],
@@ -7170,13 +6922,6 @@
        "layer": "service",
        "method": "delete"
       },
-      "alsoCalls": [
-       {
-        "entity": "meeting",
-        "layer": "service",
-        "method": "findWithBase"
-       }
-      ],
       "origin": {
        "from": "base"
       }
@@ -7720,35 +7465,6 @@
        }
       },
       {
-       "name": "meeting",
-       "kind": "relation_one",
-       "emitted": true,
-       "params": [
-        {
-         "name": "meetingTranscriptId"
-        }
-       ],
-       "returns": "one",
-       "delegatesTo": {
-        "entity": "meeting",
-        "layer": "repository",
-        "method": "findById"
-       },
-       "origin": {
-        "from": "yaml",
-        "at": {
-         "doc": {
-          "kind": "entity",
-          "name": "meeting_transcript"
-         },
-         "path": [
-          "relationships",
-          "meeting"
-         ]
-        }
-       }
-      },
-      {
        "name": "count",
        "kind": "inherited",
        "emitted": false,
@@ -7862,13 +7578,6 @@
        "layer": "service",
        "method": "delete"
       },
-      "alsoCalls": [
-       {
-        "entity": "meeting_transcript",
-        "layer": "service",
-        "method": "findById"
-       }
-      ],
       "origin": {
        "from": "base"
       }
@@ -8666,6 +8375,37 @@
        }
       },
       {
+       "name": "delete",
+       "kind": "pair_delete",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "tx"
+        }
+       ],
+       "returns": "none",
+       "delegatesTo": {
+        "entity": "message_communication_part",
+        "layer": "repository",
+        "method": "delete"
+       },
+       "origin": {
+        "from": "yaml",
+        "at": {
+         "doc": {
+          "kind": "entity",
+          "name": "message_communication_part"
+         },
+         "path": [
+          "inherits"
+         ]
+        }
+       }
+      },
+      {
        "name": "upsertByNaturalKey",
        "kind": "upsert_through_base",
        "emitted": true,
@@ -8712,17 +8452,6 @@
       },
       {
        "name": "exists",
-       "kind": "inherited",
-       "emitted": false,
-       "params": [],
-       "returns": "forwarded",
-       "origin": {
-        "from": "pattern",
-        "pattern": "Base"
-       }
-      },
-      {
-       "name": "delete",
        "kind": "inherited",
        "emitted": false,
        "params": [],
@@ -8808,13 +8537,6 @@
        "layer": "service",
        "method": "delete"
       },
-      "alsoCalls": [
-       {
-        "entity": "message_communication_part",
-        "layer": "service",
-        "method": "findWithBase"
-       }
-      ],
       "origin": {
        "from": "base"
       }
@@ -9346,13 +9068,6 @@
        "layer": "service",
        "method": "delete"
       },
-      "alsoCalls": [
-       {
-        "entity": "party",
-        "layer": "service",
-        "method": "findById"
-       }
-      ],
       "origin": {
        "from": "base"
       }
@@ -10210,6 +9925,37 @@
        }
       },
       {
+       "name": "delete",
+       "kind": "pair_delete",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "tx"
+        }
+       ],
+       "returns": "none",
+       "delegatesTo": {
+        "entity": "transcript_communication_part",
+        "layer": "repository",
+        "method": "delete"
+       },
+       "origin": {
+        "from": "yaml",
+        "at": {
+         "doc": {
+          "kind": "entity",
+          "name": "transcript_communication_part"
+         },
+         "path": [
+          "inherits"
+         ]
+        }
+       }
+      },
+      {
        "name": "upsertByNaturalKey",
        "kind": "upsert_through_base",
        "emitted": true,
@@ -10244,64 +9990,6 @@
        }
       },
       {
-       "name": "transcript",
-       "kind": "relation_one",
-       "emitted": true,
-       "params": [
-        {
-         "name": "transcriptCommunicationPartId"
-        }
-       ],
-       "returns": "one",
-       "delegatesTo": {
-        "entity": "meeting_transcript",
-        "layer": "repository",
-        "method": "findById"
-       },
-       "origin": {
-        "from": "yaml",
-        "at": {
-         "doc": {
-          "kind": "entity",
-          "name": "transcript_communication_part"
-         },
-         "path": [
-          "relationships",
-          "transcript"
-         ]
-        }
-       }
-      },
-      {
-       "name": "participant",
-       "kind": "relation_one",
-       "emitted": true,
-       "params": [
-        {
-         "name": "transcriptCommunicationPartId"
-        }
-       ],
-       "returns": "one",
-       "delegatesTo": {
-        "entity": "communication_participant",
-        "layer": "repository",
-        "method": "findById"
-       },
-       "origin": {
-        "from": "yaml",
-        "at": {
-         "doc": {
-          "kind": "entity",
-          "name": "transcript_communication_part"
-         },
-         "path": [
-          "relationships",
-          "participant"
-         ]
-        }
-       }
-      },
-      {
        "name": "count",
        "kind": "inherited",
        "emitted": false,
@@ -10314,17 +10002,6 @@
       },
       {
        "name": "exists",
-       "kind": "inherited",
-       "emitted": false,
-       "params": [],
-       "returns": "forwarded",
-       "origin": {
-        "from": "pattern",
-        "pattern": "Base"
-       }
-      },
-      {
-       "name": "delete",
        "kind": "inherited",
        "emitted": false,
        "params": [],
@@ -10410,13 +10087,6 @@
        "layer": "service",
        "method": "delete"
       },
-      "alsoCalls": [
-       {
-        "entity": "transcript_communication_part",
-        "layer": "service",
-        "method": "findWithBase"
-       }
-      ],
       "origin": {
        "from": "base"
       }
@@ -10637,16 +10307,21 @@
     "from": "communication_note",
     "to": "communication",
     "kind": "belongs_to",
+    "declaredAt": {
+     "doc": {
+      "kind": "entity",
+      "name": "communication_note"
+     },
+     "path": [
+      "relationships",
+      "communication"
+     ]
+    },
     "generates": [
      {
       "entity": "communication_note",
       "layer": "repository",
       "method": "findByCommunicationId"
-     },
-     {
-      "entity": "communication_note",
-      "layer": "service",
-      "method": "communication"
      }
     ],
     "includeKeys": [
@@ -10661,16 +10336,21 @@
     "from": "communication_note",
     "to": "communication_participant_role",
     "kind": "belongs_to",
+    "declaredAt": {
+     "doc": {
+      "kind": "entity",
+      "name": "communication_note"
+     },
+     "path": [
+      "relationships",
+      "role"
+     ]
+    },
     "generates": [
      {
       "entity": "communication_note",
       "layer": "repository",
       "method": "findByRoleId"
-     },
-     {
-      "entity": "communication_note",
-      "layer": "service",
-      "method": "role"
      }
     ],
     "includeKeys": [
@@ -10685,16 +10365,21 @@
     "from": "communication_part",
     "to": "communication",
     "kind": "belongs_to",
+    "declaredAt": {
+     "doc": {
+      "kind": "entity",
+      "name": "communication_part"
+     },
+     "path": [
+      "relationships",
+      "communication"
+     ]
+    },
     "generates": [
      {
       "entity": "communication_part",
       "layer": "repository",
       "method": "findByCommunicationId"
-     },
-     {
-      "entity": "communication_part",
-      "layer": "service",
-      "method": "communication"
      }
     ],
     "includeKeys": [
@@ -10709,16 +10394,21 @@
     "from": "communication_participant",
     "to": "communication",
     "kind": "belongs_to",
+    "declaredAt": {
+     "doc": {
+      "kind": "entity",
+      "name": "communication_participant"
+     },
+     "path": [
+      "relationships",
+      "communication"
+     ]
+    },
     "generates": [
      {
       "entity": "communication_participant",
       "layer": "repository",
       "method": "findByCommunicationId"
-     },
-     {
-      "entity": "communication_participant",
-      "layer": "service",
-      "method": "communication"
      }
     ],
     "includeKeys": [
@@ -10733,16 +10423,21 @@
     "from": "communication_participant",
     "to": "party",
     "kind": "belongs_to",
+    "declaredAt": {
+     "doc": {
+      "kind": "entity",
+      "name": "communication_participant"
+     },
+     "path": [
+      "relationships",
+      "party"
+     ]
+    },
     "generates": [
      {
       "entity": "communication_participant",
       "layer": "repository",
       "method": "findByPartyId"
-     },
-     {
-      "entity": "communication_participant",
-      "layer": "service",
-      "method": "party"
      }
     ],
     "includeKeys": [
@@ -10757,16 +10452,21 @@
     "from": "communication_participant",
     "to": "communication_participant_role",
     "kind": "belongs_to",
+    "declaredAt": {
+     "doc": {
+      "kind": "entity",
+      "name": "communication_participant"
+     },
+     "path": [
+      "relationships",
+      "role"
+     ]
+    },
     "generates": [
      {
       "entity": "communication_participant",
       "layer": "repository",
       "method": "findByRoleId"
-     },
-     {
-      "entity": "communication_participant",
-      "layer": "service",
-      "method": "role"
      }
     ],
     "includeKeys": [
@@ -10781,6 +10481,15 @@
     "from": "email_communication_part",
     "to": "communication_part",
     "kind": "inherits",
+    "declaredAt": {
+     "doc": {
+      "kind": "entity",
+      "name": "email_communication_part"
+     },
+     "path": [
+      "inherits"
+     ]
+    },
     "generates": [
      {
       "entity": "email_communication_part",
@@ -10846,6 +10555,11 @@
       "entity": "email_communication_part",
       "layer": "service",
       "method": "update"
+     },
+     {
+      "entity": "email_communication_part",
+      "layer": "service",
+      "method": "delete"
      }
     ],
     "includeKeys": [
@@ -10864,16 +10578,21 @@
     "from": "email_communication_part",
     "to": "email",
     "kind": "belongs_to",
+    "declaredAt": {
+     "doc": {
+      "kind": "entity",
+      "name": "email_communication_part"
+     },
+     "path": [
+      "relationships",
+      "resolves_to"
+     ]
+    },
     "generates": [
      {
       "entity": "email_communication_part",
       "layer": "repository",
       "method": "findByResolvesToEmailId"
-     },
-     {
-      "entity": "email_communication_part",
-      "layer": "service",
-      "method": "resolves_to"
      }
     ],
     "includeKeys": [
@@ -10888,6 +10607,15 @@
     "from": "email",
     "to": "communication",
     "kind": "inherits",
+    "declaredAt": {
+     "doc": {
+      "kind": "entity",
+      "name": "email"
+     },
+     "path": [
+      "inherits"
+     ]
+    },
     "generates": [
      {
       "entity": "email",
@@ -10953,6 +10681,11 @@
       "entity": "email",
       "layer": "service",
       "method": "update"
+     },
+     {
+      "entity": "email",
+      "layer": "service",
+      "method": "delete"
      }
     ],
     "includeKeys": [
@@ -10971,16 +10704,21 @@
     "from": "email",
     "to": "email_thread",
     "kind": "belongs_to",
+    "declaredAt": {
+     "doc": {
+      "kind": "entity",
+      "name": "email"
+     },
+     "path": [
+      "relationships",
+      "thread"
+     ]
+    },
     "generates": [
      {
       "entity": "email",
       "layer": "repository",
       "method": "findByThreadId"
-     },
-     {
-      "entity": "email",
-      "layer": "service",
-      "method": "thread"
      }
     ],
     "includeKeys": [
@@ -10996,16 +10734,21 @@
     "to": "meeting",
     "kind": "belongs_to",
     "inverseOf": "meeting.relationships.transcripts",
+    "declaredAt": {
+     "doc": {
+      "kind": "entity",
+      "name": "meeting_transcript"
+     },
+     "path": [
+      "relationships",
+      "meeting"
+     ]
+    },
     "generates": [
      {
       "entity": "meeting_transcript",
       "layer": "repository",
       "method": "findByMeetingId"
-     },
-     {
-      "entity": "meeting_transcript",
-      "layer": "service",
-      "method": "meeting"
      }
     ],
     "includeKeys": [
@@ -11020,6 +10763,15 @@
     "from": "meeting",
     "to": "communication",
     "kind": "inherits",
+    "declaredAt": {
+     "doc": {
+      "kind": "entity",
+      "name": "meeting"
+     },
+     "path": [
+      "inherits"
+     ]
+    },
     "generates": [
      {
       "entity": "meeting",
@@ -11085,6 +10837,11 @@
       "entity": "meeting",
       "layer": "service",
       "method": "update"
+     },
+     {
+      "entity": "meeting",
+      "layer": "service",
+      "method": "delete"
      }
     ],
     "includeKeys": [
@@ -11104,13 +10861,17 @@
     "to": "meeting_transcript",
     "kind": "has_many",
     "inverseOf": "meeting_transcript.relationships.meeting",
-    "generates": [
-     {
-      "entity": "meeting",
-      "layer": "service",
-      "method": "transcripts"
-     }
-    ],
+    "declaredAt": {
+     "doc": {
+      "kind": "entity",
+      "name": "meeting"
+     },
+     "path": [
+      "relationships",
+      "transcripts"
+     ]
+    },
+    "generates": [],
     "includeKeys": [
      {
       "table": "meetings",
@@ -11123,6 +10884,15 @@
     "from": "message_communication_part",
     "to": "communication_part",
     "kind": "inherits",
+    "declaredAt": {
+     "doc": {
+      "kind": "entity",
+      "name": "message_communication_part"
+     },
+     "path": [
+      "inherits"
+     ]
+    },
     "generates": [
      {
       "entity": "message_communication_part",
@@ -11188,6 +10958,11 @@
       "entity": "message_communication_part",
       "layer": "service",
       "method": "update"
+     },
+     {
+      "entity": "message_communication_part",
+      "layer": "service",
+      "method": "delete"
      }
     ],
     "includeKeys": [
@@ -11206,6 +10981,15 @@
     "from": "transcript_communication_part",
     "to": "communication_part",
     "kind": "inherits",
+    "declaredAt": {
+     "doc": {
+      "kind": "entity",
+      "name": "transcript_communication_part"
+     },
+     "path": [
+      "inherits"
+     ]
+    },
     "generates": [
      {
       "entity": "transcript_communication_part",
@@ -11271,6 +11055,11 @@
       "entity": "transcript_communication_part",
       "layer": "service",
       "method": "update"
+     },
+     {
+      "entity": "transcript_communication_part",
+      "layer": "service",
+      "method": "delete"
      }
     ],
     "includeKeys": [
@@ -11289,16 +11078,21 @@
     "from": "transcript_communication_part",
     "to": "communication_participant",
     "kind": "belongs_to",
+    "declaredAt": {
+     "doc": {
+      "kind": "entity",
+      "name": "transcript_communication_part"
+     },
+     "path": [
+      "relationships",
+      "participant"
+     ]
+    },
     "generates": [
      {
       "entity": "transcript_communication_part",
       "layer": "repository",
       "method": "findByParticipantId"
-     },
-     {
-      "entity": "transcript_communication_part",
-      "layer": "service",
-      "method": "participant"
      }
     ],
     "includeKeys": [
@@ -11313,16 +11107,21 @@
     "from": "transcript_communication_part",
     "to": "meeting_transcript",
     "kind": "belongs_to",
+    "declaredAt": {
+     "doc": {
+      "kind": "entity",
+      "name": "transcript_communication_part"
+     },
+     "path": [
+      "relationships",
+      "transcript"
+     ]
+    },
     "generates": [
      {
       "entity": "transcript_communication_part",
       "layer": "repository",
       "method": "findByTranscriptId"
-     },
-     {
-      "entity": "transcript_communication_part",
-      "layer": "service",
-      "method": "transcript"
      }
     ],
     "includeKeys": [

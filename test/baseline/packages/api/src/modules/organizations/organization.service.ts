@@ -12,8 +12,6 @@ import type {
 } from './organization.repository';
 import type { ListOptions, ReadOptions } from '@shared/base-classes/base-repository';
 import type { organizations, Organization } from './organization.entity';
-import { OpportunityRepository } from '../opportunities/opportunity.repository';
-import type { Opportunity } from '../opportunities/opportunity.entity';
 
 @Injectable()
 export class OrganizationService extends WithAnalytics(
@@ -27,7 +25,6 @@ export class OrganizationService extends WithAnalytics(
 
   constructor(
     protected override readonly repository: OrganizationRepository,
-    private readonly opportunityRepo: OpportunityRepository,
   ) {
     super(repository);
     // findById / findByIds / list are forwarded below — an override of one on a
@@ -70,34 +67,4 @@ export class OrganizationService extends WithAnalytics(
   // Inherited from BaseService:
   //   findById, findByIds, list, count, exists, create, update, delete
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // Relationship composition methods (CGP-358b / CGP-62)
-  // Two queries, no SQL JOIN.
-  // ═══════════════════════════════════════════════════════════════════════
-
-  /**
-   * Fetch the Organization parent for this Organization.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async parent(organizationId: string): Promise<Organization | null> {
-    const entity = await this.repository.findById(organizationId);
-    if (!entity) return null;
-    return entity.parentId ? this.repository.findById(entity.parentId) : null;
-  }
-
-  /**
-   * Fetch children for this Organization by FK traversal.
-   * Single repo call; `limit` caps it (ordered by `id`, so the subset is stable).
-   */
-  async children(organizationId: string, opts?: { limit?: number }): Promise<Organization[]> {
-    return this.repository.findByParentId(organizationId, opts);
-  }
-
-  /**
-   * Fetch opportunities for this Organization by FK traversal.
-   * Single repo call; `limit` caps it (ordered by `id`, so the subset is stable).
-   */
-  async opportunities(organizationId: string, opts?: { limit?: number }): Promise<Opportunity[]> {
-    return this.opportunityRepo.findByOrganizationId(organizationId, opts);
-  }
 }

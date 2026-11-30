@@ -25,7 +25,7 @@ import { TOKEN_ENCRYPTION_KEY_ENV } from '../../../runtime/subsystems/auth/backe
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { composedRepositoryOwners } from '../../derived/wiring/classes.js';
+import { eavDefinitionOwner } from '../../derived/wiring/classes.js';
 import { contextCycles } from '../../derived/wiring/order.js';
 import { deriveProjectClassGraph } from '../../derived/wiring/project.js';
 import { commandsDisabledBy } from '../../derived/api/entity.js';
@@ -520,7 +520,8 @@ export function planComposition(input: CompositionInput): CompositionFile[] {
 		}));
 		const ownJunctions = new Set(plan.junctions.map((j) => j.name));
 
-		// Phase 2: each entity's service and use cases, taking its repository and the composed ones (#632).
+		// Phase 2: each entity's service and use cases. A service takes its own repository (LAYER-1); an EAV value
+		// table's also takes its definition entity's, and a junction's parent each junction service it fans out to.
 		const serviceLines: { node: string; line: string }[] = [];
 		for (const entity of plan.entities) {
 			const service = graph.nodes.find((n) => n.owner === entity && n.role === 'service');
@@ -535,12 +536,13 @@ export function planComposition(input: CompositionInput): CompositionFile[] {
 			// EAV: the service takes FieldValueService; and each system a use case takes (`db`, for a write's one
 			// transaction) is a field, named by the same table the template declares them from.
 			const eav = takesFieldValues(service.id);
+			const eavDefinition = eavDefinitionOwner(graph, entity);
 			// S-1: its publishing use cases take `db` and the typed bus.
 			const fields = [
 				`repository: ${repoVar(entity)}`,
 				...(eav ? [`${FIELD_VALUES_DEPS_FIELD}: ${serviceRef(EAV_FIELD_VALUE_ENTITY)}`] : []),
 				...useCaseSystems(graph, entity).map((s) => property(SYSTEM_DEPS_FIELD[s], SYSTEM_DEPS_VALUE[s]())),
-				...composedRepositoryOwners(graph, entity).map((owner) => `${repositoryPropertyName(owner)}: ${repoRef(owner)}`),
+				...(eavDefinition === null ? [] : [`${repositoryPropertyName(eavDefinition)}: ${repoRef(eavDefinition)}`]),
 				...fannedOut.map((e) => `${junctionServicePropertyName(e.toOwner)}: ${junctionServicePropertyName(e.toOwner)}`),
 			];
 			serviceLines.push({
@@ -578,8 +580,8 @@ export function planComposition(input: CompositionInput): CompositionFile[] {
 		const content = `${input.banner}
 /**
  * The ${plan.name} module (PW-3): ${plan.entities.join(', ')}, composed with no DI container.
- * Every repository first, then each junction's service, then every service and its use cases (entities compose each
- * other's repositories, and fan out to the junctions between them). An EAV entity's repository comes after the
+ * Every repository first, then each junction's service, then every service and its use cases (a junction's service
+ * takes both ends' repositories, and each end's service the junction's). An EAV entity's repository comes after the
  * FieldValueService it takes.
  */
 ${imports.join('\n')}

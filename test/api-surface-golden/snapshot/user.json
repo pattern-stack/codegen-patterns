@@ -233,67 +233,6 @@
 				}
 			},
 			{
-				"name": "person",
-				"kind": "relation_one",
-				"emitted": true,
-				"params": [
-					{
-						"name": "userId"
-					}
-				],
-				"returns": "one",
-				"delegatesTo": {
-					"entity": "person",
-					"layer": "repository",
-					"method": "findById"
-				},
-				"origin": {
-					"from": "yaml",
-					"at": {
-						"doc": {
-							"kind": "entity",
-							"name": "user"
-						},
-						"path": [
-							"relationships",
-							"person"
-						]
-					}
-				}
-			},
-			{
-				"name": "owned_opportunities",
-				"kind": "relation_many",
-				"emitted": true,
-				"params": [
-					{
-						"name": "userId"
-					},
-					{
-						"name": "opts"
-					}
-				],
-				"returns": "many",
-				"delegatesTo": {
-					"entity": "opportunity",
-					"layer": "repository",
-					"method": "findByOwnerId"
-				},
-				"origin": {
-					"from": "yaml",
-					"at": {
-						"doc": {
-							"kind": "entity",
-							"name": "user"
-						},
-						"path": [
-							"relationships",
-							"owned_opportunities"
-						]
-					}
-				}
-			},
-			{
 				"name": "count",
 				"kind": "inherited",
 				"emitted": false,

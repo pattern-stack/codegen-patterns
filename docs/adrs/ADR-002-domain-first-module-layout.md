@@ -186,6 +186,12 @@ Move `modules/canonical/` to `shared/canonical/`.
 
 **Partially considered.** The argument for `shared/` is that canonical schemas are cross-cutting. The argument for `modules/` is that they are part of the domain layer conceptually and referenced primarily by domain modules. Open question — tracked in v2 overview.
 
+## Revision — 2026-11-29 (LAYER-1, ADR-049)
+
+A relationship no longer makes a module import another: generated services take only their own repository, so a
+`belongs_to` / `has_many` target's home module is not imported. The rule below still holds for what remains (a
+joined-table base, the EAV classes, a junction).
+
 ## Revision — 2026-11-15 (#875)
 
 A module that composes another entity's repository (a `belongs_to` or `has_many` target, a joined-table base) **imports that

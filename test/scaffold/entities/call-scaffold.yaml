@@ -1,0 +1,19 @@
+# CAP-2 role edges: two `cardinality: one` roles onto ONE actor (`agent`), which is why a role's edge is keyed by
+# the role and not the target. `role-reads.test.ts` reads both through the generated repository in one statement.
+entity:
+  name: call
+  plural: calls
+  patterns: [Communication]
+
+fields:
+  subject:
+    type: string
+    required: true
+    max_length: 255
+
+behaviors:
+  - timestamps
+
+roles:
+  caller:  { target: agent, cardinality: one }
+  handler: { target: agent, cardinality: one, nullable: true }

@@ -677,35 +677,6 @@
 				}
 			},
 			{
-				"name": "thread",
-				"kind": "relation_one",
-				"emitted": true,
-				"params": [
-					{
-						"name": "emailId"
-					}
-				],
-				"returns": "one",
-				"delegatesTo": {
-					"entity": "email_thread",
-					"layer": "repository",
-					"method": "findById"
-				},
-				"origin": {
-					"from": "yaml",
-					"at": {
-						"doc": {
-							"kind": "entity",
-							"name": "email"
-						},
-						"path": [
-							"relationships",
-							"thread"
-						]
-					}
-				}
-			},
-			{
 				"name": "count",
 				"kind": "inherited",
 				"emitted": false,

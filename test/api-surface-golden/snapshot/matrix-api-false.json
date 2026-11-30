@@ -661,35 +661,6 @@
 						}
 					},
 					{
-						"name": "account",
-						"kind": "relation_one",
-						"emitted": true,
-						"params": [
-							{
-								"name": "syncCursorId"
-							}
-						],
-						"returns": "one",
-						"delegatesTo": {
-							"entity": "account",
-							"layer": "repository",
-							"method": "findById"
-						},
-						"origin": {
-							"from": "yaml",
-							"at": {
-								"doc": {
-									"kind": "entity",
-									"name": "sync_cursor"
-								},
-								"path": [
-									"relationships",
-									"account"
-								]
-							}
-						}
-					},
-					{
 						"name": "count",
 						"kind": "inherited",
 						"emitted": false,

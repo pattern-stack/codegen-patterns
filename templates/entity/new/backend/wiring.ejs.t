@@ -7,9 +7,9 @@ force: true
 /**
  * <%= classNames.entity %>'s pattern-stack wiring (PW-3): how its classes are constructed, with no DI container.
  *
- * Two phases, because entities compose each other's repositories (a `belongs_to` one way, a `has_many` back):
- * every repository is built first, then every service and its use cases. The context's composition
- * (`module.ts` beside this context's folders) calls both, in that order.
+ * Two phases: every repository is built first, then every service and its use cases (a junction's service takes
+ * both ends' repositories, and each end's service the junction's). The context's composition (`module.ts` beside
+ * this context's folders) calls both, in that order.
  */
 import type { DrizzleClient } from '<%= drizzleTypeImport %>';
 import type { Relations } from '<%= relationsImport %>';
@@ -19,11 +19,6 @@ import { <%= classNames.service %> } from './<%= entityFileStem %>.service';
 <%_ if (familyChild) { _%>
 import type { <%= familyChild.baseRepositoryClass %> } from '<%= familyChild.baseRepositoryImportPath %>';
 <%_ } _%>
-<%_ repositoryDeps.forEach((dep) => { _%>
-<%_ if (!familyChild || dep.repositoryClass !== familyChild.baseRepositoryClass) { _%>
-import type { <%= dep.repositoryClass %> } from '<%= dep.importDir %>/<%= dep.fileStem %>.repository';
-<%_ } _%>
-<%_ }) _%>
 <%_ patternStackWiringParts.junctionServices.forEach((j) => { _%>
 import type { <%= j.serviceClass %> } from '<%= j.importPath %>';
 <%_ }) _%>
@@ -69,8 +64,8 @@ export function <%= patternStackWiringParts.repositoryFactory %>(
 }
 
 /**
- * What <%= classNames.entity %>'s service takes: its repository, then each composed entity's (#632)<% if (patternStackWiringParts.junctionServices.length > 0) { %>, then each
- * junction's service it fans out to (PW-3c)<% } %>.
+ * What <%= classNames.entity %>'s service takes: its own repository<% if (patternStackWiringParts.junctionServices.length > 0) { %>, then each junction's service it fans
+ * out to (PW-3c)<% } %>.
  */
 export interface <%= classNames.entity %>ServiceDeps {
   repository: <%= classNames.repository %>;
@@ -86,9 +81,6 @@ export interface <%= classNames.entity %>ServiceDeps {
   /** EAV value table: resolves a definition's id from its key. */
   <%= _eavDef.property %>: <%= _eavDef.repositoryClass %>;
 <%_ } _%>
-<%_ repositoryDeps.forEach((dep) => { _%>
-  <%= dep.property %>: <%= dep.repositoryClass %>;
-<%_ }) _%>
 <%_ patternStackWiringParts.junctionServices.forEach((j) => { _%>
   <%= j.property %>: <%= j.serviceClass %>;
 <%_ }) _%>
@@ -96,7 +88,7 @@ export interface <%= classNames.entity %>ServiceDeps {
 
 /** Builds <%= classNames.entity %>'s service and its use cases. */
 export function <%= patternStackWiringParts.servicesFactory %>(deps: <%= classNames.entity %>ServiceDeps) {
-  const service = new <%= classNames.service %>(deps.repository<% if (_eav) { %>, deps.<%= patternStackWiringParts.fieldValuesField %><% } %><% if (_eavDef) { %>, deps.<%= _eavDef.property %><% } %><% repositoryDeps.forEach((dep) => { %>, deps.<%= dep.property %><% }) %><% patternStackWiringParts.junctionServices.forEach((j) => { %>, deps.<%= j.property %><% }) %>);
+  const service = new <%= classNames.service %>(<%= patternStackWiringParts.serviceArgs.join(', ') %>);
 <%_ const _list = patternStackWiringParts.useCases.find((u) => u.kind === 'list'); _%>
   const <%= _list.key %> = new <%= _list.className %>(<%= _list.args.join(', ') %>);
   return {

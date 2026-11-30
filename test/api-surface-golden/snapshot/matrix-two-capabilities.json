@@ -349,35 +349,6 @@
 						}
 					},
 					{
-						"name": "lead",
-						"kind": "relation_one",
-						"emitted": true,
-						"params": [
-							{
-								"name": "teamId"
-							}
-						],
-						"returns": "one",
-						"delegatesTo": {
-							"entity": "contact",
-							"layer": "repository",
-							"method": "findById"
-						},
-						"origin": {
-							"from": "yaml",
-							"at": {
-								"doc": {
-									"kind": "entity",
-									"name": "team"
-								},
-								"path": [
-									"roles",
-									"lead"
-								]
-							}
-						}
-					},
-					{
 						"name": "count",
 						"kind": "inherited",
 						"emitted": false,

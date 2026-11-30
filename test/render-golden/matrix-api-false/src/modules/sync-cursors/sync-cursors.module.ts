@@ -1,8 +1,7 @@
 
-import { Inject, Module, forwardRef } from '@nestjs/common';
+import { Inject, Module } from '@nestjs/common';
 import { OPENAPI_REGISTRY, type OpenApiRegistry } from '@shared/openapi';
 import { DatabaseModule } from '@shared/database/database.module';
-import { AccountsModule } from '../accounts/accounts.module';
 
 import { SyncCursorRepository } from './sync-cursor.repository';
 import { SyncCursorService } from './sync-cursor.service';
@@ -21,7 +20,6 @@ import { DeleteSyncCursorUseCase } from './use-cases/delete-sync-cursor.use-case
 @Module({
   imports: [
     DatabaseModule,
-    forwardRef(() => AccountsModule),
     // TODO: Add subsystem modules as needed (EventsSubsystemModule, IntegrationsSubsystemModule, etc.)
   ],
   controllers: [],

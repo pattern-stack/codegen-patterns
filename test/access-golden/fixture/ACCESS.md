@@ -108,12 +108,12 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 | image.create | Add one. | built-in action `create` | 2 generated operations |
 | image.update | Change one. | built-in action `update` | 3 generated operations |
 | image.delete | Remove one. | built-in action `delete` | 3 generated operations |
-| invoice.read | See it. | built-in action `read` | 17 generated operations |
+| invoice.read | See it. | built-in action `read` | 15 generated operations |
 | invoice.create | Add one. | built-in action `create` | 1 generated operation |
 | invoice.update | Change one. | built-in action `update` | 6 generated operations |
 | invoice.delete | Remove one. | built-in action `delete` | 1 generated operation |
 | invoice_note.delete | Remove one. | declared by invoice_note (`permissions:`) | 1 generated operation |
-| meeting.read | See it. | built-in action `read` | 6 generated operations |
+| meeting.read | See it. | built-in action `read` | 5 generated operations |
 | meeting.create | Add one. | built-in action `create` | 1 generated operation |
 | meeting.update | Change one. | built-in action `update` | 1 generated operation |
 | meeting.delete | Remove one. | built-in action `delete` | 1 generated operation |
@@ -130,7 +130,7 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 | report.create | Add one. | built-in action `create` | 2 generated operations |
 | report.update | Change one. | built-in action `update` | 2 generated operations |
 | report.delete | Remove one. | built-in action `delete` | 2 generated operations |
-| task.read | See it. | built-in action `read` | 6 generated operations |
+| task.read | See it. | built-in action `read` | 5 generated operations |
 | task.create | Add one. | built-in action `create` | 1 generated operation |
 | task.update | Change one. | built-in action `update` | 1 generated operation |
 | task.delete | Remove one. | built-in action `delete` | 1 generated operation |

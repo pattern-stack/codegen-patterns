@@ -12,10 +12,6 @@ import type {
 } from './contact.repository';
 import type { ListOptions, ReadOptions } from '@shared/base-classes/base-repository';
 import type { contacts, Contact } from './contact.entity';
-import { AccountRepository } from '../accounts/account.repository';
-import type { Account } from '../accounts/account.entity';
-import { UserRepository } from '../users/user.repository';
-import type { User } from '../users/user.entity';
 
 @Injectable()
 export class ContactService extends WithAnalytics(
@@ -29,8 +25,6 @@ export class ContactService extends WithAnalytics(
 
   constructor(
     protected override readonly repository: ContactRepository,
-    private readonly accountRepo: AccountRepository,
-    private readonly userRepo: UserRepository,
   ) {
     super(repository);
     // findById / findByIds / list are forwarded below — an override of one on a
@@ -116,28 +110,4 @@ export class ContactService extends WithAnalytics(
     return this.repository.findEmailsByOpportunityId(opportunityId);
   }
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // Relationship composition methods (CGP-358b / CGP-62)
-  // Two queries, no SQL JOIN.
-  // ═══════════════════════════════════════════════════════════════════════
-
-  /**
-   * Fetch the Account parent for this Contact.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async account(contactId: string): Promise<Account | null> {
-    const entity = await this.repository.findById(contactId);
-    if (!entity) return null;
-    return entity.accountId ? this.accountRepo.findById(entity.accountId) : null;
-  }
-
-  /**
-   * Fetch the User parent for this Contact.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async user(contactId: string): Promise<User | null> {
-    const entity = await this.repository.findById(contactId);
-    if (!entity) return null;
-    return entity.userId ? this.userRepo.findById(entity.userId) : null;
-  }
 }

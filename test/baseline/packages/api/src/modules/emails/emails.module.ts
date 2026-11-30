@@ -3,7 +3,6 @@ import { Inject, Module, forwardRef } from '@nestjs/common';
 import { OPENAPI_REGISTRY, type OpenApiRegistry } from '@shared/openapi';
 import { DatabaseModule } from '@shared/database/database.module';
 import { CommunicationsModule } from '../communications/communications.module';
-import { EmailThreadsModule } from '../email-threads/email-threads.module';
 
 import { EmailRepository } from './email.repository';
 import { EmailService } from './email.service';
@@ -23,7 +22,6 @@ import { DeleteEmailUseCase } from './use-cases/delete-email.use-case';
     DatabaseModule,
     // A email is a kind of communication: its repository injects the base's, which that module exports.
     forwardRef(() => CommunicationsModule),
-    forwardRef(() => EmailThreadsModule),
     // TODO: Add subsystem modules as needed (EventsSubsystemModule, IntegrationsSubsystemModule, etc.)
   ],
   controllers: [EmailController],

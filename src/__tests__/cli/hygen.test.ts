@@ -75,21 +75,14 @@ describe('invokeHygen command composition', () => {
 		expect(command).toBe('bunx --bun hygen subsystem install');
 	});
 
-	test('appends --yaml and --renderSet via invokeEntityNew (#815)', () => {
-		const command = captureCommand(() =>
-			invokeEntityNew('/tmp/does-not-exist.yaml', ['a', 'b']),
-		);
+	test('appends --yaml via invokeEntityNew', () => {
+		const command = captureCommand(() => invokeEntityNew('/tmp/does-not-exist.yaml'));
 		expect(command).toContain('bunx --bun hygen entity new');
-		expect(command.endsWith('--yaml /tmp/does-not-exist.yaml --renderSet a,b')).toBe(true);
+		expect(command.endsWith('--yaml /tmp/does-not-exist.yaml')).toBe(true);
 	});
 
-	test('entityNewArgs is the one definition of the wire format (#815)', () => {
-		expect(entityNewArgs('/x/a.yaml', ['account', 'contact'])).toEqual([
-			'--yaml',
-			'/x/a.yaml',
-			'--renderSet',
-			'account,contact',
-		]);
+	test('entityNewArgs is the one definition of the wire format', () => {
+		expect(entityNewArgs('/x/a.yaml')).toEqual(['--yaml', '/x/a.yaml']);
 	});
 
 	test('appends --yaml arg via invokeRelationshipNew', () => {

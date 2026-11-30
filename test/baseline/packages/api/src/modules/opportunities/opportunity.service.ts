@@ -12,12 +12,6 @@ import type {
 } from './opportunity.repository';
 import type { ListOptions, ReadOptions } from '@shared/base-classes/base-repository';
 import type { opportunities, Opportunity } from './opportunity.entity';
-import { OrganizationRepository } from '../organizations/organization.repository';
-import type { Organization } from '../organizations/organization.entity';
-import { UserRepository } from '../users/user.repository';
-import type { User } from '../users/user.entity';
-import { DealStateRepository } from '../deal-states/deal-state.repository';
-import type { DealState } from '../deal-states/deal-state.entity';
 
 @Injectable()
 export class OpportunityService extends WithAnalytics(
@@ -31,9 +25,6 @@ export class OpportunityService extends WithAnalytics(
 
   constructor(
     protected override readonly repository: OpportunityRepository,
-    private readonly organizationRepo: OrganizationRepository,
-    private readonly userRepo: UserRepository,
-    private readonly dealStateRepo: DealStateRepository,
   ) {
     super(repository);
     // findById / findByIds / list are forwarded below — an override of one on a
@@ -76,38 +67,4 @@ export class OpportunityService extends WithAnalytics(
   // Inherited from BaseService:
   //   findById, findByIds, list, count, exists, create, update, delete
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // Relationship composition methods (CGP-358b / CGP-62)
-  // Two queries, no SQL JOIN.
-  // ═══════════════════════════════════════════════════════════════════════
-
-  /**
-   * Fetch the Organization parent for this Opportunity.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async organization(opportunityId: string): Promise<Organization | null> {
-    const entity = await this.repository.findById(opportunityId);
-    if (!entity) return null;
-    return entity.organizationId ? this.organizationRepo.findById(entity.organizationId) : null;
-  }
-
-  /**
-   * Fetch the User parent for this Opportunity.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async owner(opportunityId: string): Promise<User | null> {
-    const entity = await this.repository.findById(opportunityId);
-    if (!entity) return null;
-    return entity.ownerId ? this.userRepo.findById(entity.ownerId) : null;
-  }
-
-  /**
-   * Fetch the DealState parent for this Opportunity.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async state(opportunityId: string): Promise<DealState | null> {
-    const entity = await this.repository.findById(opportunityId);
-    if (!entity) return null;
-    return entity.stateId ? this.dealStateRepo.findById(entity.stateId) : null;
-  }
 }

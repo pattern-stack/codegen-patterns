@@ -173,11 +173,12 @@ node is selected (as `relate` does). The tab is `inspector/ApiTab.tsx`; the pure
   carry none. `schema-adapter.test.ts` pins every demo edge's `relationId` / `inverseRelationId` and asserts the set of
   both equals the ids in a real `project surface --json` payload of the same graph.
 - **Panel** (`inspector/edge-view.ts`, pure). A heading chip — the relation's id, in its edge kind's colour, linked to
-  its declaration (read off the provenance of a method it generates on the declaring entity, never rebuilt from the
-  id). Then four groups, in `EDGE_GROUPS` order (`surface-kinds.ts`):
+  its declaration (the relation's own `declaredAt`, never rebuilt from the id; before LAYER-1 it was read off the
+  provenance of a method the relation generates, which a `has_many` no longer has). Then four groups, in `EDGE_GROUPS` order (`surface-kinds.ts`):
   1. **on `<from>`** — `generates` entries on the declaring entity;
   2. **on `<to>`** — `generates` entries on the other entity (in the demo, always empty: a `belongs_to` generates on
-     its own side, its `has_many` inverse on the other);
+     its own side, and since LAYER-1 its `has_many` inverse generates no method at all: the group says to read it
+     through its include key);
   3. **inverse** — the `inverseOf` relation's chip and its `generates`;
   4. **Include keys** — the relation's `includeKeys`, then its inverse's.
   Each method row is the entity surface's own entry (`surface-rows.tsx`, shared with the API tab): signature, kind
@@ -222,8 +223,8 @@ real demo project and asserts over HTTP, by exact value:
 | | `findByAccountId`'s origin is `relationships.account` and it shadows exactly `queries.0` |
 | | `findByEmail` is `queries.1`, `unique: true`, returns `one` |
 | | `contact`'s routes are exactly `GET /contacts`, `GET /contacts/:id`, `POST /contacts`, `PATCH /contacts/:id`, `DELETE /contacts/:id` |
-| | `contact.relationships.account`'s `inverseOf` is `account.relationships.contacts`; it generates exactly `contact.repository.findByAccountId` and `contact.service.account` |
-| | `AccountService.contacts` is `relation_many`, delegating to `contact.findByAccountId` |
+| | `contact.relationships.account`'s `inverseOf` is `account.relationships.contacts`; it generates exactly `contact.repository.findByAccountId` (LAYER-1: no service accessor) |
+| | `account.relationships.contacts` generates no method and names its YAML key (`declaredAt`); no service method delegates to another entity |
 | | `warnings` and `unmodelled` are both `[]` |
 | 7b, `api.includes.find_by_id.paths: [nonexistent]` appended to `entities/account.yaml` through `PUT /api/files` | `GET /api/surface` is 502, `error` is `project surface failed`, `detail` contains `account.api.includes.find_by_id: 'nonexistent' names no relation at 'nonexistent'` and is not the JSON envelope; `GET /api/graph` still answers 200 with 4 edges; after the file is restored, the surface's entities are exactly the three again |
 | 9b, after the relationship YAML is written | `unmodelled`'s `{ name, kind }` are exactly `[{ name: 'contact_opportunity', kind: 'relationship' }]` |

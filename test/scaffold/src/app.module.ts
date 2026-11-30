@@ -21,8 +21,7 @@ import { ScaffoldContactsModule } from './contacts/scaffold-contacts.module';
  * allowlist is a property of the generated controller and nothing else:
  *
  *   - AccountsModule — `/accounts`, which declares `api.includes` for
- *     `find_by_id` and `list`. Its generated module also provides the sibling
- *     repositories its service injects (CGP-358b), so no hand-wiring is needed.
+ *     `find_by_id` and `list`.
  *   - OpportunitiesModule — `/opportunities`, which HAS relations in the graph and
  *     declares NO allowlist. It is here to prove the other half of charter I6: a
  *     route with no `api.includes` entry rejects any `?include=` rather than

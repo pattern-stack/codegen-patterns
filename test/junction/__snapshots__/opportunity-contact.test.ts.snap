@@ -535,10 +535,9 @@ import type {
 } from './contact.repository';
 import type { ListOptions, ReadOptions } from '@shared/base-classes/base-repository';
 import type { contacts, Contact } from './contact.entity';
-import { AccountRepository } from '../accounts/account.repository';
-import type { Account } from '../accounts/account.entity';
 import { AccountContactService, AccountContactLinkInput } from '../account-contacts/account-contact.service';
 import type { AccountContact } from '../account-contacts/account-contact.entity';
+import type { Account } from '../accounts/account.entity';
 import { OpportunityContactService, OpportunityContactLinkInput } from '../opportunity-contacts/opportunity-contact.service';
 import type { OpportunityContact } from '../opportunity-contacts/opportunity-contact.entity';
 import type { Opportunity } from '../opportunities/opportunity.entity';
@@ -555,7 +554,6 @@ export class ContactService extends WithAnalytics(
 
   constructor(
     protected override readonly repository: ContactRepository,
-    private readonly accountRepo: AccountRepository,
   ) {
     super(repository);
     // findById / findByIds / list are forwarded below — an override of one on a
@@ -598,21 +596,6 @@ export class ContactService extends WithAnalytics(
   // Inherited from IntegratedEntityService:
   //   findById, findByIds, list, count, exists, create, update, delete
   //   findByExternalId, findManyByExternalIds
-
-  // ═══════════════════════════════════════════════════════════════════════
-  // Relationship composition methods (CGP-358b / CGP-62)
-  // Two queries, no SQL JOIN.
-  // ═══════════════════════════════════════════════════════════════════════
-
-  /**
-   * Fetch the Account parent for this Contact.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async account(contactId: string): Promise<Account | null> {
-    const entity = await this.repository.findById(contactId);
-    if (!entity) return null;
-    return entity.accountId ? this.accountRepo.findById(entity.accountId) : null;
-  }
 
   // ═══════════════════════════════════════════════════════════════════════
   // Junction fan-out (CGP-60)

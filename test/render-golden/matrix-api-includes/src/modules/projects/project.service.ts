@@ -12,10 +12,6 @@ import type {
 } from './project.repository';
 import type { ListOptions, ReadOptions } from '@shared/base-classes/base-repository';
 import type { projects, Project } from './project.entity';
-import { AccountRepository } from '../accounts/account.repository';
-import type { Account } from '../accounts/account.entity';
-import { TaskRepository } from '../tasks/task.repository';
-import type { Task } from '../tasks/task.entity';
 
 @Injectable()
 export class ProjectService extends WithAnalytics(
@@ -29,8 +25,6 @@ export class ProjectService extends WithAnalytics(
 
   constructor(
     protected override readonly repository: ProjectRepository,
-    private readonly accountRepo: AccountRepository,
-    private readonly taskRepo: TaskRepository,
   ) {
     super(repository);
     // findById / findByIds / list are forwarded below — an override of one on a
@@ -73,26 +67,4 @@ export class ProjectService extends WithAnalytics(
   // Inherited from BaseService:
   //   findById, findByIds, list, count, exists, create, update, delete
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // Relationship composition methods (CGP-358b / CGP-62)
-  // Two queries, no SQL JOIN.
-  // ═══════════════════════════════════════════════════════════════════════
-
-  /**
-   * Fetch the Account parent for this Project.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async account(projectId: string): Promise<Account | null> {
-    const entity = await this.repository.findById(projectId);
-    if (!entity) return null;
-    return entity.accountId ? this.accountRepo.findById(entity.accountId) : null;
-  }
-
-  /**
-   * Fetch tasks for this Project by FK traversal.
-   * Single repo call; `limit` caps it (ordered by `id`, so the subset is stable).
-   */
-  async tasks(projectId: string, opts?: { limit?: number }): Promise<Task[]> {
-    return this.taskRepo.findByProjectId(projectId, opts);
-  }
 }

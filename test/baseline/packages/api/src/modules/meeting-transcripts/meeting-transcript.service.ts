@@ -12,8 +12,6 @@ import type {
 } from './meeting-transcript.repository';
 import type { ListOptions, ReadOptions } from '@shared/base-classes/base-repository';
 import type { meeting_transcripts, MeetingTranscript } from './meeting-transcript.entity';
-import { MeetingRepository } from '../meetings/meeting.repository';
-import type { Meeting } from '../meetings/meeting.entity';
 
 @Injectable()
 export class MeetingTranscriptService extends WithAnalytics(
@@ -27,7 +25,6 @@ export class MeetingTranscriptService extends WithAnalytics(
 
   constructor(
     protected override readonly repository: MeetingTranscriptRepository,
-    private readonly meetingRepo: MeetingRepository,
   ) {
     super(repository);
     // findById / findByIds / list are forwarded below — an override of one on a
@@ -70,18 +67,4 @@ export class MeetingTranscriptService extends WithAnalytics(
   // Inherited from BaseService:
   //   findById, findByIds, list, count, exists, create, update, delete
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // Relationship composition methods (CGP-358b / CGP-62)
-  // Two queries, no SQL JOIN.
-  // ═══════════════════════════════════════════════════════════════════════
-
-  /**
-   * Fetch the Meeting parent for this MeetingTranscript.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async meeting(meetingTranscriptId: string): Promise<Meeting | null> {
-    const entity = await this.repository.findById(meetingTranscriptId);
-    if (!entity) return null;
-    return entity.meetingId ? this.meetingRepo.findById(entity.meetingId) : null;
-  }
 }

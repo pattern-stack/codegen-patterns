@@ -12,8 +12,6 @@ import type {
 } from './sync-cursor.repository';
 import type { ListOptions, ReadOptions } from '@shared/base-classes/base-repository';
 import type { sync_cursors, SyncCursor } from './sync-cursor.entity';
-import { AccountRepository } from '../accounts/account.repository';
-import type { Account } from '../accounts/account.entity';
 
 @Injectable()
 export class SyncCursorService extends WithAnalytics(
@@ -27,7 +25,6 @@ export class SyncCursorService extends WithAnalytics(
 
   constructor(
     protected override readonly repository: SyncCursorRepository,
-    private readonly accountRepo: AccountRepository,
   ) {
     super(repository);
     // findById / findByIds / list are forwarded below — an override of one on a
@@ -70,18 +67,4 @@ export class SyncCursorService extends WithAnalytics(
   // Inherited from BaseService:
   //   findById, findByIds, list, count, exists, create, update, delete
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // Relationship composition methods (CGP-358b / CGP-62)
-  // Two queries, no SQL JOIN.
-  // ═══════════════════════════════════════════════════════════════════════
-
-  /**
-   * Fetch the Account parent for this SyncCursor.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async account(syncCursorId: string): Promise<Account | null> {
-    const entity = await this.repository.findById(syncCursorId);
-    if (!entity) return null;
-    return entity.accountId ? this.accountRepo.findById(entity.accountId) : null;
-  }
 }

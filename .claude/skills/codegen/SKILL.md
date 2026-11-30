@@ -103,9 +103,8 @@ printed the console report). Still text-only warnings: `project inspect --kind m
 `eav_definition_table`, each junction endpoint and each `relationship new` endpoint are addressed by the target entity's own `plural:` (table export +
 folder) and `context:` (folder nesting), read from `paths.entities` / `entities/` (the first that exists — the CLI's rule,
 `src/config/entities-dir.ts`). A target with no YAML there is a **generation error** naming the directory searched;
-for a field `foreign_key:` to a host-owned table (e.g. `tenants.id`, no entity YAML) see #636. A `has_many` onto a target with no YAML is not wired, and that is not an error. One onto a target with a YAML is wired
-when the same run generates the target (`--all`, or a junction's two parents; `--renderSet`, #815) or the target is
-already on disk. A single-file `entity new` of the parent leaves it unwired until the target exists.
+for a field `foreign_key:` to a host-owned table (e.g. `tenants.id`, no entity YAML) see #636. A `has_many` onto a target with no YAML gets no manifest edge, and that is not an error. No render depends on which
+entities the same run renders or on what is already on disk (LAYER-1 deleted `--renderSet`).
 
 **SQL table name** (TABLE-0). Two names, one rule: `sqlTableName` in `src/config/table-naming.ts`
 (junctions: `junctionTableName`). `table:` (verbatim) → else `<prefix><plural>`, prefix = entity `table_prefix:`
@@ -139,8 +138,11 @@ integration sink's strict FK resolution, REL-1's `optional` (and the frontend gr
 
 **Every generated FK callback is `.references((): AnyPgColumn => <table>.id)`** (NAME-1, #631) — backend
 belongs_to + field `foreign_key:`, junction and relationship endpoints. Two tables with FKs to each other (or any
-longer FK cycle) therefore compile; the annotation is type-only. A backend service composes each other
-entity's repository **once**, however many edges reach it (`repositoryDeps`, #632).
+longer FK cycle) therefore compile; the annotation is type-only. A generated service takes only its own
+repository (LAYER-1, `docs/specs/LAYER-1.md`): a relationship adds no method, import or constructor argument to it;
+related rows are read through the repository's typed `with` and the shapes. A role (CAP-2 `roles:`) is an edge of
+the relations manifest keyed by the role name (`build-graph.ts`): `callRepo.findById(id, { with: { caller: true } })`,
+and a `cardinality: one` role is the actor's reference in the shapes.
 
 `entity new` also runs the whole-set post-steps, all from the full definition set:
 

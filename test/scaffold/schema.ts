@@ -40,6 +40,9 @@ export * from '@gen/modules/checklist-photos/checklist-photo.entity';
 // SHAPES-1: the work order's referred entities (one with a declared reference, one with `api: false`).
 export * from '@gen/modules/work-sites/work-site.entity';
 export * from '@gen/modules/vendors/vendor.entity';
+// CAP-2: a call's two roles onto one actor, read through the repository (`role-reads.test.ts`).
+export * from '@gen/modules/agents/agent.entity';
+export * from '@gen/modules/calls/call.entity';
 // #511: field `unique: true` -> a unique index, per tenant under `tenant_scoped`.
 export * from '@gen/modules/account-profiles/account-profile.entity';
 export * from '@gen/modules/asset-tags/asset-tag.entity';

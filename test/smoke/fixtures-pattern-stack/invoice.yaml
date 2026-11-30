@@ -1,5 +1,5 @@
-# Pattern-stack wiring smoke (PW-3): another context (billing) that composes crm's AccountRepository, so the billing module
-# dependsOn crm and takes its repository from crm's API.
+# Pattern-stack wiring smoke (PW-3): another context (billing). It belongs_to crm's account, which makes billing depend on
+# no module (LAYER-1: a service takes only its own repository).
 entity:
   name: invoice
   plural: invoices

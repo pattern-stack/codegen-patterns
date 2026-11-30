@@ -7,6 +7,15 @@
 			"from": "crate",
 			"to": "parcel",
 			"kind": "inherits",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "crate"
+				},
+				"path": [
+					"inherits"
+				]
+			},
 			"generates": [
 				{
 					"entity": "crate",

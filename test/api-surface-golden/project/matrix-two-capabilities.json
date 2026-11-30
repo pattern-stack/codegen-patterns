@@ -7,19 +7,29 @@
 			"from": "team",
 			"to": "contact",
 			"kind": "role",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "team"
+				},
+				"path": [
+					"roles",
+					"lead"
+				]
+			},
 			"generates": [
 				{
 					"entity": "team",
 					"layer": "repository",
 					"method": "findByLeadContactId"
-				},
-				{
-					"entity": "team",
-					"layer": "service",
-					"method": "lead"
 				}
 			],
-			"includeKeys": []
+			"includeKeys": [
+				{
+					"table": "teams",
+					"key": "lead"
+				}
+			]
 		}
 	],
 	"unmodelled": [],

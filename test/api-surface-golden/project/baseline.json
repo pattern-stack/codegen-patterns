@@ -5,16 +5,21 @@
 			"from": "contact",
 			"to": "account",
 			"kind": "belongs_to",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "contact"
+				},
+				"path": [
+					"relationships",
+					"account"
+				]
+			},
 			"generates": [
 				{
 					"entity": "contact",
 					"layer": "repository",
 					"method": "findByAccountId"
-				},
-				{
-					"entity": "contact",
-					"layer": "service",
-					"method": "account"
 				}
 			],
 			"includeKeys": [
@@ -29,16 +34,21 @@
 			"from": "contact",
 			"to": "user",
 			"kind": "belongs_to",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "contact"
+				},
+				"path": [
+					"relationships",
+					"user"
+				]
+			},
 			"generates": [
 				{
 					"entity": "contact",
 					"layer": "repository",
 					"method": "findByUserId"
-				},
-				{
-					"entity": "contact",
-					"layer": "service",
-					"method": "user"
 				}
 			],
 			"includeKeys": [
@@ -54,13 +64,17 @@
 			"to": "opportunity",
 			"kind": "has_many",
 			"inverseOf": "opportunity.relationships.state",
-			"generates": [
-				{
-					"entity": "deal_state",
-					"layer": "service",
-					"method": "opportunities"
-				}
-			],
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "deal_state"
+				},
+				"path": [
+					"relationships",
+					"opportunities"
+				]
+			},
+			"generates": [],
 			"includeKeys": [
 				{
 					"table": "deal_states",
@@ -73,16 +87,21 @@
 			"from": "deal",
 			"to": "account",
 			"kind": "belongs_to",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "deal"
+				},
+				"path": [
+					"relationships",
+					"account"
+				]
+			},
 			"generates": [
 				{
 					"entity": "deal",
 					"layer": "repository",
 					"method": "findByAccountId"
-				},
-				{
-					"entity": "deal",
-					"layer": "service",
-					"method": "account"
 				}
 			],
 			"includeKeys": [
@@ -97,16 +116,21 @@
 			"from": "deal",
 			"to": "user",
 			"kind": "belongs_to",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "deal"
+				},
+				"path": [
+					"relationships",
+					"closer"
+				]
+			},
 			"generates": [
 				{
 					"entity": "deal",
 					"layer": "repository",
 					"method": "findByClosedById"
-				},
-				{
-					"entity": "deal",
-					"layer": "service",
-					"method": "closer"
 				}
 			],
 			"includeKeys": [
@@ -121,16 +145,21 @@
 			"from": "deal",
 			"to": "user",
 			"kind": "belongs_to",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "deal"
+				},
+				"path": [
+					"relationships",
+					"owner"
+				]
+			},
 			"generates": [
 				{
 					"entity": "deal",
 					"layer": "repository",
 					"method": "findByOwnerId"
-				},
-				{
-					"entity": "deal",
-					"layer": "service",
-					"method": "owner"
 				}
 			],
 			"includeKeys": [
@@ -145,6 +174,15 @@
 			"from": "email",
 			"to": "communication",
 			"kind": "inherits",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "email"
+				},
+				"path": [
+					"inherits"
+				]
+			},
 			"generates": [
 				{
 					"entity": "email",
@@ -233,16 +271,21 @@
 			"from": "email",
 			"to": "email_thread",
 			"kind": "belongs_to",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "email"
+				},
+				"path": [
+					"relationships",
+					"thread"
+				]
+			},
 			"generates": [
 				{
 					"entity": "email",
 					"layer": "repository",
 					"method": "findByThreadId"
-				},
-				{
-					"entity": "email",
-					"layer": "service",
-					"method": "thread"
 				}
 			],
 			"includeKeys": [
@@ -258,16 +301,21 @@
 			"to": "meeting",
 			"kind": "belongs_to",
 			"inverseOf": "meeting.relationships.transcripts",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "meeting_transcript"
+				},
+				"path": [
+					"relationships",
+					"meeting"
+				]
+			},
 			"generates": [
 				{
 					"entity": "meeting_transcript",
 					"layer": "repository",
 					"method": "findByMeetingId"
-				},
-				{
-					"entity": "meeting_transcript",
-					"layer": "service",
-					"method": "meeting"
 				}
 			],
 			"includeKeys": [
@@ -282,6 +330,15 @@
 			"from": "meeting",
 			"to": "communication",
 			"kind": "inherits",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "meeting"
+				},
+				"path": [
+					"inherits"
+				]
+			},
 			"generates": [
 				{
 					"entity": "meeting",
@@ -371,13 +428,17 @@
 			"to": "meeting_transcript",
 			"kind": "has_many",
 			"inverseOf": "meeting_transcript.relationships.meeting",
-			"generates": [
-				{
-					"entity": "meeting",
-					"layer": "service",
-					"method": "transcripts"
-				}
-			],
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "meeting"
+				},
+				"path": [
+					"relationships",
+					"transcripts"
+				]
+			},
+			"generates": [],
 			"includeKeys": [
 				{
 					"table": "meetings",
@@ -390,16 +451,21 @@
 			"from": "opportunity_line_item",
 			"to": "opportunity",
 			"kind": "part_of",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "opportunity_line_item"
+				},
+				"path": [
+					"relationships",
+					"opportunity"
+				]
+			},
 			"generates": [
 				{
 					"entity": "opportunity_line_item",
 					"layer": "repository",
 					"method": "findByOpportunityId"
-				},
-				{
-					"entity": "opportunity_line_item",
-					"layer": "service",
-					"method": "opportunity"
 				}
 			],
 			"includeKeys": [
@@ -419,16 +485,21 @@
 			"to": "organization",
 			"kind": "belongs_to",
 			"inverseOf": "organization.relationships.opportunities",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "opportunity"
+				},
+				"path": [
+					"relationships",
+					"organization"
+				]
+			},
 			"generates": [
 				{
 					"entity": "opportunity",
 					"layer": "repository",
 					"method": "findByOrganizationId"
-				},
-				{
-					"entity": "opportunity",
-					"layer": "service",
-					"method": "organization"
 				}
 			],
 			"includeKeys": [
@@ -444,16 +515,21 @@
 			"to": "user",
 			"kind": "belongs_to",
 			"inverseOf": "user.relationships.owned_opportunities",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "opportunity"
+				},
+				"path": [
+					"relationships",
+					"owner"
+				]
+			},
 			"generates": [
 				{
 					"entity": "opportunity",
 					"layer": "repository",
 					"method": "findByOwnerId"
-				},
-				{
-					"entity": "opportunity",
-					"layer": "service",
-					"method": "owner"
 				}
 			],
 			"includeKeys": [
@@ -469,16 +545,21 @@
 			"to": "deal_state",
 			"kind": "belongs_to",
 			"inverseOf": "deal_state.relationships.opportunities",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "opportunity"
+				},
+				"path": [
+					"relationships",
+					"state"
+				]
+			},
 			"generates": [
 				{
 					"entity": "opportunity",
 					"layer": "repository",
 					"method": "findByStateId"
-				},
-				{
-					"entity": "opportunity",
-					"layer": "service",
-					"method": "state"
 				}
 			],
 			"includeKeys": [
@@ -494,13 +575,17 @@
 			"to": "organization",
 			"kind": "has_many",
 			"inverseOf": "organization.relationships.parent",
-			"generates": [
-				{
-					"entity": "organization",
-					"layer": "service",
-					"method": "children"
-				}
-			],
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "organization"
+				},
+				"path": [
+					"relationships",
+					"children"
+				]
+			},
+			"generates": [],
 			"includeKeys": [
 				{
 					"table": "organizations",
@@ -514,13 +599,17 @@
 			"to": "opportunity",
 			"kind": "has_many",
 			"inverseOf": "opportunity.relationships.organization",
-			"generates": [
-				{
-					"entity": "organization",
-					"layer": "service",
-					"method": "opportunities"
-				}
-			],
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "organization"
+				},
+				"path": [
+					"relationships",
+					"opportunities"
+				]
+			},
+			"generates": [],
 			"includeKeys": [
 				{
 					"table": "organizations",
@@ -534,16 +623,21 @@
 			"to": "organization",
 			"kind": "belongs_to",
 			"inverseOf": "organization.relationships.children",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "organization"
+				},
+				"path": [
+					"relationships",
+					"parent"
+				]
+			},
 			"generates": [
 				{
 					"entity": "organization",
 					"layer": "repository",
 					"method": "findByParentId"
-				},
-				{
-					"entity": "organization",
-					"layer": "service",
-					"method": "parent"
 				}
 			],
 			"includeKeys": [
@@ -559,13 +653,17 @@
 			"to": "opportunity",
 			"kind": "has_many",
 			"inverseOf": "opportunity.relationships.owner",
-			"generates": [
-				{
-					"entity": "user",
-					"layer": "service",
-					"method": "owned_opportunities"
-				}
-			],
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "user"
+				},
+				"path": [
+					"relationships",
+					"owned_opportunities"
+				]
+			},
+			"generates": [],
 			"includeKeys": [
 				{
 					"table": "users",
@@ -578,16 +676,21 @@
 			"from": "user",
 			"to": "person",
 			"kind": "belongs_to",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "user"
+				},
+				"path": [
+					"relationships",
+					"person"
+				]
+			},
 			"generates": [
 				{
 					"entity": "user",
 					"layer": "repository",
 					"method": "findByPersonId"
-				},
-				{
-					"entity": "user",
-					"layer": "service",
-					"method": "person"
 				}
 			],
 			"includeKeys": [

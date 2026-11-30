@@ -447,16 +447,24 @@ async function main(): Promise<number> {
 		);
 		assertDeepEqual(
 			contactAccount?.generates.map((g) => `${g.entity}.${g.layer}.${g.method}`).sort(),
-			['contact.repository.findByAccountId', 'contact.service.account'],
-			`${CONTACT_ACCOUNT_RELATION} generates exactly the FK finder and the service accessor`,
+			['contact.repository.findByAccountId'],
+			`${CONTACT_ACCOUNT_RELATION} generates exactly the FK finder (LAYER-1: no service accessor)`,
 		);
-		const accountContacts = surface.entities.account?.service.methods.find(
-			(m) => m.name === 'contacts',
+		// LAYER-1: the inverse `has_many` generates no method, still names its YAML key, and no service method reaches
+		// another entity.
+		const accountContacts = surface.relations.find((r) => r.id === 'account.relationships.contacts');
+		assertDeepEqual(accountContacts?.generates, [], 'account.relationships.contacts generates no method');
+		assertDeepEqual(
+			accountContacts?.declaredAt,
+			{ doc: { kind: 'entity', name: 'account' }, path: ['relationships', 'contacts'] },
+			'account.relationships.contacts names the YAML key that declares it',
 		);
-		assertEqual(
-			`${accountContacts?.kind} ${accountContacts?.delegatesTo?.entity}.${accountContacts?.delegatesTo?.method}`,
-			'relation_many contact.findByAccountId',
-			'AccountService.contacts is relation_many, delegating to contact.findByAccountId',
+		assertDeepEqual(
+			Object.values(surface.entities).flatMap((e) =>
+				e.service.methods.filter((m) => m.delegatesTo && m.delegatesTo.entity !== e.entity).map((m) => `${e.entity}.${m.name}`),
+			),
+			[],
+			'no service method delegates to another entity',
 		);
 		assertDeepEqual(surface.warnings, [], 'the surface has no warnings');
 		assertDeepEqual(surface.unmodelled, [], 'the surface has nothing unmodelled');
