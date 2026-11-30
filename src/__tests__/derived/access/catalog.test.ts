@@ -218,6 +218,9 @@ describe('a base that does not grant its kinds automatically', () => {
 			['listKind', [{ permission: 'asset.read' }, { permission: 'image.read', onRowKind: onImage('read') }]],
 			['countKind', [{ permission: 'asset.read' }, { permission: 'image.read', onRowKind: onImage('read') }]],
 			['findOrphans', [{ permission: 'asset.read' }]],
+			// The API reads (LAYER-2) read the base's own shape: its columns and references, never a kind's row.
+			['get', [{ permission: 'asset.read' }]],
+			['page', [{ permission: 'asset.read' }]],
 			['FindAssetByIdUseCase', [{ permission: 'asset.read' }]],
 			['ListAssetsUseCase', [{ permission: 'asset.read' }]],
 			// A base creates only its base-only kinds.

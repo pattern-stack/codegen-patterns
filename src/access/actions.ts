@@ -68,7 +68,8 @@ export const ACTIONS = {
 				'orphans',
 			],
 		},
-		// A base's own reads (`findById`, `list`, `findOrphans`) return its own columns only; these return the kind's row.
+		// A base's own reads (`findById`, `list`, `findOrphans`, and its API reads `get` / `page`, which read its own shape)
+		// return its own columns only; these return the kind's row.
 		onKindRows: { useCases: [], service: ['all_kinds', 'kind_by_id', 'list_kind', 'count_kind'] },
 	},
 	create: {
