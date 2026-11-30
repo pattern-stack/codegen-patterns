@@ -117,16 +117,18 @@ hand-written code to the rules, except where a line says it can't be done yet.
   helpers. It calls its own repository and the ports its own operations need
   (the event bus, `JobStarter`, mail, an external system's client). Never
   another service or another entity's repository. *Today* the generated service
-  still takes the repository of each `belongs_to` target (for its relation
-  methods), `FieldValueService` on an EAV entity, and a junction's service on a
-  junction's parent; a coming release removes each. *Today* a service has no
+  still takes the repository of each `belongs_to` or `has_many` target (for
+  its relation methods), `FieldValueService` on an EAV entity, the field
+  definition's repository on an `eav_value_table` entity, and a junction's
+  service on a junction's parent; a coming release removes each. *Today* a service has no
   transaction helper (`BaseRepository.db` is protected), so a hand-written
   operation that must open its own transaction (to publish an event in it,
   say) stays in a use case written like the generated `emits:` one, which
   takes `db` and the event bus, until a coming release moves writes and
   events into the service.
 - **Use case / query** — only for two or more service calls (or a write plus a
-  follow-up after its commit). Injects services only, and orders their calls:
+  follow-up after its commit). Injects services only (today, except the
+  transaction case above), and orders their calls:
   starting a job, sending mail or publishing an event is a service method the
   use case calls. Never wraps a single service call.
 - **Access** — *today* nothing checks a permission. Keep your hand-written

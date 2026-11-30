@@ -523,12 +523,14 @@ only, and codegen prints the resolved role × permission table. Services name pe
 `LAYER-N`, `ACCESS-N`; the ADR's "The steps" table lists them. **Landed so far: LAYER-0 (the ADR).** What is still
 true of the generated code, each until the step named:
 
-- a service takes each `belongs_to` target's repository for its relation methods (LAYER-1);
+- a service takes the repository of each `belongs_to` or `has_many` target (and a to-one role's) for its relation
+  methods (LAYER-1);
 - the read use cases hold real bodies: paging (`list` + `count`), the default shape and 404, search calling the list
   use case (LAYER-2);
-- the write use cases publish typed events in a transaction, and `BaseService` fires lifecycle events through
-  `emitSafely` with no transaction (LAYER-3);
-- EAV's repository, service and write use cases take `FieldValueService` (LAYER-4);
+- when the entity declares `emits:`, the write use cases publish typed events in a transaction; `BaseService` fires
+  lifecycle events through `emitSafely` with no transaction (LAYER-3);
+- EAV's repository, service and write use cases take `FieldValueService`, and an `eav_value_table` entity's service
+  takes the definition's repository (LAYER-4);
 - every operation has a generated use case and every surface calls it, because `Route.useCase` and
   `EntityCommand.useCaseKey` bind only to a use case (LAYER-5);
 - a parent's service calls its junction's service (ADR-048 step 5);
