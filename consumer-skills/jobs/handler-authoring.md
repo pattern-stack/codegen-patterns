@@ -48,11 +48,13 @@ See the contract.
 ```ts
 import { JobStarter } from '@shared/subsystems/jobs';   // package mode: '@pattern-stack/codegen/runtime/subsystems/jobs/index'
 
+// A method on the contact's service (your subclass of the generated one): the job starter is a port, and a port
+// belongs to the service whose operation needs it. A use case that signs someone up calls this method.
 @Injectable()
-export class SignupUseCase {
-  constructor(private readonly jobs: JobStarter) {}
+export class ContactsService extends ContactService {
+  @Inject(JobStarter) private readonly jobs!: JobStarter;
 
-  async execute(contactId: string, tenantId: string, tx: DrizzleTransaction) {
+  async sendWelcome(contactId: string, tenantId: string, tx?: DrizzleTransaction) {
     const { run } = await this.jobs.start('send_welcome_email', { contactId }, { tenantId, dedupeKey: contactId }, tx);
     return run.id;
   }
