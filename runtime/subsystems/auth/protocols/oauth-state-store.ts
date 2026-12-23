@@ -4,7 +4,7 @@
  * Keeps what a connect needs until its callback. Generic across providers. The
  * store mints opaque state tokens at /connect time and single-use consumes them
  * at /callback time, returning the original record. The state says whose connect
- * it is; `browserKeyHash` ties it to the browser that started it (AUTH-1,
+ * it is, and in which tenant; `browserKeyHash` ties it to the browser that started it (AUTH-1,
  * `../runtime/oauth-connect.ts`, which both routes go through).
  *
  * Concrete backends live under `../backends/`:
@@ -20,6 +20,11 @@
  */
 export interface OAuthStateRecord {
   userId: string;
+  /**
+   * The tenant the connect was started in, which its account is saved in. Keep it as given: `null` is the partition with
+   * no tenant, and `undefined` says that none was named. Not optional, so that `tsc` names a store that forgets it.
+   */
+  tenantId: string | null | undefined;
   /** Optional post-callback redirect: a path on this site, checked before it is stored. */
   redirect?: string;
   /** The hash of the key the browser holds in its cookie. Keep it as given: a record without it is refused. */

@@ -10,6 +10,8 @@ import { Global, Module, type CanActivate, type INestApplication, type Provider 
 import { NestFactory } from '@nestjs/core';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
+import { assertUserInScope } from '../../../../../runtime/base-classes/scope-filters';
+import { getTenantId, requireRequester, withRequester, type RequesterContext } from '../../../../../runtime/base-classes/tenant-context';
 import {
   AUTH_CONNECTION_GRANT_SINK,
   AUTH_USER_CONTEXT,
@@ -76,10 +78,15 @@ export class Browser {
 
   constructor(private readonly app: { origin: string; port: number }) {}
 
-  /** The app's own sign-in: a session cookie. */
+  /** The app's own sign-in: a session cookie, in place of the one before it. */
   signIn(user: string): this {
+    this.signOut();
     this.set({ name: 'session', value: user });
     return this;
+  }
+
+  signOut(): void {
+    this.cookies = this.cookies.filter((c) => c.name !== 'session');
   }
 
   set(cookie: Pick<StoredCookie, 'name' | 'value'>): void {
@@ -128,6 +135,8 @@ export interface OAuthApp {
   mail: StandInProvider;
   /** Every grant the app saved. */
   saved: ConnectionGrantInput[];
+  /** Who each of them was saved as. */
+  savedAs: RequesterContext[];
   browser(): Browser;
   close(): Promise<void>;
 }
@@ -139,6 +148,12 @@ export interface OAuthAppOptions {
   store?: IOAuthStateStore;
   /** The app's own global guards: code of its own that runs on the same answer. */
   guards?: CanActivate[];
+  /** What a signed-in person may see. By default, their own rows. */
+  requesterOf?: (user: string) => RequesterContext;
+  /** What the app knows of every request before it knows who sent it: a tenant, from the host say. */
+  boundary?: RequesterContext;
+  /** The app made its connections `tenant_scoped`, so one can't be saved without a tenant. */
+  tenantScoped?: boolean;
 }
 
 export async function startOAuthApp(adapter: AdapterName, options: OAuthAppOptions = {}): Promise<OAuthApp> {
@@ -146,18 +161,29 @@ export async function startOAuthApp(adapter: AdapterName, options: OAuthAppOptio
   const crm = new StandInProvider('crm');
   const mail = new StandInProvider('mail');
   const saved: ConnectionGrantInput[] = [];
+  const savedAs: RequesterContext[] = [];
+  const userOf = (req: { headers: { cookie?: string } }) => /(?:^|; )session=([^;]+)/.exec(req.headers.cookie ?? '')?.[1] ?? '';
+  const requesterOf = options.requesterOf ?? ((userId: string) => ({ userId, organizationId: null }));
   const ports: Provider[] = [
     {
       provide: AUTH_USER_CONTEXT,
       useValue: {
-        getCurrentUserId: async (req: { headers: { cookie?: string } }) =>
-          /(?:^|; )session=([^;]+)/.exec(req.headers.cookie ?? '')?.[1] ?? '',
+        getCurrentUserId: async (req: never) => userOf(req),
+        resolveRequester: async (req: never) => requesterOf(userOf(req)),
       },
     },
     { provide: STRATEGY_REGISTRY, useValue: new Map([crm, mail].map((p) => [p.slug, p.strategy])) },
     {
       provide: AUTH_CONNECTION_GRANT_SINK,
-      useValue: { createOrUpdateFromOAuthGrant: async (grant: ConnectionGrantInput) => void saved.push(grant) },
+      useValue: {
+        // Refuses whom a connection's repository refuses (USER-1): the rule is its own.
+        createOrUpdateFromOAuthGrant: async (grant: ConnectionGrantInput) => {
+          assertUserInScope(grant.userId, 'ConnectionRepository');
+          if (options.tenantScoped) getTenantId('ConnectionRepository');
+          saved.push(grant);
+          savedAs.push(requireRequester());
+        },
+      },
     },
   ];
   @Global()
@@ -182,6 +208,8 @@ export async function startOAuthApp(adapter: AdapterName, options: OAuthAppOptio
   });
   if (options.prefix) nest.setGlobalPrefix(options.prefix);
   nest.useGlobalGuards(...(options.guards ?? []));
+  const { boundary } = options;
+  if (boundary) nest.use((_req: unknown, _res: unknown, next: () => void) => void withRequester(boundary, next));
   installRequesterContext(nest);
   await nest.listen(0, '127.0.0.1');
   const port = (nest.getHttpServer().address() as { port: number }).port;
@@ -190,6 +218,7 @@ export async function startOAuthApp(adapter: AdapterName, options: OAuthAppOptio
     crm,
     mail,
     saved,
+    savedAs,
     browser: () => new Browser({ origin: new URL(base).origin, port }),
     close: () => nest.close(),
   };

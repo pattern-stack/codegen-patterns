@@ -1,16 +1,17 @@
 /**
- * An OAuth connect is finished by the browser that started it (AUTH-1, `docs/specs/AUTH-1.md`).
+ * An OAuth connect is finished by the browser that started it, and by the person who did (AUTH-1, `docs/specs/AUTH-1.md`).
  *
  * The `state` says whose connect a callback finishes. It does not say who arrived with it: somebody who was sent the
  * provider's link and approved would have their account saved into the starter's connection. So a connect also gives
  * its browser a random key, in a cookie, keeps the key's hash with the state, and takes a callback only from a browser
- * that holds the key.
+ * that holds the key. A browser can change hands in between, so somebody else who is signed in by then is refused too.
  *
  * Framework-free: a route passes strings in and puts the returned `Set-Cookie` lines on its answer. The Nest
  * `AuthController` is one caller; a pattern-stack route has the same arguments in its `auth` system (`oauthState`,
  * `callbackUrl(provider)`). The errors are the application's own (`runtime/errors.ts`), answered as any other.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { personOf, tryGetRequester, type RequesterContext } from '../../../base-classes/tenant-context';
 import { BadRequestError, ForbiddenError } from '../../../errors';
 import { createLogger } from '../../../logger';
 import {
@@ -41,18 +42,33 @@ export interface OAuthConnectCallback {
   cookies: string | undefined;
 }
 
+export interface OAuthConnectFinished extends Pick<OAuthStateRecord, 'userId' | 'redirect'> {
+  /** Who to save the account as: `withRequester(storeAs, …)`. Always the person who started the connect. */
+  storeAs: RequesterContext;
+}
+
 /**
- * Starts a connect: stores its state, and returns it with the `Set-Cookie` line that must go on the answer sending the
- * browser to the provider. A `redirect` that is not a path on this site is refused before anything is stored.
+ * Starts a connect: stores its state, with the tenant it is started in, and returns it with the `Set-Cookie` line that must
+ * go on the answer sending the browser to the provider. A `redirect` that is not a path on this site is refused before
+ * anything is stored. So is a `userId` that is not the requester's: that connect's callback would always be refused, after
+ * the person had approved. Call it inside the requester: with none there is no tenant to keep and no user to compare.
  */
 export async function startOAuthConnect(
   store: IOAuthStateStore,
   { provider, callbackUrl, userId, redirect }: OAuthConnectStart,
 ): Promise<{ state: string; setCookie: string }> {
   const path = redirect === undefined ? undefined : pathOnThisSite(redirect);
+  const requester = tryGetRequester();
+  if (namesSomebodyElse(requester, userId)) {
+    throw new Error(
+      'An OAuth connect is started for one user while the requester is another. `getCurrentUserId` and `resolveRequester` ' +
+        'of the `IUserContext` must name the same user for a request (a route of your own: its `userId` and its requester).',
+    );
+  }
   const browserKey = randomBytes(32).toString('base64url');
   const state = await store.generate({
     userId,
+    tenantId: requester?.tenantId,
     redirect: path,
     browserKeyHash: browserKeyHash(provider, browserKey),
   });
@@ -61,13 +77,13 @@ export async function startOAuthConnect(
 
 /**
  * Finishes a connect: takes its state, which works once, and says whose connection it is. Refuses a state that is
- * unknown, expired or used, and a browser that does not hold the connect's key, all with the same 403. Call it before
- * the provider: a refused callback must not exchange its code.
+ * unknown, expired or used, a browser that does not hold the connect's key, and a signed-in requester who did not start
+ * it, all with the same 403. Call it before the provider: a refused callback must not exchange its code.
  */
 export async function finishOAuthConnect(
   store: IOAuthStateStore,
   { provider, callbackUrl, state, cookies }: OAuthConnectCallback,
-): Promise<Pick<OAuthStateRecord, 'userId' | 'redirect'>> {
+): Promise<OAuthConnectFinished> {
   let record: OAuthStateRecord;
   try {
     record = await store.consume(state);
@@ -86,7 +102,30 @@ export async function finishOAuthConnect(
   if (!sameHash(browserKeyHash(provider, browserKey), record.browserKeyHash)) {
     throw refused(provider, "the key in the browser's cookie is not this connect's");
   }
-  return { userId: record.userId, redirect: record.redirect };
+  return { userId: record.userId, redirect: record.redirect, storeAs: starter(provider, record) };
+}
+
+/**
+ * The requester an account is saved as: the starter, in the tenant the connect was started in. Their own requester is kept
+ * while they are still in it. In any other case nothing of the callback's requester is used: it may name another tenant,
+ * whose jobs would read the connection, and roles that hold only there.
+ *
+ * Somebody else who is signed in is refused here and not left to the row scope, which lets an org admin or a superuser
+ * write the starter's connection.
+ */
+function starter(provider: string, { userId, tenantId }: OAuthStateRecord): RequesterContext {
+  const requester = tryGetRequester();
+  if (namesSomebodyElse(requester, userId)) {
+    throw refused(provider, 'somebody else is signed in than the person who started it');
+  }
+  if (requester?.userId === userId && requester.tenantId === tenantId) return requester;
+  return tenantId === undefined ? { userId } : { userId, tenantId };
+}
+
+/** Whether a requester names a person, and it isn't `userId`. A tenant alone or the app's own work names none. */
+function namesSomebodyElse(requester: RequesterContext | undefined, userId: string): boolean {
+  const person = personOf(requester?.userId);
+  return Boolean(person) && person !== userId;
 }
 
 /** The `Set-Cookie` line that removes a connect's cookie: for every callback that names a state, refused or not. */
@@ -104,7 +143,7 @@ const STATE_REFUSED: Readonly<Record<OAuthStateError['reason'], string>> = {
 function refused(provider: string, reason: string): ForbiddenError {
   logger.warn(`refused the callback of a '${provider}' connect: ${reason}`);
   return new ForbiddenError(
-    'this connect was started in another browser, or it has expired or been used: start the connect again',
+    'this connect was started in another browser or by somebody else, or it has expired or been used: start the connect again',
     { code: 'oauth_connect_refused' },
   );
 }

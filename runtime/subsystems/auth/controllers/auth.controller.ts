@@ -9,8 +9,8 @@
  *     302-redirects to the post-connect path.
  *
  * Only the browser that started a connect can finish it (AUTH-1): `connect`
- * gives it a cookie, and `callback` refuses any other browser before the
- * provider is called. The check is `../runtime/oauth-connect.ts`; this file only
+ * gives it a cookie, and `callback` refuses any other browser, and anybody else
+ * signed in by then, before the provider is called. The check is `../runtime/oauth-connect.ts`; this file only
  * puts its cookies on the response.
  *
  * Hexagonal seams:
@@ -38,7 +38,7 @@ import {
   HttpException,
   HttpStatus,
 } from '@nestjs/common';
-import { tryGetRequester, withRequester } from '../../../base-classes/tenant-context';
+import { withRequester } from '../../../base-classes/tenant-context';
 import { errorBody, isAppError } from '../../../errors';
 import {
   AUTH_CONNECTION_GRANT_SINK,
@@ -165,7 +165,7 @@ export class AuthController {
         HttpStatus.BAD_REQUEST,
       );
     }
-    const { userId, redirect } = await finishOAuthConnect(this.stateStore, {
+    const { userId, redirect, storeAs } = await finishOAuthConnect(this.stateStore, {
       provider: slug,
       callbackUrl,
       state,
@@ -175,7 +175,8 @@ export class AuthController {
       code,
       redirectUri: callbackUrl,
     });
-    const store = () =>
+    // A connection is written as somebody (USER-1): whoever started the connect, signed in when they come back or not.
+    await withRequester(storeAs, () =>
       this.grantSink.createOrUpdateFromOAuthGrant({
         userId,
         provider: slug,
@@ -185,11 +186,8 @@ export class AuthController {
         scope: tokens.scope,
         externalAccountId: tokens.externalAccountId,
         providerMetadata: tokens.providerMetadata,
-      });
-    // A connection is written as somebody (USER-1), and the provider's redirect may carry no session. A requester that is
-    // there is kept, and the scope refuses it a grant for anybody else. Who this route may run as belongs to the access
-    // work (ADR-049).
-    await (tryGetRequester() ? store() : withRequester({ userId }, store));
+      }),
+    );
     return res.redirect(
       HttpStatus.FOUND,
       redirect ?? `/settings/connections?connected=${encodeURIComponent(slug)}`,

@@ -181,22 +181,18 @@ describe('AuthController', () => {
     );
   });
 
-  it('a requester that is there stores the grant, whoever it is; it is never replaced (USER-1)', async () => {
+  it('stores the grant as the person who started the connect, in the tenant they started it in (AUTH-1)', async () => {
     const { controller, storedAs } = await makeController();
-    // One connect, started and finished by one browser (AUTH-1), finished as `finish` runs it.
+    const starter = { userId: 'user-1', tenantId: 't-1', roles: ['admin'] };
     const connectAndFinish = async (finish: (callback: () => Promise<unknown>) => Promise<unknown>) => {
       const started = makeRes();
-      await controller.connect('hubspot', undefined, {}, started.res);
+      await withRequester(starter, () => controller.connect('hubspot', undefined, {}, started.res));
       const state = decodeURIComponent(started.captured[0]!.url.match(/state=([^&]+)/)![1]!);
       await finish(() => controller.callback('hubspot', 'code', state, started.nextRequest(), makeRes().res));
     };
-    const requesters = [{ userId: 'user-1', tenantId: 't-1' }, { userId: 'user-2', tenantId: 't-2' }];
-    for (const requester of requesters) await connectAndFinish((callback) => withRequester(requester, callback));
-    expect(storedAs).toEqual(requesters);
-
-    // With none, the store still runs as somebody: the user the state names.
+    await connectAndFinish((callback) => withRequester(starter, callback));
     await connectAndFinish((callback) => callback());
-    expect(storedAs.at(-1)).toEqual({ userId: 'user-1' });
+    expect(storedAs).toEqual([starter, { userId: 'user-1', tenantId: 't-1' }]);
   });
 
   it('falls back to a default redirect when /connect omitted one', async () => {

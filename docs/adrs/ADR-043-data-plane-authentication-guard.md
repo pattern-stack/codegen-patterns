@@ -80,7 +80,7 @@ export class AuthenticatedGuard implements CanActivate {
 
 *Revision 2026-11-12 (#853):* the same "a present context is not a principal" rule now holds at the data layer. A tenant-only context that reaches a `user_tracking` repository in `'user'` scope throws `MissingUserIdError` under **both** `strict` and `lenient` enforcement (it previously read unfiltered under `lenient`). `lenient` keeps its one meaning: no context at all stays unscoped. See the ADR-042 revision note.
 
-*Revision 2026-12-23 (USER-1):* `lenient` is gone. A request that proceeds without a context (`onUnresolved: 'unscoped'`) throws at the first repository with a tenant or a user axis; the option's name stays until ACCESS-2 settles what an anonymous request may do. The OAuth callback's boundary belongs to the access work (ADR-049). And §6's `api: false` now covers the document too: such an entity registers no OpenAPI schema.
+*Revision 2026-12-23 (USER-1):* `lenient` is gone. A request that proceeds without a context (`onUnresolved: 'unscoped'`) throws at the first repository with a tenant or a user axis; the option's name stays until ACCESS-2 settles what an anonymous request may do. And §6's `api: false` now covers the document too: such an entity registers no OpenAPI schema.
 
 ```ts
 // runtime/subsystems/auth/guards/public.decorator.ts  (new)
@@ -106,7 +106,7 @@ There is deliberately no config knob to disable the guard while auth is installe
 >
 > Landing `@Public()` on the package `callback` (with a test asserting it is reachable unauthenticated) is an acceptance criterion of the guard PR, not a later cleanup — see follow-up #1.
 
-*Revision 2026-12-23 (AUTH-1):* `callback` stays `@Public()`, and is no longer open to every browser. This ADR said the caller's identity is "carried in the signed `state`". The state is not signed, and it names the person who *started* the connect, not the one who arrives. Someone who was sent the provider's link and approved had their account saved into the starter's connection. Now `connect` gives its browser a random key in a cookie, and `callback` refuses a browser that does not hold it, before the provider is called. The guard could not have done this: it asks whether somebody is signed in, and the person who approves may be signed in as somebody else, or not at all. The check is `runtime/subsystems/auth/runtime/oauth-connect.ts`, Nest-free, so a pattern-stack route uses the same one. `docs/specs/AUTH-1.md`.
+*Revision 2026-12-23 (AUTH-1):* `callback` stays `@Public()`, and is no longer open to every browser. This ADR said the caller's identity is "carried in the signed `state`". The state is not signed, and it names the person who *started* the connect, not the one who arrives. Someone who was sent the provider's link and approved had their account saved into the starter's connection. Now `connect` gives its browser a random key in a cookie, and `callback` refuses a browser that does not hold it, before the provider is called. The guard could not have done this: it asks whether somebody is signed in, and the person who approves may be signed in as somebody else, or not at all. Somebody else who is signed in when that browser comes back is refused too, and otherwise the account is saved as the starter, in the tenant they started in. The check is `runtime/subsystems/auth/runtime/oauth-connect.ts`, Nest-free, so a pattern-stack route uses the same one. `docs/specs/AUTH-1.md`.
 
 ### 3. Gate on `IUserContext` binding — not on *our* subsystem
 

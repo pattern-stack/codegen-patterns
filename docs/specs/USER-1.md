@@ -114,7 +114,7 @@ body field that isn't there, so the fallback onto the body goes with it (#830).
 
 | Path | Runs as |
 |---|---|
-| an OAuth callback | its boundary belongs to the access work (ADR-049) |
+| the OAuth callback | whoever started the connect, in the tenant they started it in; when somebody else is signed in, it is refused with a 403 (AUTH-1) |
 | the facade, from a route | the caller |
 | the reader and the token writer, from a job (the background refresh) | the job: system actor, superuser, the run's tenant |
 | the reader and the token writer, from a request | the caller, so a request can't call out with someone else's connection |
@@ -184,7 +184,8 @@ another user refused the connection, and a job's refresh, on Postgres (the patte
 - Delete a hand-written `scopeEnforcement` (a compile error where it says `override`), and `enforcement` from a hand-written `ScopeConfig`.
   `getTenantId(owner)` takes the owner alone, so drop the first argument of a hand-written call.
 - An event whose payload names a column a behavior or the tenancy adds now carries it; it published `null`. Over a nullable one (the tenant's,
-  `external_id`) the key needs `nullable: true` in its `events/*.yaml`, or the use case doesn't compile, as for any nullable field.
+  `external_id`) the key needs `nullable: true`, or the use case doesn't compile, as for any nullable field. Only an `events/*.yaml` file can say it; an
+  entity's inline `events:` block can't, so such an event moves to a file.
 - The starter's files are the app's own copy, so make the edits above by hand, take the two use cases that changed, and delete the controller and the
   write use cases `entity new` leaves on disk (the README lists them). The table doesn't change. `/connections` goes; a settings page calls
   `ConnectionsService.listByUser` from a route of the app's. A connection one user shares with others needs `'org'` scope around the call.
