@@ -372,10 +372,10 @@ export async function preflightEntityTargets(
 		rejectedNames.add(v.name);
 	}
 
-	// A child (or a `match:` referrer) whose base (target) was rejected is rejected with it, and so is whatever
-	// depends on THAT one: it is rendered from the rejected YAML, so rendering it beside a rejected counterpart is
-	// the half run this pre-flight exists to prevent (`--continue-on-error` keeps independent entities going, not
-	// dependent ones). Repeated to a fixpoint — an inheritance chain is longer than one hop.
+	// An entity whose counterpart was rejected is rejected with it, and so is whatever depends on THAT one: one's files
+	// print what the other's YAML says (a child's its base's, a follower's the scope it follows), so rendering it beside a
+	// rejected counterpart is the half run this pre-flight exists to prevent (`--continue-on-error` keeps independent
+	// entities going, not dependent ones). Repeated to a fixpoint — a chain is longer than one hop.
 	for (let changed = true; changed; ) {
 		changed = false;
 		for (let i = validated.length - 1; i >= 0; i--) {
@@ -385,8 +385,8 @@ export async function preflightEntityTargets(
 			const named = blockers.map((b) => `'${b}'`).join(', ');
 			invalid.push({
 				file: v.file,
-				message: `its base / match: target ${named} failed validation`,
-				details: [`'${v.name}' is rendered from the YAML of ${named}, so it is not generated until that validates.`],
+				message: `${named} failed validation, and is rendered with it`,
+				details: [`The files of '${v.name}' and of ${named} print each other's YAML, so it is not generated until that validates.`],
 			});
 			validated.splice(i, 1);
 			rejectedNames.add(v.name);

@@ -1,7 +1,7 @@
 /**
  * SYNC-4: rows that are read only while another row is. The feeds of a part, a part of a part, a family child, a family child
- * whose base is itself a part, and a link hold the rows the generated repository returns, on a real Postgres and a real
- * Electric, and follow the other row while they are open.
+ * whose base is itself a part, a base one of whose kinds is a part (FAM-2), a part of that base, and a link hold the rows the
+ * generated repository returns, on a real Postgres and a real Electric, and follow the other row while they are open.
  *
  * Generated from a project of its own, `test/fixtures/sync-follows`: every entity in it syncs, and so its junction does. The
  * guard is SYNC-0's (`_same-rows.ts`). Electric sees only what the generated `electric.sql` publishes, so a followed table left
@@ -48,7 +48,7 @@ const CALLERS = { [A]: { userId: 'user-a', tenantId: TENANT_A }, [B]: { userId: 
 
 /** An id that shows the tenant it was written for, what it is, and which one: `a2000001-…` is tenant A's first lesson. */
 const id = (tenant: 'a' | 'b', digit: number, n: number): string => `${tenant}${digit}00000${n}-0000-4000-8000-000000000000`;
-const KIND = { course: 1, lesson: 2, note: 3, gathering: 4, exercise: 5, student: 6 } as const;
+const KIND = { course: 1, lesson: 2, note: 3, gathering: 4, exercise: 5, student: 6, material: 7, remark: 8 } as const;
 const rowsOf = (tenant: 'a' | 'b') => {
 	const row = (kind: keyof typeof KIND, n: number) => id(tenant, KIND[kind], n);
 	return {
@@ -60,6 +60,11 @@ const rowsOf = (tenant: 'a' | 'b') => {
 		gathering: { one: row('gathering', 1), two: row('gathering', 2), deleted: row('gathering', 3) },
 		exercise: { one: row('exercise', 1), two: row('exercise', 2), ofDeleted: row('exercise', 3), deleted: row('exercise', 4) },
 		student: row('student', 1),
+		// Three handouts, one of them on the deleted course; a bookmark, which is no more than its base row; and a handout whose
+		// own row is gone.
+		material: { one: row('material', 1), two: row('material', 2), ofDeleted: row('material', 3), bookmark: row('material', 4), orphan: row('material', 5) },
+		// One on each material.
+		remark: { one: row('remark', 1), two: row('remark', 2), ofDeleted: row('remark', 3), bookmark: row('remark', 4), orphan: row('remark', 5) },
 	};
 };
 const a = rowsOf('a');
@@ -91,6 +96,14 @@ const lessons = { [A]: [a.lesson.one, a.lesson.two], [B]: [b.lesson.one, b.lesso
 const notes = { [A]: [a.note.one, a.note.two], [B]: [b.note.one, b.note.two] };
 const workshops = { [A]: [a.gathering.one, a.gathering.two], [B]: [b.gathering.one, b.gathering.two] };
 const quizzes = { [A]: [a.exercise.one, a.exercise.two], [B]: [b.exercise.one, b.exercise.two] };
+const materials = {
+	[A]: [a.material.one, a.material.two, a.material.bookmark, a.material.orphan],
+	[B]: [b.material.one, b.material.two, b.material.bookmark, b.material.orphan],
+};
+const remarks = {
+	[A]: [a.remark.one, a.remark.two, a.remark.bookmark, a.remark.orphan],
+	[B]: [b.remark.one, b.remark.two, b.remark.bookmark, b.remark.orphan],
+};
 const link = (course: string, student: string) => `${course}/${student}`;
 const links = {
 	[A]: [link(a.course.one, a.student), link(a.course.two, a.student)],
@@ -168,6 +181,70 @@ const CASES: SameRowsCase[] = [
 		],
 	},
 	{
+		entity: 'material',
+		scope: project.scopes.materials!,
+		list: list('MaterialRepository'),
+		callers: CALLERS,
+		seed,
+		rows: own(({ material }) => ({
+			[material.one]: [],
+			[material.two]: [],
+			[material.ofDeleted]: ['children.courseId.softDelete'],
+			[material.bookmark]: [],
+			[material.orphan]: [],
+		})),
+		changes: [
+			...goneAndBack("its handout's course", 'app_courses', a.course.one, { ...materials, [A]: materials[A]!.filter((m) => m !== a.material.one) }, materials),
+			{
+				name: 'its handout moves to a deleted course',
+				apply: write('UPDATE app_handouts SET course_id = $2 WHERE id = $1', a.material.two, a.course.deleted),
+				visible: { ...materials, [A]: materials[A]!.filter((m) => m !== a.material.two) },
+			},
+			{
+				name: 'the handout moves back',
+				apply: write('UPDATE app_handouts SET course_id = $2 WHERE id = $1', a.material.two, a.course.two),
+				visible: materials,
+			},
+			{
+				name: "a hidden handout's own row is lost",
+				apply: write('DELETE FROM app_handouts WHERE id = $1', b.material.ofDeleted),
+				visible: { ...materials, [B]: [...materials[B]!, b.material.ofDeleted] },
+			},
+			{
+				name: 'the row is put back',
+				apply: write(`INSERT INTO app_handouts (id, workspace_id, pages, course_id) VALUES ($1, '${TENANT_B}', 3, $2)`, b.material.ofDeleted, b.course.deleted),
+				visible: materials,
+			},
+		],
+	},
+	{
+		entity: 'material_note',
+		scope: project.scopes.material_notes!,
+		list: list('MaterialNoteRepository'),
+		callers: CALLERS,
+		seed,
+		rows: own(({ remark }) => ({
+			[remark.one]: [],
+			[remark.two]: [],
+			[remark.ofDeleted]: ['ownerScope.children.courseId.softDelete'],
+			[remark.bookmark]: [],
+			[remark.orphan]: [],
+		})),
+		changes: [
+			...goneAndBack("its handout's course", 'app_courses', a.course.two, { ...remarks, [A]: remarks[A]!.filter((r) => r !== a.remark.two) }, remarks),
+			{
+				name: 'it moves to a hidden handout',
+				apply: write('UPDATE app_material_notes SET material_id = $2 WHERE id = $1', a.remark.bookmark, a.material.ofDeleted),
+				visible: { ...remarks, [A]: remarks[A]!.filter((r) => r !== a.remark.bookmark) },
+			},
+			{
+				name: 'it moves back',
+				apply: write('UPDATE app_material_notes SET material_id = $2 WHERE id = $1', a.remark.bookmark, a.material.bookmark),
+				visible: remarks,
+			},
+		],
+	},
+	{
 		// Nothing pins the tenants of its ends to each other, so there are two that join a row of each tenant. Nobody reads them.
 		entity: 'course_student',
 		scope: project.scopes.courseStudents!,
@@ -208,7 +285,7 @@ const CASES: SameRowsCase[] = [
 
 /** One statement per table, the rows of both tenants. */
 const seedSql = (): string => `BEGIN; ${([[a, TENANT_A], [b, TENANT_B]] as const)
-	.flatMap(([{ course, lesson, note, gathering, exercise, student }, tenant]) => {
+	.flatMap(([{ course, lesson, note, gathering, exercise, student, material, remark }, tenant]) => {
 		const insert = (table: string, columns: string, rows: readonly string[]) =>
 			`INSERT INTO app_${table} (id, workspace_id, ${columns}) VALUES ${rows.join(', ')}`;
 		const row = (rowId: string, ...rest: string[]) => `('${rowId}', '${tenant}', ${rest.join(', ')})`;
@@ -241,6 +318,16 @@ const seedSql = (): string => `BEGIN; ${([[a, TENANT_A], [b, TENANT_B]] as const
 			]),
 			insert('quizzes', 'questions', Object.values(exercise).map((rowId) => row(rowId, '5'))),
 			insert('students', 'name', [row(student, "'one'")]),
+			insert('materials', 'kind, name', [
+				...[material.one, material.two, material.ofDeleted, material.orphan].map((rowId) => row(rowId, "'handout'", "'any'")),
+				row(material.bookmark, "'bookmark'", "'any'"),
+			]),
+			insert('handouts', 'pages, course_id', [
+				row(material.one, '3', of(course.one)),
+				row(material.two, '3', of(course.two)),
+				row(material.ofDeleted, '3', of(course.deleted)),
+			]),
+			insert('material_notes', 'body, material_id', (Object.keys(remark) as (keyof typeof remark)[]).map((which) => row(remark[which], "'any'", of(material[which])))),
 			`INSERT INTO app_course_students (student_id, course_id) VALUES ${Object.values(course).map((rowId) => `('${student}', '${rowId}')`).join(', ')}`,
 		];
 	})

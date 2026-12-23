@@ -74,7 +74,7 @@ validate`, Studio's write check). Each error names the part, the owner and the k
 |---|---|
 | P1 | At most one `part_of` per entity. |
 | P2 | The owner exists in the set and is not the part itself. |
-| P3 | No cycle through `part_of` (a part of a part of … itself). Chains are fine. |
+| P3 | No cycle through `part_of` (a part of a part of … itself). Chains are fine. *Since FAM-2, nor one that comes back through a family (`inherits:`).* |
 | P4 | A part's `context:` equals its owner's: both absent, or the same value. |
 | P5 | A part is `tenant_scoped` exactly when its owner is, on the same column. A family member's tenancy is its base's (R5), so a part of a child entity works. |
 | P6 | The owner declares no `has_many` / `has_one` onto the part over the same key. `inverse` already is that edge, so two would be two names for one edge. |

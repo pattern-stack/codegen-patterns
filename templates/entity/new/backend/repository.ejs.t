@@ -116,7 +116,7 @@ import type { DrizzleClient<% if (_needsTx) { %>, DrizzleTx<% } %> } from '<%= d
 // sees it (REL-1 §4).
 import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '<%= relationsImport %>';
 <%_ if (followedScopes) { _%>
-// The rows this one follows (a child's base, a part's owner), printed once in the manifest's scope constant.
+// The rows this one follows (a child's base, a part's owner, a child's owner), printed once in the manifest's scope constant.
 import { <%= followedScopes.scopeConst %> } from '<%= relationsImport %>';
 <%_ } _%>
 <%_ // The manifest's maps: SCOPES gives a delete's walk its tables (FAM-1), and a synced row's parents their table and scope.
@@ -440,6 +440,10 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
 <% if (followedScopes?.ownerScope) { -%>
     // PART-2: in scope only while the owner's row is (the owner's own scope, its tenant axis pinned by the key).
     ownerScope: <%= followedScopes.scopeConst %>.ownerScope,
+<% } -%>
+<% if (followedScopes?.children) { -%>
+    // FAM-2: a row is in scope only while its child's owner is (the child's own `ownerScope`).
+    children: <%= followedScopes.scopeConst %>.children,
 <% } -%>
   };
 <% } -%>

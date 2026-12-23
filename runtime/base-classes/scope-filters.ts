@@ -101,6 +101,12 @@ export type ScopeConfig = TenantAxis & {
    * neither can.
    */
   ends?: readonly LinkEnd[];
+  /**
+   * `discriminator:` (FAM-2): a family base's children whose owner can drop a row. A base row is in scope only while its
+   * child's owner is, as the child is, or a read across kinds would find a base row without its child. Never on a child's
+   * `baseScope`: the child's own `ownerScope` says it.
+   */
+  children?: readonly ChildScope[];
 };
 
 /**
@@ -147,6 +153,14 @@ export interface BaseScope {
   scope: ScopeConfig;
 }
 
+/** One child of a family base, by its table and the owner scope it carries itself (the child's id is the base row's). */
+export interface ChildScope {
+  /** The child's table, as exported from the generated schema. */
+  table: PgTable;
+  /** The child's own `ownerScope`. */
+  ownerScope: OwnerScope;
+}
+
 /**
  * The tenant half of a scope declaration, as a union the compiler enforces:
  * `tenantColumn` is REQUIRED whenever `tenantScoped` is true and absent
@@ -175,26 +189,29 @@ export function isUnscoped(cfg: ScopeConfig): boolean {
     !cfg.userTracking &&
     cfg.baseScope === undefined &&
     cfg.ownerScope === undefined &&
-    cfg.ends === undefined
+    cfg.ends === undefined &&
+    cfg.children === undefined
   );
 }
 
 /**
  * A scope with its lifecycle guards off — what a by-id WRITE applies
  * (`BaseRepository.scopeConfigFor` with no guards): `softDelete` off here and at
- * every level below it (a child's base, an owner chain, a link's ends); the user
+ * every level below it (a child's base, an owner chain, a link's ends, a base's children); the user
  * and tenant axes stay. So an `update` / `delete` of a part whose owner is
  * soft-deleted still matches the part, as one of a child whose base is
  * soft-deleted does.
  */
 export function withoutLifecycle(cfg: ScopeConfig): ScopeConfig {
-  const { baseScope, ownerScope, ends } = cfg;
+  const { baseScope, ownerScope, ends, children } = cfg;
+  const owned = (o: OwnerScope): OwnerScope => ({ ...o, scope: withoutLifecycle(o.scope) });
   return {
     ...cfg,
     softDelete: false,
     ...(baseScope === undefined ? {} : { baseScope: { ...baseScope, scope: withoutLifecycle(baseScope.scope) } }),
-    ...(ownerScope === undefined ? {} : { ownerScope: { ...ownerScope, scope: withoutLifecycle(ownerScope.scope) } }),
+    ...(ownerScope === undefined ? {} : { ownerScope: owned(ownerScope) }),
     ...(ends === undefined ? {} : { ends: ends.map((end) => ({ ...end, scope: withoutLifecycle(end.scope) })) }),
+    ...(children === undefined ? {} : { children: children.map((child) => ({ ...child, ownerScope: owned(child.ownerScope) })) }),
   };
 }
 
@@ -317,8 +334,9 @@ export function ownerOfNew(named: string | null | undefined, owner: string): str
  * turned the lifecycle off — {@link withoutLifecycle}).
  *
  * The subquery names the followed table by its real name, the innermost FROM
- * entry, so it holds when the outer query is aliased (RQBv2's `"d0"`); R-rules
- * and P2/P3 keep a chain from naming one table twice.
+ * entry, so it holds when the outer query is aliased (RQBv2's `"d0"`). A chain
+ * can name one table twice (two kinds of one family, an owner between them): each
+ * level refers only to its own table and the one above, never the same (P2, P3).
  */
 function followedRowPredicate(
   table: PgTable,
@@ -334,15 +352,28 @@ function followedRowPredicate(
 
 /** One condition of a scope: the guard it is, and its SQL. */
 interface ScopeCondition {
-  axis: 'softDelete' | 'userTracking' | 'tenant' | 'baseScope' | 'ownerScope' | 'ends';
+  axis: 'softDelete' | 'userTracking' | 'tenant' | 'baseScope' | 'ownerScope' | 'ends' | 'children';
   sql: SQL;
+}
+
+/**
+ * The guard on a family's base row (FAM-2): no child row whose owner is out of scope. Not "its child is in scope": a base
+ * row that lost its child (an orphan) has no child row, and `findOrphans()` must still find it. `undefined` when the
+ * owner's guards resolve to nothing, as in {@link followedRowPredicate}.
+ */
+function childOwnerPredicate(table: PgTable, child: ChildScope, owner: string): SQL | undefined {
+  const inScope = followedRowPredicate(child.table, child.ownerScope, child.ownerScope.key, owner);
+  if (inScope === undefined) return undefined;
+  const sameRow = eq(column(child.table, 'id', owner), column(table, 'id', owner));
+  return sql`not exists (select 1 from ${child.table} where ${sameRow} and not ${inScope})`;
 }
 
 /**
  * A scope's conditions for one table: soft-delete, then the user axis, then the
  * tenant axis, then (for an inheriting child) the base row's own scope, then
- * (for a part) the owner row's, then (for a link) each end's. An axis that
- * resolves to nothing at runtime has no entry.
+ * (for a part) the owner row's, then (for a link) each end's, then (for a family
+ * base) each child's owner's. An axis that resolves to nothing at runtime has no
+ * entry.
  *
  * The order is fixed (and asserted) so the SQL a query renders is stable
  * whichever of the call sites built it.
@@ -362,6 +393,8 @@ function scopeConditions(table: PgTable, cfg: ScopeConfig, owner: string): Scope
   if (cfg.ownerScope) add('ownerScope', followedRowPredicate(table, cfg.ownerScope, cfg.ownerScope.key, owner));
   // A link's ends join on its two keys.
   for (const end of cfg.ends ?? []) add('ends', followedRowPredicate(table, end, end.key, owner));
+  // A base row leaves with its child's owner.
+  for (const child of cfg.children ?? []) add('children', childOwnerPredicate(table, child, owner));
 
   return conditions;
 }
@@ -408,7 +441,7 @@ export function whileScopeApplies<T>(table: PgTable, scope: ScopeConfig, build: 
 
 /**
  * Whether two scopes hold the very same condition on one axis, for one requester:
- * same column, and for a base's, an owner's or a link's ends the same object
+ * same column, and for a base's, an owner's, a link's ends or a base's children the same object
  * (a repository and the manifest both read `<TABLE>_SCOPE`). Anything
  * else is a different condition, and a repository keeps it.
  */
@@ -419,6 +452,7 @@ const SAME_CONDITION: Record<ScopeCondition['axis'], (a: ScopeConfig, b: ScopeCo
   baseScope: (a, b) => a.baseScope !== undefined && a.baseScope === b.baseScope,
   ownerScope: (a, b) => a.ownerScope !== undefined && a.ownerScope === b.ownerScope,
   ends: (a, b) => a.ends !== undefined && a.ends === b.ends,
+  children: (a, b) => a.children !== undefined && a.children === b.children,
 };
 
 /**

@@ -546,7 +546,8 @@ export type CommunicationOfKind =
 ```
 
 The narrowing step is the **kind guard**. A row whose `kind` has a child table but whose child came back `null`
-throws `OrphanBaseError` naming the id and kind. It does not return a half-typed row.
+throws `OrphanBaseError` naming the id and kind. It does not return a half-typed row. *Since FAM-2 a child hidden by its own
+owner (`part_of`, soft-deleted or another user's) takes its base row out of scope with it, so it is never taken for a missing one.*
 
 `findAllKinds({ kinds: ['meeting'] })` adds `kind IN (…)` and joins only those children.
 `listKind('meeting', query)` is the one-kind case, returned flat (`MeetingFlat[]`). It is what a child's HTTP list
@@ -1346,9 +1347,9 @@ Dependency order: S1 → S2 → S3 → S4 → S5 → S6. S6's Studio part needs 
   the validated targets **before** the `emits:` / `roles:` / schema checks read them, so a counterpart those reject
   stops the run before hygen writes anything, and a child (or referrer) whose counterpart is rejected is rejected
   with it, even under the default `--continue-on-error`. `entity new meeting.yaml` and `junction new`'s parent
-  re-render both bring a stale base current. Only this direction exists: a base's output depends on its own YAML and
-  its `match:` referrers', **not** on its children, so editing a base and rendering only the base leaves its children
-  stale, as editing a `belongs_to` target leaves its referrers stale today.
+  re-render both bring a stale base current. *Since FAM-2 (2026-12-23) rendering a base renders its children too:* their
+  repositories print its scope, so a base that gains `soft_delete` must not leave them without it. SHAPES-1 did the same for
+  a `belongs_to` target's referrers.
 - **S1's generation refusal is gone** (`unemittedInheritanceKeys`, `notGeneratedYetMessage`). A cross-entity rule
   violation (R1-R10, M1-M5) stays a run-level rejection.
 - **Names.** Constraint names: `<table>_<base>_<discriminator column>_fk`, `<table>_<base>_tenant_fk`,

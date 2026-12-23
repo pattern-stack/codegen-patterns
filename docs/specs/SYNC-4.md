@@ -23,18 +23,22 @@ three keys, `baseScope`, `ownerScope` and `ends`:
 | The tenant, for a base or an owner | on the row, not in the `EXISTS` | on the row, not in the subquery |
 | The tenant, for a link's end | in each `EXISTS` | in each subquery, as one parameter |
 
+*Since FAM-2 there is a fourth, `children`:* a family's base row leaves with its kind's owner. The repository says `NOT EXISTS (the
+kind's row AND NOT EXISTS (its owner, in scope))`, and the feed `"id" NOT IN (SELECT "id" FROM "<the kind>" WHERE NOT ("<owner key>"
+IN (SELECT …)))`. Both keep a base row whose kind's row is gone. Two cases in `feed-follows` hold it, such a row included: the base, and a part of the base.
+
 - Names are bare, quoted, and the table's own; nothing inside a subquery names the outer row. A followed row whose scope
   asks nothing prints nothing, as in `scopeFilter`.
 - **The tenant is not printed inside a base's or an owner's subquery.** A composite key pins it to the row's own, which
   is asked, so the rows are right without it. Printing it would narrow what Electric reads for the subquery, but the
   scope doesn't carry the followed row's tenant column (`followed()` in `scope.ts` takes it off), and guessing it from
   the row's own would state a fact twice. So the subquery selects every tenant's owners that are in sight.
-- **Null safety, for the rules to come.** Electric finds the rows that a returning row brings with `(the rule now) AND NOT
-  (the rule before)`. A comparison with a null can make the second half unknown, and then the row never arrives, without
-  an error (SYNC-0 measured it). That takes an `OR`, or a subquery that selects a column that can be null, and this printer
-  writes neither: in a rule made only of "and"s, a row that should arrive passes every test. So `"col" IS NOT NULL AND`
-  beside every comparison of a column that can be null changes no row today. It is there because `visibility:` (under
-  Left) brings a rule with an `OR`. Whether a column can be null is the Drizzle column's own `notNull`.
+- **Null safety.** `"col" IS NOT NULL AND` stands beside every comparison of a column that can be null, which is the Drizzle column's own
+  `notNull`. A comparison with a null is neither true nor false, and that goes wrong in two places. In the `NOT IN` of a family base (FAM-2) it
+  gives rows the repository hides: a child whose key is null isn't among the hidden ones, so its base row stays. A generated part's key is never
+  null, but a scope written by hand may name one that can be. In a rule with an `OR` it loses rows: Electric finds the rows that a returning row
+  brings with `(the rule now) AND NOT (the rule before)`, and a null can make the second half unknown, so the row never arrives, without an error
+  (SYNC-0 measured it). `visibility:` (under Left) brings such a rule. In a rule made only of "and"s it changes no row.
 - **Refused, still:** `user_tracking` on any row followed, at any depth; a scope or a followed scope with a key the
   printer doesn't know, or a yes-or-no test unsaid; and, for a link with a tenant-scoped end, a caller with no tenant,
   across tenants or in the system partition. The `followed_row` refusal is gone.

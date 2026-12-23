@@ -434,6 +434,37 @@ Spec: `docs/specs/J-3.md`.
 - **If you vendored `auth-integrations`,** its files are your own copy: make the starter README's edits by hand. The
   table doesn't change. `/connections` goes; serve `ConnectionsService.listByUser` from a route of your own.
 
+#### A family's base row is hidden with its child
+
+- A family child (`inherits:`) can be `part_of` an owner of its own. With that owner soft-deleted, or another user's, the
+  child left every read and its base row did not. `findAllKinds()`, `listKind()` and the child's own list route threw
+  `OrphanBaseError` for the whole tenant, and the base row was still read, by anybody. It now leaves every read with the
+  child, and comes back with it.
+- Rendering one entity alone also re-renders what reads its scope: a part of its part, a base's children, the base of a part
+  that is a family child, and whatever refers to those. They kept the old scope until they were rendered themselves. After
+  taking a `part_of` or an `inherits:` away, render everything: the old edge is no longer there to follow.
+- A live feed (Electric) of such a base leaves the same rows out.
+- One kind that fails validation now stops its whole family, also with `--continue-on-error`.
+
+##### Upgrading
+
+- Vendored runtime (`runtime: vendored`): run `codegen project update` first. Then run `entity new --all`. There is no
+  migration.
+- **A base with a child behind such an owner:** its reads and `count` leave hidden rows out, and a `belongs_to` onto it can be
+  `null` in the generated types and schemas.
+- **Behind a `user_tracking` owner, the whole family needs a user.** With clips behind a user's reel, a caller with a tenant and
+  no user gets `MissingUserIdError` from:
+  - the base's reads, updates, deletes and upserts;
+  - every kind's, the photos too: its list, update, delete and upsert, and its read with the base, which is `GET /photos/:id`;
+  - every part of the base: its reads and its writes.
+
+  Only a kind's `findById` without its base doesn't need one. Jobs and `systemActor` are superusers, so they are not
+  affected. `createApp` (Hono) names every such entity when it is started without a requester.
+- **An orphan** (a base row whose child is gone) is visible to its whole tenant, whoever's it was. `findOrphans()` lists the
+  ones earlier deletes left.
+- **Refused at generation:** an owner chain that comes back through a family, such as a child's owner that is a part of that
+  child's base, or a base that is a part of its own child. Make one of the edges a `belongs_to`.
+
 #### An event's payload is read from the row (#830)
 
 - A `created_by` / `updated_by` payload key was read from the request body, which a delete doesn't have (it did not compile)

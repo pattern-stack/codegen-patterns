@@ -357,11 +357,15 @@ relationships:
   it. Restoring the owner brings them back. The same goes for an owner the reader may not see (`user_tracking`), and
   down a chain of parts. A reference from another entity to such a part can therefore read back `null`; a part's own
   edge to its owner never does. A create under such an owner, or an update that names one that isn't yours, is a 422.
+  When the part is a family child (`inherits:`), its base row is hidden with it, on every read of the base. With a
+  `user_tracking` owner, the base, every kind of it and every part of it then need a user, not only a tenant, to read and to
+  write. Only a kind's `findById` without its base doesn't.
 - **The owner gets the edge.** `inverse: lines` gives the owner `with: { lines: true }` (and its typed include),
   though the owner's YAML never mentions the part. Do not also declare a `has_many` onto the part over the same key.
 - **The rules across files** (`entity validate`, `entity new`): one `part_of` per entity, an owner that exists and
   is not the part, no cycle (parts can have parts), the owner's `context:` (write the same value, or none on both),
-  and the owner's tenancy: a part is `tenant_scoped` exactly when its owner is, on the same column.
+  and the owner's tenancy: a part is `tenant_scoped` exactly when its owner is, on the same column. A cycle through a
+  family is one too: a child's owner can't be a part of that child's base, nor a base a part of its own child.
 - **Pinned to its owner's tenant.** A tenant-scoped part's key is composite, `(order_id, tenant_id) → orders(id,
   tenant_id)`, so Postgres itself refuses a part under another tenant's owner. Both sides declare the tenant column
   NOT NULL (`type: uuid, required: true` under `fields:`), or a composite key would skip a NULL.
