@@ -5,7 +5,6 @@
 
 import { describe, expect, it } from 'bun:test';
 
-import { deriveEntityApiSurface, type EntityApiInput, type PatternCompositionInput } from '../../derived/api/entity';
 import { baselineSet, deriveSet } from './_inputs';
 
 const surfaces = deriveSet(baselineSet());
@@ -45,51 +44,5 @@ describe('the service API reads', () => {
 		}
 		// The set does declare searches, so the branch above ran.
 		expect(searches).toBeGreaterThan(0);
-	});
-});
-
-describe('a name an API read owns is refused', () => {
-	const base: EntityApiInput = {
-		definition: { entity: { name: 'task', plural: 'tasks' } },
-		junctions: [],
-		composition: {
-			patternName: 'Base',
-			repositoryBaseClass: 'BaseRepository',
-			serviceBaseClass: 'BaseService',
-			repositoryInheritedMethods: [],
-			serviceInheritedMethods: [],
-			capabilities: [],
-		},
-		inheritanceChildren: [],
-		parts: [],
-		inheritanceBase: null,
-		discriminatorKinds: null,
-		entityLookup: () => null,
-	};
-	const withComposition = (composition: Partial<PatternCompositionInput>): EntityApiInput => ({
-		...base,
-		composition: { ...base.composition, ...composition },
-	});
-
-	it('the control derives', () => {
-		expect(deriveEntityApiSurface(base).service.methods.some((m) => m.kind === 'get')).toBe(true);
-	});
-
-	it('a capability forwarder named `page`, naming the capability and the read', () => {
-		expect(() => deriveEntityApiSurface(withComposition({ capabilities: [{ name: 'paging', forwarderMethods: ['page'] }] }))).toThrow(
-			"[codegen] 'task': the 'paging' capability's forwarder is named 'page', which is the service's page read",
-		);
-	});
-
-	it("a pattern's inherited service method named `get`", () => {
-		expect(() => deriveEntityApiSurface(withComposition({ patternName: 'Keyed', serviceInheritedMethods: ['findByKey, get'] }))).toThrow(
-			"the 'Keyed' pattern's inherited service method is named 'get', which is the service's get read",
-		);
-	});
-
-	it('`search` is free when the entity declares no search', () => {
-		expect(() =>
-			deriveEntityApiSurface(withComposition({ capabilities: [{ name: 'fulltext', forwarderMethods: ['search'] }] })),
-		).not.toThrow();
 	});
 });

@@ -194,11 +194,6 @@ function mergedRelationships(definition: EntityDefinitionInput): Record<string, 
 }
 
 /** The repository kinds the service forwards verbatim (RFC-0006 S3). */
-/** The service's API reads (LAYER-2): the methods the read routes and commands reach. */
-function isApiReadKind(kind: ServiceMethod['kind']): kind is 'get' | 'page' | 'search' {
-	return kind === 'get' || kind === 'page' || kind === 'search';
-}
-
 function isFamilyReadKind(kind: RepositoryMethod['kind']): kind is 'with_base' | 'list_flat' | 'count_flat' | 'all_kinds' | 'kind_by_id' | 'list_kind' | 'count_kind' | 'orphans' {
 	return (
 		kind === 'with_base' ||
@@ -874,24 +869,8 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 		);
 	}
 
-	// An API read's name is the service's own: a capability forwarder or a pattern's inherited method of the same
-	// name would shadow it (or be shadowed), so it is refused by name. No other service method can take one of these
-	// names: finders are `findBy…`, and the family, junction and EAV names are fixed.
-	const apiReads = new Map(service.filter((m) => isApiReadKind(m.kind)).map((m) => [m.name, m]));
-	const apiReadClash = (name: string, what: string) => {
-		const read = apiReads.get(name);
-		if (!read) return;
-		throw new Error(
-			`[codegen] '${entityName}': ${what} is named '${name}', which is the service's ${read.kind} read (LAYER-2, ADR-049). Rename it.`,
-		);
-	};
-	for (const cap of composition.capabilities) {
-		for (const name of cap.forwarderMethods ?? []) apiReadClash(name, `the '${cap.name}' capability's forwarder`);
-	}
-
 	const emittedService = new Set(service.map((m) => m.name));
 	for (const name of splitMethodList(composition.serviceInheritedMethods)) {
-		apiReadClash(name, `the '${composition.patternName}' pattern's inherited service method`);
 		if (emittedService.has(name)) continue;
 		emittedService.add(name);
 		service.push({

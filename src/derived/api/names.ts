@@ -425,7 +425,8 @@ export const FAMILY_METHOD = {
 /**
  * The service's API reads: what the find-by-id, list and search routes and commands read. Fixed names, beside the plain
  * forwarders (`findById`, `list`: no options → the plain row, nullable), which hand-written code and the base classes
- * call (READ-1 §2.3). A capability forwarder or a pattern's inherited method of the same name is a generation error.
+ * call (READ-1 §2.3). A pattern's service method of the same name is refused by the composition check
+ * (`apiReadVocabulary`, `src/patterns/compose.ts`).
  */
 export const API_READ_METHOD = {
 	get: 'get',

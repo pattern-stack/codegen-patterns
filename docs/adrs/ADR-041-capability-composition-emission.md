@@ -197,3 +197,12 @@ Retroactive review of CAP-1 found three places where the implementation fell sho
 - **§3's contribution rule.** A capability must declare a `mixin` or `forwarderMethods`; `columns` alone is rejected,
   because pattern columns are collision-checked and never emitted. A `config:` block for a capability with no
   `configSchema` is a generation error.
+
+## Revision note — 2026-12-23 (LAYER-2)
+
+**§4 covers the generated service's own API reads.** `get`, `page` and, where the entity declares one, `search`
+(`apiReadVocabulary`, `src/patterns/compose.ts`) are a vocabulary the generated service *owns*, so a clash with one is
+reported whoever contributes the name: a capability's forwarder or the spine's declared `serviceInheritedMethods`. Each
+vocabulary may name the class its methods are on, because a pattern's *repository* method called `search` clashes with
+nothing. `entity validate` and generation run the same check. An undeclared spine-base method is still left to `tsc`,
+and the generated service's constructor refuses it (READ-1 §3.4).

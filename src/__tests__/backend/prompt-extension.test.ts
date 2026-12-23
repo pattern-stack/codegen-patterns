@@ -573,6 +573,40 @@ describe('buildBackendLocals — PATTERN-5 registry integration', () => {
     );
   });
 
+  // LAYER-2: the same check `entity validate` runs. A pattern's service method named like one of the generated
+  // service's API reads would never run.
+  it("a pattern's service method named `get` throws; `search` only where the entity declares one", () => {
+    registerLibraryPattern({
+      name: 'PeKeyed',
+      extends: ['Base'],
+      repositoryClass: 'BaseRepository',
+      serviceClass: 'PeKeyedService',
+      repositoryImport: '@shared/base-classes/base-repository',
+      serviceImport: '@shared/custom/pe-keyed-service',
+      serviceInheritedMethods: ['findByKey, search'],
+    });
+    registerLibraryPattern({
+      name: 'PeGetter',
+      kind: 'capability',
+      mixin: 'WithPeGetter',
+      mixinImport: '@shared/base-classes/with-pe-getter',
+      forwarderMethods: ['get'],
+    });
+    const def = (patterns: string[], queries: unknown[] = []) => ({
+      entity: { name: 'page', plural: 'pages', patterns },
+      fields: { title: { type: 'string' } },
+      behaviors: ['timestamps'],
+      queries,
+    });
+    expect(() => buildBackendLocals(def(['PeGetter']), EMPTY_BASE_LOCALS)).toThrow(
+      /pattern composition failed for 'page':\n {2}Method 'get' is contributed by capability 'PeGetter' and the generated service's own API reads/,
+    );
+    expect(() => buildBackendLocals(def(['PeKeyed']), EMPTY_BASE_LOCALS)).not.toThrow();
+    expect(() => buildBackendLocals(def(['PeKeyed'], [{ name: 'search', filters: ['title'] }]), EMPTY_BASE_LOCALS)).toThrow(
+      /Method 'search' is contributed by the spine 'PeKeyed' \(service\)/,
+    );
+  });
+
   // The spine still resolves when only ONE pattern is inheritable, wherever it
   // sits — `Integrated` is second here, and its implied behavior + integration
   // write surface still land.

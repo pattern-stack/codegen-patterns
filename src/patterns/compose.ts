@@ -18,6 +18,7 @@
  * `docs/specs/CAP-1.md` §2.
  */
 
+import { API_READ_METHOD } from '../derived/api/names.js';
 import {
 	isCapabilityPattern,
 	isDomainPattern,
@@ -158,9 +159,34 @@ export interface MethodVocabulary {
 	methods: readonly string[];
 	/**
 	 * Whether this vocabulary comes from a capability. Only collisions that
-	 * involve at least one capability are reported — see below.
+	 * involve at least one capability, or an `owned` vocabulary, are reported —
+	 * see below.
 	 */
 	capability: boolean;
+	/**
+	 * The generated class these methods are on. Absent: both, as a capability's
+	 * are (its mixin on the repository, the forwarder on the service). Methods on
+	 * different classes never clash.
+	 */
+	layer?: 'repository' | 'service';
+	/** Names the generated class defines itself: nobody else may contribute one to that class, capability or not. */
+	owned?: boolean;
+}
+
+/**
+ * The generated service's API reads (LAYER-2) as a vocabulary: `get` and `page`,
+ * and `search` where the entity declares one. A pattern method of the same name
+ * on the service would never run.
+ */
+export function apiReadVocabulary(hasSearch: boolean): MethodVocabulary {
+	const { get, page, search } = API_READ_METHOD;
+	return {
+		source: "the generated service's own API reads",
+		methods: hasSearch ? [get, page, search] : [get, page],
+		capability: false,
+		layer: 'service',
+		owned: true,
+	};
 }
 
 /**
@@ -169,7 +195,8 @@ export interface MethodVocabulary {
  * the FK-traversal finders. A generation-time error here is a better answer than
  * the `TS2393` a consumer would otherwise meet in generated code.
  *
- * Only collisions **involving a capability** are reported. The `queries:` ×
+ * Only collisions **involving a capability**, or a name the generated class
+ * **owns** (its API reads, LAYER-2), are reported. The `queries:` ×
  * FK-traversal overlap is pre-existing, intentional and already resolved by a
  * documented precedence rule with its own emission logic
  * (`backend/repository.ejs.t`) — it is a resolved overlap, not an
@@ -198,16 +225,19 @@ export function detectMethodCollisions(
 	}
 
 	const errors: CompositionError[] = [];
-	for (const [method, owners] of seen) {
+	const reported = (o: MethodVocabulary) => o.capability || o.owned === true;
+	const sameClass = (a: MethodVocabulary, b: MethodVocabulary) => !a.layer || !b.layer || a.layer === b.layer;
+	for (const [method, contributors] of seen) {
+		const owners = contributors.filter((o) =>
+			contributors.some((other) => other !== o && sameClass(o, other) && (reported(o) || reported(other))),
+		);
 		if (owners.length < 2) continue;
-		if (!owners.some((o) => o.capability)) continue;
+		const remedy = owners.some((o) => o.owned)
+			? "Rename the pattern's — the generated class defines that name itself, so the pattern's would never run."
+			: 'Rename one of them — the composed class can only declare it once.';
 		errors.push({
 			code: 'pattern_method_collision',
-			message:
-				`Method '${method}' is contributed by ${owners
-					.map((o) => o.source)
-					.join(' and ')}. Rename one of them — the composed class can only ` +
-				`declare it once.`,
+			message: `Method '${method}' is contributed by ${owners.map((o) => o.source).join(' and ')}. ${remedy}`,
 		});
 	}
 	return errors.sort((a, b) => a.message.localeCompare(b.message));

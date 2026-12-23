@@ -46,7 +46,7 @@ import {
 // globs before this helper runs — we only read the registry here, through
 // `resolvePatternComposition`.
 import { discriminatorKindsOf, inheritanceBaseOf, inheritsOf, naturalKeyIndexOf } from '../../../../src/schema/inheritance.js';
-import { detectMethodCollisions } from '../../../../src/patterns/compose.js';
+import { apiReadVocabulary, detectMethodCollisions } from '../../../../src/patterns/compose.js';
 import { resolvePatternComposition } from '../../../../src/patterns/resolve-composition.js';
 import '../../../../src/patterns/library/index.js';
 import { deriveEntityApiSurface } from '../../../../src/derived/api/entity.js';
@@ -3114,7 +3114,7 @@ export function buildBackendLocals(definition, baseLocals) {
   // surfaces as a consumer compile error, which ADR-041 §4 accepts as
   // irreducible.
   //
-  // Only collisions INVOLVING a capability are errors here — the `queries:` ×
+  // Only collisions INVOLVING a capability, or one of the service's own API reads (LAYER-2), are errors here — the `queries:` ×
   // FK-traversal overlap is pre-existing and resolved by the precedence rule
   // derived in src/derived/api/entity.ts (ADR-046), not an undetected clash.
   const compositionCollisions = detectMethodCollisions([
@@ -3145,12 +3145,16 @@ export function buildBackendLocals(definition, baseLocals) {
       source: `the spine '${patternBase.patternName}' (repository)`,
       methods: splitMethodList(patternBase.repositoryInheritedMethods),
       capability: false,
+      layer: 'repository',
     },
     {
       source: `the spine '${patternBase.patternName}' (service)`,
       methods: splitMethodList(patternBase.serviceInheritedMethods),
       capability: false,
+      layer: 'service',
     },
+    // LAYER-2: the names the generated service defines itself, whoever else contributes one.
+    apiReadVocabulary(!!searchQueryResolved),
   ]);
   if (compositionCollisions.length > 0) {
     throw new Error(
