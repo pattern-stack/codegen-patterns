@@ -11,13 +11,11 @@
  *    must be a method the target's surface lists, emitted or inherited (D4). A miss is a warning — the command still succeeds, because the
  *    generator emits these files today and the consumer's `tsc` is what fails (Q5).
  * 3. Declarations are paired into `RelationApiSurface`s, and `generates` is indexed from the methods' origins.
- * 4. Junction and `relationship:` definitions are listed under `unmodelled` (#679).
+ * 4. Junction definitions are listed under `unmodelled` (#679).
  *
  * CLI-only: it imports the relations emitter and the schema registry, whose module graph does not ship to hygen.
  * Not in `package.json` `files`.
  */
-
-import { existsSync, statSync } from 'node:fs';
 
 import { buildRelationGraph, junctionIdentity, type RelationGraph } from '../../emitters/relations/build-graph.js';
 import { buildIncludeAllowlists } from '../../emitters/relations/build-includes.js';
@@ -30,9 +28,6 @@ import type { PatternDeclaringEntity } from '../../patterns/compose.js';
 import { resolvePatternComposition } from '../../patterns/resolve-composition.js';
 import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
 import { discriminatorKindsOf, INHERITS_PATH, inheritanceBaseOf, inheritanceChildrenOf, inheritsOf, inheritsRelationId } from '../../schema/inheritance.js';
-import { findYamlFiles } from '../../utils/find-yaml-files.js';
-import { loadRelationshipFromYaml } from '../../utils/yaml-loader.js';
-import { invalidDefinitionError, relationshipFileFailure } from '../../utils/definition-invariant.js';
 import {
 	deriveEntityApiSurface,
 	type EntityApiInput,
@@ -61,41 +56,23 @@ import { roleRelationId } from '../../roles/derive.js';
 export interface ProjectApiContext {
 	/** REL-1's emit context — the entity + junction set, from `loadRelationsEmitContext`. */
 	relations: RelationsEmitContext;
-	/** The project's `relationship:` definitions (`relationships/`), by name. Listed under `unmodelled` only. */
-	relationships: readonly { name: string }[];
 }
 
 /**
- * Load the whole-set input from a project: REL-1's context through its own loader, plus the `relationship:`
- * definitions. App patterns must already be registered (`loadAppPatternsForCli`), as for every whole-set step.
- * The junctions and relationships directories are the caller's: neither is a `paths.*` key, and this reader
- * carries no default of its own.
+ * Load the whole-set input from a project: REL-1's context through its own loader. App patterns must already be
+ * registered (`loadAppPatternsForCli`), as for every whole-set step. The junctions directory is the caller's: it is no
+ * `paths.*` key, and this reader carries no default of its own.
  */
 export function loadProjectApiContext(
 	cwd: string,
 	config: RelationsConfigInput | null | undefined,
-	dirs: { entitiesDir?: string; junctionsDir: string; relationshipsDir: string },
+	dirs: { entitiesDir?: string; junctionsDir: string },
 ): ProjectApiContext {
 	const { ctx } = loadRelationsEmitContext(cwd, config, {
 		entitiesDir: dirs.entitiesDir,
 		junctionsDir: dirs.junctionsDir,
 	});
-	return { relations: ctx, relationships: loadRelationshipNames(dirs.relationshipsDir) };
-}
-
-function loadRelationshipNames(dir: string): { name: string }[] {
-	if (!existsSync(dir) || !statSync(dir).isDirectory()) return [];
-	const names: { name: string }[] = [];
-	for (const file of findYamlFiles(dir)) {
-		const result = loadRelationshipFromYaml(file);
-		if (result.success) {
-			names.push({ name: result.definition.relationship.name });
-		} else if (relationshipFileFailure(file, false, result)) {
-			// The same rule the pre-flight and the barrels use for "a relationship file that failed" (#915).
-			throw invalidDefinitionError(result);
-		}
-	}
-	return names.sort((a, b) => a.name.localeCompare(b.name));
+	return { relations: ctx };
 }
 
 /**
@@ -120,11 +97,8 @@ export function patternComposition(entity: PatternDeclaringEntity & { name: stri
 // ============================================================================
 
 const UNMODELLED_JUNCTION =
-	"a junction's own module (repository, service, use cases) is not derived yet — #679 folds `pattern: Junction` " +
-	'and `relationship:` into one concept first; its fan-out onto each parent is derived';
-const UNMODELLED_RELATIONSHIP =
-	"a `relationship:` definition's module is not derived yet — #679 folds `pattern: Junction` and " +
-	'`relationship:` into one concept first';
+	"a junction's own module (repository, service, use cases) is not derived — #679 turns `pattern: Junction` into a " +
+	'link entity, which is; its fan-out onto each parent is derived';
 
 /**
  * Each entity's derivation input over the whole set, in entity-name order: what `deriveEntityApiSurface` reads, and
@@ -175,10 +149,9 @@ export function deriveProjectApiSurface(ctx: ProjectApiContext): ProjectApiSurfa
 	return {
 		entities,
 		relations: relationSurfaces(definitions, graph, entities),
-		unmodelled: [
-			...rel.junctions.map((j) => ({ name: junctionIdentity(j).name, kind: 'junction' as const, reason: UNMODELLED_JUNCTION })),
-			...ctx.relationships.map((r) => ({ name: r.name, kind: 'relationship' as const, reason: UNMODELLED_RELATIONSHIP })),
-		].sort((a, b) => a.name.localeCompare(b.name) || a.kind.localeCompare(b.kind)),
+		unmodelled: rel.junctions
+			.map((j) => ({ name: junctionIdentity(j).name, kind: 'junction' as const, reason: UNMODELLED_JUNCTION }))
+			.sort((a, b) => a.name.localeCompare(b.name)),
 		warnings: delegateWarnings(entities, junctionNames),
 	};
 }

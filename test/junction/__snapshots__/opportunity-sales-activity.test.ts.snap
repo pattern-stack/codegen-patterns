@@ -255,7 +255,7 @@ export class OpportunitySalesActivityService extends WithAnalytics(
 
   // Pairing-aware pass-throughs — mirror the repo's two finders so use-cases
   // and #60's fan-out methods both delegate through the service layer, keeping
-  // analytics/events instrumentation uniform (per relationship's service.ejs.t).
+  // analytics/events instrumentation uniform.
 
   /**
    * Fetch all junction rows for a given opportunity_id.

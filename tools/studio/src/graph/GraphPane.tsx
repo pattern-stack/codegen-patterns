@@ -37,7 +37,7 @@ function useFilterChips(nodes: GraphNodeData[]) {
   return useMemo(() => {
     const counts = new Map<string, number>();
     for (const node of nodes) {
-      const key = node.kind === 'relationship' ? 'relationship' : (node.group ?? 'Base');
+      const key = node.group ?? 'Base';
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
     return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));

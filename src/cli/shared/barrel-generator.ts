@@ -33,9 +33,8 @@ import { relativeImport } from '../../utils/import-path.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import pluralize from 'pluralize';
 import { junctionPlural } from '../../config/junction-naming.js';
-import { junctionsDirFor, relationshipsDirFor } from '../../config/junctions-dir.js';
+import { junctionsDirFor } from '../../config/junctions-dir.js';
 
 import { findYamlFiles, listEntityYamls } from '../../utils/find-yaml-files';
 
@@ -49,14 +48,13 @@ import { entityModuleNaming } from '../../config/module-tree.js';
 import { configOrDefaults } from '../../config/project-config.js';
 import {
 	loadEntityFromYaml,
-	loadRelationshipFromYaml,
 	loadJunctionFromYaml,
 	detectYamlType,
 } from '../../utils/yaml-loader.js';
 import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
 import type { PathsConfig } from '../../schema/codegen-config.schema.js';
 import { deriveJunctionName } from '../../schema/junction-definition.schema.js';
-import { invalidDefinitionError, relationshipFileFailure } from '../../utils/definition-invariant.js';
+import { invalidDefinitionError } from '../../utils/definition-invariant.js';
 import { ENTITIES_SCHEMA_MODULE, SCHEMA_MODULE, SUBSYSTEMS_SCHEMA_MODULE } from '../../config/schema-modules.js';
 import { regenerateSubsystemSchemaBarrel } from './subsystem-schema-generator.js';
 
@@ -71,15 +69,9 @@ export interface BarrelGeneratorOptions {
 	/** Other definition kinds under the entities root (`ProjectLayout.nonEntityDirs`); skipped by entity discovery. */
 	nonEntityDirs: string[];
 	/**
-	 * Absolute path to the relationships directory. Optional — when present
-	 * relationship modules are included in the generated barrels alongside entity
-	 * modules. Falls back to <cwd>/relationships when omitted.
-	 */
-	relationshipsDir?: string;
-	/**
 	 * Absolute path to the junctions directory. Optional — when present
 	 * junction modules are included in the generated barrels alongside entity
-	 * and relationship modules. Falls back to <cwd>/junctions when omitted.
+	 * modules. Falls back to <cwd>/junctions when omitted.
 	 */
 	junctionsDir?: string;
 	/** Absolute path to the directory the barrels should be written into. */
@@ -119,8 +111,8 @@ export interface EntityInfo {
 	/**
 	 * #403: bounded-context segment. When set, the entity's backend
 	 * module folder is nested under `modules/<context>/<plural>/` so the barrel
-	 * import path must include it. Relationships and junctions never carry a
-	 * context, so they stay flat.
+	 * import path must include it. A junction never carries a context, so it
+	 * stays flat.
 	 */
 	context?: string;
 }
@@ -165,40 +157,10 @@ function collectEntities(entitiesDir: string, nonEntityDirs: readonly string[]):
 }
 
 /**
- * Discover relationship YAML files and return them in the same shape as
- * entities. Relationships produce a junction module that lives alongside
- * regular modules on disk — so for barrel purposes they're peers.
- *
- * The junction's `plural` is its `table` name when declared, otherwise
- * derived via the `pluralize` library (handles irregular English plurals
- * like category→categories). Matches the convention in
- * templates/relationship/new/prompt.js `deriveTableName()`.
- */
-function collectRelationships(relationshipsDir: string): EntityInfo[] {
-	const files = fs.existsSync(relationshipsDir) ? findYamlFiles(relationshipsDir) : [];
-	const junctions: EntityInfo[] = [];
-	for (const file of files) {
-		const result = loadRelationshipFromYaml(file);
-		if (!result.success) {
-			// A file that is not a relationship (no `relationship:` key) is not this
-			// step's; one that is, or that does not even parse, is a rejection.
-			if (relationshipFileFailure(file, false, result)) throw invalidDefinitionError(result);
-			continue;
-		}
-		const rel = result.definition.relationship;
-		const name = rel.name;
-		const plural = rel.table ?? pluralize(name);
-		junctions.push({ name, plural });
-	}
-	junctions.sort((a, b) => a.name.localeCompare(b.name));
-	return junctions;
-}
-
-/**
  * Discover junction YAML files and return them in the same shape as entities.
- * Junction modules are peer modules to entity and relationship modules in the
- * barrel — the import-depth fix from commit 01bb917 covers them automatically
- * because all three feed through the same entityFilePaths() codepath.
+ * Junction modules are peer modules to entity modules in the barrel — the
+ * import-depth fix from commit 01bb917 covers them automatically because both
+ * feed through the same entityFilePaths() codepath.
  */
 export function listJunctionYamls(junctionsDir: string): string[] {
 	if (!fs.existsSync(junctionsDir)) return [];
@@ -356,7 +318,6 @@ export async function regenerateBarrels(
 		ctx,
 		entitiesDir,
 		nonEntityDirs,
-		relationshipsDir = relationshipsDirFor(ctx.cwd),
 		junctionsDir = junctionsDirFor(ctx.cwd),
 		generatedDir,
 		dryRun = false,
@@ -379,20 +340,16 @@ export async function regenerateBarrels(
 
 	// JOBS-0 (#655): the app imports every one of them — a failure names the file.
 	//
-	// Entities, relationship modules, and junction modules all produce peer
-	// modules on disk — merge all three into the same deterministic list so the
-	// generated barrel reflects the full module graph. Relationships and junctions
-	// are silently skipped if their dirs don't exist (the common case for projects
-	// that haven't generated any yet).
+	// Entity and junction modules are peers on disk: merge both into the same
+	// deterministic list so the generated barrel reflects the full module graph.
+	// Junctions are silently skipped if their dir doesn't exist (the common case).
 	//
-	// All three feed through entityFilePaths() so the import-depth fix from
+	// Both feed through entityFilePaths() so the import-depth fix from
 	// commit 01bb917 covers junctions automatically.
-	// A storage-only target (TGT-2b) has entity tables only: `junction new` / `relationship new` refuse it, so their
-	// modules are not in its barrel. Pattern-stack wiring (PW-3c) has junction tables but no relationship pipeline yet.
+	// A storage-only target (TGT-2b) has entity tables only: `junction new` refuses it, so junctions are not in its barrel.
 	const entities = generating(modulesAbs, () =>
 		[
 			...collectEntities(entitiesDir, nonEntityDirs),
-			...(modulesBarrel ? collectRelationships(relationshipsDir) : []),
 			...(junctions ? collectJunctions(junctionsDir) : []),
 		].sort((a, b) => a.name.localeCompare(b.name)),
 	);

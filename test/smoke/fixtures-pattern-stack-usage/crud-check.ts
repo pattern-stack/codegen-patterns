@@ -175,6 +175,22 @@ export async function crudCheck(url: string): Promise<void> {
     assert(withLines?.lines.length === 1 && withLines.lines[0]?.id === line.id, 'an owner reads its parts through the inverse edge');
     await billing.invoice.useCases.delete.execute(invoice.id);
     assert((await billing.repositories.invoiceLine.findById(line.id)) === null, "a part is deleted with its owner (ON DELETE CASCADE)");
+
+    // A link is an entity (PART-3): a self-link is written by its natural key and read from both ends in one statement.
+    const wideTag = await crm.tag.useCases.create.execute({ label: 'finance' });
+    const narrowTag = await crm.tag.useCases.create.execute({ label: 'invoicing' });
+    const pair = { fromTagId: narrowTag.id, toTagId: wideTag.id, type: 'narrower_than' } as const;
+    const linked = await crm.repositories.tagLink.upsertByNaturalKey(pair);
+    const relinked = await crm.repositories.tagLink.upsertByNaturalKey({ ...pair, note: 'reviewed' });
+    assert(linked.created && !relinked.created && relinked.row.id === linked.row.id, 'a self-link upserts on its natural key');
+    const ends = await crm.repositories.tag.findById(wideTag.id, {
+      columns: { label: true },
+      with: { linksFrom: true, linksTo: { columns: { note: true }, with: { fromTag: { columns: { label: true } } } } },
+    });
+    assert(
+      ends?.linksFrom.length === 0 && ends.linksTo[0]?.note === 'reviewed' && ends.linksTo[0].fromTag.label === 'invoicing',
+      `a self-link reads from either end: ${JSON.stringify(ends)}`,
+    );
     await versionsCheck(app);
     await crm.contact.useCases.delete.execute(contact.id);
     await crm.account.useCases.delete.execute(account.id);

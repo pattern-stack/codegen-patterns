@@ -26,12 +26,7 @@ export const SchemaEdge = memo(function SchemaEdge({
 }: EdgeProps) {
   const edgeData = data as unknown as GraphEdgeData | undefined;
 
-  const color =
-    edgeData?.type === 'junction'
-      ? '#f59e0b'
-      : edgeData?.type === 'fk'
-        ? '#6366f1'
-        : '#94a3b8';
+  const color = edgeData?.type === 'fk' ? '#6366f1' : '#94a3b8';
 
   const strokeWidth = selected ? 2.5 : 1.5;
   const strokeDasharray = edgeData?.type === 'inline' ? '6 3' : undefined;

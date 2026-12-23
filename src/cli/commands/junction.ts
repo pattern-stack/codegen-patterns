@@ -2,14 +2,8 @@
  * Junction noun — codegen junction new / junction list
  *
  * Generates code for first-class junction definitions (explicit M:N tables
- * with role + temporal + sourcing metadata). Mirrors the relationship noun
- * but delegates to the junction template set.
- *
- * Three divergences from the relationship noun (per spec section "CLI noun"):
- *   1. Loader: loadJunctionFromYaml (not loadRelationshipFromYaml)
- *   2. Filter: detectYamlType() === 'junction' (not 'relationship')
- *   3. Hygen:  invokeJunctionNew() calling generator: 'junction'
- *   4. Dir:    junctions/ (not relationships/)
+ * with role + temporal + sourcing metadata). Mirrors the entity noun but
+ * delegates to the junction template set, over `junctions/`.
  */
 
 import { storageOnlyRefusal } from '../shared/storage-only.js';
@@ -272,7 +266,7 @@ export class JunctionNewCommand extends Command {
 		}
 		const parentNamesToRender = parents.validated.map((p) => p.name);
 		printEmitsWarnings(parents.emitsWarnings);
-		const warnings = scopedClientWarnings(ctx);
+		const warnings = [...parents.linkWarnings.map((w) => w.message), ...scopedClientWarnings(ctx)];
 		for (const warning of warnings) printWarning(warning);
 		const shared = (stepWarnings: readonly string[] = []) => {
 			const all = [...warnings, ...stepWarnings];

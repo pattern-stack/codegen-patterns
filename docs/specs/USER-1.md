@@ -186,7 +186,6 @@ comes out of the entity that has it. With all of it written the same project gen
 Not covered:
 
 - **a secret under another name.** The rule reads one ending, in any spelling. It does not look for `secret`, `api_key`, `token` or `password`: nobody should trust it for those;
-- a `relationship:` file's own routes: it has no `api:`, and the kind is about to be deleted;
 - the semantic model (`generate.semantic: true`): it lists every entity's columns, closed or not, and an encrypted string as searchable, for whatever the app builds on it;
 - **lifecycle events.** With an event bus bound, `BaseService` puts every column of the row in its `created` and `updated` events, and each changed column's old and new value in one of its own.
   No YAML has to name the column. So the ciphertext is in the outbox, and reaches what listens. No generated way in reads the outbox.

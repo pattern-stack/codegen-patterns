@@ -408,9 +408,6 @@ const BEHAVIOR_MANAGED_FIELDS = new Set([
   'created_at',
   'updated_at',
   'deleted_at',
-  'valid_from',
-  'valid_to',
-  'is_active',
 ]);
 
 // Fields injected by external_id_tracking behavior — only behavior-managed when
@@ -919,7 +916,7 @@ export function assertDistinctConstraints(tableConstraints, entityName, { identi
     // Two names that differ only after byte 63 are one name to Postgres: a silent collision (or a
     // constraint the author cannot find by the name they read). Only the names the entity table's extra-config
     // callback declares pass through here; a single-column `.references()` FK is named by Drizzle and a
-    // junction / relationship table never calls this (a known gap, filed for a decision).
+    // junction's table never calls this (a known gap, filed for a decision).
     // The limit is the database's (TGT-2b: `identifierMaxBytes` on the pair's row; SQLite has none).
     if (identifierMaxBytes !== null && Buffer.byteLength(c.name) > identifierMaxBytes) {
       // An author's own `name:` is refused past 63 by the schema, so what overflows here is what codegen added to it.

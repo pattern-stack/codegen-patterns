@@ -505,7 +505,6 @@
     "sourcePath": "entities/transcript_communication_part.yaml"
    }
   },
-  "relationshipDefinitions": {},
   "edges": [
    {
     "from": "communication_note",

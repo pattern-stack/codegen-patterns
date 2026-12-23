@@ -9,7 +9,7 @@ export interface GraphNodeData<T = unknown> {
   id: string;
   label: string;
   subtitle?: string;
-  kind: 'entity' | 'relationship' | 'record';
+  kind: 'entity' | 'record';
 
   /** Visual grouping — family, entity type, category */
   group?: string;
@@ -23,19 +23,11 @@ export interface GraphNodeData<T = unknown> {
     system?: boolean;
   }[];
 
-  /** Behaviors / flags as strings, not Badge props */
+  /** Behaviors as strings, not Badge props */
   behaviors?: string[];
-  flags?: string[];
 
-  /** Relationship-specific (semantic, not presentational) */
-  from?: string;
-  to?: string;
-  selfReferential?: boolean;
-  types?: {
-    name: string;
-    direction?: 'directed' | 'bidirectional' | 'inverse';
-    inverseName?: string;
-  }[];
+  /** The two nodes this entity links, by id, when it is a link; the same one twice for a self-link. */
+  linkEnds?: [string, string];
 
   /** Counts */
   fieldCount?: number;

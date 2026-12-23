@@ -61,7 +61,7 @@ function cli(tmpDir: string): string {
 // CGP-62: `--scenario` selects which fixture set the smoke generates against.
 // `default` (no flag) preserves the historical behavior. `relationship`
 // swaps in `test/smoke/fixtures/crm/` (account self-ref + cross-entity
-// belongs_to + has_many) and runs `assertRelationshipEmission()` after
+// belongs_to + has_many, and the three link forms of PART-3) and runs `assertRelationshipEmission()` after
 // entity generation to verify the backend relationship emission:
 // FK columns + service composition, and the ABSENCE of the v1 Drizzle
 // `relations()` const (DRZ-1, #583).
@@ -712,7 +712,7 @@ function assertRelationshipEmission(tmpDir: string): void {
 	// READ-1 (#843): every entity table's root scope, unscoped ones named explicitly.
 	assertContains(
 		manifest,
-		/export const SCOPES = \{\n\taccounts: ACCOUNTS_SCOPE,\n\tcontacts: tableScope\(schema\.contacts, UNSCOPED\),\n\topportunities: tableScope\(schema\.opportunities, UNSCOPED\),\n\} as const satisfies/,
+		/export const SCOPES = \{\n\taccounts: ACCOUNTS_SCOPE,\n\tcontact_links: tableScope\(schema\.contact_links, UNSCOPED\),\n\tcontacts: tableScope\(schema\.contacts, UNSCOPED\),\n\temployments: tableScope\(schema\.employments, UNSCOPED\),\n\topportunities: tableScope\(schema\.opportunities, UNSCOPED\),\n\topportunity_contacts: tableScope\(schema\.opportunity_contacts, UNSCOPED\),\n\torganizations: ORGANIZATIONS_SCOPE,\n\tperson_organizations: PERSON_ORGANIZATIONS_SCOPE,\n\tpersons: PERSONS_SCOPE,\n\} as const satisfies/,
 		'generated/relations.ts exports SCOPES over every entity table',
 	);
 	// EVERY relation whose target is scoped carries a `where`. A relation that
@@ -1096,10 +1096,10 @@ async function main(): Promise<number> {
 		// exact result types for masks / includes / finders and `@ts-expect-error`
 		// negatives (TS2578 keeps them honest). Compiled by step 6's `tsc`.
 		if (SCENARIO === 'relationship') {
-			fs.copyFileSync(
-				path.join(REPO_ROOT, 'test', 'smoke', 'fixtures', 'crm-usage', 'read-api.type-test.ts'),
-				path.join(tmpDir, 'src', 'read-api.type-test.ts'),
-			);
+			// `links.type-test.ts` (PART-3): the same for the three link forms.
+			for (const f of ['read-api.type-test.ts', 'links.type-test.ts']) {
+				fs.copyFileSync(path.join(REPO_ROOT, 'test', 'smoke', 'fixtures', 'crm-usage', f), path.join(tmpDir, 'src', f));
+			}
 		}
 
 		// 5.6b. Copy the auth-probe module into src/ so step 7.5 can boot it

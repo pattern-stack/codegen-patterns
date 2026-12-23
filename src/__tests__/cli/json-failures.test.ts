@@ -47,7 +47,6 @@ const FAILURES: { args: string[]; command: string; why: string; files?: Record<s
 	{ args: ['subsystem', 'install', 'nope'], command: 'subsystem install', why: 'nope' },
 	{ args: ['subsystem', 'install', 'events', '--backend', 'nope'], command: 'subsystem install', why: 'nope' },
 	{ args: ['junction', 'new', '--all'], command: 'junction new', why: 'No junction YAML files found' },
-	{ args: ['relationship', 'new', '--all'], command: 'relationship new', why: 'No relationship YAML files found' },
 	{ args: ['orchestration', 'gen', '--pattern', 'nope'], command: 'orchestration gen', why: "No orchestration pattern named 'nope'" },
 	{ args: ['entity', 'new'], command: 'entity new', why: 'Missing YAML path' },
 	{ args: ['nope'], command: 'nope', why: 'Extraneous positional argument' },
@@ -150,26 +149,6 @@ process.exitCode = await runCli(cli, ['half', '--json']);
 		expect(stderr).toBe('the other half is missing\n');
 	}, 30_000);
 
-	test('relationship new, when the relations manifest cannot be written: the reason, and no success', () => {
-		const dir = project({
-			// `tags` twice on note: its own, and the junction's.
-			'entities/note.yaml': `${NOTE}relationships:\n  tags: { type: has_many, target: tag, foreign_key: note_id }\n`,
-			'entities/tag.yaml':
-				'entity:\n  name: tag\n  plural: tags\nfields:\n  note_id: { type: uuid, foreign_key: notes.id }\n' +
-				'relationships:\n  note: { type: belongs_to, target: note, foreign_key: note_id }\n',
-			'junctions/note_tag.yaml': 'pattern: Junction\nbetween: [note, tag]\n',
-			'relationships/note_link.yaml': 'relationship:\n  name: note_link\n  from: note\n  to: note\n',
-		});
-		const { code, stdout } = codegen(dir, 'relationship', 'new', '--all', '--json');
-		expect(code).toBe(1);
-		expect(only(stdout)).toEqual({
-			command: 'relationship new',
-			status: 'error',
-			file: null,
-			error: expect.stringContaining('relation key collision'),
-		});
-	}, 60_000);
-
 	test("a render that fails: Hygen's reason in the payload, and none of its lines before it", () => {
 		// A folder where the entity's file goes.
 		const dir = project({ 'entities/note.yaml': NOTE, 'src/modules/notes/note.entity.ts/x': '' });
@@ -244,13 +223,6 @@ describe('uncommitted changes stop a command in JSON mode as in text mode', () =
 			setup: [['entity', 'new', '--all']],
 			file: 'src/generated/schema.ts',
 			args: ['junction', 'new', '--all'],
-		},
-		{
-			name: 'relationship new',
-			files: { 'entities/note.yaml': NOTE, 'relationships/note_link.yaml': 'relationship:\n  name: note_link\n  from: note\n  to: note\n' },
-			setup: [['entity', 'new', '--all']],
-			file: 'src/generated/schema.ts',
-			args: ['relationship', 'new', '--all'],
 		},
 		{ name: 'skills install', files: {}, setup: [['skills', 'install']], file: '.claude/skills/codegen/SKILL.md', args: ['skills', 'install'] },
 		{

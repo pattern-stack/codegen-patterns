@@ -20,6 +20,13 @@ export * from '@gen/modules/contacts/contact.entity';
 export * from '@gen/modules/accounts/account.entity';
 export * from '@gen/modules/opportunities/opportunity.entity';
 export * from '@gen/modules/opportunity-contacts/opportunity-contact.entity';
+// PART-3: links as entities: a contact at an account over time, one contact and another, and one between a user's own row
+// and a tenant's.
+export * from '@gen/modules/employments/employment.entity';
+export * from '@gen/modules/contact-links/contact-link.entity';
+export * from '@gen/modules/persons/person.entity';
+export * from '@gen/modules/organizations/organization.entity';
+export * from '@gen/modules/person-organizations/person-organization.entity';
 // REL-2 (#587): the SCOPED graph the leak tests traverse (tenant + soft-delete +
 // user-tracking on every entity, a junction at depth 3). NAME-2 (#695) emits
 // kebab module paths; the TABLES stay snake (`site_sensors`).

@@ -224,7 +224,7 @@ Requirements the generator relies on:
 2. **Provides `DRIZZLE`** — the exact token from the runtime (`@pattern-stack/codegen/runtime/constants/tokens`; `@shared/constants/tokens` in `runtime: vendored`).
 3. **Exports `DRIZZLE`** — so other modules can consume it.
 4. **Client constructed with the 1.0 config object and the relations manifest** — `drizzle({ client: pool, relations })`. Drizzle 1.0 **removed** `schema` from the pg config; its generic slot is the `defineRelations()` manifest, which codegen emits to `<paths.generated>/relations.ts` on every `entity new` (REL-1). It is what types `db.query.<table>.findMany({ with: … })` and the generated include reads. See [Drizzle in a generated project](./consumer/drizzle.md).
-5. **The client is wrapped with `scopedClient(…, SCOPES)`** — it puts each table's scope (tenant, user, soft delete) on the root of every `db.query.<table>` read, as a generated repository does. The file is yours after `project init`, so `entity new`, `junction new` and `relationship new` check it and stop while nothing in it calls `scopedClient(…)`. See `docs/specs/SCOPE-1.md`.
+5. **The client is wrapped with `scopedClient(…, SCOPES)`** — it puts each table's scope (tenant, user, soft delete) on the root of every `db.query.<table>` read, as a generated repository does. The file is yours after `project init`, so `entity new` and `junction new` check it and stop while nothing in it calls `scopedClient(…)`. See `docs/specs/SCOPE-1.md`.
 6. **`DATABASE_URL` is set** — in the environment, `.env` or `.env.config`. There is no default: unset, the app and `drizzle-kit push` refuse, naming it, rather than connect to whatever database is there.
 
 ## `DRIZZLE` injection token
@@ -853,7 +853,7 @@ scaffold reads the same resolved value (PATH-0). Three keys default relative to 
 | `jobs_dir` | `definitions/jobs` |
 | `providers` | `definitions/providers` |
 | `generated` | `<backend_src>/generated` |
-| `modules_dir` | `<backend_src>/modules` — the backend module tree (every entity, relationship and junction module, the barrels' and integration assemblies' imports, the `@modules/*` alias) and the `auth-integrations` vendor root |
+| `modules_dir` | `<backend_src>/modules` — the backend module tree (every entity and junction module, the barrels' and integration assemblies' imports, the `@modules/*` alias) and the `auth-integrations` vendor root |
 | `orchestration_src` | `<backend_src>/orchestration` |
 
 `project init` and every `subsystem install` honour them. In a monorepo, write `codegen.config.yaml` with e.g.

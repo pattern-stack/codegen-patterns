@@ -304,7 +304,7 @@ export async function buildManifest(
 				from: edge.from,
 				to: edge.to,
 				relationship: edge.relationship.name,
-				cardinality: edge.cardinality === 'N:M' ? '1:N' : edge.cardinality,
+				cardinality: edge.cardinality,
 				bidirectional: edge.bidirectional,
 			})),
 			orphans,

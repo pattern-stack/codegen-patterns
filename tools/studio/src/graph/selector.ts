@@ -25,12 +25,14 @@
  * `has_one` is oriented by its foreign key the same way. Hops follow every
  * line — spine, secondary, `inherits`, role — never only the spine.
  *
- * **Junctions.** A first-class relationship node sits between its two ends,
- * each of which is its parent. Crossing it from one end to the other is ONE
- * hop, in either direction (a many-to-many has no dependent end), and the
- * junction node is shown with the far end. The junction is a pass-through:
- * the walk continues from the far end, not from the junction. Selecting the
- * junction by name walks its own lines like any node (`+link` = it and both ends).
+ * **Links.** A link (PART-3) is an entity whose natural key is a pair of its
+ * keys, and those two are its ends: `linkEnds`, derived by the generator
+ * (`linkEndsOf`), never guessed here. Crossing it from one end to the other is ONE hop, in either
+ * direction (a many-to-many has no dependent end), and the link is shown with
+ * the far end. A link can hold more than that: a walk down goes on from it to
+ * what depends on it, a hop further, and any other key it holds is an ordinary
+ * line, never crossed. Selecting the link by name walks its own lines like any
+ * node (`+link` = it and what it depends on).
  *
  * Pure: no React, no DOM — its one import is the library's pure text
  * predicate. Unit-tested in `../__tests__/selector.test.ts`.
@@ -91,8 +93,8 @@ export function focusSelector(name: string): string {
 /** What the selector needs of a node — `GraphNodeData` satisfies it. */
 export interface SelectorNode extends GraphQueryTarget {
   id: string;
-  /** `relationship` is a junction node; any other kind is an ordinary card. */
-  kind: string;
+  /** A link's two ends (`GraphNodeData.linkEnds`); absent on any other node. */
+  linkEnds?: readonly [string, string];
 }
 
 /** What the selector needs of a line — `StudioEdgeData` satisfies it. */
@@ -122,7 +124,7 @@ function resolveName(name: string, nodes: readonly SelectorNode[]): SelectorNode
 
 type Direction = 'up' | 'down';
 
-/** Adjacency over every line, both ways, plus which nodes are junctions. */
+/** Adjacency over every line, both ways, plus each link's two ends. */
 function indexGraph(nodes: readonly SelectorNode[], edges: readonly SelectorEdge[]) {
   const present = new Set(nodes.map((n) => n.id));
   const parents = new Map<string, Set<string>>();
@@ -137,31 +139,19 @@ function indexGraph(nodes: readonly SelectorNode[], edges: readonly SelectorEdge
     add(parents, e.child, e.parent);
     add(children, e.parent, e.child);
   }
-  const junctions = new Set(nodes.filter((n) => n.kind === 'relationship').map((n) => n.id));
-  return { parents, children, junctions };
+  const links = new Map(nodes.flatMap((n) => (n.linkEnds ? [[n.id, n.linkEnds] as const] : [])));
+  return { parents, children, links };
 }
 
 type GraphIndex = ReturnType<typeof indexGraph>;
 
-/**
- * One hop from `id`: the nodes reached, and the junctions crossed to reach
- * them (shown, never walked on from).
- */
+/** One hop from `id`: the nodes reached, and the links crossed to reach them. */
 function hop(index: GraphIndex, id: string, direction: Direction): { reached: string[]; crossed: string[] } {
-  const reached: string[] = [];
-  const crossed: string[] = [];
   const own = (direction === 'up' ? index.parents : index.children).get(id) ?? new Set<string>();
-  for (const n of own) {
-    // A junction below an end is crossed by the rule that follows, both ways.
-    if (index.junctions.has(n) && index.parents.get(n)?.has(id)) continue;
-    reached.push(n);
-  }
-  for (const j of index.children.get(id) ?? []) {
-    if (!index.junctions.has(j)) continue;
-    crossed.push(j);
-    for (const far of index.parents.get(j) ?? []) if (far !== id) reached.push(far);
-  }
-  return { reached, crossed };
+  // Every link that has `id` as an end is below it; it is crossed both ways.
+  const crossed = [...(index.children.get(id) ?? [])].filter((n) => index.links.get(n)?.includes(id));
+  const far = crossed.flatMap((link) => index.links.get(link)!.filter((end) => end !== id));
+  return { reached: [...[...own].filter((n) => !crossed.includes(n)), ...far], crossed };
 }
 
 /** Breadth-first from `start`, at most `depth` hops in one direction. */
@@ -172,8 +162,9 @@ function walk(index: GraphIndex, start: string, direction: Direction, depth: num
     const next: string[] = [];
     for (const id of frontier) {
       const { reached, crossed } = hop(index, id, direction);
-      for (const j of crossed) into.add(j);
-      for (const n of reached) {
+      for (const link of crossed) into.add(link);
+      // What depends on a link is a hop below it; its own parents are not walked from it, in either direction.
+      for (const n of direction === 'down' ? [...reached, ...crossed] : reached) {
         if (seen.has(n)) continue;
         seen.add(n);
         into.add(n);

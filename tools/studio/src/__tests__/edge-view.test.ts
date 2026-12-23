@@ -1,7 +1,7 @@
 /**
  * The edge panel's view model (STUDIO-2 §5), over real `project surface --json`
  * payloads of the demo. A wrong answer here is a method credited to the wrong
- * side, groups out of order, or a junction half / unlisted relation that reads
+ * side, groups out of order, or an unlisted relation that reads
  * as an empty list — "this relation generates nothing".
  */
 import { describe, expect, test } from 'bun:test';
@@ -83,10 +83,6 @@ describe('edge panel — account → contacts (has_many)', () => {
 });
 
 describe('edge panel — never an empty list', () => {
-  test('a junction half (no relationId) says it has no relation surface', () => {
-    expect(edgePanelView(DEMO, {})).toEqual({ state: 'noRelation', ...EDGE_PANEL_STATES.noRelation });
-  });
-
   test('a relation the surface does not list reads as undescribed', () => {
     const view = edgePanelView(DEMO, { relationId: 'contact.relationships.nowhere' });
     expect(view).toEqual({
@@ -186,7 +182,7 @@ describe('edge panel — an `inherits:` line (RFC-0006)', () => {
     warnings: [],
   } as unknown as ProjectApiSurface;
 
-  test('shows the methods the relation generates, with their provenance — not "half of a junction pairing"', () => {
+  test('shows the methods the relation generates, with their provenance', () => {
     const view = edgePanelView(surface, { relationId: 'meeting.inherits' });
     if (view.state !== 'relation') throw new Error(`expected a relation view, got ${view.state}`);
     expect(view.relation.text).toBe('meeting.inherits');

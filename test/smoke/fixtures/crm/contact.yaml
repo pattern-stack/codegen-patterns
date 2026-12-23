@@ -38,6 +38,19 @@ relationships:
     type: belongs_to
     target: account
     foreign_key: account_id
+  # The links (PART-3): a self-link reads each way through the key it names.
+  links_from:
+    type: has_many
+    target: contact_link
+    foreign_key: from_contact_id
+  links_to:
+    type: has_many
+    target: contact_link
+    foreign_key: to_contact_id
+  employments:
+    type: has_many
+    target: employment
+    foreign_key: contact_id
 
 queries:
   - by: [account_id]

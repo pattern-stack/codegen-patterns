@@ -7,7 +7,7 @@
 **Depends on:** CLI-1 (#673 — every verb has a `--json` payload; the Studio drives the CLI rather than
 reimplementing it), the graph component library (`docs/specs/graph-component-library.md`), `tools/schema-graph-viewer`
 (the canvas the Studio's graph pane is descended from), `serializeDomainGraph` (`src/analyzer/serialize-graph.ts`)
-**Coupled to:** #679 (collapsing `pattern: Junction` and `relationship:` into one concept) — see §5
+**Coupled to:** #679 (one way to write a link; its first half, deleting `relationship:`, is PART-3) — see §5
 **Governed by:** charter (`.ai-docs/stacks/relations-v2-and-semantic-model/PROJECT.md`) §4 · CLAUDE.md § Operating
 Principles
 
@@ -97,7 +97,7 @@ read as text, and a box holding only commas is no tokens, the same as an empty b
 
 | Token | Shows |
 |---|---|
-| `name` (no `+`) | the text filter as before — label, table, group, field and type names, case-insensitive substring. It is `matchesGraphQuery`, exported by `packages/graph-components` as the one predicate its `useGraphFilter` hook also applies; `__tests__/graph-query.test.tsx` holds the hook and the selector to it |
+| `name` (no `+`) | the text filter as before — label, table, group and field names, case-insensitive substring. It is `matchesGraphQuery`, exported by `packages/graph-components` as the one predicate its `useGraphFilter` hook also applies; `__tests__/graph-query.test.tsx` holds the hook and the selector to it |
 | `name+` | the entity and everything that depends on it (its children, transitively) |
 | `+name` | the entity and everything it depends on (its parents, transitively) |
 | `+name+` | both sides — the two walks are separate, never up and then down |
@@ -112,10 +112,14 @@ silently empty. The chips narrow the selected subset.
 depends on the parent. A `belongs_to` puts the FK holder at the child end; a **role** is a `belongs_to` underneath, so
 the entity declaring the role depends on the actor; an `inherits` child depends on its base; an unpaired `has_many` /
 `has_one` is oriented by its foreign key the same way. Hops follow **every** line — spine, secondary, `inherits`,
-role. **A junction (first-class relationship) node** is crossed end to end as **one** hop, in either direction (a
-many-to-many has no dependent end; the owner confirmed both ways on 2026-11-15, so `+opportunity` on the demo includes
-contact), and the junction is shown with the far end; the walk continues from the far end,
-not from the junction. Named itself, a junction walks its own lines like any card (`+link` is it and both ends).
+role. **A link** is crossed end to end as **one** hop, in either direction (a many-to-many has no dependent end; the
+owner confirmed both ways on 2026-11-15, so `+opportunity` on the demo includes contact), and is shown with the far
+end. *Since PART-3 (2026-12-23)* a link is an entity, so the selector reads one derived fact instead of a node's kind:
+`linkEnds` on the serialized entity (`linkEndsOf`, `src/schema/links.ts`: its natural key holds exactly two of its
+key-holding edges, and nothing else but the tenant column, an enum or a date; a message keyed by its `external_id` is
+an ordinary card, not crossed). A link can hold more than its two ends: a walk down goes on from it to what depends on it, a hop further, and
+any other key it holds is an ordinary line, never crossed. Named itself, a link walks its own lines like any card
+(`+link` is it and what it depends on).
 
 **Double-click** a card and the box is set to `1+<name>+1`, visible and editable; Esc in the box, or clearing it,
 restores everything. The query is held by `App` and passed to `GraphPane` (controlled), which is what lets
@@ -192,9 +196,9 @@ bundle.
 | Route | Request | Response | Notes |
 |---|---|---|---|
 | `GET /api/health` | — | `HealthResponse` | `{ok, projectDir, cliVersion}` |
-| `GET /api/graph` | — | `GraphResponse` | `{graph, entities, junctions, relationships, unread}` — the counts are **siblings** of `graph`, because `SerializedDomainGraph.entities` is already the entity map; `unread` is each definition file the graph lacks something of, `{file, reason}`: one that didn't load, or a second one that declares the same entity. The page lists them above the canvas (CLI-2 §4) |
+| `GET /api/graph` | — | `GraphResponse` | `{graph, entities, junctions, unread}` — the counts are **siblings** of `graph`, because `SerializedDomainGraph.entities` is already the entity map; `unread` is each definition file the graph lacks something of, `{file, reason}`: one that didn't load, or a second one that declares the same entity, or a leftover `relationship:` file (PART-3). The page lists them above the canvas (CLI-2 §4) |
 | `GET /api/surface` | — | `SurfaceResponse` | `{surface}` — the generator's derived API surface, shelled from `project surface --json`; its own route so a failure cannot blank the canvas (STUDIO-2, ADR-046) |
-| `GET /api/files` | — | `StudioFile[]` | `{kind: 'entity'\|'junction'\|'relationship'\|'config', path, name}` |
+| `GET /api/files` | — | `StudioFile[]` | `{kind: 'entity'\|'junction'\|'config', path, name}` |
 | `GET /api/files/:path` | — | `FileReadResponse` | `:path` is the URL-encoded project-relative path |
 | `PUT /api/files/:path` | `{content}` | `{ok:true}` or **422** `{issues}` | see §3.1 |
 | `POST /api/validate` | — | `ValidateResponse` | whole-project validate |
@@ -204,25 +208,18 @@ bundle.
 | `GET /api/runs/:id/stream` | — | SSE of `RunEvent` | see §3.2 |
 | `GET /api/diff` | — | `DiffResponse` | working tree vs `HEAD` |
 
-**The canvas's counts are not the API's, deliberately.** `GET /api/graph` reports a first-class relationship as
-*one* `N:M` edge between its endpoints — after the demo's relationship lands, `graph.edges.length` is 5. The canvas
-draws that relationship as a **node** with an edge to each endpoint, and draws each `belongs_to` with its inverse
-`has_many` as **one** line (paired on the foreign key, #778), so it reads `4 nodes · 4 edges` (`4 nodes · 6 edges`
-before #778, when each inverse was a second line). Both are
-correct for their purpose: a first-class relationship carries its own fields, types and temporal/sourced flags, so
-the canvas needs somewhere to render them, and a foreign key is one relationship however many sides declare it,
-while the API describes the domain graph rather than a drawing of it.
-The e2e asserts the API's numbers (§6.2), and the adapter's own tests
-(`tools/studio/src/__tests__/schema-adapter.test.ts`) pin the translation with both sets named — 3 entities and 5 API
-edges become 4 nodes and 4 edges, the extra node is the relationship rather than an entity, and no direct
-`contact → opportunity` edge is drawn *alongside* the junction's two. So the divergence is gated from both sides:
-anyone "fixing" it meets a test that explains why it is deliberate, rather than one that looks like a stale
-expectation to bump.
+**The canvas's counts are not the API's, deliberately.** `GET /api/graph` lists every declared relationship; the canvas
+draws each `belongs_to` with its inverse `has_many` as **one** line (paired on the foreign key, #778). So the demo's 3
+entities and 4 API edges are 3 cards and 2 lines. Both are correct for their purpose: a foreign key is one relationship
+however many sides declare it, while the API describes the domain graph rather than a drawing of it. The e2e asserts
+the API's numbers (§6.2), and the adapter's own tests (`tools/studio/src/__tests__/schema-adapter.test.ts`) pin the
+translation with both sets named, so anyone "fixing" the difference meets a test that says it is deliberate. A link
+(PART-3) adds one card and one line per end, as any entity does.
 
 **The graph payload's spine signals (STUDIO-3, 2026-11-14; revised 2026-11-15).** `SerializedRelationship` carries `onDelete`
-(the parsed `on_delete:`, `restrict` by default; absent only on a junction's synthesized `N:M` edge). The canvas reads it,
+(the parsed `on_delete:`, `restrict` by default). The canvas reads it,
 and the child's `inherits:` (below), to choose each node's spine parent. The header labels each count by its unit: `entities`,
-`junction files`, `relationship files` and the canvas's `lines (N spine, M secondary)`.
+`junction files` and the canvas's `lines (N spine, M secondary)`.
 
 *Revision 2026-11-15 (#875, RFC-0006 S6 R2).* The payload's `belongs_to` field `fkUnique` (the FK column made unique by a field
 `unique: true` or a single-column `unique_indexes:` entry) is **deleted**, with the spine tier that read it: a unique FK is
@@ -231,7 +228,7 @@ carries `inherits: { base, as, relationId }` instead; `relationId` is the deriva
 (`inheritsRelationId`, `<child>.inherits`), so the canvas line and the edge panel look up the same relation.
 
 Files are addressed **generically by path**, not per noun (`/api/files/entities%2Fcontact.yaml`, not
-`/api/entities/contact`). That is deliberate: the editor pane is one editor over four kinds of YAML, and a per-noun
+`/api/entities/contact`). That is deliberate: the editor pane is one editor over three kinds of YAML, and a per-noun
 route set would have to grow a fifth route the day a fifth kind appears. `StudioFileKind` carries the distinction as
 data instead.
 
@@ -244,8 +241,8 @@ the build settled:
    and narrows `result.error.issues` to `ZodIssueLike = {path, message, code}`. It does **not** go through
    `loadEntityFromYaml`, which flattens errors to `details: string[]` via `formatZodErrors` — by the time that loader
    returns, the issue objects are gone and the UI could not map an error back to a line.
-2. **The schema is picked by directory + `detectYamlType`** — `EntityDefinitionSchema`, `JunctionDefinitionSchema`,
-   `RelationshipDefinitionSchema` or `CodegenConfigSchema`.
+2. **The schema is picked by directory + `detectYamlType`** — `EntityDefinitionSchema`, `JunctionDefinitionSchema`
+   or `CodegenConfigSchema`.
 3. **YAML syntax errors use the same channel.** `parseYaml` throws before Zod ever runs, and the contract had no shape
    for that. Decided: 422 with a single synthesized issue, `{path: [], code: 'custom', message: <parser text including
    line and column>}`. The UI therefore has one error channel, not two. A `400` in this API means the *request* was
@@ -307,16 +304,14 @@ naming the occupying run.
 
 Both were found by probing the real CLI during this build, and both would have shipped broken:
 
-- **`--force` is mandatory on the generate legs.** `checkGitSafety` fails `entity new` / `relationship new` with exit
+- **`--force` is mandatory on the generate legs.** `checkGitSafety` fails `entity new` with exit
   1 when any file under the generated-output roots is dirty. The demo project is git-backed (it has to be — `/api/diff`
   reports the working tree against `HEAD`), so the *first* Generate leaves the tree dirty and the *second* would be
   refused with `Uncommitted changes in N generated-output files. Pass --force to overwrite.` The run step therefore
-  invokes `entity new --all --force --json`, and `relationship new --all --force --json` when the project has
-  relationship YAMLs.
+  invokes `entity new --all --force`.
 - **`/api/diff` must enumerate untracked files with `-uall`.** `git status --porcelain` collapses an untracked
-  *directory* to one entry. On the demo project immediately after the relationship is generated, plain `--porcelain`
-  reports 4 entries — two of them the bare directories `relationships/` and `src/modules/contact-opportunities/` —
-  while `--porcelain -uall` reports 14, one per file. Since the point of the demo is watching a new module appear,
+  *directory* to one entry. On the demo project immediately after the link is generated, plain `--porcelain` reports
+  the bare directory `src/modules/contact-opportunities/`, while `--porcelain -uall` reports one entry per file. Since the point of the demo is watching a new module appear,
   the collapsed form would show a directory name and no patch. Untracked files also produce no `git diff` patch at
   all, so their patch is synthesized as all-added.
 
@@ -343,8 +338,8 @@ running against a database the Studio boots, which is why it is its own slice an
 
 ## 5. The #679 coupling — the relationship form is deliberately data-driven
 
-#679 will collapse `pattern: Junction` and `relationship:` into one concept. Anything built now that hard-codes
-today's four-way split would have to be unpicked then, in as many places as the split was spelled out.
+#679 leaves one way to write a link. Anything that hard-coded the split there was when this shipped would have to be
+unpicked, in as many places as the split was spelled out.
 
 So the split is **data in one file**, not control flow in several:
 
@@ -356,15 +351,15 @@ So the split is **data in one file**, not control flow in several:
   arrowhead and legend copy per edge kind — with the legend **generated from the table**, so the legend cannot drift
   from what is drawn.
 
-When #679 lands, collapsing the concepts is an edit to descriptors in those files. The test of whether this held is
-mechanical: `grep` for a `RelationshipKind` literal outside `relationship-kinds.ts` should find nothing in the form,
+PART-3 did the first half (the `relationship:` kind is gone, and `many_to_many` writes a link entity), and in the form
+it was an edit to one descriptor. The test of whether this held is mechanical: `grep` for a `RelationshipKind` literal outside `relationship-kinds.ts` should find nothing in the form,
 the preview or the legend.
 
 This is also why the server's relationship routes take `{from, to, kind, options}` rather than a YAML fragment: the
-request says *what the user asked for*, and the server decides which file shape that is today. `many_to_many` writes a
-first-class relationship YAML at `relationships/<from>_<to>.yaml`; `belongs_to` / `has_one` edit the from-entity's
-YAML (and the to-entity's when `options.inverse` is set); `has_many` edits the from-entity's YAML. When #679 changes
-those mappings, no caller changes.
+request says *what the user asked for*, and the server decides which file shape that is. `many_to_many` writes a link
+entity, `entities/<from>_<to>.yaml` (`docs/specs/PART-3.md` has its rules: a self-link, tenancy, the key's short name);
+`belongs_to` / `has_one` edit the from-entity's YAML (and the to-entity's when `options.inverse` is set); `has_many`
+edits the from-entity's YAML.
 
 ---
 
@@ -387,17 +382,16 @@ The demo set is three entities — `account`, `contact`, `opportunity` — with 
 opportunities}` and `contact` / `opportunity` each `belongs_to account`. **`contact ↔ opportunity` is deliberately
 absent**: adding it is the demo.
 
-Measured baseline: `entities: 3`, `relationshipDefinitions: 0`, `edges: 4`.
-After the relationship: `entities: 3`, `relationshipDefinitions: 1`, `edges: 5`.
+Measured baseline: `entities: 3`, `edges: 4`. After the link: `entities: 4`, `edges: 6`.
 
 ### 6.2 What the test asserts
 
-Thirteen stages and 47 expectations, every one named and exact — an entity count, a Zod issue path, a file path, an edge's
+Thirteen stages and 69 expectations, every one named and exact — an entity count, a Zod issue path, a file path, an edge's
 cardinality. Nothing filters or loosely pattern-matches, so a regression surfaces as a specific failed expectation
 (charter I9).
 
 1. `GET /api/health` — `ok`, and `projectDir` is the demo project.
-2. `GET /api/graph` — exactly 3 entities named `account`/`contact`/`opportunity`, 0 relationships, 4 edges, and **no**
+2. `GET /api/graph` — exactly 3 entities named `account`/`contact`/`opportunity`, 4 edges, and **no**
    `contact → opportunity` edge.
 3. `GET /api/files` — lists `entities/contact.yaml` with `kind: 'entity'`, `name: 'contact'`.
 4. `GET /api/files/entities%2Fcontact.yaml` — content equals the file on disk.
@@ -412,23 +406,23 @@ cardinality. Nothing filters or loosely pattern-matches, so a regression surface
    refused same-origin writes.
 8. `PUT` the corrected content → 200, and the file is restored.
 9. `POST /api/relationships` `{from:'contact', to:'opportunity', kind:'many_to_many'}` → preview is exactly one file,
-   `relationships/contact_opportunity.yaml`, whose YAML declares `relationship.name/from/to`; and **nothing is on
-   disk** — the dry run wrote nothing.
-10. `PUT /api/relationships`, same body → `written` is exactly that one path, and the file exists.
+   `entities/contact_opportunity.yaml`, whose YAML refers to both ends and makes the pair its natural key; and
+   **nothing is on disk** — the dry run wrote nothing.
+10. `PUT /api/relationships`, same body → `written` is exactly that one path, and the file exists. `GET /api/surface`
+    then carries the link: a finder per key, `upsertByNaturalKey`, and one relation per end.
 11. `POST /api/generate {steps:['generate']}` → a `runId`; the SSE stream is consumed to its `done` frame (120s
     timeout — a hung stream fails the gate rather than hanging CI), `ok: true`, with a `step` frame for `generate`
     at status `ok`.
-12. The run's diff carries `relationships/contact_opportunity.yaml` **and**
+12. The run's diff carries `entities/contact_opportunity.yaml` **and**
     `src/modules/contact-opportunities/contact-opportunity.entity.ts`, each with a non-empty patch.
-13. `GET /api/graph` — 5 edges; the new one is exactly `contact → opportunity`, `cardinality: 'N:M'`, named
-    `contact_opportunity`; and `graph.relationshipDefinitions.contact_opportunity` carries `table:
-    'contact_opportunities'`, `fromColumn: 'contact_id'`, `toColumn: 'opportunity_id'`.
+13. `GET /api/graph` — 4 entities and 6 edges; the link's two are `belongs_to` `contact` and `opportunity`, each on its
+    own key; its table is `contact_opportunities`.
 
 **Kebab and snake in the same list is not an inconsistency** (#710, which now sits below this branch). The rule is
 *the filesystem is kebab-case, the database is snake_case, and a YAML name is neither* — so the emitted module is
-`src/modules/contact-opportunities/contact-opportunity.entity.ts`, while the relationship is still named
-`contact_opportunity`, its definition still lives at `relationships/contact_opportunity.yaml`, and its junction
-table is still `contact_opportunities`. The e2e asserts all four spellings, which is what makes it a check on the
+`src/modules/contact-opportunities/contact-opportunity.entity.ts`, while the link is still named
+`contact_opportunity`, its definition still lives at `entities/contact_opportunity.yaml`, and its table is still
+`contact_opportunities`. The e2e asserts all four spellings, which is what makes it a check on the
 rule rather than on a string: a rename that over-applied kebab to the table or the YAML name would fail it.
 
 ### 6.3 What it does not prove
@@ -503,9 +497,8 @@ it is invoked. `KEEP_STUDIO_DIR=1` preserves the project; a failure preserves it
    registry stays occupied and every later Generate is a 409 until the server restarts. A timeout or a cancel route
    is the obvious fix; neither is built.
 5. **The relationship form cannot express every relationship the YAML can.** `RelationshipOptions` covers `name`,
-   `inverse`, `through`, `required`, `onDelete`, and `many_to_many`'s `types`/`temporal`/`sourced`. A relationship
-   definition's `fields:`, `queries:`, `uniqueOn` and per-endpoint `on_delete_from`/`on_delete_to` are not reachable
-   from the form — they need the editor pane. That is a reasonable slice-1 line, but it means the form is a starting
+   `inverse`, `through`, `required`, `onDelete`, and `many_to_many`'s `types`. A link's own `fields:`, its `queries:`,
+   and which side owns it (`part_of`) are not reachable from the form — they need the editor pane. That is a reasonable slice-1 line, but it means the form is a starting
    point for a relationship, not a full editor for one, and the UI should say so rather than imply completeness.
 6. **The demo cannot show a `role` edge — the one graph edge kind no real graph here confirms** (#709). Studio
    renders role edges as their own kind (`classifyEdge` reads `edge.relationship.role`, which this stack added to

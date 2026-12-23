@@ -383,9 +383,7 @@ file, so a bare folder does not resolve there. Vendored mode adds `access/*` (no
 `requester.ts` under Nest too (it builds `workspace_required`), and, under Nest only, `nest-access.module.ts` and `nest-error-filter.ts` to `VENDORED_RUNTIME_FILES`, which `project init` writes
 and `project update` syncs. `access/index.ts`, `access/testing.ts` and `known-errors.ts` join the Nest-free list.
 
-`relationship new` rewrites `modules.ts` and never runs the access step, so in a project that has no `permissions.ts` yet
-its barrel would import a file that is not there. That kind is being deleted (ADR-048 step 2); `project init` and every
-`entity new` write the file.
+`project init` and every `entity new` write `permissions.ts`, which the barrel in `modules.ts` imports.
 
 ### An app with no `access:` block
 

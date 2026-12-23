@@ -16,11 +16,9 @@ import type { ApiTabView, SurfaceSection } from '../inspector/surface-view';
 import { locatePath } from '../inspector/yaml-issues';
 
 import demo from './fixtures/demo-surface.json';
-import withRelationship from './fixtures/demo-surface-with-relationship.json';
 import variants from './fixtures/demo-surface-api-variants.json';
 
 const DEMO = demo.surface as ProjectApiSurface;
-const WITH_RELATIONSHIP = withRelationship.surface as ProjectApiSurface;
 const VARIANTS = variants.surface as ProjectApiSurface;
 
 /** The demo YAML the fixtures were derived from — the same file Studio opens. */
@@ -381,13 +379,13 @@ describe('includes', () => {
 });
 
 describe('nodes without an entity surface', () => {
-  test('a relationship node shows its unmodelled reason, not an empty tab', () => {
-    const view = apiTabView(WITH_RELATIONSHIP, 'contact_opportunity');
-    const reason = WITH_RELATIONSHIP.unmodelled.find((u) => u.name === 'contact_opportunity')!.reason;
-    expect(view).toEqual({
+  test('a junction shows its unmodelled reason, not an empty tab', () => {
+    const reason = "a junction's own module is not derived";
+    const surface = { ...DEMO, unmodelled: [{ name: 'opportunity_contact', kind: 'junction', reason }] } as ProjectApiSurface;
+    expect(apiTabView(surface, 'opportunity_contact')).toEqual({
       state: 'unmodelled',
-      name: 'contact_opportunity',
-      kindLabel: 'relationship',
+      name: 'opportunity_contact',
+      kindLabel: 'junction',
       headline: 'not modelled yet (#679)',
       reason,
     });

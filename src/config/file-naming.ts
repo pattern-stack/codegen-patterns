@@ -5,7 +5,7 @@
  *   TypeScript identifiers follow TypeScript convention.
  *
  * Every directory and file stem THIS GENERATOR EMITS goes through this module —
- * the backend module tree, the junction and relationship trees, the frontend
+ * the backend module tree, the junction tree, the frontend
  * tree (`api/`, `collections/`, `entities/`, `fields/`) and the integration
  * sinks and assemblies.
  *

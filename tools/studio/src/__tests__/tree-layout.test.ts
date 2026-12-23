@@ -64,7 +64,6 @@ function fk(child: string, parent: string, over: Partial<Rel> = {}): Edge[] {
 function graphOf(names: string[], edges: Edge[]): SerializedDomainGraph {
   return {
     entities: Object.fromEntries(names.map((n) => [n, entity(n)])),
-    relationshipDefinitions: {},
     edges,
   };
 }

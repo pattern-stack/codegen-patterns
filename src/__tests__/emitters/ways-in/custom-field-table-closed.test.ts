@@ -36,7 +36,7 @@ async function open(lines: string): Promise<string[]> {
 	dirs.push(entitiesDir);
 	const yamls = set(lines);
 	for (const yaml of yamls) fs.writeFileSync(path.join(entitiesDir, `${/name: (\w+)/.exec(yaml)![1]}.yaml`), yaml);
-	const ctx = loadProjectApiContext(ROOT, null, { entitiesDir, junctionsDir: '/nonexistent/junctions', relationshipsDir: '/nonexistent/relationships' });
+	const ctx = loadProjectApiContext(ROOT, null, { entitiesDir, junctionsDir: '/nonexistent/junctions' });
 	const files = new Map(
 		planComposition({
 			relations: ctx.relations,

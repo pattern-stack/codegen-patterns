@@ -108,8 +108,8 @@ function checkScopedClient(ctx: Context): ScopedClientCheck {
 }
 
 /**
- * The refusal, for the pre-flight of every command that writes the relations manifest (`entity new`, `junction new`,
- * `relationship new`) and for `entity validate`: an unscoped client, or nothing. The message names the file.
+ * The refusal, for the pre-flight of every command that writes the relations manifest (`entity new`, `junction new`) and for
+ * `entity validate`: an unscoped client, or nothing. The message names the file.
  */
 export function scopedClientRejections(ctx: Context): RunRejection[] {
 	const check = checkScopedClient(ctx);

@@ -5,8 +5,7 @@
  * change events' `aggregate` against a caller-supplied list of known entity
  * names, and enforces filename ↔ `type` consistency. Returns a
  * {@link LoadEventsResult} that collects all issues (never throws), matching
- * the `loadEntities()` / `loadRelationships()` contract used elsewhere in the
- * parser layer.
+ * the `loadEntities()` contract used elsewhere in the parser layer.
  *
  * Also exposes {@link desugarEntityEvents}, a pure helper that synthesizes
  * `EventDefinition[]` from an entity's inline `events:` block. The desugar

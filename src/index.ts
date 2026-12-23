@@ -5,13 +5,14 @@
  * Parses entities, builds a relationship graph, and detects issues.
  */
 
-import { loadEntities, loadRelationships, resolveReferences, resolveRelationshipReferences } from './parser';
+import { loadEntities, resolveReferences } from './parser';
 import { validateSemanticModel } from './parser/validate-semantic.js';
 import { listEntityYamls } from './utils/find-yaml-files.js';
 import { loadEntitiesFromYaml } from './utils/yaml-loader.js';
 import { validateCustomFields } from './parser/validate-custom-fields.js';
 import { validateInheritance } from './parser/validate-inheritance.js';
 import { validateIndexNames } from './parser/validate-index-names.js';
+import { validateLinks } from './parser/validate-links.js';
 import { validateParts } from './parser/validate-parts.js';
 import { validateVersions } from './parser/validate-versions.js';
 import { buildDomainGraph, checkConsistency, computeStatistics } from './analyzer';
@@ -37,11 +38,6 @@ export interface AnalyzeDomainOptions {
 	/** Other definition kinds under the entities root (`projectLayout(...).nonEntityDirs`) — required (#915). */
 	nonEntityDirs: readonly string[];
 	/**
-	 * Path to the relationships directory. Equivalent to the legacy second
-	 * positional argument — preserved for call-site compatibility.
-	 */
-	relationshipsDir?: string;
-	/**
 	 * CAP-2: the project's `junctions/` directory. When given, a
 	 * `cardinality: many` role's `via:` must name a junction that exists there
 	 * and joins the right two entities. Without it, `via:` is still checked
@@ -57,40 +53,23 @@ export interface AnalyzeDomainOptions {
 }
 
 /**
- * Analyze a domain from entity and relationship YAML files.
- *
- * The signature accepts either the legacy `(entitiesDir, relationshipsDir)`
- * shape or the `(entitiesDir, options)` object form.
+ * Analyze a domain from its entity YAML files.
  */
 export async function analyzeDomain(
 	entitiesDir: string,
 	opts: AnalyzeDomainOptions,
 ): Promise<AnalysisResult> {
-	const relationshipsDir = opts.relationshipsDir;
-
 	// Load and parse all entity files
 	const { entities, issues: loadIssues } = loadEntities(entitiesDir, {
 		tablePrefix: TablesConfigSchema.parse({ prefix: opts.tablePrefix }).prefix,
 		nonEntityDirs: opts.nonEntityDirs,
 	});
 
-	// Load relationship definitions (optional — directory may not exist)
-	const { relationships: relationshipDefinitions, issues: relLoadIssues } =
-		relationshipsDir
-			? loadRelationships(relationshipsDir)
-			: { relationships: [], issues: [] };
-
 	// Resolve cross-entity references
 	const resolveIssues = resolveReferences(entities);
 
-	// Resolve relationship endpoint references
-	const relResolveIssues = resolveRelationshipReferences(
-		relationshipDefinitions,
-		entities,
-	);
-
-	// Build relationship graph (includes both inline and first-class relationships)
-	const graph = buildDomainGraph(entities, relationshipDefinitions);
+	// Build relationship graph
+	const graph = buildDomainGraph(entities);
 
 	// Check consistency
 	const consistencyIssues = checkConsistency(graph, TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column);
@@ -141,7 +120,10 @@ export async function analyzeDomain(
 	const junctions = opts.junctionsDir ? loadJunctionSummaries(opts.junctionsDir) : undefined;
 	const rolesProjectIssues = validateRolesProject({ entities, junctions });
 	// VERSION-1 — a version against its owner and everything under it, over the whole set.
-	const versionIssues = validateVersions(entities, { junctions: junctions ?? [] });
+	const versionIssues = validateVersions(entities, {
+		junctions: junctions ?? [],
+		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
+	});
 
 	// TABLE-0 — two entities resolving to one SQL table (`entity new`'s
 	// pre-flight also checks junctions against them).
@@ -160,9 +142,7 @@ export async function analyzeDomain(
 	// Combine all issues
 	const allIssues = [
 		...loadIssues,
-		...relLoadIssues,
 		...resolveIssues,
-		...relResolveIssues,
 		...consistencyIssues,
 		...patternIssues,
 		...orchestrationProjectIssues,
@@ -175,6 +155,10 @@ export async function analyzeDomain(
 		...rolesProjectIssues,
 		...tableCollisionIssues,
 	];
+	// PART-3 — a link against its two ends. It reads their scopes, so only over a set that passed every check above.
+	if (!allIssues.some((i) => i.severity === 'error')) {
+		allIssues.push(...validateLinks(entities, { tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column }));
+	}
 
 	// Determine validity (only errors make it invalid)
 	const hasErrors = allIssues.some((i) => i.severity === 'error');
@@ -182,7 +166,6 @@ export async function analyzeDomain(
 	return {
 		isValid: !hasErrors,
 		entities,
-		relationshipDefinitions,
 		graph,
 		issues: allIssues,
 		statistics,
@@ -193,7 +176,7 @@ export async function analyzeDomain(
 export * from './analyzer/types';
 
 // Re-export parser utilities
-export { loadEntities, loadRelationships, loadEntityFromYaml, loadRelationshipFromYaml, loadJunctionFromYaml } from './parser';
+export { loadEntities, loadEntityFromYaml, loadJunctionFromYaml } from './parser';
 
 // Re-export junction definition schema surface
 export {

@@ -187,7 +187,7 @@ cover yet:** `database: sqlite` generates tables only, with no client, relations
 
 The database file is the app's own after `project init`, so regenerating doesn't change it. But the manifest it imports loses `rootScope`, and
 the compile error invites deleting it, which on an unwrapped client turns a scoped read into a leak. So every command that writes the
-manifest (`entity new`, `junction new`, `relationship new`) reads that file first and, if nothing in it calls `scopedClient(…)`, writes
+manifest (`entity new`, `junction new`) reads that file first and, if nothing in it calls `scopedClient(…)`, writes
 nothing and fails:
 
 > `src/shared/database/database.module.ts builds a client with no scope: a db.query read written by hand would return every tenant's rows. Import scopedClient from '@pattern-stack/codegen/runtime/base-classes/scoped-client' and SCOPES beside relations, then wrap the client: scopedClient(drizzle({ … }), SCOPES)`

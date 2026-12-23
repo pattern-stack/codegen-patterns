@@ -4,6 +4,9 @@
   "description": "Schema for entity YAML definitions. Generated from src/schema/entity-definition.schema.ts; do not edit.",
   "type": "object",
   "properties": {
+    "relationship": {
+      "not": {}
+    },
     "entity": {
       "type": "object",
       "properties": {

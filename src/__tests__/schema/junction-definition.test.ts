@@ -349,14 +349,6 @@ describe('detectYamlType', () => {
 		);
 		expect(detectYamlType(entityFixture)).toBe('entity');
 	});
-
-	it('returns "relationship" for a relationship fixture (unaffected by junction routing)', () => {
-		const relFixture = resolve(
-			__dirname,
-			'../../../test/fixtures/relationships/person_organization.yaml',
-		);
-		expect(detectYamlType(relFixture)).toBe('relationship');
-	});
 });
 
 describe('loadJunctionFromYaml', () => {
@@ -385,34 +377,5 @@ describe('loadJunctionFromYaml', () => {
 		if (!result.success) {
 			expect(result.error).toMatch(/File not found/);
 		}
-	});
-});
-
-// ============================================================================
-// Coexistence with relationships:
-// ============================================================================
-
-describe('coexistence with the existing relationships: block', () => {
-	it('a junction file and a relationship file load to independent definitions', () => {
-		// Loads an existing relationship fixture (person_organization) and a
-		// junction fixture (opportunity_contact). Both must parse cleanly
-		// against their own schemas — the registry-side coexistence point
-		// is that the two surfaces live on disjoint top-level keys, so
-		// neither schema's `.strict()` rejects the other's shape.
-		const junctionPath = fixturePath('opportunity_contact.yaml');
-		const relPath = resolve(
-			__dirname,
-			'../../../test/fixtures/relationships/person_organization.yaml',
-		);
-
-		const junctionResult = loadJunctionFromYaml(junctionPath);
-		expect(junctionResult.success).toBe(true);
-
-		const relRaw = parseYaml(readFileSync(relPath, 'utf-8'));
-		// Don't import the relationship schema directly — go through
-		// `detectYamlType` to assert the discriminators don't collide.
-		expect(detectYamlType(relPath)).toBe('relationship');
-		expect(detectYamlType(junctionPath)).toBe('junction');
-		expect(typeof relRaw).toBe('object');
 	});
 });

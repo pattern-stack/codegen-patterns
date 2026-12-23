@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import { EntityDefinitionSchema } from '../../schema/entity-definition.schema';
-import { RelationshipDefinitionSchema } from '../../schema/relationship-definition.schema';
 import { buildBackendLocals } from '../../../templates/entity/new/backend/entity-locals.js';
 import { withEntities } from '../backend/_entity-lookup';
 import {
@@ -59,17 +58,6 @@ describe('reserved entity names (#813)', () => {
 
   test.each(['record', 'item', 'map', 'error'])('entity name %s parses', (name) => {
     expect(EntityDefinitionSchema.safeParse(entity(name)).success).toBe(true);
-  });
-
-  test('relationship name date gives one issue at relationship.name', () => {
-    const r = RelationshipDefinitionSchema.safeParse({
-      relationship: { name: 'date', from: 'person', to: 'organization' },
-    });
-    expect(r.success).toBe(false);
-    if (r.success) return;
-    expect(r.error.issues).toHaveLength(1);
-    expect(r.error.issues[0].path).toEqual(['relationship', 'name']);
-    expect(r.error.issues[0].code).toBe('custom');
   });
 
   test('every reserved global is one PascalCase word (keeps junction names safe)', () => {

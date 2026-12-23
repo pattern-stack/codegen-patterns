@@ -131,7 +131,7 @@ event row with the `tx` it is given. The memory bus ignores `tx`.
 
 With this, and with reads (LAYER-2) and custom fields (LAYER-4) moved too, **codegen generates no use cases.** Every
 body a generated use case has today moves into the service, after which each one is a single line, and LAYER-5 deletes
-them. This covers the entity templates. The `relationship:` kind's own use cases go with that kind (ADR-048 step 2),
+them. This covers the entity templates. The `relationship:` kind's own use cases went with that kind (PART-3),
 and `ExecuteIntegrationUseCase` is a runner, not a use case, so it is renamed (LAYER-6). Use cases are written by the
 app when it has a workflow.
 

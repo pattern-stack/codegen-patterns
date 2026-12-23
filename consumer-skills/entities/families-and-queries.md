@@ -175,8 +175,8 @@ With read replicas, wrap the set and never its members:
 regenerating, so `@shared/base-classes` has the helpers the regenerated repositories call. The
 `DRIZZLE` client must be built with the generated `relations`, and wrapped:
 `scopedClient(drizzle({ client, relations }), SCOPES)`. A repository constructed over a client without
-the relations throws, and `entity new`, `junction new` and `relationship new` stop while your database
-file has no `scopedClient(…)` call.
+the relations throws, and `entity new` and `junction new` stop while your database file has no
+`scopedClient(…)` call.
 
 `activeParentFilter(parentTable, 'fkKey')` returns a row filter too — pass it as `where`.
 

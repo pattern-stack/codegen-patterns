@@ -16,7 +16,6 @@
 
 import path from 'node:path';
 
-import { relationshipsDirFor } from '../../config/junctions-dir.js';
 import { integrationsRoot } from '../../config/integration-layout.js';
 import { configOrDefaults } from '../../config/project-config.js';
 import { emitsFrontend } from '../../derived/sync/index.js';
@@ -139,7 +138,6 @@ const barrels = (kind: { modulesBarrel: boolean; junctions: boolean }) =>
 			ctx,
 			entitiesDir: layout.entities,
 			nonEntityDirs: layout.nonEntityDirs,
-			relationshipsDir: relationshipsDirFor(ctx.cwd),
 			generatedDir: layout.generated,
 			...kind,
 			dryRun,

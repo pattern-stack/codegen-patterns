@@ -48,6 +48,90 @@ warning. Say who is asking with a port of your own: `createApp(app, { requester 
 An `IUserContext`, or a requester port, that reads a scoped table while it looks somebody up enters the context it needs itself, with
 `withRequester`.
 `onUnresolved: 'reject'` does what it did, a refusal when the look-up **throws**; its comment said also when it finds nobody.
+### A link is an entity: the `relationship:` kind is deleted (PART-3)
+
+`relationships/*.yaml` was a second way to write an entity, with its own schema, prompt and templates, and the copies
+had drifted from the entity pipeline. It is gone, with no alias and no converter. A many-to-many link is an ordinary
+entity: a `part_of` the side that owns it and a `belongs_to` the other, or two `belongs_to` where neither side does (one
+entity linked to itself included), with the pair as its natural key. Spec: `docs/specs/PART-3.md`. How to write one,
+and how to move a file: the `entities` skill's new `links.md`.
+
+#### Removed
+
+- `codegen relationship new` / `list`, and the package's exports that named the kind (`loadRelationships`,
+  `loadRelationshipFromYaml`, the `ParsedRelationshipDefinition` types, `analyzeDomain`'s `relationshipsDir`).
+- `project graph --json` loses `relationshipDefinitions` and the `N:M` cardinality; `project surface --json` lists only
+  junctions as `unmodelled`; Studio's `GET /api/graph` loses `relationships`.
+- `pattern: Junction` stays for now.
+
+#### Added
+
+- **A leftover is refused by file.** Every command that generates from your entities or checks them stops while `relationships/`
+  still holds one, naming each and saying what to write. So does a `relationship:` root key in an entity file. (`entity
+  validate` used to pass without reading the directory.) `project graph` still prints the rest, and Studio names the file above
+  its canvas.
+- **`linkEnds`** on an entity in `project graph --json`: the two entities a link joins. Studio's filter still crosses a
+  link in one hop, by this fact.
+- **A link is checked against its ends,** by `entity validate` and `entity new`. They warn, and refuse nothing: "Upgrading"
+  below has the three warnings and what to do about each. Only an entity whose natural key is a pair is looked at: exactly two
+  references, and beside them only the tenant column, `date`s and fields with `choices:`. A message keyed by its `external_id` is none.
+- **A link that neither side owns, onto a version or a row under one, is refused,** as a junction is: it would neither freeze
+  nor be copied. The message has both ways out. A link that is `part_of` anything passes.
+
+#### Changed
+
+- Studio's many-to-many form writes a link entity. The file it previews generates: it is tenant-scoped when either end
+  is, one user's when either end's rows are, `sync: api` where the project would make it a live feed beside an end that is
+  none, and `expose:` only what both ends expose. Its index name fits Postgres's 63 bytes, and a name already taken by an entity or a junction is refused.
+
+#### Fixed
+
+- **A declared `valid_from`, `valid_to` or `is_active` is in the create and update DTOs** (part of #958). They were
+  dropped, so an entity with a required `valid_from` could not be created over HTTP.
+- By deletion: #700, #771, #867, #942, #943, #944, and the relationship half of #832.
+
+#### Upgrading
+
+1. Rewrite each `relationships/*.yaml` as an entity and delete it; those commands stop until you do. `links.md` has one file
+   before and after, and a table from each old key to its new one. With `tables.prefix`, also write the old `table:`.
+2. **Say who may read it.** The old kind had no scope: its routes listed every tenant's rows. Write `tenant_scoped: true`
+   when either end is, and `user_tracking` when either end's rows are one user's.
+3. **Prepare the table before you push.** It can stay, but its rows need their tenant and user filled from an end, the
+   NULLs in `valid_from` and in enum fields filled, and `valid_to` set on every ended link that has none or one still to come,
+   or it reads as current. A current link that already has a `valid_to`, a planned end, would read as ended: decide about
+   those. Where one end is a user and the other is one user's own row, rename the old `user_id` to `with_user_id` first, or the
+   SQL would write the row's owner over the user it was shared with. `links.md` has the SQL, and three queries for rows only
+   you can decide about. Unprepared, `drizzle-kit push` drops the old unique index and then stops. Look also for orphans
+   under a `foreign_key:` field, duplicates under `unique: true`, and values outside `min:` / `max:`, which the old kind didn't
+   enforce.
+4. Grant the link's permissions to your roles. An owned link has its owner's.
+5. **Read the new warnings.** `entity validate` and `entity new` can now print these three, about entities you already had
+   too. **They stop nothing,** unless you run `entity validate --strict`, which fails on every warning.
+
+   > 'memo_user' links 'memo', a row of one user's own, to 'user' by 'user_id', which its 'user_tracking' fills with whoever
+   > makes the link: a request can't name another 'user'. If it is for another 'user', give that end a key of its own:
+   > relationship 'with_user' with 'foreign_key: with_user_id', and 'with_user_id' in the natural key. If it is its maker's
+   > own, take 'user_id' out of the natural key.
+
+   Two ways out, and the entity says which. A memo shared with someone names another user: key that end `with_user_id`. A mark of
+   how far you have read your own mailbox is its maker's: key it by `mailbox_id` alone.
+
+   > 'company_topic' links 'company', whose rows are a tenant's, and its own rows are not: every tenant that can list it sees
+   > which rows belong together. Write 'tenant_scoped: true' on 'company_topic'.
+
+   > 'memo_topic' links 'memo', whose rows are each one user's, and its own rows are not: every user that can list it sees
+   > which rows belong together. Write 'behaviors: [user_tracking]' on 'memo_topic'.
+
+   Write the line it names, and fill the new column from that end where there are rows. Leave it when you mean everyone to
+   know which rows belong together.
+
+- A rewritten link's reads change too: its list is a page, not an array; an unknown id is a 404, not `null`; a date is a
+  `Date`; a finder by one end's key has no order, whatever `order:` its old entry had (`links.md` says what to call). Its
+  table export is its `plural:` as written, and its enums carry its name.
+- **Any entity that declares `valid_from`, `valid_to` or `is_active`** now takes it in its create and update bodies. One
+  that is `required: true` must be sent, even with a `default:`; write `nullable: false` with the `default:` to let the
+  database fill it. Anyone who may update the entity can now set it: a client that sends the whole row back used to have
+  it ignored.
 
 ### Sign-in and the bridge work with the packaged runtime
 
@@ -89,7 +173,7 @@ Spec: `docs/specs/CLI-2.md`.
 
 - **Under `--json`, a command that fails prints `{ command, status: 'error', error }`** (#889). Most printed nothing. An error
   a payload leaves out is on stderr, and a render that fails has its reason in `failed[]`, with no output before the payload.
-- **Uncommitted changes stop a command under `--json` too.** `junction new`, `relationship new`, `skills install`, `subsystem
+- **Uncommitted changes stop a command under `--json` too.** `junction new`, `skills install`, `subsystem
   install` and `subsystem remove` went on, and overwrote or deleted the edited file. Pass `--force` where a script relied on it:
   in a vendored project, one that installs `events` and then `bridge` with no commit between stops on files `events` wrote.
 - `project graph` and `orchestration list` name what didn't load, and exit 1; `project inspect --kind manifest` refuses (#671).
@@ -147,7 +231,7 @@ HYGEN_TMPLS=node_modules/@pattern-stack/codegen/templates bunx --bun hygen broad
   - A link (`pattern: Junction`) with such a column stops when it is a live feed or an `api.includes` names its rows.
   - The ending is all it looks for, in any spelling (`tokenEncrypted` too), on a column that can hold a ciphertext (not a boolean, a number or a date).
     **It does not look for `secret`, `api_key`, `token` or `password`: don't trust it for those.**
-  - Not covered: a `relationship:` file's own routes; the semantic model (`generate.semantic: true`), which still lists such a column; and lifecycle events, which still
+  - Not covered: the semantic model (`generate.semantic: true`), which still lists such a column; and lifecycle events, which still
     carry every column to the app's own listeners.
 - **A `websocket-broadcast.backend.ts` that doesn't import `broadcast-access.interface.ts`,** as the generated one does now: with it, anybody can join any channel. The message prints the command
   for your project.
@@ -314,7 +398,7 @@ and changes the app's data through six tools that take the entity as a parameter
 same input, rows and grants. Nest can't have it yet. The guide is `docs/consumer/mcp.md`; the spec `docs/specs/MCP-1.md`.
 
 - **`description:` on an entity and on a field** (optional, a sentence or two): printed in the API docs on both targets, and told to MCP
-  clients. A junction's and a relationship's fields refuse it.
+  clients. A junction's fields refuse it.
 - **A refused constraint's `detail` names no other table,** over tRPC and MCP. REST's body is unchanged.
 
 **In an app:** `bun add @modelcontextprotocol/server@2` when you turn it on. An app that doesn't changes nothing. `@pattern-stack/wiring` has to
@@ -501,13 +585,11 @@ For apps that mount the auth subsystem's OAuth routes (`AuthModule.forRoot({ ena
 
 #### Changed
 
-- **`entity new`, `junction new` and `relationship new` fail while the app's database file builds an unwrapped client**
+- **`entity new` and `junction new` fail while the app's database file builds an unwrapped client**
   (`<backend_src>/shared/database/database.module.ts`, or `<backend_src>/database.ts` under `wiring: pattern-stack`).
 - On the scoped client, reading a table with no entry in `SCOPES` is refused (one the app added to `relations` itself),
   and so is `prepare()`, which would keep the tenant it was prepared under.
 - A read refused for want of a requester names the table or repository it was for.
-- Not covered: a table from a `relationships/` file. It has no scope entry, so a read of it by hand is refused, and its own
-  repository still reads every tenant's rows. That kind of file is being removed.
 
 #### Removed
 

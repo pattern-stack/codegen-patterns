@@ -50,7 +50,7 @@ export function mcpHandler(app: App, requester: RequesterPort | null): WayInHand
 - **What an entity or a field means** comes from the YAML: an optional `description:` on both, one or two sentences, 300 characters at most (`src/schema/description.ts`, whose `descriptionOf` is its one reader). Every
   request and response body's schema carries it, so the OpenAPI document prints it on both targets; `describe_entities` gives it once, as `about`. A missing one is left out, never made up. A kind's copy of its base's column
   takes the base's words. `entity new` prints one warning, not an error, naming the entities a way in would tell a client about that have none (`undescribed` in `--json`; `WAYS_IN`'s `describes` says which ways in tell). A junction's
-  payload field and a first-class relationship's field refuse the key: neither has a body in the API docs, so nothing would print it.
+  payload field refuses the key: it has no body in the API docs, so nothing would print it.
 - **A day with no time** (`type: date`) is described as a `date` and sent as `2027-03-12`, by TRPC-1's `runtime/days.ts`. A `datetime` is a moment.
 - **Results** carry `structuredContent` and the same as text. **Refusals** are `isError: true` with `{ reason, detail, instead }` and the fields at fault. `detail` is the wording that names no table and no constraint (`ConstraintViolation.detail`), but for a broken `checks:` rule, which
   it names without its table, since the name is all there is to act on; REST's body is as it was. A crash is logged and says only that it failed, and that part

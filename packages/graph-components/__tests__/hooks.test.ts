@@ -100,13 +100,13 @@ describe('useGraphFilter logic', () => {
   const nodes: GraphNodeData[] = [
     { id: 'person', label: 'Person', kind: 'entity', group: 'synced', behaviors: ['timestamps'] },
     { id: 'org', label: 'Organization', kind: 'entity', group: 'synced', behaviors: ['timestamps', 'soft_delete'] },
-    { id: 'employment', label: 'Employment', kind: 'relationship', from: 'person', to: 'org' },
+    { id: 'rec-1', label: 'Employment 1', kind: 'record' },
     { id: 'note', label: 'Note', kind: 'entity', group: 'activity', behaviors: ['user_tracking'] },
   ];
 
   const edges: GraphEdgeData[] = [
-    { id: 'e1', source: 'person', target: 'employment', type: 'fk' },
-    { id: 'e2', source: 'employment', target: 'org', type: 'fk' },
+    { id: 'e1', source: 'person', target: 'rec-1', type: 'fk' },
+    { id: 'e2', source: 'rec-1', target: 'org', type: 'fk' },
     { id: 'e3', source: 'person', target: 'note', type: 'fk' },
   ];
 
@@ -190,6 +190,6 @@ describe('useGraphFilter logic', () => {
   it('should filter edges to only include connected filtered nodes', () => {
     const { filteredNodes, filteredEdges } = filterGraph(nodes, edges, '', { synced: true });
     expect(filteredNodes).toHaveLength(2); // person, org
-    expect(filteredEdges).toHaveLength(0); // employment filtered out, so edges through it are gone
+    expect(filteredEdges).toHaveLength(0); // rec-1 filtered out, so edges through it are gone
   });
 });
