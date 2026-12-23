@@ -155,7 +155,8 @@ This desugars to an `EventDefinition` with `direction: change` and `aggregate: c
   1. `<entity>_id` or `<camelName>Id` → `entity.id`.
   2. Any other column of the entity's table, whatever made it (a field, a foreign key, a
      behavior, the tenancy) → `entity.<camelKey>`, on a create, an update and a delete alike.
-     A nullable column needs `nullable: true` on the key. A family child's base columns are
+     A nullable column needs `nullable: true` on the key, which only an `events/*.yaml` file
+     can say: an entity's inline `events:` block can't. A family child's base columns are
      not in its table, so they fall to rule 3.
   3. Otherwise `null as unknown as T` with a TODO comment on the generated line.
   Every generated `publish()` block is preceded by a

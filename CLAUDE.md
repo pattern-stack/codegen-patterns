@@ -560,13 +560,15 @@ are plain; `createConnectionStore(rows, key)` is their one construction, called 
 the `connections` system (which builds its own `ConnectionRepository`, because provider systems refresh through it and
 a system can't depend on a module). With `connections` composed, each provider factory takes the store as its second
 argument. The OAuth routes, `IUserContext` and the guard are H-2's. A connection belongs to its user (USER-1): no route,
-command or OpenAPI schema, and every call runs as somebody. The callback's boundary belongs to the access work (ADR-049).
+command or OpenAPI schema, and every call runs as somebody.
 
 **An OAuth connect is finished by the browser that started it (AUTH-1, `docs/specs/AUTH-1.md`).** The `state` says whose
 connect a callback finishes, never who arrived with it. `runtime/subsystems/auth/runtime/oauth-connect.ts` (Nest-free, in
 `auth/core`) owns the check: `startOAuthConnect` gives the browser a key in a `__Host-` cookie and keeps its hash with
-the state, and `finishOAuthConnect` refuses any other browser before the provider is called. A route calls those, never
-`IOAuthStateStore` itself. The table is written twice, by the runtime and by `templates/subsystem/auth/`: change both
+the state, and `finishOAuthConnect` refuses any other browser, and a signed-in requester who is not the starter, before the
+provider is called. A route calls those, never `IOAuthStateStore` itself. It calls the first inside the requester, where the
+tenant is read, and saves inside `withRequester(storeAs, …)`: the starter, in the tenant the connect was started in (kept with
+the state), never the callback's. The table is written twice, by the runtime and by `templates/subsystem/auth/`: change both
 (`auth-oauth-state-schema.test.ts`).
 
 **Identity under pattern-stack (ID-1, `docs/specs/ID-1.md`).** `subsystem install identity` (pattern-stack only; refused

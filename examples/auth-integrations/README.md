@@ -77,10 +77,16 @@ by it.
 ## Whose account gets saved
 
 `AUTH_CONNECTION_GRANT_SINK` saves an account for the person who started the connect. The auth subsystem makes sure it is
-theirs: only the browser that opened `GET /auth/:provider/connect` can finish it, and any other gets a 403 before the
-provider is called. Your part is to send the person's own browser to that route, on the same host as `redirectUriBase`
-(a link, a button or a popup), and to pass `redirect` as a path on that site. If you write your own connect routes, build
-them on `startOAuthConnect` and `finishOAuthConnect` from the auth subsystem. See `docs/specs/AUTH-1.md`.
+theirs: only the browser that opened `GET /auth/:provider/connect` can finish it. Any other gets a 403 before the
+provider is called, and so does somebody else who is signed in to that browser by then. Your part:
+
+- Send the person's own browser to that route, on the same host as `redirectUriBase` (a link, a button or a popup), and pass
+  `redirect` as a path on that site.
+- Use `SameSite=Lax` for your app's own session cookie. With `Strict` the callback can't see who is signed in.
+- If you write your own connect routes, build them on `startOAuthConnect` and `finishOAuthConnect` from the auth subsystem. Call
+  the first inside the requester, because the tenant is read there, and save inside `withRequester(storeAs, …)`.
+
+If you made `connection` `tenant_scoped`, an account is saved in the tenant its connect was started in. See `docs/specs/AUTH-1.md`.
 
 ## Whose connection it is
 
@@ -93,7 +99,7 @@ Every read and write runs as someone, or throws:
 
 | Path | Runs as |
 |---|---|
-| an OAuth callback | its boundary belongs to the access work (ADR-049) |
+| the OAuth callback | whoever started the connect, in the tenant they started it in; when somebody else is signed in, it is refused with a 403 |
 | the facade, from one of your routes | the caller: another user's id finds nothing |
 | the reader and the token writer, from a job (a background refresh) | the job, which reads every user's |
 | the reader and the token writer, from a request | the caller, so a request can't call out with someone else's connection |
