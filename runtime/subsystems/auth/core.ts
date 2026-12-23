@@ -61,6 +61,13 @@ export { withAuthRetry, type WithAuthRetryOptions } from './runtime/with-auth-re
 export { ConnectionBrokenError } from './runtime/connection-broken.error';
 export { oauthCallbackUrl } from './runtime/oauth-callback-url';
 export {
+  finishOAuthConnect,
+  forgetOAuthConnect,
+  startOAuthConnect,
+  type OAuthConnectCallback,
+  type OAuthConnectStart,
+} from './runtime/oauth-connect';
+export {
   SessionExpiredError,
   isSessionExpiredError,
 } from './runtime/session-expired.error';

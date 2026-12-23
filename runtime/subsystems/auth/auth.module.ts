@@ -49,6 +49,10 @@ import { AuthController } from './controllers/auth.controller';
 import { AuthenticatedGuard } from './guards/authenticated.guard';
 import { DRIZZLE } from '../../constants/tokens';
 import type { DrizzleClient } from '../../types/drizzle';
+import { useNestLogger } from '../../nest-logger';
+
+// The runtime's logger port prints through Nest's Logger in a Nest app (PW-0): a refused OAuth callback is logged.
+useNestLogger();
 
 type EncryptionKeyChoice =
   | 'env'
@@ -75,7 +79,9 @@ export interface AuthModuleOptions {
   enableController?: boolean;
   /**
    * Public base URL of the API server. Used to construct per-provider
-   * callback URIs as `${redirectUriBase}/auth/:provider/callback`.
+   * callback URIs as `${redirectUriBase}/auth/:provider/callback`. People must
+   * open `/auth/:provider/connect` on this same host: the cookie that ties a
+   * connect to its browser is this host's only (AUTH-1).
    * Required when `enableController: true`.
    */
   redirectUriBase?: string;

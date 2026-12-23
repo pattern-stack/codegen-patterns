@@ -6,14 +6,14 @@
 
 The auth subsystem (ADR-031) ships `IAuthStrategy`, the abstract
 `OAuth2RefreshStrategy` template-method base, `withAuthRetry`, token-at-rest
-encryption (`IEncryptionKey` / `EnvEncryptionKey`), and an OAuth state-store
-port. It is a runtime-only library — there is no `subsystem install auth`
-command; consumers import the runtime directly and wire it into their
-NestJS `AppModule`.
+encryption (`IEncryptionKey` / `EnvEncryptionKey`), an OAuth state store, and
+the two routes of an OAuth connect (`AuthController`).
 
 ### Install
 
-No scaffold. Import the module in `AppModule`:
+`codegen subsystem install auth` vendors the runtime, writes the state table's
+schema file and adds the two env vars. `codegen project upgrade-auth` then adds the module to
+`AppModule`. With `runtime: package`, import it from the package instead:
 
 ```ts
 import { AuthModule } from '@pattern-stack/codegen/runtime/subsystems/auth';
@@ -23,7 +23,9 @@ import { AuthModule } from '@pattern-stack/codegen/runtime/subsystems/auth';
     DatabaseModule,
     AuthModule.forRoot({
       encryptionKey: 'env',        // or: { useClass: MyKmsEncryptionKey }
-      oauthStateStore: 'in-memory', // or: { useClass: RedisOAuthStateStore }
+      oauthStateStore: 'drizzle',  // or: 'memory' (the default), { useClass: RedisOAuthStateStore }
+      enableController: true,      // the connect and callback routes
+      redirectUriBase: process.env.AUTH_REDIRECT_URI_BASE,
     }),
     // ... other subsystems + GENERATED_MODULES
   ],
@@ -33,17 +35,51 @@ export class AppModule {}
 
 `AuthModule` is `global: true`. It provides `ENCRYPTION_KEY` and
 `OAUTH_STATE_STORE` tokens. Defaults: `EnvEncryptionKey` (reads
-`INTEGRATION_TOKEN_ENCRYPTION_KEY` from env) and `InMemoryOAuthStateStore`.
+`INTEGRATION_TOKEN_ENCRYPTION_KEY` from env) and `MemoryOAuthStateStore`.
+
+### The state table
+
+`oauthStateStore: 'drizzle'` keeps its states in `auth_oauth_state`. In a Nest app,
+`drizzle.config.ts` reads only the entity tables, so add this one yourself.
+Otherwise `drizzle-kit` never creates or changes it, and every connect fails.
+
+- **Vendored runtime:** name the schema file that the install wrote.
+- **`runtime: package`:** nothing is written into your app, so write a file that
+  re-exports the table, and name that:
+
+  ```ts
+  // src/auth-schema.ts
+  export { authOAuthState } from '@pattern-stack/codegen/runtime/subsystems/auth/core';
+  ```
+
+```ts
+// drizzle.config.ts
+schema: [
+  './src/generated/schema.ts',
+  './src/shared/subsystems/auth/auth-oauth-state.schema.ts', // package mode: './src/auth-schema.ts'
+],
+```
+
+Then run `bunx drizzle-kit generate`, as for any other table. Under pattern-stack
+wiring, `src/generated/subsystems-schema.ts` already has it.
+
+A state is refused ten minutes after it was made. The row of a connect nobody
+finished stays, and `DELETE FROM auth_oauth_state WHERE expires_at < now()` is safe
+at any time.
 
 ### Env vars
 
 - `INTEGRATION_TOKEN_ENCRYPTION_KEY` — 32-byte base64 string. Required when
   `encryptionKey: 'env'`. Generate with `openssl rand -base64 32`.
+- `AUTH_REDIRECT_URI_BASE` — the public URL of this server, path prefix included.
+  A provider sends people back to `<base>/auth/<provider>/callback`. Use `https`
+  outside development.
 
 ### Environment setup
 
-The `InMemoryOAuthStateStore` is dev-only (single-process). Production
-deployments ship a Redis-backed implementation as a custom provider:
+The memory store is for one process, in development. Production uses
+`oauthStateStore: 'drizzle'` (the `auth_oauth_state` table), or a store of your
+own as a provider:
 
 ```ts
 AuthModule.forRoot({
@@ -51,9 +87,34 @@ AuthModule.forRoot({
 });
 ```
 
+A store of your own keeps every field of the record, `browserKeyHash` included,
+and says how long a state lives as `ttlMs`.
+
 Same for `EnvEncryptionKey` — production wants a KMS-backed impl
 (`{ useClass: KmsEncryptionKey }`). The subsystem ships the env-backed
 default for local dev + CI.
+
+### Connect and callback
+
+| Route | Who opens it | What it does |
+|---|---|---|
+| `GET /auth/:provider/connect?redirect=/settings/connections` | someone signed in | sends their browser to the provider |
+| `GET /auth/:provider/callback` | the provider, with that browser | saves the tokens, then sends the browser to `redirect` |
+
+Only the browser that opened `connect` can finish it: `connect` sets a cookie, and
+`callback` answers 403 to a browser without it. Otherwise somebody who was sent the
+provider's link, and approved, would have their account saved as the sender's.
+
+- Send the person's own browser to `connect`: a link, a button or a popup, on the
+  same host as `redirectUriBase`. Don't fetch it and open the provider's link
+  somewhere else.
+- `redirect` is a path on this site. Anything else is a 400.
+- A 403 for everybody means that people open `connect` on another host than the
+  callback's, or over `http` when the callback is `https`. The log names the
+  address they must start on.
+
+`docs/specs/AUTH-1.md` has the flows this affects (another origin, popups, iframes,
+native apps) and what an existing app does on upgrade.
 
 ### Implement a provider strategy
 

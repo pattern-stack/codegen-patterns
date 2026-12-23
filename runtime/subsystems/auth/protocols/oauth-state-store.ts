@@ -1,10 +1,11 @@
 /**
  * Auth subsystem — `IOAuthStateStore` port.
  *
- * CSRF protection for the OAuth2 authorize-code callback. Generic across
- * providers. The store mints opaque state tokens at /connect time and
- * single-use consumes them at /callback time, returning the original
- * record (userId + optional post-callback redirect path).
+ * Keeps what a connect needs until its callback. Generic across providers. The
+ * store mints opaque state tokens at /connect time and single-use consumes them
+ * at /callback time, returning the original record. The state says whose connect
+ * it is; `browserKeyHash` ties it to the browser that started it (AUTH-1,
+ * `../runtime/oauth-connect.ts`, which both routes go through).
  *
  * Concrete backends live under `../backends/`:
  *   - `state-store.memory-backend.ts` — in-process Map (tests/dev).
@@ -19,11 +20,15 @@
  */
 export interface OAuthStateRecord {
   userId: string;
-  /** Optional post-callback redirect path (relative URL). */
+  /** Optional post-callback redirect: a path on this site, checked before it is stored. */
   redirect?: string;
+  /** The hash of the key the browser holds in its cookie. Keep it as given: a record without it is refused. */
+  browserKeyHash: string;
 }
 
 export interface IOAuthStateStore {
+  /** How long a state lives, in milliseconds. The browser's cookie lives as long. */
+  readonly ttlMs: number;
   /** Mint an opaque state token bound to `record`. Single-use. */
   generate(record: OAuthStateRecord): Promise<string>;
   /**
