@@ -74,7 +74,7 @@ const transcriptParts = pgTable('transcript_parts', {
 const schema = { comms, meetings, emails, parts, transcriptParts };
 
 // ── the manifest, as `emit-manifest.ts` renders it ──────────────────────────
-const tenant = { tenantScoped: true, tenantColumn: 'tenantId', enforcement: 'strict' } as const;
+const tenant = { tenantScoped: true, tenantColumn: 'tenantId' } as const;
 const COMMS_SCOPE = tableScope(comms, { ...tenant, softDelete: false, userTracking: false });
 // A tenant-only family: the child's scope is its own tenant column, nothing about the base.
 const MEETINGS_SCOPE = tableScope(meetings, { ...tenant, softDelete: false, userTracking: false });
@@ -85,7 +85,7 @@ const TRANSCRIPT_PARTS_SCOPE = tableScope(transcriptParts, {
 	...tenant,
 	softDelete: false,
 	userTracking: false,
-	baseScope: { table: parts, scope: { tenantScoped: false, softDelete: true, userTracking: false, enforcement: 'strict' } },
+	baseScope: { table: parts, scope: { tenantScoped: false, softDelete: true, userTracking: false } },
 });
 
 const relations = defineRelations(schema, (r) => ({
@@ -175,7 +175,6 @@ class CommRepository extends BaseRepository<Comm, typeof comms, Relations> {
 		tenantScoped: true,
 		tenantColumn: 'tenantId',
 	};
-	protected override readonly scopeEnforcement = 'strict' as const;
 
 	constructor(db: ConstructorParameters<typeof BaseRepository<Comm, typeof comms, Relations>>[0]) {
 		super(db);
@@ -235,7 +234,6 @@ class MeetingRepository extends BaseRepository<Meetings, typeof meetings, Relati
 		tenantScoped: true,
 		tenantColumn: 'tenantId',
 	};
-	protected override readonly scopeEnforcement = 'strict' as const;
 	constructor(db: ConstructorParameters<typeof BaseRepository<Meetings, typeof meetings, Relations>>[0]) {
 		super(db);
 		this.requireRelationalQuery('meetings');
@@ -260,7 +258,6 @@ class PartRepository extends BaseRepository<Part, typeof parts, Relations> {
 		tenantScoped: true,
 		tenantColumn: 'tenantId',
 	};
-	protected override readonly scopeEnforcement = 'strict' as const;
 	constructor(db: ConstructorParameters<typeof BaseRepository<Part, typeof parts, Relations>>[0]) {
 		super(db);
 		this.requireRelationalQuery('parts');
@@ -281,9 +278,8 @@ class TranscriptPartRepository extends BaseRepository<TranscriptPart, typeof tra
 		userTracking: false,
 		tenantScoped: true,
 		tenantColumn: 'tenantId',
-		baseScope: { table: parts, scope: { tenantScoped: false, softDelete: true, userTracking: false, enforcement: 'strict' } },
+		baseScope: { table: parts, scope: { tenantScoped: false, softDelete: true, userTracking: false } },
 	};
-	protected override readonly scopeEnforcement = 'strict' as const;
 	constructor(
 		db: ConstructorParameters<typeof BaseRepository<TranscriptPart, typeof transcriptParts, Relations>>[0],
 	) {

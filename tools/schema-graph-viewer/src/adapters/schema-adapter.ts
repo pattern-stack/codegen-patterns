@@ -127,7 +127,7 @@ function fieldRole(f: SerializedField): 'pk' | 'fk' | 'required' | 'nullable' {
 }
 
 function isSystemField(name: string): boolean {
-  return ['id', 'created_at', 'updated_at', 'deleted_at', 'created_by', 'updated_by'].includes(name);
+  return ['id', 'created_at', 'updated_at', 'deleted_at'].includes(name);
 }
 
 // ---------------------------------------------------------------------------

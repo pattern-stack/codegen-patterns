@@ -67,21 +67,18 @@ const ACCOUNTS_SCOPE: ScopeConfig = {
 	tenantColumn: 'tenantId',
 	softDelete: true,
 	userTracking: false,
-	enforcement: 'strict',
 };
 const CONTACTS_SCOPE: ScopeConfig = {
 	tenantScoped: true,
 	tenantColumn: 'tenantId',
 	softDelete: true,
 	userTracking: false,
-	enforcement: 'strict',
 };
 const OPPORTUNITIES_SCOPE: ScopeConfig = {
 	tenantScoped: true,
 	tenantColumn: 'tenantId',
 	softDelete: true,
 	userTracking: false,
-	enforcement: 'strict',
 };
 
 const relations = defineRelations(schema, (r) => ({
@@ -269,7 +266,6 @@ describe('REL-2 §2.4 — the ROOT filter renders against the ALIASED table', ()
 		tenantColumn: 'tenantId',
 		softDelete: true,
 		userTracking: false,
-		enforcement: 'strict',
 	};
 
 	it('a RAW callback that USES its table argument renders the alias', async () => {
@@ -332,11 +328,11 @@ describe('REL-2 §2.4 — the ROOT filter renders against the ALIASED table', ()
 	});
 });
 
-describe('#853 — an include hop onto a lenient user_tracking target, under a tenant-only context', () => {
-	// A second, minimal manifest: a lenient `user_tracking` child under a parent,
-	// rendered exactly as `emit-manifest.ts` emits a hop. `lenient` relaxes only a
-	// MISSING context — a present one with no userId cannot scope the user axis,
-	// so the hop throws rather than joining every user's rows.
+describe('an include hop onto a user_tracking target (#853, USER-1)', () => {
+	// A second, minimal manifest: a `user_tracking` child under an unscoped parent,
+	// rendered exactly as `emit-manifest.ts` emits a hop. A context with no userId,
+	// or none at all, cannot scope the user axis, so the hop throws rather than
+	// joining every user's rows.
 	const parents = pgTable('parents', { id: uuid('id').primaryKey().defaultRandom() });
 	const notes = pgTable('notes', {
 		id: uuid('id').primaryKey().defaultRandom(),
@@ -347,7 +343,6 @@ describe('#853 — an include hop onto a lenient user_tracking target, under a t
 		tenantScoped: false,
 		softDelete: false,
 		userTracking: true,
-		enforcement: 'lenient',
 	};
 	const noteRelations = defineRelations({ parents, notes }, (r) => ({
 		parents: {
@@ -375,9 +370,10 @@ describe('#853 — an include hop onto a lenient user_tracking target, under a t
 		});
 	});
 
-	it('with no context at all the hop is unfiltered, as before', () => {
-		const { sql } = noteDb.query.parents.findMany({ with: { notes: true } }).toSQL();
-		expect(sql).not.toMatch(/"user_id" =/);
+	it('with no context at all it throws too, naming the relation', () => {
+		expect(() => noteDb.query.parents.findMany({ with: { notes: true } }).toSQL()).toThrow(
+			/^parents\.notes: No requester context active/,
+		);
 	});
 
 	it('with a userId the hop filters by it', async () => {

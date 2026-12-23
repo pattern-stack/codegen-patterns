@@ -80,6 +80,8 @@ export class AuthenticatedGuard implements CanActivate {
 
 *Revision 2026-11-12 (#853):* the same "a present context is not a principal" rule now holds at the data layer. A tenant-only context that reaches a `user_tracking` repository in `'user'` scope throws `MissingUserIdError` under **both** `strict` and `lenient` enforcement (it previously read unfiltered under `lenient`). `lenient` keeps its one meaning: no context at all stays unscoped. See the ADR-042 revision note.
 
+*Revision 2026-12-23 (USER-1):* `lenient` is gone. A request that proceeds without a context (`onUnresolved: 'unscoped'`) throws at the first repository with a tenant or a user axis; the option's name stays until ACCESS-2 settles what an anonymous request may do. The OAuth callback's boundary belongs to the access work (ADR-049). And §6's `api: false` now covers the document too: such an entity registers no OpenAPI schema.
+
 ```ts
 // runtime/subsystems/auth/guards/public.decorator.ts  (new)
 import { SetMetadata } from '@nestjs/common';

@@ -35,6 +35,8 @@ export interface BehaviorField {
 	default?: unknown;
 	/** Whether this is a FK reference */
 	foreignKey?: string;
+	/** The entity may declare this column itself (a field, or a `belongs_to`'s key); the behavior then adds nothing. */
+	declarable?: boolean;
 	/** UI metadata */
 	ui?: {
 		label: string;

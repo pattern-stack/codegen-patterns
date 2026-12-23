@@ -90,7 +90,7 @@ describe('the relations manifest owns the app-pattern load', () => {
 		});
 
 		expect(content).toContain(
-			"softDelete: true, userTracking: false, enforcement: 'lenient' });",
+			"softDelete: true, userTracking: false });",
 		);
 		expect(content).toContain('\tnotes: NOTES_SCOPE,');
 	});

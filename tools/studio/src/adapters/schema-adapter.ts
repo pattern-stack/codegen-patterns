@@ -55,8 +55,6 @@ const SYSTEM_FIELDS = new Set([
   'created_at',
   'updated_at',
   'deleted_at',
-  'created_by',
-  'updated_by',
 ]);
 
 function fieldRole(f: SerializedField): 'pk' | 'fk' | 'required' | 'nullable' {

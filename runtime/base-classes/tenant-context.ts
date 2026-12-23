@@ -9,8 +9,10 @@
  *
  *   - HTTP / tRPC handlers — from the authenticated `ctx.user`
  *   - OAuth callback controllers — from the authenticated session
- *   - Queue/worker `process()` — from the job's owning user after the
- *     job's record is loaded
+ *   - Jobs — the engine enters it for every step (`tenantRunScope`): the
+ *     system actor, superuser on the user axis, in the run's tenant
+ *   - Seeds, scripts, timers, webhooks — `systemActor(tenantId)` where the work
+ *     is the app's own
  *
  * Each boundary wraps the rest of the request in `withRequester({ userId,
  * organizationId }, () => ...)`. The context propagates through every `await`
@@ -18,13 +20,16 @@
  *
  * ## Where to read it
  *
- *   - `BaseRepository.scopePredicate()` reads it (via `tryGetRequester` in
- *     lenient mode, `requireRequester` in strict mode) and filters every read
- *     by the ambient scope when the repo declares `userTracking: true`.
+ *   - `BaseRepository.scopePredicate()` filters every read by the ambient
+ *     scope when the repo declares `userTracking: true`, and a create stamps
+ *     `user_id` from it (USER-1).
  *   - `BaseRepository.tenantPredicate()` reads `tenantId` the same way when the
  *     repo declares `tenantScoped: true` (ADR-042 / TEN-1), and `create()`
  *     stamps `tenant_id` from it. The two axes are independent: a repo may
  *     carry either, both, or neither.
+ *
+ * A repo that carries either throws when there is no context
+ * (`requireRequester`). There is no mode that reads such a table unscoped.
  *
  * ## Two axes, one context
  *
@@ -37,9 +42,9 @@
  *
  * Threading `userId` (and later `organizationId`) through dozens of method
  * signatures is pure parameter pollution. Ambient context also lets a repo
- * make the "I forgot to scope" mistake impossible at runtime: in strict mode
+ * make the "I forgot to scope" mistake impossible at runtime:
  * `requireRequester()` throws when no context is active, surfacing a missing
- * boundary call loudly rather than silently leaking cross-tenant data.
+ * boundary call loudly rather than silently returning everyone's rows.
  *
  * ## Not-found semantics
  *
@@ -49,11 +54,9 @@
  *
  * ## Testing
  *
- * Tests that exercise scoped repos must wrap the call in `withRequester(...)`.
- * In strict mode an unwrapped call hitting `requireRequester()` throws — by
- * design. In lenient mode (the default) an unwrapped call is simply unscoped.
- * A tenant-scoped entity is emitted strict, so its tests MUST supply a
- * `tenantId` (or use `withAllTenants`) — there is no lenient opt-down.
+ * Tests that exercise scoped repos must wrap the call in `withRequester(...)`,
+ * with a `tenantId` (or inside `withAllTenants`) when the entity is
+ * tenant-scoped. An unwrapped call throws — by design.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
@@ -85,9 +88,8 @@ export interface RequesterContext {
    * The user making the request — the audit-trail "who actually did this",
    * in every scope. Optional because only the USER axis reads it: a boundary
    * that establishes only a tenant (a job, a webhook, a probe) need not invent
-   * one (#853). A `user_tracking` repository in `'user'` scope requires it
-   * under either enforcement and throws `MissingUserIdError` without it.
-   * `'lenient'` relaxes only a context that is missing entirely.
+   * one (#853). A `user_tracking` repository in `'user'` scope requires it and
+   * throws `MissingUserIdError` without it.
    */
   readonly userId?: string;
   /**
@@ -116,11 +118,9 @@ export interface RequesterContext {
    *   - `string`  → scope every read/write to this tenant.
    *   - `null`    → the null-tenant PARTITION (system / cross-tenant rows):
    *                 filters `IS NULL`, stamps NULL on create. NOT a wildcard.
-   *   - absent    → no tenant established. `'lenient'` → unscoped;
-   *                 `'strict'` → throws `MissingTenantIdError`.
+   *   - absent    → no tenant established: throws `MissingTenantIdError`.
    *
    * Seeded at the SAME boundary that seeds `userId` (see "Where to set it").
-   * A tenant-scoped entity is emitted `'strict'`, so absent is a loud failure.
    */
   readonly tenantId?: string | null;
   /**
@@ -174,9 +174,9 @@ const als = new AsyncLocalStorage<RequesterContext>();
  * is a lazy thenable: it builds its statement — and the relations manifest's hop
  * callbacks read this ALS — only when `.then` is called. `als.run(ctx, fn)` alone
  * would return an un-awaited builder, the caller's `await` would build it after
- * the context had exited, and the hops would see no requester (a throw under
- * `strict`, an UNSCOPED read under `lenient`). Awaiting here forces the build
- * while the context is active, for every hatch that routes through this one.
+ * the context had exited, and the hops would see no requester. Awaiting here
+ * forces the build while the context is active, for every hatch that routes
+ * through this one.
  */
 export function withRequester<T>(
   ctx: RequesterContext,
@@ -187,14 +187,14 @@ export function withRequester<T>(
 
 /**
  * Read the ambient requester context. Throws if no context is active — by
- * design. Used by repos in strict scope-enforcement mode; an unwrapped call
- * site is a missing boundary.
+ * design: an unwrapped call site is a missing boundary. `owner` names what was
+ * being read or written (a repository, a hop), so the throw points at it.
  */
-export function requireRequester(): RequesterContext {
+export function requireRequester(owner?: string): RequesterContext {
   const ctx = als.getStore();
   if (!ctx) {
     throw new Error(
-      'No requester context active. Wrap the entry point in ' +
+      `${owner === undefined ? '' : `${owner}: `}No requester context active. Wrap the entry point in ` +
         'withRequester({ userId, tenantId, ... }, fn). See tenant-context.ts.',
     );
   }
@@ -203,8 +203,8 @@ export function requireRequester(): RequesterContext {
 
 /**
  * Read the ambient requester context without throwing. Returns `undefined`
- * when no context is active. Used by repos in lenient scope-enforcement mode
- * (the default) and by code paths that legitimately run outside a request.
+ * when no context is active. For code that legitimately runs outside a request
+ * and touches no scoped table.
  */
 export function tryGetRequester(): RequesterContext | undefined {
   return als.getStore();
@@ -300,9 +300,9 @@ export function systemActor(tenantId: string | null): RequesterContext {
 }
 
 /**
- * Raised when a tenant-scoped repository cannot resolve a tenant under
- * `scopeEnforcement: 'strict'` — i.e. a context is active but carries no
- * `tenantId`, or `withAllTenants` is in effect on a WRITE.
+ * Raised when a tenant-scoped repository cannot resolve a tenant — i.e. a
+ * context is active but carries no `tenantId`, or `withAllTenants` is in
+ * effect on a WRITE.
  *
  * Mirrored ADR-022's jobs subsystem error of the same name in shape and
  * three-state contract, but is deliberately a SEPARATE class:
@@ -324,8 +324,7 @@ export class MissingTenantIdError extends Error implements NonRetryable {
   constructor(public readonly owner: string) {
     super(
       `${owner}: no tenant in the ambient requester context. This repository ` +
-        'is tenant-scoped and enforcing strictly, so it will not read or write ' +
-        'unscoped. Install a boundary that calls ' +
+        'is tenant-scoped, so it will not read or write unscoped. Install a boundary that calls ' +
         'withRequester({ userId, organizationId, tenantId }, fn) — or, for ' +
         'deliberate cross-tenant work, withAllTenants(fn) / ' +
         'withTenantScope(tenantId, fn). See tenant-context.ts.',
@@ -365,45 +364,76 @@ export class CrossTenantWriteError extends Error {
 }
 
 /**
- * Thrown by a `user_tracking` repository in `'user'` scope when an ambient
- * context IS active but carries no `userId`, under `strict` AND `lenient`
- * enforcement (#853). The user-axis twin of `MissingTenantIdError`. Without it
- * the user filter would silently drop and a tenant-only caller would read every
- * user's rows. `lenient` relaxes only a missing context, not a missing axis.
+ * Ids that name the app and no person: a job's actor, and the `'system'` a sync
+ * run nobody started passes as its user. Never the owner of a row (USER-1).
+ */
+const NOT_A_USER: ReadonlySet<unknown> = new Set([SYSTEM_ACTOR_ID, 'system']);
+
+/** `id` when it names a person, else `undefined`: nobody. */
+export function personOf(id: string | undefined): string | undefined {
+  return NOT_A_USER.has(id) ? undefined : id;
+}
+
+/**
+ * Thrown by a `user_tracking` repository that needs a user and has none (the
+ * user-axis twin of `MissingTenantIdError`). On a read: `'user'` scope, and the
+ * context carries no `userId` (#853); without the throw the user filter would
+ * silently drop. On a create: the row names no owner and nobody is acting for
+ * one, as in a job (USER-1).
  */
 export class MissingUserIdError extends Error {
   override readonly name = 'MissingUserIdError';
 
-  constructor(public readonly owner: string) {
+  constructor(
+    public readonly owner: string,
+    on: 'read' | 'create' = 'read',
+  ) {
     super(
-      `${owner}: requester context has no userId, but this repository scopes reads by user ` +
-        "(user_tracking, 'user' scope). Seed userId at the boundary, or claim " +
-        "'superuser' / 'org' scope. See tenant-context.ts.",
+      on === 'read'
+        ? `${owner}: requester context has no userId, but this repository scopes reads by user ` +
+            "(user_tracking, 'user' scope). Seed userId at the boundary, or claim " +
+            "'superuser' / 'org' scope. See tenant-context.ts."
+        : `${owner}: a row here belongs to a user (user_tracking), and this one names none: no userId in the ` +
+            'input, and the requester is not a user (a job is not). Name the owner with userId. ' +
+            'See tenant-context.ts.',
     );
   }
 }
 
 /**
- * Read the ambient tenant for a repository enforcing at `enforcement`.
- *
- *   - `'lenient'` → `undefined` when there is no context OR the context
- *     carries no tenant. The caller (the tenant predicate) then applies no
- *     filter, which preserves pre-scoping behaviour.
- *   - `'strict'`  → NEVER returns `undefined`. Two distinct throw sites:
- *     `requireRequester()` for "no context at all", and `MissingTenantIdError`
- *     for "a context that forgot the tenant". The second matters: without it an
- *     absent tenant would return `undefined` and read UNSCOPED under strict,
- *     which is the exact failure tenant scoping exists to prevent.
+ * Raised when a write names a user whose rows the ambient requester may not
+ * write (USER-1), the user-axis twin of `CrossTenantWriteError`. Without it a
+ * caller could make a row that vanishes from its own reads and appears among
+ * another user's. `userId: null` (a row that belongs to nobody, where the
+ * column allows one) is a superuser's to write.
+ */
+export class CrossUserWriteError extends Error {
+  override readonly name = 'CrossUserWriteError';
+
+  constructor(
+    public readonly owner: string,
+    public readonly userId: string | null,
+  ) {
+    super(
+      `${owner}: refusing to write a row that belongs to ${userId === null ? 'nobody' : `user '${userId}'`}, ` +
+        "which is outside the requester's scope. A user writes its own rows, 'org' scope its members', " +
+        "'superuser' anyone's. See tenant-context.ts.",
+    );
+  }
+}
+
+/**
+ * The ambient tenant, for `owner` (a repository or a hop). NEVER `undefined`:
+ * `requireRequester()` throws for "no context at all", and
+ * `MissingTenantIdError` for "a context that forgot the tenant" — returning
+ * `undefined` there would read every tenant's rows, the exact failure tenant
+ * scoping exists to prevent.
  *
  * An explicit `null` is a value, not an absence: it selects the null-tenant
- * partition (system / cross-tenant rows) and passes in both modes.
+ * partition (system / cross-tenant rows).
  */
-export function getTenantId(
-  enforcement: 'lenient' | 'strict',
-  owner: string,
-): string | null | undefined {
-  if (enforcement !== 'strict') return tryGetRequester()?.tenantId;
-  const ctx = requireRequester();
+export function getTenantId(owner: string): string | null {
+  const ctx = requireRequester(owner);
   if (ctx.tenantId === undefined) throw new MissingTenantIdError(owner);
   return ctx.tenantId;
 }

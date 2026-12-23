@@ -78,7 +78,6 @@ describe('#791 — a custom emitted tenant column', () => {
 	it('the BehaviorConfig always names the column key, default or not', () => {
 		const out = renderRepository(projectDefault());
 		expect(out).toContain("    tenantScoped: true,\n    tenantColumn: 'workspaceId',\n  };");
-		expect(out).toContain("protected override readonly scopeEnforcement = 'strict' as const;");
 
 		const dflt = renderRepository(localsFor(deal()));
 		expect(dflt).toContain("    tenantScoped: true,\n    tenantColumn: 'tenantId',\n  };");

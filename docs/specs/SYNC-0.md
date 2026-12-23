@@ -45,7 +45,7 @@ The rules of the printer:
 | soft delete | `"deleted_at" IS NULL` |
 | tenant | `"<tenant column>" = $n` |
 | no axis at all | `where: null`, for every caller |
-| a tenant-scoped table, and a requester with no tenant (absent) | throws `MissingTenantIdError`, as a strict read does, whatever the scope's `enforcement` |
+| a tenant-scoped table, and a requester with no tenant (absent) | throws `MissingTenantIdError`, as a repository read does |
 | a tenant-scoped table, and `tenantScope: 'all'` or `tenantId: null` (the system partition) | throws `FeedRefusedError`: neither has a feed of it. A table with no tenants reads the same for them as for anyone |
 | `userTracking` anywhere in the scope, a followed row's included | throws: an `org` scope is a literal list of user ids, which grows with the organization, so a user-tracked table has no feed (SYNC-1 refuses it when generating) |
 | `baseScope`, `ownerScope` | throws until SYNC-4 prints them. A rule is never printed with one of its tests missing |

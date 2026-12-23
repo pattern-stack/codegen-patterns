@@ -62,6 +62,7 @@ export {
   MissingTenantIdError,
   MissingUserIdError,
   CrossTenantWriteError,
+  CrossUserWriteError,
   SYSTEM_ACTOR_ID,
   // The actor (ADR-049 §4, ACCESS-2a)
   SYSTEM_ROLE,

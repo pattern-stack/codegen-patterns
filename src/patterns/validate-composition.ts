@@ -90,6 +90,8 @@ export function validatePatternComposition(
 	const behaviorFields = resolveBehaviorFields(entity.behaviors);
 	for (const bf of behaviorFields) {
 		const existing = columnSources.get(bf.name);
+		// An entity may declare a `declarable` column itself (`user_id`): one column, not two.
+		if (existing && bf.declarable) continue;
 		if (existing) {
 			// A behavior field colliding with an entity-declared field
 			// was already a codegen problem before patterns existed. We

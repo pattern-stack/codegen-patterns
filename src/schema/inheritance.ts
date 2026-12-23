@@ -15,6 +15,7 @@ import { declaredPatternNames } from '../patterns/compose.js';
 import type { EntityDefinition } from './entity-definition.schema.js';
 import { fieldColumnNullable, foreignKeyColumnNullable } from './field-nullability.js';
 import { BASE_ONLY_BEHAVIORS, isTenantScoped, lifecycleBehaviorsDeclared } from './tenancy.js';
+import { userColumnOf } from './user-column.js';
 import { holdsKey, ownsTarget } from './relationship-kinds.js';
 
 export interface InheritsDeclaration {
@@ -212,6 +213,7 @@ export function columnNotNull(def: EntityDefinition, column: string): boolean | 
 		}
 	}
 	const field = def.fields[column];
+	if (field === undefined && userColumnOf(def)?.column === column) return true;
 	return field === undefined ? undefined : !fieldColumnNullable(field);
 }
 

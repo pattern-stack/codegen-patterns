@@ -183,6 +183,17 @@ describe('validatePatternComposition — column conflicts', () => {
 		expect(errs[0]!.message).toMatch(/conflicts with entity field 'priority'/);
 	});
 
+	test('an entity may declare the `user_id` that user_tracking adds; no other behavior column (USER-1)', () => {
+		const item = (behavior: string, field: string) =>
+			errors(
+				validatePatternComposition(
+					makeEntity({ name: 'item', pattern: 'Flagged', behaviors: [behavior], fields: fieldMap([field]) }),
+				),
+			);
+		expect(item('user_tracking', 'user_id')).toEqual([]);
+		expect(item('soft_delete', 'deleted_at')[0]?.message).toMatch(/'deleted_at' conflicts with entity field/);
+	});
+
 	test('pattern column conflicts with behavior field → error', () => {
 		// Register a pattern that collides with the `external_id_tracking`
 		// behavior's `external_id` field (which IntegratedPattern implies).

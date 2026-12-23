@@ -21,12 +21,14 @@ export abstract class MetadataEntityRepository<
    * Bulk upsert with a caller-specified conflict target.
    * Uses Drizzle's onConflictDoUpdate to merge records.
    *
-   * **Not available on a tenant-scoped repository** (ADR-042 / TEN-1 §5.2).
+   * **Not available on a tenant-scoped or user-tracked repository, nor on one whose rows follow another's** (a part's
+   * owner, a child's base) (ADR-042 / TEN-1 §5.2, USER-1).
    * The conflict target here is a SINGLE caller-supplied column, backed by an
    * author-declared unique index. Prepending the tenant column would break `ON
    * CONFLICT` inference against that index, and NOT prepending it means tenant
    * B's batch updates tenant A's row — an active cross-tenant write. Neither is
-   * acceptable, so the combination throws instead. The `conflictTarget`-less
+   * acceptable, so the combination throws instead; a user's rows, and a followed
+   * row's, are crossed the same way, and get the same answer. The `conflictTarget`-less
    * path delegates to `create()` and is covered.
    *
    * Known, separate defect on this method (#687): with a conflict target, every
@@ -57,6 +59,15 @@ export abstract class MetadataEntityRepository<
           'to create(), which stamps and scopes), or declare a composite ' +
           `(${this.tenantColumnRef(this.constructor.name).name}, …) unique index and upsert through it. See ADR-042, ` +
           'TEN-1 §5.2 and #703.',
+      );
+    }
+    const { userTracking, ownerScope, baseScope } = this.behaviors;
+    if (userTracking || ownerScope || baseScope) {
+      const why = userTracking ? 'is user-tracked' : `follows its ${ownerScope ? 'owner' : 'base'}`;
+      throw new Error(
+        `${this.constructor.name}.upsertMany: a conflict target ('${conflictTarget}') is not supported on an entity ` +
+          `that ${why}: the upsert would overwrite a row its caller can't write. Call upsertMany without ` +
+          '`conflictTarget`, which stamps and checks each row.',
       );
     }
 

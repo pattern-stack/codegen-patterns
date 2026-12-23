@@ -5,6 +5,9 @@
 - **Affects:** `runtime/base-classes/base-repository.ts`, new `runtime/base-classes/tenant-context.ts`, `src/cli/shared/init-scaffold.ts`
 - **Ported from:** the reference app's `packages/integrations/src/framework/tenant-context.ts` (the proven production pattern, added 2026-05-22)
 
+> **Superseded in part, 2026-12-23 (USER-1, `docs/specs/USER-1.md`).** The `'lenient'` default is gone: a user-owned
+> repository throws without a requester.
+
 ## Context
 
 Generated repositories scoped data to a user by **threading `userId` explicitly**

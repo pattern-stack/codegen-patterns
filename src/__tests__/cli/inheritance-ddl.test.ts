@@ -435,4 +435,36 @@ describe('natural_key: emits the upsert and nothing else (S4)', () => {
 		expect(repository).toContain('ITEM_NATURAL_KEY.map((key) => holdsInserted(this.col(key), values[key]))');
 		expect(repository).toMatch(/import \{ [^}]*\bholdsInserted\b[^}]* \} from '[^']*\/inheritance';/);
 	});
+
+	it("a base whose user is its owner's (a part, USER-1): the same guard on the conflict, and the same read behind it", () => {
+		const root = project('inh-nk-part', {
+			'binder.yaml': ['entity: { name: binder, plural: binders }', 'behaviors: [user_tracking]', 'fields:', '  title: { type: string }', ''].join('\n'),
+			'item.yaml': [
+				'entity: { name: item, plural: items }',
+				'discriminator: kind',
+				'fields:',
+				'  kind: { type: enum, choices: [book, film], required: true }',
+				'  source: { type: string, required: true }',
+				'relationships:',
+				'  binder: { type: part_of, target: binder, foreign_key: binder_id, inverse: items }',
+				'unique_indexes:',
+				'  - { fields: [source], natural_key: true }',
+				'',
+			].join('\n'),
+			'book.yaml': ['entity: { name: book, plural: books }', 'inherits: item', 'fields:', '  pages: { type: integer }', ''].join('\n'),
+		});
+		const r = run(root, ['entity', 'new', '--all', '--force']);
+		expect(`${r.status} ${r.status === 0 ? '' : r.out}`).toBe('0 ');
+		const text = (rel: string) => fs.readFileSync(path.join(root, 'src/modules', rel), 'utf8');
+		const imported = (file: string) => /import \{ ([^}]*) \} from '[^']*\/inheritance';/.exec(file)![1]!.split(', ');
+		const item = text('items/item.repository.ts');
+		expect(item).toContain('userTracking: false,');
+		expect(item).toContain('      this.scopeAnd(),\n    );');
+		expect(item).toContain('holdsInserted(this.col(key), values[key])');
+		expect(imported(item)).toEqual(expect.arrayContaining(['holdsInserted', 'KindMismatchError', 'OutOfScopeWriteError']));
+		// The child's own conflict carries it too, on a savepoint: its base's row is written first.
+		const book = text('books/book.repository.ts');
+		expect(book).toContain('setWhere: this.scopeAnd(),');
+		expect(imported(book)).toEqual(expect.arrayContaining(['inSavepoint', 'OutOfScopeWriteError']));
+	});
 });

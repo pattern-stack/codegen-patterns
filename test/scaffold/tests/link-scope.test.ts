@@ -95,7 +95,7 @@ beforeAll(async () => {
 				{
 					table: schema.tenantCrmEntities,
 					key: 'ownedEntityId',
-					scope: { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: true, enforcement: 'strict' },
+					scope: { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: true },
 				},
 			],
 		};

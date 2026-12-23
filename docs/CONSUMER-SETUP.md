@@ -961,8 +961,8 @@ fields:
   # ... core columns
 ```
 
-With writes, `user_id` must be required on create (the value table needs the column); `entity new` refuses an entity
-without it, by name.
+With writes, `user_id` must be NOT NULL: a field, a `belongs_to`'s key, or the one `behaviors: [user_tracking]` adds (the
+value table declares the column itself, without `user_tracking`). `entity new` refuses an entity without it, by name.
 
 Codegen emits:
 

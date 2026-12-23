@@ -101,8 +101,8 @@ export function <%= patternStackWiringParts.servicesFactory %>(deps: <%= classNa
 
 export type <%= classNames.entity %>Services = ReturnType<typeof <%= patternStackWiringParts.servicesFactory %>>;
 
-/** Registers <%= classNames.entity %>'s DTO schemas, as the Nest module's constructor does; `<generated>/openapi.ts` calls every entity's. */
-export function <%= patternStackWiringParts.registerSchemas %>(openApi: OpenApiRegistry): void {
+/** Registers <%= classNames.entity %>'s DTO schemas, as the Nest module's constructor does; `<generated>/openapi.ts` calls every entity's.<% if (openApiSchemas.length === 0) { %> None: it has no HTTP surface.<% } %> */
+export function <%= patternStackWiringParts.registerSchemas %>(<%= openApiSchemas.length === 0 ? '_openApi' : 'openApi' %>: OpenApiRegistry): void {
 <%_ openApiSchemas.forEach((s) => { _%>
   openApi.registerSchema('<%= s.dtoName %>', <%= s.schemaName %>);
 <%_ }) _%>

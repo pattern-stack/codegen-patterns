@@ -191,9 +191,9 @@ export class OpportunitySalesActivityRepository extends JunctionIntegrationRepos
     tx?: DrizzleTx,
   ): Promise<OpportunitySalesActivity[]> {
     this.assertTenantWritable('update');
-    await this.assertEndsReadable(input as globalThis.Record<string, unknown>, tx, { opportunityId, salesActivityId });
+    await this.assertFollowedReadable(input as globalThis.Record<string, unknown>, tx, { current: { opportunityId, salesActivityId } });
     const data = this.deriveColumns(
-      this.guardTenantOnUpdate(this.withTimestamps(input as globalThis.Record<string, unknown>, 'update')),
+      this.guardScopeOnUpdate(this.withTimestamps(input as globalThis.Record<string, unknown>, 'update')),
       'update',
     );
     const rows = await this.runner(tx)

@@ -94,6 +94,52 @@ Spec: `docs/specs/J-3.md`.
 
 ### Fixed
 
+#### A row that belongs to a user is read as that user, or refused (#617, #712)
+
+- **No requester no longer means no filter.** A `user_tracking` entity with no tenant returned every user's rows to a
+  caller with no requester: from a list, a count, a finder and an include. Now any table with a tenant or a user axis
+  throws without one, naming the repository or the include. The `scopeEnforcement` knob is gone.
+- **`user_tracking` adds the column it filters.** It declared `created_by` / `updated_by`, emitted neither, and filtered
+  `user_id`, so an entity with only the behavior threw on its first read. It now adds `user_id` (uuid, NOT NULL,
+  indexed) unless the entity declares it, as a field or as a `belongs_to`'s key.
+- **A write can't name somebody else.** A create belongs to the acting user. A write that names a user outside the
+  requester's scope is `CrossUserWriteError`. A part, like a link, can only be put under an owner the caller can read; the
+  answer is the 422 an id that names no row gets.
+- **A sync never moves a row to another user.** The record names its owner (`userId`), or its run does. A later sync updates
+  the row and leaves its owner, and a request that would update another user's row is refused. So is `upsertByNaturalKey`, for a
+  part of another user's owner too.
+- **The sign-in starter no longer serves its connections.** `auth-integrations` gave every signed-in caller every user's
+  connection, encrypted tokens included. `connection` now belongs to its user and has no route, command or OpenAPI schema.
+  `disconnect(id)` and `markRequiresReauth(id)` took anybody's id; another user's is now answered as one that names no row.
+- An `api: false` entity registers no OpenAPI schema. It had no route, but its schema listed every column.
+
+##### Upgrading
+
+- **Give work outside a request a requester:** seeds, scripts, timers, webhooks, event handlers, public routes. Use
+  `withRequester({ userId }, fn)` for a user, `withRequester(systemActor(null), fn)` for the app's own work
+  (`systemActor(tenantId)` for one tenant's), and add `tenantId` to a user's when the table has a tenant. Jobs already have one.
+- **Name the owner in a job or a sync** that creates a user-tracked row. A run for `'system'` whose record names nobody
+  fails that item. An external record has one owner per provider (and tenant): the first to sync it.
+- **Migrate** an entity that has `user_tracking` and never declared `user_id`: a NOT NULL column and its index. On a table
+  with rows, declare `user_id: { type: uuid, nullable: true }` first, backfill, then delete the declaration. An entity
+  that declared it gains at most the index.
+- `userId` leaves the create and update bodies. A declared `created_by` / `updated_by` enters them.
+- `user_tracking` with `eav_value_table: true` is refused. So is a declared `user_id` that is neither `uuid` nor `string`.
+- `upsertMany` with a `conflictTarget` throws on a user-tracked entity, a part and a family child. Call it without one, or
+  declare a natural key.
+- Delete a hand-written `scopeEnforcement`, and `enforcement` from a hand-written scope. `getTenantId(owner)` takes the owner
+  alone.
+- **If you vendored `auth-integrations`,** its files are your own copy: make the starter README's edits by hand. The
+  table doesn't change. `/connections` goes; serve `ConnectionsService.listByUser` from a route of your own.
+
+#### An event's payload is read from the row (#830)
+
+- A `created_by` / `updated_by` payload key was read from the request body, which a delete doesn't have (it did not compile)
+  and an update has only in part. A key that names a column of the table is now read from the row, one a behavior or the
+  tenancy adds (`created_at`, `tenant_id`) included; those published `null`.
+- **Upgrading:** a payload key over a nullable column needs `nullable: true` in its `events/*.yaml`, or the use case doesn't
+  compile. The tenant's column and `external_id` are nullable.
+
 #### A link is in scope exactly when both its ends are (#704, #862, the junction half of #702)
 
 - A `pattern: Junction` row has no tenant column, and every reader took that to mean "unscoped". With one end global and
@@ -132,6 +178,7 @@ Spec: `docs/specs/J-3.md`.
 - Hand-written code:
   - a `JunctionIntegrationRepository` needs `ends: SCOPES.<table>.ends` in its `behaviors`;
   - a `communicationConfig` replaces a many-role's `via.table` with `via.scope: SCOPES.<table>`.
+
 ### A synced row is matched by its own identity, in its own tenant (IDENT-1: #702, #931, #829)
 
 Regenerate entities (`entity new --all`) and make a migration. Spec: `docs/specs/IDENT-1.md`.

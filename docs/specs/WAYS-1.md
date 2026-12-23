@@ -74,7 +74,8 @@ in, and the OpenAPI document stays public.
   the two ways to fix it (`noRequesterStep`). The generator computes the names from each entity's scope (`scopeOfEntity`,
   the one its repository carries, never the YAML's `tenant_scoped:`, which a family's child has only on its base) and
   prints them into `http.ts`: the tenant or the user axis, its own or the one it follows through its base or its owner.
-  Both axes, because with no requester an entity scoped by user alone (`user_tracking`) reads every user's rows. Every
+  Both axes, because with no requester an entity scoped by either refuses every read (since USER-1; one scoped by
+  user alone read every user's rows until then). Every
   entity but an `api: false` one counts, as in the shapes: one with no routes of its own (`generate: { commands: false }`)
   is still read through a neighbour's. An app whose only scoped entity is `api: false` starts.
 

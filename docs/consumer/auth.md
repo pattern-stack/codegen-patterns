@@ -234,6 +234,8 @@ export class ConnectionStoreModule {}
 The `examples/auth-integrations/definitions/entities/connection.yaml` starter
 ships a canonical `connection` entity whose generated service + use case satisfy
 these ports out of the box — tracked alongside the integration subsystem roadmap.
+A connection belongs to its user and has no HTTP surface: the starter's README says
+who each path runs as.
 
 ### Retry-once on session-expired
 

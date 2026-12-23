@@ -106,13 +106,13 @@ computed relative to the repository's own folder so a `context:`-nested entity s
 member entity. That entity's table export and module folder come from **its own YAML** (`plural:`, `context:`),
 read through `createEntityLookup` (`prompt.js` passes one over the CLI's entities directory, `paths.entities`, default `entities`) and
 `entityModuleNaming` — the one naming rule, which the entity's own emission also uses. Nothing is re-pluralized at
-emit time (Found #9). A self-referential group (`members:` naming a `has_many` back to this entity) uses this
-entity's own table and adds no import:
+emit time (Found #9). *Revised 2026-12-23 (USER-1):* the member is the manifest's `SCOPES.<table>`, which carries its table and
+the scope its rows are read under, as a many-role's link is (LINK-1); a self-referential group reads its own:
 
 ```ts
 override readonly actorConfig = {
   kind: 'group',
-  members: { table: contacts, foreignKey: 'accountId' },
+  members: { scope: SCOPES.contacts, foreignKey: 'accountId' },
 } as const;
 ```
 
@@ -169,7 +169,8 @@ export function WithCommunication<TBase extends RepositoryCtor>(
 Why over this table and not over the member table: a predicate over *this* table composes into this repository's
 own scoped `baseQuery` / `list({ where })`, so I3 holds by construction. A predicate over the member table would
 only be usable by another repository (cross-repository composition, which I4 rules out) and would carry none of the
-member entity's scope. The member hop is a membership test on the FK — it returns no member rows (see Risks).
+member entity's scope. The member hop is a membership test on the FK — it returns no member rows. Since USER-1 it carries the
+member's own scope, so a caller finds no group through a member it can't read, and a scoped member needs a requester.
 
 ### 5. Service forwarders
 
@@ -203,8 +204,8 @@ forwarder.
 A new scaffold suite (`test/scaffold/tests/communication-actor.test.ts`) on the scaffold's precedent — test repos
 extending the **real runtime** bases (imported by path — Found #4) with the config shape codegen emits (the smoke proves the generated literal
 type-checks against the mixin; this proves the SQL). Tables `cap_contacts`, `cap_accounts`, `cap_meetings`,
-`cap_meeting_contacts` in `test/scaffold/schema.ts`; the meeting repo is `userTracking` + `scopeEnforcement: 'strict'`
-over the `Activity` spine:
+`cap_meeting_contacts` in `test/scaffold/schema.ts`; the meeting repo is `userTracking`
+(+ `scopeEnforcement: 'strict'` until USER-1) over the `Activity` spine:
 
 - `findByRole('attendees', contactId)` returns the meeting (many-role, junction `EXISTS`);
 - `findByRole('host', contactId)` returns the meeting (one-role);
@@ -237,7 +238,7 @@ first library consumers; the resolved-config hand-off; the shadowing rule; the `
 
 | Risk | Signal | Response |
 |---|---|---|
-| The member hop in `memberPredicate` ignores the member entity's soft-delete / tenant scope | a soft-deleted contact still makes its account match | Recorded, not hidden: the fragment tests FK membership and returns no member rows. Scoping a hop by another entity's behaviors needs that entity's declaration at emit time, which the one-YAML prompt does not have; REL-2's include tree is where per-hop scope lands. |
+| The member hop in `memberPredicate` ignores the member entity's soft-delete / tenant scope | a soft-deleted contact still makes its account match | *Closed by USER-1: the hop carries the member's `SCOPES.<table>`.* Recorded, not hidden: the fragment tests FK membership and returns no member rows. Scoping a hop by another entity's behaviors needs that entity's declaration at emit time, which the one-YAML prompt does not have; REL-2's include tree is where per-hop scope lands. |
 | The junction naming rule is restated in the resolver | a junction rename breaks the import | The smoke's `tsc` leg compiles the import in both modes. Deriving the junction's table from `pluralize(via)` is safe because `junction new` derives it the same way and a junction YAML has **no `plural:` / `table:` / name override** (its `.strict()` schema rejects them, CAP-2 §4). An *entity* reference, by contrast, is never re-pluralized — a group Actor's member entity is read from its own YAML (Found #9). |
 | Pre-existing: a chained `.where()` after `baseQuery()` replaces the scoped predicate in several family-base finders and generated FK methods | out of CAP-3's scope | Tracked as **#616** (fix in PR #619). CAP-3's methods pass their predicate *into* `baseQuery(extra)` / `scopeAnd()` and never chain `.where()`. |
 | A library pattern name now collides with a project's own | load error on upgrade | Intended (I7). The message names the library pattern. |

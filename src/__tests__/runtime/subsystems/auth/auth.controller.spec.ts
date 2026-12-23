@@ -40,6 +40,11 @@ import type {
   IConnectionGrantSink,
   ConnectionGrantInput,
 } from '../../../../../runtime/subsystems/auth/protocols/connection-store';
+import {
+  tryGetRequester,
+  withRequester,
+  type RequesterContext,
+} from '../../../../../runtime/base-classes/tenant-context';
 import { OAuthStateError } from '../../../../../runtime/subsystems/auth/protocols/oauth-state-store';
 
 interface CapturedRedirect {
@@ -92,9 +97,12 @@ async function makeController(opts?: {
     getCurrentUserId: async () => opts?.userId ?? 'user-1',
   };
   const grants: ConnectionGrantInput[] = [];
+  /** Who each grant was stored as. */
+  const storedAs: Array<RequesterContext | undefined> = [];
   const grantSink: IConnectionGrantSink = {
     createOrUpdateFromOAuthGrant: async (input) => {
       grants.push(input);
+      storedAs.push(tryGetRequester());
     },
   };
   const strategy = makeFakeStrategy('hubspot');
@@ -117,7 +125,7 @@ async function makeController(opts?: {
   }).compile();
 
   const controller = moduleRef.get(AuthController);
-  return { controller, stateStore, grants, strategy, moduleRef };
+  return { controller, stateStore, grants, storedAs, strategy, moduleRef };
 }
 
 describe('AuthController', () => {
@@ -171,6 +179,24 @@ describe('AuthController', () => {
     await expect(stateStore.consume(state)).rejects.toBeInstanceOf(
       OAuthStateError,
     );
+  });
+
+  it('a requester that is there stores the grant, whoever it is; it is never replaced (USER-1)', async () => {
+    const { controller, storedAs } = await makeController();
+    // One connect, started and finished by one browser (AUTH-1), finished as `finish` runs it.
+    const connectAndFinish = async (finish: (callback: () => Promise<unknown>) => Promise<unknown>) => {
+      const started = makeRes();
+      await controller.connect('hubspot', undefined, {}, started.res);
+      const state = decodeURIComponent(started.captured[0]!.url.match(/state=([^&]+)/)![1]!);
+      await finish(() => controller.callback('hubspot', 'code', state, started.nextRequest(), makeRes().res));
+    };
+    const requesters = [{ userId: 'user-1', tenantId: 't-1' }, { userId: 'user-2', tenantId: 't-2' }];
+    for (const requester of requesters) await connectAndFinish((callback) => withRequester(requester, callback));
+    expect(storedAs).toEqual(requesters);
+
+    // With none, the store still runs as somebody: the user the state names.
+    await connectAndFinish((callback) => callback());
+    expect(storedAs.at(-1)).toEqual({ userId: 'user-1' });
   });
 
   it('falls back to a default redirect when /connect omitted one', async () => {

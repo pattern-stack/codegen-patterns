@@ -21,7 +21,7 @@ export const RELATIONS_MANIFEST_FILE = 'relations.ts';
 export const DEFAULT_SCOPE_FILTERS_IMPORT = '@shared/base-classes/scope-filters';
 
 /**
- * `{ tenantScoped: true, softDelete: true, userTracking: false, enforcement: 'strict' }`,
+ * `{ tenantScoped: true, softDelete: true, userTracking: false }`,
  * and `tenantColumn: '<key>'` after `tenantScoped` ALWAYS when the entity is
  * tenant-scoped (#791) — the runtime's `ScopeConfig` requires it then.
  */
@@ -43,7 +43,7 @@ function renderScopeLiteral(cfg: ScopeConfigLiteral): string {
 		: '';
 	return (
 		`{ tenantScoped: ${cfg.tenantScoped}, ${tenantColumn}softDelete: ${cfg.softDelete}, ` +
-		`userTracking: ${cfg.userTracking}, enforcement: '${cfg.enforcement}'${baseScope}${ownerScope}${ends} }`
+		`userTracking: ${cfg.userTracking}${baseScope}${ownerScope}${ends} }`
 	);
 }
 

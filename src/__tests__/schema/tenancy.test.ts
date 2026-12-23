@@ -100,8 +100,8 @@ describe('resolveTenancy refuses a column the table already declares (#791 N2)',
 			}),
 		).toThrow(/'deleted_at' column of the 'soft_delete' behavior/);
 		expect(() =>
-			resolveTenancy('deal', { tenant_scoped: { column: 'created_by' }, behaviors: ['user_tracking'] }),
-		).toThrow(/'created_by' column of the 'user_tracking' behavior/);
+			resolveTenancy('deal', { tenant_scoped: { column: 'user_id' }, behaviors: ['user_tracking'] }),
+		).toThrow(/'user_id' column of the 'user_tracking' behavior/);
 	});
 
 	it('refuses the external-id columns, explicit or implied by pattern: Integrated', () => {

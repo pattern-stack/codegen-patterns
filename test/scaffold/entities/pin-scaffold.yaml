@@ -1,0 +1,25 @@
+# USER-1: a user-tracked entity that declares `user_id` itself. The column keeps the declared type and nullability (a string,
+# as many sign-in providers' ids are; nullable, so a row can belong to nobody), and it is scoped and stamped like an added one.
+entity:
+  name: pin
+  plural: pins
+
+behaviors: [user_tracking]
+
+fields:
+  user_id:
+    type: string
+    nullable: true
+  label:
+    type: string
+    required: true
+
+relationships:
+  memo_book:
+    type: belongs_to
+    target: memo_book
+    foreign_key: memo_book_id
+    nullable: true
+
+queries:
+  - by: [label]

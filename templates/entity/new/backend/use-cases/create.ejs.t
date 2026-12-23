@@ -71,7 +71,7 @@ export class <%= classNames.createUseCase %> {
         await this.fields.upsertFieldsTransactional(
           '<%= entityName %>',
           entity.id,
-          core.userId,
+          entity.userId,
           fields,
           tx,
         );

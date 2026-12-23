@@ -14,17 +14,18 @@
  * composes into this repository's own scoped reads
  * (`list({ where: repo.memberPredicate(contactId) })` → the accounts a contact
  * belongs to), so tenant scope and soft-delete apply to the rows returned
- * (charter I3). The member hop is a membership test on the FK and returns no
- * member rows.
+ * (charter I3). The member is read under its own scope, as a many-role's link is:
+ * one the caller can't read is in no group it can find (USER-1).
  *
  * The config is `@generated`: `kind` from `config: { Actor: { kind } }`, the
- * member table and FK resolved from the named `has_many`.
+ * members' scope and FK resolved from the named `has_many`.
  */
 import { and, eq, exists, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { column } from './base-repository';
 import type { CapabilityCtor, RepositoryCtor } from './capability-mixin';
+import { scopeFilter, type TableScope } from './scope-filters';
 
 export interface IndividualActorConfig {
 	readonly kind: 'individual';
@@ -33,8 +34,8 @@ export interface IndividualActorConfig {
 export interface GroupActorConfig {
 	readonly kind: 'group';
 	readonly members: {
-		/** The member entity's Drizzle table (the `has_many` target). */
-		readonly table: PgTable;
+		/** The manifest's `SCOPES.<table>` for the member entity (the `has_many` target): its table and its scope. */
+		readonly scope: TableScope<PgTable>;
 		/** camelCase key of the member table's FK back to this entity. */
 		readonly foreignKey: string;
 	};
@@ -79,7 +80,8 @@ export function WithActor<TBase extends RepositoryCtor>(
 			if (config.kind === 'individual') {
 				return (root) => eq(column(root, 'id', self), actorId);
 			}
-			const { table, foreignKey } = config.members;
+			const { scope, foreignKey } = config.members;
+			const { table } = scope;
 			const owner = `${self} (members)`;
 			return (root) =>
 				exists(
@@ -90,6 +92,7 @@ export function WithActor<TBase extends RepositoryCtor>(
 							and(
 								eq(column(table, foreignKey, owner), column(root, 'id', self)),
 								eq(column(table, 'id', owner), actorId),
+								scopeFilter(table, scope, owner),
 							),
 						),
 				);

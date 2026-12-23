@@ -215,7 +215,8 @@ under a consumer tsconfig.
    `col('userId')`; and clean-lite-ps merges no behavior fields into the emitted table at all
    (`prompt-extension.js:1185` — `entity.ejs.t` has blocks for timestamps / soft-delete / external-id and none for
    user-tracking). No fixture in the repo declares `user_tracking`, which is why nothing had caught it. Out of scope
-   here (an emission gap, not this bug), and the reason the scaffold fixture was left untouched.
+   here (an emission gap, not this bug), and the reason the scaffold fixture was left untouched. *Closed 2026-12-23
+   (USER-1): the behavior adds `user_id`.*
 
 4. **An existing test asserted the pre-fix emission.**
    `src/__tests__/clean-lite-ps/repository-template.test.ts` asserted `toContain('await this.baseQuery()')` —

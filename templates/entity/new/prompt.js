@@ -278,7 +278,7 @@ export default {
     //   • `emitsEvents[]` — one entry per emitted type with payload + mapping.
     //   • `createEventType` / `updateEventType` / `deleteEventType` — the specific
     //     `<entity>_<op>` entries for the three standard CRUD use-cases.
-    //   • Payload mapping rules 1..5 (see plan §Payload mapping).
+    //   • Payload mapping rules 1..3 (docs/specs/EVT-7.md §Payload mapping).
     //
     // We re-merge `events/*.yaml` + entity desugar here because we cannot
     // import the TS generator helpers into a Hygen prompt. The merge is cheap
@@ -349,25 +349,9 @@ export default {
       const merged = new Map(sugar);
       for (const [k, v] of topLevel) merged.set(k, v);
 
-      // Payload-mapping rules 3/4 read the backend field set — the same
-      // list the entity and its DTOs are emitted from, so "is this key on the
-      // entity / on CreateXDto" is answered by the emission itself rather than
-      // by a second field pass (I1). ARCH-1 (#682): prompt.js's own field
-      // processing existed for the deleted `clean` templates and is gone.
-      // `processedFields` / `createDtoFields` are the NON-FK fields; the
-      // belongs_to FK columns are emitted onto both the entity and CreateXDto
-      // from `belongsToFkFields`, so both sets include them.
-      // An adopted tenant FK (#791) is on the entity but not on CreateXDto,
-      // so the DTO set reads `createFkFields`.
-      const fkKeysCamel = backendLocals.belongsToFkFields.map((f) => f.camelName);
-      const entityKeysCamel = new Set([
-        ...backendLocals.processedFields.map((f) => f.camelName),
-        ...fkKeysCamel,
-      ]);
-      const dtoKeysCamel = new Set([
-        ...backendLocals.createDtoFields.map((f) => f.camelName),
-        ...backendLocals.createFkFields.map((f) => f.camelName),
-      ]);
+      // Payload-mapping rule 2 reads the table's own column facts, whatever made
+      // the column: a field, a foreign key, a behavior or the tenancy (I1).
+      const columnProps = new Set(backendLocals.tableFacts.columns.map((c) => c.prop));
 
       return emitsBlock.map((emitName) => {
         const ev = merged.get(emitName);
@@ -393,25 +377,12 @@ export default {
           ) {
             expression = 'entity.id';
           }
-          // Rule 2: created_by / updated_by → dto.createdBy / dto.updatedBy if present.
-          else if (snakeKey === 'created_by' || snakeKey === 'updated_by') {
-            const dtoKey = camelKey;
-            if (dtoKeysCamel.has(dtoKey)) {
-              expression = `dto.${dtoKey}`;
-            } else {
-              expression = `null as unknown as ${tsTypeFinal}`;
-              todo = `supply ${snakeKey} (not on DTO — wire from auth context)`;
-            }
-          }
-          // Rule 3: field present on just-created entity → entity.<camelKey>
-          else if (entityKeysCamel.has(camelKey)) {
+          // Rule 2: a column of the table → entity.<camelKey>, on a create, an update and a delete alike (#830): an
+          // update's body is partial and a delete has none, so the row is the only source they share.
+          else if (columnProps.has(camelKey)) {
             expression = `entity.${camelKey}`;
           }
-          // Rule 4: field present on input DTO (fallback) → dto.<camelKey>
-          else if (dtoKeysCamel.has(camelKey)) {
-            expression = `dto.${camelKey}`;
-          }
-          // Rule 5: otherwise — null placeholder + TODO.
+          // Rule 3: otherwise — null placeholder + TODO.
           else {
             expression = `null as unknown as ${tsTypeFinal}`;
             todo = `supply ${snakeKey}`;

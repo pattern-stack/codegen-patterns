@@ -83,13 +83,13 @@ describe('backend eav — the user_id each value is stamped with', () => {
     expect(() => buildBackendLocals(nullable, withEntities())).toThrow(/`user_id` is nullable/);
   });
 
-  it('refuses a user_id that is NOT NULL but optional on create (a default)', () => {
+  it('accepts a NOT NULL user_id that is optional on create (a default): the owner is read from the saved row', () => {
     const defaulted = {
       ...baseEntity,
       eav: true,
       fields: { ...baseEntity.fields, user_id: { type: 'uuid', nullable: false, default: '00000000-0000-4000-8000-000000000001' } },
     };
-    expect(() => buildBackendLocals(defaulted, withEntities())).toThrow(/optional on create \(it has a default\)/);
+    expect(() => buildBackendLocals(defaulted, withEntities())).not.toThrow();
   });
 
   it('accepts a belongs_to whose (NOT NULL) foreign key is user_id', () => {
@@ -216,7 +216,7 @@ describe('backend eav templates — compound-write use cases', () => {
     expect(output).toContain('this.fields.upsertFieldsTransactional(');
     expect(output).toContain("'opportunity',");
     expect(output).toContain('entity.id,');
-    expect(output).toContain('core.userId,');
+    expect(output).toContain('entity.userId,');
     expect(output).toContain('fields,');
     expect(output).toContain('tx,');
 

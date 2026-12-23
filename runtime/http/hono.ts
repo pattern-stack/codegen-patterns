@@ -152,7 +152,7 @@ export function requesterStep(port: RequesterPort, access: GrantResolver): Middl
 /**
  * The step of an app that says nothing about who is asking: its commands run with no requester. Only for an app where
  * that decides nothing: `scoped` names the entities a request can reach whose rows depend on who is asking, and with any the app
- * doesn't start, because each of their reads would fail or, scoped by user alone, return every user's rows.
+ * doesn't start, because each of their reads would fail.
  */
 export function noRequesterStep(scoped: readonly string[]): MiddlewareHandler {
   if (scoped.length > 0) {

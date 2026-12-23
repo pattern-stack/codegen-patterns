@@ -205,7 +205,7 @@ export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpp
   `change.record` (also canonical). Mixing canonical and local shapes makes
   every row look "changed." Project the local row before returning.
 - **`upsertByExternalId` owns the transactional envelope** — FK resolution, EAV
-  dual-write (canonical columns + custom-field rows), `user_id` + `provider`
+  dual-write (canonical columns + custom-field rows) and `provider`
   stamping all happen inside its transaction. The subsystem never reaches around
   the sink to write local tables. **Return the local id** so the orchestrator
   can record it on `integration_run_items.local_id`.
@@ -214,6 +214,18 @@ export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpp
   repository's `integrationUpsertOne` is: `ON CONFLICT` on the row's identity,
   `(provider, external_id)`, in the caller's tenant). A write with no external id
   is refused: it has no identity to match a later run by.
+
+### Whose row a synced record is
+
+For an entity with `user_tracking`, the write names the row's owner in `userId`. The generated sink takes it from the
+record, and for a record that leaves it out, from the run (`execute({ userId })`), which is what a sync per user wants. A
+run for nobody passes `userId: 'system'`, as the poll and webhook examples below do. It is never an owner: a record that
+names none in such a run fails, by name, before anything is written.
+
+An external record has one owner per provider (and tenant): whoever it was first synced for. A later sync updates the
+row and leaves its owner; to move it, `update` it. When `user_id` is a `belongs_to` onto a user that is itself integrated,
+the write names the owner by that user's external id, as it does any parent. A row that arrives before its user belongs to
+nobody (only a superuser reads it) until a later run finds the user.
 
 ### How a write names each parent
 

@@ -1,0 +1,15 @@
+# USER-1: a user-tracked entity that syncs from a provider. The synced record names its owner, and a later sync never moves it.
+entity:
+  name: synced_memo
+  plural: synced_memos
+  pattern: Integrated
+
+behaviors: [timestamps, user_tracking]
+
+fields:
+  user_id:
+    type: uuid
+    required: true
+  body:
+    type: string
+    required: true

@@ -150,6 +150,14 @@
 > column (#792), NOT NULL by default for a new project, a non-uuid tenant `type:`, and whether the events
 > subsystem's `multi_tenant` `tenant_id` follows this config.
 
+> **Revision note — 2026-12-23 (USER-1, `docs/specs/USER-1.md`): there is no enforcement mode.** §4 reused the
+> `'lenient' | 'strict'` knob, and note 6 made a tenant-scoped entity strict. A `user_tracking` entity with no tenant
+> stayed lenient, so a caller with no requester read every user's rows. The knob is deleted from the repository, the
+> scope config and the manifest: a table with a tenant or a user axis is read with a requester, or refused.
+> `getTenantId(owner)` never returns `undefined`. The user axis gains the write half the tenant's had: a create stamps
+> `user_id`, which the behavior now emits, and a write that names a user out of the requester's scope is
+> `CrossUserWriteError`.
+
 > **Sequencing note.** This ADR settles the *mechanism* for automatic data isolation. It is opt-in and additive: nothing changes for an entity until it carries `tenant_scoped: true`, and the new ALS field is ignored by every existing `userTracking`-only repo. A host application that already carries a `tenantId` claim through its access token adopts this as a config change plus a boundary interceptor, not a hand-port across N repositories.
 
 ## Context

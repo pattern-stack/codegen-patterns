@@ -109,8 +109,6 @@ const TESTS: { readonly [K in ScopeKey]: (printing: Printing) => string | null }
   },
   // The name `tenantScoped` prints.
   tenantColumn: () => null,
-  // What a missing caller means to a repository. A feed always has a caller, and one with no tenant is always refused.
-  enforcement: () => null,
   baseScope: (p) => followedRow(p, p.scope.baseScope),
   ownerScope: (p) => followedRow(p, p.scope.ownerScope),
   ends: (p) => {
@@ -153,7 +151,7 @@ const sqlColumn = (p: Printing, key: string): string => quoted(column(p.table, k
 /**
  * The rule of `scope`'s table for `requester`, for Electric.
  *
- * Throws {@link MissingTenantIdError} when the table is tenant-scoped and the caller has no tenant, as a strict
+ * Throws {@link MissingTenantIdError} when the table is tenant-scoped and the caller has no tenant, as a
  * repository read does, and {@link FeedRefusedError} when there is no feed to print.
  *
  * @param owner names who asks, in an error.

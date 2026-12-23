@@ -1,0 +1,22 @@
+# USER-1: a family base with a natural key and no user axis of its own, so whose row a child is, only the child's owner says.
+entity:
+  name: attachment
+  plural: attachments
+
+discriminator: kind
+
+fields:
+  kind:
+    type: enum
+    choices: [scan, link]
+    required: true
+  ref:
+    type: string
+    required: true
+  title:
+    type: string
+    required: true
+
+unique_indexes:
+  - fields: [ref]
+    natural_key: true
