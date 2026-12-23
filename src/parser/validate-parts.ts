@@ -88,7 +88,7 @@ export function validateParts(entities: ParsedEntity[], options: ValidatePartsOp
 			continue;
 		}
 		const rel = owned[0]!;
-		const where = `'${part.name}.relationships.${rel.name}' (part_of '${rel.target}', key '${rel.foreignKey}')`;
+		const where = `'${part.name}.relationships.${rel.name}' (${rel.type} '${rel.target}', key '${rel.foreignKey}')`;
 
 		// P2
 		if (rel.target === part.name) {

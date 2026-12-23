@@ -4,7 +4,8 @@
  *   reference  the id plus `shapes.reference`'s columns ({ id } when none are declared). No hops.
  *   summary    the id plus `shapes.summary`'s columns (every column when none are declared), plus every referred
  *              entity (a `belongs_to`'s target, a to-one role's actor) as its reference.
- *   detailed   every column, every referred entity as its reference, the parts in full (each as its `asPart`).
+ *   detailed   every column, every referred entity as its reference, the parts in full (each as its `asPart`). A
+ *              version (`version_of`) is a part that is asked for by name: its owner's whole read leaves them out.
  *   asPart     a part's `detailed` without its edge back to the owner, which is what the owner nests. `null` for an
  *              entity that is not a part.
  *
@@ -113,7 +114,7 @@ export interface ShapeEdge {
 /**
  * The edges `detailed` reads: the key-holding ones the relations manifest carries, each as its target's reference (a
  * declared `belongs_to`, and a `cardinality: one` role: a `belongs_to` keyed by the role, `build-graph.ts`), then the
- * parts. The roles are merged as `prompt.js` merges them, so a definition the hygen pipeline already merged comes out the
+ * parts that are read with their owner (a version is asked for by name). The roles are merged as `prompt.js` merges them, so a definition the hygen pipeline already merged comes out the
  * same. A `cardinality: many` role is a list through its junction, not a reference: no shape reads it.
  */
 export function shapeEdges(definition: ShapesDefinitionInput, parts: readonly OwnedPart[]): ShapeEdge[] {
@@ -133,6 +134,7 @@ export function shapeEdges(definition: ShapesDefinitionInput, parts: readonly Ow
 		});
 	}
 	for (const p of parts) {
+		if (!p.readWithOwner) continue;
 		edges.push({ key: camelCase(p.inverse), kind: 'part', target: p.name, owner: false, relationship: null, origin: `${p.name}.relationships.${p.relationship}` });
 	}
 	return edges;
@@ -169,7 +171,7 @@ export function deriveEntityShapes(input: ShapesInput): EntityShapes {
 	// S2 / S3 against the real table: every name a declared column, never a part's name (a part is read only in
 	// `detailed`, and in full). The single-file half (S3 for a relationship or role, S4, S5, S6) is the schema's.
 	const propOf = new Map(input.columns.map((c) => [c.column, c.prop]));
-	const partNames = new Map(parts.map((p) => [p.inverse, p.name]));
+	const partNames = new Map(parts.map((p) => [p.inverse, p]));
 	const columnsOf = (shape: 'reference' | 'summary', names: readonly string[], always: readonly string[]): string[] => {
 		const props = ['id'];
 		for (const n of [...names, ...always]) {
@@ -179,7 +181,8 @@ export function deriveEntityShapes(input: ShapesInput): EntityShapes {
 				const part = partNames.get(n);
 				throw new ShapesError(
 					part !== undefined
-						? `S3 — ${at} names '${n}', the parts '${part}' (its inverse). A shape lists columns: the parts are read only in 'detailed', in full.`
+						? `S3 — ${at} names '${n}', the ${part.version ? 'versions' : 'parts'} '${part.name}' (its inverse). A shape lists columns: ` +
+							(part.version ? "versions are asked for by name, with an include." : "the parts are read only in 'detailed', in full.")
 						: `S2 — ${at} names '${n}', which is not a column of '${name}'. Columns: ${input.columns.map((c) => c.column).filter((c) => c !== 'id').join(', ')}.`,
 				);
 			}

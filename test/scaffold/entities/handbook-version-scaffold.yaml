@@ -1,0 +1,21 @@
+# VERSION-1: a version with two uniques of its own in which two empty numbers are equal. One without the handbook's key
+# could find another handbook's draft, so no upsert may use it; with it, an upsert finds this handbook's own draft or none.
+entity:
+  name: handbook_version
+  plural: handbook_versions
+  pattern: Metadata
+
+tenant_scoped: true
+behaviors: [timestamps]
+
+fields:
+  tenant_id: { type: uuid, required: true }
+  code: { type: string, required: true, max_length: 32 }
+  intro: { type: string, nullable: true, max_length: 255 }
+
+relationships:
+  handbook: { type: version_of, target: handbook, foreign_key: handbook_id, inverse: versions }
+
+unique_indexes:
+  - { fields: [code, number], nulls_not_distinct: true }
+  - { fields: [handbook_id, code, number], nulls_not_distinct: true }

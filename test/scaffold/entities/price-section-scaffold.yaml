@@ -1,0 +1,16 @@
+# VERSION-1: a part of a version that another part refers to, and a tree inside one table (`parent`).
+entity:
+  name: price_section
+  plural: price_sections
+
+tenant_scoped: true
+
+fields:
+  tenant_id: { type: uuid, required: true }
+  title: { type: string, required: true, max_length: 255 }
+
+relationships:
+  price_list_version: { type: part_of, target: price_list_version, foreign_key: price_list_version_id, inverse: sections }
+  parent: { type: belongs_to, target: price_section, foreign_key: parent_id, nullable: true, on_delete: cascade }
+  # A row outside, whose erasure takes the section and, by it, the lines that refer to the section.
+  vendor: { type: belongs_to, target: vendor, foreign_key: vendor_id, nullable: true, on_delete: cascade }

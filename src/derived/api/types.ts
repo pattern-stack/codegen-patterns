@@ -41,10 +41,11 @@ export interface Param {
  * What a method resolves to.
  *
  * - `none` — returns nothing (`detach`, `setPrimary`, an EAV write).
+ * - `swap` — two rows: the version that went live, and the one it replaced when there was one (VERSION-1).
  * - `forwarded` — whatever the method it forwards to returns. A capability forwarder's result is the
  *   capability's own method's, which the capability declares and codegen does not see.
  */
-export type Shape = 'one' | 'many' | 'count' | 'projection' | 'none' | 'forwarded';
+export type Shape = 'one' | 'many' | 'count' | 'projection' | 'none' | 'swap' | 'forwarded';
 
 /** A method on a generated class, by entity, layer and name. */
 export interface MethodRef {
@@ -103,6 +104,8 @@ export interface RepositoryMethod {
 		| 'kind_guard'
 		/** A base's `create`, which refuses a kind that has a child table (`KindRequiresChildError`, §4.1). */
 		| 'create_guard'
+		/** An operation on a version (`version_of`, VERSION-1): `VERSION_OPERATIONS`' row of that name. */
+		| 'version_operation'
 		| 'inherited';
 	/** `false`: the method lives on the base class or a capability mixin, not in the generated class body. */
 	emitted: boolean;
@@ -152,6 +155,8 @@ export interface ServiceMethod {
 		| 'upsert_own'
 		/** `upsertByNaturalKey` through the base's natural key, forwarded; emits the pair's events. */
 		| 'upsert_through_base'
+		/** An operation on a version, forwarded; announces every version that changed. None with `generate: { writes: false }`. */
+		| 'version_operation'
 		/**
 		 * The entity's API read of one row (LAYER-2, ADR-049): `get(id, read?)`, `detailed` by default (a family child
 		 * reads flat, through its base row), and a missing row throws not-found. What the find-by-id route and command

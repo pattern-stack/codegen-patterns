@@ -11,7 +11,7 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 | --- | --- | --- |
 | viewer (default) | Signed in, with no role of their own. Reads, and changes nothing. |  |
 | member | Does the selling. Cannot remove a customer record or change how the app is set up. | viewer |
-| admin | Runs the app. Removes records, and manages the catalog, the deal states, people and organizations. | member |
+| admin | Runs the app. Removes records, and manages the catalog, the price lists, the deal states, people and organizations. | member |
 
 ## Grant sets
 
@@ -80,6 +80,10 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 | person.create |  | yes | yes |  |
 | person.update |  | yes | yes |  |
 | person.delete |  |  | yes |  |
+| price_list.read | yes | yes | yes |  |
+| price_list.create |  |  | yes |  |
+| price_list.update |  |  | yes |  |
+| price_list.delete |  |  | yes |  |
 | tenant.read | yes | yes | yes |  |
 | tenant.create |  |  |  | yes |
 | tenant.update |  |  |  | yes |
@@ -93,21 +97,21 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 
 ### viewer
 
-- `viewer ← see_everything`: account.read, catalog_entry.read, communication.read, contact.read, deal.read, deal_state.read, email_thread.read, invoice.read, meeting_transcript.read, opportunity.read, organization.read, person.read, tenant.read, user.read
+- `viewer ← see_everything`: account.read, catalog_entry.read, communication.read, contact.read, deal.read, deal_state.read, email_thread.read, invoice.read, meeting_transcript.read, opportunity.read, organization.read, person.read, price_list.read, tenant.read, user.read
 - `viewer ← see_everything ← base communication`: email.read, meeting.read
 
 ### member
 
-- `member ← viewer ← see_everything`: account.read, catalog_entry.read, communication.read, contact.read, deal.read, deal_state.read, email_thread.read, invoice.read, meeting_transcript.read, opportunity.read, organization.read, person.read, tenant.read, user.read
+- `member ← viewer ← see_everything`: account.read, catalog_entry.read, communication.read, contact.read, deal.read, deal_state.read, email_thread.read, invoice.read, meeting_transcript.read, opportunity.read, organization.read, person.read, price_list.read, tenant.read, user.read
 - `member ← work_the_pipeline`: account.create, account.update, communication.create, communication.update, communication.delete, contact.create, contact.update, deal.create, deal.update, email_thread.create, email_thread.update, email_thread.delete, invoice.create, invoice.update, meeting_transcript.create, meeting_transcript.update, meeting_transcript.delete, opportunity.create, opportunity.update, person.create, person.update
 - `member ← viewer ← see_everything ← base communication`: email.read, meeting.read
 - `member ← work_the_pipeline ← base communication`: email.create, email.update, email.delete, meeting.create, meeting.update, meeting.delete
 
 ### admin
 
-- `admin ← member ← viewer ← see_everything`: account.read, catalog_entry.read, communication.read, contact.read, deal.read, deal_state.read, email_thread.read, invoice.read, meeting_transcript.read, opportunity.read, organization.read, person.read, tenant.read, user.read
+- `admin ← member ← viewer ← see_everything`: account.read, catalog_entry.read, communication.read, contact.read, deal.read, deal_state.read, email_thread.read, invoice.read, meeting_transcript.read, opportunity.read, organization.read, person.read, price_list.read, tenant.read, user.read
 - `admin ← member ← work_the_pipeline`: account.create, account.update, communication.create, communication.update, communication.delete, contact.create, contact.update, deal.create, deal.update, email_thread.create, email_thread.update, email_thread.delete, invoice.create, invoice.update, meeting_transcript.create, meeting_transcript.update, meeting_transcript.delete, opportunity.create, opportunity.update, person.create, person.update
-- `admin`: account.delete, catalog_entry.create, catalog_entry.update, catalog_entry.delete, contact.delete, deal.delete, deal_state.create, deal_state.update, deal_state.delete, invoice.delete, opportunity.delete, organization.create, organization.update, organization.delete, person.delete, user.create, user.update, user.delete
+- `admin`: account.delete, catalog_entry.create, catalog_entry.update, catalog_entry.delete, contact.delete, deal.delete, deal_state.create, deal_state.update, deal_state.delete, invoice.delete, opportunity.delete, organization.create, organization.update, organization.delete, person.delete, price_list.create, price_list.update, price_list.delete, user.create, user.update, user.delete
 - `admin ← member ← viewer ← see_everything ← base communication`: email.read, meeting.read
 - `admin ← member ← work_the_pipeline ← base communication`: email.create, email.update, email.delete, meeting.create, meeting.update, meeting.delete
 
@@ -171,6 +175,10 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 | person.create | Add one. | built-in action `create` | 1 generated operation |
 | person.update | Change one. | built-in action `update` | 1 generated operation |
 | person.delete | Remove one. | built-in action `delete` | 1 generated operation |
+| price_list.read | See it. | built-in action `read` | 23 generated operations |
+| price_list.create | Add one. | built-in action `create` | 1 generated operation |
+| price_list.update | Change one. | built-in action `update` | 15 generated operations |
+| price_list.delete | Remove one. | built-in action `delete` | 1 generated operation |
 | tenant.read | See it. | built-in action `read` | 7 generated operations |
 | tenant.create | Add one. | built-in action `create` | 1 generated operation |
 | tenant.update | Change one. | built-in action `update` | 1 generated operation |
@@ -209,5 +217,8 @@ Service methods no permission gates yet, by why:
   - `opportunity_line_item`: `count`, `exists`, `create`, `update`, `delete`
   - `organization`: `count`, `exists`, `create`, `update`, `delete`
   - `person`: `count`, `exists`, `create`, `update`, `delete`
+  - `price_list`: `count`, `exists`, `create`, `update`, `delete`
+  - `price_list_line`: `count`, `exists`, `create`, `update`, `delete`
+  - `price_list_version`: `count`, `exists`, `create`, `update`, `delete`
   - `tenant`: `count`, `exists`, `create`, `update`, `delete`
   - `user`: `count`, `exists`, `create`, `update`, `delete`

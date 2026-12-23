@@ -1,0 +1,11 @@
+# Pattern-stack wiring smoke (VERSION-1): a part of a version, copied into a new draft and frozen with its version.
+entity:
+  name: price_list_line
+  plural: price_list_lines
+  context: billing
+
+fields:
+  code: { type: string, required: true, max_length: 32 }
+
+relationships:
+  price_list_version: { type: part_of, target: price_list_version, foreign_key: price_list_version_id, inverse: lines }

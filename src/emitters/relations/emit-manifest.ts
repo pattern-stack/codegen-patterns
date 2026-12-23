@@ -6,7 +6,8 @@
  * graph is byte-identical (charter I2).
  */
 
-import { buildRelationGraph, type RelationGraph } from './build-graph';
+import { versionTreeConstName } from '../../schema/versions.js';
+import { buildRelationGraph, type RelationGraph, type VersionTreeLiteral } from './build-graph';
 import { scopeConstName } from './scope.js';
 import type {
 	ColumnRef,
@@ -19,6 +20,7 @@ export const RELATIONS_MANIFEST_FILE = 'relations.ts';
 
 /** Vendored-mode default, which is also what `project init` and the tests use. */
 export const DEFAULT_SCOPE_FILTERS_IMPORT = '@shared/base-classes/scope-filters';
+export const DEFAULT_VERSIONS_IMPORT = '@shared/base-classes/versions';
 
 /**
  * `{ tenantScoped: true, softDelete: true, userTracking: false }`,
@@ -74,14 +76,46 @@ function renderEdge(edge: RelationEdge): string {
 		// The hop predicate. `owner` names the RELATION so a throw (a scoped target
 		// without its tenant column, a missing boundary under `strict`) points at the
 		// declaration that is wrong rather than at a table name.
-		...(edge.targetScope === null
-			? []
-			: [
-					`where: { RAW: (t) => hopScope(t, ${scopeConstName(edge.targetTable)}, ` +
-						`'${edge.sourceTable}.${edge.key}') } `.trimEnd(),
-				]),
+		...renderWhere(edge),
 	].join(', ');
 	return `\t\t${edge.key}: r.${edge.cardinality}.${edge.targetTable}({ ${config} }),`;
+}
+
+/**
+ * An edge's own filter: the target's scope, and the version state it is limited to (`liveVersion`, VERSION-1). Both
+ * are the relation's, so every reader of the edge carries them. None ⇒ no `where`.
+ */
+function renderWhere(edge: RelationEdge): string[] {
+	const scope =
+		edge.targetScope === null ? null : `hopScope(t, ${scopeConstName(edge.targetTable)}, '${edge.sourceTable}.${edge.key}')`;
+	const state = edge.versionState === undefined ? null : `versionIs(t, '${edge.versionState}')`;
+	if (scope !== null && state !== null) return [`where: { RAW: (t) => and(${scope}, ${state})! }`];
+	const only = scope ?? state;
+	return only === null ? [] : [`where: { RAW: (t) => ${only} }`];
+}
+
+/**
+ * Each version entity's tree (VERSION-1), once: what freezes with a version and what a new draft copies, each entity
+ * after the rows it points at. Every repository in a tree reads it from here for its `behaviors.version`.
+ */
+function versionTreeConstants(trees: readonly VersionTreeLiteral[]): string {
+	const ref = (r: VersionTreeLiteral['parts'][number]['refs'][number]) => `{ key: '${r.key}', of: schema.${r.of} }`;
+	const part = (p: VersionTreeLiteral['parts'][number]) =>
+		`\t\t{ entity: '${p.entity}', table: schema.${p.table}, key: '${p.key}', of: schema.${p.of}, refs: [${p.refs.map(ref).join(', ')}], timestamps: ${p.timestamps} },`;
+	return trees
+		.map((t) =>
+			[
+				`/** ${t.entity} is a version of ${t.owner.entity}: what freezes with it, and what a new draft copies. */`,
+				`export const ${versionTreeConstName(t.table)}: VersionTree = {`,
+				`\tentity: '${t.entity}',`,
+				`\ttable: schema.${t.table},`,
+				`\ttimestamps: ${t.timestamps},`,
+				`\towner: { entity: '${t.owner.entity}', table: schema.${t.owner.table}, key: '${t.owner.key}' },`,
+				t.parts.length === 0 ? '\tparts: [],' : `\tparts: [\n${t.parts.map(part).join('\n')}\n\t],`,
+				'};\n',
+			].join('\n'),
+		)
+		.join('\n');
 }
 
 /**
@@ -237,6 +271,7 @@ export function buildRelationsManifest(
 	graph: RelationGraph,
 	schemaImport = './schema',
 	scopeFiltersImport = DEFAULT_SCOPE_FILTERS_IMPORT,
+	versionsImport = DEFAULT_VERSIONS_IMPORT,
 ): string {
 	const constants = scopeConstants(graph);
 	// `SCOPES` and `inScope` are emitted for EVERY project (READ-1 §5.1); only
@@ -254,11 +289,20 @@ export function buildRelationsManifest(
 	const scopeHead = hasEntities
 		? `import { ${scopeImports.join(', ')} } from '${scopeFiltersImport}';\n`
 		: '';
+	const edges = graph.tables.flatMap((t) => t.edges);
+	const needsAnd = edges.some((e) => e.versionState !== undefined && e.targetScope !== null);
+	const versionImports = [
+		...(edges.some((e) => e.versionState !== undefined) ? ['versionIs'] : []),
+		...(graph.versionTrees.length > 0 ? ['type VersionTree'] : []),
+	];
+	const versionHead = versionImports.length > 0 ? `import { ${versionImports.join(', ')} } from '${versionsImport}';\n` : '';
+	const trees = versionTreeConstants(graph.versionTrees);
 	const head =
-		`${BANNER}import { defineRelations } from 'drizzle-orm';\n` +
+		`${BANNER}import { ${needsAnd ? 'and, ' : ''}defineRelations } from 'drizzle-orm';\n` +
 		`import type { BuildQueryResult, DBQueryConfig } from 'drizzle-orm';\n\n` +
-		`${scopeHead}import * as schema from '${schemaImport}';\n\n` +
+		`${scopeHead}${versionHead}import * as schema from '${schemaImport}';\n\n` +
 		(constants.length > 0 ? `${constants.join('\n')}\n\n` : '') +
+		(trees === '' ? '' : `${trees}\n`) +
 		`${scopesMap(graph)}\n${inScopeMap(graph)}\n${cascadesMap(graph)}\n`;
 
 	if (graph.tables.length === 0) {
@@ -286,6 +330,7 @@ export function buildRelationsManifestFromContext(
 			graph,
 			schemaImport,
 			ctx.scopeFiltersImport ?? DEFAULT_SCOPE_FILTERS_IMPORT,
+			ctx.versionsImport ?? DEFAULT_VERSIONS_IMPORT,
 		),
 		warnings: graph.warnings,
 	};
@@ -293,5 +338,5 @@ export function buildRelationsManifestFromContext(
 
 /** The manifest a project with no entities gets (`project init`). */
 export function emptyRelationsManifest(schemaImport = './schema'): string {
-	return buildRelationsManifest({ tables: [], warnings: [], tableScopes: [], cascades: [] }, schemaImport);
+	return buildRelationsManifest({ tables: [], warnings: [], tableScopes: [], versionTrees: [], cascades: [] }, schemaImport);
 }

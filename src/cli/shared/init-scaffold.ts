@@ -209,6 +209,10 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	// Joined-table inheritance (RFC-0006, #875) — `flattenBase` / `asKind` / `OrphanBaseError`, imported by a
 	// generated family's repositories.
 	{ runtime: 'base-classes/inheritance.ts', target: 'base-classes/inheritance.ts' },
+	// Versions of an entity (VERSION-1) — base-repository.ts guards its writes with it, and the relations manifest
+	// imports the live edge's predicate and the tree's type.
+	{ runtime: 'base-classes/versions.ts', target: 'base-classes/versions.ts' },
+	{ runtime: 'base-classes/version-states.ts', target: 'base-classes/version-states.ts' },
 	{ runtime: 'base-classes/base-service.ts', target: 'base-classes/base-service.ts' },
 	// The generated read surface's ownership check — imported by base-repository.ts and base-service.ts (READ-1 §3.4)
 	{ runtime: 'base-classes/read-surface.ts', target: 'base-classes/read-surface.ts' },

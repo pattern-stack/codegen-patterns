@@ -125,7 +125,9 @@ function catalogue(db: Database, table: string): Catalogue {
 	const indexSql = db
 		.query(`SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL`)
 		.values(table)
-		.map(([s]) => sqlText(String(s)))
+		// drizzle-kit writes a partial index's columns with the table in front (`WHERE "t"."c" IS NULL`); the DDL does not.
+		// One column either way: an index's WHERE can name no table but its own.
+		.map(([s]) => sqlText(String(s)).replaceAll(`${table}.`, ''))
 		.sort();
 	return { columns, foreignKeys, indexes, indexSql, checks };
 }

@@ -311,11 +311,13 @@ export class SeaFreightRepository extends BaseRepository<SeaFreight, typeof sea_
           ? await this.baseRepo.update(id, base, txClient)
           : (await this.runner(txClient).select().from(SEA_FREIGHT_BASE).where(eq(SEA_FREIGHT_BASE.id, id)))[0];
       if (globalThis.Object.keys(own).length === 0) return this.flat(existing, baseRow as Shipment);
-      const [childRow] = await this.runner(txClient)
-        .update(this.table)
-        .set(this.deriveColumns(own, 'update'))
-        .where(this.scopeAnd(eq(this.col('id'), id)))
-        .returning();
+      const [childRow] = await this.changing({ kind: 'update', id, input: own }, txClient, (handle) =>
+        this.runner(handle)
+          .update(this.table)
+          .set(this.deriveColumns(own, 'update'))
+          .where(this.scopeAnd(eq(this.col('id'), id)))
+          .returning(),
+      );
       return this.flat(childRow, baseRow as Shipment);
     });
   }

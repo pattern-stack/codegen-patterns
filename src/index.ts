@@ -10,6 +10,7 @@ import { validateSemanticModel } from './parser/validate-semantic.js';
 import { validateInheritance } from './parser/validate-inheritance.js';
 import { validateIndexNames } from './parser/validate-index-names.js';
 import { validateParts } from './parser/validate-parts.js';
+import { validateVersions } from './parser/validate-versions.js';
 import { buildDomainGraph, checkConsistency, computeStatistics } from './analyzer';
 import { validatePatternComposition } from './patterns/validate-composition.js';
 import { validateOrchestrationProject } from './patterns/validate-orchestration.js';
@@ -129,12 +130,10 @@ export async function analyzeDomain(
 	});
 	// CAP-2 — role targets must be Actors; many-roles must name a junction
 	// between the two entities.
-	const rolesProjectIssues = validateRolesProject({
-		entities,
-		junctions: opts.junctionsDir
-			? loadJunctionSummaries(opts.junctionsDir)
-			: undefined,
-	});
+	const junctions = opts.junctionsDir ? loadJunctionSummaries(opts.junctionsDir) : undefined;
+	const rolesProjectIssues = validateRolesProject({ entities, junctions });
+	// VERSION-1 — a version against its owner and everything under it, over the whole set.
+	const versionIssues = validateVersions(entities, { junctions: junctions ?? [] });
 
 	// TABLE-0 — two entities resolving to one SQL table (`entity new`'s
 	// pre-flight also checks junctions against them).
@@ -162,6 +161,7 @@ export async function analyzeDomain(
 		...semanticIssues,
 		...inheritanceIssues,
 		...partIssues,
+		...versionIssues,
 		...indexNameIssues,
 		...rolesProjectIssues,
 		...tableCollisionIssues,

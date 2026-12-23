@@ -64,6 +64,15 @@ describe('index names over the whole set', () => {
 		]);
 	});
 
+	it('reads the uniques a version_of brings', () => {
+		const version = entity('list_version', {
+			relationships: { list: { type: 'version_of', target: 'list', foreign_key: 'list_id', inverse: 'versions' } },
+		});
+		const named = (name: string) => entity('receipt', { indexes: [{ fields: ['code'], name }] });
+		expect(messages(version, named('list_versions_one_draft_uniq'))[0]).toContain('relationships.list (version_of)');
+		expect(messages(version, named('list_versions_list_id_number_uniq'))).toHaveLength(1);
+	});
+
 	it("reads default names: a written one can meet another table's", () => {
 		const tenant = (name: string, over: Partial<RawYaml> = {}) => entity(name, { tenant_scoped: true, ...over });
 		const named = (name: string) => entity('receipt', { indexes: [{ fields: ['code'], name }] });

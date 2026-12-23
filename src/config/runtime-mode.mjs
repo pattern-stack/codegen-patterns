@@ -135,6 +135,8 @@ export function runtimeImportLocals(mode) {
     baseRepositoryImport: runtimeImport(mode, "base-classes/base-repository"),
     // Joined-table inheritance read helpers (RFC-0006, #875): flattenBase, asKind, OrphanBaseError.
     inheritanceImport: runtimeImport(mode, "base-classes/inheritance"),
+    // Versions of an entity (VERSION-1): the swap a version's repository returns.
+    versionsImport: runtimeImport(mode, "base-classes/versions"),
     eavHelpersImport: runtimeImport(mode, "eav-helpers"),
     zodValidationPipeImport: runtimeImport(mode, "pipes/zod-validation.pipe"),
     // OpenAPI barrel: the runtime source lives at `runtime/shared/openapi`, but

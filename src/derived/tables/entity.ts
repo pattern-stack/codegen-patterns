@@ -20,6 +20,7 @@ import { keyPairsOf } from '../../schema/parts.js';
 import { holdsKey } from '../../schema/relationship-kinds.js';
 import { memberTenantColumn, resolveChildTenancy, resolveTenancy, type TenantScopedDeclaration } from '../../schema/tenancy.js';
 import { fieldsWithUserColumn } from '../../schema/user-column.js';
+import { versionRelationshipOf } from '../../schema/versions.js';
 import { deriveFieldFacts } from '../columns/fields.js';
 import type { FieldFacts } from '../columns/types.js';
 import { deriveTableColumns, type MatchedColumnInput, type TableColumnsInput } from './columns.js';
@@ -226,6 +227,7 @@ export function entityTableColumns(input: EntityTableColumnsInput): ColumnFact[]
 			nullable: foreignKeyColumnNullable(rel.nullable, fields[rel.foreign_key]),
 		})),
 		fields: fieldFacts(definition, definitionOf).filter((f) => !keyColumns.has(f.name)),
+		version: versionRelationshipOf(definition) === null ? null : { withTimezone: behaviorsTimezone },
 		externalIdTracking: behaviors.includes('external_id_tracking'),
 		tenant: tenancy !== null && tenancy.adopted === null ? { column: tenancy.column, prop: tenancy.prop } : null,
 		timestamps: at('timestamps'),

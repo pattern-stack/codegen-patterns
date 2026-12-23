@@ -1,0 +1,17 @@
+# VERSION-1: a part whose version only a tenant hides, with a unique that names its key and not the tenant, which the
+# database checks before the key.
+entity:
+  name: tariff_rate
+  plural: tariff_rates
+
+tenant_scoped: true
+
+fields:
+  tenant_id: { type: uuid, required: true }
+  code: { type: string, required: true, max_length: 32 }
+
+relationships:
+  tariff_version: { type: part_of, target: tariff_version, foreign_key: tariff_version_id, inverse: rates }
+
+unique_indexes:
+  - { fields: [tariff_version_id, code], tenant: false }

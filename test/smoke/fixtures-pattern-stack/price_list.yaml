@@ -1,0 +1,8 @@
+# Pattern-stack wiring smoke (VERSION-1): an owner with versions, published through its service.
+entity:
+  name: price_list
+  plural: price_lists
+  context: billing
+
+fields:
+  name: { type: string, required: true, max_length: 255 }

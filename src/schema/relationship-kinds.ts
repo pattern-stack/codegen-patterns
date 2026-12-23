@@ -3,8 +3,9 @@
  * type literal. A site that wants "the foreign key lives on this table" reads `holdsKey`; a site that wants "this
  * edge owns its target" reads `owns`. A new type is a new row, and `satisfies` makes `tsc` refuse a type with none.
  *
- * Two kinds of edge hold a key: **refers to** (`belongs_to`) and **owns** (`part_of`, declared on the part). The other
- * two are the reverse of a `belongs_to`, declared on the side that is referred to.
+ * Two kinds of edge hold a key: **refers to** (`belongs_to`) and **owns** (`part_of`, declared on the part, and
+ * `version_of`, a part that is also a version of its owner: VERSION-1). The other two are the reverse of a
+ * `belongs_to`, declared on the side that is referred to.
  *
  * Hygen-safe: its one import (`rowFor`) imports nothing, so `entity-locals.js` and `templates/_shared/*.mjs` can read it.
  */
@@ -12,7 +13,7 @@
 import { rowFor } from '../utils/keyed-row.js';
 
 /** Every relationship `type:` the entity YAML accepts. The schema's enum is built from this list. */
-export const RELATIONSHIP_TYPES = ['belongs_to', 'part_of', 'has_many', 'has_one'] as const;
+export const RELATIONSHIP_TYPES = ['belongs_to', 'part_of', 'version_of', 'has_many', 'has_one'] as const;
 
 export type RelationshipType = (typeof RELATIONSHIP_TYPES)[number];
 
@@ -44,6 +45,16 @@ export interface RelationshipKind {
 	 * which query-surface reads): a `part_of` joins as the `belongs_to` it stores.
 	 */
 	readonly joinShape: 'belongs_to' | 'has_many' | 'has_one';
+	/**
+	 * The declaring entity is a version of its owner (`version_of`, VERSION-1): it gets a version's columns, states and
+	 * operations, and everything under it freezes with it (`src/schema/versions.ts`).
+	 */
+	readonly versions: boolean;
+	/**
+	 * Whether an owner's whole read (`detailed`, SHAPES-1) carries these rows in full. A version is asked for by name:
+	 * nesting them would read every version ever made.
+	 */
+	readonly readWithOwner: boolean;
 }
 
 export const RELATIONSHIP_KINDS = {
@@ -57,6 +68,8 @@ export const RELATIONSHIP_KINDS = {
 		inverseRequired: false,
 		indexedByDefault: false,
 		joinShape: 'belongs_to',
+		versions: false,
+		readWithOwner: false,
 	},
 	part_of: {
 		holdsKey: true,
@@ -68,6 +81,22 @@ export const RELATIONSHIP_KINDS = {
 		inverseRequired: true,
 		indexedByDefault: true,
 		joinShape: 'belongs_to',
+		versions: false,
+		readWithOwner: true,
+	},
+	version_of: {
+		holdsKey: true,
+		cardinality: 'one',
+		owns: true,
+		onDelete: 'cascade',
+		onDeleteWritable: false,
+		nullableAllowed: false,
+		inverseRequired: true,
+		// The unique on (owner, number) leads with the key, so it serves every lookup by owner.
+		indexedByDefault: false,
+		joinShape: 'belongs_to',
+		versions: true,
+		readWithOwner: false,
 	},
 	has_many: {
 		holdsKey: false,
@@ -79,6 +108,8 @@ export const RELATIONSHIP_KINDS = {
 		inverseRequired: false,
 		indexedByDefault: false,
 		joinShape: 'has_many',
+		versions: false,
+		readWithOwner: false,
 	},
 	has_one: {
 		holdsKey: false,
@@ -90,6 +121,8 @@ export const RELATIONSHIP_KINDS = {
 		inverseRequired: false,
 		indexedByDefault: false,
 		joinShape: 'has_one',
+		versions: false,
+		readWithOwner: false,
 	},
 } as const satisfies Record<RelationshipType, RelationshipKind>;
 
@@ -98,17 +131,27 @@ export function relationshipKind(type: string): RelationshipKind {
 	return rowFor<RelationshipType, RelationshipKind>('relationship type', RELATIONSHIP_KINDS, type);
 }
 
-/** Does this relationship put its foreign key on the declaring table (`belongs_to`, `part_of`)? */
+/** Does this relationship put its foreign key on the declaring table (`belongs_to`, `part_of`, `version_of`)? */
 export function holdsKey(rel: { readonly type?: string | null }): boolean {
 	// A raw-YAML reader may hold a declaration whose `type` is absent; the schema refuses it before generation, and
 	// a missing type holds no key.
 	return typeof rel.type === 'string' && relationshipKind(rel.type).holdsKey;
 }
 
-/** Is the declaring entity a part of the target (`part_of`)? */
+/** Is the declaring entity a part of the target (`part_of`, `version_of`)? */
 export function ownsTarget(rel: { readonly type?: string | null }): boolean {
 	// As `holdsKey`: a raw-YAML declaration with no `type` owns nothing.
 	return typeof rel.type === 'string' && relationshipKind(rel.type).owns;
+}
+
+/** Is the declaring entity a version of the target (`version_of`)? */
+export function isVersionOf(rel: { readonly type?: string | null }): boolean {
+	return typeof rel.type === 'string' && relationshipKind(rel.type).versions;
+}
+
+/** Does the target's whole read carry these rows in full (`part_of`, never `version_of`)? */
+export function readWithOwner(rel: { readonly type?: string | null }): boolean {
+	return typeof rel.type === 'string' && relationshipKind(rel.type).readWithOwner;
 }
 
 /**

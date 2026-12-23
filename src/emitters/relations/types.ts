@@ -19,6 +19,7 @@ import type { JunctionDefinition } from '../../schema/junction-definition.schema
 
 export type { EntityRegistryEntry } from '../../parser/entity-registry';
 
+import type { VersionState } from '../../../runtime/base-classes/version-states.js';
 import type { ScopeConfigLiteral } from './scope.js';
 export { isUnscopedConfig, type ScopeConfigLiteral } from './scope.js';
 
@@ -70,6 +71,12 @@ export interface RelationEdge {
 	 * declares no scope anywhere.
 	 */
 	targetScope: ScopeConfigLiteral | null;
+	/**
+	 * `version_of` (VERSION-1): the edge reaches only the target rows in this state (`price_lists.liveVersion`). The
+	 * filter is the relation's, ANDed to the target's scope, so every reader of the edge carries it. Absent on an edge
+	 * that reaches every row its key does. The frontend's joins take no filter, so it leaves such an edge out.
+	 */
+	versionState?: VersionState;
 	/** Human-readable declaration site, used in collision messages. */
 	origin: string;
 }
@@ -94,6 +101,11 @@ export interface RelationsEmitContext {
 	 * what the emitter's own tests and `project init` use.
 	 */
 	scopeFiltersImport?: string;
+	/**
+	 * Import specifier for the runtime's `versions` module (VERSION-1), resolved as {@link scopeFiltersImport} is: a
+	 * version's tree is typed by it, and the live edge's predicate comes from it. Omitted ⇒ `@shared/base-classes/versions`.
+	 */
+	versionsImport?: string;
 	/**
 	 * The project's default tenant column, `tenancy.column` (#791). An entity's
 	 * own `tenant_scoped: { column }` overrides it. Required: the frontend graph

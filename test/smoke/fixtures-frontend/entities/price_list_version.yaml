@@ -1,0 +1,12 @@
+# VERSION-1: a version. No `timestamps` and no date field of its own: the dates in its rows are the ones version_of
+# gives it, so its collection must still carry the date parser.
+entity:
+  name: price_list_version
+  plural: price_list_versions
+  sync: electric
+
+fields:
+  currency: { type: string, required: true }
+
+relationships:
+  price_list: { type: version_of, target: price_list, foreign_key: price_list_id, inverse: versions }

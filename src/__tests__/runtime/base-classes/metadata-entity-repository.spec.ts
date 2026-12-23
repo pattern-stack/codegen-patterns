@@ -116,8 +116,8 @@ describe('MetadataEntityRepository.upsertMany', () => {
 	it('says so when the table has none, and where a joined-table child is upserted', async () => {
 		const { db } = makeDb();
 		await expect(new TagRepository(db).upsertMany([{ name: 'x' }], ['name'])).rejects.toThrow(
-			"It has none. Never one: a unique with a 'where:', an expression, 'tenant: false' or a 'match:' column that can be empty, and any " +
-				'of a joined-table child, which upsertByNaturalKey writes with its base.',
+			"It has none. Never one: a unique with a 'where:', an expression, 'tenant: false' or a 'match:' column that can be empty, one that " +
+				'does not name the owner of a row under a version, and any of a joined-table child, which upsertByNaturalKey writes with its base.',
 		);
 	});
 });

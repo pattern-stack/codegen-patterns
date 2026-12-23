@@ -55,6 +55,25 @@ export * from '@gen/modules/clip-items/clip-item.entity';
 export * from '@gen/modules/print-orders/print-order.entity';
 export * from '@gen/modules/annotations/annotation.entity';
 export * from '@gen/modules/photo-notes/photo-note.entity';
+// VERSION-1: a price list with versions: a tree of parts, a family child and an inner tree under one, and an owner whose
+// versions an engine publishes.
+export * from '@gen/modules/price-lists/price-list.entity';
+export * from '@gen/modules/price-regions/price-region.entity';
+export * from '@gen/modules/price-list-versions/price-list-version.entity';
+export * from '@gen/modules/price-sections/price-section.entity';
+export * from '@gen/modules/price-lines/price-line.entity';
+export * from '@gen/modules/price-rules/price-rule.entity';
+export * from '@gen/modules/volume-rules/volume-rule.entity';
+export * from '@gen/modules/surveys/survey.entity';
+export * from '@gen/modules/survey-versions/survey-version.entity';
+export * from '@gen/modules/survey-questions/survey-question.entity';
+export * from '@gen/modules/tariffs/tariff.entity';
+export * from '@gen/modules/tariff-versions/tariff-version.entity';
+export * from '@gen/modules/tariff-rates/tariff-rate.entity';
+export * from '@gen/modules/handbooks/handbook.entity';
+export * from '@gen/modules/handbook-versions/handbook-version.entity';
+export * from '@gen/modules/handbook-pages/handbook-page.entity';
+export * from '@gen/modules/handbook-notes/handbook-note.entity';
 // USER-1: `user_tracking` alone, with a declared `user_id`, synced from a provider, and on a family base.
 export * from '@gen/modules/memo-books/memo-book.entity';
 export * from '@gen/modules/memos/memo.entity';

@@ -1,0 +1,14 @@
+# Hono parity (VERSION-1): an owner with versions. Its default read carries none; an include asks for the live one.
+entity:
+  name: price_list
+  plural: price_lists
+  context: crm
+
+fields:
+  name: { type: string, required: true, max_length: 255 }
+
+api:
+  includes:
+    find_by_id:
+      max_depth: 2
+      paths: [live_version.lines]

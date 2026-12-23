@@ -91,10 +91,10 @@ statement: the rule R11 has for a natural key, decision 1 for a value table and 
 and the two ways out: a value in each row, or a `unique_indexes:` entry with `nulls_not_distinct: true` where being empty is a value. An empty tenant counts, where the rows with no tenant
 have no index of their own. The generator prints whether empty values are equal, beside `noTenantIndex`; a key that doesn't say is refused.
 
-Four kinds of unique are not printed, so no caller can name them: one with a `where:`; one over an expression, which its columns don't name; a global one
+Five kinds of unique are not printed, so no caller can name them: one with a `where:`; one over an expression, which its columns don't name; a global one
 (`tenant: false`, DDL-1), which could find another tenant's row; and one over a `match:` column that can be empty. A subquery fills that column, so an empty one
-is seen only by Postgres, too late to refuse it, and each run would insert the row again. (Where empty values are equal it is printed: they collide.) None of
-the four can be a natural key either. A row that breaks one of them is Postgres's `23505`, as in `create()`.
+is seen only by Postgres, too late to refuse it, and each run would insert the row again. (Where empty values are equal it is printed: they collide.) The fifth is
+under a version, one that doesn't name what the row is under (decision 9). None of the five can be a natural key either. A row that breaks one of them is Postgres's `23505`, as in `create()`.
 
 A joined-table child prints none. Its row exists only with its base's, so no upsert writes it alone; the refusal names `upsertByNaturalKey`, which
 writes both.
@@ -105,6 +105,15 @@ writes both.
 own value for a field, the rows with no tenant share one, and `findMergedByEntity` already reads in scope. `user_tracking` is refused instead: a custom
 field belongs to the row it describes, not to whoever saved it last. With it, the second user to save a field would get `OutOfScopeWriteError`, and with
 that lose the whole save. `user_id` stays a plain column that says who saved last. (USER-1 refuses the pair too, at generation. It is one rule now, with this reason.)
+
+**9. Under a version, every row is asked for first** (VERSION-1). `writeUpsert`, the one method all of these end in, hands each row to `changing()` in the
+transaction that writes them, after it has asked whether the caller may read what the rows name: a frozen version is a 409, and the batch writes nothing. The
+key must name the row's owner, so that the row it finds is under the version the new values name; for a version's own row, its owner key and `number`, which no
+input can name, so that it finds that owner's draft and never a frozen version. Any other key is refused, and is not printed among the
+`uniqueKeys`. Rows that name the same owner and the same references are one read. After a refusal by the freeze, `upsertByNaturalKey` in a caller's transaction still
+holds the version, as an `update()` does (VERSION-1: start a new transaction); a batch's savepoint, and a family child's, lets it go.
+
+A batch can't refer to its own new rows: each reference is read before the first insert. Write the row that is referred to first.
 
 ## The shape
 

@@ -32,6 +32,7 @@ import {
 } from './inheritance';
 import { column } from './table-columns';
 import { assertFeedReadsWhatRepositoryReads, assertGeneratedReadsOwned, GENERATED_READS } from './read-surface';
+import { askedOnce, assertChangeable, assertUpsertKeepsVersion, changeNeedsVersion, VersionOperations, type RowChange, type VersionTree } from './versions';
 import {
   assertUserInScope,
   ownerOfNew,
@@ -146,6 +147,12 @@ export type BehaviorConfig = TenantAxis & {
    * both from the relations manifest's `<TABLE>_SCOPE`, the one printed copy.
    */
   ownerScope?: OwnerScope;
+  /**
+   * `version_of` (VERSION-1): the tree this entity is in, on the version itself and on every entity under it — what
+   * `changing` refuses a write to a frozen version by. Absent for an entity under no version. Read from the relations
+   * manifest's `<TABLE>_TREE`, the one printed copy.
+   */
+  version?: VersionTree;
   /**
    * `pattern: Junction` (LINK-1): a link's reads are in scope only while both its ends' rows are. Only a link has
    * them, and there the key is required (`JunctionIntegrationRepository`).
@@ -508,12 +515,12 @@ export abstract class BaseRepository<
    */
   async create(input: Partial<TEntity>, tx?: DrizzleTx): Promise<TEntity> {
     const data = this.insertValues(input as Record<string, unknown>);
+    // First whether the caller may see what the write names, then the version's freeze: a refusal by the freeze names it.
     await this.assertFollowedReadable(data, tx);
-    const rows = await this.runner(tx)
-      .insert(this.tableRef)
-      .values(data)
-      .returning();
-    return rows[0] as TEntity;
+    return this.changing({ kind: 'create', input: data }, tx, async (runner) => {
+      const rows = await this.runner(runner).insert(this.tableRef).values(data).returning();
+      return rows[0] as TEntity;
+    });
   }
 
   /**
@@ -531,12 +538,14 @@ export abstract class BaseRepository<
       'update',
     );
     await this.assertFollowedReadable(data, tx, { lifecycle: false });
-    const rows = await this.runner(tx)
-      .update(this.tableRef)
-      .set(data)
-      .where(this.scopeAnd(eq(this.col('id'), id)))
-      .returning();
-    return rows[0] as TEntity;
+    return this.changing({ kind: 'update', id, input: input as Record<string, unknown> }, tx, async (runner) => {
+      const rows = await this.runner(runner)
+        .update(this.tableRef)
+        .set(data)
+        .where(this.scopeAnd(eq(this.col('id'), id)))
+        .returning();
+      return rows[0] as TEntity;
+    });
   }
 
   /**
@@ -547,29 +556,31 @@ export abstract class BaseRepository<
    */
   async delete(id: string, tx?: DrizzleTx): Promise<void> {
     this.assertTenantWritable('delete');
-    const thisRow = this.scopeAnd(eq(this.col('id'), id));
-    if (this.behaviors.softDelete) {
-      await this.runner(tx).update(this.tableRef).set({ deletedAt: new Date() }).where(thisRow);
-      return;
-    }
-    const { cascades } = this;
-    if (cascades?.steps[cascades.from] === undefined) {
-      await this.runner(tx).delete(this.tableRef).where(thisRow);
-      return;
-    }
-    await inTransaction(this.db, tx, async (t) => {
-      // Locked, so nothing can be added under the row while the walk reads what is there. Out of scope: nothing is taken.
-      const [row] = await t.select({ id: this.col('id') }).from(this.tableRef).where(thisRow).for('update');
-      if (row === undefined) return;
-      const baseRows = await baseRowsUnder(t, cascades, row.id, this.constructor.name);
-      // ONE statement: a key between any two rows IN it is checked after both are gone, `restrict` or not. A row that
-      // leaves only by a cascade of it has no such promise (`baseRowsUnder`).
-      const taken = baseRows.map(({ table, id: rowId, where }, i) =>
-        t.$with(`base_rows_${i + 1}`).as(t.delete(table).where(where).returning({ id: rowId })),
-      );
-      // By id alone: the row is locked, and its scope was asked when it was. Asked again, a scope that has moved since (its
-      // owner handed to another user) would match no row here, and the base rows would go without it.
-      await t.with(...taken).delete(this.tableRef).where(eq(this.col('id'), row.id));
+    await this.changing({ kind: 'delete', id }, tx, async (handle) => {
+      const thisRow = this.scopeAnd(eq(this.col('id'), id));
+      if (this.behaviors.softDelete) {
+        await this.runner(handle).update(this.tableRef).set({ deletedAt: new Date() }).where(thisRow);
+        return;
+      }
+      const { cascades } = this;
+      if (cascades?.steps[cascades.from] === undefined) {
+        await this.runner(handle).delete(this.tableRef).where(thisRow);
+        return;
+      }
+      await inTransaction(this.db, handle, async (t) => {
+        // Locked, so nothing can be added under the row while the walk reads what is there. Out of scope: nothing is taken.
+        const [row] = await t.select({ id: this.col('id') }).from(this.tableRef).where(thisRow).for('update');
+        if (row === undefined) return;
+        const baseRows = await baseRowsUnder(t, cascades, row.id, this.constructor.name);
+        // ONE statement: a key between any two rows IN it is checked after both are gone, `restrict` or not. A row that
+        // leaves only by a cascade of it has no such promise (`baseRowsUnder`).
+        const taken = baseRows.map(({ table, id: rowId, where }, i) =>
+          t.$with(`base_rows_${i + 1}`).as(t.delete(table).where(where).returning({ id: rowId })),
+        );
+        // By id alone: the row is locked, and its scope was asked when it was. Asked again, a scope that has moved since (its
+        // owner handed to another user) would match no row here, and the base rows would go without it.
+        await t.with(...taken).delete(this.tableRef).where(eq(this.col('id'), row.id));
+      });
     });
   }
 
@@ -610,7 +621,7 @@ export abstract class BaseRepository<
       tx === undefined &&
       (inputs.length === 1 || (statements.length === 1 && this.conflictGuard(statements[0]!.conflict.targetWhere) === undefined));
     try {
-      if (wholeByItself) return await this.writeUpsert(this.runner(), statements, key);
+      if (wholeByItself) return await this.writeUpsert(undefined, statements, key);
       return await this.runner(tx).transaction((t) => this.writeUpsert(t as unknown as DrizzleTx, statements, key));
     } catch (error) {
       if (driverErrorOf(error, ['21000']) === null) throw error;
@@ -627,32 +638,44 @@ export abstract class BaseRepository<
     key: ConflictKey,
     tx?: DrizzleTx,
   ): Promise<{ row: TEntity; created: boolean }> {
-    const [written] = await this.writeUpsert(this.runner(tx), this.upsertStatements([input], key), key);
+    const [written] = await this.writeUpsert(tx, this.upsertStatements([input], key), key);
     return written!;
   }
 
+  /**
+   * The statements of an upsert. Under a version (VERSION-1) each row is asked for as a new one is: a key that names the
+   * row's owner finds only rows of that owner, so the version the values name is the one the row found is under. A key
+   * that doesn't is refused ({@link assertUpsertKeepsVersion}).
+   */
   private async writeUpsert(
-    on: DrizzleClient,
+    tx: DrizzleTx | undefined,
     statements: readonly UpsertStatement[],
     key: ConflictKey,
   ): Promise<Array<{ row: TEntity; created: boolean }>> {
-    await this.assertBatchFollowsReadable(statements.flatMap(({ values }) => values), on);
-    const written: Array<{ row: TEntity; created: boolean }> = [];
-    const ids = new Set<unknown>();
-    for (const { at, values, conflict } of statements) {
-      const rows = await on
-        .insert(this.tableRef)
-        .values(values)
-        .onConflictDoUpdate({ ...conflict, setWhere: this.conflictGuard(conflict.targetWhere) })
-        .returning({ ...getColumns(this.tableRef), upsertCreated: sql<boolean>`(xmax = 0)` });
-      if (rows.length < values.length) throw await this.upsertRefusal(on, values, key, ids);
-      rows.forEach(({ upsertCreated, ...row }, i) => {
-        ids.add((row as { id: unknown }).id);
-        written[at[i]!] = { row: row as TEntity, created: upsertCreated };
-      });
-    }
-    if (ids.size < written.length) throw new RepeatedKeyError(this.entityName, this.keyColumns(key));
-    return written;
+    const everyRow = statements.flatMap(({ values }) => values);
+    const { version } = this.behaviors;
+    if (version !== undefined) assertUpsertKeepsVersion(version, this.tableRef, key.conflictTarget, this.constructor.name);
+    // First whether the caller may see what the rows name, then the freeze, as `create()` has it.
+    await this.assertBatchFollowsReadable(everyRow, this.runner(tx));
+    return this.changing(everyRow.map((input) => ({ kind: 'create' as const, input })), tx, async (handle) => {
+      const on = this.runner(handle);
+      const written: Array<{ row: TEntity; created: boolean }> = [];
+      const ids = new Set<unknown>();
+      for (const { at, values, conflict } of statements) {
+        const rows = await on
+          .insert(this.tableRef)
+          .values(values)
+          .onConflictDoUpdate({ ...conflict, setWhere: this.conflictGuard(conflict.targetWhere) })
+          .returning({ ...getColumns(this.tableRef), upsertCreated: sql<boolean>`(xmax = 0)` });
+        if (rows.length < values.length) throw await this.upsertRefusal(on, values, key, ids);
+        rows.forEach(({ upsertCreated, ...row }, i) => {
+          ids.add((row as { id: unknown }).id);
+          written[at[i]!] = { row: row as TEntity, created: upsertCreated };
+        });
+      }
+      if (ids.size < written.length) throw new RepeatedKeyError(this.entityName, this.keyColumns(key));
+      return written;
+    });
   }
 
   /**
@@ -825,6 +848,46 @@ export abstract class BaseRepository<
   /** A row as an INSERT writes it: the timestamps, the scope stamp, then the columns derived from a parent row. */
   protected insertValues(input: Record<string, unknown>): Record<string, unknown> {
     return this.deriveColumns(this.stampScope(this.withTimestamps(input, 'create')), 'create');
+  }
+
+  /**
+   * Every write of this repository goes through here: `change` says what it is about to do (a batch says it for each
+   * row), `write` does it, on the handle it is given. For an entity under no version (`behaviors.version` absent) the write runs at once, on the
+   * caller's handle, as if this were not here. Under one, it runs in a transaction — the caller's, or one opened here —
+   * that has read the version, refused the write if that is frozen, and holds it still until the write commits
+   * (`assertChangeable`, VERSION-1).
+   *
+   * A family base, a mixin or a hand-written method that issues its own INSERT / UPDATE / DELETE on this table calls
+   * this too; `no-unguarded-write.test.ts` fails on one that doesn't.
+   */
+  protected changing<T>(
+    change: RowChange | readonly RowChange[],
+    tx: DrizzleTx | undefined,
+    write: (tx: DrizzleTx | undefined) => Promise<T>,
+  ): Promise<T> {
+    const tree = this.behaviors.version;
+    if (tree === undefined) return write(tx);
+    const changes = [change].flat().filter((one: RowChange) => changeNeedsVersion(tree, this.tableRef, one));
+    if (changes.length === 0) return write(tx);
+    return inTransaction(this.db, tx, async (handle) => {
+      for (const one of askedOnce(tree, this.tableRef, changes)) {
+        await assertChangeable(handle, tree, this.tableRef, one, {
+          row: (where) => this.scopeAnd(where),
+          tenant: (table) => tenantAxisPredicate(table, this.scopeConfigFor(), this.constructor.name),
+        });
+      }
+      return write(handle);
+    });
+  }
+
+  /** The operations on this version entity's rows (VERSION-1), for the methods a generated repository offers. */
+  protected versionOperations(operation: string): VersionOperations<TEntity> {
+    const tree = this.behaviors.version;
+    if (tree === undefined || tree.table !== this.tableRef) {
+      throw new Error(`${this.constructor.name}.${operation}: this entity is not a version of anything.`);
+    }
+    this.assertTenantWritable(operation);
+    return new VersionOperations(this.db, tree, (where) => this.scopeAnd(where, { softDelete: true }));
   }
 
   /**

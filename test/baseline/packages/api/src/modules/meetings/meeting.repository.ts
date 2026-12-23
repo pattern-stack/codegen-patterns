@@ -318,11 +318,13 @@ export class MeetingRepository extends BaseRepository<Meeting, typeof meetings, 
       if (existing === undefined) return undefined as unknown as MeetingFlat;
       const baseRow = await this.baseRepo.update(id, base, txClient);
       if (globalThis.Object.keys(own).length === 0) return this.flat(existing, baseRow as Communication);
-      const [childRow] = await this.runner(txClient)
-        .update(this.table)
-        .set(this.deriveColumns(own, 'update'))
-        .where(this.scopeAnd(eq(this.col('id'), id)))
-        .returning();
+      const [childRow] = await this.changing({ kind: 'update', id, input: own }, txClient, (handle) =>
+        this.runner(handle)
+          .update(this.table)
+          .set(this.deriveColumns(own, 'update'))
+          .where(this.scopeAnd(eq(this.col('id'), id)))
+          .returning(),
+      );
       return this.flat(childRow, baseRow as Communication);
     });
   }

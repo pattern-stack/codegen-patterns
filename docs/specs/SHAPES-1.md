@@ -18,6 +18,8 @@ shapes:
   `reference`. With none declared it is every column, so a list reads what it reads today plus the references.
 - **`detailed`** is derived and never written: every column, the parts in full (each part read as its own
   `detailed`), and each entity it refers to as its `reference`. One hop: a reference never carries references.
+  *Since VERSION-1:* a version (`version_of`) is a part its owner's `detailed` leaves out, because it would carry every
+  version ever made. `RELATIONSHIP_KINDS.readWithOwner` says so, and an include asks for `versions` or `live_version`.
 
 Both keys are optional, and so is `shapes:`.
 
