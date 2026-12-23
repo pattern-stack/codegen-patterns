@@ -3,7 +3,7 @@
  * Hono parity gate (H-1c, `docs/specs/H-1.md`): the same YAML generated as the Nest target and as pattern-stack +
  * Hono answers every request the same way, over HTTP and in its OpenAPI document.
  *
- * 1. Two fresh tmp projects from `fixtures-hono-parity/` (account, contact): the Nest target (`project init`'s
+ * 1. Two fresh tmp projects from `fixtures-hono-parity/` (account, contact, and a price list with versions): the Nest target (`project init`'s
  *    default) and `--wiring pattern-stack --http hono`, each with `openapi.enabled: true` and its own deps.
  * 2. On the Postgres `--postgres <url>` names (the integration job's), a database each, the schema pushed; each app's
  *    own `main.ts` serves on a free port.
@@ -81,8 +81,10 @@ function run(cmd: string, cwd: string, env: NodeJS.ProcessEnv = {}): void {
 	execSync(cmd, { cwd, stdio: 'inherit', env: { ...process.env, FORCE_COLOR: '0', ...env } });
 }
 
-async function admin(sql: string): Promise<void> {
-	const client = new pg.Client({ connectionString: POSTGRES_URL! });
+const admin = (sql: string): Promise<void> => execOn(POSTGRES_URL!, sql);
+
+async function execOn(connectionString: string, sql: string): Promise<void> {
+	const client = new pg.Client({ connectionString });
 	await client.connect();
 	try {
 		await client.query(sql);
@@ -162,7 +164,7 @@ async function stop(child: ChildProcess): Promise<void> {
 }
 
 /** The script against one app: each step's answer as a client reads it. */
-async function transcriptOf(base: string): Promise<Transcript> {
+async function transcriptOf(base: string, dbUrl: string): Promise<Transcript> {
 	const out: Array<{ step: string; answer: Answer }> = [];
 	const send: Send = async (step, method, urlPath, body) => {
 		if (out.some((s) => s.step === step)) fail(`requests: two steps are named '${step}'`);
@@ -186,7 +188,7 @@ async function transcriptOf(base: string): Promise<Transcript> {
 		out.push({ step, answer });
 		return answer;
 	};
-	await requests(send);
+	await requests(send, (sql) => execOn(dbUrl, sql));
 	return out;
 }
 
@@ -206,7 +208,7 @@ async function transcripts(dirs: Record<Side, string>, dbNames: Record<Side, str
 		const url = await freshDatabase(dirs[side], dbNames[side]);
 		const app = await serve(side, dirs[side], url);
 		try {
-			out[side] = await transcriptOf(app.base);
+			out[side] = await transcriptOf(app.base, url);
 		} finally {
 			await stop(app.child);
 		}

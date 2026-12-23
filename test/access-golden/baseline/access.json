@@ -1958,6 +1958,298 @@
 				]
 			},
 			{
+				"name": "price_list.read",
+				"entity": "price_list",
+				"action": "read",
+				"builtIn": true,
+				"about": "See it.",
+				"origin": {
+					"from": "action",
+					"action": "read"
+				},
+				"gates": [
+					{
+						"entity": "price_list",
+						"layer": "service",
+						"name": "findById",
+						"kind": "read"
+					},
+					{
+						"entity": "price_list",
+						"layer": "service",
+						"name": "findByIds",
+						"kind": "read"
+					},
+					{
+						"entity": "price_list",
+						"layer": "service",
+						"name": "list",
+						"kind": "read"
+					},
+					{
+						"entity": "price_list",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "price_list",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "price_list",
+						"layer": "use_case",
+						"name": "FindPriceListByIdUseCase",
+						"kind": "find_by_id"
+					},
+					{
+						"entity": "price_list",
+						"layer": "use_case",
+						"name": "ListPriceListsUseCase",
+						"kind": "list"
+					},
+					{
+						"entity": "price_list_line",
+						"layer": "service",
+						"name": "findById",
+						"kind": "read"
+					},
+					{
+						"entity": "price_list_line",
+						"layer": "service",
+						"name": "findByIds",
+						"kind": "read"
+					},
+					{
+						"entity": "price_list_line",
+						"layer": "service",
+						"name": "list",
+						"kind": "read"
+					},
+					{
+						"entity": "price_list_line",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "price_list_line",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "price_list_line",
+						"layer": "use_case",
+						"name": "FindPriceListLineByIdUseCase",
+						"kind": "find_by_id"
+					},
+					{
+						"entity": "price_list_line",
+						"layer": "use_case",
+						"name": "ListPriceListLinesUseCase",
+						"kind": "list"
+					},
+					{
+						"entity": "price_list_version",
+						"layer": "service",
+						"name": "findById",
+						"kind": "read"
+					},
+					{
+						"entity": "price_list_version",
+						"layer": "service",
+						"name": "findByIds",
+						"kind": "read"
+					},
+					{
+						"entity": "price_list_version",
+						"layer": "service",
+						"name": "list",
+						"kind": "read"
+					},
+					{
+						"entity": "price_list_version",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "price_list_version",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "price_list_version",
+						"layer": "service",
+						"name": "findByPriceListIdAndNumber",
+						"kind": "finder"
+					},
+					{
+						"entity": "price_list_version",
+						"layer": "use_case",
+						"name": "FindPriceListVersionByIdUseCase",
+						"kind": "find_by_id"
+					},
+					{
+						"entity": "price_list_version",
+						"layer": "use_case",
+						"name": "ListPriceListVersionsUseCase",
+						"kind": "list"
+					},
+					{
+						"entity": "price_list_version",
+						"layer": "use_case",
+						"name": "FindPriceListVersionByPriceListIdAndNumberUseCase",
+						"kind": "query"
+					}
+				]
+			},
+			{
+				"name": "price_list.create",
+				"entity": "price_list",
+				"action": "create",
+				"builtIn": true,
+				"about": "Add one.",
+				"origin": {
+					"from": "action",
+					"action": "create"
+				},
+				"gates": [
+					{
+						"entity": "price_list",
+						"layer": "use_case",
+						"name": "CreatePriceListUseCase",
+						"kind": "create"
+					}
+				]
+			},
+			{
+				"name": "price_list.update",
+				"entity": "price_list",
+				"action": "update",
+				"builtIn": true,
+				"about": "Change one.",
+				"origin": {
+					"from": "action",
+					"action": "update"
+				},
+				"gates": [
+					{
+						"entity": "price_list",
+						"layer": "use_case",
+						"name": "UpdatePriceListUseCase",
+						"kind": "update"
+					},
+					{
+						"entity": "price_list_line",
+						"layer": "service",
+						"name": "upsertByNaturalKey",
+						"kind": "upsert_own"
+					},
+					{
+						"entity": "price_list_line",
+						"layer": "use_case",
+						"name": "CreatePriceListLineUseCase",
+						"kind": "create"
+					},
+					{
+						"entity": "price_list_line",
+						"layer": "use_case",
+						"name": "UpdatePriceListLineUseCase",
+						"kind": "update"
+					},
+					{
+						"entity": "price_list_line",
+						"layer": "use_case",
+						"name": "DeletePriceListLineUseCase",
+						"kind": "delete"
+					},
+					{
+						"entity": "price_list_version",
+						"layer": "service",
+						"name": "draftFrom",
+						"kind": "version_operation"
+					},
+					{
+						"entity": "price_list_version",
+						"layer": "service",
+						"name": "freeze",
+						"kind": "version_operation"
+					},
+					{
+						"entity": "price_list_version",
+						"layer": "service",
+						"name": "goLive",
+						"kind": "version_operation"
+					},
+					{
+						"entity": "price_list_version",
+						"layer": "service",
+						"name": "publish",
+						"kind": "version_operation"
+					},
+					{
+						"entity": "price_list_version",
+						"layer": "service",
+						"name": "withdraw",
+						"kind": "version_operation"
+					},
+					{
+						"entity": "price_list_version",
+						"layer": "service",
+						"name": "retire",
+						"kind": "version_operation"
+					},
+					{
+						"entity": "price_list_version",
+						"layer": "service",
+						"name": "lockDraft",
+						"kind": "version_operation"
+					},
+					{
+						"entity": "price_list_version",
+						"layer": "use_case",
+						"name": "CreatePriceListVersionUseCase",
+						"kind": "create"
+					},
+					{
+						"entity": "price_list_version",
+						"layer": "use_case",
+						"name": "UpdatePriceListVersionUseCase",
+						"kind": "update"
+					},
+					{
+						"entity": "price_list_version",
+						"layer": "use_case",
+						"name": "DeletePriceListVersionUseCase",
+						"kind": "delete"
+					}
+				]
+			},
+			{
+				"name": "price_list.delete",
+				"entity": "price_list",
+				"action": "delete",
+				"builtIn": true,
+				"about": "Remove one.",
+				"origin": {
+					"from": "action",
+					"action": "delete"
+				},
+				"gates": [
+					{
+						"entity": "price_list",
+						"layer": "use_case",
+						"name": "DeletePriceListUseCase",
+						"kind": "delete"
+					}
+				]
+			},
+			{
 				"name": "tenant.read",
 				"entity": "tenant",
 				"action": "read",
@@ -4403,6 +4695,577 @@
 				]
 			},
 			{
+				"entity": "price_list",
+				"layer": "service",
+				"name": "findById",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "price_list.read"
+					}
+				]
+			},
+			{
+				"entity": "price_list",
+				"layer": "service",
+				"name": "findByIds",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "price_list.read"
+					}
+				]
+			},
+			{
+				"entity": "price_list",
+				"layer": "service",
+				"name": "list",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "price_list.read"
+					}
+				]
+			},
+			{
+				"entity": "price_list",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "price_list.read"
+					}
+				]
+			},
+			{
+				"entity": "price_list",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "price_list.read"
+					}
+				]
+			},
+			{
+				"entity": "price_list",
+				"layer": "use_case",
+				"name": "FindPriceListByIdUseCase",
+				"kind": "find_by_id",
+				"requires": [
+					{
+						"permission": "price_list.read"
+					}
+				]
+			},
+			{
+				"entity": "price_list",
+				"layer": "use_case",
+				"name": "ListPriceListsUseCase",
+				"kind": "list",
+				"requires": [
+					{
+						"permission": "price_list.read"
+					}
+				]
+			},
+			{
+				"entity": "price_list",
+				"layer": "use_case",
+				"name": "CreatePriceListUseCase",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "price_list.create"
+					}
+				]
+			},
+			{
+				"entity": "price_list",
+				"layer": "use_case",
+				"name": "UpdatePriceListUseCase",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "price_list.update"
+					}
+				]
+			},
+			{
+				"entity": "price_list",
+				"layer": "use_case",
+				"name": "DeletePriceListUseCase",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "price_list.delete"
+					}
+				]
+			},
+			{
+				"entity": "price_list_line",
+				"layer": "service",
+				"name": "findById",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "price_list.read",
+						"through": [
+							"price_list_line",
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_line",
+				"layer": "service",
+				"name": "findByIds",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "price_list.read",
+						"through": [
+							"price_list_line",
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_line",
+				"layer": "service",
+				"name": "list",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "price_list.read",
+						"through": [
+							"price_list_line",
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_line",
+				"layer": "service",
+				"name": "upsertByNaturalKey",
+				"kind": "upsert_own",
+				"requires": [
+					{
+						"permission": "price_list.update",
+						"through": [
+							"price_list_line",
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_line",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "price_list.read",
+						"through": [
+							"price_list_line",
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_line",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "price_list.read",
+						"through": [
+							"price_list_line",
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_line",
+				"layer": "use_case",
+				"name": "FindPriceListLineByIdUseCase",
+				"kind": "find_by_id",
+				"requires": [
+					{
+						"permission": "price_list.read",
+						"through": [
+							"price_list_line",
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_line",
+				"layer": "use_case",
+				"name": "ListPriceListLinesUseCase",
+				"kind": "list",
+				"requires": [
+					{
+						"permission": "price_list.read",
+						"through": [
+							"price_list_line",
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_line",
+				"layer": "use_case",
+				"name": "CreatePriceListLineUseCase",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "price_list.update",
+						"through": [
+							"price_list_line",
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_line",
+				"layer": "use_case",
+				"name": "UpdatePriceListLineUseCase",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "price_list.update",
+						"through": [
+							"price_list_line",
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_line",
+				"layer": "use_case",
+				"name": "DeletePriceListLineUseCase",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "price_list.update",
+						"through": [
+							"price_list_line",
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "service",
+				"name": "findById",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "price_list.read",
+						"through": [
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "service",
+				"name": "findByIds",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "price_list.read",
+						"through": [
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "service",
+				"name": "list",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "price_list.read",
+						"through": [
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "service",
+				"name": "draftFrom",
+				"kind": "version_operation",
+				"requires": [
+					{
+						"permission": "price_list.update",
+						"through": [
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "service",
+				"name": "freeze",
+				"kind": "version_operation",
+				"requires": [
+					{
+						"permission": "price_list.update",
+						"through": [
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "service",
+				"name": "goLive",
+				"kind": "version_operation",
+				"requires": [
+					{
+						"permission": "price_list.update",
+						"through": [
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "service",
+				"name": "publish",
+				"kind": "version_operation",
+				"requires": [
+					{
+						"permission": "price_list.update",
+						"through": [
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "service",
+				"name": "withdraw",
+				"kind": "version_operation",
+				"requires": [
+					{
+						"permission": "price_list.update",
+						"through": [
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "service",
+				"name": "retire",
+				"kind": "version_operation",
+				"requires": [
+					{
+						"permission": "price_list.update",
+						"through": [
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "service",
+				"name": "lockDraft",
+				"kind": "version_operation",
+				"requires": [
+					{
+						"permission": "price_list.update",
+						"through": [
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "price_list.read",
+						"through": [
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "price_list.read",
+						"through": [
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "service",
+				"name": "findByPriceListIdAndNumber",
+				"kind": "finder",
+				"requires": [
+					{
+						"permission": "price_list.read",
+						"through": [
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "use_case",
+				"name": "FindPriceListVersionByIdUseCase",
+				"kind": "find_by_id",
+				"requires": [
+					{
+						"permission": "price_list.read",
+						"through": [
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "use_case",
+				"name": "ListPriceListVersionsUseCase",
+				"kind": "list",
+				"requires": [
+					{
+						"permission": "price_list.read",
+						"through": [
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "use_case",
+				"name": "CreatePriceListVersionUseCase",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "price_list.update",
+						"through": [
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "use_case",
+				"name": "UpdatePriceListVersionUseCase",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "price_list.update",
+						"through": [
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "use_case",
+				"name": "DeletePriceListVersionUseCase",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "price_list.update",
+						"through": [
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "use_case",
+				"name": "FindPriceListVersionByPriceListIdAndNumberUseCase",
+				"kind": "query",
+				"requires": [
+					{
+						"permission": "price_list.read",
+						"through": [
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
 				"entity": "tenant",
 				"layer": "service",
 				"name": "findById",
@@ -5164,6 +6027,111 @@
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
 			},
 			{
+				"entity": "price_list",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "price_list",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "price_list",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "price_list",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "price_list",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "price_list_line",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "price_list_line",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "price_list_line",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "price_list_line",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "price_list_line",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
 				"entity": "tenant",
 				"layer": "service",
 				"name": "count",
@@ -5388,6 +6356,28 @@
 				]
 			},
 			{
+				"name": "price_list",
+				"children": [],
+				"actions": [
+					"read",
+					"create",
+					"update",
+					"delete"
+				]
+			},
+			{
+				"name": "price_list_line",
+				"owner": "price_list_version",
+				"children": [],
+				"actions": []
+			},
+			{
+				"name": "price_list_version",
+				"owner": "price_list",
+				"children": [],
+				"actions": []
+			},
+			{
 				"name": "tenant",
 				"children": [],
 				"actions": [
@@ -5433,6 +6423,7 @@
 					"opportunity.read",
 					"organization.read",
 					"person.read",
+					"price_list.read",
 					"tenant.read",
 					"user.read"
 				]
@@ -5486,13 +6477,14 @@
 					"person.read",
 					"person.create",
 					"person.update",
+					"price_list.read",
 					"tenant.read",
 					"user.read"
 				]
 			},
 			{
 				"name": "admin",
-				"about": "Runs the app. Removes records, and manages the catalog, the deal states, people and organizations.",
+				"about": "Runs the app. Removes records, and manages the catalog, the price lists, the deal states, people and organizations.",
 				"includes": [
 					"member"
 				],
@@ -5554,6 +6546,10 @@
 					"person.create",
 					"person.update",
 					"person.delete",
+					"price_list.read",
+					"price_list.create",
+					"price_list.update",
+					"price_list.delete",
 					"tenant.read",
 					"user.read",
 					"user.create",
@@ -5877,6 +6873,28 @@
 			{
 				"role": "viewer",
 				"permission": "person.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "viewer ← see_everything"
+					}
+				]
+			},
+			{
+				"role": "viewer",
+				"permission": "price_list.read",
 				"levels": [
 					"tenant"
 				],
@@ -6927,6 +7945,32 @@
 							}
 						],
 						"label": "member ← work_the_pipeline"
+					}
+				]
+			},
+			{
+				"role": "member",
+				"permission": "price_list.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "member ← viewer ← see_everything"
 					}
 				]
 			},
@@ -8391,6 +9435,90 @@
 			{
 				"role": "admin",
 				"permission": "person.delete",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "price_list.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "admin ← member ← viewer ← see_everything"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "price_list.create",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "price_list.update",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "price_list.delete",
 				"levels": [
 					"tenant"
 				],
@@ -8744,6 +9872,22 @@
 			},
 			{
 				"permission": "person.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "price_list.read",
+				"state": "granted"
+			},
+			{
+				"permission": "price_list.create",
+				"state": "granted"
+			},
+			{
+				"permission": "price_list.update",
+				"state": "granted"
+			},
+			{
+				"permission": "price_list.delete",
 				"state": "granted"
 			},
 			{

@@ -11,7 +11,7 @@ import type { GraphEdgeData } from '@pattern-stack/graph-components';
 import { cssColor } from '../theme/theme';
 import type { ThemedColor } from '../theme/theme';
 
-export type StudioEdgeKind = 'belongs_to' | 'part_of' | 'has_many' | 'has_one' | 'junction' | 'role' | 'inherits';
+export type StudioEdgeKind = 'belongs_to' | 'part_of' | 'version_of' | 'has_many' | 'has_one' | 'junction' | 'role' | 'inherits';
 
 /** A library edge carrying Studio's finer classification. */
 export interface StudioEdgeData extends GraphEdgeData {
@@ -147,6 +147,16 @@ export const EDGE_KIND_STYLES: Record<StudioEdgeKind, EdgeKindStyle> = {
     marker: 'studio-arrow-part-of',
     libraryType: 'fk',
   },
+  version_of: {
+    kind: 'version_of',
+    label: 'version_of',
+    description: 'A version of its owner: a part with a draft, a live and past states, frozen once published',
+    color: { light: '#0f766e', dark: '#2dd4bf' },
+    dash: '10 3',
+    width: 2.5,
+    marker: 'studio-arrow-part-of',
+    libraryType: 'fk',
+  },
   has_many: {
     kind: 'has_many',
     label: 'has_many',
@@ -201,6 +211,7 @@ export const EDGE_KIND_STYLES: Record<StudioEdgeKind, EdgeKindStyle> = {
 export const EDGE_KIND_ORDER: StudioEdgeKind[] = [
   'belongs_to',
   'part_of',
+  'version_of',
   'has_many',
   'has_one',
   'junction',

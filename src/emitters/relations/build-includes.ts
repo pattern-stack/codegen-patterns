@@ -256,7 +256,9 @@ export function buildIncludeAllowlists(
           let allParts = true;
           for (const segment of declared.split('.').map((s) => camelCase(s.trim()))) {
             const part: string | undefined =
-              owner === undefined ? undefined : partsOf(owner, ctx.definitions.values()).find((p) => camelCase(p.inverse) === segment)?.name;
+              owner === undefined
+                ? undefined
+                : partsOf(owner, ctx.definitions.values()).find((p) => p.readWithOwner && camelCase(p.inverse) === segment)?.name;
             if (part === undefined) {
               allParts = false;
               break;

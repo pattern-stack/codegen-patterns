@@ -274,6 +274,15 @@ export function buildClientGraph(ctx: FrontendEmitContext): ClientGraph {
 		const relations: ClientRelation[] = [];
 
 		for (const edge of edges) {
+			// VERSION-1: `liveVersion` reaches one of an owner's versions by a filter, and a join here takes none, so it
+			// would hand back whichever version came first. Left out, and said, rather than wrong.
+			if (edge.versionState !== undefined) {
+				localWarnings.push(
+					`${entity.name}.${edge.key}: left out of the client graph, whose joins take no filter — ` +
+						`read the versions and keep the ${edge.versionState} one`,
+				);
+				continue;
+			}
 			const targetLink = links.get(edge.targetTable);
 			const targetEntity = byPlural.get(edge.targetTable);
 			const targetName = targetLink?.entry.name ?? targetEntity?.name;

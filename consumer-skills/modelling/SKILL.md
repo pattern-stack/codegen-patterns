@@ -140,6 +140,7 @@ Keep this table true to the generator. It is the part of this guide that changes
 | Entity root | an `entity:` file | the same |
 | Value part | plain columns on the owner (`billing_street`, `billing_city`) | value objects |
 | Child part | `type: part_of` on the part, with `inverse:` naming the owner's edge (its key is required and cascades; the YAML writes neither). The part declares its owner's `context:` | the single-part read; the part's context derived from its owner |
+| Version | `type: version_of` on the version, with `inverse:`. One draft, one live, frozen with everything under it once published; the owner also gets `live_version` | routes for publishing; its state in the output |
 | Refers to | `belongs_to` | the same |
 | `reference` | `shapes: { reference: [...] }` on the entity referred to; `{ id }` when none is declared | the slug id joins it |
 | List row | `shapes: { summary: [...] }`; every column when none is declared, plus each referred entity as its reference | the same |

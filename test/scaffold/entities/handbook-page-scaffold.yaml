@@ -1,0 +1,20 @@
+# VERSION-1: a part of a version that is upserted in batches, by the key that names its version. Its `match:` gives the
+# version's table a unique over (id, handbook_id), which a hand-written upsert could name and which finds a frozen version.
+entity:
+  name: handbook_page
+  plural: handbook_pages
+  pattern: Metadata
+
+tenant_scoped: true
+behaviors: [timestamps]
+
+fields:
+  tenant_id: { type: uuid, required: true }
+  slug: { type: string, required: true, max_length: 64 }
+  body: { type: string, required: true }
+
+relationships:
+  handbook_version: { type: part_of, target: handbook_version, foreign_key: handbook_version_id, inverse: pages, match: { handbook_id: handbook_id } }
+
+unique_indexes:
+  - { fields: [handbook_version_id, slug], natural_key: true }

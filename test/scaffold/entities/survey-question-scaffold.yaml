@@ -1,0 +1,15 @@
+# VERSION-1: a part of a version that belongs to one user, with every way to name another row: its version, another
+# question (`follows`), and a natural key.
+entity:
+  name: survey_question
+  plural: survey_questions
+
+fields:
+  code: { type: string, required: true, max_length: 32 }
+
+relationships:
+  survey_version: { type: part_of, target: survey_version, foreign_key: survey_version_id, inverse: questions }
+  follows: { type: belongs_to, target: survey_question, foreign_key: follows_id, nullable: true, on_delete: cascade }
+
+unique_indexes:
+  - { fields: [survey_version_id, code], natural_key: true }

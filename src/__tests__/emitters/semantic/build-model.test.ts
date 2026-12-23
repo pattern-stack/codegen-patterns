@@ -265,6 +265,16 @@ describe('behavior-contributed columns (SEM-3)', () => {
 		expect(fields.created_by).toBeUndefined();
 	});
 
+	it('expands version_of: the number and label are registered, the three times are dimensions (VERSION-1)', () => {
+		const versionOf = { name: 'form', type: 'version_of', target: 'form', foreignKey: 'form_id', inverse: 'versions', resolved: true } as const;
+		const fields = buildSemanticModel(context([parsedEntity('thing', 'things', [field('name', 'string')], [['form', versionOf]])])).entities[0]!.fields;
+		expect(fields.number).toEqual({ key: 'number', type: 'number', column: 'number' });
+		expect(fields.label).toEqual({ key: 'label', type: 'string', column: 'label' });
+		for (const column of ['frozen_at', 'live_from', 'live_until']) {
+			expect(fields[column]).toEqual({ key: column, type: 'datetime', column, role: 'dimension' });
+		}
+	});
+
 	it('never derives `time` — which column is THE time axis is the author\'s call', () => {
 		const model = buildSemanticModel(withBehaviors(['timestamps']));
 		expect(model.entities[0]!.fields.created_at!.time).toBeUndefined();

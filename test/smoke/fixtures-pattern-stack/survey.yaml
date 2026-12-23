@@ -1,0 +1,8 @@
+# Pattern-stack wiring smoke (VERSION-1): an owner whose versions only an engine publishes.
+entity:
+  name: survey
+  plural: surveys
+  context: billing
+
+fields:
+  title: { type: string, required: true, max_length: 255 }

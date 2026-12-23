@@ -232,3 +232,37 @@ CREATE TABLE IF NOT EXISTS "opportunity_line_items" (
   CONSTRAINT "opportunity_line_items_product_name_len" CHECK (length("product_name") <= 255)
 );
 CREATE INDEX IF NOT EXISTS "opportunity_line_items_opportunity_id_idx" ON "opportunity_line_items" ("opportunity_id");
+CREATE TABLE IF NOT EXISTS "price_lists" (
+  "id" TEXT PRIMARY KEY NOT NULL,
+  "name" TEXT(255) NOT NULL,
+  CONSTRAINT "price_lists_name_len" CHECK (length("name") <= 255)
+);
+CREATE TABLE IF NOT EXISTS "price_list_versions" (
+  "id" TEXT PRIMARY KEY NOT NULL,
+  "price_list_id" TEXT NOT NULL REFERENCES "price_lists"("id") ON DELETE CASCADE,
+  "currency" TEXT(3) NOT NULL,
+  "number" INTEGER,
+  "label" TEXT,
+  "frozen_at" TEXT,
+  "live_from" TEXT,
+  "live_until" TEXT,
+  "created_at" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  "updated_at" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  CONSTRAINT "price_list_versions_numbered_check" CHECK (("number" IS NULL) = ("frozen_at" IS NULL)),
+  CONSTRAINT "price_list_versions_live_check" CHECK ("live_from" IS NULL OR "frozen_at" IS NOT NULL),
+  CONSTRAINT "price_list_versions_until_check" CHECK ("live_until" IS NULL OR ("live_from" IS NOT NULL AND "live_until" >= "live_from")),
+  CONSTRAINT "price_list_versions_currency_len" CHECK (length("currency") <= 3)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "price_list_versions_one_draft_uniq" ON "price_list_versions" ("price_list_id") WHERE "frozen_at" IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS "price_list_versions_one_waiting_uniq" ON "price_list_versions" ("price_list_id") WHERE "frozen_at" IS NOT NULL AND "live_from" IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS "price_list_versions_one_live_uniq" ON "price_list_versions" ("price_list_id") WHERE "live_from" IS NOT NULL AND "live_until" IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS "price_list_versions_price_list_id_number_uniq" ON "price_list_versions" ("price_list_id", "number");
+CREATE TABLE IF NOT EXISTS "price_list_lines" (
+  "id" TEXT PRIMARY KEY NOT NULL,
+  "price_list_version_id" TEXT NOT NULL REFERENCES "price_list_versions"("id") ON DELETE CASCADE,
+  "code" TEXT(32) NOT NULL,
+  "price" TEXT NOT NULL,
+  CONSTRAINT "price_list_lines_code_len" CHECK (length("code") <= 32)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "price_list_lines_price_list_version_id_code_uniq" ON "price_list_lines" ("price_list_version_id", "code");
+CREATE INDEX IF NOT EXISTS "price_list_lines_price_list_version_id_idx" ON "price_list_lines" ("price_list_version_id");

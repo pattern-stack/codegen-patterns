@@ -175,6 +175,7 @@ export async function crudCheck(url: string): Promise<void> {
     assert(withLines?.lines.length === 1 && withLines.lines[0]?.id === line.id, 'an owner reads its parts through the inverse edge');
     await billing.invoice.useCases.delete.execute(invoice.id);
     assert((await billing.repositories.invoiceLine.findById(line.id)) === null, "a part is deleted with its owner (ON DELETE CASCADE)");
+    await versionsCheck(app);
     await crm.contact.useCases.delete.execute(contact.id);
     await crm.account.useCases.delete.execute(account.id);
     let notFound: unknown;
@@ -198,6 +199,42 @@ export async function crudCheck(url: string): Promise<void> {
   } finally {
     await app.stop();
   }
+}
+
+/**
+ * Versions (VERSION-1): a draft is published through its service, a frozen one refuses writes to it and under it, and a
+ * copy of it goes live in its place. The compile half holds the types: `liveVersion` can be null, and an entity that
+ * says `writes: false` has no operation on its service.
+ */
+async function versionsCheck(app: App): Promise<void> {
+  const billing = app.module('billing');
+  const { service: versions } = billing.priceListVersion;
+  const list = await billing.priceList.service.create({ name: 'Retail' });
+  const draft = await versions.create({ priceListId: list.id, currency: 'EUR' });
+  const line = await billing.priceListLine.service.create({ priceListVersionId: draft.id, code: 'A1' });
+
+  const first = await versions.publish(draft.id);
+  assert(first.number === 1 && first.liveFrom !== null, `publish numbers the draft and puts it in force: ${JSON.stringify(first)}`);
+  const refusal = await billing.priceListLine.service.update(line.id, { code: 'B2' }).then(() => null, (err: unknown) => err);
+  assert(refusal instanceof ConflictError && refusal.code === 'version_frozen', `a line of a frozen version is refused: ${String(refusal)}`);
+
+  const next = await versions.draftFrom(first.id);
+  await billing.priceListLine.service.create({ priceListVersionId: next.id, code: 'C3' });
+  await versions.publish(next.id);
+  const back = await billing.repositories.priceList.findById(list.id, { with: { liveVersion: { with: { lines: true } } } });
+  // @ts-expect-error an owner with nothing in force has no live version, and the type says so
+  void back!.liveVersion.id;
+  assert(
+    back?.liveVersion?.number === 2 && back.liveVersion.lines.map((l) => l.code).sort().join() === 'A1,C3',
+    `the owner reads its live version whole: ${JSON.stringify(back)}`,
+  );
+  await billing.priceList.service.delete(list.id);
+  assert((await versions.findById(first.id)) === null, 'an owner is deleted with its versions, frozen or not');
+
+  const { service: surveys } = billing.surveyVersion;
+  // @ts-expect-error `generate: { writes: false }`: only an engine publishes this one, through its repository
+  void surveys.publish;
+  void billing.repositories.surveyVersion.publish;
 }
 
 /**

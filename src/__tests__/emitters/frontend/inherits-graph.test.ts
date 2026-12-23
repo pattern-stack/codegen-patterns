@@ -70,8 +70,11 @@ describe('inherits on the client graph — the descriptor (A12, second half)', (
 
 	it('is edge-for-edge REL-1’s: the marker rides on the edge, not into the descriptor', () => {
 		const edges = buildClientGraph(ctx).nodes.flatMap((n) => n.relations.map((r) => `${n.collection}.${r.key}`)).sort();
-		const serverEdges = server.tables.flatMap((t) => t.edges.map((e) => `${t.table}.${e.key}`)).sort();
+		const all = server.tables.flatMap((t) => t.edges.map((e) => ({ at: `${t.table}.${e.key}`, state: e.versionState })));
+		const serverEdges = all.filter((e) => e.state === undefined).map((e) => e.at).sort();
 		expect(edges).toEqual(serverEdges);
+		// The one kind of edge the client has not: a version's live edge is a filter, and a join here takes none (VERSION-1).
+		expect(all.filter((e) => e.state !== undefined).map((e) => e.at)).toEqual(['price_lists.liveVersion']);
 		expect(descriptor).not.toContain('inherits');
 	});
 

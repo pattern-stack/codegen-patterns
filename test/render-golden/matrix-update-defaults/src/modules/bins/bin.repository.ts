@@ -311,11 +311,13 @@ export class BinRepository extends BaseRepository<Bin, typeof bins, Relations> {
           ? await this.baseRepo.update(id, base, txClient)
           : (await this.runner(txClient).select().from(BIN_BASE).where(eq(BIN_BASE.id, id)))[0];
       if (globalThis.Object.keys(own).length === 0) return this.flat(existing, baseRow as Tote);
-      const [childRow] = await this.runner(txClient)
-        .update(this.table)
-        .set(this.deriveColumns(own, 'update'))
-        .where(this.scopeAnd(eq(this.col('id'), id)))
-        .returning();
+      const [childRow] = await this.changing({ kind: 'update', id, input: own }, txClient, (handle) =>
+        this.runner(handle)
+          .update(this.table)
+          .set(this.deriveColumns(own, 'update'))
+          .where(this.scopeAnd(eq(this.col('id'), id)))
+          .returning(),
+      );
       return this.flat(childRow, baseRow as Tote);
     });
   }

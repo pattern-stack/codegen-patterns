@@ -19,6 +19,7 @@ import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { resolveSync } from '../../derived/sync/mode';
 import { sortEntities } from './types';
 import { timestampBehaviorNames } from '../../behaviors/index.js';
+import { isVersionOf } from '../../schema/relationship-kinds.js';
 import { resolvedBehaviorNames } from '../../patterns/implied-behaviors.js';
 import { withBanner, writeFile } from './emit-utils';
 import type { ClientGraph, JunctionCollectionEntry } from './graph-model';
@@ -41,9 +42,10 @@ const SSR_ORIGIN_EXPR = "typeof window !== 'undefined' ? window.location.origin 
 const DATE_PARSER_TYPES: ReadonlySet<string> = new Set(['timestamptz', 'timestamp', 'date']);
 
 /**
- * Whether this entity's own table has a date-family column: a `date` / `datetime` field, or a behavior that adds
- * one (`timestampBehaviorNames()`: `timestamps`, `soft_delete`) — DECLARED or IMPLIED by a pattern, the backend's
- * own rule (`resolvedBehaviorNames` in `src/patterns/implied-behaviors.ts`: declared + pattern-implied).
+ * Whether this entity's own table has a date-family column: a `date` / `datetime` field, a version's three times
+ * (`version_of`, VERSION-1), or a behavior that adds one (`timestampBehaviorNames()`: `timestamps`, `soft_delete`) —
+ * DECLARED or IMPLIED by a pattern, the backend's own rule (`resolvedBehaviorNames` in
+ * `src/patterns/implied-behaviors.ts`: declared + pattern-implied).
  *
  * `electricCollectionOptions` types `parser` against the row type: a parser that
  * returns a `Date` is a type error on a row with no `Date` in it (`ParseFunction<never>`),
@@ -57,6 +59,7 @@ function rowCarriesDates(entity: EntityRegistryEntry, ctx: FrontendEmitContext):
 	if (!parsed) return true;
 	const behaviors = resolvedBehaviorNames(parsed.behaviors, { pattern: parsed.pattern, patterns: parsed.patterns });
 	if (timestampBehaviorNames().some((b) => behaviors.includes(b))) return true;
+	if ([...parsed.relationships.values()].some((r) => isVersionOf(r))) return true;
 	return [...parsed.fields.values()].some((f) => f.type === 'date' || f.type === 'datetime');
 }
 

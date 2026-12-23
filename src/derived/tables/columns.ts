@@ -4,9 +4,8 @@
  * and reads this list for every column lookup (`entity-locals.js`'s `tableColumns`); the SQLite DDL renders it whole.
  *
  * Order (the Postgres template's, `entity.ejs.t`): `id`; a child's inherited kind / tenant copies; `belongs_to` foreign
- * keys; `match:`-derived columns; declared fields (a `user_id` that `user_tracking` adds is the last of them, USER-1);
- * `external_id_tracking`'s three; an emitted tenant column; `timestamps`;
- * `soft_delete`.
+ * keys; `match:`-derived columns; declared fields (a `user_id` that `user_tracking` adds is the last of them, USER-1); a
+ * version's own (`version_of`); `external_id_tracking`'s three; an emitted tenant column; `timestamps`; `soft_delete`.
  *
  * Pure, and hygen-safe (reached from `entity-locals.js`): it imports only shipped `src/` modules.
  */
@@ -14,6 +13,7 @@
 import { deriveFieldFacts } from '../columns/fields.js';
 import type { FieldFacts } from '../columns/types.js';
 import type { ColumnDefault, ColumnFact, ColumnKind, ColumnOrigin } from './types.js';
+import { VERSION_COLUMNS } from '../../schema/versions.js';
 
 /** A `match:`-derived column, as `matchColumns` (`templates/_shared/inheritance.mjs`) resolves it. */
 export interface MatchedColumnInput {
@@ -40,6 +40,8 @@ export interface TableColumnsInput {
 	readonly belongsTo: readonly { readonly field: string; readonly camelField: string; readonly nullable: boolean }[];
 	/** The declared fields that are columns (a `belongs_to` FK field is the `belongs_to` column instead). */
 	readonly fields: readonly FieldFacts[];
+	/** `version_of` (VERSION-1): the entity is a version, so it has a version's columns; `null` when it is not one. */
+	readonly version: { readonly withTimezone: boolean } | null;
 	readonly externalIdTracking: boolean;
 	/** The tenant column this entity emits itself; `null` when it is not tenant-scoped or adopts a declared column. */
 	readonly tenant: { readonly column: string; readonly prop: string } | null;
@@ -141,6 +143,21 @@ export function deriveTableColumns(input: TableColumnsInput): ColumnFact[] {
 		cols.push(m.enumRef ? { ...col, kind: 'enum', choices: m.enumRef.choices } : col);
 	}
 	for (const f of input.fields) cols.push(fieldColumn(f));
+	if (input.version) {
+		const { withTimezone } = input.version;
+		for (const c of VERSION_COLUMNS) {
+			cols.push({
+				...plain,
+				name: c.name,
+				prop: c.prop,
+				path: [c.name],
+				origin: 'version',
+				kind: c.kind,
+				nullable: true,
+				withTimezone: c.kind === 'instant' ? withTimezone : null,
+			});
+		}
+	}
 	if (input.externalIdTracking) {
 		const origin = 'behavior:external_id_tracking' as const;
 		cols.push(
@@ -192,6 +209,8 @@ const IN_OUTPUT: Readonly<Record<ColumnOrigin, (name: string) => boolean>> = {
 	inherited: shown,
 	belongs_to: shown,
 	field: shown,
+	// A version's number, label and times: what a reader tells versions apart by.
+	version: shown,
 	// A copy of the parent's column, there for the database to check. It is read on the parent.
 	match: hidden,
 	// `external_id` is what other systems join on. Which provider a row came from, and what it sent, stay inside.

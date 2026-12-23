@@ -38,7 +38,7 @@ const _isRead = (m) => m.kind === 'count' || m.kind === 'with_base' || m.kind ==
 // The write kinds (S4) close the same run: the `queries:` banner comes after the last of them.
 const _PAIR = ['pair_create', 'pair_update', 'pair_delete'];
 const _isPair = (m) => _PAIR.includes(m.kind);
-const _isWrite = (m) => _isPair(m) || m.kind === 'kind_guard' || m.kind === 'create_guard' || m.kind === 'upsert_own' || m.kind === 'upsert_through_base';
+const _isWrite = (m) => _isPair(m) || m.kind === 'kind_guard' || m.kind === 'create_guard' || m.kind === 'upsert_own' || m.kind === 'upsert_through_base' || m.kind === 'version_operation';
 const _child = _methods.some((m) => m.kind === 'with_base') ? familyChild : null;
 const _base = _methods.some(_isAcross) ? familyBase : null;
 const _listName = _methods.find((x) => x.kind === 'list').name;
@@ -94,7 +94,9 @@ const _inhValues = [...new Set([
   ...(_derived ? ['fillDerivedColumns'] : []),
 ])].sort((a, b) => a.localeCompare(b, 'en'));
 const _inhTypes = [...(_child || _base ? ['Flattened'] : []), ...(_createGuard ? ['PairWrite'] : []), ...(_derived ? ['DerivedColumn'] : [])].sort();
-const _needsTx = eavValueTable || hasIntegrationSurface || _child || _baseWrites || _createGuard || _upsert;
+// VERSION-1 — the operations on a version (`version_operation` entries), forwarded to the runtime's `VersionOperations`.
+const _versionOps = _methods.filter((m) => m.kind === 'version_operation');
+const _needsTx = eavValueTable || hasIntegrationSurface || _child || _baseWrites || _createGuard || _upsert || _versionOps.length > 0;
 // Parent tables a derived column is read from, not already imported by the entity / family blocks.
 const _tableAlready = new Set([entityNamePlural, ...(_child ? [_child.baseTable] : []), ...(_base ? _base.children.map((c) => c.plural) : [])]);
 const _parentImports = [...new Map(matchFills.flatMap((f) => f.sources).filter((x) => !_tableAlready.has(x.parentTable)).map((x) => [x.parentTable, x])).values()];
@@ -119,6 +121,10 @@ import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '<%= relationsImp
 // The rows this one follows (a child's base, a part's owner, a child's owner), printed once in the manifest's scope constant.
 import { <%= followedScopes.scopeConst %> } from '<%= relationsImport %>';
 <%_ } _%>
+<%_ if (versionTree) { _%>
+// The version this row <%= versionTree.isVersion ? 'is' : 'is under' %>, and everything under it: a write to a frozen one is refused (VERSION-1).
+import { <%= versionTree.treeConst %> } from '<%= relationsImport %>';
+<%_ } _%>
 <%_ // The manifest's maps: SCOPES gives a delete's walk its tables (FAM-1), and a synced row's parents their table and scope.
 const _manifestMaps = [
   ...(walksCascades ? ['CASCADES'] : []),
@@ -138,9 +144,12 @@ import { <%= cap.mixin %> } from '<%= cap.importPath %>';
 <% if (hasIntegrationSurface) { -%>
 import type { IntegrationUpsertConfig } from '<%= integrationUpsertConfigImport %>';
 <% } -%>
-import type { <% if (hasTimestamps || hasSoftDelete || hasUserTracking || scopeTenantScoped || followedScopes) { %>BehaviorConfig, <% } %>ListOptions, ReadOptions, RowFilter } from '<%= baseRepositoryImport %>';
+import type { <% if (hasTimestamps || hasSoftDelete || hasUserTracking || scopeTenantScoped || followedScopes || versionTree) { %>BehaviorConfig, <% } %>ListOptions, ReadOptions, RowFilter } from '<%= baseRepositoryImport %>';
 <% if (_inhValues.length > 0) { -%>
 import { <%- [..._inhValues, ..._inhTypes.map((t) => `type ${t}`)].join(', ') %> } from '<%= inheritanceImport %>';
+<% } -%>
+<% if (_versionOps.some((m) => m.returns === 'swap')) { -%>
+import type { VersionSwap } from '<%= versionsImport %>';
 <% } -%>
 <% if (eavEnabled) { -%>
 import { FieldValueService } from '<%= eavFieldValueImportDir %>/<%= eavFieldValueStem %>.service';
@@ -417,7 +426,7 @@ const <%= _C('DERIVED') %>: readonly DerivedColumn[] = [
       carries the manifest exactly as a bare spine does. */ _%>
 export class <%= classNames.repository %> extends <%- repositoryExtendsClause %> {
   readonly table = <%= entityNamePlural %>;
-<% if (hasTimestamps || hasSoftDelete || hasUserTracking || scopeTenantScoped || followedScopes) { -%>
+<% if (hasTimestamps || hasSoftDelete || hasUserTracking || scopeTenantScoped || followedScopes || versionTree) { -%>
 
 <% if (_child) { -%>
   // Behaviors of a joined-table child (RFC-0006 §2.3). The child declares none of the lifecycle behaviors
@@ -444,6 +453,10 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
 <% if (followedScopes?.children) { -%>
     // FAM-2: a row is in scope only while its child's owner is (the child's own `ownerScope`).
     children: <%= followedScopes.scopeConst %>.children,
+<% } -%>
+<% if (versionTree) { -%>
+    // VERSION-1: every write of this repository reads the version first, and is refused when that is frozen.
+    version: <%= versionTree.treeConst %>,
 <% } -%>
   };
 <% } -%>
@@ -896,11 +909,13 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
           : (await this.runner(txClient).select().from(<%= _C('BASE') %>).where(eq(<%= _C('BASE') %>.id, <%= _p[0] %>)))[0];
 <% } -%>
       if (globalThis.Object.keys(own).length === 0) return this.flat(existing, baseRow as <%= _child.baseClass %>);
-      const [childRow] = await this.runner(txClient)
-        .update(this.table)
-        .set(this.deriveColumns(own, 'update'))
-        .where(this.scopeAnd(eq(this.col('id'), <%= _p[0] %>)))
-        .returning();
+      const [childRow] = await this.changing({ kind: 'update', <%= _p[0] %>, input: own }, txClient, (handle) =>
+        this.runner(handle)
+          .update(this.table)
+          .set(this.deriveColumns(own, 'update'))
+          .where(this.scopeAnd(eq(this.col('id'), <%= _p[0] %>)))
+          .returning(),
+      );
       return this.flat(childRow, baseRow as <%= _child.baseClass %>);
     });
   }
@@ -1020,6 +1035,23 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
     assertBaseOnlyKind('<%= entityName %>', this.insertedKind(<%= _p[0] %>), <%= _C('CHILD_UPSERT_PATH') %>, <%= _p[2] %>);
 <%_ } _%>
     return this.upsertRow(<%= _p[0] %>, <%- _key(naturalKey) %>, <%= _p[1] %>);
+  }
+<%_ } else if (m.kind === 'version_operation') { _%>
+<%_ const _p = m.params.map((x) => x.name); _%>
+<%_ const _op = versionOperation(m.name); _%>
+<%_ if (m === _versionOps[0]) { _%>
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // The operations on a version (version_of, VERSION-1)
+  //
+  // Each joins the transaction it is given or opens one, locks the owner and then the version, and refuses, by name,
+  // a version that is not in the state it starts from. What each does is `VersionOperations`, in the runtime.
+  // ═══════════════════════════════════════════════════════════════════════
+<%_ } _%>
+
+  /** <%- _op.about %> */
+  <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %><%= _op.txRequired ? '' : '?' %>: DrizzleTx): Promise<<%- m.returns === 'swap' ? `VersionSwap<${E}>` : E %>> {
+    return this.versionOperations('<%= m.name %>').<%= m.name %>(<%= _p.join(', ') %>);
   }
 <%_ } else if (m.kind === 'finder' || m.kind === 'finder_projection') { _%>
 <%_

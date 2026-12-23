@@ -63,8 +63,8 @@ export abstract class MetadataEntityRepository<
           ? 'It has none. '
           : `Those it can: ${this.uniqueKeys.map(({ conflictTarget }) => list(conflictTarget)).join(', ')}` +
             (this.behaviors.tenantScoped ? ', each within the tenant. ' : '. ')) +
-        "Never one: a unique with a 'where:', an expression, 'tenant: false' or a 'match:' column that can be empty, and any of " +
-        'a joined-table child, which upsertByNaturalKey writes with its base.',
+        "Never one: a unique with a 'where:', an expression, 'tenant: false' or a 'match:' column that can be empty, one that " +
+        "does not name the owner of a row under a version, and any of a joined-table child, which upsertByNaturalKey writes with its base.",
     );
   }
 

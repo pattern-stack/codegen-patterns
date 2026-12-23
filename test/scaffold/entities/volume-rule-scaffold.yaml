@@ -1,0 +1,10 @@
+# VERSION-1: a family child of a part of a part. It is under the version through its base's row, so its own columns
+# freeze with it, and a new draft copies both rows under one new id.
+entity:
+  name: volume_rule
+  plural: volume_rules
+
+inherits: { base: price_rule, as: volume }
+
+fields:
+  min_quantity: { type: integer, required: true }

@@ -74,8 +74,8 @@ describe('the relationship-kinds table', () => {
 	});
 
 	it('says which types hold the key and which owns', () => {
-		expect(RELATIONSHIP_TYPES.filter((t) => holdsKey({ type: t }))).toEqual(['belongs_to', 'part_of']);
-		expect(RELATIONSHIP_TYPES.filter((t) => ownsTarget({ type: t }))).toEqual(['part_of']);
+		expect(RELATIONSHIP_TYPES.filter((t) => holdsKey({ type: t }))).toEqual(['belongs_to', 'part_of', 'version_of']);
+		expect(RELATIONSHIP_TYPES.filter((t) => ownsTarget({ type: t }))).toEqual(['part_of', 'version_of']);
 	});
 
 	it("gives an absent on_delete its type's default: restrict, a part's cascade, none off the key", () => {
@@ -415,7 +415,7 @@ describe('validateParts (P1–P8)', () => {
 describe('the whole-set readers', () => {
 	it("partsOf: the parts that name an owner, from the parts' YAML", () => {
 		expect(partsOf('order', [order(), line()] as never)).toEqual([
-			{ name: 'order_line', relationship: 'order', foreignKey: 'order_id', inverse: 'lines' },
+			{ name: 'order_line', relationship: 'order', foreignKey: 'order_id', inverse: 'lines', version: false, readWithOwner: true },
 		]);
 		expect(partsOf('order_line', [order(), line()] as never)).toEqual([]);
 	});

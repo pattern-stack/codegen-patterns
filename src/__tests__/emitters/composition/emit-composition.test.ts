@@ -130,6 +130,11 @@ describe('the composition (PW-3b)', () => {
 			'  registerNoteSchemas(openApi);',
 			'  registerPartySchemas(openApi);',
 			'  registerPersonSchemas(openApi);',
+			'  registerPriceListSchemas(openApi);',
+			'  registerPriceListLineSchemas(openApi);',
+			'  registerPriceListVersionSchemas(openApi);',
+			'  registerSurveySchemas(openApi);',
+			'  registerSurveyVersionSchemas(openApi);',
 			'  registerTagSchemas(openApi);',
 		]);
 	});
@@ -169,6 +174,11 @@ describe('the composition refuses and warns (PW-3b)', () => {
 			'note',
 			'party',
 			'person',
+			'price_list',
+			'price_list_line',
+			'price_list_version',
+			'survey',
+			'survey_version',
 			'tag',
 		]);
 		// A PW-3a-era file: the factories, but no port and no schema registration.

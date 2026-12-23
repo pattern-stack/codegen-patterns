@@ -17,9 +17,11 @@ import type { AnalysisIssue, ParsedEntity } from '../analyzer/types.js';
 import { defaultIndexName, servedByAnotherIndex } from '../derived/constraints/declared.js';
 import { DEFAULT_INDEX_METHOD, INDEX_METHODS } from '../derived/constraints/index-methods.js';
 import { eavValueNames, identityNames, uniqueFactsOf, type UniqueNames, uniqueNames, type UniqueRule } from '../derived/constraints/uniques.js';
+import { deriveVersionConstraints } from '../derived/constraints/versions.js';
 import { getBehavior } from '../behaviors/index.js';
 import { resolvedBehaviorNames } from '../patterns/implied-behaviors.js';
 import { EAV_VALUE_KEY } from '../schema/eav.js';
+import { isVersionOf } from '../schema/relationship-kinds.js';
 import { memberTenantColumn } from '../schema/tenancy.js';
 import { userColumnOf } from '../schema/user-column.js';
 
@@ -89,7 +91,14 @@ export function uniqueIndexesOf(entity: ParsedEntity, base: ParsedEntity | undef
 
 	const fields = [...entity.fields.values()].filter((f) => f.unique && f.name !== 'id');
 	const behaviors = behaviorsOf(entity);
+	const versionOf = [...entity.relationships.values()].find((r) => isVersionOf(r));
 	return [
+		// The ones `version_of` brings: a draft, a waiting and a live version at most, and each number once.
+		...(versionOf === undefined
+			? []
+			: deriveVersionConstraints({ table: entity.table, owner: versionOf.target, key: { column: versionOf.foreignKey, prop: versionOf.foreignKey } }).uniques.map(
+					({ fact }): NamedIndex => ({ name: fact.name, source: `relationships.${versionOf.name} (version_of)` }),
+				)),
 		...fields.flatMap((f) => {
 			const columns = f.name === tenantColumn ? [] : [f.name];
 			return named(

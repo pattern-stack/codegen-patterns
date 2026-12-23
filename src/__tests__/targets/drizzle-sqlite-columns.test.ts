@@ -45,6 +45,7 @@ describe('drizzle/sqlite columns', () => {
 			matched: [],
 			belongsTo: [],
 			fields: [],
+			version: null,
 			externalIdTracking: false,
 			tenant: null,
 			timestamps: null,

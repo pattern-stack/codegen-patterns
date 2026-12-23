@@ -123,6 +123,35 @@ describe('the uniques a Metadata repository may upsert on', () => {
 	});
 });
 
+describe('under a version (VERSION-1)', () => {
+	const entity = (name: string, over: Raw): Raw => ({ entity: { name, plural: `${name}s`, pattern: 'Metadata' }, fields: { code: { type: 'string', required: true } }, ...over });
+	const entities = [
+		entity('book', { unique_indexes: [{ fields: ['code'] }] }),
+		entity('edition', {
+			relationships: { book: { type: 'version_of', target: 'book', foreign_key: 'book_id', inverse: 'editions' } },
+			unique_indexes: [{ fields: ['code', 'number'], nulls_not_distinct: true }, { fields: ['book_id', 'code', 'number'], nulls_not_distinct: true }],
+		}),
+		entity('chapter', {
+			relationships: {
+				edition: { type: 'part_of', target: 'edition', foreign_key: 'edition_id', inverse: 'chapters' },
+				after: { type: 'belongs_to', target: 'chapter', foreign_key: 'after_id', on_delete: 'cascade', nullable: true },
+			},
+			unique_indexes: [{ fields: ['edition_id', 'code'] }, { fields: ['after_id', 'code'] }],
+		}),
+	];
+	const of = (name: string) => uniqueKeys(render(backendLocalsFor({ entities, junctions: [] } as never, name) as Record<string, unknown>));
+
+	it('only a unique that names what the row is under is one: any other could find a row of another version', () => {
+		expect(of('chapter')).toEqual(["{ conflictTarget: ['editionId', 'code'] },"]);
+		expect((of('edition') ?? []).every((key) => key.includes("'bookId'"))).toBe(true);
+		expect(of('edition')).toContain("{ conflictTarget: ['bookId', 'code', 'number'], emptyValuesEqual: true },");
+	});
+
+	it('the entity the versions are of is under none, and keeps its own', () => {
+		expect(of('book')).toEqual(["{ conflictTarget: ['code'] },"]);
+	});
+});
+
 describe('a joined-table family', () => {
 	const base: Raw = {
 		entity: { name: 'notice', plural: 'notices', pattern: 'Metadata' },
