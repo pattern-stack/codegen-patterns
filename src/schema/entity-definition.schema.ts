@@ -2,6 +2,7 @@ import { editorHints, z } from "./zod.js";
 import { TENANT_COLUMN_PATTERN } from "./tenancy.js";
 import { RELATIONSHIP_TYPES, holdsKey, relationshipKind } from "./relationship-kinds.js";
 import { inheritanceIssues } from "./inheritance.js";
+import { insertOnlyIssues } from "./insert-only.js";
 import { eavValueTableIssues } from "./eav.js";
 import { ShapesSchema, shapesIssues } from "./shapes.js";
 import { TABLE_NAME_IS_NOT_A_KEY, TABLE_NAME_PATTERN, TABLE_PREFIX_PATTERN } from "../config/table-naming.js";
@@ -1493,6 +1494,10 @@ export const EntityDefinitionSchema = z
     // Defaults to `false` — opt in per entity that needs dynamic/custom fields.
     eav: z.boolean().optional().default(false),
 
+    // Rows are only ever added (VERSION-1, part 2): no update or delete use case, route, command or mutation, and the
+    // repository refuses both. A row still goes with its owner, or by a cascade.
+    insert_only: z.boolean().optional(),
+
     // Declare this entity IS an EAV value table. When `true`, codegen emits
     // the compound EAV methods (upsertFieldsTransactional, findMergedByEntity)
     // on the service and the upsertCurrentValues method on the repository —
@@ -1839,6 +1844,11 @@ export const EntityDefinitionSchema = z
   .superRefine((entity, ctx) => {
     // SHAPES-1: S2–S6, what a shape may name.
     for (const issue of shapesIssues(entity)) {
+      ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
+    }
+  })
+  .superRefine((entity, ctx) => {
+    for (const issue of insertOnlyIssues(entity)) {
       ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
     }
   })

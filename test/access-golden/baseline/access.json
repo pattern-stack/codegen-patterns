@@ -1969,6 +1969,48 @@
 				},
 				"gates": [
 					{
+						"entity": "price_change",
+						"layer": "service",
+						"name": "findById",
+						"kind": "read"
+					},
+					{
+						"entity": "price_change",
+						"layer": "service",
+						"name": "findByIds",
+						"kind": "read"
+					},
+					{
+						"entity": "price_change",
+						"layer": "service",
+						"name": "list",
+						"kind": "read"
+					},
+					{
+						"entity": "price_change",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "price_change",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "price_change",
+						"layer": "use_case",
+						"name": "FindPriceChangeByIdUseCase",
+						"kind": "find_by_id"
+					},
+					{
+						"entity": "price_change",
+						"layer": "use_case",
+						"name": "ListPriceChangesUseCase",
+						"kind": "list"
+					},
+					{
 						"entity": "price_list",
 						"layer": "service",
 						"name": "findById",
@@ -2138,6 +2180,18 @@
 					"action": "update"
 				},
 				"gates": [
+					{
+						"entity": "price_change",
+						"layer": "service",
+						"name": "upsertByNaturalKey",
+						"kind": "upsert_own"
+					},
+					{
+						"entity": "price_change",
+						"layer": "use_case",
+						"name": "CreatePriceChangeUseCase",
+						"kind": "create"
+					},
 					{
 						"entity": "price_list",
 						"layer": "use_case",
@@ -4695,6 +4749,141 @@
 				]
 			},
 			{
+				"entity": "price_change",
+				"layer": "service",
+				"name": "findById",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "price_list.read",
+						"through": [
+							"price_change",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_change",
+				"layer": "service",
+				"name": "findByIds",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "price_list.read",
+						"through": [
+							"price_change",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_change",
+				"layer": "service",
+				"name": "list",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "price_list.read",
+						"through": [
+							"price_change",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_change",
+				"layer": "service",
+				"name": "upsertByNaturalKey",
+				"kind": "upsert_own",
+				"requires": [
+					{
+						"permission": "price_list.update",
+						"through": [
+							"price_change",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_change",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "price_list.read",
+						"through": [
+							"price_change",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_change",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "price_list.read",
+						"through": [
+							"price_change",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_change",
+				"layer": "use_case",
+				"name": "FindPriceChangeByIdUseCase",
+				"kind": "find_by_id",
+				"requires": [
+					{
+						"permission": "price_list.read",
+						"through": [
+							"price_change",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_change",
+				"layer": "use_case",
+				"name": "ListPriceChangesUseCase",
+				"kind": "list",
+				"requires": [
+					{
+						"permission": "price_list.read",
+						"through": [
+							"price_change",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_change",
+				"layer": "use_case",
+				"name": "CreatePriceChangeUseCase",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "price_list.update",
+						"through": [
+							"price_change",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
 				"entity": "price_list",
 				"layer": "service",
 				"name": "findById",
@@ -6027,6 +6216,41 @@
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
 			},
 			{
+				"entity": "price_change",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "price_change",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "price_change",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "price_change",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "price_change",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
 				"entity": "price_list",
 				"layer": "service",
 				"name": "count",
@@ -6354,6 +6578,12 @@
 					"update",
 					"delete"
 				]
+			},
+			{
+				"name": "price_change",
+				"owner": "price_list",
+				"children": [],
+				"actions": []
 			},
 			{
 				"name": "price_list",

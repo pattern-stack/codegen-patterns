@@ -708,6 +708,9 @@
       "default": false,
       "type": "boolean"
     },
+    "insert_only": {
+      "type": "boolean"
+    },
     "eav_value_table": {
       "default": false,
       "type": "boolean"

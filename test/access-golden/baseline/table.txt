@@ -98,7 +98,7 @@ Where each grant comes from
   admin ← member ← work_the_pipeline ← base communication
     email.create, email.update, email.delete, meeting.create, meeting.update, meeting.delete
 
-Not gated yet (102 service methods)
+Not gated yet (107 service methods)
   a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2):
     account: count, exists, create, update, delete
     catalog_entry: count, exists, create, update, delete
@@ -115,6 +115,7 @@ Not gated yet (102 service methods)
     opportunity_line_item: count, exists, create, update, delete
     organization: count, exists, create, update, delete
     person: count, exists, create, update, delete
+    price_change: count, exists, create, update, delete
     price_list: count, exists, create, update, delete
     price_list_line: count, exists, create, update, delete
     price_list_version: count, exists, create, update, delete

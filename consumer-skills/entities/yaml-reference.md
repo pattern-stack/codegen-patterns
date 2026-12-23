@@ -449,6 +449,37 @@ A version is a part of its owner (everything under `part_of` holds), and also ge
   version, a version in an `inherits:` family (a part of it can be one), synced entities (`Integrated`), custom fields,
   and junctions to a row under a version. Each message says what to write instead.
 
+### `insert_only: true` — rows that are only ever added
+
+For a log, or an event that was recorded: what a row says was true when it was added, and stays.
+
+```yaml
+entity: { name: price_change, plural: price_changes }
+insert_only: true
+relationships:
+  price_list: { type: part_of, target: price_list, foreign_key: price_list_id, inverse: changes }
+unique_indexes:
+  - { fields: [price_list_id, entry], natural_key: true }   # add an entry once, however often it arrives
+```
+
+- **No update or delete is generated:** no use case, route, command or frontend mutation. The repository's and service's
+  own `update` and `delete` answer 409, `insert_only`, and so does `upsertMany`, which couldn't say which rows were there.
+- **`upsertByNaturalKey` adds the row, or returns the one that is there as it is,** with `created: false` and no event.
+- **The owner's default read leaves these rows out,** because a log only grows. Ask for them: `with: { changes: true }`, or
+  `changes` in the owner's `api.includes`. They come as bare rows: what a row refers to needs a path of its own
+  (`changes.vendor`).
+- **A live feed loads the whole log into the browser,** and keeps it there as it grows. Where the project syncs, write
+  `sync: api` on a log that grows, so a page of it is read when it is asked for.
+- **A row still goes with its owner,** or by a cascade from a row outside. Hand-written SQL is not stopped.
+- **A `set_null` reference does change a row:** when the row it names is deleted, the key is emptied. Use `restrict` where
+  the reference must stay.
+- **Only the row itself is fixed.** Parts of it can still be added, changed and deleted, unless they are `insert_only` too.
+- **A frozen version takes no more of them.** Sending an entry that is already there then answers `version_frozen`, not the
+  row.
+- **On SQLite nothing enforces it:** it is accepted, and there is no generated repository yet to refuse a change.
+- **Refused with** `soft_delete`, synced entities (`Integrated`), `version_of`, a family, and custom fields: each changes a row
+  that is there. `emits:` can't list the entity's `_updated` or `_deleted` event, which nothing would publish.
+
 ## `inherits:` + `discriminator:` — joined-table inheritance
 
 An entity that IS a kind of another (a `meeting` is a kind of `communication`) says so on the child. The rows are
@@ -521,7 +552,8 @@ shapes:
   refers to as that entity's reference. On an entity with `timestamps` it also carries `created_at`, the list's paging
   key.
 - **`detailed`** is derived and never written: every column, each referred entity as its reference, and the parts in
-  full (each part read as its own `detailed`, without its edge back to the owner).
+  full (each part read as its own `detailed`, without its edge back to the owner). Versions (`version_of`) and
+  `insert_only` parts are left out: both only grow, so an include asks for them by name.
 - **A shape names columns only:** any column the table has (a field, a key column, a behavior column such as
   `updated_at`). Not `id` (always in), not a relationship or part, not the same name twice. `detailed:` is refused, and so is
   `shapes:` on a family child (`inherits:`) for now.

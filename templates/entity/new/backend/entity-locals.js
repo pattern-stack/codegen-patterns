@@ -3026,13 +3026,15 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   });
   // PW-3b: the DTO schemas the entity registers with the OpenAPI registry, in registration order, one row each. The
   // Nest module's constructor and `<entity>.wiring.ts`'s register function both print this list; the create DTO is
-  // left out when the derivation removed the base's create (`createDisabledBy`). None for an `api: false` entity: it
+  // left out when the derivation removed the base's create (`createDisabledBy`), the update DTO when rows are only added. None for an `api: false` entity: it
   // has no route to describe, and a registered schema would publish every column it has.
   const openApiSchemas = !apiSurface.http.enabled ? [] : [
     ...(apiSurface.createDisabledBy
       ? []
       : [{ kind: 'create', dtoName: classNames.createDto, schemaName: classNames.createSchema, importFile: `./dto/${dtoFileStem(entityName, 'create')}.dto` }]),
-    { kind: 'update', dtoName: classNames.updateDto, schemaName: classNames.updateSchema, importFile: `./dto/${dtoFileStem(entityName, 'update')}.dto` },
+    ...(apiSurface.changesDisabledBy
+      ? []
+      : [{ kind: 'update', dtoName: classNames.updateDto, schemaName: classNames.updateSchema, importFile: `./dto/${dtoFileStem(entityName, 'update')}.dto` }]),
     { kind: 'output', dtoName: classNames.outputDto, schemaName: classNames.outputSchema, importFile: `./dto/${dtoFileStem(entityName, 'output')}.dto` },
     // SHAPES-1: the read routes' bodies (none of its own for a family child, which reads flat, S6).
     ...shapes.readBodies.openApiSchemas,
@@ -3546,6 +3548,8 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     familyBase: family.base,
     matchFills,
     naturalKey,
+    // `insert_only: true` (VERSION-1): the repository refuses an update and a delete.
+    insertOnly: definition.insert_only === true,
     uniqueKeys,
     // The child's tenant column (a copy of the base row's, written by the pair write), or null.
     childTenantProp: isChild && inheritedChild.tenant ? inheritedChild.tenant.prop : null,

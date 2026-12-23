@@ -228,6 +228,15 @@ async function versionsCheck(app: App): Promise<void> {
     back?.liveVersion?.number === 2 && back.liveVersion.lines.map((l) => l.code).sort().join() === 'A1,C3',
     `the owner reads its live version whole: ${JSON.stringify(back)}`,
   );
+  // A log of the list (`insert_only`): added once, never changed, and gone with its owner.
+  const change = await billing.priceChange.useCases.create.execute({ priceListId: list.id, entry: 1, note: 'opened' });
+  const again = await billing.priceChange.service.upsertByNaturalKey({ priceListId: list.id, entry: 1, note: 'rewritten' });
+  assert(!again.created && again.row.id === change.id && again.row.note === 'opened', `a row that is there stays as it is: ${JSON.stringify(again)}`);
+  const kept = await billing.priceChange.service.delete(change.id).then(() => null, (err: unknown) => err);
+  assert(kept instanceof ConflictError && kept.code === 'insert_only', `a row of a log is not deleted: ${String(kept)}`);
+  // @ts-expect-error rows are only ever added, so there is no update use case
+  void billing.priceChange.useCases.update;
+
   await billing.priceList.service.delete(list.id);
   assert((await versions.findById(first.id)) === null, 'an owner is deleted with its versions, frozen or not');
 

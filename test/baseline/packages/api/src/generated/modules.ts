@@ -19,6 +19,7 @@ import { OpportunitiesModule } from '../modules/opportunities/opportunities.modu
 import { OpportunityLineItemsModule } from '../modules/opportunity-line-items/opportunity-line-items.module';
 import { OrganizationsModule } from '../modules/organizations/organizations.module';
 import { PersonsModule } from '../modules/persons/persons.module';
+import { PriceChangesModule } from '../modules/price-changes/price-changes.module';
 import { PriceListsModule } from '../modules/price-lists/price-lists.module';
 import { PriceListLinesModule } from '../modules/price-list-lines/price-list-lines.module';
 import { PriceListVersionsModule } from '../modules/price-list-versions/price-list-versions.module';
@@ -43,6 +44,7 @@ export const GENERATED_MODULES = [
 	OpportunityLineItemsModule,
 	OrganizationsModule,
 	PersonsModule,
+	PriceChangesModule,
 	PriceListsModule,
 	PriceListLinesModule,
 	PriceListVersionsModule,

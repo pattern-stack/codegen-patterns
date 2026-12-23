@@ -237,6 +237,17 @@ CREATE TABLE IF NOT EXISTS "price_lists" (
   "name" TEXT(255) NOT NULL,
   CONSTRAINT "price_lists_name_len" CHECK (length("name") <= 255)
 );
+CREATE TABLE IF NOT EXISTS "price_changes" (
+  "id" TEXT PRIMARY KEY NOT NULL,
+  "price_list_id" TEXT NOT NULL REFERENCES "price_lists"("id") ON DELETE CASCADE,
+  "entry" INTEGER NOT NULL,
+  "note" TEXT(255) NOT NULL,
+  "created_at" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  "updated_at" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  CONSTRAINT "price_changes_note_len" CHECK (length("note") <= 255)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "price_changes_price_list_id_entry_uniq" ON "price_changes" ("price_list_id", "entry");
+CREATE INDEX IF NOT EXISTS "price_changes_price_list_id_idx" ON "price_changes" ("price_list_id");
 CREATE TABLE IF NOT EXISTS "price_list_versions" (
   "id" TEXT PRIMARY KEY NOT NULL,
   "price_list_id" TEXT NOT NULL REFERENCES "price_lists"("id") ON DELETE CASCADE,

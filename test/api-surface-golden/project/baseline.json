@@ -677,6 +677,39 @@
 			]
 		},
 		{
+			"id": "price_change.relationships.price_list",
+			"from": "price_change",
+			"to": "price_list",
+			"kind": "part_of",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "price_change"
+				},
+				"path": [
+					"relationships",
+					"price_list"
+				]
+			},
+			"generates": [
+				{
+					"entity": "price_change",
+					"layer": "repository",
+					"method": "findByPriceListId"
+				}
+			],
+			"includeKeys": [
+				{
+					"table": "price_changes",
+					"key": "priceList"
+				},
+				{
+					"table": "price_lists",
+					"key": "changes"
+				}
+			]
+		},
+		{
 			"id": "price_list_line.relationships.price_list_version",
 			"from": "price_list_line",
 			"to": "price_list_version",

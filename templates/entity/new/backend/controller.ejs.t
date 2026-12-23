@@ -20,8 +20,10 @@ const _findByIdWithFields = _route('find_by_id_with_fields');
 const _create = _route('create');
 const _update = _route('update');
 const _delete = _route('delete');
-// A base whose every kind has a child table has no create route (RFC-0006 §4.1) but keeps update / delete.
-const _writes = !!(_update && _delete);
+// Create and the two changes come and go separately: a base whose every kind has a child table has no create route
+// (RFC-0006 §4.1), and an entity whose rows are only ever added has only that one (`insert_only`).
+const _changes = !!(_update && _delete);
+const _body = !!_create || _changes;
 // The controller prefix is the list route's path; every other route's
 // decorator argument is its path below that prefix. (With `api: false` there
 // are no routes and the file is skipped; the body below is guarded on `_list`
@@ -42,8 +44,8 @@ const _summary = (kind) => apiSurface.commands.find((c) => c.kind === kind).summ
 const _docs = (kind) => openApiDocs.nestDecorators(openApiOperations.find((o) => o.command.kind === kind).items);
 _%>
 <% if (_list) { -%>
-import { BadRequestException, Controller, Get<% if (_create) { %>, Post<% } %><% if (_writes) { %>, Patch, Delete, Body, NotFoundException<% } %>, Param, ParseUUIDPipe, Query } from '@nestjs/common';
-import { ApiBearerAuth, <% if (_writes) { %>ApiBody, <% } %>ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
+import { BadRequestException, Controller, Get<% if (_create) { %>, Post<% } %><% if (_changes) { %>, Patch, Delete<% } %><% if (_body) { %>, Body<% } %><% if (_changes) { %>, NotFoundException<% } %>, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import { ApiBearerAuth, <% if (_body) { %>ApiBody, <% } %>ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { ZodValidationPipe } from '<%= zodValidationPipeImport %>';
 <%_ /* Aliased: an entity named `page` declares a class `Page`, imported below */ _%>
 import type { Page as RuntimePage } from '<%= paginationImport %>';
@@ -58,13 +60,15 @@ import { <%= classNames.listWithFieldsUseCase %> } from './use-cases/list-<%= en
 <% if (_create) { -%>
 import { <%= classNames.createUseCase %> } from './use-cases/create-<%= entityFileStem %>.use-case';
 <% } -%>
-<% if (_writes) { -%>
+<% if (_changes) { -%>
 import { <%= classNames.updateUseCase %> } from './use-cases/update-<%= entityFileStem %>.use-case';
 import { <%= classNames.deleteUseCase %> } from './use-cases/delete-<%= entityFileStem %>.use-case';
+<% } -%>
 <% if (_create) { -%>
 import { <%= classNames.createSchema %> } from './dto/create-<%= entityFileStem %>.dto';
 import type { <%= classNames.createDto %> } from './dto/create-<%= entityFileStem %>.dto';
 <% } -%>
+<% if (_changes) { -%>
 import { <%= classNames.updateSchema %> } from './dto/update-<%= entityFileStem %>.dto';
 import type { <%= classNames.updateDto %> } from './dto/update-<%= entityFileStem %>.dto';
 <% } -%>
@@ -110,10 +114,10 @@ export class <%= _list.controller %> {
     private readonly findByIdWithFieldsUseCase: <%= classNames.findByIdWithFieldsUseCase %>,
     private readonly listWithFieldsUseCase: <%= classNames.listWithFieldsUseCase %>,
 <% } -%>
-<% if (_writes) { -%>
 <% if (_create) { -%>
     private readonly createUseCase: <%= classNames.createUseCase %>,
 <% } -%>
+<% if (_changes) { -%>
     private readonly updateUseCase: <%= classNames.updateUseCase %>,
     private readonly deleteUseCase: <%= classNames.deleteUseCase %>,
 <% } -%>
@@ -198,7 +202,7 @@ export class <%= _list.controller %> {
   }
 <% } %>
 <%_ const _W = isInheritanceChild ? `${classNames.entity}Flat` : classNames.entity; _%>
-<% if (_writes) { %>
+<% if (_body) { %>
 <%_ if (_create) { _%>
 <%- _docs('create') %>
   <%- _decorator(_create) %>
@@ -208,6 +212,7 @@ export class <%= _list.controller %> {
     return this.createUseCase.execute(dto);
   }
 <% } %>
+<%_ if (_changes) { _%>
 <%- _docs('update') %>
   <%- _decorator(_update) %>
   async <%= _update.handler %>(
@@ -226,6 +231,7 @@ export class <%= _list.controller %> {
   ): Promise<void> {
     return this.deleteUseCase.execute(id);
   }
+<%_ } _%>
 <% } %>
 }
 <% } -%>

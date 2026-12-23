@@ -73,7 +73,8 @@ const _key = (k) =>
 // A repository that inherits `upsertMany` (its pattern lists it) says which uniques a caller may name, and on a base
 // which kinds it may not write.
 const _batchUpsert = apiSurface.repository.methods.some((m) => m.name === 'upsertMany');
-const _uniqueKeys = _batchUpsert ? uniqueKeys : [];
+// `insert_only` refuses the whole batch upsert, so it names none.
+const _uniqueKeys = _batchUpsert && !insertOnly ? uniqueKeys : [];
 // Every drizzle-orm name this file imports, in ONE set printed as ONE import (a second import of a name is TS2300).
 const _orm = [...new Set([
   'eq', 'inArray',
@@ -144,7 +145,7 @@ import { <%= cap.mixin %> } from '<%= cap.importPath %>';
 <% if (hasIntegrationSurface) { -%>
 import type { IntegrationUpsertConfig } from '<%= integrationUpsertConfigImport %>';
 <% } -%>
-import type { <% if (hasTimestamps || hasSoftDelete || hasUserTracking || scopeTenantScoped || followedScopes || versionTree) { %>BehaviorConfig, <% } %>ListOptions, ReadOptions, RowFilter } from '<%= baseRepositoryImport %>';
+import type { <% if (hasTimestamps || hasSoftDelete || hasUserTracking || scopeTenantScoped || followedScopes || versionTree || insertOnly) { %>BehaviorConfig, <% } %>ListOptions, ReadOptions, RowFilter } from '<%= baseRepositoryImport %>';
 <% if (_inhValues.length > 0) { -%>
 import { <%- [..._inhValues, ..._inhTypes.map((t) => `type ${t}`)].join(', ') %> } from '<%= inheritanceImport %>';
 <% } -%>
@@ -426,7 +427,7 @@ const <%= _C('DERIVED') %>: readonly DerivedColumn[] = [
       carries the manifest exactly as a bare spine does. */ _%>
 export class <%= classNames.repository %> extends <%- repositoryExtendsClause %> {
   readonly table = <%= entityNamePlural %>;
-<% if (hasTimestamps || hasSoftDelete || hasUserTracking || scopeTenantScoped || followedScopes || versionTree) { -%>
+<% if (hasTimestamps || hasSoftDelete || hasUserTracking || scopeTenantScoped || followedScopes || versionTree || insertOnly) { -%>
 
 <% if (_child) { -%>
   // Behaviors of a joined-table child (RFC-0006 §2.3). The child declares none of the lifecycle behaviors
@@ -457,6 +458,10 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
 <% if (versionTree) { -%>
     // VERSION-1: every write of this repository reads the version first, and is refused when that is frozen.
     version: <%= versionTree.treeConst %>,
+<% } -%>
+<% if (insertOnly) { -%>
+    // insert_only: rows are only ever added, so an update or a delete is refused by name.
+    insertOnly: '<%= entityName %>',
 <% } -%>
   };
 <% } -%>
@@ -1014,12 +1019,17 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
   /**
    * One statement, `INSERT … ON CONFLICT (<%= naturalKey.conflictTarget.join(', ') %>) DO UPDATE` (RFC-0006 §4.2): the natural key
    * is the declared `natural_key` index, tenant-prefixed, so one tenant's upsert never touches another's row.
+<%_ if (insertOnly) { _%>
+   * Rows are only ever added (`insert_only`): a row that is there is returned as it is, whatever the input says of it.
+   * `created` is true when the row was inserted. One out of the caller's scope is `OutOfScopeWriteError`, with nothing of it.
+<%_ } else { _%>
    * `SET` carries the columns the input carries plus `updated_at` — never the key, the kind, the tenant, the natural
    * key's columns or `created_at`; a key left out is left alone, an explicit `null` clears. A soft-deleted match is
    * updated and stays deleted. `created` is true when the row was inserted.
    *
    * It updates only a row `update()` would (charter I3). One out of the caller's scope is `OutOfScopeWriteError`, and
    * nothing is written.
+<%_ } _%>
 <%_ if (_discProp) { _%>
    * So is a row with this key under ANOTHER kind: `KindMismatchError`, whoever owns the transaction.
 <%_ } _%>

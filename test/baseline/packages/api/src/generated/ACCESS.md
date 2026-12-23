@@ -175,9 +175,9 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 | person.create | Add one. | built-in action `create` | 1 generated operation |
 | person.update | Change one. | built-in action `update` | 1 generated operation |
 | person.delete | Remove one. | built-in action `delete` | 1 generated operation |
-| price_list.read | See it. | built-in action `read` | 23 generated operations |
+| price_list.read | See it. | built-in action `read` | 30 generated operations |
 | price_list.create | Add one. | built-in action `create` | 1 generated operation |
-| price_list.update | Change one. | built-in action `update` | 15 generated operations |
+| price_list.update | Change one. | built-in action `update` | 17 generated operations |
 | price_list.delete | Remove one. | built-in action `delete` | 1 generated operation |
 | tenant.read | See it. | built-in action `read` | 7 generated operations |
 | tenant.create | Add one. | built-in action `create` | 1 generated operation |
@@ -217,6 +217,7 @@ Service methods no permission gates yet, by why:
   - `opportunity_line_item`: `count`, `exists`, `create`, `update`, `delete`
   - `organization`: `count`, `exists`, `create`, `update`, `delete`
   - `person`: `count`, `exists`, `create`, `update`, `delete`
+  - `price_change`: `count`, `exists`, `create`, `update`, `delete`
   - `price_list`: `count`, `exists`, `create`, `update`, `delete`
   - `price_list_line`: `count`, `exists`, `create`, `update`, `delete`
   - `price_list_version`: `count`, `exists`, `create`, `update`, `delete`

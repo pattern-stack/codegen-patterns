@@ -21,12 +21,13 @@ export interface OwnedPart {
 	inverse: string;
 	/** The part is a version of the owner (`version_of`, VERSION-1). */
 	version: boolean;
-	/** The owner's whole read carries these rows in full. A version's are asked for by name. */
+	/** The owner's whole read carries these rows in full. Versions and rows that are only ever added are asked for by name: both only grow. */
 	readWithOwner: boolean;
 }
 
 interface PartInput {
 	entity: { name: string };
+	insert_only?: boolean;
 	relationships?: Readonly<Record<string, { type: string; target: string; foreign_key?: string; inverse?: string }>> | null;
 }
 
@@ -42,7 +43,7 @@ export function partsOf(ownerName: string, definitions: Iterable<PartInput>): Ow
 				foreignKey: rel.foreign_key ?? '',
 				inverse: rel.inverse ?? '',
 				version: isVersionOf(rel),
-				readWithOwner: readWithOwner(rel),
+				readWithOwner: readWithOwner(rel) && def.insert_only !== true,
 			});
 		}
 	}
