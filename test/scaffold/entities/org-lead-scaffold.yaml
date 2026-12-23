@@ -1,9 +1,9 @@
 # OrgLead — scaffold integration fixture (#791).
 #
 # `pattern: Integrated` + a tenant column the entity ADOPTS (`organization_id`,
-# named by `tenant_scoped: { column }`), so Postgres runs the emitted
-# `unique(organization_id, provider, external_id) NULLS NOT DISTINCT` and the
-# `ON CONFLICT (organization_id, provider, external_id)` the generated
+# named by `tenant_scoped: { column }`), so Postgres runs the emitted unique index
+# on `(organization_id, provider, external_id)`, the one for the rows with no
+# organization (IDENT-1), and the `ON CONFLICT` the generated
 # `integrationConfig.conflictTarget` names. `tenancy-column.test.ts` drives it.
 entity:
   name: org_lead

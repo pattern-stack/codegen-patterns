@@ -13,7 +13,7 @@
  *   `<entity>.sql` per entity references tables created by their own files.
  * - Tables are written in reference order where there is one. Two tables that reference each other (#631's case) are
  *   written in declaration order: SQLite checks a foreign key when a row is written, not when a table is created.
- * - SQLite has no NULLS NOT DISTINCT: such a unique (a tenant-scoped entity's default) is a unique index over
+ * - SQLite has no NULLS NOT DISTINCT: such a unique (`src/derived/constraints/uniques.ts` says when) is a unique index over
  *   `ifnull(<col>, X'00')` per column, as the drizzle/sqlite renderer writes it (its header says why that is exact).
  *
  * Hygen-safe: imports only shipped modules.

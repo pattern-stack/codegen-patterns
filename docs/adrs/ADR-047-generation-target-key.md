@@ -120,7 +120,8 @@ keys `const` and described.
   accepted without its renderers. `TARGET_PAIRS` is rows only, so the config schema imports no renderer code.
   `COLUMN_RENDERERS` is gone; `renderersFor(target, caller)` holds the refusals.
 - **Constraints are behind the target.** Their facts are in `src/derived/constraints/`, and the text is each pair's
-  `constraints.ts` (`docs/specs/TGT-1.md`). The `external_id_tracking` unique follows in TGT-1b.
+  `constraints.ts` (`docs/specs/TGT-1.md`). The `external_id_tracking` unique followed in IDENT-1 (TGT-1b), with the rule
+  for what a declared unique becomes, `src/derived/constraints/uniques.ts`.
 - **Decision 8 holds for constraints too.** `ConstraintRenderer` is what drizzle/postgres needs and the templates
   print (`columnReference`, `index`, `unique` → `{ expr, builder, comment }`, `foreignKey`, `check`, `predicate`); it
   is not generalised until a second pair's renderer shows what the two share. Decision 4's facts/text line is

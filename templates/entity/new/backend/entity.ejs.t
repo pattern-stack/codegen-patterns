@@ -84,7 +84,7 @@ export const <%= entityNamePlural %> = pgTable(
     deletedAt: <%- timestampColumn('deleted_at', softDeleteWithTimezone) %>,
 <%_ } _%>
   },
-<%_ /* #355/#356/#511/#784: pgTable extra-config — indexes + unique constraints (uniqueIndex / unique().nullsNotDistinct()) + external_id unique */ _%>
+<%_ /* #355/#356/#511/#784: pgTable extra-config — indexes + unique constraints (uniqueIndex / unique().nullsNotDistinct(), one or two per rule: IDENT-1), the external_id identity last */ _%>
 <%_ if (tableConstraints.length > 0) { _%>
   (<%= tableCallbackParam %>) => [
 <%_ tableConstraints.forEach(c => { _%>

@@ -3,12 +3,13 @@
  *
  * `org_lead` is `pattern: Integrated` with `tenant_scoped: { column:
  * organization_id }` and a declared `organization_id` field. Its generated
- * entity file declares `unique(organization_id, provider, external_id) NULLS NOT
- * DISTINCT`, and its generated `integrationConfig.conflictTarget` names the same
- * three columns. Both are exercised here: `integrationUpsertOne` runs `ON
- * CONFLICT (organization_id, provider, external_id)` for real, so a conflict
- * target that named `tenant_id`, or a constraint missing the adopted column,
- * fails with 42P10 instead of compiling quietly.
+ * entity file declares a unique index on `(organization_id, provider,
+ * external_id)` and one for the rows with no organization (IDENT-1), and its
+ * generated `integrationConfig.conflictTarget` names the same three columns.
+ * Both are exercised here: `integrationUpsertOne` runs `ON CONFLICT
+ * (organization_id, provider, external_id)` for real, so a conflict target that
+ * named `tenant_id`, or an index missing the adopted column, fails with 42P10
+ * instead of compiling quietly.
  *
  * The repository under test extends the REAL `IntegratedEntityRepository`
  * (through `@gen/runtime/…`, not the scaffold's `@shared/` stub — #608) and
@@ -95,7 +96,8 @@ d('an adopted tenant column on an Integrated entity', () => {
     expect(await asOrg(ORG_A, () => repo.count())).toBe(1);
   });
 
-  test('the null partition upserts on its own row (NULLS NOT DISTINCT)', async () => {
+  test('the null partition upserts on its own row, through its own index (IDENT-1)', async () => {
+    expect(emitted.integrationConfig.noTenantIndex).toBe(true);
     const first = await asOrg(null, () => repo.integrationUpsertOne(write('ext-3', 'v1'), 'hubspot'));
     const second = await asOrg(null, () => repo.integrationUpsertOne(write('ext-3', 'v2'), 'hubspot'));
     expect(second.id).toBe(first.id);

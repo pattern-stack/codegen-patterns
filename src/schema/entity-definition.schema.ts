@@ -1510,15 +1510,14 @@ export const EntityDefinitionSchema = z
       .default(false),
 
     // Unique constraints (#356, #784). Field-level `unique: true` (#511) goes through the same builder.
-    // An entry has four shapes:
-    //   { fields }                         1+ columns; `uniqueIndex(...)` (non-tenant), or on a
-    //                                      `tenant_scoped` entity the NULLS NOT DISTINCT constraint
-    //                                      `unique(...).nullsNotDistinct()` (the default; ADR-042)
-    //   { fields, nulls_not_distinct }     explicit: true -> `unique(...).nullsNotDistinct()`,
-    //                                      false -> plain `uniqueIndex(...)` (the tenant opt-out)
-    //   { fields, where, name }            partial unique index: `uniqueIndex(...).where(sql...)`.
-    //                                      `where` is raw SQL; this table's column names in it are
+    // Two empty values never collide, except that rows with no tenant count as one tenant; `nulls_not_distinct: true`
+    // makes every empty value equal, `false` none. What each entry becomes, one constraint or two, is `uniqueFactsOf`
+    // (`src/derived/constraints/uniques.ts`, IDENT-1). An entry has four shapes:
+    //   { fields }                         1+ columns
+    //   { fields, nulls_not_distinct }     the author's own word on empty values
+    //   { fields, where, name }            a partial rule. `where` is raw SQL; this table's column names in it are
     //                                      rewritten to Drizzle column references. `name` is required.
+    //   { fields, natural_key: true }      the upsert's ON CONFLICT target (below)
     // `where` and `nulls_not_distinct: true` are exclusive: drizzle-orm 1.0.0-rc.4 has no NULLS
     // option on a partial index. `name` defaults to <table>_<col1>_<col2>_uniq.
     unique_indexes: z
@@ -1535,12 +1534,12 @@ export const EntityDefinitionSchema = z
                 'unique_indexes name must be a lowercase snake_case identifier',
               )
               .max(63, 'unique_indexes name is at most 63 characters (Postgres truncates longer names)')
-              .optional().describe("Constraint name, lowercase snake_case, max 63 (default <table>_<col1>_<col2>_uniq); required with `where`"),
+              .optional().describe("Constraint name, lowercase snake_case, max 63 (default <table>_<col1>_<col2>_uniq); required with `where`. At most 53 where the rule needs a second index for the rows with no tenant, named <name>_no_tenant"),
             where: z.string().trim().min(1, 'unique_indexes where must not be blank').optional().describe("Raw SQL predicate making this a partial unique index; needs `name`, exclusive with nulls_not_distinct: true"),
-            nulls_not_distinct: z.boolean().optional().describe("true: UNIQUE NULLS NOT DISTINCT constraint. Default on tenant_scoped entities; false opts out. PostgreSQL 15+"),
+            nulls_not_distinct: z.boolean().optional().describe("Two empty values never collide, except that rows with no tenant count as one tenant. true: every empty value is equal (UNIQUE NULLS NOT DISTINCT, PostgreSQL 15+); false: none is, the tenant's included"),
             // RFC-0006 §4.2, R11: this entry is the `ON CONFLICT` target of the
             // pair upsert. At most one per entity; checked in the entity superRefine.
-            natural_key: z.boolean().optional().describe("The ON CONFLICT target of the pair upsert. At most one per entity; every column NOT NULL; a child declares none (RFC-0006 R11)"),
+            natural_key: z.boolean().optional().describe("The ON CONFLICT target of the pair upsert. At most one per entity; every column NOT NULL, unless nulls_not_distinct: true makes an empty value a value; a child declares none (RFC-0006 R11)"),
           })
           .strict()
           .superRefine((entry, ctx) => {

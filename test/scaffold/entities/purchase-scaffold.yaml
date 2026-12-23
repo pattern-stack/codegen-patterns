@@ -1,0 +1,31 @@
+# IDENT-1: a tenant-scoped synced entity whose parents are named by external id: a required one, an optional one, and a
+# family child looked up on its base.
+entity:
+  name: purchase
+  plural: purchases
+  pattern: Integrated
+
+tenant_scoped: true
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255
+
+relationships:
+  supplier:
+    type: belongs_to
+    target: supplier
+    foreign_key: supplier_id
+    nullable: false
+  backup_supplier:
+    type: belongs_to
+    target: supplier
+    foreign_key: backup_supplier_id
+    nullable: true
+  vehicle:
+    type: belongs_to
+    target: vehicle
+    foreign_key: vehicle_id
+    nullable: true

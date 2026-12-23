@@ -367,11 +367,13 @@ export function inheritanceIssues(def: EntityDefinition): InheritanceIssue[] {
 					['unique_indexes', i, 'fields'],
 					`R11 — '${name}': natural_key column '${column}' is not a declared field or foreign key column.`,
 				);
-			} else if (!notNull) {
+			} else if (!notNull && entry.nulls_not_distinct !== true) {
+				// With `nulls_not_distinct: true` an empty value is a value: the constraint holds it and ON CONFLICT matches it.
 				add(
 					['unique_indexes', i, 'fields'],
-					`R11 — '${name}': natural_key column '${column}' is nullable. A NULL in the key never conflicts, so the ` +
-						`upsert would insert a duplicate; declare it 'required: true'.`,
+					`R11 — '${name}': natural_key column '${column}' is nullable. Two empty values never collide, so the upsert ` +
+						`would insert a second row. Declare it 'required: true', or, when having no '${column}' is itself a value of ` +
+						`the key, write 'nulls_not_distinct: true' on this entry.`,
 				);
 			}
 		}

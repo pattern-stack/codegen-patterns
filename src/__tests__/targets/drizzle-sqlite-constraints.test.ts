@@ -9,7 +9,7 @@ import { fieldColumn } from '../../derived/tables/columns';
 import { drizzleSqliteConstraints as sqlite } from '../../targets/drizzle/sqlite/constraints';
 import { sqliteStorageChecks } from '../../targets/sqlite/checks';
 
-const base = { name: 'n', props: ['a', 'b'], where: null, nullsNotDistinct: false, referenced: false, tenantScoped: false };
+const base = { name: 'n', props: ['a', 'b'], where: null, nullsNotDistinct: false, referenced: false, tenant: null };
 
 describe('drizzle/sqlite constraints', () => {
 	it('a column reference is annotated AnySQLiteColumn, with the referential action', () => {
@@ -27,10 +27,24 @@ describe('drizzle/sqlite constraints', () => {
 			"uniqueIndex('n').on(tCols.a, tCols.b).where(sql`${tCols.deletedAt} IS NULL`)",
 		);
 		expect(sqlite.unique({ ...base, referenced: true }, 'tCols')).toEqual({ builder: 'unique', expr: "unique('n').on(tCols.a, tCols.b)", comment: null });
-		expect(sqlite.unique({ ...base, nullsNotDistinct: true, tenantScoped: true }, 'tCols').expr).toBe(
+		expect(sqlite.unique({ ...base, nullsNotDistinct: true, tenant: 'each' }, 'tCols').expr).toBe(
 			"uniqueIndex('n').on(sql`ifnull(${tCols.a}, X'00')`, sql`ifnull(${tCols.b}, X'00')`)",
 		);
 		expect(() => sqlite.unique({ ...base, nullsNotDistinct: true, where: [{ text: 'true' }] }, 'tCols')).toThrow(/partial/);
+	});
+
+	it('a tenant-scoped rule over a column that can be empty is two plain indexes, and says which rows each covers (IDENT-1)', () => {
+		const where = [{ column: 'tenant_id', prop: 'tenantId' }, { text: ' IS NULL' }];
+		expect(sqlite.unique({ ...base, tenant: 'each' }, 'tCols')).toEqual({
+			builder: 'uniqueIndex',
+			expr: "uniqueIndex('n').on(tCols.a, tCols.b)",
+			comment: 'tenant_scoped — unique per tenant; this index does not cover rows with no tenant',
+		});
+		expect(sqlite.unique({ ...base, tenant: 'none', where }, 'tCols')).toEqual({
+			builder: 'uniqueIndex',
+			expr: "uniqueIndex('n').on(tCols.a, tCols.b).where(sql`${tCols.tenantId} IS NULL`)",
+			comment: 'tenant_scoped — the same rule for the rows with no tenant',
+		});
 	});
 
 	it('index, foreign key and check share Drizzle’s spelling with Postgres', () => {

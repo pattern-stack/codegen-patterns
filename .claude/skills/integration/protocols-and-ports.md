@@ -208,9 +208,10 @@ log and the actual local row.
 
 **Re-entry tolerance is the sink's job.** If the orchestrator sees the
 same record twice in a window (a webhook retry, a polling overlap),
-the sink's upsert must be idempotent — typically `ON CONFLICT
-(external_id) DO UPDATE` with no-op semantics when the incoming record
-equals the existing row.
+the sink's upsert must be idempotent. The generated repository's
+`integrationUpsertOne` is: `ON CONFLICT` on the row's identity,
+`(provider, external_id)`, in the caller's tenant (IDENT-1). A write with
+no external id is refused: it has no identity to match a later run by.
 
 ## `ICursorStore` — cursor persistence
 

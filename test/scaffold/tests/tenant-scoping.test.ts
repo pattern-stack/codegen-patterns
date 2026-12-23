@@ -130,6 +130,7 @@ beforeAll(async () => {
     protected readonly integrationConfig = {
       // What the generator emits for a tenant-scoped Integrated entity.
       conflictTarget: ['tenantId', 'provider', 'externalId'],
+      noTenantIndex: true,
       writeColumns: ['name'],
       fkResolvers: [],
       localFks: [],
@@ -426,10 +427,10 @@ d('ON CONFLICT upserts are tenant-scoped', () => {
     expect(await asTenant(TENANT_B, () => integratedRepo.findById(b.id))).not.toBeNull();
   });
 
-  test('the null-tenant partition upserts on its own row (NULLS NOT DISTINCT)', async () => {
-    // Without `nullsNotDistinct()` on the constraint, Postgres treats every
-    // null-tenant row as distinct, the ON CONFLICT never fires, and this
-    // inserts a duplicate instead of updating.
+  test('the null-tenant partition upserts on its own row, through its own index (IDENT-1)', async () => {
+    // Postgres treats every null-tenant row as distinct in the per-tenant index,
+    // so that ON CONFLICT would never fire. The rows with no tenant have an index
+    // of their own, and a write with no tenant targets it.
     const externalId = uniqueExternalId();
     const first = await asTenant(null, () =>
       integratedRepo.integrationUpsertOne(write(externalId, 'v1'), 'salesforce'),

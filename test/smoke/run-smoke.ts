@@ -480,7 +480,7 @@ function assertUniqueIndexShapes(tmpDir: string): void {
 	assertContains(
 		tenantNote,
 		/unique\('tenant_notes_tenant_id_title_slug_uniq'\)\.on\(tCols\.tenantId, tCols\.title, tCols\.slug\)\.nullsNotDistinct\(\)/,
-		'tenant_note composite unique defaults to NULLS NOT DISTINCT (#784)',
+		'tenant_note composite unique over required columns is NULLS NOT DISTINCT (#784)',
 	);
 	assertContains(
 		tenantNote,
@@ -491,6 +491,11 @@ function assertUniqueIndexShapes(tmpDir: string): void {
 		tenantNote,
 		/uniqueIndex\('tenant_notes_live_title_uniq'\)\.on\(tCols\.tenantId, tCols\.title\)\.where\(sql`\$\{tCols\.deletedAt\} IS NULL`\)/,
 		'tenant_note tenant partial -> uniqueIndex().where(sql) (#784)',
+	);
+	assertContains(
+		tenantNote,
+		/uniqueIndex\('tenant_notes_live_title_uniq_no_tenant'\)\.on\(tCols\.title\)\.where\(sql`\(\$\{tCols\.deletedAt\} IS NULL\) AND \$\{tCols\.tenantId\} IS NULL`\)/,
+		'tenant_note tenant partial covers the rows with no tenant too (IDENT-1)',
 	);
 }
 
@@ -547,8 +552,13 @@ function assertTenancyColumnEmission(tmpDir: string): void {
 	assertNotContains(lead, /tenant_id|tenantId/, 'org_lead emits no tenant_id column');
 	assertContains(
 		lead,
-		/unique\('uq_org_leads_tenant_provider_external_id'\)\.on\(tCols\.organizationId, tCols\.provider, tCols\.externalId\)\.nullsNotDistinct\(\)/,
-		'org_lead external-id unique is per organization',
+		/uniqueIndex\('uq_org_leads_tenant_provider_external_id'\)\.on\(tCols\.organizationId, tCols\.provider, tCols\.externalId\)/,
+		'org_lead external-id unique is per organization, and rows with no identity never collide (IDENT-1)',
+	);
+	assertNotContains(
+		lead,
+		/uq_org_leads_provider_external_id/,
+		'org_lead has a NOT NULL tenant column, so no index for the rows with no tenant (IDENT-1)',
 	);
 	assertContains(
 		reads('modules/org-leads/org-lead.repository.ts'),

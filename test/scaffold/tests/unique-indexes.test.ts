@@ -1,7 +1,8 @@
 /**
  * #784 -- `unique_indexes:` shapes against the DDL `drizzle-kit push` builds
  * from the generated entity files: partial indexes (`revision`) and the
- * tenant NULLS NOT DISTINCT default, explicit form and opt-out (`category`).
+ * tenant default, explicit form and opt-out (`category`; IDENT-1: when two empty
+ * values collide).
  *
  * Rows go in through the Drizzle client, bypassing the repository: the subject
  * is the constraint, not scoping. A rejection is asserted by SQLSTATE AND by
@@ -159,6 +160,49 @@ d('tenant NULLS NOT DISTINCT default and opt-out (category)', () => {
       db.insert(categories).values(cat(TENANT_A, { externalCode: null, code: 'b' })),
     );
     expect(err).toBeNull();
+  });
+});
+
+d('when two empty values collide (IDENT-1, category)', () => {
+  let n = 0;
+  const cat = (tenantId: string | null, over: Record<string, unknown>) => ({
+    tenantId,
+    code: `code-${n}`,
+    slug: `ident-${n++}`,
+    ...over,
+  });
+  const insertTwice = async (row: () => Record<string, unknown>) => {
+    const db = getTestDb();
+    await db.insert(categories).values(row());
+    return violation(() => db.insert(categories).values(row()));
+  };
+
+  for (const tenant of [TENANT_A, null]) {
+    const who = tenant === null ? 'no tenant' : 'one tenant';
+
+    test(`C1: a composite rule is freed by one empty column (${who})`, async () => {
+      expect(await insertTwice(() => cat(tenant, { parentId: null, shelf: 's' }))).toBeNull();
+      expect(await insertTwice(() => cat(tenant, { parentId: DOC, shelf: null }))).toBeNull();
+    });
+
+    test(`C2: ... and holds when every column is filled (${who})`, async () => {
+      const err = await insertTwice(() => cat(tenant, { parentId: DOC, shelf: 's' }));
+      expect(err?.code).toBe('23505');
+      expect(err?.constraint).toBe(
+        tenant === null ? 'categories_parent_id_shelf_uniq' : 'categories_tenant_id_parent_id_shelf_uniq',
+      );
+    });
+  }
+
+  test('P5: a partial entry refuses a duplicate with no tenant too, by its `_no_tenant` index', async () => {
+    let parent = 0;
+    const root = (tenant: string | null) => () =>
+      cat(tenant, { code: 'root-1', parentId: `44444444-4444-4444-8444-44444444444${parent++}` });
+    const none = await insertTwice(root(null));
+    expect(none?.code).toBe('23505');
+    expect(none?.constraint).toBe('categories_root_code_uniq_no_tenant');
+    const one = await insertTwice(root(TENANT_A));
+    expect(one?.constraint).toBe('categories_root_code_uniq');
   });
 });
 
