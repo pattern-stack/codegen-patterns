@@ -1,0 +1,120 @@
+# Live feeds: tokens and the gateway
+
+An entity that says `sync: electric` is a **feed**: Electric streams its rows as they change. A browser never reaches
+Electric and never names a table. It asks your app for feeds by name, gets a signed token for each one it may read, and
+opens the feed through your app. The rows are the ones the entity's YAML gives that person: their workspace's, not deleted,
+a part only while its owner is in sight.
+
+**A feed doesn't run your use cases, controllers or guards. Every signed-in member of the workspace can read all of it.** If
+one of those decides who may see an entity, write `sync: api` on it. Its links stay out with it.
+
+`entity new` writes all of it once something syncs, for `http: nest` (the default) and `http: hono`, and names each feed.
+Nothing syncs until you say so: `sync: electric` on an entity, or `frontend: { sync: { mode: electric } }` for the whole
+project. **With that line, every entity with routes and no `sync:` of its own is a feed,** the ones you add later included.
+Either way, a junction is a feed when both the entities it joins are.
+
+## Set it up
+
+1. `bun add jose@^6.2.3`. `entity new` says so while `package.json` doesn't list it.
+2. Set the values. `codegen project settings --check` names what is missing, and the app doesn't start without them:
+
+   | Variable | |
+   |---|---|
+   | `ELECTRIC_URL` | Electric's address, `http://localhost:3000`, with no user or password in it. Only your app needs to reach it: keep it off the internet |
+   | `ELECTRIC_SECRET` | Electric's own secret. Optional, for an Electric on your own machine that runs without one |
+   | `SYNC_TOKEN_SECRET` | signs the tokens: 32 bytes or more, `openssl rand -base64 32`. Changing it ends every open feed, and browsers ask for new tokens |
+
+3. Say who is asking.
+   - **Nest:** as for your other routes: whatever puts the request inside `withRequester({ userId, tenantId }, …)`. With no
+     `userId` in it nobody is signed in, and the answer is 401.
+     `SyncModule` is in `GENERATED_MODULES`, so there is nothing to import. If your app has a guard on every route, let
+     `/sync/shape` past it: its bearer token is the feed's, not your sign-in's. The Express server is the one it runs on.
+   - **Hono:** install identity, or pass your own requester port to `createApp`. An app with a feed and neither doesn't
+     start.
+
+## The two routes
+
+**`POST /sync/tokens`** with `{ "feeds": ["tasks", "projects"] }`, by someone signed in (401 otherwise). It sits where the
+entities' routes do, under `/w/<workspace>` too when requests name the workspace in the path.
+
+```json
+{
+  "tokens": { "tasks": { "token": "eyJ…", "url": "/sync/shape?feed=tasks&u=…&d=…", "expiresAt": "2026-01-01T12:30:00.000Z" } },
+  "refused": { "projects": { "reason": "workspace_required", "message": "…" } }
+}
+```
+
+Every feed asked for is in one of the two. `url` starts at your API's root: put your API's address in front.
+
+| `reason` | |
+|---|---|
+| `unknown_feed` | nothing that syncs has that name (it is the entity's `plural`, or the junction's: `note_tags`) |
+| `workspace_required` | the rows belong to workspaces, and the request doesn't act in one |
+| `not_available` | the feed can't be opened: the generated files are out of step. Your server's log says why; run `entity new --all` |
+
+**`GET <url>`** with `Authorization: Bearer <token>` is the feed, in Electric's own protocol. Give the `url` and the header
+to an Electric client.
+
+- A token lasts 30 minutes. An open stream ends then, and the next request is a 401 with the code `token_expired`: ask
+  for a new token and go on from where the feed was. Any other refused token is `token_invalid`.
+- `table`, `where`, `columns` and `params` in the request do nothing: those are the token's.
+- 502 `feed_unavailable`: your app can't reach Electric, or Electric refused it. The server's log says which feed, and which
+  status or error. What Electric said is logged only with `LOG_LEVEL=debug` in the environment, whatever logger the app has,
+  because it can quote the rule: a workspace's id, or a value somebody filtered by.
+- **Somebody taken out of a workspace keeps the feeds they have open until each token ends, 30 minutes at most.** They get no
+  new token. To end them at once, change `SYNC_TOKEN_SECRET`: that ends everybody's, and every other browser asks again.
+
+## What a row carries
+
+The columns of the entity's output schema, the one your API's document shows, under their SQL names. A column that schema
+leaves out is not in the feed, and a subset can't name it: `provider` and `provider_metadata` of an entity another system fills, and a tenant column codegen
+added (one you declare in the YAML is a field, and is there).
+
+**A junction's feed sends its whole table.** A junction has no output schema, so nothing is left out: both ids, its role, its
+dates, where the link came from and how sure that was (`sourced_from`, `confidence`), and every field you declare on it. If one
+of those must not reach a browser, keep it off the junction, or keep the entities it joins out of the feeds.
+
+## Asking for some of the rows
+
+An entity with `sync: { mode: electric, load: on_demand }` lets a browser ask for a **subset** of its feed: a filter, a
+sort, a page. The client library writes it, as `subset__…` parameters or as a `POST`, 1 MiB at most.
+
+```json
+{ "where": "\"stage\" = $1 AND \"project_id\" = ANY($2)", "params": { "1": "open", "2": "{…}" }, "order_by": "\"created_at\" DESC", "limit": 50 }
+```
+
+A subset only ever narrows the feed. It is parsed, checked and written again before Electric sees it, so it can say only
+this; anything else is a 400 with the code `subset_refused` that names the key:
+
+- **`where`**: a column the feed carries compared with a parameter (`=`, `<`, `<=`, `>`, `>=`, `LIKE`, `ILIKE`, `= ANY($1)`),
+  `IS NULL`, `IS NOT NULL`, joined by `AND`, `OR`, `NOT (…)` and parentheses. Column names are quoted, and every value is a
+  parameter.
+- **`order_by`**: a list of columns, each with an optional `ASC` or `DESC` and an optional `NULLS FIRST` or `NULLS LAST`.
+- **`limit`** and **`offset`**: whole numbers.
+
+So a live query on such a feed can't compare two columns, or use a function (`upper`, `lower`, `length`, `concat`,
+`coalesce`) in its filter or its sort. Filter by a plain column, and do the rest in the browser.
+
+## If your app decides who sees a row
+
+A feed knows the entity's YAML and nothing else. A check in a use case, a controller, a guard or a service doesn't reach it.
+Say the rule in the YAML (`tenant_scoped`, `soft_delete`, `part_of` what decides it), or write `sync: api` on the entity, which
+keeps it and its links out of the feeds.
+
+One case is caught for you: the repository class of an entity or a junction that syncs refuses your own `scopeAndOn`,
+`baseQuery` or `behaviors`, written as a method or as a field, and the app doesn't start. Not caught, and not in the feed:
+
+- a filter inside one read of your own;
+- a narrower scope that you pass where the app builds its client, in place of the generated `SCOPES`
+  (`scopedClient(drizzle(…), SCOPES)`). It narrows your app's own reads. The feed's rule still comes from the generated one;
+- `behaviors` set on a base class of your own, when the entity's YAML declares no behavior and no tenant, or changed in place
+  in a constructor.
+
+## In production
+
+- **From another origin** (the page on one host, the API on another), allow the `Authorization` header in your CORS
+  settings, and expose the headers the client reads: `SHAPE_RESPONSE_HEADERS`, from `runtime/sync/gateway`.
+- **A cache in front of your API** must not keep these answers. They say `private` or `no-store`: the right to read is in
+  the token, which a shared cache doesn't check.
+- **A proxy** must not buffer event streams, or close a request that is waiting for a change (Electric answers one within half a minute, change or none).
+- What Electric itself needs from the database is `<generated>/sync/electric.sql`: apply it after your migrations.

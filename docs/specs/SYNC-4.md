@@ -48,16 +48,25 @@ compile until it says which rows it follows: one left out would be an unpublishe
 
 ### 3. A junction has a feed
 
-It has no `sync:` key and follows the project's mode. Under `electric` it has a feed, unless one of its ends leaves it
-none:
+**A junction has a feed exactly when both the entities it joins have one.** It has no `sync:` key, and needs none
+(`linkFeed`, `src/derived/sync/link.ts`: the feeds, the junction's repository and the browser's graph all ask it).
 
-| An end | The junction |
+> **Revision, 2026-12-23 (SYNC-2).** As first built, a junction took the project's mode: under `electric` it had a feed even
+> when both its ends said `sync: api`, and under `api` it had none even when both said `electric`. SYNC-2 made `sync: api`
+> the one way to keep out rows that an app's own code protects, and then a link was a way round it: every pair of ids, with
+> the junction's own fields, to any member of the workspace. The project's mode now reaches a link only through its ends.
+
+| The entities it joins | The junction |
 |---|---|
-| says `api: false`: no way in over the network | no feed: warning `junction_rows`, with this reason |
-| has `user_tracking`, or follows a row that has | no feed: the same warning, naming the row that is one person's |
-| says `sync: api`, or has no feed for any other reason | a feed. The end's table is published for it, when it can put a link out of sight |
+| both have a feed, whoever asked for it, with a frontend or without | a feed |
+| neither has one | no feed, and nothing is said: nothing is wrong |
+| one has, and the other says `api: false` | no feed: warning `junction_rows`, with this reason. The frontend has no collection for it |
+| one has, and the other is `sync: api` | with a frontend, generation stops: what syncs can't reach what doesn't (`CrossSyncModeHopError`), and the message names the entity to change. Without one, no feed, and the warning |
+| one has, and the other asked for a feed and can't have one (`user_tracking`, …) | generation stops at that entity's own error |
 
-It stays a warning, not an error: there is no key on the junction to write. The message says the collection stays empty.
+`junction_rows` is a warning, not an error: there is no key on the junction to write. An entity whose feed would have the
+link's name (`plural: note_tags` beside a `note` ↔ `tag` junction) is an error, `feed_name`, naming both: a browser asks
+for a feed by its name.
 
 | Fact of the feed | A junction's |
 |---|---|
@@ -147,8 +156,6 @@ interface DeclaredFollow {
 
 - **In the browser, two links that differ only by role have one key:** the generated collection keys a link by its two ends,
   and a junction with an identity role may hold a pair once per role. SYNC-3 takes the key from `junctionTable`.
-- **A link's tenant index is not checked** on an end that has no feed of its own: `tenant_index` looks at a feed's own tenant
-  column, and a link has none. It costs time, never a wrong row.
 - **The second key of a link has no index:** the primary key starts with the first. When that end comes back into sight,
   finding its links reads the whole link table. Not measured.
 - **An on-demand feed of a part,** loading one owner's parts: the rule is the same, but asking for a subset is the

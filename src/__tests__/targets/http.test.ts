@@ -34,7 +34,7 @@ describe('HTTP_LAYERS', () => {
 
 const CONTACT = { module: 'crm', key: 'contact', routesFunction: 'contactRoutes', registerPathsFunction: 'registerContactPaths', routesImport: '../modules/crm/contacts/contact.routes' };
 const appFile = (requester: HttpAppRequester, entities = [CONTACT]) =>
-	HTTP_RENDERERS.hono.appFile({ banner: '// banner', entities, runtimeImport: '@shared/http/hono', openApiImport: '@shared/openapi', requester });
+	HTTP_RENDERERS.hono.appFile({ banner: '// banner', entities, runtimeImport: '@shared/http/hono', openApiImport: '@shared/openapi', requester, sync: null });
 const OPTION: HttpAppRequester = { from: 'option', portImport: '@shared/requester', scoped: ['task', 'note'] };
 
 describe('an entity\'s routes template', () => {
@@ -91,7 +91,7 @@ describe('createApp, run (WAYS-1)', () => {
 	const dirs: string[] = [];
 	afterAll(() => dirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
 
-	const load = async (requester: HttpAppRequester): Promise<(app: unknown, options?: object) => Hono> => {
+	const load = async (requester: HttpAppRequester, feeds = false): Promise<(app: unknown, options?: object) => Hono> => {
 		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'http-app-'));
 		dirs.push(dir);
 		fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(dir, 'node_modules'));
@@ -113,8 +113,10 @@ export const registerTaskPaths = (openApi) => openApi.registerPath('/tasks/{id}'
 				runtimeImport: path.join(REPO, 'runtime/http/hono'),
 				openApiImport: path.join(REPO, 'runtime/shared/openapi'),
 				requester,
+				sync: feeds ? { routesImport: path.join(REPO, 'runtime/sync/hono'), feedsImport: './feeds' } : null,
 			}),
 		);
+		write('feeds.ts', 'export const FEEDS = { labels: {} };');
 		return ((await import(path.join(dir, 'http.ts'))) as { createApp: (app: unknown, options?: object) => Hono }).createApp;
 	};
 
@@ -179,6 +181,27 @@ export const registerTaskPaths = (openApi) => openApi.registerPath('/tasks/{id}'
 		expect(await get(http, '/tasks/1', { 'X-Workspace': OURS })).toMatchObject({ status: 401, body: { code: 'unauthenticated' } });
 		expect((await get(http, '/docs-json', {})).status).toBe(200);
 		expect((await get(http, '/nope', {})).status).toBe(404);
+	});
+
+	it('with feeds (SYNC-2): the tokens are under the workspace, behind the step; the gateway is at the root, before it', async () => {
+		const settings = { sync: { electricUrl: 'http://electric', electricSecret: undefined, tokenSecret: 'x'.repeat(32) } };
+		const identity = identified('path');
+		const app = { module, system: (name: string) => (name === 'settings' ? settings : identity.system(name)) };
+		const http = (await load({ from: 'system' }, true))(app);
+		const mint = async (url: string, headers: Record<string, string> = { 'X-User': USER }) => {
+			const res = await http.request(url, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: '{"feeds":["tasks"]}' });
+			return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+		};
+		expect(await mint(`/w/${OURS}/sync/tokens`)).toMatchObject({ status: 200, body: { tokens: {}, refused: { tasks: { reason: 'unknown_feed' } } } });
+		expect(await mint(`/w/${THEIRS}/sync/tokens`)).toMatchObject({ status: 403, body: { code: 'not-a-member' } });
+		expect(await mint(`/w/${OURS}/sync/tokens`, {})).toMatchObject({ status: 401, body: { code: 'unauthenticated' } });
+		expect((await mint('/sync/tokens')).status).toBe(404);
+		// Nobody is asked who they are here: a token is what counts.
+		expect(await get(http, '/sync/shape?offset=-1', {})).toMatchObject({ status: 401, body: { code: 'token_missing' } });
+		expect((await get(http, `/w/${OURS}/sync/shape`)).status).toBe(404);
+
+		const alone = await load({ from: 'option', portImport: path.join(REPO, 'runtime/requester'), scoped: [] }, true);
+		expect(() => alone({ module, system: () => settings })).toThrow(/only someone signed in may open a live feed, and it has labels/);
 	});
 
 	it("without identity: refuses to start over scoped rows, and takes the app's own port", async () => {

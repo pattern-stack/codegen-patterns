@@ -502,6 +502,10 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
     super(db);
     this.requireRelationalQuery('<%= entityNamePlural %>');
     this.claimGeneratedReads(<%= classNames.repository %>);
+<%_ if (hasFeed) { _%>
+    // This entity is a live feed, which reads the manifest's scope alone: an override of `scopeAndOn` throws.
+    this.claimFeedScope();
+<%_ } _%>
   }
 
   /**
@@ -533,6 +537,10 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
     // findById / findByIds / list are defined below, so a pattern base class or
     // capability mixin overriding one of them would never run — throw, naming it.
     this.claimGeneratedReads(<%= classNames.repository %>);
+<%_ if (hasFeed) { _%>
+    // This entity is a live feed, which reads the manifest's scope alone: an override of `scopeAndOn` throws.
+    this.claimFeedScope();
+<%_ } _%>
   }
 <%_ } -%>
 

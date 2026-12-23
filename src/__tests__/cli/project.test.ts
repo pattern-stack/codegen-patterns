@@ -3,6 +3,7 @@
  * and the NounModule summary/hints behavior.
  */
 
+import { SYNC_LAYERS } from '../../targets/sync.js';
 import { HTTP_LAYERS } from '../../targets/http';
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import fs from 'node:fs';
@@ -917,14 +918,14 @@ describe('project init, wiring: pattern-stack — refusals and what it never ove
 describe('vendoredRuntimeFiles', () => {
 	test('a file is flagged `nest` exactly when it imports @nestjs or reflect-metadata', () => {
 		for (const v of VENDORED_RUNTIME_FILES) {
-			expect({ file: v.runtime, nest: NEST_IMPORT.test(loadRuntimeFile(v.runtime)) }).toEqual({ file: v.runtime, nest: !vendoredRuntimeFiles('pattern-stack', HTTP_LAYERS.hono).includes(v) });
+			expect({ file: v.runtime, nest: NEST_IMPORT.test(loadRuntimeFile(v.runtime)) }).toEqual({ file: v.runtime, nest: !vendoredRuntimeFiles('pattern-stack', HTTP_LAYERS.hono, SYNC_LAYERS.hono).includes(v) });
 		}
 	});
 
 	test('pattern-stack drops the Nest files; nest keeps the whole closure', () => {
 		// SET-1: the settings loader is every project's: the database file and drizzle.config.ts read the URL through it.
 		expect(vendoredRuntimeFiles('nest').map((v) => v.runtime)).toContain('settings.ts');
-		expect(otherWiringVendoredFiles('nest').map((v) => v.runtime)).toEqual(['commands.ts', 'http/hono.ts']);
+		expect(otherWiringVendoredFiles('nest').map((v) => v.runtime)).toEqual(['commands.ts', 'http/hono.ts', ...SYNC_LAYERS.hono.runtimeFiles, 'sync/nest.ts']);
 		expect(vendoredRuntimeFiles('pattern-stack').map((v) => v.runtime)).toContain('settings.ts');
 		const plain = vendoredRuntimeFiles('pattern-stack').map((v) => v.runtime);
 		expect(plain).not.toContain('nest-logger.ts');
@@ -933,14 +934,26 @@ describe('vendoredRuntimeFiles', () => {
 		expect(plain).toContain('requester.ts');
 		// H-1b: and the Hono runtime, which comes only with its layer.
 		expect(plain).not.toContain('http/hono.ts');
-		expect(plain.length).toBe(VENDORED_RUNTIME_FILES.length - 5);
+		expect(plain.length).toBe(VENDORED_RUNTIME_FILES.length - 5 - SYNC_LAYERS.hono.runtimeFiles.length - 1);
+		// SYNC-2: the feeds' files, which import `jose`, come only with feeds, each target's with its own routes.
+		expect(plain.filter((f) => f.startsWith('sync/'))).toEqual(['sync/setting-checks.ts', 'sync/feed-rule.ts']);
+		expect(vendoredRuntimeFiles('nest').map((v) => v.runtime).filter((f) => f.startsWith('sync/'))).toEqual(['sync/setting-checks.ts', 'sync/feed-rule.ts']);
+		const added = (own: string[], withFeeds: string[]) => withFeeds.filter((f) => !own.includes(f));
+		const nestFeeds = vendoredRuntimeFiles('nest', null, SYNC_LAYERS.nest).map((v) => v.runtime);
+		expect(added(vendoredRuntimeFiles('nest').map((v) => v.runtime), nestFeeds)).toEqual([...SYNC_LAYERS.nest.runtimeFiles]);
 		const hono = vendoredRuntimeFiles('pattern-stack', HTTP_LAYERS.hono).map((v) => v.runtime);
+		expect(added(hono, vendoredRuntimeFiles('pattern-stack', HTTP_LAYERS.hono, SYNC_LAYERS.hono).map((v) => v.runtime))).toEqual([...SYNC_LAYERS.hono.runtimeFiles]);
 		expect(hono).toContain('http/hono.ts');
 		expect(hono.length).toBe(plain.length + 1);
 	});
 
 	test('each closure is whole: what a vendored file imports beside it is vendored there', () => {
-		for (const files of [vendoredRuntimeFiles('nest'), vendoredRuntimeFiles('pattern-stack', HTTP_LAYERS.hono)]) {
+		for (const files of [
+			vendoredRuntimeFiles('nest'),
+			vendoredRuntimeFiles('nest', null, SYNC_LAYERS.nest),
+			vendoredRuntimeFiles('pattern-stack', HTTP_LAYERS.hono),
+			vendoredRuntimeFiles('pattern-stack', HTTP_LAYERS.hono, SYNC_LAYERS.hono),
+		]) {
 			const targets = new Set(files.map((v) => v.target));
 			for (const v of files) {
 				for (const { fileName } of ts.preProcessFile(loadRuntimeFile(v.runtime), true, true).importedFiles) {
@@ -951,7 +964,7 @@ describe('vendoredRuntimeFiles', () => {
 				}
 			}
 		}
-		// SYNC-0: Electric's printer reaches an app under either wiring, before anything generated imports it.
+		// SYNC-0: Electric's printer reaches an app under either wiring, whether anything syncs or not.
 		for (const wiring of ['nest', 'pattern-stack'] as const) {
 			expect(vendoredRuntimeFiles(wiring).map((v) => v.target)).toContain('sync/feed-rule.ts');
 		}

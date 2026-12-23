@@ -12,6 +12,7 @@ const E: Doc = { sync: 'electric' };
 const SOFT: Doc = { behaviors: ['soft_delete'] };
 const MINE: Doc = { behaviors: ['user_tracking'] };
 const SQLITE: Doc = { target: { database: 'sqlite', orm: 'drizzle' } };
+const HONO: Doc = { target: { database: 'postgres', orm: 'drizzle', wiring: 'pattern-stack', http: 'hono' } };
 
 const reads = async (docs: Doc[], config?: Doc) => {
 	const sync = await syncOf(docs, config);
@@ -182,18 +183,47 @@ describe('a junction', () => {
 			schemaExport: 'noteTags',
 			table: 'note_tags',
 			load: 'whole',
+			declared: false,
 			primaryKey: ['note_id', 'tag_id'],
 			columns: ['note_id', 'tag_id', 'is_primary', 'started_at', 'ended_at', 'sourced_from', 'confidence', 'matched_at', 'created_at', 'updated_at'],
 			tenantColumn: null,
 			readsTables: ['note_tags'],
 			readPermissions: ['note.read', 'tag.read'],
 		});
-		// It has no `sync:` of its own: without a frontend, or with one that reads over HTTP, nothing asks for it.
-		for (const config of [{}, withFrontend('api')]) {
-			const without = await link([entity('note', E), entity('tag', E)], config);
-			expect(without.sync.issues).toEqual([]);
-			expect(without.sync.feeds.map((f) => f.id)).toEqual(['notes', 'tags']);
+	});
+
+	it('has one exactly when both the entities it joins do, whatever the project says and whether it has a browser or not', async () => {
+		const API = { sync: 'api' };
+		const SAYS_NOTHING = { generate: { frontend: true } };
+		const feedsOf = async (note: Doc, tag: Doc, config: Doc) => {
+			const { sync } = await link([entity('note', note), entity('tag', tag)], config);
+			return { feeds: sync.feeds.map((f) => f.id), said: sync.issues.map((i) => i.rule), tables: sync.tables };
+		};
+		const both = { feeds: ['notes', 'tags', 'note_tags'], said: [], tables: ['note_tags', 'notes', 'tags'] };
+		for (const config of [{}, SAYS_NOTHING, withFrontend('api'), withFrontend('electric'), HONO]) {
+			expect(await feedsOf(E, E, config)).toEqual(both);
+			// Kept out, both, and nothing is wrong: `sync: api` on an entity keeps its links out with it.
+			expect(await feedsOf(API, API, config)).toEqual({ feeds: [], said: [], tables: [] });
 		}
+		expect(await feedsOf({}, {}, withFrontend('electric'))).toEqual(both);
+		expect(await feedsOf({}, {}, SAYS_NOTHING)).toEqual({ feeds: [], said: [], tables: [] });
+		// One of each. With a browser generation refuses the set, so there is nothing to add; without one the link is named.
+		expect(await feedsOf(E, API, SAYS_NOTHING)).toEqual({ feeds: ['notes'], said: [], tables: ['notes'] });
+		for (const config of [{}, HONO]) expect(await feedsOf(E, API, config)).toEqual({ feeds: ['notes'], said: ['junction_rows'], tables: ['notes'] });
+	});
+
+	it('is asked for by the project when one of its ends is, and by the YAML when both say so', async () => {
+		expect((await link([entity('note', E), entity('tag')])).feed!.declared).toBe(false);
+		expect((await link([entity('note', E), entity('tag', E)])).feed!.declared).toBe(true);
+	});
+
+	it('is refused under a name an entity\'s feed has, naming both', async () => {
+		const docs = [entity('note'), entity('tag'), { ...entity('label'), entity: { name: 'label', plural: 'note_tags', table: 'labels' } }];
+		const { sync } = await link(docs);
+		expect(sync.feeds.map((f) => [f.id, f.entity])).toEqual([['note_tags', 'label'], ['notes', 'note'], ['tags', 'tag']]);
+		expect(sync.issues).toEqual([
+			{ rule: 'feed_name', severity: 'error', on: 'junction', name: 'note_tag', message: "its feed would be named note_tags, and so is the feed of the entity label. Give label another 'plural:'." },
+		]);
 	});
 
 	it('reads each end that can put it out of sight, and what that end follows, by SQL name', async () => {
@@ -205,28 +235,24 @@ describe('a junction', () => {
 		expect(sync.tables).toEqual(['app_books', 'app_note_tags', 'app_notes', 'ref_tags']);
 	});
 
-	it('publishes an end that has no feed of its own', async () => {
-		const { sync } = await link([entity('note', { sync: 'api' }, SOFT), entity('tag', { sync: 'api' })]);
-		expect(sync.feeds.map((f) => f.id)).toEqual(['note_tags']);
-		expect(sync.tables).toEqual(['note_tags', 'notes']);
-	});
-
-	it('is named, with the reason, when one of its ends leaves it none', async () => {
-		const warned = async (docs: Doc[]) => {
-			const { sync, feed } = await link(docs);
+	it('is named, with the reason, when one of its ends keeps it out of a set that generates', async () => {
+		const warned = async (docs: Doc[], config?: Doc) => {
+			const { sync, feed } = await link(docs, config);
 			expect(feed).toBeUndefined();
 			expect(sync.issues.map((i) => [i.rule, i.severity, i.on, i.name])).toEqual([['junction_rows', 'warning', 'junction', 'note_tag']]);
 			return sync.issues[0]!.message;
 		};
-		const empty = '. So its collection in the browser (note_tags) stays empty, and so does what is read through it.';
+		const BOTH = 'A link is live when both the entities it joins are.';
 		expect(await warned([entity('note'), entity('tag', {}, { api: false })])).toBe(
-			`its rows cannot be streamed, because it joins tag, whose 'api:' is off, which leaves no way to it over the network${empty}`,
+			`its links are not a live feed, because tag is not one ('api:' is off on it, which leaves no way to it over the network). ${BOTH}`,
 		);
-		expect(await warned([entity('note', { sync: 'api' }), entity('tag', { sync: 'api' }, MINE)])).toBe(
-			`its rows cannot be streamed, because it is seen by whoever sees its tag, and each of those belongs to one person (user_tracking)${empty}`,
-		);
-		// The same, further up what the end follows.
-		expect(await warned([entity('book', { sync: 'api' }, MINE), partOf('note', 'book', { sync: 'api' }), entity('tag', { sync: 'api' })])).toContain('whoever sees its book');
+		expect(await warned([entity('note', E), entity('tag', { sync: 'api' }, MINE)], {})).toBe(`its links are not a live feed, because tag is not one. ${BOTH}`);
+	});
+
+	it('is not named beside an end that asked for a feed and is refused: that error says it', async () => {
+		const { sync, feed } = await link([entity('note'), entity('tag', {}, MINE)]);
+		expect(feed).toBeUndefined();
+		expect(sync.issues.map((i) => i.rule)).toEqual(['user_rows']);
 	});
 });
 

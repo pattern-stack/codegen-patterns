@@ -40,6 +40,8 @@ import { junctionServiceFactoryName, repositoryFactoryName } from "../../../src/
 import { sqlTableName } from "../../../src/config/table-naming.js";
 import { onDeleteAction } from "../../../src/derived/constraints/on-delete.js";
 import { loadOwnedTableNames } from "../../entity/new/prompt.js";
+import { linkFeed } from "../../../src/derived/sync/link.js";
+import { asksForFeed, projectSyncMode } from "../../../src/derived/sync/mode.js";
 import { configOrDefaults, loadProjectConfig } from "../../../src/config/project-config.js";
 import { TABLE_CALLBACK_PARAM } from "../../_shared/table-callback.mjs";
 import { junctionTableName } from "../../../src/config/junction-naming.js";
@@ -324,6 +326,9 @@ export default {
     };
     const leftNaming = endpointNaming(leftEntity);
     const rightNaming = endpointNaming(rightEntity);
+    // SYNC-2: whether this link is a live feed, by the rule the feeds are derived with: when both its ends are.
+    const syncMode = projectSyncMode(config_);
+    const hasFeed = linkFeed(config.between, (name) => asksForFeed(entityLookup.definition(name), syncMode)).live;
     const leftEntityPlural = leftNaming.plural;
     const rightEntityPlural = rightNaming.plural;
 
@@ -485,6 +490,7 @@ export default {
       tableName,
       tableVarName,
       tableCallbackParam: TABLE_CALLBACK_PARAM,
+      hasFeed,
 
       // Pairing endpoints
       between: config.between,

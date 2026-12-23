@@ -739,7 +739,7 @@ blocks are:
 | `tenancy` | `column` — the column `tenant_scoped` entities scope on; snake_case, default `tenant_id`. An entity's `tenant_scoped: { column }` overrides it, and a column the entity already declares (a field, or a `belongs_to` foreign key) is adopted rather than emitted twice (`src/schema/tenancy.ts`) |
 | `patterns` | glob list for app-defined patterns (below); default `<backend_src>/patterns/*.pattern.ts` |
 | `locations` | `path` / `import` overrides for the frontend emitter's three named locations (`dbEntities`, `frontendGenerated`, `frontendCollectionsAuth`) |
-| `frontend` | the frontend emitter (README › Frontend generation). `frontend.sync.mode` is what an entity with no `sync:` of its own does, in a project that emits a frontend |
+| `frontend` | the frontend emitter (README › Frontend generation). `frontend.sync.mode` is what an entity with no `sync:` of its own does, in a project that emits a frontend; it is `api` unless written |
 | `dev` | `port` for `codegen dev` |
 | `auth` | `devAllowAnonymous` (ADR-043), `redirect_uri_base` (auth subsystem) |
 | `access` | who can do what (ADR-049): `roles` (each `about`, `includes`, `grants`), `grant_sets` (each `about`, `grants`), `default_role`, `role_source` (`config`, the only one), `nobody`. A grant is a grant set's name or a line, `{ entity, actions }` or `{ context, actions }`. `project init` writes member / admin / owner / system and one grant set over the `work` context. Read by `codegen project access`, `<generated>/permissions.ts` and `ACCESS.md`, and through `permissions.ts` by the running app; no generated service checks a permission yet (`docs/specs/ACCESS-1.md`, `docs/specs/ACCESS-2a.md`) |
@@ -816,6 +816,11 @@ ARCH-1 (#682) deleted the rest of the surface only `clean` read, so these fail t
 SYNC-1 deleted two entity YAML keys that claimed Electric and did nothing: `electric` under `expose:`, and
 `integration.electric`. Each is an error naming the one key that says it, `entity.sync` (README › How an entity's rows
 reach the browser). `integration:` is strict now, so any other unknown key in it is an error too.
+
+**Live feeds are off until you ask for them.** `frontend.sync.mode` used to be `electric` when it wasn't written, and is `api`
+now. A project with a frontend that meant every entity to stream writes `frontend: { sync: { mode: electric } }`; one that
+says nothing gets REST collections. `entity new` says so once while nothing in the project mentions sync. A junction no longer
+follows that mode: its links stream when both the entities it joins do.
 
 In a project with a frontend, whatever its `frontend.sync.mode`, an entity that says `api: false` is no longer in the
 frontend. The files an earlier version generated for it stay, and one no longer compiles. **Delete four files for each such

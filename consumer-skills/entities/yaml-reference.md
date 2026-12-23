@@ -48,7 +48,8 @@ entity:
 ```
 
 - Absent, it is `frontend.sync.mode` in a project that emits a frontend (`generate.frontend: true`, and not
-  `wiring: pattern-stack` or SQLite, which emit none), else `api`.
+  `wiring: pattern-stack` or SQLite, which emit none), else `api`. That mode is `api` unless the config says `electric`, so
+  nothing is a feed until the project or the entity says so.
 - `load` is `whole` (the default) or `on_demand`, and only with `mode: electric`. The generated collections still load
   every row, and `entity new` says so.
 - It is the one key. `electric` under `expose:` and `integration.electric` are errors that name it.
@@ -60,10 +61,12 @@ entity:
   write `sync: api` on: a base and its kinds share one mode (their `load` may differ), and in the browser an entity that
   syncs may only refer to ones that do.
 - An `api: false` entity is not in the frontend, in either mode.
-- A junction has no `sync:` key. It has a feed when `frontend.sync.mode` is `electric`, unless one of its ends says
-  `api: false` or has rows that are one person's (`user_tracking`, its own or on a row it follows); `entity new` says so.
+- A junction has no `sync:` key. **It is a feed exactly when both the entities it joins are**, whatever
+  `frontend.sync.mode` says and with a frontend or without. So `sync: api` on an entity keeps its links out with it. An
+  entity whose feed would have a junction's name (`note_tags`) is an error.
 - `entity new` writes `<generated>/sync/electric.sql`: what Electric needs from Postgres for every table a feed reads.
-  Apply it after each migration. `codegen project sync` prints the feeds, and `--check --database-url` compares them
+  Apply it after each migration. With it come the routes a browser opens feeds through (`codegen` skill → "Streaming rows").
+  `codegen project sync` prints the feeds, and `--check --database-url` compares them
   with a real database.
 - Index what an on-demand feed is asked by: `index: true` on a `belongs_to` key. `project sync` warns about one without.
 
@@ -807,8 +810,9 @@ Payload fields are part of the service's `<Junction>LinkInput`, so `attach` (and
 column; it follows its two entities. So a read through a repository, a `with` or `db.query` leaves a link out when
 either end is another tenant's, another user's or soft-deleted, and has it again when that end is restored.
 
-**Two reads don't apply this yet:** an Electric shape of a junction table and a semantic query both see every link in the
-table, every tenant's included. Don't count on either to keep tenants apart.
+**Two reads don't apply this yet:** a semantic query, and an Electric shape of a junction table asked for from Electric itself
+and not as a feed through the app. Both see every link in the table, every tenant's included. Don't count on either to keep
+tenants apart.
 
 - Reading or writing a link needs what reading its entities needs: a requester (`withRequester`) when one is
   `tenant_scoped` or `user_tracking`.

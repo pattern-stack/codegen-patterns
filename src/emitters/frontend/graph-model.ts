@@ -32,9 +32,9 @@ import { buildRelationGraph, junctionIdentity } from '../relations/build-graph';
 import { camelCase } from '../relations/types';
 import type {
 	EntityRegistryEntry,
-	FrontendEmitConfig,
 	FrontendEmitContext,
 } from './types';
+import { linkFeed, type LinkFeed } from '../../derived/sync/link';
 import { resolveSync } from '../../derived/sync/mode';
 import type { SyncMode } from '../../schema/sync';
 import { sortEntities } from './types';
@@ -65,12 +65,18 @@ export class CrossSyncModeHopError extends Error {
 		readonly relation: string,
 		readonly sourceMode: SyncMode,
 		readonly targetMode: SyncMode,
+		/** For a link's table, which has no `sync:` to write: the entities it joins that keep it out (`linkFeed`). */
+		readonly linkKeptOutBy: readonly string[] | null = null,
 	) {
 		super(
 			`cross-mode relation '${relation}': '${sourceEntity}' syncs '${sourceMode}' but ` +
 				`'${targetEntity}' syncs '${targetMode}'. ` +
 				`A client-side traversal is a live query over local collections, so every entity on ` +
-				`the hop must sync the same way. Fix it by giving both the same \`sync:\` mode, or by ` +
+				`the hop must sync the same way. Fix it by ` +
+				(linkKeptOutBy !== null
+					? `writing \`sync: ${sourceMode}\` on '${linkKeptOutBy.join("', '")}' too, or \`sync: ${targetMode}\` on '${sourceEntity}' ` +
+						`(a link has no \`sync:\` of its own: it is live when both the entities it joins are), or by `
+					: `giving both the same \`sync:\` mode, or by `) +
 				`removing the relation from the frontend set. Bridging the boundary with one id-set ` +
 				`request per level is the v2 design (docs/specs/FE-REL.md §4.4) and needs a list-filter ` +
 				`contract REL-2's include allowlist does not define yet — it is deliberately not ` +
@@ -180,7 +186,7 @@ export interface ClientGraphNode {
 export interface ClientGraph {
 	/** Navigable nodes, collection-key sorted. Junction nodes carry no relations in v1. */
 	nodes: ClientGraphNode[];
-	/** Junctions in the set that need a collection emitting, name-sorted. */
+	/** The live links (`linkFeed`), name-sorted: the ones with a collection. */
 	junctions: JunctionCollectionEntry[];
 	/**
 	 * Entities in the set with NO edge of their own, so no node (`party`, a lookup).
@@ -200,17 +206,6 @@ export interface ClientGraph {
 }
 
 /**
- * Resolve a junction's effective sync mode. A junction YAML declares no
- * `sync:` — `JunctionDefinitionSchema` is `.strict()` and has no such key — so
- * it follows the global default. Its rows reach the browser the same way an
- * `electric` entity's do (a shape over its table); there is no REST surface for
- * them, because `junction new` emits no controller.
- */
-function junctionSyncMode(config: FrontendEmitConfig): SyncMode {
-	return config.globalSyncMode;
-}
-
-/**
  * Project REL-1's relation graph onto the client's collections.
  *
  * @throws {CrossSyncModeHopError} when an `electric` root reaches a target (or
@@ -220,12 +215,6 @@ export function buildClientGraph(ctx: FrontendEmitContext): ClientGraph {
 	const definitions: Map<string, EntityDefinition> = ctx.definitions ?? new Map();
 	const junctionDefs: JunctionDefinition[] = ctx.junctions ?? [];
 	const entities = sortEntities(ctx.entities);
-
-	const junctions = junctionDefs
-		.map((def) => junctionCollectionEntry(def, ctx.config.tablePrefix))
-		.sort((a, b) => a.name.localeCompare(b.name));
-	const junctionByKey = new Map(junctions.map((j) => [j.collectionKey, j]));
-	const junctionKeys = new Set(junctionByKey.keys());
 
 	// The single source of relationship semantics — REL-1's builder, unchanged.
 	const project = ctx.project ?? ctx.entities;
@@ -238,16 +227,29 @@ export function buildClientGraph(ctx: FrontendEmitContext): ClientGraph {
 
 	const byPlural = new Map(entities.map((e) => [e.plural, e]));
 	/** The project's entities the frontend does not have, by table. */
-	const leftOut = new Map(project.filter((e) => !byPlural.has(e.plural)).map((e) => [e.plural, e.name]));
+	const leftOut = new Map(project.filter((e) => !byPlural.has(e.plural)).map((e) => [e.plural, `'${e.name}' says 'api: false'`]));
 	const modeOf = (e: EntityRegistryEntry): SyncMode => resolveSync(e.sync, ctx.config.globalSyncMode).mode;
-	const jMode = junctionSyncMode(ctx.config);
+
+	// A link's rows reach the browser as an `electric` entity's do, or not at all: `junction new` emits no controller. Whether
+	// they do is `linkFeed`'s: when both its ends are live. One that joins an entity the frontend doesn't have is left out too.
+	const live = new Set(entities.filter((e) => modeOf(e) === 'electric').map((e) => e.name));
+	const links = new Map<string, LinkFeed & { entry: JunctionCollectionEntry }>();
+	for (const def of junctionDefs) {
+		const entry = junctionCollectionEntry(def, ctx.config.tablePrefix);
+		const closed = project.find((e) => def.between.includes(e.name) && !byPlural.has(e.plural));
+		if (closed) leftOut.set(entry.collectionKey, `'${entry.name}' joins '${closed.name}', which says 'api: false'`);
+		else links.set(entry.collectionKey, { entry, ...linkFeed(def.between, (name) => live.has(name)) });
+	}
+	const byName = (a: JunctionCollectionEntry, b: JunctionCollectionEntry) => a.name.localeCompare(b.name);
 
 	const nodes: ClientGraphNode[] = [];
 	const deferred: Array<{ entity: string; reason: string }> = [];
 	const localWarnings: string[] = [];
 
 	for (const { table, edges } of tables) {
-		if (junctionKeys.has(table)) {
+		// Said once per edge that reaches it, below; it has no accessors to miss.
+		if (leftOut.has(table)) continue;
+		if (links.has(table)) {
 			// REL-1 emits the junction's own two `one()` edges for the server's
 			// `db.query.<junction>.findMany({ with: … })`. The client store has no
 			// entry for a junction, so there is no `.from(id)` root to hang them on.
@@ -260,8 +262,6 @@ export function buildClientGraph(ctx: FrontendEmitContext): ClientGraph {
 		}
 
 		const entity = byPlural.get(table);
-		// Said once per edge that reaches it, below; it has no accessors to miss.
-		if (leftOut.has(table)) continue;
 		if (!entity) {
 			localWarnings.push(
 				`table '${table}' has relations in the manifest but no entity in the frontend ` +
@@ -274,14 +274,14 @@ export function buildClientGraph(ctx: FrontendEmitContext): ClientGraph {
 		const relations: ClientRelation[] = [];
 
 		for (const edge of edges) {
-			const targetJunction = junctionByKey.get(edge.targetTable);
+			const targetLink = links.get(edge.targetTable);
 			const targetEntity = byPlural.get(edge.targetTable);
-			const targetName = targetJunction?.name ?? targetEntity?.name;
-			const targetMode = targetJunction ? jMode : targetEntity ? modeOf(targetEntity) : null;
+			const targetName = targetLink?.entry.name ?? targetEntity?.name;
+			const targetMode = targetLink ? (targetLink.live ? 'electric' : 'api') : targetEntity ? modeOf(targetEntity) : null;
 
 			if (leftOut.has(edge.targetTable)) {
 				localWarnings.push(
-					`${entity.name}.${edge.key}: '${leftOut.get(edge.targetTable)}' says 'api: false', so the frontend ` +
+					`${entity.name}.${edge.key}: ${leftOut.get(edge.targetTable)}, so the frontend ` +
 						`does not have it — relation skipped`,
 				);
 				continue;
@@ -297,11 +297,9 @@ export function buildClientGraph(ctx: FrontendEmitContext): ClientGraph {
 			// v1 traversal is local-only. Every participant must be `electric` or
 			// there is nothing in the browser to join. An `api` ROOT is a separate,
 			// documented deferral (below), not an error.
-			// One rule covers every case, including a junction that cannot reach the
-			// browser: REL-1 emits the row-level edge to the link table alongside
-			// every `through` hop, so a junction whose mode is wrong is always
-			// caught by this same check on that edge. There is no separate junction
-			// branch because there is no state in which one would fire first.
+			// One rule covers every case, including a link that isn't live: REL-1
+			// emits the row-level edge to the link table alongside every `through`
+			// hop, so it is caught by this same check on that edge.
 			if (sourceMode === 'electric' && targetMode !== 'electric') {
 				throw new CrossSyncModeHopError(
 					entity.name,
@@ -309,6 +307,7 @@ export function buildClientGraph(ctx: FrontendEmitContext): ClientGraph {
 					edge.key,
 					sourceMode,
 					targetMode,
+					targetLink?.keptOutBy ?? null,
 				);
 			}
 
@@ -350,7 +349,7 @@ export function buildClientGraph(ctx: FrontendEmitContext): ClientGraph {
 
 	// Junction nodes carry no relations (see header) but DO appear in the
 	// descriptor, so a consumer reading `graph` sees the whole shape.
-	for (const junction of junctions) {
+	for (const { entry: junction } of links.values()) {
 		nodes.push({ collection: junction.collectionKey, junction, relations: [] });
 	}
 	nodes.sort((a, b) => a.collection.localeCompare(b.collection));
@@ -358,7 +357,7 @@ export function buildClientGraph(ctx: FrontendEmitContext): ClientGraph {
 	const nodeCollections = new Set(nodes.map((n) => n.collection));
 	return {
 		nodes,
-		junctions,
+		junctions: [...links.values()].filter((link) => link.live).map((link) => link.entry).sort(byName),
 		leaves: entities.filter((e) => !nodeCollections.has(e.plural)),
 		deferred,
 		warnings: [...warnings, ...localWarnings],

@@ -8,6 +8,9 @@
 import type { FeedRule } from '../../runtime/sync/feed-rule';
 import type { ElectricStack } from './_electric';
 
+/** Where a feed is asked for: Electric itself, or a gateway in front of it, which wants to know who asks (SYNC-2). */
+export type FeedSource = Pick<ElectricStack, 'shapeUrl'> & { readonly headers?: Readonly<Record<string, string>> };
+
 export interface ElectricMessage {
 	readonly key?: string;
 	readonly value?: Readonly<Record<string, string | null>>;
@@ -42,7 +45,7 @@ export interface ElectricAnswer {
 
 /** One request to Electric, and its whole answer. `live` waits for a change instead of answering "up to date" at once. */
 export async function askElectric(
-	stack: Pick<ElectricStack, 'shapeUrl'>,
+	stack: FeedSource,
 	rule: FeedRule,
 	from: FeedPosition = FROM_THE_START,
 	{ live = false, signal }: { live?: boolean; signal?: AbortSignal } = {},
@@ -60,7 +63,7 @@ export async function askElectric(
 		ask('live', 'true');
 		ask('cursor', from.cursor);
 	}
-	const response = await fetch(url, { signal });
+	const response = await fetch(url, { signal, headers: stack.headers });
 	const text = await response.text();
 	const header = (name: string): string | undefined => response.headers.get(`electric-${name}`) ?? undefined;
 	return {
@@ -90,7 +93,7 @@ const byId: NameRow = (row) => row.id!;
 
 /** An open feed, as a browser holds one. */
 export class Feed {
-	readonly #stack: Pick<ElectricStack, 'shapeUrl'>;
+	readonly #stack: FeedSource;
 	readonly #nameRow: NameRow;
 	readonly #rows = new Map<string, HeldRow>();
 	#at: FeedPosition = FROM_THE_START;
@@ -98,7 +101,7 @@ export class Feed {
 	#seen = 0n;
 
 	private constructor(
-		stack: Pick<ElectricStack, 'shapeUrl'>,
+		stack: FeedSource,
 		readonly rule: FeedRule,
 		nameRow: NameRow,
 	) {
@@ -107,7 +110,7 @@ export class Feed {
 	}
 
 	/** Opens the feed and reads it to "up to date". */
-	static async open(stack: Pick<ElectricStack, 'shapeUrl'>, rule: FeedRule, nameRow: NameRow = byId): Promise<Feed> {
+	static async open(stack: FeedSource, rule: FeedRule, nameRow: NameRow = byId): Promise<Feed> {
 		const feed = new Feed(stack, rule, nameRow);
 		await feed.catchUp();
 		return feed;

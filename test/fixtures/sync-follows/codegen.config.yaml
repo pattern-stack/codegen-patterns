@@ -1,5 +1,5 @@
-# The project whose rows follow other rows (SYNC-4, `just test-electric`): parts, kinds and a link. It emits a frontend, so
-# everything in it syncs, the junction included, which has no key of its own to ask for it. The table prefix and the tenant
+# The project whose rows follow other rows (SYNC-4, `just test-electric`): parts, kinds and a link. It emits a frontend,
+# and its mode is electric, so everything in it syncs, the junction included, which has no key of its own to ask for it. The table prefix and the tenant
 # column are not the defaults, so a rule that guessed either name instead of reading it from the table would fail.
 runtime: vendored
 paths:
@@ -11,3 +11,6 @@ tables:
   prefix: app_
 generate:
   frontend: true
+frontend:
+  sync:
+    mode: electric

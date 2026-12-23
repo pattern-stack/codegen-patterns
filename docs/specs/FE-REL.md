@@ -287,7 +287,8 @@ Left-join nullability is preserved as measured: a to-one hop is `T | undefined` 
 **Junction hops work, and they need link rows.** A `through` hop filters the junction's link rows by the root id and
 inner-joins the target — one query, still, because each link row yields at most one target row (inner, not left: a
 link whose target is missing is not a member). That means the link rows have to be in the browser, so the emitter now
-writes a **junction collection** per junction alongside the entity collections. Two things differ from an entity
+writes a **junction collection** per junction alongside the entity collections (since SYNC-2, for each junction whose two
+entities both sync: SYNC-4 § 3). Two things differ from an entity
 collection, both forced by `templates/junction/new/entity.ejs.t`: there is no surrogate `id` (the primary key is the
 composite of the two FK columns), so `getKey` is that pair; and the row type is consumer-owned in
 `locations.dbEntities` like every other, because no template writes there (ADR-038). Junction collections are

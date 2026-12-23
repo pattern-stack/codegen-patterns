@@ -257,6 +257,8 @@ describe('the step before every route that runs a command (WAYS-1)', () => {
 
 	it('with no port, an app whose rows depend on who is asking refuses to start; any other runs as before', async () => {
 		expect(() => noRequesterStep(['task', 'note'])).toThrow(/task, note depends on who is asking[^]*subsystem install identity[^]*createApp\(app, \{ requester \}\)/);
+		// SYNC-2: nor does one that serves live feeds, though none of its rows depends on it.
+		expect(() => noRequesterStep([], ['labels'])).toThrow(/only someone signed in may open a live feed, and it has labels[^]*createApp\(app, \{ requester \}\)/);
 		const app = new Hono();
 		app.get('/open', noRequesterStep([]), (c) => c.json({ requester: tryGetRequester() ?? null }));
 		expect(await (await app.request('/open')).json()).toEqual({ requester: null });

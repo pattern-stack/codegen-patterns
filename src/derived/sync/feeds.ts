@@ -13,6 +13,7 @@
 import { readPermissionOf } from '../access/catalog.js';
 import type { PermissionCatalog } from '../access/types.js';
 import { apiEnabled } from '../api/entity.js';
+import { outputColumns } from '../tables/columns.js';
 import { entityTableColumns, ownTenantColumn, type DefinitionOf } from '../tables/entity.js';
 import { junctionTable } from '../tables/junction.js';
 import { junctionTableName } from '../../config/junction-naming.js';
@@ -21,11 +22,11 @@ import { buildRelationGraph, junctionIdentity } from '../../emitters/relations/b
 import { followedScopes, type ScopeConfigLiteral } from '../../emitters/relations/scope.js';
 import type { RelationsEmitContext } from '../../emitters/relations/types.js';
 import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
-import type { JunctionDefinition } from '../../schema/junction-definition.schema.js';
 import type { SyncMode } from '../../schema/sync.js';
 import { targetPairRow } from '../../targets/pairs.js';
 import { syncIssue } from './issues.js';
-import { resolveSync } from './mode.js';
+import { linkFeed } from './link.js';
+import { asksForFeed, resolveSync } from './mode.js';
 import { changedTogether, type TogetherInput } from './together.js';
 import type { Feed, ProjectSync, ResolvedSync, SyncIssue } from './types.js';
 
@@ -104,10 +105,7 @@ export function deriveProjectFeeds(input: ProjectFeedsInput): ProjectSync {
 	for (const definition of all) {
 		const { name, plural } = definition.entity;
 		const sync = resolveSync(definition.entity.sync, projectMode);
-		if (sync.load === null) continue;
-		// No way in over the network. The project's default does not ask it to sync (and the frontend leaves it out); its
-		// own `sync:` contradicts itself.
-		if (!apiEnabled(definition) && !sync.declared) continue;
+		if (sync.load === null || !asksForFeed(definition, projectMode)) continue;
 
 		const rows = rowsRead(plural);
 		const refused = refusals(definition, sync, rows, target, () => changedTogether(name, together));
@@ -130,25 +128,34 @@ export function deriveProjectFeeds(input: ProjectFeedsInput): ProjectSync {
 			schemaExport: plural,
 			table: rows[0]!.table,
 			load: sync.load,
+			declared: sync.declared,
 			primaryKey: columns.filter((c) => c.origin === 'id').map((c) => c.name),
-			columns: columns.map((c) => c.name),
+			columns: outputColumns(columns).map((c) => c.name),
 			tenantColumn,
 			readsTables: readsTables(rows),
 			readPermissions: [readPermissionOf(catalog, name)],
 		});
 	}
 
-	// A junction has no `sync:` key: it takes the project's mode, and its collection in the browser is then an Electric one.
-	for (const junction of projectMode === 'electric' ? junctions : []) {
+	// A link is live exactly when both the entities it joins are (`linkFeed`).
+	const feedOf = new Map(feeds.map((f) => [f.entity, f]));
+	const refusedFeed = new Set(issues.filter((i) => i.severity === 'error').map((i) => i.name));
+	for (const junction of junctions) {
 		const { name, plural, tableVar } = junctionIdentity(junction);
-		const rows = tables.has(tableVar) ? rowsRead(tableVar) : null;
-		const reason = linkRefusal(junction, rows, definitions, target);
-		if (rows === null || reason !== null) {
-			issues.push(
-				syncIssue('junction_rows', name, `its rows cannot be streamed, because ${reason}. So its collection in the browser (${plural}) stays empty, and so does what is read through it.`),
-			);
+		const { live, keptOutBy } = linkFeed(junction.between, (entity) => feedOf.has(entity));
+		if (!live) {
+			const why = keptOutBy.flatMap((end) => linkKeptOut(end, definitions.get(end), refusedFeed.has(end), frontend) ?? []);
+			if (why.length > 0) {
+				issues.push(syncIssue('junction_rows', name, `its links are not a live feed, because ${list(why)}. A link is live when both the entities it joins are.`));
+			}
 			continue;
 		}
+		const taken = feeds.find((f) => f.id === plural);
+		if (taken !== undefined) {
+			issues.push(syncIssue('feed_name', name, `its feed would be named ${plural}, and so is the feed of the entity ${taken.entity}. Give ${taken.entity} another 'plural:'.`));
+			continue;
+		}
+		const rows = rowsRead(tableVar);
 		const { columns, primaryKey } = junctionTable(junction);
 		feeds.push({
 			id: plural,
@@ -156,6 +163,7 @@ export function deriveProjectFeeds(input: ProjectFeedsInput): ProjectSync {
 			schemaExport: tableVar,
 			table: rows[0]!.table,
 			load: 'whole',
+			declared: junction.between.every((entity) => feedOf.get(entity)!.declared),
 			primaryKey: [...primaryKey],
 			columns: columns.map((c) => c.name),
 			tenantColumn: null,
@@ -164,7 +172,7 @@ export function deriveProjectFeeds(input: ProjectFeedsInput): ProjectSync {
 		});
 	}
 
-	return { projectMode, feeds, tables: [...new Set(feeds.flatMap((f) => f.readsTables))].sort(), issues };
+	return { projectMode, anyDeclared: all.some((d) => resolveSync(d.entity.sync, projectMode).declared), feeds, tables: [...new Set(feeds.flatMap((f) => f.readsTables))].sort(), issues };
 }
 
 /** `a`, `a and b`, `a, b and c`. */
@@ -182,19 +190,16 @@ function personalRows(rows: readonly ReadRow[]): string | null {
 		: `it is seen by whoever sees its ${personal.name}, and each of those belongs to one person (user_tracking)`;
 }
 
-/** Why a junction cannot have a feed, which is always something one of its ends is, or `null`: it can. */
-function linkRefusal(
-	junction: JunctionDefinition,
-	rows: readonly ReadRow[] | null,
-	definitions: ReadonlyMap<string, EntityDefinition>,
-	target: ReturnType<typeof targetPairRow>,
-): string | null {
-	if (!target.electric) return `Electric reads Postgres, and this project's database is ${target.database}`;
-	const missing = junction.between.find((end) => !definitions.has(end));
-	if (missing !== undefined || rows === null) return `it joins ${missing}, which has no entity YAML`;
-	const closed = junction.between.find((end) => !apiEnabled(definitions.get(end)!));
-	if (closed !== undefined) return `it joins ${closed}, whose 'api:' is off, which leaves no way to it over the network`;
-	return personalRows(rows);
+/**
+ * Why an end that is no live feed keeps its link out, for a warning; `null` when generation refuses the set for it anyway:
+ * the end asked for a feed and can't have one, or, with a browser, it is read over HTTP by what syncs, which the frontend
+ * refuses (`CrossSyncModeHopError`).
+ */
+function linkKeptOut(end: string, definition: EntityDefinition | undefined, refused: boolean, frontend: boolean): string | null {
+	if (definition === undefined) return `${end} has no entity YAML`;
+	if (refused) return null;
+	if (!apiEnabled(definition)) return `${end} is not one ('api:' is off on it, which leaves no way to it over the network)`;
+	return frontend ? null : `${end} is not one`;
 }
 
 /** Why an entity cannot have a feed, each with everything to write instead. None: it can. */

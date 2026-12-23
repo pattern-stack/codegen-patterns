@@ -21,6 +21,7 @@ import { generating } from '../../utils/generated-file.js';
 import { configOrDefaults } from '../../config/project-config.js';
 import { targetApp } from '../../targets/apps.js';
 import { projectSource, settingValueProblem, type SettingsSource } from '../../../runtime/settings.js';
+import { syncLayerOf } from './sync-layer.js';
 import { printWarning } from '../ui/output.js';
 
 /** The installed subsystems that declare settings: `isSubsystemInstalled`'s one rule, as the composition reads it. */
@@ -54,6 +55,8 @@ export function projectSettings(ctx: Context): ProjectSetting[] {
 		http: targetApp(configOrDefaults(ctx.config).target).http,
 		// J-3 §1.7: each model provider's rate and the spend ceiling, when the project lists its providers.
 		jobsProviders: ctx.config?.jobs?.providers ?? [],
+		// SYNC-2: the gateway's and the mint's, when the project serves feeds.
+		feeds: syncLayerOf(ctx) !== null,
 	});
 }
 
@@ -89,7 +92,8 @@ export function checkSource(ctx: Context): SettingsSource {
 	return projectSource(ctx.cwd);
 }
 
-export type SettingStatus = 'set' | 'default' | 'missing' | 'invalid';
+/** `unset`: an optional one with no value, which is not a problem. */
+export type SettingStatus = 'set' | 'default' | 'unset' | 'missing' | 'invalid';
 
 export interface SettingRow extends ProjectSetting {
 	status: SettingStatus;
@@ -105,7 +109,7 @@ export function settingRows(settings: readonly ProjectSetting[], source: Setting
 		const value = source({ group: s.group, key: s.key, env: s.env });
 		const shown = value !== undefined && !s.secret ? { value } : {};
 		const raw = value ?? s.default;
-		if (raw === undefined) return { ...s, status: 'missing' as const };
+		if (raw === undefined) return { ...s, status: s.optional ? ('unset' as const) : ('missing' as const) };
 		// The rule `loadSettings` applies at startup, so the check never passes a value compose would refuse.
 		const problem = settingValueProblem(s, raw);
 		if (problem) return { ...s, status: 'invalid' as const, problem, ...shown };

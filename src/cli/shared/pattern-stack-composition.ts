@@ -62,6 +62,7 @@ import {
 	type PatternStackIntegrationsInput,
 } from './pattern-stack-integrations.js';
 import { projectSettings, writeEnvExample } from './project-settings.js';
+import { syncLayerOf } from './sync-layer.js';
 import { deriveProjectSettings } from '../../derived/settings/index.js';
 import { bridgeRegistryFile } from './pattern-stack-subsystems.js';
 
@@ -283,6 +284,11 @@ function compositionInput(ctx: Context): CompositionInput {
 		settings: { settings: projectSettings(ctx), runtimeImport: runtimeImport(mode, 'settings') },
 		jobs: patternStackJobsInput(ctx, layout.generated),
 		http: httpInput(patternStackHttpName(configOrDefaults(ctx.config).target), resolveRuntimeMode(ctx.config)),
+		// SYNC-2: the feeds' routes, when an entity syncs.
+		sync: (() => {
+			const layer = syncLayerOf(ctx);
+			return layer ? { routesImport: runtimeImport(mode, layer.runtimeModule) } : null;
+		})(),
 	};
 }
 

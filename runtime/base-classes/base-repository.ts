@@ -20,7 +20,7 @@ import type { AnyRelations, InferSelectModel, SQL } from 'drizzle-orm';
 import type { DrizzleClient, DrizzleTx } from '../types/drizzle';
 import { MissingReferenceError } from '../db-constraint-errors';
 import { column } from './table-columns';
-import { assertGeneratedReadsOwned, GENERATED_READS } from './read-surface';
+import { assertFeedReadsWhatRepositoryReads, assertGeneratedReadsOwned, GENERATED_READS } from './read-surface';
 import {
   assertUserInScope,
   ownerOfNew,
@@ -313,6 +313,15 @@ export abstract class BaseRepository<
       'To narrow which rows EVERY read sees, override `scopeAndOn` (the one root-predicate assembly every read and ' +
         '`count` use); to wrap a read, give the wrapper its own name or override it on a subclass of the generated class.',
     );
+  }
+
+  /**
+   * Fail at CONSTRUCTION when a class of the app's narrows this repository's rows itself (`scopeAndOn`, `baseQuery`,
+   * `behaviors`), because they are a live feed and the feed reads the manifest's scope alone (SYNC-2). Called by the
+   * generated constructor of an entity or a link that has a feed, and by no other.
+   */
+  protected claimFeedScope(): void {
+    assertFeedReadsWhatRepositoryReads(this, BaseRepository);
   }
 
   /**

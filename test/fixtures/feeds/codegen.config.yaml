@@ -1,0 +1,14 @@
+# The project the feed suites generate, once for each HTTP target (SYNC-2): `target:` is added by the test.
+runtime: vendored
+paths:
+  backend_src: src
+  entities: entities
+tenancy:
+  column: workspace_id
+tables:
+  prefix: app_
+generate:
+  frontend: true
+frontend:
+  sync:
+    mode: electric
