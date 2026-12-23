@@ -239,6 +239,6 @@ export class TeamRepository extends TeamComposedBase {
   }
 
   // Inherited from ActivityEntityRepository:
-  //   findById, findByIds, list, count, exists, create, update, delete, upsertMany
+  //   findById, findByIds, list, count, exists, create, update, delete
   //   findByDateRange, findByUserId, findBySubjectId, findRecentBySubjectId
 }

@@ -949,14 +949,14 @@ describe('capability composition emission (ADR-041)', () => {
 
   // #688 review nit 1: the repository and service sides are separate
   // vocabularies, so the message names the side that actually clashes.
-  // `upsertMany` is on Integrated's repository side only.
+  // `integrationUpsert` is on Integrated's repository side only.
   it('names the spine side a capability method collides with', () => {
     registerLibraryPattern({
       name: 'CeRepoColliding',
       kind: 'capability',
       mixin: 'WithCeRepoColliding',
       mixinImport: '@shared/base-classes/with-ce-repo-colliding',
-      forwarderMethods: ['upsertMany'],
+      forwarderMethods: ['integrationUpsert'],
     });
     expect(() =>
       buildBackendLocals(entityWith(['CeRepoColliding', 'Integrated']), EMPTY_BASE_LOCALS),

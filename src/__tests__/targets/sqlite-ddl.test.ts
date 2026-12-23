@@ -10,6 +10,8 @@ import { Database } from 'bun:sqlite';
 import { describe, expect, it } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { buildBackendLocals } from '../../../templates/entity/new/backend/entity-locals.js';
+import { withEntities } from '../backend/_entity-lookup';
 import { REPO_ROOT, baselineSet } from '../derived/_inputs';
 import { backendLocalsFor } from '../derived/_render';
 import { uniqueFactsOf, uniqueNames } from '../../derived/constraints/uniques';
@@ -252,5 +254,52 @@ describe('a tenant-scoped unique over a column that can be empty (IDENT-1), on r
 		const fresh = new Database(':memory:');
 		fresh.exec(renderSqliteDdl([table()]));
 		expect(indexes(db)).toEqual(indexes(fresh));
+	});
+});
+
+describe('the unique a custom-field value table gets (UPSERT-1), on rows', () => {
+	const valueTable = (over: Record<string, unknown> = {}) => ({
+		entity: { name: 'field_value', plural: 'field_values', pattern: 'Metadata' },
+		eav_value_table: true,
+		eav_definition_table: 'field_definition',
+		fields: {
+			entity_type: { type: 'string', required: true },
+			entity_id: { type: 'uuid', required: true },
+			field_definition_id: { type: 'uuid', required: true },
+			user_id: { type: 'uuid', required: true },
+			value: { type: 'json', required: true },
+		},
+		...over,
+	});
+
+	/** Adds one value of a field to an owner, in a tenant where the table has one. */
+	const database = (over: Record<string, unknown> = {}) => {
+		const db = new Database(':memory:');
+		db.exec(renderSqliteDdl([buildBackendLocals(valueTable(over), withEntities()).tableFacts as SqliteTableFacts]));
+		let id = 0;
+		return (owner: string, field: string, tenant?: string | null) => {
+			const row: Record<string, string | null> = {
+				id: `v${++id}`, entity_type: 'lead', entity_id: owner, field_definition_id: field, user_id: 'u', value: '1',
+				...(tenant === undefined ? {} : { tenant_id: tenant }),
+			};
+			const columns = Object.keys(row);
+			db.query(`INSERT INTO field_values (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`).run(...Object.values(row));
+		};
+	};
+
+	it('one value of a field per owner', () => {
+		const add = database();
+		add('o1', 'f1');
+		add('o1', 'f2');
+		add('o2', 'f1');
+		expect(() => add('o1', 'f1')).toThrow(/UNIQUE/);
+	});
+
+	it('one per tenant on a tenant-scoped table, the rows with no tenant being one', () => {
+		const add = database({ tenant_scoped: true });
+		for (const tenant of ['t1', 't2', null]) {
+			add('o1', 'f1', tenant);
+			expect(() => add('o1', 'f1', tenant)).toThrow(/UNIQUE/);
+		}
 	});
 });

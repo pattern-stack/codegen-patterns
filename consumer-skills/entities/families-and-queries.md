@@ -9,7 +9,7 @@ generated repository and service inherit on top of the standard CRUD set. The
 base classes are vendored into `@shared/base-classes/*` at project init.
 
 **Standard CRUD set (every family):** `findById`, `findByIds`, `list`, `count`,
-`exists`, `create`, `update`, `delete`, `upsertMany`. Every write method accepts
+`exists`, `create`, `update`, `delete`. Every write method accepts
 an optional `tx?: DrizzleTx` for transactional composition.
 
 | Family | Use it for | Adds on top of CRUD |
@@ -17,7 +17,7 @@ an optional `tx?: DrizzleTx` for transactional composition.
 | `Base` | plain tables with no special access pattern | nothing — standard CRUD only |
 | `Integrated` | records mirrored from an external system (have an external id + provider) | `findByExternalId`, `findManyByExternalIds`, `integrationUpsert` |
 | `Activity` | time-ordered activity/interaction rows scoped to a subject | `findByDateRange`, `findByUserId`, `findBySubjectId`, `findRecentBySubjectId` (subject FK + recency column resolved from `config: { Activity: { subject: <entity> } }`) |
-| `Metadata` | key/value or definition/value rows describing other entities | `findByEntityIdAndType`, `listByEntityId`, `listHistoryByEntityId` |
+| `Metadata` | key/value or definition/value rows describing other entities | `findByEntityIdAndType`, `listByEntityId`, `listHistoryByEntityId`, `upsertMany` (below) |
 | `Knowledge` | semantically-searchable knowledge rows (pgvector at runtime) | `semanticSearch`, `findPendingByOpportunityId`, `updateStatus`, `updateStatusBatch` |
 
 Choosing a family:
@@ -30,6 +30,37 @@ Choosing a family:
 
 App-defined patterns are also supported (a project can register its own family
 base); use the project's existing convention if one is present.
+
+## Batch upsert (`Metadata`)
+
+```ts
+await settings.upsertMany([{ key: 'theme', value: 'dark' }, { key: 'locale', value: 'en' }], ['key'], tx);
+```
+
+The second argument is the columns of one unique the entity declares: `unique: true`, or a `unique_indexes:` entry with
+no `where:`, no `expression:` and no `tenant: false`. Any other columns are refused, and the message lists the ones you can
+use. Leave the tenant column out: it is added on a `tenant_scoped` entity.
+
+- Each row writes its own values. On a row that is already there, a column you don't name keeps its value, an explicit
+  `null` clears it, and the key, the `id`, `created_at`, the tenant and a `user_tracking` entity's `user_id` never change. A row
+  names every required column, because it may be inserted.
+- The batch lands whole or not at all, and the result is in the order you gave.
+- On a `user_tracking` entity each new row is the caller's, as with `create`: leave `userId` out. A row that is there keeps its user,
+  whomever yours names: a job may write anyone's row, a request only what its user may. A part goes under the owner its row
+  names, also when it is there already. That must be one the caller can read; any other is the 422 an id that names no row gets.
+- One key twice is `RepeatedKeyError`. A row that exists but isn't yours to change (another user's, or a part of one) is
+  `OutOfScopeWriteError`; one of another kind on a family base is `KindMismatchError`. In your own transaction you can
+  catch any of them, and an error of Postgres's, and go on: the batch has a savepoint, one row or many.
+- **Run the batches of one transaction one after another**, never in a `Promise.all` or `Promise.allSettled`: one that is refused
+  could undo rows another reported as saved. The same goes for a family child's `create`, `update` and `upsertByNaturalKey`.
+- A row with an empty value in its key is `EmptyKeyError`: two empty values never collide, so every run would insert it again. Upsert
+  on columns every row fills, or declare the unique under `unique_indexes:` with `nulls_not_distinct: true` when being empty is
+  a value. A unique over a `match:` column that can be empty is not one you can name, for the same reason.
+- On a family base, a kind that has a child table is refused: use the child's `upsertByNaturalKey`, which writes both rows.
+
+For one row on a business key, any family: `natural_key: true` and `upsertByNaturalKey` (`yaml-reference.md`). It has no
+savepoint, except a family child's: an error of Postgres's ends your transaction, as `create`'s does. To add rows with no
+key to conflict on, call `create` for each in a transaction.
 
 ## Reading: one options shape on every read (READ-1)
 

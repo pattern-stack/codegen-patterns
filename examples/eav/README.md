@@ -1,46 +1,31 @@
 # EAV Starter: Field Definition + Field Value
 
-A two-entity Entity-Attribute-Value pattern for apps that need dynamic, per-tenant custom fields on top of typed entity columns. Common use cases: CRM custom fields synced from Salesforce/HubSpot, user-defined metadata on content, org-configurable attributes on any synced entity.
+Two entities that give an app custom fields on top of its typed columns: fields synced from a CRM, metadata a user
+defines, attributes an organization adds to an entity you already have.
 
 ## What ships here
 
-- `field_definition.yaml` — schema record describing a custom field (one row per `(entity_type, key, provider)`)
-- `field_value.yaml` — stored value for one `(entity_id, field_definition_id)` cell
-
-Both use `family: metadata`, which gives you the library's `upsertMany`, `findByEntityIdAndType`, and `listHistory` methods out of the box.
+- `field_definition.yaml`: one row per custom field, with its type, label and source.
+- `field_value.yaml`: the current value of one field of one owner. `eav_value_table: true` makes that one row: the
+  generator adds the unique over `(entity_type, entity_id, field_definition_id)` and the write that conflicts on it.
 
 ## How to use
 
-1. Copy both YAMLs into your project's `entities/` directory.
-2. Customize the `entity_type` enum in both files — replace the example `[opportunity, account, contact]` with the entity types in your app that should support EAV.
-3. If you're single-tenant, remove the `user_id` field (it's included for multi-tenant scoping).
-4. Run `codegen entity new --all` (or your project's generation command).
+1. Copy both YAMLs into your project's entities directory.
+2. Change the `entity_type` choices in both to the entity types that take custom fields.
+3. Set `eav: true` on each of those entities. Each is `pattern: Integrated` and has a `user_id`, because a value records
+   who saved it.
+4. Run `codegen entity new --all`, then make a migration.
 
-## What you still have to wire by hand
+Generated for you:
 
-The generated repositories give you typed CRUD on both tables, but **dual-write semantics** — writing to an entity's core columns AND to `field_values` in one transaction, and merging on read — still has to live in your service layer. You'll typically:
+- `FieldValueService.upsertFieldsTransactional(entityType, entityId, userId, fields, tx?)` saves a bag of fields, and
+  `findMergedByEntity(entityType, entityId)` reads it back as `{ key: value }`.
+- On each `eav: true` entity, create and update write the row and its fields in one transaction, and
+  `findByIdWithFields` / `listWithFields` read them together.
 
-- Extend your synced-entity service with a `upsertWithFields()` that calls `entityRepo.upsert()` + `fieldValueRepo.upsertMany()` inside a transaction
-- Add a `findByIdWithFields()` that joins `field_values` onto the entity row on read
-- Route between entity columns and EAV based on whether a field is declared in `field_definition`
+What is left to you: create the `field_definition` rows. A key with no definition is skipped.
 
-This is the same pattern `the upstream consumer` hand-writes today in its `CrmEntityRepository<T>` + `CrmEntityService<T>` base classes.
+A value table holds current values only. Keep history in a table of its own.
 
-## TODO: promote to a first-class `EavPattern`
-
-The hand-wiring above is exactly what the **app-defined Patterns** proposal (see `docs/RFC-app-defined-patterns.md`) is designed to eliminate. Once Patterns land as a primitive, this starter becomes:
-
-```yaml
-# entities/opportunity.yaml
-entity:
-  name: opportunity
-  patterns: [Synced, Eav]
-  config:
-    Eav:
-      definitions_table: field_definitions
-      values_table: field_values
-```
-
-With `EavPattern` shipped as a library pattern, consumers would no longer copy these YAMLs or hand-write dual-write — they'd opt into `Eav` and the base class would contribute `upsertWithFields`, `findByIdWithFields`, and read-merge automatically.
-
-**Tracking:** RFC `docs/RFC-app-defined-patterns.md`. This starter is Tier 1 (ship entities as a scaffold); the RFC is Tier 3 (ship as a composable Pattern).
+The full reference is "EAV dual-write" in `docs/CONSUMER-SETUP.md`.

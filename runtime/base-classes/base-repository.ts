@@ -9,7 +9,7 @@
  *
  * NOT @Injectable — concrete repositories are @Injectable and inject DRIZZLE.
  */
-import { and, asc, desc, eq, getTableName, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getColumns, getTableName, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import type {
   AnyPgSelectQueryBuilder,
   PgColumn,
@@ -18,7 +18,8 @@ import type {
 } from 'drizzle-orm/pg-core';
 import type { AnyRelations, InferSelectModel, SQL } from 'drizzle-orm';
 import type { DrizzleClient, DrizzleTx } from '../types/drizzle';
-import { MissingReferenceError } from '../db-constraint-errors';
+import { driverErrorOf, MissingReferenceError } from '../db-constraint-errors';
+import { EmptyKeyError, holdsInserted, insertedValue, KindMismatchError, OutOfScopeWriteError, RepeatedKeyError } from './inheritance';
 import { column } from './table-columns';
 import { assertFeedReadsWhatRepositoryReads, assertGeneratedReadsOwned, GENERATED_READS } from './read-surface';
 import {
@@ -141,6 +142,31 @@ export type BehaviorConfig = TenantAxis & {
   ends?: readonly LinkEnd[];
 };
 
+/**
+ * The unique an upsert names, by its columns (camel keys). A tenant-scoped repository adds the tenant column, so a
+ * caller never holds it. Generated from the facts the table's constraints print from (UPSERT-1).
+ */
+export interface ConflictKey {
+  readonly conflictTarget: readonly string[];
+  /**
+   * The table's tenant column and one of these can both be empty, so the rows with no tenant have a unique index of
+   * their own: these columns, `WHERE <tenant> IS NULL` (IDENT-1). A row with no tenant targets it.
+   */
+  readonly noTenantIndex?: boolean;
+  /**
+   * Its unique is NULLS NOT DISTINCT: an empty value is a value, and two of them are one key. Without it a row whose key
+   * holds an empty value is refused ({@link EmptyKeyError}), because nothing could ever conflict with it.
+   */
+  readonly emptyValuesEqual?: boolean;
+}
+
+/** One statement of a batch upsert: the rows that share it, and where each stands in the batch. */
+interface UpsertStatement {
+  readonly at: number[];
+  readonly values: Record<string, unknown>[];
+  readonly conflict: { target: PgColumn[]; targetWhere?: SQL; set: Record<string, unknown> };
+}
+
 /** One ordering term, as a COLUMN KEY rather than a rendered expression. */
 export interface SortTerm {
   /** camelCase column key on this entity's table. */
@@ -257,6 +283,18 @@ export abstract class BaseRepository<
   };
 
   /**
+   * What this repository's write errors call it: the entity's name, printed by the generator into one that upserts, and
+   * the class's own in a hand-written one.
+   */
+  protected readonly entityName: string = this.constructor.name;
+
+  /**
+   * The key of the discriminator column (`'kind'`) of a joined-table family's base (`discriminator:`, RFC-0006);
+   * `null` on every other table. A row never changes its kind, so no upsert sets it or updates a row of another kind.
+   */
+  protected readonly discriminator: string | null = null;
+
+  /**
    * The Drizzle client, bound to THIS project's relation graph.
    *
    * `TRelations` is the generated `defineRelations()` manifest's type (REL-1),
@@ -328,8 +366,7 @@ export abstract class BaseRepository<
    * Pick the runner for a write: the caller-supplied transaction handle
    * if present, otherwise the repository's own client. Keeps the `tx`
    * parameter purely additive — callers without a transaction call as
-   * before. Used by the write methods below + consumer overrides (e.g.
-   * the generated `upsertCurrentValues` on EAV value tables).
+   * before. Used by the write methods below + consumer overrides.
    */
   protected runner(tx?: DrizzleTx): DrizzleClient {
     return tx ?? this.db;
@@ -447,10 +484,7 @@ export abstract class BaseRepository<
    * when the caller can't read that one ({@link assertFollowedReadable}).
    */
   async create(input: Partial<TEntity>, tx?: DrizzleTx): Promise<TEntity> {
-    const data = this.deriveColumns(
-      this.stampScope(this.withTimestamps(input as Record<string, unknown>, 'create')),
-      'create',
-    );
+    const data = this.insertValues(input as Record<string, unknown>);
     await this.assertFollowedReadable(data, tx);
     const rows = await this.runner(tx)
       .insert(this.tableRef)
@@ -502,30 +536,258 @@ export abstract class BaseRepository<
     }
   }
 
+  // ============================================================================
+  // Upsert (UPSERT-1): the one owner of what an upsert writes, over which rows
+  // ============================================================================
+
   /**
-   * Insert or update multiple entities.
-   * Default naive implementation — family repositories override with
-   * proper conflict-target upsert (e.g., CrmEntityRepository).
+   * Insert each row, or update the row already under its key. `key` is a unique the table declares; the family bases
+   * and the generated repositories each name theirs. The result is in input order, and `created` says whether the row
+   * was inserted.
    *
-   * One input after another: a `create()` may send more than one statement (a
-   * link's checks its ends first), and inputs sent side by side would still be
-   * inserting after a refused one had rolled the transaction back.
+   *   - A row with an empty value in its key is `EmptyKeyError`, unless the key says two empty values are equal.
+   *   - Each row writes its own values ({@link conflictSet}). Rows that name different columns go in different
+   *     statements: in one, a column that only some of them name is `excluded.<default>` for the others.
+   *   - Each row is stamped as `create()` stamps it, and an owner it names is one the caller can read
+   *     ({@link assertFollowedReadable}, its lifecycle left out as `update()` leaves it).
+   *   - It updates a row only where `update()` would, and only one of the same kind ({@link conflictGuard}). A row it
+   *     leaves alone is not returned, and throws `OutOfScopeWriteError` or `KindMismatchError`. A row it updates keeps its
+   *     user, whomever the input names: a job may write anyone's row, a request only what its requester may. A part goes
+   *     under the owner its row names, as an `update()` moves it.
+   *   - One key twice is `RepeatedKeyError`. Postgres decides what "the same" is: `21000` inside a statement, one `id`
+   *     returned twice across two.
+   *   - The batch lands whole or not at all. In a caller's transaction it runs in a savepoint, whatever its size, so a
+   *     caller that catches any refusal can go on, one by Postgres included. {@link upsertRow} is one row without that.
+   *     Batches on one transaction go one after another, never in parallel (`inSavepoint` says why).
    *
-   * This default delegates to `create()`, so it inherits the scope stamp.
-   * An override that builds its own `INSERT … ON CONFLICT` does NOT: the
-   * conflict target must include the tenant column or tenant B's write will update
-   * tenant A's row. See `IntegratedEntityRepository.integrationUpsertOne` and
-   * `MetadataEntityRepository.upsertMany` for how each one rules on that.
+   * A soft-deleted match is updated and stays deleted, as `update()` leaves it.
    */
-  async upsertMany(inputs: Array<Partial<TEntity>>, tx?: DrizzleTx): Promise<TEntity[]> {
-    const created: TEntity[] = [];
-    for (const input of inputs) created.push(await this.create(input, tx));
-    return created;
+  protected async upsertRows(
+    inputs: ReadonlyArray<Partial<TEntity>>,
+    key: ConflictKey,
+    tx?: DrizzleTx,
+  ): Promise<Array<{ row: TEntity; created: boolean }>> {
+    if (inputs.length === 0) return [];
+    const statements = this.upsertStatements(inputs, key);
+    const wholeByItself =
+      tx === undefined &&
+      (inputs.length === 1 || (statements.length === 1 && this.conflictGuard(statements[0]!.conflict.targetWhere) === undefined));
+    try {
+      if (wholeByItself) return await this.writeUpsert(this.runner(), statements, key);
+      return await this.runner(tx).transaction((t) => this.writeUpsert(t as unknown as DrizzleTx, statements, key));
+    } catch (error) {
+      if (driverErrorOf(error, ['21000']) === null) throw error;
+      throw new RepeatedKeyError(this.entityName, this.keyColumns(key), { cause: error });
+    }
+  }
+
+  /**
+   * {@link upsertRows} for one row, as one statement: a refusal of its own writes nothing and leaves the caller's
+   * transaction usable, and an error Postgres raises ends it, as `create()`'s does.
+   */
+  protected async upsertRow(
+    input: Partial<TEntity>,
+    key: ConflictKey,
+    tx?: DrizzleTx,
+  ): Promise<{ row: TEntity; created: boolean }> {
+    const [written] = await this.writeUpsert(this.runner(tx), this.upsertStatements([input], key), key);
+    return written!;
+  }
+
+  private async writeUpsert(
+    on: DrizzleClient,
+    statements: readonly UpsertStatement[],
+    key: ConflictKey,
+  ): Promise<Array<{ row: TEntity; created: boolean }>> {
+    await this.assertBatchFollowsReadable(statements.flatMap(({ values }) => values), on);
+    const written: Array<{ row: TEntity; created: boolean }> = [];
+    const ids = new Set<unknown>();
+    for (const { at, values, conflict } of statements) {
+      const rows = await on
+        .insert(this.tableRef)
+        .values(values)
+        .onConflictDoUpdate({ ...conflict, setWhere: this.conflictGuard(conflict.targetWhere) })
+        .returning({ ...getColumns(this.tableRef), upsertCreated: sql<boolean>`(xmax = 0)` });
+      if (rows.length < values.length) throw await this.upsertRefusal(on, values, key, ids);
+      rows.forEach(({ upsertCreated, ...row }, i) => {
+        ids.add((row as { id: unknown }).id);
+        written[at[i]!] = { row: row as TEntity, created: upsertCreated };
+      });
+    }
+    if (ids.size < written.length) throw new RepeatedKeyError(this.entityName, this.keyColumns(key));
+    return written;
+  }
+
+  /**
+   * What an upsert sets on the row already there: `excluded.<column>` for each column its input names, so each row gets
+   * its own values. Never the key, the `id`, the tenant, the kind, `created_at` or the user column of a `user_tracking`
+   * entity; `updated_at` whenever there is one. An absent key (`undefined`) leaves the column alone, an explicit `null`
+   * clears it. A `match:` column is derived again from the foreign key the row names, or from the row's own column.
+   */
+  protected conflictSet(
+    input: Record<string, unknown>,
+    keyColumns: readonly string[],
+  ): Record<string, unknown> {
+    const { behaviors } = this;
+    const kept = new Set<string | null>([
+      'id',
+      'createdAt',
+      ...keyColumns,
+      this.discriminator,
+      behaviors.tenantScoped ? behaviors.tenantColumn : null,
+      behaviors.userTracking ? USER_KEY : null,
+    ]);
+    const excluded: Record<string, unknown> = {};
+    for (const [name, value] of Object.entries(this.withTimestamps(input, 'update'))) {
+      if (value === undefined || kept.has(name)) continue;
+      excluded[name] = sql`excluded.${sql.identifier(this.col(name).name)}`;
+    }
+    return this.setOrNoOp(this.deriveColumns(excluded, 'update'));
+  }
+
+  /** A `DO UPDATE`'s set, or with nothing to set a no-op one, so RETURNING still yields the row. */
+  protected setOrNoOp(set: Record<string, unknown>): Record<string, unknown> {
+    const named = Object.values(set).some((value) => value !== undefined);
+    return named ? set : { id: sql`${this.col('id')}` };
+  }
+
+  /**
+   * The `ON CONFLICT` target for the row being written: the declared unique,
+   * prefixed with the tenant column when this repository is tenant-scoped
+   * (ADR-042 / TEN-1 §5.1; `tenantColumn`, #791).
+   *
+   * This is the write-side half of isolation, and the one `scopeAnd()` cannot
+   * reach: an upsert's conflict target decides WHICH ROW gets updated before
+   * any WHERE is considered. Without the prefix, tenant B's write would UPDATE
+   * tenant A's row whenever the two share a key — a cross-tenant write, strictly
+   * worse than a read leak. A key that carries the tenant column already
+   * (`integrationConfig.conflictTarget`) is never double-prefixed.
+   *
+   * NULLs are distinct in a unique index over a column that can be empty, so
+   * that two empty values never collide (IDENT-1). A row with no tenant would
+   * then never conflict on it either, so the table has a second index for those
+   * rows (`key.noTenantIndex`), and a row stamped with no tenant targets that one.
+   * Its `targetWhere` belongs in {@link conflictGuard} too.
+   */
+  protected conflictTarget(
+    key: ConflictKey,
+    values: Record<string, unknown>,
+  ): { target: PgColumn[]; targetWhere?: SQL } {
+    const target = this.keyColumns(key).map((name) => this.col(name));
+    const amongRowsWithNoTenant =
+      this.behaviors.tenantScoped && key.noTenantIndex === true && values[this.tenantColumn] === null;
+    return amongRowsWithNoTenant
+      ? { target: target.slice(1), targetWhere: isNull(this.col(this.tenantColumn)) }
+      : { target };
+  }
+
+  /** The columns of a declared unique as the table has them: the tenant column first on a tenant-scoped repository. */
+  private keyColumns({ conflictTarget }: ConflictKey): readonly string[] {
+    if (!this.behaviors.tenantScoped) return conflictTarget;
+    return [this.tenantColumn, ...conflictTarget.filter((name) => name !== this.tenantColumn)];
+  }
+
+  /**
+   * The rows an upsert may update (its `DO UPDATE`'s `WHERE`): those `update()` may, by the tenant, the user and a
+   * part's owner (PART-2), without the lifecycle; and on a family base, of the same kind.
+   *
+   * `targetWhere` is the target's. Postgres resolves a target to every unique index that fits it, not to one: a row with
+   * no tenant targets `(cols) WHERE <tenant> IS NULL`, and a global unique over the same columns (`tenant: false`) fits
+   * that as well, with another tenant's row under it. So the row found has to have no tenant either, also inside
+   * `withAllTenants()`, where the scope asks for none.
+   */
+  protected conflictGuard(targetWhere: SQL | undefined): SQL | undefined {
+    if (this.discriminator === null) return and(targetWhere, this.scopeAnd());
+    const kind = this.col(this.discriminator);
+    return and(targetWhere, eq(kind, sql`excluded.${sql.identifier(kind.name)}`), this.scopeAnd());
+  }
+
+  /**
+   * A batch as statements: the rows that set the same columns on the same target, and on a family base the same kind.
+   * A batch has one target, except inside `withAllTenants()`, where each row names its tenant.
+   */
+  private upsertStatements(inputs: ReadonlyArray<Partial<TEntity>>, key: ConflictKey): UpsertStatement[] {
+    const statements = new Map<string, UpsertStatement>();
+    inputs.forEach((entity, at) => {
+      const input = entity as Record<string, unknown>;
+      const values = this.insertValues(input);
+      this.assertCanConflict(key, values);
+      const target = this.conflictTarget(key, values);
+      const set = this.conflictSet(input, key.conflictTarget);
+      const kind = this.insertedKind(values);
+      const shape = JSON.stringify([Object.keys(set).sort(), target.targetWhere !== undefined, kind]);
+      const statement = statements.get(shape) ?? { at: [], values: [], conflict: { ...target, set } };
+      statement.at.push(at);
+      statement.values.push(values);
+      statements.set(shape, statement);
+    });
+    return [...statements.values()];
+  }
+
+  /**
+   * Refuse a row that nothing could ever conflict with: an empty value in its key, or its empty tenant where the rows
+   * with no tenant have no index of their own. A column that is NOT NULL is left to Postgres, which names it.
+   */
+  private assertCanConflict(key: ConflictKey, values: Record<string, unknown>): void {
+    if (key.emptyValuesEqual === true) return;
+    for (const name of this.keyColumns(key)) {
+      const col = this.col(name);
+      if (col.notNull || insertedValue(col, values[name]) !== null) continue;
+      if (key.noTenantIndex === true && name === this.tenantColumn) continue;
+      throw new EmptyKeyError(this.entityName, col.name);
+    }
+  }
+
+  /**
+   * Why the guard left a row of this statement alone: one under its key is of another kind, or out of scope. On a table
+   * with no kinds it is the scope, and nothing is read. `ids` are the rows this batch has written: one of those, of
+   * another kind, is the batch's own key named twice.
+   */
+  protected async upsertRefusal(
+    on: DrizzleClient,
+    values: ReadonlyArray<Record<string, unknown>>,
+    key: ConflictKey,
+    ids: ReadonlySet<unknown> = new Set(),
+  ): Promise<Error> {
+    if (this.discriminator !== null) {
+      // One kind to a statement (`upsertStatements`).
+      const kind = this.insertedKind(values[0]!);
+      const underItsKey = (row: Record<string, unknown>) =>
+        and(...this.keyColumns(key).map((name) => holdsInserted(this.col(name), row[name])));
+      const others = await on
+        .select({ id: this.col('id') })
+        .from(this.tableRef)
+        .where(and(ne(this.col(this.discriminator), kind), or(...values.map(underItsKey))))
+        .limit(1);
+      if (others.some(({ id }) => ids.has(id))) return new RepeatedKeyError(this.entityName, this.keyColumns(key));
+      if (others.length > 0) return new KindMismatchError(this.entityName, String(kind));
+    }
+    return new OutOfScopeWriteError(this.entityName);
+  }
+
+  /** The kind an insert of these values writes: the column's default when they name none. `null` on a table with no kinds. */
+  protected insertedKind(values: object): unknown {
+    if (this.discriminator === null) return null;
+    return insertedValue(this.col(this.discriminator), (values as Record<string, unknown>)[this.discriminator]);
+  }
+
+  /** {@link assertFollowedReadable} for a batch: rows that name the same owner are one read. */
+  private async assertBatchFollowsReadable(rows: ReadonlyArray<Record<string, unknown>>, on: DrizzleClient): Promise<void> {
+    const { ownerScope, ends = [] } = this.behaviors;
+    const keys = [...(ownerScope ? [ownerScope] : []), ...ends].map(({ key }) => key);
+    if (keys.length === 0) return;
+    const named = new Map(rows.map((row) => [JSON.stringify(keys.map((key) => row[key])), row]));
+    for (const row of named.values()) await this.assertFollowedReadable(row, on as DrizzleTx, { lifecycle: false });
   }
 
   // ============================================================================
   // Protected Helpers
   // ============================================================================
+
+  /** A row as an INSERT writes it: the timestamps, the scope stamp, then the columns derived from a parent row. */
+  protected insertValues(input: Record<string, unknown>): Record<string, unknown> {
+    return this.deriveColumns(this.stampScope(this.withTimestamps(input, 'create')), 'create');
+  }
 
   /**
    * Base SELECT query that automatically applies the ambient guards —

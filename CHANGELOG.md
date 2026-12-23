@@ -4,6 +4,58 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### An upsert writes each row its own values, in its own tenant (UPSERT-1: #687, #871, #703)
+
+Regenerate entities (`entity new --all`) and make a migration. Spec: `docs/specs/UPSERT-1.md`. The batch upsert on a natural key that #703 also asks for is #780.
+
+#### Upserts
+
+- **`upsertMany` writes each row its own values.** Over two rows that existed it failed with `23505`, because every conflicting row was given the first
+  row's values, its key included; over one, it reset `created_at`. Now each row sets the columns it names. One it doesn't name keeps its value, an explicit
+  `null` clears it, and `created_at` stays.
+- **Breaking: `upsertMany(rows, tx, { conflictTarget: 'key' })` is `upsertMany(rows, ['key'], tx)`**, on Metadata entities only, and
+  `upsertValues(rows, 'key', tx)` is `upsertValues(rows, ['key'], tx)`. The columns are those of one unique the entity declares, one or several; any others
+  are refused, naming the ones you can use. A unique with a `where:`, an `expression:` or `tenant: false` is not one of them,
+  nor one over a `match:` column that can be empty.
+- **It works on a `tenant_scoped` entity**, where it used to throw. Leave the tenant column out: the repository adds it.
+- **A batch lands whole or not at all.** One key twice is `RepeatedKeyError`. In a caller's transaction it runs in a savepoint, one row or many, so a caller that
+  catches a refusal can go on. Run the batches of one transaction one after another, never in parallel: one that is refused could undo another's rows. `upsertByNaturalKey` has no savepoint, except a family child's (below): an error Postgres raises there ends the caller's transaction, as `create`'s does.
+- **An empty value in the key is `EmptyKeyError`.** Two empty values never collide, so such a row was inserted again on every run. Make the column `required: true`,
+  or declare the unique under `unique_indexes:` with `nulls_not_distinct: true`. A sync with no identity throws the same error.
+- **A row an upsert finds keeps its user**, whomever the input names. A job may write anyone's row; a request only what its user may. A part goes under the owner
+  its row names, one the caller can read, as `update()` moves it.
+- **Breaking: `BaseRepository.upsertMany(rows, tx)` is gone.** It was one `create` per row, in parallel, in no transaction. Call `create` for each row, one
+  after another, in a transaction, or declare a unique and upsert on it. A family child has no `upsertMany`: call its `upsertByNaturalKey`.
+- **An upsert changes only a row `update()` would**, `upsertByNaturalKey` included. Another user's row, or a part of one, is `OutOfScopeWriteError`. A row's
+  kind never changes, by a sync neither: a record that comes back as another kind is `KindMismatchError`. So `upsertMany` works on a `user_tracking` entity and on a part, and stamps and checks whose row it writes as `create` does.
+- When the row under a key is of another kind, the refusal says so also for a date key left to `default: now`, which used to be reported as another user's row,
+  and for a kind left out, which used to read "expected kind 'undefined'".
+- **A base's `upsertMany` refuses a kind that has a child table**: it wrote a base row with no child. So do its `create` and `upsertByNaturalKey` when the row
+  names no kind and the column's default is one. `create` names the child's `create`, an upsert its `upsertByNaturalKey`.
+- An upsert row with a key that is no column throws, naming it. It used to be dropped without a word.
+- **A family child's `create`, `update` and `upsertByNaturalKey` land whole or not at all in your transaction too.** One that failed after its base's row was
+  written, by a date the driver can't send for example, left that row behind for a caller that caught the error. Run them one after another on one transaction.
+- **A synced record that is refused for its kind** stays refused while the old row holds its key, and soft-deleting that row doesn't free it: clear its
+  `external_id` and `provider`. A partial row given to `integrationUpsert` that names no kind is of the column's default one, and refused over a row of another.
+- The `OutOfScopeWriteError` of `integrationUpsertOne` names the entity (`contact`), as the other upserts' errors do, and not the class.
+- `upsertSet` is no longer exported. A hand-written repository over a family base declares `discriminator`, as it declares `behaviors`; one that extends
+  `MetadataEntityRepository` declares `uniqueKeys` to use `upsertMany`.
+
+#### Custom fields
+
+- **Saving a custom field works.** The generated upsert conflicted on a unique that nothing declared, so every write failed with `42P10` unless the
+  value table's author had declared it. An `eav_value_table` entity now gets it from the generator: `uq_<table>_current_value` over `(entity_type,
+  entity_id, field_definition_id)`.
+- **Your migration adds that unique**, and fails if one owner has two rows for one field. Remove the older ones first.
+- A value table whose SQL name has 47 bytes or more stops generating, because that name would pass Postgres's 63. Give it a shorter `table:`.
+- A value table that declares the same unique itself is refused: delete the entry. If it was marked `natural_key: true`, the entity's
+  `upsertByNaturalKey` goes with it, on the repository and the service: call `upsertCurrentValues`, or the service's `upsertFieldsTransactional`.
+- **A value table may be `tenant_scoped`** (#703), which was a generation error. Each tenant has its own value for a field, and the rows with no tenant
+  share one.
+- A value table whose `entity_type`, `entity_id` or `field_definition_id` is missing or can be empty is refused.
+- **A value table that is `user_tracking` is refused.** The second user to save a field would lose the whole save. Drop the behavior and keep the `user_id`
+  field. Its reads are then not narrowed to whoever saved last, so filter in your own read if you relied on that.
+
 ### A tRPC router over the commands, and `expose:` lists ways in (TRPC-1)
 
 `generate: { trpc: true }`, under `target: { wiring: pattern-stack, http: hono }`, emits a tRPC router: a procedure per operation
@@ -346,8 +398,6 @@ Spec: `docs/specs/J-3.md`.
   that declared it gains at most the index.
 - `userId` leaves the create and update bodies. A declared `created_by` / `updated_by` enters them.
 - `user_tracking` with `eav_value_table: true` is refused. So is a declared `user_id` that is neither `uuid` nor `string`.
-- `upsertMany` with a `conflictTarget` throws on a user-tracked entity, a part and a family child. Call it without one, or
-  declare a natural key.
 - Delete a hand-written `scopeEnforcement`, and `enforcement` from a hand-written scope. `getTenantId(owner)` takes the owner
   alone.
 - **If you vendored `auth-integrations`,** its files are your own copy: make the starter README's edits by hand. The
@@ -375,9 +425,6 @@ Spec: `docs/specs/J-3.md`.
   already had it.
 - A junction's sync resolves both ends in the caller's tenant, so two tenants that share an external id each link their
   own row. It asks for nothing else: a job with a tenant and no user links a row whoever owns it.
-- `BaseRepository.upsertMany` writes its inputs one after another, for every repository. A link's `create` now reads
-  before it inserts, and inputs sent side by side would go on inserting after a refused one had rolled the transaction
-  back.
 - `participants` and `findByRole` skip links the caller can't read.
 - Not covered: an Electric shape of a junction table (#733) and a semantic query still see every link.
 - How: a link's scope is derived from its two entities (`ends`) and printed once in the manifest. No table changes, no new

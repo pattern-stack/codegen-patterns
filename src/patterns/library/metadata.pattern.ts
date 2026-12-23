@@ -21,8 +21,8 @@ export const MetadataPattern = definePattern({
 	// The fixed columns `MetadataEntityRepository` reads (findByEntityIdAndType, listByEntityId, listHistoryByEntityId).
 	columnsRead: () => ['entity_id', 'entity_type', 'valid_from'],
 	repositoryInheritedMethods: [
-		'findById, findByIds, list, count, exists, create, update, delete, upsertMany',
-		'findByEntityIdAndType, listByEntityId, listHistoryByEntityId',
+		'findById, findByIds, list, count, exists, create, update, delete',
+		'findByEntityIdAndType, listByEntityId, listHistoryByEntityId, upsertMany',
 	],
 	serviceInheritedMethods: [
 		'findById, findByIds, list, count, exists, create, update, delete',

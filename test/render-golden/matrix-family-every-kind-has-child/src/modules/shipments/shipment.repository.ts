@@ -147,6 +147,9 @@ const SHIPMENT_CHILD_CREATE_PATH = {
 export class ShipmentRepository extends BaseRepository<Shipment, typeof shipments, Relations> {
   readonly table = shipments;
 
+  // The kind of a row never changes (RFC-0006 §4.1), so an upsert neither sets it nor updates a row of another one.
+  protected override readonly discriminator = 'kind';
+
   constructor(@Inject(DRIZZLE) db: DrizzleClient<Relations>) {
     super(db);
     // Every read runs on db.query.shipments — fail HERE, naming the cause,
@@ -347,10 +350,10 @@ export class ShipmentRepository extends BaseRepository<Shipment, typeof shipment
 
   /** A kind with a child table is created through the child (`KindRequiresChildError`); a base-only kind is created here. */
   override async create(input: globalThis.Partial<Shipment>, tx?: DrizzleTx, via?: PairWrite): Promise<Shipment> {
-    assertBaseOnlyKind('shipment', input.kind, SHIPMENT_CHILD_CREATE_PATH, via);
+    assertBaseOnlyKind('shipment', this.insertedKind(input), SHIPMENT_CHILD_CREATE_PATH, via);
     return super.create(input, tx);
   }
 
   // Inherited from BaseRepository:
-  //   findById, findByIds, list, count, exists, create, update, delete, upsertMany
+  //   findById, findByIds, list, count, exists, create, update, delete
 }

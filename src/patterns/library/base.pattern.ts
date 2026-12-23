@@ -19,7 +19,7 @@ export const BasePattern = definePattern({
 	repositoryImport: '@shared/base-classes/base-repository',
 	serviceImport: '@shared/base-classes/base-service',
 	repositoryInheritedMethods: [
-		'findById, findByIds, list, count, exists, create, update, delete, upsertMany',
+		'findById, findByIds, list, count, exists, create, update, delete',
 	],
 	serviceInheritedMethods: [
 		'findById, findByIds, list, count, exists, create, update, delete',

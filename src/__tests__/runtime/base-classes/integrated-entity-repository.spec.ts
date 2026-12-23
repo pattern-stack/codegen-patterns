@@ -876,7 +876,8 @@ describe('IntegratedEntityRepository.integrationUpsertOne — the parent lookup 
     for (const externalId of [null, undefined, '']) {
       const { sync, statements } = setup(PLAIN, {});
       await expect(sync({ externalId })).rejects.toThrow(
-        "PurchaseRepository.integrationUpsertOne: a synced row needs an identity: 'externalId' is empty. Nothing was written.",
+        "PurchaseRepository: a synced row needs an identity: 'external_id' is empty. Two empty values never collide, so every run would " +
+          'insert another row. Nothing was written.',
       );
       expect(statements).toEqual([]);
     }

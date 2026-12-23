@@ -216,18 +216,6 @@
 						}
 					},
 					{
-						"name": "upsertMany",
-						"kind": "inherited",
-						"emitted": false,
-						"params": [],
-						"returns": "forwarded",
-						"readOptions": "none",
-						"origin": {
-							"from": "pattern",
-							"pattern": "Activity"
-						}
-					},
-					{
 						"name": "findByDateRange",
 						"kind": "inherited",
 						"emitted": false,

@@ -85,6 +85,17 @@ export * from '@gen/modules/vehicles/vehicle.entity';
 export * from '@gen/modules/purchases/purchase.entity';
 export * from '@gen/modules/tag-aliases/tag-alias.entity';
 export * from '@gen/modules/unit-aliases/unit-alias.entity';
+// UPSERT-1: the custom-field pair (plain and tenant-scoped), and what a batch upsert must hold to: a tenant, a user, a kind, an owner.
+export * from '@gen/modules/attribute-definitions/attribute-definition.entity';
+export * from '@gen/modules/attribute-values/attribute-value.entity';
+export * from '@gen/modules/tenant-attribute-values/tenant-attribute-value.entity';
+export * from '@gen/modules/preferences/preference.entity';
+export * from '@gen/modules/label-templates/label-template.entity';
+export * from '@gen/modules/checklist-tags/checklist-tag.entity';
+export * from '@gen/modules/day-notes/day-note.entity';
+export * from '@gen/modules/flyers/flyer.entity';
+export * from '@gen/modules/gadgets/gadget.entity';
+export * from '@gen/modules/coins/coin.entity';
 // #796: timestamptz columns, and the `timezone: false` opt-out (appointment).
 export * from '@gen/modules/appointments/appointment.entity';
 // #845: behavior columns switched to `timestamp without time zone` (ledger_entry).
@@ -253,25 +264,6 @@ export const tenantCrmEntities = pgTable(
 );
 
 export type TenantCrmEntity = InferSelectModel<typeof tenantCrmEntities>;
-
-/**
- * Tenant-scoped METADATA test table (TEN-1 §5.2) — the caller-supplied
- * conflict-target path that must fail CLOSED rather than upsert across tenants.
- */
-export const tenantMetadataEntities = pgTable('tenant_metadata_entities', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  tenantId: uuid('tenant_id'),
-  entityType: text('entity_type').notNull(),
-  entityId: text('entity_id').notNull(),
-  fieldName: text('field_name').notNull(),
-  fieldValue: text('field_value'),
-  validFrom: timestamp('valid_from', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
-  userId: text('user_id'),
-  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
-  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
-});
-
-export type TenantMetadataEntity = InferSelectModel<typeof tenantMetadataEntities>;
 
 // ============================================================================
 // CAP-3 — Actor / Communication capability test tables

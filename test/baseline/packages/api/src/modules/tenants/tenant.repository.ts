@@ -181,5 +181,5 @@ export class TenantRepository extends BaseRepository<Tenant, typeof tenants, Rel
   }
 
   // Inherited from BaseRepository:
-  //   findById, findByIds, list, count, exists, create, update, delete, upsertMany
+  //   findById, findByIds, list, count, exists, create, update, delete
 }

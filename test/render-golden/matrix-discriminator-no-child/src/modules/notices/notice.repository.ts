@@ -85,6 +85,9 @@ export type NoticeApiSummary = NoticeApiShape<
 export class NoticeRepository extends BaseRepository<Notice, typeof notices, Relations> {
   readonly table = notices;
 
+  // The kind of a row never changes (RFC-0006 §4.1), so an upsert neither sets it nor updates a row of another one.
+  protected override readonly discriminator = 'kind';
+
   constructor(@Inject(DRIZZLE) db: DrizzleClient<Relations>) {
     super(db);
     // Every read runs on db.query.notices — fail HERE, naming the cause,
@@ -192,5 +195,5 @@ export class NoticeRepository extends BaseRepository<Notice, typeof notices, Rel
   }
 
   // Inherited from BaseRepository:
-  //   findById, findByIds, list, count, exists, create, update, delete, upsertMany
+  //   findById, findByIds, list, count, exists, create, update, delete
 }

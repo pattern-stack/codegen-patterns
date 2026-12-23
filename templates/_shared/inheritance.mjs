@@ -287,7 +287,7 @@ export function matchColumns({ definition, lookup, modulesDir, fromNaming, tenan
  *                   baseOutputSchema: string, baseOutputImportPath: string },
  *   base: null | { discriminator: string, discriminatorProp: string, kinds: string[],
  *                  children: Array<{ as: string, name: string, relKey: string, plural: string,
- *                                    className: string, entityImportPath: string, createPath: string,
+ *                                    className: string, entityImportPath: string, createPath: string, upsertPath: string,
  *                                    ownOutputSchema: string, outputImportPath: string }> ,
  *                  baseOnlyKinds: string[] },
  * }}
@@ -353,10 +353,12 @@ export function familyReads({ entityName, definition, lookup, ownNaming, modules
         plural: ref.plural,
         className: entityClassName(c.name),
         entityImportPath: ref.importPath,
-        // The create path a write through the base is told to use for this kind (KindRequiresChildError): the child's
-        // service `create`, a name the derived surface owns. A domain error, never an HTTP answer: over HTTP the DTO
-        // refuses the request first (RFC-0006 §4.1).
+        // What a write through the base is told to use for this kind (KindRequiresChildError): the method of the child's
+        // service that does the same, so a create is never sent to an upsert, which changes a row that exists. Names the
+        // derived surface owns. A domain error, never an HTTP answer: over HTTP the DTO refuses the request first
+        // (RFC-0006 §4.1).
         createPath: `${serviceClassName(c.name)}.${FAMILY_METHOD.create}`,
+        upsertPath: `${serviceClassName(c.name)}.${FAMILY_METHOD.upsertByNaturalKey}`,
         // S5 — the child's own columns as an output schema (nested under its kind key in `<Base>OfKindSchema`).
         ownOutputSchema: dtoSchemaNames(c.name).ownOutputSchema,
         outputImportPath: `../${ref.dir}/dto/${dtoFileStem(c.name, 'output')}.dto`,

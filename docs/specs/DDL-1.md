@@ -145,7 +145,7 @@ Each message starts with the entity and the entry (`[codegen] 'invoice' indexes[
 | an unknown column | 'labls' is not a column of 'invoices'. Columns: … (today's text) |
 | the tenant column in a prefixed entry | it is put in front automatically: remove it. With `tenant: false` an index may list it; a unique may not: the rule is per tenant again |
 | `tenant: false` with nothing to opt out of | 'invoice' is not tenant_scoped: remove 'tenant: false' (on gin: a gin index never carries the tenant column) |
-| `natural_key` with `tenant: false`, or with an expression | the upsert matches on the natural key, so a global one would update another tenant's row: remove one of the two; it matches on columns: list columns |
+| `natural_key` with `tenant: false`, or with an expression | the upsert matches on the natural key, so a global one could find another tenant's row: remove one of the two; it matches on columns: list columns |
 | `nulls_not_distinct: true` with an expression | cannot be combined: drizzle-orm 1.0.0-rc.4 can't print it on an expression |
 | a snake_case word that is no column | 'paid_att' at offset 23 is not a column of the table. Columns: …. If it is something else, put it in double quotes |
 | a column's TypeScript name | 'paidAt' at offset 0 is the TypeScript name of the column 'paid_at': write paid_at |

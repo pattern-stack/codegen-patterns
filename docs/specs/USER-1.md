@@ -60,8 +60,7 @@ rows a requester reads and writes (`null`: everyone's). The predicate and the wr
 
 **Writes: `BaseRepository.stampScope(input)` and `guardScopeOnUpdate(input)`** apply the tenant's rule, then the user's. Every caller of
 `stampTenant` / `guardTenantOnUpdate` calls these instead: `create`, `update`, `integrationUpsertOne`, the generated `upsertByNaturalKey`, a
-junction's `updateLink`. `CrossUserWriteError` sits beside `CrossTenantWriteError`. `MetadataEntityRepository.upsertMany` with a conflict target
-refuses a user-tracked table, and one whose rows follow another's (a part's owner, a child's base), as it refuses a tenant's, until #687.
+junction's `updateLink`. `CrossUserWriteError` sits beside `CrossTenantWriteError`.
 
 **A part names an owner its writer can read.** A part of a user-tracked owner has no user column, so nothing above guards it: as A, a checklist item
 created in B's checklist, or moved there, would leave A and appear in B's. LINK-1's end check moves from the junction repository to `BaseRepository`
@@ -70,6 +69,10 @@ primary-key read of the owner under its scope and the part's tenant, and answer 
 lifecycle out, as every by-id write does, so a part of a soft-deleted owner can still be written back whole. This also refuses a create under a
 soft-deleted owner, which PART-2 left open. The two upserts (`integrationUpsertOne`, `upsertByNaturalKey`) check the owner as an `update` does. An
 entity that follows no row pays nothing.
+
+*`MetadataEntityRepository.upsertMany` with a conflict target was refused here on a user-tracked table, a part and a child. Since UPSERT-1
+(`docs/specs/UPSERT-1.md`) it is the same statement as `upsertByNaturalKey`, in `BaseRepository`, which stamps each row, checks its owner and carries the scope on every table. Only a family child's second
+statement is still printed, with the condition below.*
 
 **A conflict carries the scope.** Where the scope has a user axis at any level (`hasUserAxis`, `src/emitters/relations/scope.ts`: the entity's own, its
 base's, its owner's), an upsert's `DO UPDATE` carries the scope a by-id write has (`scopeAnd()`), and a refused row is `OutOfScopeWriteError`. A family
@@ -101,8 +104,8 @@ On a conflict a row keeps the owner it has: `user_id` is set to `coalesce(<the r
 the scope a by-id write has. So a job updates A's row and leaves it A's, and a
 request made as B is refused and writes nothing.
 
-**Custom fields.** `user_tracking` with `eav_value_table: true` is refused at generation, as `tenant_scoped` is: that upsert's conflict rewrites
-`user_id`. The dual writes, from the create use case and from a sync, take the owner from the saved row, never from the body or the record.
+**Custom fields.** `user_tracking` with `eav_value_table: true` is refused, by validation and at generation: a value belongs to the row it describes, and the
+second user to save one would lose the whole save (`eavValueTableIssues`, UPSERT-1; `tenant_scoped` is allowed since). The dual writes, from the create use case and from a sync, take the owner from the saved row, never from the body or the record.
 
 **An event's payload.** `created_by` / `updated_by` had a rule of their own in `prompt.js`, which read them from the request body. The rule goes: a key
 that names a column of the table, whatever made it (`tableFacts`), is read from the row, on a create, an update and a delete alike, and any other is a
@@ -179,8 +182,7 @@ another user refused the connection, and a job's refresh, on Postgres (the patte
 - A declared `user_id` that is neither `uuid` nor `string` (an integer id) is refused at generation.
 - **A synced record names its owner** (`userId`), or its run does; a run for `'system'` with a record that names none now fails that item. An external
   record has one owner per provider (and tenant): the first to sync it. A later sync by another user updates it and doesn't move it; to move it, `update` it.
-- A `create` or `update` that puts a part under an owner the caller can't read is a 422. `upsertMany` with a `conflictTarget` throws on a user-tracked
-  entity, a part and a family child: call it without one, or declare a natural key.
+- A `create`, an `update` or an upsert that puts a part under an owner the caller can't read is a 422.
 - Delete a hand-written `scopeEnforcement` (a compile error where it says `override`), and `enforcement` from a hand-written `ScopeConfig`.
   `getTenantId(owner)` takes the owner alone, so drop the first argument of a hand-written call.
 - An event whose payload names a column a behavior or the tenancy adds now carries it; it published `null`. Over a nullable one (the tenant's,

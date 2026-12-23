@@ -181,5 +181,5 @@ export class EmailThreadRepository extends BaseRepository<EmailThread, typeof em
   }
 
   // Inherited from BaseRepository:
-  //   findById, findByIds, list, count, exists, create, update, delete, upsertMany
+  //   findById, findByIds, list, count, exists, create, update, delete
 }

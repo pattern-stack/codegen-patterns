@@ -74,7 +74,7 @@ export interface ConstraintViolationBody {
 }
 
 /** The driver error's keys this reads (node-postgres and postgres.js both carry them). */
-interface PgErrorShape {
+export interface PgErrorShape {
   readonly code: string;
   readonly constraint?: string;
   readonly detail?: string;
@@ -84,7 +84,7 @@ interface PgErrorShape {
 }
 
 /** 23001 is Postgres 18's code for a `restrict` key that refuses a delete; earlier versions say 23503. */
-const CODES = new Set(['23503', '23001', '23505', '23514']);
+const CONSTRAINT_CODES = ['23503', '23001', '23505', '23514'];
 
 /**
  * A foreign key refused before the write, because it names no row the caller can read. It carries what Postgres sends
@@ -104,11 +104,12 @@ export class MissingReferenceError extends Error {
   }
 }
 
-function driverError(err: unknown): PgErrorShape | null {
+/** The driver's error with one of these SQLSTATEs, found in the `cause` chain of `err`; `null` when there is none. */
+export function driverErrorOf(err: unknown, codes: readonly string[]): PgErrorShape | null {
   let current: unknown = err;
   for (let depth = 0; depth < 8 && current !== null && typeof current === 'object'; depth += 1) {
     const code = (current as { code?: unknown }).code;
-    if (typeof code === 'string' && CODES.has(code)) return current as PgErrorShape;
+    if (typeof code === 'string' && codes.includes(code)) return current as PgErrorShape;
     current = (current as { cause?: unknown }).cause;
   }
   return null;
@@ -175,7 +176,7 @@ function referenceViolation(constraint: string, table: string): ConstraintViolat
 
 /** The violation `err` reports, or `null` when it is not a constraint the caller's values broke. */
 export function constraintViolationOf(err: unknown): ConstraintViolation | null {
-  const pg = driverError(err);
+  const pg = driverErrorOf(err, CONSTRAINT_CODES);
   if (pg === null) return null;
   const constraint = pg.constraint ?? pg.constraint_name ?? null;
   const key = parseKey(pg.detail);

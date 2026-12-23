@@ -11,7 +11,7 @@ import type { DrizzleClient, DrizzleTx } from '@shared/types/drizzle';
 import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '../../generated/relations';
 import { BaseRepository } from '@shared/base-classes/base-repository';
 import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
-import { flattenBase, inTransaction, KindImmutableError, KindMismatchError, PAIR_WRITE, splitByOwner, upsertSet, type Flattened } from '@shared/base-classes/inheritance';
+import { flattenBase, inSavepoint, inTransaction, KindImmutableError, KindMismatchError, PAIR_WRITE, splitByOwner, type Flattened } from '@shared/base-classes/inheritance';
 import { emails, type Email } from './email.entity';
 import { communications, type Communication } from '../communications/communication.entity';
 import { CommunicationRepository } from '../communications/communication.repository';
@@ -273,11 +273,11 @@ export class EmailRepository extends BaseRepository<Email, typeof emails, Relati
     }
   }
 
-  /** Both rows, in one transaction; a failing child insert rolls the base row back. */
+  /** Both rows or neither, in one transaction (a savepoint of the caller's): whatever stops the child's insert takes the base row back. */
   override async create(input: EmailCreate, tx?: DrizzleTx): Promise<EmailFlat> {
     const { base, own } = splitByOwner(input, EMAIL_BASE_KEYS);
     this.assertOwnKind(base);
-    return inTransaction(this.db, tx, async (txClient) => {
+    return inSavepoint(this.db, tx, async (txClient) => {
       const baseRow = await this.baseRepo.create({ ...base, kind: 'email' }, txClient, PAIR_WRITE);
       const [childRow] = await this.runner(txClient)
         .insert(this.table)
@@ -300,8 +300,7 @@ export class EmailRepository extends BaseRepository<Email, typeof emails, Relati
   /**
    * Update across both tables. A `kind` key throws `KindImmutableError`. The child row is
    * found first (scoped), so a row of another kind is never touched through this repository; then the base is
-   * updated — its guards (tenant, a derived column) run BEFORE anything of this table's is written, so a guard error
-   * a caller swallows in its own transaction leaves nothing half written; then this table's row.
+   * updated, then this table's row: both or neither, on a savepoint of the caller's transaction.
    * The base update runs whenever it has something to write — always, because it bumps updated_at.
    * Returns `undefined` (as `BaseRepository.update` does) when no such row is in scope.
    */
@@ -311,7 +310,7 @@ export class EmailRepository extends BaseRepository<Email, typeof emails, Relati
     }
     this.assertTenantWritable('update');
     const { base, own } = splitByOwner(patch, EMAIL_BASE_KEYS);
-    return inTransaction(this.db, tx, async (txClient) => {
+    return inSavepoint(this.db, tx, async (txClient) => {
       const [existing] = await this.runner(txClient)
         .select()
         .from(this.table)
@@ -346,7 +345,7 @@ export class EmailRepository extends BaseRepository<Email, typeof emails, Relati
 
   /**
    * Upsert the pair on the base's natural key (RFC-0006 §4.2): the base row on its declared key, then this row on
-   * `id`, in one transaction. `SET` carries the columns the input carries (a key left out is left alone, an
+   * `id`, both or neither, in one transaction (a savepoint of the caller's). `SET` carries the columns the input carries (a key left out is left alone, an
    * explicit `null` clears) and never the key, the kind, the tenant or `created_at`. A natural key that exists
    * under another kind throws `KindMismatchError`, and writes nothing.
    *
@@ -360,20 +359,20 @@ export class EmailRepository extends BaseRepository<Email, typeof emails, Relati
   ): Promise<{ row: EmailFlat; created: boolean; baseCreated: boolean }> {
     const { base, own } = splitByOwner(input, EMAIL_BASE_KEYS);
     this.assertOwnKind(base);
-    return inTransaction(this.db, tx, async (txClient) => {
+    // A key that is no column is refused here, before any statement.
+    const set = this.conflictSet(own, ['id']);
+    return inSavepoint(this.db, tx, async (txClient) => {
       const { row: baseRow, created: baseCreated } = await this.baseRepo.upsertByNaturalKey(
         { ...base, kind: 'email' },
         txClient,
         PAIR_WRITE,
       );
-      const set = this.deriveColumns(upsertSet(own, new globalThis.Set<string>()), 'update');
       const [written] = await this.runner(txClient)
         .insert(this.table)
         .values(this.childValues({ ...own, id: baseRow.id, tenantId: baseRow.tenantId }))
         .onConflictDoUpdate({
           target: this.col('id'),
-          // Nothing of the child's own to set: a no-op update, so RETURNING still yields the row.
-          set: globalThis.Object.keys(set).length > 0 ? set : { id: sql`${this.col('id')}` },
+          set,
         })
         .returning({ ...getTableColumns(this.table), upsertCreated: sql<boolean>`(xmax = 0)` });
       const { upsertCreated, ...childRow } = written as globalThis.NonNullable<typeof written>;
@@ -404,5 +403,5 @@ export class EmailRepository extends BaseRepository<Email, typeof emails, Relati
   }
 
   // Inherited from BaseRepository:
-  //   findById, findByIds, list, count, exists, create, update, delete, upsertMany
+  //   findById, findByIds, list, count, exists, create, update, delete
 }

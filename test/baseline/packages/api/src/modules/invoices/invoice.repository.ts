@@ -216,5 +216,5 @@ export class InvoiceRepository extends BaseRepository<Invoice, typeof invoices, 
   }
 
   // Inherited from BaseRepository:
-  //   findById, findByIds, list, count, exists, create, update, delete, upsertMany
+  //   findById, findByIds, list, count, exists, create, update, delete
 }
