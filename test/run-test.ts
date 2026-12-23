@@ -330,6 +330,12 @@ const ISSUE_680_EXPECTATION = {
  * fix (`this.checkColumns<C>(…)`) whose absence is clean on rc.4 and 70+ TS2352
  * on rc.5. Without this leg no gate could see it come back.
  *
+ * It compiles the WHOLE `runtime/` too, not only what the generated baseline
+ * imports. An app vendors or loads a subsystem's runtime whether or not the
+ * baseline has an entity that uses it, and every other typecheck here is on
+ * rc.4: `runtime/subsystems/ladders/store.ts` read `.rows` off an `execute()`
+ * that rc.5 types differently (TS2339), and no gate saw it.
+ *
  * The tsconfig is DERIVED from `tsconfig.baseline.json` (its paths plus the two
  * `drizzle-orm` remaps), written beside it so its relative paths resolve, and
  * removed afterwards — one path list, not two that can drift.
@@ -351,6 +357,9 @@ function typecheckBaselineRc5() {
         'drizzle-orm/*': ['../node_modules/drizzle-orm-rc5/*'],
       },
     },
+    include: [...base.include, '../runtime/**/*.ts'],
+    // Without the runtime's own tests, as tsconfig.build.json leaves them out.
+    exclude: ['../runtime/**/*.test.ts', '../runtime/**/*.spec.ts', '../runtime/**/__tests__/**'],
   };
   const file = join(TEST_DIR, '.tsconfig.baseline.rc5.json');
   // `typecheckBaseline` fails by `process.exit(1)`, which skips a `finally` — so
