@@ -20,7 +20,7 @@ _%>
 import { Controller, Get, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { ZodValidationPipe } from '<%= zodValidationPipeImport %>';
-import { ListQuerySchema, type Page as RuntimePage } from '<%= paginationImport %>';
+import { ListQuerySchema, type Page } from '<%= paginationImport %>';
 import { <%= _search.useCase %> } from './use-cases/search-<%= entityPluralFileStem %>.use-case';
 <% if (isInheritanceChild) { -%>
 import type { <%= classNames.entity %>Flat } from './<%= entityFileStem %>.repository';
@@ -52,7 +52,7 @@ export class <%= _search.controller %> {
   async <%= _search.handler %>(
     @Query(new ZodValidationPipe(<%= searchQuery.filtersSchemaName %>))
     query: z.infer<typeof <%= searchQuery.filtersSchemaName %>>,
-  ): Promise<RuntimePage<<%= classNames.entity %><%= isInheritanceChild ? 'Flat' : 'ApiSummary' %>>> {
+  ): Promise<Page<<%= classNames.entity %><%= isInheritanceChild ? 'Flat' : 'ApiSummary' %>>> {
     return this.searchUseCase.execute(query);
   }
 }

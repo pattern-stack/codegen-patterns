@@ -111,8 +111,8 @@ The `sort_not_combinable` 400 moved with it. A base (`discriminator:`) reads pla
   `hasColumn`, `buildPage` and `resolveListQuery`, the entity table as a value (and a child's base table and
   `flattenBase`), the shapes (plain entity), `drizzle-orm`'s operators (search only), and the not-found and bad-request
   classes of the wiring target. The runtime types it names (`Page`, `ListQuery`, `RowFilter`, `SortTerm`) are imported
-  as `Runtime<Name>`, because an entity named `page` declares a class `Page` in the same file; the Nest controllers import
-  `Page` that way too. The names it calls (`m.delegatesTo.method`, the repository's `count` / `listFlat` /
+  as `Runtime<Name>`, because an entity named `page` declares a class `Page` in the same file; the Nest controller imports
+  `Page` that way too (the search controller doesn't import the entity's class). The names it calls (`m.delegatesTo.method`, the repository's `count` / `listFlat` /
   `countFlat` by kind) are the derivation's.
 - `use-cases/find-by-id.ejs.t`, `list.ejs.t`, `search.ejs.t` are one line each:
   `return this.service.get(id, read)`, `return this.service.page(listQuery, listOptions)`,

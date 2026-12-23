@@ -215,11 +215,11 @@ describe('backend search templates — controller rendering', () => {
     // The list's query schema, extended — same paging + sort params (#744).
     expect(output).toContain('const OpportunityFiltersSchema = ListQuerySchema.extend({');
     expect(output).toContain(
-      `import { ListQuerySchema, type Page as RuntimePage } from '${locals.paginationImport}';`,
+      `import { ListQuerySchema, type Page } from '${locals.paginationImport}';`,
     );
     expect(output).not.toContain('@shared/http/pagination');
     expect(output).toContain('@Query(new ZodValidationPipe(OpportunityFiltersSchema))');
-    expect(output).toContain('): Promise<RuntimePage<OpportunityApiSummary>> {');
+    expect(output).toContain('): Promise<Page<OpportunityApiSummary>> {');
   });
 
   it('emits correct zod types per filter kind', () => {
