@@ -4,6 +4,42 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### An open value table is refused while its custom fields are somebody's (EAV-1)
+
+**Security.** A custom field's value is a row of the value table, and the row doesn't say whose it is. In an app whose custom fields belong
+to a tenant or a user, that table's own routes, tRPC procedures, MCP tools, commands and feed gave everybody's to anybody who could
+reach it. **`entity new` and `entity validate` now stop**, and say which way out fits. Spec: `docs/specs/EAV-1.md`.
+
+#### Upgrading
+
+For an app with custom fields (`eav: true`, or a table that says `eav_value_table: true`). **Nothing generated can write a custom field over the
+network once the value table is closed.** The app's own route is the way until custom fields come back into the generated bodies.
+
+- **They belong to a user, with a tenant or without: close the value entity.** Add both `api: false` and `generate: { commands: false }`. Either
+  one alone leaves a way open. (On Nest `api: false` alone closes everything generated today. Add the second all the same: Nest gets a commands
+  table next.) What called `/field_values`, or read its feed, stops working.
+  - **Reads** go through the entity that has the fields: `GET /<entity>/:id/with-fields`.
+  - **Writes need a route of your own.** A generated create or update body has no `fields`: one sent there is dropped, and the request still
+    succeeds. Read the entity through its own service, then save. `docs/CONSUMER-SETUP.md` has the route for Nest and for Hono:
+
+    ```ts
+    const row = await this.opportunities.get(id); // read as whoever is asking: a row they can't see is a 404
+    await this.values.upsertFieldsTransactional('opportunity', row.id, row.userId, fields);
+    ```
+
+  - **Never call `upsertFieldsTransactional` with an id the app hasn't read for this caller.** It checks nothing, so it saves onto another
+    tenant's or another person's row. A key with no definition is skipped in silence, no `updated` event is recorded, and the entity's
+    `updated_at` doesn't move.
+- **They belong to a tenant: close it too, or add `tenant_scoped: true`,** which keeps the table's own ways in, each tenant with its own rows. That adds a column. **Fill it for the rows you have before the new
+  code runs**, each from the entity it belongs to, or from its definition when that entity has no tenant. A row left empty is read by no
+  tenant, and the next save adds a second one beside it.
+  - **Run the migration and the new code together, or stop saving custom fields meanwhile.** The table's unique goes from three columns to
+    four, so in between the old code can't save a custom field, and the entity's own write goes back with it.
+  - **A script or a sync then has to run in a tenant.** With nobody set, a save is refused. With the tenant set to `null` it isn't: it
+    saves values that no tenant reads. Where custom fields are synced onto an entity every tenant shares, close the table instead.
+- They belong to nobody: nothing changes.
+- The `examples/eav` starter ships closed.
+
 ### An upsert writes each row its own values, in its own tenant (UPSERT-1: #687, #871, #703)
 
 Regenerate entities (`entity new --all`) and make a migration. Spec: `docs/specs/UPSERT-1.md`. The batch upsert on a natural key that #703 also asks for is #780.
