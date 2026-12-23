@@ -61,6 +61,10 @@ import {
  *
  * The repository carries it as `BaseRepository.scopeConfig`; the manifest
  * carries it as a per-entity constant beside the edges it applies to.
+ *
+ * It is printed twice: as SQL by {@link scopeFilter}, and as an Electric feed's
+ * rule by `feedRule` (`runtime/sync/feed-rule.ts`, SYNC-0). A key added here
+ * needs both.
  */
 export type ScopeConfig = TenantAxis & {
   /** The `soft_delete` behavior — exclude rows with a `deleted_at`. */

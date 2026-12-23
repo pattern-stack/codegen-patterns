@@ -1,0 +1,15 @@
+# Two tests on the row's own columns: the tenant, and soft delete.
+entity:
+  name: task
+  plural: tasks
+
+tenant_scoped: true
+
+behaviors:
+  - timestamps
+  - soft_delete
+
+fields:
+  title:
+    type: string
+    required: true
