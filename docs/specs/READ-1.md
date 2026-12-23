@@ -275,13 +275,15 @@ A generated repository defines `findById`, `findByIds` and `list` itself (and a 
 `super`). So an override of one of those three on a class BETWEEN `BaseRepository` and the generated class — an app
 pattern's base class, a capability mixin, a generated `<Entity>ComposedBase`'s mixins — can never run. The generated
 service is the same: it forwards those three straight to the repository with their typed options, past any override
-on a pattern's service base.
+on a pattern's service base. *(2026-12-23, LAYER-2:)* it also defines the entity's API reads, `get` and `page`, and
+`search` where the YAML declares one, so a method of one of those names on a pattern's service base can never run either.
 
 That must not be silent (decided 2026-11-12, §10 Found #10). The generated constructor calls
 `this.claimGeneratedReads(<GeneratedClass>)` (`BaseRepository` and `BaseService` both carry it; the walk is
-`assertGeneratedReadsOwned` in `runtime/base-classes/read-surface.ts`). It walks the prototype chain from the generated
+`assertGeneratedReadsOwned` in `runtime/base-classes/read-surface.ts`). The service's call also passes the names of its
+API reads (`['get', 'page', 'search']`), printed from the derivation. It walks the prototype chain from the generated
 class's parent down to the base, exclusive at both ends, and **throws at construction** if any class on it has its
-own `findById` / `findByIds` / `list`, naming the method and the class:
+own `findById` / `findByIds` / `list` (or, on a service, an API read's name), naming the method and the class:
 
 ```
 AccountRepository: AuditedBase.findById overrides a read the generated AccountRepository defines itself,
@@ -290,10 +292,13 @@ rows EVERY read sees, override `scopeAndOn` …; to wrap a read, give the wrappe
 subclass of the generated class.
 ```
 
-Not checked, on purpose: `count` (the generated one calls `super`, so a base override runs); a SUBCLASS of the
-generated class (its override runs — that is the ordinary way to wrap a generated read); and the family bases'
+**A service's `count` is refused too** (LAYER-2). The generated `page` counts through the repository, so a `count` on a
+pattern's service base would not decide a page's `total`. The error names the repository base as the place for it.
+
+Not checked, on purpose: a repository's `count` (the generated one calls `super`, so a base override runs); a SUBCLASS of
+the generated class (its override runs — that is the ordinary way to wrap a generated read); and the family bases'
 own `findBy*` methods, which a generated finder of the same name overrides by design. No runtime base or mixin
-overrides the three names today, so the check fires only on project code.
+overrides any of these names today, so the check fires only on project code.
 
 Why loud, and not the two alternatives:
 - **Shaped reads on the base, no generated override.** The typed signatures still cannot live on the base (REL-2

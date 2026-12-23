@@ -408,17 +408,19 @@ derives the same manifest. A caller column key goes through `hasColumn` (own key
 alias shapes), and `just test-baseline`'s second typecheck against Drizzle rc.5 via the
 `drizzle-orm-rc5` alias. A generated repository's constructor calls
 `requireRelationalQuery('<plural>')` and `claimGeneratedReads(<Class>)`; the generated
-service's calls `claimGeneratedReads(<Class>)` too (`runtime/base-classes/read-surface.ts`).
-The generated class defines `findById` / `findByIds` / `list` itself, so an override of
+service's calls `claimGeneratedReads(<Class>, ['get', 'page'])` too, plus `'search'` when it has one
+(`runtime/base-classes/read-surface.ts`).
+The generated class defines `findById` / `findByIds` / `list` itself (a service, those API reads too), so an override of
 one on a class between it and the base (a pattern base class, a capability mixin) could
-never run: construction THROWS, naming the method and the class (READ-1 §3.4). `count`
-is exempt (the generated one calls `super`); a subclass of the generated class is not
+never run: construction THROWS, naming the method and the class (READ-1 §3.4). A
+repository's `count` is exempt (the generated one calls `super`); a service base's is
+refused, because `page` counts through the repository. A subclass of the generated class is not
 checked. To narrow every read, override `scopeAndOn`.
 Those three forwarders stay plain (no options → the plain row, missing → `null`). The
 read routes and commands go through the service's **API reads** (LAYER-2,
 `docs/specs/LAYER-2.md`): `get(id, read?)` (`detailed`, throws not-found),
 `page(listQuery?, { read?, where? })` (`summary`, paging, sort, count) and, with a
-`queries: - name: search`, `search(input)`. A family child's `get` / `page` take its include tree.
+`queries: - name: search`, `search(input, { read? })` (`summary`). A family child's take its include tree instead.
 The read use cases call them in one line; to change what `GET /:id` returns, override
 `get`, not `findById`.
 `withRequester` awaits its callback inside the ALS, so a lazy thenable builds in

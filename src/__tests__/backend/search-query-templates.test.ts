@@ -147,6 +147,8 @@ describe('backend search templates — service and use-case rendering', () => {
     expect(output).toContain('async search<R extends OpportunityReadOptions = typeof OpportunityShapes.summary>(');
     expect(output).toContain('searchOptions: { read?: R } = {},');
     expect(output).not.toContain('http.summary');
+    // The service claims the names it defines (READ-1 §3.4), the search's among them.
+    expect(output).toContain("this.claimGeneratedReads(OpportunityService, ['get', 'page', 'search']);");
     // The list endpoint's envelope, from the list's own specifier — never a
     // consumer-owned module (#744).
     expect(output).toContain(`import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '${locals.paginationImport}';`);
@@ -197,6 +199,7 @@ describe('backend search templates — service and use-case rendering', () => {
     const output = render('service.ejs.t', locals);
 
     expect(output).not.toMatch(/\basync search\b/);
+    expect(output).toContain("this.claimGeneratedReads(OpportunityService, ['get', 'page']);");
     expect(output).not.toContain("from 'drizzle-orm'");
   });
 });

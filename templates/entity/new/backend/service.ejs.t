@@ -141,9 +141,10 @@ export class <%= classNames.service %> extends WithAnalytics(
 <%_ }) _%>
   ) {
     super(repository);
-    // findById / findByIds / list are forwarded below — an override of one on a
-    // pattern's service base would never run, so construction throws, naming it.
-    this.claimGeneratedReads(<%= classNames.service %>);
+    // findById / findByIds / list are forwarded below and the API reads are defined
+    // there — a method of that name (or `count`) on a pattern's service base would
+    // never run, so construction throws, naming it.
+    this.claimGeneratedReads(<%= classNames.service %>, [<%- _apiReads.map((m) => `'${m.name}'`).join(', ') %>]);
   }
 
   // ═══════════════════════════════════════════════════════════════════════

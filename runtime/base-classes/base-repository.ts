@@ -19,7 +19,7 @@ import type {
 import type { AnyRelations, InferSelectModel, SQL } from 'drizzle-orm';
 import type { DrizzleClient, DrizzleTx } from '../types/drizzle';
 import { column } from './table-columns';
-import { assertGeneratedReadsOwned } from './read-surface';
+import { assertGeneratedReadsOwned, GENERATED_READS } from './read-surface';
 import {
   scopeFilter,
   tenantAxisPredicate,
@@ -319,6 +319,7 @@ export abstract class BaseRepository<
     assertGeneratedReadsOwned(
       owner,
       BaseRepository,
+      GENERATED_READS,
       'To narrow which rows EVERY read sees, override `scopeAndOn` (the one root-predicate assembly every read and ' +
         '`count` use); to wrap a read, give the wrapper its own name or override it on a subclass of the generated class.',
     );
