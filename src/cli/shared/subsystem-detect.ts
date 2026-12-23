@@ -11,6 +11,10 @@
  * vendoring that subsystem's module. Such a directory is "incomplete": the
  * stubs exist but the `forRoot()`-bearing module does not.
  *
+ * An install whose schema file was never written (a template step that failed) is incomplete too (SCHEMA-1, #348): its own
+ * backend imports that file, and the schema barrel would name it. A memory install may have none (`backendFileFilter`
+ * leaves it out), so only a drizzle install is held to it.
+ *
  * `detectInstalledSubsystems` returns only **fully-installed** subsystems
  * (module file present) — this is what the barrel generator, install
  * idempotency check, and `codegen update` act on. `detectSubsystemStates`
@@ -22,6 +26,7 @@ import { configOrDefaults } from '../../config/project-config.js';
 import { targetWiring, type TargetWiring } from '../../targets/apps.js';
 import { rowFor } from '../../utils/keyed-row.js';
 import { patternStackSubsystem } from './pattern-stack-subsystems.js';
+import { vendoredLeafFile } from './subsystem-tables.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Context } from './context.js';
@@ -54,10 +59,10 @@ export type SubsystemBackend =
 /**
  * Install state of a subsystem directory:
  * - `installed` — the `<name>.module.ts` module file is present (the subsystem
- *   is wired and `forRoot()`-able).
+ *   is wired and `forRoot()`-able), and so is the schema file its tables are in.
  * - `incomplete` — the directory carries subsystem source (a `*.protocol.ts`
  *   or token/schema stub vendored as another subsystem's dependency) but the
- *   module file is absent. The barrel must NOT emit a `forRoot()` for it.
+ *   module file, or the schema file, is absent. The barrel must NOT emit a `forRoot()` for it.
  */
 export type SubsystemStatus = 'installed' | 'incomplete';
 
@@ -284,11 +289,14 @@ function detectSubsystemStatesImpl(
 					: files.some((f) => f.endsWith('.protocol.ts')) || hasModule;
 			if (!present) continue;
 			seen.add(name);
+			const backend = inferBackend(dir, name);
+			const leaf = vendoredLeafFile(name);
+			const hasTables = leaf === null || backend !== 'drizzle' || fs.existsSync(path.join(root, leaf));
 			found.push({
 				name,
 				path: dir,
-				backend: inferBackend(dir, name),
-				status: hasModule ? 'installed' : 'incomplete',
+				backend,
+				status: hasModule && hasTables ? 'installed' : 'incomplete',
 			});
 		}
 	}

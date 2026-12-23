@@ -37,12 +37,9 @@ test/gen/
 # fixtures in test/fixtures/ and must not be committed.
 packages/api/
 packages/db/
-# `runtime/subsystems/jobs/generated/` is a per-run codegen artifact
-# too (schema.single-tenant.ts + schema.multi-tenant.ts variants).
-# The other files under `runtime/subsystems/*/generated/` (e.g.
+# The files under `runtime/subsystems/*/generated/` (e.g.
 # `events/generated/bus.ts`) ARE committed — they ship in the runtime
 # module that consumers consume.
-runtime/subsystems/jobs/generated/
 
 # Runtime artifacts
 agent-logs/

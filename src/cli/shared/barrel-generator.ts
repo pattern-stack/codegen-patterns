@@ -1,13 +1,18 @@
 /**
  * Barrel generator — writes codegen-owned barrel files that aggregate every
- * entity's NestJS module and Drizzle entity schema.
+ * entity's NestJS module and every table the app has.
  *
  * Context (see ADR-017): Hygen injects into user-authored `app.module.ts` and
  * `schema.ts` were fragile — they corrupted files silently when the anchors
- * weren't where the template expected. We now own two files instead:
+ * weren't where the template expected. We own these instead:
  *
- *   <generated>/modules.ts — exports a frozen array of every entity module
- *   <generated>/schema.ts  — re-exports every entity's drizzle schema file
+ *   <generated>/modules.ts           — exports a frozen array of every entity module
+ *   <generated>/entities-schema.ts   — re-exports every entity's (and junction's) table
+ *   <generated>/subsystems-schema.ts — re-exports every installed subsystem's tables
+ *   <generated>/schema.ts            — re-exports the two: every table the app has
+ *
+ * `schema.ts` is what drizzle-kit and the app read (SCHEMA-1, #348). The relations manifest and the semantic model read
+ * `entities-schema.ts`: a subsystem's table there would be on `db.query`, with no scope.
  *
  * The user wires these up exactly once:
  *
@@ -18,12 +23,12 @@
  *   // schema.ts
  *   export * from './generated/schema';
  *
- * Every `entity new` / `entity new --all` invocation fully regenerates both
- * barrels from the full entity set. Deterministic, no state tracking, no
+ * Every `entity new` / `entity new --all` invocation fully regenerates all of
+ * them from the full entity set. Deterministic, no state tracking, no
  * mutation of user files.
  */
 
-import { CODEGEN_BANNER } from '../../utils/generated-file.js';
+import { CODEGEN_BANNER, generating, writeGeneratedFile } from '../../utils/generated-file.js';
 import { relativeImport } from '../../utils/import-path.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -51,8 +56,9 @@ import {
 import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
 import type { PathsConfig } from '../../schema/codegen-config.schema.js';
 import { deriveJunctionName } from '../../schema/junction-definition.schema.js';
-import { generating } from '../../utils/generated-file.js';
 import { invalidDefinitionError, relationshipFileFailure } from '../../utils/definition-invariant.js';
+import { ENTITIES_SCHEMA_MODULE, SCHEMA_MODULE, SUBSYSTEMS_SCHEMA_MODULE } from '../../config/schema-modules.js';
+import { regenerateSubsystemSchemaBarrel } from './subsystem-schema-generator.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -93,11 +99,16 @@ export interface BarrelResult {
 	modulesBarrel: string;
 	/** False when the modules barrel was not written (a storage-only target, TGT-2b): `modulesBarrel` is then unused. */
 	modulesBarrelWritten: boolean;
+	/** `schema.ts`: every table the app has, the entities' and the subsystems'. */
 	schemaBarrel: string;
+	/** The three schema files: `schema.ts` and the two it exports. */
+	schemaFiles: readonly string[];
 	entityCount: number;
 	/** Planned file contents — always populated, useful for dry-run reports. */
 	modulesContent: string;
 	schemaContent: string;
+	/** `entities-schema.ts`'s: one line per entity and junction. */
+	entitiesSchemaContent: string;
 	/** True when the barrels were actually written to disk. */
 	written: boolean;
 }
@@ -309,7 +320,14 @@ export function buildModulesBarrel(
 	return HEADER + body;
 }
 
-export function buildSchemaBarrel(
+/** `schema.ts`'s content: every table the app has, whatever is generated or installed. */
+export const SCHEMA_BARREL_CONTENT = `${HEADER}// Every table this app has: point drizzle-kit's \`schema\` here, and import tables from here.
+export * from './${ENTITIES_SCHEMA_MODULE}';
+export * from './${SUBSYSTEMS_SCHEMA_MODULE}';
+`;
+
+/** `entities-schema.ts`'s content: one line per entity and junction. */
+export function buildEntitiesSchemaBarrel(
 	entities: EntityInfo[],
 	barrelFile: string,
 	paths: BarrelPaths
@@ -349,20 +367,16 @@ export async function regenerateBarrels(
 	const paths = configOrDefaults(ctx.config).paths;
 
 	// Compute barrel paths relative to project root so imports line up.
-	const generatedRel = path.relative(cwd, generatedDir) || path.basename(generatedDir);
-	const modulesRel = path.posix.join(
-		generatedRel.split(path.sep).join('/'),
-		'modules.ts'
-	);
-	const schemaRel = path.posix.join(
-		generatedRel.split(path.sep).join('/'),
-		'schema.ts'
-	);
+	const generatedRel = (path.relative(cwd, generatedDir) || path.basename(generatedDir)).split(path.sep).join('/');
+	const barrelRel = (module: string) => path.posix.join(generatedRel, `${module}.ts`);
+	const modulesRel = barrelRel('modules');
+	const entitiesSchemaRel = barrelRel(ENTITIES_SCHEMA_MODULE);
 
 	const modulesAbs = path.resolve(cwd, modulesRel);
-	const schemaAbs = path.resolve(cwd, schemaRel);
+	const schemaAbs = path.resolve(cwd, barrelRel(SCHEMA_MODULE));
+	const entitiesSchemaAbs = path.resolve(cwd, entitiesSchemaRel);
 
-	// JOBS-0 (#655): the app imports both barrels — a failure names the file.
+	// JOBS-0 (#655): the app imports every one of them — a failure names the file.
 	//
 	// Entities, relationship modules, and junction modules all produce peer
 	// modules on disk — merge all three into the same deterministic list so the
@@ -391,16 +405,18 @@ export async function regenerateBarrels(
 			modulesBarrel && syncLayerOf(ctx, { entitiesDir }) !== null,
 		),
 	);
-	const schemaContent = generating(schemaAbs, () =>
-		buildSchemaBarrel(entities, schemaRel, paths),
+	const entitiesSchemaContent = generating(entitiesSchemaAbs, () =>
+		buildEntitiesSchemaBarrel(entities, entitiesSchemaRel, paths),
 	);
+	// `schema.ts` exports it, so no command that writes the one can leave the other behind (#348).
+	const { schemaBarrel: subsystemsSchemaAbs } = regenerateSubsystemSchemaBarrel({ ctx, generatedDir, dryRun });
 
 	let written = false;
 	if (!dryRun) {
-		generating(schemaAbs, () => fs.mkdirSync(path.dirname(schemaAbs), { recursive: true }));
 		// A storage-only target (TGT-2b) has no Nest modules to import, so no modules barrel.
-		if (modulesBarrel) generating(modulesAbs, () => fs.writeFileSync(modulesAbs, modulesContent));
-		generating(schemaAbs, () => fs.writeFileSync(schemaAbs, schemaContent));
+		if (modulesBarrel) writeGeneratedFile(modulesAbs, modulesContent);
+		writeGeneratedFile(entitiesSchemaAbs, entitiesSchemaContent);
+		writeGeneratedFile(schemaAbs, SCHEMA_BARREL_CONTENT);
 		written = true;
 	}
 
@@ -408,9 +424,11 @@ export async function regenerateBarrels(
 		modulesBarrel: modulesAbs,
 		modulesBarrelWritten: modulesBarrel && !dryRun,
 		schemaBarrel: schemaAbs,
+		schemaFiles: [schemaAbs, entitiesSchemaAbs, subsystemsSchemaAbs],
 		entityCount: entities.length,
 		modulesContent,
-		schemaContent,
+		schemaContent: SCHEMA_BARREL_CONTENT,
+		entitiesSchemaContent,
 		written,
 	};
 }

@@ -11,7 +11,7 @@ import type { BuildQueryResult, DBQueryConfig } from 'drizzle-orm';
 
 import { hopScope, scopeSql, tableScope, UNSCOPED, type ScopeConfig } from '@shared/base-classes/scope-filters';
 import { versionIs, type VersionTree } from '@shared/base-classes/versions';
-import * as schema from './schema';
+import * as schema from './entities-schema';
 
 export const CATALOG_ENTRIES_SCOPE = tableScope(schema.catalog_entries, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: true });
 export const COMMUNICATIONS_SCOPE = tableScope(schema.communications, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });

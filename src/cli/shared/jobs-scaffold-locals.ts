@@ -2,9 +2,9 @@
  * Pure resolver for the Hygen locals consumed by `templates/subsystem/jobs/`.
  *
  * JOB-6: `subsystem install jobs` runs after `copyRuntime` and invokes the
- * jobs scaffold generator. The locals that steer the four templates
- * (worker.ejs.t, main-hook.ejs.t, codegen-config-jobs-block.ejs.t,
- * job-orchestration.schema.ejs.t) are computed by this function so the CLI
+ * jobs scaffold generator. The locals that steer the three templates
+ * (worker.ejs.t, main-hook.ejs.t, codegen-config-jobs-block.ejs.t)
+ * are computed by this function so the CLI
  * command stays thin and the logic stays unit-testable.
  *
  * This module is filesystem-unaware except via injected probes — callers
@@ -15,7 +15,6 @@ import path from 'node:path';
 
 import type { CodegenConfig } from './context.js';
 import { projectLayout } from './project-layout.js';
-import { resolveRuntimeMode } from './runtime-import.js';
 
 export interface JobsScaffoldLocals {
 	/** Fallback basename for logs; not rendered in templates today. */
@@ -30,17 +29,8 @@ export interface JobsScaffoldLocals {
 	 * (next to `app.module.ts`) so it lands inside the default tsconfig include
 	 * and the relative `./app.module` import resolves (#513). */
 	workerPath: string;
-	/** Where `job-orchestration.schema.ejs.t` writes the scaffolded schema. */
-	schemaPath: string;
 	/** Sentinel-based idempotence flag for `main-hook.ejs.t`'s `skip_if`. */
 	mainHookInjected: boolean;
-	/** #517 — skips `job-orchestration.schema.ejs.t` in package mode. Package
-	 * mode's schema story is `regenerateSubsystemSchemaBarrel` (the schema ships
-	 * in the published package and is re-exported from `<generated>/
-	 * subsystems-schema.ts`), so vendoring a templated copy into the consumer
-	 * tree would be a duplicate. Vendored mode keeps the template as the sole
-	 * tenancy-aware emitter. Boolean-ish for `skip_if` — see `workerSkipValue`. */
-	skipSchema: boolean;
 }
 
 export interface JobsScaffoldLocalsInput {
@@ -73,11 +63,6 @@ function workerSkipValue(exists: boolean): string {
  *
  * - No template reads `worker_mode`: the composition is the barrel's, from the
  *   schema's one default (JOBS-1, #659).
- * - `schemaPath` resolves from the subsystems root
- *   (`<paths.backend_src>/shared/subsystems`; see `project-layout.ts`),
- *   then appends `jobs/job-orchestration.schema.ts`
- *   — matching exactly the
- *   location `copyRuntime` would have emitted before we skipped that file.
  */
 export function resolveJobsScaffoldLocals(
 	input: JobsScaffoldLocalsInput,
@@ -85,7 +70,6 @@ export function resolveJobsScaffoldLocals(
 	const { cwd, config, fileExists, readFile } = input;
 
 	const layout = projectLayout(cwd, config);
-	const subsystemsRoot = layout.subsystems;
 
 	// #513: the worker sits at `<backend_src>/worker.ts`, next to
 	// `app.module.ts` — inside the backend tsconfig `include`, and where the
@@ -94,11 +78,6 @@ export function resolveJobsScaffoldLocals(
 	const workerPath = layout.workerTs;
 	const mainTsPath = layout.mainTs;
 	const configPath = path.resolve(cwd, 'codegen.config.yaml');
-	const schemaPath = path.resolve(
-		subsystemsRoot,
-		'jobs',
-		'job-orchestration.schema.ts',
-	);
 
 	const mainContent = readFile(mainTsPath);
 	const mainHookInjected =
@@ -110,11 +89,7 @@ export function resolveJobsScaffoldLocals(
 		configPath,
 		workerExists: fileExists(workerPath),
 		workerPath,
-		schemaPath,
 		mainHookInjected,
-		// #517 — in package mode the schema ships in the package (consumed via the
-		// schema barrel), so the template is skipped; vendored mode renders it.
-		skipSchema: resolveRuntimeMode(config) === 'package',
 	};
 }
 
@@ -131,12 +106,7 @@ export function localsToHygenArgs(locals: JobsScaffoldLocals): string[] {
 		'--configPath', locals.configPath,
 		'--workerExists', workerSkipValue(locals.workerExists),
 		'--workerPath', locals.workerPath,
-		'--schemaPath', locals.schemaPath,
 		'--mainHookInjected', workerSkipValue(locals.mainHookInjected),
-		// #517 — boolean-ish for `skip_if` (same '' / 'true' encoding as
-		// workerExists / mainHookInjected). 'true' in package mode → the schema
-		// template is skipped (the package ships the schema).
-		'--skipSchema', workerSkipValue(locals.skipSchema),
 	];
 }
 

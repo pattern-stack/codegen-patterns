@@ -6,6 +6,7 @@
  * graph is byte-identical (charter I2).
  */
 
+import { ENTITIES_SCHEMA_MODULE } from '../../config/schema-modules';
 import { versionTreeConstName } from '../../schema/versions.js';
 import { buildRelationGraph, type RelationGraph, type VersionTreeLiteral } from './build-graph';
 import { scopeConstName } from './scope.js';
@@ -17,6 +18,9 @@ import type {
 } from './types';
 
 export const RELATIONS_MANIFEST_FILE = 'relations.ts';
+
+/** The entities' schema barrel, beside the manifest. */
+export const ENTITIES_SCHEMA_IMPORT = `./${ENTITIES_SCHEMA_MODULE}`;
 
 /** Vendored-mode default, which is also what `project init` and the tests use. */
 export const DEFAULT_SCOPE_FILTERS_IMPORT = '@shared/base-classes/scope-filters';
@@ -264,12 +268,13 @@ export type ResultOf<
 /**
  * Render the manifest source for a graph.
  *
- * `schemaImport` is the module specifier of the generated schema barrel,
- * relative to the manifest's own directory (they are siblings, so `./schema`).
+ * `schemaImport` is the module specifier of the entities' schema barrel, relative to the manifest's own directory (they
+ * are siblings). Not `./schema`, which holds the subsystems' tables too: `defineRelations` enumerates the module, so
+ * each would be on `db.query`, with no scope (SCHEMA-1).
  */
 export function buildRelationsManifest(
 	graph: RelationGraph,
-	schemaImport = './schema',
+	schemaImport = ENTITIES_SCHEMA_IMPORT,
 	scopeFiltersImport = DEFAULT_SCOPE_FILTERS_IMPORT,
 	versionsImport = DEFAULT_VERSIONS_IMPORT,
 ): string {
@@ -322,7 +327,7 @@ export function buildRelationsManifest(
 /** Convenience: context → source string. */
 export function buildRelationsManifestFromContext(
 	ctx: RelationsEmitContext,
-	schemaImport = './schema',
+	schemaImport = ENTITIES_SCHEMA_IMPORT,
 ): { content: string; warnings: string[] } {
 	const graph = buildRelationGraph(ctx);
 	return {
@@ -337,6 +342,6 @@ export function buildRelationsManifestFromContext(
 }
 
 /** The manifest a project with no entities gets (`project init`). */
-export function emptyRelationsManifest(schemaImport = './schema'): string {
+export function emptyRelationsManifest(schemaImport = ENTITIES_SCHEMA_IMPORT): string {
 	return buildRelationsManifest({ tables: [], warnings: [], tableScopes: [], versionTrees: [], cascades: [] }, schemaImport);
 }

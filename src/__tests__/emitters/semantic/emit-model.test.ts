@@ -29,7 +29,7 @@ describe('QUERY_SURFACE_MODULE is the single name of the package', () => {
 		// The model legitimately imports drizzle and the schema barrel; every
 		// OTHER specifier must be QUERY_SURFACE_MODULE — no relative types module.
 		const packageSpecifiers = specifiers.filter(
-			(s) => s !== 'drizzle-orm' && s !== 'drizzle-orm/pg-core' && s !== '../schema',
+			(s) => s !== 'drizzle-orm' && s !== 'drizzle-orm/pg-core' && s !== '../entities-schema',
 		);
 		expect(packageSpecifiers).toEqual([QUERY_SURFACE_MODULE]);
 	});

@@ -151,7 +151,7 @@ export async function analyzeDomain(
 		severity: 'error',
 		type: 'sql_table_collision',
 		message: sqlTableCollisionMessage(c),
-		path: c.owners[0]!.file,
+		path: c.owners[0]!.file ?? undefined,
 	}));
 
 	// Compute statistics

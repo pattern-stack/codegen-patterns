@@ -667,8 +667,8 @@ function assertRelationshipEmission(tmpDir: string): void {
 	);
 	assertContains(
 		manifest,
-		/import \* as schema from '\.\/schema';/,
-		'generated/relations.ts builds over the generated schema barrel',
+		/import \* as schema from '\.\/entities-schema';/,
+		"generated/relations.ts builds over the entities' schema barrel",
 	);
 	// Self-ref one(), keyed by the YAML relationship name, nullable FK ⇒ optional.
 	// `account` declares soft_delete + user_tracking, so every hop INTO accounts

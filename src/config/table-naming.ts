@@ -85,10 +85,10 @@ export const TABLE_PREFIX_PATTERN = /^([a-z][a-z0-9_]*)?$/;
 export interface SqlTableOwner {
 	/** The resolved SQL table name. */
 	table: string;
-	/** `entity 'ticket'` / `junction 'ticket_tag'` — names the owner in the message. */
+	/** `entity 'ticket'` / `junction 'ticket_tag'` / `subsystem 'events'` — names the owner in the message. */
 	owner: string;
-	/** The YAML that declares it. */
-	file: string;
+	/** The YAML that declares it, or null for a subsystem's (its runtime declares it). */
+	file: string | null;
 }
 
 /** A SQL table two or more definitions resolve to. */
@@ -121,9 +121,19 @@ export function sqlTableCollisions(owners: readonly SqlTableOwner[]): SqlTableCo
 
 /** The one wording of a collision, for the CLI pre-flight and the analyzer. */
 export function sqlTableCollisionMessage(c: SqlTableCollision): string {
+	const both = `${c.owners.map((o) => o.owner).join(' and ')} resolve to the same SQL table '${c.table}' — `;
+	// A subsystem's table can't move, and an entity over it is most often a stand-in for it: renaming that one would
+	// rename the subsystem's own table in the next migration (SCHEMA-1).
+	const subsystem = c.owners.find((o) => o.file === null);
+	if (subsystem !== undefined) {
+		const own = c.owners.filter((o) => o.file !== null).map((o) => o.owner).join(' and ');
+		return (
+			`${both}${subsystem.owner} declares this table: delete ${own} if it stands for that table; ` +
+			'if it is a table of your own, give it another `table:`'
+		);
+	}
 	return (
-		`${c.owners.map((o) => o.owner).join(' and ')} resolve to the same SQL table '${c.table}' — ` +
-		'a table has one owning definition; change a `table:` / `table_prefix:` / `plural:` ' +
+		`${both}a table has one owning definition; change a \`table:\` / \`table_prefix:\` / \`plural:\` ` +
 		'(two entities over one table is #800)'
 	);
 }

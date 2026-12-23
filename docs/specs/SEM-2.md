@@ -39,7 +39,7 @@ Measured on this branch; the sibling package read at `/root/wt/sdlc-patterns/que
 
 | # | Claim | Evidence |
 |---|---|---|
-| S1 | The schema barrel is `export * from '<entity schema file>'` per entity, and each entity file exports `export const <entity.plural> = pgTable(…)`. So `import * as schema from '../schema'` yields table consts keyed by `plural`. | `buildSchemaBarrel` (`src/cli/shared/barrel-generator.ts`); `templates/entity/new/clean-lite-ps/entity.ejs.t:32`. |
+| S1 | The entities' schema barrel (`entities-schema.ts` since SCHEMA-1) is `export * from '<entity schema file>'` per entity, and each entity file exports `export const <entity.plural> = pgTable(…)`. So `import * as schema from '../entities-schema'` yields table consts keyed by `plural`. | `buildEntitiesSchemaBarrel` (`src/cli/shared/barrel-generator.ts`); `templates/entity/new/clean-lite-ps/entity.ejs.t:32`. |
 | S2 | `getColumns(table)` exists on `drizzle-orm@1.0.0-rc.4` root export and returns property-keyed columns carrying `{ name (db), dataType, columnType }`. | Probe run **from inside the repo** (charter §8): `id → db=id dataType='string uuid' columnType=PgUUID`, `closed_at → dataType='object date'`. Probe deleted after measuring. |
 | S3 | **1.0 changed `dataType` to a compound string** (`'string uuid'`, `'string numeric'`, `'string enum'`, `'object date'`), not the bare `'string'` of 0.45. | Same probe. Consequence in §3: the package's introspection-based `searchableColumns` heuristic (`col.dataType !== 'string'`) silently changes meaning under 1.0. Deriving from YAML is immune — a second reason the declared model is the right architecture, not just the ideological one. |
 | S4 | `AggRegistry` keys, `AggRelationship.target`, `model.tables` and `model.colByDbName` are all keyed by the **registry key** (the host's logical entity handle); `colByDbName[entity]` is inner-keyed by **db column name**. | `reg[rel.target]` in `belongsToPaths` (`internal/analytics/join-plan.ts:53-56`); `model.colByDbName[source]![model.analytics[source]!.pk]` (`adapters/drizzle/compile/compile-drizzle.ts:283`) with `pk` a db name. |
@@ -104,7 +104,7 @@ for a subdirectory of it would be the duplication GATE-1 (#599) was about.
 import { getColumns } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 
-import * as schema from '../schema';
+import * as schema from '../entities-schema';
 import type { AggregateModel, AggRegistry, EntityDescriptor, MeasureCatalog } from './types';
 
 const tables: Record<string, PgTable> = {

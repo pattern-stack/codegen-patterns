@@ -6,6 +6,9 @@
 **Depends on:** JOB-1 (schema file templated here), JOB-5 (module names must be stable)
 **Blocks:** JOB-8 (multi-tenancy opt-in — tenant_id column conditional lives in this template)
 
+> **SCHEMA-1 (2026-12-23).** The schema template (`job-orchestration.schema.ejs.t`) is gone: the app's `subsystems-schema.ts`
+> exports the tables from `@pattern-stack/jobs`. What the body below says of it is history.
+
 > **#513 revision (2026-06-06).** The standalone worker moved from repo-root
 > `worker.ts` to `src/worker.ts`, was rewritten to compose around the consumer's
 > `AppModule` (handler-DI parity with the API process), and its single remaining

@@ -113,7 +113,7 @@ Generate all entities at once with `just gen-all`.
 
 ## Wire Up the Generated Barrels
 
-Every generation run writes two barrel files that aggregate the full entity set — codegen owns these entirely and rewrites them on every run. The user wires them into the app **once**, with two lines in hand-written files:
+Every generation run writes barrel files that aggregate the full entity set — codegen owns these entirely and rewrites them on every run. The user wires them into the app **once**, with two lines in hand-written files:
 
 ```ts
 // src/app.module.ts — you write this once
@@ -132,7 +132,9 @@ export class AppModule {}
 export * from './generated/schema';
 ```
 
-The barrel location is configurable via `paths.generated` in `codegen.config.yaml` (default: `src/generated`). Deleting an entity YAML and re-running codegen removes it from both barrels — regeneration is total, so the barrels always reflect the exact current entity set.
+`generated/schema.ts` holds every table the app has: the entities' and each installed subsystem's. Point drizzle-kit at it (`schema: './src/generated/schema.ts'`; `codegen project init` writes that config).
+
+The barrel location is configurable via `paths.generated` in `codegen.config.yaml` (default: `src/generated`). Deleting an entity YAML and re-running codegen removes it from the barrels — regeneration is total, so the barrels always reflect the exact current entity set.
 
 Codegen never touches `app.module.ts` or your root `schema.ts`. If you see changes outside `<paths.generated>/` on a generation run, something is wrong — file an issue. (See [ADR-017](adrs/ADR-017-barrel-files-over-injects.md) for the rationale.)
 
@@ -142,32 +144,24 @@ Scaffold production-ready infrastructure backed by Postgres (no Redis required):
 
 ```bash
 just gen-subsystem events    # Domain event bus (transactional outbox)
-just gen-subsystem jobs      # Background job queue (pg-boss pattern)
+just gen-subsystem jobs      # Durable jobs on @pattern-stack/jobs (Postgres)
 ```
 
-Each subsystem generates a protocol (interface), Drizzle backend, memory backend (for tests), and a NestJS module with `forRoot()` factory. Wire them into your app:
+Each install adds the subsystem's block to `codegen.config.yaml` and rewrites `generated/subsystems.ts`, which composes the installed modules from that config. Spread it into the app once:
 
 ```typescript
-// app.module.ts
+// src/app.module.ts
+import { SUBSYSTEM_MODULES } from './generated/subsystems';
+
 @Module({
-  imports: [
-    DatabaseModule,
-    EventsModule.forRoot({ backend: 'drizzle' }),
-    JobsDomainModule.forRoot({ backend: 'drizzle' }),
-    JobWorkerModule.forRoot({ mode: 'embedded', backend: 'drizzle' }),
-    TasksModule,
-  ],
+  imports: [DatabaseModule, ...SUBSYSTEM_MODULES, ...GENERATED_MODULES],
 })
 export class AppModule {}
 ```
 
-Tests swap to memory backends — no Docker needed:
+Their tables (`domain_events`, `job_runs`, …) are already in `generated/schema.ts`: run your migration (`bunx drizzle-kit generate`).
 
-```typescript
-EventsModule.forRoot({ backend: 'memory' })
-```
-
-Also available: `just gen-subsystem cache` and `just gen-subsystem storage`.
+`events:` takes `backend: memory` for tests — no Docker needed. Also available: `just gen-subsystem cache` and `just gen-subsystem storage`, whose modules the install tells you to register by hand.
 
 ## Configure for Your Project
 
@@ -184,7 +178,7 @@ paths:
   backend_src: src
   frontend_src: apps/frontend/src
   events_dir: events             # top-level events/*.yaml source for event codegen
-  generated: src/generated       # where barrel files are written (modules.ts, schema.ts)
+  generated: src/generated       # where barrel files are written (modules.ts, schema.ts, …)
 
 generate:
   frontend: false              # Emit frontend pipeline? (default: false)
