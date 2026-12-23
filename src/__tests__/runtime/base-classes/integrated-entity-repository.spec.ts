@@ -12,7 +12,15 @@ import { describe, it, expect, mock } from 'bun:test';
 import { IntegratedEntityRepository } from '../../../../runtime/base-classes/integrated-entity-repository';
 import type { IntegrationUpsertConfig } from '../../../../runtime/base-classes/integration-upsert-config';
 import type { DrizzleClient, DrizzleTx } from '../../../../runtime/types/drizzle';
-import { pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import { UNSCOPED, tableScope } from '../../../../runtime/base-classes/scope-filters';
+import {
+  CrossTenantWriteError,
+  MissingTenantIdError,
+  withAllTenants,
+  withRequester,
+} from '../../../../runtime/base-classes/tenant-context';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { pgTable, text, timestamp, type PgTable } from 'drizzle-orm/pg-core';
 
 // ============================================================================
 // Test entity / table / config
@@ -588,7 +596,7 @@ describe('IntegratedEntityRepository.integrationUpsertOne — a family child as 
     const m = makeMock();
     const repo = new AccountRepository(m.db, {
       ...baseConfig,
-      fkResolvers: [{ column: 'parentAccountId', writeKey: 'parentAccountExternalId', lookup: 'base', refTable: communications }],
+      fkResolvers: [{ column: 'parentAccountId', writeKey: 'parentAccountExternalId', lookup: 'base', ref: tableScope(communications, UNSCOPED) }],
     });
     await expect(
       repo.integrationUpsertOne(
@@ -605,7 +613,7 @@ describe('IntegratedEntityRepository.integrationUpsertOne — a family child as 
     const repo = new AccountRepository(m.db, {
       ...baseConfig,
       fkResolvers: [
-        { column: 'parentAccountId', writeKey: 'parentAccountExternalId', lookup: 'base', refTable: communications, via: meetings, strict: true },
+        { column: 'parentAccountId', writeKey: 'parentAccountExternalId', lookup: 'base', ref: tableScope(communications, UNSCOPED), via: meetings, strict: true },
       ],
     });
 
@@ -626,7 +634,7 @@ describe('IntegratedEntityRepository.integrationUpsertOne — a family child as 
     const repo = new AccountRepository(m.db, {
       ...baseConfig,
       fkResolvers: [
-        { column: 'parentAccountId', writeKey: 'parentAccountExternalId', lookup: 'base', refTable: communications, via: meetings, strict: true },
+        { column: 'parentAccountId', writeKey: 'parentAccountExternalId', lookup: 'base', ref: tableScope(communications, UNSCOPED), via: meetings, strict: true },
       ],
     });
     await expect(
@@ -635,5 +643,197 @@ describe('IntegratedEntityRepository.integrationUpsertOne — a family child as 
         'hubspot',
       ),
     ).rejects.toThrow("unresolved parent 'email-ext' (provider 'hubspot') for 'parentAccountId'");
+  });
+});
+
+// ============================================================================
+// IDENT-1 — a parent is found by its identity in the caller's tenant, and an identity upsert needs an identity.
+// The SQL each statement renders, through a fake `pg` client that records it.
+// ============================================================================
+
+describe('IntegratedEntityRepository.integrationUpsertOne — the parent lookup and the conflict target, as SQL (IDENT-1)', () => {
+  const TENANT = '11111111-1111-4111-8111-111111111111';
+  const suppliers = pgTable('suppliers', {
+    id: text('id').primaryKey(),
+    externalId: text('external_id'),
+    provider: text('provider'),
+    tenantId: text('tenant_id'),
+    userId: text('user_id'),
+    deletedAt: timestamp('deleted_at'),
+  });
+  const vehicles = pgTable('vehicles', { id: text('id').primaryKey() });
+  const purchases = pgTable('purchases', {
+    id: text('id').primaryKey(),
+    externalId: text('external_id'),
+    provider: text('provider'),
+    tenantId: text('tenant_id'),
+    userId: text('user_id'),
+    name: text('name'),
+    supplierId: text('supplier_id'),
+    vehicleId: text('vehicle_id'),
+    parentId: text('parent_id'),
+  });
+  // Every axis on: what is left out of the lookup is left out on purpose.
+  const SUPPLIERS = tableScope(suppliers, {
+    tenantScoped: true,
+    tenantColumn: 'tenantId',
+    softDelete: true,
+    userTracking: true,
+    enforcement: 'strict',
+  });
+  const resolvers = {
+    parent: { column: 'supplierId', writeKey: 'supplierExternalId', lookup: 'parent', ref: SUPPLIERS, strict: true },
+    base: { column: 'vehicleId', writeKey: 'vehicleExternalId', lookup: 'base', ref: SUPPLIERS, via: vehicles, strict: true },
+    self: { column: 'parentId', writeKey: 'parentExternalId', lookup: 'self', strict: true },
+  } as const;
+  type Behaviors = { timestamps: boolean; softDelete: boolean; userTracking: boolean } & (
+    | { tenantScoped: true; tenantColumn: string }
+    | { tenantScoped: false }
+  );
+  const SCOPED: Behaviors = { timestamps: false, softDelete: true, userTracking: true, tenantScoped: true, tenantColumn: 'tenantId' };
+  const PLAIN: Behaviors = { timestamps: false, softDelete: false, userTracking: false, tenantScoped: false };
+
+  /** A purchases repository over the fake client; every statement returns one row. */
+  const setup = (behaviors: Behaviors, over: Partial<IntegrationUpsertConfig>) => {
+    const statements: { text: string; values: unknown[] }[] = [];
+    const client = {
+      query: async (cfg: { text: string }, values?: unknown[]) => {
+        if (!/^(begin|commit|rollback)/.test(cfg.text)) statements.push({ text: cfg.text, values: values ?? [] });
+        return { rows: [['row-1', 'e', 'crm', null, null, 'n', null, null, null]], fields: [] };
+      },
+    };
+    class PurchaseRepository extends IntegratedEntityRepository<any, PgTable, any, any, any> {
+      readonly table = purchases as unknown as PgTable;
+      protected readonly behaviors = behaviors as any;
+      protected override readonly scopeEnforcement = behaviors.tenantScoped ? ('strict' as const) : ('lenient' as const);
+      protected readonly integrationConfig: IntegrationUpsertConfig = {
+        conflictTarget: behaviors.tenantScoped ? ['tenantId', 'provider', 'externalId'] : ['provider', 'externalId'],
+        writeColumns: ['name'],
+        fkResolvers: [],
+        localFks: [],
+        projectionColumns: ['id'],
+        eav: false,
+        softDelete: false,
+        ...over,
+      };
+    }
+    const db = drizzle({ client: client as never });
+    const repo = new PurchaseRepository(db as never);
+    const sync = (write: Record<string, unknown> = {}) =>
+      repo.integrationUpsertOne({ externalId: 'p-1', name: 'order', ...write }, 'crm', db as never);
+    return { sync, statements };
+  };
+  const inTenant = <T>(tenantId: string | null, fn: () => Promise<T>) =>
+    withRequester({ userId: 'user-1', organizationId: null, tenantId }, fn);
+
+  for (const [lookup, key, table] of [
+    ['parent', 'supplierExternalId', '"suppliers"'],
+    ['base', 'vehicleExternalId', '"suppliers"'],
+    ['self', 'parentExternalId', '"purchases"'],
+  ] as const) {
+    it(`${lookup}: the identity in the caller's tenant, and neither the lifecycle nor the user`, async () => {
+      const { sync, statements } = setup(SCOPED, { fkResolvers: [resolvers[lookup]] });
+      await inTenant(TENANT, () => sync({ [key]: 'x-1' }));
+      const { text, values } = statements[0]!;
+      expect(text).toStartWith('select');
+      expect(text).toContain(`${table}."provider" = $1`);
+      expect(text).toContain(`${table}."external_id" = $2`);
+      expect(text).toContain(`${table}."tenant_id" = $3`);
+      expect(values.slice(0, 3)).toEqual(['crm', 'x-1', TENANT]);
+      expect(text).not.toContain('deleted_at');
+      expect(text).not.toContain('user_id');
+    });
+
+    it(`${lookup}: with no tenant, only a row with no tenant`, async () => {
+      const { sync, statements } = setup(SCOPED, { fkResolvers: [resolvers[lookup]] });
+      await inTenant(null, () => sync({ [key]: 'x-1' }));
+      expect(statements[0]!.text).toContain(`${table}."tenant_id" is null`);
+    });
+  }
+
+  it('a user_tracking parent is found by a requester with a tenant and no user (#853): an identity is the tenant`s, not a user`s', async () => {
+    const { sync, statements } = setup({ ...SCOPED, userTracking: false }, { fkResolvers: [resolvers.parent] });
+    await withRequester({ organizationId: null, tenantId: TENANT } as never, () => sync({ supplierExternalId: 's-1' }));
+    expect(statements).toHaveLength(2);
+  });
+
+  it('a parent that is not tenant-scoped is found from any tenant, and with no requester', async () => {
+    const shared = { ...resolvers.parent, ref: tableScope(suppliers, UNSCOPED) };
+    const { sync, statements } = setup(PLAIN, { fkResolvers: [shared] });
+    await sync({ supplierExternalId: 's-1' });
+    expect(statements[0]!.text).not.toContain('"suppliers"."tenant_id"');
+  });
+
+  describe('from a child that is not tenant-scoped, the parent`s own scope decides', () => {
+    const child = () => setup(PLAIN, { fkResolvers: [resolvers.parent] });
+    const write = { supplierExternalId: 's-1' };
+
+    it('refuses with no requester', async () => {
+      const { sync, statements } = child();
+      await expect(sync(write)).rejects.toThrow(/No requester context active/);
+      expect(statements).toEqual([]);
+    });
+
+    it('refuses a requester with no tenant, naming the resolver', async () => {
+      const { sync, statements } = child();
+      const run = withRequester({ userId: 'user-1', organizationId: null }, () => sync(write));
+      await expect(run).rejects.toThrow(MissingTenantIdError);
+      await expect(run).rejects.toThrow("PurchaseRepository.integrationConfig.fkResolvers['supplierId']");
+      expect(statements).toEqual([]);
+    });
+
+    it('refuses inside withAllTenants(): one external id names a row in every tenant', async () => {
+      const { sync, statements } = child();
+      const run = inTenant(TENANT, () => withAllTenants(() => sync(write)));
+      await expect(run).rejects.toThrow(CrossTenantWriteError);
+      await expect(run).rejects.toThrow("fkResolvers['supplierId']");
+      expect(statements).toEqual([]);
+    });
+  });
+
+  it('refuses a parent lookup whose config names no ref, naming the resolver', async () => {
+    const { ref: _left_out, ...bare } = resolvers.parent;
+    const { sync } = setup(PLAIN, { fkResolvers: [bare] });
+    await expect(sync({ supplierExternalId: 's-1' })).rejects.toThrow(
+      "PurchaseRepository.integrationConfig.fkResolvers['supplierId']: a 'parent' lookup needs 'ref'",
+    );
+  });
+
+  describe('the conflict target', () => {
+    const conflict = (text: string) => /on conflict (.*) do update/.exec(text)?.[1];
+
+    it('a tenant`s row: the tenant and the identity', async () => {
+      const { sync, statements } = setup(SCOPED, { noTenantIndex: true });
+      await inTenant(TENANT, () => sync());
+      expect(conflict(statements[0]!.text)).toBe('("tenant_id","provider","external_id")');
+    });
+
+    it('a row with no tenant: the index of its own, when the table has one', async () => {
+      const { sync, statements } = setup(SCOPED, { noTenantIndex: true });
+      await inTenant(null, () => sync());
+      expect(conflict(statements[0]!.text)).toBe('("provider","external_id") where ("purchases"."tenant_id" is null)');
+    });
+
+    it('... and the tenant`s when it has none: a NOT NULL tenant column then refuses the row by name (23502)', async () => {
+      const { sync, statements } = setup(SCOPED, {});
+      await inTenant(null, () => sync());
+      expect(conflict(statements[0]!.text)).toBe('("tenant_id","provider","external_id")');
+    });
+
+    it('an entity that is not tenant-scoped: the identity', async () => {
+      const { sync, statements } = setup(PLAIN, {});
+      await sync();
+      expect(conflict(statements[0]!.text)).toBe('("provider","external_id")');
+    });
+  });
+
+  it('refuses a write with no identity before any statement, naming what is empty', async () => {
+    for (const externalId of [null, undefined, '']) {
+      const { sync, statements } = setup(PLAIN, {});
+      await expect(sync({ externalId })).rejects.toThrow(
+        "PurchaseRepository.integrationUpsertOne: a synced row needs an identity: 'externalId' is empty. Nothing was written.",
+      );
+      expect(statements).toEqual([]);
+    }
   });
 });

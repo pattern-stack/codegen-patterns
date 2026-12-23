@@ -70,6 +70,7 @@ import { constraintRendererFor } from '../../../../src/targets/constraints.js';
 import { targetPairRow } from '../../../../src/targets/pairs.js';
 import { tokenizePredicate } from '../../../../src/derived/constraints/predicate.js';
 import { onDeleteAction } from '../../../../src/derived/constraints/on-delete.js';
+import { identityNames, NO_TENANT_SUFFIX, uniqueFactsOf, uniqueNames } from '../../../../src/derived/constraints/uniques.js';
 import { deriveTableColumns } from '../../../../src/derived/tables/columns.js';
 import { renderSqliteTable } from '../../../../src/targets/drizzle/sqlite/table.js';
 import { renderSqliteDdl } from '../../../../src/targets/sqlite/ddl.js';
@@ -735,83 +736,102 @@ function recordingConstraints(renderer, recorded) {
 }
 
 /**
- * Unique constraint emission (#356, #511, #784). The input is every unique an
- * entity declares: field-level `unique: true` lowered by `fieldUniqueEntries`
- * (#511), then the top-level `unique_indexes:` entries. Each entry is
- * `{ fields, name?, where?, nulls_not_distinct?, source }`.
+ * Unique constraint emission (#356, #511, #784, IDENT-1). The input is every unique an entity has: field-level
+ * `unique: true` lowered by `fieldUniqueEntries` (#511), the top-level `unique_indexes:` entries, then the
+ * `external_id_tracking` identity (`identityEntries`). Each entry is
+ * `{ fields, name?, where?, nulls_not_distinct?, natural_key?, names?, note?, source }`; `names` and `note` are the
+ * identity's own.
  *
- *   partial = where is set
- *   nnd     = partial ? false : (nulls_not_distinct ?? tenantScoped)
- *   cols    = tenantScoped ? [<tenant column>, ...fields] : fields
- *   name    = name ?? `<table>_${cols.join('_')}_uniq`
+ * What an entry becomes, one constraint or two, and what they are called is `uniqueFactsOf` / `uniqueNames`
+ * (`src/derived/constraints/uniques.ts`, the one owner of when two empty values collide). The builder and its text are
+ * the target's (`constraints.unique`, TGT-1). What is decided here is what is refused, as a generation error:
+ * - C1 a listed name that is not a column of the table;
+ * - C2 the tenant column listed (a tenant_scoped entity adds it), or a field listed twice;
+ * - C6 a `natural_key` whose upsert could never conflict for a row with no tenant (`nulls_not_distinct: false` over a
+ *   tenant column that can be empty; the schema's R11 covers the listed columns);
+ * - the `where:` scanner's errors (`tokenizePredicate`).
  *
- *   partial -> uniqueIndex(name).on(cols).where(sql`...`)
- *   nnd     -> unique(name).on(cols).nullsNotDistinct()
- *   else    -> uniqueIndex(name).on(cols)
- *
- * Postgres treats NULLs in a unique index as distinct, so a tenant-prefixed
- * plain index never deduplicates the (first-class) null-tenant partition
- * (ADR-042 §3); NULLS NOT DISTINCT does. A partial index cannot be NND on
- * drizzle-orm 1.0.0-rc.4, so a partial entry does not. An author `name` is kept
- * verbatim. Generation errors: C1 (unknown column), C2 (the tenant column
- * listed, or a repeated field), and the `where:` scanner errors
- * (`tokenizePredicate`). The rules above are decided here, as facts; the builder and its text are the target's
- * (`constraints.unique`, TGT-1).
- *
- * `tenancy` is `resolveTenancy`'s result (#791) — `null` when the entity is not
- * tenant_scoped; its `column` is the prefix (`tenant_id` by default).
+ * `tenancy` is `resolveTenancy`'s result (#791) — `null` when the entity is not tenant_scoped. `tableColumns` is the
+ * table's column facts (`deriveTableColumns`): a column's nullability is read there.
  */
 function processUniqueIndexes(
   entries,
   { entityName, tableName, tenancy = null, tableColumns, constraints },
 ) {
-  const tenantScoped = tenancy !== null;
   if (!Array.isArray(entries)) return [];
-  const propByColumn = new Map(tableColumns.map((c) => [c.column, c.prop]));
-  const columnList = tableColumns.map((c) => c.column).join(', ');
-  const lowerColumns = new Map(tableColumns.map((c) => [c.column.toLowerCase(), c.prop]));
+  const columnByName = new Map(tableColumns.map((c) => [c.name, c]));
+  const nameByProp = new Map(tableColumns.map((c) => [c.prop, c.name]));
+  const columnList = tableColumns.map((c) => c.name).join(', ');
+  const lowerColumns = new Map(tableColumns.map((c) => [c.name.toLowerCase(), c.prop]));
+  const tenant = tenancy === null ? null : columnByName.get(tenancy.column);
 
-  return entries.map((ui) => {
+  return entries.flatMap((ui) => {
     const label = `[codegen] '${entityName}' ${ui.source}`;
     const seen = new Set();
     for (const f of ui.fields) {
-      if (tenantScoped && f === tenancy.column) {
+      if (tenant !== null && f === tenant.name) {
         throw new Error(`${label}: '${f}' must not be listed in fields — it is the tenant column, and a tenant_scoped entity prefixes it automatically.`);
       }
       if (seen.has(f)) throw new Error(`${label}: field '${f}' is listed twice.`);
       seen.add(f);
-      if (!propByColumn.has(f)) {
+      if (!columnByName.has(f)) {
         throw new Error(`${label}: '${f}' is not a column of '${tableName}'. Columns: ${columnList}.`);
       }
     }
+    if (ui.natural_key === true && ui.nulls_not_distinct === false && tenant?.nullable) {
+      throw new Error(
+        `${label}: natural_key with nulls_not_distinct: false, and the tenant column '${tenant.name}' can be empty. ` +
+          `Rows with no tenant would never conflict, so each upsert would insert another one. Drop nulls_not_distinct.`,
+      );
+    }
 
-    const partial = ui.where !== undefined;
-    const cols = tenantScoped ? [tenancy.column, ...ui.fields] : ui.fields;
-    const name = ui.name || `${tableName}_${cols.join('_')}_uniq`;
     let where = null;
-    if (partial) {
+    if (ui.where !== undefined) {
       try {
         where = tokenizePredicate(ui.where, lowerColumns);
       } catch (err) {
         throw new Error(`${label} where: ${err.message}`);
       }
     }
-    // The facts; the builder, its text and the pair's note on the NULL tenant are the target's (TGT-1).
-    const { expr, builder, comment } = constraints.unique(
-      {
-        name,
-        props: cols.map((c) => propByColumn.get(c)),
-        where,
-        // A partial unique is never NULLS NOT DISTINCT: the generator's rule (drizzle rc.4 can't write one), decided
-        // here so the fact says what the database enforces.
-        nullsNotDistinct: partial ? false : (ui.nulls_not_distinct ?? tenantScoped),
-        referenced: false,
-        tenantScoped,
-      },
-      T,
-    );
-    return { name, comment, expr, builder, partial, columns: cols, source: ui.source };
+    const facts = uniqueFactsOf({
+      columns: ui.fields.map((f) => columnByName.get(f)),
+      tenant,
+      where,
+      nullsNotDistinct: ui.nulls_not_distinct,
+      names: ui.names ?? uniqueNames(tableName, ui.fields, tenant === null ? null : tenant.name, ui.name),
+    });
+    return facts.map((fact) => {
+      const { expr, builder, comment } = constraints.unique(fact, T);
+      return {
+        name: fact.name,
+        comment: [ui.note, comment].filter(Boolean).join('; ') || null,
+        expr,
+        builder,
+        partial: fact.where !== null,
+        columns: fact.props.map((p) => nameByProp.get(p)),
+        source: ui.source,
+        noTenant: fact.tenant === 'none',
+        authorName: ui.name,
+      };
+    });
   });
+}
+
+/**
+ * The identity's unique (`external_id_tracking`): the ON CONFLICT target of `integrationUpsertOne`, as one more entry of
+ * the table's uniques. Both columns can be empty (a row made by hand, or detached), so on a tenant-scoped entity it is
+ * an index per tenant and, when the tenant column can be empty, one for the rows with no tenant.
+ */
+function identityEntries({ hasExternalIdTracking, tableName, tenancy }) {
+  if (!hasExternalIdTracking) return [];
+  return [
+    {
+      fields: ['provider', 'external_id'],
+      names: identityNames(tableName, tenancy !== null),
+      note: 'external_id_tracking behavior — ON CONFLICT target for integrationUpsert',
+      source: 'external_id_tracking',
+    },
+  ];
 }
 
 /** Postgres keeps 63 bytes of an identifier and truncates the rest without a word. */
@@ -837,18 +857,24 @@ export function assertDistinctConstraints(tableConstraints, entityName, { identi
     // junction / relationship table never calls this (a known gap, filed for a decision).
     // The limit is the database's (TGT-2b: `identifierMaxBytes` on the pair's row; SQLite has none).
     if (identifierMaxBytes !== null && Buffer.byteLength(c.name) > identifierMaxBytes) {
+      // An author's own `name:` is refused past 63 by the schema, so what overflows here is what codegen added to it.
+      const fix =
+        c.noTenant && c.authorName !== undefined
+          ? `It is that entry's own \`name:\` with '${NO_TENANT_SUFFIX}' added, for the rows with no tenant: shorten that ` +
+            `\`name:\` to ${identifierMaxBytes - Buffer.byteLength(NO_TENANT_SUFFIX)} bytes or fewer.`
+          : `A name starts with the SQL table name, so shorten that with \`entity.table:\` (TABLE-0), or rename the ` +
+            `entity or relationship.`;
       throw new Error(
         `[codegen] '${entityName}': the name '${c.name}' (${c.source}) is ${Buffer.byteLength(c.name)} bytes; ` +
-          `${database === 'postgres' ? 'Postgres' : database} keeps ${identifierMaxBytes} and would truncate it. A name starts with the SQL table ` +
-          `name, so shorten that with \`entity.table:\` (TABLE-0), or rename the entity or relationship.`,
+          `${database === 'postgres' ? 'Postgres' : database} keeps ${identifierMaxBytes} and would truncate it. ${fix}`,
       );
     }
+    // The second index of a rule has a name its author never wrote, so a clash says which index it is.
+    const user = c.noTenant ? `${c.source} (its index for the rows with no tenant)` : c.source;
     if (names.has(c.name)) {
-      throw new Error(
-        `[codegen] '${entityName}': constraint name '${c.name}' is used by both ${names.get(c.name)} and ${c.source}.`,
-      );
+      throw new Error(`[codegen] '${entityName}': constraint name '${c.name}' is used by both ${names.get(c.name)} and ${user}.`);
     }
-    names.set(c.name, c.source);
+    names.set(c.name, user);
     if ((c.builder === 'unique' || c.builder === 'uniqueIndex') && !c.partial) {
       const key = [...c.columns].sort().join(',');
       if (colSets.has(key)) {
@@ -1188,28 +1214,20 @@ export function resolveSoftDeleteBoolean(deleteKnob, hasSoftDelete) {
 /**
  * What each lookup of a resolved parent key emits (`lookup` on a `PARENT_KEYS` row, src/derived/integration/
  * parent-keys.ts, which alone decides which kinds resolve), one row per lookup — the runtime's `FK_LOOKUPS` reads the
- * same names. `refTable` / `via` are table var names the template emits as live identifiers (null: not emitted);
- * `refImport` is the lookup table's import (null: none). A `local_id` parent has no lookup: the write carries the FK
- * column itself (a local FK).
+ * same names. `ref` is the entity (its table export) whose table AND scope the lookup reads, printed as the relations
+ * manifest's one entry for it, `SCOPES.<ref>` (IDENT-1); `via` is a table var name the template emits as a live
+ * identifier. `null`: not emitted. A `local_id` parent has no lookup: the write carries the FK column itself (a local FK).
  */
 const PARENT_KEY_RESOLVERS = {
-  self: { refTable: () => null, refImport: () => null, via: () => null },
-  parent: {
-    refTable: (rel) => rel.relatedTable,
-    refImport: (rel) => ({ table: rel.relatedTable, importPath: rel.importPath }),
-    via: () => null,
-  },
-  base: {
-    refTable: (_rel, key) => key.base.table,
-    refImport: (_rel, key) => key.base,
-    via: (rel) => rel.relatedTable,
-  },
+  self: { ref: () => null, via: () => null },
+  parent: { ref: (rel) => rel.relatedTable, via: () => null },
+  base: { ref: (_rel, key) => key.base.table, via: (rel) => rel.relatedTable },
 };
 
 /**
  * Pre-compute the inbound-integration write surface for a `pattern: Integrated` entity.
  * Keeps the EJS thin + unit-testable: the template hand-emits the integrationConfig
- * literal (so `refTable` can carry a LIVE Drizzle table handle, which
+ * literal (so a resolver can name its parent's scope and table, live values
  * renderPatternConfigLiteral cannot express) using these locals.
  *
  * Returns null when the entity is not Integrated.
@@ -1225,12 +1243,17 @@ const PARENT_KEY_RESOLVERS = {
  *   prefixes the ON CONFLICT target with the tenant column, and keeps an
  *   ADOPTED tenant column (a field or a belongs_to) out of the write surface:
  *   the runtime stamps it, and the upsert `set` must never rewrite it (#715).
- * @param {(rel: object) => { kind: string, lookup: string | null, base: { table: string, importPath: string } | null }} parentKeyFor
+ * @param {(rel: object) => { kind: string, lookup: string | null, base: { table: string } | null }} parentKeyFor
  *   each `belongs_to`'s parent key (`parentKeyOf`, src/derived/integration/parent-keys.ts), with the base's table
- *   export and import path resolved for a `base_external_id` parent. Required for an Integrated entity.
+ *   export resolved for a `base_external_id` parent. Required for an Integrated entity.
+ * @param {boolean} [noTenantIndex]   the identity has a second unique index, for the rows with no tenant (IDENT-1).
+ *   Required with `tenancy`: read as "it has none", an absent one would aim an upsert with no tenant at the wrong index.
  */
-export function buildIntegrationSurface(patternName, processedFields, belongsTo, hasTimestamps, eavEnabled, hasSoftDelete, sinkPolicy, tenancy = null, parentKeyFor = null) {
+export function buildIntegrationSurface(patternName, processedFields, belongsTo, hasTimestamps, eavEnabled, hasSoftDelete, sinkPolicy, tenancy = null, parentKeyFor = null, noTenantIndex) {
   if (patternName !== 'Integrated') return null;
+  if (tenancy && typeof noTenantIndex !== 'boolean') {
+    throw new Error('buildIntegrationSurface: a tenant-scoped surface must be told whether the identity has an index for the rows with no tenant.');
+  }
   const tenantProp = tenancy ? tenancy.prop : null;
 
   // Per-field exclusion (#490): drop declared-excluded fields from copy-through.
@@ -1265,8 +1288,8 @@ export function buildIntegrationSurface(patternName, processedFields, belongsTo,
       column: rel.camelField,
       writeKey: `${rel.relationKey}ExternalId`,
       lookup: key.lookup,
-      // The table holding (provider, external_id), and the parent's own table when that is a base's (else null).
-      refTable: write.refTable(rel, key),
+      // The entity whose table holds (provider, external_id), and the parent's own table when that is a base's (else null).
+      ref: write.ref(rel, key),
       via: write.via(rel),
       isSelfFk: rel.isSelfFk,
       nullable: rel.nullable,
@@ -1274,7 +1297,6 @@ export function buildIntegrationSurface(patternName, processedFields, belongsTo,
       relatedTable: rel.relatedTable,
       relatedEntity: rel.relatedEntity,
       importPath: rel.importPath,
-      refImport: write.refImport(rel, key),
     }));
   const localFks = parents
     .filter(({ key }) => key.lookup === null)
@@ -1293,19 +1315,18 @@ export function buildIntegrationSurface(patternName, processedFields, belongsTo,
     ...(hasTimestamps ? ['createdAt', 'updatedAt'] : []),
   ];
 
-  // The integrationConfig object literal the template hand-emits. fkResolvers carry a
-  // sentinel so the template can swap `refTable` to either 'self' or the live
-  // table identifier.
+  // The integrationConfig object literal the template hand-emits.
   // softDelete: use resolveSoftDeleteBoolean (delete knob takes precedence over
   // !!hasSoftDelete default; noop/absent both preserve !!hasSoftDelete, spec §Delete).
   const integrationConfig = {
-    // A tenant-scoped entity upserts on (<tenant column>, provider, external_id) —
-    // the generated config states it, so the runtime never has to introspect
-    // the table to find out (charter I1). Matches the emitted `unique(...)`
-    // constraint above.
+    // A tenant-scoped entity upserts on (<tenant column>, provider, external_id),
+    // and a row with no tenant on the index of its own where the table has one:
+    // the generated config states both, so the runtime never has to introspect
+    // the table to find out (charter I1). They match the emitted uniques.
     conflictTarget: tenantProp
       ? [tenantProp, 'provider', 'externalId']
       : ['provider', 'externalId'],
+    noTenantIndex: noTenantIndex === true,
     writeColumns,
     projectionColumns,
     eav: !!eavEnabled,
@@ -1348,18 +1369,11 @@ export function buildIntegrationSurface(patternName, processedFields, belongsTo,
       : []),
   ];
 
-  // Parent-table imports for non-self FKs, deduped (#368): each resolver's lookup table, and its parent's own table
-  // when the lookup is a base's. The entity's OWN table import is emitted separately by the template; a self-FK
-  // imports nothing. A local FK writes the column as given and imports nothing either.
-  const parentImportMap = new Map();
-  const addImport = (imp) => {
-    if (imp !== null && !parentImportMap.has(imp.table)) parentImportMap.set(imp.table, imp);
-  };
-  for (const fk of fkResolvers) {
-    addImport(fk.refImport);
-    if (fk.via !== null) addImport({ table: fk.via, importPath: fk.importPath });
-  }
-  const parentTableImports = Array.from(parentImportMap.values());
+  // The tables a resolver names itself, deduped (#368): a family child's own (`via`). The looked-up table comes with
+  // its scope from the relations manifest (`SCOPES`), so it needs no import; a self-FK and a local FK need none either.
+  const parentTableImports = [
+    ...new Map(fkResolvers.filter((fk) => fk.via !== null).map((fk) => [fk.via, { table: fk.via, importPath: fk.importPath }])).values(),
+  ];
 
   return {
     integrationConfig,
@@ -2169,8 +2183,9 @@ export function buildBackendLocals(definition, baseLocals) {
     [
       ...fieldUniqueEntries(fields, tenancy),
       ...(definition.unique_indexes ?? []).map((ui, i) => ({ ...ui, source: `unique_indexes[${i}]` })),
+      ...identityEntries({ hasExternalIdTracking, tableName: entityTableName, tenancy }),
     ],
-    { entityName, tableName: entityTableName, tenancy, tableColumns, constraints },
+    { entityName, tableName: entityTableName, tenancy, tableColumns: tableColumnFacts, constraints },
   );
 
   // RFC-0006 §2.4 (S4): the columns this table DERIVES from a parent row, and the parents each is read from — in
@@ -2189,12 +2204,19 @@ export function buildBackendLocals(definition, baseLocals) {
   }));
 
   // `natural_key: true` (R11): the conflict target of `upsertByNaturalKey` — the declared columns, tenant-prefixed
-  // exactly as the unique index is. A child declares none (R11); its upsert uses its base's.
+  // exactly as the unique is. Always ONE constraint every row takes part in: R11 and C6 refuse a key that would split.
+  // A child declares none (R11); its upsert uses its base's.
   const naturalKeyIndex = naturalKeyIndexOf(definition);
-  const naturalKeyEntry =
-    naturalKeyIndex < 0 ? null : uniqueIndexExpressions.find((u) => u.source === `unique_indexes[${naturalKeyIndex}]`);
-  const naturalKey = naturalKeyEntry
-    ? { props: naturalKeyEntry.columns.map((c) => tableColumns.find((tc) => tc.column === c).prop) }
+  const naturalKeyEntries =
+    naturalKeyIndex < 0 ? [] : uniqueIndexExpressions.filter((u) => u.source === `unique_indexes[${naturalKeyIndex}]`);
+  if (naturalKeyEntries.length > 1) {
+    throw new Error(
+      `[codegen] '${entityName}' unique_indexes[${naturalKeyIndex}]: natural_key became ${naturalKeyEntries.length} indexes ` +
+        `(${naturalKeyEntries.map((u) => u.name).join(', ')}), and an upsert has one conflict target.`,
+    );
+  }
+  const naturalKey = naturalKeyEntries.length === 1
+    ? { props: naturalKeyEntries[0].columns.map((c) => tableColumns.find((tc) => tc.column === c).prop) }
     : null;
 
   // belongs_to FK columns that declared `index: true` on their underlying
@@ -2214,8 +2236,7 @@ export function buildBackendLocals(definition, baseLocals) {
   // pgTable extra-config callback entries, in emission order: the tenant index
   // (tenant_scoped, unshifted below), belongs_to FK indexes, single-column field
   // indexes, field `unique: true` uniques (in `fields:` order, #511), then
-  // `unique_indexes:` entries (each a uniqueIndex or, under NULLS NOT DISTINCT,
-  // a `unique(...)` constraint, #784), then the external_id_tracking unique
+  // `unique_indexes:` entries (each one or two, `uniqueFactsOf`, IDENT-1), then the external_id_tracking identity
   // (the ON CONFLICT target integrationUpsert relies on).
   const tableConstraints = [
     ...belongsToIndexExpressions,
@@ -2230,60 +2251,6 @@ export function buildBackendLocals(definition, baseLocals) {
       name: `${entityTableName}_${tenancy.column}_idx`,
       builder: 'index',
       source: 'tenant_scoped',
-    });
-  }
-  if (hasExternalIdTracking) {
-    tableConstraints.push(
-      tenantScoped
-        ? {
-            // `unique(...)`, not `uniqueIndex(...)`: only the table-constraint
-            // builder carries `.nullsNotDistinct()` on drizzle 1.0.0-rc.4, and
-            // the tenant column is nullable-first. Postgres treats NULLs in a
-            // unique index as DISTINCT, so a `(NULL, provider, external_id)`
-            // conflict target would never fire and the integration upsert would
-            // insert a duplicate row for null-tenant work instead of updating.
-            comment:
-              'external_id_tracking + tenant_scoped — per-tenant ON CONFLICT target for integrationUpsert',
-            expr:
-              `unique('uq_${entityTableName}_tenant_provider_external_id')` +
-              `.on(${T}.${tenancy.prop}, ${T}.provider, ${T}.externalId).nullsNotDistinct()`,
-            name: `uq_${entityTableName}_tenant_provider_external_id`,
-            builder: 'unique',
-            partial: false,
-            columns: [tenancy.column, 'provider', 'external_id'],
-            source: 'external_id_tracking',
-          }
-        : {
-            comment: 'external_id_tracking behavior — ON CONFLICT target for integrationUpsert',
-            expr: `uniqueIndex('uq_${entityTableName}_provider_external_id').on(${T}.provider, ${T}.externalId)`,
-            name: `uq_${entityTableName}_provider_external_id`,
-            builder: 'uniqueIndex',
-            partial: false,
-            columns: ['provider', 'external_id'],
-            source: 'external_id_tracking',
-          },
-    );
-    // Its text stays inline until TGT-1b (#917 rewrites this block); its fact is recorded here so the table's facts
-    // stay complete.
-    recordedConstraints.push({
-      kind: 'unique',
-      fact: tenantScoped
-        ? {
-            name: `uq_${entityTableName}_tenant_provider_external_id`,
-            props: [tenancy.prop, 'provider', 'externalId'],
-            where: null,
-            nullsNotDistinct: true,
-            referenced: false,
-            tenantScoped: true,
-          }
-        : {
-            name: `uq_${entityTableName}_provider_external_id`,
-            props: ['provider', 'externalId'],
-            where: null,
-            nullsNotDistinct: false,
-            referenced: false,
-            tenantScoped: false,
-          },
     });
   }
 
@@ -2313,7 +2280,7 @@ export function buildBackendLocals(definition, baseLocals) {
         where: null,
         nullsNotDistinct: false,
         referenced: true,
-        tenantScoped: false,
+        tenant: null,
       },
       T,
     );
@@ -3030,18 +2997,16 @@ export function buildBackendLocals(definition, baseLocals) {
     sinkPolicy,
     tenancy,
     // The parent key of each belongs_to (docs/specs/integration-local-parent-keys.md), read from the parent's YAML; a
-    // `base_external_id` parent resolves on its base's table, named and imported as any target is.
+    // `base_external_id` parent resolves on its base's table, named as any target is.
     (rel) => {
       const key = parentKeyOf(rel.relatedEntity, definition, (name) => entityLookup?.definition(name) ?? null);
-      const baseNaming = key.base === null ? null : resolveTargetNaming(key.base, targetNaming);
       return {
         kind: key.kind,
         lookup: key.lookup,
-        base: baseNaming === null
-          ? null
-          : { table: baseNaming.plural, importPath: `${baseNaming.importDir}/${emittedStem(key.base)}.entity` },
+        base: key.base === null ? null : { table: resolveTargetNaming(key.base, targetNaming).plural },
       };
     },
+    uniqueIndexExpressions.some((u) => u.source === 'external_id_tracking' && u.noTenant),
   );
 
   // ── ADR-041 emission ──────────────────────────────────────────────────────
@@ -3216,7 +3181,7 @@ export function buildBackendLocals(definition, baseLocals) {
     composedBaseExtendsClause: composedBaseClass ? capabilityChain : null,
 
     // Integration write-surface (#374) — emitted only for pattern: Integrated. The
-    // template hand-emits the integrationConfig literal (live refTable handles) +
+    // template hand-emits the integrationConfig literal (live scope and table handles) +
     // TIntegrationWrite/TIntegrationProjection from these.
     hasIntegrationSurface: integrationSurface !== null,
     integrationConfig: integrationSurface?.integrationConfig ?? null,

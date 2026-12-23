@@ -60,12 +60,15 @@ export interface UniqueFact {
 	readonly props: readonly string[];
 	/** The `where:` predicate of a partial unique, tokenized; `null` when the rule covers every row. */
 	readonly where: readonly PredicateSegment[] | null;
-	/** NULLs compare equal (`nulls_not_distinct`, default on a tenant-scoped entity: the NULL tenant is one partition). */
+	/** NULLs compare equal, in every column of the rule (`./uniques.ts` decides when). */
 	readonly nullsNotDistinct: boolean;
 	/** A UNIQUE constraint other tables' foreign keys reference, rather than a unique index. */
 	readonly referenced: boolean;
-	/** Declared on a tenant-scoped entity, so the rule is per tenant (the renderer explains the NULL tenant). */
-	readonly tenantScoped: boolean;
+	/**
+	 * On a tenant-scoped entity, the rows the rule compares: `'each'` tenant's own (its column is the first of `props`), or
+	 * the ones with no tenant (`'none'`, the second index of a rule `./uniques.ts` splits). `null`: not a tenant rule.
+	 */
+	readonly tenant: 'each' | 'none' | null;
 }
 
 /** A foreign key over several columns of this table (RFC-0006: `match:`, and a child's kind / tenant keys). */

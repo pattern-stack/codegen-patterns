@@ -488,6 +488,12 @@ it is documented in §12 rather than papered over by widening the entity column 
   and the tenant column is nullable — without `NULLS NOT DISTINCT` a null-tenant `ON CONFLICT` would never match and
   the integration upsert would duplicate rows instead of updating them. `'unique'` joins the import set.
 
+  *(Superseded 2026-12-23, IDENT-1: NULLS NOT DISTINCT also made two rows with no identity equal, so a tenant could hold
+  one hand-made row and one detached row (#829, #931). It is now `uniqueIndex(…).on(t.tenantId, t.provider,
+  t.externalId)`, plus `uniqueIndex('uq_<table>_provider_external_id').on(t.provider, t.externalId).where(tenant IS
+  NULL)` where the tenant column can be NULL. A `unique_indexes:` entry and a field `unique: true` over a column that can
+  be NULL follow the same rule.)*
+
 #### 4.5 The repository
 
 `templates/entity/new/clean-lite-ps/repository.ejs.t`:
@@ -531,7 +537,7 @@ worse than a read leak. The affected paths are all ours, in `runtime/base-classe
 | `findByExternalIdProjected` raw select `:160-170` | `.where(this.scopeAnd(and(provider, externalId)))` — `scopeAnd` **without** `{ softDelete }`, preserving today's behavior (the differ must still see soft-deleted rows) while adding the tenant + user guards. |
 | `softDeleteByExternalId` raw update `:188-200` | same `scopeAnd(...)` treatment. |
 | `integrationUpsert`'s re-read `:220-226` | `.where(this.scopeAnd(eq(this.col('id'), id)))`. |
-| `resolveFk` select on the **parent's** table | **partially** changed. A `refTable: 'self'` resolver now routes through `scopeAnd()` — that table IS this repository's, so a tenant-scoped hierarchy cannot resolve a parent in another tenant. A CROSS-TABLE resolver is still unscoped and cannot be fixed here: whether the parent entity is tenant-scoped is a fact about the parent's YAML, and recovering it from the parent table's columns is the I1 violation §8.3 forbids. Filed as **#702**, to land with REL-1's manifest. The residual is a dangling cross-tenant FK, not a read leak: the child row is still written in the caller's tenant and still reads back scoped. |
+| `resolveFk` select on the **parent's** table | **partially** changed. A `refTable: 'self'` resolver now routes through `scopeAnd()` — that table IS this repository's, so a tenant-scoped hierarchy cannot resolve a parent in another tenant. A CROSS-TABLE resolver is still unscoped and cannot be fixed here: whether the parent entity is tenant-scoped is a fact about the parent's YAML, and recovering it from the parent table's columns is the I1 violation §8.3 forbids. Filed as **#702**, to land with REL-1's manifest. The residual is a dangling cross-tenant FK, not a read leak: the child row is still written in the caller's tenant and still reads back scoped. *(Closed 2026-12-23, IDENT-1: a resolver carries its parent's `SCOPES.<table>` entry, and all three lookups match the identity in the caller's tenant.)* |
 
 `clpIntegrationConfig.conflictTarget` emits `['tenantId', 'provider', 'externalId']` when `tenantScoped`, so
 generated config and runtime agree without runtime introspection (I1). `buildIntegrationSurface` gained a trailing
@@ -540,7 +546,8 @@ generated config and runtime agree without runtime introspection (I1). `buildInt
 **Added during implementation:** the prefix is also applied at runtime, by a new protected
 `conflictTarget(declared)` on `IntegratedEntityRepository`. The generated config is the declaration; the helper is
 the backstop that makes a hand-written `integrationConfig` safe too. It never double-prefixes, so the two agree
-rather than compounding.
+rather than compounding. *(2026-12-23, IDENT-1: it is `conflictTarget(cfg, values)`, and a row stamped with no tenant
+targets the index those rows have of their own, which the config states as `noTenantIndex: true`.)*
 
 #### 5.2 `MetadataEntityRepository.upsertMany(inputs, tx, { conflictTarget })` (`metadata-entity-repository.ts:22-49`)
 
@@ -702,6 +709,9 @@ unique('uq_tenant_crm_entities_tenant_provider_external_id')
   .nullsNotDistinct()
 ```
 
+*(2026-12-23, IDENT-1: the generator emits two unique indexes there now, one per tenant and one for the rows with no
+tenant, and the table carries both; see §4.4.)*
+
 Reusing the existing `crmEntities` / `metadataEntities` would have meant adding a tenant column and a constraint to
 tables four other suites depend on, and the null-tenant `ON CONFLICT` behaviour (§M5) would have had nothing to
 demonstrate against.
@@ -850,10 +860,10 @@ tenant fixture (I11).
   clean-lite-ps locals as `ownedTableNames`. If your unit adds a pipeline that emits FK columns, thread it.
 - **`MetadataEntityRepository.upsertMany(…, { conflictTarget })` throws on a tenant-scoped repository**, and
   `tenant_scoped: true` + `eav_value_table: true` is a generation-time error (#703).
-- **`IntegratedEntityRepository.conflictTarget(declared)`** is the runtime prefix helper. A family base that adds
+- **`IntegratedEntityRepository.conflictTarget(cfg, values)`** is the runtime prefix helper. A family base that adds
   its own `ON CONFLICT` path must call it, or state in a comment why its target is already tenant-safe.
-- **Cross-table integration FK resolution is still unscoped** (#702). `refTable: 'self'` is scoped; a cross-table
-  resolver needs the same per-entity `tenantScoped` fact §8.3 describes.
+- **Integration FK resolution is scoped to the caller's tenant** (#702, IDENT-1), on every lookup. A junction's two
+  sides are not yet.
 - `templates/entity/new/prompt.js` exports `assertTenantScopingSupported(definition, architectureTarget)` and
   `loadOwnedTableNames(cwd, entitiesDir?)`. Both are unit-gated in
   `src/__tests__/templates/tenant-scoping-guards.test.ts`.
@@ -909,10 +919,10 @@ every literal in the tree is forced to state its posture, including the ones who
 |---|---|
 | The M2 finder fix changes behavior for existing **non**-tenant entities | **Moot** — shipped ahead of this PR as SCOPE-0 (#616), which absorbed the one test that had encoded the leaky result. |
 | Strict-by-default breaks a call path with no boundary | **Did not happen.** No harness reached a tenant-scoped repository without a boundary, because no existing fixture is tenant-scoped — the flag is opt-in and the only entity that carries it is the new smoke fixture, which is compiled and not executed. No lenient opt-down was added. |
-| The nullable tenant column + `ON CONFLICT` inference (M5) behaves differently than measured | **Did not happen**, and it is now measured rather than inferred: the scaffold table carries the real `unique(...).nullsNotDistinct()` constraint, and an integration test upserts twice in the null partition and asserts one row. |
+| The nullable tenant column + `ON CONFLICT` inference (M5) behaves differently than measured | **Did not happen**, and it is now measured rather than inferred: the scaffold table carries the real `unique(...).nullsNotDistinct()` constraint, and an integration test upserts twice in the null partition and asserts one row. *(2026-12-23, IDENT-1: the table carries the two indexes, and that upsert targets the one for the rows with no tenant.)* |
 | `col('tenantId')` throws on a path that previously limped along | **Did not happen.** The throw is unit-pinned as the intended backstop (a `tenantScoped: true` repository over a table with no `tenant_id` fails at the first statement) rather than encountered by accident. |
 | §5 expands the PR past a reviewable size | The gate ruled §5 **in** before implementation, so the split was never exercised. Two paths inside it still fail closed (#703). |
-| rc.4 → GA moves `unique().nullsNotDistinct()` or the `.where()` overwrite semantics | **Live.** Both are now load-bearing in shipped code. Carry M5 and the `.where()` overwrite into DRZ-2's A-checklist as A15/A16. |
+| rc.4 → GA moves `unique().nullsNotDistinct()` or the `.where()` overwrite semantics | **Live.** Both are now load-bearing in shipped code. Carry M5 and the `.where()` overwrite into DRZ-2's A-checklist as A15/A16. *(2026-12-23, IDENT-1: `.nullsNotDistinct()` is no longer under the integration upsert's conflict target; it still is under a natural key's.)* |
 | The baseline gate breaks on a CLP-only local | **Happened.** EJS walks the clean-lite-ps template bodies under `architecture: clean` too, so `tenantScoped` had to be stubbed `false` in `prompt.js`'s non-CLP locals. Recorded in §12 so the next CLP-only local does not rediscover it. |
 
 | Live risk | Signal | Response |

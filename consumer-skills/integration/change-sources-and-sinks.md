@@ -210,9 +210,10 @@ export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpp
   the sink to write local tables. **Return the local id** so the orchestrator
   can record it on `integration_run_items.local_id`.
 - **Re-entry tolerance is the sink's job.** A webhook retry or polling overlap
-  can deliver the same record twice — make the upsert idempotent (typically
-  `ON CONFLICT (external_id) DO UPDATE` with no-op semantics when nothing
-  changed).
+  can deliver the same record twice — make the upsert idempotent (the generated
+  repository's `integrationUpsertOne` is: `ON CONFLICT` on the row's identity,
+  `(provider, external_id)`, in the caller's tenant). A write with no external id
+  is refused: it has no identity to match a later run by.
 
 ### How a write names each parent
 
@@ -220,11 +221,17 @@ A `pattern: Integrated` entity's write names each `belongs_to` parent. Which key
 
 | The parent | The write carries | The generated repository |
 |---|---|---|
-| is integrated (its table has `external_id_tracking`, e.g. `pattern: Integrated`) | `<relation>ExternalId`, the parent's external id | resolves it on the parent's `(provider, external_id)` (`fkResolvers`) |
+| is integrated (its table has `external_id_tracking`, e.g. `pattern: Integrated`) | `<relation>ExternalId`, the parent's external id | resolves it on the parent's `(provider, external_id)`, in the caller's tenant (`fkResolvers`) |
 | is a family child (`inherits:`) whose base is integrated | `<relation>ExternalId` | resolves it on the **base's** `(provider, external_id)` and reads the id through the parent's own table (`via`), so a base row of another kind is unresolved |
 | is not integrated (the app's own, `pattern: Base`) | the FK column itself, e.g. `homeId` | writes it as given (`localFks`) |
 
-The last one is for a model like synced `light`s under a `home` the app owns. Home Assistant knows nothing about the
+**A parent is found in the caller's tenant only.** One that only another tenant has is unresolved, exactly like one that
+nobody has: a NOT NULL key fails the record, naming the external id, and a nullable one stays empty until this record is
+written again after its parent has synced (nothing fills it in when the parent arrives). So a sync whose parents are tenant-scoped runs inside `withRequester({ …, tenantId })` (`null` means no tenant),
+even when the entity it writes is not tenant-scoped itself, and never inside `withAllTenants()`. A soft-deleted parent,
+or one another user owns, still resolves.
+
+The local-id row is for a model like synced `light`s under a `home` the app owns. Home Assistant knows nothing about the
 home, but the adapter does: it is syncing *for* a home (a connection belongs to one), so its `toCanonical` puts the
 local id on the record. The default sink copies it (`homeId: record.homeId`); the canonical (the projection) already
 carries the column, so there is nothing to widen. The record's value is the truth: an id is written, `null` clears the

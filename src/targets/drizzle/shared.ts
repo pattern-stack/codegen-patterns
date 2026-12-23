@@ -1,14 +1,14 @@
 /**
- * Drizzle text every Drizzle dialect writes the same way (TGT-2a): the `sql` template a predicate or CHECK becomes, and
- * the `index` / `foreignKey` / `check` extra-config builders, which `pg-core` and `sqlite-core` spell identically. Each
- * pair's constraint renderer (`./<database>/constraints.ts`) uses these and writes what differs itself (references'
- * column type, uniques).
+ * Drizzle text every Drizzle dialect writes the same way (TGT-2a): the `sql` template a predicate or CHECK becomes, the
+ * `index` / `foreignKey` / `check` extra-config builders, which `pg-core` and `sqlite-core` spell identically, and the
+ * note beside a tenant-scoped unique index. Each pair's constraint renderer (`./<database>/constraints.ts`) uses these
+ * and writes what differs itself (references' column type, uniques).
  *
  * Moved verbatim from `./postgres/constraints.ts`, so Postgres's bytes are unchanged. Hygen-safe: type imports only.
  */
 
 import type { PredicateSegment } from '../../derived/constraints/predicate.js';
-import type { CheckFact, ForeignKeyFact, IndexFact } from '../../derived/constraints/types.js';
+import type { CheckFact, ForeignKeyFact, IndexFact, UniqueFact } from '../../derived/constraints/types.js';
 
 /** Escape text for a JS template literal. */
 function escapeTemplate(text: string): string {
@@ -29,6 +29,15 @@ export function predicate(segments: readonly PredicateSegment[], tableParam: str
 
 /** The extra-config callback's column list: `<tableParam>.<prop>, …`. */
 export const on = (props: readonly string[], tableParam: string) => props.map((p) => `${tableParam}.${p}`).join(', ');
+
+/** Which rows a unique INDEX on a tenant-scoped entity compares. A NULLS NOT DISTINCT constraint has its renderer's own note. */
+const TENANT_NOTES: Readonly<Record<NonNullable<UniqueFact['tenant']>, string>> = {
+	each: 'tenant_scoped — unique per tenant; this index does not cover rows with no tenant',
+	none: 'tenant_scoped — the same rule for the rows with no tenant',
+};
+
+/** The note beside a unique index: which tenant's rows it compares (`null` when it is not a tenant rule). */
+export const tenantNote = (fact: UniqueFact): string | null => (fact.tenant === null ? null : TENANT_NOTES[fact.tenant]);
 
 export function index(fact: IndexFact, tableParam: string): string {
 	return `index('${fact.name}').on(${on(fact.props, tableParam)})`;

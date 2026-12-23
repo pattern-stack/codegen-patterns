@@ -1,0 +1,20 @@
+# IDENT-1: a tenant-scoped synced entity whose tenant column can be empty. Its identity (provider, external_id) and its
+# optional `email` each become two unique indexes: one per tenant, one for the rows with no tenant. Rows with no identity
+# (made by hand, or detached by a tombstone: it has no soft_delete) never collide.
+entity:
+  name: supplier
+  plural: suppliers
+  pattern: Integrated
+
+tenant_scoped: true
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255
+  email:
+    type: string
+    required: false
+    max_length: 255
+    unique: true

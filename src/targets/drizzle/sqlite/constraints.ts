@@ -4,17 +4,17 @@
  * Shared with Postgres (`../shared.ts`): the `sql` predicate, `index`, `foreignKey`, `check`. Its own:
  * - a column reference's callback is annotated `AnySQLiteColumn` (the `#631` reason, in sqlite-core's type);
  * - uniques: a referenced unique is the `unique()` table constraint, a partial one `uniqueIndex(…).where(sql…)`, the
- *   rest `uniqueIndex(…)`. SQLite has no NULLS NOT DISTINCT, so that rule (a tenant-scoped entity's default) is an
- *   expression index over `ifnull(<col>, X'00')` for every column: a BLOB never equals a TEXT or INTEGER, so NULLs
- *   compare equal to each other and to nothing else — exactly NULLS NOT DISTINCT. A NOT NULL column is unchanged by
- *   the wrap.
+ *   rest `uniqueIndex(…)`. SQLite has no NULLS NOT DISTINCT, so that rule (`src/derived/constraints/uniques.ts` says
+ *   when) is an expression index over `ifnull(<col>, X'00')` for every column: a BLOB never equals a TEXT or INTEGER,
+ *   so NULLs compare equal to each other and to nothing else — exactly NULLS NOT DISTINCT. A NOT NULL column is
+ *   unchanged by the wrap.
  *
  * Registered in TGT-2b. Hygen-safe: imports only shipped modules.
  */
 
 import type { ColumnReferenceFact, UniqueFact } from '../../../derived/constraints/types.js';
 import type { ConstraintRenderer, RenderedConstraint } from '../../constraints.js';
-import { check, foreignKey, index, on, predicate } from '../shared.js';
+import { check, foreignKey, index, on, predicate, tenantNote } from '../shared.js';
 
 function columnReference(reference: ColumnReferenceFact): string {
 	const action = reference.onDelete === undefined ? '' : `, { onDelete: '${reference.onDelete}' }`;
@@ -25,7 +25,7 @@ function columnReference(reference: ColumnReferenceFact): string {
 export const NULL_SENTINEL = "X'00'";
 
 function unique(fact: UniqueFact, tableParam: string): RenderedConstraint {
-	const comment = fact.tenantScoped ? 'tenant_scoped — unique per tenant' : null;
+	const comment = tenantNote(fact);
 	if (fact.nullsNotDistinct) {
 		if (fact.where !== null) throw new Error(`unique '${fact.name}': a partial unique is never NULLS NOT DISTINCT.`);
 		if (fact.referenced) {
@@ -35,7 +35,7 @@ function unique(fact: UniqueFact, tableParam: string): RenderedConstraint {
 		return {
 			builder: 'uniqueIndex',
 			expr: `uniqueIndex('${fact.name}').on(${cols})`,
-			comment: fact.tenantScoped
+			comment: fact.tenant !== null
 				? "tenant_scoped — unique per tenant; NULLS NOT DISTINCT as ifnull(…, X'00'), so the NULL tenant is one partition"
 				: "NULLS NOT DISTINCT as ifnull(…, X'00')",
 		};

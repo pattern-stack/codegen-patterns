@@ -1,0 +1,28 @@
+# IDENT-1 (R11): `tag_alias`'s natural key on an entity with no tenant.
+entity:
+  name: unit_alias
+  plural: unit_aliases
+  pattern: Base
+
+fields:
+  source:
+    type: string
+    required: true
+    max_length: 64
+  group_key:
+    type: string
+    required: false
+    max_length: 64
+  value:
+    type: string
+    required: true
+    max_length: 64
+  label:
+    type: string
+    required: true
+    max_length: 255
+
+unique_indexes:
+  - fields: [source, group_key, value]
+    natural_key: true
+    nulls_not_distinct: true

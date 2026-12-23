@@ -92,7 +92,7 @@ describe('#791 — a custom emitted tenant column', () => {
 		).toThrow(/'workspace_id' must not be listed in fields — it is the tenant column/);
 	});
 
-	it('external_id_tracking: the per-tenant constraint and the conflict target use the column', () => {
+	it('external_id_tracking: both unique indexes and the conflict target use the column', () => {
 		const def = deal({
 			entity: { name: 'lead', plural: 'leads', pattern: 'Integrated' },
 			fields: { name: { type: 'string', required: true } },
@@ -100,8 +100,10 @@ describe('#791 — a custom emitted tenant column', () => {
 		});
 		const locals = localsFor(def, { tenancyColumn: 'workspace_id' });
 		expect(renderEntity(locals)).toContain(
-			"unique('uq_leads_tenant_provider_external_id')" +
-				'.on(tCols.workspaceId, tCols.provider, tCols.externalId).nullsNotDistinct()',
+			"uniqueIndex('uq_leads_tenant_provider_external_id').on(tCols.workspaceId, tCols.provider, tCols.externalId)",
+		);
+		expect(renderEntity(locals)).toContain(
+			"uniqueIndex('uq_leads_provider_external_id').on(tCols.provider, tCols.externalId).where(sql`${tCols.workspaceId} IS NULL`)",
 		);
 		expect(renderRepository(locals)).toContain(
 			"conflictTarget: ['workspaceId', 'provider', 'externalId']",

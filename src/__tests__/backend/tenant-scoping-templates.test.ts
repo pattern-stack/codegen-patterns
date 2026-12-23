@@ -4,7 +4,7 @@
  * One YAML flag drives five emissions, and this file is the contract for each:
  * the nullable column, its index, the `BehaviorConfig` field, the STRICT
  * enforcement override, and the per-tenant rewrite of every uniqueness
- * constraint (NULLS NOT DISTINCT by default, #784). It also pins the two negative cases — a `clean` project is
+ * constraint (#784; IDENT-1: when two empty values collide). It also pins the two negative cases — a `clean` project is
  * refused outright, and an entity with a `unique: true` field emits only the
  * tenant-prefixed unique, never a bare single-column one (#511: field uniques go
  * through the same builder as `unique_indexes:`, which applies ADR-042 §5(c)).
@@ -162,7 +162,7 @@ describe('tenant_scoped — uniqueness is per tenant', () => {
     expect(out).not.toContain('nullsNotDistinct');
   });
 
-  it('a partial entry is a tenant-prefixed uniqueIndex with a where (#784)', () => {
+  it('a partial entry is a tenant-prefixed uniqueIndex with a where (#784), and a second one for the rows with no tenant (IDENT-1)', () => {
     const def = noteDefinition({
       behaviors: ['timestamps', 'soft_delete'],
       unique_indexes: [{ fields: ['title'], where: 'deleted_at IS NULL', name: 'notes_live_title_uniq' }],
@@ -170,6 +170,9 @@ describe('tenant_scoped — uniqueness is per tenant', () => {
     const out = renderEntity(localsFor(def));
     expect(out).toContain(
       "uniqueIndex('notes_live_title_uniq').on(tCols.tenantId, tCols.title).where(sql`${tCols.deletedAt} IS NULL`)",
+    );
+    expect(out).toContain(
+      "uniqueIndex('notes_live_title_uniq_no_tenant').on(tCols.title).where(sql`(${tCols.deletedAt} IS NULL) AND ${tCols.tenantId} IS NULL`)",
     );
     expect(out).toContain("import { sql, type InferSelectModel } from 'drizzle-orm';");
   });
@@ -229,10 +232,106 @@ describe('tenant_scoped — uniqueness is per tenant', () => {
     );
   });
 
-  it('D1: a nullable `unique: true` field on a tenant-scoped entity is NULLS NOT DISTINCT — one NULL per tenant (#784)', () => {
+  // D1 of #784 (one NULL per tenant) turned over by IDENT-1: an optional unique field is unique when present.
+  it('D1: a nullable `unique: true` field allows any number of empty values: one index per tenant, one for the rows with no tenant', () => {
     const def = noteDefinition({ fields: { code: { type: 'string', unique: true } } });
     const out = renderEntity(localsFor(def));
-    expect(out).toContain("unique('notes_tenant_id_code_uniq').on(tCols.tenantId, tCols.code).nullsNotDistinct()");
+    expect(out).toContain("uniqueIndex('notes_tenant_id_code_uniq').on(tCols.tenantId, tCols.code)");
+    expect(out).toContain("uniqueIndex('notes_code_uniq').on(tCols.code).where(sql`${tCols.tenantId} IS NULL`)");
+    expect(out).not.toContain('nullsNotDistinct');
+    expect(out).toContain("import { sql, type InferSelectModel } from 'drizzle-orm';");
+  });
+
+  it('... and over a NOT NULL tenant column it needs no second index', () => {
+    const def = noteDefinition({
+      fields: { tenant_id: { type: 'uuid', required: true }, code: { type: 'string', unique: true } },
+    });
+    const out = renderEntity(localsFor(def));
+    expect(out).toContain("uniqueIndex('notes_tenant_id_code_uniq').on(tCols.tenantId, tCols.code)");
+    expect(out).not.toContain('notes_code_uniq');
+  });
+
+  it('nulls_not_distinct: true keeps every empty value equal over a nullable column', () => {
+    const def = noteDefinition({
+      fields: { title: { type: 'string', required: true }, shelf: { type: 'string' } },
+      unique_indexes: [{ fields: ['shelf', 'title'], nulls_not_distinct: true }],
+    });
+    const out = renderEntity(localsFor(def));
+    expect(out).toContain(
+      "unique('notes_tenant_id_shelf_title_uniq').on(tCols.tenantId, tCols.shelf, tCols.title).nullsNotDistinct()",
+    );
+    expect(out).not.toContain("'notes_shelf_title_uniq'");
+  });
+
+  describe('the second name of a partial entry fits in 63 bytes (C5)', () => {
+    const named = (length: number) =>
+      noteDefinition({
+        behaviors: ['timestamps', 'soft_delete'],
+        unique_indexes: [{ fields: ['title'], where: 'deleted_at IS NULL', name: 'n'.repeat(length) }],
+      });
+
+    it('a name of 53 characters generates', () => {
+      expect(renderEntity(localsFor(named(53)))).toContain(`'${'n'.repeat(53)}_no_tenant'`);
+    });
+
+    it('one of 54 is refused, naming the entry`s own `name:` and the limit, not the table', () => {
+      expect(() => localsFor(named(54))).toThrow(
+        "is 64 bytes; Postgres keeps 63 and would truncate it. It is that entry's own `name:` with '_no_tenant' added, " +
+          'for the rows with no tenant: shorten that `name:` to 53 bytes or fewer.',
+      );
+      expect(() => localsFor(named(54))).not.toThrow(/entity\.table/);
+    });
+
+    it('... and so is a non-partial entry that gets a second index, but not one that is a single constraint', () => {
+      const entry = (extra: Record<string, unknown>) =>
+        noteDefinition({
+          fields: { code: { type: 'string' } },
+          unique_indexes: [{ fields: ['code'], name: 'n'.repeat(54), ...extra }],
+        });
+      expect(() => localsFor(entry({}))).toThrow('shorten that `name:` to 53 bytes or fewer.');
+      expect(() => localsFor(entry({ nulls_not_distinct: true }))).not.toThrow();
+    });
+  });
+
+  describe('a natural key every upsert can conflict on (C6)', () => {
+    const keyed = (tenant: Record<string, unknown>, entry: Record<string, unknown>) =>
+      noteDefinition({
+        fields: { ...tenant, title: { type: 'string', required: true } },
+        unique_indexes: [{ fields: ['title'], natural_key: true, ...entry }],
+      });
+
+    it('nulls_not_distinct: false over a tenant column that can be empty is refused', () => {
+      expect(() => localsFor(keyed({}, { nulls_not_distinct: false }))).toThrow(
+        "'note' unique_indexes[0]: natural_key with nulls_not_distinct: false, and the tenant column 'tenant_id' can be empty. " +
+          'Rows with no tenant would never conflict, so each upsert would insert another one. Drop nulls_not_distinct.',
+      );
+    });
+
+    it('it is allowed over a NOT NULL tenant column, and without the key', () => {
+      expect(() => localsFor(keyed({ tenant_id: { type: 'uuid', required: true } }, { nulls_not_distinct: false }))).not.toThrow();
+      expect(() => localsFor(keyed({}, {}))).not.toThrow();
+    });
+
+    it('a key that became two indexes is refused, whatever let it through (R11 does, in the schema)', () => {
+      const def = noteDefinition({
+        fields: { title: { type: 'string' } },
+        unique_indexes: [{ fields: ['title'], natural_key: true }],
+      });
+      expect(() => localsFor(def)).toThrow(
+        "'note' unique_indexes[0]: natural_key became 2 indexes (notes_tenant_id_title_uniq, notes_title_uniq), and an upsert has one conflict target.",
+      );
+    });
+  });
+
+  it('a name that clashes with a second index says which index has it: its author never wrote that name', () => {
+    const def = noteDefinition({
+      behaviors: ['timestamps', 'soft_delete'],
+      fields: { code: { type: 'string' } },
+      unique_indexes: [{ fields: ['code'] }, { fields: ['code'], where: 'deleted_at IS NULL', name: 'notes_code_uniq' }],
+    });
+    expect(() => localsFor(def)).toThrow(
+      "constraint name 'notes_code_uniq' is used by both unique_indexes[0] (its index for the rows with no tenant) and unique_indexes[1].",
+    );
   });
 
   it('prefixes the tenant on a unique belongs_to FK (#511)', () => {
@@ -263,18 +362,35 @@ describe('tenant_scoped + external_id_tracking', () => {
     tenant_scoped: tenantScoped,
   });
 
-  it('emits a per-tenant unique CONSTRAINT with NULLS NOT DISTINCT', () => {
+  /** The same entity with a tenant column that cannot be empty. */
+  const notNullTenant = () => {
+    const def = integratedDef(true);
+    return { ...def, fields: { tenant_id: { type: 'uuid', required: true }, ...def.fields } };
+  };
+
+  it('two indexes, so rows with no identity never collide: one per tenant, one for the rows with no tenant (IDENT-1)', () => {
     const out = renderEntity(localsFor(integratedDef(true)));
     expect(out).toContain(
-      "unique('uq_leads_tenant_provider_external_id')" +
-        '.on(tCols.tenantId, tCols.provider, tCols.externalId).nullsNotDistinct()',
+      "uniqueIndex('uq_leads_tenant_provider_external_id').on(tCols.tenantId, tCols.provider, tCols.externalId)",
     );
-    // `unique(...)`, not `uniqueIndex(...)`: only the constraint builder
-    // carries `.nullsNotDistinct()` on drizzle 1.0.0-rc.4, and without it a
-    // null-tenant ON CONFLICT never fires — the upsert would insert duplicates
-    // instead of updating.
-    expect(out).not.toContain("uniqueIndex('uq_leads_tenant_provider_external_id')");
-    expect(out).toMatch(/import \{[\s\S]*\bunique,/);
+    expect(out).toContain(
+      "uniqueIndex('uq_leads_provider_external_id').on(tCols.provider, tCols.externalId).where(sql`${tCols.tenantId} IS NULL`)",
+    );
+    expect(out).not.toContain('nullsNotDistinct');
+  });
+
+  it('one index over a NOT NULL tenant column', () => {
+    const out = renderEntity(localsFor(notNullTenant()));
+    expect(out).toContain(
+      "uniqueIndex('uq_leads_tenant_provider_external_id').on(tCols.tenantId, tCols.provider, tCols.externalId)",
+    );
+    expect(out).not.toContain('uq_leads_provider_external_id');
+  });
+
+  it('the repository config says the second index exists, and only when it does', () => {
+    expect(renderRepository(localsFor(integratedDef(true)))).toContain('    noTenantIndex: true,\n');
+    expect(renderRepository(localsFor(notNullTenant()))).not.toContain('noTenantIndex');
+    expect(renderRepository(localsFor(integratedDef(false)))).not.toContain('noTenantIndex');
   });
 
   it('keeps the plain (provider, external_id) uniqueIndex when not tenant-scoped', () => {
@@ -290,7 +406,7 @@ describe('tenant_scoped + external_id_tracking', () => {
     // introspecting the table to discover the entity is tenant-scoped.
     const scoped = buildIntegrationSurface(
       'Integrated', [], [], true, false, false, undefined,
-      { column: 'tenant_id', prop: 'tenantId', adopted: null },
+      { column: 'tenant_id', prop: 'tenantId', adopted: null }, null, true,
     ) as { integrationConfig: { conflictTarget: string[] } };
     expect(scoped.integrationConfig.conflictTarget).toEqual([
       'tenantId',
@@ -302,6 +418,10 @@ describe('tenant_scoped + external_id_tracking', () => {
       'Integrated', [], [], true, false, false, undefined, null,
     ) as { integrationConfig: { conflictTarget: string[] } };
     expect(unscoped.integrationConfig.conflictTarget).toEqual(['provider', 'externalId']);
+
+    expect(() =>
+      buildIntegrationSurface('Integrated', [], [], true, false, false, undefined, { column: 'tenant_id', prop: 'tenantId', adopted: null }),
+    ).toThrow('must be told whether the identity has an index for the rows with no tenant');
   });
 
   it('the emitted repository literal carries the tenant-prefixed target', () => {

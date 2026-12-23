@@ -9,12 +9,14 @@
  * params default to the entity, so a non-integrated subclass names only the
  * first two. `pattern: Integrated` repos declare all four plus `integrationConfig`.
  */
-import { and, eq, inArray, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNull, type SQL } from 'drizzle-orm';
 import type { AnyRelations } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import type { DrizzleTx } from '../types/drizzle';
 import { BaseRepository } from './base-repository';
+import { tableScope, tenantAxisPredicate, type TableScope } from './scope-filters';
 import { column } from './table-columns';
+import { CrossTenantWriteError, tryGetRequester } from './tenant-context';
 import type {
   IntegrationFkLookup,
   IntegrationFkResolver,
@@ -28,47 +30,40 @@ interface FkLookupQuery {
   fk: IntegrationFkResolver;
   /** Names the resolver in every refusal. */
   owner: string;
-  self: PgTable;
-  scope: (predicate: SQL) => SQL | undefined;
-  /** `(provider, external_id)` equals the write's, on `table`. */
-  identity: (table: PgTable) => SQL;
+  self: TableScope<PgTable>;
+  /** `(provider, external_id)` equals the write's, in the caller's tenant, on the scope's table. */
+  identity: (on: TableScope<PgTable>) => SQL;
 }
 
-/** A resolver's table, named by its config; a hand-written config that leaves it out is refused by name. */
-function tableOf(q: FkLookupQuery, key: 'refTable' | 'via'): PgTable {
-  const table = q.fk[key];
-  if (table === undefined) throw new Error(`${q.owner}: a '${q.fk.lookup}' lookup needs '${key}'`);
-  return table;
+/** What a resolver's config names, by key; a hand-written config that leaves it out is refused by name. */
+function named<K extends 'ref' | 'via'>(q: FkLookupQuery, key: K): NonNullable<IntegrationFkResolver[K]> {
+  const value = q.fk[key];
+  if (value === undefined) throw new Error(`${q.owner}: a '${q.fk.lookup}' lookup needs '${key}'`);
+  return value as NonNullable<IntegrationFkResolver[K]>;
 }
+
+/** The id of the row with that identity, on one table. */
+const byIdentity = (q: FkLookupQuery, on: TableScope<PgTable>) =>
+  q.db.select({ id: column(on.table, 'id', q.owner) }).from(on.table).where(q.identity(on)).limit(1);
 
 /**
  * How each lookup finds the parent's id, one row per `IntegrationFkResolver.lookup` (the generator's `PARENT_KEYS`
- * names the same lookups).
- *
- * A SELF lookup reads THIS table, so the repository's own guards apply and a tenant-scoped hierarchy cannot resolve a
- * parent in another tenant. A CROSS-TABLE lookup cannot be scoped here: whether the PARENT entity is tenant-scoped is
- * a fact about the parent's YAML, and recovering it by inspecting the parent table's columns would be introspecting
- * generated output to learn what a declaration already says (charter I1). It travels as generated data in REL-1's
- * manifest — see TEN-1 §8 and #702. Until then a cross-tenant parent external id resolves to that parent's local id:
- * the CHILD row is still written in the caller's tenant and still reads back scoped, but the FK it carries can point
- * across the boundary.
+ * names the same lookups). All three ask what the upsert's own conflict target asks, which row is this identity in this
+ * tenant (IDENT-1), so a parent only another tenant has is unresolved, exactly as one nobody has.
  */
 const FK_LOOKUPS: Record<IntegrationFkLookup, (q: FkLookupQuery) => Promise<Array<{ id: unknown }>>> = {
-  self: (q) =>
-    q.db.select({ id: column(q.self, 'id', q.owner) }).from(q.self).where(q.scope(q.identity(q.self))).limit(1),
-  parent: (q) => {
-    const ref = tableOf(q, 'refTable');
-    return q.db.select({ id: column(ref, 'id', q.owner) }).from(ref).where(q.identity(ref)).limit(1);
-  },
+  self: (q) => byIdentity(q, q.self),
+  parent: (q) => byIdentity(q, named(q, 'ref')),
   // A family child's parent: resolved on its base's (provider, external_id), the id read through the child's own
-  // table, so another kind's row (or a base row with no child) is unresolved, not an id the FK would refuse.
+  // table, so another kind's row (or a base row with no child) is unresolved, not an id the FK would refuse. The base's
+  // tenant is the child's: a composite key pins the two.
   base: (q) => {
-    const base = tableOf(q, 'refTable');
-    const child = tableOf(q, 'via');
+    const base = named(q, 'ref');
+    const child = named(q, 'via');
     return q.db
       .select({ id: column(child, 'id', q.owner) })
-      .from(base)
-      .innerJoin(child, eq(column(child, 'id', q.owner), column(base, 'id', q.owner)))
+      .from(base.table)
+      .innerJoin(child, eq(column(child, 'id', q.owner), column(base.table, 'id', q.owner)))
       .where(q.identity(base))
       .limit(1);
   },
@@ -124,7 +119,9 @@ export abstract class IntegratedEntityRepository<
    *      `integrationConfig.eav` and the bag is non-empty (same tx).
    *
    * Idempotent: a second call with the same identity updates in place. Returns
-   * the canonical projection (so the orchestrator records `local_id`).
+   * the canonical projection (so the orchestrator records `local_id`). A write
+   * with no identity is refused before any statement: an empty one never
+   * conflicts, so it would insert a new row on every run.
    *
    * @param write     canonical fields + parent external ids + custom-field bag
    * @param provider  adapter/provider label persisted + used to scope lookups
@@ -137,6 +134,12 @@ export abstract class IntegratedEntityRepository<
   ): Promise<TIntegrationProjection> {
     const cfg = this.integrationConfig;
     const w = write as Record<string, unknown>;
+    const empty = !w['externalId'] ? 'externalId' : !provider ? 'provider' : null;
+    if (empty !== null) {
+      throw new Error(
+        `${this.constructor.name}.integrationUpsertOne: a synced row needs an identity: '${empty}' is empty. Nothing was written.`,
+      );
+    }
 
     const run = async (db: DrizzleTx): Promise<TIntegrationProjection> => {
       // 1. FK resolution (provider-scoped). Strict → throw; else opportunistic null.
@@ -194,10 +197,7 @@ export abstract class IntegratedEntityRepository<
       const rows = await db
         .insert(this.tableRef)
         .values(values)
-        .onConflictDoUpdate({
-          target: this.conflictTarget(cfg.conflictTarget),
-          set,
-        })
+        .onConflictDoUpdate({ ...this.conflictTarget(cfg, values), set })
         .returning();
 
       const saved = rows[0] as Record<string, unknown>;
@@ -313,8 +313,9 @@ export abstract class IntegratedEntityRepository<
   }
 
   /**
-   * Resolve the `ON CONFLICT` target columns, prefixing the tenant column when
-   * this repository is tenant-scoped (ADR-042 / TEN-1 §5.1; `tenantColumn`, #791).
+   * The `ON CONFLICT` target for the row being written: the declared identity,
+   * prefixed with the tenant column when this repository is tenant-scoped
+   * (ADR-042 / TEN-1 §5.1; `tenantColumn`, #791).
    *
    * This is the write-side half of isolation, and the one `scopeAnd()` cannot
    * reach: an upsert's conflict target decides WHICH ROW gets updated before
@@ -327,18 +328,22 @@ export abstract class IntegratedEntityRepository<
    * this method is the runtime backstop that makes a hand-written config safe
    * too, and it never double-prefixes.
    *
-   * The matching unique constraint is emitted as
-   * `unique(...).on(<tenant>, provider, externalId).nullsNotDistinct()` — the
-   * `NULLS NOT DISTINCT` matters because the tenant column is nullable, and
-   * Postgres otherwise treats every null-tenant row as distinct, so the
-   * conflict would never fire and the upsert would insert duplicates.
+   * NULLs are distinct in the matching unique index, so that rows with no
+   * identity never collide (IDENT-1). A row with no tenant would then never
+   * conflict on it either, so where the tenant column can be empty the table has
+   * a second index for those rows (`cfg.noTenantIndex`), and a write stamped with
+   * no tenant targets that one.
    */
-  protected conflictTarget(declared: readonly string[]): PgColumn[] {
-    const names =
-      this.behaviors.tenantScoped && !declared.includes(this.tenantColumn)
-        ? [this.tenantColumn, ...declared]
-        : [...declared];
-    return names.map((c) => this.col(c));
+  protected conflictTarget(
+    cfg: IntegrationUpsertConfig,
+    values: Record<string, unknown>,
+  ): { target: PgColumn[]; targetWhere?: SQL } {
+    const columns = (keys: readonly string[]) => keys.map((key) => this.col(key));
+    if (!this.behaviors.tenantScoped) return { target: columns(cfg.conflictTarget) };
+    const identity = cfg.conflictTarget.filter((key) => key !== this.tenantColumn);
+    return cfg.noTenantIndex === true && values[this.tenantColumn] === null
+      ? { target: columns(identity), targetWhere: isNull(this.col(this.tenantColumn)) }
+      : { target: columns([this.tenantColumn, ...identity]) };
   }
 
   /**
@@ -386,7 +391,8 @@ export abstract class IntegratedEntityRepository<
   }
 
   /**
-   * Resolve one FK from a parent external id (provider-scoped), through the row of `FK_LOOKUPS` its `lookup` names.
+   * Resolve one FK from a parent external id (provider-scoped, in the caller's tenant), through the row of `FK_LOOKUPS`
+   * its `lookup` names.
    * Strict resolvers throw when unresolved; non-strict return null. A null/absent write value short-circuits to null.
    */
   private async resolveFk(
@@ -414,10 +420,23 @@ export abstract class IntegratedEntityRepository<
       db,
       fk,
       owner,
-      self: this.tableRef,
-      scope: (predicate) => this.scopeAnd(predicate),
-      identity: (table) =>
-        and(eq(column(table, 'provider', owner), provider), eq(column(table, 'externalId', owner), parentExternalId))!,
+      self: tableScope(this.tableRef, this.scopeConfigFor()),
+      identity: (on) => {
+        if (on.tenantScoped && tryGetRequester()?.tenantScope === 'all') {
+          throw new CrossTenantWriteError(
+            owner,
+            'a parent cannot be named by its external id inside withAllTenants(): with the tenant filter dropped, ' +
+              'one external id names a row in every tenant that has it',
+          );
+        }
+        return and(
+          eq(column(on.table, 'provider', owner), provider),
+          eq(column(on.table, 'externalId', owner), parentExternalId),
+          // The tenant, and neither the lifecycle nor the user: an identity is unique per tenant, a sync sees a
+          // soft-deleted parent as the differ does, and the upsert of that parent asks for no user either.
+          tenantAxisPredicate(on.table, on, owner),
+        )!;
+      },
     });
     const id = (rows[0]?.id as string | undefined) ?? null;
     if (id === null && fk.strict) {

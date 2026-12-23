@@ -34,7 +34,7 @@ describe('drizzle/postgres constraints', () => {
 });
 
 describe('drizzle/postgres uniques, foreign keys and checks', () => {
-	const base = { name: 'n', props: ['tenantId', 'title'], where: null, nullsNotDistinct: false, referenced: false, tenantScoped: false };
+	const base = { name: 'n', props: ['tenantId', 'title'], where: null, nullsNotDistinct: false, referenced: false, tenant: null };
 
 	it('plain → uniqueIndex', () => {
 		expect(pg.unique(base, 't')).toEqual({ builder: 'uniqueIndex', expr: "uniqueIndex('n').on(t.tenantId, t.title)", comment: null });
@@ -46,11 +46,11 @@ describe('drizzle/postgres uniques, foreign keys and checks', () => {
 
 	it('partial → uniqueIndex(…).where(sql`…`); a partial NULLS NOT DISTINCT is refused', () => {
 		const r = pg.unique(
-			{ ...base, tenantScoped: true, where: [{ column: 'deleted_at', prop: 'deletedAt' }, { text: ' IS NULL' }] },
+			{ ...base, where: [{ column: 'deleted_at', prop: 'deletedAt' }, { text: ' IS NULL' }] },
 			't',
 		);
 		expect(r.expr).toBe("uniqueIndex('n').on(t.tenantId, t.title).where(sql`${t.deletedAt} IS NULL`)");
-		expect(r.comment).toContain('partial, so NULL-tenant rows never conflict');
+		expect(r.comment).toBeNull();
 		expect(() => pg.unique({ ...base, nullsNotDistinct: true, where: [{ text: 'true' }] }, 't')).toThrow(/partial unique NULLS NOT DISTINCT/);
 	});
 
@@ -62,9 +62,20 @@ describe('drizzle/postgres uniques, foreign keys and checks', () => {
 		});
 	});
 
-	it('a tenant-scoped rule carries the pair\'s note on the NULL tenant', () => {
-		expect(pg.unique({ ...base, tenantScoped: true }, 't').comment).toContain('nulls_not_distinct: false');
-		expect(pg.unique({ ...base, tenantScoped: true, nullsNotDistinct: true }, 't').comment).toContain('one partition');
+	it('a tenant-scoped rule says which rows it covers (IDENT-1)', () => {
+		const where = [{ column: 'tenant_id', prop: 'tenantId' }, { text: ' IS NULL' }];
+		expect(pg.unique({ ...base, tenant: 'each', nullsNotDistinct: true }, 't').comment).toBe(
+			'tenant_scoped — unique per tenant; NULLS NOT DISTINCT, so the NULL tenant is one partition (ADR-042)',
+		);
+		// True of the paired index, of the `nulls_not_distinct: false` opt-out and of a NOT NULL tenant column.
+		expect(pg.unique({ ...base, tenant: 'each' }, 't').comment).toBe(
+			'tenant_scoped — unique per tenant; this index does not cover rows with no tenant',
+		);
+		expect(pg.unique({ ...base, props: ['title'], tenant: 'none', where }, 't')).toEqual({
+			builder: 'uniqueIndex',
+			expr: "uniqueIndex('n').on(t.title).where(sql`${t.tenantId} IS NULL`)",
+			comment: 'tenant_scoped — the same rule for the rows with no tenant',
+		});
 	});
 
 	it('a composite foreign key', () => {

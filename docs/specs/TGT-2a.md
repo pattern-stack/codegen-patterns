@@ -31,7 +31,7 @@ YAML ──► deriveTableColumns            src/derived/tables/       ColumnFac
   bytes are unchanged.
 - **The table's constraint facts are what it renders.** `buildBackendLocals` wraps its constraint renderer so each
   reference, index, unique, foreign key and check it renders is also recorded (`tableFacts`, a local no template reads
-  yet). The `external_id_tracking` unique's text is still inline (TGT-1b, after #917); its fact is recorded beside it.
+  yet). Since IDENT-1 that includes the `external_id_tracking` identity, whose text was inline until then (TGT-1b).
 - **SQLite storage** (G3's storage half), proven by the spike first:
 
   | Kind | Column (sqlite-core) | DDL |
@@ -48,8 +48,8 @@ YAML ──► deriveTableColumns            src/derived/tables/       ColumnFac
 
   The `now` default is `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`, or `date('now')` for a date, in both renderings.
   Missing-vs-null (G3's record half) comes with the Zod 4 emit.
-- **NULLS NOT DISTINCT on SQLite** (a tenant-scoped entity's default) is a unique index over `ifnull(<col>, X'00')`
-  for every column. A BLOB never equals a TEXT or an INTEGER, so NULLs compare equal to each other and to nothing
+- **NULLS NOT DISTINCT on SQLite** (a tenant-scoped entity's default over columns that can't be NULL, IDENT-1) is a
+  unique index over `ifnull(<col>, X'00')` for every column. A BLOB never equals a TEXT or an INTEGER, so NULLs compare equal to each other and to nothing
   else, which is exactly the rule. This is decided in the build (the plan said refuse it), so that the tenant-scoped
   base of the joined-table family renders.
 - **The DDL is database-level**, so any ORM on SQLite gets the same `.sql`.

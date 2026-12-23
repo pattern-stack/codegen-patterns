@@ -72,6 +72,7 @@
     "src/derived/constraints/on-delete.ts",
     "src/derived/constraints/predicate.ts",
     "src/derived/constraints/types.ts",
+    "src/derived/constraints/uniques.ts",
     "src/derived/tables/types.ts",
     "src/derived/tables/columns.ts",
     "src/derived/examples/index.ts",

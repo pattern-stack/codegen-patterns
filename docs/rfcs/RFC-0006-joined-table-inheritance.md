@@ -139,7 +139,7 @@ defaults to `entity.name` and must be one of the base's discriminator choices.
 | R8 | Base and children share one `entity.sync` mode. | An `electric` root reaching a non-`electric` target is already a generation error (FE-REL). |
 | R9 | `eav: true` and `pattern: Junction` are refused anywhere in a family in v1. | Their compound writes would need merging with the pair write. |
 | R10 | A `tenant_scoped` base declares its tenant column itself, NOT NULL: a `type: uuid, required: true` field, or a `belongs_to` whose FK is not `nullable`. | The column `tenant_scoped` emits on its own is nullable (`entity.ejs.t:51-57`), and a composite FK is not checked for a NULL. An adopted column keeps its own declaration (`src/schema/tenancy.ts:126-166`). |
-| R11 | At most one `unique_indexes` entry per entity carries `natural_key: true`, and every column in it is NOT NULL. A child declares none. | It is the `ON CONFLICT` target of the upsert, and a NULL in it never conflicts. |
+| R11 | At most one `unique_indexes` entry per entity carries `natural_key: true`, and every column in it is NOT NULL, unless the entry says `nulls_not_distinct: true` (IDENT-1). A child declares none. | It is the `ON CONFLICT` target of the upsert, and a NULL in it never conflicts, except in a NULLS NOT DISTINCT constraint. |
 
 R1 to R3, R5, R9, R10 and R11 are schema or cross-entity checks. The single-file ones (R5, R9, R11, R1's and R3's
 own-file halves) are a Zod refinement in `src/schema/inheritance.ts`. The cross-entity ones are in
@@ -696,7 +696,7 @@ carries". #780 keeps the batch form and the update policies (overwrite, coalesce
 | | `integrationUpsertOne` | `upsertByNaturalKey` |
 |---|---|---|
 | Declared by | `pattern: Integrated` (implies `external_id_tracking`) | `natural_key: true` on a unique index |
-| Conflict target | `(tenant, provider, external_id)` (`integrated-entity-repository.ts:265-270`) | the declared columns, tenant-prefixed |
+| Conflict target | `(tenant, provider, external_id)`; for a row with no tenant, `(provider, external_id) WHERE tenant IS NULL` (IDENT-1) | the declared columns, tenant-prefixed: one constraint, whatever the tenant |
 | Tables | one | base, then child |
 | Foreign keys | resolved from a parent's external id (`fkResolvers`, `integration-upsert-config.ts`); a parent that is not integrated is written as its local id (`localFks`), and a family child as the parent resolves on its base's external id through its own table (`via`) — 2026-11-28, `docs/specs/integration-local-parent-keys.md` | the caller passes ids |
 | EAV, projection, tombstone | yes (`integrated-entity-repository.ts:75-148`) | no |
@@ -1263,6 +1263,9 @@ Dependency order: S1 → S2 → S3 → S4 → S5 → S6. S6's Studio part needs 
 - **R11** adds two refusals the rule implies: a `natural_key` entry may not have `where` (a partial index is not an
   `ON CONFLICT` target without its predicate), and its columns must be declared fields or `belongs_to` foreign
   key columns. `natural_key:` on an entity outside a family is legal.
+  *(2026-12-23, IDENT-1: a nullable column is allowed when the entry says `nulls_not_distinct: true`, which makes an empty
+  value a value of the key. `nulls_not_distinct: false` is refused at generation when the tenant column can be NULL: rows
+  with no tenant would never conflict.)*
 - **§8's key refusals** include a field named `id` on a child (its key is the base row's id) and a non-`uuid` `id`
   on a base.
 - **M2's exception compares SQL types, not spellings:** the discriminator is accepted when its type equals the

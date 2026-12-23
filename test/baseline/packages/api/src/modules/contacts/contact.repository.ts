@@ -142,8 +142,8 @@ export class ContactRepository extends IntegratedEntityRepository<
   };
 
   // Inbound-integration write surface (#374). Drives the generic integrationUpsertOne /
-  // findByExternalIdProjected / softDeleteByExternalId on the base. FK
-  // resolvers carry LIVE Drizzle table handles ('self' → this.table).
+  // findByExternalIdProjected / softDeleteByExternalId on the base. A resolver
+  // finds a parent by its external id in the caller's tenant ('self' → this.table).
   protected readonly integrationConfig: IntegrationUpsertConfig = {
     conflictTarget: ['provider', 'externalId'],
     writeColumns: ['firstName', 'lastName', 'email', 'title', 'phone', 'linkedinUrl'],
