@@ -12,10 +12,11 @@
  *   4. Dir:    junctions/ (not relationships/)
  */
 
-import { patternStackRelationshipYamlsRefusal, storageOnlyRefusal } from '../shared/storage-only.js';
-import { planPatternStackComposition, printPatternStackComposition, writePatternStackComposition } from '../shared/pattern-stack-composition.js';
-import { isPatternStackWiring } from '../../targets/apps.js';
+import { storageOnlyRefusal } from '../shared/storage-only.js';
+import { printCompositionRemoved, printPatternStackComposition } from '../shared/pattern-stack-composition.js';
+import { targetWiring } from '../../targets/apps.js';
 import { configOrDefaults } from '../../config/project-config.js';
+import { rowFor } from '../../utils/keyed-row.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Command, Option } from 'clipanion';
@@ -27,29 +28,26 @@ import { deriveJunctionName, hasIdentityRole } from '../../schema/junction-defin
 import { loadContext, type Context } from '../shared/context.js';
 import { invokeJunctionNew } from '../shared/hygen.js';
 import { checkGitSafety } from '../shared/git-safety.js';
-import {
-	regenerateBarrels,
-	listJunctionYamls,
-} from '../shared/barrel-generator.js';
+import { listJunctionYamls } from '../shared/barrel-generator.js';
 import { projectLayout } from '../shared/project-layout.js';
 
 import { theme } from '../ui/theme.js';
 import { icons } from '../ui/icons.js';
 import { printError, printInfo, printSuccess, printWarning } from '../ui/output.js';
-import { regenerateRelationsManifest } from '../shared/relations-generator.js';
-import { runAccessPostStep } from '../shared/project-access.js';
-import { scopedClientPreflight } from '../shared/database-file.js';
-import { withDrizzleConfigWarning } from '../shared/drizzle-config.js';
-import { runSyncPostStep } from '../shared/project-sync.js';
+import { accessStepReport, printAccessStep } from '../shared/project-access.js';
+import { scopedClientWarnings } from '../shared/database-file.js';
+import { printSyncStep } from '../shared/project-sync.js';
+import { JUNCTION_STEPS, runSteps, type StepResults } from '../shared/whole-set-steps.js';
 import { isJsonMode, printJson, setJsonMode } from '../ui/json.js';
 import { reportRegenerationFailure } from '../shared/generated-file.js';
 import type { PaneOutput } from '../ui/pane.js';
 import type { Hint } from '../ui/hints.js';
 import type { NounModule } from '../noun-module.js';
-import { junctionsDirFor, relationshipsDirFor } from '../../config/junctions-dir.js';
+import { junctionsDirFor } from '../../config/junctions-dir.js';
 import { listEntityYamls } from '../../utils/find-yaml-files.js';
 import {
 	preflightEntityTargets,
+	printEmitsWarnings,
 	renderEntityTargets,
 } from '../shared/entity-render.js';
 import {
@@ -180,8 +178,7 @@ export class JunctionNewCommand extends Command {
 			skipDetection: true,
 		});
 
-		const refusal = storageOnlyRefusal(ctx, 'junction new') ?? patternStackRelationshipYamlsRefusal(ctx, 'junction new');
-		const patternStackWiring = isPatternStackWiring(configOrDefaults(ctx.config).target);
+		const refusal = storageOnlyRefusal(ctx, 'junction new');
 		if (refusal) {
 			printError(refusal);
 			return 1;
@@ -232,19 +229,13 @@ export class JunctionNewCommand extends Command {
 			}
 		}
 
-		// SCOPE-1: this writes the relations manifest, so the app's client must be scoped first.
-		const clientCheck = scopedClientPreflight('junction new', ctx);
-		if (clientCheck === null) return 1;
-
 		// Git safety
 		if (!this.force) {
 			const outputRoots = projectLayout(ctx.cwd, ctx.config);
 			const gitCheck = checkGitSafety([outputRoots.backendSrc, outputRoots.modules, outputRoots.generated], ctx.cwd);
 			if (gitCheck.inRepo && !gitCheck.clean) {
-				printWarning(
-					`Uncommitted changes in ${gitCheck.dirty.length} generated-output files. Pass --force to overwrite.`
-				);
-				if (!isJsonMode()) return 1;
+				printError(`Uncommitted changes in ${gitCheck.dirty.length} generated-output files. Pass --force to overwrite.`);
+				return 1;
 			}
 		}
 
@@ -254,7 +245,7 @@ export class JunctionNewCommand extends Command {
 		// through `entity new`'s per-target path (its pre-flight, then hygen),
 		// never by injecting. Both endpoints, whatever `expose_on_parent` says: a
 		// side switched off must lose its fan-out. Pre-flighted before anything is
-		// written; a rejection stops the run as it would stop `entity new`.
+		// written, with everything `entity new` would refuse in the project.
 		const layout = projectLayout(ctx.cwd, ctx.config);
 		const entityFileByName = new Map<string, string>();
 		for (const file of listEntityYamls(layout.entities, layout.nonEntityDirs)) {
@@ -280,41 +271,32 @@ export class JunctionNewCommand extends Command {
 			return reportPreflightStop('junction new', rejections);
 		}
 		const parentNamesToRender = parents.validated.map((p) => p.name);
-
-		// PW-3c: under pattern-stack wiring, plan the composition before writing anything, so its refusal (a junction across two
-		// modules, a cycle) stops the run here — and the dry run predicts it.
-		let plannedComposition: string[] = [];
-		if (patternStackWiring) {
-			try {
-				plannedComposition = planPatternStackComposition(ctx).map((f) => f.path);
-			} catch (err: unknown) {
-				printError(err instanceof Error ? err.message : String(err));
-				return 1;
-			}
-		}
+		printEmitsWarnings(parents.emitsWarnings);
+		const warnings = scopedClientWarnings(ctx);
+		for (const warning of warnings) printWarning(warning);
+		const shared = (stepWarnings: readonly string[] = []) => {
+			const all = [...warnings, ...stepWarnings];
+			return all.length > 0 ? { warnings: all } : {};
+		};
 
 		if (this.dryRun) {
-			// ACCESS-1: the access step the real run ends with, so the dry run predicts its exit code.
-			const planned = {
-				ctx,
-				entitiesDir: projectLayout(ctx.cwd, ctx.config).entities,
-				junctionsDir,
-				generatedDir: projectLayout(ctx.cwd, ctx.config).generated,
-				dryRun: true,
-			};
-			const accessPlan = await runAccessPostStep(planned);
-			const syncPlan = await runSyncPostStep(planned);
+			// The pre-flight's own plan of the steps the real run ends with. (No rejection, so there is one, and a
+			// storage-only target was refused above.)
+			if (parents.plan === null || parents.plan.target === 'storage') throw new Error('junction new: no plan to report');
+			const { results } = parents.plan;
+			const composed = 'composition' in results ? results.composition : null;
+			const planned = composed?.files.map((f) => f.path);
 			if (isJsonMode()) {
 				printJson({
 					command: 'junction new',
-					...clientCheck,
+					...shared(),
 					dryRun: true,
 					junctions: validated.map((v) => ({ name: v.name, file: v.file })),
 					parents: parentNamesToRender,
-					...(patternStackWiring ? { composition: plannedComposition } : {}),
+					...(composed ? { composition: planned, removed: composed.removed } : {}),
 					totals: { planned: validated.length },
-					access: accessPlan.report,
-					sync: syncPlan.report,
+					access: accessStepReport(results.access),
+					sync: results.sync.report,
 				});
 			} else {
 				printInfo(`Dry run — ${validated.length} junctions would be generated:`);
@@ -322,9 +304,12 @@ export class JunctionNewCommand extends Command {
 					console.log(`  ${theme.muted(icons.arrow)} ${v.name}  ${theme.muted(v.file)}`);
 				}
 				printInfo(`and ${parentNamesToRender.length} parent entities re-rendered: ${parentNamesToRender.join(', ')}`);
-				for (const f of plannedComposition) printInfo(`[dry run] composition: ${path.relative(ctx.cwd, f)}`);
+				for (const f of planned ?? []) printInfo(`[dry run] composition: ${path.relative(ctx.cwd, f)}`);
+				if (composed) printCompositionRemoved(ctx, composed, { dryRun: true });
+				printAccessStep(ctx, results.access, { dryRun: true });
+				printSyncStep(ctx, results.sync, { dryRun: true });
 			}
-			return accessPlan.ok && syncPlan.ok ? 0 : 1;
+			return 0;
 		}
 
 		// Invoke Hygen for each validated target.
@@ -352,80 +337,25 @@ export class JunctionNewCommand extends Command {
 		// every junction in the YAML set (JUNC-0).
 		const parentResult = renderEntityTargets(ctx, parents.validated, { continueOnError: true });
 
-		// Regenerate barrels so new junction modules land in GENERATED_MODULES
-		// and src/generated/schema.ts. Mirrors what `entity new` and `relationship new` do.
-		const entitiesDir = projectLayout(ctx.cwd, ctx.config).entities;
-		const relationshipsDir = relationshipsDirFor(ctx.cwd);
-		const generatedDir = projectLayout(ctx.cwd, ctx.config).generated;
-		// The app imports both barrels: a failed regeneration fails the command,
-		// naming the file (JOBS-0, #655).
-		let barrelResult: Awaited<ReturnType<typeof regenerateBarrels>>;
+		// The whole-set steps a junction changes, from `entity new`'s own list: the barrels (its module and table), the
+		// relations manifest, the permissions its parents' new methods need, the feeds, and under pattern-stack the
+		// composition, which holds it in its ends' module. The YAML jobs' files are `entity new`'s to write, so the
+		// composition's job registry lists the ones that are there.
+		const wiring = targetWiring(configOrDefaults(ctx.config).target);
+		let results: JunctionStepResults;
 		try {
-			barrelResult = await regenerateBarrels({
-				ctx,
-				entitiesDir,
-				nonEntityDirs: projectLayout(ctx.cwd, ctx.config).nonEntityDirs,
-				relationshipsDir,
-				junctionsDir,
-				generatedDir,
-				// PW-3c: pattern-stack wiring has no Nest modules barrel; the junction tables still join the schema barrel.
-				modulesBarrel: !patternStackWiring,
-				junctions: true,
-			});
+			results = await runSteps(rowFor('target.wiring', JUNCTION_STEPS, wiring), { ...parents.input, plannedJobs: new Map() });
 		} catch (err: unknown) {
 			return reportRegenerationFailure('junction new', err);
 		}
-		// As `entity new` does: `schema.ts` has the subsystems' tables from here on (SCHEMA-1).
-		const checks = withDrizzleConfigWarning(ctx, clientCheck);
-
-		// Relations manifest (REL-1, ADR-044). Whole-set, like the barrels above.
-		// NOT warn-but-don't-fail: the emitted `database.module.ts` imports the
-		// manifest, so continuing past a failure ships a project that does not
-		// compile (docs/specs/REL-1.md §3).
-		let relationsResult: Awaited<ReturnType<typeof regenerateRelationsManifest>> | null = null;
-		let relationsFailed = false;
-		try {
-			relationsResult = await regenerateRelationsManifest({
-				ctx,
-				entitiesDir,
-				junctionsDir,
-				generatedDir,
-			});
-			if (!isJsonMode()) {
-				for (const warning of relationsResult.warnings) {
-					printWarning(`relations: ${warning}`);
-				}
-				printInfo(
-					`relations manifest regenerated → ${path.relative(ctx.cwd, relationsResult.file)}`,
-				);
-			}
-		} catch (err: unknown) {
-			const msg = err instanceof Error ? err.message : String(err);
-			relationsFailed = true;
-			printError(`relations manifest generation failed — ${msg}`);
-		}
-
-		// Access (ACCESS-1): a junction's fan-out adds methods to its parents' services, and each needs a permission.
-		const accessStep = await runAccessPostStep({ ctx, entitiesDir, junctionsDir, generatedDir });
-		// Sync (SYNC-1): `electric.sql`, whole-set like the manifest: a junction's parents are re-rendered from the entity
-		// YAML of now, so the file that publishes their tables is too.
-		const syncStep = await runSyncPostStep({ ctx, entitiesDir, junctionsDir, generatedDir });
-
-		// PW-3c: under pattern-stack wiring the composition holds each junction in its ends' module, so it is rewritten too.
-		let patternStackResult: ReturnType<typeof writePatternStackComposition> | null = null;
-		// A failed relations manifest skips it and falls through to the summary, as the Nest path does.
-		if (patternStackWiring && !relationsFailed) {
-			try {
-				patternStackResult = writePatternStackComposition(ctx);
-			} catch (err: unknown) {
-				return reportRegenerationFailure('junction new', err);
-			}
-		}
+		const { barrels, relations, access, sync, composition } = results;
+		for (const warning of barrels.warnings) printWarning(warning);
+		const ok = failed.length === 0 && parentResult.failed.length === 0;
 
 		if (isJsonMode()) {
 			printJson({
 				command: 'junction new',
-				...checks,
+				...shared(barrels.warnings),
 				totals: {
 					succeeded: succeeded.length,
 					failed: failed.length,
@@ -433,51 +363,50 @@ export class JunctionNewCommand extends Command {
 				succeeded,
 				failed,
 				parents: { succeeded: parentResult.succeeded, failed: parentResult.failed },
-				...(patternStackResult
-					? { composition: patternStackResult.files.map((f) => f.path), removed: patternStackResult.removed, behind: patternStackResult.behind, needs: patternStackResult.needs, undescribed: patternStackResult.undescribed }
+				...(composition
+					? { composition: composition.files.map((f) => f.path), removed: composition.removed, behind: composition.behind, needs: composition.needs, undescribed: composition.undescribed }
 					: {}),
 				barrels: {
-					modules: patternStackWiring ? null : barrelResult.modulesBarrel,
-					schema: barrelResult.schemaBarrel,
-					entityCount: barrelResult.entityCount,
+					modules: barrels.modulesBarrelWritten ? barrels.modulesBarrel : null,
+					schema: barrels.schemaBarrel,
+					entityCount: barrels.entityCount,
 				},
-				access: accessStep.report,
-				sync: syncStep.report,
+				access: accessStepReport(access),
+				sync: sync.report,
 			});
-		} else {
-			const total = validated.length;
-			console.log('');
-			if (failed.length === 0) {
-				printSuccess(`${total} junctions · ${succeeded.length} succeeded`);
-			} else {
-				printWarning(
-					`${total} junctions · ${succeeded.length} succeeded · ${failed.length} failed`
-				);
-			}
-			if (parentResult.failed.length === 0) {
-				printSuccess(`${parentResult.succeeded.length} parent entities re-rendered (junction fan-out)`);
-			} else {
-				printWarning(
-					`${parentResult.succeeded.length + parentResult.failed.length} parent entities · ${parentResult.failed.length} failed`,
-				);
-			}
-			// The modules barrel is written under nest only, whether or not the composition ran (a failed relations
-			// manifest skips it).
-			if (patternStackWiring) {
-				printInfo(`schema barrel regenerated → ${path.relative(ctx.cwd, barrelResult.schemaBarrel)}`);
-				if (patternStackResult) printPatternStackComposition(ctx, patternStackResult);
-			} else {
-				printInfo(
-					`barrels regenerated (${barrelResult.entityCount} modules) → ${path.relative(ctx.cwd, barrelResult.modulesBarrel)}, ${path.relative(ctx.cwd, barrelResult.schemaBarrel)}`,
-				);
-			}
+			return ok ? 0 : 1;
 		}
 
-		return failed.length === 0 && parentResult.failed.length === 0 && !relationsFailed && accessStep.ok && syncStep.ok
-			? 0
-			: 1;
+		for (const warning of relations.warnings) printWarning(`relations: ${warning}`);
+		printInfo(`relations manifest regenerated → ${path.relative(ctx.cwd, relations.file)}`);
+		printAccessStep(ctx, access);
+		printSyncStep(ctx, sync);
+		const total = validated.length;
+		console.log('');
+		if (failed.length === 0) printSuccess(`${total} junctions · ${succeeded.length} succeeded`);
+		else printWarning(`${total} junctions · ${succeeded.length} succeeded · ${failed.length} failed`);
+		if (parentResult.failed.length === 0) {
+			printSuccess(`${parentResult.succeeded.length} parent entities re-rendered (junction fan-out)`);
+		} else {
+			printWarning(
+				`${parentResult.succeeded.length + parentResult.failed.length} parent entities · ${parentResult.failed.length} failed`,
+			);
+		}
+		if (barrels.modulesBarrelWritten) {
+			printInfo(
+				`barrels regenerated (${barrels.entityCount} modules) → ${path.relative(ctx.cwd, barrels.modulesBarrel)}, ${path.relative(ctx.cwd, barrels.schemaBarrel)}`,
+			);
+		} else {
+			printInfo(`schema barrel regenerated → ${path.relative(ctx.cwd, barrels.schemaBarrel)}`);
+		}
+		if (composition) printPatternStackComposition(ctx, composition);
+		return ok ? 0 : 1;
 	}
 }
+
+/** What `JUNCTION_STEPS` returns under either wiring: only pattern-stack has a composition. */
+type JunctionStepResults = StepResults<(typeof JUNCTION_STEPS)['nest']> &
+	Partial<Pick<StepResults<(typeof JUNCTION_STEPS)['pattern-stack']>, 'composition'>>;
 
 // ---------------------------------------------------------------------------
 // JunctionListCommand

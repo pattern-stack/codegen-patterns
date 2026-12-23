@@ -110,6 +110,8 @@ None.
 
 **Layering: codegen reads events `registry.ts` via regex.** A regex scan extracts string-literal event keys from `runtime/subsystems/events/generated/registry.ts`. Lighter than re-parsing the file as TS; the registry is codegen-stable and the format is fixed. Skipped when `eventsGeneratedDir` is undefined (test fixtures, dry-runs without an events build).
 
+**Revised 2026-12-23 (CLI-2 §2, #925):** the check reads the events this run's YAML declares (`collectMergedEvents`), not the generated `registry.ts`, which is the last run's in a dry run and is missing before the first. No event declared means that every trigger is on an undeclared one; it no longer skips the check. Only `events consumers`, which reports on what was generated, still reads the file.
+
 **Dry-run JSON output.** `bridgeRegistry: { outputDir, triggerCount, eventTypeCount, files: [...] }` is added to the `entity new --all --json --dry-run` payload alongside `eventCodegen`. Same fields as the executed-result payload sans `written`.
 
 **Dropped from spec scope.** "Match whatever EVT codegen uses" — EVT uses raw `fs.writeFileSync` with template strings, no AST library. Followed the same pattern (no AST library for emit; only for scan).

@@ -479,10 +479,14 @@ export class SubsystemInstallCommand extends Command {
 		if (!this.force) {
 			const gitCheck = checkGitSafety([path.relative(ctx.cwd, subsystemTarget) || subsystemTarget], ctx.cwd);
 			if (gitCheck.inRepo && !gitCheck.clean) {
-				printWarning(
-					`Uncommitted changes under ${subsystemTarget}. Pass --force to overwrite.`
+				// The usual cause is no edit at all: a vendored install brings the files it shares with another subsystem, which
+				// stops that one's install until they are committed (events brings three of the bridge's).
+				printError(
+					`Uncommitted changes under ${subsystemTarget}. Codegen wrote the files in this folder, and an earlier install may ` +
+						'have left them there. Commit them, or pass --force to overwrite them.',
+					{ whole: true },
 				);
-				if (!isJsonMode()) return 1;
+				return 1;
 			}
 		}
 
@@ -2399,10 +2403,8 @@ export class SubsystemRemoveCommand extends Command {
 			const rel = path.relative(ctx.cwd, subsystemDir) || subsystemDir;
 			const gitCheck = checkGitSafety([rel], ctx.cwd);
 			if (gitCheck.inRepo && !gitCheck.clean) {
-				printWarning(
-					`Uncommitted changes under ${subsystemDir}. Pass --force to delete anyway.`,
-				);
-				if (!isJsonMode()) return 1;
+				printError(`Uncommitted changes under ${subsystemDir}. Pass --force to delete anyway.`);
+				return 1;
 			}
 		}
 

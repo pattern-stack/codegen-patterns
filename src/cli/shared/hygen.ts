@@ -22,12 +22,13 @@
  * shared with every other checkout on the machine — see `hygenCacheDir()`.
  */
 
-import { execSync, type ExecSyncOptions } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { CONFIG_PATH_ENV } from '../../config/project-config.js';
+import { isJsonMode } from '../ui/json.js';
 
 export interface HygenInvocation {
 	/** e.g. 'entity' */
@@ -42,7 +43,7 @@ export interface HygenInvocation {
 	env?: NodeJS.ProcessEnv;
 	/** Working directory Hygen executes in. Defaults to process.cwd(). */
 	cwd?: string;
-	/** If false, suppresses child stdio inheritance. Defaults to true. */
+	/** If false, the child's output is captured, not shown: under `--json`, stdout is the payload's. Defaults to true. */
 	inherit?: boolean;
 	/**
 	 * The `codegen.config.yaml` the CLI resolved (`ctx.configPath`). Passed to
@@ -57,7 +58,7 @@ export interface HygenResult {
 	ok: boolean;
 	command: string;
 	stdout?: string;
-	/** On a failure, why: hygen's own error, which it prints on stdout, or else what was written to stderr. */
+	/** On a failure, why, never empty: hygen's own error, which it prints on stdout, or what was written to stderr and how it ended. */
 	stderr?: string;
 }
 
@@ -66,7 +67,8 @@ function hygenError(stdout: string | undefined): string | undefined {
 	return /^\w*Error: [\s\S]*/m.exec(stdout ?? '')?.[0].replace(/^Error: /, '').trim();
 }
 
-function defaultTemplateRoot(): string {
+/** The templates this installation renders with. */
+export function templateRoot(): string {
 	// src/cli/shared/hygen.ts → ../../../templates
 	return join(import.meta.dirname, '..', '..', '..', 'templates');
 }
@@ -137,43 +139,35 @@ function quoteArg(a: string): string {
 /**
  * Invoke Hygen synchronously, inheriting stdio by default (so users see the
  * generator's own output). Returns {ok:false} on non-zero exit.
+ *
+ * Captured (`inherit: false`), its stdout is dropped, because under `--json`
+ * that is the payload's; its stderr is passed on, since a template's warning
+ * (`console.warn`) is said nowhere else.
  */
 export function invokeHygen(opts: HygenInvocation): HygenResult {
-	const templateRoot = opts.templateRoot ?? defaultTemplateRoot();
+	const templates = opts.templateRoot ?? templateRoot();
 	const extra = (opts.args ?? []).map(quoteArg).join(' ');
 	const command = `bunx --bun hygen ${opts.generator} ${opts.action}${extra ? ' ' + extra : ''}`;
 
-	const execOpts: ExecSyncOptions = {
+	const { status, signal, error, stdout, stderr } = spawnSync(command, {
+		shell: true,
+		encoding: 'utf8',
+		maxBuffer: 64 * 1024 * 1024,
 		cwd: opts.cwd ?? process.cwd(),
 		env: {
-			...hygenChildEnv(templateRoot, opts.env),
+			...hygenChildEnv(templates, opts.env),
 			...(opts.configPath ? { [CONFIG_PATH_ENV]: opts.configPath } : {}),
 		},
 		stdio: opts.inherit === false ? 'pipe' : 'inherit',
-	};
+	});
+	if (stderr) process.stderr.write(stderr);
+	if (status === 0) return { ok: true, command, stdout: stdout ?? undefined };
 
-	try {
-		const out = execSync(command, execOpts);
-		return {
-			ok: true,
-			command,
-			stdout: out ? out.toString() : undefined,
-		};
-	} catch (err: unknown) {
-		const e = err as {
-			stdout?: Buffer | string;
-			stderr?: Buffer | string;
-			message?: string;
-		};
-		const stdout = e.stdout ? e.stdout.toString() : undefined;
-		return {
-			ok: false,
-			command,
-			stdout,
-			// Stderr holds `bunx`'s progress lines even when hygen's error is on stdout.
-			stderr: hygenError(stdout) ?? (e.stderr ? e.stderr.toString() : e.message),
-		};
-	}
+	const ended = `Command failed${error ? `: ${error.message}` : ` (${signal ?? `exit ${status}`})`}: ${command}`;
+	// Stderr holds `bunx`'s progress lines even when hygen's error is on stdout, and Linux's `sh` writes "Killed" there: with
+	// no error of hygen's own, it is only part of the reason.
+	const why = hygenError(stdout ?? undefined) || [(stderr ?? '').trim(), ended].filter((line) => line !== '').join('\n');
+	return { ok: false, command, stdout: stdout ?? undefined, stderr: why };
 }
 
 /**
@@ -201,6 +195,7 @@ export function invokeEntityNew(
 		args: entityNewArgs(absoluteYamlPath),
 		cwd,
 		configPath,
+		inherit: !isJsonMode(),
 	});
 }
 
@@ -218,6 +213,7 @@ export function invokeRelationshipNew(
 		args: ['--yaml', absoluteYamlPath],
 		cwd,
 		configPath,
+		inherit: !isJsonMode(),
 	});
 }
 
@@ -240,5 +236,6 @@ export function invokeJunctionNew(
 		args: ['--yaml', absoluteYamlPath],
 		cwd,
 		configPath,
+		inherit: !isJsonMode(),
 	});
 }

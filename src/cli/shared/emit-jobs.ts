@@ -24,7 +24,6 @@ import type { AnalysisIssue } from "../../analyzer/types";
 import type { RuntimeMode } from "./runtime-import";
 import type { JobArm, JobDefinition } from "../../schema/job-definition.schema";
 import type { SubsystemName } from "./subsystem-detect";
-import { generateJobRegistry, JOB_REGISTRY_FILE } from "./job-registry-generator";
 import { issueRejections } from "./run-rejections";
 import {
 	generateJobHandlerBase,
@@ -42,12 +41,6 @@ export interface EmitJobsOptions {
 	dryRun?: boolean;
 	/** `target.wiring` (J-1): the pattern-stack base types against the Nest-free integration entry. Default nest. */
 	wiring?: TargetWiring;
-	/**
-	 * The generated dir whose job registry (`<generated>/jobs.ts`) lists these jobs. Given (the jobs subsystem is
-	 * installed), the registry is regenerated once the job files are written: `entity new` writes it with the barrel,
-	 * before these files exist, so without this a new YAML job is missing from it until a second run.
-	 */
-	registryDir?: string;
 }
 
 export interface EmitJobsResult {
@@ -57,6 +50,11 @@ export interface EmitJobsResult {
 	scaffoldsWritten: string[];
 	/** Emit-once subclass paths skipped (already present). */
 	scaffoldsSkipped: string[];
+	/**
+	 * What this run writes, by path (on a dry run, would write). The job registry reads the jobs from the files under the
+	 * jobs directory, so whoever builds it before these are on disk passes them on (`scanJobFiles`).
+	 */
+	files: ReadonlyMap<string, string>;
 }
 
 /** Byte-idempotent write — skips the disk write when content is unchanged. */
@@ -144,10 +142,12 @@ export function jobSubsystemRejections(
 
 export function emitJobHandlers(opts: EmitJobsOptions): EmitJobsResult {
 	const mode = opts.mode ?? "package";
+	const files = new Map<string, string>();
 	const result: EmitJobsResult = {
 		basesWritten: [],
 		scaffoldsWritten: [],
 		scaffoldsSkipped: [],
+		files,
 	};
 
 	for (const job of opts.jobs) {
@@ -155,23 +155,20 @@ export function emitJobHandlers(opts: EmitJobsOptions): EmitJobsResult {
 		const subPath = join(opts.jobsHandlersDir, `${job.type}.job.ts`);
 
 		// @generated base — always reflow.
-		if (!opts.dryRun) writeIfChanged(basePath, generateJobHandlerBase({ job, mode, wiring: opts.wiring }));
+		const base = generateJobHandlerBase({ job, mode, wiring: opts.wiring });
+		if (!opts.dryRun) writeIfChanged(basePath, base);
+		files.set(basePath, base);
 		result.basesWritten.push(basePath);
 
 		// Emit-once subclass — write only when absent.
 		if (existsSync(subPath)) {
 			result.scaffoldsSkipped.push(subPath);
 		} else {
-			if (!opts.dryRun) writeFresh(subPath, generateJobHandlerSubclass({ job, mode, wiring: opts.wiring }));
+			const scaffold = generateJobHandlerSubclass({ job, mode, wiring: opts.wiring });
+			if (!opts.dryRun) writeFresh(subPath, scaffold);
+			files.set(subPath, scaffold);
 			result.scaffoldsWritten.push(subPath);
 		}
-	}
-
-	if (opts.registryDir && !opts.dryRun) {
-		const registryDir = opts.registryDir;
-		generating(join(registryDir, JOB_REGISTRY_FILE), () =>
-			generateJobRegistry({ jobsDir: opts.jobsHandlersDir, outputDir: registryDir, wiring: opts.wiring }),
-		);
 	}
 
 	return result;

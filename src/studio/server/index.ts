@@ -40,7 +40,8 @@ import {
 	type FileWriteRequest,
 	type HealthResponse,
 } from '../shared/api.js';
-import { CliFailureError, getGraph, validateProject } from './graph.js';
+import { CliFailureError } from './cli-answer.js';
+import { getGraph, validateProject } from './graph.js';
 import { getDiff } from './diff.js';
 import { getSurface } from './surface.js';
 import { getAccess } from './access.js';

@@ -28,7 +28,7 @@ import { join } from 'node:path';
 import type { ParsedRelationship } from '../../analyzer/types';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { sortEntities } from './types';
-import { entityRoutes, withBanner, writeFile } from './emit-utils';
+import { entityRoutes, withBanner, writeFile, type WriteFile } from './emit-utils';
 import { holdsKey } from '../../schema/relationship-kinds.js';
 
 const SOURCE_DESC_SET = 'the entity set';
@@ -534,7 +534,7 @@ export function buildStoreModuleIndexFile(ctx: FrontendEmitContext): string {
  * Emit the `store/` tree (`index.ts`, `resolvers.ts`, `lookups.ts`,
  * `module-index.ts`) into `<outDir>/store`. Returns written paths.
  */
-export function emitStore(ctx: FrontendEmitContext, outDir: string): string[] {
+export function emitStore(ctx: FrontendEmitContext, outDir: string, write: WriteFile = writeFile): string[] {
 	const storeDir = join(outDir, 'store');
 	const written: string[] = [];
 
@@ -547,7 +547,7 @@ export function emitStore(ctx: FrontendEmitContext, outDir: string): string[] {
 
 	for (const [fileName, content] of files) {
 		const filePath = join(storeDir, fileName);
-		writeFile(filePath, content);
+		write(filePath, content);
 		written.push(filePath);
 	}
 

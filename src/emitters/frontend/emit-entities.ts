@@ -19,7 +19,7 @@
 import { join } from 'node:path';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { sortEntities } from './types';
-import { flatChild, entityRoutes, withBanner, writeFile } from './emit-utils';
+import { flatChild, entityRoutes, withBanner, writeFile, type WriteFile } from './emit-utils';
 
 const SOURCE_DESC_SET = 'the entity set';
 
@@ -109,19 +109,19 @@ ${useCreate}${useUpdate}${useDelete}\t${camelName}Keys,
  * Emit `entities/<name>.ts` (sorted) + `entities/index.ts` into
  * `<outDir>/entities`. Returns written paths.
  */
-export function emitEntities(ctx: FrontendEmitContext, outDir: string): string[] {
+export function emitEntities(ctx: FrontendEmitContext, outDir: string, write: WriteFile = writeFile): string[] {
 	const entitiesDir = join(outDir, 'entities');
 	const entities = sortEntities(ctx.entities);
 	const written: string[] = [];
 
 	for (const entity of entities) {
 		const filePath = join(entitiesDir, `${entity.fileStem}.ts`);
-		writeFile(filePath, buildEntityHooksFile(entity, ctx));
+		write(filePath, buildEntityHooksFile(entity, ctx));
 		written.push(filePath);
 	}
 
 	const indexPath = join(entitiesDir, 'index.ts');
-	writeFile(indexPath, buildEntitiesIndexFile(ctx));
+	write(indexPath, buildEntitiesIndexFile(ctx));
 	written.push(indexPath);
 
 	return written;

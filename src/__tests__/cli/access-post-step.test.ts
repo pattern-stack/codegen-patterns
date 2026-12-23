@@ -1,8 +1,8 @@
 /**
- * The access post-step at the command level (ACCESS-1): what `entity new` and `junction new` exit with, print and
- * carry in `--json` when the access declarations are wrong (an error: neither file is written) or incomplete (a
- * warning: both are written). Each test runs the real command on a small project and asserts the subject (the grant,
- * the permission), the exit code and the files, so deleting the step's `ok` from an exit code fails one of them.
+ * The access step at the command level (ACCESS-1): what `entity new` and `junction new` exit with, print and carry in
+ * `--json` when the access declarations are wrong (the pre-flight stops the run, and nothing is written) or incomplete
+ * (a warning: both files are written). Each test runs the real command on a small project and asserts the subject (the
+ * grant, the permission), the exit code and the files.
  */
 
 import { afterEach, describe, expect, test } from 'bun:test';
@@ -89,17 +89,21 @@ const generated = (root: string) => ({
 	doc: path.join(root, 'src/generated/ACCESS.md'),
 });
 const accessOf = (out: string) => (JSON.parse(out) as { access: AccessStepReport }).access;
+/** Why the run stopped before it wrote anything, as `--json` carries it. */
+const refusalOf = (out: string) => {
+	const payload = JSON.parse(out) as { stopped: string; failed: { message: string; details: string[] }[] };
+	expect(payload.stopped).toBe('pre-flight');
+	expect(payload.failed).toHaveLength(1);
+	return payload.failed[0]!.details.join('\n');
+};
 
 describe('entity new', () => {
-	test('a grant that names nothing fails the run, says why in --json, and writes neither file', async () => {
+	test('a grant that names nothing stops the run, says why in --json, and writes nothing', async () => {
 		const root = mkProject({ extraGrant: TYPO });
 		const { code, out } = await run(['entity', 'new', '--all', '--force', '--json', '--cwd', root]);
 		expect(code).toBe(1);
-		const access = accessOf(out);
-		expect(access.error).toContain("access.roles.member.grants[1]: grants on the entity 'tsak', which does not exist");
-		expect(access.files).toEqual([]);
-		expect(fs.existsSync(generated(root).permissions)).toBe(false);
-		expect(fs.existsSync(generated(root).doc)).toBe(false);
+		expect(refusalOf(out)).toContain("access.roles.member.grants[1]: grants on the entity 'tsak', which does not exist");
+		expect(fs.existsSync(path.join(root, 'src'))).toBe(false);
 	}, 120_000);
 
 	test('a permission no role is granted is one warning line; the run passes and writes both files', async () => {
@@ -116,7 +120,6 @@ describe('entity new', () => {
 		const { code, out } = await run(['entity', 'new', '--all', '--force', '--json', '--cwd', root]);
 		expect(code).toBe(0);
 		const access = accessOf(out);
-		expect(access.error).toBeNull();
 		expect(access.files).toEqual([generated(root).permissions, generated(root).doc]);
 		expect(access.warnings.map((w) => [w.severity, w.rule, w.at])).toEqual([
 			['warning', 'coverage', 'tag.read'],
@@ -130,17 +133,15 @@ describe('entity new', () => {
 		const root = mkProject({ extraGrant: TYPO });
 		const { code, out } = await run(['entity', 'new', '--all', '--dry-run', '--json', '--cwd', root]);
 		expect(code).toBe(1);
-		expect(accessOf(out).error).toContain("the entity 'tsak'");
-		expect(fs.existsSync(generated(root).permissions)).toBe(false);
+		expect(refusalOf(out)).toContain("the entity 'tsak'");
+		expect(fs.existsSync(path.join(root, 'src'))).toBe(false);
 	}, 120_000);
 
-	test('under pattern-stack wiring, a dry run that fails on access still prints its payload', async () => {
+	test('under pattern-stack wiring too', async () => {
 		const root = mkProject({ extraGrant: TYPO, wiring: 'pattern-stack' });
 		const { code, out } = await run(['entity', 'new', '--all', '--dry-run', '--json', '--cwd', root]);
 		expect(code).toBe(1);
-		const payload = JSON.parse(out) as { wiring: string; access: AccessStepReport };
-		expect(payload.wiring).toBe('pattern-stack');
-		expect(payload.access.error).toContain("the entity 'tsak'");
+		expect(refusalOf(out)).toContain("the entity 'tsak'");
 	}, 120_000);
 });
 
@@ -152,10 +153,10 @@ describe('junction new', () => {
 		fs.appendFileSync(path.join(root, 'codegen.config.yaml'), TYPO);
 		const planned = await run(['junction', 'new', '--all', '--dry-run', '--json', '--cwd', root]);
 		expect(planned.code).toBe(1);
-		expect(accessOf(planned.out).error).toContain("the entity 'tsak'");
+		expect(refusalOf(planned.out)).toContain("the entity 'tsak'");
 		const real = await run(['junction', 'new', '--all', '--force', '--json', '--cwd', root]);
 		expect(real.code).toBe(1);
-		expect(accessOf(real.out).error).toContain("the entity 'tsak'");
+		expect(refusalOf(real.out)).toContain("the entity 'tsak'");
 	}, 180_000);
 
 	test("the junction's methods on its parents are gated by their permissions, so its run passes clean", async () => {
@@ -163,6 +164,6 @@ describe('junction new', () => {
 		expect((await run(['entity', 'new', '--all', '--force', '--cwd', root])).code).toBe(0);
 		const { code, out } = await run(['junction', 'new', '--all', '--force', '--json', '--cwd', root]);
 		expect(code).toBe(0);
-		expect(accessOf(out)).toMatchObject({ error: null, warnings: [] });
+		expect(accessOf(out)).toMatchObject({ warnings: [] });
 	}, 180_000);
 });

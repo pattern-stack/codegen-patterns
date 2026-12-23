@@ -1,0 +1,591 @@
+/**
+ * `entity validate` gives `entity new`'s verdict (CLI-2 §2, #925). One fault per project, the real CLI: `validate` exits 1
+ * naming what is at fault and why, in text and in JSON; `entity new --dry-run` agrees; `entity new` stops before it
+ * writes anything.
+ */
+import { afterAll, describe, expect, test } from 'bun:test';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const CLI = path.resolve(import.meta.dir, '../../cli/index.ts');
+const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'verdict-'));
+afterAll(() => fs.rmSync(temp, { recursive: true, force: true }));
+
+const PATTERN_STACK = 'target: { database: postgres, orm: drizzle, wiring: pattern-stack, http: none }\n';
+const TRPC = 'target: { database: postgres, orm: drizzle, wiring: pattern-stack, http: hono }\ngenerate: { trpc: true }\n';
+const ELECTRIC = 'generate: { frontend: true }\nfrontend: { sync: { mode: electric } }\n';
+
+const entity = (name: string, plural: string, body: string, header = '') =>
+	`entity:\n  name: ${name}\n  plural: ${plural}\n  table: ${plural}\n${header}${body}`;
+const TITLE = 'fields:\n  title: { type: string }\n';
+const NOTE = { 'entities/note.yaml': entity('note', 'notes', TITLE) };
+const NOTE_POLL =
+	'type: note_poll\npool: batch\ntriggers:\n  - schedule: { every: 15m, align: true }\narms:\n  - kind: poll\n    domain: note\n    read:\n' +
+	'      mode: poll\n      poll:\n        cursor: { kind: timestamp, field: updated_at }\n      mapping:\n        - { source: id, target: external_id }\n';
+const ref = (field: string, target: string) => `  ${field}: { type: uuid, foreign_key: ${target}.id }\n`;
+
+interface Project {
+	config?: string;
+	files: Record<string, string>;
+}
+
+let made = 0;
+function make({ config = '', files }: Project): string {
+	const dir = path.join(temp, `app-${++made}`);
+	fs.mkdirSync(path.join(dir, 'entities'), { recursive: true });
+	fs.writeFileSync(path.join(dir, 'codegen.config.yaml'), `runtime: package\n${config}`);
+	for (const [rel, content] of Object.entries(files)) {
+		fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+		fs.writeFileSync(path.join(dir, rel), content);
+	}
+	return dir;
+}
+
+function codegen(cwd: string, ...args: string[]): Promise<{ code: number | null; stdout: string; out: string }> {
+	return new Promise((resolve) => {
+		const child = spawn('bun', [CLI, ...args], { cwd, env: { ...process.env, NO_COLOR: '1' } });
+		let stdout = '';
+		let stderr = '';
+		child.stdout.on('data', (b) => (stdout += b));
+		child.stderr.on('data', (b) => (stderr += b));
+		child.on('close', (code) => resolve({ code, stdout, out: stdout + stderr }));
+	});
+}
+
+/** Every file under the project, but for the ones the test wrote. */
+function written(dir: string, { files }: Project): string[] {
+	return (fs.readdirSync(dir, { recursive: true, withFileTypes: true }) as fs.Dirent[])
+		.filter((e) => e.isFile())
+		.map((e) => path.relative(dir, path.join(e.parentPath, e.name)))
+		.filter((f) => f !== 'codegen.config.yaml' && !(f in files))
+		.sort();
+}
+
+interface Fault {
+	project: Project;
+	/** What the refusal names: the file, or the definitions in it. */
+	names: string;
+	/** A piece of the reason. */
+	why: string;
+	/** The entity is skipped and the others are generated (`emits:`, `roles:`), so `entity new` writes. */
+	perEntity?: true;
+}
+
+const FAULTS: Record<string, Fault> = {
+	'an unknown `emits:` event': {
+		project: { files: { 'entities/note.yaml': entity('note', 'notes', `${TITLE}emits: [note_exploded]\n`) } },
+		names: 'note.yaml',
+		why: "emits 'note_exploded' has no matching events/note_exploded.yaml",
+		perEntity: true,
+	},
+	'a junction to a missing entity': {
+		project: { files: { ...NOTE, 'junctions/note_ghost.yaml': 'pattern: Junction\nbetween: [note, ghost]\n' } },
+		names: 'note_ghost.yaml',
+		why: "junction 'note_ghost' names 'ghost', which no entity YAML declares",
+	},
+	"a junction over an entity's table": {
+		project: {
+			files: {
+				...NOTE,
+				'entities/tag.yaml': entity('tag', 'tags', TITLE),
+				'entities/note_tag_row.yaml': `entity:\n  name: note_tag_row\n  plural: note_tag_rows\n  table: note_tags\n${TITLE}`,
+				'junctions/note_tag.yaml': 'pattern: Junction\nbetween: [note, tag]\n',
+			},
+		},
+		names: 'note_tag_row.yaml',
+		why: "resolve to the same SQL table 'note_tags'",
+	},
+	'a bad job YAML': {
+		project: { files: { ...NOTE, 'definitions/jobs/sync.yaml': 'type: 3\n' } },
+		names: 'sync.yaml',
+		why: "expected string, received number at 'type'",
+	},
+	'a bad provider YAML': {
+		project: { files: { ...NOTE, 'definitions/providers/hub.yaml': 'provider: { slug: hub }\n' } },
+		names: 'hub.yaml',
+		why: "expected string, received undefined at 'slug'",
+	},
+	'a bad relationship YAML': {
+		project: { files: { ...NOTE, 'relationships/link.yaml': 'relationship:\n  name: 3\n' } },
+		names: 'link.yaml',
+		why: "expected string, received number at 'relationship.name'",
+	},
+	'one relation key declared twice': {
+		project: {
+			files: {
+				'entities/note.yaml': entity('note', 'notes', `${TITLE}relationships:\n  tags: { type: has_many, target: tag, foreign_key: note_id }\n`),
+				'entities/tag.yaml': entity('tag', 'tags', `${TITLE}${ref('note_id', 'notes')}relationships:\n  note: { type: belongs_to, target: note, foreign_key: note_id }\n`),
+				'junctions/note_tag.yaml': 'pattern: Junction\nbetween: [note, tag]\n',
+			},
+		},
+		names: 'note.relationships.tags',
+		why: 'relation key collision',
+	},
+	'contexts in a cycle, under pattern-stack': {
+		project: {
+			config: PATTERN_STACK,
+			files: {
+				'entities/note.yaml': entity('note', 'notes', TITLE, '  context: library\n'),
+				'entities/person.yaml': entity('person', 'people', TITLE, '  context: staff\n'),
+				'junctions/note_person.yaml': 'pattern: Junction\nbetween: [note, person]\n',
+			},
+		},
+		names: 'note_person',
+		why: 'depend on each other in a cycle',
+	},
+	'the bridge without events and jobs, under pattern-stack': {
+		project: { config: `${PATTERN_STACK}subsystems: { install: [bridge] }\n`, files: NOTE },
+		names: 'bridge',
+		why: 'codegen subsystem install events',
+	},
+	'a relationship file, under pattern-stack': {
+		project: {
+			config: PATTERN_STACK,
+			files: { ...NOTE, 'relationships/note_link.yaml': 'relationship:\n  name: note_link\n  from: note\n  to: note\n  types:\n    next: { inverse: previous }\n' },
+		},
+		names: 'relationships/note_link.yaml',
+		why: 'no pattern-stack pipeline yet',
+	},
+	'a 94-byte index name': {
+		project: {
+			files: {
+				'entities/note.yaml': entity(
+					'note',
+					'notes',
+					'fields:\n  a_really_long_column_name_that_goes_on: { type: string }\n  another_really_long_column_name_that_goes_on: { type: string }\n' +
+						'unique_indexes:\n  - fields: [a_really_long_column_name_that_goes_on, another_really_long_column_name_that_goes_on]\n',
+				),
+			},
+		},
+		names: 'note.yaml',
+		why: 'is 94 bytes; Postgres keeps 63',
+	},
+	'a unique on an unknown column': {
+		project: { files: { 'entities/note.yaml': entity('note', 'notes', `${TITLE}unique_indexes:\n  - fields: [nope]\n`) } },
+		names: 'note.yaml',
+		why: "'nope' is not a column of 'notes'",
+	},
+	'one unique declared twice': {
+		project: {
+			files: { 'entities/note.yaml': entity('note', 'notes', 'fields:\n  title: { type: string, unique: true }\nunique_indexes:\n  - fields: [title]\n') },
+		},
+		names: 'note.yaml',
+		why: 'declare the same unique over (title)',
+	},
+	'a bad event YAML': {
+		project: { files: { ...NOTE, 'events/note_made.yaml': 'type: note_made\ndirection: sideways\npayload: 3\n' } },
+		names: 'note_made.yaml',
+		why: "at 'direction'",
+	},
+	'`expose:` naming a way in the project does not generate': {
+		project: { files: { 'entities/note.yaml': entity('note', 'notes', TITLE, '  expose: [rest, trpc]\n') } },
+		names: 'note.yaml',
+		why: 'this project does not generate trpc',
+	},
+	'an entity a read would show where it is hidden': {
+		project: {
+			config: TRPC,
+			files: {
+				'entities/note.yaml': entity('note', 'notes', `fields:\n${ref('author_id', 'people')}relationships:\n  author: { type: belongs_to, target: person, foreign_key: author_id }\n`),
+				'entities/person.yaml': entity('person', 'people', TITLE, '  expose: [rest]\n'),
+			},
+		},
+		names: 'person.yaml',
+		why: "'person' is not exposed to trpc, and 'note' is",
+	},
+	"an entity whose routes sit where tRPC is mounted": {
+		project: { config: TRPC, files: { 'entities/note.yaml': entity('note', 'trpc', TITLE) } },
+		names: "'/trpc'",
+		why: "where entity 'note' has its routes",
+	},
+	'a package.json that does not parse, where a way in reads it': {
+		project: { config: TRPC, files: { ...NOTE, 'package.json': '{ "name": ' } },
+		names: 'package.json',
+		why: 'is not valid JSON',
+	},
+	'an entity whose routes sit where MCP is mounted': {
+		project: { config: TRPC.replace('trpc', 'mcp'), files: { 'entities/note.yaml': entity('note', 'mcp', TITLE) } },
+		names: "'/mcp'",
+		why: "where entity 'note' has its routes",
+	},
+	"a version's reference to what is under its owner too": {
+		project: {
+			files: {
+				'entities/form.yaml': entity('form', 'forms', TITLE),
+				'entities/topic.yaml': entity('topic', 'topics', `${TITLE}relationships:\n  form: { type: part_of, target: form, foreign_key: form_id, inverse: topics }\n`),
+				'entities/form_version.yaml': entity(
+					'form_version',
+					'form_versions',
+					`${TITLE}relationships:\n  form: { type: version_of, target: form, foreign_key: form_id, inverse: versions }\n  topic: { type: belongs_to, target: topic, foreign_key: topic_id }\n`,
+				),
+			},
+		},
+		names: "'form_version'",
+		why: "deleting a 'form' also deletes 'topic' rows",
+	},
+	"a cascade that would delete a version's owner when a draft is edited": {
+		project: {
+			files: {
+				'entities/form.yaml': entity('form', 'forms', `${TITLE}relationships:\n  opening: { type: belongs_to, target: section, foreign_key: opening_id, on_delete: cascade, nullable: true }\n`),
+				'entities/form_version.yaml': entity('form_version', 'form_versions', `${TITLE}relationships:\n  form: { type: version_of, target: form, foreign_key: form_id, inverse: versions }\n`),
+				'entities/section.yaml': entity('section', 'sections', `${TITLE}relationships:\n  form_version: { type: part_of, target: form_version, foreign_key: form_version_id, inverse: sections }\n`),
+			},
+		},
+		names: "'form'",
+		why: 'with every version it has, frozen ones too',
+	},
+	"an open value table of a tenant's custom fields": {
+		project: {
+			files: {
+				'entities/lead.yaml': entity('lead', 'leads', `tenant_scoped: true\neav: true\n${TITLE}`, '  pattern: Integrated\n'),
+				'entities/field_definition.yaml': entity('field_definition', 'field_definitions', 'fields:\n  entity_type: { type: string, required: true }\n  key: { type: string, required: true }\n'),
+				'entities/field_value.yaml': entity(
+					'field_value',
+					'field_values',
+					'eav_value_table: true\neav_definition_table: field_definition\nfields:\n  entity_type: { type: string, required: true }\n  entity_id: { type: uuid, required: true }\n' +
+						'  field_definition_id: { type: uuid, required: true }\n  user_id: { type: uuid, required: true }\n  value: { type: json, required: true }\n',
+					'  pattern: Metadata\n',
+				),
+			},
+		},
+		names: "'field_value'",
+		why: "whoever reaches it has every tenant's custom fields",
+	},
+	'an insert_only entity that can hide a row': {
+		project: { files: { 'entities/note.yaml': entity('note', 'notes', `insert_only: true\nbehaviors: [soft_delete]\n${TITLE}`) } },
+		names: 'note.yaml',
+		why: "'note' is insert_only: soft_delete marks a row that is there",
+	},
+	'an electric hop to an `api` entity': {
+		project: {
+			config: ELECTRIC,
+			files: {
+				'entities/note.yaml': entity('note', 'notes', `fields:\n${ref('author_id', 'people')}relationships:\n  author: { type: belongs_to, target: person, foreign_key: author_id }\n`),
+				'entities/person.yaml': entity('person', 'people', TITLE, '  sync: api\n'),
+			},
+		},
+		names: "cross-mode relation 'author'",
+		why: "'note' syncs 'electric' but 'person' syncs 'api'",
+	},
+	'a relation keyed `link` on an electric entity': {
+		project: {
+			config: ELECTRIC,
+			files: {
+				'entities/note.yaml': entity('note', 'notes', `fields:\n${ref('author_id', 'people')}relationships:\n  link: { type: belongs_to, target: person, foreign_key: author_id }\n`),
+				'entities/person.yaml': entity('person', 'people', TITLE),
+			},
+		},
+		names: "'note'",
+		why: "'link'",
+	},
+	'two jobs exported under one name': {
+		project: {
+			config: 'subsystems: { install: [jobs] }\n',
+			files: {
+				...NOTE,
+				'src/jobs/a.job.ts': "import { defineJob } from '@pattern-stack/jobs';\nexport const syncAll = defineJob('a', {} as never);\n",
+				'src/jobs/b.job.ts': "import { defineJob } from '@pattern-stack/jobs';\nexport const syncAll = defineJob('b', {} as never);\n",
+			},
+		},
+		names: 'b.job.ts',
+		why: "two jobs are exported as 'syncAll'",
+	},
+	'a YAML job whose file would export a name another job has': {
+		project: {
+			config: 'subsystems: { install: [jobs, integration] }\n',
+			files: {
+				...NOTE,
+				'definitions/jobs/note_poll.yaml': NOTE_POLL,
+				'src/jobs/other.job.ts': "import { defineJob } from '@pattern-stack/jobs';\nexport const notePollJob = defineJob('other', {} as never);\n",
+			},
+		},
+		names: 'other.job.ts',
+		why: "two jobs are exported as 'notePollJob'",
+	},
+	'the same, under pattern-stack': {
+		project: {
+			config: `${PATTERN_STACK}subsystems: { install: [events, jobs, bridge, integration] }\n`,
+			files: {
+				...NOTE,
+				'definitions/jobs/note_poll.yaml': NOTE_POLL,
+				'src/jobs/other.job.ts': "import { defineJob } from '@pattern-stack/jobs';\nexport const notePollJob = defineJob('other', {} as never);\n",
+			},
+		},
+		names: 'other.job.ts',
+		why: "two jobs are exported as 'notePollJob'",
+	},
+	'a trigger on an event no YAML declares': {
+		project: {
+			config: 'subsystems: { install: [events, jobs, bridge] }\n',
+			files: {
+				...NOTE,
+				'src/jobs/ping.job.ts':
+					"import { defineJob, jobTriggers } from '@pattern-stack/jobs';\nexport const ping = defineJob('ping', {} as never);\n" +
+					"export const pingTriggers = jobTriggers('ping', [{ event: 'never_declared', map: () => ({}) }]);\n",
+			},
+		},
+		names: 'ping.job.ts',
+		why: "'never_declared' which does not exist",
+	},
+	'a trigger on an event its YAML says is an audit event': {
+		project: {
+			config: 'subsystems: { install: [events, jobs, bridge] }\n',
+			files: {
+				...NOTE,
+				'events/notes_synced.yaml': 'type: notes_synced\ntier: audit\naggregate: note\npayload:\n  note_id: { type: uuid }\n',
+				'src/jobs/ping.job.ts':
+					"import { defineJob, jobTriggers } from '@pattern-stack/jobs';\nexport const ping = defineJob('ping', {} as never);\n" +
+					"export const pingTriggers = jobTriggers('ping', [{ event: 'notes_synced', map: () => ({}) }]);\n",
+			},
+		},
+		names: 'ping.job.ts',
+		why: "references audit-tier event 'notes_synced'",
+	},
+	'an index on an unknown column': {
+		project: { files: { 'entities/note.yaml': entity('note', 'notes', `${TITLE}indexes:\n  - { fields: [nope] }\n`) } },
+		names: 'note.yaml',
+		why: "'nope' is not a column of 'notes'",
+	},
+	"a check on an unknown column, on a child that adds its own kind": {
+		project: {
+			files: {
+				'entities/step.yaml': `${entity('step', 'steps', '')}discriminator: kind\nfields:\n  kind: { type: enum, choices: [group], children_add_choices: true, required: true }\n`,
+				'entities/leaf.yaml': entity('leaf', 'leaves', `inherits: step\nfields:\n  weight: { type: integer }\nchecks:\n  - { name: leaves_heavy, sql: "heft > 0" }\n`),
+			},
+		},
+		names: 'leaf.yaml',
+		why: "names no column of 'leaves'",
+	},
+	"an entity over an installed subsystem's table": {
+		project: {
+			config: 'subsystems: { install: [events] }\n',
+			files: { 'entities/note.yaml': `entity:\n  name: note\n  plural: notes\n  table: domain_events\n${TITLE}` },
+		},
+		names: 'note.yaml',
+		why: "entity 'note' and subsystem 'events' resolve to the same SQL table 'domain_events'",
+	},
+	'a live feed of rows that belong to one person': {
+		project: { files: { 'entities/note.yaml': entity('note', 'notes', `${TITLE}behaviors: [user_tracking]\n`, '  sync: electric\n') } },
+		names: 'note.yaml',
+		why: "Write 'sync: api' on note.",
+	},
+	'a file codegen did not write, where the live feeds go': {
+		project: {
+			files: {
+				'entities/note.yaml': entity('note', 'notes', TITLE, '  sync: electric\n'),
+				'src/generated/sync/electric.sql': '-- mine\n',
+			},
+		},
+		names: 'electric.sql',
+		why: 'was not written by codegen',
+	},
+	'a grant on an entity that does not exist': {
+		project: {
+			config: 'access:\n  roles:\n    member:\n      about: Does the work.\n      grants:\n        - { entity: tsak, actions: [read] }\n',
+			files: NOTE,
+		},
+		names: 'access.roles.member.grants[0]',
+		why: "the entity 'tsak', which does not exist",
+	},
+	'a database client with no scope': {
+		project: {
+			files: { ...NOTE, 'src/shared/database/database.module.ts': "import { drizzle } from 'drizzle-orm/node-postgres';\nexport const db = drizzle({});\n" },
+		},
+		names: 'database.module.ts',
+		why: 'builds a client with no scope',
+	},
+};
+
+describe('entity validate refuses what entity new refuses', () => {
+	for (const [name, { project, names, why, perEntity }] of Object.entries(FAULTS)) {
+		test(name, async () => {
+			const dir = make(project);
+			const [text, json, dry] = await Promise.all([
+				codegen(dir, 'entity', 'validate'),
+				codegen(dir, 'entity', 'validate', '--json'),
+				codegen(dir, 'entity', 'new', '--all', '--dry-run'),
+			]);
+			expect(text.out).toContain(names);
+			expect(text.out).toContain(why);
+			expect(text.code).toBe(1);
+
+			const payload = JSON.parse(json.stdout) as { valid: boolean; errors: { path?: string; message: string }[] };
+			expect(payload.valid).toBe(false);
+			expect(payload.errors.some((e) => `${e.path ?? ''} ${e.message}`.includes(names) && e.message.includes(why))).toBe(true);
+			expect(json.code).toBe(1);
+
+			expect(dry.out).toContain(why);
+			expect(dry.code).toBe(1);
+
+			const real = await codegen(dir, 'entity', 'new', '--all');
+			expect(real.out).toContain(why);
+			expect(real.code).toBe(1);
+			if (perEntity) expect(written(dir, project).filter((f) => f.startsWith('src/modules'))).toEqual([]);
+			else expect(written(dir, project)).toEqual([]);
+		}, 60_000);
+	}
+
+	test('a sound project: every command exits 0', async () => {
+		const project = { files: NOTE };
+		const dir = make(project);
+		const [validate, dry] = await Promise.all([
+			codegen(dir, 'entity', 'validate', '--strict'),
+			codegen(dir, 'entity', 'new', '--all', '--dry-run'),
+		]);
+		expect(validate).toMatchObject({ code: 0 });
+		expect(dry).toMatchObject({ code: 0 });
+		expect(written(dir, project)).toEqual([]);
+		expect(await codegen(dir, 'entity', 'new', '--all')).toMatchObject({ code: 0 });
+	}, 60_000);
+});
+
+/** Every file and folder under a project, by its content. */
+function tree(dir: string): Record<string, string> {
+	const entries = fs.readdirSync(dir, { recursive: true, withFileTypes: true }) as fs.Dirent[];
+	return Object.fromEntries(
+		entries
+			.map((e) => [path.relative(dir, path.join(e.parentPath, e.name)), e] as const)
+			.sort(([a], [b]) => (a < b ? -1 : 1))
+			.map(([rel, e]) => [rel, e.isFile() ? fs.readFileSync(path.join(dir, rel), 'utf8') : '(folder)']),
+	);
+}
+
+describe('a project that was already generated, and moved on', () => {
+	const NEST = 'target: { database: postgres, orm: drizzle }\n';
+	const files = { ...NOTE, 'events/note_made.yaml': 'type: note_made\ndirection: change\naggregate: note\npayload:\n  note_id: { type: uuid }\n' };
+	const reconfigure = (dir: string, config: string) => fs.writeFileSync(path.join(dir, 'codegen.config.yaml'), `runtime: package\n${config}`);
+	const MOVES: Record<string, { from: string; to: string; gone: string }> = {
+		'pattern-stack to Nest': { from: PATTERN_STACK, to: NEST, gone: 'src/generated/composition.ts' },
+		'Nest to pattern-stack': { from: NEST, to: PATTERN_STACK, gone: 'src/modules/notes/notes.module.ts' },
+		'the bridge uninstalled': {
+			from: `${NEST}subsystems: { install: [events, jobs, bridge] }\n`,
+			to: `${NEST}subsystems: { install: [events, jobs] }\n`,
+			gone: 'src/generated/bridge-registry.ts',
+		},
+	};
+
+	for (const [name, { from, to, gone }] of Object.entries(MOVES)) {
+		test(`${name}: validate and the dry run touch nothing, and the dry run names what the real one deletes`, async () => {
+			const dir = make({ config: from, files });
+			expect(await codegen(dir, 'entity', 'new', '--all')).toMatchObject({ code: 0 });
+			reconfigure(dir, to);
+			const before = tree(dir);
+			const checked = await Promise.all([
+				codegen(dir, 'entity', 'validate'),
+				codegen(dir, 'entity', 'new', '--all', '--dry-run'),
+				codegen(dir, 'entity', 'new', '--all', '--dry-run', '--json'),
+			]);
+			expect(checked.map((c) => c.code)).toEqual([0, 0, 0]);
+			expect(tree(dir)).toEqual(before);
+
+			const real = await codegen(dir, 'entity', 'new', '--all', '--json');
+			expect(real.code).toBe(0);
+			const after = tree(dir);
+			const deleted = Object.keys(before).filter((f) => !(f in after));
+			expect(deleted).toContain(gone);
+			const [, text, json] = checked;
+			for (const { stdout } of [json!, real]) {
+				const { removed } = JSON.parse(stdout) as { removed: string[] };
+				expect(removed.map((f) => path.relative(dir, f)).sort()).toEqual(deleted);
+			}
+			for (const f of deleted) expect(text!.out).toMatch(new RegExp(`\\[dry run\\] removed .*: ${f.replaceAll('.', '\\.')}\\n`));
+		}, 120_000);
+	}
+
+	test("the dry run lists .env.example only when the run writes it, not when it keeps the project's own", async () => {
+		const own = make({ config: PATTERN_STACK, files: { ...NOTE, '.env.example': 'MINE=\n' } });
+		const none = make({ config: PATTERN_STACK, files: NOTE });
+		const [kept, wrote] = await Promise.all([own, none].map((dir) => codegen(dir, 'entity', 'new', '--all', '--dry-run', '--json')));
+		const listed = (stdout: string) => (JSON.parse(stdout) as { composition: string[] }).composition.map((f) => path.basename(f));
+		expect(listed(wrote!.stdout)).toContain('.env.example');
+		expect(listed(kept!.stdout)).not.toContain('.env.example');
+	}, 60_000);
+});
+
+test("an `emits:` fault in one entity doesn't switch the other checks off", async () => {
+	const project = {
+		files: {
+			...NOTE,
+			'entities/task.yaml': entity('task', 'tasks', `${TITLE}emits: [task_exploded]\n`),
+			'entities/visit.yaml': entity('visit', 'visits', `${TITLE}unique_indexes:\n  - fields: [nope]\n`),
+		},
+	};
+	const dir = make(project);
+	const validate = await codegen(dir, 'entity', 'validate');
+	expect(validate.out).toContain('task_exploded');
+	expect(validate.out).toContain("'nope' is not a column of 'visits'");
+	const real = await codegen(dir, 'entity', 'new', '--all');
+	expect(real.out).toContain('task_exploded');
+	expect(real.out).toContain("'nope' is not a column of 'visits'");
+	expect(real.code).toBe(1);
+	expect(written(dir, project)).toEqual([]);
+}, 60_000);
+
+test("a stale registry.ts doesn't decide a trigger", async () => {
+	const project = {
+		config: 'subsystems: { install: [events, jobs, bridge] }\n',
+		files: {
+			...NOTE,
+			'events/note_made.yaml': 'type: note_made\ndirection: change\naggregate: note\npayload:\n  note_id: { type: uuid }\n',
+			'src/jobs/ping.job.ts':
+				"import { defineJob, jobTriggers } from '@pattern-stack/jobs';\nexport const ping = defineJob('ping', {} as never);\n" +
+				"export const pingTriggers = jobTriggers('ping', [{ event: 'note_made', map: () => ({}) }]);\n",
+		},
+	};
+	const dir = make(project);
+	// The last run's registry, before `note_made` was declared.
+	const registry = path.join(dir, 'src/generated/events/registry.ts');
+	fs.mkdirSync(path.dirname(registry), { recursive: true });
+	fs.writeFileSync(registry, "export const eventRegistry = {\n\t'note_renamed': {\n\t\ttype: 'note_renamed',\n\t},\n};\n");
+	const [validate, dry] = await Promise.all([
+		codegen(dir, 'entity', 'validate'),
+		codegen(dir, 'entity', 'new', '--all', '--dry-run'),
+	]);
+	expect(validate).toMatchObject({ code: 0 });
+	expect(dry).toMatchObject({ code: 0 });
+}, 60_000);
+
+test('a reason is never cut: a table with many columns lists all of them', async () => {
+	const fields = Array.from({ length: 45 }, (_, i) => `  customer_field_number_${i}: { type: string }\n`).join('');
+	const dir = make({ files: { 'entities/note.yaml': entity('note', 'notes', `fields:\n${fields}unique_indexes:\n  - fields: [customer_field_nmber_44]\n`) } });
+	const { code, out } = await codegen(dir, 'entity', 'new', '--all');
+	expect(code).toBe(1);
+	expect(out).toContain('customer_field_number_44');
+}, 60_000);
+
+test("a step that fails on something codegen didn't word names the file it failed on", async () => {
+	const project = {
+		config: 'subsystems: { install: [jobs] }\n',
+		files: { ...NOTE, 'src/generated/jobs.ts/x': '' },
+	};
+	const dir = make(project);
+	const file = path.join(dir, 'src/generated/jobs.ts');
+	const [validate, dry] = await Promise.all([
+		codegen(dir, 'entity', 'validate', '--json'),
+		codegen(dir, 'entity', 'new', '--all', '--dry-run', '--json'),
+	]);
+	expect(JSON.parse(validate.stdout)).toMatchObject({ valid: false, errors: [{ path: file, message: expect.stringContaining(`could not regenerate ${file}: EISDIR`) }] });
+	expect(JSON.parse(dry.stdout)).toMatchObject({
+		stopped: 'pre-flight',
+		failed: [{ name: 'jobs.ts', file, message: expect.stringContaining(`could not regenerate ${file}: EISDIR`) }],
+	});
+	expect(written(dir, project)).toEqual([]);
+}, 60_000);
+
+test('a fault both lists find is printed once', async () => {
+	// The schema's, and a part's rule (P2): each is in the analysis and in the pre-flight.
+	for (const [body, why] of [
+		['fields:\n  title: { type: nonsense }\n', "at 'fields.title.type'"],
+		[`${TITLE}relationships:\n  owner: { type: part_of, target: note, foreign_key: owner_id, inverse: lines }\n`, 'note'],
+	] as const) {
+		const dir = make({ files: { 'entities/note.yaml': entity('note', 'notes', body) } });
+		const { stdout, code } = await codegen(dir, 'entity', 'validate', '--json');
+		expect(code).toBe(1);
+		const messages = (JSON.parse(stdout) as { errors: { message: string }[] }).errors.map((e) => e.message);
+		expect(messages.some((m) => m.includes(why))).toBe(true);
+		expect(messages.length).toBe(new Set(messages).size);
+		expect(messages.filter((m) => m.startsWith('parts: ') || m.startsWith('inheritance: '))).toEqual([]);
+	}
+}, 60_000);

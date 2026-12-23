@@ -138,8 +138,8 @@ describe('entity new, on a client that is not wrapped', () => {
 		expect((await entityNew(cwd, '--dry-run')).code).toBe(1);
 		const { code, out } = await entityNew(cwd, '--json');
 		expect(code).toBe(1);
-		expect(JSON.parse(out)).toMatchObject({ command: 'entity new', status: 'error' });
-		expect(JSON.parse(out).error).toStartWith(`${FILES.nest} builds a client with no scope`);
+		expect(JSON.parse(out)).toMatchObject({ command: 'entity new', stopped: 'pre-flight' });
+		expect(JSON.parse(out).failed[0].message).toStartWith(`${FILES.nest} builds a client with no scope`);
 	});
 
 	// `junction new` re-renders both its entities and rewrites the manifest, as `entity new` does.
@@ -160,8 +160,8 @@ describe('entity new, on a client that is not wrapped', () => {
 			const manifest = fs.readFileSync(path.join(cwd, 'src/generated/relations.ts'), 'utf8');
 			const { code, out } = await generate(noun, name, cwd, '--json');
 			expect(code).toBe(1);
-			expect(JSON.parse(out)).toMatchObject({ command: `${name} new`, status: 'error' });
-			expect(JSON.parse(out).error).toStartWith(`${FILES.nest} builds a client with no scope`);
+			expect(JSON.parse(out)).toMatchObject({ command: `${name} new`, stopped: 'pre-flight' });
+			expect(JSON.parse(out).failed[0].message).toStartWith(`${FILES.nest} builds a client with no scope`);
 			expect(fs.existsSync(path.join(cwd, 'src/modules'))).toBe(false);
 			expect(fs.readFileSync(path.join(cwd, 'src/generated/relations.ts'), 'utf8')).toBe(manifest);
 		});

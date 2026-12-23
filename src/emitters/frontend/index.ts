@@ -22,6 +22,7 @@ import { emitStore } from './emit-store';
 import { emitFields } from './emit-fields';
 import { emitProviders } from './emit-providers';
 import { emitIndex } from './emit-index';
+import { writeFile, type WriteFile } from './emit-utils';
 
 export type {
 	CatalogCategoryConfig,
@@ -124,54 +125,51 @@ export type {
 	InferenceOptions,
 } from './field-meta';
 
-/**
- * Emit the full frontend set into `outDir`. Returns every written path in a
- * deterministic order. Re-running with the same context produces byte-identical
- * output.
- */
-export function emitFrontendSet(ctx: FrontendEmitContext, outDir: string): string[] {
-	// The client relation graph is built ONCE, before anything is written, and
-	// threaded through every step that needs it. Two reasons it has to be first:
-	// the cross-mode check throws (FE-REL §4.4), so a set with an unbuildable hop
-	// must fail before a partial tree lands on disk; and the junction collections
-	// `emit-collections` writes are the ones `graph/` imports, so both steps have
-	// to be looking at the same projection.
-	const graph: ClientGraph | null = ctx.definitions ? buildClientGraph(ctx) : null;
-	const graphResult = emitGraph(ctx, outDir, graph);
-
-	return [
-		...emitBase(ctx, outDir),
-		...emitApi(ctx, outDir),
-		...emitCollections(ctx, outDir, graph),
-		...emitEntities(ctx, outDir),
-		...emitStore(ctx, outDir),
-		...emitFields(ctx, outDir),
-		...emitProviders(ctx, outDir),
-		...graphResult.written,
-		...emitIndex(ctx, outDir, graphResult.written.length > 0),
-	];
+/** What `emitFrontendSetWithGraph` wrote (or, on a dry run, planned), and the graph its warnings are read from. */
+export interface EmitFrontendSetResult {
+	written: string[];
+	graph: ClientGraph | null;
 }
 
+/** Builds a file and keeps nothing: the dry run's writer. */
+const planFile: WriteFile = () => {};
+
 /**
- * Emit the full set and return what the graph step produced alongside the
- * written paths — the CLI surfaces the graph's warnings and deferrals.
+ * Emit the full frontend set into `outDir`. Returns every written path in a
+ * deterministic order, and the client graph — the CLI surfaces its warnings and
+ * deferrals. Re-running with the same context produces byte-identical output.
+ * `dryRun` builds every file and writes none.
+ *
+ * The client relation graph is built ONCE, before anything is written, and
+ * threaded through every step that needs it. Two reasons it has to be first:
+ * the cross-mode check throws (FE-REL §4.4), so a set with an unbuildable hop
+ * must fail before a partial tree lands on disk; and the junction collections
+ * `emit-collections` writes are the ones `graph/` imports, so both steps have
+ * to be looking at the same projection.
  */
 export function emitFrontendSetWithGraph(
 	ctx: FrontendEmitContext,
 	outDir: string,
-): { written: string[]; graph: ClientGraph | null } {
+	opts: { dryRun?: boolean } = {},
+): EmitFrontendSetResult {
+	const write = opts.dryRun ? planFile : writeFile;
 	const graph: ClientGraph | null = ctx.definitions ? buildClientGraph(ctx) : null;
-	const graphResult = emitGraph(ctx, outDir, graph);
+	const graphResult = emitGraph(ctx, outDir, graph, write);
 	const written = [
-		...emitBase(ctx, outDir),
-		...emitApi(ctx, outDir),
-		...emitCollections(ctx, outDir, graph),
-		...emitEntities(ctx, outDir),
-		...emitStore(ctx, outDir),
-		...emitFields(ctx, outDir),
-		...emitProviders(ctx, outDir),
+		...emitBase(ctx, outDir, write),
+		...emitApi(ctx, outDir, write),
+		...emitCollections(ctx, outDir, graph, write),
+		...emitEntities(ctx, outDir, write),
+		...emitStore(ctx, outDir, write),
+		...emitFields(ctx, outDir, write),
+		...emitProviders(ctx, outDir, write),
 		...graphResult.written,
-		...emitIndex(ctx, outDir, graphResult.written.length > 0),
+		...emitIndex(ctx, outDir, graphResult.written.length > 0, write),
 	];
 	return { written, graph };
+}
+
+/** {@link emitFrontendSetWithGraph}, for a caller that reads only the paths. */
+export function emitFrontendSet(ctx: FrontendEmitContext, outDir: string): string[] {
+	return emitFrontendSetWithGraph(ctx, outDir).written;
 }

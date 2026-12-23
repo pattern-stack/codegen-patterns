@@ -201,7 +201,9 @@ export class OrchestrationListCommand extends Command {
 			json: this.json,
 			skipDetection: true,
 		});
-		await reloadRegistry(ctx);
+		// A file that can't be registered is missing from the list: the rest is listed, and the answer says so (#671).
+		const { errors: loaderErrors } = await reloadRegistry(ctx);
+		const code = loaderErrors.length > 0 ? 1 : 0;
 
 		const patterns = getAllOrchestrationPatterns();
 		if (isJsonMode()) {
@@ -219,13 +221,15 @@ export class OrchestrationListCommand extends Command {
 					dispatcherClassName: p.dispatcher?.className,
 					assemblySlot: p.dispatcher?.assemblySlot,
 				})),
+				loaderErrors,
 			});
-			return 0;
+			return code;
 		}
 
+		for (const err of loaderErrors) printError(err.message);
 		if (patterns.length === 0) {
 			printInfo('No orchestration patterns registered.');
-			return 0;
+			return code;
 		}
 		console.log(
 			theme.muted('NAME            KEYTYPE              VALUETYPE         ENTRIES  CO-KEYED'),
@@ -235,7 +239,7 @@ export class OrchestrationListCommand extends Command {
 				`${p.name.padEnd(15)} ${p.registry.keyType.padEnd(20)} ${p.registry.valueType.padEnd(17)} ${String(p.registry.entries.length).padEnd(8)} ${String(p.coKeyedRegistries?.length ?? 0)}`,
 			);
 		}
-		return 0;
+		return code;
 	}
 }
 

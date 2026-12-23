@@ -50,7 +50,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { consumerErrors as scopeToConsumer } from './_consumer-errors';
+import { tscGateErrors } from './_consumer-errors';
 import { mergeFrontendDeps } from '../../src/cli/shared/init-scaffold';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -79,10 +79,11 @@ function run(cmd: string, cwd: string): void {
 	execSync(cmd, { cwd, stdio: 'inherit' });
 }
 
-function runSilent(cmd: string, cwd: string): { code: number; out: string; err: string } {
+/** `code` is null when the command was killed or never started: `tscGateErrors` reads that as the failure it is (#298). */
+function runSilent(cmd: string, cwd: string): { code: number | null; out: string; err: string } {
 	const parts = cmd.split(' ');
 	const r = spawnSync(parts[0]!, parts.slice(1), { cwd, encoding: 'utf-8' });
-	return { code: r.status ?? 0, out: r.stdout ?? '', err: r.stderr ?? '' };
+	return { code: r.status, out: r.stdout ?? '', err: r.stderr ?? '' };
 }
 
 /** Every installed copy of a package, as `<relative dir> -> <version>`. */
@@ -365,7 +366,7 @@ async function main(): Promise<number> {
 		// 6. Typecheck — scoped by LOCATION only (I9).
 		log('running bunx tsc --noEmit -p tsconfig.frontend.json');
 		const tsc = runSilent('bunx tsc --noEmit -p tsconfig.frontend.json', tmpDir);
-		const errors = scopeToConsumer(tsc.out + tsc.err, tmpDir);
+		const errors = tscGateErrors({ code: tsc.code, output: tsc.out + tsc.err }, tmpDir);
 		if (errors.length > 0) {
 			for (const line of errors) console.error(line);
 			logError(`${errors.length} typecheck errors in the emitted frontend tree`);

@@ -226,4 +226,4 @@ The codegen contract gains **audit-tier validation**. Generator and bridge-gener
 
 The emitted `registry.ts` interface widens accordingly: every entry has `tier: 'domain' | 'audit'`; `direction` and `pool` are now `... | null` to accommodate audit entries whose registry rows are emitted as `direction: null, pool: null`. Domain entries are unchanged in shape (string literals).
 
-Implementation: `src/cli/shared/event-codegen-generator.ts` (`buildRegistryContent`, `REGISTRY_INTERFACE`), `src/cli/shared/bridge-registry-generator.ts` (`AuditEventTriggerError`, `readEventTiers`, `validateNoAuditTriggers`), `src/schema/event-definition.schema.ts` (refinement messages).
+Implementation: `src/cli/shared/event-codegen-generator.ts` (`buildRegistryContent`, `REGISTRY_INTERFACE`), `src/cli/shared/bridge-registry-generator.ts` (`AuditEventTriggerError`, `validateNoAuditTriggers`), `src/schema/event-definition.schema.ts` (refinement messages).

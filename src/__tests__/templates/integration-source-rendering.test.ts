@@ -15,17 +15,20 @@
  */
 
 import { describe, it, expect } from 'bun:test';
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, copyFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
-import { spawnSync } from 'node:child_process';
 import ejs from 'ejs';
+
+import { tscGateErrors } from '../../../test/smoke/_consumer-errors';
+import { runPinned } from '../_pinned-tools';
 
 const TEMPLATE_PATH = resolve(
   import.meta.dir,
   '../../../templates/entity/new/backend/integration-source.ejs.t',
 );
-const RUNTIME_INTEGRATION_DIR = resolve(import.meta.dir, '../../../runtime/subsystems/integration');
+const REPO_ROOT = resolve(import.meta.dir, '../../..');
+const RUNTIME_INTEGRATION_DIR = join(REPO_ROOT, 'runtime/subsystems/integration');
 
 function extractBody(source: string): string {
   const lines = source.split('\n');
@@ -103,37 +106,11 @@ describe('integration-source.ejs.t (ADR-033.1 c)', () => {
   });
 
   it('typechecks the rendered module against runtime integration types under strict + noUncheckedIndexedAccess', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'integration-source-typecheck-'));
+    // The real path: tsc prints locations relative to it, and one through macOS's `/var` link reads as outside the project.
+    const dir = mkdtempSync(join(realpathSync(tmpdir()), 'integration-source-typecheck-'));
     try {
-      const integrationDir = join(dir, 'integration');
-      mkdirSync(integrationDir, { recursive: true });
-      // Vendor the runtime integration source files (excluding the drizzle backends
-      // and the audit schema, which depend on a generated `tenantId` column
-      // emitted by a separate Hygen template — orthogonal to this test).
-      for (const file of readdirSync(RUNTIME_INTEGRATION_DIR)) {
-        if (file.endsWith('.drizzle-backend.ts')) continue;
-        if (file === 'integration-audit.schema.ts') continue;
-        copyFileSync(join(RUNTIME_INTEGRATION_DIR, file), join(integrationDir, file));
-      }
-      // Trim the barrel so it doesn't re-export the drizzle backends or
-      // the audit schema we omitted.
-      const trimmedBarrel = readFileSync(join(integrationDir, 'index.ts'), 'utf8')
-        .replace(/^.*\.drizzle-backend.*$/gm, '')
-        .replace(/^.*integration-audit\.schema.*$/gm, '');
-      writeFileSync(join(integrationDir, 'index.ts'), trimmedBarrel, 'utf8');
-
-      // Stub @nestjs/common — only the @Module decorator is referenced.
-      const nestDir = join(dir, 'nest');
-      mkdirSync(nestDir, { recursive: true });
-      writeFileSync(
-        join(nestDir, 'common.ts'),
-        'export function Module(_: unknown): ClassDecorator { return () => {}; }\n',
-        'utf8',
-      );
-
-      // Stub @shared/openapi (transitively imported via base-classes)? Not
-      // needed — this slice only imports from @shared/subsystems/integration and
-      // @nestjs/common. Provide a minimal sibling Opportunity entity stub.
+      // Against the runtime itself, not a copy of part of it: a copy that lacks a file it imports reports nothing but that.
+      symlinkSync(join(REPO_ROOT, 'node_modules'), join(dir, 'node_modules'));
       writeFileSync(
         join(dir, 'opportunity.entity.ts'),
         'export interface Opportunity { id: string; }\n',
@@ -161,13 +138,12 @@ describe('integration-source.ejs.t (ADR-033.1 c)', () => {
               noUncheckedIndexedAccess: true,
               experimentalDecorators: true,
               emitDecoratorMetadata: true,
-              baseUrl: '.',
+              types: ['node'],
               paths: {
-                '@nestjs/common': ['./nest/common.ts'],
-                '@shared/subsystems/integration': ['./integration/index.ts'],
+                '@shared/subsystems/integration': [join(RUNTIME_INTEGRATION_DIR, 'index.ts')],
               },
             },
-            include: ['*.ts', 'integration/**/*.ts', 'nest/**/*.ts'],
+            include: ['*.ts'],
           },
           null,
           2,
@@ -175,21 +151,7 @@ describe('integration-source.ejs.t (ADR-033.1 c)', () => {
         'utf8',
       );
 
-      const r = spawnSync('bunx', ['tsc', '--noEmit', '-p', dir], {
-        cwd: dir,
-        encoding: 'utf8',
-      });
-      const output = (r.stdout || '') + (r.stderr || '');
-      // We only care about errors in the rendered module itself.
-      const moduleErrors = output
-        .split('\n')
-        .filter((line) => line.includes('opportunity-integration-source.module.ts'));
-      if (moduleErrors.length > 0) {
-        // surface the diagnostics for debugging
-        // eslint-disable-next-line no-console
-        console.error(moduleErrors.join('\n'));
-      }
-      expect(moduleErrors).toEqual([]);
+      expect(tscGateErrors(runPinned('tsc', ['--noEmit', '-p', dir], { cwd: dir }), dir)).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

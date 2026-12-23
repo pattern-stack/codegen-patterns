@@ -39,6 +39,16 @@ export interface GraphResponse {
 	entities: number;
 	junctions: number;
 	relationships: number;
+	/** The files the graph lacks something of (CLI-2 §4). Empty when every definition is in it. */
+	unread: UnreadFile[];
+}
+
+/** A definition file that didn't load, so nothing it declares is in the graph, or whose entity another file declares too. */
+export interface UnreadFile {
+	/** The project-relative path, with `/`. */
+	file: string;
+	/** The generator's own words. */
+	reason: string;
 }
 
 // ---------------------------------------------------------------------------

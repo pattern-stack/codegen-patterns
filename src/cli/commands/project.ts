@@ -39,7 +39,7 @@ import {
 	getManifestDir,
 } from '../../analyzer/index.js';
 import { formatConsole } from '../../formatters/console-formatter.js';
-import { formatJson, formatStatsJson } from '../../formatters/json-formatter.js';
+import { analysisPayload, statsPayload } from '../../formatters/json-formatter.js';
 import { formatMarkdown } from '../../formatters/markdown-formatter.js';
 import { scanProject, generateConfig } from '../../scanner/index.js';
 import type { ProposedConfig } from '../../scanner/config-generator.js';
@@ -49,7 +49,8 @@ import {
 } from '../../config/project-config.js';
 import { projectLayout } from '../shared/project-layout.js';
 import { loadProjectSurface, rejectionsPayload, surfacePreflight } from '../shared/project-surface.js';
-import { printRejections, type RejectionEntry, type RunRejection } from '../shared/run-rejections.js';
+import { definitionSetRejections } from '../shared/entity-render.js';
+import { printRejections, reportPreflightStop, type RejectionEntry, type RunRejection } from '../shared/run-rejections.js';
 
 import { loadContext, type Context } from '../shared/context.js';
 import {
@@ -328,7 +329,7 @@ export class ProjectInitCommand extends Command {
 		);
 		console.log(`  3. ${theme.system('bunx tsc --noEmit')} to verify the scaffold typechecks`);
 		console.log(
-			`  4. Set ${theme.system('DATABASE_URL')} in .env, then ${theme.system('bunx drizzle-kit push')} to create the tables and ${theme.system('bun src/main.ts')} to run`,
+			`  4. Set ${theme.system('DATABASE_URL')} in .env, then ${theme.system('bunx drizzle-kit push')} to create the tables and ${theme.system(`bun ${path.relative(ctx.cwd, projectLayout(ctx.cwd, ctx.config).mainTs)}`)} to run`,
 		);
 
 		return 0;
@@ -665,26 +666,31 @@ export class ProjectInspectCommand extends Command {
 			};
 		}
 
-		// `--json` is `--format json` (it used to switch JSON mode on and still
-		// print the console report — CLI-1).
-		const format =
-			kind === 'doc' ? 'markdown' : this.json ? 'json' : (this.format as 'console' | 'json' | 'markdown');
-		let out: string;
-		if (kind === 'stats') {
-			out = format === 'json' ? formatStatsJson(filtered) : formatStatsConsole(filtered);
-		} else if (format === 'json') {
-			out = formatJson(filtered);
-		} else if (format === 'markdown') {
-			out = formatMarkdown(filtered);
+		// `--json` is `--format json`. A run in JSON mode prints one payload: the analysis, the statistics, the markdown in
+		// one, or, with `--output`, where the document went.
+		if (isJsonMode()) {
+			const about = { command: 'project inspect', kind, isValid: filtered.isValid };
+			const document = kind === 'doc' ? null : kind === 'stats' ? statsPayload(filtered) : analysisPayload(filtered);
+			const text = document === null ? formatMarkdown(filtered) : JSON.stringify(document, null, 2);
+			if (this.output) {
+				fs.writeFileSync(this.output, text);
+				printJson({ ...about, output: path.resolve(this.output) });
+			} else {
+				printJson(document ?? { ...about, markdown: text });
+			}
 		} else {
-			out = formatConsole(filtered);
-		}
-
-		if (this.output) {
-			fs.writeFileSync(this.output, out);
-			if (!isJsonMode()) printSuccess(`wrote ${this.output}`);
-		} else {
-			console.log(out);
+			const text =
+				kind === 'stats'
+					? formatStatsConsole(filtered)
+					: kind === 'doc' || this.format === 'markdown'
+						? formatMarkdown(filtered)
+						: formatConsole(filtered);
+			if (this.output) {
+				fs.writeFileSync(this.output, text);
+				printSuccess(`wrote ${this.output}`);
+			} else {
+				console.log(text);
+			}
 		}
 
 		const hasErrors = filtered.issues.some((i) => i.severity === 'error');
@@ -701,6 +707,14 @@ export class ProjectInspectCommand extends Command {
 			return 1;
 		}
 
+		// Every definition loads, or there is no manifest: one over the rest would lack an entity without a word. Before the
+		// "up to date" too, so a manifest an older version wrote over a partial set isn't vouched for (#671).
+		const rejections = definitionSetRejections(ctx, { entitiesDir });
+		if (rejections.length > 0) {
+			printRejections(rejections);
+			return reportPreflightStop('project inspect', rejections);
+		}
+
 		if (!this.force) {
 			const stale = await isManifestStale(ctx.cwd, entitiesDir);
 			if (!stale) {
@@ -713,12 +727,8 @@ export class ProjectInspectCommand extends Command {
 			}
 		}
 
-		// App patterns resolve by name in the validators analyzeDomain runs —
-		// load them first, or an app-declared `Actor` capability is invisible
-		// and every role targeting it is reported as a non-actor.
-		for (const err of await loadAppPatternsForCli(ctx)) {
-			if (!isJsonMode()) printWarning(err.message);
-		}
+		// The app patterns are not loaded: they decide what the analysis's validators say, and the manifest holds the
+		// entities, the graph and its suggestions, none of which comes from a pattern.
 		const analysis = await analyzeDomain(entitiesDir, {
 			nonEntityDirs: projectLayout(ctx.cwd, ctx.config).nonEntityDirs,
 			junctionsDir: junctionsDirFor(ctx.cwd),
@@ -909,9 +919,7 @@ export class ProjectGraphCommand extends Command {
 		// App patterns resolve by name in the validators analyzeDomain runs —
 		// load them first, or an app-declared `Actor` capability is invisible
 		// and every role targeting it is reported as a non-actor.
-		for (const err of await loadAppPatternsForCli(ctx)) {
-			if (!isJsonMode()) printWarning(err.message);
-		}
+		const loaderIssues = patternLoadIssues(await loadAppPatternsForCli(ctx), ctx.cwd);
 		const result = await analyzeDomain(entitiesDir, {
 			nonEntityDirs: projectLayout(ctx.cwd, ctx.config).nonEntityDirs,
 			relationshipsDir,
@@ -921,6 +929,10 @@ export class ProjectGraphCommand extends Command {
 			syncMode: projectSyncMode(ctx.config),
 		});
 		const serialized = serializeDomainGraph(result.graph);
+		// A definition that doesn't load is missing from the graph. The rest is still drawn, so one bad file doesn't blank
+		// the canvas, and the answer says what is wrong with it: every error, and exit 1, as `project inspect` does (#671).
+		const errors = [...loaderIssues, ...result.issues.filter((i) => i.severity === 'error')];
+		const code = errors.length > 0 ? 1 : 0;
 
 		if (isJsonMode()) {
 			printJson({
@@ -929,16 +941,18 @@ export class ProjectGraphCommand extends Command {
 				relationshipDefinitions: result.relationshipDefinitions.length,
 				edges: result.graph.edges.length,
 				graph: serialized,
+				errors: errors.map((e) => ({ type: e.type, entity: e.entity, path: e.path, message: e.message })),
 			});
-			return 0;
+			return code;
 		}
+		for (const e of errors) printError([e.entity ?? e.path, e.message].filter(Boolean).join(': '));
 
 		if (this.output) {
 			const outPath = path.resolve(ctx.cwd, this.output);
 			fs.writeFileSync(outPath, JSON.stringify(serialized, null, 2));
 			printSuccess(`Graph written to ${outPath}`);
 			printInfo(`${result.entities.length} entities, ${result.relationshipDefinitions.length} relationships, ${result.graph.edges.length} edges`);
-			return 0;
+			return code;
 		}
 
 		// Write to temp file and provide viewer instructions
@@ -963,7 +977,7 @@ export class ProjectGraphCommand extends Command {
 			printInfo(`To view: cd ${viewerDir} && bun install && bun run dev`);
 		}
 
-		return 0;
+		return code;
 	}
 }
 

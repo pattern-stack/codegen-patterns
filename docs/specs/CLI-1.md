@@ -173,7 +173,7 @@ smoke pass unchanged. The observability install no longer touches `app.module.ts
 - **`project inspect --json` printed the console report** for `--kind analyze` / `stats` (`--json` switched JSON mode
   on but `--format` stayed `console`). #667's "carried in `--json`" cannot hold without it, so it is fixed here:
   `--json` means `--format json` (`doc` stays markdown).
-- **`project inspect --kind manifest` and `project graph`** print loader errors as text-mode warnings and have no
+- (Settled by CLI-2 §4.) **`project inspect --kind manifest` and `project graph`** print loader errors as text-mode warnings and have no
   error exit rule: **#671**.
 - **The consumer `subsystems` skill tells consumers to hand-register all five composed subsystems** in
   `app.module.ts` (`SKILL.md` § Registration order, `wiring-and-order.md`'s complete `app.module.ts`) — the class #663

@@ -7,7 +7,7 @@
 
 import { sqlTableName } from '../config/table-naming.js';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { basename, dirname, relative, resolve } from 'node:path';
 import { findYamlFiles, listEntityYamls } from '../utils/find-yaml-files';
 import {
 	loadEntityFromYaml,
@@ -428,12 +428,13 @@ export function resolveReferences(entities: ParsedEntity[]): AnalysisIssue[] {
 
 	// Build entity map by name
 	for (const entity of entities) {
-		if (entityMap.has(entity.name)) {
+		const other = entityMap.get(entity.name);
+		if (other !== undefined) {
 			issues.push({
 				severity: 'error',
 				type: 'duplicate_entity',
 				entity: entity.name,
-				message: `Duplicate entity name: ${entity.name}`,
+				message: `Duplicate entity name: ${entity.name}, declared in ${basename(other.sourcePath)} and ${relative(dirname(other.sourcePath), entity.sourcePath)}`,
 				path: entity.sourcePath,
 			});
 		}
