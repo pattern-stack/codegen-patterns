@@ -11,8 +11,11 @@
  */
 
 import type { RelationGraph } from '../../emitters/relations/build-graph.js';
+import type { RelationsEmitContext } from '../../emitters/relations/types.js';
 import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
 import { inheritanceChildrenOf, inheritsOf } from '../../schema/inheritance.js';
+import type { SyncMode } from '../../schema/sync.js';
+import { inBrowser, resolveSync } from './mode.js';
 
 export interface TogetherInput {
 	definitions: readonly EntityDefinition[];
@@ -20,6 +23,15 @@ export interface TogetherInput {
 	syncs: (entity: string) => boolean;
 	/** With a frontend: REL-1's graph, and which entities the frontend has (`inBrowser`). `null` without one. */
 	browser: { graph: RelationGraph; has: (entity: string) => boolean } | null;
+}
+
+/** The same of a whole set. `browserGraph`: REL-1's graph, or `null` for a project that emits no frontend. */
+export function togetherInput({ definitions }: RelationsEmitContext, projectMode: SyncMode, browserGraph: RelationGraph | null): TogetherInput {
+	return {
+		definitions: [...definitions.values()],
+		syncs: (name) => resolveSync(definitions.get(name)!.entity.sync, projectMode).mode === 'electric',
+		browser: browserGraph && { graph: browserGraph, has: (name) => inBrowser(definitions.get(name)!, projectMode) },
+	};
 }
 
 /** The entities that have to write `sync: api` when `entity` does, itself first, the rest by name. */

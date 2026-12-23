@@ -26,8 +26,8 @@ import type { SyncMode } from '../../schema/sync.js';
 import { targetPairRow } from '../../targets/pairs.js';
 import { syncIssue } from './issues.js';
 import { linkFeed } from './link.js';
-import { asksForFeed, inBrowser, resolveSync } from './mode.js';
-import { changedTogether, type TogetherInput } from './together.js';
+import { asksForFeed, resolveSync } from './mode.js';
+import { changedTogether, togetherInput } from './together.js';
 import type { Feed, ProjectSync, ResolvedSync, SyncIssue } from './types.js';
 
 export interface ProjectFeedsInput {
@@ -93,12 +93,7 @@ export function deriveProjectFeeds(input: ProjectFeedsInput): ProjectSync {
 	};
 	const readsTables = (rows: readonly ReadRow[]) => [...new Set(rows.map((r) => r.table))].sort();
 
-	const syncs = (name: string) => resolveSync(definitions.get(name)!.entity.sync, projectMode).mode === 'electric';
-	const together: TogetherInput = {
-		definitions: all,
-		syncs,
-		browser: frontend ? { graph, has: (name) => inBrowser(definitions.get(name)!, projectMode) } : null,
-	};
+	const together = togetherInput(input.relations, projectMode, frontend ? graph : null);
 
 	const feeds: Feed[] = [];
 	const issues: SyncIssue[] = [];
