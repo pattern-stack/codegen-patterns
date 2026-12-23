@@ -30,6 +30,8 @@ export interface WayInRow {
 	readonly packages: readonly string[];
 	/** Where it is mounted, under the workspace's prefix and at the root; null when it has no mount of its own. */
 	readonly mountPath: string | null;
+	/** Whether it tells its caller what each entity is, so one that has no `description:` is worth a warning. */
+	readonly describes: boolean;
 }
 
 export const WAYS_IN = {
@@ -47,6 +49,7 @@ export const WAYS_IN = {
 		runtimeFiles: [],
 		packages: [],
 		mountPath: null,
+		describes: false,
 	},
 	trpc: {
 		label: 'tRPC',
@@ -59,19 +62,20 @@ export const WAYS_IN = {
 		runtimeFiles: ['trpc.ts', 'days.ts'],
 		packages: ['@trpc/server@11'],
 		mountPath: '/trpc',
+		describes: false,
 	},
 	mcp: {
 		label: 'MCP',
 		generateKey: 'mcp',
-		// MCP-1 adds its app here, its renderer, its runtime file and its packages.
-		apps: [],
-		unsupported: "The MCP server isn't built yet.",
+		apps: [{ wiring: 'pattern-stack', http: 'hono' }],
+		unsupported: "Its tools run the app's commands over HTTP, and only that target generates both so far.",
 		file: 'mcp.ts',
 		handlerFunction: 'mcpHandler',
 		runtimeModule: 'mcp',
-		runtimeFiles: [],
-		packages: [],
+		runtimeFiles: ['mcp.ts', 'days.ts'],
+		packages: ['@modelcontextprotocol/server@2'],
 		mountPath: '/mcp',
+		describes: true,
 	},
 } as const satisfies { readonly [W in WayIn]: WayInRow };
 

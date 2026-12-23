@@ -26,6 +26,12 @@ export interface ActionRow {
 	/** The effect of a command this action gates (H-1): whether running it twice is safe. */
 	effect: Effect;
 	/**
+	 * Whether it removes or overwrites something that can't be had back: what an MCP client is told, so it asks its user first
+	 * (MCP-1). The same word as a hand-written command's own `destructive` (`@pattern-stack/wiring/commands`). Not read from the effect:
+	 * creating and deleting are both side effects, and an update that is safe to repeat still overwrites.
+	 */
+	destructive: boolean;
+	/**
 	 * What a part's operation gated by this action checks on the part's owner (ADR-049 §4, "Children"): reading a
 	 * part is reading its owner; adding, changing or removing a part is changing its owner.
 	 */
@@ -47,6 +53,7 @@ export const ACTIONS = {
 		about: 'See it.',
 		writes: false,
 		effect: 'read',
+		destructive: false,
 		onOwner: 'read',
 		gates: {
 			useCases: ['find_by_id', 'list', 'find_by_id_with_fields', 'list_with_fields', 'query', 'search'],
@@ -76,6 +83,7 @@ export const ACTIONS = {
 		about: 'Add one.',
 		writes: true,
 		effect: 'side-effect',
+		destructive: false,
 		onOwner: 'update',
 		// An upsert may add a row or change one, so it is gated by both `create` and `update` and needs both.
 		gates: { useCases: ['create'], service: ['pair_create', 'upsert_own', 'upsert_through_base', 'eav_write'] },
@@ -86,6 +94,7 @@ export const ACTIONS = {
 		about: 'Change one.',
 		writes: true,
 		effect: 'idempotent',
+		destructive: true,
 		onOwner: 'update',
 		// A junction's fan-out onto a parent changes the parent's links (a junction is not an entity, so it has no
 		// permissions of its own).
@@ -108,6 +117,7 @@ export const ACTIONS = {
 		about: 'Remove one.',
 		writes: true,
 		effect: 'side-effect',
+		destructive: true,
 		onOwner: 'update',
 		gates: { useCases: ['delete'], service: ['pair_delete'] },
 		// Deleting a base row deletes its kind's row with it (the child's key cascades).

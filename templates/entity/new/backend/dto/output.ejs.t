@@ -37,7 +37,7 @@ export const <%= familyChild ? classNames.ownOutputSchema : classNames.outputSch
 <%_ } _%>
 })
   // The response sample in the API docs (src/derived/examples/).
-  .meta({ example: <%- familyChild ? dtoExamples.ownOutput : dtoExamples.output %> });
+  .meta({ example: <%- familyChild ? dtoExamples.ownOutput : dtoExamples.output %><%- descriptionMeta %> });
 <% if (familyChild) { -%>
 
 // The flat shape every HTTP read and write of a <%= entityName %> returns: the base's output with the kind fixed, and
@@ -45,7 +45,7 @@ export const <%= familyChild ? classNames.ownOutputSchema : classNames.outputSch
 export const <%= classNames.outputSchema %> = <%= familyChild.baseOutputSchema %>.extend({
   <%= familyChild.discriminatorProp %>: z.literal('<%= familyChild.as %>'),
   ...<%= classNames.ownOutputSchema %>.omit({ id: true }).shape,
-}).meta({ example: <%- dtoExamples.output %> });
+}).meta({ example: <%- dtoExamples.output %><%- descriptionMeta %> });
 <% } -%>
 
 export type <%= classNames.outputDto %> = z.infer<typeof <%= classNames.outputSchema %>>;

@@ -29,6 +29,8 @@ import { z } from 'zod';
 
 /** Default page size when `pageSize` is omitted. */
 export const DEFAULT_PAGE_SIZE = 50;
+/** What an MCP client gets when it names no page size: fewer, since a model reads every row it is sent (MCP-1). */
+export const MCP_DEFAULT_PAGE_SIZE = 20;
 /** Hard upper bound on page size to keep a single read bounded. */
 export const MAX_PAGE_SIZE = 200;
 /** Default page (1-based) when `page` is omitted. */

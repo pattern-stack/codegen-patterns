@@ -55,6 +55,18 @@ Regenerate entities (`entity new --all`) and make a migration. Spec: `docs/specs
 - A value table whose `entity_type`, `entity_id` or `field_definition_id` is missing or can be empty is refused.
 - **A value table that is `user_tracking` is refused.** The second user to save a field would lose the whole save. Drop the behavior and keep the `user_id`
   field. Its reads are then not narrowed to whoever saved last, so filter in your own read if you relied on that.
+### An MCP server over the commands (MCP-1)
+
+`generate: { mcp: true }`, under `target: { wiring: pattern-stack, http: hono }`, mounts an MCP server at `/mcp`: an AI client reads
+and changes the app's data through six tools that take the entity as a parameter. Each call runs the operation REST runs, with the
+same input, rows and grants. Nest can't have it yet. The guide is `docs/consumer/mcp.md`; the spec `docs/specs/MCP-1.md`.
+
+- **`description:` on an entity and on a field** (optional, a sentence or two): printed in the API docs on both targets, and told to MCP
+  clients. A junction's and a relationship's fields refuse it.
+- **A refused constraint's `detail` names no other table,** over tRPC and MCP. REST's body is unchanged.
+
+**In an app:** `bun add @modelcontextprotocol/server@2` when you turn it on. An app that doesn't changes nothing. `@pattern-stack/wiring` has to
+be the release that goes with this one.
 
 ### A tRPC router over the commands, and `expose:` lists ways in (TRPC-1)
 

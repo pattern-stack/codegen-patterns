@@ -56,13 +56,15 @@ export interface OpenAPIObject {
 }
 
 /**
- * One component's schema. A JSON value: a date has no JSON form, so it is
+ * What a client sends for `schema`, as JSON Schema: a component of the OpenAPI
+ * document (`openapi-3.0`), or the plain dialect an MCP client reads
+ * (`draft-2020-12`, MCP-1). A JSON value: a date has no JSON form, so it is
  * written as the string a client sends (`format: date-time`), and the
  * per-document `$schema` key is dropped.
  */
-function componentSchema(schema: z.ZodType): unknown {
+export function inputJsonSchema(schema: z.ZodType, target: 'openapi-3.0' | 'draft-2020-12'): Record<string, unknown> {
   const { $schema: _dialect, ...component } = z.toJSONSchema(schema, {
-    target: 'openapi-3.0',
+    target,
     io: 'input',
     unrepresentable: 'any',
     override: ({ zodSchema, jsonSchema }) => {
@@ -128,7 +130,7 @@ export class OpenApiRegistry {
   async build(info: OpenAPIInfo): Promise<OpenAPIObject> {
     const schemas: Record<string, unknown> = {};
     for (const [name, zodSchema] of this.zodSchemas) {
-      schemas[name] = componentSchema(zodSchema);
+      schemas[name] = inputJsonSchema(zodSchema, 'openapi-3.0');
     }
 
     const paths: Record<string, Record<string, PathSpec>> = {};

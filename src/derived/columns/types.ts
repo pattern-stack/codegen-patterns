@@ -39,6 +39,8 @@ export interface FieldFacts {
 	readonly default: unknown;
 	/** The declared `example:` value (OpenAPI prefill), verbatim; `undefined` when there is none. */
 	readonly example: unknown;
+	/** The declared `description:`, on one line; `null` when there is none (`src/schema/description.ts`). */
+	readonly description: string | null;
 	/** A `datetime` keeps its time zone (#796, `src/schema/field-timestamp.ts`); `null` for any other type. */
 	readonly withTimezone: boolean | null;
 	/** The enum's values — the field's own `choices:`, or its `choices_of:` owner's. */

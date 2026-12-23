@@ -1,0 +1,11 @@
+# Hono smoke (MCP-1): an entity with no way in at all. `widget` holds a key to it, and no tool may name it.
+entity:
+  name: vault
+  plural: vaults
+
+api: false
+
+fields:
+  title:
+    type: string
+    required: true

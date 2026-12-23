@@ -221,6 +221,10 @@ const RelationshipQuerySchema = z.object({
 // Full Relationship Definition
 // ============================================================================
 
+/** An entity's field takes a `description:` (MCP-1). Here it is refused rather than parsed and dropped, as on a junction's. */
+const RELATIONSHIP_FIELD_DESCRIPTION =
+	"'description' is not supported on a relationship field: its bodies are not in the API docs and no tool describes one, so nobody would read it — say it in a YAML comment";
+
 /**
  * Complete relationship definition — the top-level shape of a relationship YAML file.
  *
@@ -256,7 +260,14 @@ export const RelationshipDefinitionSchema = z
 		 * These describe the relationship, not either endpoint entity.
 		 * Uses the same field definition schema as entity fields.
 		 */
-		fields: z.record(z.string(), z.any()).optional(),
+		fields: z
+			.record(z.string(), z.any())
+			.superRefine((fields, ctx) => {
+				for (const [name, field] of Object.entries(fields)) {
+					if (field?.description !== undefined) ctx.addIssue({ code: 'custom', path: [name, 'description'], message: RELATIONSHIP_FIELD_DESCRIPTION });
+				}
+			})
+			.optional(),
 
 		/** Declarative queries — same syntax as entity queries. */
 		queries: z.array(RelationshipQuerySchema).optional(),

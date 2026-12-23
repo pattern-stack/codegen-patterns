@@ -21,6 +21,8 @@ export interface KnownErrorAnswer {
   /** The response body, ready to send. */
   readonly body: object;
   readonly message: string;
+  /** What happened, for a way in that answers in words: `message`, but naming no table and no constraint. */
+  readonly detail: string;
 }
 
 const appErrorAnswer = (err: AppError, key: KnownErrorKey = err.status): KnownErrorAnswer => ({
@@ -28,6 +30,7 @@ const appErrorAnswer = (err: AppError, key: KnownErrorKey = err.status): KnownEr
   status: err.status,
   body: errorBody(err),
   message: err.message,
+  detail: err.message,
 });
 
 /**
@@ -77,7 +80,7 @@ export function knownErrorAnswer(err: unknown): KnownErrorAnswer | null {
   if (err instanceof AppError) return appErrorAnswer(err);
   const violation = constraintViolationOf(err);
   if (violation) {
-    return { key: violation.code, status: violation.status, body: constraintViolationBody(violation), message: violation.message };
+    return { key: violation.code, status: violation.status, body: constraintViolationBody(violation), message: violation.message, detail: violation.detail };
   }
   return null;
 }

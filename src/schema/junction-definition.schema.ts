@@ -87,6 +87,7 @@ const UNSUPPORTED_JUNCTION_FIELD_KEYS: Record<string, string> = {
 		"a junction has no DTOs (its LinkInput is a TypeScript type) and a minimum length has no column form, so nothing would enforce it — 'max_length' is supported (a varchar(n) column)",
 	min: 'a junction prints no CHECK and has no DTOs, so nothing would enforce it',
 	max: 'a junction prints no CHECK and has no DTOs, so nothing would enforce it',
+	description: 'a junction has no DTOs and no tool describes one, so nobody would read it — say it in a YAML comment',
 	role: 'junction fields carry no analytics tags — the semantic model derives junction columns untagged',
 	agg: 'junction fields carry no analytics tags — the semantic model derives junction columns untagged',
 	aggs: 'junction fields carry no analytics tags — the semantic model derives junction columns untagged',
