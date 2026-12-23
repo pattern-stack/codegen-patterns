@@ -202,7 +202,7 @@ function className(surface: EntityApiSurface, layer: MethodRef['layer']): string
  * Every `delegatesTo` resolved against its target's surface. A delegate into a junction's own service is not
  * checked: the junction module is `unmodelled` (#679), so there is no surface to resolve it against.
  */
-function delegateWarnings(entities: Record<string, EntityApiSurface>, junctionNames: ReadonlySet<string>): string[] {
+export function delegateWarnings(entities: Record<string, EntityApiSurface>, junctionNames: ReadonlySet<string>): string[] {
 	const warnings: string[] = [];
 	for (const surface of Object.values(entities)) {
 		for (const layer of ['repository', 'service'] as const) {

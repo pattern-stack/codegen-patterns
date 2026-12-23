@@ -12,7 +12,7 @@
 import { describe, expect, it } from 'bun:test';
 
 import type { EntityDefinitionInput } from '../../derived/api/entity';
-import { checkDelegate } from '../../derived/api/project';
+import { checkDelegate, delegateWarnings } from '../../derived/api/project';
 import { baselineSet } from './_inputs';
 import { deriveProjectFromSet } from './_project';
 
@@ -79,6 +79,21 @@ describe('checkDelegate names the layer it checks', () => {
 		const warning = checkDelegate(email, 'repository', method!, to, stripped);
 		expect(warning).toContain(`\`${email.repository.className}.${method!.name}\` calls`);
 		expect(warning).not.toContain(email.service.className);
+	});
+});
+
+// ── LAYER-2: a read's other paths resolve as its delegate does ─────────────
+describe('alsoCalls — every path a read takes resolves on its target', () => {
+	it("a child whose repository lacks `countFlat`: its `page` is reported, though its delegate (`list`) resolves", () => {
+		const { entities } = deriveProjectFromSet(baselineSet());
+		expect(delegateWarnings(entities, new Set())).toEqual([]);
+
+		const { email } = entities;
+		const methods = email.repository.methods.filter((m) => m.name !== 'countFlat');
+		expect(methods).toHaveLength(email.repository.methods.length - 1);
+		const without = { ...entities, email: { ...email, repository: { ...email.repository, methods } } };
+		const warnings = delegateWarnings(without, new Set());
+		expect(warnings).toContain('email.page: `EmailService.page` calls `EmailRepository.countFlat`, which email does not emit');
 	});
 });
 
