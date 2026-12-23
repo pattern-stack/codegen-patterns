@@ -17,13 +17,17 @@
  *           the local id on the audit row.
  *        c. per-item try/catch — a failed item increments the failed
  *           counter and records `status: 'failed'` with `error`, but
- *           does NOT abort the run.
- *        d. advance `latestCursor = change.cursor` as the iterator moves.
- *   3. `cursors.put(subscription.id, latestCursor)` when the loop completes
- *      AND at least one cursor advance happened. On exceptions from the
- *      source iterator (auth expiry, network error), we persist the
- *      last-good cursor so the next run resumes from the last known
- *      successful position.
+ *           does NOT abort the run. One exception: a REFUSED item, whose
+ *           error is about who is asking and not about the item
+ *           (`saysNonRetryable`), stops the run there.
+ *        d. settle the item's cursor (`RunCursor`).
+ *   3. `cursors.put(subscription.id, …)` when at least one item was processed.
+ *      The cursor never passes an item the run had no right to skip
+ *      (CURSOR-1): it stops before a refused one, and when every item
+ *      failed it stays where it was. An item that failed beside others that
+ *      were processed is passed over, and counted (`recordsPassedOver`). When
+ *      the source iterator throws (auth expiry, network error), the next run
+ *      resumes after the last item settled.
  *   4. `finally { recorder.completeRun(...) }` — always terminates the run.
  *
  * Loopback suppression — when a consumer's writes echo back on the next
@@ -47,6 +51,7 @@
  *   - the upstream consumer's `IntegrationRunRecorderService` class injection replaced with the
  *     `IIntegrationRunRecorder` protocol (backend lands in SYNC-4)
  */
+import { saysNonRetryable } from '../../errors';
 import { createLogger } from '../../logger';
 import type { IChangeSource, Change } from './integration-change-source.protocol';
 import type { ICursorStore } from './integration-cursor-store.protocol';
@@ -58,6 +63,7 @@ import type {
   IntegrationChangeAction,
 } from './integration-change-emitter.protocol';
 import { assertTenantId } from './integration-errors';
+import { RunCursor, type RunPosition } from './run-cursor';
 
 // ============================================================================
 // Inputs + result
@@ -94,6 +100,8 @@ export interface ExecuteIntegrationResult {
   readonly recordsFound: number;
   readonly recordsProcessed: number;
   readonly recordsFailed: number;
+  /** The failed records the saved cursor is now past, so the next run won't see them again. 0 when it didn't move. */
+  readonly recordsPassedOver: number;
   readonly cursorBefore: unknown | null;
   readonly cursorAfter: unknown | null;
   readonly durationMs: number;
@@ -174,21 +182,22 @@ export class IntegrationRunner<T> {
     let recordsFound = 0;
     let recordsProcessed = 0;
     let recordsFailed = 0;
-    let latestCursor: unknown | null = cursorBefore;
-    let cursorAdvanced = false;
+    const cursor = new RunCursor(cursorBefore);
+    /** The change whose write was refused: the run stops before it. */
+    let refused: Change<T> | null = null;
     let runError: string | null = null;
     let status: 'success' | 'no_changes' | 'failed' = 'no_changes';
 
     try {
       for await (const change of source.listChanges(input.subscription, cursorBefore)) {
         recordsFound++;
-        latestCursor = change.cursor;
-        cursorAdvanced = true;
 
+        let outcome: 'processed' | 'failed' = 'processed';
         try {
           await this.processChange(runId, input, change);
           recordsProcessed++;
         } catch (err) {
+          outcome = 'failed';
           recordsFailed++;
           const message = err instanceof Error ? err.message : String(err);
           this.logger.warn(
@@ -204,13 +213,21 @@ export class IntegrationRunner<T> {
             error: message,
             tenantId: input.tenantId,
           });
+          if (saysNonRetryable(err)) {
+            refused = change;
+            runError = `stopped at record '${change.externalId}': ${message}`;
+            break;
+          }
         }
+        cursor.settle(change.cursor, outcome);
       }
 
-      if (recordsFailed > 0 && recordsProcessed === 0 && recordsFound > 0) {
+      if (refused !== null) {
+        status = 'failed';
+      } else if (recordsFailed > 0 && recordsProcessed === 0 && recordsFound > 0) {
         // Every record we saw failed — call the run a failure, not a
         // success. Partial success (some processed, some failed) still
-        // counts as 'success' so the cursor advances.
+        // counts as 'success', and the cursor advances past the failures.
         status = 'failed';
         runError = `all ${recordsFailed} records failed`;
       } else if (recordsFound === 0) {
@@ -219,10 +236,8 @@ export class IntegrationRunner<T> {
         status = 'success';
       }
     } catch (err) {
-      // Source iterator itself threw — cursor DOES NOT advance past the
-      // last-successful cursor. `latestCursor` still holds the last
-      // `change.cursor` we observed, which is the furthest we know to
-      // have delivered. Persist it (below) so next run resumes there.
+      // Source iterator itself threw: `cursor` holds the last item settled.
+      // Persist it (below) so the next run resumes there.
       status = 'failed';
       runError = err instanceof Error ? err.message : String(err);
       this.logger.error(
@@ -230,11 +245,20 @@ export class IntegrationRunner<T> {
       );
     }
 
-    // Persist cursor advance only when something actually moved. Never
-    // overwrite a valid cursor with `null` on a no-change run.
-    if (cursorAdvanced && latestCursor !== null && latestCursor !== undefined) {
+    // Persist the cursor only when the run processed something and the position moved: with nothing processed, the next
+    // run reads every item again.
+    const reached = refused === null ? cursor.position : cursor.before(refused.cursor);
+    let saved: RunPosition = { cursor: cursorBefore, passedOver: 0 };
+    if (recordsProcessed > 0 && reached.cursor !== cursorBefore) {
       try {
-        await this.cursors.put(input.subscription.id, latestCursor, input.tenantId);
+        await this.cursors.put(input.subscription.id, reached.cursor, input.tenantId);
+        saved = reached;
+        if (saved.passedOver > 0) {
+          this.logger.warn(
+            `integration run ${runId} passed over ${saved.passedOver} of ${recordsFound} records: subscription=${input.subscription.id}. ` +
+              "Each one's error is on its row, and the next run will not read it again.",
+          );
+        }
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         this.logger.error(
@@ -253,7 +277,7 @@ export class IntegrationRunner<T> {
       status,
       recordsFound,
       recordsProcessed,
-      cursorAfter: cursorAdvanced ? latestCursor : cursorBefore,
+      cursorAfter: saved.cursor,
       durationMs,
       error: runError,
     });
@@ -264,8 +288,9 @@ export class IntegrationRunner<T> {
       recordsFound,
       recordsProcessed,
       recordsFailed,
+      recordsPassedOver: saved.passedOver,
       cursorBefore,
-      cursorAfter: cursorAdvanced ? latestCursor : cursorBefore,
+      cursorAfter: saved.cursor,
       durationMs,
       error: runError,
     };
