@@ -84,8 +84,8 @@ typed so that a way in without one does not compile.
 | `get_record` | `entity`, `id`, `include?` | `find`, or the read with custom fields where the entity has them | read only |
 | `find_records` | `entity`, `filters?`, `query?`, `sort_by?`, `sort_order?`, `page?`, `page_size?`, `include?` | `search` when `filters` or `query` is given, else `list` | read only |
 | `create_record` | `entity`, `values` | `create` | writes, not repeatable |
-| `update_record` | `entity`, `id`, `values` | `update` | writes, repeatable |
-| `delete_record` | `entity`, `id` | `delete` | destructive |
+| `update_record` | `entity`, `id`, `values` | `update` | writes, repeatable, destroys: it overwrites |
+| `delete_record` | `entity`, `id` | `delete` | writes, destroys |
 
 - **Few tools, because the list is paid for on every turn.** One tool per command is about six per entity: forty
   entities make 240 descriptions the model reads before it does anything, and then it picks the wrong one. Six tools stay
@@ -101,7 +101,8 @@ typed so that a way in without one does not compile.
   Asking for an operation an entity does not have is one, listing the ones it has.
 - **A parameter is never dropped in silence.** A filter the entity does not have, or an include beside a search that takes none, is a refusal naming what is allowed. An ignored filter
   returns rows nobody asked for, and the model believes them.
-- **Whether an operation destroys something is a fact of the operation,** one column in the table of actions. It can't be read from the effect: creating and deleting are both side effects.
+- **Whether an operation destroys something is a fact of the operation,** one column in the table of actions: it removes or
+  overwrites what can't be had back. An update does. It can't be read from the effect: creating and deleting are both side effects.
 - **A hand-written command is its own tool,** under the name it gives itself. Someone chose to write it, there are few, and its name says more than a parameter would.
 - Once the requester carries grants (ACCESS-2), `describe_entities` and the tool list show only what this caller may do.
   That is presentation. The service still checks.

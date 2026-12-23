@@ -88,6 +88,9 @@ export function openApiImport(mode: RuntimeMode): string {
 export const NEST_FREE_SUBSYSTEMS = ['events', 'auth', 'integration', 'jobs', 'bridge', 'identity'] as const;
 export type NestFreeSubsystem = (typeof NEST_FREE_SUBSYSTEMS)[number];
 
+/** The runtime files a project vendors under another name (`VENDORED_RUNTIME_FILES`); a test holds the two equal. */
+const VENDORED_AS: Readonly<Record<string, string>> = { 'http/pagination': 'http/page' };
+
 /**
  * Import specifier for a non-subsystem runtime file — base classes, types,
  * constants, helpers, pipes. `relpath` is the path under the runtime root
@@ -100,7 +103,7 @@ export type NestFreeSubsystem = (typeof NEST_FREE_SUBSYSTEMS)[number];
 export function runtimeImport(mode: RuntimeMode, relpath: string): string {
   const clean = relpath.replace(/^\/+/, '');
   return mode === 'vendored'
-    ? `@shared/${clean}`
+    ? `@shared/${VENDORED_AS[clean] ?? clean}`
     : `${PACKAGE}/runtime/${clean}`;
 }
 

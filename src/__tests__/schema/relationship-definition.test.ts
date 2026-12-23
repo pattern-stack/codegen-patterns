@@ -192,6 +192,15 @@ describe('relationship types', () => {
 // Reserved Column Validation
 // ============================================================================
 
+describe('a field that says what it means', () => {
+	it('is refused, since nothing would print it', () => {
+		const definition = (field: object) => ({ ...loadFixture('person_organization.yaml'), fields: { title: { type: 'string', ...field } } });
+		expect(RelationshipDefinitionSchema.safeParse(definition({})).success).toBe(true);
+		const { error } = RelationshipDefinitionSchema.safeParse(definition({ description: 'What they are called there.' }));
+		expect(error!.issues.map((i) => [i.path.join('.'), i.message])).toEqual([['fields.title.description', expect.stringContaining('is not supported on a relationship field')]]);
+	});
+});
+
 describe('reserved column name collision', () => {
 	it('rejects fields that collide with auto-generated columns', () => {
 		const result = RelationshipDefinitionSchema.safeParse({

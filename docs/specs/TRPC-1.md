@@ -72,7 +72,7 @@ export type AppRouter = typeof appRouter;
   start when they are scoped, whatever they say of themselves.
 - **Where it stops the run:** in the pre-flight, before anything is written, and again in the composition.
 - `WAYS_IN` (`src/targets/ways-in.ts`): a row per value (its `generate:` key, or none for `rest`, its file, runtime files, packages, mount path, and the targets it supports), with `WAY_IN_RENDERERS` typed over it: a row
-  with a target and a file and no renderer does not compile. A `generate:` key under an unsupported target is refused, naming the ones that are. `mcp` supports none yet, and says it isn't built.
+  with a target and a file and no renderer does not compile. A `generate:` key under an unsupported target is refused, naming the ones that are. MCP-1 gave `mcp` its target, file and renderer.
   `projectWaysIn(config)` is the list of ways in a project generates.
 - **Every way in that answers whole requests is mounted one way** (`mountWayIn`, `runtime/http/hono.ts`): its generated file exports `(app, requester) => WayInHandler`, a web `Request` in and a `Response` out, so MCP-1 adds
   a renderer and a row, and no mounting.

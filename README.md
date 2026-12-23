@@ -602,7 +602,8 @@ generate:
                                  # true needs the optional peer @pattern-stack/query-surface installed
   trpc: false                    # default false; a tRPC router over the commands, mounted at /trpc. Needs
                                  # target { wiring: pattern-stack, http: hono } and @trpc/server
-  mcp: false                     # not built yet: true is an error that says so
+  mcp: false                     # default false; an MCP server over the commands, mounted at /mcp. Needs the same
+                                 # target and @modelcontextprotocol/server (docs/consumer/mcp.md)
 
 tenancy:
   column: tenant_id              # default; the column `tenant_scoped` entities scope on. An entity's own

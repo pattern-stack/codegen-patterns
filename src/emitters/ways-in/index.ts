@@ -8,8 +8,10 @@
  * the root, and hands it the requester port; the handler asks it who is calling, before it runs anything.
  */
 import type { DayMap } from '../../../runtime/days.js';
+import type { EntityDescription } from '../../derived/api/describe.js';
 import type { EntityCommand } from '../../derived/api/types.js';
 import type { RenderedWayIn } from '../../targets/ways-in.js';
+import { mcpRenderer } from './mcp.js';
 import { trpcRenderer } from './trpc.js';
 
 /** One entity exposed to the way in: where its commands are, and what they run on. */
@@ -23,6 +25,8 @@ export interface WayInEntity {
 	readonly commandsConst: string;
 	readonly commandsImport: string;
 	readonly commands: readonly EntityCommand[];
+	/** What it holds, naming no entity this way in does not have (`describeEntities`). */
+	readonly description: EntityDescription;
 }
 
 /** A hand-written list of commands, and the ones of it this way in offers. */
@@ -36,13 +40,18 @@ export interface WayInHandWritten {
 
 export interface WayInInput {
 	readonly banner: string;
-	/** The import specifier of its runtime module, of `<generated>/commands` and of `RequesterPort`. */
+	/** The import specifier of its runtime module, of the commands' runtime (`runtime/commands.ts`), of `<generated>/commands` and of `RequesterPort`. */
 	readonly runtimeImport: string;
+	readonly commandRuntimeImport: string;
 	/** The import specifier of `runtime/days.ts`, and where results hold a day with no time (`deriveDays`). */
 	readonly daysImport: string;
 	readonly days: DayMap;
 	readonly commandsImport: string;
 	readonly requesterImport: string;
+	/** The import specifier of the OpenAPI registry, whose schema conversion every description shares. */
+	readonly openApiImport: string;
+	/** The import specifier of the pagination contract. */
+	readonly paginationImport: string;
 	readonly entities: readonly WayInEntity[];
 	readonly handWritten: readonly WayInHandWritten[];
 }
@@ -52,4 +61,4 @@ export interface WayInRenderer {
 	file(input: WayInInput): string;
 }
 
-export const WAY_IN_RENDERERS: { readonly [W in RenderedWayIn]: WayInRenderer } = { trpc: trpcRenderer };
+export const WAY_IN_RENDERERS: { readonly [W in RenderedWayIn]: WayInRenderer } = { trpc: trpcRenderer, mcp: mcpRenderer };

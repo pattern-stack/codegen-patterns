@@ -56,6 +56,7 @@ export function workspaceCommandsFor({ source, limits }: WorkspaceCommandsOption
   return [
     route('workspace create', {
       summary: 'Create a workspace; you become its owner',
+      destructive: false,
       args: ['name', 'slug'],
       input: z.object({ name: z.string().min(1).max(limits.name), slug: z.string().min(1).max(limits.slug) }),
       run: (apis: WorkspaceCommandApis, input) => attempt(() => apis.service.createWorkspace(input)),

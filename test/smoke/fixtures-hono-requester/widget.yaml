@@ -1,0 +1,40 @@
+# Hono smoke (MCP-1): what a generated entity can get wrong for an AI client. A key to a hidden entity, filters whose values
+# count as false, a page that leaves fields out, no timestamps, and descriptions that would end a string, a template or a
+# comment if one were printed carelessly.
+entity:
+  name: widget
+  plural: widgets
+  description: "It's a \"thing\", `${1}` of <%= 1 %> */ kinds,\nended by \\"
+
+fields:
+  title:
+    type: string
+    required: true
+    description: "Not '${1}' /* nor `\\` */ but <% throw 1 %>\nits name: \"\\"
+  size:
+    type: integer
+    required: true
+  active:
+    type: boolean
+    required: true
+  opened_at:
+    type: datetime
+  made_on:
+    type: date
+  price:
+    type: decimal
+
+relationships:
+  vault:
+    type: belongs_to
+    target: vault
+    foreign_key: vault_id
+    nullable: true
+
+shapes:
+  summary: [title]
+
+queries:
+  - name: search
+    filters: [title, size, active, opened_at, made_on, price]
+    search: title

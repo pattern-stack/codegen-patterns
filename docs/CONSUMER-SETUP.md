@@ -672,6 +672,7 @@ generate:
   frontend: false                   # emit Electric-SQL frontend pipeline?
   semantic: false                   # emit the semantic model? (needs @pattern-stack/query-surface, below)
   trpc: false                       # a tRPC router over the commands? (wiring: pattern-stack with http: hono)
+  mcp: false                        # an MCP server over the commands? (the same target; docs/consumer/mcp.md)
 
 access:                             # who can do what (ADR-049): the roles, one grant set over the `work` context
   default_role: member

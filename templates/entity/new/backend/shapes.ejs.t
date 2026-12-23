@@ -68,7 +68,7 @@ export type <%= classNames.entity %>Detailed = <%= classNames.entity %>ResultOfR
 <%_ if (sch.example === null) { _%>
 export const <%= name %> = <%= sch.expr %>;
 <%_ } else { _%>
-export const <%= name %> = <%- sch.expr %>.meta({ example: <%- sch.example %> });
+export const <%= name %> = <%- sch.expr %>.meta({ example: <%- sch.example %><%- descriptionMeta %> });
 <%_ } _%>
 <%_ }) _%>
 export type <%= shapes.summaryDto %> = z.infer<typeof <%= shapes.summarySchema %>>;

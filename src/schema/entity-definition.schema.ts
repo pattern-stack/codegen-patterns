@@ -18,6 +18,7 @@ import {
   notNullWithoutDefault,
 } from "./field-nullability.js";
 import { fieldLengthIssues } from "./field-length.js";
+import { DESCRIPTION_EMPTY, DESCRIPTION_MAX_LENGTH, DESCRIPTION_TOO_LONG } from "./description.js";
 import { fieldRangeIssues, rangeProblem } from "./field-range.js";
 import { MATCH_CHECK_SUFFIX } from "../../runtime/db-constraint-errors";
 import { DEFAULT_INDEX_METHOD, INDEX_METHOD_NAMES, INDEX_METHODS } from "../derived/constraints/index-methods.js";
@@ -216,6 +217,9 @@ const UiMetadataSchema = z.object({
  * true` (on it or on the relationship), and `required: false` without
  * `nullable:` is INVALID on it (#850, `foreignKeyColumnNullable`).
  */
+/** `description:` on an entity or a field: a sentence or two (`./description.ts`). */
+const DescriptionSchema = z.string().trim().min(1, DESCRIPTION_EMPTY).max(DESCRIPTION_MAX_LENGTH, DESCRIPTION_TOO_LONG);
+
 /**
  * Base Field Schema - Core database/type properties
  */
@@ -269,6 +273,9 @@ const BaseFieldSchema = z.object({
 
   // Default value
   default: z.unknown().optional().describe("Default value"),
+
+  // What it means, where its name doesn't say (`./description.ts`).
+  description: DescriptionSchema.optional().describe("What this field means, in a sentence or two. Printed in the API docs and told to MCP clients"),
 
   // OpenAPI example (src/derived/examples/): what Swagger's "Try it out" prefills for this field. Optional — without
   // it the example is the field's default, else its first choice, else a value made from its type and name.
@@ -765,6 +772,8 @@ const EntityConfigSchema = z
         }
       }).describe("Entity name in snake_case (e.g., 'opportunity')"),
     plural: z.string().regex(/^[a-z][a-z0-9_]*$/, "Plural must be lowercase").describe("Plural form in snake_case (e.g., 'opportunities')"),
+    // What it is (`./description.ts`).
+    description: DescriptionSchema.optional().describe("What this entity is, in a sentence or two. Printed in the API docs and told to MCP clients"),
     // The SQL table name (TABLE-0) — `src/config/table-naming.ts`
     // is the one rule. Both keys are optional; with neither, the table is
     // `<tables.prefix><plural>` and the output is what it was before the split.

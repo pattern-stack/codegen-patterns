@@ -60,7 +60,13 @@ export interface ConstraintViolation {
   readonly fields: readonly string[];
   /** The constraint's name, when the database gave one. */
   readonly constraint: string | null;
+  /** What REST's body says: with the other table's name, and the constraint's. */
   readonly message: string;
+  /**
+   * The same with neither, for a caller who may not know there is such a table (a tool call, a procedure): the entity on the
+   * other side may be hidden from them. The request's own properties are named, and a broken CHECK's rule without its table.
+   */
+  readonly detail: string;
 }
 
 /** The response body — the same keys, in the same order, as every other generated error body. */
@@ -171,6 +177,7 @@ function referenceViolation(constraint: string, table: string): ConstraintViolat
     fields: [field],
     constraint,
     message: `${field} does not name an existing row (constraint ${constraint}).`,
+    detail: `${field} names no record that exists.`,
   };
 }
 
@@ -194,6 +201,8 @@ export function constraintViolationOf(err: unknown): ConstraintViolation | null 
       fields: [],
       constraint,
       message: `The change would leave a row in ${table} that breaks the rule ${constraint}.`,
+      // The rule's own name is all there is to act on. The table before it goes: the row may be another entity's.
+      detail: `The change would leave a record that breaks the rule ${constraint.startsWith(`${table}_`) ? constraint.slice(table.length + 1) : constraint}.`,
     };
   }
 
@@ -206,6 +215,7 @@ export function constraintViolationOf(err: unknown): ConstraintViolation | null 
       message: key
         ? `${named} ${fields.length > 1 ? 'are' : 'is'} already taken: (${key.values}) already exists${suffix}.`
         : `A unique value is already taken${suffix}.`,
+      detail: fields.length > 0 ? `${named} ${fields.length > 1 ? 'are' : 'is'} already taken.` : 'A value that must be unique is already taken.',
     };
   }
 
@@ -221,6 +231,7 @@ export function constraintViolationOf(err: unknown): ConstraintViolation | null 
       message:
         `This row is still referenced from ${otherTable ?? 'another table'}${suffix}: ` +
         `delete or reassign those rows first.`,
+      detail: 'Other records still refer to this one.',
     };
   }
   return {
@@ -231,6 +242,7 @@ export function constraintViolationOf(err: unknown): ConstraintViolation | null 
     message: key
       ? `${named} ${key.values} does not name an existing ${otherTable ?? 'row'} row${suffix}.`
       : `A foreign key names no existing row${suffix}.`,
+    detail: key ? `${named} ${fields.length > 1 ? 'name' : 'names'} no record that exists.` : 'A key names no record that exists.',
   };
 }
 

@@ -14,6 +14,7 @@ import ts from 'typescript';
 import {
   NEST_FREE_SUBSYSTEMS,
   openApiImport,
+  runtimeImport,
   subsystemCoreImport,
 } from '../../cli/shared/runtime-import';
 import {
@@ -49,6 +50,7 @@ const ENTRIES = [
   'http/hono.ts',
   'trpc.ts',
   'days.ts',
+  'mcp.ts',
   // SYNC-0: a caller's rule for an Electric feed.
   'sync/feed-rule.ts',
   // SYNC-2: the mint and the gateway.
@@ -147,6 +149,7 @@ describe('subsystemCoreImport', () => {
   it('openApiImport agrees with the templates\' openApiImport in both modes (PW-3b)', () => {
     for (const mode of ['package', 'vendored'] as const) {
       expect(openApiImport(mode)).toBe(runtimeImportLocals(mode).openApiImport);
+      expect(runtimeImport(mode, 'http/pagination')).toBe(runtimeImportLocals(mode).paginationImport);
     }
   });
 });

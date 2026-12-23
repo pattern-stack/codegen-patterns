@@ -92,6 +92,9 @@ A field's value comes from its YAML `example:`, else its `default:`, else its fi
 its type and name (`consumer-skills/entities/yaml-reference.md`). The examples are each DTO's
 `.meta({ example })`, which `z.toJSONSchema` writes into the component; the derivation is `src/derived/examples/`.
 
+**What a thing means** is its `description:` (an entity's or a field's, a sentence or two), printed as the component's and the
+property's `description`.
+
 **Ids are placeholders.** No example can name a row that exists. A foreign key (`projectId`) and `:id` carry the
 placeholder guid and say so in their description: replace it with a real id (from a create or list response) before
 Execute, or the request is a 404 (`:id`) or a 422 `foreign_key_violation` naming the field (a foreign key).

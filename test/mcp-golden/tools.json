@@ -1,0 +1,286 @@
+[
+  {
+    "name": "describe_entities",
+    "title": "Describe the data",
+    "description": "What this app holds. With no entity: every entity you can use, and the tools that work on each. With one: its fields, its filters, what a read can include, and what values takes to create or update it. Call it before you write, and whenever you are not sure of a name.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "entity": {
+          "description": "One entity, for its details. Leave it out to list them all.",
+          "type": "string",
+          "enum": [
+            "project",
+            "note",
+            "label",
+            "message"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "get_record",
+    "title": "Get a record",
+    "description": "One record by its id, with all of its fields.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "entity": {
+          "type": "string",
+          "enum": [
+            "project",
+            "note",
+            "label",
+            "message"
+          ],
+          "description": "Which entity. describe_entities lists them."
+        },
+        "id": {
+          "type": "string",
+          "description": "The record's id."
+        },
+        "include": {
+          "description": "Related records to add, by the names describe_entities lists for get_record.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "entity",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "find_records",
+    "title": "Find records",
+    "description": "A page of records: the ones that match filters and query, or all of them when you give neither. total is how many there are, and next_page is the page to ask for next, or null when this is the last. A record here may have only some of its fields: describe_entities says which, and get_record returns them all.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "entity": {
+          "type": "string",
+          "enum": [
+            "project",
+            "note",
+            "label",
+            "message"
+          ],
+          "description": "Which entity. describe_entities lists them."
+        },
+        "filters": {
+          "description": "Exact values to match, by the names describe_entities lists as filters. Every one must match.",
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "query": {
+          "description": "Text to find in the one field describe_entities gives as query_field. It is matched as one piece; capitals don't matter; % stands for any text and _ for any one character. Leave it out where there is no query_field.",
+          "type": "string",
+          "minLength": 1
+        },
+        "sort_by": {
+          "description": "A field to sort by, by the name describe_entities lists. Records where that field is empty come first in desc order and last in asc.",
+          "type": "string"
+        },
+        "sort_order": {
+          "description": "Which way sort_by goes: desc when you leave it out.",
+          "type": "string",
+          "enum": [
+            "asc",
+            "desc"
+          ]
+        },
+        "page": {
+          "description": "The page to get, from 1.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "page_size": {
+          "default": 20,
+          "description": "How many records in a page.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "include": {
+          "description": "Related records to add, by the names describe_entities lists for find_records. Not together with filters or query.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "entity"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "create_record",
+    "title": "Create a record",
+    "description": "Add one record. Calling it twice adds two.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "entity": {
+          "type": "string",
+          "enum": [
+            "project",
+            "note",
+            "label",
+            "message"
+          ],
+          "description": "Which entity. describe_entities lists them."
+        },
+        "values": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {},
+          "description": "Its fields, as describe_entities lists them for create_record."
+        }
+      },
+      "required": [
+        "entity",
+        "values"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "update_record",
+    "title": "Update a record",
+    "description": "Change one record. The fields you leave out stay as they are; the old values of the ones you give are gone.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "entity": {
+          "type": "string",
+          "enum": [
+            "project",
+            "note",
+            "label",
+            "message"
+          ],
+          "description": "Which entity. describe_entities lists them."
+        },
+        "id": {
+          "type": "string",
+          "description": "The record's id."
+        },
+        "values": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {},
+          "description": "Only the fields to change, as describe_entities lists them for update_record."
+        }
+      },
+      "required": [
+        "entity",
+        "id",
+        "values"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "delete_record",
+    "title": "Delete a record",
+    "description": "Remove one record. No tool here brings it back.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "entity": {
+          "type": "string",
+          "enum": [
+            "project",
+            "note",
+            "label",
+            "message"
+          ],
+          "description": "Which entity. describe_entities lists them."
+        },
+        "id": {
+          "type": "string",
+          "description": "The record's id."
+        }
+      },
+      "required": [
+        "entity",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "archive_project",
+    "description": "Put a project away.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+        }
+      },
+      "required": [
+        "projectId"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true
+    }
+  }
+]

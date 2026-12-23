@@ -1,52 +1,88 @@
 # MCP-1: six tools over the commands
 
-**Status:** spec · **Decision:** ADR-051 §4 · **Follows:** TRPC-1 (`WAYS_IN`, `expose:`), WAYS-1
+**Status:** built · **Decision:** ADR-051 §4 · **Follows:** TRPC-1 (`WAYS_IN`, `expose:`), WAYS-1
 
 ## What it does
 
 `generate: { mcp: true }` under `target: { wiring: pattern-stack, http: hono }` emits `<generated>/mcp.ts` and mounts an MCP server at `/mcp` in
-`createApp` (streamable HTTP, stateless, one JSON answer per request).
+`createApp`, and under the workspace's prefix where a request names its workspace in the path. Streamable HTTP, no session, each request answered by itself.
 
 ```ts
-// <generated>/mcp.ts: data only
+// <generated>/mcp.ts: data, and the one function createApp mounts
 export const MCP_ENTITIES = {
   contact: {
     about: 'A person at an account.',
-    fields: [{ name: 'email', type: 'string', about: '…' }],
-    includes: ['account'],
-    operations: { find: contactCommands[0], list: contactCommands[1], create: contactCommands[2] },
-    module: (app: App) => app.module('crm').contact.useCases,
+    fields: [{ name: 'email', type: 'text' }, { name: 'accountId', type: 'id', points_at: 'account' }],
+    includes: { list: ['account'] },
+    table: 'contacts',
+    operations: { find_by_id: expectCommand('contact find', contactCommands[0]), create: expectCommand('contact create', contactCommands[2]) },
+    apis: (app) => app.module('crm').contact.useCases,
   },
-} as const;
+};
+export const MCP_COMMANDS = [{ tool: 'create_workspace', command: expectCommand('workspace create', workspaceOperations[0]), apis: (app) => app.module('workspaces') }];
+export function mcpHandler(app: App, requester: RequesterPort | null): WayInHandler;
 ```
 
-- `runtime/mcp.ts` is the only code that knows MCP. It holds `MCP_TOOLS`, one row per tool (title, description, hints, input
-  schema, which operation kinds it may run, how it binds its parameters onto that command's input), and `createMcpHandler(app, entities, handWritten, …)`.
+- **Under Nest it is a generation error** that says where it is generated: commands exist only under `wiring: pattern-stack` so far. (`WAYS_IN.mcp`'s row says which targets.)
+- `runtime/mcp.ts` is the only code that knows MCP. It holds `MCP_TOOLS`, one typed row per tool: title, description, hints, input schema, the kinds of command it may run, and how it calls one.
 - **The handler never receives `COMMANDS`.** That table holds the commands of `api: false` entities too. The generator prints both lists: the exposed entities, and the hand-written commands that
-  name an MCP tool. An `api: false` entity in the fixture proves it.
-- **Every command kind is accounted for:** in a tool's row, or in `NOT_OFFERED` with its reason, as `UNGATED_SERVICE_KINDS` does; a kind in neither does not compile. `list_with_fields` is not offered: it takes no
-  input and is not paged, so it would return the whole table.
-- **`get_record`** runs the read with custom fields where the entity has them.
-- **`find_records`** runs `search` when `filters` or `query` is given, else `list`. Refused, never ignored: a filter the entity does not have (naming the ones it has); `filters` or `query` on an entity with no
-  search; `include` beside them, since a search takes none. Default page size 20 (`MCP_DEFAULT_PAGE_SIZE`, beside the app's own in `runtime/http/pagination.ts`), most the app's `MAX_PAGE_SIZE`, over which is refused. The answer says how
-  many there are and how to get the next page.
-- **`describe_entities`** builds each operation's JSON Schema from the command's own Zod schema, so it can't differ from what the call accepts. It uses the OpenAPI registry's conversion, exported for this: the plain one throws on a date.
-- **What it describes is derived, not re-read:** fields from the table and field derivations (a family child's include its base's); a search's filters from `src/derived/api/`, where their names and kinds
-  move from `entity-locals.js`; a part names its owner; a base names its kinds and says to ask for the kind.
-- **Results** carry `structuredContent` and the same as text. **Refusals** are `isError: true` with `{ reason, detail, instead }` and the
-  fields at fault. A crash is logged and says only that it failed.
-- **An unknown entity or operation** is a refusal that lists the valid ones.
-- **Hand-written commands** are tools of their own, their input schema from the command.
-- **What an entity is** comes from the YAML. Neither an entity nor a field can say it today, so both gain an optional `description:`, one or two sentences, also printed in the OpenAPI schemas. A missing one is left out, not
-  invented.
-- **Hints:** `readOnlyHint` and `idempotentHint` from the command's effect; `destructiveHint` from a new `destructive` fact on each row of `ACTIONS`, and on a hand-written command.
-- `@modelcontextprotocol` packages are an optional peer, from `WAYS_IN.mcp`'s row. The server name and version are the project's
-  (`openapi.title`, `openapi.version`).
+  name an MCP tool. Each command is checked by its name when the app starts (`expectCommand`), since a list written by another run may hold another at that place.
+- **Nothing a client is told names an entity MCP does not have:** a key to one is a plain `id` field with no word on whose id it is, a base's `kind` leaves out the choice of an `api: false` kind (and so does a field with the
+  same choices), and a refusal names no table and no constraint. (The generated file does hold one: `DAYS`, the shared map of which tables have a day, never leaves the server.)
+- **A kind hidden from MCP under a base that isn't stops the run** (`hiddenKinds`, `src/derived/api/neighbours.ts`): the base's tools reach its rows. An `api: false` kind is allowed: it says it has no way in of its own, and its rows are
+  still the base's, so such a row says its `kind`. That is the one place a client meets the name.
+- **Every command kind is accounted for:** in `McpCommandKind`, or in `NOT_OFFERED` with its reason; a kind in neither does not compile (`src/emitters/ways-in/mcp.ts`), and a test holds each to exactly
+  one tool. `list_with_fields` is not offered: it takes no input and is not paged, so it would return the whole table.
+- **`get_record`** runs the read with custom fields where the entity has them. That read takes no include, so one is refused there.
+- **`find_records`** runs `search` when `filters` or `query` is given, else `list`. Default page size 20 (`MCP_DEFAULT_PAGE_SIZE`, beside the app's own in `runtime/http/pagination.ts`), most the app's `MAX_PAGE_SIZE`.
+  The answer is `{ records, total, page, pages, next_page }`. A page has the fields of the entity's summary shape; `describe_entities` says which (`returns`), from the function the shapes are printed from. It never has an entity's custom fields, which is said beside it (`without`).
+- **`query` is one piece of text, looked for in one field** (the search's `search:`), as one piece and whatever its capitals. `describe_entities` names it (`query_field`); without one, `query` is refused.
+- **A sort puts the records with no value first in `desc`, the default, and last in `asc`:** it is the list's own order (Postgres's), so the tool says it rather than changing it.
+- **Refused, never ignored,** each naming what there is: a filter, a `sort_by`, an include or a value the entity does not have (the list itself falls back to its default order on an unknown `sort_by`, and a DTO
+  drops an unknown key, so the tool checks both first); an empty filter (`null` or `''`: the command would look for records whose text is empty); a choice the field does not have, or a required one left out, before the command, whose own words list every choice, a hidden kind's
+  too; `sort_order` with no `sort_by`; a search of a kind sorted by its base's field; an update of nothing; `filters` or `query` with no search; `query` where only filters are taken; `include` beside them; a date in a create or an update that is not written as one (a day as
+  `2027-03-12`, a moment with its offset, `null` only where the field may be empty: a body's schema guesses at the rest, and this check goes when it doesn't); a page size over the limit; a parameter the tool does not have. A filter's value of the wrong kind (a day that isn't one, `5.5` for a whole number) is the command's own refusal, by the search's schema (`FILTER_CHAINS`).
+- **`describe_entities`** with no entity: each one's tools, what it is a part or a kind of, and a base's kinds with "ask for the kind itself". With one: its fields, and what each tool takes for it.
+  What `values` and `filters` take is the command's own Zod schema, through the OpenAPI registry's conversion (`inputJsonSchema`), so it can't differ from what the call accepts. The filters are what a search takes
+  that a list does not, so no second list of them exists. A pattern beside a format is left out: the format says it in a word. A key's description says whose id it is, never the REST route the OpenAPI document names, and the
+  example leaves the placeholder ids out.
+- **The fields** are `entityTableColumns`' (`src/derived/api/describe.ts`), the function the tables and the feeds use; a kind's include its base's. The includes are the compiled allowlist's.
+- **What an entity or a field means** comes from the YAML: an optional `description:` on both, one or two sentences, 300 characters at most (`src/schema/description.ts`, whose `descriptionOf` is its one reader). Every
+  request and response body's schema carries it, so the OpenAPI document prints it on both targets; `describe_entities` gives it once, as `about`. A missing one is left out, never made up. A kind's copy of its base's column
+  takes the base's words. `entity new` prints one warning, not an error, naming the entities a way in would tell a client about that have none (`undescribed` in `--json`; `WAYS_IN`'s `describes` says which ways in tell). A junction's
+  payload field and a first-class relationship's field refuse the key: neither has a body in the API docs, so nothing would print it.
+- **A day with no time** (`type: date`) is described as a `date` and sent as `2027-03-12`, by TRPC-1's `runtime/days.ts`. A `datetime` is a moment.
+- **Results** carry `structuredContent` and the same as text. **Refusals** are `isError: true` with `{ reason, detail, instead }` and the fields at fault. `detail` is the wording that names no table and no constraint (`ConstraintViolation.detail`), but for a broken `checks:` rule, which
+  it names without its table, since the name is all there is to act on; REST's body is as it was. A crash is logged and says only that it failed, and that part
+  of a change may have been made only when it was a write.
+- **A delete** says that no such record is there that the caller can see, which is also the answer when there was none: a delete does not say whether there was a row (H-1).
+- **An unknown entity or operation** is a refusal that lists the valid ones. An unknown tool is MCP's own error.
+- **Hand-written commands** are tools of their own, their input schema and words from the command. A name one of the six has, one another command has, or one a client would not take is a generation error. One whose input is not a single object stops the app: a client refuses the whole list of tools for it. A name its input does not have is refused at any
+  depth.
+- **Hints:** `readOnlyHint` and `idempotentHint` follow the command's effect; `destructiveHint` follows `destructive`, a fact of each row of `ACTIONS`: it removes or overwrites what can't be had back, so an update does. A test holds every tool's hints to the rows of the commands it runs.
+  A hand-written command says it itself (`Command.destructive`), and a write that does not say is told as one that may destroy.
+- **Who is asking** is WAYS-1's step, once per request, before any tool is listed or run. A refused request is answered as REST answers it, status and body.
+- `@modelcontextprotocol/server` 2 is an optional peer, from `WAYS_IN.mcp`'s row. Its `createMcpHandler` takes a web `Request` and gives a `Response`, so it runs on Bun and Node. It serves the 2026 protocol with one JSON answer, and
+  the 2025 one, where the one answer comes as an event stream. The server's name and version are the project's (`openapi.title`, `openapi.version`).
 
 ## Tests
 
-- Unit: each tool's hints agree with the effect of every command it can run; binding per tool; each refusal; an entity with a date, custom fields, a base with kinds, and a part are described.
-- A golden of `<generated>/mcp.ts`, and one of the tool list as a client receives it (the wording is the product).
-- On Postgres, in the Hono smoke, with the official MCP client over HTTP: list the tools (six, plus the workspace ones), describe, get, find
-  with a filter, page, create, update, delete; a refusal of each kind; an entity with `expose: [rest]` is in neither the enum nor
-  the description; two workspaces; nobody signed in is 401.
+- `src/__tests__/runtime/mcp.spec.ts`, through MCP's own client: what each tool runs, each refusal (and that nothing ran), the hints against `ACTIONS`, twenty requests at once each as their own sender, a refused request as REST answers it, both
+  protocols; and one entity as the generator writes it: filters that count as false, are empty, or are of the wrong kind, a key to a hidden entity, a short page, a base's own field. Goldens: `test/mcp-golden/tools.json` (the tool list as a client
+  receives it: the wording is the product) and `described.json`.
+- `src/__tests__/emitters/ways-in/mcp.test.ts`: a golden of `<generated>/mcp.ts` over a set with a part, a base and its kinds, a day, and an entity of every hidden sort; what is left out of it; what it refuses, an entity whose custom fields are held by hidden ones among them.
+- `src/__tests__/schema/description.test.ts`: what the YAML takes, and that words with a quote, a backtick, `${1}`, `*/`, a template tag, a newline and a last backslash parse in every body and read back as they were written.
+- On Postgres, in the Hono smoke (`fixtures-hono-usage/mcp-check.ts`), MCP's own client over a real port: the tools, describe, get (beside REST), filters (0, false, a day, a moment, a decimal, and a bad one of each, refused and not a crash), words, two pages, create, update, delete, each
+  refusal. Hidden entities (`expose: [rest]`, `api: false`, identity's own) are in neither the enum nor the words, though an exposed one holds a key to one and another refers to it; the refusal that names a table over REST names none here. Two
+  workspaces, forty requests at once; one person's rows; nobody signed in is 401, another's workspace 403; the same hostile words from `describe_entities` and `/docs-json`.
+- They fail on their own subject: each rule above was broken in turn, and its test went red.
+
+## Left
+
+- **tRPC's `refusal.body`** is REST's body by design, so it still names the other table and the constraint beside the `detail` that doesn't.
+- **`%` and `_` in a `query` match anything,** and a backslash is read as an escape: the generated search builds its pattern without escaping them, for REST too. The tool says what `%` and `_` do; that sentence goes when the search escapes them.
+- **An app's own hand-written commands.** The generator builds the list of hand-written commands from identity's alone, so an app has no way to add one, to tRPC or to MCP.
+- **`Origin` and `Host` are not checked.** MCP's own library says to check both in front of its handler. A signed-in app is no worse off than over REST; one with no sign-in on localhost is exposed. The consumer page says so.
+- **Nest**, when commands exist there (LAYER-5).
+- **Only what this caller may do.** Once the requester carries grants (ACCESS-2), the tool list and `describe_entities` can leave out the rest. The service checks either way.
+- **OAuth discovery.** The 401 is REST's, with no `WWW-Authenticate` header; a client that needs one gets it from the app's sign-in.

@@ -22,6 +22,8 @@
  * 8. The same project with `generate.trpc: true` (TRPC-1): `entity new` says what is still missing, `project update`
  *    vendors the runtime, and it compiles with a client typed by `AppRouter` alone (`fixtures-hono-usage/trpc-check.ts`),
  *    which on Postgres makes every call beside the same one over REST.
+ * 9. And with `generate.mcp: true` (MCP-1): the same two things missing and brought, it compiles, and on Postgres MCP's own
+ *    client reads and changes the data over HTTP (`fixtures-hono-usage/mcp-check.ts`).
  */
 
 import { execSync, spawn, spawnSync } from 'node:child_process';
@@ -46,6 +48,8 @@ const SCOPED_FIXTURE = path.join(import.meta.dirname, 'fixtures-hono-requester',
 const REQUESTER_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'requester-check.ts');
 const TRPC_FIXTURES = ['draft.yaml', 'ledger.yaml'].map((f) => path.join(import.meta.dirname, 'fixtures-hono-requester', f));
 const TRPC_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'trpc-check.ts');
+const MCP_FIXTURES = ['vault', 'receipt', 'widget', 'document', 'memo', 'letter'].map((f) => path.join(import.meta.dirname, 'fixtures-hono-requester', `${f}.yaml`));
+const MCP_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'mcp-check.ts');
 const PRINCIPAL_SOURCE = path.join(import.meta.dirname, 'fixtures-pattern-stack-usage', 'principal-source.ts');
 const POSTGRES_URL = (() => {
 	const i = process.argv.indexOf('--postgres');
@@ -269,6 +273,34 @@ function withTrpc(tmpDir: string): void {
 	}
 }
 
+/** The same project with MCP on too (MCP-1). */
+function withMcp(tmpDir: string): void {
+	const configPath = path.join(tmpDir, 'codegen.config.yaml');
+	const http = path.join(tmpDir, 'src/generated/http.ts');
+	if (fs.readFileSync(http, 'utf8').includes('/mcp')) fail('nothing is mounted at /mcp before generate.mcp says so');
+	fs.writeFileSync(configPath, fs.readFileSync(configPath, 'utf8').replace(/^generate:$/m, 'generate:\n  mcp: true'));
+	for (const f of MCP_FIXTURES) fs.copyFileSync(f, path.join(tmpDir, 'entities', path.basename(f)));
+	fs.copyFileSync(MCP_CHECK, path.join(tmpDir, 'src', 'mcp-check.ts'));
+	const generated = spawnSync('sh', ['-c', `${CLI} entity new --all 2>&1`], { cwd: tmpDir, encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0' } });
+	const said = generated.stdout;
+	if (generated.status !== 0) fail(`entity new --all with MCP on failed:\n${said}`);
+	for (const says of ['bun add @modelcontextprotocol/server@2', 'codegen project update']) {
+		if (!said.includes(says)) fail(`entity new should say '${says}' while MCP is on and not there:\n${said}`);
+	}
+	// `draft` and `widget` say what they are, so they are not asked for; MCP does not have the hidden ones, so neither are they.
+	if (!said.includes("these don't say: account, contact, document, memo, page, project.")) fail(`entity new should name the entities MCP can't describe:\n${said}`);
+	run(`${CLI} project update --force --skip-skills --skip-subsystems`, tmpDir);
+	run('bun add @modelcontextprotocol/server@2 @modelcontextprotocol/client@2', tmpDir);
+	for (const f of ['src/generated/mcp.ts', 'src/shared/mcp.ts']) if (!fs.existsSync(path.join(tmpDir, f))) fail(`generate.mcp should bring ${f}`);
+	if (!fs.readFileSync(http, 'utf8').includes("path: '/mcp'")) fail('http.ts should mount the MCP server at /mcp');
+	typecheck(tmpDir, 'the Hono project with MCP');
+	log('MCP: the server compiles');
+	if (POSTGRES_URL) {
+		onPostgres(tmpDir, 'hono_mcp', 'src/mcp-check.ts');
+		log("MCP on Postgres: its own client reads and changes the data, and two workspaces never see each other's");
+	}
+}
+
 async function main(): Promise<number> {
 	const made: string[] = [];
 	const tmp = (name: string): string => {
@@ -282,6 +314,7 @@ async function main(): Promise<number> {
 		const identity = tmp('identity');
 		await withIdentity(identity);
 		withTrpc(identity);
+		withMcp(identity);
 		console.log('\nPASS — Hono smoke');
 		return 0;
 	} catch (err) {
