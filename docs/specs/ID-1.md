@@ -23,12 +23,13 @@ export interface RequesterPort { resolve(request: RequestFacts): Promise<Request
 export interface PrincipalSource { principalOf(request: RequestFacts): Promise<string | null> }
 ```
 
-- No HTTP status in the port: H-2 owns a reason → status table (401, 403, 400).
+- No HTTP status in the port: a refusal's error, so its status (401, 403, 400), is one table beside it
+  (`requesterError`, WAYS-1), read by every way in.
 - A request that names no workspace resolves to `{ userId }` with no `tenantId`, so a tenant-scoped read then throws
   (strict), by design. Creating a workspace and listing mine need no workspace.
 - `RequesterContext` gains `role?: string`, the principal's role in that workspace.
 - `runtime/errors.ts` gains `UnauthorizedError` (401), `ForbiddenError` (403) and `ConflictError` (409), with Nest's
-  bodies. The workspace operations throw them, and H-2 builds its refusal bodies from them.
+  bodies. The workspace operations throw them, and a requester refusal is one of them (`requesterError`).
 
 ### Every option is a registry row
 
@@ -119,7 +120,8 @@ hand-written ones in identity's own list (`workspaceCommandsFor`), next to the g
 ## Not in this step
 
 - Sign-in, sessions and the `sid` check (the next release); the email system.
-- H-2's middleware, statuses and public routes (the Hono lane).
+- The step that calls the port before a request's command, and its statuses: WAYS-1 (`docs/specs/WAYS-1.md`), which this
+  spec calls H-2.
 - The `subdomain` and `token_claim` sources, the `signed_token` resolver and the `redis` cache: rows added later.
 - Identity under Nest.
 

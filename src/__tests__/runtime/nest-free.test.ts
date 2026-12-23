@@ -39,7 +39,7 @@ const ENTRIES = [
   // H-1: the commands' runtime and the bad-input body.
   'commands.ts',
   'validation-error.ts',
-  // ID-1: the requester port H-2's middleware calls.
+  // ID-1, WAYS-1: the requester port, and the answer every way in gives a refusal.
   'requester.ts',
   // H-1b: the Hono view of the commands.
   'http/hono.ts',

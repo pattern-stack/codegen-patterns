@@ -13,6 +13,7 @@
 import { requireRequester } from '../../base-classes/tenant-context';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError } from '../../errors';
 import { constraintViolationOf } from '../../db-constraint-errors';
+import { workspaceRequired } from '../../requester';
 import type { DrizzleClient, DrizzleTx } from '../../types/drizzle';
 import { ROLES, type Role } from './names';
 import type { MembershipKey, RequesterCache } from './requester-cache';
@@ -167,7 +168,7 @@ export class WorkspaceService {
     const requester = requireRequester();
     const principalId = principal();
     if (!requester.tenantId) {
-      throw new BadRequestError(`this needs a workspace: ${this.deps.workspaceSource.instead}`, { code: 'workspace_required' });
+      throw workspaceRequired(this.deps.workspaceSource.instead);
     }
     // Rights are judged on a role the requester resolver checked; a request state without one was never checked.
     if (requester.role === undefined) {

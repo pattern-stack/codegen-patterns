@@ -14,6 +14,11 @@
  *    - `bun src/main.ts` serves on the `http.port` setting (an unknown route answers Nest's 404) and stops on SIGTERM (no database).
  * 5. `--postgres <url>` (the integration job): push the schema into a fresh database and run the request script
  *    (`fixtures-hono-usage/http-check.ts`): each status and body as the Nest target sends it.
+ * 6. A tenant-scoped entity (`fixtures-hono-requester/`) and still no requester port (WAYS-1): `main.ts` refuses to
+ *    start, naming it.
+ * 7. A second fresh project, with `subsystem install identity`: `createApp` asks its requester system who is asking and
+ *    takes no port, and it compiles. On Postgres, the people of two workspaces send requests over a real port
+ *    (`fixtures-hono-usage/requester-check.ts`).
  */
 
 import { execSync, spawn, spawnSync } from 'node:child_process';
@@ -30,6 +35,9 @@ const FIXTURES = [
 	path.join(import.meta.dirname, 'fixtures', 'page.yaml'),
 ];
 const USAGE_FILE = path.join(import.meta.dirname, 'fixtures-hono-usage', 'http-check.ts');
+const SCOPED_FIXTURE = path.join(import.meta.dirname, 'fixtures-hono-requester', 'project.yaml');
+const REQUESTER_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'requester-check.ts');
+const PRINCIPAL_SOURCE = path.join(import.meta.dirname, 'fixtures-pattern-stack-usage', 'principal-source.ts');
 const POSTGRES_URL = (() => {
 	const i = process.argv.indexOf('--postgres');
 	return i === -1 ? null : (process.argv[i + 1] ?? null);
@@ -102,84 +110,145 @@ async function serveAndStop(tmpDir: string): Promise<void> {
 	log(`main.ts served on ${port} (Nest's 404 for an unknown route) and stopped on SIGTERM`);
 }
 
-async function main(): Promise<number> {
-	const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codegen-smoke-hono-'));
+/** `bun src/main.ts` over a workspace's entity with nothing that says who is asking: it exits, naming the entity. */
+function refusesToStart(tmpDir: string): void {
+	const port = String(20000 + (process.pid % 20000));
+	const started = spawnSync('bun', ['src/main.ts'], { cwd: tmpDir, encoding: 'utf8', timeout: 30_000, env: { ...process.env, PORT: port } });
+	const out = `${started.stdout}${started.stderr}`;
+	if (started.status !== 1) fail(`main.ts should exit 1 over a tenant-scoped entity with no requester port (exit ${started.status}): ${out}`);
+	for (const says of ['project depends on who is asking', 'codegen subsystem install identity', 'createApp(app, { requester })']) {
+		if (!out.includes(says)) fail(`the refusal to start should say '${says}': ${out}`);
+	}
+	if (out.includes('listening on')) fail(`main.ts should not listen: ${out}`);
+	log('a tenant-scoped entity and no requester port: main.ts refuses to start, naming it and both ways to fix it');
+}
+
+/** Push the project's schema into a fresh database on `--postgres`'s server, run a check on it, and drop it. */
+function onPostgres(tmpDir: string, name: string, check: string): void {
+	const dbName = `${name}_${process.pid}`;
+	const admin = (sql: string) =>
+		run(`bun -e "const { Client } = require('pg'); const c = new Client({ connectionString: process.argv[1] }); await c.connect(); await c.query(process.argv[2]); await c.end();" '${POSTGRES_URL}' '${sql}'`, tmpDir);
+	admin(`CREATE DATABASE ${dbName}`);
+	const dbUrl = POSTGRES_URL!.replace(/\/[^/?]*(\?|$)/, `/${dbName}$1`);
+	try {
+		execSync('bunx drizzle-kit push --force', { cwd: tmpDir, stdio: 'inherit', env: { ...process.env, DATABASE_URL: dbUrl } });
+		run(`bun ${check} '${dbUrl}'`, tmpDir);
+	} finally {
+		admin(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
+	}
+}
+
+/** A fresh project with the Hono layer: its deps, then `project init`. */
+function newProject(tmpDir: string): void {
 	log(`tmp dir: ${tmpDir}`);
+	run('bun init -y', tmpDir);
+	run(`bun add ${RUNTIME_DEPS.join(' ')}`, tmpDir);
+	run(`bun add -D ${DEV_DEPS.join(' ')}`, tmpDir);
+	fs.rmSync(path.join(tmpDir, 'index.ts'), { force: true });
+	run(`${CLI} project init --yes --with-tsconfig --runtime vendored --wiring pattern-stack --http hono`, tmpDir);
+}
+
+/** The entity YAMLs, copied into the project and generated. */
+function withEntities(tmpDir: string, yamls: readonly string[]): void {
+	const entitiesDir = path.join(tmpDir, 'entities');
+	fs.mkdirSync(entitiesDir, { recursive: true });
+	for (const f of yamls) fs.copyFileSync(f, path.join(entitiesDir, path.basename(f)));
+	run(`${CLI} entity new --all`, tmpDir);
+}
+
+/** The first project: nothing says who is asking, and no row depends on it (until the last step). */
+async function noRequester(tmpDir: string): Promise<void> {
+	newProject(tmpDir);
+
+	// 2. init with the Hono layer.
+	const config = fs.readFileSync(path.join(tmpDir, 'codegen.config.yaml'), 'utf8');
+	if (!/^[ \t]+http: hono$/m.test(config)) fail(`init should write target.http: hono:\n${config}`);
+	const mainTs = fs.readFileSync(path.join(tmpDir, 'src/main.ts'), 'utf8');
+	if (!mainTs.includes('createApp(app)') || !mainTs.includes("from '@hono/node-server'")) fail(`main.ts should serve createApp:\n${mainTs}`);
+	for (const f of ['src/generated/http.ts', 'src/shared/http/hono.ts', 'src/shared/commands.ts']) {
+		if (!fs.existsSync(path.join(tmpDir, f))) fail(`init should write ${f}`);
+	}
+	const envExample = fs.readFileSync(path.join(tmpDir, '.env.example'), 'utf8');
+	if (!/# PORT=3000/.test(envExample)) fail(`.env.example should list the http.port setting:\n${envExample}`);
+	typecheck(tmpDir, 'the freshly initialized project');
+	log('init: target.http hono; main.ts serves createApp; http.ts over no entity; PORT in .env.example; compiles');
+
+	// 3. Entities.
+	fs.copyFileSync(USAGE_FILE, path.join(tmpDir, 'src', 'http-check.ts'));
+	withEntities(tmpDir, FIXTURES);
+
+	// 4a. Nest-free.
+	const leaks = sourceFiles(tmpDir).filter((f) => NEST_IMPORT.test(fs.readFileSync(f, 'utf8')));
+	if (leaks.length > 0) fail(`files import @nestjs or reflect-metadata:\n  ${leaks.map((f) => path.relative(tmpDir, f)).join('\n  ')}`);
+	// 4b. The routes, and http.ts mounting them.
+	const generated = sourceFiles(tmpDir).map((f) => path.relative(tmpDir, f));
+	for (const s of ['/account.routes.ts', '/contact.routes.ts', '/account.commands.ts', '/contact.commands.ts']) {
+		if (!generated.some((f) => f.endsWith(s))) fail(`expected a generated file ending ${s}`);
+	}
+	const httpTs = fs.readFileSync(path.join(tmpDir, 'src/generated/http.ts'), 'utf8');
+	for (const mount of ["accountRoutes(app.module('crm').account.useCases, step)", "contactRoutes(app.module('crm').contact.useCases, step)"]) {
+		if (!httpTs.includes(mount)) fail(`http.ts should mount ${mount}:\n${httpTs}`);
+	}
+	const accountRoutes = fs.readFileSync(path.join(tmpDir, generated.find((f) => f.endsWith('/account.routes.ts'))!), 'utf8');
+	const searchAt = accountRoutes.indexOf("'/accounts/search'");
+	const idAt = accountRoutes.indexOf("'/accounts/:id'");
+	if (searchAt === -1 || idAt === -1) fail(`account.routes.ts should have both /accounts/search and /accounts/:id:\n${accountRoutes}`);
+	if (searchAt > idAt) fail('the search route should be registered before /accounts/:id');
+	log('routes and commands per entity; http.ts mounts them; search before /:id');
+	// 4c. tsc.
+	typecheck(tmpDir, 'the Hono project');
+	log('tsc OK: the Hono project compiles with no @nestjs');
+	// 4d. Serve and stop.
+	await serveAndStop(tmpDir);
+
+	// 5. On Postgres.
+	if (POSTGRES_URL) {
+		onPostgres(tmpDir, 'hono_smoke', 'src/http-check.ts');
+		log('HTTP on Postgres: every status and body as the Nest target sends it');
+	}
+
+	// 6. An entity whose rows are a workspace's, and still nothing that says who is asking (WAYS-1).
+	withEntities(tmpDir, [SCOPED_FIXTURE]);
+	typecheck(tmpDir, 'the Hono project with a tenant-scoped entity');
+	refusesToStart(tmpDir);
+}
+
+/** The second project: identity installed, before its entities, so the workspace is their tenant (WAYS-1). */
+async function withIdentity(tmpDir: string): Promise<void> {
+	newProject(tmpDir);
+	run(`${CLI} subsystem install identity --yes`, tmpDir);
+	fs.copyFileSync(PRINCIPAL_SOURCE, path.join(tmpDir, 'src/identity/principal-source.ts'));
+	fs.copyFileSync(REQUESTER_CHECK, path.join(tmpDir, 'src', 'requester-check.ts'));
+	withEntities(tmpDir, [...FIXTURES, SCOPED_FIXTURE]);
+	const httpTs = fs.readFileSync(path.join(tmpDir, 'src/generated/http.ts'), 'utf8');
+	if (!httpTs.includes("requesterStep(app.system('requester'))")) fail(`http.ts should ask identity's requester system who is asking:\n${httpTs}`);
+	typecheck(tmpDir, 'the Hono project with identity');
+	log("identity: http.ts asks its requester system; createApp takes no port; compiles");
+	if (POSTGRES_URL) {
+		onPostgres(tmpDir, 'hono_requester', 'src/requester-check.ts');
+		log('who is asking, on Postgres: every refusal, and two workspaces that never see each other');
+	}
+}
+
+async function main(): Promise<number> {
+	const made: string[] = [];
+	const tmp = (name: string): string => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), `codegen-smoke-hono-${name}-`));
+		made.push(dir);
+		return dir;
+	};
 	try {
 		run('bun run build', path.join(REPO_ROOT, 'packages', 'wiring'));
-		run('bun init -y', tmpDir);
-		run(`bun add ${RUNTIME_DEPS.join(' ')}`, tmpDir);
-		run(`bun add -D ${DEV_DEPS.join(' ')}`, tmpDir);
-		for (const f of ['index.ts']) fs.rmSync(path.join(tmpDir, f), { force: true });
-
-		// 2. init with the Hono layer.
-		run(`${CLI} project init --yes --with-tsconfig --runtime vendored --wiring pattern-stack --http hono`, tmpDir);
-		const config = fs.readFileSync(path.join(tmpDir, 'codegen.config.yaml'), 'utf8');
-		if (!/^[ \t]+http: hono$/m.test(config)) fail(`init should write target.http: hono:\n${config}`);
-		const mainTs = fs.readFileSync(path.join(tmpDir, 'src/main.ts'), 'utf8');
-		if (!mainTs.includes('createApp(app)') || !mainTs.includes("from '@hono/node-server'")) fail(`main.ts should serve createApp:\n${mainTs}`);
-		for (const f of ['src/generated/http.ts', 'src/shared/http/hono.ts', 'src/shared/commands.ts']) {
-			if (!fs.existsSync(path.join(tmpDir, f))) fail(`init should write ${f}`);
-		}
-		const envExample = fs.readFileSync(path.join(tmpDir, '.env.example'), 'utf8');
-		if (!/# PORT=3000/.test(envExample)) fail(`.env.example should list the http.port setting:\n${envExample}`);
-		typecheck(tmpDir, 'the freshly initialized project');
-		log('init: target.http hono; main.ts serves createApp; http.ts over no entity; PORT in .env.example; compiles');
-
-		// 3. Entities.
-		const entitiesDir = path.join(tmpDir, 'entities');
-		fs.mkdirSync(entitiesDir, { recursive: true });
-		for (const f of FIXTURES) fs.copyFileSync(f, path.join(entitiesDir, path.basename(f)));
-		fs.copyFileSync(USAGE_FILE, path.join(tmpDir, 'src', 'http-check.ts'));
-		run(`${CLI} entity new --all`, tmpDir);
-
-		// 4a. Nest-free.
-		const leaks = sourceFiles(tmpDir).filter((f) => NEST_IMPORT.test(fs.readFileSync(f, 'utf8')));
-		if (leaks.length > 0) fail(`files import @nestjs or reflect-metadata:\n  ${leaks.map((f) => path.relative(tmpDir, f)).join('\n  ')}`);
-		// 4b. The routes, and http.ts mounting them.
-		const generated = sourceFiles(tmpDir).map((f) => path.relative(tmpDir, f));
-		for (const s of ['/account.routes.ts', '/contact.routes.ts', '/account.commands.ts', '/contact.commands.ts']) {
-			if (!generated.some((f) => f.endsWith(s))) fail(`expected a generated file ending ${s}`);
-		}
-		const httpTs = fs.readFileSync(path.join(tmpDir, 'src/generated/http.ts'), 'utf8');
-		for (const mount of ["accountRoutes(app.module('crm').account.useCases)", "contactRoutes(app.module('crm').contact.useCases)"]) {
-			if (!httpTs.includes(mount)) fail(`http.ts should mount ${mount}:\n${httpTs}`);
-		}
-		const accountRoutes = fs.readFileSync(path.join(tmpDir, generated.find((f) => f.endsWith('/account.routes.ts'))!), 'utf8');
-		const searchAt = accountRoutes.indexOf("'/accounts/search'");
-		const idAt = accountRoutes.indexOf("'/accounts/:id'");
-		if (searchAt === -1 || idAt === -1) fail(`account.routes.ts should have both /accounts/search and /accounts/:id:\n${accountRoutes}`);
-		if (searchAt > idAt) fail('the search route should be registered before /accounts/:id');
-		log('routes and commands per entity; http.ts mounts them; search before /:id');
-		// 4c. tsc.
-		typecheck(tmpDir, 'the Hono project');
-		log('tsc OK: the Hono project compiles with no @nestjs');
-		// 4d. Serve and stop.
-		await serveAndStop(tmpDir);
-
-		// 5. On Postgres.
-		if (POSTGRES_URL) {
-			const dbName = `hono_smoke_${process.pid}`;
-			const admin = (sql: string) =>
-				run(`bun -e "const { Client } = require('pg'); const c = new Client({ connectionString: process.argv[1] }); await c.connect(); await c.query(process.argv[2]); await c.end();" '${POSTGRES_URL}' '${sql}'`, tmpDir);
-			admin(`CREATE DATABASE ${dbName}`);
-			const dbUrl = POSTGRES_URL.replace(/\/[^/?]*(\?|$)/, `/${dbName}$1`);
-			try {
-				execSync('bunx drizzle-kit push --force', { cwd: tmpDir, stdio: 'inherit', env: { ...process.env, DATABASE_URL: dbUrl } });
-				run(`bun src/http-check.ts '${dbUrl}'`, tmpDir);
-				log('HTTP on Postgres: every status and body as the Nest target sends it');
-			} finally {
-				admin(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
-			}
-		}
+		await noRequester(tmp('open'));
+		await withIdentity(tmp('identity'));
 		console.log('\nPASS — Hono smoke');
 		return 0;
 	} catch (err) {
 		console.error(`\nFAIL — ${(err as Error).message}`);
 		return 1;
 	} finally {
-		if (KEEP) log(`kept ${tmpDir}`);
-		else fs.rmSync(tmpDir, { recursive: true, force: true });
+		if (KEEP) log(`kept ${made.join(', ')}`);
+		else for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });
 	}
 }
 

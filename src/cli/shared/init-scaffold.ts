@@ -240,6 +240,8 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	{ runtime: 'settings.ts', target: 'settings.ts', wirings: ['pattern-stack'] },
 	// H-1: the generated commands' runtime (pattern-stack), and the bad-input body both targets answer with.
 	{ runtime: 'commands.ts', target: 'commands.ts', wirings: ['pattern-stack'] },
+	// ID-1, WAYS-1: who a request is from. The commands' refusals and every way in read it, identity installed or not.
+	{ runtime: 'requester.ts', target: 'requester.ts', wirings: ['pattern-stack'] },
 	{ runtime: 'validation-error.ts', target: 'validation-error.ts' },
 	// H-1b: the Hono view of the commands; vendored only with `http: hono` (its HTTP_LAYERS row).
 	{ runtime: 'http/hono.ts', target: 'http/hono.ts', wirings: ['pattern-stack'] },

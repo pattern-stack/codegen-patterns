@@ -8,14 +8,24 @@ import {
 	badId,
 	bindInput,
 	BODY_LIMIT_BYTES,
+	commandRoutes,
 	jsonBody,
 	nestOpenApiDocument,
+	noRequesterStep,
+	pathsUnder,
 	queryOf,
+	registerCommandPaths,
+	requesterStep,
 	useNestBodyLimit,
 	useNestFallbacks,
 } from '../../../../runtime/http/hono';
+import { requireRequester, tryGetRequester } from '../../../../runtime/base-classes/tenant-context';
 import { refusalOf } from '../../../../runtime/commands';
 import { NotFoundError } from '../../../../runtime/errors';
+import { factsOf, type RequesterPort } from '../../../../runtime/requester';
+import { OpenApiRegistry } from '../../../../runtime/shared/openapi';
+import { WORKSPACE_SOURCES, workspaceCommandsFor } from '../../../../runtime/subsystems/identity/core';
+import { A, B, W, fakeWorkspaces } from '../subsystems/identity/fake-workspaces';
 
 const appWith = (handler: Parameters<Hono['post']>[1]) => {
 	const app = new Hono();
@@ -26,6 +36,21 @@ const appWith = (handler: Parameters<Hono['post']>[1]) => {
 	useNestFallbacks(app);
 	return app;
 };
+
+describe('the path a requester is resolved from', () => {
+	it("is the router's own, however the request spells it", async () => {
+		const app = new Hono();
+		app.all('*', (c) => c.json({ router: c.req.path, facts: factsOf(c.req.raw).path }));
+		const spellings = [
+			'/w/abc/tasks', '/%77/abc/tasks', '/%77/abc%FF/tasks', '/%77%FF/abc/tasks', '/%77/%FF/tasks', '/%2577/abc', '/w%2Fabc/tasks',
+			'/w/%252F', '/w/%C3%A9/%C3', '/w/a%20b', '/%77/%zz/tasks', '/%77/abc%', '/w/abc/tasks?x=%FF',
+		];
+		for (const spelling of spellings) {
+			const { router, facts } = (await (await app.request(spelling)).json()) as { router: string; facts: string };
+			expect(facts, spelling).toBe(router);
+		}
+	});
+});
 
 describe('the Hono view of the commands', () => {
 	it("names Nest's JSON content type on every JSON answer: results, refusals, fallbacks (H-1c)", async () => {
@@ -150,5 +175,156 @@ describe('the Hono view of the commands', () => {
 		const boom = await app.request('/boom');
 		expect(boom.status).toBe(500);
 		expect(await boom.json()).toEqual({ statusCode: 500, message: 'Internal server error' });
+	});
+});
+
+/** A port that reads who and where from two headers, and counts how often it was asked. */
+function headerPort() {
+	const asked: string[] = [];
+	const port: RequesterPort = {
+		resolve: async (request) => {
+			asked.push(request.path);
+			const userId = request.header('X-User');
+			if (!userId) return { refusal: { reason: 'unauthenticated', detail: 'nobody is signed in', instead: 'sign in' } };
+			const tenantId = request.header('X-Workspace');
+			return { requester: { userId, ...(tenantId ? { tenantId, role: 'owner' } : {}) } };
+		},
+	};
+	return { port, asked };
+}
+
+describe('the step before every route that runs a command (WAYS-1)', () => {
+	it('refuses before the route runs, and runs it as the requester otherwise', async () => {
+		const { port } = headerPort();
+		let ran = 0;
+		const app = new Hono();
+		app.get('/me', requesterStep(port), (c) => {
+			ran += 1;
+			return c.json(requireRequester());
+		});
+		const refused = await app.request('/me');
+		expect(refused.status).toBe(401);
+		expect(await refused.json()).toEqual({ statusCode: 401, error: 'Unauthorized', code: 'unauthenticated', message: 'nobody is signed in: sign in' });
+		expect(ran).toBe(0);
+		const answered = await app.request('/me', { headers: { 'X-User': 'u', 'X-Workspace': 'w' } });
+		expect(await answered.json()).toEqual({ userId: 'u', tenantId: 'w', role: 'owner' });
+	});
+
+	it('runs once per request, and never for a route nothing owns', async () => {
+		const { port, asked } = headerPort();
+		const step = requesterStep(port);
+		const app = new Hono();
+		// Both match GET /tasks/search: the first answers, so the second's step is not reached.
+		app.get('/tasks/search', step, (c) => c.json({}));
+		app.get('/tasks/:id', step, (c) => c.json({}));
+		useNestFallbacks(app);
+		expect((await app.request('/tasks/search', { headers: { 'X-User': 'u' } })).status).toBe(200);
+		expect(asked).toEqual(['/tasks/search']);
+		expect((await app.request('/nope')).status).toBe(404);
+		// Nor is a path under a route's, or a route's with a verb it doesn't have.
+		expect((await app.request('/tasks/a/b')).status).toBe(404);
+		expect((await app.request('/tasks/search', { method: 'PUT' })).status).toBe(404);
+		expect(asked).toHaveLength(1);
+	});
+
+	it('requests at once each keep their own requester', async () => {
+		const app = new Hono();
+		app.get('/who', requesterStep(headerPort().port), async (c) => {
+			const before = tryGetRequester()?.tenantId;
+			await new Promise((r) => setTimeout(r, Number(c.req.query('wait'))));
+			return c.json([before, tryGetRequester()?.tenantId]);
+		});
+		const ask = async (workspace: string, wait: number) =>
+			(await app.request(`/who?wait=${wait}`, { headers: { 'X-User': 'u', 'X-Workspace': workspace } })).json();
+		expect(await Promise.all([ask('one', 20), ask('two', 5), ask('three', 10)])).toEqual([['one', 'one'], ['two', 'two'], ['three', 'three']]);
+	});
+
+	it('a crash in the port is a 500, not a way past it', async () => {
+		let ran = false;
+		const app = new Hono();
+		app.get('/me', requesterStep({ resolve: async () => Promise.reject(new Error('the database is down')) }), (c) => {
+			ran = true;
+			return c.json({});
+		});
+		useNestFallbacks(app);
+		expect((await app.request('/me')).status).toBe(500);
+		expect(ran).toBe(false);
+	});
+
+	it('with no port, an app whose rows depend on who is asking refuses to start; any other runs as before', async () => {
+		expect(() => noRequesterStep(['task', 'note'])).toThrow(/task, note depends on who is asking[^]*subsystem install identity[^]*createApp\(app, \{ requester \}\)/);
+		const app = new Hono();
+		app.get('/open', noRequesterStep([]), (c) => c.json({ requester: tryGetRequester() ?? null }));
+		expect(await (await app.request('/open')).json()).toEqual({ requester: null });
+	});
+});
+
+describe('the routes of the commands that carry their own (WAYS-1)', () => {
+	const LIMITS = { name: 40, slug: 12 };
+	const setup = (source: 'header' | 'path') => {
+		const fake = fakeWorkspaces();
+		const commands = workspaceCommandsFor({ source: WORKSPACE_SOURCES[source](), limits: LIMITS });
+		const app = new Hono();
+		app.route('/', commandRoutes(commands as never, { service: fake.service }, requesterStep(headerPort().port)));
+		useNestFallbacks(app);
+		const call = async (method: string, path: string, who: string | null, body?: unknown) => {
+			const res = await app.request(path, {
+				method,
+				headers: { 'content-type': 'application/json', ...(who ? { 'X-User': who, 'X-Workspace': W } : {}) },
+				...(body === undefined ? {} : { body: JSON.stringify(body) }),
+			});
+			const text = await res.text();
+			return { status: res.status, body: text === '' ? null : JSON.parse(text) };
+		};
+		return { ...fake, call };
+	};
+
+	it('binds the path and the body as each command says, and answers with its status', async () => {
+		const { call, memberships } = setup('header');
+		expect(await call('POST', '/workspaces', A, { name: 'Acme', slug: 'acme' })).toMatchObject({ status: 201, body: { role: 'owner' } });
+		expect(await call('GET', '/workspaces/mine', A)).toMatchObject({ status: 200, body: [{ role: 'owner' }] });
+		expect((await call('POST', '/memberships', A, { userId: B, role: 'member' })).status).toBe(201);
+		// The path names whose role changes, whatever the body says.
+		expect(await call('PATCH', `/memberships/${B}`, A, { userId: A, role: 'admin' })).toMatchObject({ status: 200, body: { userId: B, role: 'admin' } });
+		expect(await call('DELETE', `/memberships/${B}`, A)).toEqual({ status: 200, body: null });
+		expect(memberships.map((m) => m.userId)).toEqual([A]);
+	});
+
+	it('is behind the step, and refuses bad input with the issue naming the field', async () => {
+		const { call, memberships } = setup('header');
+		expect((await call('POST', '/workspaces', null, { name: 'Acme', slug: 'acme' })).status).toBe(401);
+		expect(memberships).toEqual([]);
+		expect(await call('PATCH', '/memberships/nope', A, { role: 'admin' })).toMatchObject({ status: 400, body: { issues: [{ path: 'userId' }] } });
+	});
+
+	it('documents each from the command: its path, its own fields as the body, and no second description', async () => {
+		const openApi = new OpenApiRegistry();
+		registerCommandPaths(openApi, workspaceCommandsFor({ source: WORKSPACE_SOURCES.path(), limits: LIMITS }) as never);
+		const document = await openApi.build({ title: 't', version: '1' });
+		expect(Object.entries(document.paths).flatMap(([p, ops]) => Object.entries(ops).map(([m, op]) => `${m} ${p} ${op.operationId}`))).toEqual([
+			'post /workspaces workspaceCreate',
+			'get /workspaces/mine workspaceListMine',
+			'post /w/{workspaceId}/memberships membershipAdd',
+			'patch /w/{workspaceId}/memberships/{userId} membershipChangeRole',
+			'delete /w/{workspaceId}/memberships/{userId} membershipRemove',
+		]);
+		const change = document.paths['/w/{workspaceId}/memberships/{userId}']!['patch']!;
+		expect((change.parameters as { name: string }[]).map((p) => p.name)).toEqual(['workspaceId', 'userId']);
+		expect(change.requestBody).toMatchObject({ content: { 'application/json': { schema: { $ref: '#/components/schemas/MembershipChangeRoleInput' } } } });
+		expect(document.components.schemas['MembershipChangeRoleInput']).toMatchObject({
+			properties: { role: { enum: ['owner', 'admin', 'member'] } },
+			required: ['role'],
+		});
+		expect(document.components.schemas['WorkspaceCreateInput']).toMatchObject({ properties: { slug: { maxLength: 12 } } });
+	});
+
+	it('a prefix is part of every path registered under it, with its parameter; none leaves the registry as it is', () => {
+		const openApi = new OpenApiRegistry();
+		expect(pathsUnder('', openApi)).toBe(openApi);
+		const seen: unknown[] = [];
+		pathsUnder('/w/:workspaceId', { registerPath: (...args) => void seen.push(args) }).registerPath('/tasks/{id}', 'get', { parameters: [{ name: 'id' }] });
+		expect(seen).toEqual([
+			['/w/{workspaceId}/tasks/{id}', 'get', { parameters: [{ name: 'workspaceId', in: 'path', required: true, schema: { type: 'string' } }, { name: 'id' }] }],
+		]);
 	});
 });
