@@ -394,6 +394,8 @@ fields:
 - **One level.** A child cannot be a base. A child declares no `timestamps` / `soft_delete` / `user_tracking` /
   `external_id_tracking` / `tenant_scoped` (the base owns them), no `eav: true`, no `pattern: Junction`, and no field or
   relationship named like one of the base's. Its `queries:` name only its own columns. Base and children share one `sync:`.
+- **A child's uniques are per tenant when its base is tenant-scoped**, by its own copy of the base's tenant column. Don't list
+  that column: it is put in front for you.
 - The database enforces the kind: the child's `id` is the base's `id` (no default), a composite FK `(id, kind)` and a
   `CHECK` make a `meeting` row under an `email` base row impossible. Deleting the base removes the child.
 - **Reads / writes.** A child's repository and service read and write the pair as one thing (`create`, `update`, `delete`
@@ -564,7 +566,8 @@ checks:
 - **A write that breaks one is a 422** `check_violation` whose `constraint` is the name. `fields` is empty, because Postgres
   names no column. A rule over one number is `min` / `max` on the field, which a request is told about as a 400.
 - A delete can break one too: `on_delete: set_null` clears a referring row's key, and that row's rule may need it. The delete
-  is then the 422, and nothing is deleted.
+  is then the 422, and nothing is deleted. When a rule needs a reference's key, give that reference `on_delete: restrict`, so
+  the delete says what it is really refused for: the row is still referenced.
 - **A condition that comes out NULL passes:** `total > 0` lets a row with no total in. Say `total IS NOT NULL AND …` if not.
 - **A flag that may be NULL needs `IS TRUE`.** `is_archived OR is_active` is NULL when neither was ever set, so that row gets
   in. `is_archived IS TRUE OR is_active IS TRUE` is false for it, and refuses it.
@@ -632,8 +635,8 @@ tenant column is prefixed onto the columns; the one `tenant_scoped` adds itself 
   value another tenant holds is refused, so a caller learns that it exists. Don't use it on something private, such as an
   email. It is the table's first column (no tenant column, no second index), and can't be the `natural_key`.
 - **A family child's uniques are per tenant too**, by its copy of its base's tenant column.
-- A taken value is a 409 `unique_violation` whose `fields` name the columns. For an expression that is the column inside
-  `lower(number)`; one that isn't a function of one column names none.
+- A taken value is a 409 `unique_violation` whose `fields` name the columns. An expression names one only when it is a
+  function of a plain column, `lower(number)`. With any other in the rule, such as `lower(trim(email))`, `fields` is empty.
 - `where`, or an expression, and `nulls_not_distinct: true` are mutually exclusive: drizzle-orm 1.0.0-rc.4 has no NULLS
   option on such an index.
 - NULLS NOT DISTINCT needs PostgreSQL 15+.
