@@ -8,21 +8,48 @@
  * | 23503 on insert / update | a foreign key names no row (`projectId` = an id that isn't a project) | 422 | `foreign_key_violation` |
  * | 23503 on delete | the row is still referenced (a `restrict` FK) | 409 | `still_referenced` |
  * | 23505 | a unique constraint already has the value | 409 | `unique_violation` |
+ * | 23514 | a row would break a `checks:` entry or a field's `min` / `max` (on a delete, a row whose key it clears) | 422 | `check_violation` |
+ * | 23514 on a `match:` rule | an optional reference names no row (see `referenceViolation`) | 422 | `foreign_key_violation` |
  *
  * The body has the shape of every error body the generated code sends — `{ statusCode, error, code, ...details,
  * message }`, Nest's key order (PW-0's `errorBody`) — with two details: `fields`, the request's property names (the
  * columns camelCased, as the generated DTOs name them; several are comma-separated), and `constraint`, the
- * constraint's name.
+ * constraint's name. A `check_violation` has no `fields`: Postgres names no column for a CHECK, and its detail is the
+ * whole row, which is never repeated to the caller.
+ *
+ * A CHECK that is not the caller's to keep is no violation here, so it stays a crash: one with no name (no partition
+ * takes the row), or one on a table the runtime itself writes (`RUNTIME_TABLES`).
  *
  * The error arrives wrapped (Drizzle's `DrizzleQueryError` has the driver's error as its `cause`), and a class
  * check would miss a second copy of either package, so it is found by shape: the first error in the `cause` chain
- * whose `code` is one of the three.
+ * whose `code` is one of these.
  */
 
 import { codedErrorBody, type ErrorBodyStatus } from './errors';
 
 export type ConstraintViolationStatus = Extract<ErrorBodyStatus, 409 | 422>;
-export type ConstraintViolationCode = 'foreign_key_violation' | 'still_referenced' | 'unique_violation';
+export type ConstraintViolationCode = 'foreign_key_violation' | 'still_referenced' | 'unique_violation' | 'check_violation';
+
+/**
+ * The ending of the CHECK that keeps an optional reference with a `match:` whole: `<table>_<key column>_match_check`,
+ * `<key> IS NULL OR <derived column> IS NOT NULL`. The generator names it, the YAML refuses the ending for a `checks:`
+ * entry, and `constraintViolationOf` reads the key column back out of it.
+ */
+export const MATCH_CHECK_SUFFIX = '_match_check';
+
+/**
+ * The runtime's own tables that have a CHECK: the event outbox and the jobs engine. The caller's values never reach
+ * their rules, so breaking one is our bug. A test holds this list to those tables' own definitions.
+ */
+export const RUNTIME_TABLES: ReadonlySet<string> = new Set([
+  'domain_events',
+  'job_runs',
+  'job_run_steps',
+  'job_run_items',
+  'job_run_chunks',
+  'job_run_events',
+  'job_run_calls',
+]);
 
 export interface ConstraintViolation {
   readonly status: ConstraintViolationStatus;
@@ -54,7 +81,7 @@ interface PgErrorShape {
   readonly constraint_name?: string;
 }
 
-const CODES = new Set(['23503', '23505']);
+const CODES = new Set(['23503', '23505', '23514']);
 
 /**
  * A foreign key refused before the write, because it names no row the caller can read. It carries what Postgres sends
@@ -103,7 +130,23 @@ function tableIn(detail: string | undefined): string | null {
   return m ? m[1]! : null;
 }
 
-/** The violation `err` reports, or `null` when it is not a foreign-key or unique violation. */
+/**
+ * A broken `match:` rule is an optional reference that names no row. The insert reads the derived column from the
+ * parent row by the key (`runtime/base-classes/inheritance.ts`), so an unknown key derives NULL. Postgres does not check
+ * a composite foreign key with a NULL in it, so the CHECK refuses the row instead. Answered as the 23503 it stands for.
+ */
+function referenceViolation(constraint: string, table: string): ConstraintViolation {
+  const field = propertyOf(constraint.slice(table.length + 1, -MATCH_CHECK_SUFFIX.length));
+  return {
+    status: 422,
+    code: 'foreign_key_violation',
+    fields: [field],
+    constraint,
+    message: `${field} does not name an existing row (constraint ${constraint}).`,
+  };
+}
+
+/** The violation `err` reports, or `null` when it is not a constraint the caller's values broke. */
 export function constraintViolationOf(err: unknown): ConstraintViolation | null {
   const pg = driverError(err);
   if (pg === null) return null;
@@ -112,6 +155,19 @@ export function constraintViolationOf(err: unknown): ConstraintViolation | null 
   const fields = key ? key.columns.map(propertyOf) : [];
   const named = fields.length > 0 ? fields.join(', ') : 'a field';
   const suffix = constraint ? ` (constraint ${constraint})` : '';
+
+  if (pg.code === '23514') {
+    const table = pg.table ?? pg.table_name ?? null;
+    if (constraint === null || table === null || RUNTIME_TABLES.has(table)) return null;
+    if (constraint.startsWith(`${table}_`) && constraint.endsWith(MATCH_CHECK_SUFFIX)) return referenceViolation(constraint, table);
+    return {
+      status: 422,
+      code: 'check_violation',
+      fields: [],
+      constraint,
+      message: `The change would leave a row that breaks the rule ${constraint}.`,
+    };
+  }
 
   if (pg.code === '23505') {
     return {

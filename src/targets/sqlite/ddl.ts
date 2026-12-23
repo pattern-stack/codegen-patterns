@@ -20,11 +20,12 @@
  */
 
 import type { PredicateSegment } from '../../derived/constraints/predicate.js';
-import type { ConstraintFact } from '../../derived/constraints/types.js';
+import type { ConstraintFact, IndexKey } from '../../derived/constraints/types.js';
 import type { ColumnFact } from '../../derived/tables/types.js';
 import { sqliteNow } from '../drizzle/sqlite/columns.js';
 import { NULL_SENTINEL } from '../drizzle/sqlite/constraints.js';
-import { sqliteStorageChecks } from './checks.js';
+import { unknownConstraint } from '../constraints.js';
+import { sqliteRangeCheck, sqliteStorageChecks } from './checks.js';
 
 /** One table as `buildBackendLocals` holds it (`tableFacts`). */
 export interface SqliteTableFacts {
@@ -45,6 +46,12 @@ const quoteSql = (value: string) => `'${value.replace(/'/g, "''")}'`;
  */
 function sqlExpression(segments: readonly PredicateSegment[]): string {
 	return segments.map((s) => ('text' in s ? s.text : `"${s.column}"`)).join('');
+}
+
+/** An index key: a quoted column or an expression in its own parentheses, and its order when it isn't ascending. */
+function indexKey(key: IndexKey): string {
+	const on = 'expression' in key.on ? `(${sqlExpression(key.on.expression)})` : `"${key.on.column}"`;
+	return key.order === 'asc' ? on : `${on} DESC`;
 }
 
 /** The declared type. A `max_length` string says its length (`TEXT(n)`, as Drizzle declares it); SQLite does not enforce
@@ -151,10 +158,18 @@ export function renderSqliteDdl(tables: readonly SqliteTableFacts[]): string {
 					break;
 				}
 				case 'index': {
-					const cols = c.fact.props.map((p) => `"${columnOf(table, p)}"`).join(', ');
-					indexes.push(`CREATE INDEX IF NOT EXISTS "${c.fact.name}" ON "${table.name}" (${cols});`);
+					const keys = c.fact.keys.map(indexKey).join(', ');
+					const where = c.fact.where === null ? '' : ` WHERE ${sqlExpression(c.fact.where)}`;
+					indexes.push(`CREATE INDEX IF NOT EXISTS "${c.fact.name}" ON "${table.name}" (${keys})${where};`);
 					break;
 				}
+				case 'range': {
+					const check = sqliteRangeCheck(c.fact);
+					tableConstraints.push(`CONSTRAINT "${check.name}" CHECK (${sqlExpression(check.expression)})`);
+					break;
+				}
+				default:
+					unknownConstraint(c, `sqlite ddl: '${table.name}'`);
 			}
 		}
 		for (const check of sqliteStorageChecks(table.name, table.columns)) {

@@ -42,7 +42,7 @@ import type { FieldDefinition } from '../schema/entity-definition.schema';
 import { deriveRoleRelationships, roleForeignKey } from '../roles/derive';
 import { inheritsOf, matchPairsOf } from '../schema/inheritance';
 import { fieldColumnNullable, foreignKeyColumnNullable } from '../schema/field-nullability';
-import { holdsKey, onDeleteOf } from '../schema/relationship-kinds.js';
+import { holdsKey, keyIsIndexed, onDeleteOf } from '../schema/relationship-kinds.js';
 
 /**
  * Map the YAML `ui_*` keys onto `ParsedField.ui`. Shared by the entity and
@@ -131,6 +131,7 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 		...(definition.entity.context ? { context: definition.entity.context } : {}),
 		...(definition.entity.surface ? { surface: definition.entity.surface } : {}),
 		uniqueIndexes: (definition.unique_indexes ?? []).map((ui) => ({ ...ui, fields: [...ui.fields] })),
+		indexes: definition.indexes ?? [],
 		queries,
 		sourcePath: filePath,
 	};
@@ -179,6 +180,7 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 				through: relDef.through,
 				resolved: false,
 				nullable: relDef.nullable,
+				...(holdsKey(relDef) ? { keyIsIndexed: keyIsIndexed(relDef, definition.fields[relDef.foreign_key]) } : {}),
 				onDelete: onDeleteOf(relDef) ?? undefined,
 				...(relDef.match !== undefined ? { match: Object.fromEntries(matchPairsOf(relDef)) } : {}),
 			};
@@ -231,6 +233,7 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 				foreignKey: derived.foreign_key,
 				resolved: false,
 				nullable: derived.nullable,
+				keyIsIndexed: keyIsIndexed(derived, definition.fields[derived.foreign_key]),
 				onDelete: derived.on_delete,
 				role: name,
 			});

@@ -26,6 +26,7 @@ import { invokeEntityNew } from './hygen.js';
 import { collectMergedEvents } from './event-codegen-generator.js';
 import { validateEntityEmits } from '../../parser/validate-emits.js';
 import { inheritanceCounterparts, validateInheritance } from '../../parser/validate-inheritance.js';
+import { validateIndexNames } from '../../parser/validate-index-names.js';
 import { validateParts } from '../../parser/validate-parts.js';
 import { FrontendConfigSchema, TenancyConfigSchema } from '../../schema/codegen-config.schema.js';
 import {
@@ -302,6 +303,12 @@ export async function preflightEntityTargets(
 		tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
 	})) {
 		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: `parts: ${issue.message}` });
+	}
+	// DDL-1: index names are the database's, not a table's, so two entities anywhere in the set can't share one.
+	for (const issue of validateIndexNames(allEntitiesForEmits, {
+		tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
+	})) {
+		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: `index names: ${issue.message}` });
 	}
 
 	// TABLE-0: one SQL table, one owning definition — entities and junctions

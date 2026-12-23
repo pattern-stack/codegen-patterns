@@ -17,21 +17,28 @@ export const TARGET_PAIRS = [
 	{
 		orm: 'drizzle',
 		database: 'postgres',
+		/** The database's name as a message to an author spells it. */
+		databaseName: 'Postgres',
 		ormDescription: 'Drizzle ORM: tables, columns and repositories written against drizzle-orm',
 		databaseDescription: 'PostgreSQL: pg-core column builders, node-postgres driver on Node',
 		/** Postgres keeps 63 bytes of an identifier and truncates the rest without a word (C5). */
 		identifierMaxBytes: 63,
+		/** What `indexes:` can say here (DDL-1, `IndexSupport`): its methods, where NULLs go in each order, operator classes. */
+		indexes: { methods: ['btree', 'gin'], nulls: { asc: 'last', desc: 'first' }, opclass: true },
 		/** What `entity new` emits: the whole Nest app (`nest`), or the storage layer only (`storage`). */
 		layers: 'nest',
 	},
 	{
 		orm: 'drizzle',
 		database: 'sqlite',
+		databaseName: 'SQLite',
 		ormDescription: 'Drizzle ORM: sqlite-core tables, plus SQLite DDL (.sql) from the same facts',
 		databaseDescription:
 			'SQLite: sqlite-core column builders, ISO TEXT instants, TEXT + CHECK enums; storage layer only until wiring: pattern-stack',
 		/** SQLite has no identifier length limit. */
 		identifierMaxBytes: null,
+		/** One kind of index; its CREATE INDEX refuses NULLS FIRST / LAST and has no operator classes. */
+		indexes: { methods: ['btree'], nulls: null, opclass: false },
 		/**
 		 * The storage layer only: `sqliteTable` modules, `<entity>.sql`, the schema barrel. The Nest layers are
 		 * `node-postgres`-typed through runtime/base-classes; a SQLite project's stores come from `wiring: pattern-stack` (G7).

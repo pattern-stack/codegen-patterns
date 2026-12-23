@@ -1,8 +1,8 @@
 /**
  * Drizzle text every Drizzle dialect writes the same way (TGT-2a): the `sql` template a predicate or CHECK becomes, the
- * `index` / `foreignKey` / `check` extra-config builders, which `pg-core` and `sqlite-core` spell identically, and the
- * note beside a tenant-scoped unique index. Each pair's constraint renderer (`./<database>/constraints.ts`) uses these
- * and writes what differs itself (references' column type, uniques).
+ * `foreignKey` / `check` extra-config builders, which `pg-core` and `sqlite-core` spell identically, and the note beside a
+ * tenant-scoped unique index. Each pair's constraint renderer (`./<database>/constraints.ts`) uses these and writes what
+ * differs itself (references' column type, uniques, an index's keys: only `pg-core` columns have `.desc()`).
  *
  * Moved verbatim from `./postgres/constraints.ts`, so Postgres's bytes are unchanged. Hygen-safe: type imports only.
  */
@@ -30,6 +30,21 @@ export function predicate(segments: readonly PredicateSegment[], tableParam: str
 /** The extra-config callback's column list: `<tableParam>.<prop>, …`. */
 export const on = (props: readonly string[], tableParam: string) => props.map((p) => `${tableParam}.${p}`).join(', ');
 
+/** `sql\`…\`` over a tokenized expression, with what follows it in an index key (an operator class, an order). */
+export const sqlKey = (expression: readonly PredicateSegment[], tableParam: string, suffix: string) =>
+	`sql\`${predicate(expression, tableParam)}${suffix}\``;
+
+/** An index key's expression in parentheses of its own, which SQL needs around anything but a single function call. */
+export const parenthesised = (expression: readonly PredicateSegment[]): PredicateSegment[] => [
+	{ text: '(' },
+	...expression,
+	{ text: ')' },
+];
+
+/** `.where(sql\`…\`)` of a partial index; nothing when it covers every row. */
+export const partial = (fact: Pick<IndexFact | UniqueFact, 'where'>, tableParam: string) =>
+	fact.where === null ? '' : `.where(sql\`${predicate(fact.where, tableParam)}\`)`;
+
 /** Which rows a unique INDEX on a tenant-scoped entity compares. A NULLS NOT DISTINCT constraint has its renderer's own note. */
 const TENANT_NOTES: Readonly<Record<NonNullable<UniqueFact['tenant']>, string>> = {
 	each: 'tenant_scoped — unique per tenant; this index does not cover rows with no tenant',
@@ -38,10 +53,6 @@ const TENANT_NOTES: Readonly<Record<NonNullable<UniqueFact['tenant']>, string>> 
 
 /** The note beside a unique index: which tenant's rows it compares (`null` when it is not a tenant rule). */
 export const tenantNote = (fact: UniqueFact): string | null => (fact.tenant === null ? null : TENANT_NOTES[fact.tenant]);
-
-export function index(fact: IndexFact, tableParam: string): string {
-	return `index('${fact.name}').on(${on(fact.props, tableParam)})`;
-}
 
 export function foreignKey(fact: ForeignKeyFact, tableParam: string): string {
 	return (

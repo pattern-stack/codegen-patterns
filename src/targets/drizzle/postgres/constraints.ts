@@ -8,9 +8,13 @@
  * Hygen-safe: reached from `entity-locals.js`, so it imports only modules that ship in the package's `files`.
  */
 
-import type { ColumnReferenceFact, UniqueFact } from '../../../derived/constraints/types.js';
+import type { IndexMethod, NullsOrder } from '../../../derived/constraints/index-methods.js';
+import { rangeCheck } from '../../../derived/constraints/range.js';
+import type { ColumnReferenceFact, IndexFact, IndexKey, RangeFact, UniqueFact } from '../../../derived/constraints/types.js';
+import { rowFor } from '../../../utils/keyed-row.js';
 import type { ConstraintRenderer, RenderedConstraint } from '../../constraints.js';
-import { check, foreignKey, index, on, predicate, tenantNote } from '../shared.js';
+import { targetPairRow } from '../../pairs.js';
+import { check, foreignKey, on, parenthesised, partial, predicate, sqlKey, tenantNote } from '../shared.js';
 
 /**
  * `.references(…)` on the column. The callback is annotated `AnyPgColumn` on every FK (#631): a self-reference, or a
@@ -21,6 +25,41 @@ function columnReference(reference: ColumnReferenceFact): string {
 	return `.references((): AnyPgColumn => ${reference.targetExport}.${reference.targetProp}${action})`;
 }
 
+/** Each method's builder call over its printed keys. */
+const INDEX_CALL: Readonly<Record<IndexMethod, (keys: string) => string>> = {
+	btree: (keys) => `.on(${keys})`,
+	gin: (keys) => `.using('gin', ${keys})`,
+};
+
+const NULLS_CALL: Readonly<Record<NullsOrder, string>> = { first: '.nullsFirst()', last: '.nullsLast()' };
+
+/** Where Postgres puts NULLs in each order when nobody says. */
+const POSTGRES_NULLS = targetPairRow({ database: 'postgres', orm: 'drizzle' }).indexes.nulls!;
+
+/**
+ * A key as `pg-core` writes it. A column in Postgres's own order (ascending, NULLs last) is bare. Any other order says
+ * where NULLs go: Drizzle's `.desc()` alone means NULLS LAST, which is not Postgres's `DESC`, and an index in that order
+ * does not serve `ORDER BY x DESC`. An expression carries the same words as SQL text.
+ */
+function indexKey(key: IndexKey, tableParam: string): string {
+	const nulls = key.nulls ?? POSTGRES_NULLS[key.order];
+	const plain = key.order === 'asc' && nulls === POSTGRES_NULLS.asc;
+	if ('expression' in key.on) {
+		const opclass = key.opclass === null ? '' : ` ${key.opclass}`;
+		const order = plain ? '' : ` ${key.order.toUpperCase()} NULLS ${nulls.toUpperCase()}`;
+		return sqlKey(parenthesised(key.on.expression), tableParam, `${opclass}${order}`);
+	}
+	const order = plain ? '' : `.${key.order}()${NULLS_CALL[nulls]}`;
+	const opclass = key.opclass === null ? '' : `.op('${key.opclass}')`;
+	return `${tableParam}.${key.on.prop}${order}${opclass}`;
+}
+
+function index(fact: IndexFact, tableParam: string): string {
+	const call = rowFor(`index '${fact.name}' method`, INDEX_CALL, fact.method);
+	return `index('${fact.name}')${call(fact.keys.map((k) => indexKey(k, tableParam)).join(', '))}${partial(fact, tableParam)}`;
+}
+
+const range = (fact: RangeFact, tableParam: string) => check(rangeCheck(fact, [{ column: fact.column, prop: fact.prop }]), tableParam);
 
 /**
  * - partial (`where`) → `uniqueIndex(name).on(…).where(sql\`…\`)`. A partial index cannot be NULLS NOT DISTINCT on
@@ -37,7 +76,7 @@ function unique(fact: UniqueFact, tableParam: string): RenderedConstraint {
 		}
 		return {
 			builder: 'uniqueIndex',
-			expr: `uniqueIndex('${fact.name}').on(${cols}).where(sql\`${predicate(fact.where, tableParam)}\`)`,
+			expr: `uniqueIndex('${fact.name}').on(${cols})${partial(fact, tableParam)}`,
 			comment: tenantNote(fact),
 		};
 	}
@@ -67,4 +106,5 @@ export const drizzlePostgresConstraints: ConstraintRenderer = {
 	unique,
 	foreignKey,
 	check,
+	range,
 };

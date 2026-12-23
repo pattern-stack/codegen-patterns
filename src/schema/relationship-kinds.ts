@@ -112,6 +112,19 @@ export function ownsTarget(rel: { readonly type?: string | null }): boolean {
 }
 
 /**
+ * Does the relationship's key column get a single-column index? What its field says (`index:`), else the type's default
+ * (PART-1: a part's key, which every include and cascade queries). A key with no field of its own also takes the
+ * relationship's `index`, which a role's derived `belongs_to` sets (CAP-2: a role edge exists to be traversed).
+ */
+export function keyIsIndexed(
+	rel: { readonly type: string; readonly index?: boolean },
+	field: { readonly index?: boolean } | null | undefined,
+): boolean {
+	const { indexedByDefault } = relationshipKind(rel.type);
+	return field ? (field.index ?? indexedByDefault) === true : rel.index === true || indexedByDefault;
+}
+
+/**
  * The `on_delete:` a key-holding relationship acts on: what the YAML wrote, else its type's default. The ONE reader of
  * the default; `null` for a type that holds no key.
  */

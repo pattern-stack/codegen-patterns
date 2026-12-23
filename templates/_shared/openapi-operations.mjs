@@ -54,7 +54,17 @@ const idParam = (paramExamples) => ({
 });
 const errors = (...statuses) => statuses.map((s) => (typeof s === 'number' ? { kind: 'response', status: s, schema: ERROR_REF } : s));
 const UNIQUE = { kind: 'response', status: 409, description: 'A unique value is already taken (code unique_violation).', schema: ERROR_REF };
-const FOREIGN = { kind: 'response', status: 422, description: 'A foreign key names no existing row (code foreign_key_violation).', schema: ERROR_REF };
+/** The values themselves refused: a foreign key always can be; a rule only on a table that has one (DDL-1). */
+const UNPROCESSABLE = ({ hasValueRules }) => ({
+	kind: 'response',
+	status: 422,
+	description:
+		'A foreign key names no existing row (code foreign_key_violation)' +
+		`${hasValueRules ? ', or the values break a rule of the table (code check_violation)' : ''}.`,
+	schema: ERROR_REF,
+});
+/** A delete clears the keys that point at the row (`on_delete: set_null`), and a referring row's rule may need its key (DDL-1). */
+const CLEARED = { kind: 'response', status: 422, description: 'Clearing the references to this row would break a rule of another table (code check_violation).', schema: ERROR_REF };
 const STILL = { kind: 'response', status: 409, description: 'Another row still references this one (code still_referenced).', schema: ERROR_REF };
 
 /**
@@ -95,20 +105,20 @@ const OPERATIONS = {
 		summarised: true,
 	},
 	create: {
-		items: ({ createDto, outputDto }) => [
+		items: ({ createDto, outputDto, hasValueRules }) => [
 			{ kind: 'body', schema: createDto },
 			{ kind: 'response', status: 201, schema: outputDto },
-			...errors(400, UNIQUE, FOREIGN, 401),
+			...errors(400, UNIQUE, UNPROCESSABLE({ hasValueRules }), 401),
 		],
 		block: false,
 		bearer: true,
 		summarised: true,
 	},
 	update: {
-		items: ({ paramExamples, updateDto, outputDto }) => [
+		items: ({ paramExamples, updateDto, outputDto, hasValueRules }) => [
 			{ kind: 'body', schema: updateDto },
 			{ kind: 'response', status: 200, schema: outputDto },
-			...errors(400, UNIQUE, FOREIGN, 401, 404),
+			...errors(400, UNIQUE, UNPROCESSABLE({ hasValueRules }), 401, 404),
 			idParam(paramExamples),
 		],
 		block: false,
@@ -117,7 +127,7 @@ const OPERATIONS = {
 	},
 	// Nest's docs say 204 (`@ApiResponse({ status: 204 })`) though it sends 200; the document keeps what Nest's says.
 	delete: {
-		items: ({ paramExamples }) => [{ kind: 'response', status: 204 }, ...errors(401, 404), STILL, idParam(paramExamples)],
+		items: ({ paramExamples }) => [{ kind: 'response', status: 204 }, ...errors(401, 404), STILL, CLEARED, idParam(paramExamples)],
 		block: false,
 		bearer: true,
 		summarised: true,
@@ -131,7 +141,8 @@ const OPERATIONS = {
  * Every routed command's operation: `{ command, items }`, `items[0]` the operation itself.
  *
  * `ctx`: `apiSurface`, `paramExamples`, and the DTO names (`outputDto`, `createDto`, `updateDto`, and the read routes'
- * `summaryDto` / `detailedDto`, SHAPES-1).
+ * `summaryDto` / `detailedDto`, SHAPES-1), and `hasValueRules` (the table, or a family child's base's, has a range or a
+ * `checks:` entry, DDL-1).
  */
 export function openApiOperations(ctx) {
 	const { apiSurface } = ctx;
