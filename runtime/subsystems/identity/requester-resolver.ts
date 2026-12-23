@@ -10,7 +10,10 @@ import type { RequesterCache } from './requester-cache';
 import { isGuid, type WorkspaceSource } from './workspace-sources';
 import type { RequesterResolverName } from './names';
 
-/** The port, plus the way in for work that has no request (a job, an agent): the same check, by ids. */
+/**
+ * The port, plus the way in for work that has no request (a job, an agent): the same check, by ids. What it gives has
+ * roles and no grants: pass the requester through `withGrants` (the `access` system) before `withRequester`.
+ */
 export interface RequesterResolver extends RequesterPort {
   requesterFor(who: { principalId: string; workspaceId?: string | null }): Promise<RequesterOutcome>;
 }
@@ -56,7 +59,8 @@ export class LookupRequesterResolver implements RequesterResolver {
       };
     }
     const principalId = who.principalId.toLowerCase();
-    if (!who.workspaceId) return { requester: { userId: principalId } satisfies RequesterContext };
+    // Roles are a workspace's. In none, there are none: said, so that the app's default role is not theirs (ACCESS-2a).
+    if (!who.workspaceId) return { requester: { userId: principalId, roles: [] } satisfies RequesterContext };
     if (!isGuid(who.workspaceId)) {
       return {
         refusal: {
@@ -77,7 +81,7 @@ export class LookupRequesterResolver implements RequesterResolver {
         },
       };
     }
-    return { requester: { userId: principalId, tenantId: workspaceId, role } satisfies RequesterContext };
+    return { requester: { userId: principalId, tenantId: workspaceId, roles: [role] } satisfies RequesterContext };
   }
 }
 

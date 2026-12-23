@@ -1,6 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { OPENAPI_REGISTRY, OpenApiRegistry } from '@shared/openapi';
-import { DbConstraintErrorsModule } from '@shared/nest-db-constraint-filter';
+import { KnownErrorsModule } from '@shared/nest-error-filter';
 import { AccountsModule } from '@gen/modules/accounts/accounts.module';
 import { AccountProfilesModule } from '@gen/modules/account-profiles/account-profiles.module';
 import { OpportunitiesModule } from '@gen/modules/opportunities/opportunities.module';
@@ -61,8 +61,9 @@ class OpenApiModule {}
 
 @Module({
   imports: [
-    // What the generated modules barrel lists first: a foreign-key / unique violation is a 4xx, not a 500.
-    DbConstraintErrorsModule,
+    // What the generated modules barrel lists first: an error the runtime knows (a foreign-key / unique violation, …) is
+    // a 4xx, not a 500.
+    KnownErrorsModule,
     DatabaseModule,
     OpenApiModule,
     ScaffoldContactsModule,

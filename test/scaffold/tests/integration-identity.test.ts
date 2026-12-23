@@ -181,7 +181,7 @@ d('over HTTP (#829)', () => {
     const { Test } = await import('@nestjs/testing');
     const supertest = (await import('supertest')).default;
     const { OPENAPI_REGISTRY, OpenApiRegistry } = await import('@shared/openapi');
-    const { DbConstraintErrorsModule } = await import('@shared/nest-db-constraint-filter');
+    const { KnownErrorsModule } = await import('@shared/nest-error-filter');
     const { DatabaseModule } = await import('../shared/database/database.module');
     const { SuppliersModule } = await import('@gen/modules/suppliers/suppliers.module');
 
@@ -192,7 +192,7 @@ d('over HTTP (#829)', () => {
     })
     class OpenApiModule {}
 
-    @Module({ imports: [DbConstraintErrorsModule, DatabaseModule, OpenApiModule, SuppliersModule] })
+    @Module({ imports: [KnownErrorsModule, DatabaseModule, OpenApiModule, SuppliersModule] })
     class SuppliersApp {}
 
     app = (await Test.createTestingModule({ imports: [SuppliersApp] }).compile()).createNestApplication();

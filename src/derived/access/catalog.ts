@@ -87,6 +87,24 @@ export function permissionName(entity: string, action: string): string {
 	return `${entity}.${action}`;
 }
 
+/**
+ * The permission a read of `entity` checks: its own, or its owner's for a part. What a reader that passes no service (a
+ * sync feed) asks the requester's grants for. It is the catalog's own requirement for the entity's `get`, which every
+ * entity has, so no chain is resolved a second time.
+ */
+export function readPermissionOf(catalog: PermissionCatalog, entity: string): string {
+	const get = catalog.requirements.find((r) => r.entity === entity && r.layer === 'service' && r.kind === 'get');
+	// A base's `get` reads its own shape, so it has no requirement on a row's kind: one permission, on every call.
+	const permission = get?.requires.find((q) => q.onRowKind === undefined)?.permission;
+	if (permission === undefined) {
+		throw new Error(
+			`[codegen] '${entity}' has no permission to read it: it is not an entity. Entities: ` +
+				`${catalog.entities.map((e) => e.name).join(', ') || 'none'}. A junction is read through one of its parents: ask for the parent's.`,
+		);
+	}
+	return permission;
+}
+
 /** An input the validators refuse before the catalog runs: a bug if it gets here, so it is thrown, never skipped. */
 function unreachable(message: string): never {
 	throw new Error(`[codegen] access catalog: ${message}`);

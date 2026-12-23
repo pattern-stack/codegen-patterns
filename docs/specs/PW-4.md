@@ -70,7 +70,7 @@ The other steps are the same under both wirings:
 ### The vendored closure
 
 - `VendoredRuntimeFile.nest` flags the files that import `@nestjs/*`: `nest-logger.ts`,
-  `nest-db-constraint-filter.ts` and `pipes/zod-validation.pipe.ts`.
+  `nest-error-filter.ts`, `nest-access.module.ts` (ACCESS-2a) and `pipes/zod-validation.pipe.ts`.
 - `vendoredRuntimeFiles(wiring)` is the one filter. `project init` and `project update` both call it.
 - Under pattern-stack, `project update` also removes any Nest-flagged file still on disk, for example from a project
   that started on nest. Those files import packages the project no longer has. They are reported as `removed` and

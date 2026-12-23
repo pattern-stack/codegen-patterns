@@ -702,6 +702,53 @@ describe('project init, wiring: pattern-stack, http: hono (H-1b)', () => {
 	});
 });
 
+describe('project init writes permissions.ts (ACCESS-2a)', () => {
+	const FILE = 'src/generated/permissions.ts';
+	const permissions = async (cwd: string, options: Partial<Parameters<typeof buildInitPlan>[1]> = {}) => {
+		const ctx = await loadContext({ cwd, skipDetection: true });
+		return (await buildInitPlan(ctx, { cwd, skipScan: true, ...options })).entries.find((e) => e.relPath === FILE)!;
+	};
+	const task = 'entity:\n  name: task\n  plural: tasks\n  context: work\nfields:\n  title:\n    type: string\n';
+
+	test("a new project's has the roles of the block init is writing, under either wiring", async () => {
+		for (const wiring of ['nest', 'pattern-stack'] as const) {
+			const entry = await permissions(mkTempDir(`permissions-${wiring}`), { wiring });
+			expect(entry.action).toBe('create');
+			expect(entry.content).toContain("export const ROLES = [\n\t'member',\n\t'admin',\n\t'owner',\n\t'system',\n] as const;");
+			expect(entry.content).toContain("export const DEFAULT_ROLE: Role | null = 'member';");
+			expect(entry.content).toContain('export const PERMISSIONS = [] as const;');
+		}
+	});
+
+	test("over a project with entities, it is what `entity new` would write, and it is never overwritten", async () => {
+		const cwd = mkTempDir('permissions-entities');
+		fs.writeFileSync(
+			path.join(cwd, 'codegen.config.yaml'),
+			'access:\n  roles:\n    reader:\n      about: Reads.\n      grants: [{ entity: task, actions: [read] }]\n',
+		);
+		fs.mkdirSync(path.join(cwd, 'entities'));
+		fs.writeFileSync(path.join(cwd, 'entities/task.yaml'), task);
+		expect((await permissions(cwd)).content).toContain("export const ROLE_GRANTS = {\n\treader: {\n\t\t'task.read': ['tenant'],\n\t},\n}");
+		// --force writes init's own config, so its grants: `task` is in the context they cover.
+		expect((await permissions(cwd, { force: true })).content).toContain("\tsystem: {\n\t\t'task.read': ['tenant'],");
+		fs.mkdirSync(path.join(cwd, 'src/generated'), { recursive: true });
+		fs.writeFileSync(path.join(cwd, FILE), '// current');
+		for (const force of [false, true]) expect((await permissions(cwd, { force })).action).toBe('skip');
+	});
+
+	test('a grant that names nothing is said, and left to `entity new`', async () => {
+		const cwd = mkTempDir('permissions-wrong');
+		fs.writeFileSync(
+			path.join(cwd, 'codegen.config.yaml'),
+			'access:\n  roles:\n    reader:\n      about: Reads.\n      grants: [{ entity: tsak, actions: [read] }]\n',
+		);
+		const entry = await permissions(cwd);
+		expect(entry.action).toBe('skip');
+		expect(entry.reason).toContain('`entity new` writes it once this is fixed');
+		expect(entry.reason).toContain("grants on the entity 'tsak', which does not exist");
+	});
+});
+
 describe('project init, wiring: pattern-stack (PW-4)', () => {
 	test('plans the database system, compose.ts, main.ts and an empty composition; no Nest scaffold', async () => {
 		const cwd = mkTempDir('plan-pattern-stack');
@@ -718,8 +765,11 @@ describe('project init, wiring: pattern-stack (PW-4)', () => {
 			'src/generated/openapi.ts',
 			'src/generated/schema.ts',
 			'src/generated/relations.ts',
+			'src/generated/permissions.ts',
 			'src/shared/logger.ts',
 			'src/shared/errors.ts',
+			'src/shared/known-errors.ts',
+			'src/shared/access/index.ts',
 		]) {
 			expect(paths).toContain(p);
 		}
@@ -728,7 +778,8 @@ describe('project init, wiring: pattern-stack (PW-4)', () => {
 			'src/shared/database/database.module.ts',
 			'src/generated/modules.ts',
 			'src/shared/nest-logger.ts',
-			'src/shared/nest-db-constraint-filter.ts',
+			'src/shared/nest-error-filter.ts',
+			'src/shared/nest-access.module.ts',
 			'src/shared/pipes/zod-validation.pipe.ts',
 		]) {
 			expect(paths).not.toContain(p);
@@ -751,7 +802,7 @@ describe('project init, wiring: pattern-stack (PW-4)', () => {
 		expect(content('drizzle.config.ts')).toContain("schema: ['./src/generated/schema.ts', './src/generated/subsystems-schema.ts'],");
 		expect(content('src/generated/subsystems-schema.ts')).toContain('export {};');
 		// SET-1: the settings system first; the database reads its URL from it; .env.example lists it.
-		expect(content('src/generated/composition.ts')).toContain('export const SYSTEMS = [settingsSystem] as const;');
+		expect(content('src/generated/composition.ts')).toContain('export const SYSTEMS = [settingsSystem, accessSystem] as const;');
 		expect(content('src/generated/settings.ts')).toContain("url: { env: 'DATABASE_URL', secret: true, default: 'postgresql://localhost:5432/app_dev', format: 'string' },");
 		expect(content('src/database.ts')).toContain("name: 'database'");
 		expect(content('src/database.ts')).toContain("uses: ['settings'],");
@@ -871,7 +922,7 @@ describe('vendoredRuntimeFiles', () => {
 	test('pattern-stack drops the Nest files; nest keeps the whole closure', () => {
 		// SET-1: the settings loader is pattern-stack's only.
 		expect(vendoredRuntimeFiles('nest').map((v) => v.runtime)).not.toContain('settings.ts');
-		expect(otherWiringVendoredFiles('nest').map((v) => v.runtime)).toEqual(['settings.ts', 'commands.ts', 'requester.ts', 'http/hono.ts']);
+		expect(otherWiringVendoredFiles('nest').map((v) => v.runtime)).toEqual(['settings.ts', 'commands.ts', 'http/hono.ts']);
 		expect(vendoredRuntimeFiles('pattern-stack').map((v) => v.runtime)).toContain('settings.ts');
 		const plain = vendoredRuntimeFiles('pattern-stack').map((v) => v.runtime);
 		expect(plain).not.toContain('nest-logger.ts');
@@ -880,7 +931,7 @@ describe('vendoredRuntimeFiles', () => {
 		expect(plain).toContain('requester.ts');
 		// H-1b: and the Hono runtime, which comes only with its layer.
 		expect(plain).not.toContain('http/hono.ts');
-		expect(plain.length).toBe(VENDORED_RUNTIME_FILES.length - 4);
+		expect(plain.length).toBe(VENDORED_RUNTIME_FILES.length - 5);
 		const hono = vendoredRuntimeFiles('pattern-stack', HTTP_LAYERS.hono).map((v) => v.runtime);
 		expect(hono).toContain('http/hono.ts');
 		expect(hono.length).toBe(plain.length + 1);

@@ -355,12 +355,14 @@ auth:
 ```
 
 `access:` and `contexts:` (ADR-049 §4, ACCESS-1) declare who can do what: roles, grant sets, `default_role`, `nobody`,
-and which contexts a grant may name. `project init` writes member / admin / owner over a `work` context. They are read
+`role_source`, and which contexts a grant may name. `project init` writes member / admin / owner, and `system` for the
+app's own work, over a `work` context. They are read
 by one derivation, `src/derived/access/` (`deriveProjectAccess`), which `codegen project access`,
 `<generated>/permissions.ts`, `<generated>/ACCESS.md` and Studio's Access tab print. The built-in actions are the
 `ACTIONS` table (`src/access/actions.ts`); a new generated service method kind must be placed in a row or in
-`UNGATED_SERVICE_KINDS`, or `tsc` fails. Nothing checks a permission at runtime until ACCESS-2. Spec:
-`docs/specs/ACCESS-1.md`.
+`UNGATED_SERVICE_KINDS`, or `tsc` fails. The running app answers from the same table (`runtime/access/`, ACCESS-2a): a
+requester's roles become its grants once, at the edge (`withGrants`), and `Access` / `grantedLevels` read them. No
+generated service asks until ACCESS-2c. Specs: `docs/specs/ACCESS-1.md`, `docs/specs/ACCESS-2a.md`.
 
 Every `paths.*` key has ONE default, declared in `PathsConfigSchema` (PATH-0):
 `backend_src: src`, `entities`, `events_dir: events`, `jobs_dir`, `providers`,
@@ -479,7 +481,7 @@ table). Each line says what holds today and what changes, and when.
 - **Events** — *today* the generated create / update / delete use cases publish the typed event in a transaction
   when the entity declares `emits:`, and `BaseService` fires lifecycle events through `emitSafely`, outside any
   transaction. From LAYER-3 the service writes both in its own transaction.
-- **Access** — *today* nothing checks a permission. From ACCESS-2 every public service method does
+- **Access** — *today* no generated service checks a permission. From ACCESS-2c every public service method does
   (`this.access.require('<entity>.<action>')`). Until then an app's own authorization stays where it is written
   today, in a use case or a controller (ADR-043); it moves into the service's check at ACCESS-2.
 - **Use case / query** — only for two or more service calls; injects services only and orders their calls. *Today*

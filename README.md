@@ -582,7 +582,8 @@ behaviors:
                                  # own `options: { timezone }` in an entity's `behaviors:` overrides it
 
 access:                          # who can do what (ADR-049). Without it no role is declared and nothing is granted
-  default_role: member           # the role of an actor whose way in names none; absent, such an actor is refused
+  default_role: member           # the role of an actor whose way in names none; absent, such an actor holds nothing
+  role_source: config            # default; where the running app reads roles from: this block. The only one today
   grant_sets:
     do_the_work:
       about: Read and change everything in the work context.
@@ -623,8 +624,23 @@ covers exactly the entities that say `context: <name>`; a grant on a base covers
 permission is granted to a role or listed under `nobody`: `codegen project access --check` fails otherwise, as it does
 with no `access:` block at all, and `entity new` warns. `codegen project access` prints the resolved table and where each
 grant comes from; `entity new` writes it to `<generated>/ACCESS.md` and the catalog to `<generated>/permissions.ts`
-(`Permission`, `Role`, `ROLE_GRANTS`). **Nothing checks a permission at runtime yet**: this release derives, validates
-and prints. `docs/specs/ACCESS-1.md` has every rule.
+(`Permission`, `Role`, `ROLE_GRANTS`). `docs/specs/ACCESS-1.md` has every rule.
+
+**No generated service checks a permission yet.** Your own code can ask for one (`docs/specs/ACCESS-2a.md`):
+
+```ts
+const access = new Access<Permission>();   // runtime/access; Permission from <generated>/permissions.ts
+access.require('task.reassign');           // 401 when nobody is signed in, 403 when their roles don't grant it
+if (access.allows('task.delete')) { … }
+```
+
+What an actor may do is resolved once, where the request finds out who is asking, and travels with the request. Under
+`wiring: pattern-stack` with `http: hono` that happens for you: the requester port says who and with which `roles`, and
+the app's `access` system turns the roles into grants. `roles: []` is somebody with no role, who holds nothing; leaving
+`roles` out says the way in names none, and gives `default_role`. Anywhere else (a job, a script, an event handler) run
+the requester through the step yourself: `withRequester(await app.system('access').withGrants(requester), fn)`.
+**On Nest no generated code takes that step yet**, so a request there carries no grants and every `require` or `allows`
+answers 500 (`MissingGrantsError`) until you take it: inject `ACCESS` (a `GrantResolver`) where you resolve the requester.
 
 The `frontend:` block (auth, parsers, sync) is documented under
 [Frontend generation](#frontend-generation). Auto-detect your project's

@@ -34,7 +34,8 @@ Five hand-written commands in the identity runtime (`runtime/subsystems/identity
   `bad-request` (`workspace_required`), and a taken slug `unique-violation`. Each carries the Nest body. A crash still
   throws.
 - **The requester comes from the request state**, as for the service. A way in resolves the requester with the port and
-  runs `invokeCommand` inside `withRequester(requester, …)`; a job or an agent uses `requesterFor`.
+  runs `invokeCommand` inside `withRequester(requester, …)`; a job or an agent uses `requesterFor`, then `withGrants` on
+  the `access` system (ACCESS-2a).
 - **Each is routed** (the Hono lane's ask): it carries `http`, a `CommandHttp` (`runtime/commands.ts`), the one shape:
   a derived command's `EntityCommand['http']` is that type. Its route is its `WORKSPACE_ROUTES` row (`names.ts`) and its
   status `NEST_SUCCESS_STATUS[verb]` (moved to `runtime/commands.ts`, which the derivation imports), so H-2 mounts these

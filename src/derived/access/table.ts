@@ -19,6 +19,7 @@
  * Pure. Every issue is collected, so one run names them all.
  */
 
+import { DEFAULT_ROLE_SOURCE, TENANT_LEVEL, type RoleSourceName } from '../../../runtime/access/names.js';
 import { ACTIONS, isBuiltInAction } from '../../access/actions.js';
 import { CONTEXT_GRANTS_CHILDREN_BY_DEFAULT } from '../../schema/access-rules.js';
 import type { AccessConfig, ContextsConfig, GrantLine } from '../../schema/codegen-config.schema.js';
@@ -50,6 +51,11 @@ export function formatChain(chain: readonly GrantStep[]): string {
 }
 
 const list = (names: readonly string[]) => (names.length > 0 ? names.join(', ') : 'none');
+
+/** The project's role source: `access.role_source`, or the default with no `access:` block. The one reader of the key. */
+export function roleSourceOf(access: Pick<AccessConfig, 'role_source'> | null | undefined): RoleSourceName {
+	return access?.role_source ?? DEFAULT_ROLE_SOURCE;
+}
 
 export interface ResolveAccessInput {
 	catalog: PermissionCatalog;
@@ -112,7 +118,7 @@ export function resolveAccessTable(input: ResolveAccessInput): { table: AccessTa
 		return {
 			table: {
 				configured: false,
-				source: 'config',
+				source: roleSourceOf(access),
 				roles: [],
 				grantSets: [],
 				nobody: [],
@@ -358,7 +364,7 @@ export function resolveAccessTable(input: ResolveAccessInput): { table: AccessTa
 		role.permissions.map((permission) => ({
 			role: role.name,
 			permission,
-			scope: 'all' as const,
+			levels: [TENANT_LEVEL],
 			via: granted
 				.get(role.name)!
 				.get(permission)!
@@ -370,7 +376,7 @@ export function resolveAccessTable(input: ResolveAccessInput): { table: AccessTa
 	return {
 		table: {
 			configured: true,
-			source: 'config',
+			source: roleSourceOf(access),
 			roles,
 			grantSets: setNames.map((name) => ({ name, about: access.grant_sets[name]!.about })),
 			...(access.default_role !== undefined ? { defaultRole: access.default_role } : {}),

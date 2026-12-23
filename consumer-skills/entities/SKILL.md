@@ -131,10 +131,12 @@ hand-written code to the rules, except where a line says it can't be done yet.
   transaction case above), and orders their calls:
   starting a job, sending mail or publishing an event is a service method the
   use case calls. Never wraps a single service call.
-- **Access** — *today* nothing checks a permission. Keep your hand-written
-  authorization exactly where it is (a use case or a controller). A coming
-  release checks a permission in every public service method (roles and grants
-  in `codegen.config.yaml`); your checks move there then.
+- **Access** — *today* no generated service checks a permission. Keep your
+  hand-written authorization where it is (a use case or a controller); it can
+  ask with `new Access<Permission>().require('task.reassign')` (see `access:` in
+  [yaml-reference.md](yaml-reference.md), and what Nest still needs for it). A
+  coming release checks a permission in every public service method (roles and
+  grants in `codegen.config.yaml`); your checks move there then.
 - **Controller / routes** — thin adapter: one call, a service method or a use
   case. `@Body()` is run through `ZodValidationPipe` (422 on failure); `GET :id`
   throws 404 when the row is missing or soft-deleted. *Today* the generator

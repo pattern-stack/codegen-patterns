@@ -60,6 +60,7 @@ function plan(jobs: CompositionJobsInput | null, events: typeof EVENTS | { backe
 		commandsImport: '@shared/commands',
 		openApiImport: '@shared/openapi',
 		banner: '// @generated',
+		access: { source: 'config', coreImport: '@shared/access/index' },
 		events,
 		settings: {
 			settings: deriveProjectSettings({
@@ -94,7 +95,7 @@ describe('the jobs system (J-1)', () => {
 		expect(system).toContain("worker: settings.jobs.worker === 'true',");
 		expect(system).toContain('start: (jobs) => jobs.start(),');
 		expect(get('/generated/wiring.ts')).toContain('  jobs: JobsApi;');
-		expect(get('/generated/composition.ts')).toContain('export const SYSTEMS = [settingsSystem, jobsSystem, eventsSystem] as const;');
+		expect(get('/generated/composition.ts')).toContain('export const SYSTEMS = [settingsSystem, accessSystem, jobsSystem, eventsSystem] as const;');
 		// The settings carry the worker flag (pattern-stack only).
 		expect(get('/generated/settings.ts')).toContain('JOBS_WORKER');
 	});
@@ -266,6 +267,7 @@ describe("the jobs system's worker flag is the declared JOBS_WORKER setting (rev
 				commandsImport: '@shared/commands',
 				openApiImport: '@shared/openapi',
 				banner: '// @generated',
+				access: { source: 'config', coreImport: '@shared/access/index' },
 				jobs: jobsInput({ factories: [] }),
 				dryRun: true,
 			} as never);
