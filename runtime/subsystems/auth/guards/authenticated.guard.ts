@@ -26,6 +26,7 @@
  * else is guarded. There is deliberately no global off-switch.
  */
 import {
+  Inject,
   Injectable,
   type CanActivate,
   type ExecutionContext,
@@ -37,7 +38,7 @@ import { IS_PUBLIC_KEY } from './public.decorator';
 
 @Injectable()
 export class AuthenticatedGuard implements CanActivate {
-  constructor(private readonly reflector: Reflector) {}
+  constructor(@Inject(Reflector) private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
