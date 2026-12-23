@@ -45,6 +45,29 @@ outside it, a scoped repository throws. The requester is what `IUserContext` ret
 
 A class with `mayJoin`, bound in `AppModule` under `BROADCAST_ACCESS`: `consumer-skills/subsystems/broadcast.md`.
 
+## An app that already has a gateway
+
+`broadcast new` writes the gateway into the app, once, and no other command writes it again. The old files import only each other, so after an upgrade they went on
+compiling, and any socket went on joining any channel, with nothing said. So `entity validate`, `entity new`, `--dry-run` and `junction new` stop (the one pre-flight,
+CLI-2) when `websocket-broadcast.backend.ts` is there and doesn't import `broadcast-access.interface.ts`, or that file is not there:
+
+```
+websocket-broadcast.backend.ts — anybody can join any channel with this broadcast gateway as it was generated (src/infrastructure/broadcast/websocket-broadcast.backend.ts), and gets everything
+sent there, another tenant's too. It is from before a socket was asked who it is. What to do:
+   • if you wrote or changed this file yourself, move your version to another file name first: the next step writes over it
+   • run 'HYGEN_TMPLS=node_modules/@pattern-stack/codegen/templates bunx --bun hygen broadcast new --yaml broadcast.yaml': it writes over the old files
+   • say who may join: in src/app.module.ts, provide '{ provide: BROADCAST_ACCESS, useClass: YourChannels }', a class whose 'mayJoin(requester, channel)' answers true for a
+     channel that caller may join. There is an example in src/infrastructure/broadcast/broadcast-access.interface.ts. The app does not start until this and AUTH_USER_CONTEXT are bound
+   • or, if the app doesn't use it any more, delete src/infrastructure/broadcast
+```
+
+- The rule is `broadcastGatewayRejections` (`src/cli/shared/broadcast-check.ts`). Both files, and their folder, come from the templates' own `to:`, the only place that says where `broadcast
+  new` writes. It looks under the project and, in a monorepo, under the backend's package.
+- `--yaml` is the one the old file's banner names. With `runtime: vendored` and no auth subsystem, it says to install that first.
+- The new command writes over every file the old one wrote, and adds the port. So the next run passes, and the app then refuses to start until the port is bound.
+- It looks at that one file. **A gateway under another name or in another folder isn't looked at,** so an app that moves its own there answers for who may join.
+- A gateway the app secured by its own check is stopped too, because nothing in the file says it is safe. Moving it is the way out.
+
 ## Not in it
 
 - **The generated bridge is not split by tenant.** It sends every tenant's events on one shared channel per topic
@@ -57,3 +80,4 @@ A class with `mayJoin`, bound in `AppModule` under `BROADCAST_ACCESS`: `consumer
 ## Tests
 
 `src/__tests__/templates/broadcast-access.test.ts`: both runtime modes, over real sockets, with the guide's examples.
+`src/__tests__/cli/broadcast-gateway-check.test.ts`: an old gateway stops every command, the printed command is run as printed, and the next run passes over the new files.

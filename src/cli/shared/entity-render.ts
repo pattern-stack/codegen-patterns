@@ -60,6 +60,7 @@ import { loadJobs } from '../../parser/load-jobs.js';
 import { jobLoadRejections, jobSubsystemRejections } from './emit-jobs.js';
 import { isSubsystemInstalled, resolveInstalledSubsystems, type SubsystemName } from './subsystem-detect.js';
 import { issueRejections, textRejection, type RejectionEntry, type RunRejection } from './run-rejections.js';
+import { broadcastGatewayRejections } from './broadcast-check.js';
 import { scopedClientRejections } from './database-file.js';
 import { bridgePrerequisite } from './pattern-stack-subsystems.js';
 import { patternStackRelationshipYamlsRefusal } from './storage-only.js';
@@ -490,6 +491,8 @@ export async function preflightEntityTargets(
 	}
 	// SCOPE-1: the app's own database file must wrap its client. Last, since nothing above depends on it.
 	runRejections.push(...scopedClientRejections(ctx));
+	// BCAST-1: the app's own broadcast gateway must ask who may join.
+	runRejections.push(...broadcastGatewayRejections(ctx));
 
 	return { validated, invalid, runRejections, emitsErrors, emitsWarnings, input, plan: runRejections.length === 0 ? plan : null };
 }

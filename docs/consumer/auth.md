@@ -235,6 +235,22 @@ these ports out of the box — tracked alongside the integration subsystem roadm
 A connection belongs to its user and has no HTTP surface: the starter's README says
 who each path runs as.
 
+**A connection's tokens never leave the app.** `codegen entity new` stops on any entity
+that would give out a column whose name ends in `_encrypted`, in any spelling, unless it is
+a boolean, a number or a date. It does not look for `secret`, `api_key`, `token` or
+`password`: don't trust it for those. If it stops on your own copy
+of `connection.yaml`, you vendored the starter before it was closed, and your app has been
+serving both tokens, encrypted, on `GET /connections`. Write in that file:
+
+```yaml
+api: false                                      # no route, procedure, tool or feed
+generate: { writes: false, commands: false }    # only the store writes it, because only it encrypts
+```
+
+and `sync: api` in its `entity:` block. `/connections` is then gone. For a settings page,
+write a route of your own over `ConnectionsService.listByUser`, which leaves the tokens out.
+The starter's README lists the rest of what changed in the file, and what to delete.
+
 ### Retry-once on session-expired
 
 `withAuthRetry` wraps an op with resolve → run → force-refresh-on-session-
