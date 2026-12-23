@@ -133,6 +133,29 @@ Non-obvious bits:
   roadmap stubs — catalog tile only, no auth/client needed, skipped by all
   backend emission.
 
+## Streaming rows to the browser (`sync: electric`)
+
+`entity.sync` is the one key: `api`, `electric`, or `{ mode: electric, load: on_demand }`. An entity without it takes
+`frontend.sync.mode` in a project that emits a frontend, else it is `api`. `expose: [electric]` and
+`integration.electric` are gone, and each is an error naming `sync:`.
+
+- **Apply `<generated>/sync/electric.sql` after every migration.** `entity new` writes it whenever an entity syncs. It
+  sets the replica identity, the grant and the publication for every table a feed reads, which includes tables with no
+  feed of their own (the owner of a part, the base of a kind). Skip it for a new table and that feed never moves, with
+  no error anywhere. It can be run again safely. Never edit it; don't copy its lines into a migration.
+- **Put `codegen project sync --check --database-url` in the deploy**, after it. It names each thing missing.
+  With no `--database-url` it says `database not checked`: that is not a pass.
+- An entity with `user_tracking`, or one that follows such a row, cannot be a feed: `entity new` stops and lists every
+  entity to write `sync: api` on. Change all of them: its family and whatever refers to it in the browser sync the same
+  way. `api: false` with `sync: electric` contradicts itself and stops it too.
+- **An `api: false` entity is not in the frontend**, and an edge to it is dropped with a warning.
+- **A junction has no feed yet.** Under an electric default its collection stays empty; `entity new` names it.
+- Run Electric with `ELECTRIC_MANUAL_TABLE_PUBLISHING=true`, as `electric_user`. The file makes that role with no login:
+  a person sets its password, once, and `--check` fails until then.
+- **That login stays on the server, and only Electric gets it.** It may replicate, so whoever holds it can follow the
+  changes of every table in the database, not only the ones it was granted. Never put it in the app, a script or a
+  browser. `--check` fails on a table it may read that no feed reads, and says how to take the right away.
+
 ## CLI quick reference
 
 ```bash
@@ -142,6 +165,8 @@ codegen project scan               # detect framework/ORM/architecture → propo
 codegen project config             # print the resolved codegen.config.yaml
 codegen project access             # who can do what: permissions, roles, where each grant comes from
 codegen project access --check     # exit 1 on any problem: a grant that names nothing, a permission no role is granted, no access: block
+codegen project sync               # what streams to the browser: feeds, the tables each reads, the permission that reads it
+codegen project sync --check --database-url "$DATABASE_URL"  # exit 1 when that Postgres is missing something a feed needs
 codegen update                     # re-sync vendored runtime + subsystems + skills after a package bump
 codegen project upgrade-auth       # wire the ADR-043 auth guard + boot check (idempotent)
 
@@ -191,7 +216,7 @@ codegen entity new --all --force && codegen junction new --all --force
   `dbMigrations` / `dbContextEngine` (ARCH-1). In **entity YAML**: `folder_structure:`,
   `file_grouping:`, `behavior_strategy:`. Delete the lines — backend emits one
   module folder per entity with fixed file names, so none of them had a meaning left.
-  `expose:` is unaffected.
+  `expose:` keeps `repository`, `rest` and `trpc`; `electric` is not one of its layers (write `sync: electric`).
 - **Your app never reads `codegen.config.yaml`.** The keys it needs at boot —
   `openapi.*`, `auth.devAllowAnonymous`, `jobs.pools`, the worker's
   `jobs.backend` / `jobs.extensions.*` — are validated and written into

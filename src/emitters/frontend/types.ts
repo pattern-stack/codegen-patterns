@@ -14,15 +14,10 @@ import type { EntityRegistryEntry } from '../../parser/entity-registry';
 import type { ParsedEntity } from '../../analyzer/types';
 import type { EntityDefinition } from '../../schema/entity-definition.schema';
 import type { JunctionDefinition } from '../../schema/junction-definition.schema';
+import type { SyncMode } from '../../schema/sync';
 
 export type { EntityRegistryEntry } from '../../parser/entity-registry';
 export type { ParsedEntity } from '../../analyzer/types';
-
-/**
- * Per-entity sync mode. `offline` (Electric + Dexie) is deferred — see
- * docs/specs/2026-06-04-frontend-pipeline-rebuild.md OQ-6.
- */
-export type SyncMode = 'api' | 'electric';
 
 /**
  * Resolved frontend emit configuration. Derived from `codegen.config.yaml`
@@ -31,7 +26,7 @@ export type SyncMode = 'api' | 'electric';
  * it directly without fs.
  */
 export interface FrontendEmitConfig {
-	/** `frontend.sync.mode` — global default, overridden by per-entity `sync:`. Default 'electric'. */
+	/** What an entity with no `sync:` of its own resolves to (`projectSyncMode`, `src/derived/sync/`). */
 	globalSyncMode: SyncMode;
 	/** `frontend.auth.function` — null disables the auth header (no header lines emitted). */
 	authFunction: string | null;
@@ -107,7 +102,14 @@ export interface ProviderCatalogInput {
  * empty field/relationship sets.
  */
 export interface FrontendEmitContext {
+	/** The frontend set: every entity there is a way to over the network. An `api: false` one is not in it (SYNC-1). */
 	entities: EntityRegistryEntry[];
+	/**
+	 * The project's whole registry, the entities left out included. REL-1's graph and the derived API surface are built
+	 * over the project, so they are handed this; nothing is emitted for an entry that is only here. Absent for a
+	 * context whose `entities` is the whole project.
+	 */
+	project?: EntityRegistryEntry[];
 	parsed: Map<string, ParsedEntity>;
 	config: FrontendEmitConfig;
 	/**
@@ -139,15 +141,4 @@ export interface FrontendEmitContext {
  */
 export function sortEntities(entities: EntityRegistryEntry[]): EntityRegistryEntry[] {
 	return [...entities].sort((a, b) => a.name.localeCompare(b.name));
-}
-
-/**
- * Resolve an entity's effective sync mode: per-entity `sync:` wins, else the
- * global default from config.
- */
-export function resolveSyncMode(
-	entity: EntityRegistryEntry,
-	config: FrontendEmitConfig,
-): SyncMode {
-	return entity.sync ?? config.globalSyncMode;
 }

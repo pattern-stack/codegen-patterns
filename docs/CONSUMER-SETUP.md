@@ -448,6 +448,8 @@ Swap `bunx` for `npx` if your project uses npm/pnpm. Add more `env "…"` blocks
    atlas migrate apply --env local
    ```
    Atlas records every applied migration in an `atlas_schema_revisions` table so re-runs are no-ops. Failures roll back atomically.
+   When an entity syncs, apply `<paths.generated>/sync/electric.sql` straight after, every time: a migration that makes
+   a table does not publish it ([Streaming rows to the browser](./consumer/sync.md)).
 5. **Commit the migration file** alongside the schema / YAML change in the same PR. The `migrations/` directory is part of your source tree; reviewers should see schema change and SQL change together.
 
 In CI, add `atlas migrate lint --env local --latest=1` before merge to catch destructive diffs before they ship. In production, `atlas migrate apply --env prod` runs the same file set, ensuring dev and prod converge on identical schema.
@@ -485,6 +487,13 @@ OAuth integration auth: the `OAuth2RefreshStrategy` template-method base, token-
 Swagger / OpenAPI surfacing: the `/docs` + `/docs-json` routes, the `openapi:` config block, BearerAuth, registering custom schemas on the `OPENAPI_REGISTRY`, and the Zod→OpenAPI mapping gotchas.
 
 **Read [`consumer/openapi.md`](consumer/openapi.md)** when exposing API docs, customizing the OpenAPI document, or registering a non-entity schema.
+
+## Streaming rows to the browser
+
+`sync: electric` on an entity, the generated `sync/electric.sql`, the login Electric connects as, and
+`codegen project sync --check`.
+
+**Read [`consumer/sync.md`](consumer/sync.md)** when an entity's rows should reach the browser as they change, or when setting up Electric and its database.
 
 ## `app.module.ts` wiring
 
@@ -730,7 +739,7 @@ blocks are:
 | `tenancy` | `column` — the column `tenant_scoped` entities scope on; snake_case, default `tenant_id`. An entity's `tenant_scoped: { column }` overrides it, and a column the entity already declares (a field, or a `belongs_to` foreign key) is adopted rather than emitted twice (`src/schema/tenancy.ts`) |
 | `patterns` | glob list for app-defined patterns (below); default `<backend_src>/patterns/*.pattern.ts` |
 | `locations` | `path` / `import` overrides for the frontend emitter's three named locations (`dbEntities`, `frontendGenerated`, `frontendCollectionsAuth`) |
-| `frontend` | the frontend emitter (README › Frontend generation) |
+| `frontend` | the frontend emitter (README › Frontend generation). `frontend.sync.mode` is what an entity with no `sync:` of its own does, in a project that emits a frontend |
 | `dev` | `port` for `codegen dev` |
 | `auth` | `devAllowAnonymous` (ADR-043), `redirect_uri_base` (auth subsystem) |
 | `access` | who can do what (ADR-049): `roles` (each `about`, `includes`, `grants`), `grant_sets` (each `about`, `grants`), `default_role`, `role_source` (`config`, the only one), `nobody`. A grant is a grant set's name or a line, `{ entity, actions }` or `{ context, actions }`. `project init` writes member / admin / owner / system and one grant set over the `work` context. Read by `codegen project access`, `<generated>/permissions.ts` and `ACCESS.md`, and through `permissions.ts` by the running app; no generated service checks a permission yet (`docs/specs/ACCESS-1.md`, `docs/specs/ACCESS-2a.md`) |
@@ -803,6 +812,15 @@ ARCH-1 (#682) deleted the rest of the surface only `clean` read, so these fail t
 `behaviors:` (`strategy`), the 14 `locations.backend*` names plus `locations.dbSchemaServer` / `dbSchemaClient` /
 `dbMigrations` / `dbContextEngine`, and, in **entity YAML**, `folder_structure:`, `file_grouping:` and
 `behavior_strategy:`. `expose:` is unaffected — the frontend emitter reads it.
+
+SYNC-1 deleted two entity YAML keys that claimed Electric and did nothing: `electric` under `expose:`, and
+`integration.electric`. Each is an error naming the one key that says it, `entity.sync` (README › How an entity's rows
+reach the browser). `integration:` is strict now, so any other unknown key in it is an error too.
+
+In a project with a frontend, whatever its `frontend.sync.mode`, an entity that says `api: false` is no longer in the
+frontend. The files an earlier version generated for it stay, and one no longer compiles. **Delete four files for each such
+entity** from the generated frontend folder (`apps/frontend/src/generated` by default): `api/<entity>.ts`,
+`fields/<entity>.ts`, `entities/<entity>.ts` and `collections/<entity>.ts`.
 
 **`paths.*` defaults.** Each key has exactly one default, declared in `PathsConfigSchema`; every command, generator and
 scaffold reads the same resolved value (PATH-0). Three keys default relative to `backend_src`:
@@ -1091,4 +1109,5 @@ It shouldn't — that's a bug. File an issue. The only files codegen writes are 
 - [ADR-015 — CLI Command Architecture](./adrs/ADR-015-cli-command-architecture.md) — install forms and the noun-verb interface
 - [ADR-031 — App-Defined Patterns](./adrs/ADR-031-app-defined-patterns.md) — `pattern:` / `patterns:` / `config:` surface; supersedes the legacy ADR-005 `family:` enum
 - [consumer/drizzle.md](./consumer/drizzle.md) — the Drizzle 1.0 peer range, the `drizzle({ client })` constructor, and drizzle-kit's 1.0 migration-folder layout
+- [consumer/sync.md](./consumer/sync.md) — feeds, `electric.sql`, the login Electric connects as, and the check of a database
 - [GETTING-STARTED.md](./GETTING-STARTED.md) — entity YAML authoring and the generator lifecycle

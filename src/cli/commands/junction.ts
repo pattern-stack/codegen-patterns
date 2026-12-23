@@ -39,6 +39,7 @@ import { printError, printInfo, printSuccess, printWarning } from '../ui/output.
 import { regenerateRelationsManifest } from '../shared/relations-generator.js';
 import { runAccessPostStep } from '../shared/project-access.js';
 import { scopedClientPreflight } from '../shared/database-file.js';
+import { runSyncPostStep } from '../shared/project-sync.js';
 import { isJsonMode, printJson, setJsonMode } from '../ui/json.js';
 import { reportRegenerationFailure } from '../shared/generated-file.js';
 import type { PaneOutput } from '../ui/pane.js';
@@ -293,13 +294,15 @@ export class JunctionNewCommand extends Command {
 
 		if (this.dryRun) {
 			// ACCESS-1: the access step the real run ends with, so the dry run predicts its exit code.
-			const accessPlan = await runAccessPostStep({
+			const planned = {
 				ctx,
 				entitiesDir: projectLayout(ctx.cwd, ctx.config).entities,
 				junctionsDir,
 				generatedDir: projectLayout(ctx.cwd, ctx.config).generated,
 				dryRun: true,
-			});
+			};
+			const accessPlan = await runAccessPostStep(planned);
+			const syncPlan = await runSyncPostStep(planned);
 			if (isJsonMode()) {
 				printJson({
 					command: 'junction new',
@@ -310,6 +313,7 @@ export class JunctionNewCommand extends Command {
 					...(patternStackWiring ? { composition: plannedComposition } : {}),
 					totals: { planned: validated.length },
 					access: accessPlan.report,
+					sync: syncPlan.report,
 				});
 			} else {
 				printInfo(`Dry run — ${validated.length} junctions would be generated:`);
@@ -319,7 +323,7 @@ export class JunctionNewCommand extends Command {
 				printInfo(`and ${parentNamesToRender.length} parent entities re-rendered: ${parentNamesToRender.join(', ')}`);
 				for (const f of plannedComposition) printInfo(`[dry run] composition: ${path.relative(ctx.cwd, f)}`);
 			}
-			return accessPlan.ok ? 0 : 1;
+			return accessPlan.ok && syncPlan.ok ? 0 : 1;
 		}
 
 		// Invoke Hygen for each validated target.
@@ -400,6 +404,9 @@ export class JunctionNewCommand extends Command {
 
 		// Access (ACCESS-1): a junction's fan-out adds methods to its parents' services, and each needs a permission.
 		const accessStep = await runAccessPostStep({ ctx, entitiesDir, junctionsDir, generatedDir });
+		// Sync (SYNC-1): `electric.sql`, whole-set like the manifest: a junction's parents are re-rendered from the entity
+		// YAML of now, so the file that publishes their tables is too.
+		const syncStep = await runSyncPostStep({ ctx, entitiesDir, junctionsDir, generatedDir });
 
 		// PW-3c: under pattern-stack wiring the composition holds each junction in its ends' module, so it is rewritten too.
 		let patternStackResult: ReturnType<typeof writePatternStackComposition> | null = null;
@@ -432,6 +439,7 @@ export class JunctionNewCommand extends Command {
 					entityCount: barrelResult.entityCount,
 				},
 				access: accessStep.report,
+				sync: syncStep.report,
 			});
 		} else {
 			const total = validated.length;
@@ -462,7 +470,7 @@ export class JunctionNewCommand extends Command {
 			}
 		}
 
-		return failed.length === 0 && parentResult.failed.length === 0 && !relationsFailed && accessStep.ok
+		return failed.length === 0 && parentResult.failed.length === 0 && !relationsFailed && accessStep.ok && syncStep.ok
 			? 0
 			: 1;
 	}

@@ -28,7 +28,8 @@ import { validateEntityEmits } from '../../parser/validate-emits.js';
 import { inheritanceCounterparts, validateInheritance } from '../../parser/validate-inheritance.js';
 import { validateIndexNames } from '../../parser/validate-index-names.js';
 import { validateParts } from '../../parser/validate-parts.js';
-import { FrontendConfigSchema, TenancyConfigSchema } from '../../schema/codegen-config.schema.js';
+import { TenancyConfigSchema } from '../../schema/codegen-config.schema.js';
+import { projectSyncMode } from '../../derived/sync/index.js';
 import {
 	loadProviderSet,
 	resolveTsconfigAliases,
@@ -46,6 +47,7 @@ import { jobLoadRejections, jobSubsystemRejections } from './emit-jobs.js';
 import { resolveInstalledSubsystems } from './subsystem-detect.js';
 import { issueRejections, type RejectionEntry, type RunRejection } from './run-rejections.js';
 import { classGraphRejections } from './class-graph-check.js';
+import { syncRejections } from './project-sync.js';
 import type { RelationsConfigInput } from '../../emitters/relations/load-context.js';
 import { printError, printInfo, printSuccess, printWarning } from '../ui/output.js';
 import { isJsonMode } from '../ui/json.js';
@@ -290,10 +292,9 @@ export async function preflightEntityTargets(
 	// barrels (`schema.ts`, `modules.ts`) and the relations manifest, which read
 	// the WHOLE directory — so a cross-entity violation (R1–R10, M1–M5) in ANY
 	// entity is a run-level rejection (the #666 posture), not one target's.
-	const frontendSync = FrontendConfigSchema.parse(ctx.config?.frontend ?? {}).sync.mode;
 	for (const issue of validateInheritance(allEntitiesForEmits, {
 		tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
-		syncMode: frontendSync,
+		syncMode: projectSyncMode(ctx.config),
 	})) {
 		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: `inheritance: ${issue.message}` });
 	}
@@ -329,6 +330,14 @@ export async function preflightEntityTargets(
 			message: sqlTableCollisionMessage(c),
 			details: c.owners.map((o) => `${o.owner}: ${o.file}`),
 		});
+	}
+
+	// SYNC-1: an entity that syncs and cannot have a feed (`user_tracking`, `api: false`, a database Electric cannot
+	// follow) would leave a browser collection that never loads, so the run stops before anything is written. Its feed
+	// follows its base's or owner's scope, so this needs a set that passed every check above.
+	if (runRejections.length === 0) {
+		const sourceOf = new Map(allEntitiesForEmits.map((e) => [e.name, e.sourcePath]));
+		runRejections.push(...(await syncRejections(ctx, (entity) => sourceOf.get(entity) ?? null)));
 	}
 
 	// Reuses the entity set the emits pre-flight already loaded. A bad role is

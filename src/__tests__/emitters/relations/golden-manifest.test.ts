@@ -72,6 +72,7 @@ describe('relations golden manifest', () => {
 			'note',
 			'opportunity',
 			'person',
+			'saved_view',
 		]);
 		expect(ctx.junctions).toHaveLength(1);
 		expect(result.warnings).toEqual([]);
@@ -123,9 +124,13 @@ describe('relations golden manifest', () => {
 		expect(emitted).toContain(
 			"import { hopScope, scopeSql, tableScope, UNSCOPED, type ScopeConfig } from '@pattern-stack/codegen/runtime/base-classes/scope-filters';",
 		);
-		// account: tenant_scoped + soft_delete + user_tracking.
+		// saved_view: tenant_scoped + soft_delete + user_tracking every axis on.
 		expect(emitted).toContain(
-			"export const ACCOUNTS_SCOPE = tableScope(schema.accounts, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: true });",
+			"export const SAVED_VIEWS_SCOPE = tableScope(schema.saved_views, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: true });",
+		);
+		// account: tenant_scoped + soft_delete.
+		expect(emitted).toContain(
+			"export const ACCOUNTS_SCOPE = tableScope(schema.accounts, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: false });",
 		);
 		// contact: soft_delete only, one conjunct.
 		expect(emitted).toContain(
@@ -153,6 +158,7 @@ describe('relations golden manifest', () => {
 		expect(body).toContain('\tnotes: tableScope(schema.notes, UNSCOPED),');
 		expect(body).toContain('\topportunities: tableScope(schema.opportunities, UNSCOPED),');
 		expect(body).toContain('\tpersons: tableScope(schema.persons, UNSCOPED),');
+		expect(body).toContain('\tsaved_views: SAVED_VIEWS_SCOPE,');
 		expect(body).toContain('\topportunityContacts: OPPORTUNITY_CONTACTS_SCOPE,');
 		expect(emitted).toContain('} as const satisfies Partial<Record<keyof typeof schema, ScopeConfig>>;');
 	});
@@ -175,7 +181,8 @@ describe('relations golden manifest', () => {
 		for (const line of relationLines) {
 			// The target table is the one named right after `r.one.` / `r.many.`.
 			const target = /r\.(?:one|many)\.(\w+)\(/.exec(line)?.[1];
-			const scoped = target === 'accounts' || target === 'contacts' || target === 'opportunityContacts';
+			const scoped =
+				target === 'accounts' || target === 'contacts' || target === 'saved_views' || target === 'opportunityContacts';
 			if (scoped) {
 				expect(line, `scoped hop without a predicate: ${line.trim()}`).toContain(
 					'where: { RAW: (t) => hopScope(t,',
@@ -191,6 +198,7 @@ describe('relations golden manifest', () => {
 	it('names the relation in the hop predicate so a throw points at the declaration', () => {
 		expect(emitted).toContain("hopScope(t, ACCOUNTS_SCOPE, 'contacts.account')");
 		expect(emitted).toContain("hopScope(t, CONTACTS_SCOPE, 'persons.contact')");
+		expect(emitted).toContain("hopScope(t, SAVED_VIEWS_SCOPE, 'saved_views.parentView')");
 	});
 
 	it('exports the typed-include helpers the generated repositories hang on', () => {

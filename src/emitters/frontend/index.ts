@@ -29,9 +29,8 @@ export type {
 	FrontendEmitContext,
 	ParsedEntity,
 	ProviderCatalogInput,
-	SyncMode,
 } from './types';
-export { resolveSyncMode, sortEntities } from './types';
+export { sortEntities } from './types';
 export {
 	loadFrontendEmitContext,
 	loadProviderCatalogInputs,

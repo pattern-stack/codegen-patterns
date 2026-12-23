@@ -27,6 +27,8 @@ export const TARGET_PAIRS = [
 		indexes: { methods: ['btree', 'gin'], nulls: { asc: 'last', desc: 'first' }, opclass: true },
 		/** What `entity new` emits: the whole Nest app (`nest`), or the storage layer only (`storage`). */
 		layers: 'nest',
+		/** Whether Electric can stream its rows (`sync: electric`, SYNC-1): it follows Postgres's write-ahead log. */
+		electric: true,
 	},
 	{
 		orm: 'drizzle',
@@ -44,6 +46,7 @@ export const TARGET_PAIRS = [
 		 * `node-postgres`-typed through runtime/base-classes; a SQLite project's stores come from `wiring: pattern-stack` (G7).
 		 */
 		layers: 'storage',
+		electric: false,
 	},
 ] as const;
 

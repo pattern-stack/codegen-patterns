@@ -1,0 +1,35 @@
+# Golden relations fixture — saved_view.
+#
+# REL-2: the FULLY scoped entity of the set — tenant + soft-delete + user tracking. Its self-referential belongs_to is
+# a hop into its own table, so the golden carries a `where` built from all three.
+#
+# Each row is one person's, so it cannot be a feed (SYNC-1) and says `sync: api`. It refers to no entity that syncs: a
+# hop between the two modes is refused (FE-REL §4.4). In the client graph it is the entity whose accessors are deferred.
+entity:
+  name: saved_view
+  plural: saved_views
+  sync: api
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255
+
+  parent_view_id:
+    type: uuid
+    nullable: true
+    index: true
+
+tenant_scoped: true
+
+behaviors:
+  - timestamps
+  - soft_delete
+  - user_tracking
+
+relationships:
+  parent_view:
+    type: belongs_to
+    target: saved_view
+    foreign_key: parent_view_id

@@ -1,0 +1,21 @@
+entity:
+  name: invoice_line
+  plural: invoice_lines
+  sync: electric
+
+tenant_scoped: true
+
+fields:
+  workspace_id:
+    type: uuid
+    required: true
+  amount:
+    type: decimal
+    required: true
+
+relationships:
+  invoice:
+    type: part_of
+    target: invoice
+    foreign_key: invoice_id
+    inverse: lines

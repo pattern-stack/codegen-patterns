@@ -49,6 +49,7 @@ import {
 } from '../shared/semantic-generator.js';
 import { regenerateRelationsManifest } from '../shared/relations-generator.js';
 import { runAccessPostStep } from '../shared/project-access.js';
+import { runSyncPostStep } from '../shared/project-sync.js';
 import { validateSemanticModel } from '../../parser/validate-semantic.js';
 import { emitAdapters } from '../shared/adapter-emission-generator.js';
 import { resolveRuntimeMode } from '../shared/runtime-import.js';
@@ -61,7 +62,8 @@ import {
 } from '../../emitters/frontend/index.js';
 import { configuredSubsystemNames } from '../shared/subsystem-detect.js';
 import { projectLayout } from '../shared/project-layout.js';
-import { FrontendConfigSchema, TablesConfigSchema, TenancyConfigSchema } from '../../schema/codegen-config.schema.js';
+import { TablesConfigSchema, TenancyConfigSchema } from '../../schema/codegen-config.schema.js';
+import { emitsFrontend, projectSyncMode } from '../../derived/sync/index.js';
 import {
 	buildJobBridgeTriggers,
 	buildJobScheduledEvents,
@@ -515,6 +517,8 @@ export class EntityNewCommand extends Command {
 			}
 			// ACCESS-1: `permissions.ts` and `ACCESS.md`, or the refusal the real run would stop on.
 			const accessPlan = await runAccessPostStep({ ctx, entitiesDir, generatedDir, dryRun: true });
+			// SYNC-1: `sync/electric.sql`, written or removed.
+			const syncPlan = await runSyncPostStep({ ctx, entitiesDir, generatedDir, dryRun: true });
 			if (isJsonMode()) {
 				printJson({
 					command: 'entity new',
@@ -527,6 +531,7 @@ export class EntityNewCommand extends Command {
 					integrations: integrationFiles,
 					jobs: jobFiles,
 					access: accessPlan.report,
+					sync: syncPlan.report,
 				});
 			} else {
 				for (const f of compositionFiles) printInfo(`[dry run] composition: ${path.relative(ctx.cwd, f)}`);
@@ -534,7 +539,7 @@ export class EntityNewCommand extends Command {
 				for (const f of integrationFiles) printInfo(`[dry run] integrations: ${path.relative(ctx.cwd, f)}`);
 				for (const f of jobFiles) printInfo(`[dry run] jobs: ${path.relative(ctx.cwd, f)}`);
 			}
-			return invalid.length === 0 && accessPlan.ok ? 0 : 1;
+			return invalid.length === 0 && accessPlan.ok && syncPlan.ok ? 0 : 1;
 		}
 
 		if (this.dryRun && storageOnly) {
@@ -547,17 +552,19 @@ export class EntityNewCommand extends Command {
 				dryRun: true,
 				modulesBarrel: false,
 			});
+			const syncPlan = await runSyncPostStep({ ctx, entitiesDir, generatedDir, dryRun: true });
 			if (isJsonMode()) {
 				printJson({
 					command: 'entity new',
 					dryRun: true,
 					storageOnly: true,
 					barrels: { modules: null, schema: barrelPlan.schemaBarrel, entityCount: barrelPlan.entityCount },
+					sync: syncPlan.report,
 				});
 			} else {
 				printInfo(`[dry run] ${storageOnlyNote}`);
 			}
-			return invalid.length === 0 ? 0 : 1;
+			return invalid.length === 0 && syncPlan.ok ? 0 : 1;
 		}
 
 		if (this.dryRun) {
@@ -591,6 +598,8 @@ export class EntityNewCommand extends Command {
 
 			// ACCESS-1: the same failure contract: a grant that names nothing fails the dry run as it fails the real one.
 			const accessPlan = await runAccessPostStep({ ctx, entitiesDir, generatedDir, dryRun: true });
+			// SYNC-1: `sync/electric.sql`, written or removed.
+			const syncPlan = await runSyncPostStep({ ctx, entitiesDir, generatedDir, dryRun: true });
 
 			const eventCodegenPlan = await runEventCodegen({ dryRun: true });
 
@@ -643,6 +652,7 @@ export class EntityNewCommand extends Command {
 						error: relationsError,
 					},
 					access: accessPlan.report,
+					sync: syncPlan.report,
 					eventCodegen: {
 						outputDir: eventCodegenPlan.outputDir,
 						eventCount: eventCodegenPlan.eventCount,
@@ -722,7 +732,7 @@ export class EntityNewCommand extends Command {
 			// A dry run predicts the real run's exit code: a relation-key collision
 			// (REL-1) and rejected entities (CLI-0) each fail it, the latter
 			// whatever `--continue-on-error` says.
-			if (relationsError !== null || !accessPlan.ok) return 1;
+			if (relationsError !== null || !accessPlan.ok || !syncPlan.ok) return 1;
 			return invalid.length > 0 ? 1 : 0;
 		}
 
@@ -759,6 +769,11 @@ export class EntityNewCommand extends Command {
 			return reportRegenerationFailure('entity new', err);
 		}
 
+		// Sync (SYNC-1): `<generated>/sync/electric.sql`, everything Electric needs from the database, written when an
+		// entity syncs and removed when none does. Under every target and wiring: it is read by a database, not by the app,
+		// and a project that moves to a database Electric cannot follow loses the file an earlier run wrote.
+		const syncStep = await runSyncPostStep({ ctx, entitiesDir, generatedDir });
+
 		// TGT-2b: a storage-only target (`layers: 'storage'` on its TARGET_PAIRS row — SQLite) stops at the schema barrel.
 		// Every post-step below writes Nest-shaped code (the relations manifest's scopes, subsystems, events, the bridge,
 		// the jobs scope union, orchestration, the frontend, integrations) that the storage layer has no use for yet; they
@@ -779,9 +794,10 @@ export class EntityNewCommand extends Command {
 					succeeded,
 					failed,
 					barrels: { modules: null, schema: barrelResult.schemaBarrel, entityCount: barrelResult.entityCount },
+					sync: syncStep.report,
 				});
 			}
-			return failed.length === 0 ? 0 : 1;
+			return failed.length === 0 && syncStep.ok ? 0 : 1;
 		}
 
 		// Relations manifest (REL-1, ADR-044) — one `defineRelations()` over the
@@ -944,9 +960,10 @@ export class EntityNewCommand extends Command {
 					removed: patternStackResult.removed,
 					behind: patternStackResult.behind,
 					access: accessStep.report,
+					sync: syncStep.report,
 				});
 			}
-			return failed.length === 0 && accessStep.ok ? 0 : 1;
+			return failed.length === 0 && accessStep.ok && syncStep.ok ? 0 : 1;
 		}
 
 		// PW-3a: the pattern-stack wiring files an earlier `wiring: pattern-stack` run left behind (they import @pattern-stack/wiring).
@@ -1046,7 +1063,7 @@ export class EntityNewCommand extends Command {
 			graph: ClientGraph | null;
 		} | null = null;
 		let frontendFailed = false;
-		const frontendConfig = ctx.config?.generate.frontend === true ? ctx.config : null;
+		const frontendConfig = emitsFrontend(ctx.config) ? ctx.config : null;
 		if (frontendConfig) {
 			const frontendRoot = layout.frontendSrc;
 			try {
@@ -1287,6 +1304,7 @@ export class EntityNewCommand extends Command {
 						}
 					: null,
 				access: accessStep.report,
+				sync: syncStep.report,
 				emits: {
 					warnings: emitsWarnings.map((w) => ({
 						entity: w.entity ?? null,
@@ -1338,7 +1356,7 @@ export class EntityNewCommand extends Command {
 			}
 		}
 
-		return failed.length === 0 && !relationsFailed && !frontendFailed && accessStep.ok ? 0 : 1;
+		return failed.length === 0 && !relationsFailed && !frontendFailed && accessStep.ok && syncStep.ok ? 0 : 1;
 	}
 }
 
@@ -1464,7 +1482,7 @@ export class EntityValidateCommand extends Command {
 			nonEntityDirs: projectLayout(ctx.cwd, ctx.config).nonEntityDirs,
 			tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
 			tablePrefix: TablesConfigSchema.parse(ctx.config?.tables ?? {}).prefix,
-			syncMode: FrontendConfigSchema.parse(ctx.config?.frontend ?? {}).sync.mode,
+			syncMode: projectSyncMode(ctx.config),
 		});
 
 		const errors = [...loaderIssues, ...full.issues.filter((i) => i.severity === 'error')];

@@ -1,0 +1,17 @@
+# A feed over a table named by `table:`. Soft-deleted, so what belongs to it leaves with it.
+entity:
+  name: project
+  plural: projects
+  table: work_projects
+  sync: electric
+
+tenant_scoped: true
+behaviors: [timestamps, soft_delete]
+
+fields:
+  workspace_id:
+    type: uuid
+    required: true
+  name:
+    type: string
+    required: true

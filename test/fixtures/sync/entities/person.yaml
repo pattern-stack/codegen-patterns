@@ -1,0 +1,15 @@
+# A feed whose rule is its tenant and nothing else.
+entity:
+  name: person
+  plural: people
+  sync: electric
+
+tenant_scoped: true
+
+fields:
+  workspace_id:
+    type: uuid
+    required: true
+  full_name:
+    type: string
+    required: true

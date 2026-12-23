@@ -4,6 +4,7 @@ import { supportedTargetApps, TARGET_APPS, TARGET_HTTPS, TARGET_WIRINGS, targetA
 import { DEFAULT_TENANT_COLUMN, TENANT_COLUMN_PATTERN } from "./tenancy.js";
 import { CONTEXT_GRANTS_CHILDREN_BY_DEFAULT, PERMISSION_NAME_PATTERN, SNAKE_NAME_PATTERN } from "./access-rules.js";
 import { TABLE_PREFIX_PATTERN } from "../config/table-naming.js";
+import { SYNC_MODES } from "./sync.js";
 import { DEFAULT_ROLE_SOURCE, ROLE_SOURCE_NAMES } from "../../runtime/access/names.js";
 import {
   IDENTITY_DEFAULTS,
@@ -391,7 +392,8 @@ export type FrontendAuthConfig = z.infer<typeof FrontendAuthConfigSchema>;
  * `mode`; everything else here is global.
  *
  * - `mode` — global default sync mode (`api` | `electric`). Per-entity `sync:`
- *   wins. Default `electric`. (`offline` is deferred — see the spec OQ-6.)
+ *   wins. Default `electric`. Read through `projectSyncMode` (`src/derived/sync/`), the one
+ *   rule for what an entity with no `sync:` resolves to. (`offline` is deferred — see the spec OQ-6.)
  * - `shapeUrl` — Electric shape base path. Default `/v1/shape`.
  * - `useTableParam` — emit the `params: { table }` shape-URL form. Default true.
  * - `columnMapper` — Electric column-mapper fn name, or `null` to emit none.
@@ -404,7 +406,7 @@ export type FrontendAuthConfig = z.infer<typeof FrontendAuthConfigSchema>;
  */
 export const FrontendSyncConfigSchema = z
   .object({
-    mode: z.enum(['api', 'electric']).default('electric'),
+    mode: z.enum(SYNC_MODES).default('electric'),
     shapeUrl: z.string().default('/v1/shape'),
     useTableParam: z.boolean().default(true),
     columnMapper: z.string().nullable().default('snakeCamelMapper'),

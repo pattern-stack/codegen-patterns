@@ -245,7 +245,7 @@ entity:
                                 #   library capabilities: Actor (config required), Communication (ADR-041.1)
   context: crm                  # bounded context (ADR-0004); backend nests modules/<context>/<plural>/
   surface: crm                  # integration surface (ADR-0006) — drives integration codegen
-  sync: api                     # frontend per-entity override: api | electric
+  sync: api                     # api | electric | { mode: electric, load: on_demand } (SYNC-1). Absent: frontend.sync.mode, else api
   config:                       # per-pattern AND per-capability config, e.g. { Activity: { subject: account } },
                                 #   { Actor: { kind: individual } } | { Actor: { kind: group, members: <has_many> } }
 
@@ -369,6 +369,12 @@ by one derivation, `src/derived/access/` (`deriveProjectAccess`), which `codegen
 `UNGATED_SERVICE_KINDS`, or `tsc` fails. The running app answers from the same table (`runtime/access/`, ACCESS-2a): a
 requester's roles become its grants once, at the edge (`withGrants`), and `Access` / `grantedLevels` read them. No
 generated service asks until ACCESS-2c. Specs: `docs/specs/ACCESS-1.md`, `docs/specs/ACCESS-2a.md`.
+
+`sync:` in the entity YAML is the one key that streams an entity's rows (SYNC-1). What it resolves to, the feeds, the
+tables each feed's rule reads and what a database is missing for them are derived once in `src/derived/sync/`
+(`resolveSync`, `deriveProjectFeeds`, `databaseIssues`); `<generated>/sync/electric.sql` and `codegen project sync`
+print them (`src/emitters/sync/`), and the frontend emitter and R8 read the resolution there. An `api: false` entity is
+not in the frontend set (`FrontendEmitContext.entities`; `project` is the whole registry). Spec: `docs/specs/SYNC-1.md`.
 
 Every `paths.*` key has ONE default, declared in `PathsConfigSchema` (PATH-0):
 `backend_src: src`, `entities`, `events_dir: events`, `jobs_dir`, `providers`,

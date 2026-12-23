@@ -80,7 +80,6 @@ queries:
     via: opportunity_contact_link
 
 integration:
-  electric: true
   providers:
     salesforce:
       remote_entity: Contact

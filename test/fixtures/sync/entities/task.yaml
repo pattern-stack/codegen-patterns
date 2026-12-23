@@ -1,15 +1,34 @@
-# Two tests on the row's own columns: the tenant, and soft delete.
+# Loaded on demand. It refers to a project and does not follow it, so its rule reads only its own table. The key to a
+# person has no index: the check warns about it.
 entity:
   name: task
   plural: tasks
+  sync: { mode: electric, load: on_demand }
 
 tenant_scoped: true
-
-behaviors:
-  - timestamps
-  - soft_delete
+behaviors: [timestamps, soft_delete]
 
 fields:
+  workspace_id:
+    type: uuid
+    required: true
+  project_id:
+    type: uuid
+    required: true
+    index: true
+  assignee_id:
+    type: uuid
+    nullable: true
   title:
     type: string
     required: true
+
+relationships:
+  project:
+    type: belongs_to
+    target: project
+    foreign_key: project_id
+  assignee:
+    type: belongs_to
+    target: person
+    foreign_key: assignee_id
