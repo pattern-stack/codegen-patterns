@@ -44,7 +44,8 @@ export class Channel {
 }
 
 /**
- * Predefined channel names for domain events
+ * Predefined channel names for domain events. One per topic, not per tenant: the bridge sends every tenant's events
+ * on them, so whoever `BroadcastAccess` lets into one sees all of them.
  */
 export const Channels = {
 <% channels.forEach((ch) => { -%>

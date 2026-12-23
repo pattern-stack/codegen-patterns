@@ -6,6 +6,8 @@ force: true
 // Interfaces
 export type { BroadcastBackend, BroadcastHandler } from './broadcast-backend.interface'
 export { BROADCAST_BACKEND } from './broadcast-backend.interface'
+export type { BroadcastAccess } from './broadcast-access.interface'
+export { BROADCAST_ACCESS } from './broadcast-access.interface'
 
 // Backends
 export { MemoryBroadcastBackend } from './memory-broadcast.backend'

@@ -116,8 +116,10 @@ export function makeRequesterContextMiddleware(
 
 /**
  * The consumer's `IUserContext` bound under `AUTH_USER_CONTEXT`, or `null` when
- * nothing is bound (#651). Every "is it bound?" probe goes through here: this
- * helper, and the generated `main.ts` boot-fail check (ADR-043 §4).
+ * nothing is bound (#651). The HTTP side asks "is it bound?" only here: this
+ * helper, and the generated `main.ts` boot-fail check (ADR-043 §4). The
+ * generated broadcast gateway cannot run without one, so it looks the token up
+ * itself and refuses to start (BCAST-1).
  *
  * For an unbound token Nest's `app.get(token, { strict: false })` THROWS
  * `UnknownElementException` — it never returns `undefined`. On an HTTP app
