@@ -8,7 +8,7 @@
  */
 
 import type { PredicateSegment } from '../../derived/constraints/predicate.js';
-import type { CheckFact, ForeignKeyFact, IndexFact, UniqueFact } from '../../derived/constraints/types.js';
+import type { CheckFact, ForeignKeyFact, IndexFact, KeyTarget, UniqueFact } from '../../derived/constraints/types.js';
 
 /** Escape text for a JS template literal. */
 function escapeTemplate(text: string): string {
@@ -28,7 +28,7 @@ export function predicate(segments: readonly PredicateSegment[], tableParam: str
 }
 
 /** The extra-config callback's column list: `<tableParam>.<prop>, …`. */
-export const on = (props: readonly string[], tableParam: string) => props.map((p) => `${tableParam}.${p}`).join(', ');
+const on = (props: readonly string[], tableParam: string) => props.map((p) => `${tableParam}.${p}`).join(', ');
 
 /** `sql\`…\`` over a tokenized expression, with what follows it in an index key (an operator class, an order). */
 export const sqlKey = (expression: readonly PredicateSegment[], tableParam: string, suffix: string) =>
@@ -45,10 +45,26 @@ export const parenthesised = (expression: readonly PredicateSegment[]): Predicat
 export const partial = (fact: Pick<IndexFact | UniqueFact, 'where'>, tableParam: string) =>
 	fact.where === null ? '' : `.where(sql\`${predicate(fact.where, tableParam)}\`)`;
 
+/** A unique's keys: columns, and expressions as `sql` text. */
+export const uniqueKeys = (fact: UniqueFact, tableParam: string) =>
+	fact.keys
+		.map((on: KeyTarget) => ('expression' in on ? sqlKey(parenthesised(on.expression), tableParam, '') : `${tableParam}.${on.prop}`))
+		.join(', ');
+
+/** The columns of a unique only columns can make: a table constraint, or one that compares NULLs. */
+export function uniqueColumns(fact: UniqueFact): readonly { readonly column: string; readonly prop: string }[] {
+	return fact.keys.map((on) => {
+		if ('expression' in on) throw new Error(`unique '${fact.name}': a UNIQUE constraint, or one where NULLs are equal, covers columns only.`);
+		return on;
+	});
+}
+
 /** Which rows a unique INDEX on a tenant-scoped entity compares. A NULLS NOT DISTINCT constraint has its renderer's own note. */
 const TENANT_NOTES: Readonly<Record<NonNullable<UniqueFact['tenant']>, string>> = {
 	each: 'tenant_scoped — unique per tenant; this index does not cover rows with no tenant',
 	none: 'tenant_scoped — the same rule for the rows with no tenant',
+	global:
+		'tenant: false — unique across every tenant: a value another tenant holds is refused, which tells the caller it exists (ADR-042)',
 };
 
 /** The note beside a unique index: which tenant's rows it compares (`null` when it is not a tenant rule). */

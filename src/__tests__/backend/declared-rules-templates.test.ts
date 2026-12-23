@@ -43,6 +43,44 @@ describe("a reference's key, named without declaring it again under fields:", ()
 	});
 });
 
+describe('a unique over an expression, and a global one', () => {
+	const invoice = (unique_indexes: Raw[], over: Raw = {}) => locals('invoice', { unique_indexes, ...over });
+	const lower = { fields: [{ expression: 'lower(number)' }], name: 'invoices_number_lower_uniq' };
+
+	it('an expression is per tenant, with a second index for the rows with no tenant', () => {
+		const l = invoice([lower]);
+		expect(printed(l, 'invoices_number_lower_uniq')).toBe("uniqueIndex('invoices_number_lower_uniq').on(tCols.tenantId, sql`(lower(${tCols.number}))`)");
+		expect(printed(l, 'invoices_number_lower_uniq_no_tenant')).toBe(
+			"uniqueIndex('invoices_number_lower_uniq_no_tenant').on(sql`(lower(${tCols.number}))`).where(sql`${tCols.tenantId} IS NULL`)",
+		);
+	});
+
+	it('tenant: false is one index with no tenant column, named without it', () => {
+		const l = invoice([{ fields: ['number'], tenant: false }]);
+		expect(printed(l, 'invoices_number_uniq')).toBe("uniqueIndex('invoices_number_uniq').on(tCols.number)");
+		expect(l.tableConstraints.filter((c) => c.name.endsWith('_uniq'))).toHaveLength(1);
+	});
+
+	it.each<[Raw[], Raw, string]>([
+		[
+			[{ fields: ['tenant_id', 'number'], tenant: false }],
+			{},
+			"[codegen] 'invoice' unique_indexes[0]: with the tenant column 'tenant_id' the rule is per tenant again. Remove 'tenant_id' for a global rule, or 'tenant: false' for one per tenant.",
+		],
+		[
+			[{ fields: ['number'], tenant: false }],
+			{ tenant_scoped: false },
+			"[codegen] 'invoice' unique_indexes[0]: 'invoice' is not tenant_scoped, so there is no tenant column to leave out: remove 'tenant: false'.",
+		],
+		[[{ ...lower, fields: [{ expression: 'lower(nmber_x)' }] }], {}, "[codegen] 'invoice' unique_indexes[0] fields[0] expression: 'nmber_x' at offset 6 is not a column of the table."],
+		[[{ ...lower, fields: [{ expression: 'number' }] }], {}, "[codegen] 'invoice' unique_indexes[0] fields[0] expression: it is only a column. Write the column itself: number."],
+		[[{ ...lower, fields: [lower.fields[0], lower.fields[0]] }], {}, `[codegen] 'invoice' unique_indexes[0]: (lower("number")) is listed twice.`],
+		[[lower, { ...lower, name: 'again' }], {}, 'declare the same unique over (tenant_id, (lower("number"))). Declare it once.'],
+	])('refuses %j', (entries, over, message) => {
+		expect(() => invoice(entries, over)).toThrow(message);
+	});
+});
+
 describe('the sql import follows the printed text', () => {
 	it('is there for a table whose only SQL is a partial index, and not for one with none', () => {
 		const partial = [{ fields: ['name'], where: 'name IS NOT NULL', name: 'tenants_named_idx' }];
@@ -62,6 +100,20 @@ describe('a family child has its own table', () => {
 		expect(printed(l, 'meetings_end_after_start')).toBe(
 			"check('meetings_end_after_start', sql`${tCols.endsAt} IS NULL OR ${tCols.endsAt} >= ${tCols.startsAt}`)",
 		);
+	});
+
+	it('its uniques are per tenant too: two tenants may hold one value (ADR-042 §5(c))', () => {
+		const l = locals('meeting', {
+			fields: { title: { type: 'string', required: true, unique: true, index: true }, link: { type: 'string', nullable: true }, starts_at: { type: 'datetime', required: true } },
+			unique_indexes: [{ fields: ['link'] }],
+			queries: [],
+		});
+		expect(printed(l, 'meetings_tenant_id_title_uniq')).toBe("unique('meetings_tenant_id_title_uniq').on(tCols.tenantId, tCols.title).nullsNotDistinct()");
+		// The child's tenant column is NOT NULL, so no second index for rows with no tenant.
+		expect(printed(l, 'meetings_tenant_id_link_uniq')).toBe("uniqueIndex('meetings_tenant_id_link_uniq').on(tCols.tenantId, tCols.link)");
+		expect(l.tableConstraints.filter((c) => c.name.includes('link'))).toHaveLength(1);
+		// (tenant, title) can't serve a lookup on title alone, so the field's own index stays.
+		expect(printed(l, 'meetings_title_idx')).toBe("index('meetings_title_idx').on(tCols.title)");
 	});
 
 	it("a rule over the base's column is refused, saying where it goes, in a unique's where: too", () => {

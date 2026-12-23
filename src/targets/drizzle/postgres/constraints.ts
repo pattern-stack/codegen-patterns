@@ -14,7 +14,7 @@ import type { ColumnReferenceFact, IndexFact, IndexKey, RangeFact, UniqueFact } 
 import { rowFor } from '../../../utils/keyed-row.js';
 import type { ConstraintRenderer, RenderedConstraint } from '../../constraints.js';
 import { targetPairRow } from '../../pairs.js';
-import { check, foreignKey, on, parenthesised, partial, predicate, sqlKey, tenantNote } from '../shared.js';
+import { check, foreignKey, parenthesised, partial, predicate, sqlKey, tenantNote, uniqueColumns, uniqueKeys } from '../shared.js';
 
 /**
  * `.references(…)` on the column. The callback is annotated `AnyPgColumn` on every FK (#631): a self-reference, or a
@@ -69,7 +69,7 @@ const range = (fact: RangeFact, tableParam: string) => check(rangeCheck(fact, [{
  * - otherwise → `uniqueIndex(name).on(…)`.
  */
 function unique(fact: UniqueFact, tableParam: string): RenderedConstraint {
-	const cols = on(fact.props, tableParam);
+	const cols = uniqueKeys(fact, tableParam);
 	if (fact.where !== null) {
 		if (fact.nullsNotDistinct) {
 			throw new Error(`unique '${fact.name}': drizzle/postgres cannot write a partial unique NULLS NOT DISTINCT (rc.4).`);
@@ -80,6 +80,8 @@ function unique(fact: UniqueFact, tableParam: string): RenderedConstraint {
 			comment: tenantNote(fact),
 		};
 	}
+	// `unique(…)` is a table constraint, over columns only.
+	if (fact.referenced || fact.nullsNotDistinct) uniqueColumns(fact);
 	if (fact.referenced) {
 		return { builder: 'unique', expr: `unique('${fact.name}').on(${cols})`, comment: null };
 	}
@@ -88,9 +90,9 @@ function unique(fact: UniqueFact, tableParam: string): RenderedConstraint {
 			builder: 'unique',
 			expr: `unique('${fact.name}').on(${cols}).nullsNotDistinct()`,
 			comment:
-				fact.tenant === null
-					? null
-					: 'tenant_scoped — unique per tenant; NULLS NOT DISTINCT, so the NULL tenant is one partition (ADR-042)',
+				fact.tenant === 'each'
+					? 'tenant_scoped — unique per tenant; NULLS NOT DISTINCT, so the NULL tenant is one partition (ADR-042)'
+					: tenantNote(fact),
 		};
 	}
 	return { builder: 'uniqueIndex', expr: `uniqueIndex('${fact.name}').on(${cols})`, comment: tenantNote(fact) };

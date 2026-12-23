@@ -131,6 +131,12 @@ export function tableSql(sql: string, table: RuledTable, label: string): Predica
 	return segments;
 }
 
+/** `tenant: false` on a table with no tenant says nothing, so it is refused. */
+export function requireTenant(table: RuledTable, label: string): void {
+	if (table.tenantColumn !== null) return;
+	throw new Error(`${label}: '${table.entityName}' is not tenant_scoped, so there is no tenant column to leave out: remove 'tenant: false'.`);
+}
+
 /** What a key covers: a column of the table, or an expression over its columns. */
 export function keyTarget(key: { readonly field?: string; readonly expression?: string }, table: RuledTable, label: string): KeyTarget {
 	if (key.expression !== undefined) {
@@ -151,10 +157,12 @@ export function keyTarget(key: { readonly field?: string; readonly expression?: 
 const segmentText = (segments: readonly PredicateSegment[]) =>
 	segments.map((s) => ('text' in s ? s.text : `"${s.column}"`)).join('');
 
+/** What a key covers, as text: two targets are the same exactly when it is equal. */
+export const targetText = (on: KeyTarget) => ('column' in on ? on.column : `(${segmentText(on.expression)})`);
+
 /** A key as text: two keys are the same key exactly when it is equal. */
 export function keyText(key: IndexKey): string {
-	const on = 'column' in key.on ? key.on.column : `(${segmentText(key.on.expression)})`;
-	return [on, key.opclass, key.order === 'asc' ? null : key.order, key.nulls === null ? null : `nulls ${key.nulls}`]
+	return [targetText(key.on), key.opclass, key.order === 'asc' ? null : key.order, key.nulls === null ? null : `nulls ${key.nulls}`]
 		.filter((part) => part !== null)
 		.join(' ');
 }
@@ -186,9 +194,7 @@ export function deriveIndexes(
 		if (!support.methods.includes(method)) {
 			throw new Error(`${label}: ${databaseName} has no '${method}' index (it has ${support.methods.join(', ')}): remove 'using: ${method}'.`);
 		}
-		if (entry.tenant === false && table.tenantColumn === null) {
-			throw new Error(`${label}: '${table.entityName}' is not tenant_scoped, so there is no tenant column to leave out: remove 'tenant: false'.`);
-		}
+		if (entry.tenant === false) requireTenant(table, label);
 		if (entry.tenant === false && !row.tenantPrefix) {
 			throw new Error(`${label}: a ${method} index never carries the tenant column: remove 'tenant: false'.`);
 		}

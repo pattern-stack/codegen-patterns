@@ -7,6 +7,7 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
   varchar,
   type AnyPgColumn,
@@ -27,6 +28,7 @@ export const invoices = pgTable(
     // hard-delete (e.g. admin purge). See ADR-021: docs/adrs/ADR-021-on-delete-semantics.md
     customerId: uuid('customer_id').notNull().references((): AnyPgColumn => accounts.id, { onDelete: 'restrict' }),
     number: varchar('number', { length: 32 }).notNull(),
+    shareSlug: text('share_slug'),
     contactEmail: text('contact_email'),
     status: invoiceStatusEnum('status').notNull(),
     lineCount: integer('line_count').notNull(),
@@ -51,6 +53,12 @@ export const invoices = pgTable(
     index('invoices_customer_id_issued_at_idx').on(tCols.customerId, tCols.issuedAt),
     index('invoices_unpaid_due_idx').on(tCols.tenantId, tCols.dueAt).where(sql`${tCols.paidAt} IS NULL AND ${tCols.deletedAt} IS NULL`),
     index('invoices_contact_email_lower_idx').on(tCols.tenantId, sql`(lower(${tCols.contactEmail}))`),
+    // tenant_scoped — unique per tenant; this index does not cover rows with no tenant
+    uniqueIndex('invoices_number_lower_uniq').on(tCols.tenantId, sql`(lower(${tCols.number}))`),
+    // tenant_scoped — the same rule for the rows with no tenant
+    uniqueIndex('invoices_number_lower_uniq_no_tenant').on(sql`(lower(${tCols.number}))`).where(sql`${tCols.tenantId} IS NULL`),
+    // tenant: false — unique across every tenant: a value another tenant holds is refused, which tells the caller it exists (ADR-042)
+    uniqueIndex('invoices_share_slug_uniq').on(tCols.shareSlug),
     check('invoices_line_count_range_check', sql`${tCols.lineCount} >= 1`),
     check('invoices_discount_percent_range_check', sql`${tCols.discountPercent} >= 0 AND ${tCols.discountPercent} <= 100`),
     check('invoices_paid_has_a_date', sql`${tCols.status} <> 'paid' OR ${tCols.paidAt} IS NOT NULL`),

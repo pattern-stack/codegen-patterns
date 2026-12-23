@@ -20,6 +20,9 @@ fields:
     type: string
     required: true
     max_length: 32
+  # A public link: one value across every tenant.
+  share_slug:
+    type: string
   contact_email:
     type: string
   status:
@@ -58,6 +61,12 @@ indexes:
     name: invoices_unpaid_due_idx
   - fields: [{ expression: "lower(contact_email)" }]
     name: invoices_contact_email_lower_idx
+
+unique_indexes:
+  - fields: [{ expression: "lower(number)" }]
+    name: invoices_number_lower_uniq
+  - fields: [share_slug]
+    tenant: false
 
 checks:
   - name: invoices_paid_has_a_date

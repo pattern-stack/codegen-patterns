@@ -42,7 +42,7 @@ export interface ColumnReferenceFact {
 	readonly onDelete?: ReferentialAction;
 }
 
-/** What one key of an index covers: a column of this table, or an expression over its columns. */
+/** What one key of an index or a unique covers: a column of this table, or an expression over its columns. */
 export type KeyTarget =
 	| { readonly column: string; readonly prop: string }
 	| { readonly expression: readonly PredicateSegment[] };
@@ -75,8 +75,8 @@ export interface IndexFact {
 export interface UniqueFact {
 	/** The constraint / index name, a SQL identifier. */
 	readonly name: string;
-	/** The TypeScript properties of the covered columns, in order (the tenant column first when tenant-scoped). */
-	readonly props: readonly string[];
+	/** What the rule covers, in order (the tenant column first when it is per tenant). */
+	readonly keys: readonly KeyTarget[];
 	/** The `where:` predicate of a partial unique, tokenized; `null` when the rule covers every row. */
 	readonly where: readonly PredicateSegment[] | null;
 	/** NULLs compare equal, in every column of the rule (`./uniques.ts` decides when). */
@@ -84,10 +84,11 @@ export interface UniqueFact {
 	/** A UNIQUE constraint other tables' foreign keys reference, rather than a unique index. */
 	readonly referenced: boolean;
 	/**
-	 * On a tenant-scoped entity, the rows the rule compares: `'each'` tenant's own (its column is the first of `props`), or
-	 * the ones with no tenant (`'none'`, the second index of a rule `./uniques.ts` splits). `null`: not a tenant rule.
+	 * On a tenant-scoped entity, the rows the rule compares: `'each'` tenant's own (its column is the first of `keys`), the
+	 * ones with no tenant (`'none'`, the second index of a rule `./uniques.ts` splits), or every tenant's (`'global'`,
+	 * `tenant: false`). `null`: the entity has no tenant.
 	 */
-	readonly tenant: 'each' | 'none' | null;
+	readonly tenant: 'each' | 'none' | 'global' | null;
 }
 
 /** A foreign key over several columns of this table (RFC-0006: `match:`, and a child's kind / tenant keys). */
