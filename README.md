@@ -214,7 +214,7 @@ Output lands under `locations.frontendGenerated` (default
 ```
 generated/
   index.ts                 whole-set barrel (+ version-pairing comment)
-  config.ts                per-entity sync modes + runtime overrides
+  config.ts                per-entity sync modes
   query-client.ts          shared TanStack QueryClient
   api/<entity>.ts          REST client → the generated NestJS controllers
   collections/<entity>.ts  createCollection, branched on the entity's sync mode

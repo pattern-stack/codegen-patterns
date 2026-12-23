@@ -18,7 +18,7 @@ All paths via `locations.*` (defaults shown):
 ```
 apps/frontend/src/generated/          # locations.frontendGenerated
 ├── index.ts                          # whole-set barrel
-├── config.ts                         # per-entity sync modes + runtime overrides (pts config.ts.j2)
+├── config.ts                         # per-entity sync modes (pts config.ts.j2)
 ├── query-client.ts                   # shared QueryClient (pts query_client.ts.j2)
 ├── api/
 │   ├── client.ts                     # base fetch client: baseURL + auth header fn
@@ -144,9 +144,17 @@ Pinned as a constant in `src/emitters/frontend/deps.ts`; emitted into a comment 
     `TCreate`/`TUpdate` to `Partial<TEntity>`; the pts `<Class>Create`/`Update`
     schema types are unverifiable in our `dbEntities` consumers, so we don't
     import them.
-  - **Adaptation 2 — `name:`/`getSyncMode` keyed by SINGULAR entity name** (not
-    table). pts keyed `name:` by table; our FE-2 `config.ts` table is keyed by
-    `entity.name`, so the runtime `getSyncMode` lookup must use the same key.
+  - **Adaptation 2 — `name:` is the SINGULAR entity name** (not the table), as
+    the keys of FE-2's `config.ts` are. pts keyed it by table.
+  - **Revised 2026-12-23: `localFirst` is `false` for every entity.** It was
+    `getSyncMode('<name>') !== 'api'`, so an `electric` entity's hooks changed the
+    collection first. The emitted collections have no `onInsert` / `onUpdate` /
+    `onDelete`, and TanStack DB throws `MissingHandlerError` on a local change
+    without one: create and delete always failed and sent no request, and so did
+    an update of a row the collection held. A write is now confirmed over REST,
+    and a live entity's row arrives by the feed. The sure way to show it earlier
+    is the transaction's id in the server's answer. `setEntityConfig` went with
+    it: that line was its one reader.
   - **Adaptation 3 — store keyed by PLURAL, not table.** `entity.table` is
     independent of `entity.plural`; the registry's plural is the stable
     cross-entity name family, so `entities:`/`collections:`/lookups are keyed by

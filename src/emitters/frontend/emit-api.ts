@@ -101,7 +101,7 @@ export function toListQueryString(query?: ListQuery): string {
 
 /**
  * Base REST transport for \`api\` sync-mode collections and entity api clients.
- * Throws on non-2xx; returns parsed JSON, or \`undefined\` for 204 No Content.
+ * Throws on non-2xx; returns parsed JSON, or \`undefined\` when the answer has no body, as a delete's.
  */
 export async function request<T>(
 \tmethod: string,
@@ -120,11 +120,8 @@ ${authHeaderBlock}
 \t\tthrow new Error(\`\${method} \${path} → \${res.status} \${res.statusText}\`);
 \t}
 
-\tif (res.status === 204) {
-\t\treturn undefined as T;
-\t}
-
-\treturn res.json() as Promise<T>;
+\tconst text = await res.text();
+\treturn (text === '' ? undefined : JSON.parse(text)) as T;
 }
 `;
 	return withBanner(SOURCE_DESC_SET, body);
