@@ -23,6 +23,10 @@ export type Move = (typeof MOVES)[number];
 export const SUBJECT_FIELD_TYPES = ['string', 'enum', 'uuid', 'integer', 'decimal', 'boolean', 'date', 'datetime', 'string_array', 'json'] as const;
 export type SubjectFieldType = (typeof SUBJECT_FIELD_TYPES)[number];
 
+/** What a `field` condition can ask of a field: `ladder_field_condition.yaml`'s `operator` choices are exactly these. */
+export const FIELD_OPERATORS = ['eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'contains', 'is_set', 'is_empty'] as const;
+export type FieldOperator = (typeof FIELD_OPERATORS)[number];
+
 /** What a `tier` condition can ask about a tier of another ladder. */
 export const TIER_QUESTION_NAMES = ['conditions_hold', 'stands_there_or_above'] as const;
 export type TierQuestionName = (typeof TIER_QUESTION_NAMES)[number];

@@ -41,6 +41,7 @@ type DeclaredField = Readonly<Record<string, unknown>> & {
 	example?: unknown;
 	choices?: readonly string[];
 	choices_of?: string;
+	children_add_choices?: boolean;
 	timezone?: boolean;
 	min_length?: unknown;
 	max_length?: unknown;
@@ -71,7 +72,8 @@ export function deriveFieldFacts(
 		const imported = field.choices_of !== undefined && enumResolver ? enumResolver(fieldName, field) : null;
 		const choices = imported ? imported.choices : field.choices;
 		const hasChoices = Array.isArray(choices) && choices.length > 0;
-		const own = hasChoices && !imported ? enumTypeNames(entityName, fieldName) : null;
+		// Choices that grow with the children are text, with no database enum to name (`choicesAreText`).
+		const own = hasChoices && !imported && !field.children_add_choices ? enumTypeNames(entityName, fieldName) : null;
 		const { minLength, maxLength } = stringLengthBounds(field, type, hasChoices);
 		const { min, max } = numericRange(field, type, hasChoices);
 
@@ -89,9 +91,12 @@ export function deriveFieldFacts(
 			withTimezone: field.type === 'datetime' ? fieldWithTimezone(field) : null,
 			choices,
 			hasChoices,
-			enumName: hasChoices ? (imported ? imported.enumName : own!.enumName) : null,
-			enumDbName: hasChoices ? (imported ? imported.dbName : own!.dbName) : null,
-			enumImport: imported ? { enumName: imported.enumName, importPath: imported.importPath } : null,
+			enumName: (imported ?? own)?.enumName ?? null,
+			enumDbName: (imported ?? own)?.dbName ?? null,
+			enumImport:
+				imported && imported.enumName !== null && imported.importPath !== null
+					? { enumName: imported.enumName, importPath: imported.importPath }
+					: null,
 			minLength,
 			maxLength,
 			min,

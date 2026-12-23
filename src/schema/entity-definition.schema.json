@@ -190,6 +190,11 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
           },
+          "children_add_choices": {
+            "description": "On a base's discriminator: its children's kinds join its own `choices`, and the column is text, not a Postgres enum",
+            "type": "boolean",
+            "const": true
+          },
           "allowed_types": {
             "description": "Allowed entity types for entity_ref",
             "type": "array",

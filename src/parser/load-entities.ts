@@ -40,7 +40,7 @@ import {
 } from '../schema/relationship-definition.schema';
 import type { FieldDefinition } from '../schema/entity-definition.schema';
 import { deriveRoleRelationships, roleForeignKey } from '../roles/derive';
-import { inheritsOf, matchPairsOf } from '../schema/inheritance';
+import { choicesWithChildren, inheritsOf, matchPairsOf } from '../schema/inheritance';
 import { fieldColumnNullable, foreignKeyColumnNullable } from '../schema/field-nullability';
 import { holdsKey, keyIsIndexed, onDeleteOf } from '../schema/relationship-kinds.js';
 
@@ -160,6 +160,7 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 			choices: fieldDef.choices,
 			choicesFrom: fieldDef.choices_from,
 			choicesOf: fieldDef.choices_of,
+			...(fieldDef.children_add_choices ? { childrenAddChoices: true } : {}),
 			constraints: {
 				minLength: fieldDef.min_length,
 				maxLength: fieldDef.max_length,
@@ -400,8 +401,19 @@ export function loadEntities(
 			issues.push(...loadErrorToIssue(result));
 		}
 	}
+	addChildrenChoices(entities);
 
 	return { entities, issues };
+}
+
+/** `children_add_choices` over the parsed model: `withChildrenChoices`, for the raw one, has the rule's reasons. */
+function addChildrenChoices(entities: readonly ParsedEntity[]): void {
+	for (const base of entities) {
+		const field = base.discriminator === undefined ? undefined : base.fields.get(base.discriminator);
+		if (!field?.childrenAddChoices) continue;
+		const kinds = entities.flatMap((e) => (e.inherits?.base === base.name ? [e.inherits.as] : []));
+		field.choices = choicesWithChildren(field.choices ?? [], kinds);
+	}
 }
 
 /**

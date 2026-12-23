@@ -1,0 +1,8 @@
+# One definition of a ladder: a draft, then frozen and waiting, then live, then past (VERSION-1).
+entity: { name: ladder_version, plural: ladder_versions, context: ladders }
+tenant_scoped: true
+fields:
+  description: { type: string, nullable: true }
+relationships:
+  ladder: { type: version_of, target: ladder, foreign_key: ladder_id, inverse: versions }
+generate: { writes: false }

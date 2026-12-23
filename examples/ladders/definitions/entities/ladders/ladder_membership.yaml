@@ -1,0 +1,22 @@
+# The tier a subject stands at now. The subject is an id with no foreign key: `ladder.subject_type` names its entity. The
+# key to its event holds the two together: the same ladder, subject and tier.
+entity: { name: ladder_membership, plural: ladder_memberships, context: ladders }
+tenant_scoped: true
+fields:
+  subject_id: { type: uuid, required: true }
+relationships:
+  ladder: { type: belongs_to, target: ladder, foreign_key: ladder_id, on_delete: cascade }
+  tier: { type: belongs_to, target: ladder_tier, foreign_key: tier_id, on_delete: cascade, match: [ladder_id] }
+  event:
+    type: belongs_to
+    target: ladder_membership_event
+    foreign_key: event_id
+    on_delete: cascade
+    match: { ladder_id: ladder_id, subject_id: subject_id, tier_id: to_tier_id }
+unique_indexes:
+  - { fields: [ladder_id, subject_id] }
+indexes:
+  - { fields: [subject_id] }
+  - { fields: [tier_id] }
+  - { fields: [event_id] }
+generate: { writes: false }

@@ -1,0 +1,14 @@
+# A tier as one version has it. Its name is frozen with the version: a past move says what the tier was called then.
+entity: { name: ladder_version_tier, plural: ladder_version_tiers, context: ladders }
+tenant_scoped: true
+fields:
+  rank: { type: integer, required: true, min: 1 }
+  name: { type: string, required: true, max_length: 255 }
+relationships:
+  # Both are held to one ladder, so a version can only have tiers of its own.
+  version: { type: part_of, target: ladder_version, foreign_key: version_id, inverse: tiers, match: [ladder_id] }
+  tier: { type: belongs_to, target: ladder_tier, foreign_key: tier_id, on_delete: cascade, match: [ladder_id] }
+unique_indexes:
+  - { fields: [version_id, rank] }
+  - { fields: [version_id, tier_id] }
+generate: { writes: false }
