@@ -47,6 +47,8 @@ const ENTRIES = [
   // S-1: the event bus backends the pattern-stack `events` system constructs (imported by path, the selected one only).
   'subsystems/events/event-bus.drizzle-backend.ts',
   'subsystems/events/event-bus.memory-backend.ts',
+  // LADDER-1: the ladder engine (its install, and its place among the subsystems, are LADDER-2's).
+  'subsystems/ladders/core.ts',
   // S-3: the integration backends the pattern-stack `integration` system constructs (the Drizzle pair by path).
   'subsystems/integration/integration-cursor-store.drizzle-backend.ts',
   'subsystems/integration/integration-run-recorder.drizzle-backend.ts',

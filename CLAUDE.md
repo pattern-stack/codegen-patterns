@@ -456,7 +456,7 @@ executor runs where `JOBS_WORKER` is true), a job factory's dependencies are com
 `jobDeps` module provides typed, and the events system's bus drains through `BridgeOutboxDrainer`.
 
 **A choice made from a config value is a table** (Doug's rule): a `Record` keyed by the value with one typed row per
-option, read through `rowFor` (`src/utils/keyed-row.ts`), which refuses a value with no row by naming the rows, as
+option, read through `rowFor` (`runtime/keyed-row.ts`; `src/` imports it from `src/utils/keyed-row.ts`), which refuses a value with no row by naming the rows, as
 `TARGET_PAIRS` / `TARGET_RENDERERS` are. Never an if/else, switch or ternary on the value. J-1's tables are listed in its
 spec.
 
@@ -492,6 +492,10 @@ commit), stops caching while its `PgNotifyListener` is down (`onDrop`) and clear
 optional hooks on the listener) and heartbeats it (`heartbeatMs`), serves no entry past 30 s, and a fill racing an
 eviction never stores (`CacheEntries`). Identity's entities set `generate: { commands: false }` (the derivation's one
 switch, `commandsDisabledBy`): no generated commands, so no generic way in reaches memberships.
+
+**Ladders (`runtime/subsystems/ladders/`, `docs/specs/LADDER-1.md`).** Ordered tiers a subject moves through; the rules
+are ADR-050's. `core.ts` is the Nest-free entry. So far it is the logic: it reads no table and can't be installed.
+Choices are rows (`LADDER_MODES`, `GROUP_KINDS`), and a condition kind that asks about a tier must say so in `readsTier`.
 
 ### Integration Codegen (RFC-0001/0002/0003)
 
