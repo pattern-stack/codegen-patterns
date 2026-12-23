@@ -19,7 +19,17 @@ import type {
 import type { AnyRelations, InferSelectModel, SQL } from 'drizzle-orm';
 import type { DrizzleClient, DrizzleTx } from '../types/drizzle';
 import { driverErrorOf, MissingReferenceError } from '../db-constraint-errors';
-import { EmptyKeyError, holdsInserted, insertedValue, KindMismatchError, OutOfScopeWriteError, RepeatedKeyError } from './inheritance';
+import {
+  baseRowsUnder,
+  type CascadeWalk,
+  EmptyKeyError,
+  holdsInserted,
+  insertedValue,
+  inTransaction,
+  KindMismatchError,
+  OutOfScopeWriteError,
+  RepeatedKeyError,
+} from './inheritance';
 import { column } from './table-columns';
 import { assertFeedReadsWhatRepositoryReads, assertGeneratedReadsOwned, GENERATED_READS } from './read-surface';
 import {
@@ -283,7 +293,7 @@ export abstract class BaseRepository<
   };
 
   /**
-   * What this repository's write errors call it: the entity's name, printed by the generator into one that upserts, and
+   * What the errors of this repository's upserts call it: the entity's name, printed by the generator into one that upserts, and
    * the class's own in a hand-written one.
    */
   protected readonly entityName: string = this.constructor.name;
@@ -293,6 +303,13 @@ export abstract class BaseRepository<
    * `null` on every other table. A row never changes its kind, so no upsert sets it or updates a row of another kind.
    */
   protected readonly discriminator: string | null = null;
+
+  /**
+   * Where this table's hard delete finds the family children it cascades to (FAM-1), so their base rows go with them. A
+   * generated repository sets it, from the relations manifest, when some key cascades to its table; with no steps for
+   * that table, and here, a delete is one statement.
+   */
+  protected readonly cascades: CascadeWalk | undefined = undefined;
 
   /**
    * The Drizzle client, bound to THIS project's relation graph.
@@ -519,21 +536,35 @@ export abstract class BaseRepository<
   /**
    * Delete an entity by id.
    * - softDelete=true: sets deletedAt to current timestamp
-   * - softDelete=false: hard-deletes the row
+   * - softDelete=false: hard-deletes the row, and with it the base row of every family child that delete cascades to
+   *   (FAM-1, `baseRowsUnder`), in one transaction: the caller's when a `tx` is passed, else one opened here
    */
   async delete(id: string, tx?: DrizzleTx): Promise<void> {
     this.assertTenantWritable('delete');
-    const runner = this.runner(tx);
+    const thisRow = this.scopeAnd(eq(this.col('id'), id));
     if (this.behaviors.softDelete) {
-      await runner
-        .update(this.tableRef)
-        .set({ deletedAt: new Date() })
-        .where(this.scopeAnd(eq(this.col('id'), id)));
-    } else {
-      await runner
-        .delete(this.tableRef)
-        .where(this.scopeAnd(eq(this.col('id'), id)));
+      await this.runner(tx).update(this.tableRef).set({ deletedAt: new Date() }).where(thisRow);
+      return;
     }
+    const { cascades } = this;
+    if (cascades?.steps[cascades.from] === undefined) {
+      await this.runner(tx).delete(this.tableRef).where(thisRow);
+      return;
+    }
+    await inTransaction(this.db, tx, async (t) => {
+      // Locked, so nothing can be added under the row while the walk reads what is there. Out of scope: nothing is taken.
+      const [row] = await t.select({ id: this.col('id') }).from(this.tableRef).where(thisRow).for('update');
+      if (row === undefined) return;
+      const baseRows = await baseRowsUnder(t, cascades, row.id, this.constructor.name);
+      // ONE statement: a key between any two rows IN it is checked after both are gone, `restrict` or not. A row that
+      // leaves only by a cascade of it has no such promise (`baseRowsUnder`).
+      const taken = baseRows.map(({ table, id: rowId, where }, i) =>
+        t.$with(`base_rows_${i + 1}`).as(t.delete(table).where(where).returning({ id: rowId })),
+      );
+      // By id alone: the row is locked, and its scope was asked when it was. Asked again, a scope that has moved since (its
+      // owner handed to another user) would match no row here, and the base rows would go without it.
+      await t.with(...taken).delete(this.tableRef).where(eq(this.col('id'), row.id));
+    });
   }
 
   // ============================================================================

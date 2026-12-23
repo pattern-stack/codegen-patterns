@@ -795,8 +795,15 @@ describe('inheritanceCounterparts — what a render must also re-render', () => 
 			'transcript_communication_part',
 		]);
 	});
+	it("a key that cascades brings its target, whose delete walks what hangs under it (FAM-1); one that does not, does not", () => {
+		// transcript → meeting_transcript cascades; participant → communication_participant is `restrict`, the default.
+		expect(inheritanceCounterparts(entities(), new Set(['transcript_communication_part'])).sort()).toEqual([
+			'communication_part',
+			'meeting_transcript',
+		]);
+	});
 	it("a base brings no child, only its referrers; a plain entity brings its referrers; nothing already rendered repeats", () => {
-		// A child is not a counterpart of its base: adding one changes no byte of the base.
+		// A child is not a counterpart of its base: rendering the base leaves its children as they were.
 		expect(inheritanceCounterparts(entities(), new Set(['communication'])).sort()).toEqual([
 			'communication_note',
 			'communication_part',

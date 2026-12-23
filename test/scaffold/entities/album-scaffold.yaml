@@ -1,0 +1,16 @@
+# FAM-1: the tenant's collection an `album_item` family sits in. One album holds an item of every kind, so a delete that
+# leaves a base row behind shows up in what the album lists.
+entity:
+  name: album
+  plural: albums
+
+tenant_scoped: true
+
+fields:
+  tenant_id:
+    type: uuid
+    required: true
+  title:
+    type: string
+    required: true
+    max_length: 255

@@ -42,6 +42,7 @@ export type { TableScopes } from './scoped-client';
 export {
   asKind,
   assertBaseOnlyKind,
+  baseRowsUnder,
   EmptyKeyError,
   fillDerivedColumns,
   flattenBase,
@@ -57,7 +58,7 @@ export {
   RepeatedKeyError,
   splitByOwner,
 } from './inheritance';
-export type { DerivedColumn, Flattened, PairWrite, ParentSource } from './inheritance';
+export type { BaseRows, CascadeStep, CascadeWalk, DerivedColumn, Flattened, PairWrite, ParentSource } from './inheritance';
 
 // Ambient tenant scope (AsyncLocalStorage) — read by BaseRepository.scopePredicate,
 // set at request/worker boundaries via withRequester/withUserScope/etc.
@@ -75,6 +76,7 @@ export {
   withAllTenants,
   MissingTenantIdError,
   MissingUserIdError,
+  CrossTenantDeleteError,
   CrossTenantWriteError,
   CrossUserWriteError,
   SYSTEM_ACTOR_ID,

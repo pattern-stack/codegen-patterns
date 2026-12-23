@@ -591,12 +591,35 @@ describe('manifest rendering', () => {
 		const empty = emptyRelationsManifest();
 		expect(empty).toContain("import * as schema from './schema';");
 		expect(empty).toContain('export const relations = defineRelations(schema, () => ({}));');
-		expect(empty).toBe(buildRelationsManifest({ tables: [], warnings: [], tableScopes: [] }));
+		expect(empty).toBe(buildRelationsManifest({ tables: [], warnings: [], tableScopes: [], cascades: [] }));
 		// SCOPES / inScope exist on every project; an empty one imports nothing from
 		// the runtime (`project init` writes it before any runtime alias resolves).
 		expect(empty).not.toContain('scope-filters');
 		expect(empty).toContain('export const SCOPES = {} as const;');
 		expect(empty).toContain('export const inScope = {};');
+		expect(empty).toContain('export const CASCADES = {} as const;');
+	});
+
+	it('emits CASCADES by table export and column prop: where a hard delete meets a family child (FAM-1)', () => {
+		const kind = { kind: { type: 'enum', choices: ['photo', 'text'], required: true } };
+		const partOfRoll = { roll: { type: 'part_of', target: 'photo_roll', foreign_key: 'photo_roll_id', inverse: 'photos' } };
+		const partOfShelf = { shelf: { type: 'part_of', target: 'shelf', foreign_key: 'shelf_id', inverse: 'rolls' } };
+		const out = buildRelationsManifest(
+			buildRelationGraph(
+				context([
+					{ entry: registryEntry('album_item', 'album_items'), def: definition('album_item', 'album_items', kind, {}, { discriminator: 'kind' }) },
+					{ entry: registryEntry('shelf', 'shelves'), def: definition('shelf', 'shelves') },
+					{ entry: registryEntry('photo_roll', 'photo_rolls'), def: definition('photo_roll', 'photo_rolls', {}, partOfShelf) },
+					{ entry: registryEntry('photo', 'photos'), def: definition('photo', 'photos', {}, partOfRoll, { inherits: 'album_item' }) },
+				]),
+			),
+		);
+		expect(out).toContain(
+			'export const CASCADES = {\n' +
+				"\tphoto_rolls: [{ to: 'photos', key: 'photoRollId', base: 'album_items' }],\n" +
+				"\tshelves: [{ to: 'photo_rolls', key: 'shelfId' }],\n" +
+				'} as const;\n',
+		);
 	});
 
 	it('emits SCOPES and inScope on a project that scopes nothing (READ-1 §5.1)', () => {
@@ -606,6 +629,7 @@ describe('manifest rendering', () => {
 			tables: [],
 			warnings: [],
 			tableScopes: [{ table: 'notes', scope: null }],
+			cascades: [],
 		});
 		expect(out).toContain(
 			"import { scopeSql, tableScope, UNSCOPED, type ScopeConfig } from '@shared/base-classes/scope-filters';",

@@ -119,9 +119,13 @@ import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '<%= relationsImp
 // The rows this one follows (a child's base, a part's owner), printed once in the manifest's scope constant.
 import { <%= followedScopes.scopeConst %> } from '<%= relationsImport %>';
 <%_ } _%>
-<%_ if (integrationFkResolvers.some((fk) => fk.ref !== null)) { _%>
-// Each parent a synced row names by its external id, as its table and scope: printed once in the manifest.
-import { SCOPES } from '<%= relationsImport %>';
+<%_ // The manifest's maps: SCOPES gives a delete's walk its tables (FAM-1), and a synced row's parents their table and scope.
+const _manifestMaps = [
+  ...(walksCascades ? ['CASCADES'] : []),
+  ...(walksCascades || integrationFkResolvers.some((fk) => fk.ref !== null) ? ['SCOPES'] : []),
+]; _%>
+<%_ if (_manifestMaps.length > 0) { _%>
+import { <%= _manifestMaps.join(', ') %> } from '<%= relationsImport %>';
 <%_ } _%>
 <%_ if (composedBaseClass) { _%>
 import { <%= composedBaseClass %> } from '<%= composedBaseImport %>';
@@ -462,6 +466,11 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
 
   // The kinds with a table of their own: `upsertMany` refuses a row of one, and says what writes both of its rows.
   protected override readonly childKinds = <%= _C(_upsert ? 'CHILD_UPSERT_PATH' : 'CHILD_CREATE_PATH') %>;
+<% } -%>
+<% if (walksCascades) { -%>
+
+  // FAM-1: other rows go when a row here does. Where one of them is a family child, `delete` takes its base row too.
+  protected override readonly cascades = { from: '<%= entityNamePlural %>', steps: CASCADES, tables: SCOPES };
 <% } -%>
 <% if (hasPatternConfig) { -%>
 

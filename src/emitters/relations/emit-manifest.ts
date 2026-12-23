@@ -163,6 +163,28 @@ function inScopeMap(graph: RelationGraph): string {
 }
 
 /**
+ * `CASCADES` — what a hard delete takes beside what the database cascades to (FAM-1), keyed like `SCOPES` and, like it,
+ * ALWAYS emitted: a repository some key cascades to reads it whether or not a family child is down there today, so
+ * adding one later changes the manifest and no repository.
+ */
+function cascadesMap(graph: RelationGraph): string {
+	const lines = graph.cascades.map(({ table, steps }) => {
+		const printed = steps.map(
+			({ to, key, base }) => `{ to: '${to}', key: '${key}'${base === undefined ? '' : `, base: '${base}'`} }`,
+		);
+		return `\t${table}: [${printed.join(', ')}],`;
+	});
+	return (
+		'/**\n' +
+		' * Where a hard delete finds the family children it cascades to, table by table. The database takes the rows of\n' +
+		' * `to` whose `key` names a deleted row; `base` is the table whose row, under the same id, it leaves behind and the\n' +
+		' * repository takes. A table that is absent cascades to no family child.\n' +
+		' */\n' +
+		(lines.length === 0 ? 'export const CASCADES = {} as const;\n' : `export const CASCADES = {\n${lines.join('\n')}\n} as const;\n`)
+	);
+}
+
+/**
  * The two type helpers every generated repository hangs its typed `with` include
  * on (REL-2 §2.3, §4). Emitted here, once, because the base repository cannot
  * declare them: with `TRelations` and the relation key as naked type parameters,
@@ -234,7 +256,7 @@ export function buildRelationsManifest(
 		`import type { BuildQueryResult, DBQueryConfig } from 'drizzle-orm';\n\n` +
 		`${scopeHead}import * as schema from '${schemaImport}';\n\n` +
 		(constants.length > 0 ? `${constants.join('\n')}\n\n` : '') +
-		`${scopesMap(graph)}\n${inScopeMap(graph)}\n`;
+		`${scopesMap(graph)}\n${inScopeMap(graph)}\n${cascadesMap(graph)}\n`;
 
 	if (graph.tables.length === 0) {
 		// A project with no relations still exports a manifest: the emitted
@@ -268,5 +290,5 @@ export function buildRelationsManifestFromContext(
 
 /** The manifest a project with no entities gets (`project init`). */
 export function emptyRelationsManifest(schemaImport = './schema'): string {
-	return buildRelationsManifest({ tables: [], warnings: [], tableScopes: [] }, schemaImport);
+	return buildRelationsManifest({ tables: [], warnings: [], tableScopes: [], cascades: [] }, schemaImport);
 }

@@ -1,0 +1,11 @@
+# FAM-1 and UPSERT-1 together: something a family child belongs to with `on_delete: cascade`, where the child also has an
+# upsert by its base's natural key (flyer.yaml).
+entity:
+  name: kiosk
+  plural: kiosks
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255

@@ -9,6 +9,7 @@ import type { DrizzleClient, DrizzleTx } from '@shared/types/drizzle';
 // typed. Generated code reaching a generated manifest — the runtime package never
 // sees it (REL-1 §4).
 import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '../../generated/relations';
+import { CASCADES, SCOPES } from '../../generated/relations';
 import { ActivityEntityRepository } from '@shared/base-classes/activity-entity-repository';
 import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
 import { asKind, assertBaseOnlyKind, flattenBase, KindImmutableError, type Flattened, type PairWrite } from '@shared/base-classes/inheritance';
@@ -168,6 +169,9 @@ export class CommunicationRepository extends ActivityEntityRepository<Communicat
 
   // The kind of a row never changes (RFC-0006 §4.1), so an upsert neither sets it nor updates a row of another one.
   protected override readonly discriminator = 'kind';
+
+  // FAM-1: other rows go when a row here does. Where one of them is a family child, `delete` takes its base row too.
+  protected override readonly cascades = { from: 'communications', steps: CASCADES, tables: SCOPES };
 
   constructor(@Inject(DRIZZLE) db: DrizzleClient<Relations>) {
     super(db);
