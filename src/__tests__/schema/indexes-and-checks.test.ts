@@ -67,6 +67,43 @@ describe('indexes:', () => {
 	});
 });
 
+describe('unique_indexes: an expression, and a global rule', () => {
+	const unique = (entry: Record<string, unknown>, over: Record<string, unknown> = {}) => problems({ unique_indexes: [entry], ...over });
+
+	it.each([
+		[{ fields: ['number', { expression: 'lower(number)' }], name: 'invoices_number_lower_uniq' }],
+		[{ fields: ['number'], tenant: false }],
+	])('accepts %j', (entry) => {
+		expect(unique(entry)).toEqual([]);
+	});
+
+	it.each([
+		[
+			{ fields: [{ expression: 'lower(number)', order: 'desc' }], name: 'x' },
+			"unique_indexes.0.fields.0.order: a unique key is a column name or { expression }: 'order' says nothing about what is unique. For an ordered read add an 'indexes:' entry",
+		],
+		[{ fields: [{ expression: 'lower(number)' }] }, "unique_indexes.0.name: 'name' is required with an expression: write one that says what is unique"],
+		[
+			{ fields: [{ expression: 'lower(number)' }], name: 'x', nulls_not_distinct: true },
+			"unique_indexes.0.nulls_not_distinct: an expression and 'nulls_not_distinct: true' cannot be combined: drizzle-orm 1.0.0-rc.4 has no NULLS NOT DISTINCT option on an index over one",
+		],
+		[
+			{ fields: ['number'], tenant: true },
+			"unique_indexes.0.tenant: unique_indexes tenant takes only 'false' (one value across every tenant); leave it out otherwise",
+		],
+		[
+			{ fields: ['number'], tenant: false, natural_key: true },
+			"unique_indexes.0.tenant: 'invoice': the upsert matches a row by its natural key, so with 'tenant: false' it would update another tenant's row. Remove 'tenant: false', or 'natural_key: true'.",
+		],
+		[
+			{ fields: [{ expression: 'lower(number)' }], name: 'x', natural_key: true },
+			"unique_indexes.0.fields: 'invoice': the upsert matches a row by the columns of its natural key, so an expression can't be one. List columns.",
+		],
+	])('refuses %j', (entry, message) => {
+		expect(unique(entry)).toEqual([message]);
+	});
+});
+
 describe("a range on a reference's key", () => {
 	it('is refused: the column is a uuid whatever its field says, so the range would print nowhere', () => {
 		expect(

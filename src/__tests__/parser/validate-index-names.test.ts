@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import { plainIndexesOf, validateIndexNames } from '../../parser/validate-index-names';
+import { plainIndexesOf, uniqueIndexesOf, validateIndexNames } from '../../parser/validate-index-names';
 import { findYamlFiles } from '../../utils/find-yaml-files';
 import { baselineSet, type DefinitionSet, REPO_ROOT } from '../derived/_inputs';
 import { RENDER_MATRIX } from '../derived/_render-matrix';
@@ -37,6 +37,19 @@ describe('index names over the whole set', () => {
 
 	it('a unique is an index too', () => {
 		expect(messages(entity('invoice', { indexes: [partial] }), entity('receipt', { unique_indexes: [{ fields: ['code'], name: 'due_idx' }] }))).toHaveLength(1);
+	});
+
+	it('reads the second index a unique needs for the rows with no tenant, and an identity', () => {
+		const scoped = entity('invoice', {
+			tenant_scoped: true,
+			unique_indexes: [{ fields: ['code'], where: 'due_at IS NOT NULL', name: 'live_code' }],
+			behaviors: ['external_id_tracking'],
+		});
+		const named = (name: string) => entity('receipt', { indexes: [{ fields: ['code'], name }] });
+		for (const name of ['live_code', 'live_code_no_tenant', 'uq_invoices_tenant_provider_external_id', 'uq_invoices_provider_external_id']) {
+			expect(messages(scoped, named(name))).toHaveLength(1);
+		}
+		expect(messages(scoped, named('live_code_no_tenants'))).toEqual([]);
 	});
 
 	it("reads default names: a written one can meet another table's", () => {
@@ -87,9 +100,15 @@ describe('the names it checks are the ones the tables print', () => {
 		const printed: Record<string, string[]> = {};
 		for (const [name, entity] of parsed) {
 			const base = entity.inherits ? parsed.get(entity.inherits.base) : undefined;
-			checked[name] = plainIndexesOf(entity, base, { tenancyColumn: 'tenant_id' }).map((i) => i.name).sort();
-			const locals = backendLocalsFor(set, name, { ownedTableNames: [...parsed.values()].map((e) => e.table) }) as unknown as { tableConstraints: { builder: string; name: string }[] };
-			printed[name] = locals.tableConstraints.filter((c) => c.builder === 'index').map((c) => c.name).sort();
+			const options = { tenancyColumn: 'tenant_id' };
+			checked[name] = [...plainIndexesOf(entity, base, options), ...uniqueIndexesOf(entity, base, options)].map((i) => i.name).sort();
+			const locals = backendLocalsFor(set, name, { ownedTableNames: [...parsed.values()].map((e) => e.table) }) as unknown as {
+				tableConstraints: { builder: string; name: string; source: string }[];
+			};
+			printed[name] = locals.tableConstraints
+				.filter((c) => ['index', 'unique', 'uniqueIndex'].includes(c.builder) && !c.source.startsWith('inherits / match'))
+				.map((c) => c.name)
+				.sort();
 		}
 		expect(checked).toEqual(printed);
 	});

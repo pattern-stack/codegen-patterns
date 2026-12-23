@@ -79,7 +79,7 @@ describe('SQLite-only rules, on rows', () => {
 		constraints: [
 			{
 				kind: 'unique',
-				fact: { name: 'items_tenant_id_code_uniq', props: ['tenantId', 'code'], where: null, nullsNotDistinct: true, referenced: false, tenant: 'each' },
+				fact: { name: 'items_tenant_id_code_uniq', keys: [{ column: 'tenant_id', prop: 'tenantId' }, { column: 'code', prop: 'code' }], where: null, nullsNotDistinct: true, referenced: false, tenant: 'each' },
 			},
 		],
 		...over,
@@ -205,9 +205,9 @@ describe('a tenant-scoped unique over a column that can be empty (IDENT-1), on r
 		export: 'suppliers',
 		columns: [col('id', 'id', false, { origin: 'id', kind: 'uuid' }), tenant, email, code],
 		constraints: [
-			...uniqueFactsOf({ columns: [email], tenant, where: null, nullsNotDistinct, names: uniqueNames('suppliers', ['email'], 'tenant_id', undefined) }),
+			...uniqueFactsOf({ keys: [email], tenant, where: null, nullsNotDistinct, names: uniqueNames('suppliers', ['email'], 'tenant_id', undefined) }),
 			// One that says an empty value is a value, before and after.
-			...uniqueFactsOf({ columns: [code], tenant, where: null, nullsNotDistinct: true, names: uniqueNames('suppliers', ['code'], 'tenant_id', undefined) }),
+			...uniqueFactsOf({ keys: [code], tenant, where: null, nullsNotDistinct: true, names: uniqueNames('suppliers', ['code'], 'tenant_id', undefined) }),
 		].map((fact) => ({ kind: 'unique' as const, fact })),
 	});
 	let n = 0;

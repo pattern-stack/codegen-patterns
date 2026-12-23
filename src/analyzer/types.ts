@@ -170,10 +170,13 @@ export type ParsedRole = ParsedOneRole | ParsedManyRole;
 
 /** One `unique_indexes:` entry as authored. */
 export interface ParsedUniqueIndex {
-	fields: string[];
+	/** Column names, or expressions over the table's columns. */
+	fields: (string | { expression: string })[];
 	name?: string;
 	where?: string;
 	nulls_not_distinct?: boolean;
+	/** `false`: unique across every tenant. */
+	tenant?: false;
 }
 
 export interface ParsedQuery {

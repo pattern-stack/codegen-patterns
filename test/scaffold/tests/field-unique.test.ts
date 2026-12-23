@@ -1,7 +1,7 @@
 /**
  * #511 — a field's `unique: true` emits a unique index, per tenant under
  * `tenant_scoped` (a NULLS NOT DISTINCT constraint there, #784). Proven against the DDL `drizzle-kit push` creates from the
- * generated entity files (`account_profile` non-tenant, `asset_tag` tenant).
+ * generated entity files (`account_profile` non-tenant, `asset_tag` tenant, `vehicle` the child of a tenant-scoped base).
  *
  * SQLSTATE and the violated index name are read from the driver error
  * (`(err.cause ?? err)`, since Drizzle 1.0 wraps query errors), so each
@@ -22,12 +22,14 @@ let closeDb: any;
 let accounts: any;
 let accountProfiles: any;
 let assetTags: any;
+let assets: any;
+let vehicles: any;
 let sql: any;
 
 beforeAll(async () => {
   if (!SHOULD_RUN_SCAFFOLD) return;
   // Generated table exports keep the table's snake_case name (NAME-2): `account_profiles`, `asset_tags`.
-  ({ accounts, account_profiles: accountProfiles, asset_tags: assetTags } = await import('../schema'));
+  ({ accounts, account_profiles: accountProfiles, asset_tags: assetTags, assets, vehicles } = await import('../schema'));
   ({ getTestDb, truncateAll, closeDb } = await import('./setup'));
   ({ sql } = await import('drizzle-orm'));
 });
@@ -149,5 +151,24 @@ d('field unique: true, tenant_scoped (asset_tag)', () => {
     );
     expect(err?.code).toBe('23505');
     expect(err?.constraint).toBe('asset_tags_tenant_id_code_uniq');
+  });
+});
+
+d("field unique: true on a family child, per its base's tenant (vehicle)", () => {
+  /** A child's row and its base's, under one id and one tenant. */
+  async function vehicle(tenantId: string, plate: string) {
+    const db = getTestDb();
+    const [asset] = await db.insert(assets).values({ tenantId, kind: 'vehicle', name: 'van' }).returning();
+    await db.insert(vehicles).values({ id: asset.id, tenantId, plate });
+  }
+
+  test('F1: two tenants store the same plate; one tenant stores it once', async () => {
+    await vehicle(TENANT_A, 'AB-1');
+    await vehicle(TENANT_B, 'AB-1');
+    const err = await violation(() => vehicle(TENANT_A, 'AB-1'));
+    expect(err?.code).toBe('23505');
+    expect(err?.constraint).toBe('vehicles_tenant_id_plate_uniq');
+    const stored = await getTestDb().execute(sql`SELECT tenant_id FROM vehicles WHERE plate = 'AB-1' ORDER BY tenant_id`);
+    expect(stored.rows.map((r: any) => r.tenant_id)).toEqual([TENANT_A, TENANT_B]);
   });
 });

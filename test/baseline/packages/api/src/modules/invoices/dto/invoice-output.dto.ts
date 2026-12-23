@@ -5,6 +5,7 @@ export const InvoiceOutputSchema = z.object({
   id: z.guid(),
   customerId: z.guid(),
   number: z.string(),
+  shareSlug: z.string().nullable(),
   contactEmail: z.string().nullable(),
   status: z.enum(['open', 'paid']),
   lineCount: z.number().int(),
@@ -17,6 +18,6 @@ export const InvoiceOutputSchema = z.object({
   deletedAt: z.coerce.date().nullable(),
 })
   // The response sample in the API docs (src/derived/examples/).
-  .meta({ example: { id: '00000000-0000-4000-8000-000000000001', customerId: '00000000-0000-4000-8000-000000000001', number: 'Example number', contactEmail: 'Example contact email', status: 'open', lineCount: 1, discountPercent: '10.00', issuedAt: '2026-01-15T09:30:00.000Z', dueAt: '2026-01-15T09:30:00.000Z', paidAt: '2026-01-15T09:30:00.000Z', createdAt: '2026-01-15T09:30:00.000Z', updatedAt: '2026-01-15T09:30:00.000Z', deletedAt: null } });
+  .meta({ example: { id: '00000000-0000-4000-8000-000000000001', customerId: '00000000-0000-4000-8000-000000000001', number: 'Example number', shareSlug: 'Example share slug', contactEmail: 'Example contact email', status: 'open', lineCount: 1, discountPercent: '10.00', issuedAt: '2026-01-15T09:30:00.000Z', dueAt: '2026-01-15T09:30:00.000Z', paidAt: '2026-01-15T09:30:00.000Z', createdAt: '2026-01-15T09:30:00.000Z', updatedAt: '2026-01-15T09:30:00.000Z', deletedAt: null } });
 
 export type InvoiceOutputDto = z.infer<typeof InvoiceOutputSchema>;

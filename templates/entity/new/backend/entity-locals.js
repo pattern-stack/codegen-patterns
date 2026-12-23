@@ -75,8 +75,11 @@ import {
   deriveChecks,
   deriveIndexes,
   indexText,
+  keyTarget,
+  requireTenant,
   servedByAnotherIndex,
   tableSql,
+  targetText,
 } from '../../../../src/derived/constraints/declared.js';
 import { deriveRanges } from '../../../../src/derived/constraints/range.js';
 import { onDeleteAction } from '../../../../src/derived/constraints/on-delete.js';
@@ -748,44 +751,50 @@ function checkRecord(expr, name, source, comment = null) {
  * Unique constraint emission (#356, #511, #784, IDENT-1). The input is every unique an entity has: field-level
  * `unique: true` lowered by `fieldUniqueEntries` (#511), the top-level `unique_indexes:` entries, then the
  * `external_id_tracking` identity (`identityEntries`). Each entry is
- * `{ fields, name?, where?, nulls_not_distinct?, natural_key?, names?, note?, source }`; `names` and `note` are the
- * identity's own.
+ * `{ fields, name?, where?, nulls_not_distinct?, tenant?, natural_key?, names?, note?, source }`; `names` and `note` are
+ * the identity's own.
  *
  * What an entry becomes, one constraint or two, and what they are called is `uniqueFactsOf` / `uniqueNames`
  * (`src/derived/constraints/uniques.ts`, the one owner of when two empty values collide). The builder and its text are
  * the target's (`constraints.unique`, TGT-1). What is decided here is what is refused, as a generation error:
  * - C1 a listed name that is not a column of the table;
- * - C2 the tenant column listed (a tenant_scoped entity adds it), or a field listed twice;
+ * - C2 the tenant column listed (a tenant_scoped entity adds it, and a global rule leaves it out), or a key listed twice;
  * - C6 a `natural_key` whose upsert could never conflict for a row with no tenant (`nulls_not_distinct: false` over a
  *   tenant column that can be empty; the schema's R11 covers the listed columns);
  * - what any raw SQL over a table refuses (`tableSql`, DDL-1).
  *
- * `tenancy` is `resolveTenancy`'s result (#791) — `null` when the entity is not tenant_scoped. `tableColumns` is the
- * table's column facts (`deriveTableColumns`): a column's nullability is read there.
+ * `table` is the entity's `RuledTable`: its column facts (a column's nullability is read there) and the column that carries
+ * the row's tenant, its own or a family child's copy of its base's; `null` when neither is tenant_scoped.
  */
 function processUniqueIndexes(
   entries,
-  { entityName, tableName, tenancy = null, tableColumns, ruledTable, constraints },
+  { table, constraints },
 ) {
-  if (!Array.isArray(entries)) return [];
+  const { entityName, tableName, columns: tableColumns, tenantColumn } = table;
   const columnByName = new Map(tableColumns.map((c) => [c.name, c]));
-  const nameByProp = new Map(tableColumns.map((c) => [c.prop, c.name]));
-  const columnList = tableColumns.map((c) => c.name).join(', ');
-  const tenant = tenancy === null ? null : columnByName.get(tenancy.column);
+  const tenant = tenantColumn === null ? null : columnByName.get(tenantColumn);
+  if (tenant === undefined) throw new Error(`[codegen] '${entityName}': the tenant column '${tenantColumn}' is not a column of '${tableName}'.`);
 
   return entries.flatMap((ui) => {
     const label = `[codegen] '${entityName}' ${ui.source}`;
+    // DDL-1 (#820): `tenant: false` is a global rule. ADR-042 says what that gives away.
+    const isGlobal = ui.tenant === false;
+    if (isGlobal) requireTenant(table, label);
     const seen = new Set();
-    for (const f of ui.fields) {
-      if (tenant !== null && f === tenant.name) {
-        throw new Error(`${label}: '${f}' must not be listed in fields — it is the tenant column, and a tenant_scoped entity prefixes it automatically.`);
+    const targets = ui.fields.map((raw, i) => {
+      const key = typeof raw === 'string' ? { field: raw } : raw;
+      if (tenant !== null && key.field === tenant.name) {
+        throw new Error(
+          isGlobal
+            ? `${label}: with the tenant column '${key.field}' the rule is per tenant again. Remove '${key.field}' for a global rule, or 'tenant: false' for one per tenant.`
+            : `${label}: '${key.field}' must not be listed in fields — it is the tenant column, and a tenant_scoped entity prefixes it automatically.`,
+        );
       }
-      if (seen.has(f)) throw new Error(`${label}: field '${f}' is listed twice.`);
-      seen.add(f);
-      if (!columnByName.has(f)) {
-        throw new Error(`${label}: '${f}' is not a column of '${tableName}'. Columns: ${columnList}.`);
-      }
-    }
+      const on = keyTarget(key, table, key.expression === undefined ? label : `${label} fields[${i}]`);
+      if (seen.has(targetText(on))) throw new Error(`${label}: ${'column' in on ? `field '${on.column}'` : targetText(on)} is listed twice.`);
+      seen.add(targetText(on));
+      return on;
+    });
     if (ui.natural_key === true && ui.nulls_not_distinct === false && tenant?.nullable) {
       throw new Error(
         `${label}: natural_key with nulls_not_distinct: false, and the tenant column '${tenant.name}' can be empty. ` +
@@ -793,13 +802,15 @@ function processUniqueIndexes(
       );
     }
 
-    const where = ui.where === undefined ? null : tableSql(ui.where, ruledTable, `${label} where`);
+    const where = ui.where === undefined ? null : tableSql(ui.where, table, `${label} where`);
     const facts = uniqueFactsOf({
-      columns: ui.fields.map((f) => columnByName.get(f)),
-      tenant,
+      keys: targets.map((on) => ('column' in on ? columnByName.get(on.column) : on)),
+      tenant: isGlobal ? 'global' : tenant,
       where,
       nullsNotDistinct: ui.nulls_not_distinct,
-      names: ui.names ?? uniqueNames(tableName, ui.fields, tenant === null ? null : tenant.name, ui.name),
+      names:
+        ui.names ??
+        uniqueNames(tableName, targets.flatMap((on) => ('column' in on ? [on.column] : [])), isGlobal || tenant === null ? null : tenant.name, ui.name),
     });
     return facts.map((fact) => {
       const { expr, builder, comment } = constraints.unique(fact, T);
@@ -809,7 +820,7 @@ function processUniqueIndexes(
         expr,
         builder,
         partial: fact.where !== null,
-        columns: fact.props.map((p) => nameByProp.get(p)),
+        columns: fact.keys.map(targetText),
         source: ui.source,
         noTenant: fact.tenant === 'none',
         authorName: ui.name,
@@ -823,12 +834,12 @@ function processUniqueIndexes(
  * the table's uniques. Both columns can be empty (a row made by hand, or detached), so on a tenant-scoped entity it is
  * an index per tenant and, when the tenant column can be empty, one for the rows with no tenant.
  */
-function identityEntries({ hasExternalIdTracking, tableName, tenancy }) {
+function identityEntries({ hasExternalIdTracking, tableName, tenantColumn }) {
   if (!hasExternalIdTracking) return [];
   return [
     {
       fields: ['provider', 'external_id'],
-      names: identityNames(tableName, tenancy !== null),
+      names: identityNames(tableName, tenantColumn !== null),
       note: 'external_id_tracking behavior — ON CONFLICT target for integrationUpsert',
       source: 'external_id_tracking',
     },
@@ -910,14 +921,14 @@ export function assertDistinctConstraints(tableConstraints, entityName, { identi
  * primary key is unique by definition). Reads the raw map so a `belongs_to` FK
  * column declared in `fields:` is covered too.
  */
-function fieldUniqueEntries(fields, tenancy = null) {
+function fieldUniqueEntries(fields, tenantColumn) {
   return Object.entries(fields || {})
     .filter(([name, def]) => name !== 'id' && def && def.unique === true)
     .map(([name]) => ({
       // `unique: true` on the tenant column means one row per tenant: the
       // builder prefixes the tenant column itself, so the entry lists no field
       // and lowers to `unique(<tenant column>)`.
-      fields: tenancy !== null && name === tenancy.column ? [] : [name],
+      fields: name === tenantColumn ? [] : [name],
       source: `field '${name}' (unique: true)`,
     }));
 }
@@ -1991,7 +2002,7 @@ export function buildBackendLocals(definition, baseLocals) {
   // drizzleChain of the rendered (non-belongs_to) columns in place. Skip FK
   // imports for tables belongs_to already imports to avoid duplicate import
   // lines.
-  const suppressedIndexNames = servedByAnotherIndex(Object.entries(fields || {}), tenancy?.column ?? null);
+  const suppressedIndexNames = servedByAnotherIndex(Object.entries(fields || {}), ownTenantColumn);
   const fieldFeatures = processFieldFeatures(
     nonFkFields,
     fields,
@@ -2202,22 +2213,22 @@ export function buildBackendLocals(definition, baseLocals) {
     softDelete: hasSoftDelete ? { withTimezone: softDeleteWithTimezone } : null,
   });
   const tableColumns = tableColumnFacts.map((c) => ({ column: c.name, prop: c.prop }));
-  // The table an author's raw SQL and `indexes:` are about (DDL-1): every column it has. A family child's own table holds a
-  // copy of its base's tenant column, so its indexes take that one in front.
+  // The table an author's rules are about (DDL-1): every column it has. A family child's own table holds a copy of its
+  // base's tenant column, so its indexes and uniques take that one in front.
   const ruledTable = {
     entityName,
     tableName: entityTableName,
     columns: tableColumnFacts,
-    tenantColumn: tenancy?.column ?? inheritedChild?.tenant?.column ?? null,
+    tenantColumn: ownTenantColumn,
     baseName: inheritedChild?.base ?? null,
   };
   const uniqueIndexExpressions = processUniqueIndexes(
     [
-      ...fieldUniqueEntries(fields, tenancy),
+      ...fieldUniqueEntries(fields, ownTenantColumn),
       ...(definition.unique_indexes ?? []).map((ui, i) => ({ ...ui, source: `unique_indexes[${i}]` })),
-      ...identityEntries({ hasExternalIdTracking, tableName: entityTableName, tenancy }),
+      ...identityEntries({ hasExternalIdTracking, tableName: entityTableName, tenantColumn: ownTenantColumn }),
     ],
-    { entityName, tableName: entityTableName, tenancy, tableColumns: tableColumnFacts, ruledTable, constraints },
+    { table: ruledTable, constraints },
   );
 
   // RFC-0006 §2.4 (S4): the columns this table DERIVES from a parent row, and the parents each is read from — in
@@ -2315,7 +2326,7 @@ export function buildBackendLocals(definition, baseLocals) {
     const { expr, builder } = constraints.unique(
       {
         name,
-        props: ['id', ...columns].map(propOf),
+        keys: ['id', ...columns].map((column) => ({ column, prop: propOf(column) })),
         where: null,
         nullsNotDistinct: false,
         referenced: true,

@@ -49,7 +49,8 @@ export const REFUSALS = {
   'bad-request': 'change the request as the message says',
   'include-not-allowed': "ask only for the includes this command's allowlist names (api.includes in the entity YAML)",
   'not-found': 'check the id; list to find the row',
-  'unique-violation': 'use a value no other row has, or update the row that has it',
+  // Not "or update the row that has it": under a global rule (`tenant: false`) that row may be another tenant's.
+  'unique-violation': 'use a value no other row has',
   'foreign-key-violation': 'reference a row that exists',
   'still-referenced': 'delete or re-point the rows that reference it first',
   'check-violation': 'change the request so that no row breaks the rule it names',
