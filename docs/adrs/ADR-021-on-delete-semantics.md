@@ -97,6 +97,11 @@ Concretely:
 - `on_delete: restrict` on `message.conversation_id` **does not** block a conversation from being soft-deleted, even if messages exist. The soft-delete proceeds.
 - Hard-delete (e.g. during an admin purge, a test tearDown, or a future `BaseService.hardDelete()` call) is the only time `on_delete` rules fire. At that point `restrict` / `cascade` / `set_null` behave exactly as their Postgres semantics describe.
 
+> **Revision, 2026-12-23 (FAM-1, `docs/specs/FAM-1.md`).** One case needs more than Postgres does. A family child
+> (`inherits:`, RFC-0006) is two rows, and a cascade reaches only the child's own. A generated repository's hard delete
+> therefore also deletes the base row of every family child its cascade reaches, in the same transaction. Hand-written SQL
+> gets the database's half only.
+
 Consumers who want "when a conversation is soft-deleted, its messages should not appear in aggregate totals" reach for `activeParentFilter()` in the repository. They do not reach for `on_delete: cascade` — that would be a no-op for the soft-delete path and silent data loss for the hard-delete path.
 
 ## Consequences

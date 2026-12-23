@@ -1,0 +1,22 @@
+# FAM-1: a part of the family BASE. It leaves with the base row, whatever kind the row is.
+entity:
+  name: item_tag
+  plural: item_tags
+
+tenant_scoped: true
+
+fields:
+  tenant_id:
+    type: uuid
+    required: true
+  label:
+    type: string
+    required: true
+    max_length: 64
+
+relationships:
+  item:
+    type: part_of
+    target: album_item
+    foreign_key: item_id
+    inverse: tags

@@ -25,6 +25,7 @@ import {
 	type RelationsEmitContext,
 	type ScopeConfigLiteral,
 } from './types';
+import { deriveCascades } from '../../derived/cascades/index.js';
 import { holdsKey, ownsTarget, relationshipKind } from '../../schema/relationship-kinds.js';
 
 export interface RelationGraph {
@@ -39,6 +40,18 @@ export interface RelationGraph {
 	 * junction's is its two ends' (`scopeOfLink`, LINK-1).
 	 */
 	tableScopes: Array<{ table: string; scope: ScopeConfigLiteral | null }>;
+	/**
+	 * What a hard delete follows to reach a family child (FAM-1, `deriveCascades`), by table export and column prop,
+	 * table-sorted. A table a delete reaches none from is absent.
+	 */
+	cascades: Array<{ table: string; steps: CascadeStepLiteral[] }>;
+}
+
+/** One `CASCADES` step as the manifest prints it: the runtime's `CascadeStep`. */
+export interface CascadeStepLiteral {
+	to: string;
+	key: string;
+	base?: string;
 }
 
 /**
@@ -438,5 +451,26 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 		(a, b) => a.table.localeCompare(b.table),
 	);
 
-	return { tables, warnings, tableScopes };
+	return { tables, warnings, tableScopes, cascades: cascadesOf(ctx, registry) };
+}
+
+/** `deriveCascades`, its entity names and columns turned into the schema exports and props the manifest prints. */
+function cascadesOf(
+	ctx: RelationsEmitContext,
+	registry: ReadonlyMap<string, EntityRegistryEntry>,
+): RelationGraph['cascades'] {
+	// Only entities with a table: an edge to any other is skipped with a warning above.
+	const known = [...ctx.definitions.values()].filter((def) => registry.has(def.entity.name));
+	const table = (name: string) => registry.get(name)!.plural;
+	return [...deriveCascades(known)]
+		.filter(([from]) => registry.has(from))
+		.map(([from, steps]) => ({
+			table: table(from),
+			steps: steps.map((step) => ({
+				to: table(step.to),
+				key: camelCase(step.key),
+				...(step.base === undefined ? {} : { base: table(step.base) }),
+			})),
+		}))
+		.sort((a, b) => a.table.localeCompare(b.table));
 }

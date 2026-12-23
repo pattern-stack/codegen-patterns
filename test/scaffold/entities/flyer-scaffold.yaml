@@ -13,3 +13,12 @@ fields:
   printed_at:
     type: datetime
     nullable: true
+
+relationships:
+  # FAM-1: deleting the kiosk takes the flyer's label_template row too, whatever its upsert is doing.
+  kiosk:
+    type: belongs_to
+    target: kiosk
+    foreign_key: kiosk_id
+    nullable: true
+    on_delete: cascade

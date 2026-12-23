@@ -430,6 +430,8 @@ hand-written `db.query.<table>` is scoped at its root too, always; a repository'
 scope renders as `true` there (`repositoryScope`), so the SQL holds it once. Every command that
 writes the manifest fails while the app's database file has no `scopedClient(…)` call
 (`scopedClientPreflight`, `src/cli/shared/database-file.ts`).
+It ALWAYS exports `CASCADES` too (FAM-1, `src/derived/cascades/`): where a hard delete meets a family child, read by the
+`cascades` line of every repository a key cascades to.
 Junction tables are in both (LINK-1): a link declares no scope, so `scopeOfLink` derives it from its
 two ends (`ends: [{ table, key, scope: <END>_SCOPE }]`, one `EXISTS` each), and the junction repository
 reads `ends: SCOPES.<table>.ends`. Every entry is a `TableScope<T>`, so another table's scope under a

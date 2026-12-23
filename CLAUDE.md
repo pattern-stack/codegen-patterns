@@ -252,6 +252,13 @@ is the design and, in its "as built" notes, the truth; `consumer-skills/entities
   every entity that has one**, family or not (`{ row, created }`). A child gets it through its **base's** key: the base on its key,
   then the child on `id`, in one transaction (`{ row, created, baseCreated }`); a child of a keyless base has none. A soft-deleted match is updated and stays deleted; another kind under the key is
   `KindMismatchError`, and a row `update()` would not match is `OutOfScopeWriteError` (§ Upserts).
+- **A hard delete that cascades to a child takes its base row too** (FAM-1, `docs/specs/FAM-1.md`). The child's key points at
+  its base, so a cascade by a key of the child's OWN (`part_of`, `on_delete: cascade`) leaves the base row. `deriveCascades`
+  (`src/derived/cascades/`) reads those keys, the manifest prints them (`CASCADES`), and `BaseRepository.delete` walks them
+  (`baseRowsUnder`, `runtime/base-classes/inheritance.ts`): each row met is locked before what hangs under it is read, a base row
+  before its child, never joined; then its own row and the base rows go in ONE statement, because any of them may point at
+  another (`restrict`); a row that leaves only by a cascade of it can still refuse. Another tenant's child refuses the delete before anything goes (`CrossTenantDeleteError`, a 409). A new way to hard-delete an entity's
+  rows goes through `delete`, never a statement of its own.
 - **Reads** are the READ-1 surface (the base is a relation, `with: { communication: true }`); a child's reads are scoped by
   its own tenant column and the base's lifecycle (`EXISTS`). `findWithBase` / `listFlat` return `<Child>Flat`;
   `<Base>.findAllKinds` / `listKind` read across kinds in one statement; `findOrphans` finds a base with no child.

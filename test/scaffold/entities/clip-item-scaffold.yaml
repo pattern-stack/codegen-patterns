@@ -1,0 +1,20 @@
+# FAM-1: a family child whose owner can only hide it: the reel soft-deletes, and is one user's.
+entity:
+  name: clip_item
+  plural: clip_items
+
+inherits:
+  base: album_item
+  as: clip
+
+fields:
+  seconds:
+    type: integer
+    required: true
+
+relationships:
+  reel:
+    type: part_of
+    target: clip_reel
+    foreign_key: reel_id
+    inverse: clips

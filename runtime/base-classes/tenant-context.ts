@@ -349,17 +349,41 @@ export class MissingTenantIdError extends Error implements NonRetryable {
  * because nothing else can supply it.
  */
 export class CrossTenantWriteError extends Error {
-  override readonly name = 'CrossTenantWriteError';
+  override readonly name: string = 'CrossTenantWriteError';
 
   constructor(
     public readonly owner: string,
     reason: string,
+    /** What the app can do instead. */
+    wayAcross = 'A tenant-scoped repository writes within the ambient tenant only. To act on another ' +
+      'tenant deliberately, wrap the call in withTenantScope(tenantId, fn), ' +
+      'which makes the choice explicit and auditable.',
+  ) {
+    super(`${owner}: refusing a cross-tenant write — ${reason}. ${wayAcross} See tenant-context.ts.`);
+  }
+}
+
+/**
+ * A hard delete would have to take another tenant's row: a family child that a `belongs_to` with `on_delete: cascade`
+ * hangs under the deleted row (FAM-1). Thrown before anything is deleted. Unlike the other cross-tenant writes this can
+ * be an ordinary request, so it has an answer of its own (`known-errors.ts`), which does not say whose row it is.
+ */
+export class CrossTenantDeleteError extends CrossTenantWriteError {
+  override readonly name: string = 'CrossTenantDeleteError';
+
+  constructor(
+    owner: string,
+    reason: string,
+    /** Whether the entity being deleted is `tenant_scoped`: `withAllTenants()` refuses every delete of one that is. */
+    { ownTableTenantScoped }: { ownTableTenantScoped: boolean },
   ) {
     super(
-      `${owner}: refusing a cross-tenant write — ${reason}. A tenant-scoped ` +
-        'repository writes within the ambient tenant only. To act on another ' +
-        "tenant deliberately, wrap the call in withTenantScope(tenantId, fn), " +
-        'which makes the choice explicit and auditable. See tenant-context.ts.',
+      owner,
+      reason,
+      'Delete or re-point those rows first, each within its own tenant.' +
+        (ownTableTenantScoped
+          ? ''
+          : " This entity has no tenant, so the delete can also run inside withAllTenants(fn), which takes every tenant's rows with it."),
     );
   }
 }

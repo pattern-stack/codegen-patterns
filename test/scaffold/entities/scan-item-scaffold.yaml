@@ -1,0 +1,20 @@
+# FAM-1: a family child under a cascading `belongs_to`.
+entity:
+  name: scan_item
+  plural: scan_items
+
+inherits:
+  base: album_item
+  as: scan
+
+fields:
+  dpi:
+    type: integer
+    required: true
+
+relationships:
+  scanner:
+    type: belongs_to
+    target: scanner
+    foreign_key: scanner_id
+    on_delete: cascade
