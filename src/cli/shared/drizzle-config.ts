@@ -18,7 +18,6 @@ import { importSpecifier, projectLayout } from './project-layout.js';
 import { subsystemsWithTables } from './subsystem-schema-generator.js';
 import type { SubsystemName } from './subsystem-detect.js';
 import { SUBSYSTEM_TABLES, vendoredLeafFile } from './subsystem-tables.js';
-import { printWarning } from '../ui/output.js';
 
 /** The config files drizzle-kit is run with, in precedence order. */
 const DRIZZLE_CONFIG_FILES = ['drizzle.config.ts', 'drizzle.config.js'] as const;
@@ -147,12 +146,4 @@ export function drizzleConfigWarning(ctx: Context): string | null {
 		`${named}, which exports the same tables, and drizzle-kit stops on a table it reads twice. Write ${line} there. ` +
 		`Now is the safe time: every subsystem's table is in the schema already${own === '' ? ', so your next migration drops none.' : `.${own}`}`
 	);
-}
-
-/** Prints that warning, if there is one, and adds it to what a command reports under `--json`. */
-export function withDrizzleConfigWarning(ctx: Context, checks: { warnings?: string[] }): { warnings?: string[] } {
-	const warning = drizzleConfigWarning(ctx);
-	if (warning === null) return checks;
-	printWarning(warning);
-	return { warnings: [...(checks.warnings ?? []), warning] };
 }

@@ -18,12 +18,11 @@ import {
 	type ProjectSync,
 	type SyncIssue,
 } from '../../derived/sync/index.js';
-import { emitElectricSql } from '../../emitters/sync/index.js';
+import { ELECTRIC_SQL_FILE, emitElectricSql } from '../../emitters/sync/index.js';
 import { SYNC_RENDERERS, SYNC_ROUTE_FILES } from '../../emitters/sync/routes.js';
 import { SYNC_LAYERS } from '../../targets/sync.js';
 import { CODEGEN_BANNER, generating, isCodegenBanner, writeGeneratedFileIfChanged } from '../../utils/generated-file.js';
-import { isJsonMode } from '../ui/json.js';
-import { printError, printInfo, printWarning } from '../ui/output.js';
+import { printInfo, printWarning } from '../ui/output.js';
 import type { Context } from './context.js';
 import { projectLayout } from './project-layout.js';
 import { loadProjectSurface, type ProjectSurfaceDirs } from './project-surface.js';
@@ -75,7 +74,7 @@ export interface SyncStepReport {
 	feeds: string[];
 	/**
 	 * `electric.sql`, the feeds and their routes (SYNC-2), and the runtime files they need in a vendored project: written (or,
-	 * on a dry run, planned). Empty when nothing syncs, or when the step failed.
+	 * on a dry run, planned). Empty when nothing syncs.
 	 */
 	files: string[];
 	/** An earlier run's, removed (or planned) because nothing syncs any more, or another target serves the feeds. */
@@ -84,8 +83,6 @@ export interface SyncStepReport {
 	packages: string[];
 	/** What generation goes past: a junction only one of whose entities has a feed, a `load:` the browser does not read yet. */
 	warnings: SyncIssue[];
-	/** Why the step failed (nothing was written or removed), or null. */
-	error: string | null;
 }
 
 /**
@@ -128,7 +125,8 @@ function emitFeedRoutes(
 			settings: projectSettings(ctx).filter((s) => s.group === 'sync'),
 		};
 		for (const [name, render] of Object.entries(SYNC_RENDERERS[http])) {
-			if (!dryRun) writeGeneratedFileIfChanged(at(name), render(input));
+			const content = render(input);
+			if (!dryRun) writeGeneratedFileIfChanged(at(name), content);
 			files.push(at(name));
 		}
 	}
@@ -140,47 +138,52 @@ function emitFeedRoutes(
 	return { files: [...files, ...vendored], removed: stale, packages: http === null ? [] : missingSyncPackages(ctx, SYNC_LAYERS[http]) };
 }
 
+export interface RegenerateSyncResult {
+	sync: ProjectSync;
+	report: SyncStepReport;
+}
+
 /**
- * The post-step as `entity new` and `junction new` run it. A failure fails the command: a stale `electric.sql` leaves a
- * table unpublished, and a feed over it stops moving without an error anywhere.
+ * Write (or, on a dry run, plan) `electric.sql` and the feeds' own files, and remove what an earlier run left. Throws
+ * with the reason: a stale `electric.sql` leaves a table unpublished, and a feed over it stops moving without an error
+ * anywhere.
  */
-export async function runSyncPostStep(
+export async function regenerateSync(
 	opts: ProjectSurfaceDirs & { ctx: Context; generatedDir?: string; dryRun?: boolean },
-): Promise<{ ok: boolean; report: SyncStepReport }> {
+): Promise<RegenerateSyncResult> {
 	const { ctx, dryRun = false } = opts;
 	const generatedDir = opts.generatedDir ?? projectLayout(ctx.cwd, ctx.config).generated;
-	try {
-		const sync = await projectSync(ctx, opts);
-		// The pre-flight refused these; reaching here with one means it could not derive the set, so refuse now.
-		const errors = syncIssuesOf(sync.issues, 'error');
-		if (errors.length > 0) throw new Error(`sync: ${errors.map(syncIssueLine).join('\n')}`);
-		const warnings = syncIssuesOf(sync.issues, 'warning');
-		const { file, removed } = emitElectricSql(sync, generatedDir, { dryRun });
-		const routes = emitFeedRoutes(ctx, sync, generatedDir, opts);
-		if (!isJsonMode()) {
-			const say = (line: string) => printInfo(dryRun ? `[dry run] ${line}` : line);
-			if (file) say(`sync: ${sync.feeds.length} feed${sync.feeds.length === 1 ? '' : 's'}, ${sync.tables.length} tables → ${path.relative(ctx.cwd, file)} (apply it after the migrations)`);
-			for (const line of feedLines(ctx, sync)) say(line);
-			if (removed) say(`sync: nothing syncs any more, removed ${path.relative(ctx.cwd, removed)}`);
-			for (const f of routes.files) say(`sync: ${path.relative(ctx.cwd, f)}`);
-			for (const f of routes.removed) say(`sync: removed ${path.relative(ctx.cwd, f)}`);
-			if (routes.packages.length > 0) printWarning(`sync: the feeds' routes need ${routes.packages.join(' ')}, which package.json doesn't list. Add it: bun add ${routes.packages.join(' ')}`);
-			for (const warning of warnings) printWarning(`sync: ${syncIssueLine(warning)}`);
-		}
-		return {
-			ok: true,
-			report: {
-				feeds: sync.feeds.map((f) => f.id),
-				files: [...(file ? [file] : []), ...routes.files],
-				removed: [...(removed ? [removed] : []), ...routes.removed],
-				packages: routes.packages,
-				warnings,
-				error: null,
-			},
-		};
-	} catch (err: unknown) {
-		const error = err instanceof Error ? err.message : String(err);
-		if (!isJsonMode()) printError(error);
-		return { ok: false, report: { feeds: [], files: [], removed: [], packages: [], warnings: [], error } };
+	const sync = await projectSync(ctx, opts);
+	// `syncRejections` refused these; reaching here with one means it could not derive the set, so refuse now.
+	const errors = syncIssuesOf(sync.issues, 'error');
+	if (errors.length > 0) throw new Error(`sync: ${errors.map(syncIssueLine).join('\n')}`);
+	const { file, removed } = emitElectricSql(sync, generatedDir, { dryRun });
+	const routes = emitFeedRoutes(ctx, sync, generatedDir, opts);
+	return {
+		sync,
+		report: {
+			feeds: sync.feeds.map((f) => f.id),
+			files: [...(file ? [file] : []), ...routes.files],
+			removed: [...(removed ? [removed] : []), ...routes.removed],
+			packages: routes.packages,
+			warnings: syncIssuesOf(sync.issues, 'warning'),
+		},
+	};
+}
+
+/** The step's lines (text mode): what was written and removed, the feeds, and the warnings. */
+export function printSyncStep(ctx: Context, { sync, report }: RegenerateSyncResult, { dryRun = false } = {}): void {
+	const say = (line: string) => printInfo(dryRun ? `[dry run] ${line}` : line);
+	const shown = (f: string) => path.relative(ctx.cwd, f);
+	const isSql = (f: string) => path.basename(f) === path.basename(ELECTRIC_SQL_FILE);
+	for (const f of report.files.filter(isSql)) {
+		say(`sync: ${sync.feeds.length} feed${sync.feeds.length === 1 ? '' : 's'}, ${sync.tables.length} tables → ${shown(f)} (apply it after the migrations)`);
 	}
+	for (const line of feedLines(ctx, sync)) say(line);
+	for (const f of report.removed.filter(isSql)) say(`sync: nothing syncs any more, removed ${shown(f)}`);
+	for (const f of report.files.filter((f) => !isSql(f))) say(`sync: ${shown(f)}`);
+	for (const f of report.removed.filter((f) => !isSql(f))) say(`sync: removed ${shown(f)}`);
+	const packages = report.packages.join(' ');
+	if (packages) printWarning(`sync: the feeds' routes need ${packages}, which package.json doesn't list. Add it: bun add ${packages}`);
+	for (const warning of report.warnings) printWarning(`sync: ${syncIssueLine(warning)}`);
 }

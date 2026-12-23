@@ -66,6 +66,7 @@ function render(query: string, onQueryChange: (q: string) => void = () => {}): s
       nodes={nodes}
       edges={edges}
       loading={false}
+      unread={[]}
       selection={null}
       onSelect={() => {}}
       onRetry={() => {}}

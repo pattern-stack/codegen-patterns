@@ -12,7 +12,7 @@
 import { join } from 'node:path';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { sortEntities } from './types';
-import { flatChild, entityRoutes, withBanner, writeFile } from './emit-utils';
+import { flatChild, entityRoutes, withBanner, writeFile, type WriteFile } from './emit-utils';
 
 const SOURCE_DESC_SET = 'the entity set';
 
@@ -249,23 +249,23 @@ export function buildApiIndexFile(ctx: FrontendEmitContext): string {
  * Emit `api/client.ts`, `api/<entity>.ts` (sorted), and `api/index.ts` into
  * `<outDir>/api`. Returns written paths.
  */
-export function emitApi(ctx: FrontendEmitContext, outDir: string): string[] {
+export function emitApi(ctx: FrontendEmitContext, outDir: string, write: WriteFile = writeFile): string[] {
 	const apiDir = join(outDir, 'api');
 	const entities = sortEntities(ctx.entities);
 	const written: string[] = [];
 
 	const clientPath = join(apiDir, 'client.ts');
-	writeFile(clientPath, buildClientFile(ctx));
+	write(clientPath, buildClientFile(ctx));
 	written.push(clientPath);
 
 	for (const entity of entities) {
 		const entityPath = join(apiDir, `${entity.fileStem}.ts`);
-		writeFile(entityPath, buildEntityApiFile(entity, ctx));
+		write(entityPath, buildEntityApiFile(entity, ctx));
 		written.push(entityPath);
 	}
 
 	const indexPath = join(apiDir, 'index.ts');
-	writeFile(indexPath, buildApiIndexFile(ctx));
+	write(indexPath, buildApiIndexFile(ctx));
 	written.push(indexPath);
 
 	return written;

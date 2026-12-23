@@ -173,10 +173,9 @@ Two relation keys on the same table is a broken manifest: Drizzle would take the
 and the graph would be wrong. The emitter detects duplicates across the three sources (declared `relationships:`,
 junction-derived m2m, junction-derived row edges) and **throws** with both contributors named. The `entity new` /
 `junction new` / `relationship new` post-step catches it, prints an **error** (not the sibling post-steps' warning),
-skips the write, and makes the command exit non-zero. `entity new --dry-run` follows the same contract: the planned
-manifest is built inside a `try`, a collision is printed as an error (and reported as `relations.error` under
-`--json`, with `relations.file: null`), and the dry run exits 1 — never an uncaught stack trace. *(Added in review
-follow-up; the dry-run call was originally outside any `try`.)*
+skips the write, and makes the command exit non-zero. *(Since CLI-2, `docs/specs/CLI-2.md` §2, `entity new` and `junction
+new` build the manifest in their pre-flight, and so does `--dry-run`: a collision stops the run before anything is
+written, and under `--json` it is in `failed[]`, with `stopped: 'pre-flight'`. There is no `relations.error`.)*
 
 This is a deliberate departure from the warn-but-don't-fail convention of the other post-steps, and the reason is
 concrete: after this PR the manifest is load-bearing for compilation — `database.module.ts` imports it — so a project

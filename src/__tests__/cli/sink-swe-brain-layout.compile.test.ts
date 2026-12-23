@@ -27,7 +27,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { runPinned } from '../_pinned-tools';
 import { emitAdapters } from '../../cli/shared/adapter-emission-generator';
 import { loadProviderFromYaml } from '../../utils/yaml-loader';
 
@@ -175,12 +175,7 @@ describe('#528 — emitted sink base compiles against the swe-brain layout', () 
     tsconfigAbs,
     TSCONFIG(sinkProtoAbs, [baseAbs, subclassAbs, repoAbs, sinkProtoAbs]),
   );
-  const tsc = spawnSync('bunx', ['tsc', '--project', tsconfigAbs], {
-    cwd: srcAbs,
-    encoding: 'utf-8',
-    env: { ...process.env },
-  });
-  const tscOut = (tsc.stdout ?? '') + (tsc.stderr ?? '');
+  const tsc = runPinned('tsc', ['--project', tsconfigAbs], { cwd: srcAbs });
 
   it('emitAdapters wrote the base into integrations/<surface>/sinks/', () => {
     expect(res.written).toContain(baseAbs);
@@ -204,9 +199,9 @@ describe('#528 — emitted sink base compiles against the swe-brain layout', () 
   });
 
   it('tsc --noEmit exits 0 against the swe-brain layout (both defects fixed)', () => {
-    if ((tsc.status ?? 0) !== 0) {
-      console.error('#528 compile gate tsc output (exit', tsc.status, '):\n', tscOut);
+    if (tsc.code !== 0) {
+      console.error('#528 compile gate tsc output (exit', tsc.code, '):\n', tsc.output);
     }
-    expect(tsc.status).toBe(0);
+    expect(tsc.code).toBe(0);
   });
 });

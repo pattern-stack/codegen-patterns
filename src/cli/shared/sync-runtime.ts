@@ -12,6 +12,7 @@ import type { SyncLayer } from '../../targets/sync.js';
 import { writeGeneratedFile } from '../../utils/generated-file.js';
 import type { Context } from './context.js';
 import { loadRuntimeFile, vendoredRuntimeFiles } from './init-scaffold.js';
+import { packageLister } from './package-json.js';
 import { projectLayout } from './project-layout.js';
 
 /**
@@ -25,15 +26,14 @@ export function vendorSyncRuntime(ctx: Context, layer: SyncLayer, dryRun: boolea
 	return vendoredRuntimeFiles(targetWiring(target), patternStackHttpLayer(target), { sync: layer }).flatMap((v) => {
 		const dest = path.join(shared, v.target);
 		if (!needed.has(v.runtime) || fs.existsSync(dest)) return [];
-		if (!dryRun) writeGeneratedFile(dest, loadRuntimeFile(v.runtime));
+		const content = loadRuntimeFile(v.runtime);
+		if (!dryRun) writeGeneratedFile(dest, content);
 		return [dest];
 	});
 }
 
 /** The packages feeds need that the project's `package.json` doesn't list, as `bun add` takes them. */
 export function missingSyncPackages(ctx: Context, layer: SyncLayer): string[] {
-	const file = path.join(ctx.cwd, 'package.json');
-	const listed = fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, Record<string, string> | undefined>) : {};
-	const has = (name: string) => ['dependencies', 'devDependencies', 'peerDependencies'].some((key) => listed[key]?.[name] !== undefined);
-	return Object.entries(layer.packages).flatMap(([name, range]) => (has(name) ? [] : [`${name}@${range}`]));
+	const lists = packageLister(ctx.cwd);
+	return Object.entries(layer.packages).flatMap(([name, range]) => (lists(name) ? [] : [`${name}@${range}`]));
 }

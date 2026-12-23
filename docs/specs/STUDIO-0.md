@@ -192,7 +192,7 @@ bundle.
 | Route | Request | Response | Notes |
 |---|---|---|---|
 | `GET /api/health` | — | `HealthResponse` | `{ok, projectDir, cliVersion}` |
-| `GET /api/graph` | — | `GraphResponse` | `{graph, entities, junctions, relationships}` — the counts are **siblings** of `graph`, because `SerializedDomainGraph.entities` is already the entity map |
+| `GET /api/graph` | — | `GraphResponse` | `{graph, entities, junctions, relationships, unread}` — the counts are **siblings** of `graph`, because `SerializedDomainGraph.entities` is already the entity map; `unread` is each definition file the graph lacks something of, `{file, reason}`: one that didn't load, or a second one that declares the same entity. The page lists them above the canvas (CLI-2 §4) |
 | `GET /api/surface` | — | `SurfaceResponse` | `{surface}` — the generator's derived API surface, shelled from `project surface --json`; its own route so a failure cannot blank the canvas (STUDIO-2, ADR-046) |
 | `GET /api/files` | — | `StudioFile[]` | `{kind: 'entity'\|'junction'\|'relationship'\|'config', path, name}` |
 | `GET /api/files/:path` | — | `FileReadResponse` | `:path` is the URL-encoded project-relative path |

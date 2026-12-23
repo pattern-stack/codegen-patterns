@@ -119,6 +119,9 @@ export function withBanner(sourceDesc: string, body: string): string {
 	return `${generatedBanner(sourceDesc)}\n\n${body}`;
 }
 
+/** Takes one built file. Every emit step has one, so a dry run builds the same tree and keeps none of it. */
+export type WriteFile = (outPath: string, content: string) => void;
+
 /**
  * Write a file, creating parent directories. Thin wrapper over fs so the emit
  * steps stay declarative (build string → write).

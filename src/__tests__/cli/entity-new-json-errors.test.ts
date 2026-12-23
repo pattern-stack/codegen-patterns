@@ -15,6 +15,7 @@ import path from 'node:path';
 import { Cli } from 'clipanion';
 
 import entityNoun from '../../cli/commands/entity.js';
+import { runCli } from '../../cli/run-cli.js';
 import { setJsonMode } from '../../cli/ui/json.js';
 
 const tempDirs: string[] = [];
@@ -59,7 +60,7 @@ async function run(argv: string[]): Promise<{ code: number; out: string }> {
 	console.warn = push;
 	console.error = push;
 	try {
-		const code = await cli.run(argv);
+		const code = await runCli(cli, argv);
 		return { code, out: chunks.join('') };
 	} finally {
 		process.stdout.write = orig.write;

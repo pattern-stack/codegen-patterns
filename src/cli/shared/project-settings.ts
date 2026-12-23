@@ -67,23 +67,28 @@ export function envExamplePath(ctx: Context): string {
 
 /**
  * Write `.env.example` from the settings, when it changed. A `.env.example` codegen didn't write (no banner) is the
- * project's: left as it is, with a warning, so a curated one is never replaced.
+ * project's: left as it is, with a warning, so a curated one is never replaced. Returns the file it wrote (or, on a dry
+ * run, would write), and null for the project's own.
  */
-export function writeEnvExample(ctx: Context, settings: readonly ProjectSetting[]): string | null {
+export function writeEnvExample(
+	ctx: Context,
+	settings: readonly ProjectSetting[],
+	{ dryRun = false }: { dryRun?: boolean } = {},
+): string | null {
 	const file = envExamplePath(ctx);
 	const content = envExampleContent(settings);
-	if (fs.existsSync(file)) {
-		const text = fs.readFileSync(file, 'utf8');
-		if (text === content) return file;
-		if (!isGeneratedEnvExample(text)) {
+	const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+	if (text !== null && !isGeneratedEnvExample(text)) {
+		// The real run says so: a dry run's step prints nothing.
+		if (!dryRun) {
 			printWarning(
 				`.env.example is yours (it has no codegen banner), so it was left as it is; ` +
 					'`codegen project settings` lists every value the project needs',
 			);
-			return null;
 		}
+		return null;
 	}
-	generating(file, () => fs.writeFileSync(file, content));
+	if (!dryRun && text !== content) generating(file, () => fs.writeFileSync(file, content));
 	return file;
 }
 

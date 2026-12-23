@@ -253,21 +253,21 @@ work. Put an entity in it (`context: wrok`), or remove the entry.
 
 | | `reference` (`error`) | `coverage`, `unused` (`warning`) |
 |---|---|---|
-| `entity new`, `junction new` (the post-step) | Fails the command. Neither file is written. | One warning line for all of them; both files are written. |
+| `entity new`, `junction new` | The pre-flight refuses the run, `--dry-run` and `entity validate` too (CLI-2 §2). Nothing is written. | One warning line for all of them; both files are written. |
 | `codegen project access` | Printed; exit 0. | Printed; exit 0. |
 | `codegen project access --check` | Exit 1. | Exit 1. |
 
 **At ACCESS-1 an ungranted permission is a warning, and `project access --check` exits 1; ACCESS-2 makes it a
 generation error.**
 
-The post-step reads each issue's `severity`. ADR-049 says generation fails on an ungranted permission. Here it warns,
+The step reads each issue's `severity`. ADR-049 says generation fails on an ungranted permission. Here it warns,
 because nothing checks a permission yet: an ungranted one refuses nobody, and failing would stop every new project at
 its first entity (see "Decided in this step"). **ACCESS-2 turns the check on and sets `coverage`'s row in
 `ISSUE_RULES` to `error` in the same change.** `--check` is the gate until then.
 
 Every `--json` payload of `entity new` and `junction new` (the dry runs, both wirings, the real runs) carries the step
-as `access: { files, warnings, error }`: the two files written or planned, every warning, and why the step failed. A
-failed step fails the exit code, and the dry runs predict it (`junction new --dry-run` plans the step too).
+as `access: { files, warnings }`: the two files written or planned, and every warning. A `reference` problem stops the run
+before that payload, in the pre-flight's `failed[]` (CLI-2 §2).
 
 ### No `access:` block
 
@@ -346,8 +346,8 @@ The roles, the grant sets, the matrix, where each grant comes from, every permis
 exists, the actions, the contexts, the base operations checked on the row's kind, and the methods not gated yet with
 why. It is the diff to review when a role changes.
 
-Both files are written by a post-step of `entity new` and `junction new` (`runAccessPostStep`), under either wiring,
-after the relations manifest. A storage-only target (SQLite) stops at the schema barrel and writes neither.
+Both files are written by a whole-set step of `entity new` and `junction new` (`access` in `WHOLE_SET_STEPS`), under
+either wiring, after the relations manifest. A storage-only target (SQLite) stops at the schema barrel and writes neither.
 
 ### Studio
 

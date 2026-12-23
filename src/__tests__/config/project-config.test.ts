@@ -10,6 +10,7 @@
 
 import { afterEach, describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
+import { runPinned } from '../_pinned-tools';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -275,13 +276,12 @@ describe('the CLI and a direct hygen run both refuse an invalid config', () => {
 	it('hygen entity new (prompt run directly) exits non-zero naming the key', () => {
 		const dir = tmpProject('paths:\n  entitis: defs\n');
 		fs.writeFileSync(path.join(dir, 'widget.yaml'), entity);
-		const r = spawnSync('bunx', ['--bun', 'hygen', 'entity', 'new', '--yaml', path.join(dir, 'widget.yaml')], {
+		const { code, output } = runPinned('hygen', ['entity', 'new', '--yaml', path.join(dir, 'widget.yaml')], {
 			cwd: dir,
-			encoding: 'utf-8',
 			env: { ...process.env, HYGEN_TMPLS: path.join(REPO, 'templates') },
 		});
-		expect(r.status).not.toBe(0);
-		expect(r.stdout + r.stderr).toContain('paths.entitis: unknown key');
+		expect(code).toBe(1);
+		expect(output).toContain('paths.entitis: unknown key');
 		expect(fs.existsSync(path.join(dir, 'src'))).toBe(false);
 	}, 30_000);
 });

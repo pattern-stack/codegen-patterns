@@ -1,9 +1,9 @@
 /**
  * Unit tests for the bridge registry generator (BRIDGE-6, ADR-023 Phase 2).
  *
- * Fixture-driven: each test writes a temporary handlers directory + an
- * optional events/registry.ts stub, runs the generator, and asserts on
- * the emitted file content.
+ * Fixture-driven: each test writes a temporary handlers directory, names the
+ * events the YAML declares, runs the generator, and asserts on the emitted
+ * file content.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import fs from 'node:fs';
@@ -20,7 +20,6 @@ import {
   AuditEventTriggerError,
   DuplicateTriggerError,
   UnknownTriggerEventError,
-  readEventTiers,
   validateAgainstEventRegistry,
   validateNoAuditTriggers,
   validateNoDuplicateTriggers,
@@ -61,6 +60,10 @@ function writeEventsRegistry(
   fs.writeFileSync(path.join(generatedDir, 'registry.ts'), lines.join('\n'));
   return generatedDir;
 }
+
+/** Events as the YAML declares them: a bare name is a domain event. */
+const declared = (events: Array<string | { type: string; tier: 'domain' | 'audit' }>) =>
+  events.map((e) => (typeof e === 'string' ? { type: e, tier: 'domain' as const } : e));
 
 /**
  * A job file the way JOBS-3 writes one: the `defineJob` export and, beside it, `jobTriggers('<key>', [...])`. `body` is
@@ -249,7 +252,7 @@ describe('readKnownEventTypes', () => {
 });
 
 describe('validateAgainstEventRegistry', () => {
-  it('skips validation when knownEventTypes is empty', () => {
+  it('with no event declared, a trigger is on an undeclared one', () => {
     const triggers: ScannedTrigger[] = [
       {
         jobKey: 'x',
@@ -260,7 +263,7 @@ describe('validateAgainstEventRegistry', () => {
         sourceLine: 1,
       },
     ];
-    expect(() => validateAgainstEventRegistry(triggers, [])).not.toThrow();
+    expect(() => validateAgainstEventRegistry(triggers, [])).toThrow(UnknownTriggerEventError);
   });
 
   it('throws UnknownTriggerEventError on first unknown event', () => {
@@ -300,25 +303,6 @@ describe('validateAgainstEventRegistry', () => {
   });
 });
 
-describe('readEventTiers', () => {
-  it('parses tier per event from the generated registry', () => {
-    const root = makeTmpDir('tiers');
-    const generatedDir = writeEventsRegistry(root, [
-      'contact_created',
-      { type: 'crm_sync_started', tier: 'audit' },
-    ]);
-    const tiers = readEventTiers(generatedDir);
-    expect(tiers.get('contact_created')).toBe('domain');
-    expect(tiers.get('crm_sync_started')).toBe('audit');
-    fs.rmSync(root, { recursive: true, force: true });
-  });
-
-  it('returns empty map when registry missing', () => {
-    expect(readEventTiers()).toEqual(new Map());
-    expect(readEventTiers('/nope/does/not/exist')).toEqual(new Map());
-  });
-});
-
 describe('validateNoAuditTriggers (AUDIT-2)', () => {
   it('throws AuditEventTriggerError when a trigger references an audit event', () => {
     const triggers: ScannedTrigger[] = [
@@ -331,12 +315,10 @@ describe('validateNoAuditTriggers (AUDIT-2)', () => {
         sourceLine: 5,
       },
     ];
-    const tiers = new Map<string, 'domain' | 'audit'>([
-      ['crm_sync_started', 'audit'],
-    ]);
+    const events = declared([{ type: 'crm_sync_started', tier: 'audit' }]);
     let caught: unknown;
     try {
-      validateNoAuditTriggers(triggers, tiers);
+      validateNoAuditTriggers(triggers, events);
     } catch (err) {
       caught = err;
     }
@@ -363,26 +345,8 @@ describe('validateNoAuditTriggers (AUDIT-2)', () => {
         sourceLine: 1,
       },
     ];
-    const tiers = new Map<string, 'domain' | 'audit'>([
-      ['contact_created', 'domain'],
-    ]);
-    expect(() => validateNoAuditTriggers(triggers, tiers)).not.toThrow();
-  });
-
-  it('skips validation when tier map is empty', () => {
-    const triggers: ScannedTrigger[] = [
-      {
-        jobKey: 'x',
-        triggerId: 'x#0',
-        event: 'whatever',
-        mapSource: '() => ({})',
-        sourceFile: '/tmp/x.ts',
-        sourceLine: 1,
-      },
-    ];
-    expect(() =>
-      validateNoAuditTriggers(triggers, new Map()),
-    ).not.toThrow();
+    const events = declared(['contact_created']);
+    expect(() => validateNoAuditTriggers(triggers, events)).not.toThrow();
   });
 });
 
@@ -465,6 +429,7 @@ describe('generateBridgeRegistry — orchestration', () => {
   it('writes empty registry when no handlers + no events registry', async () => {
     const result = await generateBridgeRegistry({
       handlersDir,
+      events: [],
       outputDir,
     });
     expect(result.triggerCount).toBe(0);
@@ -486,13 +451,13 @@ describe('generateBridgeRegistry — orchestration', () => {
     { event: 'contact_merged', map: (e) => ({ contactId: e.aggregateId }), when: (e) => true },
   ],
 `));
-    const eventsGeneratedDir = writeEventsRegistry(root, [
+    const events = declared([
       'contact_created',
       'contact_merged',
     ]);
     const result = await generateBridgeRegistry({
       handlersDir,
-      eventsGeneratedDir,
+      events,
       outputDir,
     });
     expect(result.triggerCount).toBe(3);
@@ -511,13 +476,13 @@ describe('generateBridgeRegistry — orchestration', () => {
     { event: 'crm_sync_started', map: (e) => ({}) },
   ],
 `));
-    const eventsGeneratedDir = writeEventsRegistry(root, [
+    const events = declared([
       { type: 'crm_sync_started', tier: 'audit' },
     ]);
     expect(
       generateBridgeRegistry({
         handlersDir,
-        eventsGeneratedDir,
+        events,
         outputDir,
       }),
     ).rejects.toBeInstanceOf(AuditEventTriggerError);
@@ -529,11 +494,11 @@ describe('generateBridgeRegistry — orchestration', () => {
     { event: 'i_do_not_exist', map: (e) => ({}) },
   ],
 `));
-    const eventsGeneratedDir = writeEventsRegistry(root, ['contact_created']);
+    const events = declared(['contact_created']);
     expect(
       generateBridgeRegistry({
         handlersDir,
-        eventsGeneratedDir,
+        events,
         outputDir,
       }),
     ).rejects.toBeInstanceOf(UnknownTriggerEventError);
@@ -543,10 +508,10 @@ describe('generateBridgeRegistry — orchestration', () => {
     writeHandler(handlersDir, 'a.ts', HANDLER_TEMPLATE('a_job', `
   triggers: [{ event: 'evt_x', map: (e) => ({ x: e.aggregateId }) }],
 `));
-    const eventsGeneratedDir = writeEventsRegistry(root, ['evt_x']);
-    await generateBridgeRegistry({ handlersDir, eventsGeneratedDir, outputDir });
+    const events = declared(['evt_x']);
+    await generateBridgeRegistry({ handlersDir, events, outputDir });
     const first = fs.readFileSync(path.join(outputDir, 'registry.ts'), 'utf8');
-    await generateBridgeRegistry({ handlersDir, eventsGeneratedDir, outputDir });
+    await generateBridgeRegistry({ handlersDir, events, outputDir });
     const second = fs.readFileSync(path.join(outputDir, 'registry.ts'), 'utf8');
     expect(second).toBe(first);
   });
@@ -561,7 +526,7 @@ describe('generateBridgeRegistry — orchestration', () => {
       writeHandler(handlersDir, 'a.ts', HANDLER_TEMPLATE('a_job', `
   triggers: [{ event: 'evt_x', map: (e) => ({}) }],
 `));
-      const result = await generateBridgeRegistry({ handlersDir, outputDir });
+      const result = await generateBridgeRegistry({ handlersDir, events: [], outputDir });
       expect(result.skipped).toBe(true);
       expect(result.written).toBe(false);
       expect(result.triggerCount).toBe(0);
@@ -573,7 +538,7 @@ describe('generateBridgeRegistry — orchestration', () => {
       fs.mkdirSync(outputDir, { recursive: true });
       const stray = path.join(outputDir, 'registry.ts');
       fs.writeFileSync(stray, '// stray\n');
-      const result = await generateBridgeRegistry({ handlersDir, outputDir });
+      const result = await generateBridgeRegistry({ handlersDir, events: [], outputDir });
       expect(result.skipped).toBe(true);
       expect(fs.existsSync(stray)).toBe(false);
     });
@@ -584,6 +549,7 @@ describe('generateBridgeRegistry — orchestration', () => {
       fs.writeFileSync(stray, '// stray\n');
       const result = await generateBridgeRegistry({
         handlersDir,
+        events: [],
         outputDir,
         dryRun: true,
       });
@@ -598,6 +564,7 @@ describe('generateBridgeRegistry — orchestration', () => {
 `));
     const result = await generateBridgeRegistry({
       handlersDir,
+      events: declared(['evt_x']),
       outputDir,
       dryRun: true,
     });
@@ -712,7 +679,7 @@ describe('validateNoDuplicateTriggers (BRIDGE-7 follow-up)', () => {
     expect(
       generateBridgeRegistry({
         handlersDir,
-        eventsGeneratedDir: undefined,
+        events: [],
         outputDir,
       }),
     ).rejects.toBeInstanceOf(DuplicateTriggerError);
@@ -755,10 +722,10 @@ describe('generateBridgeRegistry — package mode (ADR-037)', () => {
     { event: 'contact_created', map: (e) => ({ contactId: e.aggregateId }) },
   ],
 `));
-    const eventsGeneratedDir = writeEventsRegistry(root, ['contact_created']);
+    const events = declared(['contact_created']);
     const result = await generateBridgeRegistry({
       handlersDir,
-      eventsGeneratedDir,
+      events,
       outputDir,
       mode: 'package',
       bridgeInstalled: true,
@@ -783,6 +750,7 @@ describe('generateBridgeRegistry — package mode (ADR-037)', () => {
   it('emits an empty registry (still package-shaped) when there are no triggers', async () => {
     const result = await generateBridgeRegistry({
       handlersDir,
+      events: [],
       outputDir,
       mode: 'package',
       bridgeInstalled: true,
@@ -803,6 +771,7 @@ describe('generateBridgeRegistry — package mode (ADR-037)', () => {
 `));
     const result = await generateBridgeRegistry({
       handlersDir,
+      events: [],
       outputDir,
       mode: 'package',
       bridgeInstalled: false,
@@ -817,6 +786,7 @@ describe('generateBridgeRegistry — package mode (ADR-037)', () => {
     // (Vendored mode would skip here.)
     const result = await generateBridgeRegistry({
       handlersDir,
+      events: [],
       outputDir,
       mode: 'package',
       bridgeInstalled: true,

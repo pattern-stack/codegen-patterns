@@ -7,10 +7,11 @@
  */
 
 import fs from 'node:fs';
+import path from 'node:path';
 
 import type { SerializedDomainGraph } from '../../analyzer/serialize-graph.js';
-import type { GraphResponse, ValidateResponse } from '../shared/api.js';
-import { runCliJson } from './cli-runner.js';
+import type { GraphResponse, UnreadFile, ValidateResponse } from '../shared/api.js';
+import { cliAnswer } from './cli-answer.js';
 import { definitionDirs } from './files.js';
 
 /** The `project graph --json` envelope, as the CLI prints it. */
@@ -20,6 +21,38 @@ interface GraphCliPayload {
 	relationshipDefinitions: number;
 	edges: number;
 	graph: SerializedDomainGraph;
+	errors: GraphCliError[];
+}
+
+/** What is wrong with the project: a file that didn't load, or what the analysis found in the ones that did. */
+interface GraphCliError {
+	type: string;
+	path?: string;
+	message: string;
+}
+
+/**
+ * The errors that mean a card is missing, by their types. A `parse_error` is a file's first ("Validation failed for
+ * <path>") and each `schema_error` after it a reason; a pattern file has one error, its reason. Two files that declare one
+ * entity both load, and the graph has one card for them: the error is on one file and names the other.
+ */
+const UNREAD_TYPES: readonly string[] = ['parse_error', 'schema_error', 'app_pattern_load_failed', 'duplicate_entity'];
+
+/** One entry per file the graph lacks something of, with its reasons: the detailed ones when there are any. */
+function unreadFiles(errors: readonly GraphCliError[], projectDir: string): UnreadFile[] {
+	const root = fs.realpathSync(projectDir);
+	const byFile = new Map<string, GraphCliError[]>();
+	for (const e of errors) {
+		if (e.path === undefined || !UNREAD_TYPES.includes(e.type)) continue;
+		byFile.set(e.path, [...(byFile.get(e.path) ?? []), e]);
+	}
+	return [...byFile].map(([file, own]) => {
+		const details = own.filter((e) => e.type !== 'parse_error');
+		return {
+			file: path.relative(root, file).split(path.sep).join('/'),
+			reason: (details.length > 0 ? details : own).map((e) => e.message.trim()).join('; '),
+		};
+	});
 }
 
 interface ValidateCliPayload {
@@ -28,15 +61,6 @@ interface ValidateCliPayload {
 	valid: boolean;
 	errors: Array<{ entity?: string; path?: string; message: string }>;
 	warnings: Array<{ entity?: string; path?: string; message: string }>;
-}
-
-export class CliFailureError extends Error {
-	readonly detail: string;
-	constructor(what: string, detail: string) {
-		super(`${what} failed`);
-		this.name = 'CliFailureError';
-		this.detail = detail;
-	}
 }
 
 /** Junction YAML count — the CLI's graph envelope reports edges, not junctions. */
@@ -53,30 +77,19 @@ function countJunctions(projectDir: string): number {
 }
 
 export async function getGraph(projectDir: string): Promise<GraphResponse> {
-	const result = await runCliJson<GraphCliPayload>(['project', 'graph'], { cwd: projectDir });
-	if (!result.payload) {
-		throw new CliFailureError('project graph', result.stderr || result.stdout);
-	}
+	const payload = await cliAnswer<GraphCliPayload>(['project', 'graph'], projectDir, 'graph');
 	return {
-		graph: result.payload.graph,
-		entities: result.payload.entities,
+		graph: payload.graph,
+		entities: payload.entities,
 		junctions: countJunctions(projectDir),
-		relationships: result.payload.relationshipDefinitions,
+		relationships: payload.relationshipDefinitions,
+		unread: unreadFiles(payload.errors, projectDir),
 	};
 }
 
 export async function validateProject(projectDir: string): Promise<ValidateResponse> {
-	const result = await runCliJson<ValidateCliPayload>(['entity', 'validate'], { cwd: projectDir });
-	// `entity validate` exits 1 when the project has errors — that is a valid
-	// answer, not a failure. Only a missing payload is a failure.
-	if (!result.payload) {
-		throw new CliFailureError('entity validate', result.stderr || result.stdout);
-	}
-	return {
-		valid: result.payload.valid,
-		errors: result.payload.errors ?? [],
-		warnings: result.payload.warnings ?? [],
-	};
+	const { valid, errors, warnings } = await cliAnswer<ValidateCliPayload>(['entity', 'validate'], projectDir, 'valid');
+	return { valid, errors, warnings };
 }
 
 /** True when the project has any relationship YAML to regenerate. */

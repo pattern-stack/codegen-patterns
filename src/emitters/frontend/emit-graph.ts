@@ -50,7 +50,7 @@
 
 import { join } from 'node:path';
 import type { FrontendEmitContext } from './types';
-import { type FlatChild, flatChild, withBanner, writeFile } from './emit-utils';
+import { type FlatChild, flatChild, withBanner, writeFile, type WriteFile } from './emit-utils';
 import { emittedStem } from '../../config/file-naming.js';
 import { resolvedBehaviorNames } from '../../patterns/implied-behaviors.js';
 import {
@@ -734,6 +734,7 @@ export function emitGraph(
 	ctx: FrontendEmitContext,
 	outDir: string,
 	graph: ClientGraph | null,
+	write: WriteFile = writeFile,
 ): EmitGraphResult {
 	if (!graph || !graph.nodes.some((n) => n.relations.length > 0)) {
 		return { written: [], accessors: [] };
@@ -741,18 +742,18 @@ export function emitGraph(
 
 	const written: string[] = [];
 	const graphPath = join(outDir, GRAPH_DIR, GRAPH_FILE);
-	writeFile(graphPath, buildGraphFile(graph));
+	write(graphPath, buildGraphFile(graph));
 	written.push(graphPath);
 
 	const nodes = accessorNodes(graph, ctx);
 	for (const node of nodes) {
 		const filePath = join(outDir, GRAPH_DIR, `${node.entity?.name}.ts`);
-		writeFile(filePath, buildEntityGraphFile(node, graph, ctx));
+		write(filePath, buildEntityGraphFile(node, graph, ctx));
 		written.push(filePath);
 	}
 
 	const indexPath = join(outDir, GRAPH_DIR, 'index.ts');
-	writeFile(indexPath, buildGraphIndexFile(nodes));
+	write(indexPath, buildGraphIndexFile(nodes));
 	written.push(indexPath);
 
 	return { written, accessors: nodes.map((n) => n.entity?.name ?? '').filter(Boolean) };
