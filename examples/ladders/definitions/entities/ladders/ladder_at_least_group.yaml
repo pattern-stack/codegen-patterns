@@ -1,0 +1,6 @@
+# The group `at_least`: how many of its conditions must be met.
+entity: { name: ladder_at_least_group, plural: ladder_at_least_groups, context: ladders }
+inherits: { base: ladder_version_tier_node, as: at_least }
+fields:
+  count: { type: integer, required: true, min: 1 }
+generate: { writes: false }

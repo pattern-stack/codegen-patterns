@@ -148,7 +148,7 @@ passed the gate in March keeps it, and one that first asks in July gets July's a
 
 ### 5. Writing a definition, and publishing it
 
-The engine's operations are the only writers of definitions: `create` a ladder; `draft` (a copy of the live version, or of the last one when none is live, with the same tiers; one draft at a time); `save` a draft's tiers and their conditions, whole; `publish`; `withdraw`; `retire`. Freezing, the live
+The engine's operations are the only writers of definitions: `create` a ladder; `draft` (a copy of the live version, or of the last one when none is live, with the same tiers; one draft at a time); `save` a draft's tiers and their conditions, whole; `prepare` (freeze and work out, to look at what would move); `publish`; `withdraw`; `retire`; `delete`. Freezing, the live
 version and the swap are VERSION-1's; its own `publish` is not offered on a ladder's version, because going live without placing anyone would be wrong.
 
 Publishing is three steps.
@@ -167,7 +167,7 @@ starts everyone afresh from the facts. In `sequential` mode that means passed ga
 
 ### 6. Evaluating
 
-`evaluate(subject type, ids, at)` places those subjects on every ladder that is theirs (§7), in one transaction: the ones that are read first, each reading shared, so two pipelines can't disagree about one gate. The app calls it when a subject changes.
+`evaluate(subject type, ids)` places those subjects on every ladder that is theirs (§7), in one transaction: the ones that are read first, each reading shared, so two pipelines can't disagree about one gate. The app calls it when a subject changes.
 
 - **Locks.** An evaluation shares a lock on each ladder; freezing and swapping take it alone. It then locks its subjects, in id order, **before** it reads any fact, and only then looks up the live version. So an older answer can't overwrite a newer one, and nobody is written under a version that is no longer live.
 - **A subject whose owner changed** leaves the old ladder (`exit`) and enters the new one (`enter`) in that same transaction, both caused by the change. Coming back later starts afresh.

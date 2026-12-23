@@ -45,9 +45,9 @@ export interface FieldFacts {
 	readonly choices: readonly string[] | undefined;
 	/** The field is an enum (non-empty `choices`). */
 	readonly hasChoices: boolean;
-	/** The enum's exported name (`fieldConfigRoleEnum`); `null` when not an enum. */
+	/** The database enum's exported name (`fieldConfigRoleEnum`); `null` when not an enum, or one kept as text (`choicesAreText`). */
 	readonly enumName: string | null;
-	/** The enum's database type name (`field_config_role`); `null` when not an enum. */
+	/** Its database type name (`field_config_role`); `null` when `enumName` is. */
 	readonly enumDbName: string | null;
 	/** Set when the enum is another entity's (`choices_of:`): imported, never redeclared. */
 	readonly enumImport: ImportedEnum | null;
@@ -63,9 +63,9 @@ export interface FieldFacts {
 
 /**
  * Resolves a `choices_of:` field's enum (`resolveEnumField` in `templates/_shared/inheritance.mjs`): the owner's
- * choices, names and import path. `null` when the field is not an enum.
+ * choices, names and import path. `null` when the field is not an enum; `null` names for one kept as text.
  */
 export type EnumResolver = (
 	fieldName: string,
 	field: Readonly<Record<string, unknown>>,
-) => { choices: readonly string[]; enumName: string; dbName: string; importPath: string } | null;
+) => { choices: readonly string[]; enumName: string | null; dbName: string | null; importPath: string | null } | null;

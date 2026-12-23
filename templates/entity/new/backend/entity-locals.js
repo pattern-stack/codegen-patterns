@@ -46,7 +46,7 @@ import {
 // prompt.js via loadAppPatterns() against `codegen.config.yaml patterns:`
 // globs before this helper runs — we only read the registry here, through
 // `resolvePatternComposition`.
-import { discriminatorKindsOf, inheritanceBaseOf, inheritsOf, naturalKeyIndexOf } from '../../../../src/schema/inheritance.js';
+import { discriminatorKindsOf, inheritanceBaseOf, inheritsOf, naturalKeyIndexOf, withChildrenChoices } from '../../../../src/schema/inheritance.js';
 import { apiReadVocabulary, detectMethodCollisions } from '../../../../src/patterns/compose.js';
 import { resolvePatternComposition } from '../../../../src/patterns/resolve-composition.js';
 import '../../../../src/patterns/library/index.js';
@@ -88,6 +88,7 @@ import { entityTableColumns } from '../../../../src/derived/tables/entity.js';
 import { identityNames, NO_TENANT_SUFFIX, uniqueFactsOf, uniqueNames } from '../../../../src/derived/constraints/uniques.js';
 import { DECIMAL_TEXT, INTEGER_LIMITS } from '../../../../src/schema/field-range.js';
 import { MATCH_CHECK_SUFFIX } from '../../../../runtime/db-constraint-errors.js';
+import { textChoicesColumn } from '../../../../src/targets/drizzle/postgres/columns.js';
 import { renderSqliteTable } from '../../../../src/targets/drizzle/sqlite/table.js';
 import { renderSqliteDdl } from '../../../../src/targets/sqlite/ddl.js';
 import {
@@ -944,6 +945,13 @@ function fieldUniqueEntries(fields, tenantColumn) {
 /**
  * Collect drizzle imports needed for entity fields
  */
+/** A column typed by an enum `resolveEnumField` found: the database enum it calls, or text with its choices when it has none. */
+function enumColumn(column, { enumName, importPath, choices }) {
+  return enumName === null
+    ? { chain: textChoicesColumn(column, choices), drizzleType: 'text', enumImport: null }
+    : { chain: `${enumName}('${column}')`, drizzleType: 'enum', enumImport: { enumName, importPath } };
+}
+
 function collectDrizzleImports(columns, processedFields, belongsTo, hasTimestamps, hasSoftDelete, hasExternalIdTracking, extraImports = []) {
   const imports = new Set(['pgTable', 'uuid']);
 
@@ -1548,7 +1556,9 @@ export function resolveServiceConstructorParams(graph, ctx) {
     .filter((param) => (param.injection ?? 'constructor') === 'constructor');
 }
 
-export function buildBackendLocals(definition, baseLocals) {
+export function buildBackendLocals(ownDefinition, baseLocals) {
+  // LADDER-1: this entity's own document, as the set's loader completes every other one.
+  const definition = withChildrenChoices(ownDefinition, baseLocals.entityLookup?.definitions ? baseLocals.entityLookup.definitions() : []);
   const entity = definition.entity;
   // USER-1: `user_tracking`'s `user_id` is a field like any other from here on, declared or not; what must not write it
   // asks `userColumn`.
@@ -2137,14 +2147,17 @@ export function buildBackendLocals(definition, baseLocals) {
   // NULL). Both are copies the base row owns, pinned by the two composite FKs.
   const inheritedKeyColumns = [];
   if (isChild) {
+    // The base's own database enum, typed down to this kind; or, when its kinds are text, this kind and no other, so
+    // that a sibling kind added later changes nothing here.
+    const { enumName, importPath } = inheritedChild.kind;
+    const kind = enumColumn(inheritedChild.kind.column, { enumName, importPath, choices: [inheritedChild.as] });
+    const typed = enumName === null ? kind.chain : `${kind.chain}.$type<'${inheritedChild.as}'>()`;
     inheritedKeyColumns.push({
       column: inheritedChild.kind.column,
       prop: inheritedChild.kind.prop,
-      line:
-        `${inheritedChild.kind.prop}: ${inheritedChild.kind.enumName}('${inheritedChild.kind.column}')` +
-        `.$type<'${inheritedChild.as}'>().notNull().default('${inheritedChild.as}')`,
-      drizzleType: 'enum',
-      enumImport: { enumName: inheritedChild.kind.enumName, importPath: inheritedChild.kind.importPath },
+      line: `${inheritedChild.kind.prop}: ${typed}.notNull().default('${inheritedChild.as}')`,
+      drizzleType: kind.drizzleType,
+      enumImport: kind.enumImport,
     });
     if (inheritedChild.tenant) {
       inheritedKeyColumns.push({
@@ -2174,9 +2187,9 @@ export function buildBackendLocals(definition, baseLocals) {
       drizzleType = 'uuid';
       chain = `uuid('${d.column}')${d.nullable ? '' : '.notNull()'}`;
     } else if (d.enumRef) {
-      drizzleType = 'enum';
-      enumImport = { enumName: d.enumRef.enumName, importPath: d.enumRef.importPath };
-      chain = `${d.enumRef.enumName}('${d.column}')${d.nullable ? '' : '.notNull()'}`;
+      const matchedEnum = enumColumn(d.column, d.enumRef);
+      ({ drizzleType, enumImport } = matchedEnum);
+      chain = `${matchedEnum.chain}${d.nullable ? '' : '.notNull()'}`;
     } else {
       // The target column's own type, none of its constraints (default / unique / index / FK).
       const { type, max_length, min_length, timezone } = d.field;

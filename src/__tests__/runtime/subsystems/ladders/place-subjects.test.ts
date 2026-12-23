@@ -27,7 +27,7 @@ const place = (ladders: readonly Ladder[], kinds: PlaceSubjectsInput['kinds']) =
     on: new Map([['ada', ladders.map(({ id }) => ({ ladderId: id, byOwner: false }))]]),
     events: new Map([['program', new Map([['ada', [{ number: 1, versionId: 'v', move: 'enter', fromTierId: null, toTierId: 'Bronze' }]]])]]),
     kinds,
-    context: { at: new Date(0), subjectType: 'application', tx: undefined as never, fields: async () => new Map() },
+    context: { at: new Date(0), subjectType: 'application', fieldTypes: new Map(), tx: undefined as never, fields: async () => new Map() },
   });
 
 describe("an app's own kind that asks about a tier", () => {

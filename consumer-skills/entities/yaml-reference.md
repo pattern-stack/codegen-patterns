@@ -391,6 +391,13 @@ fields:
 ```
 
 - `message` has no child: a **base-only kind**. A choice has at most one child.
+- **A kind by adding a file.** With `children_add_choices: true` beside the discriminator's `choices:`, the kinds are
+  its own and then each child's, by name, so an app can add a kind to a base it did not write. The column is then `text`,
+  not a Postgres enum (so is a `choices_of:` on it): the new kind and its table come in one migration, and Postgres
+  refuses to use an enum value in the transaction that adds it. A child's CHECK and its key on (id, kind) hold the kind
+  either way; on the base itself the database then accepts any text, and the generated DTO is what refuses an unknown
+  kind. After adding a kind run `entity new --all`: `entity new <the child>` renders its base again, but not an entity
+  that takes its choices from that base (`choices_of:`).
 - **One level.** A child cannot be a base. A child declares no `timestamps` / `soft_delete` / `user_tracking` /
   `external_id_tracking` / `tenant_scoped` (the base owns them), no `eav: true`, no `pattern: Junction`, and no field or
   relationship named like one of the base's. Its `queries:` name only its own columns. Base and children share one `sync:`.

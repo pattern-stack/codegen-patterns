@@ -114,6 +114,51 @@ export function inheritanceBaseOf(
 export interface EnumChoicesField {
 	choices?: readonly string[];
 	choices_of?: string;
+	children_add_choices?: boolean;
+}
+
+/**
+ * The kinds of a base whose discriminator says `children_add_choices: true` (LADDER-1): the ones it lists, then each
+ * child's `as` that is not among them, by name, so an app adds a kind by adding a file. The ONE place that rule is
+ * written: every loader of a whole entity set runs it ({@link withChildrenChoices}, and `loadEntities` over the parsed
+ * model), so whoever reads a field's `choices` reads the whole list and needs no rule of its own.
+ */
+export function choicesWithChildren(own: readonly string[], childKinds: readonly string[]): string[] {
+	return [...own, ...[...new Set(childKinds)].filter((kind) => !own.includes(kind)).sort()];
+}
+
+/**
+ * `def` with its discriminator's `choices` completed from the set, when it says `children_add_choices`; else `def`
+ * itself. Every loader of raw definitions returns them through this.
+ */
+export function withChildrenChoices<
+	T extends {
+		entity: { name: string };
+		discriminator?: string;
+		fields?: Readonly<Record<string, EnumChoicesField>>;
+	},
+>(def: T, definitions: Iterable<Pick<EntityDefinition, 'inherits'> & { entity: { name: string } }>): T {
+	const field = def.discriminator === undefined ? undefined : def.fields?.[def.discriminator];
+	if (def.discriminator === undefined || field?.children_add_choices !== true) return def;
+	const kinds = inheritanceChildrenOf(def.entity.name, definitions).map((child) => child.as);
+	return {
+		...def,
+		fields: { ...def.fields, [def.discriminator]: { ...field, choices: choicesWithChildren(field.choices ?? [], kinds) } },
+	};
+}
+
+/**
+ * Whether an enum field's column is plain text and not a Postgres enum: its own choices grow with its children
+ * (`children_add_choices`), or they are such a field's (`choices_of:`). A kind and its table arrive in one migration,
+ * and Postgres refuses to use an enum's value in the transaction that adds it (55P04).
+ */
+export function choicesAreText(
+	field: EnumChoicesField | undefined,
+	getDefinition: (entityName: string) => { fields?: Readonly<Record<string, EnumChoicesField>> } | undefined,
+): boolean {
+	if (field?.choices_of === undefined) return field?.children_add_choices === true;
+	const [ownerName, ownerField] = field.choices_of.split('.');
+	return getDefinition(ownerName as string)?.fields?.[ownerField as string]?.children_add_choices === true;
 }
 
 /**
@@ -252,6 +297,17 @@ export function inheritanceIssues(def: EntityDefinition): InheritanceIssue[] {
 			);
 		} else if (!field.choices?.length && field.choices_of === undefined) {
 			add(['discriminator'], `R1 — ${where} needs literal 'choices:' or 'choices_of: <entity>.<field>'.`);
+		}
+	}
+
+	// ---- LADDER-1: only a discriminator has children to take choices from.
+	for (const [fieldName, field] of Object.entries(def.fields)) {
+		if (field.children_add_choices !== true) continue;
+		const path = ['fields', fieldName, 'children_add_choices'];
+		if (def.discriminator !== fieldName) {
+			add(path, `'${name}.${fieldName}' is not a discriminator, so no child can add to its choices: remove children_add_choices.`);
+		} else if (!field.choices?.length) {
+			add(path, `'${name}.${fieldName}' adds its children's kinds to its own: list its own under 'choices:'.`);
 		}
 	}
 

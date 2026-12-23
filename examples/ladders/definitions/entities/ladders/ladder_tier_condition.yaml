@@ -1,0 +1,11 @@
+# The kind `tier`: a question about the same subject and a tier of another ladder. `restrict`: a ladder that is read can't
+# be deleted, not even when only an old version reads it.
+entity: { name: ladder_tier_condition, plural: ladder_tier_conditions, context: ladders }
+inherits: { base: ladder_version_tier_node, as: tier }
+fields:
+  asks: { type: enum, choices: [conditions_hold, stands_there_or_above], required: true }
+relationships:
+  tier: { type: belongs_to, target: ladder_tier, foreign_key: tier_id, on_delete: restrict }
+indexes:
+  - { fields: [tier_id] }
+generate: { writes: false }

@@ -4,11 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-### Ladders: the logic (LADDER-1, part A)
+### A family's kinds can come from its children (LADDER-1)
+
+- `children_add_choices: true` on a base's `discriminator:` field: its kinds are its own `choices:`, then each child's.
+  An app adds a kind by adding a file. The column is `text` with its choices typed, not a Postgres enum, because a kind
+  and its table arrive in one migration. Nothing changes for a base that does not say it.
+
+### Ladders (LADDER-1)
 
 - `runtime/subsystems/ladders/`: ordered tiers a subject moves through (a hiring pipeline, a loyalty program), where each
-  subject stands, and why it moved. `core.ts` is its Nest-free entry. It reads no table and can't be installed yet; the
-  tables and the operations come next. The rules are ADR-050's, the build is `docs/specs/LADDER-1.md`.
+  subject stands, and why it moved. `core.ts` is its Nest-free entry, and `createLadders` the engine: it writes and
+  publishes a ladder's definition and places its subjects. It can't be installed yet; that, and naming a ladder in an
+  entity's YAML, come next. The rules are ADR-050's, the build is `docs/specs/LADDER-1.md`.
 - `rowFor` lives in `runtime/keyed-row.ts`, so runtime code can read its tables through it too.
 ### Security: an OAuth connect is finished by the browser that started it (AUTH-1)
 
