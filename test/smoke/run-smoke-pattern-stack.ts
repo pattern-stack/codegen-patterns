@@ -29,6 +29,10 @@ import path from 'node:path';
 import { tscGateErrors } from './_consumer-errors';
 import { addJobsPackage } from './_package-runtime';
 
+// The database is a required setting. Nothing here connects without `--postgres` (the pool connects on first use), so any
+// well-formed URL serves the runs that need one.
+process.env.DATABASE_URL ??= 'postgresql://stub:stub@127.0.0.1:1/stub';
+
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const CLI = `bun ${path.join(REPO_ROOT, 'src', 'cli', 'index.ts')}`;
 const FIXTURES_DIR = path.join(import.meta.dirname, 'fixtures-pattern-stack');
@@ -138,6 +142,10 @@ async function main(): Promise<number> {
 		}
 		for (const f of ['src/app.module.ts', 'src/shared/database/database.module.ts', 'src/generated/modules.ts', 'src/shared/nest-logger.ts']) {
 			if (fs.existsSync(path.join(tmpDir, f))) fail(`init should not write ${f} under pattern-stack wiring`);
+		}
+		// SCOPE-1: the database system hands out the scoped client.
+		if (!fs.readFileSync(path.join(tmpDir, 'src/database.ts'), 'utf8').includes('return { db: scopedClient(drizzle({ client: pool, relations }), SCOPES) };')) {
+			fail("init's database.ts should wrap its client with scopedClient");
 		}
 		log('init: target.wiring pattern-stack; database.ts, compose.ts, main.ts, the empty composition; no Nest scaffold');
 
@@ -331,6 +339,12 @@ async function main(): Promise<number> {
 			fail(`main.ts should compose billing: ${main.stdout}`);
 		}
 		log(`main.ts: ${main.stdout.trim()}`);
+		// With no DATABASE_URL it refuses, naming the setting, and never guesses a database.
+		const { DATABASE_URL: _unset, ...noDatabase } = process.env;
+		const refused = spawnSync('bun', ['src/main.ts'], { cwd: tmpDir, encoding: 'utf8', env: { ...noDatabase, JOBS_WORKER: 'false' } });
+		if (refused.status === 0 || !/DATABASE_URL \(database\.url\): not set/.test(refused.stdout + refused.stderr)) {
+			fail(`main.ts with no DATABASE_URL should refuse, naming it (exit ${refused.status}):\n${refused.stdout}${refused.stderr}`);
+		}
 
 		// 5c''. Access (ACCESS-2a): the composed app's `access` system, and code that asks for a permission. No database either.
 		run('JOBS_WORKER=false bun src/access-check.ts', tmpDir);

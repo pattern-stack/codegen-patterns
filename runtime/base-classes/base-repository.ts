@@ -24,6 +24,7 @@ import { assertGeneratedReadsOwned, GENERATED_READS } from './read-surface';
 import {
   assertUserInScope,
   ownerOfNew,
+  repositoryScope,
   scopeFilter,
   tenantAxisPredicate,
   tenantPredicateFor,
@@ -279,7 +280,7 @@ export abstract class BaseRepository<
    * Fail at CONSTRUCTION when the injected client was built without this
    * project's relations manifest (READ-1 review #8a). Every generated read runs
    * on `db.query.<key>`, which exists only on a client built with
-   * `drizzle({ client, relations })`; without it, every read — not only an
+   * `drizzle({ client, relations })` (wrapped by `scopedClient` or not); without it, every read — not only an
    * include — would fail later as `undefined is not an object`. Called by the
    * generated constructor with its table's manifest key.
    */
@@ -289,7 +290,8 @@ export abstract class BaseRepository<
       throw new Error(
         `${this.constructor.name}: the injected Drizzle client has no relational query for '${key}'. ` +
           'Generated reads run on db.query.<table>, so the client bound to DRIZZLE must be built with ' +
-          "this project's manifest: drizzle({ client, relations }) with `relations` from the generated relations.ts.",
+          "this project's manifest: scopedClient(drizzle({ client, relations }), SCOPES), with `relations` and " +
+          '`SCOPES` from the generated relations.ts.',
       );
     }
   }
@@ -631,7 +633,7 @@ export abstract class BaseRepository<
    * the read fails (REL-2 §10 Found #9; #840 for the caller's `where`).
    *
    * The assembly is `scopeAndOn(table, …)` — the SAME one `scopeAnd()` uses on the
-   * core builder — and its scope half is `scopeFilter`, which the manifest's
+   * core builder — and its scope half is the predicate the manifest's
    * `hopScope` applies at every hop, so the root and the hops cannot disagree
    * (charter I3). Renders `true` when nothing applies, because a `RAW` slot
    * takes a `SQL`.
@@ -1028,13 +1030,16 @@ export abstract class BaseRepository<
    * builder — `baseQuery()`, `count()`, `update()`, `delete()`), and
    * {@link rootFilter} passes the aliased root RQBv2 hands its `RAW` callback
    * (every generated read).
+   *
+   * On the scoped client (SCOPE-1) a guard the client is adding to the same
+   * statement is `true` here, so the SQL holds it once (`repositoryScope`).
    */
   protected scopeAndOn(
     table: PgTable,
     extra: SQL | undefined,
     opts?: { softDelete?: boolean },
   ): SQL | undefined {
-    const scope = scopeFilter(table, this.scopeConfigFor(opts), this.constructor.name);
+    const scope = repositoryScope(table, this.scopeConfigFor(opts), this.constructor.name);
     if (!scope) return extra;
     if (!extra) return scope;
     return and(scope, extra);

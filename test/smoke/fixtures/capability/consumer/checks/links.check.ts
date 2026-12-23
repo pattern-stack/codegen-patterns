@@ -13,14 +13,14 @@ import { contacts } from '@modules/contacts/contact.entity';
 import { meetingContacts, type MeetingContact } from '@modules/meeting-contacts/meeting-contact.entity';
 import type { MeetingContactRepository } from '@modules/meeting-contacts/meeting-contact.repository';
 import { meetings } from '@modules/meetings/meeting.entity';
-import { rootScope, SCOPES, type Relations } from '../generated/relations';
+import { SCOPES, type Relations } from '../generated/relations';
 
 type Db = ConstructorParameters<typeof MeetingContactRepository>[0];
 
 /** The hop to an end is never null: no `?.` and no `!` on `contact`. */
 export async function attendeeEmails(db: Db, meetingId: string): Promise<string[]> {
 	const links = await db.query.meetingContacts.findMany({
-		where: { AND: [{ meetingId }, rootScope.meetingContacts('attendeeEmails')] },
+		where: { meetingId },
 		with: { contact: true },
 	});
 	return links.map((link) => link.contact.email);

@@ -11,6 +11,7 @@ import { execSync, spawn, spawnSync } from 'node:child_process';
 import { Command, Option } from 'clipanion';
 import type { CommandClass } from 'clipanion';
 
+import { DATABASE_URL_ENV } from '../../derived/settings/index.js';
 import { loadContext, type Context } from '../shared/context.js';
 import { projectLayout } from '../shared/project-layout.js';
 import { listEntityYamls } from '../../utils/find-yaml-files.js';
@@ -71,7 +72,7 @@ export function drizzlePushWarning(stderr: string): string {
 	return `schema push may have failed (is drizzle-kit installed in this project?): ${stderr.slice(0, 200)}`;
 }
 
-function runCmd(cmd: string, cwd: string, opts?: { silent?: boolean }): {
+function runCmd(cmd: string, cwd: string, opts?: { silent?: boolean; env?: NodeJS.ProcessEnv }): {
 	ok: boolean;
 	stdout: string;
 	stderr: string;
@@ -82,6 +83,7 @@ function runCmd(cmd: string, cwd: string, opts?: { silent?: boolean }): {
 		cwd,
 		encoding: 'utf-8',
 		timeout: 30_000,
+		...(opts?.env ? { env: opts.env } : {}),
 	});
 	return {
 		ok: r.status === 0,
@@ -101,6 +103,14 @@ function getPgPort(_ctx: Context): number {
 
 function getRedisPort(_ctx: Context): number {
 	return Number(process.env.DEV_REDIS_PORT ?? DEFAULT_REDIS_PORT);
+}
+
+/** The environment of everything `codegen dev` runs against its own stack: that stack's database and Redis, by name. */
+export function devStackEnv(pgPort: number, redisPort: number): Record<string, string> {
+	return {
+		[DATABASE_URL_ENV]: `postgres://postgres:postgres@localhost:${pgPort}/codegen_dev`,
+		REDIS_URL: `redis://localhost:${redisPort}`,
+	};
 }
 
 function composeFilePath(cwd: string): string {
@@ -311,10 +321,8 @@ export class DevUpCommand extends Command {
 		const pushPlan = drizzlePushPlan(ctx.cwd);
 		if (pushPlan) {
 			if (!isJsonMode()) printInfo('pushing database schema...');
-			// NOTE: the push inherits the ambient env — it is NOT given the dev
-			// stack's DATABASE_URL the way the app start below is. Tracked
-			// separately as #693.
-			const push = runCmd(pushPlan.command, ctx.cwd);
+			// The dev stack's own database, as the app start below gets it (#693): never what the shell or .env names.
+			const push = runCmd(pushPlan.command, ctx.cwd, { env: { ...process.env, ...devStackEnv(pgPort, redisPort) } });
 			if (!push.ok) {
 				printWarning(drizzlePushWarning(push.stderr));
 			} else {
@@ -329,8 +337,6 @@ export class DevUpCommand extends Command {
 				if (!isJsonMode()) printInfo(`app already running (PID ${existingPid})`);
 			} else {
 				if (!isJsonMode()) printInfo('starting NestJS app...');
-				const dbUrl = `postgres://postgres:postgres@localhost:${pgPort}/codegen_dev`;
-				const redisUrl = `redis://localhost:${redisPort}`;
 				const logFile = path.join(ctx.cwd, '.dev-app.log');
 				const logFd = fs.openSync(logFile, 'a');
 
@@ -340,8 +346,7 @@ export class DevUpCommand extends Command {
 					stdio: ['ignore', logFd, logFd],
 					env: {
 						...process.env,
-						DATABASE_URL: dbUrl,
-						REDIS_URL: redisUrl,
+						...devStackEnv(pgPort, redisPort),
 						PORT: String(appPort),
 					},
 				});
@@ -584,8 +589,6 @@ export class DevRestartCommand extends Command {
 		spawnSync('sleep', ['1']);
 
 		// Restart
-		const dbUrl = `postgres://postgres:postgres@localhost:${pgPort}/codegen_dev`;
-		const redisUrl = `redis://localhost:${redisPort}`;
 		const logFile = path.join(ctx.cwd, '.dev-app.log');
 		const logFd = fs.openSync(logFile, 'a');
 
@@ -595,8 +598,7 @@ export class DevRestartCommand extends Command {
 			stdio: ['ignore', logFd, logFd],
 			env: {
 				...process.env,
-				DATABASE_URL: dbUrl,
-				REDIS_URL: redisUrl,
+				...devStackEnv(pgPort, redisPort),
 				PORT: String(appPort),
 			},
 		});

@@ -405,11 +405,17 @@ statement for `[]` (but the `strict` boundary check still runs), de-duplicated b
 key's SQL type (`uuid`, integer), input order, absent ids dropped, an unclaimed row
 throws. A `belongs_to` finder takes `limit` (ordered by `id`), no `cursor`. The manifest
 exports every scoped table's `<TABLE>_SCOPE`, and ALWAYS a `SCOPES` map (unscoped tables
-as `tableScope(schema.<t>, UNSCOPED)`) and `rootScope.<table>(owner)` — the typed root
-scope of a hand-written `db.query`. Junction tables are in both (LINK-1): a link declares no
-scope, so `scopeOfLink` derives it from its two ends (`ends: [{ table, key, scope: <END>_SCOPE }]`,
-one `EXISTS` each), and the junction repository reads `ends: SCOPES.<table>.ends`. Every entry is a `TableScope<T>`, so `scopedRoot`
-infers its table and another table's scope is a compile error. `entityScope` folds
+as `tableScope(schema.<t>, UNSCOPED)`) and `inScope.<table>(table, owner)` — that scope as
+`SQL`, for `db.select()` and writes. Both database scaffolds wrap the client with
+`scopedClient(drizzle(…), SCOPES)` (SCOPE-1, `runtime/base-classes/scoped-client.ts`), so a
+hand-written `db.query.<table>` is scoped at its root too, always; a repository's own copy of the
+scope renders as `true` there (`repositoryScope`), so the SQL holds it once. Every command that
+writes the manifest fails while the app's database file has no `scopedClient(…)` call
+(`scopedClientPreflight`, `src/cli/shared/database-file.ts`).
+Junction tables are in both (LINK-1): a link declares no scope, so `scopeOfLink` derives it from its
+two ends (`ends: [{ table, key, scope: <END>_SCOPE }]`, one `EXISTS` each), and the junction repository
+reads `ends: SCOPES.<table>.ends`. Every entry is a `TableScope<T>`, so another table's scope under a
+key is a compile error, and `inScope` called with another table throws. `entityScope` folds
 pattern-implied behaviors via `requireImpliedBehaviors` (throws on an unregistered
 pattern); `regenerateRelationsManifest` loads the app patterns itself, so every command
 derives the same manifest. A caller column key goes through `hasColumn` (own keys only). Gates: `no-unscoped-db-query.test.ts` (every emitted

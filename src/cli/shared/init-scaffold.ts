@@ -16,6 +16,7 @@ import { APP_CONFIG_FILE, buildAppConfigContent } from './app-config-generator.j
 import type { Context } from './context.js';
 import { scanProject, generateConfig } from '../../scanner/index.js';
 import { runtimeImport, subsystemsImport, type RuntimeMode } from './runtime-import.js';
+import { scopedClientImport, settingsLoaderImport } from './database-file.js';
 import {
 	FRONTEND_DEP_OVERRIDES,
 	FRONTEND_EMITTED_DEPS,
@@ -34,8 +35,8 @@ import { configOrDefaults } from '../../config/project-config.js';
 import { buildSubsystemSchemaBarrel } from './subsystem-schema-generator.js';
 import { emptyPatternStackComposition } from './pattern-stack-composition.js';
 import { DATABASE_SYSTEM } from '../../emitters/composition/emit-composition.js';
-import { DATABASE_URL_ENV, DEFAULT_DATABASE_URL, deriveProjectSettings } from '../../derived/settings/index.js';
-import { envExampleContent } from '../../emitters/settings/emit-settings.js';
+import { DATABASE_URL_ENV, deriveProjectSettings } from '../../derived/settings/index.js';
+import { databaseUrlExpression, envExampleContent } from '../../emitters/settings/emit-settings.js';
 import {
 	importSpecifier,
 	projectLayout,
@@ -199,6 +200,8 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	// manifest imports `hopScope` so every hop of an include tree carries the same
 	// guards. Missing either file breaks the manifest, not just the base class.
 	{ runtime: 'base-classes/scope-filters.ts', target: 'base-classes/scope-filters.ts' },
+	// The scoped Drizzle client (SCOPE-1) — what the app's own database file wraps its client with.
+	{ runtime: 'base-classes/scoped-client.ts', target: 'base-classes/scoped-client.ts' },
 	{ runtime: 'base-classes/table-columns.ts', target: 'base-classes/table-columns.ts' },
 	// Joined-table inheritance (RFC-0006, #875) — `flattenBase` / `asKind` / `OrphanBaseError`, imported by a
 	// generated family's repositories.
@@ -238,8 +241,9 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	// The plain errors (PW-0) — the error-body owner db-constraint-errors.ts and known-errors.ts import, and what a pattern-stack
 	// wiring project's use cases throw (PW-3).
 	{ runtime: 'errors.ts', target: 'errors.ts' },
-	// The settings loader (SET-1) — what a pattern-stack project's `<generated>/settings.ts` calls.
-	{ runtime: 'settings.ts', target: 'settings.ts', wirings: ['pattern-stack'] },
+	// The settings loader (SET-1) — what a pattern-stack project's `<generated>/settings.ts`, a Nest project's database
+	// module and every project's drizzle.config.ts call.
+	{ runtime: 'settings.ts', target: 'settings.ts' },
 	// H-1: the generated commands' runtime (pattern-stack), and the bad-input body both targets answer with.
 	{ runtime: 'commands.ts', target: 'commands.ts', wirings: ['pattern-stack'] },
 	// ACCESS-2a: every error the runtime knows and its answer, which the commands' refusals and Nest's filter both read.
@@ -336,7 +340,15 @@ export function otherWiringVendoredFiles(wiring: TargetWiring, httpLayer: Patter
 	return VENDORED_RUNTIME_FILES.filter((v) => !own.has(v));
 }
 
-function databaseModuleContent(mode: RuntimeMode, relationsImport: string): string {
+/** What both wirings' database files say above the call that scopes the client (SCOPE-1). */
+const SCOPED_CLIENT_COMMENT = [
+	"`scopedClient` adds each table's scope (tenant, user, soft delete) to every `db.query.<table>` read,",
+	'in a transaction too. `db.select()`, `db.execute()` and writes are as you write them: AND',
+	'`inScope.<table>(table, owner)` into those.',
+];
+
+function databaseModuleContent(mode: RuntimeMode, layout: ProjectLayout): string {
+	const from = layout.databaseModule;
 	// In vendored mode DRIZZLE comes from the vendored shim (`../constants/tokens`);
 	// in package mode from the package runtime (ADR-037).
 	const drizzleTokenImport =
@@ -345,7 +357,9 @@ function databaseModuleContent(mode: RuntimeMode, relationsImport: string): stri
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { DRIZZLE } from '${drizzleTokenImport}';
-import { relations } from '${relationsImport}';
+import { scopedClient } from '${scopedClientImport(mode, layout, from)}';
+import { loadSettings } from '${settingsLoaderImport(mode, layout, from)}';
+import { relations, SCOPES } from '${importSpecifier(from, path.join(layout.generated, RELATIONS_MANIFEST_FILE))}';
 
 export { DRIZZLE };
 
@@ -371,13 +385,15 @@ export type DrizzleDB = NodePgDatabase<typeof relations>;
     {
       provide: DRIZZLE,
       useFactory: () => {
+        // From the environment, then .env and .env.config. Unset, the app refuses to start, naming the setting.
         const pool = new Pool({
-          connectionString: process.env.${DATABASE_URL_ENV} ?? '${DEFAULT_DATABASE_URL}',
+          connectionString: ${databaseUrlExpression()},
         });
         // Drizzle 1.0 takes a config object; \`schema\` was removed from it.
         // \`relations\` is the generated manifest — what makes RQBv2's nested
         // \`with:\` includes resolvable (REL-1, ADR-044).
-        return drizzle({ client: pool, relations });
+${SCOPED_CLIENT_COMMENT.map((line) => `        // ${line}`).join('\n')}
+        return scopedClient(drizzle({ client: pool, relations }), SCOPES);
       },
     },
   ],
@@ -626,18 +642,19 @@ bootstrap().catch((err) => {
  * `<backend_src>/database.ts`: the one system the generated modules use (`{ db }`), and the pool it closes on stop.
  * Written once; the project owns it (a SQLite or test database is a different `create`).
  */
-export function patternStackDatabaseContent(layout: ProjectLayout): string {
+export function patternStackDatabaseContent(layout: ProjectLayout, mode: RuntimeMode): string {
 	const from = layout.databaseSystem;
 	return `import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
-import { relations } from '${importSpecifier(from, path.join(layout.generated, RELATIONS_MANIFEST_FILE))}';
+import { scopedClient } from '${scopedClientImport(mode, layout, from)}';
+import { relations, SCOPES } from '${importSpecifier(from, path.join(layout.generated, RELATIONS_MANIFEST_FILE))}';
 import { defineSystem } from '${importSpecifier(from, path.join(layout.generated, 'wiring'))}';
 
 /**
  * The \`database\` system: the Drizzle client every generated repository takes. \`relations\` is the generated manifest
  * (what makes \`db.query.<table>.findMany({ with: … })\` typed). It connects to \`settings.database.url\`
- * (\`${DATABASE_URL_ENV}\`, checked with every other setting) unless given a URL. The pool connects on first use and
- * ends on stop.
+ * (\`${DATABASE_URL_ENV}\`, required: unset, composing the app refuses with every other missing setting) unless given a
+ * URL. The pool connects on first use and ends on stop.
  */
 export function databaseSystem(connectionString?: string) {
   let pool: Pool | undefined;
@@ -646,7 +663,8 @@ export function databaseSystem(connectionString?: string) {
     uses: ['settings'],
     create: ({ settings }) => {
       pool = new Pool({ connectionString: connectionString ?? settings.database.url });
-      return { db: drizzle({ client: pool, relations }) };
+${SCOPED_CLIENT_COMMENT.map((line) => `      // ${line}`).join('\n')}
+      return { db: scopedClient(drizzle({ client: pool, relations }), SCOPES) };
     },
     stop: () => pool?.end(),
   });
@@ -1168,20 +1186,29 @@ contexts:
     grant_children_automatically: true
 `;
 
-/** `drizzle.config.ts` for a new project: drizzle-kit 1.0, Postgres, `DATABASE_URL`. */
-export function drizzleConfigContent(schemaRelPath: string | string[]): string {
+/**
+ * `drizzle.config.ts` for a new project: drizzle-kit 1.0, Postgres, the database URL through the settings loader imported
+ * from `settingsImport`.
+ */
+export function drizzleConfigContent(schemaRelPath: string | string[], settingsImport: string): string {
 	const dot = (p: string) => (p.startsWith('.') ? p : `./${p}`);
 	const schema = Array.isArray(schemaRelPath) ? schemaRelPath.map(dot) : dot(schemaRelPath);
 	return `import { defineConfig } from 'drizzle-kit';
+import { loadSettings } from '${settingsImport}';
 
 // drizzle-kit's entry point. \`bunx drizzle-kit push\` applies the generated schema to
-// DATABASE_URL (a dev-loop convenience); \`bunx drizzle-kit generate\` writes reviewable
+// ${DATABASE_URL_ENV} (a dev-loop convenience); \`bunx drizzle-kit generate\` writes reviewable
 // migrations to ./drizzle. Codegen writes this file once; it is yours to edit.
 export default defineConfig({
   schema: ${Array.isArray(schema) ? `[${schema.map((p) => `'${p}'`).join(', ')}]` : `'${schema}'`},
   out: './drizzle',
   dialect: 'postgresql',
-  dbCredentials: { url: process.env.${DATABASE_URL_ENV}! },
+  dbCredentials: {
+    // Read when drizzle-kit connects, which \`generate\` never does. Unset, it refuses, naming the setting.
+    get url() {
+      return ${databaseUrlExpression()};
+    },
+  },
 });
 `;
 }
@@ -1374,6 +1401,7 @@ export async function buildInitPlan(
 				patternStack
 					? [relOf(cwd, path.join(layout.generated, 'schema.ts')), relOf(cwd, path.join(layout.generated, 'subsystems-schema.ts'))]
 					: relOf(cwd, path.join(layout.generated, 'schema.ts')),
+				settingsLoaderImport(runtimeMode, layout, path.join(cwd, 'drizzle.config.ts')),
 			),
 			{ force },
 		),
@@ -1430,14 +1458,11 @@ export async function buildInitPlan(
 	// (pattern-stack, PW-4).
 	entries.push(
 		patternStack
-			? fileEntry(cwd, layout.databaseSystem, patternStackDatabaseContent(layout), { skipReason: 'exists — yours to edit' })
+			? fileEntry(cwd, layout.databaseSystem, patternStackDatabaseContent(layout, runtimeMode), { skipReason: 'exists — yours to edit' })
 			: fileEntry(
 					cwd,
 					layout.databaseModule,
-					databaseModuleContent(
-						runtimeMode,
-						importSpecifier(layout.databaseModule, path.join(layout.generated, RELATIONS_MANIFEST_FILE)),
-					),
+					databaseModuleContent(runtimeMode, layout),
 					{ force },
 				),
 	);

@@ -75,7 +75,9 @@ settings:
 
 **Subsystems and the project.** Each declares its settings in one table, `src/derived/settings/subsystems.ts`,
 included when it applies:
-- the project: `database.url` (`DATABASE_URL`, secret, defaulting to the dev URL `project init` already used);
+- the project: `database.url` (`DATABASE_URL`, secret, required). It defaulted to a local dev URL until 2026-12-23: an app
+  whose setting was missing connected to whatever database was there. The Nest database module and `drizzle.config.ts` read
+  it through `loadSettings` too, so every refusal is the loader's, and the loader is vendored under both wirings;
 - auth, when installed: `auth.tokenEncryptionKey` (`INTEGRATION_TOKEN_ENCRYPTION_KEY`, secret, required) and
   `auth.redirectUriBase` (`AUTH_REDIRECT_URI_BASE`, default `http://localhost:3000`). The env names are the runtime's
   own constants (`runtime/subsystems/auth/backends/encryption-key/env.ts` exports the one it reads), and the auth
@@ -93,7 +95,7 @@ Works from the YAML alone, under either wiring, with no build:
 
 ```
 $ codegen project settings
-DATABASE_URL              database.url             project              secret   default
+DATABASE_URL              database.url             project              secret   set
 SALESFORCE_CLIENT_ID      salesforce.clientId      provider salesforce  secret   MISSING
 SALESFORCE_CLIENT_SECRET  salesforce.clientSecret  provider salesforce  secret   set
 SALESFORCE_BASE_URL       salesforce.baseUrl       provider salesforce           default (https://login.salesforce.com)

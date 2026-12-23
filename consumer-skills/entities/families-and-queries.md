@@ -86,28 +86,63 @@ await accounts.list({
   would not change a page's `total`: override `count` on the repository base, where the
   generated one calls `super`.
 
-**Reading outside a repository.** A hand-written `db.query.<table>` read gets every
-HOP scoped by the generated relations manifest, but its ROOT is scoped by nobody.
-Go through the generated repository; if you can't (a cross-entity loader), AND the
-exported root scope into the root `where`:
+**Reading outside a repository.** The client `project init` builds is scoped:
+`scopedClient(drizzle({ client, relations }), SCOPES)`. Every `db.query.<table>` read you write by hand
+carries its table's scope (tenant, user, soft delete, a part's owner, both ends of a link) at the root,
+and every hop has its own, in a transaction too. So write the read, and nothing about the tenant:
 
 ```ts
-import { rootScope } from '@generated/relations';
-
-await db.query.accounts.findMany({
-  where: { AND: [{ id: { in: ids } }, rootScope.accounts('AccountLoader')] },
-});
+await db.query.orders.findMany({ where: { status: 'open' }, with: { lines: true } });
 ```
 
-`rootScope.<table>` is typed to its table: another table's scope is a compile error. Junction
-tables have one too: a link is in scope exactly when both the rows it joins are.
-`rootScope` and `SCOPES` exist in every project, including one that scopes nothing
-yet — write the loader with them from the start.
+It decides as a repository does: with no requester, a tenant-scoped table's read throws.
+A job on the null (system) tenant sees only the null-tenant rows; one that means every tenant says
+`withAllTenants(fn)`. An event subscriber has no requester, and a subscriber that throws is not
+retried: start a job from the event, or wrap the read in `withRequester`.
+
+**The client covers `db.query` and nothing else.** `db.select()`, `db.$count()`, `db.execute()`, a raw
+subquery inside `extras`, and writes go out as you wrote them. AND the table's scope in yourself:
+
+```ts
+import { inScope } from '@generated/relations';
+
+await db
+  .select({ status: orders.status, lines: count(orderLines.id) })
+  .from(orders)
+  .leftJoin(orderLines, and(eq(orderLines.orderId, orders.id), inScope.order_lines(orderLines, 'OrderReport')))
+  .where(and(inScope.orders(orders, 'OrderReport'), gt(orders.createdAt, since)))
+  .groupBy(orders.status);
+```
+
+- The root's scope goes in `where`, a joined table's in its `on`. In a self-join pass the alias:
+  `inScope.orders(parent, …)`. The second argument names the reader in an error. Another table throws.
+- In a hand-written write it says which rows can be reached, no more. Inside `withAllTenants` there is
+  no tenant filter, so a delete by id reaches any tenant's row (a repository refuses it). It leaves out
+  soft-deleted rows, so a restore written with it updates nothing. Prefer the repository.
+
+**The way out** is `unscopedClient(db, 'why this code reads outside the scope')`: Drizzle's own client,
+whose root reads see every tenant and the soft-deleted rows. Import it from
+`@pattern-stack/codegen/runtime/base-classes/scoped-client`, or `@shared/base-classes/scoped-client` in a
+vendored project. Boot code, seeds and migrations need it, and so does a screen that lists deleted
+rows. Its hops stay scoped, so a `with` into a tenant-scoped table still needs a requester. A
+transaction opened on it is unscoped for everything it is passed to. To read across tenants inside a request, `withAllTenants(fn)` is the better tool: it drops only the tenant filter.
+
+What the scoped client refuses, each with a message that says what to write:
+
+- **a table with no entry in `SCOPES`**: one you added to `relations` yourself. Give it an entry:
+  `scopedClient(…, { ...SCOPES, auditNotes: tableScope(auditNotes, UNSCOPED) })`.
+- **`prepare()`**: it would keep the tenant it was prepared under. Await the query instead. `getSQL()`
+  and `$with(…).as(db.query…)` fix the tenant in the same way when they are called.
+
+With read replicas, wrap the set and never its members:
+`scopedClient(withReplicas(primary, replicas), SCOPES)`.
 
 **Upgrading a vendored project (`runtime: vendored`)**: run `codegen project update` before
 regenerating, so `@shared/base-classes` has the helpers the regenerated repositories call. The
-`DRIZZLE` client must be built with the generated `relations` (`drizzle({ client, relations })`);
-a repository constructed over a client without them throws, naming the cause.
+`DRIZZLE` client must be built with the generated `relations`, and wrapped:
+`scopedClient(drizzle({ client, relations }), SCOPES)`. A repository constructed over a client without
+the relations throws, and `entity new`, `junction new` and `relationship new` stop while your database
+file has no `scopedClient(…)` call.
 
 `activeParentFilter(parentTable, 'fkKey')` returns a row filter too — pass it as `where`.
 

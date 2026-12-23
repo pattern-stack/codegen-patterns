@@ -24,9 +24,13 @@ import type { Account } from './modules/accounts/account.entity';
 import type { Contact } from './modules/contacts/contact.entity';
 import { accounts } from './modules/accounts/account.entity';
 import { contacts } from './modules/contacts/contact.entity';
-import { rootScope, SCOPES, type Relations } from './generated/relations';
-import { scopedRoot, UNSCOPED } from '@shared/base-classes/scope-filters';
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { inScope, relations, SCOPES, type Relations } from './generated/relations';
+import { UNSCOPED } from '@shared/base-classes/scope-filters';
+import { scopedClient, unscopedClient } from '@shared/base-classes/scoped-client';
+import type { DrizzleDB } from '@shared/database/database.module';
+import { alias, withReplicas } from 'drizzle-orm/pg-core';
+import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { Pool } from 'pg';
 
 type Equal<X, Y> = (<T>() => T extends X ? 1 : 2) extends <T>() => T extends Y ? 1 : 2 ? true : false;
 function assert<T extends true>(): T | undefined {
@@ -119,17 +123,75 @@ export async function where(): Promise<void> {
 	await accountRepo.count((t) => eq(t.name, 'x'));
 }
 
-export async function handWrittenRoot(): Promise<void> {
-	// The typed root scope of a hand-written relational read (READ-1 §5, review #10).
-	await db.query.accounts.findMany({ where: { AND: [{ name: { eq: 'x' } }, rootScope.accounts('loader')] } });
-	// @ts-expect-error — one table's root scope on another table's query is a compile error
-	await db.query.contacts.findMany({ where: rootScope.accounts('loader') });
-	// `scopedRoot` itself is typed by the scope it is given (#859 Q-1): SCOPES entries carry their table.
-	await db.query.accounts.findMany({ where: scopedRoot(SCOPES.accounts, 'loader') });
-	// @ts-expect-error — another table's SCOPES entry
-	await db.query.contacts.findMany({ where: scopedRoot(SCOPES.accounts, 'loader') });
+// ── the scoped client (SCOPE-1) ─────────────────────────────────────────────
+
+/** A read written by hand on the client the app injects types exactly as on Drizzle's own. */
+export async function scopedClientTypes(): Promise<void> {
+	const raw = drizzle({ client: new Pool(), relations });
+	const scoped = scopedClient(raw, SCOPES);
+	assert<Equal<typeof scoped, typeof raw>>();
+	// What `database.module.ts` declares under DRIZZLE takes it.
+	const injected: DrizzleDB = scoped;
+
+	const theirs = await raw.query.accounts.findMany({
+		where: { name: { eq: 'x' } },
+		columns: { id: true },
+		with: { contacts: { columns: { email: true } } },
+	});
+	const ours = await injected.query.accounts.findMany({
+		where: { name: { eq: 'x' } },
+		columns: { id: true },
+		with: { contacts: { columns: { email: true } } },
+	});
+	assert<Equal<typeof ours, typeof theirs>>();
+	assert<Equal<typeof ours, Array<{ id: string; contacts: Array<{ email: string }> }>>>();
+
+	// A transaction, one inside it, and the way out of each.
+	await injected.transaction(async (tx) => {
+		const inTx = await tx.query.accounts.findFirst({ columns: { name: true } });
+		assert<Equal<typeof inTx, { name: string } | undefined>>();
+		await tx.transaction(async (inner) => {
+			const inInner = await inner.query.contacts.findMany({ columns: { id: true } });
+			assert<Equal<typeof inInner, Array<{ id: string }>>>();
+		});
+		assert<Equal<ReturnType<typeof own>, typeof tx>>();
+		function own() {
+			return unscopedClient(tx, 'a type test');
+		}
+	});
+	const back = unscopedClient(injected, 'a type test');
+	assert<Equal<typeof back, DrizzleDB>>();
+
+	// A replica set keeps its own members' types.
+	const set = scopedClient(withReplicas(raw, [raw]), SCOPES);
+	const fromPrimary = await set.$primary.query.accounts.findMany({ columns: { id: true } });
+	assert<Equal<typeof fromPrimary, Array<{ id: string }>>>();
+
+	// @ts-expect-error — the way out needs a reason
+	unscopedClient(injected);
+	// @ts-expect-error — one table's scope under another's key
+	scopedClient(raw, { ...SCOPES, accounts: SCOPES.contacts });
+	// @ts-expect-error — a scope for a table this client doesn't have
+	scopedClient(raw, { ...SCOPES, nowhere: SCOPES.contacts });
 	// @ts-expect-error — a bare ScopeConfig names no table
-	await db.query.contacts.findMany({ where: scopedRoot(UNSCOPED, 'loader') });
+	scopedClient(raw, { ...SCOPES, accounts: UNSCOPED });
+}
+
+/** `inScope.<table>(table, owner)`: a table without its columns doesn't fit. One that has them is refused when called. */
+export async function inScopeTypes(): Promise<void> {
+	const parent = alias(accounts, 'parent');
+	await db
+		.select({ name: accounts.name, parent: parent.name })
+		.from(accounts)
+		.leftJoin(parent, inScope.accounts(parent, 'Report'))
+		.where(inScope.accounts(accounts, 'Report'));
+	await db.$count(accounts, inScope.accounts(accounts, 'Report'));
+	// @ts-expect-error — the table is required: a self-join has to say which side it means
+	inScope.accounts('Report');
+	// @ts-expect-error — another table
+	inScope.accounts(contacts, 'Report');
+	// @ts-expect-error — an alias of another table
+	inScope.accounts(alias(contacts, 'c'), 'Report');
 }
 
 export async function negatives(): Promise<void> {

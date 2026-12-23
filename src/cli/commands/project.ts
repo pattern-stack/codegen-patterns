@@ -326,7 +326,7 @@ export class ProjectInitCommand extends Command {
 		);
 		console.log(`  3. ${theme.system('bunx tsc --noEmit')} to verify the scaffold typechecks`);
 		console.log(
-			`  4. ${theme.system('DATABASE_URL=… bunx drizzle-kit push')} to create the tables, then ${theme.system('bun src/main.ts')}`,
+			`  4. Set ${theme.system('DATABASE_URL')} in .env, then ${theme.system('bunx drizzle-kit push')} to create the tables and ${theme.system('bun src/main.ts')} to run`,
 		);
 
 		return 0;

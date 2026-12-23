@@ -2,17 +2,17 @@
  * Every relational read this repository EMITS or SHIPS carries the root scope —
  * READ-1 §5.3 (review #5).
  *
- * The relations manifest scopes every HOP of a `db.query.<table>` read; nothing
- * scopes its ROOT except the caller. So inside this repository a
+ * The relations manifest scopes every HOP of a `db.query.<table>` read; its ROOT is
+ * scoped by the client when the app wraps it (`scopedClient`, SCOPE-1), and by nobody
+ * when a test, a script or an `unscopedClient` hands over Drizzle's own. A generated
+ * repository scopes itself on either. So inside this repository a
  * `db.query.<t>.findFirst/findMany(` call must be a generated read whose root
  * `where` is `{ RAW: this.rootFilter(…) }` — checked on the line that follows the
  * call — or be named in {@link ALLOWED} with the reason it does not need one.
  * A dynamic `db.query[…]` is banned outright: it cannot be checked.
  *
- * Consumer code is out of reach of any generator gate; for that the rule is
- * documented (consumer skill `entities/families-and-queries.md`) and the typed
- * `rootScope.<table>(owner)` makes doing it right the easy path. Making it
- * structural is #844.
+ * Consumer code is out of reach of any generator gate; there the scoped client
+ * does it (`docs/specs/SCOPE-1.md`).
  *
  * Comments are skipped (a doc line that names `db.query.<table>` is prose).
  */

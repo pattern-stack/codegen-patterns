@@ -73,8 +73,8 @@ with its tenant axis off, so what can drop a row is listed once.
 **The graph and the manifest: `build-graph.ts`, `emit-manifest.ts`.**
 
 - Both edges into the link rows carry the link's scope. The link's own two edges become `optional: false`: a link that was read has both
-  ends. A hand-written root read that skips `rootScope` can still get `null` there (PART-2's P-7 caveat).
-- `RelationGraph.entityScopes` becomes `tableScopes` and holds every link table, so `SCOPES` and `rootScope` do too. An unscoped link is
+  ends. A hand-written root read on a client that isn't scoped can still get `null` there (PART-2's P-7 caveat).
+- `RelationGraph.entityScopes` becomes `tableScopes` and holds every link table, so `SCOPES` and `inScope` do too (`rootScope` until SCOPE-1). An unscoped link is
   listed as `UNSCOPED`: READ-1's rule is that an absent key never reads as "unscoped". So the manifest gains two lines per link table in
   every project, even where the SQL does not change.
 - An end's scope is printed **by name**: `ends: [{ table: schema.workshops, key: 'workshopId', scope: WORKSHOPS_SCOPE }]`. It is exactly
@@ -141,7 +141,7 @@ and K-10c came out of the review and failed on the build it read.
 
 - **K-1** a global row's `with` returns only the caller's links. **K-2** so do `findByAccountId`, `list` and `count`.
 - **K-3** `listAssoc` with a soft-deleted counterparty: the link is gone, a page of `limit` stays full, a restore brings it back.
-- **K-4** a hand-written `db.query.accountWorkSites` with `rootScope` is scoped. **K-5** another user's sensor hides its link.
+- **K-4** a hand-written `db.query.accountWorkSites` is scoped at the root (SCOPE-1), and through its global end. **K-5** another user's sensor hides its link.
 - **K-6** `attach` and `updateLink` to another tenant's end answer as for an id that names no row (bodies equal but for the id), also when that
   tenant already has the link. Nothing is written. **K-6b** a batch in a transaction with one such link in it leaves none of its links.
 - **K-7** `attach` to a soft-deleted end is refused, and so is moving a link to one with `updateLink`. `updateLink` with the whole link, its
@@ -158,7 +158,7 @@ and K-10c came out of the review and failed on the build it read.
 - `scope-filters.spec.ts`: two `EXISTS` in order, on an aliased root, tenant inside; `withoutLifecycle`, `isUnscoped`.
 - `build-graph.test.ts`: `ends` derived, with a part and a family child as ends; `null` for two unscoped ends; the four edges.
   A link's constant is printed after its ends' even when its name sorts first.
-- `golden-manifest.test.ts`: the link in `SCOPES` and `rootScope`, an end's scope by name.
+- `golden-manifest.test.ts`: the link in `SCOPES` and `inScope`, an end's scope by name.
 - `db-constraint-errors.spec.ts`: `MissingReferenceError` and the driver's error without a constraint name give one body.
 - `junction-integration-repository.spec.ts`: the lookups' SQL has the tenant, and neither `deleted_at` nor `user_id`; `create` sends no insert
   when an end isn't there, and a batch sends nothing after it; an update checks only an end it moves. The template test beside it: the `ends:`

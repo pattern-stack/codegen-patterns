@@ -701,7 +701,7 @@ function assertRelationshipEmission(tmpDir: string): void {
 	// ── REL-2 (#587): the per-hop scope predicate + the typed-include helpers ──
 	assertContains(
 		manifest,
-		/import \{ hopScope, scopedRoot, tableScope, UNSCOPED, type ScopeConfig \} from '@shared\/base-classes\/scope-filters';/,
+		/import \{ hopScope, scopeSql, tableScope, UNSCOPED, type ScopeConfig \} from '@shared\/base-classes\/scope-filters';/,
 		'generated/relations.ts imports the hop predicate (and tableScope / UNSCOPED, for SCOPES) from the runtime',
 	);
 	assertContains(
@@ -851,13 +851,13 @@ function assertRelationshipEmission(tmpDir: string): void {
 	const databaseModule = reads('shared/database/database.module.ts');
 	assertContains(
 		databaseModule,
-		/import \{ relations \} from '\.\.\/\.\.\/generated\/relations';/,
-		'database.module.ts imports the generated manifest',
+		/import \{ relations, SCOPES \} from '\.\.\/\.\.\/generated\/relations';/,
+		'database.module.ts imports the generated manifest and its scopes',
 	);
 	assertContains(
 		databaseModule,
-		/return drizzle\(\{ client: pool, relations \}\);/,
-		'database.module.ts passes relations to drizzle()',
+		/return scopedClient\(drizzle\(\{ client: pool, relations \}\), SCOPES\);/,
+		'database.module.ts scopes the client it builds over the relations (SCOPE-1)',
 	);
 	assertContains(
 		databaseModule,

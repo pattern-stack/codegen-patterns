@@ -25,7 +25,7 @@ it (`scopeFilter`, `runtime/base-classes/scope-filters.ts`, charter I3):
    `baseQuery`, the `queries:` finders, search;
 2. every hop of the relations manifest into the part (`SCOPES.<part>`, `hopScope`), from any entity, including
    junction hops;
-3. `rootScope.<part>` for hand-written `db.query.*`.
+3. the root of a hand-written `db.query.*` (`rootScope.<part>` when this was built; the scoped client since SCOPE-1).
 
 Nothing is written to the part. Restoring the owner (`deleted_at = null`) brings its parts back with nothing else to
 do; a hard delete still cascades.
