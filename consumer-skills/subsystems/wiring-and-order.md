@@ -61,7 +61,7 @@ export class AppModule {}
 |---|---|---|
 | `EventsModule` | `forRoot({ backend, multiTenant?, pools? })` | `backend: 'drizzle' \| 'memory'`. `pools` restricts this process's drain loop to specific event lanes. |
 | `JobsEngineModule` | `forRoot({ definitions, worker, limiters?, inProcess? })` | `@pattern-stack/jobs` on the app's Postgres (JOBS-3). `definitions` = the generated `jobDefinitions` (plain jobs and job factories, whose dependencies it resolves from any module); `worker` runs the executor here; `limiters` / `inProcess` come from the generated app-config. |
-| `CacheModule` | `forRoot({ backend })` | optionally registers a cleanup job when jobs is present. |
+| `CacheModule` | `forRoot({ backend })` | optionally registers a cleanup job when jobs is present. A key names everything its value depends on, the tenant and the user included: two callers of one key share one value, and `getOrSet` computes it as whoever called first. |
 | `StorageModule` | `forRoot({ backend })` | `backend: 'local' \| 'memory'`. Implement S3/GCS by implementing the storage protocol. |
 | `IntegrationModule` | `forRoot({ backend, multiTenant? })` | wires the cursor store / run recorder / differ ports — NOT the orchestrator (that's per-entity; see the `integration` skill). |
 | `BridgeModule` | `forRoot({ backend, multiTenant?, registry? })` | must come after events + jobs; its drain hook starts runs with `JobStarter`. |

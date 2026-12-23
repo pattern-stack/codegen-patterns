@@ -8,7 +8,7 @@
  * `requesterFor({ principalId, workspaceId })` instead, then `withGrants` on the `access` system.
  */
 import type { GrantResolver } from './access/grant-resolver';
-import type { RequesterContext } from './base-classes/tenant-context';
+import { withNoRequester, type RequesterContext } from './base-classes/tenant-context';
 import { BadRequestError, ForbiddenError, UnauthorizedError, type AppError, type AppErrorOptions } from './errors';
 
 /** What a way in knows about a request: `factsOf` a web `Request`, `requestFacts` of a plain header map. */
@@ -88,13 +88,16 @@ export function requesterError({ reason, detail, instead }: RequesterRefusal): A
  * Who a request is and what they may do, or the error to answer it with, thrown: the one call every way in makes before
  * it runs anything. What it returns goes to `withRequester(…)`. A port that answers with neither is a bug and throws, so
  * a request never runs with no requester by accident. `access` is the app's `access` system: the requester's roles
- * become its grants here, once for every way in, whatever grants the port gave (ACCESS-2a).
+ * become its grants here, once for every way in, whatever grants the port gave (ACCESS-2a). The look-up runs with no
+ * requester, whatever context the request started in: a port that reads a scoped table enters the context it needs itself.
  */
 export async function resolveRequester(port: RequesterPort, access: GrantResolver, facts: RequestFacts): Promise<RequesterContext> {
-  const outcome = await port.resolve(facts);
-  if ('refusal' in outcome) throw requesterError(outcome.refusal);
-  if (!outcome.requester) throw new Error('The requester port resolved a request to neither a requester nor a refusal.');
-  return await access.withGrants(outcome.requester);
+  return await withNoRequester(async () => {
+    const outcome = await port.resolve(facts);
+    if ('refusal' in outcome) throw requesterError(outcome.refusal);
+    if (!outcome.requester) throw new Error('The requester port resolved a request to neither a requester nor a refusal.');
+    return await access.withGrants(outcome.requester);
+  });
 }
 
 /** The code of the 400 a request gets when it names no workspace and asks for what is in one. */

@@ -8,7 +8,7 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import { createGrantResolver } from '../../../runtime/access/grant-resolver';
-import { tryGetRequester } from '../../../runtime/base-classes/tenant-context';
+import { tryGetRequester, withRequester } from '../../../runtime/base-classes/tenant-context';
 import { attempt } from '../../../runtime/commands';
 import { pageWithDays, withDays, type DayMap } from '../../../runtime/days';
 import {
@@ -158,6 +158,24 @@ describe('who is asking', () => {
 		const who = apis(() => tryGetRequester()?.userId ?? 'nobody');
 		expect((await ask(who, 'things.open', { sent: { name: 'a' } })).answer.result!.data).toBe('ada');
 		expect((await ask(who, 'things.open', { sent: { name: 'a' }, port: null })).answer.result!.data).toBe('nobody');
+	});
+
+	it("is looked up as nobody, whoever's context the request started in", async () => {
+		const as: unknown[] = [];
+		const port: RequesterPort = { resolve: async () => (as.push(tryGetRequester()?.userId ?? 'nobody'), { requester: { userId: 'ada' } }) };
+		const { status } = await withRequester({ userId: 'somebody' }, () => ask(apis(() => 1), 'things.open', { sent: { name: 'a' }, port }));
+		expect([status, as]).toEqual([200, ['nobody']]);
+	});
+
+	it("is never whoever's context the request started in: its own requester, a refusal, or nobody", async () => {
+		const who = apis(() => tryGetRequester()?.userId ?? 'nobody');
+		const inside = (port: RequesterPort | null) =>
+			withRequester({ userId: 'somebody' }, () => ask(who, 'things.open', { sent: { name: 'a' }, port }));
+		expect((await inside(signedIn)).answer.result!.data).toBe('ada');
+		expect((await inside(null)).answer.result!.data).toBe('nobody');
+		const refuses: RequesterPort = { resolve: async () => ({ refusal: { reason: 'unauthenticated', detail: 'nobody is signed in', instead: 'sign in' } }) };
+		const { status, ran: runs } = await inside(refuses);
+		expect([status, runs]).toEqual([401, 0]);
 	});
 
 	it('has what their roles grant them, resolved by the step every way in shares', async () => {

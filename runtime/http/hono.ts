@@ -15,7 +15,7 @@ import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { z } from 'zod';
 import type { Command, Outcome } from '@pattern-stack/wiring/commands';
-import { withRequester } from '../base-classes/tenant-context';
+import { withNoRequester, withRequester } from '../base-classes/tenant-context';
 import { attempt, invokeCommand, type CommandHttp } from '../commands';
 import { BadRequestError, errorBody } from '../errors';
 import { createLogger } from '../logger';
@@ -166,7 +166,7 @@ export function noRequesterStep(scoped: readonly string[], feeds: readonly strin
         'Install identity (`codegen subsystem install identity`), or pass your own requester port: createApp(app, { requester }).',
     );
   }
-  return (_c, next) => next();
+  return (_c, next) => withNoRequester(next);
 }
 
 /** A command in the app's table, routed when it carries its HTTP binding. */
