@@ -656,13 +656,10 @@ _%>
     // handle its executing path holds — the aliased root on the relational path
     // (READ-1 §4). Built from `t`, never from the imported table.
     const rowFilter = (t: typeof <%= entityNamePlural %>): SQL | undefined => {
+      // Every filter that is given is applied, 0 and empty text included: only `undefined` means there is none.
       const whereTerms: SQL[] = [];
 <%_ searchQuery.filters.forEach((f) => { _%>
-<%_ if (f.isBoolean) { _%>
       if (<%= _in %>.<%= f.camelName %> !== undefined) whereTerms.push(eq(t.<%= f.camelName %>, <%= _in %>.<%= f.camelName %>));
-<%_ } else { _%>
-      if (<%= _in %>.<%= f.camelName %>) whereTerms.push(eq(t.<%= f.camelName %>, <%= _in %>.<%= f.camelName %>));
-<%_ } _%>
 <%_ }) _%>
 <%_ if (searchQuery.searchField) { _%>
       if (<%= _in %>.search) whereTerms.push(ilike(t.<%= searchQuery.searchFieldCamel %>, `%${<%= _in %>.search}%`));
@@ -676,11 +673,7 @@ _%>
     // as the plain list, with its default order, not as a filtered one.
     const hasFilter = [
 <%_ searchQuery.filters.forEach((f) => { _%>
-<%_ if (f.isBoolean) { _%>
       <%= _in %>.<%= f.camelName %> !== undefined,
-<%_ } else { _%>
-      globalThis.Boolean(<%= _in %>.<%= f.camelName %>),
-<%_ } _%>
 <%_ }) _%>
 <%_ if (searchQuery.searchField) { _%>
       globalThis.Boolean(<%= _in %>.search),
