@@ -84,6 +84,7 @@ import {
 } from '../../../../src/derived/constraints/declared.js';
 import { deriveRanges } from '../../../../src/derived/constraints/range.js';
 import { onDeleteAction } from '../../../../src/derived/constraints/on-delete.js';
+import { outputColumns } from '../../../../src/derived/tables/columns.js';
 import { entityTableColumns } from '../../../../src/derived/tables/entity.js';
 import { identityNames, NO_TENANT_SUFFIX, uniqueFactsOf, uniqueNames } from '../../../../src/derived/constraints/uniques.js';
 import { DECIMAL_TEXT, INTEGER_LIMITS } from '../../../../src/schema/field-range.js';
@@ -126,9 +127,11 @@ import { camelCase, emittedStem } from '../../../../src/config/file-naming.js';
 import { resolvedBehaviorNames as resolveBehaviorNames } from '../../../../src/patterns/implied-behaviors.js';
 import { foreignKeyColumnNullable } from '../../../../src/schema/field-nullability.js';
 import { behaviorWithTimezone } from '../../../../src/schema/field-timestamp.js';
+import { SYNC_MODES } from '../../../../src/schema/sync.js';
 import { resolveTenancy } from '../../../../src/schema/tenancy.js';
 import { fieldsWithUserColumn, userColumnOf } from '../../../../src/schema/user-column.js';
 import { parentKeyOf } from '../../../../src/derived/integration/parent-keys.js';
+import { asksForFeed } from '../../../../src/derived/sync/mode.js';
 import { holdsKey, keyIsIndexed, onDeleteOf, ownsTarget } from '../../../../src/schema/relationship-kinds.js';
 import { keyPairsOf, partsOf } from '../../../../src/schema/parts.js';
 import { sqlTableName } from '../../../../src/config/table-naming.js';
@@ -1836,6 +1839,12 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // Required: prompt.js reads it from the parsed config, whose schema owns the
   // default. An absent value must not silently become `true` and drop a
   // project's `behaviors.timezone: false`.
+  // SYNC-2: what an entity with no `sync:` of its own resolves to. Required: without it a feed's repository would quietly
+  // lose the guard that keeps the feed and the repository to the same rows.
+  const projectMode = baseLocals.syncMode;
+  if (!SYNC_MODES.includes(projectMode)) {
+    throw new Error(`buildBackendLocals(${entity.name}): baseLocals.syncMode must be the project's (projectSyncMode, src/derived/sync/mode.ts), got ${projectMode}.`);
+  }
   const projectBehaviorsTimezone = baseLocals.behaviorsTimezone;
   if (typeof projectBehaviorsTimezone !== 'boolean') {
     throw new Error(
@@ -2975,16 +2984,19 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     createAppliesDefault: createChainAppliesDefault(f),
   }));
 
-  // Build zodChain for each output DTO field (all non-FK fields).
-  // When external_id_tracking is enabled, its fields are injected into the
-  // entity table but do not appear in the output DTO (they're metadata).
-  const outputDtoSource = hasExternalIdTracking
-    ? nonFkFields.filter((f) => !EXTERNAL_ID_TRACKING_FIELDS.has(f.name))
-    : nonFkFields;
-  const outputDtoFields = outputDtoSource.map((f) => ({
-    ...f,
-    zodChainOutput: zodChainForOutput(f),
-  }));
+  // The output DTO has the columns that leave the server (`outputColumns`), the list the entity's live feed reads too:
+  // the declared ones here, and which of its behaviors' the template adds. A field a behavior also makes is the behavior's.
+  const outputFacts = outputColumns(tableColumnFacts);
+  const outputs = (origin) => outputFacts.some((c) => c.origin === origin);
+  const outputBehaviors = {
+    externalId: outputs('behavior:external_id_tracking'),
+    timestamps: outputs('behavior:timestamps'),
+    softDelete: outputs('behavior:soft_delete'),
+  };
+  const declaredOutput = new Set(outputFacts.filter((c) => c.origin === 'field').map((c) => c.name));
+  const outputDtoFields = nonFkFields
+    .filter((f) => declaredOutput.has(f.name) && !(hasExternalIdTracking && EXTERNAL_ID_TRACKING_FIELDS.has(f.name)))
+    .map((f) => ({ ...f, zodChainOutput: zodChainForOutput(f) }));
 
   // OpenAPI examples (src/derived/examples/): what Swagger's "Try it out" prefills. Each is a JS expression the
   // DTO templates print into `.meta({ example })`. A child's composes its base's (`exampleOf`, the runtime's
@@ -3001,11 +3013,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     createDtoFields,
     discriminatorCamel !== null ? new Set([discriminatorCamel]) : new Set(),
   );
-  const ownOutputExample = outputExample(outputDtoFields, belongsToFkFields, {
-    externalId: hasExternalIdTracking,
-    timestamps: hasTimestamps,
-    softDelete: hasSoftDelete,
-  });
+  const ownOutputExample = outputExample(outputDtoFields, belongsToFkFields, outputBehaviors);
   const fc = family.child;
   const spread = (obj) => (Object.keys(obj).length === 0 ? '' : `, ${exampleEntries(obj)}`);
   const dtoExamples = fc
@@ -3338,6 +3346,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     // ZOD-1a: the create fields whose chain applies a default; the update DTO restates them without it.
     updateDefaultOverrides: createDtoFieldsWithZod.filter((f) => f.createAppliesDefault),
     outputDtoFields: outputDtoFields,
+    outputBehaviors,
     belongsTo: belongsTo,
     belongsToReference: (field) => {
       const reference = belongsToReferenceByField[field];
@@ -3421,6 +3430,8 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     wiring,
     patternStackWiring,
     patternStackWiringParts,
+    // SYNC-2: whether this entity is a live feed, which its repository's guard is printed for.
+    hasFeed: asksForFeed(definition, projectMode),
     httpRuntimeImport,
     // JUNC-0 (#678): the junction fan-out this entity's service + module carry
     junctionFanOut: junctionFanOut,

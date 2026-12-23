@@ -1,0 +1,120 @@
+/**
+ * `test/fixtures/feeds` generated once for each HTTP target and served (SYNC-2): the app a browser would talk to, over the
+ * suite's Postgres and Electric. Each app's sign-in is two headers, read the way that target's apps read who is asking.
+ */
+import 'reflect-metadata';
+import { spawnSync } from 'node:child_process';
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { join, resolve } from 'node:path';
+
+import type { PgTable } from 'drizzle-orm/pg-core';
+
+import { tscGateErrors } from '../smoke/_consumer-errors';
+import type { ElectricDatabase } from './_electric';
+
+const REPO = resolve(import.meta.dir, '../..');
+const SCRATCH = join(REPO, 'test/tmp');
+
+/** Who asks, as both apps read it. */
+export const USER = 'x-user';
+export const WORKSPACE = 'x-workspace';
+
+export interface FeedApp {
+	readonly url: string;
+	stop(): Promise<unknown>;
+}
+export interface FeedProject {
+	/** Serves it over a database. Its other settings are in the environment by then. */
+	serve(databaseUrl: string): Promise<FeedApp>;
+	/** What its database holds before Electric first connects: its tables, and its generated `electric.sql`. */
+	database(): Promise<ElectricDatabase>;
+	/** What `tsc` says of its files: nothing. */
+	typeErrors(): string[];
+	/** Its folder, removed. */
+	remove(): void;
+}
+
+/** A project of its own, `project init` first: its runtime is vendored, and its tsconfig is what resolves its imports. */
+function generate(target: string | null): string {
+	mkdirSync(SCRATCH, { recursive: true });
+	const dir = mkdtempSync(join(SCRATCH, 'feeds-'));
+	cpSync(join(REPO, 'test/fixtures/feeds'), dir, { recursive: true });
+	if (target !== null) appendFileSync(join(dir, 'codegen.config.yaml'), `target: ${target}\n`);
+	for (const argv of [['project', 'init', '--yes', '--with-tsconfig', '--runtime', 'vendored'], ['entity', 'new', '--all'], ['junction', 'new', '--all']]) {
+		const run = spawnSync('bun', [join(REPO, 'src/cli/index.ts'), ...argv, '--cwd', dir], { cwd: REPO, encoding: 'utf-8' });
+		if (run.status !== 0) throw new Error(`${argv.join(' ')} failed (${run.status}):\n${run.stdout}${run.stderr}`);
+	}
+	return dir;
+}
+
+const project = (dir: string, serve: FeedProject['serve']): FeedProject => ({
+	serve,
+	async database() {
+		const schema = (await import(join(dir, 'src/generated/schema.ts'))) as Record<string, PgTable>;
+		const { generateDrizzleJson, generateMigration } = await import('drizzle-kit/api-postgres');
+		return {
+			ddl: await generateMigration(await generateDrizzleJson({}), await generateDrizzleJson({ ...schema })),
+			electricSql: readFileSync(join(dir, 'src/generated/sync/electric.sql'), 'utf-8'),
+		};
+	},
+	typeErrors() {
+		const tsc = spawnSync('bunx', ['tsc', '--noEmit', '--skipLibCheck', '-p', dir], { cwd: dir, encoding: 'utf-8' });
+		return tscGateErrors({ code: tsc.status, output: tsc.stdout + tsc.stderr }, dir);
+	},
+	remove: () => rmSync(dir, { recursive: true, force: true }),
+});
+
+/** Nest: the `AppModule` that `project init` writes, and a middleware that says who is asking, as an app's sign-in does. */
+function nest(): FeedProject {
+	const dir = generate(null);
+	return project(dir, async (url) => {
+		const { NestFactory } = await import('@nestjs/core');
+		process.env.DATABASE_URL = url;
+		const { AppModule } = (await import(join(dir, 'src/app.module.ts'))) as { AppModule: new () => unknown };
+		const { withRequester } = (await import(join(dir, 'src/shared/base-classes/tenant-context.ts'))) as typeof import('../../runtime/base-classes/tenant-context');
+		const app = await NestFactory.create(AppModule, { logger: ['error', 'warn'] });
+		app.use((req: { headers: Record<string, string | undefined> }, _res: unknown, next: () => void) => {
+			const userId = req.headers[USER];
+			if (userId === undefined) return next();
+			const tenantId = req.headers[WORKSPACE];
+			return void withRequester({ userId, ...(tenantId === undefined ? {} : { tenantId }) }, next);
+		});
+		await app.listen(0, '127.0.0.1');
+		return { url: `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`, stop: () => app.close() };
+	});
+}
+
+/** Hono: the composed app `project init` writes, and `createApp` with the app's own requester port, served as its `main.ts` does. */
+function hono(): FeedProject {
+	const dir = generate('{ database: postgres, orm: drizzle, wiring: pattern-stack, http: hono }');
+	return project(dir, async (url) => {
+		const { serve } = await import('@hono/node-server');
+		const { composeApp } = (await import(join(dir, 'src/compose.ts'))) as { composeApp: (o: object) => { start(): Promise<void>; stop(): Promise<void> } };
+		const { createApp } = (await import(join(dir, 'src/generated/http.ts'))) as { createApp: (app: unknown, o: object) => { fetch: never } };
+		const app = composeApp({ databaseUrl: url });
+		await app.start();
+		const requester = {
+			resolve: async (request: { header(name: string): string | undefined }) => {
+				const userId = request.header(USER);
+				if (userId === undefined) return { refusal: { reason: 'unauthenticated', detail: 'nobody is signed in', instead: 'sign in' } };
+				const tenantId = request.header(WORKSPACE);
+				return { requester: { userId, ...(tenantId === undefined ? {} : { tenantId }) } };
+			},
+		};
+		const server = await new Promise<ReturnType<typeof serve>>((ready) => {
+			const s: ReturnType<typeof serve> = serve({ fetch: createApp(app, { requester }).fetch, port: 0, hostname: '127.0.0.1' }, () => ready(s));
+		});
+		return {
+			url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+			async stop() {
+				(server as { closeAllConnections?: () => void }).closeAllConnections?.();
+				await new Promise((closed) => server.close(closed));
+				await app.stop();
+			},
+		};
+	});
+}
+
+/** One per HTTP target that serves feeds. */
+export const FEED_PROJECTS: Readonly<Record<'nest' | 'hono', () => FeedProject>> = { nest, hono };

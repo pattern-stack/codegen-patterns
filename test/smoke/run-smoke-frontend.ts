@@ -175,6 +175,8 @@ async function main(): Promise<number> {
 		// ARCH-0 (#677) deleted `generate.architecture` — clean-lite-ps is the only
 		// backend pipeline and writing the key is now an unknown-key error.
 		config.generate = { ...config.generate, frontend: true };
+		// The set is about what the Electric collections and the graph over them compile to, and its junction takes the project's mode.
+		config.frontend = { ...config.frontend, sync: { mode: 'electric' } };
 		fs.writeFileSync(configPath, stringifyYaml(config, { indent: 2 }));
 
 		const entitiesDir = path.join(tmpDir, 'entities');

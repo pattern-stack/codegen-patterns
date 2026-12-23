@@ -34,9 +34,9 @@ describe('the project’s mode', () => {
 		expect(emitsFrontend(config({}))).toBe(false);
 	});
 
-	it('is `frontend.sync.mode` in a project that emits a frontend, `electric` when that is unset', () => {
-		expect(projectSyncMode(config({ generate: { frontend: true } }))).toBe('electric');
-		expect(projectSyncMode(config({ generate: { frontend: true }, frontend: { sync: { mode: 'api' } } }))).toBe('api');
+	it('is `frontend.sync.mode` in a project that emits a frontend, `api` when that is unset: nothing streams until somebody says so', () => {
+		expect(projectSyncMode(config({ generate: { frontend: true } }))).toBe('api');
+		for (const mode of ['api', 'electric']) expect(projectSyncMode(config({ generate: { frontend: true }, frontend: { sync: { mode } } }))).toBe(mode as 'api');
 	});
 });
 

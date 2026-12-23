@@ -7,10 +7,12 @@
  */
 
 import { FrontendSyncConfigSchema } from '../../schema/codegen-config.schema.js';
+import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
 import type { SyncDeclaration, SyncLoad, SyncMode } from '../../schema/sync.js';
 import { targetApp } from '../../targets/apps.js';
 import { DEFAULT_TARGET_PAIR, targetPairRow } from '../../targets/pairs.js';
 import { rowFor } from '../../utils/keyed-row.js';
+import { apiEnabled } from '../api/entity.js';
 import type { ResolvedSync } from './types.js';
 
 /** How a mode loads when `sync:` does not say: a feed whole, and `api` has no feed to load. */
@@ -38,6 +40,16 @@ export function emitsFrontend(config: SyncModeConfig | null | undefined): boolea
 export function projectSyncMode(config: SyncModeConfig | null | undefined): SyncMode {
 	if (!emitsFrontend(config)) return 'api';
 	return FrontendSyncConfigSchema.parse((config?.frontend as { sync?: unknown } | null | undefined)?.sync).mode;
+}
+
+/**
+ * Whether an entity asks for a feed: it syncs, and has a way in over the network. With no way in, the project's default
+ * does not ask it to; its own `sync:` does, contradicts itself, and is refused (`./feeds.ts`). So in a set that generates,
+ * the entities this holds for are the ones with a feed.
+ */
+export function asksForFeed(definition: Pick<EntityDefinition, 'entity' | 'api'>, projectMode: SyncMode): boolean {
+	const { load, declared } = resolveSync(definition.entity.sync, projectMode);
+	return load !== null && (declared || apiEnabled(definition));
 }
 
 /** An entity's resolved sync: its declaration, or the project's mode. */

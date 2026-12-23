@@ -37,17 +37,18 @@ export class ProjectSyncCommand extends Command {
 		description: 'Print what syncs: each feed, the tables it reads, and what the database is missing for it',
 		details: `
 			Derived from the YAML alone, with no build. An entity syncs when its own \`sync:\` says \`electric\`, or when it has
-			none and \`frontend.sync.mode\` is \`electric\` in a project that generates a frontend.
+			none and \`frontend.sync.mode\` says \`electric\` in a project that generates a frontend (unwritten, it is \`api\`).
+			A junction syncs when both the entities it joins do.
 
 			\`entity new\` writes \`<generated>/sync/electric.sql\`: the role, the publication, and for each table a feed reads
 			its replica identity, grant and place in the publication. Apply it after the migrations.
 
 			\`--database-url\` also compares that with a real Postgres, both ways. It only reads. \`--check\` exits 1 on every
-			error: an entity that cannot have a feed; Electric's role missing, unable to log in or to replicate; a table a feed
+			error: an entity that cannot have a feed; a junction whose feed would have an entity's name; Electric's role missing, unable to log in or to replicate; a table a feed
 			reads that is missing, unpublished, without a full replica identity or not granted; a feed whose table has no
 			index that starts with its tenant column. A published table no feed reads, an on-demand feed with an unindexed
-			foreign key, and a junction that cannot have a feed for what one of its ends is, are warnings. Without \`--database-url\` it says the database was not
-			checked.
+			foreign key, and a junction with no feed because only one of its entities has one, are warnings. Without
+			\`--database-url\` it says the database was not checked.
 		`,
 		examples: [
 			['Print the feeds', 'codegen project sync'],

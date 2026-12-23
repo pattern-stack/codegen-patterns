@@ -45,6 +45,7 @@ import { configOrDefaults } from '../../config/project-config.js';
 import { targetWiring } from '../../targets/apps.js';
 import { copyRuntime } from '../shared/runtime-copier.js';
 import { projectLayout } from '../shared/project-layout.js';
+import { syncLayerOf } from '../shared/sync-layer.js';
 import {
 	detectInstalledSubsystems,
 	type InstalledSubsystem,
@@ -85,7 +86,9 @@ export function syncVendoredRuntime(ctx: Context, write: boolean): FileChange[] 
 	const wiring = targetWiring(configOrDefaults(ctx.config).target);
 	// H-1b: and the target's HTTP layer's runtime files (its `HTTP_LAYERS` row).
 	const httpLayer = patternStackHttpLayer(configOrDefaults(ctx.config).target);
-	for (const v of vendoredRuntimeFiles(wiring, httpLayer)) {
+	// SYNC-2: and the feeds', when an entity syncs.
+	const syncLayer = syncLayerOf(ctx);
+	for (const v of vendoredRuntimeFiles(wiring, httpLayer, syncLayer)) {
 		const dest = path.join(shared, v.target);
 		const content = loadRuntimeFile(v.runtime);
 		const existing = fs.existsSync(dest) ? fs.readFileSync(dest, 'utf-8') : null;
@@ -104,7 +107,7 @@ export function syncVendoredRuntime(ctx: Context, write: boolean): FileChange[] 
 	// A file only another wiring vendors (a Nest file left from an earlier init imports `@nestjs/*`, which a
 	// pattern-stack project no longer has) is removed (PW-4), and so is another HTTP layer's runtime (H-1b: an
 	// `http: hono` project switched to `none` may no longer have the package it imports).
-	for (const v of otherWiringVendoredFiles(wiring, httpLayer)) {
+	for (const v of otherWiringVendoredFiles(wiring, httpLayer, syncLayer)) {
 		const dest = path.join(shared, v.target);
 		if (!fs.existsSync(dest)) continue;
 		if (write) fs.rmSync(dest);

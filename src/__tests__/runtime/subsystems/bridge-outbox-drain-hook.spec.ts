@@ -14,7 +14,7 @@
  *   - the boot check: a trigger naming a job this app doesn't register stops the boot
  *   - the audit-tier guard
  */
-import { beforeEach, describe, expect, it, spyOn } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { Logger } from '@nestjs/common';
 import { RunPlanningError } from '@pattern-stack/jobs';
 
@@ -313,10 +313,13 @@ describe('BridgeOutboxDrainHook — audit-tier guard', () => {
   beforeEach(() => {
     // Spy on the NestJS Logger prototype since the hook constructs its own
     // private Logger instance. Reset between tests so per-test WARN counts
-    // are isolated. (`spyOn` returns a persistent spy across tests; clear
-    // the call log per test.)
+    // are isolated.
     warnSpy = spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
-    warnSpy.mockClear();
+  });
+
+  // The prototype is the whole process's: left mocked, it silences every warning in the test files that run after this one.
+  afterEach(() => {
+    warnSpy.mockRestore();
   });
 
   function auditEvent(overrides: Partial<DomainEvent> = {}): DomainEvent {

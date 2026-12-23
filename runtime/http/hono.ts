@@ -152,14 +152,18 @@ export function requesterStep(port: RequesterPort, access: GrantResolver): Middl
 /**
  * The step of an app that says nothing about who is asking: its commands run with no requester. Only for an app where
  * that decides nothing: `scoped` names the entities a request can reach whose rows depend on who is asking, and with any the app
- * doesn't start, because each of their reads would fail.
+ * doesn't start, because each of their reads would fail. Nor does one that serves live feeds (`feeds`, by name), because
+ * each is opened by somebody.
  */
-export function noRequesterStep(scoped: readonly string[]): MiddlewareHandler {
-  if (scoped.length > 0) {
+export function noRequesterStep(scoped: readonly string[], feeds: readonly string[] = []): MiddlewareHandler {
+  const needs = [
+    ...(scoped.length > 0 ? [`which rows a request gets from ${scoped.join(', ')} depends on who is asking (tenant_scoped or user_tracking in the entity YAML)`] : []),
+    ...(feeds.length > 0 ? [`only someone signed in may open a live feed, and it has ${feeds.join(', ')} (sync in the entity YAML)`] : []),
+  ];
+  if (needs.length > 0) {
     throw new Error(
-      `createApp: which rows a request gets from ${scoped.join(', ')} depends on who is asking (tenant_scoped or user_tracking ` +
-        'in the entity YAML), and this app has no way to know. Install identity (`codegen subsystem install identity`), or pass ' +
-        'your own requester port: createApp(app, { requester }).',
+      `createApp: ${needs.join('; ')}, and this app has no way to know who that is. ` +
+        'Install identity (`codegen subsystem install identity`), or pass your own requester port: createApp(app, { requester }).',
     );
   }
   return (_c, next) => next();

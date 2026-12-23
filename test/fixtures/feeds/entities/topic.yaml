@@ -1,0 +1,13 @@
+# A workspace's own rows, loaded whole: a subset of it is refused. It declares no tenant column, so codegen adds one: the
+# rule reads it, and no browser gets it.
+entity:
+  name: topic
+  plural: topics
+  sync: electric
+
+tenant_scoped: true
+
+fields:
+  name:
+    type: string
+    required: true

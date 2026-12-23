@@ -16,10 +16,18 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { z } from 'zod';
 
-/** One setting: the env var it is read from, whether it is a secret, its default, and what it is for. */
+import { serverAddressProblem, signingSecretProblem } from './sync/setting-checks';
+
 /** How a setting's value is checked: the one list (codegen's derived settings read the type too). */
-export const SETTING_FORMATS = ['string', 'url', 'boolean', 'port', 'number'] as const;
+export const SETTING_FORMATS = ['string', 'url', 'boolean', 'port', 'number', 'signing-secret', 'server-address'] as const;
 export type SettingFormat = (typeof SETTING_FORMATS)[number];
+
+/** A check by a rule of its own, which says what is wrong without the value. */
+const heldTo = (problemOf: (value: string) => string | null) => () =>
+  z.string().superRefine((value, ctx) => {
+    const problem = problemOf(value);
+    if (problem !== null) ctx.addIssue({ code: 'custom', message: problem });
+  });
 
 /** Each format's check, one row each: a new format is a compile error here until it has one. */
 export const SETTING_FORMAT_SCHEMAS: Readonly<Record<SettingFormat, () => z.ZodType<string>>> = {
@@ -31,13 +39,19 @@ export const SETTING_FORMAT_SCHEMAS: Readonly<Record<SettingFormat, () => z.ZodT
     z.string().refine((v) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 65535, { error: 'expected a port, 1 to 65535' }),
   // J-3: a positive number (a rate, a dollar ceiling).
   number: () => z.string().refine((v) => /^\d+(\.\d+)?$/.test(v) && Number(v) > 0, { error: 'expected a positive number' }),
+  // SYNC-2: a secret that signs, long enough to; and the address of a server this app asks.
+  'signing-secret': heldTo(signingSecretProblem),
+  'server-address': heldTo(serverAddressProblem),
 };
 
+/** One setting: the env var it is read from, whether it is a secret, its default, and what it is for. */
 export interface SettingSpec {
   readonly env: string;
   readonly secret: boolean;
-  /** Used when the source has no value. None ⇒ required. */
+  /** Used when the source has no value. None ⇒ required, unless `optional`. */
   readonly default?: string;
+  /** The app runs without it: unset, it loads as `undefined`, and what reads it decides what that means. */
+  readonly optional?: true;
   /** `url` values are checked as absolute URLs; `boolean` values are `true` or `false` (the value stays a string). */
   readonly format?: SettingFormat;
   readonly description?: string;
@@ -46,8 +60,10 @@ export interface SettingSpec {
 /** Every setting, by group (`salesforce`, `database`) then key (`clientId`). */
 export type SettingsSpec = { readonly [group: string]: { readonly [key: string]: SettingSpec } };
 
-/** The typed settings a spec describes: every value a string. */
-export type SettingsOf<S extends SettingsSpec> = { readonly [G in keyof S]: { readonly [K in keyof S[G]]: string } };
+/** The typed settings a spec describes: every value a string, or `undefined` for an optional one that is unset. */
+export type SettingsOf<S extends SettingsSpec> = {
+  readonly [G in keyof S]: { readonly [K in keyof S[G]]: S[G][K] extends { readonly optional: true } ? string | undefined : string };
+};
 
 /** The setting a source is asked for. An env source reads `env`; a config file keyed by setting reads `group.key`. */
 export interface SettingRef {
@@ -150,11 +166,15 @@ export function settingValueProblem(spec: Pick<SettingSpec, 'format'>, raw: stri
  */
 export function loadSettings<S extends SettingsSpec>(spec: S, source: SettingsSource = projectSource()): SettingsOf<S> {
   const problems: SettingProblem[] = [];
-  const out: { [group: string]: { [key: string]: string } } = {};
+  const out: { [group: string]: { [key: string]: string | undefined } } = {};
   for (const [group, settings] of globalThis.Object.entries(spec)) {
     out[group] = {};
     for (const [key, setting] of globalThis.Object.entries(settings)) {
       const raw = source({ group, key, env: setting.env }) ?? setting.default;
+      if (raw === undefined && setting.optional) {
+        out[group]![key] = undefined;
+        continue;
+      }
       if (raw === undefined) {
         problems.push({ group, key, env: setting.env, problem: 'missing', message: 'not set' });
         continue;

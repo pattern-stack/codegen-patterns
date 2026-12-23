@@ -4,7 +4,8 @@
  */
 
 export * from './types.js';
-export { emitsFrontend, projectSyncMode, resolveSync, type SyncModeConfig } from './mode.js';
+export { linkFeed, type LinkFeed } from './link.js';
+export { asksForFeed, emitsFrontend, projectSyncMode, resolveSync, type SyncModeConfig } from './mode.js';
 export { ELECTRIC_PUBLICATION, ELECTRIC_ROLE } from './names.js';
 export { deriveProjectFeeds, type ProjectFeedsInput } from './feeds.js';
 export { databaseIssues } from './database.js';

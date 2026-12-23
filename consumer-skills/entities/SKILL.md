@@ -55,7 +55,7 @@ entity:
   name: account            # singular snake_case
   pattern: Synced          # Base | Synced | Activity | Metadata | Knowledge (or app-defined)
   # sync: electric         # stream its rows to the browser; api requests them over HTTP. Absent:
-  #                        # frontend.sync.mode with a generated frontend, else api
+  #                        # frontend.sync.mode (api unless written) with a generated frontend, else api
 
 fields:
   name:

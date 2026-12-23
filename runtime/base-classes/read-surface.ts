@@ -29,7 +29,12 @@ export function overrideBetween(
   base: AnyClass,
   methods: readonly string[],
 ): { by: string; method: string } | null {
-  let proto: object | null = Object.getPrototypeOf(owner.prototype);
+  return firstOverride(Object.getPrototypeOf(owner.prototype), base, methods);
+}
+
+/** The first prototype from `from` up to `base` (which is not looked at) that has its own member named in `methods`. */
+function firstOverride(from: object | null, base: AnyClass, methods: readonly string[]): { by: string; method: string } | null {
+  let proto = from;
   while (proto !== null && proto !== base.prototype) {
     for (const method of methods) {
       if (Object.prototype.hasOwnProperty.call(proto, method)) {
@@ -54,3 +59,42 @@ export function assertGeneratedReadsOwned(owner: AnyClass, base: AnyClass, reads
       `so it would never run (READ-1 §3.4). The generated ${reads.join(' / ')} own those names. ${hint}`,
   );
 }
+
+/** The members of a repository that decide which rows its reads see. A link's lists and finders all go through `baseQuery`. */
+const ROW_SCOPE = ['scopeAndOn', 'scopeAnd', 'rootFilter', 'scopeConfigFor', 'baseQuery'] as const;
+
+/**
+ * Throw when the class of `repository`, or any class between it and `base`, decides for itself which rows the reads see.
+ * For the repository of an entity or a link that is a live feed: the feed's rule is printed from the relations manifest,
+ * which can't see such an override, so the feed would stream rows the repository hides. Every class is looked at, a subclass
+ * of the generated one included: its override runs. So is an override written as a field (`scopeAndOn = () => …`), and
+ * `behaviors`, the rule itself, set by a subclass. What it was before that is taken as it is: the generated class sets it
+ * when the YAML declares any.
+ */
+export function assertFeedReadsWhatRepositoryReads(repository: object, base: AnyClass): void {
+  // A field is on the object itself. Here it is one of the generated class's bases, which have set theirs.
+  const field = ROW_SCOPE.find((member) => Object.hasOwn(repository, member));
+  if (field !== undefined) throw narrowsAFeed(repository, `a field named ${field}`);
+  const found = firstOverride(Object.getPrototypeOf(repository), base, ROW_SCOPE);
+  if (found) throw narrowsAFeed(repository, `${found.by}.${found.method}`);
+  // A subclass sets its fields after this, so there is nothing to find yet: they are closed to it. A field compiled to an
+  // assignment meets the setter below; one that is defined, the engine's own TypeError, at the subclass's constructor.
+  for (const member of [...ROW_SCOPE, 'behaviors']) {
+    const own = (repository as Record<string, unknown>)[member];
+    Object.defineProperty(repository, member, {
+      configurable: false,
+      get: () => own,
+      set: () => {
+        throw narrowsAFeed(repository, `a field named ${member}`);
+      },
+    });
+  }
+}
+
+const narrowsAFeed = (repository: object, what: string): Error =>
+  new Error(
+    `${repository.constructor.name}: its rows are a live feed, and ${what} decides which rows the ` +
+      "repository reads. The feed can't see that, so it would stream rows the repository hides. Say the rule in the entity's " +
+      "YAML (tenant_scoped, soft_delete, or part_of what decides it), or write 'sync: api' on the entity, which gives it no feed. " +
+      "A link's rule and its feed are those of the entities it joins: say it on them.",
+  );

@@ -65,7 +65,7 @@ just test-smoke-frontend             # Frontend smoke: generate.frontend + real 
 just test-all                        # typecheck + unit + baseline + 8 smokes + junction + integration-emit + studio (CI)
 just test-integration                # Scaffold integration suite (Docker + codegen + NestJS + CRUD) — own CI job
 just test-project-sync               # electric.sql and `project sync --check` on a real Postgres (Docker) — CI's integration job
-just test-electric                   # A real Electric: what it takes in a where, and feeds = repository rows (Docker, ~90s)
+just test-electric                   # A real Electric: what it takes in a where, feeds = repository rows, and a generated app per target serving them (Docker, ~2 min)
 
 # Database (scaffold testing)
 just db-up                           # Start Postgres
@@ -204,7 +204,7 @@ until LAYER-5 rebinds. A pattern's service method with one of those names is ref
 ### Electric feeds (SYNC-0, `docs/specs/SYNC-0.md`)
 
 `feedRule(SCOPES.<table>, requester, owner)` (`runtime/sync/feed-rule.ts`) prints the scope the generated manifest carries as
-Electric's `table`, `where` and `params`: which rows this caller's feed holds. Nothing generated uses it yet. The generated
+Electric's `table`, `where` and `params`: which rows this caller's feed holds. The mint signs it (SYNC-2). The generated
 repository prints its own tenant, soft-delete and user flags from the same YAML, so the two agreeing is tested, not given.
 The printer has a row per key of `ScopeConfig`, so a new axis does not compile until Electric's side is printed or refused; a
 scope it can't print throws (`FeedRefusedError`), never a wider rule. Refused: a user-tracked table, or one that follows a
@@ -340,7 +340,7 @@ src/                    # Generator source code
 runtime/                # Code shipped into user's generated project
   base-classes/         # BaseRepository, BaseService, family repos/services, WithAnalytics
   subsystems/           # Infrastructure: events, jobs, cache, storage, auth
-  sync/                 # A caller's rule for an Electric feed (SYNC-0)
+  sync/                 # A caller's rule for an Electric feed (SYNC-0), its token and the gateway (SYNC-2)
   constants/            # Injection tokens
   types/                # DrizzleClient type
 templates/              # Hygen EJS templates (backend pipelines)
@@ -672,7 +672,7 @@ A **feed** is one entity's rows, or one junction's, as Electric streams them. `s
 or `{ mode: electric, load: on_demand }`; `electric` under `expose:` and `integration.electric` are errors naming it.
 `src/derived/sync/` owns the rest, as plain data with no SQL text: `resolveSync` / `projectSyncMode` (an entity's own
 `sync:`, else `frontend.sync.mode` in a project that emits a frontend, else `api`; the frontend emitter and R8 read
-it there), `emitsFrontend` (`generate.frontend` on a target that has one: `TARGET_APPS`' `frontend` and `TARGET_PAIRS`' `layers`), `deriveProjectFeeds` (each feed's table, columns, tenant column, load, `readsTables`, `readPermissions` and `schemaExport`, its key in `SCOPES`)
+it there. **That mode defaults to `api`: no feed until the project or an entity asks**, and `entity new` names each feed), `emitsFrontend` (`generate.frontend` on a target that has one: `TARGET_APPS`' `frontend` and `TARGET_PAIRS`' `layers`), `deriveProjectFeeds` (each feed's table, columns, tenant column, load, `readsTables`, `readPermissions` and `schemaExport`, its key in `SCOPES`)
 and `databaseIssues`.
 
 - **`readsTables` is the table's read scope followed** (REL-1's `tableScopes`, through `followedScopes`: a base, an owner,
@@ -694,7 +694,7 @@ and `databaseIssues`.
   is a warning while the browser does not read it (SYNC-3).
 - **`<generated>/sync/electric.sql`** (`src/emitters/sync/`) is what Electric needs from the database, one block per
   table, safe to run again; `entity new` / `junction new` write it, remove it when nothing syncs (only a file with
-  codegen's banner), and carry the step as `sync: { feeds, files, removed, warnings, error }` in every `--json` payload.
+  codegen's banner), and carry the step as `sync: { feeds, files, removed, packages, warnings, error }` in every `--json` payload.
 - **`codegen project sync [--check] [--database-url]`** prints the feeds. A problem's rule has one row in `SYNC_RULES`
   (its severity and what it is about); `--check` fails on errors, warnings are printed. With no `--database-url` it says
   the database was not checked, in text and as `database: 'not_checked'`.
@@ -707,8 +707,41 @@ and `databaseIssues`.
   `renderElectricSql` / `emitElectricSql`, and the check asks a database and never reads the statements. The author's page
   is `docs/consumer/sync.md`.
 
-Not yet: tokens and the gateway (SYNC-2), the browser reading `load:` (SYNC-3), a `belongs_to` that follows its target
-(`visibility:`, SYNC-4 § Left).
+Not yet: the browser reading `load:` (SYNC-3), a `belongs_to` that follows its target (`visibility:`, SYNC-4 § Left).
+
+### Tokens and the gateway (SYNC-2, `docs/specs/SYNC-2.md`)
+
+Read it as access control: what isn't said is refused or left out, never passed on. `POST /sync/tokens` mints a token per
+feed (`runtime/sync/tokens.ts`: `feedRule` for this requester, signed by `feed-token.ts` with `jose`, HS256, 30 minutes);
+every id asked for is in exactly one of `tokens` and `refused`. `/sync/shape` is the gateway (`gateway.ts`, web standards
+only): it builds Electric's request from the token, copies only the Electric client's protocol parameters, and answers
+Electric's errors with bodies of its own, by the `ANSWERS` table.
+
+- **A feed's columns are the output schema's** (`outputColumns`, `src/derived/tables/columns.ts`, one row per `ColumnOrigin`): the
+  output DTO's template and the feeds read the same list, so no feed sends a column the schema leaves out (REST applies no schema, and does), and a subset can't
+  name it. A test holds every fixture feed to the generated Zod schema.
+- **A subset is parsed and printed again** (`subset.ts`), never sent on as text: every column is one of the token's
+  `queryableColumns`, every value a parameter, `order_by` a plain list; `where_expr`, `order_by_expr` and any other key are
+  a 400 naming it. The grammar is in the spec. To take more of what the client prints, add it to the grammar and to
+  `Filter`; never pass text through.
+- **What each target emits is its `SYNC_LAYERS` row** (`src/targets/sync.ts`: runtime files, packages) and its
+  `SYNC_RENDERERS` row (`src/emitters/sync/routes.ts`): `<generated>/sync/feeds.ts` on both, `sync.module.ts` on Nest
+  (`SyncModule`, listed in `GENERATED_MODULES`); on Hono `createApp` mounts them, the gateway before the body limit. `none`
+  has no way in, so nothing. `syncLayerOf(ctx)` (`src/cli/shared/sync-layer.ts`) is the one answer to "does this project
+  serve feeds" for the settings, the barrel, `http.ts`, the files and the vendored runtime.
+- `jose` is an optional peer, so the files that import it are vendored only with feeds (by the sync post-step, refreshed by
+  `project update`). `sync/setting-checks.ts` is a leaf for that reason: the settings loader reads it.
+- The settings (`SYNC_SETTINGS`): `ELECTRIC_URL`, `SYNC_TOKEN_SECRET` (format `signing-secret`), and `ELECTRIC_SECRET`, the
+  first `optional: true` setting: unset, it loads as `undefined`.
+- **A feed runs none of an app's use cases, controllers or guards:** every signed-in member of the workspace reads all of it.
+  Say so wherever feeds are explained. A Hono app that serves feeds and can't say who is asking doesn't start
+  (`noRequesterStep`); on Nest a request outside `withRequester` is a 401, and so is a requester with no `userId` on either.
+- **No secret reaches a log:** Electric's address with a user or a password is refused at start-up unquoted, a failed `fetch`
+  is logged by its code and never its message, and what Electric said only at debug level.
+- **An app's own `scopeAndOn` is refused on an entity with a feed**, at construction: the manifest can't see it. The
+  generated repository prints `this.claimFeedScope()` when `asksForFeed` holds (`hasFeed`; a junction's, when `linkHasFeed` does), and the base throws naming the class.
+- `just test-electric` serves `test/fixtures/feeds` as a generated app on each target over a real Electric; every feed
+  opened there also carries a lie about the table and the filter.
 
 ### Commands (H-1, `docs/specs/H-1.md`)
 

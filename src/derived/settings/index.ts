@@ -28,8 +28,10 @@ export interface ProjectSetting {
 	/** The env var it is read from. */
 	env: string;
 	secret: boolean;
-	/** Used when unset; none ⇒ required. */
+	/** Used when unset; none ⇒ required, unless `optional`. */
 	default?: string;
+	/** The app runs without it (SYNC-2): unset, it loads as `undefined`. */
+	optional?: true;
 	format: SettingFormat;
 	description: string;
 	owner: { kind: 'project' | 'subsystem' | 'provider'; name: string };
@@ -107,6 +109,36 @@ export function jobsAgentSettings(providers: readonly string[]): Declared[] {
 		},
 	];
 }
+
+/** What the feeds need (SYNC-2), when an entity syncs and the target has routes to serve them: the gateway's and the mint's. */
+export const SYNC_SETTINGS: readonly Declared[] = [
+	{
+		group: 'sync',
+		key: 'electricUrl',
+		env: 'ELECTRIC_URL',
+		// Printed nowhere: a password written into it by mistake is refused, and must not be shown by what refuses it.
+		secret: true,
+		format: 'server-address',
+		description: "Electric's address (http://localhost:3000); only this app reaches it, never a browser.",
+	},
+	{
+		group: 'sync',
+		key: 'electricSecret',
+		env: 'ELECTRIC_SECRET',
+		secret: true,
+		optional: true,
+		format: 'string',
+		description: "Electric's own secret, when it is run with one (it should be, everywhere but a developer's machine).",
+	},
+	{
+		group: 'sync',
+		key: 'tokenSecret',
+		env: 'SYNC_TOKEN_SECRET',
+		secret: true,
+		format: 'signing-secret',
+		description: 'Signs the tokens a browser opens its feeds with: 32 bytes or more (`openssl rand -base64 32`).',
+	},
+];
 
 /**
  * The project's database. Required, with no default: an app that guessed its database when the setting is missing would
@@ -241,6 +273,8 @@ export interface DeriveProjectSettingsInput {
 	wiring?: TargetWiring;
 	/** The pattern-stack target's `http` (H-1b): its layer's settings (`HTTP_LAYERS`, the port) are included. */
 	http?: TargetHttp;
+	/** The project serves feeds (SYNC-2): an entity syncs, and the target has routes. Their settings are included. */
+	feeds?: boolean;
 	/** `jobs.providers` (J-3 §1.7): each model provider's rate, and the spend ceiling, join the jobs subsystem's settings. */
 	jobsProviders?: readonly string[];
 }
@@ -254,6 +288,7 @@ export function deriveProjectSettings(input: DeriveProjectSettingsInput): Projec
 	for (const s of (input.http ? rowFor('target.http', HTTP_LAYERS, input.http)?.settings : undefined) ?? []) {
 		out.push({ ...s, secret: false, owner: { kind: 'project', name: 'project' }, source: `src/targets/http (codegen): ${input.http}` });
 	}
+	if (input.feeds) for (const s of SYNC_SETTINGS) out.push({ ...s, owner: { kind: 'project', name: 'project' }, source: `${TABLE}: sync` });
 	const byWiring = rowFor('target.wiring', SUBSYSTEM_SETTINGS_BY_WIRING, input.wiring ?? 'nest');
 	const names = [...Object.keys(SUBSYSTEM_SETTINGS), ...Object.keys(byWiring), ...Object.keys(SUBSYSTEM_SETTINGS_FROM_CONFIG)];
 	for (const name of [...new Set(names)].sort()) {

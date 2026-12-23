@@ -139,6 +139,10 @@ Non-obvious bits:
 `frontend.sync.mode` in a project that emits a frontend, else it is `api`. `expose: [electric]` and
 `integration.electric` are gone, and each is an error naming `sync:`.
 
+**Live feeds are off until somebody asks.** `frontend.sync.mode` is `api` unless the config says `electric`; then every entity
+with routes and no `sync:` of its own is a feed. A junction is one when both the entities it joins are. `entity new` names each
+feed.
+
 - **Apply `<generated>/sync/electric.sql` after every migration.** `entity new` writes it whenever an entity syncs. It
   sets the replica identity, the grant and the publication for every table a feed reads, which includes tables with no
   feed of their own (the owner of a part, the base of a kind). Skip it for a new table and that feed never moves, with
@@ -149,14 +153,34 @@ Non-obvious bits:
   entity to write `sync: api` on. Change all of them: its family and whatever refers to it in the browser sync the same
   way. `api: false` with `sync: electric` contradicts itself and stops it too.
 - **An `api: false` entity is not in the frontend**, and an edge to it is dropped with a warning.
-- **A junction has a feed under an electric default**, with no key to write: the links whose two ends the person may both
-  read. With an end that says `api: false`, or whose rows are one person's (`user_tracking`), it has none and its collection
-  stays empty; `entity new` names it and says why.
+- **A junction is a feed exactly when both the entities it joins are**, with no key to write and whatever the project's mode:
+  the links whose two ends the person may both read. To stream links, write `sync: electric` on both entities; to keep them
+  out, `sync: api` on one, and in a project with a frontend on both. `entity new` names a link that only one end keeps out.
+  A junction's feed sends its whole table, the fields you declared on it included.
 - Run Electric with `ELECTRIC_MANUAL_TABLE_PUBLISHING=true`, as `electric_user`. The file makes that role with no login:
   a person sets its password, once, and `--check` fails until then.
 - **That login stays on the server, and only Electric gets it.** It may replicate, so whoever holds it can follow the
   changes of every table in the database, not only the ones it was granted. Never put it in the app, a script or a
   browser. `--check` fails on a table it may read that no feed reads, and says how to take the right away.
+
+**The app serves the feeds** (`http: nest` and `http: hono`). `entity new` writes `<generated>/sync/feeds.ts` and the routes:
+`POST /sync/tokens` (someone signed in asks for feeds by name) and `/sync/shape` (the holder of a token reads one). Never
+point a browser at Electric, and never write a route that proxies it.
+
+- Install `jose` and set `ELECTRIC_URL`, `ELECTRIC_SECRET` and `SYNC_TOKEN_SECRET` (32 bytes or more; the
+  address takes no user or password);
+  `codegen project settings --check` names what is missing. The app doesn't start without them.
+- On Nest, `SyncModule` is in `GENERATED_MODULES`. Exempt `/sync/shape` from a guard on every route: its bearer token is the
+  feed's. On Hono the app needs identity, or its own requester port.
+- **A feed doesn't run the app's use cases, controllers or guards. Every signed-in member of the workspace can read all of
+  it.** If one of those decides who may see an entity, write `sync: api` on it; its links stay out with it. Look for such a check before you write
+  `sync: electric`, or `mode: electric`, which makes every entity with routes and no `sync:` of its own a feed.
+- Which rows a token gives is the entity's own read scope. Don't filter a feed anywhere else: change the entity's YAML.
+- Somebody taken out of a workspace keeps an open feed until its token ends, 30 minutes at most. Changing
+  `SYNC_TOKEN_SECRET` ends every feed at once.
+- `load: on_demand` lets the browser ask for a subset: quoted columns compared with `$n` parameters, and a plain list to
+  sort by. A function or two columns compared is a 400.
+- The guide is `docs/consumer/sync-gateway.md` in the codegen repository.
 
 ## CLI quick reference
 

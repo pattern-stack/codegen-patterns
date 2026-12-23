@@ -24,6 +24,14 @@ export interface HttpAppInput {
 	runtimeImport: string;
 	openApiImport: string;
 	requester: HttpAppRequester;
+	/** The feeds' routes (SYNC-2), when an entity syncs: where they are imported from. Null: none. */
+	sync: HttpAppSync | null;
+}
+
+export interface HttpAppSync {
+	/** The import specifier of the layer's feed routes (`SYNC_LAYERS`' `runtimeModule`), and of `<generated>/sync/feeds.ts`. */
+	routesImport: string;
+	feedsImport: string;
 }
 
 /**
@@ -49,7 +57,7 @@ export interface HttpRenderers {
 }
 
 /** The parts of the Hono app that follow from where the requester comes from (WAYS-1). */
-function honoRequester(requester: HttpAppRequester): {
+function honoRequester(requester: HttpAppRequester, sync: HttpAppSync | null): {
 	runtimeNames: string[];
 	imports: string;
 	option: string;
@@ -75,14 +83,15 @@ function honoRequester(requester: HttpAppRequester): {
    */
   requester?: RequesterPort;
 `,
-		step: `options.requester ? requesterStep(options.requester, app.system('access')) : noRequesterStep([${requester.scoped.map((e) => `'${e}'`).join(', ')}])`,
+		step: `options.requester ? requesterStep(options.requester, app.system('access')) : noRequesterStep([${requester.scoped.map((e) => `'${e}'`).join(', ')}]${sync ? ', globalThis.Object.keys(FEEDS)' : ''})`,
 		prefix: "''",
 	};
 }
 
 const hono: HttpRenderers = {
 	appFile: (input) => {
-		const requester = honoRequester(input.requester);
+		const { sync } = input;
+		const requester = honoRequester(input.requester, sync);
 		const mounts = input.entities.length > 0;
 		const runtimeNames = [
 			...['commandRoutes', 'nestJson', 'nestOpenApiDocument', 'registerCommandPaths', 'useNestBodyLimit', 'useNestFallbacks'],
@@ -104,7 +113,7 @@ ${runtimeNames.map((n) => `  ${n},`).join('\n')}
 ${requester.imports}import { COMMANDS, type App } from './commands';
 import { openapiConfig } from './app-config';
 import { registerOpenApiSchemas } from './openapi';
-${input.entities.map((e) => `import { ${e.registerPathsFunction}, ${e.routesFunction} } from '${e.routesImport}';`).join('\n')}
+${sync ? `import { feedRoutes } from '${sync.routesImport}';\nimport { FEEDS } from '${sync.feedsImport}';\n` : ''}${input.entities.map((e) => `import { ${e.registerPathsFunction}, ${e.routesFunction} } from '${e.routesImport}';`).join('\n')}
 
 export interface CreateAppOptions {
 ${requester.option}  /** Overrides of \`openapi:\` (codegen.config.yaml, emitted as \`openapiConfig\`): the document is served when enabled. */
@@ -114,10 +123,10 @@ ${requester.option}  /** Overrides of \`openapi:\` (codegen.config.yaml, emitted
 export function createApp(app: App, options: CreateAppOptions = {}): Hono {
   // Express's router (under Nest) ignores a trailing slash; Hono's must be told (case still matters: a known difference).
   const http = new Hono({ strict: false });
-  useNestBodyLimit(http);
+${sync ? `  // The live feeds (SYNC-2). The gateway comes before the body limit, because it has its own.\n  const feeds = feedRoutes({ feeds: FEEDS, settings: app.system('settings').sync });\n  http.route('/', feeds.gateway);\n` : ''}  useNestBodyLimit(http);
   // Who is asking, and what they may do, before every route that runs a command.
   const step = ${requester.step};
-${mounts ? `  // Where the entities' routes sit: under the workspace, when a request names it in the path.\n  const prefix = ${requester.prefix};\n` : ''}  // The document, as the Nest target's main.ts serves it: at \`<path>-json\` when \`openapi.enabled\`, with the bearer
+${mounts || sync ? `  // Where the entities' routes sit: under the workspace, when a request names it in the path.\n  const prefix = ${requester.prefix};\n` : ''}  // The document, as the Nest target's main.ts serves it: at \`<path>-json\` when \`openapi.enabled\`, with the bearer
   // scheme \`DocumentBuilder.addBearerAuth()\` adds when \`openapi.auth\` is bearer.
   const docs: { enabled: boolean; path: string; title: string; version: string; description?: string; auth: string } = {
     ...openapiConfig,
@@ -144,7 +153,7 @@ ${mounts ? '    const paths = pathsUnder(prefix, openApi);\n' : ''}${input.entit
     );
   }
 ${input.entities.map((e) => `  http.route(prefix, ${e.routesFunction}(app.module('${e.module}').${e.key}.useCases, step));`).join('\n')}
-  http.route('/', commandRoutes(COMMANDS, app, step));
+${sync ? '  http.route(prefix, feeds.tokens(step));\n' : ''}  http.route('/', commandRoutes(COMMANDS, app, step));
   useNestFallbacks(http);
   return http;
 }

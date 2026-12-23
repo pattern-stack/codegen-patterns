@@ -28,7 +28,8 @@ entity:
 - The words are declared once, in `src/schema/sync.ts` (the entity and the config schema read them there).
 - One owner for the resolved value, `src/derived/sync/mode.ts`. `resolveSync(declaration, projectMode)`: an entity's own
   `sync:` wins, else the project's mode. `projectSyncMode(config)`: `frontend.sync.mode` when the project emits a
-  frontend, else `api`. The frontend emitter, inheritance rule R8 and the feeds read it there; none restates the rule,
+  frontend, else `api`. Unwritten, that mode is `api` (since SYNC-2; it was `electric`), so nothing is a feed until the
+  project or an entity says so. The frontend emitter, inheritance rule R8 and the feeds read it there; none restates the rule,
   and a test looks for one that does.
 
 **"Emits a frontend"** (`emitsFrontend`) is `generate.frontend: true` on a target that has one. Pattern-stack wiring and a
@@ -48,7 +49,7 @@ Plain data, no SQL text (ADR-046, ADR-047). `deriveProjectFeeds(...)` gives, per
 | `id` | the entity's `plural`: the feed's name in a token, a URL and the browser |
 | `entity`, `table` (the SQL name) | `sqlTableName` |
 | `load` | `sync:` |
-| `primaryKey`, `columns` (SQL names) | `entityTableColumns` |
+| `primaryKey`, `columns` (SQL names) | `entityTableColumns`; the `columns` that leave the server, `outputColumns` (SYNC-2) |
 | `tenantColumn`, or null | the entity's scope |
 | `readsTables` | every SQL table its rule reads: its own, and each followed row's (a base, an owner; a link's ends, SYNC-4), nested |
 | `readPermissions` | the access catalog's name for its list read (`readPermissionOf`: what `page` checks; a part's is its owner's, unless it declares its own `read`). A list since SYNC-4: a junction's feed takes both its ends' |
@@ -71,7 +72,7 @@ before anything is written:
 | `api: false` (no way in over the network) | error | no feed, and not in the frontend |
 | `user_tracking`, its own or anywhere in what it follows | error | error |
 | a SQLite target | error | cannot happen: it emits no frontend, so the default is `api` |
-| a junction | it has no `sync:` key | a feed since SYNC-4; a warning with the reason when one of its ends leaves it none |
+| a junction | it has no `sync:` key: a feed when both the entities it joins have one (SYNC-4 § 3) | the same |
 
 - The project-default case for `user_tracking` is an error too: silently giving it no feed would leave a browser
   collection that never loads. Whether Electric can follow a database is a column of `TARGET_PAIRS` (`electric`).
@@ -81,7 +82,7 @@ before anything is written:
 - **An `api: false` entity is left out of the frontend set,** in either mode: no collection, hooks, store entry or
   fields, and an edge to it is dropped with a warning naming both ends. It used to get a collection that could never
   load. A kind whose base has no API keeps its flat HTTP client and loses the join to its base.
-- **A junction** follows the project default. In this step it had no feed, and each was a warning; SYNC-4 gives it one.
+- **A junction** had no feed in this step, and each was a warning. SYNC-4 gives it one, when both the entities it joins have one.
   `entity new` and `codegen project sync` warn of a `load: on_demand` while a frontend is emitted, until the browser reads
   it.
 
@@ -136,7 +137,8 @@ or a junction the YAML answers; what is about the role or a table, only a databa
 | Rule | Severity | About |
 |---|---|---|
 | `no_network`, `user_rows`, `database`: the refusals above | error | an entity |
-| `junction_rows`: a junction that cannot have a feed, for what one of its ends is (SYNC-4) | warning | a junction |
+| `junction_rows`: a junction with no feed, because only one of the entities it joins has one (SYNC-4) | warning | a junction |
+| `feed_name`: a junction whose feed would have the name of an entity's (SYNC-2) | error | a junction |
 | `on_demand_in_browser`: a `load:` the browser does not read yet | warning | an entity |
 | `role_missing`, `role_login`, `role_connect`, `role_replication`: Electric's role is not there, cannot log in, may not connect to this database, or may not replicate | error | the role |
 | `role_reads_more`: Electric's role may read a table or a view that no feed reads | error | the role |
@@ -202,9 +204,6 @@ is missing.
 
 ## Left
 
-- **A feed's `columns` are every column of its table.** With `external_id_tracking` that includes `provider` and
-  `provider_metadata`, which the generated output schema keeps to itself. Nothing reads `columns` but the printers yet.
-  Before SYNC-2 hands it to the browser, a feed leaves out what the output schema leaves out, from one derivation.
 - `published_unread` says to drop the table from the publication, which Postgres refuses for one made `FOR ALL TABLES`.
 - The check asks that a table is published, not how: a publication of inserts only, one with a row filter or a column
   list, and row level security on a feed's table all pass.

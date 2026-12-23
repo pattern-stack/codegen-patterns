@@ -77,7 +77,8 @@ in, and the OpenAPI document stays public.
   Both axes, because with no requester an entity scoped by either refuses every read (since USER-1; one scoped by
   user alone read every user's rows until then). Every
   entity but an `api: false` one counts, as in the shapes: one with no routes of its own (`generate: { commands: false }`)
-  is still read through a neighbour's. An app whose only scoped entity is `api: false` starts.
+  is still read through a neighbour's. An app whose only scoped entity is `api: false` starts. An app that serves live
+  feeds doesn't start without a port either, whatever its scopes (SYNC-2).
 
 ### What `<generated>/http.ts` mounts
 

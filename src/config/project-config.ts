@@ -118,6 +118,19 @@ export function parseCodegenConfig(raw: unknown, configPath: string): CodegenCon
 	return result.data;
 }
 
+/**
+ * Whether the file itself says the key at `at` (an object path), and not only the schema's default for it. For a message
+ * about a default: what a value is comes from the parsed config, never from here.
+ */
+export function configFileStates(configPath: string, at: readonly string[]): boolean {
+	let found: unknown = yaml.parse(fs.readFileSync(configPath, 'utf-8'));
+	for (const key of at) {
+		if (typeof found !== 'object' || found === null || !Object.hasOwn(found, key)) return false;
+		found = (found as Record<string, unknown>)[key];
+	}
+	return true;
+}
+
 /** Parsed configs by path, each with the file text it was parsed from. */
 const cache = new Map<string, { text: string; config: CodegenConfig }>();
 
