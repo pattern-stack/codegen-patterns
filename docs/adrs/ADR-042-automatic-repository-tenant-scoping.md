@@ -471,5 +471,5 @@ than deleted, because the answers are the decisions.
 - ~~**#704** — junction repositories are not tenant-scopable; the residual is bounded but real.~~ *Closed 2026-12-23
   (LINK-1, `docs/specs/LINK-1.md`): a junction row is in scope exactly when both the rows it joins are. No tenant column
   and no key to declare: the scope is derived from the two entities, and a repository's reads and writes of a link, every
-  hop into it and `rootScope` apply it. A junction's sync applies the tenant alone.*
+  hop into it and the scoped client (SCOPE-1) apply it. A junction's sync applies the tenant alone.*
 - RLS (§7 step 4) remains optional and consumer-authored. Codegen emits no policies.

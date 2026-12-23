@@ -38,6 +38,7 @@ import { icons } from '../ui/icons.js';
 import { printError, printInfo, printSuccess, printWarning } from '../ui/output.js';
 import { regenerateRelationsManifest } from '../shared/relations-generator.js';
 import { runAccessPostStep } from '../shared/project-access.js';
+import { scopedClientPreflight } from '../shared/database-file.js';
 import { isJsonMode, printJson, setJsonMode } from '../ui/json.js';
 import { reportRegenerationFailure } from '../shared/generated-file.js';
 import type { PaneOutput } from '../ui/pane.js';
@@ -229,6 +230,10 @@ export class JunctionNewCommand extends Command {
 			}
 		}
 
+		// SCOPE-1: this writes the relations manifest, so the app's client must be scoped first.
+		const clientCheck = scopedClientPreflight('junction new', ctx);
+		if (clientCheck === null) return 1;
+
 		// Git safety
 		if (!this.force) {
 			const outputRoots = projectLayout(ctx.cwd, ctx.config);
@@ -298,6 +303,7 @@ export class JunctionNewCommand extends Command {
 			if (isJsonMode()) {
 				printJson({
 					command: 'junction new',
+					...clientCheck,
 					dryRun: true,
 					junctions: validated.map((v) => ({ name: v.name, file: v.file })),
 					parents: parentNamesToRender,
@@ -409,6 +415,7 @@ export class JunctionNewCommand extends Command {
 		if (isJsonMode()) {
 			printJson({
 				command: 'junction new',
+				...clientCheck,
 				totals: {
 					succeeded: succeeded.length,
 					failed: failed.length,

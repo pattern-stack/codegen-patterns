@@ -36,7 +36,7 @@ let schema: typeof Schema;
 let context: TenantContext;
 let violations: typeof import('../../../runtime/db-constraint-errors');
 // Codegen OUTPUT, imported once the CLI has run, so there is no type to name here (as in link-scope.test.ts).
-let rootScope: any;
+let inScope: any;
 let dto: any;
 let memos: any;
 let memoService: any;
@@ -67,7 +67,7 @@ beforeAll(async () => {
 	schema = await import('../schema');
 	context = await import('@shared/base-classes/tenant-context');
 	violations = await import('../../../runtime/db-constraint-errors');
-	({ rootScope } = (await import('@gen/generated/relations')) as any);
+	({ inScope } = (await import('@gen/generated/relations')) as any);
 	dto = {
 		...(await import('@gen/modules/memos/dto/create-memo.dto')),
 		...(await import('@gen/modules/memos/dto/update-memo.dto')),
@@ -166,6 +166,7 @@ d('USER-1 — a user-tracked row is read as that user, or refused', () => {
 	test('U-1 — no requester: every read and write refuses by name, and nothing is written', async () => {
 		const { bookId, theirs } = await seedPins();
 		const db = getTestDb() as any;
+		const { pins: pinTable } = schema as any;
 		const calls: Array<[string, () => Promise<unknown>]> = [
 			['PinRepository', () => pins.list()],
 			['PinRepository', () => pins.count()],
@@ -175,7 +176,9 @@ d('USER-1 — a user-tracked row is read as that user, or refused', () => {
 			['PinRepository', () => pins.delete(theirs)],
 			['PinRepository', () => pins.create({ label: 'x' })],
 			['pins', () => books.findById(bookId, { with: { pins: true } })],
-			['PinLoader', () => db.query.pins.findMany({ where: rootScope.pins('PinLoader') })],
+			// Written by hand (SCOPE-1): the client scopes `db.query`, and `inScope` is that scope for a plain statement.
+			['db.query.pins', async () => db.query.pins.findMany()],
+			['PinLoader', async () => db.select().from(pinTable).where(inScope.pins(pinTable, 'PinLoader'))],
 			['MemoRepository', () => memos.list()],
 		];
 		for (const [name, call] of calls) {

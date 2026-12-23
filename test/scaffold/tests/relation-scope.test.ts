@@ -19,6 +19,8 @@
  * `drizzle({ client, relations })` exactly as a consumer's `database.module.ts`
  * does — so what these tests exercise is the same code path a real app takes,
  * including a hand-written `db.query.*` that never goes through a repository.
+ * The root of such a read is the scoped client's (`scoped-client.test.ts`), so the
+ * hand-written reads here step out of it with `unscopedClient`.
  *
  * `L9`–`L11` close the gap that left: they go through a GENERATED repository on a
  * scoped entity, which is the path every consumer actually takes and the one
@@ -53,6 +55,7 @@ let sites: typeof Sites;
 let sensors: typeof Sensors;
 let siteSensors: typeof SiteSensors;
 let withRequester: typeof import('@shared/base-classes/tenant-context').withRequester;
+let unscopedClient: typeof import('@shared/base-classes/scoped-client').unscopedClient;
 // The GENERATED repository for the scoped root — the real consumer path.
 //
 // `any` because it does not exist until the CLI has run: this suite imports it
@@ -81,6 +84,7 @@ beforeAll(async () => {
 	({ getTestDb, truncateAll, closeDb } = await import('./setup'));
 	({ regions, sites, sensors, siteSensors } = await import('../schema'));
 	({ withRequester } = await import('@shared/base-classes/tenant-context'));
+	({ unscopedClient } = await import('@shared/base-classes/scoped-client'));
 	({ RegionRepository } = await import('@gen/modules/regions/region.repository'));
 });
 
@@ -93,6 +97,14 @@ afterAll(async () => {
 	if (!SHOULD_RUN_SCAFFOLD) return;
 	await closeDb();
 });
+
+/**
+ * The hand-written reads here start from an UNSCOPED root (SCOPE-1), so what they show is the hop's own scope and never
+ * the root's. The root is `scoped-client.test.ts`.
+ */
+function hopsOnly() {
+	return unscopedClient(getTestDb(), 'these tests pin the scope of a hop, so the root must not hide a row first');
+}
 
 /** Read as tenant A / user A. */
 function asA<T>(fn: () => Promise<T>): Promise<T> {
@@ -200,8 +212,7 @@ async function seed(): Promise<Seeded> {
 
 /** The depth-3 traversal every leak test reads through. */
 async function readDepth3(childRegionId: string) {
-	const db = getTestDb();
-	return db.query.regions.findMany({
+	return hopsOnly().query.regions.findMany({
 		where: { id: { eq: childRegionId } },
 		with: { parentRegion: { with: { sites: { with: { sensors: true } } } } },
 	});
@@ -235,10 +246,9 @@ d('REL-2 leak tests — every hop of an include tree is scoped', () => {
 
 	test('L1b — a child whose PARENT belongs to tenant B sees no parent at all', async () => {
 		await seed();
-		const db = getTestDb();
 
 		await asA(async () => {
-			const rows = await db.query.regions.findMany({
+			const rows = await hopsOnly().query.regions.findMany({
 				where: { name: { eq: 'A Child of B Parent' } },
 				with: { parentRegion: true },
 			});
@@ -263,7 +273,7 @@ d('REL-2 leak tests — every hop of an include tree is scoped', () => {
 			);
 
 			// …and a soft-deleted PARENT is not reachable through the hop either.
-			const orphan = await getTestDb().query.regions.findMany({
+			const orphan = await hopsOnly().query.regions.findMany({
 				where: { name: { eq: 'A Child of Deleted Parent' } },
 				with: { parentRegion: true },
 			});
@@ -284,7 +294,7 @@ d('REL-2 leak tests — every hop of an include tree is scoped', () => {
 				'A OtherUser Sensor',
 			);
 
-			const orphan = await getTestDb().query.regions.findMany({
+			const orphan = await hopsOnly().query.regions.findMany({
 				where: { name: { eq: 'A Child of OtherUser Parent' } },
 				with: { parentRegion: true },
 			});
@@ -299,15 +309,13 @@ d('REL-2 leak tests — every hop of an include tree is scoped', () => {
 		await withRequester(
 			{ userId: USER_OTHER, organizationId: null, tenantId: TENANT_A },
 			async () => {
-				const rows = await db.query.regions.findMany({
+				const rows = await hopsOnly().query.regions.findMany({
 					where: { name: { eq: 'A Child of OtherUser Parent' } },
 					with: { parentRegion: true },
 				});
-				// This row belongs to USER_A, so the other user cannot even see the root
-				// through a scoped repository — but `db.query` here is a raw traversal,
-				// so the ROOT is unfiltered and only the HOP is scoped. The hop resolves
-				// for them, which is exactly the asymmetry this test documents: the root
-				// is TEN-1's to guard, the hop is REL-2's.
+				// This row belongs to USER_A, so on the scoped client the other user sees no
+				// root at all (scoped-client.test.ts). Here the root is unscoped on purpose:
+				// only the HOP is scoped, and it resolves for them.
 				expect(rows).toHaveLength(1);
 				expect(rows[0]!.parentRegion).not.toBeNull();
 				expect(rows[0]!.parentRegion!.userId).toBe(USER_OTHER);
@@ -318,21 +326,20 @@ d('REL-2 leak tests — every hop of an include tree is scoped', () => {
 	// ── L4 · the §1.4 finding — the relational-filter form ──────────────────
 	test('L4 — `where: { sites: … }` with NO `with:` is not an existence oracle', async () => {
 		await seed();
-		const db = getTestDb();
 
 		await asA(async () => {
 			// Three rows match `leak-%`: tenant B's, a soft-deleted one and another
 			// user's. None of them is readable by A, so the EXISTS must not match —
 			// even though the query asks for no include at all, which is precisely the
 			// traversal an include-tree rewriter cannot see (REL-2 §1.4).
-			const rows = await db.query.regions.findMany({
+			const rows = await hopsOnly().query.regions.findMany({
 				where: { sites: { name: { like: 'leak-%' } } },
 			});
 			expect(rows).toEqual([]);
 
 			// The same query for A's OWN site does match, so the filter is not simply
 			// broken — it is scoped.
-			const readable = await db.query.regions.findMany({
+			const readable = await hopsOnly().query.regions.findMany({
 				where: { sites: { name: { eq: 'A Site' } } },
 			});
 			expect(readable.map((r) => r.name)).toEqual(['A Parent']);
@@ -342,17 +349,16 @@ d('REL-2 leak tests — every hop of an include tree is scoped', () => {
 	// ── L5 · the `.through()` hop ───────────────────────────────────────────
 	test('L5 — the junction hop scopes the far side, in both directions', async () => {
 		const ids = await seed();
-		const db = getTestDb();
 
 		await asA(async () => {
-			const fromSite = await db.query.sites.findMany({
+			const fromSite = await hopsOnly().query.sites.findMany({
 				where: { id: { eq: ids.siteId } },
 				with: { sensors: true },
 			});
 			expect(fromSite[0]!.sensors.map((s) => s.label)).toEqual(['A Sensor']);
 
 			// And back: tenant A's sensor sees tenant A's site, not the poison ones.
-			const fromSensor = await db.query.sensors.findMany({
+			const fromSensor = await hopsOnly().query.sensors.findMany({
 				where: { id: { eq: ids.sensorId } },
 				with: { sites: true },
 			});
@@ -378,7 +384,7 @@ d('REL-2 leak tests — every hop of an include tree is scoped', () => {
 		await db.insert(siteSensors).values({ siteId: ids.siteId, sensorId: secondSensor!.id });
 
 		await asA(async () => {
-			const rows = await db.query.sites.findMany({
+			const rows = await hopsOnly().query.sites.findMany({
 				where: { id: { eq: ids.siteId } },
 				with: { sensors: true },
 			});
@@ -400,16 +406,16 @@ d('REL-2 leak tests — every hop of an include tree is scoped', () => {
 	// ── L7 / L8 · the requester boundary ────────────────────────────────────
 	test('L7 — a traversing query with no ambient context throws before any SQL', async () => {
 		await seed();
-		const db = getTestDb();
 
 		// A table with a tenant or a user axis needs a requester (USER-1), so a missing
 		// boundary is a throw at query BUILD, not an unscoped read. Asserted by
 		// building the statement — no SQL is sent.
 		expect(() =>
-			db.query.regions
+			hopsOnly().query.regions
 				.findMany({ with: { parentRegion: true } })
 				.toSQL(),
-		).toThrow(/No requester context active/);
+			// The relation, not `db.query.regions`: the throw is the hop's own.
+		).toThrow(/^regions\.parentRegion: No requester context active/);
 	});
 
 	// ── L9–L11 · through a GENERATED repository, which is the consumer path ──
@@ -482,14 +488,13 @@ d('REL-2 leak tests — every hop of an include tree is scoped', () => {
 		});
 	});
 
-	test('L8 — a read with NO include is untouched: the hop predicate never runs', async () => {
+	test('L8 — a read with NO include runs no hop predicate', async () => {
 		const ids = await seed();
 		const db = getTestDb();
 
-		// No context, no include — and it works, returning every row including the
-		// ones a scoped traversal would hide. Root scoping is TEN-1's; REL-2 changes
-		// nothing here, which is what makes it additive.
-		const rows = await db.query.regions.findMany({ where: { id: { eq: ids.childRegionId } } });
+		// No context, no include, an unscoped root — and it works: with no relation
+		// traversed, no hop predicate runs. On the scoped client this read throws.
+		const rows = await hopsOnly().query.regions.findMany({ where: { id: { eq: ids.childRegionId } } });
 		expect(rows).toHaveLength(1);
 		expect(rows[0]!.id).toBe(ids.childRegionId);
 
@@ -497,7 +502,7 @@ d('REL-2 leak tests — every hop of an include tree is scoped', () => {
 		// anywhere, so no hop predicate is emitted and no context is needed.
 		const { accounts } = await import('../schema');
 		const [account] = await db.insert(accounts).values({ name: 'Unscoped' }).returning();
-		const unscoped = await db.query.accounts.findMany({
+		const unscoped = await hopsOnly().query.accounts.findMany({
 			where: { id: { eq: account!.id } },
 			with: { contacts: true, opportunities: true },
 		});

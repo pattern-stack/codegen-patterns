@@ -33,6 +33,82 @@ For apps that mount the auth subsystem's OAuth routes (`AuthModule.forRoot({ ena
 - People must open `/auth/:provider/connect` in the browser that will approve, on the same host as `redirectUriBase`. An app that
   fetches the provider's link and opens it elsewhere, or passes a full URL as `redirect`, must change:
   `docs/specs/AUTH-1.md` says how.
+### A read written by hand is scoped by the client (#844)
+
+`db.query.<table>.findMany(…)` in app code was scoped at every hop, but at its root only if the author remembered
+`rootScope`. Forget it and the read returned every tenant's rows. The client an app injects now does it. Spec:
+`docs/specs/SCOPE-1.md`.
+
+#### Added
+
+- **`scopedClient(drizzle({ client, relations }), SCOPES)`**: every `db.query.<table>` read carries its table's scope
+  (tenant, user, soft delete, a part's owner, both ends of a link) at the root. So do the transactions it hands out, at any depth, and
+  `$primary` and `$replicas` of a replica set. The types stay Drizzle's. A generated repository's SQL still holds its
+  scope once.
+- **`unscopedClient(db, reason)`**: Drizzle's own client under it, for code that means to read outside the scope.
+- **`inScope.<table>(table, owner)`** in the generated manifest: the table's scope as `SQL`, for what the client does not
+  cover: `db.select()`, `db.$count()`, `db.execute()` and hand-written writes. Another table is refused when it is called.
+- `project init` wraps the client under both wirings.
+
+#### Changed
+
+- **`entity new`, `junction new` and `relationship new` fail while the app's database file builds an unwrapped client**
+  (`<backend_src>/shared/database/database.module.ts`, or `<backend_src>/database.ts` under `wiring: pattern-stack`).
+- On the scoped client, reading a table with no entry in `SCOPES` is refused (one the app added to `relations` itself),
+  and so is `prepare()`, which would keep the tenant it was prepared under.
+- A read refused for want of a requester names the table or repository it was for.
+- Not covered: a table from a `relationships/` file. It has no scope entry, so a read of it by hand is refused, and its own
+  repository still reads every tenant's rows. That kind of file is being removed.
+
+#### Removed
+
+- `rootScope` (the manifest) and `scopedRoot` (the runtime). On the scoped client a `db.query` read needs neither;
+  elsewhere use `inScope`.
+
+#### Upgrading
+
+Your database file is yours, so regenerating doesn't change it.
+
+1. Vendored projects: `codegen project update`.
+2. Wrap the client. These are the lines that change:
+
+   ```ts
+   // runtime: package
+   import { scopedClient } from '@pattern-stack/codegen/runtime/base-classes/scoped-client';
+   // runtime: vendored, from src/shared/database/database.module.ts ('./shared/base-classes/scoped-client' from src/database.ts)
+   import { scopedClient } from '../base-classes/scoped-client';
+
+   import { relations, SCOPES } from '../../generated/relations';
+   // …
+   return scopedClient(drizzle({ client: pool, relations }), SCOPES);
+   ```
+
+3. `codegen entity new --all`, then follow the compile errors: delete `rootScope.<table>(…)` from each `db.query` read, and
+   write `inScope.<table>(table, 'TheReader')` in a builder. **Delete it only once the client is wrapped**: on an unwrapped
+   client that line was the read's only tenant filter.
+
+What changes for hand-written `db.query` reads that already run, with no compile error:
+
+- They stop returning soft-deleted rows, and rows the requester may not see.
+- A job on the null (system) tenant reads only null-tenant rows. One that means every tenant says `withAllTenants(fn)`.
+- An event subscriber has no requester, so a read of a tenant-scoped table throws there, and a subscriber that throws is
+  not retried. Start a job from the event, or wrap the read in `withRequester`.
+- Boot code, seeds and scripts have no requester either: use `unscopedClient(db, 'why')`. Hops keep their scope there, so a
+  `with` into a tenant-scoped table still needs a requester.
+
+### An app never guesses its database
+
+- `DATABASE_URL` is a required setting. With it unset, a new app connected to `postgresql://localhost:5432/app_dev`,
+  whatever was there. Now the app and `drizzle-kit push` refuse, naming the setting and where to set it, and
+  `codegen project settings --check` counts it as missing. `drizzle-kit generate` still needs no database.
+- `project init` writes both database files and `drizzle.config.ts` to read it through the settings loader, so a Nest app
+  on Node reads `.env` too. `runtime: vendored` projects get `settings.ts` under both wirings.
+- `codegen dev up` pushes the schema to its own Postgres (#693). It used to push wherever the shell's `DATABASE_URL` pointed.
+- **Upgrading:** set `DATABASE_URL` everywhere the app runs. Your database file is yours: replace
+  `process.env.DATABASE_URL ?? '…'` with
+  `loadSettings({ database: { url: { env: 'DATABASE_URL', secret: true, format: 'string' } } }).database.url`, from
+  `@pattern-stack/codegen/runtime/settings` or `../settings`. A pattern-stack app refuses once `entity new` has rewritten
+  `<generated>/settings.ts`, a `composeApp({ databaseUrl })` in a test included: set the variable there too.
 
 ### `@pattern-stack/jobs` 0.3.0: agents as steps of workflow jobs (J-3 Part 1)
 
@@ -145,7 +221,7 @@ Spec: `docs/specs/J-3.md`.
 - A `pattern: Junction` row has no tenant column, and every reader took that to mean "unscoped". With one end global and
   the other tenant-scoped, a caller read and wrote every tenant's links. Now a link follows both the rows it joins:
   - another tenant's or another user's row, or a soft-deleted one, takes its links out of the global row's `with`, the
-    pairing finders, `list`, `count`, `listAssoc`, and a hand-written `db.query` with `rootScope`;
+    pairing finders, `list`, `count`, `listAssoc`, and a hand-written `db.query`;
   - restore the row and its links come back. Nothing is written to a link.
 - `listAssoc` no longer returns `{ entity: undefined, link }`, and its `limit` counts links the caller can read.
 - `attach` and `updateLink` to a row the caller can't read are refused with the answer an id that names no row gets, a

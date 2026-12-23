@@ -146,7 +146,8 @@ describe('the generated text', () => {
 	it('.env.example: secrets blank, defaults commented out, by owner', () => {
 		const text = envExampleContent(settings);
 		expect(text).toContain('# ── the project ──\n');
-		expect(text).toContain('# DATABASE_URL=postgresql://localhost:5432/app_dev\n');
+		// Required, with an example in its description and never a default: an app must not guess its database.
+		expect(text).toContain('# database.url (secret): The Postgres connection string, such as postgresql://localhost:5432/app_dev.\nDATABASE_URL=\n');
 		expect(text).toContain('# ── provider acme ──\n');
 		expect(text).toContain('# acme.apiKey (secret): acme: api key.\nACME_API_KEY=\n');
 		expect(text).toContain('# ACME_BASE_URL=https://api.acme.test\n');

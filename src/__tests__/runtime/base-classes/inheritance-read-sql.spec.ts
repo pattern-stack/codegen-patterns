@@ -32,9 +32,9 @@ import {
 } from '../../../../runtime/base-classes/inheritance';
 import {
 	hopScope,
-	scopedRoot,
 	tableScope,
 } from '../../../../runtime/base-classes/scope-filters';
+import { scopedClient } from '../../../../runtime/base-classes/scoped-client';
 import { withRequester } from '../../../../runtime/base-classes/tenant-context';
 
 // ── the schema, as the entity templates emit one ───────────────────────────
@@ -278,7 +278,7 @@ class TranscriptPartRepository extends BaseRepository<TranscriptPart, typeof tra
 		userTracking: false,
 		tenantScoped: true,
 		tenantColumn: 'tenantId',
-		baseScope: { table: parts, scope: { tenantScoped: false, softDelete: true, userTracking: false } },
+		baseScope: TRANSCRIPT_PARTS_SCOPE.baseScope,
 	};
 	constructor(
 		db: ConstructorParameters<typeof BaseRepository<TranscriptPart, typeof transcriptParts, Relations>>[0],
@@ -403,14 +403,15 @@ describe('A8 — a child is in scope only while its base row is', () => {
 		});
 	});
 
-	it('the manifest path: the scope renders the same EXISTS for a hand-written root', async () => {
+	it('a hand-written root on the scoped client renders the same EXISTS, and a repository read holds it once', async () => {
 		const { db, statements } = fakeDb();
-		await asT1(() =>
-			db.query.transcriptParts.findMany({
-				where: { AND: [scopedRoot(TRANSCRIPT_PARTS_SCOPE, 'Loader')] },
-			}),
-		);
-		expect(statements[0]!.text).toMatch(existsOnParts('d0'));
+		const scoped = scopedClient(db, { transcriptParts: TRANSCRIPT_PARTS_SCOPE });
+		await asT1(() => scoped.query.transcriptParts.findMany());
+		await asT1(() => new TranscriptPartRepository(scoped).findOne('p1'));
+		for (const { text } of statements) {
+			expect(text).toMatch(existsOnParts('d0'));
+			expect(text.split('exists (').length - 1).toBe(1);
+		}
 	});
 
 	it('a tenant-only family emits NO exists — the child`s own tenant column carries the scope', async () => {

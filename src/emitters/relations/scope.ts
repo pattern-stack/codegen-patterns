@@ -126,7 +126,7 @@ function partOfRelationship(def: Pick<EntityDefinition, 'relationships'>) {
  * its pattern(s) imply (ADR-031) — the same helper the repository's `behaviors`
  * come from (`entity-locals.js`). Reading only the declared ones would let a
  * pattern that implies `soft_delete` filter deleted rows in the repository while
- * every hop, `SCOPES` and `rootScope` did not: one declaration, two postures
+ * every hop, `SCOPES` and `inScope` did not: one declaration, two postures
  * (charter I1; READ-1 review #9).
  *
  * `requireImpliedBehaviors`, not the skipping form: a pattern this process never
