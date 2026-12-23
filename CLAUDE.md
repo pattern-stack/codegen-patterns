@@ -65,7 +65,7 @@ just test-smoke-frontend             # Frontend smoke: generate.frontend + real 
 just test-all                        # typecheck + unit + baseline + 8 smokes + junction + integration-emit + studio (CI)
 just test-integration                # Scaffold integration suite (Docker + codegen + NestJS + CRUD) — own CI job
 just test-project-sync               # electric.sql and `project sync --check` on a real Postgres (Docker) — CI's integration job
-just test-electric                   # A real Electric: what it takes in a where, and feeds = repository rows (Docker, ~35s)
+just test-electric                   # A real Electric: what it takes in a where, and feeds = repository rows (Docker, ~90s)
 
 # Database (scaffold testing)
 just db-up                           # Start Postgres
@@ -207,12 +207,14 @@ until LAYER-5 rebinds. A pattern's service method with one of those names is ref
 Electric's `table`, `where` and `params`: which rows this caller's feed holds. Nothing generated uses it yet. The generated
 repository prints its own tenant, soft-delete and user flags from the same YAML, so the two agreeing is tested, not given.
 The printer has a row per key of `ScopeConfig`, so a new axis does not compile until Electric's side is printed or refused; a
-scope it can't print throws (`FeedRefusedError`), never a wider rule. Refused today: a user-tracked table, a family child or
-a part whose followed row can drop it (SYNC-4), and, for a tenant-scoped table, a caller across tenants or in the system
-partition. `just test-electric` holds the generated repository and its feeds on a real, pinned Electric to a list of rows
+scope it can't print throws (`FeedRefusedError`), never a wider rule. Refused: a user-tracked table, or one that follows a
+user-tracked row; and, where the table or an end of a link is tenant-scoped, a caller across tenants or in the system
+partition. **A row that follows another** (SYNC-4, `docs/specs/SYNC-4.md`: a family child's base, a part's owner, both ends of a
+link) prints as `"key" IN (SELECT "id" FROM "<that table>" WHERE <its whole rule>)`, nested to any depth.
+`just test-electric` holds the generated repository and its feeds on a real, pinned Electric to a list of rows
 written by hand; add a case there for every new kind of scope. Electric's answers are in the spec's table: only
 `IN (SELECT …)`, bare column names, enums as `::text`, and `IS NOT NULL` beside every nullable column a rule with a
-subquery compares, or rows are lost without an error.
+subquery compares, or rows are lost without an error (the printer writes it from the column's own `notNull`).
 
 ### The scoped client (SCOPE-1, `docs/specs/SCOPE-1.md`)
 
@@ -666,17 +668,18 @@ the check. `project access --check` fails on all three today. `entity new` / `ju
 
 ### Feeds (SYNC-1, `docs/specs/SYNC-1.md`)
 
-A **feed** is one entity's rows as Electric streams them. `sync:` is the one key that asks for one: `api`, `electric`,
+A **feed** is one entity's rows, or one junction's, as Electric streams them. `sync:` is the one key that asks for one: `api`, `electric`,
 or `{ mode: electric, load: on_demand }`; `electric` under `expose:` and `integration.electric` are errors naming it.
 `src/derived/sync/` owns the rest, as plain data with no SQL text: `resolveSync` / `projectSyncMode` (an entity's own
 `sync:`, else `frontend.sync.mode` in a project that emits a frontend, else `api`; the frontend emitter and R8 read
-it there), `emitsFrontend` (`generate.frontend` on a target that has one: `TARGET_APPS`' `frontend` and `TARGET_PAIRS`' `layers`), `deriveProjectFeeds` (each feed's table, columns, tenant column, load, `readsTables` and `readPermission`)
+it there), `emitsFrontend` (`generate.frontend` on a target that has one: `TARGET_APPS`' `frontend` and `TARGET_PAIRS`' `layers`), `deriveProjectFeeds` (each feed's table, columns, tenant column, load, `readsTables`, `readPermissions` and `schemaExport`, its key in `SCOPES`)
 and `databaseIssues`.
 
-- **`readsTables` is the entity's read scope followed** (`scopeOfEntity`'s `baseScope` / `ownerScope`, to any depth),
-  never a second answer to which rows a feed gives. Every table in it is published, with or without a feed of its own:
+- **`readsTables` is the table's read scope followed** (REL-1's `tableScopes`, through `followedScopes`: a base, an owner,
+  a link's ends, to any depth), never a second answer to which rows a feed gives. Every table in it is published, with or without a feed of its own:
   Electric follows a change only in a published table, so one left out is rows that never move, with no error anywhere.
-- **The permission's name comes from the catalog** (`readPermissionOf`: what the list read checks), never built.
+- **A permission's name comes from the catalog** (`readPermissionOf`: what the list read checks), never built. An entity's
+  feed takes one; a junction has none of its own, so its feed takes both its ends'.
 - **An entity that cannot have a feed is refused** in the pre-flight: `user_tracking` on it or on a row it follows
   (declared or by the project's default), `api: false` with its own `sync: electric`, a database Electric cannot follow
   (`electric` on its `TARGET_PAIRS` row). The message names **every** entity to write `sync: api` on (`changedTogether`:
@@ -684,8 +687,11 @@ and `databaseIssues`.
   a test does it for each refusal.
 - **An `api: false` entity is not in the frontend set**, in either mode (`loadFrontendEmitContext`): nothing is emitted
   for it and an edge to it is dropped with a warning. `ctx.project` keeps the whole registry for REL-1 and the surface.
-- **A junction has no `sync:` key and no feed yet** (SYNC-4): under an electric default its collection stays empty, and
-  each is a warning. So is a `load: on_demand` while the browser does not read it (SYNC-3).
+- **A junction has no `sync:` key** (SYNC-4): it follows the project's mode, and has a feed when both its ends have a way in
+  over the network and neither is, or follows, one person's rows. One that can't is a warning with the reason
+  (`junction_rows`), and its collection stays empty. Its columns and composite key are `junctionTable`
+  (`src/derived/tables/junction.ts`), which the semantic model reads too and a test holds the template to. A `load: on_demand`
+  is a warning while the browser does not read it (SYNC-3).
 - **`<generated>/sync/electric.sql`** (`src/emitters/sync/`) is what Electric needs from the database, one block per
   table, safe to run again; `entity new` / `junction new` write it, remove it when nothing syncs (only a file with
   codegen's banner), and carry the step as `sync: { feeds, files, removed, warnings, error }` in every `--json` payload.
@@ -701,7 +707,8 @@ and `databaseIssues`.
   `renderElectricSql` / `emitElectricSql`, and the check asks a database and never reads the statements. The author's page
   is `docs/consumer/sync.md`.
 
-Not yet: tokens and the gateway (SYNC-2), the browser reading `load:` (SYNC-3), junction rows (SYNC-4).
+Not yet: tokens and the gateway (SYNC-2), the browser reading `load:` (SYNC-3), a `belongs_to` that follows its target
+(`visibility:`, SYNC-4 § Left).
 
 ### Commands (H-1, `docs/specs/H-1.md`)
 

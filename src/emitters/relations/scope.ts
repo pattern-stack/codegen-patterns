@@ -60,6 +60,26 @@ export interface FollowedScope {
 }
 
 /**
+ * Each key of a scope, with the rows it follows. A table over every key, so that a new kind of followed row does not compile
+ * until it is here: one left out would be a table no feed's database publishes, and a feed that stops moving (SYNC-1).
+ */
+const FOLLOWS: { readonly [K in keyof ScopeConfigLiteral]-?: (scope: ScopeConfigLiteral) => readonly (FollowedScope | undefined)[] } = {
+	tenantScoped: () => [],
+	tenantColumn: () => [],
+	softDelete: () => [],
+	userTracking: () => [],
+	baseScope: (scope) => [scope.baseScope],
+	ownerScope: (scope) => [scope.ownerScope],
+	ends: (scope) => scope.ends ?? [],
+};
+
+/** The rows a row of this scope follows: its base's, its owner's, or both a link's ends. Not what those follow in turn. */
+export function followedScopes(scope: ScopeConfigLiteral | null): FollowedScope[] {
+	if (scope === null) return [];
+	return Object.values(FOLLOWS).flatMap((rows) => rows(scope).filter((row) => row !== undefined));
+}
+
+/**
  * The constant a hop into `table` reads its scope from — derived from the TABLE
  * identifier, not the entity name, because the manifest already keys on tables
  * and those are unique by construction (`opportunityContacts` →

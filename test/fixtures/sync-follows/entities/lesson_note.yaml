@@ -1,0 +1,21 @@
+# A part of a part: read while its lesson is, and so while its lesson's course is.
+entity:
+  name: lesson_note
+  plural: lesson_notes
+
+tenant_scoped: true
+
+fields:
+  workspace_id:
+    type: uuid
+    required: true
+  body:
+    type: string
+    required: true
+
+relationships:
+  lesson:
+    type: part_of
+    target: lesson
+    foreign_key: lesson_id
+    inverse: notes

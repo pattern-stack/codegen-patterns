@@ -1,0 +1,11 @@
+# A kind of gathering: read while its base row is.
+entity:
+  name: workshop
+  plural: workshops
+
+inherits: gathering
+
+fields:
+  seats:
+    type: integer
+    required: true

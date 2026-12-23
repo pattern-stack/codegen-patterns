@@ -17,7 +17,7 @@ const feed = (over: Partial<ProjectSync['feeds'][number]>): ProjectSync['feeds']
 	columns: ['id', 'organization_id', 'project_id'],
 	tenantColumn: 'organization_id',
 	readsTables: ['tasks'],
-	readPermission: 'task.read',
+	readPermissions: ['task.read'],
 	...over,
 });
 

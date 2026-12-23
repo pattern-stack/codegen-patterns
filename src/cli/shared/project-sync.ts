@@ -65,7 +65,7 @@ export interface SyncStepReport {
 	files: string[];
 	/** An earlier run's `electric.sql`, removed (or planned) because nothing syncs any more. */
 	removed: string[];
-	/** What generation goes past: a junction with no feed yet, a `load:` the browser does not read yet. */
+	/** What generation goes past: a junction that cannot have a feed, a `load:` the browser does not read yet. */
 	warnings: SyncIssue[];
 	/** Why the step failed (nothing was written or removed), or null. */
 	error: string | null;

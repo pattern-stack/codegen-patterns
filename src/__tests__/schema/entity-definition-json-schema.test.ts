@@ -26,9 +26,10 @@ describe('the committed entity JSON Schema is the generated one', () => {
 });
 
 describe('the JSON Schema accepts what the generator accepts', () => {
-	// Every entity YAML in the repo (fixtures, examples, the demo and smoke sets), not only one harness's.
+	// Every entity YAML in the repo (fixtures, examples, the demo and smoke sets), not only one harness's. Not `test/tmp`:
+	// other test files write their projects there and delete them while this runs.
 	const files = [...new Glob('**/entities/**/*.yaml').scanSync({ cwd: REPO })]
-		.filter((file) => !file.includes('node_modules/'))
+		.filter((file) => !file.includes('node_modules/') && !file.startsWith('test/tmp/'))
 		.sort();
 	const accepted = files
 		.map((file) => ({ file, data: parseYaml(fs.readFileSync(path.join(REPO, file), 'utf-8')) as unknown }))
