@@ -91,7 +91,6 @@ function asA<T>(fn: () => Promise<T>): Promise<T> {
 	return withRequester({ userId: null, organizationId: null, tenantId: TENANT_A }, fn);
 }
 
-/** The service surface the read use cases call, forwarded to the generated repository. */
 /** The generated service over a repository: it takes only its own (LAYER-1). */
 function serviceOver(repo: any) {
 	return new WorkOrderService(repo);

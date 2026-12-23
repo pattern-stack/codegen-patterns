@@ -3,7 +3,7 @@ to: "<%= outputPaths.findByIdUseCase %>"
 force: true
 ---
 <%- generatedBanner %>
-<%_ const _get = apiSurface.service.methods.find((m) => m.name === apiSurface.useCases.find((u) => u.kind === 'find_by_id').calls.method); _%>
+<%_ const _get = apiSurface.useCases.find((u) => u.kind === 'find_by_id').calls.method; _%>
 <% if (!patternStackWiring) { -%>
 import { Injectable } from '@nestjs/common';
 <% } -%>
@@ -14,7 +14,7 @@ import type { <%= classNames.entity %>Include, <%= classNames.entity %>NoInclude
 import type { <%= shapes.shapesConst %>, <%= classNames.entity %>ReadOptions, <%= classNames.entity %>ResultOfRead } from '../<%= entityFileStem %>.shapes';
 <% } -%>
 
-/** One line (LAYER-2): the service's `<%= _get.name %>` owns the default shape and the not-found. */
+/** One line (LAYER-2): the service's `<%= _get %>` owns the default shape and the not-found. */
 <% if (!patternStackWiring) { -%>
 @Injectable()
 <% } -%>
@@ -26,14 +26,14 @@ export class <%= classNames.findByIdUseCase %> {
     id: string,
     include?: TWith,
   ): Promise<<%= classNames.entity %>Flat<TWith>> {
-    return this.service.<%= _get.name %>(id, include);
+    return this.service.<%= _get %>(id, include);
   }
 <% } else { -%>
   execute<R extends <%= classNames.entity %>ReadOptions = typeof <%= shapes.shapesConst %>.detailed>(
     id: string,
     read?: R,
   ): Promise<<%= classNames.entity %>ResultOfRead<R>> {
-    return this.service.<%= _get.name %>(id, read);
+    return this.service.<%= _get %>(id, read);
   }
 <% } -%>
 }

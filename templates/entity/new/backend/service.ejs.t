@@ -6,14 +6,14 @@ force: true
 <%_
 // LAYER-2 — the entity's API reads (`get`, `page`, `search`) are the derivation's; a child's read flat (S6), so
 // their bodies, and the errors they throw, follow whether the entity is one.
-const _apiReads = apiSurface.service.methods.filter((m) => m.emitted && (m.kind === 'get' || m.kind === 'page' || m.kind === 'search'));
-const _childApi = isInheritanceChild && _apiReads.length > 0;
+const _isApiRead = (m) => m.kind === 'get' || m.kind === 'page' || m.kind === 'search';
+const _apiReads = apiSurface.service.methods.filter(_isApiRead);
 const _searchApi = _apiReads.find((m) => m.kind === 'search');
 _%>
 <% if (!patternStackWiring) { -%>
-import { <% if (_childApi) { %>BadRequestException, <% } %>Injectable, Inject, NotFoundException, Optional<% if (junctionFanOut.length > 0) { %>, forwardRef<% } %> } from '@nestjs/common';
+import { <% if (isInheritanceChild) { %>BadRequestException, <% } %>Injectable, Inject, NotFoundException, Optional<% if (junctionFanOut.length > 0) { %>, forwardRef<% } %> } from '@nestjs/common';
 <% } else { -%>
-import { <% if (_childApi) { %>BadRequestError, <% } %>NotFoundError } from '<%= errorsImport %>';
+import { <% if (isInheritanceChild) { %>BadRequestError, <% } %>NotFoundError } from '<%= errorsImport %>';
 <% } -%>
 import { WithAnalytics } from '<%= withAnalyticsImport %>';
 <% if (!patternStackWiring) { -%>
@@ -173,7 +173,7 @@ const _calleeKind = (m) => {
 const _group = (m) =>
   m.kind.startsWith('junction_') ? 'junction'
   : m.kind === 'eav_read' || m.kind === 'eav_write' ? 'eav'
-  : m.kind === 'get' || m.kind === 'page' || m.kind === 'search' ? 'api'
+  : _isApiRead(m) ? 'api'
   : m.kind === 'with_base' || m.kind === 'list_flat' || m.kind === 'count_flat' || _isAcross(m) || m.kind === 'orphans' || _isWrite(m) ? 'read'
   : m.kind;
 _%>
@@ -343,7 +343,7 @@ _%>
     this.emitUpserted(result.row, result.created, result.created);
     return result;
   }
-<%_ } else if (m.kind === 'get' || m.kind === 'page' || m.kind === 'search') { _%>
+<%_ } else if (_isApiRead(m)) { _%>
 <%_
 // LAYER-2 — the bodies the read use cases had, moved here as they were; the use cases call these in one line. Each
 // reads through this service's own repository (`m.delegatesTo`). The default sort's table and timestamps are a child's
@@ -460,7 +460,7 @@ _%>
    * `OrphanBaseError` (a whole page fails loudly, as the corruption it is), while the child-rooted read starts at
    * this table and never sees the row.
    */
-  async <%= m.name %><TWith extends <%= E %>Include = <%= E %>NoInclude>(
+  async <%= m.name %><TWith extends <%= E %>Include & { <%= familyChild.relKey %>?: never } = <%= E %>NoInclude>(
     <%= _query %>?: RuntimeListQuery,
     <%= _opts %>: { include?: TWith; where?: RuntimeRowFilter<typeof <%= entityNamePlural %>> } = {},
   ): Promise<RuntimePage<<%= E %>Flat<TWith>>> {

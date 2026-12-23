@@ -5,7 +5,7 @@ force: true
 ---
 <%- generatedBanner %>
 <% if (hasSearchQuery) { -%>
-<%_ const _search = apiSurface.service.methods.find((m) => m.name === apiSurface.useCases.find((u) => u.kind === 'search').calls.method); _%>
+<%_ const _search = apiSurface.useCases.find((u) => u.kind === 'search').calls.method; _%>
 <% if (!patternStackWiring) { -%>
 import { Injectable } from '@nestjs/common';
 <% } -%>
@@ -17,7 +17,7 @@ import type { <%= classNames.entity %>Flat } from '../<%= entityFileStem %>.repo
 import { <%= shapes.shapesConst %>, type <%= classNames.entity %>ResultOfRead } from '../<%= entityFileStem %>.shapes';
 <% } -%>
 
-/** One line (LAYER-2): the service's `<%= _search.name %>` ANDs the declared filters and pages through the list. */
+/** One line (LAYER-2): the service's `<%= _search %>` ANDs the declared filters and pages through the list. */
 <% if (!patternStackWiring) { -%>
 @Injectable()
 <% } -%>
@@ -26,11 +26,11 @@ export class <%= searchQuery.useCaseClassName %> {
 
   execute(searchInput: <%= searchQuery.inputTypeName %>): Promise<Page<<%- isInheritanceChild ? `${classNames.entity}Flat` : `${classNames.entity}ResultOfRead<typeof ${shapes.shapesConst}.http.summary>` %>>> {
 <% if (isInheritanceChild) { -%>
-    return this.service.<%= _search.name %>(searchInput);
+    return this.service.<%= _search %>(searchInput);
 <% } else { -%>
     // SHAPES-1: a way in from outside (the search route, its command), so its rows are the HTTP summary, which leaves
     // out any hop to an entity with no HTTP data plane.
-    return this.service.<%= _search.name %>(searchInput, { read: <%= shapes.shapesConst %>.http.summary });
+    return this.service.<%= _search %>(searchInput, { read: <%= shapes.shapesConst %>.http.summary });
 <% } -%>
   }
 }

@@ -19,7 +19,7 @@ import { memberships } from './modules/identity/memberships/membership.entity';
 import { IDENTITY_REQUESTER_CHANNEL, PostgresRequesterCache, requestFacts, type RequesterOutcome } from './shared/subsystems/identity/core';
 import { PgNotifyListener, listenerPoolOf } from './shared/subsystems/events/pg-notify';
 import { withRequester } from './shared/base-classes/tenant-context';
-import { ConflictError, ForbiddenError } from './shared/errors';
+import { BadRequestError, ConflictError, ForbiddenError, errorBody } from './shared/errors';
 import { composeApp } from './compose';
 import { registerOpenApiSchemas } from './generated/openapi';
 import { NotFoundError } from './shared/errors';
@@ -99,6 +99,22 @@ export async function crudCheck(url: string): Promise<void> {
     const person = await crm.person.useCases.create.execute({ displayName: 'Ada L.', firstName: 'Ada' });
     const personBack = await crm.person.useCases.findById.execute(person.id);
     assert(personBack.firstName === 'Ada', 'a child is created through its base and read back');
+    // LAYER-2: a child's search sorts on its own columns; one of its base's, together with a filter, is refused.
+    const people = await crm.person.useCases.search.execute({ firstName: 'Ada', sort_by: 'first_name' });
+    assert(people.items.some((p) => p.id === person.id && p.displayName === 'Ada L.'), 'a child search answers flat rows');
+    let unsortable: unknown;
+    try {
+      await crm.person.useCases.search.execute({ firstName: 'Ada', sort_by: 'display_name' });
+    } catch (err) {
+      unsortable = err;
+    }
+    assert(
+      unsortable instanceof BadRequestError && (errorBody(unsortable) as { code?: string }).code === 'sort_not_combinable',
+      `a filtered child search sorted by a base column is a sort_not_combinable 400: ${String(unsortable)}`,
+    );
+    // The base is no include of a child's page, as of its `get`: its columns are in the row. A compile error, never run.
+    // @ts-expect-error `party` is the base relation
+    void (() => crm.person.service.page({}, { include: { party: true } }));
 
     assert((await accountNames(crm.repositories)).includes('Acme'), 'a context service reads through the bundle');
 
@@ -132,6 +148,11 @@ export async function crudCheck(url: string): Promise<void> {
 
     const page = await crm.account.useCases.list.execute();
     assert(page.items.some((a) => a.id === account.id), 'list pages it');
+    // LAYER-2: the service's search takes its caller's read, as `page` does.
+    const active = await crm.account.service.search({ status: 'active' }, { read: { columns: { id: true } } });
+    const found = active.items.find((a) => a.id === account.id);
+    // @ts-expect-error `name` was not asked for
+    assert(found !== undefined && found.name === undefined, "a search returns its caller's columns only");
     const byStatus = await crm.account.useCases.findByStatus.execute('active');
     assert(byStatus.some((a) => a.id === account.id), 'the declarative query finds it');
 
