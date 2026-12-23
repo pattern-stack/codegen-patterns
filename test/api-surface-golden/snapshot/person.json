@@ -375,6 +375,7 @@
 	"commands": [
 		{
 			"name": "person find",
+			"procedure": "find",
 			"summary": "Find person by id",
 			"useCase": "FindPersonByIdUseCase",
 			"kind": "find_by_id",
@@ -404,6 +405,7 @@
 		},
 		{
 			"name": "person list",
+			"procedure": "list",
 			"summary": "List persons",
 			"useCase": "ListPersonsUseCase",
 			"kind": "list",
@@ -430,6 +432,7 @@
 		},
 		{
 			"name": "person create",
+			"procedure": "create",
 			"summary": "Create person",
 			"useCase": "CreatePersonUseCase",
 			"kind": "create",
@@ -456,6 +459,7 @@
 		},
 		{
 			"name": "person update",
+			"procedure": "update",
 			"summary": "Update person",
 			"useCase": "UpdatePersonUseCase",
 			"kind": "update",
@@ -484,6 +488,7 @@
 		},
 		{
 			"name": "person delete",
+			"procedure": "delete",
 			"summary": "Delete person",
 			"useCase": "DeletePersonUseCase",
 			"kind": "delete",

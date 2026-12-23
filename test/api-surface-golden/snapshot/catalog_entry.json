@@ -437,6 +437,7 @@
 	"commands": [
 		{
 			"name": "catalog-entry find",
+			"procedure": "find",
 			"summary": "Find catalog_entry by id",
 			"useCase": "FindCatalogEntryByIdUseCase",
 			"kind": "find_by_id",
@@ -466,6 +467,7 @@
 		},
 		{
 			"name": "catalog-entry list",
+			"procedure": "list",
 			"summary": "List catalog_entries",
 			"useCase": "ListCatalogEntriesUseCase",
 			"kind": "list",
@@ -492,6 +494,7 @@
 		},
 		{
 			"name": "catalog-entry create",
+			"procedure": "create",
 			"summary": "Create catalog_entry",
 			"useCase": "CreateCatalogEntryUseCase",
 			"kind": "create",
@@ -518,6 +521,7 @@
 		},
 		{
 			"name": "catalog-entry update",
+			"procedure": "update",
 			"summary": "Update catalog_entry",
 			"useCase": "UpdateCatalogEntryUseCase",
 			"kind": "update",
@@ -546,6 +550,7 @@
 		},
 		{
 			"name": "catalog-entry delete",
+			"procedure": "delete",
 			"summary": "Delete catalog_entry",
 			"useCase": "DeleteCatalogEntryUseCase",
 			"kind": "delete",

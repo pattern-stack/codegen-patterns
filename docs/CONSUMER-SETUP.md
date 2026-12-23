@@ -671,6 +671,7 @@ paths:
 generate:
   frontend: false                   # emit Electric-SQL frontend pipeline?
   semantic: false                   # emit the semantic model? (needs @pattern-stack/query-surface, below)
+  trpc: false                       # a tRPC router over the commands? (wiring: pattern-stack with http: hono)
 
 access:                             # who can do what (ADR-049): the roles, one grant set over the `work` context
   default_role: member
@@ -812,7 +813,10 @@ ARCH-1 (#682) deleted the rest of the surface only `clean` read, so these fail t
 `naming:` (file-case / suffix-style / terminology: backend file names are fixed), `database:` (`dialect`),
 `behaviors:` (`strategy`), the 14 `locations.backend*` names plus `locations.dbSchemaServer` / `dbSchemaClient` /
 `dbMigrations` / `dbContextEngine`, and, in **entity YAML**, `folder_structure:`, `file_grouping:` and
-`behavior_strategy:`. `expose:` is unaffected — the frontend emitter reads it.
+`behavior_strategy:`.
+
+`expose:` lists an entity's ways in: `rest`, `trpc`, `mcp` (ADR-051). `repository`, which it used to take, is an error, and so
+is a way in the project doesn't generate. Delete the whole `expose:` line, unless you mean to hide the entity from a way in.
 
 SYNC-1 deleted two entity YAML keys that claimed Electric and did nothing: `electric` under `expose:`, and
 `integration.electric`. Each is an error naming the one key that says it, `entity.sync` (README › How an entity's rows
@@ -969,6 +973,9 @@ The **first** pattern in the list wins the base-class selection. Subsequent patt
 ## EAV dual-write — opt-in per entity
 
 Two YAML flags light up the EAV (entity-attribute-value) surface. Both default to `false` — entities that don't declare them get the non-EAV shape unchanged.
+
+**`api: false` on `field_value` or `field_definition` takes away their own routes only:** every custom field is still read and
+written through the entity it belongs to. To keep custom fields out of a way in, leave that way out of the owner's `expose:`.
 
 ### `eav: true` on owning entities
 

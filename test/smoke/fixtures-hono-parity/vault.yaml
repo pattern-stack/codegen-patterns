@@ -1,0 +1,13 @@
+# Hono parity (TRPC-1): an entity with no way in, which contact refers to. Neither app routes it, reads it with a contact,
+# lists its schemas in the document, or names a route for it in the words on `vaultId`.
+entity:
+  name: vault
+  plural: vaults
+  context: crm
+
+api: false
+
+fields:
+  label:
+    type: string
+    required: true

@@ -1,0 +1,10 @@
+# Hono smoke (TRPC-1): an entity with REST and nothing else. A tRPC client has no procedure for it.
+entity:
+  name: ledger
+  plural: ledgers
+  expose: [rest]
+
+fields:
+  title:
+    type: string
+    required: true

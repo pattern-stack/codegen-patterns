@@ -8,7 +8,7 @@
  *  1. loads the cross-entity naming registry (`loadEntityRegistry`) — the only
  *     NAMING source, so FK targets resolve against the target's own YAML;
  *  2. loads the parsed entity map (`loadEntities`, keyed by name) — fields,
- *     relationships, behaviors, `expose`;
+ *     relationships, behaviors;
  *  3. maps the validated `frontend:` block + the `locations.*` path/import
  *     pairs into a {@link FrontendEmitConfig}.
  *
@@ -33,8 +33,7 @@ import {
 	loadJunctionDefinitions,
 } from '../relations/load-context';
 import type { ParsedEntity } from '../../analyzer/types';
-import { apiEnabled } from '../../derived/api/entity';
-import { projectSyncMode } from '../../derived/sync/mode';
+import { inBrowser, projectSyncMode } from '../../derived/sync/mode';
 import {
 	FrontendConfigSchema,
 	TablesConfigSchema,
@@ -252,10 +251,12 @@ export function loadFrontendEmitContext(
 	const definitions = loadEntityDefinitions(entitiesDir, nonEntityDirs);
 	const junctions = loadJunctionDefinitions(junctionsDir);
 
-	// An `api: false` entity has no way in over the network, in either sync mode: a collection for it would load nothing,
-	// for ever. So the frontend does not have it, and an edge to it is dropped with a warning (`buildClientGraph`).
-	const entities = project.filter((e) => apiEnabled(definitions.get(e.name)!));
-	if (entities.length === 0) return { skip: "every entity says 'api: false', so there is nothing to load" };
+	// An entity with no way for its rows to reach the browser (`api: false`, or no REST for one that loads over it):
+	// a collection for it would load nothing, for ever. So the frontend does not have it, and an edge to it is dropped
+	// with a warning (`buildClientGraph`).
+	const projectMode = projectSyncMode(config);
+	const entities = project.filter((e) => inBrowser(definitions.get(e.name)!, projectMode));
+	if (entities.length === 0) return { skip: 'no entity has a way for its rows to reach the browser (api: false, or no rest in expose:), so there is nothing to load' };
 
 	return {
 		skip: undefined,

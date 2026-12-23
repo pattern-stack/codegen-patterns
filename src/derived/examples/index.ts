@@ -187,10 +187,13 @@ export function outputExample(
 	return out;
 }
 
-/** The description a foreign key carries in the API docs: the example id is a placeholder. */
-export function foreignKeyDescription(targetEntity: string, targetListPath: string): string {
+/**
+ * The description a foreign key carries in the API docs: the example id is a placeholder. `targetListPath` is where the
+ * target's rows are listed, or null when it has no such route, and then none is named.
+ */
+export function foreignKeyDescription(targetEntity: string, targetListPath: string | null): string {
 	return (
-		`The id of an existing ${targetEntity} (GET ${targetListPath} lists them). ` +
+		`The id of an existing ${targetEntity}${targetListPath === null ? '' : ` (GET ${targetListPath} lists them)`}. ` +
 		`The example is a placeholder: replace it with a real id before sending.`
 	);
 }

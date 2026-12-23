@@ -6,8 +6,8 @@ import { UpdateCommunicationSchema } from '../../communications/dto/update-commu
 // optional and without a default, so a PATCH leaves an omitted field as it is (ZOD-1a).
 export const UpdateMeetingSchema = UpdateCommunicationSchema.extend({
   title: z.string().optional(),
-  startsAt: z.coerce.date().optional(),
-  endsAt: z.coerce.date().nullable().optional(),
+  startsAt: z.coerce.date<string | Date>().optional(),
+  endsAt: z.coerce.date<string | Date>().nullable().optional(),
   link: z.string().nullable().optional(),
 })
   // A minimal PATCH is what Swagger's "Try it out" prefills (src/derived/examples/).

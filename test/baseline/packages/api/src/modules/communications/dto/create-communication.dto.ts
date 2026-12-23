@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 export const CreateCommunicationSchema = z.object({
   kind: z.enum(['message']),
-  occurredAt: z.coerce.date(),
+  occurredAt: z.coerce.date<string | Date>(),
   source: z.string().max(32),
   externalId: z.string(),
 })

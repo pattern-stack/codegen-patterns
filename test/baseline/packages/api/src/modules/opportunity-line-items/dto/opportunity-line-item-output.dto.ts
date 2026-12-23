@@ -6,7 +6,7 @@ export const OpportunityLineItemOutputSchema = z.object({
   opportunityId: z.guid(),
   productName: z.string(),
   quantity: z.number().int(),
-  unitPrice: z.coerce.string().nullable(),
+  unitPrice: z.coerce.string<string | number>().nullable(),
 })
   // The response sample in the API docs (src/derived/examples/).
   .meta({ example: { id: '00000000-0000-4000-8000-000000000001', opportunityId: '00000000-0000-4000-8000-000000000001', productName: 'Example product name', quantity: 1, unitPrice: '10.00' } });

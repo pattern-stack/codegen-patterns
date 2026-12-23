@@ -465,6 +465,7 @@
 	"commands": [
 		{
 			"name": "opportunity find",
+			"procedure": "find",
 			"summary": "Find opportunity by id",
 			"useCase": "FindOpportunityByIdUseCase",
 			"kind": "find_by_id",
@@ -494,6 +495,7 @@
 		},
 		{
 			"name": "opportunity list",
+			"procedure": "list",
 			"summary": "List opportunities",
 			"useCase": "ListOpportunitiesUseCase",
 			"kind": "list",
@@ -520,6 +522,7 @@
 		},
 		{
 			"name": "opportunity create",
+			"procedure": "create",
 			"summary": "Create opportunity",
 			"useCase": "CreateOpportunityUseCase",
 			"kind": "create",
@@ -546,6 +549,7 @@
 		},
 		{
 			"name": "opportunity update",
+			"procedure": "update",
 			"summary": "Update opportunity",
 			"useCase": "UpdateOpportunityUseCase",
 			"kind": "update",
@@ -574,6 +578,7 @@
 		},
 		{
 			"name": "opportunity delete",
+			"procedure": "delete",
 			"summary": "Delete opportunity",
 			"useCase": "DeleteOpportunityUseCase",
 			"kind": "delete",

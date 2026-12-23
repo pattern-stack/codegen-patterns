@@ -1,0 +1,33 @@
+# Hono smoke (TRPC-1): an entity whose rows are one person's, reached over tRPC and REST. It has a day with no time, a
+# moment, fields with a default and a search over a day and a boolean, so the router's types and answers are checked on each.
+entity:
+  name: draft
+  plural: drafts
+
+fields:
+  title:
+    type: string
+    required: true
+    max_length: 40
+  priority:
+    type: enum
+    choices: [low, high]
+    nullable: false
+    default: low
+  pinned:
+    type: boolean
+    nullable: false
+    default: false
+  due_on:
+    type: date
+  opens_at:
+    type: datetime
+
+behaviors:
+  - timestamps
+  - user_tracking
+
+queries:
+  - name: search
+    filters: [pinned, due_on]
+    search: title

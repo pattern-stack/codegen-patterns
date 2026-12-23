@@ -41,6 +41,12 @@ export interface PrincipalSource {
   principalOf(request: RequestFacts): Promise<string | null>;
 }
 
+/**
+ * What a way in that answers whole requests gives the HTTP layer to mount (tRPC, MCP; ADR-051): a web `Request` in, a
+ * `Response` out. `endpoint` is where it was reached, as the request spelled it: `/trpc`, or `/w/<id>/trpc`.
+ */
+export type WayInHandler = (request: Request, endpoint: string) => Promise<Response>;
+
 /** `RequestFacts` over a plain header map (tests, a CLI): names are matched case-insensitively. */
 export function requestFacts(path: string, headers: Readonly<Record<string, string | undefined>> = {}): RequestFacts {
   const lower = new Map(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));

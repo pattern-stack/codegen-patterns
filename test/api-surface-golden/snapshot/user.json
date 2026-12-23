@@ -405,6 +405,7 @@
 	"commands": [
 		{
 			"name": "user find",
+			"procedure": "find",
 			"summary": "Find user by id",
 			"useCase": "FindUserByIdUseCase",
 			"kind": "find_by_id",
@@ -434,6 +435,7 @@
 		},
 		{
 			"name": "user list",
+			"procedure": "list",
 			"summary": "List users",
 			"useCase": "ListUsersUseCase",
 			"kind": "list",
@@ -460,6 +462,7 @@
 		},
 		{
 			"name": "user create",
+			"procedure": "create",
 			"summary": "Create user",
 			"useCase": "CreateUserUseCase",
 			"kind": "create",
@@ -486,6 +489,7 @@
 		},
 		{
 			"name": "user update",
+			"procedure": "update",
 			"summary": "Update user",
 			"useCase": "UpdateUserUseCase",
 			"kind": "update",
@@ -514,6 +518,7 @@
 		},
 		{
 			"name": "user delete",
+			"procedure": "delete",
 			"summary": "Delete user",
 			"useCase": "DeleteUserUseCase",
 			"kind": "delete",

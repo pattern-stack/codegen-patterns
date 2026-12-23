@@ -405,6 +405,7 @@
 	"commands": [
 		{
 			"name": "organization find",
+			"procedure": "find",
 			"summary": "Find organization by id",
 			"useCase": "FindOrganizationByIdUseCase",
 			"kind": "find_by_id",
@@ -434,6 +435,7 @@
 		},
 		{
 			"name": "organization list",
+			"procedure": "list",
 			"summary": "List organizations",
 			"useCase": "ListOrganizationsUseCase",
 			"kind": "list",
@@ -460,6 +462,7 @@
 		},
 		{
 			"name": "organization create",
+			"procedure": "create",
 			"summary": "Create organization",
 			"useCase": "CreateOrganizationUseCase",
 			"kind": "create",
@@ -486,6 +489,7 @@
 		},
 		{
 			"name": "organization update",
+			"procedure": "update",
 			"summary": "Update organization",
 			"useCase": "UpdateOrganizationUseCase",
 			"kind": "update",
@@ -514,6 +518,7 @@
 		},
 		{
 			"name": "organization delete",
+			"procedure": "delete",
 			"summary": "Delete organization",
 			"useCase": "DeleteOrganizationUseCase",
 			"kind": "delete",

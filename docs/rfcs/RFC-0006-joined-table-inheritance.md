@@ -1881,14 +1881,14 @@ Dependency order: S1 → S2 → S3 → S4 → S5 → S6. S6's Studio part needs 
   (`src/derived/api/entity.ts`, ADR-046) is the **one owner** of "every kind has a child" (over `baseOnlyKinds`, `discriminatorKindsOf`
   and the one `choices_of` resolver `enumChoices`, all in `src/schema/inheritance.ts`); it removes the base's `create` use case and
   route, and the backend's templates print those lists. Phase R2: the frontend no longer calls `createDisabledBy` itself.
-  `projectSurface` / `writeRoutes` (`emit-utils.ts`) run `deriveProjectApiSurface` once per emit, fed the same relation inputs
-  `buildClientGraph` hands REL-1, and `writeRoutes` answers create / update / delete from **`apiSurface.http.routes`** (handlers
+  `projectSurface` / `entityRoutes` (`emit-utils.ts`) run `deriveProjectApiSurface` once per emit, fed the same relation inputs
+  `buildClientGraph` hands REL-1, and `entityRoutes` answers create / update / delete from **`apiSurface.http.routes`** (handlers
   `create`, `update`, `remove`) — decided in the R2 fixes, not from `useCases`: the frontend calls REST routes, and an `api: false`
   entity has use cases but **no routes**, so reading use cases still gave it REST mutations aimed at routes that do not exist.
-  `inherits-graph.test.ts` pins `writeRoutes` against the `apiSurface.http.routes` the backend's **real** `buildBackendLocals`
-  prints its controller from, for every entity of the set (the earlier second test, which compared `writeRoutes` with the very
+  `inherits-graph.test.ts` pins `entityRoutes` against the `apiSurface.http.routes` the backend's **real** `buildBackendLocals`
+  prints its controller from, for every entity of the set (the earlier second test, which compared `entityRoutes` with the very
   `useCases` it read, was deleted), and has a unit test for an `api: false` entity (no mutation). Three places follow
-  `writeRoutes`: `entities/<e>.ts` emits `createEntityHooks<Base, never>` and no `useCreate<Class>` (also not in
+  `entityRoutes`: `entities/<e>.ts` emits `createEntityHooks<Base, never>` and no `useCreate<Class>` (also not in
   `entities/index.ts`); `api/<e>.ts`'s `create` takes `never` and issues no request; `fields/<e>.ts` has `capabilities.create:
   false`. `store/index.ts` casts only those entries to `EntityHooks<any, any, any>` (`createStore` does not accept `TCreate =
   never`; the store never creates). The usage gate has a `@ts-expect-error` on `communicationPartHooks.useCreate().mutate({})` and
@@ -1896,7 +1896,7 @@ Dependency order: S1 → S2 → S3 → S4 → S5 → S6. S6's Studio part needs 
 - **A child's REST client speaks the flat contract.** `api/<child>.ts` (both sync modes) defines `<Child>WithBase` (base columns
   minus the base's discriminator, and the child's) and `<Child>FlatInput` (`Partial` of it without `id` and the discriminator);
   `get` / `list` / `listAll` return the former, `create` / `update` take the latter, and `createEntityHooks<Child, FlatInput,
-  FlatInput>` is typed the same. `graph/<child>.ts` re-exports `<Child>WithBase`: one owner (`flatChild` in `emit-utils.ts` returns the type names and decides "is a child"; `emit-graph` gates on it and throws if REL-1's marker and it disagree). A missing mutation's stub prints the derivation's own reason (`writeRoutes().why`, from `createDisabledBy` / `writesDisabledBy` / `http.disabledBy`); `writeRoutes` throws for an entity the surface lacks when `definitions` exist. The usage gate compiles a flat
+  FlatInput>` is typed the same. `graph/<child>.ts` re-exports `<Child>WithBase`: one owner (`flatChild` in `emit-utils.ts` returns the type names and decides "is a child"; `emit-graph` gates on it and throws if REL-1's marker and it disagree). A missing mutation's stub prints the derivation's own reason (`writeRoutes().why`, from `createDisabledBy` / `writesDisabledBy` / `http.disabledBy`); `entityRoutes` throws for an entity the surface lacks when `definitions` exist. The usage gate compiles a flat
   create literal with `occurredAt` / `source` / `externalId`, reads a base field off `get`, and has a `@ts-expect-error` on a
   `kind` in a body. `inherits-graph.test.ts` runs a base whose discriminator is `category` and which also has an ordinary field
   `kind`: only `category` is omitted.

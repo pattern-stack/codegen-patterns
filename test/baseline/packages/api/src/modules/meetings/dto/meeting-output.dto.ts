@@ -7,8 +7,8 @@ import { CommunicationOutputSchema } from '../../communications/dto/communicatio
 export const MeetingOwnOutputSchema = z.object({
   id: z.guid(),
   title: z.string(),
-  startsAt: z.coerce.date(),
-  endsAt: z.coerce.date().nullable(),
+  startsAt: z.coerce.date<string | Date>(),
+  endsAt: z.coerce.date<string | Date>().nullable(),
   link: z.string().nullable(),
 })
   // The response sample in the API docs (src/derived/examples/).

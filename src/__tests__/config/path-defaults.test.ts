@@ -83,7 +83,7 @@ describe('the defaults table', () => {
 				/apps\/api\/codegen\.config\.yaml is not a valid codegen\.config\.yaml:\n {2}- generate\.architecture: unknown key/,
 			);
 		}
-		expect(DEFAULT_CODEGEN_CONFIG.generate).toEqual({ frontend: false, semantic: false });
+		expect(DEFAULT_CODEGEN_CONFIG.generate).toEqual({ frontend: false, semantic: false, trpc: false, mcp: false });
 	});
 
 	it('the clean pipeline toggles are unknown keys too (ARCH-0)', () => {

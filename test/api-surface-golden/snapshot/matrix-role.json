@@ -625,6 +625,7 @@
 			"commands": [
 				{
 					"name": "call find",
+					"procedure": "find",
 					"summary": "Find call by id",
 					"useCase": "FindCallByIdUseCase",
 					"kind": "find_by_id",
@@ -654,6 +655,7 @@
 				},
 				{
 					"name": "call list",
+					"procedure": "list",
 					"summary": "List calls",
 					"useCase": "ListCallsUseCase",
 					"kind": "list",
@@ -680,6 +682,7 @@
 				},
 				{
 					"name": "call create",
+					"procedure": "create",
 					"summary": "Create call",
 					"useCase": "CreateCallUseCase",
 					"kind": "create",
@@ -706,6 +709,7 @@
 				},
 				{
 					"name": "call update",
+					"procedure": "update",
 					"summary": "Update call",
 					"useCase": "UpdateCallUseCase",
 					"kind": "update",
@@ -734,6 +738,7 @@
 				},
 				{
 					"name": "call delete",
+					"procedure": "delete",
 					"summary": "Delete call",
 					"useCase": "DeleteCallUseCase",
 					"kind": "delete",

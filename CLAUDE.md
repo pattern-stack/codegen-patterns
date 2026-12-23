@@ -94,7 +94,7 @@ The backend uses **hygen templates**; the frontend and integration layers use
 
 - **`templates/entity/new/backend/`** — the one backend pipeline: per entity, a module folder under `paths.modules_dir` (`<modules_dir>[/<kebab context>]/<kebab plural>/`) holding the entity (Drizzle table), repository, service, controller, module, DTOs and use-cases. `backend/entity-locals.js` builds almost every local; `prompt.js` builds only the four it does not (the `@generated` banner, the runtime-import specifiers, the `detection:` literal and the EVT-7 `emits:` descriptors) and spreads the extension's over them. Every template references its locals unguarded, so a missing local throws (#638).
 - **The generation target (ADR-047, TGT-0).** `target: { database: postgres, orm: drizzle }` in `codegen.config.yaml`: the data layer as a `(database, orm)` pair, because the column text is the pair's. **One table, `TARGET_PAIRS` (`src/targets/pairs.ts`), is the only list of supported pairs**: the config schema is a union derived from it (`TargetConfigSchema`), each row is bound to its renderers in `TARGET_RENDERERS` (`src/targets/renderers.ts`, typed per pair so `tsc` refuses a row without them), and the refusal of an unsupported pair names its rows; a test holds the docs' "Supported pairs:" lines to it. `http`, `wiring` and `runtime` join `target:` when they have a second value; the driver follows from database + runtime and has no key. A field's column **facts** come from `deriveFieldFacts` (`src/derived/columns/`, no source text); its column **text** comes from the pair's renderer (`src/targets/<orm>/<database>/columns.ts`, today `drizzle/postgres`). `processFields` composes the two into the record every template prints. A table's column list is `entityTableColumns` (`src/derived/tables/entity.ts`: one entity's base, keys, `match:` pairs, fields and behaviors, from raw YAML or the parsed definition, handed to `deriveTableColumns`, TGT-2a), which the templates and the feeds (SYNC-1) both read, and `tableFacts` (columns + every constraint the table renders, recorded) is what the SQLite DDL reads. The second pair, `{ database: sqlite, orm: drizzle }` (TGT-2a/2b), renders through `src/targets/drizzle/sqlite/` (sharing Drizzle text with Postgres via `src/targets/drizzle/shared.ts`; `renderSqliteTable` owns a module's body) and the database-level SQLite DDL (`src/targets/sqlite/`). Its row says `layers: 'storage'`: a SQLite project gets `sqliteTable` modules (`entity-sqlite.ejs.t`), `<entity>.sql` (`entity-sql.ejs.t`) and the schema barrel, and the Nest layers and post-steps are skipped by name until `wiring: pattern-stack` (G7); `identifierMaxBytes` makes C5 per database. **Facts can come from rows as well as YAML** (ADR-047): plain JSON data, no template text, renderers read facts only — `facts-are-data.test.ts` (`docs/specs/TGT-2b.md`). Constraints follow the same split (TGT-1): facts in `src/derived/constraints/` (references, indexes, uniques, composite FKs, checks, ranges, tokenized SQL, `onDeleteAction`), text from the pair's `constraints.ts`; the composers keep the records' shape (`tableConstraints[].{expr,builder,comment}`). Zod rendering is shared by every target. `prompt.js` passes `target`; `buildBackendLocals` and the junction prompt throw without it, and `processFieldFeatures` without the constraint renderer. **What a declared unique becomes is `src/derived/constraints/uniques.ts`** (IDENT-1, `docs/specs/IDENT-1.md`), the one owner for a field's `unique: true`, a `unique_indexes:` entry and the `external_id_tracking` identity: two empty values never collide, except that rows with no tenant count as one tenant; `nulls_not_distinct: true` makes every empty value equal, `false` none. So it is one constraint, or an index per tenant plus one for the rows with no tenant (`UniqueFact.tenant`). A key may be an expression, which counts as one that can be NULL, and `tenant: false` makes a rule global (DDL-1, #820). Behavior columns, repositories and base classes are still Drizzle-on-Postgres text outside `src/targets/`; each moves in its own `TGT-N`.
-- There is no architecture choice. The `clean` pipeline (`templates/entity/new/backend/`) and `generate.architecture` were deleted by ARCH-0 (#677, `docs/specs/ARCH-0.md`); writing the key is an unknown-key error. ARCH-1 (#682, `docs/specs/ARCH-1.md`) deleted the rest of the surface only `clean` read — `naming:`, `database:`, `behaviors.strategy` (`behaviors:` itself is live again as `{ timezone }`, #845), the 14 `locations.backend*` names (plus four dead `db*` ones), the entity layout keys (`folder_structure:`, `file_grouping:`, `behavior_strategy:`) and the 69 dead `prompt.js` locals behind them, with `src/config/naming-config.mjs`, `src/config/locations.mjs` and `src/schema/naming-config.schema.ts`. Each deleted key is now an unknown-key error naming the key and the file. `expose:` stays — the frontend emitter reads it.
+- There is no architecture choice. The `clean` pipeline (`templates/entity/new/backend/`) and `generate.architecture` were deleted by ARCH-0 (#677, `docs/specs/ARCH-0.md`); writing the key is an unknown-key error. ARCH-1 (#682, `docs/specs/ARCH-1.md`) deleted the rest of the surface only `clean` read — `naming:`, `database:`, `behaviors.strategy` (`behaviors:` itself is live again as `{ timezone }`, #845), the 14 `locations.backend*` names (plus four dead `db*` ones), the entity layout keys (`folder_structure:`, `file_grouping:`, `behavior_strategy:`) and the 69 dead `prompt.js` locals behind them, with `src/config/naming-config.mjs`, `src/config/locations.mjs` and `src/schema/naming-config.schema.ts`. Each deleted key is now an unknown-key error naming the key and the file. `expose:` lists an entity's ways in (ADR-051).
 
 ### Indexes, checks and ranges (DDL-1, `docs/specs/DDL-1.md`)
 
@@ -689,7 +689,8 @@ and `databaseIssues`.
   (`electric` on its `TARGET_PAIRS` row). The message names **every** entity to write `sync: api` on (`changedTogether`:
   the family, and what reaches it in REL-1's graph), so doing what it says never lands in R8 or `CrossSyncModeHopError`;
   a test does it for each refusal.
-- **An `api: false` entity is not in the frontend set**, in either mode (`loadFrontendEmitContext`): nothing is emitted
+- **An entity whose rows can't reach the browser is not in the frontend set** (`inBrowser`: `api: false`, or no REST for one
+  that loads over it): nothing is emitted
   for it and an edge to it is dropped with a warning. `ctx.project` keeps the whole registry for REL-1 and the surface.
 - **A junction has no `sync:` key** (SYNC-4): it follows the project's mode, and has a feed when both its ends have a way in
   over the network and neither is, or follows, one person's rows. One that can't is a warning with the reason
@@ -752,7 +753,7 @@ Electric's errors with bodies of its own, by the `ANSWERS` table.
 Under `wiring: pattern-stack` every use case but a declarative query is also a **command**: a name (`contact create`),
 an effect (`read` / `idempotent` / `side-effect`), one flat Zod input, and an `Outcome` (a result or a refusal). Derived
 once (`apiSurface.commands`), printed by `commands.ejs.t` into `<entity>.commands.ts`, gathered into
-`<generated>/commands.ts` (`COMMANDS`). `Command` / `Outcome` live in `@pattern-stack/wiring/commands`. What a use case
+`<generated>/commands.ts` (`COMMANDS`; a hand-written list is also exported with its own types, `workspaceOperations`). `Command` / `Outcome` live in `@pattern-stack/wiring/commands`. What a use case
 throws for a caller's mistake becomes a refusal by one table, `runtime/commands.ts` (`refusalOf`), whose `data` is the
 body the Nest target sends for it, from that error's own owner (`errorBody`, `constraintViolationBody`,
 `validationErrorBody`). Every way in (HTTP, MCP, a CLI) calls `invokeCommand`; never re-translate errors in a view.
@@ -775,6 +776,30 @@ when the rows of any entity but an `api: false` one depend on who is asking (`te
 A requester that named no workspace, asking for what is in one, is 400 `workspace_required` (`knownErrorAnswer`); the same error
 from the app's own mistake stays a crash. The Hono smoke's Postgres leg holds it with two workspaces over a real port; the
 parity gate can't see it.
+
+### Ways in (ADR-051, `docs/specs/TRPC-1.md`)
+
+REST, tRPC and MCP are **views of the commands**: each binds its own syntax onto one command's input, calls
+`invokeCommand`, and turns the outcome into its own answer. None checks a permission, filters a row, validates or words an
+error.
+
+- **`exposure(definition, way)`** (`src/derived/api/exposure.ts`) is the one reader of `api:`, `expose:` and
+  `generate.commands`: yes, or no with the YAML line that says so. The routes, the router, the shapes, the include
+  allowlist, the OpenAPI schemas, the feeds and the frontend ask it; never read one of the three keys yourself. An entity
+  with its commands off has no way in on either target.
+- **An entity hidden from a way in can't be read there through a neighbour** (`exposureIssues`,
+  `src/derived/api/neighbours.ts`): whatever a shape or an allowed include reaches must have every way in the reader has.
+  Refused in the pre-flight and again in `planComposition`.
+- **`WAYS_IN`** (`src/targets/ways-in.ts`) has a row per way in: its `generate:` key, the `target:` apps that can have it,
+  its file, runtime files, packages and mount path. One with an app and a file has a renderer in `WAY_IN_RENDERERS`
+  (`src/emitters/ways-in/`) or `tsc` fails. Its file exports `(app, requester) => WayInHandler`, and `mountWayIn`
+  (`runtime/http/hono.ts`) mounts every one the same way, under the workspace's prefix and at the root.
+- **tRPC** (TRPC-1): `<generated>/trpc.ts`, a procedure per command; `runtime/trpc.ts` is the only code that knows tRPC.
+  Input types come from the command's schema (`defineCommand` keeps it), so a generated DTO's coercion names what a caller
+  may send (`z.coerce.date<string | Date>()`). A `type: date` field is sent as `2027-03-12` (`runtime/days.ts`, by the map
+  `deriveDays` gives). `just test-smoke-hono` holds it with a real client: each call and refusal beside REST's.
+- **A hand-written command** says where else it is offered in its `expose: { trpc, mcp }`; one that says nothing is offered nowhere else.
+- Nest has no commands yet, so `generate.trpc` there is an error. MCP is MCP-1.
 
 ### Layers and access (ADR-049)
 

@@ -197,6 +197,11 @@ This is route *emission*, not auth — an `api: false` entity is invisible to HT
 > - **One reader for both forms.** `apiEnabled(def)` (`src/schema/entity-definition.schema.ts`) is what every emitter calls, so `api: false` and `api: { enabled: false }` cannot diverge. The `apiEnabled` local (named `clpApiEnabled` until NAME-2) reads the same rule in the hygen half; `write-templates.test.ts` pins the hygen half for both forms, `schema-v2.test.ts` the schema half.
 > - **No include may traverse a closed entity.** ADR-044 §7 originally allowed an allowlist to name a path through an `api: false` entity as an explicit opt-in. That clause is withdrawn (ADR-044's 2026-09-20 revision): such a path is a generation error naming both entities, so this section's "no network data plane" has no exception. Declaring `api.includes` beside `enabled: false` is the same error.
 
+> **Note, 2026-12-23 (ADR-051, TRPC-1) — one reader for every way in, and `expose:` means something else.** `apiEnabled` is gone. `exposure(definition, way)` (`src/derived/api/exposure.ts`) reads `api:`, `expose:` and `generate.commands` for REST, tRPC, MCP and the feeds.
+>
+> - `api: false` still means no way in over the network at all. It is no longer "equivalent to `expose: ['repository']`": `expose:` lists ways in (`rest`, `trpc`, `mcp`), and `repository` in it is an error.
+> - **Two reads go past it, by design.** The rows of a kind with `api: false` are still its base's, and the values of an `eav: true` entity are still that entity's when `field_value` says `api: false`. In both, the key takes away the entity's own routes and nothing else. Material that must never leave belongs in neither.
+
 ### 7. Auto-wire the boundary + guard at install (complete ADR-0002's deferral)
 
 ADR-0002 shipped `installRequesterContext` as a tested helper plus a **commented hint** in the generated `main.ts`, explicitly deferring the auto-patch. This ADR completes it, using the existing AST-patch toolkit (the OpenAPI command is the precedent). Two surfaces, with the ownership split resolved during implementation:

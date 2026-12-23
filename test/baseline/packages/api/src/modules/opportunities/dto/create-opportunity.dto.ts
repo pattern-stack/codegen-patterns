@@ -7,10 +7,10 @@ export const CreateOpportunitySchema = z.object({
   stateId: z.guid().meta({ description: 'The id of an existing deal_state (GET /deal_states lists them). The example is a placeholder: replace it with a real id before sending.' }),
   tenantId: z.guid(),
   name: z.string().max(255),
-  amount: z.coerce.string().nullable().optional(),
+  amount: z.coerce.string<string | number>().nullable().optional(),
   currency: z.string().max(3).nullable().optional(),
-  expectedCloseDate: z.coerce.date().nullable().optional(),
-  closedAt: z.coerce.date().nullable().optional(),
+  expectedCloseDate: z.coerce.date<string | Date>().nullable().optional(),
+  closedAt: z.coerce.date<string | Date>().nullable().optional(),
 })
   // What Swagger's "Try it out" prefills (src/derived/examples/).
   .meta({ example: { organizationId: '00000000-0000-4000-8000-000000000001', ownerId: '00000000-0000-4000-8000-000000000001', stateId: '00000000-0000-4000-8000-000000000001', tenantId: '00000000-0000-4000-8000-000000000001', name: 'Example name', currency: 'USD' } });

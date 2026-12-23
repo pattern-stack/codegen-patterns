@@ -71,7 +71,7 @@ describe('backend DTO templates — Zod type leaks (issue #35)', () => {
       const locals = buildBackendLocals(agentDefinition, withEntities());
       const output = render(CREATE_TEMPLATE, locals);
 
-      expect(output).toContain('temperature: z.coerce.string()');
+      expect(output).toContain('temperature: z.coerce.string<string | number>()');
       // Drizzle returns PG numeric as a string — string all the way through
       // keeps DTO/entity types aligned and avoids precision loss.
       expect(output).not.toMatch(/temperature:\s*z\.number\(\)/);
@@ -82,7 +82,7 @@ describe('backend DTO templates — Zod type leaks (issue #35)', () => {
       const locals = buildBackendLocals(agentDefinition, withEntities());
       const output = render(OUTPUT_TEMPLATE, locals);
 
-      expect(output).toContain('temperature: z.coerce.string()');
+      expect(output).toContain('temperature: z.coerce.string<string | number>()');
       expect(output).not.toMatch(/temperature:\s*z\.number\(\)/);
     });
 

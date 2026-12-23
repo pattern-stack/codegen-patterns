@@ -10,6 +10,7 @@ import {
 	BODY_LIMIT_BYTES,
 	commandRoutes,
 	jsonBody,
+	mountWayIn,
 	nestOpenApiDocument,
 	noRequesterStep,
 	pathsUnder,
@@ -37,6 +38,37 @@ const appWith = (handler: Parameters<Hono['post']>[1]) => {
 	useNestFallbacks(app);
 	return app;
 };
+
+describe('a way in that answers whole requests (tRPC, MCP)', () => {
+	const mounted = (prefix: string) => {
+		const app = new Hono();
+		mountWayIn(app, { path: '/way', prefix, handler: async (request, endpoint) => Response.json({ endpoint, method: request.method }) });
+		useNestFallbacks(app);
+		return app;
+	};
+	const reach = async (app: Hono, path: string, method = 'GET') => (await app.request(path, { method })).json() as Promise<{ endpoint?: string; method?: string }>;
+
+	it('is mounted at the root, and told where the request reached it', async () => {
+		const app = mounted('');
+		expect(await reach(app, '/way')).toEqual({ endpoint: '/way', method: 'GET' });
+		expect(await reach(app, '/way/contacts.find?input=1', 'POST')).toEqual({ endpoint: '/way', method: 'POST' });
+		expect((await app.request('/ways')).status).toBe(404);
+	});
+
+	it('is mounted under the workspace too, as the request spelled it', async () => {
+		const app = mounted('/w/:workspaceId');
+		expect((await reach(app, '/w/one%20two/way/contacts.find')).endpoint).toBe('/w/one%20two/way');
+		expect((await reach(app, '/way/contacts.find')).endpoint).toBe('/way');
+		expect((await app.request('/w/one/other')).status).toBe(404);
+	});
+
+	it("reads a workspace's path as the workspace's, however its characters were sent", async () => {
+		const app = new Hono();
+		mountWayIn(app, { path: '/way', prefix: '/w/:workspaceId', handler: async (request) => new Response(factsOf(request).path) });
+		// The router takes this to the workspace's mount, so who is asking must be asked about that workspace too.
+		expect(await (await app.request('/%77/one%FF/way/contacts.find')).text()).toBe('/w/one%FF/way/contacts.find');
+	});
+});
 
 describe('the path a requester is resolved from', () => {
 	it("is the router's own, however the request spells it", async () => {

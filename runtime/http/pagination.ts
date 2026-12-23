@@ -74,9 +74,9 @@ export function clampPage(page: number | undefined): number {
  * keyset seek is the deferred seam. Passing a `nextCursor` back never errors.
  */
 export const ListQuerySchema = z.looseObject({
-  page: z.coerce.number().int().optional(),
+  page: z.coerce.number<string | number>().int().optional(),
   cursor: z.string().optional(),
-  pageSize: z.coerce.number().int().optional(),
+  pageSize: z.coerce.number<string | number>().int().optional(),
   sort_by: z.string().optional(),
   sort_order: z.enum(['asc', 'desc']).optional(),
 });

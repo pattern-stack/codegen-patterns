@@ -24,6 +24,8 @@ export interface HttpAppInput {
 	runtimeImport: string;
 	openApiImport: string;
 	requester: HttpAppRequester;
+	/** The other ways in the project generates (tRPC, MCP): each file's handler, and where it is mounted (`WAYS_IN`). */
+	waysIn: readonly HttpAppWayIn[];
 	/** The feeds' routes (SYNC-2), when an entity syncs: where they are imported from. Null: none. */
 	sync: HttpAppSync | null;
 }
@@ -34,10 +36,17 @@ export interface HttpAppSync {
 	feedsImport: string;
 }
 
+/** One way in `createApp` mounts beside the routes: its handler function, that file's import specifier, its path. */
+export interface HttpAppWayIn {
+	handlerFunction: string;
+	handlerImport: string;
+	mountPath: string;
+}
+
 /**
  * Who each request is from (WAYS-1): with identity installed, the composition's `requester` system; without, the port the
- * app passes to `createApp`. `scoped` names the entities a request can reach whose rows depend on who is asking: with one of them and
- * no port, `createApp` refuses to start.
+ * app passes to `createApp`. `scoped` names the entities with a way in whose rows depend on who is asking: with one of them
+ * and no port, `createApp` refuses to start.
  */
 export type HttpAppRequester =
 	| { from: 'system' }
@@ -64,6 +73,8 @@ function honoRequester(requester: HttpAppRequester, sync: HttpAppSync | null): {
 	/** The expressions `createApp` reads the step and the entity routes' prefix from. */
 	step: string;
 	prefix: string;
+	/** The requester port as an expression, null for an app that has none: what a way in's handler takes. */
+	port: string;
 } {
 	if (requester.from === 'system') {
 		return {
@@ -72,6 +83,7 @@ function honoRequester(requester: HttpAppRequester, sync: HttpAppSync | null): {
 			option: '',
 			step: "requesterStep(app.system('requester'), app.system('access'))",
 			prefix: "app.system('requester').workspaces.routePrefix",
+			port: "app.system('requester')",
 		};
 	}
 	return {
@@ -85,6 +97,7 @@ function honoRequester(requester: HttpAppRequester, sync: HttpAppSync | null): {
 `,
 		step: `options.requester ? requesterStep(options.requester, app.system('access')) : noRequesterStep([${requester.scoped.map((e) => `'${e}'`).join(', ')}]${sync ? ', globalThis.Object.keys(FEEDS)' : ''})`,
 		prefix: "''",
+		port: 'options.requester ?? null',
 	};
 }
 
@@ -93,10 +106,12 @@ const hono: HttpRenderers = {
 		const { sync } = input;
 		const requester = honoRequester(input.requester, sync);
 		const mounts = input.entities.length > 0;
+		const waysIn = input.waysIn.length > 0;
 		const runtimeNames = [
 			...['commandRoutes', 'nestJson', 'nestOpenApiDocument', 'registerCommandPaths', 'useNestBodyLimit', 'useNestFallbacks'],
 			...requester.runtimeNames,
 			...(mounts ? ['pathsUnder'] : []),
+			...(waysIn ? ['mountWayIn'] : []),
 		].sort();
 		return `${input.banner}
 /**
@@ -113,7 +128,10 @@ ${runtimeNames.map((n) => `  ${n},`).join('\n')}
 ${requester.imports}import { COMMANDS, type App } from './commands';
 import { openapiConfig } from './app-config';
 import { registerOpenApiSchemas } from './openapi';
-${sync ? `import { feedRoutes } from '${sync.routesImport}';\nimport { FEEDS } from '${sync.feedsImport}';\n` : ''}${input.entities.map((e) => `import { ${e.registerPathsFunction}, ${e.routesFunction} } from '${e.routesImport}';`).join('\n')}
+${sync ? `import { feedRoutes } from '${sync.routesImport}';\nimport { FEEDS } from '${sync.feedsImport}';\n` : ''}${[
+	...input.waysIn.map((w) => `import { ${w.handlerFunction} } from '${w.handlerImport}';`),
+	...input.entities.map((e) => `import { ${e.registerPathsFunction}, ${e.routesFunction} } from '${e.routesImport}';`),
+].join('\n')}
 
 export interface CreateAppOptions {
 ${requester.option}  /** Overrides of \`openapi:\` (codegen.config.yaml, emitted as \`openapiConfig\`): the document is served when enabled. */
@@ -126,7 +144,7 @@ export function createApp(app: App, options: CreateAppOptions = {}): Hono {
 ${sync ? `  // The live feeds (SYNC-2). The gateway comes before the body limit, because it has its own.\n  const feeds = feedRoutes({ feeds: FEEDS, settings: app.system('settings').sync });\n  http.route('/', feeds.gateway);\n` : ''}  useNestBodyLimit(http);
   // Who is asking, and what they may do, before every route that runs a command.
   const step = ${requester.step};
-${mounts || sync ? `  // Where the entities' routes sit: under the workspace, when a request names it in the path.\n  const prefix = ${requester.prefix};\n` : ''}  // The document, as the Nest target's main.ts serves it: at \`<path>-json\` when \`openapi.enabled\`, with the bearer
+${mounts || waysIn || sync ? `  // Where the entities' routes sit: under the workspace, when a request names it in the path.\n  const prefix = ${requester.prefix};\n` : ''}  // The document, as the Nest target's main.ts serves it: at \`<path>-json\` when \`openapi.enabled\`, with the bearer
   // scheme \`DocumentBuilder.addBearerAuth()\` adds when \`openapi.auth\` is bearer.
   const docs: { enabled: boolean; path: string; title: string; version: string; description?: string; auth: string } = {
     ...openapiConfig,
@@ -153,7 +171,7 @@ ${mounts ? '    const paths = pathsUnder(prefix, openApi);\n' : ''}${input.entit
     );
   }
 ${input.entities.map((e) => `  http.route(prefix, ${e.routesFunction}(app.module('${e.module}').${e.key}.useCases, step));`).join('\n')}
-${sync ? '  http.route(prefix, feeds.tokens(step));\n' : ''}  http.route('/', commandRoutes(COMMANDS, app, step));
+${input.waysIn.map((w) => `  mountWayIn(http, { path: '${w.mountPath}', prefix, handler: ${w.handlerFunction}(app, ${requester.port}) });\n`).join('')}${sync ? '  http.route(prefix, feeds.tokens(step));\n' : ''}  http.route('/', commandRoutes(COMMANDS, app, step));
   useNestFallbacks(http);
   return http;
 }

@@ -600,6 +600,9 @@ generate:
   frontend: false                # default false; scanner detects apps/frontend/
   semantic: false                # default false; emit src/generated/semantic/ (declared AggregateModel) —
                                  # true needs the optional peer @pattern-stack/query-surface installed
+  trpc: false                    # default false; a tRPC router over the commands, mounted at /trpc. Needs
+                                 # target { wiring: pattern-stack, http: hono } and @trpc/server
+  mcp: false                     # not built yet: true is an error that says so
 
 tenancy:
   column: tenant_id              # default; the column `tenant_scoped` entities scope on. An entity's own

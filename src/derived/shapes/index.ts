@@ -9,8 +9,9 @@
  *              entity that is not a part.
  *
  * A hop is keyed exactly as REL-1's relations manifest keys the edge (`build-graph.ts`): a key-holding relationship
- * or a to-one role by its name camelCased, an owner's parts by the part's `inverse` camelCased. `exposed` says whether the hop's target has
- * an HTTP data plane: the HTTP defaults drop a hop that is not (ADR-044's 2026-09-20 revision), internal reads keep it.
+ * or a to-one role by its name camelCased, an owner's parts by the part's `inverse` camelCased. `exposed` says whether the hop's target
+ * has any way in (`waysInOf`): what a way in reads by default drops a hop that has none (ADR-044's 2026-09-20 revision),
+ * internal reads keep it. A target with some of the reader's ways in and not others stops the run (`neighbours.ts`).
  *
  * Kept dependency-light: `entity-locals.js` imports it from the shipped `src/` tree.
  */
@@ -19,12 +20,11 @@ import { camelCase } from '../../config/file-naming.js';
 import type { FieldNullabilityDeclaration } from '../../schema/field-nullability.js';
 import { holdsKey, ownsTarget } from '../../schema/relationship-kinds.js';
 import type { OwnedPart } from '../../schema/parts.js';
-import { apiEnabled } from '../api/entity.js';
+import { waysInOf, type ExposureInput } from '../api/exposure.js';
 import { deriveRoleRelationships, roleRelationId, type RoleDefinition } from '../../roles/derive.js';
 
 /** The parts of an entity definition the shapes read (raw YAML or the parsed form). */
-export interface ShapesDefinitionInput {
-	readonly entity: { readonly name: string };
+export interface ShapesDefinitionInput extends ExposureInput {
 	readonly shapes?: { readonly reference?: readonly string[]; readonly summary?: readonly string[] } | null;
 	readonly fields?: Record<string, FieldNullabilityDeclaration | null | undefined> | null;
 	readonly relationships?: Record<
@@ -40,7 +40,6 @@ export interface ShapesDefinitionInput {
 		| undefined
 	> | null;
 	readonly roles?: Record<string, RoleDefinition> | null;
-	readonly api?: unknown;
 	readonly inherits?: unknown;
 }
 
@@ -51,7 +50,7 @@ export interface ShapeHop {
 	readonly kind: 'reference' | 'part';
 	/** The entity the hop reaches. */
 	readonly target: string;
-	/** Whether the target has an HTTP data plane; the HTTP defaults drop a hop that does not. */
+	/** Whether the target has any way in; what a way in reads by default drops a hop that has none. */
 	readonly exposed: boolean;
 	/** A reference that can read back `null` (`ShapesInput.referenceOptional`). Always false for a part (a list). */
 	readonly nullable: boolean;
@@ -99,6 +98,46 @@ export interface ShapesInput {
 	readonly pagingColumn: string | null;
 }
 
+/** One edge the shapes read, before anything is asked of its target. */
+export interface ShapeEdge {
+	readonly key: string;
+	readonly kind: 'reference' | 'part';
+	readonly target: string;
+	/** A part's edge back to its owner: what the owner nests leaves it out. */
+	readonly owner: boolean;
+	/** The key-holding relationship it is, or null for an owner's edge to its parts (the part's YAML declares that one). */
+	readonly relationship: { readonly name: string; readonly rel: { readonly type?: string; readonly foreign_key?: string; readonly nullable?: boolean | null; readonly target: string } } | null;
+	readonly origin: string;
+}
+
+/**
+ * The edges `detailed` reads: the key-holding ones the relations manifest carries, each as its target's reference (a
+ * declared `belongs_to`, and a `cardinality: one` role: a `belongs_to` keyed by the role, `build-graph.ts`), then the
+ * parts. The roles are merged as `prompt.js` merges them, so a definition the hygen pipeline already merged comes out the
+ * same. A `cardinality: many` role is a list through its junction, not a reference: no shape reads it.
+ */
+export function shapeEdges(definition: ShapesDefinitionInput, parts: readonly OwnedPart[]): ShapeEdge[] {
+	const name = definition.entity.name;
+	const edges: ShapeEdge[] = [];
+	const relationships = { ...(definition.relationships ?? {}), ...deriveRoleRelationships(definition.roles ?? undefined) };
+	for (const [rel, r] of Object.entries(relationships)) {
+		if (!r || !holdsKey(r) || ('through' in r && r.through) || !r.target) continue;
+		const role = (r as { role?: string }).role;
+		edges.push({
+			key: camelCase(rel),
+			kind: 'reference',
+			target: r.target,
+			owner: ownsTarget(r),
+			relationship: { name: rel, rel: { ...r, target: r.target } },
+			origin: role ? roleRelationId(name, role) : `${name}.relationships.${rel}`,
+		});
+	}
+	for (const p of parts) {
+		edges.push({ key: camelCase(p.inverse), kind: 'part', target: p.name, owner: false, relationship: null, origin: `${p.name}.relationships.${p.relationship}` });
+	}
+	return edges;
+}
+
 /** A shape that names what the entity cannot read (S2, and S3 for a part's name). */
 export class ShapesError extends Error {}
 
@@ -110,37 +149,21 @@ export function deriveEntityShapes(input: ShapesInput): EntityShapes {
 		if (def === null) {
 			throw new Error(`[codegen] '${name}': a shape reaches '${target}', which has no entity YAML in the set.`);
 		}
-		return apiEnabled(def as never);
+		return waysInOf(def).length > 0;
 	};
 
-	// The key-holding edges the relations manifest carries, each read as its target's reference: a declared
-	// `belongs_to`, and a `cardinality: one` role (CAP-2: a `belongs_to` keyed by the role, `build-graph.ts`). The
-	// roles are merged as `prompt.js` merges them, so a definition the hygen pipeline already merged comes out the
-	// same. A `cardinality: many` role is a list through its junction, not a reference: no shape reads it.
-	let ownEdge: string | null = null;
-	const references: ShapeHop[] = [];
-	const relationships = { ...(definition.relationships ?? {}), ...deriveRoleRelationships(definition.roles ?? undefined) };
-	for (const [rel, r] of Object.entries(relationships)) {
-		if (!r || !holdsKey(r) || ('through' in r && r.through) || !r.target) continue;
-		if (ownsTarget(r)) ownEdge = camelCase(rel);
-		const role = (r as { role?: string }).role;
-		references.push({
-			key: camelCase(rel),
-			kind: 'reference',
-			target: r.target,
-			exposed: exposedEntity(r.target),
-			nullable: input.referenceOptional(rel, { ...r, target: r.target }),
-			origin: role ? roleRelationId(name, role) : `${name}.relationships.${rel}`,
-		});
-	}
-	const partHops: ShapeHop[] = parts.map((p) => ({
-		key: camelCase(p.inverse),
-		kind: 'part',
-		target: p.name,
-		exposed: exposedEntity(p.name),
-		nullable: false,
-		origin: `${p.name}.relationships.${p.relationship}`,
-	}));
+	const edges = shapeEdges(definition, parts);
+	const hop = ({ relationship, ...edge }: ShapeEdge): ShapeHop => ({
+		key: edge.key,
+		kind: edge.kind,
+		target: edge.target,
+		exposed: exposedEntity(edge.target),
+		nullable: relationship === null ? false : input.referenceOptional(relationship.name, relationship.rel),
+		origin: edge.origin,
+	});
+	const ownEdge = edges.find((e) => e.owner)?.key ?? null;
+	const references = edges.filter((e) => e.kind === 'reference').map(hop);
+	const partHops = edges.filter((e) => e.kind === 'part').map(hop);
 	const detailed = [...references, ...partHops];
 
 	// S2 / S3 against the real table: every name a declared column, never a part's name (a part is read only in

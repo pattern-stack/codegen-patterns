@@ -22,7 +22,7 @@ export function vendorSyncRuntime(ctx: Context, layer: SyncLayer, dryRun: boolea
 	const { target } = configOrDefaults(ctx.config);
 	const { shared } = projectLayout(ctx.cwd, ctx.config);
 	const needed = new Set(layer.runtimeFiles);
-	return vendoredRuntimeFiles(targetWiring(target), patternStackHttpLayer(target), layer).flatMap((v) => {
+	return vendoredRuntimeFiles(targetWiring(target), patternStackHttpLayer(target), { sync: layer }).flatMap((v) => {
 		const dest = path.join(shared, v.target);
 		if (!needed.has(v.runtime) || fs.existsSync(dest)) return [];
 		if (!dryRun) writeGeneratedFile(dest, loadRuntimeFile(v.runtime));

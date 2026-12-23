@@ -7,12 +7,11 @@
  */
 
 import { FrontendSyncConfigSchema } from '../../schema/codegen-config.schema.js';
-import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
 import type { SyncDeclaration, SyncLoad, SyncMode } from '../../schema/sync.js';
 import { targetApp } from '../../targets/apps.js';
 import { DEFAULT_TARGET_PAIR, targetPairRow } from '../../targets/pairs.js';
 import { rowFor } from '../../utils/keyed-row.js';
-import { apiEnabled } from '../api/entity.js';
+import { exposure, type ExposureInput, type NetworkWay } from '../api/exposure.js';
 import type { ResolvedSync } from './types.js';
 
 /** How a mode loads when `sync:` does not say: a feed whole, and `api` has no feed to load. */
@@ -47,9 +46,9 @@ export function projectSyncMode(config: SyncModeConfig | null | undefined): Sync
  * does not ask it to; its own `sync:` does, contradicts itself, and is refused (`./feeds.ts`). So in a set that generates,
  * the entities this holds for are the ones with a feed.
  */
-export function asksForFeed(definition: Pick<EntityDefinition, 'entity' | 'api'>, projectMode: SyncMode): boolean {
+export function asksForFeed(definition: ExposureInput & { entity: { sync?: SyncDeclaration } }, projectMode: SyncMode): boolean {
 	const { load, declared } = resolveSync(definition.entity.sync, projectMode);
-	return load !== null && (declared || apiEnabled(definition));
+	return load !== null && (declared || exposure(definition, 'sync').exposed);
 }
 
 /** An entity's resolved sync: its declaration, or the project's mode. */
@@ -57,4 +56,15 @@ export function resolveSync(declaration: SyncDeclaration | null | undefined, pro
 	const own = typeof declaration === 'string' ? { mode: declaration } : (declaration ?? null);
 	const mode = own?.mode ?? projectMode;
 	return { mode, load: own?.load ?? rowFor('sync', LOAD_BY_DEFAULT, mode), declared: own !== null };
+}
+
+/** The way each mode reaches the browser: over REST, or as a feed. */
+const BROWSER_WAY: Readonly<Record<SyncMode, NetworkWay>> = { api: 'rest', electric: 'sync' };
+
+/** What a message says of an entity the frontend does not have ({@link inBrowser} is false). */
+export const NOT_IN_BROWSER = 'has no way for its rows to reach the browser (api: false, or no rest in expose:)';
+
+/** Whether the frontend has the entity: there is a way for its rows to get there (ADR-051 §2). */
+export function inBrowser(definition: ExposureInput & { entity: { sync?: SyncDeclaration } }, projectMode: SyncMode): boolean {
+	return exposure(definition, rowFor('sync', BROWSER_WAY, resolveSync(definition.entity.sync, projectMode).mode)).exposed;
 }

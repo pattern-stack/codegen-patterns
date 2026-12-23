@@ -21,7 +21,7 @@
 import { join } from 'node:path';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { sortEntities } from './types';
-import { flatChild, writeRoutes, withBanner, writeFile } from './emit-utils';
+import { flatChild, entityRoutes, withBanner, writeFile } from './emit-utils';
 
 const SOURCE_DESC_SET = 'the entity set';
 
@@ -39,7 +39,7 @@ export function buildEntityHooksFile(
 	// The same holds for a write the backend does not generate (`generate: { writes: false }`): `TUpdate` is `never`
 	// and its hook is not re-exported. `createEntityHooks` has no type parameter for delete, so the hooks object still
 	// carries `useDelete` (the api rejects); only the named re-export goes (RFC-0006 S6 R2).
-	const routes = writeRoutes(entity, ctx);
+	const routes = entityRoutes(entity, ctx);
 	const flat = flatChild(entity, ctx);
 	const useCreate = routes.create ? `\tuseCreate: useCreate${className},\n` : '';
 	const useUpdate = routes.update ? `\tuseUpdate: useUpdate${className},\n` : '';
@@ -93,7 +93,7 @@ export function buildEntitiesIndexFile(ctx: FrontendEmitContext): string {
 	const entities = sortEntities(ctx.entities);
 	const blocks = entities.map((e) => {
 		const { camelName, className, fileStem } = e;
-		const routes = writeRoutes(e, ctx);
+		const routes = entityRoutes(e, ctx);
 		const useCreate = routes.create ? `\tuseCreate${className},\n` : '';
 		const useUpdate = routes.update ? `\tuseUpdate${className},\n` : '';
 		const useDelete = routes.delete ? `\tuseDelete${className},\n` : '';

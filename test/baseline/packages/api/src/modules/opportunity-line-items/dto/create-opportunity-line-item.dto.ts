@@ -5,7 +5,7 @@ export const CreateOpportunityLineItemSchema = z.object({
   opportunityId: z.guid().meta({ description: 'The id of an existing opportunity (GET /opportunities lists them). The example is a placeholder: replace it with a real id before sending.' }),
   productName: z.string().max(255),
   quantity: z.number().int(),
-  unitPrice: z.coerce.string().nullable().optional(),
+  unitPrice: z.coerce.string<string | number>().nullable().optional(),
 })
   // What Swagger's "Try it out" prefills (src/derived/examples/).
   .meta({ example: { opportunityId: '00000000-0000-4000-8000-000000000001', productName: 'Example product name', quantity: 1 } });

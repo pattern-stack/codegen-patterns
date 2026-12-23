@@ -37,6 +37,6 @@ export type SyncDeclaration = z.infer<typeof SyncDeclarationSchema>;
 
 /** The two keys SYNC-1 deleted, each refused by name: `sync:` is the one key that says an entity syncs. */
 export const EXPOSE_ELECTRIC_IS_SYNC =
-	"'electric' is not a layer of 'expose': write 'sync: electric' under entity: to stream the entity's rows";
+	"'electric' is not a way in: write 'sync: electric' under entity: to stream the entity's rows";
 export const INTEGRATION_ELECTRIC_IS_SYNC =
 	"'integration.electric' is not a key: write 'sync: electric' under entity: to stream the entity's rows";

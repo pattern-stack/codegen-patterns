@@ -4,7 +4,9 @@ import { RELATIONSHIP_TYPES, holdsKey, relationshipKind } from "./relationship-k
 import { inheritanceIssues } from "./inheritance.js";
 import { ShapesSchema, shapesIssues } from "./shapes.js";
 import { TABLE_NAME_IS_NOT_A_KEY, TABLE_NAME_PATTERN, TABLE_PREFIX_PATTERN } from "../config/table-naming.js";
-import { EXPOSE_ELECTRIC_IS_SYNC, INTEGRATION_ELECTRIC_IS_SYNC, SyncDeclarationSchema } from "./sync.js";
+import { exposure } from "../derived/api/exposure.js";
+import { EXPOSE_BESIDE_API_FALSE, EXPOSE_BESIDE_COMMANDS_FALSE, ExposeSchema, WAYS_IN_NAMES } from "./expose.js";
+import { INTEGRATION_ELECTRIC_IS_SYNC, SyncDeclarationSchema } from "./sync.js";
 import { reservedGlobalFor, reservedNameMessage } from "./reserved-entity-names.js";
 import { roleForeignKey } from "../roles/derive.js";
 import {
@@ -744,21 +746,6 @@ export type BehaviorConfig = z.infer<typeof BehaviorConfigSchema>;
 // Entity Configuration
 // ============================================================================
 
-/**
- * Expose configuration - which layers to generate for this entity
- * - repository: Always generated (domain entity, repository interface/impl)
- * - rest: Generate REST controller
- * - trpc: Generate tRPC module
- *
- * Streaming an entity's rows is not a layer: that is `sync: electric` (SYNC-1).
- *
- * Default: ['repository', 'rest', 'trpc'] (all layers)
- */
-const ExposeLayerSchema = z.enum(["repository", "rest", "trpc"], {
-  error: (issue) => (issue.input === "electric" ? EXPOSE_ELECTRIC_IS_SYNC : undefined),
-});
-export type ExposeLayer = z.infer<typeof ExposeLayerSchema>;
-
 const EntityConfigSchema = z
   .object({
     name: z
@@ -801,11 +788,11 @@ const EntityConfigSchema = z
       .regex(TABLE_PREFIX_PATTERN, "table_prefix must be empty or lowercase snake_case (e.g. 'crm__')")
       .optional().describe("Overrides the project's tables.prefix for this table; '' opts out. Exclusive with table"),
 
-    // Which layers to generate (default: all)
-    expose: z
-      .array(ExposeLayerSchema)
-      .optional()
-      .default(["repository", "rest", "trpc"]).describe("Which layers to generate"),
+    // Which ways in the entity has (ADR-051 §2, `./expose.ts`). Absent: every way in the project generates. The key has
+    // one reader, `exposure` (`src/derived/api/exposure.ts`), with `api:` and `generate.commands`.
+    expose: ExposeSchema.optional().describe(
+      `Which ways in the entity has: ${WAYS_IN_NAMES.join(", ")}. Default: every one the project generates`,
+    ),
 
     // App-defined patterns (ADR-031, supersedes ADR-005 family:).
     // `pattern:` and `patterns:` are mutually exclusive — use `pattern:`
@@ -1729,6 +1716,14 @@ export const EntityDefinitionSchema = z
     });
   })
   .superRefine((entity, ctx) => {
+    // ADR-051 §2: `expose:` beside a line that leaves no way in is two answers to one question.
+    if (!entity.entity.expose) return;
+    const without = exposure({ entity: { name: entity.entity.name }, api: entity.api, generate: entity.generate }, 'rest');
+    if (without.exposed) return;
+    const message = without.at[0] === 'api' ? EXPOSE_BESIDE_API_FALSE : EXPOSE_BESIDE_COMMANDS_FALSE;
+    ctx.addIssue({ code: 'custom', path: ['entity', 'expose'], message });
+  })
+  .superRefine((entity, ctx) => {
     if (!entity.detection) return;
     const declared = new Set(Object.keys(entity.integration?.providers ?? {}));
     for (const provider of Object.keys(entity.detection)) {
@@ -1961,8 +1956,8 @@ export const fieldTypeToZod: Record<FieldType, string> = {
 // `api:` accessors (REL-2 §5)
 // ============================================================================
 
-// Whether the HTTP data plane is emitted at all (`api: false` / `api: { enabled: false }`) has one reader,
-// `apiEnabled` in `src/derived/api/entity.ts` (ADR-046) — it accepts raw YAML as well as this schema's output.
+// Which ways in an entity has (`api:`, `expose:`, `generate.commands`) has one reader,
+// `exposure` in `src/derived/api/exposure.ts` (ADR-046, ADR-051) — it accepts raw YAML as well as this schema's output.
 
 /** The declared include allowlist, keyed by route. Absent ⇒ nothing exposed. */
 export function apiIncludes(
