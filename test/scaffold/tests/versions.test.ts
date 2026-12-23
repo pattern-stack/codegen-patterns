@@ -22,7 +22,7 @@
  * Gated behind SCAFFOLD_INTEGRATION=1 — see ./_skip-guard.ts.
  */
 import { test, expect, beforeAll, beforeEach, afterAll, afterEach } from 'bun:test';
-import { eq, sql } from 'drizzle-orm';
+import { eq, getColumns, getTableName, sql } from 'drizzle-orm';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
 
 import type { getTestDb as GetTestDb, truncateAll as TruncateAll, closeDb as CloseDb } from './setup';
@@ -33,11 +33,12 @@ let truncateAll: typeof TruncateAll;
 let closeDb: typeof CloseDb;
 let s: typeof Schema;
 let withRequester: typeof import('@shared/base-classes/tenant-context').withRequester;
+let withAllTenants: typeof import('@shared/base-classes/tenant-context').withAllTenants;
 let VERSION_STATES: typeof import('@shared/base-classes/versions').VERSION_STATES;
 let versionState: typeof import('@shared/base-classes/versions').versionState;
 let knownErrorAnswer: typeof import('@shared/known-errors').knownErrorAnswer;
 // Codegen OUTPUT, imported once the CLI has run, so there is no type to name here (as in relation-scope.test.ts).
-let repos: Record<'list' | 'version' | 'section' | 'line' | 'rule' | 'volume' | 'survey' | 'surveyVersion' | 'question' | 'tariff' | 'tariffVersion' | 'tariffRate' | 'handbook' | 'handbookVersion' | 'page' | 'note', any>;
+let repos: Record<'list' | 'version' | 'section' | 'line' | 'rule' | 'volume' | 'survey' | 'surveyVersion' | 'question' | 'tariff' | 'tariffVersion' | 'tariffRate' | 'handbook' | 'handbookVersion' | 'page' | 'note' | 'cover' | 'drawing', any>;
 
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
@@ -51,7 +52,7 @@ beforeAll(async () => {
 	if (!SHOULD_RUN_SCAFFOLD) return;
 	({ getTestDb, truncateAll, closeDb } = await import('./setup'));
 	s = await import('../schema');
-	({ withRequester } = await import('@shared/base-classes/tenant-context'));
+	({ withRequester, withAllTenants } = await import('@shared/base-classes/tenant-context'));
 	({ VERSION_STATES, versionState } = await import('@shared/base-classes/versions'));
 	({ knownErrorAnswer } = await import('@shared/known-errors'));
 	const db = getTestDb();
@@ -71,7 +72,11 @@ beforeAll(async () => {
 	const { HandbookVersionRepository } = await import('@gen/modules/handbook-versions/handbook-version.repository');
 	const { HandbookPageRepository } = await import('@gen/modules/handbook-pages/handbook-page.repository');
 	const { HandbookNoteRepository } = await import('@gen/modules/handbook-notes/handbook-note.repository');
+	const { HandbookAssetRepository } = await import('@gen/modules/handbook-assets/handbook-asset.repository');
+	const { HandbookCoverRepository } = await import('@gen/modules/handbook-covers/handbook-cover.repository');
+	const { HandbookDrawingRepository } = await import('@gen/modules/handbook-drawings/handbook-drawing.repository');
 	const rule = new PriceRuleRepository(db);
+	const asset = new HandbookAssetRepository(db);
 	repos = {
 		list: new PriceListRepository(db),
 		version: new PriceListVersionRepository(db),
@@ -89,6 +94,8 @@ beforeAll(async () => {
 		handbookVersion: new HandbookVersionRepository(db),
 		page: new HandbookPageRepository(db),
 		note: new HandbookNoteRepository(db),
+		cover: new HandbookCoverRepository(db, asset),
+		drawing: new HandbookDrawingRepository(db, asset),
 	};
 });
 
@@ -478,6 +485,99 @@ d('VERSION-1 — an upsert changes only rows of the version it names (UPSERT-1)'
 			expect((await repos.note.upsertByNaturalKey({ ...note, handbookPageId: copy.id })).created).toBe(false);
 		});
 	});
+
+	test('every unique the tables have, tried as an upsert’s key on every row that is there: no frozen version changes, and none gains a row', async () => {
+		// Uniques come from more than the author: another table's `match:` asks for one over (id, <the owner's key>), a tenant pin
+		// for one over (id, tenant). So they are read from the database, and each is tried with every row above to name.
+		const book = async (tenantId: string) =>
+			as(tenantId, async () => {
+				const [staff, field] = [await handbook('staff', true), await handbook('field')];
+				await repos.handbookVersion.draftFrom(staff.version.id);
+				return [staff, field];
+			});
+		await book(A);
+		await asUser(USER_A, async () => {
+			for (const title of ['Pulse', 'Exit']) {
+				const owner = await repos.survey.create({ title });
+				const version = await repos.surveyVersion.create({ surveyId: owner.id, intro: title });
+				await repos.question.create({ surveyVersionId: version.id, code: 'Q1' });
+				if (title === 'Pulse') await repos.surveyVersion.publish(version.id).then(() => repos.surveyVersion.draftFrom(version.id));
+			}
+		});
+
+		const db = getTestDb();
+		const trees = [
+			{
+				callers: [inA, (fn: () => Promise<void>) => inA(() => withAllTenants(fn))],
+				tables: [
+					{ repo: repos.handbookVersion, table: s.handbook_versions, above: s.handbooks, key: 'handbookId' },
+					{ repo: repos.page, table: s.handbook_pages, above: s.handbook_versions, key: 'handbookVersionId' },
+					{ repo: repos.note, table: s.handbook_notes, above: s.handbook_pages, key: 'handbookPageId' },
+				],
+				frozen: sql`select v as version, p as page, n as note from handbook_versions v left join handbook_pages p on p.handbook_version_id = v.id
+					left join handbook_notes n on n.handbook_page_id = p.id where v.frozen_at is not null order by v.id, p.id, n.id`,
+			},
+			{
+				callers: [(fn: () => Promise<void>) => asUser(USER_A, fn)],
+				tables: [
+					{ repo: repos.surveyVersion, table: s.survey_versions, above: s.surveys, key: 'surveyId' },
+					{ repo: repos.question, table: s.survey_questions, above: s.survey_versions, key: 'surveyVersionId' },
+				],
+				frozen: sql`select v as version, q as question from survey_versions v left join survey_questions q on q.survey_version_id = v.id
+					where v.frozen_at is not null order by v.id, q.id`,
+			},
+		];
+		const operations = new Set(['number', 'frozenAt', 'liveFrom', 'liveUntil', 'createdAt', 'updatedAt']);
+		const undo = new Error('undo');
+		const wrong = new Set<string>();
+		let [tries, accepted] = [0, 0];
+		for (const { callers, tables, frozen } of trees) {
+			const contentOfFrozen = async (on: any) => JSON.stringify((await on.execute(frozen)).rows);
+			const before = await contentOfFrozen(db);
+			for (const { repo, table, above, key } of tables) {
+				const columns = getColumns(table) as Record<string, { name: string }>;
+				const propOf = new Map(Object.entries(columns).map(([prop, column]) => [column.name, prop]));
+				const { rows: uniques } = await db.execute<{ names: string[] }>(sql`
+					select array(select a.attname::text from unnest(i.indkey::int2[]) with ordinality k(n, at) join pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.n order by k.at) as names
+					from pg_index i where i.indrelid = ${getTableName(table)}::regclass and i.indisunique and 0 <> all(i.indkey::int2[])`);
+				expect(uniques.length).toBeGreaterThan(1);
+				const [there, owners] = [await db.select().from(table), await db.select().from(above)];
+				for (const { names } of uniques) {
+					const conflictTarget = names.map((name) => propOf.get(name)!).filter((prop) => prop !== 'tenantId');
+					// A value the key doesn't hold, so that a row it finds is seen to change.
+					const mark = Object.keys(columns).find((prop) => ['intro', 'body', 'text', 'label'].includes(prop) && !conflictTarget.includes(prop));
+					for (const row of there as Array<Record<string, unknown>>) {
+						for (const owner of owners as Array<{ id: string }>) {
+							for (const emptyValuesEqual of [true, false]) {
+								for (const caller of callers) {
+									tries += 1;
+									const input = { ...Object.fromEntries(Object.entries(row).filter(([prop]) => !operations.has(prop))), [key]: owner.id, ...(mark ? { [mark]: 'taken' } : {}) };
+									await db
+										.transaction(async (tx: any) => {
+											await caller(() => repo.upsertRows([input], { conflictTarget, emptyValuesEqual }, tx)).then(
+												async () => {
+													accepted += 1;
+													if ((await contentOfFrozen(tx)) !== before) wrong.add(`${getTableName(table)} (${conflictTarget.join(', ')})`);
+												},
+												() => undefined,
+											);
+											throw undo;
+										})
+										.catch((err: unknown) => {
+											if (err !== undo) throw err;
+										});
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		expect([...wrong]).toEqual([]);
+		// Enough of them went through for the line above to mean something.
+		expect(accepted).toBeGreaterThan(20);
+		expect(tries).toBeGreaterThan(300);
+	}, 60_000);
 
 	test('a key that does not name the version is refused, whatever the rows say', async () => {
 		const t = await seed();
@@ -1260,6 +1360,33 @@ d('VERSION-1 — what the database does by itself', () => {
 		for (const table of [s.price_list_versions, s.price_sections, s.price_lines, s.price_rules, s.volume_rules, s.price_regions]) {
 			expect(await db.$count(table)).toBe(0);
 		}
+	});
+
+	test('an owner with family children of its own is deleted through its repository: every version goes, and no base row stays', async () => {
+		await inA(async () => {
+			const whole = async (code: string) => {
+				const owner = await repos.handbook.create({ title: code });
+				const version = await repos.handbookVersion.create({ handbookId: owner.id, code });
+				const page = await repos.page.create({ handbookVersionId: version.id, slug: 'intro', body: 'Hello' });
+				await repos.note.create({ handbookPageId: page.id, code: 'N1', text: 'first' });
+				// One kind on the handbook itself, one on a page of a version: each is two rows, reached by a key of its own.
+				await repos.cover.create({ handbookId: owner.id, title: `${code} cover`, colour: 'blue' });
+				await repos.drawing.create({ handbookPageId: page.id, title: `${code} drawing`, scale: 2 });
+				await repos.handbookVersion.publish(version.id);
+				await repos.handbookVersion.draftFrom(version.id);
+				return owner;
+			};
+			const [gone, kept] = [await whole('staff'), await whole('field')];
+			const counts = () =>
+				Promise.all(
+					[s.handbooks, s.handbook_versions, s.handbook_pages, s.handbook_notes, s.handbook_covers, s.handbook_drawings, s.handbook_assets].map((table) => getTestDb().$count(table)),
+				);
+			expect(await counts()).toEqual([2, 4, 4, 4, 2, 2, 4]);
+			await repos.handbook.delete(gone.id);
+			expect(await counts()).toEqual([1, 2, 2, 2, 1, 1, 2]);
+			expect((await getTestDb().select().from(s.handbook_assets)).map((a) => a.title).sort()).toEqual(['field cover', 'field drawing']);
+			expect(await repos.handbook.findById(kept.id)).not.toBeNull();
+		});
 	});
 
 	test('a draft is deleted with what is under it', async () => {

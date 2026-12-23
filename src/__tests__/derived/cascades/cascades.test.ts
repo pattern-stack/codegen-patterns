@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'bun:test';
 
-import { deriveCascades, isCascadeTarget } from '../../../derived/cascades';
+import { cascadeSteps, deriveCascades, isCascadeTarget, takenWith } from '../../../derived/cascades';
 import { EntityDefinitionSchema, type EntityDefinition } from '../../../schema/entity-definition.schema';
 
 type Rel = Record<string, unknown>;
@@ -158,6 +158,36 @@ describe('deriveCascades', () => {
 		];
 		const forward = JSON.stringify([...deriveCascades(set)]);
 		expect(JSON.stringify([...deriveCascades([...set].reverse())])).toBe(forward);
+	});
+});
+
+describe('takenWith — what goes in one delete', () => {
+	const cascade = (target: string) => ({ [target]: { type: 'belongs_to', target, foreign_key: `${target}_id`, on_delete: 'cascade' } });
+	const taken = (defs: EntityDefinition[], ...starts: Array<{ name: string; asBase?: boolean }>) => Object.fromEntries(takenWith(starts, cascadeSteps(defs)));
+
+	it('is every row a cascading key brings, each with the way there; a restrict brings none', () => {
+		const defs = [entity('a'), entity('b', cascade('a')), entity('c', cascade('b')), entity('d', { a: { type: 'belongs_to', target: 'a', foreign_key: 'a_id' } })];
+		expect(taken(defs, { name: 'a' })).toEqual({ a: ['a'], b: ['a', 'b'], c: ['a', 'b', 'c'] });
+	});
+
+	it('takes the base row of a kind it reaches, and what hangs on that base, but none of its other kinds', () => {
+		const defs = [entity('page'), base('asset', ['photo', 'clip']), entity('photo', cascade('page'), { inherits: 'asset' }), entity('clip', {}, { inherits: 'asset' }), entity('tag', cascade('asset'))];
+		expect(taken(defs, { name: 'page' })).toEqual({ page: ['page'], photo: ['page', 'photo'], asset: ['page', 'photo', 'asset'], tag: ['page', 'photo', 'asset', 'tag'] });
+		// A base deleted by itself takes whichever kind it is.
+		expect(taken(defs, { name: 'asset' })).toEqual({ asset: ['asset'], photo: ['asset', 'photo'], clip: ['asset', 'clip'], tag: ['asset', 'tag'] });
+		expect(taken(defs, { name: 'asset', asBase: true })).toEqual({ asset: ['asset'], tag: ['asset', 'tag'] });
+	});
+
+	it('takes every kind of a base that is reached as one kind first and by itself later, and ends on a circle', () => {
+		const defs = [entity('page', cascade('tag')), base('asset', ['photo', 'clip'], cascade('tag')), entity('photo', cascade('page'), { inherits: 'asset' }), entity('clip', {}, { inherits: 'asset' }), entity('tag', cascade('asset'))];
+		expect(Object.keys(taken(defs, { name: 'page' })).sort()).toEqual(['asset', 'clip', 'page', 'photo', 'tag']);
+	});
+
+	it('gives a kind the way its base came whole, not the way another kind took that base', () => {
+		const defs = [entity('page'), entity('photo', cascade('page'), { inherits: 'asset' }), base('asset', ['photo', 'clip'], cascade('page')), entity('clip', {}, { inherits: 'asset' })];
+		const ways = taken(defs, { name: 'page' });
+		expect(ways['asset']).toEqual(['page', 'photo', 'asset']);
+		expect(ways['clip']).toEqual(['page', 'asset', 'clip']);
 	});
 });
 

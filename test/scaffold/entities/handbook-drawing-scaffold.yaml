@@ -1,0 +1,13 @@
+# VERSION-1 with FAM-1: a kind that hangs on a page of a version by a cascade. It is not in the version's tree: a new draft
+# doesn't copy it, and it goes when its page does.
+entity:
+  name: handbook_drawing
+  plural: handbook_drawings
+
+inherits: { base: handbook_asset, as: drawing }
+
+fields:
+  scale: { type: integer, required: true }
+
+relationships:
+  handbook_page: { type: belongs_to, target: handbook_page, foreign_key: handbook_page_id, on_delete: cascade }
