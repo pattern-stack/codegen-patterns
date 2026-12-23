@@ -48,7 +48,7 @@ export class AppModule {}
 ### The state table
 
 `oauthStateStore: 'drizzle'` keeps its states in `auth_oauth_state`. Once auth is installed,
-in either runtime mode, the table is in `src/generated/schema.ts`, the one file
+in either runtime mode, the table is in `src/generated/schema.ts`, which
 `drizzle.config.ts` reads: there is nothing to add to that config. If yours lists a file for
 this table too, take it out. drizzle-kit stops on a table it reads twice.
 

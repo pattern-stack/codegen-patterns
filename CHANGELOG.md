@@ -149,7 +149,9 @@ Spec: `docs/specs/SCHEMA-1.md`.
 #### Upgrading
 
 - **First run `codegen entity new --all`**: it writes the three files.
-- **Then name one file in `drizzle.config.ts`: `schema: './src/generated/schema.ts'`.** A config that also lists
+- **Then name `./src/generated/schema.ts` in `drizzle.config.ts`, and beside it every file with tables of your own**, e.g.
+  `schema: ['./src/generated/schema.ts', './src/own-tables.ts']`. **Leave out a file of your own, and the next migration drops its
+  tables: drizzle-kit writes the `DROP TABLE` and doesn't ask.** Take out only what repeats a subsystem's table. A config that also lists
   `subsystems-schema.ts` (every pattern-stack app `project init` wrote does) or a subsystem's own schema file stops
   with "duplicate column name". Not before the first step: with the old `schema.ts` and that file gone from the config, the
   next migration drops every subsystem's table. The CLI warns about those files. It doesn't see two others, which stop

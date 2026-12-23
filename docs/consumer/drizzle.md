@@ -107,6 +107,11 @@ That one `schema` path holds every table: the entities', and each installed subs
 (`domain_events`, `job_runs`, …). After `codegen subsystem install events`, run `bunx
 drizzle-kit generate`; there is nothing to wire.
 
+**Tables you wrote by hand need a place too:** list their file beside it
+(`schema: ['./src/generated/schema.ts', './src/own-tables.ts']`), or point `schema` at a file of yours that exports both. A
+table drizzle-kit no longer sees is one it drops: the next migration has the `DROP TABLE`, and it doesn't ask. Read every migration
+before you apply it.
+
 `codegen dev up` pushes to its own Postgres by name, whatever `DATABASE_URL` the shell or `.env` holds.
 
 **The `generate` output layout changed.** Verified against `drizzle-kit@1.0.0-rc.4`:
