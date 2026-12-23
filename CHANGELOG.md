@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Sign-in and the bridge work with the packaged runtime
+
+**With `runtime: package` and the auth subsystem on Nest, every request was a 500,** public routes included. The package build drops the types Nest
+reads to know what a class takes, and the sign-in guard took one thing by its type alone. So did the bridge's `EventFlowService` and its drain
+hook: they got no `JobStarter`, so an event that starts a job failed when it came to that. All three say what they take now.
+An app with `runtime: vendored` never had this.
+
+**In an app:** upgrade the package. Nothing to generate.
+
 ### The generated write hooks work: on a live entity, and for a delete over REST
 
 - **With `sync: electric`, the generated `useCreate…` and `useDelete…` hooks always failed and sent no request,** and so did `useUpdate…` for a row

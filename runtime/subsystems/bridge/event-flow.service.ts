@@ -75,7 +75,7 @@ export class EventFlowService implements IEventFlow {
   constructor(
     @Inject(DRIZZLE) private readonly db: DrizzleClient,
     @Inject(EVENT_BUS) private readonly eventBus: IEventBus,
-    private readonly jobs: JobStarter,
+    @Inject(JobStarter) private readonly jobs: JobStarter,
     @Inject(BRIDGE_DELIVERY_REPO) private readonly bridgeRepo: IJobBridge,
     @Optional()
     @Inject(BRIDGE_REGISTRY)
