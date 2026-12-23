@@ -149,7 +149,9 @@ Non-obvious bits:
   entity to write `sync: api` on. Change all of them: its family and whatever refers to it in the browser sync the same
   way. `api: false` with `sync: electric` contradicts itself and stops it too.
 - **An `api: false` entity is not in the frontend**, and an edge to it is dropped with a warning.
-- **A junction has no feed yet.** Under an electric default its collection stays empty; `entity new` names it.
+- **A junction has a feed under an electric default**, with no key to write: the links whose two ends the person may both
+  read. With an end that says `api: false`, or whose rows are one person's (`user_tracking`), it has none and its collection
+  stays empty; `entity new` names it and says why.
 - Run Electric with `ELECTRIC_MANUAL_TABLE_PUBLISHING=true`, as `electric_user`. The file makes that role with no login:
   a person sets its password, once, and `--check` fails until then.
 - **That login stays on the server, and only Electric gets it.** It may replicate, so whoever holds it can follow the

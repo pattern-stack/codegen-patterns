@@ -17,7 +17,9 @@ import { junctionName, junctionPlural, junctionTableName } from '../../config/ju
 import { getBehavior } from '../../behaviors/index';
 import type { ParsedEntity, ParsedField } from '../../analyzer/types';
 import { tenantColumnName } from '../../schema/tenancy';
-import { hasIdentityRole, type JunctionDefinition } from '../../schema/junction-definition.schema';
+import type { JunctionDefinition } from '../../schema/junction-definition.schema';
+import { junctionTable, type JunctionColumn } from '../../derived/tables/junction.js';
+import { rowFor } from '../../utils/keyed-row.js';
 import type {
 	AggColType,
 	DerivedExprNode,
@@ -93,73 +95,41 @@ function junctionFieldType(field: { type?: string; choices?: unknown }): AggColT
 	return AGG_COL_TYPE[type] ?? 'string';
 }
 
+const SOURCED_TYPE: Readonly<Record<string, AggColType>> = { sourced_from: 'string', confidence: 'number', matched_at: 'datetime' };
+
 /**
- * Every column a junction table actually has, as `analytics.fields` — the
- * exact set `templates/junction/new/entity.ejs.t` emits:
- *
- * - the two FK columns;
- * - `role`, when `fields.role.choices` is non-empty (a pg enum that is part of
- *   the composite key) — derived to a dimension with a declared domain, the
- *   same way scope columns are derived: it is the junction's identity, so
- *   grouping by it needs no tag;
- * - the BaseJunctionFields: `is_primary` unless `is_primary: false`, `started_at` / `ended_at`
- *   when `temporal` (default true), `sourced_from` / `confidence` /
- *   `matched_at` when `sourced` (default true);
- * - every other `fields:` entry, typed as the template types it;
- * - `created_at` / `updated_at` unless `timestamps: false`, as dimensions
- *   (SEM-3's lifecycle rule).
- *
- * There is no `id`: a junction's key is composite (see `compositeKey`). A
- * `role` without a non-empty `choices:` is an ordinary payload column. Junction YAML
- * has no analytics tag vocabulary, so nothing here is a measure.
+ * What a junction's column is to the model, by what made it. A junction has no analytics tags (they are refused on its
+ * fields), so nothing here is a measure. The identity role is a dimension with a declared domain, as a scope column is: it is
+ * part of what the link is, so grouping by it needs no tag. The lifecycle columns are dimensions, as an entity's are (SEM-3).
  */
+const JUNCTION_FIELD: Readonly<
+	Record<JunctionColumn['origin'], (name: string, declared: { type?: string; choices?: unknown }) => Omit<SemanticField, 'key' | 'column'>>
+> = {
+	end: () => ({ type: 'uuid' }),
+	role: () => ({ type: 'enum', role: 'dimension', hasDeclaredDomain: true }),
+	is_primary: () => ({ type: 'boolean' }),
+	temporal: () => ({ type: 'datetime' }),
+	sourced: (name) => ({ type: rowFor('a junction column', SOURCED_TYPE, name) }),
+	field: (_name, declared) => {
+		const type = junctionFieldType(declared);
+		return { type, ...(type === 'enum' ? { hasDeclaredDomain: true } : {}) };
+	},
+	timestamps: (name) => ({ type: 'datetime', ...(BEHAVIOR_DIMENSION_COLUMNS.has(name) ? { role: 'dimension' as const } : {}) }),
+};
+
+/** Every column a junction table has (`junctionTable`), as `analytics.fields`, and its composite key: it has no `id`. */
 function buildJunctionFields(def: JunctionDefinition): {
 	fields: Record<string, SemanticField>;
 	compositeKey: string[];
 } {
-	const [left, right] = def.between;
-	const payload = (def.fields ?? {}) as Record<string, { type?: string; choices?: unknown }>;
-	const fields: Record<string, SemanticField> = {};
-	const put = (key: string, type: AggColType, extra: Partial<SemanticField> = {}) => {
-		fields[key] = { key, type, column: key, ...extra };
+	const { columns, primaryKey } = junctionTable(def);
+	const declared = (def.fields ?? {}) as Record<string, { type?: string; choices?: unknown }>;
+	return {
+		fields: Object.fromEntries(
+			columns.map(({ name, origin }) => [name, { key: name, column: name, ...JUNCTION_FIELD[origin](name, declared[name] ?? {}) }]),
+		),
+		compositeKey: [...primaryKey],
 	};
-
-	put(`${left}_id`, 'uuid');
-	put(`${right}_id`, 'uuid');
-	const compositeKey = [`${left}_id`, `${right}_id`];
-
-	const identityRole = hasIdentityRole(payload);
-	if (identityRole) {
-		put('role', 'enum', { role: 'dimension', hasDeclaredDomain: true });
-		compositeKey.push('role');
-	}
-
-	if (def.is_primary !== false) put('is_primary', 'boolean');
-	if (def.temporal !== false) {
-		put('started_at', 'datetime');
-		put('ended_at', 'datetime');
-	}
-	if (def.sourced !== false) {
-		put('sourced_from', 'string');
-		put('confidence', 'number');
-		put('matched_at', 'datetime');
-	}
-
-	for (const [name, field] of Object.entries(payload)) {
-		if (name === 'role' && identityRole) continue;
-		const type = junctionFieldType(field ?? {});
-		put(name, type, type === 'enum' ? { hasDeclaredDomain: true } : {});
-	}
-
-	// The junction's own lifecycle columns, given the same dimension role as an
-	// entity's behavior-contributed ones (BEHAVIOR_DIMENSION_COLUMNS).
-	if (def.timestamps !== false) {
-		for (const column of ['created_at', 'updated_at']) {
-			put(column, 'datetime', BEHAVIOR_DIMENSION_COLUMNS.has(column) ? { role: 'dimension' } : {});
-		}
-	}
-
-	return { fields, compositeKey };
 }
 
 /** Identifier columns that are never worth full-text matching. */

@@ -48,12 +48,12 @@ The rules of the printer:
 | a tenant-scoped table, and a requester with no tenant (absent) | throws `MissingTenantIdError`, as a repository read does |
 | a tenant-scoped table, and `tenantScope: 'all'` or `tenantId: null` (the system partition) | throws `FeedRefusedError`: neither has a feed of it. A table with no tenants reads the same for them as for anyone |
 | `userTracking` anywhere in the scope, a followed row's included | throws: an `org` scope is a literal list of user ids, which grows with the organization, so a user-tracked table has no feed (SYNC-1 refuses it when generating) |
-| `baseScope`, `ownerScope` | throws until SYNC-4 prints them. A rule is never printed with one of its tests missing |
+| `baseScope`, `ownerScope`, `ends` | this step threw. SYNC-4 prints each as an `IN (SELECT …)` |
 | a scope that leaves a yes-or-no test unsaid, or holds a key the printer doesn't know | throws: absent is never read as "no" |
 
 `FeedRefusedError` carries which of these it was (`refusal`). When several hold, the first in this order is given: a key
-the printer doesn't know, the user axis, then the tenant axis (across tenants, the system partition, no tenant), then a
-followed row. A yes-or-no test left unsaid is found in its own turn.
+the printer doesn't know, the user axis, then the tenant axis (across tenants, the system partition, no tenant), then
+whatever a followed row gives. A yes-or-no test left unsaid is found in its own turn.
 
 - **Every key of `ScopeConfig` is accounted for.** The printer is a table typed over its keys, so a key added later (a
   level) does not compile until Electric's side of it is written or refused. The keys come from a distributive
@@ -71,8 +71,8 @@ followed row. A yes-or-no test left unsaid is found in its own turn.
 
 `test/integration/_electric.ts` starts a Postgres with `wal_level=logical` and an Electric (pinned: 1.7.10) on their own
 Docker network, named with the checkout's id, on random host ports. It removes all three when the suite ends or a start
-fails; after an interrupt or a kill, testcontainers' reaper does, within half a minute. `just test-electric` runs both
-suites in about 35 seconds; CI's integration job runs it. Without Docker it fails. Since SYNC-1, Electric is set up as an
+fails; after an interrupt or a kill, testcontainers' reaper does, within half a minute. `just test-electric` runs these
+two suites and SYNC-4's in about 90 seconds; CI's integration job runs it. Without Docker it fails. Since SYNC-1, Electric is set up as an
 app sets it up: over a database `electric.sql` has prepared, connecting as the login that file makes.
 
 **1. What Electric accepts** (`electric-where.integration.test.ts`). The docs do not settle these, so each is an
@@ -122,8 +122,8 @@ them.
 ## What later steps take from this
 
 - **SYNC-2** (what opens feeds): refuse an entity whose repository overrides `scopeAndOn`, by name and at start-up.
-- **SYNC-4** (parts, family children, a rule with two parents): print `IN (SELECT …)`, bare names, no reference to the
-  outer row, and `IS NOT NULL` on every nullable column the rule compares or selects.
+- **SYNC-4** (parts, family children, links; built, but for a rule with two parents): `IN (SELECT …)`, bare names, no
+  reference to the outer row, and `IS NOT NULL` on every nullable column the rule compares or selects.
 - **SYNC-3** (the browser): the pinned `@tanstack/electric-db-collection` 0.2.41 does not read `active_conditions`, which
   1.7.10 sends for a rule with subqueries; 0.3.15 does. Read in the published packages, not run.
 

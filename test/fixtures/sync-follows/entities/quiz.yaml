@@ -1,0 +1,11 @@
+# A kind of exercise: read while its base row is, which is while the course is.
+entity:
+  name: quiz
+  plural: quizzes
+
+inherits: exercise
+
+fields:
+  questions:
+    type: integer
+    required: true

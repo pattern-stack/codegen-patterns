@@ -1,12 +1,12 @@
 /**
- * The generated half of the same-rows guard (SYNC-0): `test/fixtures/sync` through the real CLI, and what it emitted,
+ * The generated half of the same-rows guard (SYNC-0): a project of `test/fixtures` through the real CLI, and what it emitted,
  * loaded. So the scope a feed is printed from and the repository it is compared with both come from one YAML, through
  * the generator, and neither is written by hand here.
  *
- * To cover another kind of entity, add its YAML to the fixture and a case to `feed-same-rows`.
+ * To cover another kind of entity, add its YAML to a fixture and a case to the suite that generates it.
  */
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -21,7 +21,7 @@ const SCRATCH = join(REPO, 'test/tmp');
 
 /** What a case asks of a generated repository. */
 export interface ListingRepository {
-	list(): Promise<{ id: string }[]>;
+	list(): Promise<object[]>;
 }
 
 export interface SyncProject {
@@ -40,16 +40,15 @@ export interface SyncProject {
 }
 
 /** Generates the project, loads it, and removes it from disk again. */
-export async function generateSyncProject(): Promise<SyncProject> {
+export async function generateSyncProject(fixture: 'sync' | 'sync-follows' = 'sync'): Promise<SyncProject> {
 	mkdirSync(SCRATCH, { recursive: true });
 	const dir = mkdtempSync(join(SCRATCH, 'sync-'));
 	try {
-		cpSync(join(REPO, 'test/fixtures/sync'), dir, { recursive: true });
-		const run = spawnSync('bun', [join(REPO, 'src/cli/index.ts'), 'entity', 'new', '--all', '--cwd', dir], {
-			cwd: REPO,
-			encoding: 'utf-8',
-		});
-		if (run.status !== 0) throw new Error(`entity new --all failed (${run.status}):\n${run.stdout}${run.stderr}`);
+		cpSync(join(REPO, 'test/fixtures', fixture), dir, { recursive: true });
+		for (const noun of existsSync(join(dir, 'junctions')) ? ['entity', 'junction'] : ['entity']) {
+			const run = spawnSync('bun', [join(REPO, 'src/cli/index.ts'), noun, 'new', '--all', '--cwd', dir], { cwd: REPO, encoding: 'utf-8' });
+			if (run.status !== 0) throw new Error(`${noun} new --all failed (${run.status}):\n${run.stdout}${run.stderr}`);
+		}
 
 		const schema = { ...(await import(join(dir, 'src/generated/schema.ts'))) } as Record<string, PgTable>;
 		const { SCOPES, relations } = await import(join(dir, 'src/generated/relations.ts'));

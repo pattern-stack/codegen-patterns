@@ -53,12 +53,15 @@ entity:
   every row, and `entity new` says so.
 - It is the one key. `electric` under `expose:` and `integration.electric` are errors that name it.
 - **A feed gives the rows the entity's own reads give:** its tenant's, not soft-deleted, a part only while its owner is
-  in sight, a kind only while its base row is.
+  in sight, a kind only while its base row is, a link only while both its ends are. An open feed follows the other row: delete
+  the owner and its parts leave the browser, restore it and they return.
 - **Not everything can be one.** `user_tracking` on it, or on a row it follows (its owner, its base, and theirs), is an
   error. So is `api: false` with `sync: electric`, and any `sync: electric` on SQLite. The message lists every entity to
   write `sync: api` on: a base and its kinds share one mode (their `load` may differ), and in the browser an entity that
   syncs may only refer to ones that do.
-- An `api: false` entity is not in the frontend, in either mode. A junction has no `sync:` key and no feed yet.
+- An `api: false` entity is not in the frontend, in either mode.
+- A junction has no `sync:` key. It has a feed when `frontend.sync.mode` is `electric`, unless one of its ends says
+  `api: false` or has rows that are one person's (`user_tracking`, its own or on a row it follows); `entity new` says so.
 - `entity new` writes `<generated>/sync/electric.sql`: what Electric needs from Postgres for every table a feed reads.
   Apply it after each migration. `codegen project sync` prints the feeds, and `--check --database-url` compares them
   with a real database.

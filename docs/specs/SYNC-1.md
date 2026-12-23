@@ -50,12 +50,12 @@ Plain data, no SQL text (ADR-046, ADR-047). `deriveProjectFeeds(...)` gives, per
 | `load` | `sync:` |
 | `primaryKey`, `columns` (SQL names) | `entityTableColumns` |
 | `tenantColumn`, or null | the entity's scope |
-| `readsTables` | every SQL table its rule reads: its own, and each followed row's (a base, an owner), nested |
-| `readPermission` | the access catalog's name for its list read (`readPermissionOf`: what `page` checks; a part's is its owner's, unless it declares its own `read`) |
+| `readsTables` | every SQL table its rule reads: its own, and each followed row's (a base, an owner; a link's ends, SYNC-4), nested |
+| `readPermissions` | the access catalog's name for its list read (`readPermissionOf`: what `page` checks; a part's is its owner's, unless it declares its own `read`). A list since SYNC-4: a junction's feed takes both its ends' |
 
-- **`readsTables` follows the scope, not the relationships.** `scopeOfEntity` already says which rows an entity's rows
-  follow, and leaves out a base or an owner that can never put one out of sight (it has no soft delete). Such a table is
-  not read by the rule, so it is not published for it.
+- **`readsTables` follows the scope, not the relationships.** The table's scope already says which rows its rows follow,
+  and leaves out a base or an owner that can never put one out of sight (it has no soft delete). Such a table is not read
+  by the rule, so it is not published for it.
 - **Names are SQL names.** A scope's own `tenantColumn` is a property and its `table` a schema export, so neither is
   printed: the tenant column is `ownTenantColumn` (the entity's own, or its base's for a kind), and every table goes
   through `sqlTableName` with the project's prefix.
@@ -71,7 +71,7 @@ before anything is written:
 | `api: false` (no way in over the network) | error | no feed, and not in the frontend |
 | `user_tracking`, its own or anywhere in what it follows | error | error |
 | a SQLite target | error | cannot happen: it emits no frontend, so the default is `api` |
-| a junction | it has no `sync:` key | no feed until SYNC-4: a warning naming it |
+| a junction | it has no `sync:` key | a feed since SYNC-4; a warning with the reason when one of its ends leaves it none |
 
 - The project-default case for `user_tracking` is an error too: silently giving it no feed would leave a browser
   collection that never loads. Whether Electric can follow a database is a column of `TARGET_PAIRS` (`electric`).
@@ -81,9 +81,9 @@ before anything is written:
 - **An `api: false` entity is left out of the frontend set,** in either mode: no collection, hooks, store entry or
   fields, and an edge to it is dropped with a warning naming both ends. It used to get a collection that could never
   load. A kind whose base has no API keeps its flat HTTP client and loses the join to its base.
-- **A junction** follows the project default, so under `electric` its collection is an Electric one that stays empty.
-  `entity new` and `codegen project sync` print a warning naming each. So they do for `load: on_demand` while a frontend
-  is emitted, until the browser reads it.
+- **A junction** follows the project default. In this step it had no feed, and each was a warning; SYNC-4 gives it one.
+  `entity new` and `codegen project sync` warn of a `load: on_demand` while a frontend is emitted, until the browser reads
+  it.
 
 ### `<generated>/sync/electric.sql`
 
@@ -136,7 +136,7 @@ or a junction the YAML answers; what is about the role or a table, only a databa
 | Rule | Severity | About |
 |---|---|---|
 | `no_network`, `user_rows`, `database`: the refusals above | error | an entity |
-| `junction_rows`: a junction with no feed yet | warning | a junction |
+| `junction_rows`: a junction that cannot have a feed, for what one of its ends is (SYNC-4) | warning | a junction |
 | `on_demand_in_browser`: a `load:` the browser does not read yet | warning | an entity |
 | `role_missing`, `role_login`, `role_connect`, `role_replication`: Electric's role is not there, cannot log in, may not connect to this database, or may not replicate | error | the role |
 | `role_reads_more`: Electric's role may read a table or a view that no feed reads | error | the role |
@@ -215,7 +215,7 @@ is missing.
 
 ## Not in this step
 
-- Tokens, the gateway, junction rows (SYNC-4) and the browser. `load: on_demand` is accepted and printed; the browser
+- Tokens, the gateway, junction rows (built in SYNC-4) and the browser. `load: on_demand` is accepted and printed; the browser
   reads it in SYNC-3.
 - Checking `wal_level`.
 - A database where the right to replicate comes from membership in a provider's own role, not from the role's

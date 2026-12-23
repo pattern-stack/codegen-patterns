@@ -85,7 +85,7 @@ describe('a feed’s facts', () => {
 
 	it('carry the permission the catalog gives reading it: a part’s is its owner’s, unless it names its own', async () => {
 		const sync = await syncOf([entity('a', E), partOf('b', 'a', E), partOf('c', 'b', E), partOf('d', 'a', E, { permissions: ['read'] })]);
-		expect(Object.fromEntries(sync.feeds.map((f) => [f.id, f.readPermission]))).toEqual({ as: 'a.read', bs: 'a.read', cs: 'a.read', ds: 'd.read' });
+		expect(Object.fromEntries(sync.feeds.map((f) => [f.id, f.readPermissions]))).toEqual({ as: ['a.read'], bs: ['a.read'], cs: ['a.read'], ds: ['d.read'] });
 	});
 });
 
@@ -167,15 +167,70 @@ describe('what has to change with it', () => {
 	});
 });
 
-describe('what does not work in the browser yet', () => {
-	it('a junction has no feed, and is named while its collection is an Electric one', async () => {
-		const docs = [entity('note'), entity('tag')];
-		const sync = await syncOf(docs, withFrontend(), [['note', 'tag']]);
-		expect(sync.issues.map((i) => [i.rule, i.severity, i.on, i.name])).toEqual([['junction_rows', 'warning', 'junction', 'note_tag']]);
-		expect(sync.tables).toEqual(['notes', 'tags']);
-		for (const config of [{}, withFrontend('api')]) expect((await syncOf(docs, config, [['note', 'tag']])).issues).toEqual([]);
+describe('a junction', () => {
+	const link = async (docs: Doc[], config: Doc = withFrontend()) => {
+		const sync = await syncOf(docs, config, [['note', 'tag']]);
+		return { sync, feed: sync.feeds.find((f) => f.entity === 'note_tag') };
+	};
+
+	it('has a feed when the project’s mode is electric: its own columns, its two keys, and what reads both its ends', async () => {
+		const { sync, feed } = await link([entity('note'), entity('tag')]);
+		expect(sync.issues).toEqual([]);
+		expect(feed).toEqual({
+			id: 'note_tags',
+			entity: 'note_tag',
+			schemaExport: 'noteTags',
+			table: 'note_tags',
+			load: 'whole',
+			primaryKey: ['note_id', 'tag_id'],
+			columns: ['note_id', 'tag_id', 'is_primary', 'started_at', 'ended_at', 'sourced_from', 'confidence', 'matched_at', 'created_at', 'updated_at'],
+			tenantColumn: null,
+			readsTables: ['note_tags'],
+			readPermissions: ['note.read', 'tag.read'],
+		});
+		// It has no `sync:` of its own: without a frontend, or with one that reads over HTTP, nothing asks for it.
+		for (const config of [{}, withFrontend('api')]) {
+			const without = await link([entity('note', E), entity('tag', E)], config);
+			expect(without.sync.issues).toEqual([]);
+			expect(without.sync.feeds.map((f) => f.id)).toEqual(['notes', 'tags']);
+		}
 	});
 
+	it('reads each end that can put it out of sight, and what that end follows, by SQL name', async () => {
+		const docs = [entity('book', {}, SOFT), partOf('note', 'book'), entity('tag', { table_prefix: 'ref_' }, { tenant_scoped: true })];
+		const { sync, feed } = await link(docs, { ...withFrontend(), tables: { prefix: 'app_' } });
+		expect(feed).toMatchObject({ table: 'app_note_tags', readsTables: ['app_books', 'app_note_tags', 'app_notes', 'ref_tags'] });
+		// Read with both its ends' permissions: a part's is its owner's.
+		expect(feed!.readPermissions).toEqual(['book.read', 'tag.read']);
+		expect(sync.tables).toEqual(['app_books', 'app_note_tags', 'app_notes', 'ref_tags']);
+	});
+
+	it('publishes an end that has no feed of its own', async () => {
+		const { sync } = await link([entity('note', { sync: 'api' }, SOFT), entity('tag', { sync: 'api' })]);
+		expect(sync.feeds.map((f) => f.id)).toEqual(['note_tags']);
+		expect(sync.tables).toEqual(['note_tags', 'notes']);
+	});
+
+	it('is named, with the reason, when one of its ends leaves it none', async () => {
+		const warned = async (docs: Doc[]) => {
+			const { sync, feed } = await link(docs);
+			expect(feed).toBeUndefined();
+			expect(sync.issues.map((i) => [i.rule, i.severity, i.on, i.name])).toEqual([['junction_rows', 'warning', 'junction', 'note_tag']]);
+			return sync.issues[0]!.message;
+		};
+		const empty = '. So its collection in the browser (note_tags) stays empty, and so does what is read through it.';
+		expect(await warned([entity('note'), entity('tag', {}, { api: false })])).toBe(
+			`its rows cannot be streamed, because it joins tag, whose 'api:' is off, which leaves no way to it over the network${empty}`,
+		);
+		expect(await warned([entity('note', { sync: 'api' }), entity('tag', { sync: 'api' }, MINE)])).toBe(
+			`its rows cannot be streamed, because it is seen by whoever sees its tag, and each of those belongs to one person (user_tracking)${empty}`,
+		);
+		// The same, further up what the end follows.
+		expect(await warned([entity('book', { sync: 'api' }, MINE), partOf('note', 'book', { sync: 'api' }), entity('tag', { sync: 'api' })])).toContain('whoever sees its book');
+	});
+});
+
+describe('what does not work in the browser yet', () => {
 	it('`load: on_demand` is said not to be read, only where there is a browser to read it', async () => {
 		const docs = [entity('note', { sync: { mode: 'electric', load: 'on_demand' } })];
 		const sync = await syncOf(docs, withFrontend());

@@ -46,7 +46,7 @@ export class ProjectSyncCommand extends Command {
 			error: an entity that cannot have a feed; Electric's role missing, unable to log in or to replicate; a table a feed
 			reads that is missing, unpublished, without a full replica identity or not granted; a feed whose table has no
 			index that starts with its tenant column. A published table no feed reads, an on-demand feed with an unindexed
-			foreign key, and a junction (no feed yet) are warnings. Without \`--database-url\` it says the database was not
+			foreign key, and a junction that cannot have a feed for what one of its ends is, are warnings. Without \`--database-url\` it says the database was not
 			checked.
 		`,
 		examples: [
