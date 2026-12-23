@@ -77,6 +77,10 @@ export * from '@gen/modules/handbooks/handbook.entity';
 export * from '@gen/modules/handbook-versions/handbook-version.entity';
 export * from '@gen/modules/handbook-pages/handbook-page.entity';
 export * from '@gen/modules/handbook-notes/handbook-note.entity';
+export * from '@gen/modules/handbook-assets/handbook-asset.entity';
+export * from '@gen/modules/handbook-covers/handbook-cover.entity';
+export * from '@gen/modules/handbook-drawings/handbook-drawing.entity';
+export * from '@gen/modules/survey-replies/survey-reply.entity';
 // USER-1: `user_tracking` alone, with a declared `user_id`, synced from a provider, and on a family base.
 export * from '@gen/modules/memo-books/memo-book.entity';
 export * from '@gen/modules/memos/memo.entity';
