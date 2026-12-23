@@ -628,7 +628,7 @@ _%>
     return buildPage(pageRows, rowTotal, resolvedQuery);
   }
 <%_ } else { _%>
-<%_ const _in = m.params[0].name; _%>
+<%_ const [_in, _opts] = m.params.map((p) => p.name); _%>
 
   /**
    * Filtered search — generated from the `queries: - name: search` block.
@@ -636,8 +636,21 @@ _%>
    * A search is the list with a `where`: it ANDs the declared filters<% if (searchQuery.searchField) { %>
    * (and an ilike on `<%= searchQuery.searchField %>`)<% } %> and pages through `<%= m.delegatesTo.method %>`,
    * so paging, sort and the `Page<T>` envelope are the list endpoint's own (#744).
+<%_ if (_child) { _%>
+   * `include` is the typed include tree, as `<%= m.delegatesTo.method %>` takes it.
    */
-  async <%= m.name %>(<%= _in %>: <%= searchQuery.inputTypeName %>): Promise<RuntimePage<<%- _child ? `${E}Flat` : `${E}ResultOfRead<typeof ${shapes.shapesConst}.http.summary>` %>>> {
+  async <%= m.name %><TWith extends <%= E %>Include & { <%= familyChild.relKey %>?: never } = <%= E %>NoInclude>(
+    <%= _in %>: <%= searchQuery.inputTypeName %>,
+    <%= _opts %>: { include?: TWith } = {},
+  ): Promise<RuntimePage<<%= E %>Flat<TWith>>> {
+<%_ } else { _%>
+   * With no `read`, each row is the `summary`, as `<%= m.delegatesTo.method %>`'s is.
+   */
+  async <%= m.name %><R extends <%= E %>ReadOptions = typeof <%= shapes.shapesConst %>.summary>(
+    <%= _in %>: <%= searchQuery.inputTypeName %>,
+    <%= _opts %>: { read?: R } = {},
+  ): Promise<RuntimePage<<%= E %>ResultOfRead<R>>> {
+<%_ } _%>
     // A ROW FILTER, not a rendered SQL: the list renders it against the table
     // handle its executing path holds — the aliased root on the relational path
     // (READ-1 §4). Built from `t`, never from the imported table.
@@ -673,16 +686,7 @@ _%>
 <%_ } _%>
     ].some(globalThis.Boolean);
 
-<%_ if (_child) { _%>
-    return this.<%= m.delegatesTo.method %>(<%= _in %>, hasFilter ? { where: rowFilter } : {});
-<%_ } else { _%>
-    // SHAPES-1: a search is a way in from outside (the search route, its command), so its rows are the HTTP summary,
-    // which leaves out any hop to an entity with no HTTP data plane.
-    return this.<%= m.delegatesTo.method %>(<%= _in %>, {
-      read: <%= shapes.shapesConst %>.http.summary,
-      ...(hasFilter ? { where: rowFilter } : {}),
-    });
-<%_ } _%>
+    return this.<%= m.delegatesTo.method %>(<%= _in %>, { ...<%= _opts %>, ...(hasFilter ? { where: rowFilter } : {}) });
   }
 <%_ } _%>
 <%_ if (_last) { _%>

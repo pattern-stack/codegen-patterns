@@ -176,7 +176,7 @@ describe('backend service page — default sort', () => {
 describe('backend service search — sorts through the page', () => {
   it('names no sort column and pages through `page`, in both shapes', () => {
     for (const definition of [searchWithoutTimestamps, searchWithTimestamps]) {
-      const out = serviceMethod(definition, 'search(');
+      const out = serviceMethod(definition, 'search<');
 
       expect(out).not.toMatch(/orderBy|\.createdAt\b|this\.repository\./);
       expect(out.match(/this\.page\(/g)).toHaveLength(1);
@@ -185,7 +185,7 @@ describe('backend service search — sorts through the page', () => {
 
   it('the search use case is one line onto it', () => {
     const out = render('use-cases/search.ejs.t', searchWithTimestamps);
-    expect(out.match(/return this\.service\.search\(searchInput\);/g)).toHaveLength(1);
+    expect(out.match(/return this\.service\.search\(searchInput, /g)).toHaveLength(1);
     expect(out).not.toMatch(/listUseCase|rowFilter/);
   });
 });

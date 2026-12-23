@@ -14,7 +14,7 @@ import { <%= classNames.service %>, type <%= searchQuery.inputTypeName %> } from
 <% if (isInheritanceChild) { -%>
 import type { <%= classNames.entity %>Flat } from '../<%= entityFileStem %>.repository';
 <% } else { -%>
-import type { <%= shapes.shapesConst %>, <%= classNames.entity %>ResultOfRead } from '../<%= entityFileStem %>.shapes';
+import { <%= shapes.shapesConst %>, type <%= classNames.entity %>ResultOfRead } from '../<%= entityFileStem %>.shapes';
 <% } -%>
 
 /** One line (LAYER-2): the service's `<%= _search.name %>` ANDs the declared filters and pages through the list. */
@@ -25,7 +25,13 @@ export class <%= searchQuery.useCaseClassName %> {
   constructor(private readonly service: <%= classNames.service %>) {}
 
   execute(searchInput: <%= searchQuery.inputTypeName %>): Promise<Page<<%- isInheritanceChild ? `${classNames.entity}Flat` : `${classNames.entity}ResultOfRead<typeof ${shapes.shapesConst}.http.summary>` %>>> {
+<% if (isInheritanceChild) { -%>
     return this.service.<%= _search.name %>(searchInput);
+<% } else { -%>
+    // SHAPES-1: a way in from outside (the search route, its command), so its rows are the HTTP summary, which leaves
+    // out any hop to an entity with no HTTP data plane.
+    return this.service.<%= _search.name %>(searchInput, { read: <%= shapes.shapesConst %>.http.summary });
+<% } -%>
   }
 }
 <% } -%>

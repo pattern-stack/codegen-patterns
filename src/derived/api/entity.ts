@@ -742,7 +742,7 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 			name: API_READ_METHOD.search,
 			kind: 'search',
 			emitted: true,
-			params: [{ name: 'searchInput' }],
+			params: [{ name: 'searchInput' }, { name: 'searchOptions' }],
 			returns: 'many',
 			// A search is the list with a `where`, so paging, sort and the envelope are the list's own (#744).
 			delegatesTo: serviceRef(entityName, API_READ_METHOD.page),

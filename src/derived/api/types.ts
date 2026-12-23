@@ -163,7 +163,10 @@ export interface ServiceMethod {
 		 * sort, the count, and a child's two roots. What the list route and command read.
 		 */
 		| 'page'
-		/** The `queries: - name: search` read (LAYER-2): the declared filters ANDed into a `where`, paged by `page`. */
+		/**
+		 * The `queries: - name: search` read (LAYER-2): `search(input, { read? })`, `summary` by default, as `page` is: the
+		 * declared filters ANDed into a `where`, paged by `page`.
+		 */
 		| 'search'
 		| 'inherited';
 	emitted: boolean;

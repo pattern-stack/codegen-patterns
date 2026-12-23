@@ -142,19 +142,17 @@ describe('backend search templates — service and use-case rendering', () => {
     const output = render('service.ejs.t', locals);
 
     expect(output).toContain('export interface SearchOpportunitiesInput extends RuntimeListQuery {');
-    // SHAPES-1: the search is a way in from outside, so it reads the HTTP summary (no hop to an `api: false`
-    // entity), not the page's internal default.
-    expect(output).toContain(
-      'async search(searchInput: SearchOpportunitiesInput): Promise<RuntimePage<OpportunityResultOfRead<typeof OpportunityShapes.http.summary>>> {',
-    );
-    expect(output).toContain('read: OpportunityShapes.http.summary,');
-    expect(output).toContain('return this.page(searchInput, {');
+    // `summary` by default and the caller's own read otherwise, as `page` is: the service doesn't know which surface
+    // called it (ADR-049 §1), so the HTTP summary is the use case's to pass.
+    expect(output).toContain('async search<R extends OpportunityReadOptions = typeof OpportunityShapes.summary>(');
+    expect(output).toContain('searchOptions: { read?: R } = {},');
+    expect(output).not.toContain('http.summary');
     // The list endpoint's envelope, from the list's own specifier — never a
     // consumer-owned module (#744).
     expect(output).toContain(`import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '${locals.paginationImport}';`);
     expect(output).not.toContain('@shared/http/pagination');
     // A where only when a declared filter is set: an always-defined closure would read as "filtered" to a child's list.
-    expect(output).toContain('...(hasFilter ? { where: rowFilter } : {}),');
+    expect(output).toContain('return this.page(searchInput, { ...searchOptions, ...(hasFilter ? { where: rowFilter } : {}) });');
     expect(output).toContain('Boolean(searchInput.search),');
     expect(output).toContain('searchInput.isClosed !== undefined,');
   });
@@ -166,7 +164,8 @@ describe('backend search templates — service and use-case rendering', () => {
     expect(output).toContain('export class SearchOpportunitiesUseCase');
     expect(output).toContain('constructor(private readonly service: OpportunityService) {}');
     expect(output).toContain("import { OpportunityService, type SearchOpportunitiesInput } from '../opportunity.service';");
-    expect(output).toContain('return this.service.search(searchInput);');
+    // SHAPES-1: a way in from outside, so it reads the HTTP summary (no hop to an `api: false` entity).
+    expect(output).toContain('return this.service.search(searchInput, { read: OpportunityShapes.http.summary });');
     expect(output).not.toContain('ListOpportunitiesUseCase');
   });
 
@@ -197,7 +196,7 @@ describe('backend search templates — service and use-case rendering', () => {
     const locals = buildBackendLocals(entityWithoutSearch, withEntities());
     const output = render('service.ejs.t', locals);
 
-    expect(output).not.toContain('async search(');
+    expect(output).not.toMatch(/\basync search\b/);
     expect(output).not.toContain("from 'drizzle-orm'");
   });
 });
