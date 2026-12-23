@@ -153,6 +153,61 @@ HYGEN_TMPLS=node_modules/@pattern-stack/codegen/templates bunx --bun hygen broad
   for your project.
 
 Specs: `docs/specs/USER-1.md`, "An encrypted column never leaves the app"; `docs/specs/BCAST-1.md`, "An app that already has a gateway".
+### Writes and their events are one transaction, in the service (LAYER-3)
+
+A generated service writes its row and every event about it in one transaction, the caller's or its own. They commit
+together or not at all, on both wirings. Spec: `docs/specs/LAYER-3.md`.
+
+#### Security
+
+- **The `auth-integrations` starter copied its connection rows into `domain_events`**: the encrypted tokens, old and new,
+  and the provider's metadata in plain text. A new install records none (`generate: { lifecycle_events: false }`, new). **Your
+  copy of the starter doesn't change by itself**: see step 2 of the upgrade.
+
+#### Changed
+
+- An event that can't be written fails the write, on every bus. It used to be logged and dropped.
+- The service publishes the events an entity `emits:`, so every caller of `create`, `update` and `delete` does. The use
+  cases are one line each. A payload field nothing can fill is a generation error, no longer a `null` with a TODO.
+- `update` and `delete` of a missing, foreign or soft-deleted row, or of a part of a deleted owner, are not found and
+  record nothing (#948). `DELETE` answers 404 where it answered 200, and every not-found says `<Entity> <id> not found`.
+- An `update` that moves a part under a soft-deleted owner is a 422, as a `create` there is. It used to answer 200, and the
+  part left every read.
+- `repository.update` and `delete` return the row or `null`, and match live rows only. `repository.restore(id)` is new.
+- A pattern-stack service records lifecycle events too, when the events subsystem is installed.
+- Under `events.multi_tenant: true` an event that names no tenant is in its row's, or its requester's, on all three buses.
+- `created_by` on an `_updated` or `_deleted` event is no longer whoever made that change.
+- A junction's `attach`, `detach` and `setPrimary` take the caller's `tx` last, and record their events in it.
+- **An operation on a version** (`publish`, `freeze`, `withdraw`, …) records its events in its own transaction, and also the event the
+  version's `emits:` declares: `_updated` for each version that changed, `_created` for `draftFrom`. A job that starts on such an
+  event now starts on a publish and a freeze too.
+- **Under a version**, an update or a delete by id of a deleted row, or of anything whose owner is deleted, is not found whatever the
+  version's state, a version's `label` included. An upsert by its key still finds it. In a method of your own, `changing()` answers `null` and doesn't run your function when no live row in
+  the caller's scope has the id.
+- An `update` or `delete` through a family's base doesn't find a row that its child's deleted owner hides, as no read does.
+
+#### Upgrading
+
+1. With events installed, the `domain_events` table has to exist before you deploy, or every write fails. The event tables'
+   own step (SCHEMA-1, below) puts it in the one generated `schema.ts`: do that one first, then your migration.
+2. Add `generate: { lifecycle_events: false }` to every entity whose row holds a secret, your own copy of the starter's
+   `connection.yaml` first. Regenerate, **deploy**, and only then delete what each of them left:
+   `DELETE FROM domain_events WHERE type LIKE 'connection.%'`, and `'<entity>.%'` for the others. Until the new code runs, the
+   old one keeps writing those rows. On pattern-stack your copy of the starter also stops compiling, because
+   `repository.update` can answer `null`: take its `connection-rows.ts`, its token writer and its three use cases again.
+3. Delete your own publish of an event the entity `emits:`, or it is recorded twice.
+4. Look at every job triggered by an entity's own `_updated` event. If it updates that entity it now starts itself again,
+   for ever: give the trigger a `when:` that is false for the job's own change.
+5. A job step that deletes through a service and is retried must treat not-found as done.
+6. `catch (e) { if (e instanceof NotFoundException) … }` around a generated service stops matching: it throws the runtime's
+   `NotFoundError` / `BadRequestError` (`@shared/errors`).
+7. A Nest app with its own `app.useGlobalFilters(…)` calls `knownErrorAnswer(err)` (`@shared/known-errors`) there before it
+   answers a 500. One that lists its generated modules by hand adds `KnownErrorsModule` (`@shared/nest-error-filter`).
+8. On the memory and Redis buses, a subscriber must not read or write the row it hears about. Use the Drizzle bus, or a job.
+9. What you build by hand: a service of an `emits:` entity takes the typed bus; a repository that doesn't extend
+   `BaseRepository`, or a fake of a `<Entity>RepositoryPort`, needs `transaction`, `findForWrite` and `tenantOf`; an override
+   of `create`, `update` or `delete` runs on the `tx` it is given; `new RedisEventBus(url, options)`.
+10. `readBeforeUpdate`, `emitKeyedLifecycle` and `emitSafely` are gone. A junction repository's `deleteLink` returns rows.
 
 ### An open value table is refused while its custom fields are somebody's (EAV-1)
 
@@ -339,6 +394,7 @@ Spec: `docs/specs/SCHEMA-1.md`.
 - `subsystem install`, `entity new` and `junction new` warn when `drizzle.config.ts` names a file whose tables `schema.ts`
   exports too, with the line to write.
 - `subsystem install jobs` (vendored) no longer writes `jobs/job-orchestration.schema.ts`, which nothing read. Delete yours.
+- `entity new --dry-run --json` names the three schema files it would write (`barrels.schemaFiles`).
 
 #### Upgrading
 
@@ -929,7 +985,7 @@ Regenerate entities (`entity new --all`) to pick up both. One change reaches han
   - It is nested, so a part of a part follows its owner two levels down.
   - It skips the owner's tenant check, because the composite key already pins the tenant.
   - It is printed once, in the manifest's `<TABLE>_SCOPE`, and the repository reads it from there.
-- A by-id write of such a part still matches it, as a family child's write does.
+- An upsert of such a part still finds it, as a family child's does. An `update` or `delete` by id doesn't (LAYER-3).
 - Types:
   - A part's edge to its owner is never null.
   - A reference from another entity to a part with an owner scope is now optional, since the part can leave with its

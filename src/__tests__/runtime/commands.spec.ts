@@ -4,9 +4,10 @@
  */
 import { describe, expect, it } from 'bun:test';
 import { MissingTenantIdError, withAllTenants, withRequester } from '../../../runtime/base-classes/tenant-context';
-import { attempt, invalidInput, invokeCommand, orNotFound, refusalOf, REFUSALS } from '../../../runtime/commands';
+import { attempt, invalidInput, invokeCommand, refusalOf, REFUSALS } from '../../../runtime/commands';
 import { BadRequestError, NotFoundError } from '../../../runtime/errors';
 import { IncludeNotAllowedError } from '../../../runtime/http/includes';
+import { MissingTenantIdError as MissingEventTenantError } from '../../../runtime/subsystems/events/events-errors';
 import { z } from 'zod';
 
 const pgError = (code: string, message: string, detail: string, constraint: string, table: string) =>
@@ -14,11 +15,11 @@ const pgError = (code: string, message: string, detail: string, constraint: stri
 
 describe('refusalOf', () => {
 	it('a missing row is not-found, with the Nest body', () => {
-		expect(refusalOf(new NotFoundError('Contact not found: x'))).toEqual({
+		expect(refusalOf(new NotFoundError('Contact x not found'))).toEqual({
 			reason: 'not-found',
-			detail: 'Contact not found: x',
+			detail: 'Contact x not found',
 			instead: REFUSALS['not-found'],
-			data: { message: 'Contact not found: x', error: 'Not Found', statusCode: 404 },
+			data: { message: 'Contact x not found', error: 'Not Found', statusCode: 404 },
 		});
 	});
 
@@ -50,31 +51,39 @@ describe('refusalOf', () => {
 		expect(r?.data?.['message']).toBe('projectId 00000000-0000-4000-8000-000000000001 does not name an existing projects row (constraint tasks_project_id_projects_id_fkey).');
 	});
 
-	it('a requester that named no workspace, asking for what is in one, is 400 workspace_required (WAYS-1)', async () => {
-		const out = await withRequester({ userId: 'u' }, () => attempt(async () => Promise.reject(new MissingTenantIdError('TaskRepository'))));
-		expect(out.ok ? null : out.refusal.reason).toBe('bad-request');
-		expect(out.ok ? null : out.refusal.data).toEqual({
-			statusCode: 400,
-			error: 'Bad Request',
-			code: 'workspace_required',
-			message: 'this needs a workspace: name the workspace this request acts in',
+	// The repositories' own, and the event bus's: under `events.multi_tenant: true` a write of a row that is in no workspace
+	// can still have an event that must be in one (LAYER-3).
+	for (const [whose, missing] of [
+		['a repository', () => new MissingTenantIdError('TaskRepository')],
+		['the event bus', () => new MissingEventTenantError('task_created')],
+	] as const) {
+		const fails = async () => Promise.reject(missing());
+
+		it(`${whose}: a requester that named no workspace, asking for what is in one, is 400 workspace_required (WAYS-1)`, async () => {
+			const out = await withRequester({ userId: 'u' }, () => attempt(fails));
+			expect(out.ok ? null : out.refusal.reason).toBe('bad-request');
+			expect(out.ok ? null : out.refusal.data).toEqual({
+				statusCode: 400,
+				error: 'Bad Request',
+				code: 'workspace_required',
+				message: 'this needs a workspace: name the workspace this request acts in',
+			});
 		});
-	});
 
-	it('the same error with no requester, or one that has a workspace, is a crash: the app is wrong, not the caller', async () => {
-		const missing = async () => Promise.reject(new MissingTenantIdError('TaskRepository'));
-		await expect(attempt(missing)).rejects.toThrow(MissingTenantIdError);
-		await expect(withRequester({ userId: 'u', tenantId: 'w' }, () => attempt(missing))).rejects.toThrow(MissingTenantIdError);
-	});
+		it(`${whose}: the same error with no requester, or one that has a workspace, is a crash: the app is wrong, not the caller`, async () => {
+			await expect(attempt(fails)).rejects.toThrow(missing().message);
+			await expect(withRequester({ userId: 'u', tenantId: 'w' }, () => attempt(fails))).rejects.toThrow(missing().message);
+		});
 
-	it("so is a write inside withAllTenants that names no owner, though the requester named no workspace and it is caught outside", async () => {
-		const insert = () => withAllTenants(async () => Promise.reject(new MissingTenantIdError('TaskRepository')));
-		await expect(withRequester({ userId: 'u' }, () => attempt(insert))).rejects.toThrow(MissingTenantIdError);
-		await expect(withRequester({ userId: 'u', tenantId: 'w' }, () => attempt(insert))).rejects.toThrow(MissingTenantIdError);
-	});
+		it(`${whose}: so is a write inside withAllTenants that names no owner, though the requester named no workspace and it is caught outside`, async () => {
+			const insert = () => withAllTenants(fails);
+			await expect(withRequester({ userId: 'u' }, () => attempt(insert))).rejects.toThrow(missing().message);
+			await expect(withRequester({ userId: 'u', tenantId: 'w' }, () => attempt(insert))).rejects.toThrow(missing().message);
+		});
+	}
 
-	it('and the errors of the same name that the events, bridge and integration subsystems throw', async () => {
-		for (const file of ['events/events-errors', 'bridge/bridge-errors', 'integration/integration-errors']) {
+	it('the errors of the same name that the bridge and integration subsystems throw are crashes', async () => {
+		for (const file of ['bridge/bridge-errors', 'integration/integration-errors']) {
 			const { MissingTenantIdError: Other } = (await import(`../../../runtime/subsystems/${file}`)) as { MissingTenantIdError: new (what: string) => Error };
 			expect(await withRequester({ userId: 'u' }, () => refusalOf(new Other('x')))).toBeNull();
 		}
@@ -85,10 +94,10 @@ describe('refusalOf', () => {
 	});
 });
 
-describe('attempt, orNotFound, invokeCommand', () => {
+describe('attempt, invokeCommand', () => {
 	it('a result, a refusal, or a rethrown crash', async () => {
 		expect(await attempt(async () => 1)).toEqual({ ok: true, result: 1 });
-		const missing = await attempt(async () => orNotFound(null, 'Contact a not found'));
+		const missing = await attempt(async () => Promise.reject(new NotFoundError('Contact a not found')));
 		expect(missing.ok ? null : missing.refusal.reason).toBe('not-found');
 		await expect(attempt(async () => Promise.reject(new Error('boom')))).rejects.toThrow('boom');
 	});

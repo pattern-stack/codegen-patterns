@@ -112,7 +112,6 @@ describe('localsToHygenArgs', () => {
 		mainHookInjected: false,
 	};
 
-
 	test('workerExists serialises to empty string when absent — skip_if safe', () => {
 		// Hygen's skip_if treats any non-empty string as truthy. Rendering a
 		// boolean `false` would serialise to 'false' (truthy!). We assert the

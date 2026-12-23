@@ -92,10 +92,12 @@ export const REPOSITORY_KINDS: Record<RepositoryKind, KindDescriptor> = {
   pair_delete: { label: 'pair delete', section: 'repository', order: 18 },
   upsert_own: { label: 'upsert', section: 'repository', order: 19 },
   upsert_through_base: { label: 'upsert through base', section: 'repository', order: 20 },
-  kind_guard: { label: 'kind guard', section: 'repository', order: 21 },
-  create_guard: { label: 'create guard', section: 'repository', order: 22 },
-  version_operation: { label: 'version', section: 'repository', order: 23 },
-  inherited: { label: 'inherited', section: 'repository', order: 24 },
+  pair_restore: { label: 'pair restore', section: 'repository', order: 21 },
+  find_for_write: { label: 'locked read', section: 'repository', order: 22 },
+  kind_guard: { label: 'kind guard', section: 'repository', order: 23 },
+  create_guard: { label: 'create guard', section: 'repository', order: 24 },
+  version_operation: { label: 'version', section: 'repository', order: 25 },
+  inherited: { label: 'inherited', section: 'repository', order: 26 },
 };
 
 export const SERVICE_KINDS: Record<ServiceKind, KindDescriptor> = {

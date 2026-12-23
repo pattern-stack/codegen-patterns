@@ -4,6 +4,22 @@ force: true
 ---
 <%- generatedBanner %>
 <%_
+// LAYER-3 — the typed events the service's writes publish (`publishes`), each with its payload's fields and what
+// supplies each (`deriveWritePayload`). Which rows exist is the derivation's; this template prints them.
+const _publishes = apiSurface.service.publishes.map((p) => {
+  const fields = writeEventPayloads[p.event];
+  if (!fields) throw new Error(`[codegen] '${entityName}': no payload was derived for '${p.event}'.`);
+  return { ...p, fields };
+});
+const _PAYLOAD_TEXT = {
+  id: () => 'entity.id',
+  column: (s) => `entity.${s.property}`,
+  actor: (s) => (s.nullable ? 'actorId' : 'actorId ?? SYSTEM_ACTOR_ID'),
+  nothing: () => 'null',
+};
+const _payloadText = (s) => _PAYLOAD_TEXT[s.from](s);
+const _readsActor = (p) => p.fields.some((f) => f.source.from === 'actor');
+const _systemActor = _publishes.some((p) => p.fields.some((f) => f.source.from === 'actor' && !f.source.nullable));
 // LAYER-2 — the entity's API reads (`get`, `page`, `search`) are the derivation's; a child's read flat (S6), so
 // their bodies, and the errors they throw, follow whether the entity is one.
 const _isApiRead = (m) => m.kind === 'get' || m.kind === 'page' || m.kind === 'search';
@@ -11,15 +27,33 @@ const _apiReads = apiSurface.service.methods.filter(_isApiRead);
 const _searchApi = _apiReads.find((m) => m.kind === 'search');
 _%>
 <% if (!patternStackWiring) { -%>
-import { <% if (isInheritanceChild) { %>BadRequestException, <% } %>Injectable, Inject, NotFoundException, Optional<% if (junctionFanOut.length > 0) { %>, forwardRef<% } %> } from '@nestjs/common';
-<% } else { -%>
-import { <% if (isInheritanceChild) { %>BadRequestError, <% } %>NotFoundError } from '<%= errorsImport %>';
+import { Injectable, Inject, Optional<% if (junctionFanOut.length > 0) { %>, forwardRef<% } %> } from '@nestjs/common';
+<% } -%>
+<% if (isInheritanceChild) { -%>
+import { BadRequestError } from '<%= errorsImport %>';
 <% } -%>
 import { WithAnalytics } from '<%= withAnalyticsImport %>';
 <% if (!patternStackWiring) { -%>
 import { EVENT_BUS } from '<%= drizzleTokenImport %>';
 <% } -%>
 import { <%= serviceBaseClass %> } from '<%= serviceBaseImport %>';
+<%_ const _baseTypes = [...(patternStackWiring ? ['ServiceEventBus'] : []), ...(_publishes.length > 0 ? ['TypedWriteEvents'] : [])]; _%>
+<% if (_baseTypes.length > 0) { -%>
+import type { <%= _baseTypes.join(', ') %> } from '<%= baseServiceImport %>';
+<% } -%>
+<% if (_publishes.length > 0) { -%>
+<% if (patternStackWiring) { -%>
+import type { TypedEventBus } from '<%= typedEventBusImport %>';
+<% } else if (typedEventBusImport === eventsTokenImport) { -%>
+import { TYPED_EVENT_BUS, TypedEventBus } from '<%= eventsTokenImport %>';
+<% } else { -%>
+import { TYPED_EVENT_BUS } from '<%= eventsTokenImport %>';
+import { TypedEventBus } from '<%= typedEventBusImport %>';
+<% } -%>
+<% } -%>
+<% if (_systemActor) { -%>
+import { SYSTEM_ACTOR_ID } from '<%= tenantContextImport %>';
+<% } -%>
 import { <%= classNames.repository %> } from './<%= entityFileStem %>.repository';
 <%_
 // READ-1 §7 — the service forwards the repository's read surface verbatim:
@@ -71,7 +105,7 @@ import type {
 <% if (_child) { -%>
 import { <%= _C('BASE_KEYS') %> } from './<%= entityFileStem %>.repository';
 <% } -%>
-<% if (_writes && !eavValueTable) { -%>
+<% if ((_writes || junctionFanOut.length > 0) && !eavValueTable) { -%>
 import type { DrizzleTx } from '<%= drizzleTypeImport %>';
 <% } -%>
 <%_ /* Aliased: an entity named `page` (or `list_query`, `row_filter`, `sort_term`) declares a class of that name, imported below */ _%>
@@ -123,11 +157,40 @@ export class <%= classNames.service %> extends WithAnalytics(
   <%= serviceBaseClass %><<%= classNames.repository %>, <%= classNames.entity %>>,
 ) {
   protected override readonly entityName = '<%= entityName %>';
+  protected override readonly entityLabel = '<%= apiSurface.className %>';
+<%_ if (apiSurface.lifecycleEventsDisabledBy) { _%>
+<%_ const _off = apiSurface.lifecycleEventsDisabledBy; _%>
+
+  // <%= _off.doc.name %>'s YAML: `<%= _off.path.join('.') %>: false`. A write records no lifecycle events.
+  protected override readonly emitLifecycleEvents = false;
+<%_ } _%>
 <%_ if (_child) { _%>
 
   // RFC-0006 §5, A11 — a child write is announced under the base's name too, with the base's slice of the row.
   protected override readonly baseEntityName = '<%= _child.baseName %>';
   protected override readonly baseSliceKeys = <%= _C('BASE_KEYS') %>;
+<%_ } _%>
+<%_ if (_publishes.length > 0) { _%>
+
+  /**
+   * The event each write publishes (`emits:` in <%= entityName %>.yaml), in the write's transaction. The compiler holds
+   * each payload to its declared event.
+   */
+  protected override readonly typedWriteEvents: TypedWriteEvents<<%= E %><%= _child ? 'Flat' : '' %>> = {
+<%_ _publishes.forEach((p) => { _%>
+    <%= p.write %>: (entity, options<%= _readsActor(p) ? ', actorId' : '' %>) =>
+      this.typedEvents.publish(
+        '<%= p.event %>',
+        entity.id,
+        {
+<%_ p.fields.forEach((f) => { _%>
+          <%= f.property %>: <%- _payloadText(f.source) %>,
+<%_ }) _%>
+        },
+        options,
+      ),
+<%_ }) _%>
+  };
 <%_ } _%>
 
 <% if (!patternStackWiring) { -%>
@@ -287,7 +350,7 @@ _%>
 <%_ const _p = m.params.map((x) => x.name); _%>
 
   // ═══════════════════════════════════════════════════════════════════════
-  // The pair write (RFC-0006 §4.1) — the repository's, wrapped in BaseService's events
+  // The pair write (RFC-0006 §4.1) — BaseService's, over the repository's
   //
   // The repository's `create` / `update` take the FLAT input (the base's columns and this table's) and return the
   // FLAT row; `BaseService`'s are typed on the table row alone, so these narrow them to what actually flows.
@@ -299,55 +362,40 @@ _%>
 
 <%_ } else if (m.kind === 'pair_update') { _%>
 <%_ const _p = m.params.map((x) => x.name); _%>
-  /** Not a <%= entityName %> in scope: nothing is written (the repository's update is a no-op) and nothing is emitted — `BaseService` would snapshot `undefined`. */
-  override async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>: <%= E %>Update, <%= _p[2] %>?: DrizzleTx): Promise<<%= E %>Flat> {
-    if ((await this.repository.findWithBase(<%= _p[0] %>)) === null) return undefined as unknown as <%= E %>Flat;
+  override <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>: <%= E %>Update, <%= _p[2] %>?: DrizzleTx): Promise<<%= E %>Flat> {
     return super.update(<%= _p[0] %>, <%= _p[1] %> as globalThis.Partial<<%= E %>>, <%= _p[2] %>) as Promise<<%= E %>Flat>;
-  }
-
-  /** The pre-update read is the FLAT row: against the table's own columns every base field would look changed. */
-  protected override readBeforeUpdate(id: string): Promise<<%= E %> | null> {
-    return this.repository.findWithBase(id);
-  }
-
-<%_ } else if (m.kind === 'pair_delete') { _%>
-<%_ const _p = m.params.map((x) => x.name); _%>
-  /**
-   * The repository's delete is a no-op for an id that is not a <%= entityName %> (a row of another kind is never deleted
-   * through this service), so `BaseService`'s events fire only when there was a row of this kind to delete — a
-   * `<%= _child ? _child.baseName : 'base' %>.deleted` for a row that still exists would drop it from every subscriber.
-   */
-  override async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>?: unknown): Promise<void> {
-    if ((await this.repository.findWithBase(<%= _p[0] %>)) === null) return;
-    return super.delete(<%= _p[0] %>, <%= _p[1] %>);
   }
 
 <%_ } else if (m.kind === 'upsert_through_base') { _%>
 <%_ const _p = m.params.map((x) => x.name); _%>
-  /** Base on its natural key, then this table on `id`, one transaction; emits `created` / `updated` under both names. */
-  async <%= m.name %>(
+  /** Base on its natural key, then this table on `id`, one transaction; records `created` / `updated` under both names in it. */
+  <%= m.name %>(
     <%= _p[0] %>: <%= E %>Create,
     <%= _p[1] %>?: DrizzleTx,
   ): Promise<{ row: <%= E %>Flat; created: boolean; baseCreated: boolean }> {
-    const result = await this.repository.upsertByNaturalKey(<%= _p[0] %>, <%= _p[1] %>);
-    this.emitUpserted(result.row, result.created, result.baseCreated);
-    return result;
+    return this.writing(<%= _p[1] %>, async (handle) => {
+      const result = await this.repository.<%= m.delegatesTo.method %>(<%= _p[0] %>, handle);
+      await this.emitUpserted(result.row, result.created, result.baseCreated, handle);
+      return result;
+    });
   }
 <%_ } else if (m.kind === 'upsert_own') { _%>
 <%_ const _p = m.params.map((x) => x.name); _%>
 
 <%_ if (insertOnly) { _%>
-  // `natural_key: true` on rows that are only ever added: a row that is there is returned as it is, and announces nothing.
+  // `natural_key: true` on rows that are only ever added: a row that is there is returned as it is, and records nothing.
 <%_ } else { _%>
-  // RFC-0006 §4.2 — `natural_key: true`: one statement, `INSERT … ON CONFLICT … DO UPDATE`.
+  // RFC-0006 §4.2 — `natural_key: true`: one statement, `INSERT … ON CONFLICT … DO UPDATE`, and its events beside it.
 <%_ } _%>
-  async <%= m.name %>(
+  <%= m.name %>(
     <%= _p[0] %>: globalThis.Partial<<%= E %>>,
     <%= _p[1] %>?: DrizzleTx,
   ): Promise<{ row: <%= E %>; created: boolean }> {
-    const result = await this.repository.upsertByNaturalKey(<%= _p[0] %>, <%= _p[1] %>);
-    <% if (insertOnly) { %>if (result.created) <% } %>this.emitUpserted(result.row, result.created, result.created);
-    return result;
+    return this.writing(<%= _p[1] %>, async (handle) => {
+      const result = await this.repository.<%= m.delegatesTo.method %>(<%= _p[0] %>, handle);
+      <% if (insertOnly) { %>if (result.created) <% } %>await this.emitUpserted(result.row, result.created, result.created, handle);
+      return result;
+    });
   }
 <%_ } else if (m.kind === 'version_operation') { _%>
 <%_ const _p = m.params.map((x) => x.name); _%>
@@ -357,7 +405,9 @@ _%>
 
   // ═══════════════════════════════════════════════════════════════════════
   // The operations on a version (version_of, VERSION-1)
-  // The repository's, which hold the locks and the refusals; this announces every version that changed.
+  // The repository's, which hold the locks and the refusals. Each is a write of the version's row, so it records what a
+  // write records, for every version that changed and in the operation's transaction (LAYER-3). No CHANGE events: the
+  // row before isn't read.
   // ═══════════════════════════════════════════════════════════════════════
 <%_ } _%>
 
@@ -367,15 +417,21 @@ _%>
     return this.repository.<%= m.delegatesTo.method %>(<%= _p.join(', ') %>);
   }
 <%_ } else { _%>
-  async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %><%= _op.txRequired ? '' : '?' %>: DrizzleTx): Promise<<%= E %>> {
+  <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %><%= _op.txRequired ? '' : '?' %>: DrizzleTx): Promise<<%= E %>> {
+    return this.writing(
+      <%= _p[1] %>,
+      async (handle) => {
 <%_ if (_swaps) { _%>
-    const { version, closed } = await this.repository.<%= m.delegatesTo.method %>(<%= _p.join(', ') %>);
-    if (closed) this.emitKeyedLifecycle('<%= _op.announces %>', closed.id, closed);
+        const { version, closed } = await this.repository.<%= m.delegatesTo.method %>(<%= _p[0] %>, handle);
+        if (closed) await this.recordWrite('<%= _op.announces %>', closed, undefined, handle);
 <%_ } else { _%>
-    const version = await this.repository.<%= m.delegatesTo.method %>(<%= _p.join(', ') %>);
+        const version = await this.repository.<%= m.delegatesTo.method %>(<%= _p[0] %>, handle);
 <%_ } _%>
-    this.emitKeyedLifecycle('<%= _op.announces %>', version.id, version);
-    return version;
+        await this.recordWrite('<%= _op.announces %>', version, undefined, handle);
+        return version;
+      },
+      '<%= _op.announces %>',
+    );
   }
 <%_ } _%>
 <%_ } else if (_isApiRead(m)) { _%>
@@ -383,7 +439,6 @@ _%>
 // LAYER-2 — the bodies the read use cases had, moved here as they were; the use cases call these in one line. Each
 // reads through this service's own repository (`m.delegatesTo`). The default sort's table and timestamps are a child's
 // base's, since its default list is base-rooted (S5).
-const _NotFound = patternStackWiring ? 'NotFoundError' : 'NotFoundException';
 const _sortTable = _child ? _child.baseTable : entityNamePlural;
 const _sortTimestamps = _child ? familyChild.baseTimestamps : hasTimestamps;
 const _repoKind = (kind) => _repoMethods.find((r) => r.kind === kind);
@@ -432,9 +487,7 @@ _%>
       | <%= E %>ResultOfRead<R>
       | null;
 <%_ } _%>
-    if (entity === null || entity === undefined) {
-      throw new <%= _NotFound %>(`<%= E %> not found: ${<%= _id %>}`);
-    }
+    if (entity === null || entity === undefined) throw this.notFound(<%= _id %>);
     return entity;
   }
 <%_ } else if (m.kind === 'page') { _%>
@@ -553,19 +606,10 @@ _%>
     // column with a filter is refused, not answered in another order. (A request that names no `sort_by` is not
     // refused: it gets the child-rooted default, `id desc`.)
     if (whereClause !== undefined && isBaseColumn && <%= _query %>?.sort_by !== undefined) {
-<%_ if (patternStackWiring) { _%>
       throw new BadRequestError(
         `sort_by '${resolvedQuery.sortBy}' is a column of <%= familyChild.baseName %> and cannot be combined with this filter in v1: sort on a <%= entityName %> column, or drop the filter.`,
         { code: 'sort_not_combinable' },
       );
-<%_ } else { _%>
-      throw new BadRequestException({
-        statusCode: 400,
-        error: 'Bad Request',
-        code: 'sort_not_combinable',
-        message: `sort_by '${resolvedQuery.sortBy}' is a column of <%= familyChild.baseName %> and cannot be combined with this filter in v1: sort on a <%= entityName %> column, or drop the filter.`,
-      });
-<%_ } _%>
     }
     const sortTerms: RuntimeSortTerm[] = childRooted
       ? isChildColumn
@@ -812,16 +856,18 @@ _%>
     <%= _self %>: string,
     <%= m.params[1].name %>: string,
     <%= m.params[2].name %><%= fan.linkRequired ? '' : '?' %>: <%= j.linkInputType %>,
+    <%= m.params[3].name %>?: DrizzleTx,
   ): Promise<<%= j.entityClass %>> {
-    return this.<%= j.serviceProperty %>.<%= m.delegatesTo.method %>(<%= _pair %>, <%= m.params[2].name %>);
+    return this.<%= j.serviceProperty %>.<%= m.delegatesTo.method %>(<%= _pair %>, <%= m.params[2].name %>, <%= m.params[3].name %>);
   }
 <%_ } else if (m.kind === 'junction_detach' || m.kind === 'junction_set_primary') { _%>
 
   async <%= m.name %>(
     <%= _self %>: string,
     <%= m.params[1].name %>: string,
+    <%= m.params[2].name %>?: DrizzleTx,
   ): Promise<void> {
-    return this.<%= j.serviceProperty %>.<%= m.delegatesTo.method %>(<%= _pair %>);
+    return this.<%= j.serviceProperty %>.<%= m.delegatesTo.method %>(<%= _pair %>, <%= m.params[2].name %>);
   }
 <%_ } else if (m.kind === 'junction_list') { _%>
 
@@ -875,9 +921,7 @@ _%>
     <%= _id %>: string,
   ): Promise<<%= classNames.entity %> & { fields: globalThis.Record<string, unknown> }> {
     const entity = await this.repository.<%= m.delegatesTo.method %>(<%= _id %>);
-    if (!entity) {
-      throw new <%= patternStackWiring ? 'NotFoundError' : 'NotFoundException' %>(`<%= apiSurface.notFoundMessage.before %>${<%= _id %>}<%= apiSurface.notFoundMessage.after %>`);
-    }
+    if (!entity) throw this.notFound(<%= _id %>);
     const fields = await this.fieldValues.findMergedByEntity('<%= entityName %>', <%= _id %>);
     return { ...entity, fields };
   }
@@ -923,9 +967,12 @@ _%>
 <%_ } _%>
 <%_ if (_last && _group(m) === 'read') { _%>
 
-  // Lifecycle events (created/updated/deleted + per-field changes) are emitted
-  // automatically by BaseService when the events subsystem is installed.
+<%_ if (!apiSurface.lifecycleEventsDisabledBy) { _%>
+  // BaseService records each write's lifecycle events (created/updated/deleted +
+  // per-field changes) in the write's transaction, when the events subsystem is
+  // installed.
   //
+<%_ } _%>
   // Inherited from <%= serviceBaseClass %>:
 <%_ /* The pattern's declared lines, verbatim — the derivation lists the
       inherited methods by name, not the lines a pattern groups them into. */ _%>

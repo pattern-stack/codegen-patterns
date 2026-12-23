@@ -100,7 +100,7 @@ d('GET /contacts/:id', () => {
   });
 
   test('returns 404 for a nonexistent ID', async () => {
-    // The generated FindContactByIdUseCase throws NotFoundException; this suite
+    // The generated service throws not-found; this suite
     // asserted the older "200 with empty body" behaviour (GATE-1, #599).
     const res = await request
       .get('/contacts/00000000-0000-0000-0000-000000000000')

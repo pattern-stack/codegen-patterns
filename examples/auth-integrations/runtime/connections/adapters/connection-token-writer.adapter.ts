@@ -3,7 +3,7 @@ import type {
   IConnectionTokenWriter,
   ConnectionTokenUpdate,
 } from '@pattern-stack/codegen/runtime/subsystems/auth';
-import type { ConnectionRows } from '../connection-rows';
+import { updateConnection, type ConnectionRows } from '../connection-rows';
 
 /**
  * `IConnectionTokenWriter` adapter — encrypts the new access token
@@ -35,6 +35,6 @@ export class ConnectionTokenWriterAdapter implements IConnectionTokenWriter {
     if (update.refreshToken !== undefined) {
       patch.refreshTokenEncrypted = await this.encryption.encrypt(update.refreshToken);
     }
-    await this.connections.update(update.connectionId, patch);
+    await updateConnection(this.connections, update.connectionId, patch);
   }
 }

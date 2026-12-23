@@ -54,6 +54,16 @@
 				},
 				{
 					"entity": "air_freight",
+					"layer": "repository",
+					"method": "restore"
+				},
+				{
+					"entity": "air_freight",
+					"layer": "repository",
+					"method": "findForWrite"
+				},
+				{
+					"entity": "air_freight",
 					"layer": "service",
 					"method": "findWithBase"
 				},
@@ -148,6 +158,16 @@
 					"entity": "sea_freight",
 					"layer": "repository",
 					"method": "delete"
+				},
+				{
+					"entity": "sea_freight",
+					"layer": "repository",
+					"method": "restore"
+				},
+				{
+					"entity": "sea_freight",
+					"layer": "repository",
+					"method": "findForWrite"
 				},
 				{
 					"entity": "sea_freight",

@@ -1,0 +1,17 @@
+# TRPC-1, LAYER-3: a part of one person's row. It is refused under a draft its writer can't read, a deleted one included
+# (422), and it isn't there for anybody the draft isn't there for (404), over REST and tRPC alike.
+entity:
+  name: note
+  plural: notes
+
+fields:
+  text:
+    type: string
+    required: true
+
+relationships:
+  draft:
+    type: part_of
+    target: draft
+    foreign_key: draft_id
+    inverse: notes

@@ -93,14 +93,13 @@ export {
 export type { RequesterContext, RequesterKind, RequesterScope } from './tenant-context';
 
 export { BaseService } from './base-service';
-export type { IBaseRepository } from './base-service';
+export type { IBaseRepository, ServiceEventBus, TypedEventOptions, TypedWriteEvents, WriteEvent } from './base-service';
 
 export {
   entitySnapshot,
   diffSnapshots,
   buildLifecycleEvent,
   buildChangeEvents,
-  emitSafely,
 } from './lifecycle-events';
 export type { EventCategory } from './lifecycle-events';
 

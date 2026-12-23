@@ -84,6 +84,7 @@
     "src/derived/tables/types.ts",
     "src/derived/tables/columns.ts",
     "src/derived/tables/entity.ts",
+    "src/derived/events/write-payload.ts",
     "src/derived/examples/index.ts",
     "src/derived/integration/parent-keys.ts",
     "src/derived/shapes/index.ts",

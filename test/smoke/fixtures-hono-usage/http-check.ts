@@ -81,7 +81,7 @@ export async function httpCheck(url: string): Promise<void> {
 
     const notFound = await call('GET', `/accounts/${missing}`);
     assert(notFound.status === 404, `a missing row is 404: ${notFound.status}`);
-    same(notFound.body, { message: `Account not found: ${missing}`, error: 'Not Found', statusCode: 404 }, "the find's 404 body is Nest's");
+    same(notFound.body, { message: `Account ${missing} not found`, error: 'Not Found', statusCode: 404 }, "the find's 404 body is Nest's");
 
     const include = await call('GET', `/accounts/${id}?include=contacts`);
     assert(include.status === 400, `an include no allowlist names is 400: ${include.status}`);
@@ -116,6 +116,8 @@ export async function httpCheck(url: string): Promise<void> {
     const deletedContact = await call('DELETE', `/contacts/${contact.body!.id as string}`);
     assert(deletedContact.status === 200 && deletedContact.body === null, `DELETE is 200 with an empty body, as Nest's: ${JSON.stringify(deletedContact)}`);
     assert((await call('DELETE', `/accounts/${id}`)).status === 200, 'DELETE /accounts/:id is 200');
+    const again = await call('DELETE', `/accounts/${id}`);
+    same([again.status, again.body], [404, { message: `Account ${id} not found`, error: 'Not Found', statusCode: 404 }], 'a second DELETE is the same 404');
 
     // Nest's body parser refuses a body over 100kb with a 413 before reading it; so does the Hono app.
     const tooLarge = await call('POST', '/accounts', undefined, JSON.stringify({ name: 'x'.repeat(200 * 1024) }));

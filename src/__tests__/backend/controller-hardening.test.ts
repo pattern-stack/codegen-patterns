@@ -2,7 +2,7 @@
  * Template rendering tests for controller + read-path hardening.
  *
  * Covers:
- *   D2 — find-by-id use case throws NotFoundException on null/undefined
+ *   D2 — the service's `get` throws not-found on null/undefined
  *        (prevents 200 OK empty-body responses for unknown ids).
  *   D3 — generated controller applies ParseUUIDPipe to every @Param('id'),
  *        preventing malformed UUIDs from reaching the DB and surfacing as 500.
@@ -60,13 +60,12 @@ const baseEntity = {
   behaviors: ['timestamps'],
 };
 
-describe("backend service get — throws NotFoundException (D2, LAYER-2)", () => {
-  it('imports NotFoundException and throws when the repository returns null', () => {
+describe("backend service get — throws not-found (D2, LAYER-2)", () => {
+  it('throws the base service\'s one not-found when the repository returns null', () => {
     const locals = buildBackendLocals(baseEntity, withEntities());
     const output = render('service.ejs.t', locals);
 
-    expect(output).toMatch(/import \{[^}]*\bNotFoundException\b[^}]*\} from '@nestjs\/common';/);
-    expect(output).toContain('throw new NotFoundException(`Contact not found: ${id}`);');
+    expect(output).toContain('if (entity === null || entity === undefined) throw this.notFound(id);');
   });
 
   it('return type is non-nullable (Promise<Entity>, not Promise<Entity | null>)', () => {

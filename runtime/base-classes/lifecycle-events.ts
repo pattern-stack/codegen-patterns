@@ -1,39 +1,16 @@
 /**
- * Lifecycle event emission for BaseService.
+ * The events `BaseService` records about a write (LAYER-3): what they hold, and nothing about when. The service
+ * publishes them on the write's own transaction, so a write and its events commit together or not at all.
  *
- * Ported from pattern-stack/atoms/patterns/services/base.py — the Python
- * BaseService emits LIFECYCLE and CHANGE events on every CRUD operation.
- * This module provides the same capability for the TypeScript codegen stack.
+ *   - LIFECYCLE events (`contact.created`) carry a snapshot of the row; a delete carries none.
+ *   - CHANGE events (`contact.field_changed`) carry one field's old and new value.
  *
- * Design:
- *   - Fire-and-forget: event emission never fails the CRUD operation.
- *   - IEventBus is optional: if no EVENT_BUS is injected, emission is silently
- *     skipped. This means base classes work in projects that haven't installed
- *     the events subsystem.
- *   - LIFECYCLE events carry an entity snapshot in payload.
- *   - CHANGE events carry per-field old/new diffs.
- *   - Controlled per-entity via `emitLifecycleEvents` flag (default: true).
- *
- * @deprecated EVT-7 — Lifecycle events are untyped and emit outside of the
- *   CRUD transaction. New work should declare an `emits:` block on the entity
- *   and publish typed domain events from use-cases via TYPED_EVENT_BUS inside
- *   the same Drizzle transaction. See `docs/specs/EVT-7.md`. This helper is
- *   retained for BaseService backward compatibility until all entities have
- *   migrated to typed emits.
+ * They are the audit trail: every write through a service with a bus installed, unless the entity says
+ * `generate: { lifecycle_events: false }`. An entity's typed events (`emits:`) are beside them, not instead of them.
  */
 
 import { randomUUID } from 'crypto';
-import { createLogger } from '../logger';
-import type { IEventBus, DomainEvent } from '../subsystems/events/event-bus.protocol';
-
-/**
- * Module-level logger for fire-and-forget emission failures. Routed through the
- * runtime's logger port (`../logger`), not bare `console`: a Nest app binds it
- * to Nest's `Logger`, so consumers configuring `app.useLogger` or the factory
- * `logger:` option format and filter it like any other framework log line; a
- * pattern-stack app binds its own or keeps the console default.
- */
-const logger = createLogger('LifecycleEvents');
+import type { DomainEvent } from '../subsystems/events/event-bus.protocol';
 
 // ============================================================================
 // Event categories (subset of pattern-stack's EventCategory)
@@ -115,10 +92,10 @@ export function buildLifecycleEvent(
 		// (pool IS NULL AND direction IS NULL)`; the DEFAULT `tier='domain'`
 		// (applied by toInsertValues when absent) requires non-null routing
 		// fields, so an un-tiered lifecycle row violates the constraint and the
-		// INSERT is rejected — silently, pre-fix, by emitSafely's catch. Stamp
-		// `tier:'audit'` so these rows land (and surface under the
-		// observability viewer's audit-tier toggle). The bridge guard keeps
-		// audit-tier events out of job routing.
+		// INSERT, and the write with it, is rejected. Stamp `tier:'audit'` so
+		// these rows land (and surface under the observability viewer's
+		// audit-tier toggle). The bridge guard keeps audit-tier events out of
+		// job routing.
 		metadata: { category: 'lifecycle' as EventCategory, tier: 'audit' },
 	};
 }
@@ -143,44 +120,4 @@ export function buildChangeEvents(
 		// records; tier:'audit' satisfies the tier-routing CHECK constraint.
 		metadata: { category: 'change' as EventCategory, tier: 'audit' },
 	}));
-}
-
-// ============================================================================
-// Emission helper (fire-and-forget)
-// ============================================================================
-
-/**
- * Emit events to the bus, swallowing errors.
- * Mirrors pattern-stack's `_emit_lifecycle_event()` try/except.
- */
-export async function emitSafely(
-	eventBus: IEventBus | undefined,
-	events: DomainEvent[],
-): Promise<void> {
-	if (!eventBus || events.length === 0) return;
-	try {
-		if (events.length === 1) {
-			const only = events[0];
-			if (!only) return;
-			await eventBus.publish(only);
-		} else {
-			await eventBus.publishMany(events);
-		}
-	} catch (err) {
-		// Never fail the CRUD operation — but surface the cause. The bare
-		// `catch` that used to live here swallowed the error entirely, so a
-		// failing bus printed `failed to emit N event(s)` with zero
-		// diagnosability. Route through the logger port (not bare console) at
-		// warn level, including the distinct event types and the error message;
-		// the stack follows at debug so it's available without noising the
-		// default-threshold output.
-		const message = err instanceof Error ? err.message : String(err);
-		const types = [...new Set(events.map((e) => e.type))].join(', ');
-		logger.warn(
-			`failed to emit ${events.length} event(s) [${types}]: ${message}`,
-		);
-		if (err instanceof Error && err.stack) {
-			logger.debug(err.stack);
-		}
-	}
 }

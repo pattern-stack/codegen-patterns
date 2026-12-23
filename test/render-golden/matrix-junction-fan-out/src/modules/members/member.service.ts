@@ -1,5 +1,5 @@
 
-import { Injectable, Inject, NotFoundException, Optional, forwardRef } from '@nestjs/common';
+import { Injectable, Inject, Optional, forwardRef } from '@nestjs/common';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { BaseService } from '@shared/base-classes/base-service';
@@ -9,6 +9,7 @@ import type {
   MemberNoInclude,
   MemberResult,
 } from './member.repository';
+import type { DrizzleTx } from '@shared/types/drizzle';
 import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
 import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { members, type Member } from './member.entity';
@@ -22,6 +23,7 @@ export class MemberService extends WithAnalytics(
   BaseService<MemberRepository, Member>,
 ) {
   protected override readonly entityName = 'member';
+  protected override readonly entityLabel = 'Member';
 
   /** Injected by NestJS when EventsModule is registered. */
   @Optional() @Inject(EVENT_BUS)
@@ -66,8 +68,9 @@ export class MemberService extends WithAnalytics(
     return this.repository.list<C>(listOptions);
   }
 
-  // Lifecycle events (created/updated/deleted + per-field changes) are emitted
-  // automatically by BaseService when the events subsystem is installed.
+  // BaseService records each write's lifecycle events (created/updated/deleted +
+  // per-field changes) in the write's transaction, when the events subsystem is
+  // installed.
   //
   // Inherited from BaseService:
   //   findById, findByIds, list, count, exists, create, update, delete
@@ -95,9 +98,7 @@ export class MemberService extends WithAnalytics(
     const entity = (await this.repository.findById(id, (read ?? MemberShapes.detailed) as never)) as unknown as
       | MemberResultOfRead<R>
       | null;
-    if (entity === null || entity === undefined) {
-      throw new NotFoundException(`Member not found: ${id}`);
-    }
+    if (entity === null || entity === undefined) throw this.notFound(id);
     return entity;
   }
 
@@ -198,15 +199,17 @@ export class MemberService extends WithAnalytics(
     memberId: string,
     skillId: string,
     link?: MemberSkillLinkInput,
+    tx?: DrizzleTx,
   ): Promise<MemberSkill> {
-    return this.memberSkillService.attach(memberId, skillId, link);
+    return this.memberSkillService.attach(memberId, skillId, link, tx);
   }
 
   async detachSkill(
     memberId: string,
     skillId: string,
+    tx?: DrizzleTx,
   ): Promise<void> {
-    return this.memberSkillService.detach(memberId, skillId);
+    return this.memberSkillService.detach(memberId, skillId, tx);
   }
 
   async skillsList(
@@ -221,7 +224,8 @@ export class MemberService extends WithAnalytics(
   async skillsSetPrimary(
     memberId: string,
     skillId: string,
+    tx?: DrizzleTx,
   ): Promise<void> {
-    return this.memberSkillService.setPrimary(memberId, skillId);
+    return this.memberSkillService.setPrimary(memberId, skillId, tx);
   }
 }

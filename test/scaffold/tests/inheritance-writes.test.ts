@@ -194,8 +194,8 @@ d('A6 — the pair write', () => {
 
   test('update and delete through a child never touch a row of another kind', async () => {
     const email = await asA(() => emailRepo().create({ ...meetingInput({ externalId: 'ext-mail' }), subject: 'hi' } as any));
-    expect(await asA(() => meetingRepo().update(email.id, { source: 'hijack' }))).toBeUndefined();
-    await asA(() => meetingRepo().delete(email.id));
+    expect(await asA(() => meetingRepo().update(email.id, { source: 'hijack' }))).toBeNull();
+    expect(await asA(() => meetingRepo().delete(email.id))).toBeNull();
     expect(await count('communications', `id = '${email.id}' AND source = 'src'`)).toBe(1);
     expect(await count('emails', `id = '${email.id}'`)).toBe(1);
   });
@@ -242,6 +242,28 @@ d('A6 — a child of a soft-delete base', () => {
     expect(await count('transcript_communication_parts', `id = '${part.id}'`)).toBe(1);
     expect(await asA(() => partRepo().findWithBase(part.id))).toBeNull();
     expect(await asA(() => partRepo().list())).toHaveLength(0);
+  });
+
+  // No events, so the transaction is the repository's own: an answer of `null` would commit the half it had written.
+  test('an update whose base half takes the row out of reads is written in both tables', async () => {
+    const { meeting, participant } = await seedPartFamily();
+    const part = await asA(() => partRepo().create(partInput(meeting.id, participant.id) as any));
+    const patch = { text: 'last words', deletedAt: new Date('2026-02-03T00:00:00Z') } as any;
+    expect(await asA(() => partRepo().update(part.id, patch))).toMatchObject({ id: part.id, ...patch });
+    expect(await count('communication_parts', `id = '${part.id}' AND deleted_at IS NOT NULL`)).toBe(1);
+    expect(await count('transcript_communication_parts', `id = '${part.id}' AND text = 'last words'`)).toBe(1);
+  });
+
+  test('a deleted child is null to update and delete, and restore brings the pair back', async () => {
+    const { meeting, participant } = await seedPartFamily();
+    const part = await asA(() => partRepo().create(partInput(meeting.id, participant.id) as any));
+    expect(await asA(() => partRepo().restore(part.id))).toBeNull(); // live: nothing to bring back
+    expect((await asA(() => partRepo().delete(part.id)))?.text).toBe('hello');
+    expect(await asA(() => partRepo().update(part.id, { text: 'edited' }))).toBeNull();
+    expect(await asA(() => partRepo().delete(part.id))).toBeNull();
+
+    expect(await asA(() => partRepo().restore(part.id))).toMatchObject({ id: part.id, text: 'hello', deletedAt: null });
+    expect((await asA(() => partRepo().findWithBase(part.id)))?.text).toBe('hello');
   });
 });
 
@@ -461,18 +483,18 @@ d('A11 — a child write emits under both names', () => {
     expect(typesOf(bus)).toEqual(['communication.updated', 'meeting.updated']);
   });
 
-  test('update: an id that is another kind\'s row emits nothing, writes nothing and returns undefined', async () => {
+  test('update: an id that is another kind\'s row is not found, emits nothing and writes nothing', async () => {
     const bus = recordingBus();
     const email = await asA(() => emailRepo().create({ ...meetingInput({ externalId: 'ext-mail' }), subject: 'hi' } as any));
-    expect(await asA(() => meetingService(bus).update(email.id, { source: 'hijack' }))).toBeUndefined();
+    await expect(asA(() => meetingService(bus).update(email.id, { source: 'hijack' }))).rejects.toThrow(`Meeting ${email.id} not found`);
     expect(bus.published).toEqual([]);
     expect(await count('communications', `id = '${email.id}' AND source = 'src'`)).toBe(1);
   });
 
-  test('delete: an id that is another kind\'s row emits nothing, and the row is untouched', async () => {
+  test('delete: an id that is another kind\'s row is not found, emits nothing, and the row is untouched', async () => {
     const bus = recordingBus();
     const email = await asA(() => emailRepo().create({ ...meetingInput({ externalId: 'ext-mail' }), subject: 'hi' } as any));
-    await asA(() => meetingService(bus).delete(email.id));
+    await expect(asA(() => meetingService(bus).delete(email.id))).rejects.toThrow(`Meeting ${email.id} not found`);
     expect(bus.published).toEqual([]);
     expect(await count('communications', `id = '${email.id}'`)).toBe(1);
     expect(await count('emails', `id = '${email.id}'`)).toBe(1);

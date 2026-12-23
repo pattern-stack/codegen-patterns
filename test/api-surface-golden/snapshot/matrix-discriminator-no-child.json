@@ -318,7 +318,8 @@
 							"pattern": "Base"
 						}
 					}
-				]
+				],
+				"publishes": []
 			},
 			"useCases": [
 				{
@@ -526,10 +527,6 @@
 				}
 			],
 			"commandsConst": "noticeCommands",
-			"notFoundMessage": {
-				"before": "Notice ",
-				"after": " not found"
-			},
 			"http": {
 				"enabled": true,
 				"routes": [

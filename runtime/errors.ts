@@ -1,9 +1,9 @@
 /**
  * Plain application errors (PW-0). Framework-free: nothing here imports Nest.
  *
- * Generated use cases under `target.wiring: pattern-stack` throw these instead of Nest's
- * `NotFoundException` / `BadRequestException`; the HTTP layer, whichever it is,
- * maps them to a response. The Nest target keeps Nest's exceptions, byte for byte.
+ * Generated services throw these on both targets, and the HTTP layer, whichever it is, maps them to a response: a
+ * Hono route through the command's refusal, Nest through `KnownErrorsModule`'s filter (`nest-error-filter.ts`), both by
+ * `known-errors.ts`. A generated Nest controller still throws Nest's own `BadRequestException` for a bad `?include=`.
  *
  * Each error carries its status and renders the body Nest's exception of the same
  * status would send, key for key and in Nest's key order (`{ message, error,

@@ -39,8 +39,8 @@ export interface WorkspaceRows {
 
 export interface MembershipRows {
   create(input: { workspaceId: string; userId: string; role: Role; invitedBy?: string | null }, tx?: DrizzleTx): Promise<MembershipRecord>;
-  update(id: string, input: { role: Role }, tx?: DrizzleTx): Promise<MembershipRecord>;
-  delete(id: string, tx?: DrizzleTx): Promise<void>;
+  update(id: string, input: { role: Role }, tx?: DrizzleTx): Promise<MembershipRecord | null>;
+  delete(id: string, tx?: DrizzleTx): Promise<MembershipRecord | null>;
   findByWorkspaceIdAndUserId(workspaceId: string, userId: string): Promise<MembershipRecord | null>;
   findByUserId(userId: string): Promise<MembershipRecord[]>;
 }
@@ -151,7 +151,9 @@ export class WorkspaceService {
       const membership = await this.lockedMembership(workspaceId, userId, tx);
       allow((role !== 'owner' && membership.role !== 'owner') || rights.manageOwners, "grant or take away 'owner'");
       if (membership.role === 'owner' && role !== 'owner') await this.keepAnOwner(workspaceId, userId, 'demoted', tx);
-      return this.deps.memberships.update(membership.id, { role }, tx);
+      const changed = await this.deps.memberships.update(membership.id, { role }, tx);
+      if (!changed) throw notAMember(workspaceId, userId);
+      return changed;
     });
   }
 
@@ -165,7 +167,7 @@ export class WorkspaceService {
       const membership = await this.lockedMembership(workspaceId, userId, tx);
       allow(leaving || membership.role !== 'owner' || rights.manageOwners, 'remove an owner');
       if (membership.role === 'owner') await this.keepAnOwner(workspaceId, userId, 'removed', tx);
-      await this.deps.memberships.delete(membership.id, tx);
+      if (!(await this.deps.memberships.delete(membership.id, tx))) throw notAMember(workspaceId, userId);
     });
   }
 
@@ -186,7 +188,7 @@ export class WorkspaceService {
   /** The target's membership, read inside the change's transaction and locked, so every check sees its current role. */
   private async lockedMembership(workspaceId: string, userId: string, tx: DrizzleTx): Promise<MembershipRecord> {
     const membership = await this.deps.membershipForUpdate(workspaceId, userId, tx);
-    if (!membership) throw new NotFoundError(`user ${userId} isn't a member of workspace ${workspaceId}`);
+    if (!membership) throw notAMember(workspaceId, userId);
     return membership;
   }
 
@@ -205,6 +207,10 @@ export class WorkspaceService {
 function idOf(id: string, what: 'user' | 'workspace'): string {
   if (!isGuid(id)) throw new BadRequestError(`'${id}' isn't a ${what} id`, { code: `bad_${what}_id` });
   return id.toLowerCase();
+}
+
+function notAMember(workspaceId: string, userId: string): NotFoundError {
+  return new NotFoundError(`user ${userId} isn't a member of workspace ${workspaceId}`);
 }
 
 function principal(): string {

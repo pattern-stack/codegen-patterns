@@ -11,6 +11,7 @@
  *       └─ price_line                a `label` and a `number` of its own; refers to a section, a region and two vendors
  *           └─ price_rule            the base of a family, soft-deletable
  *               └─ volume_rule       a family child
+ *   price_quote                      outside the versions, and refers to one
  *
  * What it holds: the states are the database's; a frozen version and everything under it refuses every write; no two
  * writers can slip a change past a freeze, and none of the orders they can run in deadlocks; the operations move a
@@ -170,6 +171,14 @@ async function contentOf(versionId: string) {
 	return rows;
 }
 
+/** A generated service over this repository, with a bus that takes every event, so an update reads its row first. */
+async function serviceOf(name: 'PriceListVersion' | 'PriceLine' | 'PriceRule' | 'VolumeRule' | 'SurveyQuestion', repository: unknown): Promise<any> {
+	const stem = name.replace(/(?!^)([A-Z])/g, '-$1').toLowerCase();
+	const service = new ((await import(`@gen/modules/${stem}s/${stem}.service`))[`${name}Service`])(repository);
+	service.eventBus = { publishMany: async () => undefined };
+	return service;
+}
+
 const versionRow = async (id: string) => (await getTestDb().select().from(s.price_list_versions).where(eq(s.price_list_versions.id, id)))[0]!;
 
 d('VERSION-1 — the states are the database’s', () => {
@@ -221,8 +230,17 @@ d('VERSION-1 — the states are the database’s', () => {
 });
 
 d('VERSION-1 — a frozen version refuses every write, to it and under it', () => {
+	/** `seed`, and a rule and a family child that are deleted in the draft: what a restore brings back. */
+	const seedWithDeletedRule = async () => {
+		const t = await seed();
+		return inA(async () => ({
+			...t,
+			gone: await repos.rule.delete((await repos.rule.create({ priceLineId: t.own.id, rank: 5, kind: 'flat' })).id),
+			goneChild: await repos.volume.delete((await repos.volume.create({ priceLineId: t.line.id, rank: 5, minQuantity: 5 })).id),
+		}));
+	};
 	/** Every write a repository offers, on every row of the tree. */
-	const writes = (t: Awaited<ReturnType<typeof seed>>): Record<string, () => Promise<unknown>> => ({
+	const writes = (t: Awaited<ReturnType<typeof seedWithDeletedRule>>): Record<string, () => Promise<unknown>> => ({
 		'version: update': () => repos.version.update(t.draft.id, { currency: 'USD' }),
 		'version: an empty update': () => repos.version.update(t.draft.id, {}),
 		'version: label with another column': () => repos.version.update(t.draft.id, { label: 'Spring', currency: 'USD' }),
@@ -237,7 +255,7 @@ d('VERSION-1 — a frozen version refuses every write, to it and under it', () =
 		'part: upsertByNaturalKey, a new row': () => repos.line.upsertByNaturalKey({ priceListVersionId: t.draft.id, code: 'Z9', price: '99' }),
 		'part of a part: create': () => repos.rule.create({ priceLineId: t.line.id, rank: 2, kind: 'flat' }),
 		'part of a part: update': () => repos.rule.update(t.flat.id, { note: 'gross' }),
-		'part of a part: restore': () => repos.rule.update(t.flat.id, { deletedAt: null }),
+		'part of a part: restore': () => repos.rule.restore(t.gone.id),
 		'part of a part: soft delete': () => repos.rule.delete(t.flat.id),
 		'family child: create': () => repos.volume.create({ priceLineId: t.line.id, rank: 3, minQuantity: 1 }),
 		'family child: its own column': () => repos.volume.update(t.volume.id, { minQuantity: 99 }),
@@ -245,13 +263,14 @@ d('VERSION-1 — a frozen version refuses every write, to it and under it', () =
 		'part of a part: upsertByNaturalKey, a row that is there': () => repos.rule.upsertByNaturalKey({ priceLineId: t.line.id, rank: 1, kind: 'flat', note: 'x' }),
 		'family child: upsertByNaturalKey, a row that is there': () => repos.volume.upsertByNaturalKey({ priceLineId: t.own.id, rank: 1, minQuantity: 98 }),
 		'family child: upsertByNaturalKey, a new row': () => repos.volume.upsertByNaturalKey({ priceLineId: t.line.id, rank: 9, minQuantity: 1 }),
+		'family child: restore': () => repos.volume.restore(t.goneChild.id),
 		'family child: delete': () => repos.volume.delete(t.volume.id),
 		'part: delete': () => repos.line.delete(t.own.id),
 		'version: delete': () => repos.version.delete(t.draft.id),
 	});
 
 	test('on a waiting and on a live version, each is refused and nothing moves', async () => {
-		const t = await seed();
+		const t = await seedWithDeletedRule();
 		await inA(() => repos.version.freeze(t.draft.id));
 		for (const state of ['waiting', 'live'] as const) {
 			if (state === 'live') await inA(() => repos.version.goLive(t.draft.id));
@@ -263,10 +282,13 @@ d('VERSION-1 — a frozen version refuses every write, to it and under it', () =
 		}
 	});
 
-	test('on the draft, each is accepted', async () => {
-		const t = await seed();
+	test('on the draft, each is accepted, and finds its row', async () => {
+		const t = await seedWithDeletedRule();
 		const outcomes: Record<string, string> = {};
-		for (const [name, write] of Object.entries(writes(t))) outcomes[name] = await inA(() => outcome(write));
+		const found = (write: () => Promise<unknown>) => async () => {
+			if ((await write()) === null) throw new Error('found no row');
+		};
+		for (const [name, write] of Object.entries(writes(t))) outcomes[name] = await inA(() => outcome(found(write)));
 		expect(outcomes).toEqual(Object.fromEntries(Object.keys(outcomes).map((name) => [name, 'ok'])));
 		expect(await versionRow(t.draft.id)).toBeUndefined();
 	});
@@ -298,12 +320,51 @@ d('VERSION-1 — a frozen version refuses every write, to it and under it', () =
 		});
 	});
 
+	test('a deleted row of a frozen version is not there, rather than frozen; and only a deleted one can be restored', async () => {
+		const t = await seedWithDeletedRule();
+		const service = await serviceOf('PriceRule', repos.rule);
+		await inA(async () => {
+			await repos.version.publish(t.draft.id);
+			expect(await repos.rule.update(t.gone.id, { note: 'x' })).toBeNull();
+			expect(await repos.rule.delete(t.gone.id)).toBeNull();
+			expect(await outcome(() => service.update(t.gone.id, { note: 'x' }))).toBe('not_found');
+			expect(await outcome(() => service.delete(t.gone.id))).toBe('not_found');
+			expect(await repos.volume.update(t.goneChild.id, { minQuantity: 6 })).toBeNull();
+			expect(await repos.volume.update(t.goneChild.id, { note: 'x' })).toBeNull();
+			expect(await repos.volume.delete(t.goneChild.id)).toBeNull();
+			// The other way round for `restore`: a live row is the one that isn't there.
+			expect(await repos.rule.restore(t.flat.id)).toBeNull();
+			expect(await repos.volume.restore(t.volume.id)).toBeNull();
+		});
+	});
+
+	test('a version of a deleted list is not there either, for its label as for the rest', async () => {
+		const t = await seed();
+		await inA(async () => {
+			await repos.version.publish(t.draft.id);
+			await repos.list.delete(t.list.id);
+			for (const input of [{ label: 'Spring' }, { currency: 'USD' }]) expect(await repos.version.update(t.draft.id, input)).toBeNull();
+			expect(await repos.version.delete(t.draft.id)).toBeNull();
+			expect(await repos.line.update(t.line.id, { price: '1' })).toBeNull();
+		});
+		expect((await versionRow(t.draft.id)).label).toBeNull();
+	});
+
+	test('a family child’s patch that deletes its base’s row and changes a column of its own writes both rows, under a draft', async () => {
+		const t = await seed();
+		const at = new Date('2026-05-01T00:00:00Z');
+		expect(await inA(() => repos.volume.update(t.volume.id, { deletedAt: at, minQuantity: 42 }))).toMatchObject({ deletedAt: at, minQuantity: 42 });
+		const db = getTestDb();
+		expect((await db.select().from(s.price_rules).where(eq(s.price_rules.id, t.volume.id)))[0]!.deletedAt).toEqual(at);
+		expect((await db.select().from(s.volume_rules).where(eq(s.volume_rules.id, t.volume.id)))[0]!.minQuantity).toBe(42);
+	});
+
 	test('another tenant’s frozen row is not there, rather than frozen', async () => {
 		const t = await seed();
 		await inA(() => repos.version.publish(t.draft.id));
 		await as(B, async () => {
-			expect(await repos.line.update(t.line.id, { price: '1' })).toBeUndefined();
-			expect(await outcome(() => repos.line.delete(t.line.id))).toBe('ok');
+			expect(await repos.line.update(t.line.id, { price: '1' })).toBeNull();
+			expect(await repos.line.delete(t.line.id)).toBeNull();
 			// A create under it is refused by the key, as under any row of another tenant: no word of a version.
 			expect(await outcome(() => repos.line.create({ priceListVersionId: t.draft.id, code: 'X', price: '1' }))).toBe('23503');
 			expect(await outcome(() => repos.version.freeze(t.draft.id))).toBe('not_found');
@@ -754,6 +815,31 @@ d('VERSION-1 — a refusal says nothing about a row the caller can’t see', () 
 		expect(await rows()).toEqual(before);
 	});
 
+	test('an update that names an owner the caller can’t read says that, whatever its own version’s state, and nothing of a version', async () => {
+		const hidden = await survey(USER_A);
+		const mine = await survey(USER_B);
+		const theirs = await seed(A);
+		const own = await seed(B);
+		await as(B, () => repos.version.publish(own.draft.id));
+		const questions = await serviceOf('SurveyQuestion', repos.question);
+		const volumes = await serviceOf('VolumeRule', repos.volume);
+		for (const [by, question, volume] of [['the repository', repos.question, repos.volume], ['a service with events', questions, volumes]] as const) {
+			const asB = await asUser(USER_B, () =>
+				sameAsNothing({
+					[`${by}: a question of a frozen version`]: [hidden.frozen.id, (id) => question.update(mine.question.id, { surveyVersionId: id })],
+					[`${by}: a question of a draft`]: [hidden.frozen.id, (id) => question.update(mine.inDraft.id, { surveyVersionId: id })],
+				}),
+			);
+			const inB = await as(B, () =>
+				sameAsNothing({ [`${by}: a family child of a frozen version, by its base’s key`]: [theirs.line.id, (id) => volume.update(own.volume.id, { priceLineId: id })] }),
+			);
+			for (const [name, said] of Object.entries({ ...asB, ...inB })) expect([name, said.status]).toEqual([name, 422]);
+			// And a row that isn't there is not found, whatever the update names.
+			const missing = await asUser(USER_B, () => answer((id) => question.update(id, { surveyVersionId: hidden.frozen.id }), NOWHERE));
+			expect(missing).toEqual(question === repos.question ? { ok: null } : expect.objectContaining({ status: 404 }));
+		}
+	});
+
 	test('another tenant’s price list: writes and operations', async () => {
 		const hidden = await seed(A);
 		await inA(async () => {
@@ -1013,6 +1099,213 @@ d('VERSION-1 — writers and a freeze at once', () => {
 		await first.done;
 	});
 
+	/** Wait until this many statements wait for a lock. */
+	async function waiting(n: number) {
+		for (let i = 0; i < 200; i++) {
+			const { rows } = await getTestDb().execute<{ n: number }>(
+				sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+			);
+			if (rows[0]!.n >= n) return;
+			await sleep(25);
+		}
+		throw new Error(`${n} statements never waited for a lock`);
+	}
+
+	/** Changes to a row under a version, through its service with events on, and the same row's edit by somebody else. */
+	const changes = {
+		'an update of a line': {
+			of: ['PriceLine', 'line'],
+			change: (service: any, t: any) => service.update(t.line.id, { price: '11.00' }),
+			edit: (t: any, tx: any) => repos.line.update(t.line.id, { price: '12.00' }, tx),
+		},
+		'an update of a rule': {
+			of: ['PriceRule', 'rule'],
+			change: (service: any, t: any) => service.update(t.flat.id, { note: 'gross' }),
+			edit: (t: any, tx: any) => repos.rule.update(t.flat.id, { note: 'theirs' }, tx),
+		},
+		'an update of a family child': {
+			of: ['VolumeRule', 'volume'],
+			change: (service: any, t: any) => service.update(t.volume.id, { minQuantity: 11 }),
+			edit: (t: any, tx: any) => repos.volume.update(t.volume.id, { minQuantity: 12 }, tx),
+		},
+		'a delete of a family child': {
+			of: ['VolumeRule', 'volume'],
+			change: (service: any, t: any) => service.delete(t.volume.id),
+			edit: (t: any, tx: any) => repos.volume.update(t.volume.id, { minQuantity: 12 }, tx),
+		},
+	} as const;
+
+	for (const [name, { of, change, edit }] of Object.entries(changes)) {
+		test(`${name}, against a save that holds the draft and edits that row: no deadlock`, async () => {
+			const t = await seed();
+			const service = await serviceOf(of[0], repos[of[1]]);
+			let changing!: Promise<string>;
+			const saving = await inA(() =>
+				outcome(() =>
+					getTestDb().transaction(async (tx: any) => {
+						await repos.version.lockDraft(t.draft.id, tx);
+						changing = outcome(() => change(service, t));
+						await waiting(1);
+						await edit(t, tx);
+					}),
+				),
+			);
+			expect({ saving, changing: await changing }).toEqual({ saving: 'ok', changing: 'ok' });
+		});
+
+		if (!name.startsWith('an update')) continue;
+		test(`${name}, against a delete of its draft: no deadlock`, async () => {
+			const t = await seed();
+			// Stopped between its locked read and its write, where it holds the row.
+			let read!: () => void;
+			let goOn!: () => void;
+			const hasRead = new Promise<void>((resolve) => (read = resolve));
+			const released = new Promise<void>((resolve) => (goOn = resolve));
+			unreleased.add(goOn);
+			const real = repos[of[1]];
+			const stopping = Object.assign(Object.create(real), {
+				findForWrite: async (...args: unknown[]) => {
+					const row = await real.findForWrite(...args);
+					read();
+					await released;
+					return row;
+				},
+			});
+			const service = await serviceOf(of[0], stopping);
+			const changing = inA(() => outcome(() => change(service, t)));
+			await hasRead;
+			const deleting = inA(() => outcome(() => repos.version.delete(t.draft.id)));
+			await waiting(1);
+			goOn();
+			expect({ changing: await changing, deleting: await deleting }).toEqual({ changing: 'ok', deleting: 'ok' });
+			expect(await versionRow(t.draft.id)).toBeUndefined();
+		});
+	}
+
+	test('an update of a draft that names its list, against a transaction that adds a row referring to the draft and then updates it: no deadlock', async () => {
+		const t = await seed();
+		const service = await serviceOf('PriceListVersion', repos.version);
+		let changing!: Promise<string>;
+		const rival = await inA(() =>
+			outcome(() =>
+				getTestDb().transaction(async (tx: any) => {
+					await tx.insert(s.price_quotes).values({ reference: 'Q-1', priceListVersionId: t.draft.id });
+					// The list is a column of the version's uniques, so this update takes the strongest lock.
+					changing = outcome(() => service.update(t.draft.id, { priceListId: t.list.id, currency: 'USD' }));
+					await waiting(1);
+					await repos.version.update(t.draft.id, { label: 'Spring' }, tx);
+				}),
+			),
+		);
+		expect({ rival, changing: await changing }).toEqual({ rival: 'ok', changing: 'ok' });
+		expect(await versionRow(t.draft.id)).toMatchObject({ label: 'Spring', currency: 'USD' });
+	});
+
+	/** This repository, stopped after its guard has answered and before what it guards is sent, the first time it asks. */
+	function stoppedAfterGuard(real: any) {
+		let asked!: () => void;
+		let goOn!: () => void;
+		const guarded = new Promise<void>((resolve) => (asked = resolve));
+		const released = new Promise<void>((resolve) => (goOn = resolve));
+		unreleased.add(goOn);
+		const repository = Object.assign(Object.create(real), {
+			changing: (change: unknown, tx: unknown, write: (handle: unknown) => Promise<unknown>) =>
+				real.changing.call(repository, change, tx, async (handle: unknown) => {
+					asked();
+					await released;
+					return write(handle);
+				}),
+		});
+		return { repository, guarded, goOn };
+	}
+
+	const NOT_FOUND = 'found no row';
+	/** A row that isn't there when the guard asks for it, and is there, under a frozen version, before the write is sent. */
+	const lateRows: Record<string, { gone: (t: any) => Promise<unknown>; back: (t: any) => Promise<unknown>; writes: Record<string, [on: string, (rows: any, t: any) => Promise<unknown>]> }> = {
+		'a deleted list with a live version, restored': {
+			gone: async (t) => {
+				await repos.version.publish(t.draft.id);
+				await repos.list.delete(t.list.id);
+			},
+			back: (t) => repos.list.restore(t.list.id),
+			writes: {
+				'an update of a line': ['line', (rows, t) => rows.update(t.line.id, { price: '99.00' })],
+				'a delete of a line': ['line', (rows, t) => rows.delete(t.line.id)],
+				'the locked read of a line': ['line', (rows, t) => rows.findForWrite(t.line.id, { price: '99.00' })],
+				'an update of the version': ['version', (rows, t) => rows.update(t.draft.id, { currency: 'USD' })],
+				'a delete of the version': ['version', (rows, t) => rows.delete(t.draft.id)],
+				'an update of a family child': ['volume', (rows, t) => rows.update(t.volume.id, { minQuantity: 99 })],
+				'a delete of a family child': ['volume', (rows, t) => rows.delete(t.volume.id)],
+			},
+		},
+		'a deleted rule of a draft, restored and then frozen': {
+			gone: (t) => repos.rule.delete(t.flat.id),
+			back: async (t) => {
+				await repos.rule.restore(t.flat.id);
+				await repos.version.freeze(t.draft.id);
+			},
+			writes: {
+				'an update of the rule': ['rule', (rows, t) => rows.update(t.flat.id, { note: 'late' })],
+				'a delete of the rule': ['rule', (rows, t) => rows.delete(t.flat.id)],
+			},
+		},
+		'a live rule of a draft, deleted and then frozen': {
+			gone: async () => undefined,
+			back: async (t) => {
+				await repos.rule.delete(t.flat.id);
+				await repos.version.freeze(t.draft.id);
+			},
+			writes: { 'a restore of the rule': ['rule', (rows, t) => rows.restore(t.flat.id)] },
+		},
+	};
+	for (const [scene, { gone, back, writes }] of Object.entries(lateRows)) {
+		for (const [name, [on, write]] of Object.entries(writes)) {
+			test(`${scene} before the write is sent: ${name} finds no row, and nothing changes`, async () => {
+				const t = await seed();
+				await inA(() => gone(t));
+				const { repository, guarded, goOn } = stoppedAfterGuard(repos[on as keyof typeof repos]);
+				const writing = inA(() =>
+					outcome(async () => {
+						if ((await write(repository, t)) === null) throw new Error(NOT_FOUND);
+					}),
+				);
+				// A write that isn't sent at all is over before it could be stopped.
+				await Promise.race([guarded, writing]);
+				await inA(() => back(t));
+				const before = [await versionRow(t.draft.id), await contentOf(t.draft.id)];
+				goOn();
+				expect(await writing).toBe(NOT_FOUND);
+				expect([await versionRow(t.draft.id), await contentOf(t.draft.id)]).toEqual(before);
+			});
+		}
+	}
+
+	test('the same through a service, with events and without: a 404, and nothing changes', async () => {
+		const t = await seed();
+		await inA(async () => {
+			await repos.version.publish(t.draft.id);
+			await repos.list.delete(t.list.id);
+		});
+		const before = [await versionRow(t.draft.id), await contentOf(t.draft.id)];
+		for (const events of [true, false]) {
+			for (const [name, write] of Object.entries({
+				update: (service: any) => service.update(t.line.id, { price: '99.00' }),
+				delete: (service: any) => service.delete(t.line.id),
+			})) {
+				const { repository, guarded, goOn } = stoppedAfterGuard(repos.line);
+				const service = await serviceOf('PriceLine', repository);
+				if (!events) service.eventBus = null;
+				const writing = inA(() => outcome(() => write(service)));
+				await Promise.race([guarded, writing]);
+				await inA(() => repos.list.restore(t.list.id));
+				goOn();
+				expect([name, events, await writing]).toEqual([name, events, 'not_found']);
+				expect([await versionRow(t.draft.id), await contentOf(t.draft.id)]).toEqual(before);
+				await inA(() => repos.list.delete(t.list.id));
+			}
+		}
+	});
+
 	test('two publishers of one draft: one version, one 409', async () => {
 		const t = await seed();
 		const publish = () => inA(() => outcome(() => repos.version.publish(t.draft.id)));
@@ -1122,15 +1415,15 @@ d('VERSION-1 — the operations', () => {
 
 	test('the service returns the version it was asked for, and announces every version that changed', async () => {
 		const { PriceListVersionService } = await import('@gen/modules/price-list-versions/price-list-version.service');
-		const service: any = new (PriceListVersionService as any)(repos.version, repos.list);
+		const service: any = new (PriceListVersionService as any)(repos.version);
 		const heard: string[] = [];
-		const publish = async (event: { type: string; aggregateId: string }) => void heard.push(`${event.type} ${event.aggregateId}`);
-		service.eventBus = { publish, publishMany: async (events: Array<{ type: string; aggregateId: string }>) => void (await Promise.all(events.map(publish))) };
+		service.eventBus = {
+			publishMany: async (events: Array<{ type: string; aggregateId: string }>) => void heard.push(...events.map((e) => `${e.type} ${e.aggregateId}`)),
+		};
 		const t = await seed();
 		const said = async (op: string, id: string) => {
 			heard.length = 0;
 			const row = await service[op](id);
-			await sleep(5);
 			return [row.id, [...heard]] as const;
 		};
 		await inA(async () => {
@@ -1145,6 +1438,73 @@ d('VERSION-1 — the operations', () => {
 			heard.length = 0;
 			expect(await outcome(() => service.retire(second))).toBe('version_is_past');
 			expect(heard).toEqual([]);
+		});
+	});
+
+	/** A live version, a waiting one after it, and a service of theirs over `bus`. */
+	async function swapReady(bus: unknown) {
+		const t = await seed();
+		const next = await inA(async () => {
+			await repos.version.publish(t.draft.id);
+			return repos.version.freeze((await repos.version.draftFrom(t.draft.id)).id);
+		});
+		const service = await serviceOf('PriceListVersion', repos.version);
+		service.eventBus = bus;
+		const stored = () => getTestDb().select().from(s.price_list_versions).orderBy(s.price_list_versions.number);
+		return { live: t.draft.id, next: next.id as string, service, stored };
+	}
+
+	test('an operation whose event can’t be recorded leaves every version as it was, whichever it is', async () => {
+		const rejects = { publishMany: async () => { throw new Error('the outbox is gone'); } };
+		const { live, next, service, stored } = await swapReady(rejects);
+		await inA(async () => {
+			const refused = async (op: string, id: string) => {
+				const before = await stored();
+				expect([op, await outcome(() => service[op](id))]).toEqual([op, 'the outbox is gone']);
+				expect([op, await stored()]).toEqual([op, before]);
+			};
+			// The waiting version goes live and ends the live one: neither moves.
+			for (const op of ['goLive', 'publish', 'withdraw']) await refused(op, next);
+			for (const op of ['retire', 'draftFrom']) await refused(op, live);
+			await repos.version.withdraw(next);
+			await refused('freeze', next);
+		});
+	});
+
+	test('it records its events on its own transaction, or the caller’s: for each version that changed the lifecycle event, then the declared one', async () => {
+		const heard: Array<{ what: string; on: unknown }> = [];
+		const { live, next, service } = await swapReady({
+			publishMany: async (events: Array<{ type: string; aggregateId: string }>, tx: unknown) => void heard.push(...events.map((e) => ({ what: `${e.type} ${e.aggregateId}`, on: tx }))),
+		});
+		service.typedWriteEvents = { updated: async (row: { id: string }, { tx }: { tx?: unknown }) => void heard.push({ what: `declared ${row.id}`, on: tx }) };
+		const swap = [`price_list_version.updated ${live}`, `declared ${live}`, `price_list_version.updated ${next}`, `declared ${next}`];
+		const mine: unknown[] = [];
+		await inA(async () => {
+			const rolledBack = await outcome(() =>
+				getTestDb().transaction(async (tx: any) => {
+					mine.push(tx);
+					await service.goLive(next, tx);
+					throw new Error('the caller failed');
+				}),
+			);
+			expect(rolledBack).toBe('the caller failed');
+			expect(heard.map((h) => h.what)).toEqual(swap);
+			expect(heard.every((h) => h.on === mine[0])).toBe(true);
+			expect(versionState(await versionRow(next))).toBe('waiting');
+
+			heard.length = 0;
+			await service.goLive(next);
+			expect(heard.map((h) => h.what)).toEqual(swap);
+			// One transaction for the swap and all four events, and not no transaction.
+			expect(heard[0]!.on).toBeDefined();
+			expect(new Set(heard.map((h) => h.on)).size).toBe(1);
+		});
+		// With no bus at all, the declared event alone still opens the operation's transaction.
+		service.eventBus = null;
+		service.typedWriteEvents = { updated: async () => { throw new Error('the outbox is gone'); } };
+		await inA(async () => {
+			expect(await outcome(() => service.retire(next))).toBe('the outbox is gone');
+			expect(versionState(await versionRow(next))).toBe('live');
 		});
 	});
 

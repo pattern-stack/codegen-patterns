@@ -16,11 +16,10 @@ const _writes = !!_useCase('update');
 const _searchUseCase = _useCase('search');
 const _searchRoute = !!_searchUseCase && apiSurface.http.routes.some((r) => r.useCase === _searchUseCase.className);
 _%>
-<% if (hasEmits) { -%>
+<% if (apiSurface.service.publishes.length > 0) { -%>
 /**
- * EVT-7: This entity emits typed domain events. Use-cases depend on
- * TYPED_EVENT_BUS + DRIZZLE. Ensure EventsModule is registered in the
- * root AppModule (global) so these tokens resolve at runtime.
+ * <%= classNames.service %> publishes the events `emits:` declares on TYPED_EVENT_BUS: register EventsModule (global) in
+ * the root AppModule, or this module does not resolve.
  */
 <% } -%>
 import { <% if (openApiSchemas.length > 0) { %>Inject, <% } %>Module<% if (wiring.moduleImports.length > 0) { %>, forwardRef<% } %> } from '@nestjs/common';

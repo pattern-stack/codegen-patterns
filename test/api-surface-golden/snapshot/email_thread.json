@@ -296,7 +296,8 @@
 					"pattern": "Base"
 				}
 			}
-		]
+		],
+		"publishes": []
 	},
 	"useCases": [
 		{
@@ -504,10 +505,6 @@
 		}
 	],
 	"commandsConst": "emailThreadCommands",
-	"notFoundMessage": {
-		"before": "EmailThread ",
-		"after": " not found"
-	},
 	"http": {
 		"enabled": true,
 		"routes": [

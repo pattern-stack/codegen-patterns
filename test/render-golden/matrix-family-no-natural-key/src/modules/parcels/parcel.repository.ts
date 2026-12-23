@@ -337,7 +337,7 @@ export class ParcelRepository extends BaseRepository<Parcel, typeof parcels, Rel
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Refuses a `kind` key: a row does not change kind. The database refuses it for any row with a child. */
-  override async update(id: string, input: globalThis.Partial<Parcel>, tx?: DrizzleTx): Promise<Parcel> {
+  override async update(id: string, input: globalThis.Partial<Parcel>, tx?: DrizzleTx): Promise<Parcel | null> {
     if (input.kind !== undefined) throw new KindImmutableError('parcel');
     return super.update(id, input, tx);
   }

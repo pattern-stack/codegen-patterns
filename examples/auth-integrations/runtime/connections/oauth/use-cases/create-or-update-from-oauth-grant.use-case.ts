@@ -2,7 +2,7 @@ import type {
   IEncryptionKey,
   ConnectionGrantInput,
 } from '@pattern-stack/codegen/runtime/subsystems/auth';
-import type { ConnectionRows } from '../../connection-rows';
+import { updateConnection, type ConnectionRows } from '../../connection-rows';
 import type { Connection } from '../../connection.entity';
 
 /**
@@ -61,7 +61,7 @@ export class CreateOrUpdateFromOAuthGrantUseCase {
             ? refreshTokenEncrypted
             : existing.refreshTokenEncrypted,
       };
-      return this.connections.update(existing.id, patch);
+      return updateConnection(this.connections, existing.id, patch);
     }
 
     return this.connections.create({

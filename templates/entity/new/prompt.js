@@ -7,7 +7,8 @@
  * `backend/entity-locals.js` builds almost every local it reads from
  * the parsed YAML itself. What is left here is the handful of locals the
  * extension does NOT build: the `@generated` banner, the runtime-mode import
- * specifiers, the `detection:` literal, and the EVT-7 `emits:` descriptors.
+ * specifiers, the `detection:` literal, and the payload of each typed event a
+ * write publishes (`emits:`).
  *
  * ARCH-1 (#682) deleted the other 69 locals this file used to export — layout,
  * paths, fileNames, imports, backendLayers, locations, *CommandClass,
@@ -26,8 +27,7 @@ import { deriveRoleRelationships } from "../../../src/roles/derive.js";
 import { renderGeneratedBanner } from "../../_shared/generated-banner.mjs";
 import { projectEntityLookup } from "../../_shared/entity-naming.mjs";
 import { sqlTableName } from "../../../src/config/table-naming.js";
-import { camelCase } from "../../../src/config/file-naming.js";
-import { publishedWriteEvent } from "../../../src/derived/api/names.js";
+import { deriveWriteEventPayloads, entityEventPayloads } from "../../../src/derived/events/write-payload.js";
 import { projectSyncMode } from "../../../src/derived/sync/mode.js";
 import { loadJunctionDefinitions } from "../../_shared/junction-fan-out.mjs";
 import {
@@ -182,15 +182,6 @@ export default {
     const entity = definition.entity;
     const name = entity.name;
 
-    // EVT-7: emits is semantically 3-valued — undefined (fallback path),
-    // [] (explicit opt-out), or string[] (typed emission). Preserve the
-    // undefined/null-vs-empty distinction by refusing the || null shortcut.
-    const emitsBlock = Array.isArray(definition.emits)
-      ? definition.emits
-      : null;
-
-    const camelName = camelCase(name);
-
     // ========================================================================
     // backend template locals
     //
@@ -273,33 +264,17 @@ export default {
       : '{}';
 
     // ========================================================================
-    // EVT-7: emits — resolve typed events for create/update/delete use-cases.
+    // The payload of each typed event this entity's writes publish (LAYER-3).
     // ========================================================================
     //
-    // The `emits:` list is guaranteed-valid at this point — the CLI pre-flight
-    // (`validateEntityEmits`) has already run. Our job is to derive:
-    //   • `emitsEvents[]` — one entry per emitted type with payload + mapping.
-    //   • `createEventType` / `updateEventType` / `deleteEventType` — the specific
-    //     `<entity>_<op>` entries for the three standard CRUD use-cases.
-    //   • Payload mapping rules 1..3 (docs/specs/EVT-7.md §Payload mapping).
+    // WHICH writes publish which event is the surface's (`apiSurface.service.publishes`); `src/derived/events/` says what
+    // supplies each field of the event's declared payload.
     //
-    // We re-merge `events/*.yaml` + entity desugar here because we cannot
-    // import the TS generator helpers into a Hygen prompt. The merge is cheap
-    // and has no side effects; the validator has already proven correctness.
-
-    const hasEmits = Array.isArray(emitsBlock) && emitsBlock.length > 0;
-
-    const FIELD_TYPE_TO_TS = {
-      uuid: 'string',
-      string: 'string',
-      number: 'number',
-      boolean: 'boolean',
-      date: 'Date',
-      json: 'globalThis.Record<string, unknown>',
-    };
+    // The declarations are read here again (`events/*.yaml`, and the entity's own `events:` block) because we cannot
+    // import the TS event generator into a Hygen prompt. Top-level wins on collision, as it does there.
 
     // Load top-level events/<name>.yaml, tolerant of missing dir / bad files.
-    const loadTopLevelEventYamls = (eventsDir) => {
+    const topLevelEventPayloads = (eventsDir) => {
       if (!fs.existsSync(eventsDir)) return new Map();
       const byType = new Map();
       for (const file of fs.readdirSync(eventsDir)) {
@@ -308,7 +283,7 @@ export default {
           const content = fs.readFileSync(path.join(eventsDir, file), 'utf-8');
           const parsed = yaml.parse(content);
           if (parsed && typeof parsed === 'object' && typeof parsed.type === 'string') {
-            byType.set(parsed.type, parsed);
+            byType.set(parsed.type, parsed.payload ?? {});
           }
         } catch {
           // Silently skip — the main event-codegen-generator surfaces parse errors.
@@ -316,109 +291,16 @@ export default {
       }
       return byType;
     };
-
-    // Desugar entity events: block into top-level-event shape with
-    // `{ type, direction: 'change', aggregate, payload: { <key>: { type, nullable } } }`.
-    const desugarEntityEventsInline = (entityDefinition) => {
-      const out = new Map();
-      const entityName = entityDefinition?.entity?.name;
-      const evs = entityDefinition?.events ?? [];
-      for (const ev of evs) {
-        const payload = {};
-        for (const [key, t] of Object.entries(ev.body ?? {})) {
-          payload[key] = { type: t, nullable: false };
-        }
-        out.set(ev.name, {
-          type: ev.name,
-          direction: 'change',
-          aggregate: entityName,
-          payload,
-        });
-      }
-      return out;
-    };
-
-    /**
-     * Resolve each emit name into the per-op event descriptor the templates need.
-     */
-    const resolveEmitsEvents = () => {
-      if (!hasEmits) return [];
-
-      // `paths.events_dir` — the directory the CLI's event codegen reads (PATH-0).
-      const eventsDir = path.resolve(process.cwd(), getProjectConfig().paths.events_dir);
-      const topLevel = loadTopLevelEventYamls(eventsDir);
-      const sugar = desugarEntityEventsInline(definition);
-      // Top-level wins on collision (same policy as event-codegen-generator).
-      const merged = new Map(sugar);
-      for (const [k, v] of topLevel) merged.set(k, v);
-
-      // Payload-mapping rule 2 reads the table's own column facts, whatever made
-      // the column: a field, a foreign key, a behavior or the tenancy (I1).
-      const columnProps = new Set(backendLocals.tableFacts.columns.map((c) => c.prop));
-
-      return emitsBlock.map((emitName) => {
-        const ev = merged.get(emitName);
-        // `validateEntityEmits` has already guaranteed `ev` is defined. If
-        // somehow we get here with an unknown name (e.g. validator bypassed),
-        // emit a TODO-only mapping so the generated file still parses.
-        const payload = ev?.payload ?? {};
-        const payloadKeys = Object.keys(payload).sort();
-
-        const payloadMap = payloadKeys.map((snakeKey) => {
-          const field = payload[snakeKey];
-          const tsType = FIELD_TYPE_TO_TS[field.type] ?? 'unknown';
-          const tsTypeFinal = field.nullable ? `${tsType} | null` : tsType;
-          const camelKey = camelCase(snakeKey);
-
-          let expression;
-          let todo;
-
-          // Rule 1: <entity>_id or <entityName>Id → entity.id
-          if (
-            snakeKey === `${name}_id` ||
-            camelKey === `${camelName}Id`
-          ) {
-            expression = 'entity.id';
-          }
-          // Rule 2: a column of the table → entity.<camelKey>, on a create, an update and a delete alike (#830): an
-          // update's body is partial and a delete has none, so the row is the only source they share.
-          else if (columnProps.has(camelKey)) {
-            expression = `entity.${camelKey}`;
-          }
-          // Rule 3: otherwise — null placeholder + TODO.
-          else {
-            expression = `null as unknown as ${tsTypeFinal}`;
-            todo = `supply ${snakeKey}`;
-          }
-
-          return {
-            snakeKey,
-            camelKey,
-            tsType: tsTypeFinal,
-            expression,
-            todo,
-          };
-        });
-
-        return {
-          type: emitName,
-          aggregate: ev?.aggregate ?? name,
-          payloadMap,
-        };
-      });
-    };
-
-    const emitsEvents = resolveEmitsEvents();
-    // Which write publishes which event is `publishedWriteEvent`'s (src/derived/api/names.ts), as the class graph
-    // and the delete's preRead read it.
-    const emittedTypes = emitsEvents.map((e) => e.type);
-    const writeEvent = (kind) => {
-      const type = publishedWriteEvent(name, kind, emittedTypes);
-      return type === null ? null : (emitsEvents.find((e) => e.type === type) ?? null);
-    };
-    const createEventType = writeEvent("create");
-    const updateEventType = writeEvent("update");
-    const deleteEventType = writeEvent("delete");
+    const writeEventPayloads = deriveWriteEventPayloads({
+      entity: name,
+      publishes: backendLocals.apiSurface.service.publishes,
+      declared: new Map([
+        ...entityEventPayloads(definition.events),
+        // `paths.events_dir` — the directory the CLI's event codegen reads (PATH-0).
+        ...topLevelEventPayloads(path.resolve(process.cwd(), getProjectConfig().paths.events_dir)),
+      ]),
+      columns: new Set(backendLocals.rowColumns),
+    });
 
     // Mode-resolved runtime import specifiers (ADR-037), one table shared with
     // the unit tests that render backend bodies (`runtimeImportLocals`).
@@ -470,11 +352,8 @@ export default {
       hasDetection,
       detectionConfigsLiteral,
 
-      // EVT-7: emits (typed auto-emission via TypedEventBus)
-      hasEmits,
-      createEventType,
-      updateEventType,
-      deleteEventType,
+      // The payload of each typed event a write publishes, by event type (LAYER-3)
+      writeEventPayloads,
 
       ...runtimeImportSpecifiers,
       ...backendLocals,

@@ -723,6 +723,7 @@ const BUS_BODY = `import { Injectable, Inject } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { EVENT_BUS, EVENTS_MULTI_TENANT } from '../events.tokens';
 import { MissingTenantIdError } from '../events-errors';
+import { eventTenant } from '../event-tenant';
 import type { IEventBus, DrizzleTransaction } from '../event-bus.protocol';
 import { eventPayloadSchemas } from './schemas';
 import { getEventMetadata } from './registry';
@@ -749,11 +750,12 @@ import type { EventTypeName, EventOfType, PayloadOfType } from './types';
  * not crash a hot path.
  *
  * Multi-tenancy (EVT-6): when the EventsModule is configured with
- * \`multiTenant: true\`, every publish must supply \`opts.metadata.tenantId\`
- * — otherwise \`publish()\` throws \`MissingTenantIdError\`. When \`multiTenant\`
- * is \`false\` (default), no tenantId is required. If a tenantId IS supplied,
- * it is preserved on \`event.metadata\` and the Drizzle backend writes it to
- * \`domain_events.tenant_id\` (EVT-4).
+ * \`multiTenant: true\`, an event carries the tenant \`opts.metadata.tenantId\`
+ * names, else the requester's (\`eventTenant\`). With neither, \`publish()\` throws
+ * \`MissingTenantIdError\`; \`null\`, the null-tenant partition, is a tenant like any
+ * other. The Drizzle backend writes it to \`domain_events.tenant_id\` (EVT-4).
+ * When \`multiTenant\` is \`false\` (default) nothing is asked and nothing stamped;
+ * a tenantId the caller supplies is still kept on \`event.metadata\`.
  */
 @Injectable()
 export class TypedEventBus {
@@ -793,8 +795,8 @@ export class TypedEventBus {
 \t\t\t}
 \t\t}
 
-\t\tconst tenantId = opts?.metadata?.['tenantId'];
-\t\tif (this.multiTenant && (tenantId === undefined || tenantId === null)) {
+\t\tconst tenantId = this.multiTenant ? eventTenant(opts?.metadata) : undefined;
+\t\tif (this.multiTenant && tenantId === undefined) {
 \t\t\tthrow new MissingTenantIdError(type as string);
 \t\t}
 
@@ -824,6 +826,7 @@ export class TypedEventBus {
 \t\t\tbaseMetadata['tier'] = 'domain';
 \t\t}
 \t\tbaseMetadata['version'] = meta.version;
+\t\tif (tenantId !== undefined) baseMetadata['tenantId'] = tenantId;
 
 \t\tawait this.bus.publish(
 \t\t\t{
@@ -881,7 +884,7 @@ export function buildBusContent(
 ): string {
 	// Body is identical for empty and non-empty projects; the behaviour
 	// difference lives in registry.ts (empty throws on any lookup). Only the
-	// three runtime imports are mode-dependent (ADR-037) — in package mode they
+	// runtime imports are mode-dependent (ADR-037) — in package mode they
 	// resolve through the published events index barrel. Vendored mode returns
 	// BUS_BODY untouched (byte-stable).
 	let body = BUS_BODY_FOR[wiring]();
@@ -890,6 +893,7 @@ export function buildBusContent(
 		body = body
 			.replace(`from '../events.tokens'`, `from '${from}'`)
 			.replace(`from '../events-errors'`, `from '${from}'`)
+			.replace(`from '../event-tenant'`, `from '${from}'`)
 			.replace(`from '../event-bus.protocol'`, `from '${from}'`);
 	}
 	return HEADER + '\n' + body;

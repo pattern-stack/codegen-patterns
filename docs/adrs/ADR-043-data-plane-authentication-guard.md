@@ -168,6 +168,10 @@ Use-cases that need the actor read it from the ambient context — `tryGetReques
 
 > **Where the actor actually lands today (resolved during implementation).** In the current generators the `opts.actor` was consumed in exactly one place: the **event-publish metadata** of the EVT-7 emit path (`create`/`update`/`delete` use-cases + clean-arch commands). PR3 replaces `metadata: opts?.actor ? { tenantId, userId } : undefined` with a `const requester = tryGetRequester()` derived `metadata: requester ? { userId: requester.userId } : undefined`, imported via a new `tenantContextImport` local threaded through both pipelines. **`tenantId` is intentionally dropped from event metadata for now** — `RequesterContext` carries no tenant axis until ADR-042 lands; reinstating `tenantId: requester.tenantId` is a one-line follow-up gated on that ADR. The non-event use-cases simply lose the unused `_opts` parameter (`execute(dto)` / `execute(id, dto)` / `execute(id)`). Row-level `created_by` stamping was already ambient via `BaseRepository`, so it needs no use-case change.
 
+> *Revision 2026-12-23 (LAYER-3):* the actor lands in one place now, `BaseService.recordWrite`, for every typed event a
+> service publishes; no use case reads the requester for it. Under `events.multi_tenant: true` the event's tenant is the
+> requester's too (`runtime/subsystems/events/event-tenant.ts`), so the tenant dropped above is back, from ADR-042's context.
+
 > **No backwards compat (per CLAUDE.md).** The `x-*` header path is not deprecated-and-kept; it is deleted. It existed only as a pre-ALS actor source and is now a security liability with a superior replacement. There is no opt-in to bring it back.
 
 ### 6. Per-entity `api: false` — don't emit HTTP routes for secret entities

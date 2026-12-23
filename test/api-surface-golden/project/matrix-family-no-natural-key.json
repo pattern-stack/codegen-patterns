@@ -54,6 +54,16 @@
 				},
 				{
 					"entity": "crate",
+					"layer": "repository",
+					"method": "restore"
+				},
+				{
+					"entity": "crate",
+					"layer": "repository",
+					"method": "findForWrite"
+				},
+				{
+					"entity": "crate",
 					"layer": "service",
 					"method": "findWithBase"
 				},

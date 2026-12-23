@@ -11,7 +11,7 @@ export class UpdateAirFreightUseCase {
   async execute(
     id: string,
     dto: UpdateAirFreightDto,
-  ): Promise<AirFreightFlat | null> {
+  ): Promise<AirFreightFlat> {
     return this.service.update(id, dto);
   }
 }

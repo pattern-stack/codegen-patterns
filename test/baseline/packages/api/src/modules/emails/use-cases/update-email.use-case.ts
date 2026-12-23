@@ -11,7 +11,7 @@ export class UpdateEmailUseCase {
   async execute(
     id: string,
     dto: UpdateEmailDto,
-  ): Promise<EmailFlat | null> {
+  ): Promise<EmailFlat> {
     return this.service.update(id, dto);
   }
 }

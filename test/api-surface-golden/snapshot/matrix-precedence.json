@@ -572,7 +572,8 @@
 							"pattern": "Base"
 						}
 					}
-				]
+				],
+				"publishes": []
 			},
 			"useCases": [
 				{
@@ -868,10 +869,6 @@
 				}
 			],
 			"commandsConst": "ticketCommands",
-			"notFoundMessage": {
-				"before": "Ticket ",
-				"after": " not found"
-			},
 			"http": {
 				"enabled": true,
 				"routes": [

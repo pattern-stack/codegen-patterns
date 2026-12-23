@@ -221,6 +221,16 @@
 				},
 				{
 					"entity": "email",
+					"layer": "repository",
+					"method": "restore"
+				},
+				{
+					"entity": "email",
+					"layer": "repository",
+					"method": "findForWrite"
+				},
+				{
+					"entity": "email",
 					"layer": "service",
 					"method": "findWithBase"
 				},
@@ -403,6 +413,16 @@
 					"entity": "meeting",
 					"layer": "repository",
 					"method": "delete"
+				},
+				{
+					"entity": "meeting",
+					"layer": "repository",
+					"method": "restore"
+				},
+				{
+					"entity": "meeting",
+					"layer": "repository",
+					"method": "findForWrite"
 				},
 				{
 					"entity": "meeting",

@@ -149,9 +149,9 @@ async function violationOf(fn: () => Promise<unknown>): Promise<unknown> {
 }
 
 d('FAM-1 — a hard delete takes the base row of every family child it cascades to', () => {
-	test('FD-1 — deleting the roll takes the photo, its base row and its tag, and no other kind', async () => {
+	test('FD-1 — deleting the roll takes the photo, its base row and its tag, and no other kind; and it returns the roll', async () => {
 		const s = await seed();
-		await as(() => rolls.delete(s.roll.id));
+		expect(await as(() => rolls.delete(s.roll.id))).toEqual(s.roll);
 		expect(await stored('photo_items', 'id')).toEqual([]);
 		expect(await captions()).toEqual(['clip', 'scan', 'text']);
 		expect(await tagLabels()).toEqual(['clip', 'scan', 'text']);
@@ -213,8 +213,8 @@ d('FAM-1 — a hard delete takes the base row of every family child it cascades 
 	test('FD-5 — a delete the caller may not make takes nothing, and the one they may leaves no orphan', async () => {
 		const s = await seed();
 		const all = ['clip', 'photo', 'scan', 'text'];
-		await as(() => rolls.delete(s.roll.id), TENANT_B);
-		await as(() => scanners.delete(s.scanner.id), TENANT_A, USER_OTHER);
+		expect(await as(() => rolls.delete(s.roll.id), TENANT_B)).toBeNull();
+		expect(await as(() => scanners.delete(s.scanner.id), TENANT_A, USER_OTHER)).toBeNull();
 		expect(await captions()).toEqual(all);
 		expect(await stored('photo_rolls', 'name')).toEqual(['Roll']);
 		expect(await stored('scanners', 'name')).toEqual(['Scanner']);

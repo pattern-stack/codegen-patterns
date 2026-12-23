@@ -388,7 +388,8 @@
 					"pattern": "Base"
 				}
 			}
-		]
+		],
+		"publishes": []
 	},
 	"useCases": [
 		{
@@ -596,10 +597,6 @@
 		}
 	],
 	"commandsConst": "priceListLineCommands",
-	"notFoundMessage": {
-		"before": "PriceListLine ",
-		"after": " not found"
-	},
 	"http": {
 		"enabled": true,
 		"routes": [

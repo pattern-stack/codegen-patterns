@@ -257,7 +257,64 @@
 						"name": "tx"
 					}
 				],
-				"returns": "none",
+				"returns": "one",
+				"readOptions": "none",
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "email"
+						},
+						"path": [
+							"inherits"
+						]
+					}
+				}
+			},
+			{
+				"name": "restore",
+				"kind": "pair_restore",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
+				"readOptions": "none",
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "email"
+						},
+						"path": [
+							"inherits"
+						]
+					}
+				}
+			},
+			{
+				"name": "findForWrite",
+				"kind": "find_for_write",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "patch"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
 				"readOptions": "none",
 				"origin": {
 					"from": "yaml",
@@ -602,7 +659,7 @@
 			{
 				"name": "delete",
 				"kind": "pair_delete",
-				"emitted": true,
+				"emitted": false,
 				"params": [
 					{
 						"name": "id"
@@ -747,7 +804,8 @@
 					"pattern": "Base"
 				}
 			}
-		]
+		],
+		"publishes": []
 	},
 	"useCases": [
 		{
@@ -955,10 +1013,6 @@
 		}
 	],
 	"commandsConst": "emailCommands",
-	"notFoundMessage": {
-		"before": "Email ",
-		"after": " not found"
-	},
 	"http": {
 		"enabled": true,
 		"routes": [

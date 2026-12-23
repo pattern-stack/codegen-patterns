@@ -156,23 +156,25 @@ emits:
 
 Behavior:
 - If present, each entry must resolve to an `events/<type>.yaml` with `direction: change` and `aggregate: contact`. Missing → codegen hard error.
-- If absent, no typed auto-emission. The legacy `runtime/base-classes/lifecycle-events.ts` untyped fire-and-forget path is used (with a warning at codegen time).
+- If absent, the entity publishes no typed event. Its lifecycle events (`contact.created`, `contact.field_changed`: untyped, audit tier) are recorded either way, unless it says `generate: { lifecycle_events: false }`.
 
-Generated use-cases call the facade explicitly inside the transaction. The token and class come from different places by runtime mode (#814): vendored imports both from `@shared/subsystems/events`; package imports `TYPED_EVENT_BUS` from `@pattern-stack/codegen/subsystems` (the barrel exports the token only) and `TypedEventBus` from the project's own generated bus, `<paths.generated>/events/bus`, by a path relative to the use case (the `typedEventBusImport` local in `entity-locals.js`). Never import the class from the package barrel.
+The generated **service** publishes (LAYER-3), in the write's transaction, so every caller of `service.create`, `update` or `delete` records the event. It prints one row per write event `emits:` names; `BaseService` supplies `options` (the `tx`, and who is signed in):
 
 ```ts
-async execute(input: CreateContactInput): Promise<Contact> {
-  return this.db.transaction(async (tx) => {
-    const contact = await this.contacts.create(input, tx);
-    await this.events.publish('contact_created', contact.id, {
-      contactId: contact.id,
-      accountId: contact.accountId,
-      createdBy: input.actorId,
-    }, { tx });
-    return contact;
-  });
-}
+protected override readonly typedWriteEvents: TypedWriteEvents<Contact> = {
+  created: (entity, options, actorId) =>
+    this.typedEvents.publish(
+      'contact_created',
+      entity.id,
+      { accountId: entity.accountId, contactId: entity.id, createdBy: actorId ?? SYSTEM_ACTOR_ID },
+      options,
+    ),
+};
 ```
+
+What fills a payload field (`src/derived/events/write-payload.ts`), the first that fits: `<entity>_id` is the row's id; a column of the row (a family child's base columns too); `updated_by`, and `created_by` on a create, are the requester; any other `nullable` field is `null`; anything else is a generation error naming the event, the field and the ways out.
+
+The token and class come from different places by runtime mode (#814): vendored imports both from `@shared/subsystems/events`; package imports `TYPED_EVENT_BUS` from `@pattern-stack/codegen/subsystems` (the barrel exports the token only) and `TypedEventBus` from the project's own generated bus, `<paths.generated>/events/bus`, by a path relative to the service (the `typedEventBusImport` local in `entity-locals.js`). Never import the class from the package barrel.
 
 ## Generated artifacts — `runtime/subsystems/events/generated/`
 
@@ -303,7 +305,7 @@ Phase 1 (EVT-1..EVT-8) is shipped. Everything else is deferred — see `phase-ro
 The plan draft called out eight open questions before implementation. They are now resolved; keep this list handy when orienting on why the shipped shape looks the way it does.
 
 1. **Top-level `events/*.yaml` vs. inline entity `events:` — both, with desugar.** Entity `events:` blocks desugar to top-level `events/<name>.yaml` entries at parse time with `direction: change` and `aggregate: <entity>`. Both paths produce the same registry entry.
-2. **Entity `emits:` required for typed auto-emission.** Absence falls back to the legacy `lifecycle-events.ts` untyped path (with a codegen warning). Each `emits:` entry must resolve to an `events/<type>.yaml` with `direction: change` and `aggregate: <entity>` — mismatch is a codegen hard error.
+2. **Entity `emits:` required for typed auto-emission.** Without it a write records its lifecycle events only (LAYER-3). Each `emits:` entry must resolve to an `events/<type>.yaml` with `direction: change` and `aggregate: <entity>` — mismatch is a codegen hard error.
 3. **Payload validation default-on, configurable off via env.** `TypedEventBus.publish` runs `eventPayloadSchemas[type].parse(payload)` unless `CODEGEN_EVENT_VALIDATE=off`. Boundary validation belongs at publish time, not per-handler.
 4. **`TypedEventBus` is the preferred injection; raw `EVENT_BUS` remains available.** New code injects `TYPED_EVENT_BUS`. Legacy use cases and forwarders that need untyped publish keep working via `EVENT_BUS` — no forced migration. ADR-024 encourages `TypedEventBus` but does not delete the raw port.
 5. **`pool` / `direction` are first-class columns on `domain_events`** (EVT-1) and mirrored in `metadata` for protocol stability. First-class columns unlock the pool-filtered drain query without unpacking JSON on every poll (EVT-4).

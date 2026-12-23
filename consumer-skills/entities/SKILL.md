@@ -121,15 +121,13 @@ hand-written code to the rules, except where a line says it can't be done yet.
   another service or another entity's repository. *Today* the generated service
   still takes `FieldValueService` on an EAV entity, the field
   definition's repository on an `eav_value_table` entity, and a junction's
-  service on a junction's parent; a coming release removes each. *Today* a service has no
-  transaction helper (`BaseRepository.db` is protected), so a hand-written
-  operation that must open its own transaction (to publish an event in it,
-  say) stays in a use case written like the generated `emits:` one, which
-  takes `db` and the event bus, until a coming release moves writes and
-  events into the service.
+  service on a junction's parent; a coming release removes each. Its writes
+  record their own events in their own transaction, or in the `tx` you pass
+  last. An operation of your own that writes twice, or publishes an event of
+  its own, opens one with `this.repository.transaction(...)` (the `events`
+  skill has the pattern).
 - **Use case / query** — only for two or more service calls (or a write plus a
-  follow-up after its commit). Injects services only (today, except the
-  transaction case above), and orders their calls:
+  follow-up after its commit). Injects services only, and orders their calls:
   starting a job, sending mail or publishing an event is a service method the
   use case calls. Never wraps a single service call.
 - **Access** — *today* no generated service checks a permission. Keep your
@@ -140,12 +138,10 @@ hand-written code to the rules, except where a line says it can't be done yet.
   grants in `codegen.config.yaml`); your checks move there then.
 - **Controller / routes** — thin adapter: one call, a service method or a use
   case. `@Body()` is run through `ZodValidationPipe` (422 on failure); `GET :id`
-  throws 404 when the row is missing or soft-deleted. *Today* the generator
-  emits a one-call use case per operation (a read one calls the service's
-  `get`, `page` or `search`; a write one publishes its event) and the
-  controller calls it. A coming release moves the write bodies into the service
-  too and stops generating the use cases; don't copy the one-call pattern into
-  hand-written code.
+  throws 404 when the row is missing or soft-deleted, and so do `PATCH` and
+  `DELETE`. *Today* the generator emits a one-call use case per operation and
+  the controller calls it. A coming release stops generating them; don't copy
+  the one-call pattern into hand-written code.
 
 ## Non-obvious rules
 

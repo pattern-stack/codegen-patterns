@@ -40,6 +40,8 @@ export {
   TYPED_EVENT_BUS,
 } from './events.tokens';
 export { MissingTenantIdError, ScheduleConfigError } from './events-errors';
+// Whose event it is under `events.multi_tenant: true`; the generated typed bus asks it.
+export { eventTenant } from './event-tenant';
 // ADR-039 — declarative time-based scheduling (time as an event source).
 export {
   EventScheduler,

@@ -101,7 +101,7 @@ export function runtimeImportLocals(mode) {
     // `entity-locals.js` computes it (`typedEventBusImport`, #814).
     eventsTokenImport: subsystemsImport(mode, "events"),
     drizzleTokenImport: runtimeImport(mode, "constants/tokens"),
-    // PW-0/PW-3: the plain errors (`NotFoundError`, `BadRequestError`) a pattern-stack wiring use case throws.
+    // PW-0: the plain errors a generated service throws (`BadRequestError`), on both targets.
     errorsImport: runtimeImport(mode, "errors"),
     // H-1: the generated commands' runtime (refusals, `invokeCommand`), pattern-stack only.
     commandsImport: runtimeImport(mode, "commands"),

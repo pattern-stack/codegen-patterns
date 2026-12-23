@@ -112,10 +112,9 @@ export async function requesterCheck(url: string): Promise<void> {
     same(await titles({ who: ben, workspace: south }), ['garden'], "south's list is south's");
     same(await titles({ who: ada, workspace: north }, '/projects/search?search=garden'), [], "a search in north finds nothing of south's");
     assert((await call('GET', `/projects/${roof}`, { who: cleo, workspace: north })).status === 200, "a member reads the workspace's project");
-    // Another workspace's row answers as one that isn't there, whatever is asked of it: 404, and a delete (which says
-    // nothing about whether there was a row) 200, deleting nothing.
+    // Another workspace's row answers as one that isn't there, whatever is asked of it: 404, and nothing changes.
     const nothing = '00000000-0000-4000-8000-000000000000';
-    for (const [method, status, body] of [['GET', 404, undefined], ['PATCH', 404, { title: 'taken' }], ['DELETE', 200, undefined]] as const) {
+    for (const [method, status, body] of [['GET', 404, undefined], ['PATCH', 404, { title: 'taken' }], ['DELETE', 404, undefined]] as const) {
       const ask = async (id: string) => JSON.stringify(await call(method, `/projects/${id}`, { who: ada, workspace: north, body })).replaceAll(id, '<id>');
       const theirs = await ask(garden);
       assert(theirs.startsWith(`{"status":${status}`), `${method} another workspace's project is ${status}: ${theirs}`);

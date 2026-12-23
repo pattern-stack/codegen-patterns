@@ -29,7 +29,7 @@ import { eavDefinitionOwner } from '../../derived/wiring/classes.js';
 import { contextCycles } from '../../derived/wiring/order.js';
 import { deriveProjectClassGraph } from '../../derived/wiring/project.js';
 import { commandsDisabledBy, exposure } from '../../derived/api/exposure.js';
-import { EAV_FIELD_VALUE_ENTITY, FIELD_VALUES_DEPS_FIELD, SYSTEM_DEPS_FIELD, useCaseSystems } from '../../derived/wiring/classes.js';
+import { EAV_FIELD_VALUE_ENTITY, FIELD_VALUES_DEPS_FIELD, SYSTEM_DEPS_FIELD, servicesSystems } from '../../derived/wiring/classes.js';
 import type { SystemDependency } from '../../derived/wiring/types.js';
 import type { ProjectApiContext } from '../../derived/api/project.js';
 import type { RoleSourceName } from '../../../runtime/access/names.js';
@@ -118,10 +118,12 @@ function junctionWiringImports(junction: string): string[] {
 	return [repositoryFactoryName(junction), junctionServiceFactoryName(junction)];
 }
 
-/** What a module passes for each system a use case takes, in the module's own scope. */
-const SYSTEM_DEPS_VALUE: Record<SystemDependency, () => string> = {
+/** What a module passes for each system a service or a use case takes, in the module's own scope. */
+const SYSTEM_DEPS_VALUE: Record<SystemDependency, (installed: { events: boolean }) => string> = {
 	db: () => 'db',
-	// S-1: the `events` system's typed bus (the module `uses` it whenever one of its use cases publishes).
+	// LAYER-3: the bus a service records its writes' lifecycle events on. None without the events subsystem.
+	event_bus: ({ events }) => (events ? 'deps.events.bus' : 'null'),
+	// S-1: the typed bus. An entity that publishes with no events subsystem is refused before this is asked.
 	typed_event_bus: () => 'deps.events.typed',
 };
 
@@ -150,8 +152,8 @@ export interface CompositionInput {
 	access: CompositionAccessInput;
 	/**
 	 * The `events` system (S-1), when the events subsystem is installed: written to `<generated>/events-system.ts`,
-	 * listed in `SYSTEMS` and `SystemApis`. Null ⇒ no events system, and a module whose use cases publish an event is
-	 * refused, naming the install.
+	 * listed in `SYSTEMS` and `SystemApis`. Null ⇒ no events system: a service records no lifecycle events, and an entity
+	 * that publishes a declared one (`emits:`) is refused, naming the install.
 	 */
 	events?: CompositionEventsInput | null;
 	/**
@@ -527,11 +529,12 @@ export function planComposition(input: CompositionInput): CompositionFile[] {
 			dependsOn.add(other);
 			return `deps.${other}.repositories.${camelCase(entity)}`;
 		};
-		// S-1: a module whose use cases publish an event uses the `events` system.
+		// LAYER-3: every service records its writes on the `events` system's bus, when it is installed.
 		const publishes = (entity: string) =>
-			graph.nodes.some((n) => n.owner === entity && n.role === 'use_case' && n.systems.includes('typed_event_bus'));
-		const usesEvents = plan.entities.some(publishes);
-		if (usesEvents && !input.events) {
+			graph.nodes.some((n) => n.owner === entity && n.role === 'service' && n.systems.includes('typed_event_bus'));
+		const usesEvents = Boolean(input.events);
+		const systemValue = (s: SystemDependency) => property(SYSTEM_DEPS_FIELD[s], SYSTEM_DEPS_VALUE[s]({ events: usesEvents }));
+		if (!input.events && plan.entities.some(publishes)) {
 			throw new Error(
 				`[codegen] wiring: pattern-stack: ${plan.entities.filter(publishes).join(', ')} publish events (\`emits:\`), and ` +
 					`the events subsystem isn't installed: run \`codegen subsystem install events\`.`,
@@ -569,7 +572,7 @@ export function planComposition(input: CompositionInput): CompositionFile[] {
 			node: serviceClassName(j.name),
 			line:
 				`  const ${junctionServicePropertyName(j.name)} = ${junctionServiceFactoryName(j.name)}({ repository: ${repoVar(j.name)}, ` +
-				`left: ${repoRef(j.left)}, right: ${repoRef(j.right)} });`,
+				`left: ${repoRef(j.left)}, right: ${repoRef(j.right)}, ${systemValue('event_bus')} });`,
 		}));
 		const ownJunctions = new Set(plan.junctions.map((j) => j.name));
 
@@ -586,15 +589,14 @@ export function planComposition(input: CompositionInput): CompositionFile[] {
 					throw new Error(`[codegen] wiring: '${entity}' fans out to junction '${e.toOwner}', which module '${plan.name}' does not compose`);
 				}
 			}
-			// EAV: the service takes FieldValueService; and each system a use case takes (`db`, for a write's one
-			// transaction) is a field, named by the same table the template declares them from.
+			// EAV: the service takes FieldValueService; and each system the service or a use case takes is a field, named
+			// by the same table the template declares them from.
 			const eav = takesFieldValues(service.id);
 			const eavDefinition = eavDefinitionOwner(graph, entity);
-			// S-1: its publishing use cases take `db` and the typed bus.
 			const fields = [
 				`repository: ${repoVar(entity)}`,
 				...(eav ? [`${FIELD_VALUES_DEPS_FIELD}: ${serviceRef(EAV_FIELD_VALUE_ENTITY)}`] : []),
-				...useCaseSystems(graph, entity).map((s) => property(SYSTEM_DEPS_FIELD[s], SYSTEM_DEPS_VALUE[s]())),
+				...servicesSystems(graph, entity).map(systemValue),
 				...(eavDefinition === null ? [] : [`${repositoryPropertyName(eavDefinition)}: ${repoRef(eavDefinition)}`]),
 				...fannedOut.map((e) => `${junctionServicePropertyName(e.toOwner)}: ${junctionServicePropertyName(e.toOwner)}`),
 			];
@@ -1613,7 +1615,7 @@ function eventsSystemContent(
 	const drain = bus.bridged && bridge ? bridge : null;
 	return `${banner}
 /**
- * The \`events\` system (S-1): the event bus the generated use cases publish through, as a \`@pattern-stack/wiring\`
+ * The \`events\` system (S-1): the event bus the generated services record their writes on, as a \`@pattern-stack/wiring\`
  * system. \`create\` builds the bus, its typed facade and the scheduler (for the events that declare \`schedule:\`);
  * \`start\` runs the drain loop and the scheduler only after every system and module was created, so every subscriber
  * is attached before the first event is delivered. \`stop\` stops both.
@@ -1631,9 +1633,9 @@ const options: EventsModuleOptions = {
 };
 
 export interface EventsApi {
-  /** The bus: \`subscribe(type, handler)\` here. */
+  /** The bus the services' lifecycle events go to; \`subscribe(type, handler)\` here. */
   bus: ${busClass};
-  /** The typed facade the generated use cases publish through. */
+  /** The typed facade the services publish their \`emits:\` events through. */
   typed: TypedEventBus;
   /** Materializes the scheduled events; null when none declares \`schedule:\`. */
   scheduler: EventScheduler | null;
