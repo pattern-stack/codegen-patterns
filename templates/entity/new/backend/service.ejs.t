@@ -72,8 +72,9 @@ import { <%= _C('BASE_KEYS') %> } from './<%= entityFileStem %>.repository';
 <% if (_writes && !eavValueTable) { -%>
 import type { DrizzleTx } from '<%= drizzleTypeImport %>';
 <% } -%>
-import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '<%= baseRepositoryImport %>';
-import { buildPage, resolveListQuery, type ListQuery, type Page } from '<%= paginationImport %>';
+<%_ /* Aliased: an entity named `page` (or `list_query`, `row_filter`, `sort_term`) declares a class of that name, imported below */ _%>
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '<%= baseRepositoryImport %>';
+import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '<%= paginationImport %>';
 import { <%= entityNamePlural %>, type <%= classNames.entity %> } from './<%= entityFileStem %>.entity';
 <% if (_child) { -%>
 import { <%= _child.baseTable %> } from '<%= _child.baseImportPath %>';
@@ -103,7 +104,7 @@ import type { <%= fan.counterpartyPascal %> } from '<%= fan.counterpartyEntityIm
 
 <% if (_searchApi) { -%>
 /** The list query (paging + sort) plus the filters declared in <%= entityName %>.yaml's `queries: - name: search`. */
-export interface <%= searchQuery.inputTypeName %> extends ListQuery {
+export interface <%= searchQuery.inputTypeName %> extends RuntimeListQuery {
 <% searchQuery.filters.forEach((f) => { -%>
   <%= f.camelName %>?: <%- f.hasChoices ? f.choices.map((c) => `'${c}'`).join(' | ') : f.tsType %>;
 <% }) -%>
@@ -220,7 +221,7 @@ _%>
 <%_ } else if (m.kind === 'count_flat') { _%>
 
   /** How many rows `<%= apiSurface.service.methods.find((x) => x.kind === 'list_flat').name %>` ranges over, on the same scope. */
-  <%= m.name %>(<%= m.params[0].name %>?: RowFilter<typeof <%= _child.baseTable %>>): Promise<number> {
+  <%= m.name %>(<%= m.params[0].name %>?: RuntimeRowFilter<typeof <%= _child.baseTable %>>): Promise<number> {
     return this.repository.<%= m.delegatesTo.method %>(<%= m.params[0].name %>);
   }
 <%_ } else if (m.kind === 'with_base' || _isAcross(m) || m.kind === 'orphans') { _%>
@@ -274,7 +275,7 @@ _%>
   }
 <%_ } else { _%>
 
-  <%= m.name %>(<%= _p[0] %>: <%= E %>Kind, <%= _p[1] %>?: RowFilter<typeof <%= entityNamePlural %>>): Promise<number> {
+  <%= m.name %>(<%= _p[0] %>: <%= E %>Kind, <%= _p[1] %>?: RuntimeRowFilter<typeof <%= entityNamePlural %>>): Promise<number> {
     return this.repository.<%= m.delegatesTo.method %>(<%= _p[0] %>, <%= _p[1] %>);
   }
 <%_ } _%>
@@ -459,9 +460,9 @@ _%>
    * this table and never sees the row.
    */
   async <%= m.name %><TWith extends <%= E %>Include = <%= E %>NoInclude>(
-    <%= _query %>?: ListQuery,
-    <%= _opts %>: { include?: TWith; where?: RowFilter<typeof <%= entityNamePlural %>> } = {},
-  ): Promise<Page<<%= E %>Flat<TWith>>> {
+    <%= _query %>?: RuntimeListQuery,
+    <%= _opts %>: { include?: TWith; where?: RuntimeRowFilter<typeof <%= entityNamePlural %>> } = {},
+  ): Promise<RuntimePage<<%= E %>Flat<TWith>>> {
     const { include: includeTree, where: whereClause } = <%= _opts %>;
 <%_ } else { _%>
    *
@@ -472,9 +473,9 @@ _%>
    * widening what the reader can see.
    */
   async <%= m.name %><R extends <%= E %>ReadOptions = typeof <%= shapes.shapesConst %>.summary>(
-    <%= _query %>?: ListQuery,
-    <%= _opts %>: { read?: R; where?: RowFilter<typeof <%= _sortTable %>> } = {},
-  ): Promise<Page<<%= E %>ResultOfRead<R>>> {
+    <%= _query %>?: RuntimeListQuery,
+    <%= _opts %>: { read?: R; where?: RuntimeRowFilter<typeof <%= _sortTable %>> } = {},
+  ): Promise<RuntimePage<<%= E %>ResultOfRead<R>>> {
     const { read: readShape = <%= shapes.shapesConst %>.summary, where: whereClause } = <%= _opts %>;
 <%_ } _%>
     const resolvedQuery = resolveListQuery(<%= _query %>);
@@ -530,7 +531,7 @@ _%>
       });
 <%_ } _%>
     }
-    const sortTerms: SortTerm[] = childRooted
+    const sortTerms: RuntimeSortTerm[] = childRooted
       ? isChildColumn
         ? [
             { column: sortColumn, direction: resolvedQuery.sortOrder },
@@ -554,7 +555,7 @@ _%>
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
     const isKnownColumn = hasColumn(<%= _sortTable %>, sortColumn);
-    const sortTerms: SortTerm[] = isKnownColumn
+    const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },
           { column: 'id', direction: 'desc' },
@@ -636,7 +637,7 @@ _%>
    * (and an ilike on `<%= searchQuery.searchField %>`)<% } %> and pages through `<%= m.delegatesTo.method %>`,
    * so paging, sort and the `Page<T>` envelope are the list endpoint's own (#744).
    */
-  async <%= m.name %>(<%= _in %>: <%= searchQuery.inputTypeName %>): Promise<Page<<%- _child ? `${E}Flat` : `${E}ResultOfRead<typeof ${shapes.shapesConst}.http.summary>` %>>> {
+  async <%= m.name %>(<%= _in %>: <%= searchQuery.inputTypeName %>): Promise<RuntimePage<<%- _child ? `${E}Flat` : `${E}ResultOfRead<typeof ${shapes.shapesConst}.http.summary>` %>>> {
     // A ROW FILTER, not a rendered SQL: the list renders it against the table
     // handle its executing path holds — the aliased root on the relational path
     // (READ-1 §4). Built from `t`, never from the imported table.

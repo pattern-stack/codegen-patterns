@@ -45,7 +45,8 @@ _%>
 import { BadRequestException, Controller, Get<% if (_create) { %>, Post<% } %><% if (_writes) { %>, Patch, Delete, Body, NotFoundException<% } %>, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, <% if (_writes) { %>ApiBody, <% } %>ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { ZodValidationPipe } from '<%= zodValidationPipeImport %>';
-import type { Page } from '<%= paginationImport %>';
+<%_ /* Aliased: an entity named `page` declares a class `Page`, imported below */ _%>
+import type { Page as RuntimePage } from '<%= paginationImport %>';
 import { <%= classNames.listQuerySchema %> } from './dto/list-<%= entityPluralFileStem %>.query';
 import type { <%= classNames.listQueryDto %> } from './dto/list-<%= entityPluralFileStem %>.query';
 import { <%= classNames.findByIdUseCase %> } from './use-cases/find-<%= entityFileStem %>-by-id.use-case';
@@ -145,7 +146,7 @@ export class <%= _list.controller %> {
   async <%= _list.handler %>(
     @Query(new ZodValidationPipe(<%= classNames.listQuerySchema %>)) query: <%= classNames.listQueryDto %>,
     @Query('include') include?: string,
-  ): Promise<Page<<%= classNames.entity %><%= isInheritanceChild ? 'ApiResult' : 'ApiSummary' %>>> {
+  ): Promise<RuntimePage<<%= classNames.entity %><%= isInheritanceChild ? 'ApiResult' : 'ApiSummary' %>>> {
 <% if (isInheritanceChild) { -%>
     return this.listUseCase.execute(query, {
       include: this.resolveInclude(include, <%- _allow(_list) %>),

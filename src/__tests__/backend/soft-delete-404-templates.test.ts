@@ -140,7 +140,7 @@ describe('backend controller 404 semantics on :id routes', () => {
     // and carries no 404 logic (an empty page is a valid result).
     expect(output).toMatch(/@Get\(\)\s+async getAll\(/);
     // SHAPES-1: the list's rows are the HTTP summary.
-    expect(output).toContain('): Promise<Page<ContactApiSummary>> {');
+    expect(output).toContain('): Promise<RuntimePage<ContactApiSummary>> {');
     expect(output).toContain('read: withInclude(ContactShapes.http.summary, this.resolveInclude(include, undefined)),');
     expect(output).not.toContain('Promise<Contact[]>');
   });

@@ -141,17 +141,17 @@ describe('backend search templates — service and use-case rendering', () => {
     const locals = buildBackendLocals(baseEntity, withEntities());
     const output = render('service.ejs.t', locals);
 
-    expect(output).toContain('export interface SearchOpportunitiesInput extends ListQuery {');
+    expect(output).toContain('export interface SearchOpportunitiesInput extends RuntimeListQuery {');
     // SHAPES-1: the search is a way in from outside, so it reads the HTTP summary (no hop to an `api: false`
     // entity), not the page's internal default.
     expect(output).toContain(
-      'async search(searchInput: SearchOpportunitiesInput): Promise<Page<OpportunityResultOfRead<typeof OpportunityShapes.http.summary>>> {',
+      'async search(searchInput: SearchOpportunitiesInput): Promise<RuntimePage<OpportunityResultOfRead<typeof OpportunityShapes.http.summary>>> {',
     );
     expect(output).toContain('read: OpportunityShapes.http.summary,');
     expect(output).toContain('return this.page(searchInput, {');
     // The list endpoint's envelope, from the list's own specifier — never a
     // consumer-owned module (#744).
-    expect(output).toContain(`import { buildPage, resolveListQuery, type ListQuery, type Page } from '${locals.paginationImport}';`);
+    expect(output).toContain(`import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '${locals.paginationImport}';`);
     expect(output).not.toContain('@shared/http/pagination');
     // A where only when a declared filter is set: an always-defined closure would read as "filtered" to a child's list.
     expect(output).toContain('...(hasFilter ? { where: rowFilter } : {}),');
@@ -213,11 +213,11 @@ describe('backend search templates — controller rendering', () => {
     // The list's query schema, extended — same paging + sort params (#744).
     expect(output).toContain('const OpportunityFiltersSchema = ListQuerySchema.extend({');
     expect(output).toContain(
-      `import { ListQuerySchema, type Page } from '${locals.paginationImport}';`,
+      `import { ListQuerySchema, type Page as RuntimePage } from '${locals.paginationImport}';`,
     );
     expect(output).not.toContain('@shared/http/pagination');
     expect(output).toContain('@Query(new ZodValidationPipe(OpportunityFiltersSchema))');
-    expect(output).toContain('): Promise<Page<OpportunityApiSummary>> {');
+    expect(output).toContain('): Promise<RuntimePage<OpportunityApiSummary>> {');
   });
 
   it('emits correct zod types per filter kind', () => {

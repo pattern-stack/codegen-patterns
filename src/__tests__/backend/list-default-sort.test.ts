@@ -158,7 +158,7 @@ describe('backend service page — default sort', () => {
   it('renders valid TypeScript in both shapes (balanced ternary, one sort)', () => {
     for (const definition of [withoutTimestamps, withTimestamps]) {
       const out = page(definition);
-      expect(out.match(/const sortTerms: SortTerm\[\] = isKnownColumn/g)).toHaveLength(1);
+      expect(out.match(/const sortTerms: RuntimeSortTerm\[\] = isKnownColumn/g)).toHaveLength(1);
       // Exactly one `?` branch and one `:` branch survive the EJS conditionals.
       expect(out.match(/^\s+\? \[/gm)).toHaveLength(1);
       expect(out.match(/^\s+: \[/gm)).toHaveLength(1);
