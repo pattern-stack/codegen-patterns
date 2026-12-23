@@ -138,6 +138,8 @@ Per-relationship rules — the whole of the semantics:
   target counts only when the source is not tenant-scoped (a global entity, or a junction, which declares no scope):
   that source reads every tenant's rows, so the hop drops valid ones. Between two tenant-scoped entities the tenant
   does not count, because a NOT NULL FK onto another tenant's row is a data error (#787).
+  *Revision 2026-12-23 (LINK-1):* a junction's own two edges are never optional. A link is in scope only while both its
+  ends are, so a link that was read has both.
   *Revision 2026-11-12 (#850):* the FK precedence itself changed. A `belongs_to` FK is NOT NULL unless it says so:
   an explicit relationship (or role) `nullable:` wins, else the FK field's own `nullable:`, else **not optional**.
   `required:` no longer takes part, and a written `required: false` on an FK field without `nullable:` is a schema

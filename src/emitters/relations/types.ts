@@ -56,8 +56,8 @@ export interface RelationEdge {
 	 */
 	inherits?: 'base' | 'child';
 	/**
-	 * The TARGET entity's declared scope, or `null` when the target declares no
-	 * scope at all (a junction table, or a plain entity with no behaviors).
+	 * The TARGET table's scope, or `null` when it has none (a plain entity with no
+	 * behaviors, or a junction between two such entities).
 	 *
 	 * This is what makes a traversal scoped by CONSTRUCTION: `relationToSQL`
 	 * applies a relation's `where` to the target table, so the predicate travels

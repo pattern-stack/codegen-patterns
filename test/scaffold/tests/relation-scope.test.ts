@@ -360,20 +360,17 @@ d('REL-2 leak tests — every hop of an include tree is scoped', () => {
 		});
 	});
 
-	// ── L6 · the §1.5 residual, pinned ──────────────────────────────────────
-	test('L6 — a junction row carries no scope of its own (characterisation)', async () => {
+	// ── L6 · what a junction row can still say, pinned ──────────────────────
+	test('L6 — a link between two rows the reader may read is honoured, whoever wrote it (characterisation)', async () => {
 		const ids = await seed();
 		const db = getTestDb();
 
-		// A junction table declares no scope, so `site_sensors` has no `tenant_id`
-		// and no `deleted_at`: any junction row is anonymous. What that means,
-		// measured rather than assumed:
+		// `site_sensors` has no `tenant_id` and no `deleted_at`: a link is in scope
+		// exactly when both its ends are (LINK-1, `link-scope.test.ts`), so nothing on
+		// the row says who wrote it. What that means, measured rather than assumed:
 		//
-		//   - it can FABRICATE an edge between two of the reader's own rows;
-		//   - it can NEVER surface another tenant's row, because the hop INTO the
-		//     far table is scoped.
-		//
-		// The day junctions become scopable this goes red, which is the point.
+		//   - a stray row FABRICATES an edge between two of the reader's own rows;
+		//   - it can NEVER surface another tenant's row.
 		const [secondSensor] = await db
 			.insert(sensors)
 			.values({ label: 'A Second Sensor', tenantId: TENANT_A, userId: USER_A })

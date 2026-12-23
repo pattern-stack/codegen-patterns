@@ -142,9 +142,9 @@ function assertNotContains(haystack: string, needle: RegExp, source: string): vo
 
 /**
  * Copy the checked-in consumer fixtures into the tmp project, substituting the
- * base-classes import prefix for the leg under test. The mixins are the only
- * files whose text differs between legs — everything else, including the
- * pattern definitions and their `@modules/…` mixinImports, is mode-agnostic.
+ * base-classes import prefix for the leg under test. Only the mixins and the
+ * checks name it — the pattern definitions and their `@modules/…` mixinImports
+ * are mode-agnostic.
  */
 function authorCapabilitySurface(tmpDir: string, mode: Mode): void {
 	const prefix =
@@ -176,7 +176,8 @@ function authorCapabilitySurface(tmpDir: string, mode: Mode): void {
 	const checksDir = path.join(tmpDir, 'src', 'capability-checks');
 	fs.mkdirSync(checksDir, { recursive: true });
 	for (const file of fs.readdirSync(path.join(CONSUMER_SRC, 'checks'))) {
-		fs.copyFileSync(path.join(CONSUMER_SRC, 'checks', file), path.join(checksDir, file));
+		const src = fs.readFileSync(path.join(CONSUMER_SRC, 'checks', file), 'utf8');
+		fs.writeFileSync(path.join(checksDir, file), src.replaceAll('__RUNTIME_BASE_CLASSES__', prefix));
 	}
 
 	log(`authored capability surface (${mode}: ${prefix}/capability-mixin)`);
@@ -398,16 +399,16 @@ function assertEmission(tmpDir: string, mode: Mode): void {
 		`meeting.repository.ts library Communication mixin import (${mode} mode)`,
 	);
 	// CAP-3: `communicationConfig` is generated from `roles:` — one-roles carry
-	// the FK CAP-2 derived, the many-role the live junction table.
+	// the FK CAP-2 derived, the many-role its junction's scope, table included (LINK-1).
 	assertContains(
 		meetingRepo,
-		/^  override readonly communicationConfig = \{\s*roles: \{\s*host: \{\s*cardinality: 'one',\s*target: 'contact',\s*column: 'hostContactId',\s*\},\s*attendees: \{\s*cardinality: 'many',\s*target: 'contact',\s*via: \{\s*table: meetingContacts,\s*self: 'meetingId',\s*target: 'contactId',\s*\},\s*\},\s*about: \{\s*cardinality: 'one',\s*target: 'account',\s*column: 'aboutAccountId',\s*\},\s*\},\s*\} as const;/m,
+		/^  override readonly communicationConfig = \{\s*roles: \{\s*host: \{\s*cardinality: 'one',\s*target: 'contact',\s*column: 'hostContactId',\s*\},\s*attendees: \{\s*cardinality: 'many',\s*target: 'contact',\s*via: \{\s*scope: SCOPES\.meetingContacts,\s*self: 'meetingId',\s*target: 'contactId',\s*\},\s*\},\s*about: \{\s*cardinality: 'one',\s*target: 'account',\s*column: 'aboutAccountId',\s*\},\s*\},\s*\} as const;/m,
 		'meeting.repository.ts communicationConfig from roles:',
 	);
 	assertContains(
 		meetingRepo,
-		/import \{ meetingContacts \} from '\.\.\/meeting-contacts\/meeting-contact\.entity';/,
-		'meeting.repository.ts imports the junction table',
+		/import \{ SCOPES \} from '\.\.\/\.\.\/generated\/relations';/,
+		"meeting.repository.ts imports the junction's scope",
 	);
 	for (const method of ['findByRole', 'participants']) {
 		assertContains(

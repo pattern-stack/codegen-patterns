@@ -33,7 +33,9 @@ type Setup = typeof import('./setup');
 let meetingRepo: any;
 let contactRepo: any;
 let accountRepo: any;
+let openDayRepo: any;
 let withUserScope: typeof import('../../../runtime/base-classes/tenant-context')['withUserScope'];
+let withRequester: typeof import('../../../runtime/base-classes/tenant-context')['withRequester'];
 let schema: typeof Schema;
 let db: ReturnType<Setup['getTestDb']>;
 let truncateAll: Setup['truncateAll'];
@@ -48,12 +50,13 @@ beforeAll(async () => {
   const { BaseRepository } = await import('../../../runtime/base-classes/base-repository');
   const { WithCommunication } = await import('../../../runtime/base-classes/with-communication');
   const { WithActor } = await import('../../../runtime/base-classes/with-actor');
-  ({ withUserScope } = await import('../../../runtime/base-classes/tenant-context'));
+  const { tableScope, UNSCOPED } = await import('../../../runtime/base-classes/scope-filters');
+  ({ withRequester, withUserScope } = await import('../../../runtime/base-classes/tenant-context'));
   schema = await import('../schema');
   const setup = await import('./setup');
   ({ truncateAll, closeDb } = setup);
   db = setup.getTestDb();
-  const { capMeetings, capContacts, capAccounts, capMeetingContacts } = schema;
+  const { capMeetings, capContacts, capAccounts, capMeetingContacts, capMeetingGuests, tenantEntities } = schema;
 
   class MeetingRepository extends WithCommunication(ActivityEntityRepository<CapMeeting, typeof capMeetings>) {
     readonly table = capMeetings;
@@ -65,9 +68,36 @@ beforeAll(async () => {
         attendees: {
           cardinality: 'many',
           target: 'contact',
-          via: { table: capMeetingContacts, self: 'capMeetingId', target: 'capContactId' },
+          via: { scope: tableScope(capMeetingContacts, UNSCOPED), self: 'capMeetingId', target: 'capContactId' },
         },
         about: { cardinality: 'one', target: 'account', column: 'aboutAccountId' },
+      },
+    } as const;
+  }
+
+  // LINK-1: a meeting anyone may read, whose guests each belong to one tenant. The link's scope is the guest's.
+  const guestLinks = tableScope(capMeetingGuests, {
+    tenantScoped: false,
+    softDelete: false,
+    userTracking: false,
+    enforcement: 'lenient',
+    ends: [
+      {
+        table: tenantEntities,
+        key: 'guestId',
+        scope: { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: false, enforcement: 'strict' },
+      },
+    ],
+  });
+  class OpenDayRepository extends WithCommunication(BaseRepository<CapMeeting, typeof capMeetings>) {
+    readonly table = capMeetings;
+    override readonly communicationConfig = {
+      roles: {
+        guests: {
+          cardinality: 'many',
+          target: 'guest',
+          via: { scope: guestLinks, self: 'capMeetingId', target: 'guestId' },
+        },
       },
     } as const;
   }
@@ -88,6 +118,7 @@ beforeAll(async () => {
   meetingRepo = new MeetingRepository(db);
   contactRepo = new ContactRepository(db);
   accountRepo = new AccountRepository(db);
+  openDayRepo = new OpenDayRepository(db);
 });
 
 beforeEach(async () => {
@@ -211,5 +242,36 @@ d('WithActor.memberPredicate', () => {
     const { ann } = await seed();
     const self = await contactRepo.list({ where: contactRepo.memberPredicate(ann.id) });
     expect(self.map((c: Row) => c.id)).toEqual([ann.id]);
+  });
+});
+
+// K-11 (LINK-1): the junction a many-role goes through is a link table, so it is read under the link's scope.
+d("a many-role reads only the links the caller's scope reaches", () => {
+  const TENANT_A = '11111111-1111-4111-8111-111111111111';
+  const TENANT_B = '22222222-2222-4222-8222-222222222222';
+  const asTenant = <T>(tenantId: string, fn: () => Promise<T>) =>
+    withRequester({ userId: ALICE, organizationId: null, tenantId }, fn);
+
+  test("participants and findByRole skip another tenant's guest, and a soft-deleted one", async () => {
+    const [openDay] = await db.insert(schema.capMeetings).values({ title: 'Open day' }).returning();
+    const [mine, gone, theirs] = await db
+      .insert(schema.tenantEntities)
+      .values([
+        { name: 'Ann', tenantId: TENANT_A },
+        { name: 'Left', tenantId: TENANT_A, deletedAt: new Date() },
+        { name: 'Ben', tenantId: TENANT_B },
+      ])
+      .returning();
+    await db
+      .insert(schema.capMeetingGuests)
+      .values([mine!, gone!, theirs!].map((guest) => ({ capMeetingId: openDay!.id, guestId: guest.id })));
+
+    await asTenant(TENANT_A, async () => {
+      expect((await openDayRepo.participants(openDay!.id)).map((p: Row) => p.id)).toEqual([mine!.id]);
+      expect((await openDayRepo.findByRole('guests', mine!.id)).map((m: Row) => m.id)).toEqual([openDay!.id]);
+      // A match here would say that B's guest came.
+      expect(await openDayRepo.findByRole('guests', theirs!.id)).toEqual([]);
+      expect(await openDayRepo.findByRole('guests', gone!.id)).toEqual([]);
+    });
   });
 });

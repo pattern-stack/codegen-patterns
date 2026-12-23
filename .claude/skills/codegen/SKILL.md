@@ -399,7 +399,9 @@ key's SQL type (`uuid`, integer), input order, absent ids dropped, an unclaimed 
 throws. A `belongs_to` finder takes `limit` (ordered by `id`), no `cursor`. The manifest
 exports every scoped table's `<TABLE>_SCOPE`, and ALWAYS a `SCOPES` map (unscoped tables
 as `tableScope(schema.<t>, UNSCOPED)`) and `rootScope.<table>(owner)` — the typed root
-scope of a hand-written `db.query`. Every entry is a `TableScope<T>`, so `scopedRoot`
+scope of a hand-written `db.query`. Junction tables are in both (LINK-1): a link declares no
+scope, so `scopeOfLink` derives it from its two ends (`ends: [{ table, key, scope: <END>_SCOPE }]`,
+one `EXISTS` each), and the junction repository reads `ends: SCOPES.<table>.ends`. Every entry is a `TableScope<T>`, so `scopedRoot`
 infers its table and another table's scope is a compile error. `entityScope` folds
 pattern-implied behaviors via `requireImpliedBehaviors` (throws on an unregistered
 pattern); `regenerateRelationsManifest` loads the app patterns itself, so every command

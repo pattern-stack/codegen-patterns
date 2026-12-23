@@ -1,0 +1,9 @@
+# LINK-1: a link that syncs from a provider, both ends `pattern: Integrated`, one of them tenant-scoped. Two tenants
+# may hold the same external id, so the sync resolves each end in the caller's tenant. `link-scope.test.ts` drives it.
+pattern: Junction
+between: [org_lead, smart_light]
+temporal: false
+sourced: false
+expose_on_parent:
+  left: false
+  right: false

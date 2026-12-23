@@ -387,7 +387,8 @@ export const SCOPES = {
   table nothing points at still has a root). An entity with no scope maps to the runtime's `UNSCOPED` constant — an
   **absent key must not read as permissive** (CLAUDE.md gate rule (c)); a missing table is a type error at the
   `SCOPES.<t>` access, not a silent no-filter.
-- Junction tables are not in `SCOPES` (they have no scope declaration; REL-2 §1.5).
+- Junction tables are not in `SCOPES` (they have no scope declaration; REL-2 §1.5). *Revised 2026-12-23 (LINK-1): they
+  are, and in `rootScope`. A link's scope is its two ends', printed after the entity constants it names.*
 - **`SCOPES` and `rootScope` are emitted on every project**, including one that scopes nothing (every entry
   `tableScope(schema.<t>, UNSCOPED)`). The first cut omitted both when no entity declared a scope, to keep an unscoped
   project's manifest byte-identical; review (#859) rejected that — byte-stability for a project that has no users is
@@ -642,7 +643,7 @@ the Docker job) is filed as #864. The rc.5 leg's derived tsconfig is removed on 
 build-graph test unregisters the pattern it registers.
 
 Not fixed here, filed: the junction service's `listAssoc` dereferences a counterparty that scope filtered out
-(pre-existing, #862), and `= any($1::uuid[])` instead of `in ($1…$n)` for large id lists (#863). An empty mask at a
+(pre-existing, #862; fixed by LINK-1), and `= any($1::uuid[])` instead of `in ($1…$n)` for large id lists (#863). An empty mask at a
 HOP (`with: { owner: { columns: {} } }`) is not guarded at compile time; Drizzle throws `No fields selected` at runtime.
 
 ### Found #8 — a composed repository's `count` must be typed on the subclass

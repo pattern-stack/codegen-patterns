@@ -99,7 +99,8 @@ await db.query.accounts.findMany({
 });
 ```
 
-`rootScope.<table>` is typed to its table: another table's scope is a compile error.
+`rootScope.<table>` is typed to its table: another table's scope is a compile error. Junction
+tables have one too: a link is in scope exactly when both the rows it joins are.
 `rootScope` and `SCOPES` exist in every project, including one that scopes nothing
 yet — write the loader with them from the start.
 

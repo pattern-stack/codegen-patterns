@@ -192,6 +192,8 @@ For a fixed YAML set, the parent files are a pure function of that set:
 - `junction new` on a fresh project (no parent files yet) now works — the anchor-ordering failure mode is gone.
 - Deleting a junction YAML → the next `entity new` removes its fan-out from both parents. (The junction's own
   generated folder is left on disk and dropped from the barrels, like any deleted entity YAML — out of scope.)
+  *Since LINK-1 the leftover repository no longer compiles, as a deleted entity's doesn't: it reads its scope from the
+  manifest, which no longer has it. Delete the folder with the YAML.*
 
 ### Deletions
 
@@ -230,8 +232,8 @@ modes (`just test-smoke-junction` already runs `vendored` + `package`, default +
    step 1's. (`bootstrapJunctionProject({ junctionsFirst: true })` — a flag on the shared helper, not a second
    harness.)
 3. **Removal.** Delete the junction YAML, `entity new --all --force`: assert both parents carry no reference to the
-   junction (`<Junction>` in any form) and no `forwardRef`, then `tsc` is clean (the orphaned junction folder still
-   compiles against its parents).
+   junction (`<Junction>` in any form) and no `forwardRef`, then `tsc` is clean (*since LINK-1*, with the junction's own
+   folder deleted too, which also proves that nothing else still imports it).
 4. The existing fan-out grep assertions, `tsc` and boot stay. Implemented as steps 12 (round trip + removal) and 13
    (order swap) of `test/smoke/run-smoke-junction.ts`, in every leg of `just test-smoke-junction` and
    `just test-smoke-junction-cross-domain`. The order-swap leg asserts the parents twice: right after the first

@@ -134,4 +134,12 @@ describe('junction integration emission — role-less (opportunity_activity)', (
     expect(out).toContain('roleColumn: null');
     expect(out).not.toContain('readonly role:');
   });
+
+  // LINK-1: both ends here are unscoped, and the line is still printed. `entity new` rewrites the manifest and not a
+  // junction's files, so a condition decided now would leave the link unscoped the day an end becomes scoped.
+  it("reads the link's ends from the manifest, whatever they are today", async () => {
+    const out = render(await localsFromYaml(ROLELESS_YAML));
+    expect(out).toContain('ends: SCOPES.opportunityActivities.ends,');
+    expect(out).toContain("import { SCOPES, type Relations } from '");
+  });
 });

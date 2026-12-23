@@ -466,7 +466,7 @@ roles:
 ### `Communication` and `Actor`
 
 `Communication` has no `config:` — its configuration is the `roles:` block, which codegen resolves (FK columns,
-the junction's table) into `communicationConfig` on the repository. It adds, on the repository and forwarded on
+the junction's scope) into `communicationConfig` on the repository. It adds, on the repository and forwarded on
 the service:
 
 - `findByRole(role, actorId)` — `role` typed to the declared role names; the rows in which `actorId` occupies `role` (`findByRole('attendees', contactId)` →

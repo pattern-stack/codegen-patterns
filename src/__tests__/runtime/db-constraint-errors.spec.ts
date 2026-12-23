@@ -4,7 +4,11 @@
  * (`DrizzleQueryError`, the driver error as `cause`).
  */
 import { describe, expect, it } from 'bun:test';
-import { constraintViolationBody, constraintViolationOf } from '../../../runtime/db-constraint-errors';
+import {
+	constraintViolationBody,
+	constraintViolationOf,
+	MissingReferenceError,
+} from '../../../runtime/db-constraint-errors';
 
 class DatabaseError extends Error {
 	constructor(
@@ -91,6 +95,26 @@ describe('constraintViolationOf', () => {
 		expect(constraintViolationOf({ status: 404 })).toBeNull();
 		expect(constraintViolationOf(null)).toBeNull();
 		expect(constraintViolationOf('23503')).toBeNull();
+	});
+});
+
+// LINK-1: a link to a row the caller can't read is refused before the insert, with the answer Postgres gives for an id
+// that names no row. One reader for both, so the two bodies can't drift apart.
+describe('MissingReferenceError', () => {
+	const id = '00000000-0000-4000-8000-000000000001';
+
+	it("answers as the driver's foreign-key error does, minus the constraint name it can't know", () => {
+		const unnamed = Object.assign(new Error('x'), { code: FK.code, detail: FK.detail });
+		const body = constraintViolationBody(constraintViolationOf(new MissingReferenceError('project_id', id, 'projects'))!);
+		expect(body).toEqual(constraintViolationBody(constraintViolationOf(drizzle(unnamed))!));
+		expect(body).toEqual({
+			statusCode: 422,
+			error: 'Unprocessable Entity',
+			code: 'foreign_key_violation',
+			fields: 'projectId',
+			constraint: null,
+			message: `projectId ${id} does not name an existing projects row.`,
+		});
 	});
 });
 
