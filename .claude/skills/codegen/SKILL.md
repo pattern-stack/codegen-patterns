@@ -470,8 +470,7 @@ table). Each line says what holds today and what changes, and when.
   *Today* an `eav: true` entity's repository also takes `FieldValueService` (until LAYER-4).
 - **Service** — its public methods are the entity's API. Calls its own repository and the ports its own operations
   need (event bus, job starter, mail, an external system); never another service or another entity's repository.
-  *Today:* a service takes the repository of each `belongs_to` or `has_many` target (and a to-one role's) for its
-  relation methods (until LAYER-1); an
+  *Today:* an
   EAV entity's service takes `FieldValueService` and an `eav_value_table` entity's service the definition's
   repository (until LAYER-4); a parent's service calls its junction's service (until ADR-048 step 5).
 - **Events** — *today* the generated create / update / delete use cases publish the typed event in a transaction
@@ -481,9 +480,8 @@ table). Each line says what holds today and what changes, and when.
   (`this.access.require('<entity>.<action>')`). Until then an app's own authorization stays where it is written
   today, in a use case or a controller (ADR-043); it moves into the service's check at ACCESS-2.
 - **Use case / query** — only for two or more service calls; injects services only and orders their calls. *Today*
-  every operation has a generated use case: the list ones page (`list` + `count`), search calls the list use case,
-  find-by-id adds the default shape and the 404, a write publishes its event. LAYER-2 to LAYER-4 move those bodies
-  into the service, and LAYER-5 deletes the files.
+  every operation has a generated use case: a read one is one line onto the service (LAYER-2), a write publishes its
+  event. LAYER-3 and LAYER-4 move the write bodies into the service, and LAYER-5 deletes the files.
 - **Controller / routes / commands** — one call. *Today* that call is the operation's use case; from LAYER-5 it is
   the service method (or an app-written use case). Until LAYER-5 a new generated operation goes through a one-line
   use case, because a route or command binds only to a use case (`Route.useCase`, `EntityCommand.useCaseKey`).

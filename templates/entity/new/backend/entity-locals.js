@@ -1073,9 +1073,10 @@ function processQueries(queriesBlock, processedFields, entityNamePascal) {
  * Process the `queries: - name: search` declarations into template locals.
  *
  * A search query compiles down to:
- *   - A `SearchXsUseCase` class that ANDs the filters (and the optional
- *     ilike search) into a `where` and pages through the list use case, so
- *     search returns the list's own `Page<T>` (#744).
+ *   - The service's `search`, which ANDs the filters (and the optional
+ *     ilike search) into a `where` and pages through its `page`, so search
+ *     returns the list's own `Page<T>` (#744), and a `SearchXsUseCase` class
+ *     that calls it.
  *   - A thin `@Get('search')` controller route that runs the request
  *     querystring through a Zod schema before delegating.
  *   - A `searchUseCase` / output-path entry so the module/controller
@@ -2677,7 +2678,7 @@ export function buildBackendLocals(definition, baseLocals) {
   // the module folder) and its key in the returned object (a fixed kind's camelCased name; a declarative query's
   // service method). The constructor arguments are the templates' own: the repository takes `db` (and a child its
   // base's repository); the service takes its repository only (LAYER-1), plus the EAV and junction fan-out classes
-  // the class graph names; a use case its service (a search the list use case).
+  // the class graph names; a use case its service.
   const useCaseFiles = {
     find_by_id: outputPaths.findByIdUseCase,
     list: outputPaths.listUseCase,
@@ -2850,7 +2851,7 @@ export function buildBackendLocals(definition, baseLocals) {
     listQuerySchema: `List${entityNamePluralPascal}QuerySchema`,
   };
   // SHAPES-1 (ADR-048 §3) — the entity's shapes, derived once (`src/derived/shapes/`), printed by `reference.ejs.t`
-  // and `shapes.ejs.t`; the find-by-id and list use cases default to `detailed` / `summary`.
+  // and `shapes.ejs.t`; the service's `get` and `page` default to `detailed` / `summary`.
   const shapes = shapesLocals({
     facts: deriveEntityShapes({
       definition,

@@ -146,11 +146,13 @@ use cases' are.
 (`findById` / `findByIds` / `list`: no options → the plain row, a missing one → null; READ-1 §2.3, which the base classes
 and hand-written callers rely on), the service has the entity's API reads, derived once as service method kinds (names
 in `API_READ_METHOD`): `get(id, read?)` (`detailed` by default; throws not-found), `page(listQuery?, { read?, where? })`
-(`summary` by default; paging, sort, the count) and, with `queries: - name: search`, `search(input)` (pages through
-`page`; its input type lives in the service file). A family child's `get` and `page` take its include tree instead of
-read options and keep its flat reads (`findWithBase`, the two list roots). Each reads its own repository. `findByIdWithFields` throws
+(`summary` by default; paging, sort, the count) and, with `queries: - name: search`, `search(input, { read? })` (`summary`
+by default; pages through `page`; its input type lives in the service file; the search use case passes the HTTP summary). A
+family child's take its include tree instead of read options and keep its flat reads (`findWithBase`, the two list roots). Each reads its own repository. `findByIdWithFields` throws
 not-found too. The read use cases are one line onto them, and they are still what the controller and commands call
-until LAYER-5 rebinds. A capability forwarder or a pattern's inherited method with one of those names is refused.
+until LAYER-5 rebinds. A pattern's service method with one of those names is refused: declared, by the composition check
+(`apiReadVocabulary`, at `entity validate` and at generation); undeclared, by the service's constructor
+(`claimGeneratedReads`), which also refuses a service base's `count`, since `page` counts through the repository.
 
 ### Joined-table inheritance (`inherits:`, RFC-0006, #875)
 
@@ -519,8 +521,8 @@ source, not a new kind of setting.
 
 ### Access (ADR-049 §4, ACCESS-1, `docs/specs/ACCESS-1.md`)
 
-ADR-049 (one owner per operation, access by permission) is on its own branch; its "Layers and access" paragraph is not
-in this file yet, so this section stands in for the access half. Spec keys: `LAYER-N` (the layers), `ACCESS-N`
+The access half of ADR-049 (one owner per operation, access by permission); "Layers and access" below has the layers
+and what has landed. Spec keys: `LAYER-N` (the layers), `ACCESS-N`
 (permissions, roles, the check). **Landed: ACCESS-1. Nothing in a generated app checks a permission yet** (ACCESS-2).
 
 A permission is `<entity>.<action>`. The built-in actions are ONE table, `ACTIONS` (`src/access/actions.ts`): what each
@@ -573,13 +575,10 @@ external systems), never another service; a use case exists only for two or more
 only; a surface makes one call. Access is by permission (`<entity>.<action>`, derived from the `ACTIONS` table and
 declared `permissions:`); roles and grant sets are data in `codegen.config.yaml` (`access:`, `contexts:`), additive
 only, and codegen prints the resolved role × permission table. Services name permissions, never roles. Spec keys:
-`LAYER-N`, `ACCESS-N`; the ADR's "The steps" table lists them. **Landed so far: LAYER-0 (the ADR).** What is still
-true of the generated code, each until the step named:
+`LAYER-N`, `ACCESS-N`; the ADR's "The steps" table lists them. **Landed so far: LAYER-0 (the ADR), ACCESS-1 (the
+catalog; nothing is checked yet), LAYER-1 (a service takes only its own repository) and LAYER-2 (the reads live in the
+service).** What is still true of the generated code, each until the step named:
 
-- a service takes the repository of each `belongs_to` or `has_many` target (and a to-one role's) for its relation
-  methods (LAYER-1);
-- the read use cases hold real bodies: paging (`list` + `count`), the default shape and 404, search calling the list
-  use case (LAYER-2);
 - when the entity declares `emits:`, the write use cases publish typed events in a transaction; `BaseService` fires
   lifecycle events through `emitSafely` with no transaction (LAYER-3);
 - EAV's repository, service and write use cases take `FieldValueService`, and an `eav_value_table` entity's service

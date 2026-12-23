@@ -26,16 +26,19 @@ and hand-written callers depend on that. Beside them, the service gains the enti
 |---|---|---|---|---|
 | `get` | `get<R extends <E>ReadOptions = typeof <E>Shapes.detailed>(id: string, read?: R): Promise<<E>ResultOfRead<R>>` | `detailed` | throws `NotFoundException` (Nest) / `NotFoundError` (pattern-stack), `<E> not found: <id>` | `use-cases/find-by-id.ejs.t` |
 | `page` | `page<R extends <E>ReadOptions = typeof <E>Shapes.summary>(listQuery?: ListQuery, listOptions?: { read?: R; where?: RowFilter<typeof <table>> }): Promise<Page<<E>ResultOfRead<R>>>` | `summary` | — | `use-cases/list.ejs.t` |
-| `search` | `search(searchInput: Search<Plural>Input): Promise<Page<<E>ResultOfRead<typeof <E>Shapes.http.summary>>>` | the HTTP summary | — | `use-cases/search.ejs.t` |
+| `search` | `search<R extends <E>ReadOptions = typeof <E>Shapes.summary>(searchInput: Search<Plural>Input, searchOptions?: { read?: R }): Promise<Page<<E>ResultOfRead<R>>>` | `summary` | — | `use-cases/search.ejs.t` |
 
 `search` exists only when the YAML declares `queries: - name: search` with filters. It ANDs the declared filters into
 a row filter and calls `this.page`, so paging, sort and the envelope are the list's (#744). Its input type,
-`Search<Plural>Input`, moved with it into `<entity>.service.ts`; the search use case imports it from there.
+`Search<Plural>Input`, moved with it into `<entity>.service.ts`; the search use case imports it from there. Its default is
+`summary`, as `page`'s is: a service doesn't know which surface called it (ADR-049 §1). The search use case is reached only
+from the route and the command, so it passes `<E>Shapes.http.summary`, and HTTP answers are what they were.
 
 **Each reads its own repository.** `get` calls `this.repository.findById`, and `page` calls `this.repository.list` and
 `this.repository.count`. The use cases called the service's forwarders, which forward to the same repository methods,
 so the rows are the same. ADR-049's table says a service calls its own repository, and ACCESS-2 will print one check
-per public method, which a call through another public method would run twice.
+per public method, which a call through another public method would run twice. `search` is the exception: it is the list
+with a filter, so it calls `this.page`, and ACCESS-2's check (the same `<entity>.read`) will run twice there.
 
 **The EAV read.** `findByIdWithFields` is an API read too: it now throws not-found itself, with the message the
 controller and the command used (`<E> <id> not found`). The controller's `if (!entity) throw` and the command's
@@ -61,9 +64,13 @@ A family child has no shapes (S6): it reads flat. Its `get` and `page` keep its 
 
 ```ts
 get<TWith extends <E>Include & { <base>?: never } = <E>NoInclude>(id: string, include?: TWith): Promise<<E>Flat<TWith>>
-page<TWith extends <E>Include = <E>NoInclude>(
+page<TWith extends <E>Include & { <base>?: never } = <E>NoInclude>(
   listQuery?: ListQuery,
   listOptions?: { include?: TWith; where?: RowFilter<typeof <table>> },
+): Promise<Page<<E>Flat<TWith>>>
+search<TWith extends <E>Include & { <base>?: never } = <E>NoInclude>(
+  searchInput: Search<Plural>Input,
+  searchOptions?: { include?: TWith },
 ): Promise<Page<<E>Flat<TWith>>>
 ```
 
@@ -83,9 +90,12 @@ The `sort_not_combinable` 400 moved with it. A base (`discriminator:`) reads pla
   (`project.ts`) resolves `alsoCalls` as it resolves `delegatesTo`, so a wrong second path is a warning by name.
   `UseCase.alsoCalls` is deleted: the list use case now calls one method.
 - The read use cases point at the new methods: `find_by_id → get`, `list → page`, `search → search`.
-- **A name an API read owns is refused.** A capability forwarder or a pattern's inherited service method named `get`,
-  `page` or (when the entity has a search) `search` is a generation error naming the capability or pattern and the
-  read. Before this, a pattern's inherited method of an emitted name was silently dropped from the list.
+- **A name an API read owns is refused.** A pattern's service method named `get`, `page` or (when the entity has a
+  search) `search` would never run, so there are two refusals. One it **declares** (a capability's `forwarderMethods`, a
+  spine's `serviceInheritedMethods`) is an error of ADR-041 §4's collision check, `detectMethodCollisions`, at
+  `entity validate` and at generation: the API reads are a vocabulary the service owns (`apiReadVocabulary`). One it
+  **doesn't declare** is refused by the generated service's constructor, whose `claimGeneratedReads` lists the API reads
+  it defines (READ-1 §3.4). A pattern's *repository* may use those names.
 - `src/access/actions.ts`: the `read` row gates `get`, `page` and `search` (`tsc` refuses a service kind in no row).
   Each entity's `read` permission now gates two more operations, three with a search.
 
@@ -100,11 +110,13 @@ The `sort_not_combinable` 400 moved with it. A base (`discriminator:`) reads pla
 - `service.ejs.t` prints the three reads from the derivation, in their own section after the read surface. It imports
   `hasColumn`, `buildPage` and `resolveListQuery`, the entity table as a value (and a child's base table and
   `flattenBase`), the shapes (plain entity), `drizzle-orm`'s operators (search only), and the not-found and bad-request
-  classes of the wiring target. The names it calls (`m.delegatesTo.method`, the repository's `count` / `listFlat` /
+  classes of the wiring target. The runtime types it names (`Page`, `ListQuery`, `RowFilter`, `SortTerm`) are imported
+  as `Runtime<Name>`, because an entity named `page` declares a class `Page` in the same file; the Nest controllers import
+  `Page` that way too. The names it calls (`m.delegatesTo.method`, the repository's `count` / `listFlat` /
   `countFlat` by kind) are the derivation's.
 - `use-cases/find-by-id.ejs.t`, `list.ejs.t`, `search.ejs.t` are one line each:
   `return this.service.get(id, read)`, `return this.service.page(listQuery, listOptions)`,
-  `return this.service.search(searchInput)`. Each still has a class and `@Injectable()` under Nest; LAYER-5 deletes them.
+  `return this.service.search(searchInput, { read: <E>Shapes.http.summary })`. Each still has a class and `@Injectable()` under Nest; LAYER-5 deletes them.
 - `use-cases/find-by-id-with-fields.ejs.t` returns the non-nullable row.
 - `controller.ejs.t`: the with-fields handler is one call. `NotFoundException` is imported only when the update
   handler (which still checks its use case's result until LAYER-3) is printed.
@@ -116,7 +128,7 @@ The `sort_not_combinable` 400 moved with it. A base (`discriminator:`) reads pla
 |---|---|---|
 | `Find<E>ByIdUseCase` | default shape, `service.findById`, throw not-found | `return this.service.get(id, read)` |
 | `List<Plural>UseCase` | paging, sort, child roots, `service.list` + `service.count` | `return this.service.page(listQuery, listOptions)` |
-| `Search<Plural>UseCase` | filters, then `listUseCase.execute` | `return this.service.search(searchInput)` |
+| `Search<Plural>UseCase` | filters, then `listUseCase.execute` | `return this.service.search(searchInput, { read: <E>Shapes.http.summary })` (a child: `search(searchInput)`) |
 | `Find<E>ByIdWithFieldsUseCase` | `service.findByIdWithFields` (nullable) | the same call, non-nullable |
 | `List<Plural>WithFieldsUseCase`, the query use cases | one call | unchanged |
 
@@ -128,8 +140,11 @@ The `sort_not_combinable` 400 moved with it. A base (`discriminator:`) reads pla
    shapes, its second argument becomes `read` with its defaults.
 2. **The bodies read the repository, not the service's forwarders.** The plan's table names the use-case files as the
    bodies' source; those called `this.service.findById` / `list` / `count`. Moved into the service, they call the
-   repository directly (see "Each reads its own repository"). One effect: a hand-written subclass that overrides the
-   service's `findById` no longer changes what `GET /:id` returns. To change the HTTP read, override `get`.
+   repository directly (see "Each reads its own repository"). Two effects. A hand-written subclass that overrides the
+   service's `findById` no longer changes what `GET /:id` returns: to change the HTTP read, override `get`. And a
+   pattern's service base that overrides `count` no longer decides a page's `total`, which counts through the repository.
+   The generated constructor refuses such a `count`, naming the repository base as its place (no built-in family service
+   has one).
 3. **The name check is narrower than planned, and catches a case the plan missed.** A finder is always `findBy…`, and
    the declared `search` query is the `search` read itself, so neither can collide. What can is a capability forwarder
    or a pattern's inherited service method. The second was not on the plan's list, and was silently dropped before.
@@ -153,9 +168,13 @@ found` from the with-fields read and the update route.
 
 - **`src/__tests__/derived/api-reads.test.ts`** (new). Over the baseline set: every entity has one `get` and one
   `page`, the read use cases call them, the plain forwarders are untouched, `page` reads `list` and `count`, and each
-  search pages through `page` (it asserts the set has searches, so that branch runs). And the refusal: a capability
-  forwarder named `page`, a pattern's inherited `get`, each refused by name; a `search` forwarder on an entity with no
-  search is allowed. A control case derives.
+  search pages through `page` (it asserts the set has searches, so that branch runs).
+- **The refused names.** `compose.test.ts` (a declared service method, a forwarder, `search` with and without one, a
+  repository method of that name), `validate-composition.test.ts` (at validation), `prompt-extension.test.ts` (at
+  generation), `read-api-sql.spec.ts` (an undeclared one, and `count`, at construction).
+- **`delegate-rules.test.ts`**: a child whose repository lacks `countFlat` gets its `page` reported, so `alsoCalls` is
+  resolved.
+- **A `page` entity** (`test/smoke/fixtures/page.yaml`), compiled by `test-smoke` (Nest) and `test-smoke-hono`.
 - **`family-reads.test.ts`**: a child's `page` names both roots on the repository and its `get` reads `findWithBase`;
   a base reads plain.
 - **Template tests rewritten to assert on the service** (not deleted): `list-default-sort.test.ts` (the sort rule, on
@@ -166,7 +185,9 @@ found` from the with-fields read and the update route.
 - **`role-reads.test.ts`** RR-4 (scaffold, Postgres): `get` and `page` carry each role as the actor's reference.
 - **`access/catalog.test.ts`**: a base's `get` and `page` require the base's `read` only.
 - **`test-smoke-pattern-stack`**: the usage check asserts that the service's plain `findById` still answers `null`
-  for a deleted row and that the with-fields read of a missing row is a `NotFoundError`.
+  for a deleted row, that the with-fields read of a missing row is a `NotFoundError`, that a child's filtered search
+  sorted by a base column is the `sort_not_combinable` 400, that `search` returns its caller's columns only, and (a
+  compile error) that a child's `page` takes no include of its base.
 - **`test-integration`** is the oracle: the Hono parity gate passes with `known-differences.ts` unchanged (48 answers,
   the 8 known differences and no others), and the scaffold HTTP tests pass unedited (`shapes.test.ts`: see above).
 - **Studio**: `surface-view.test.ts` lists the two API rows in the service section.
@@ -187,6 +208,23 @@ found` from the with-fields read and the update route.
 - Studio's four surface fixtures, each regenerated from the CLI as their README says; each differs from the old one
   only by the three reads, `alsoCalls` and the use cases' targets (checked with `jq -S`). Studio reads the access
   golden directly (ACCESS-1's review), so it has no access fixture of its own.
+
+## After the review
+
+An independent review (2026-12-23) found the moved bodies identical on both wirings, and these points, now fixed above:
+
+- **Names that stopped compiling.** An entity named `page`, `list_query` or `sort_term` clashed with the runtime types the
+  service began to import. They are aliased; the names are not reserved. `page` under Nest never compiled, because the
+  controller had the same fault, and now does.
+- **`search` knew its caller.** It always returned the HTTP summary. It now takes `{ read? }` and defaults to `summary`.
+- **The refusal had a gap and a twin.** An undeclared `get()` on a pattern's service base was silently never run, and the
+  declared case was a second rule that `entity validate` didn't run. See "A name an API read owns is refused".
+- **`count`** on a pattern's service base stopped deciding a page's `total`, unsaid. It is said, and refused.
+- **`alsoCalls`** had no test of the link pass that reads it.
+- Smaller: a child's `page` accepted its base as an include; three templates looked a method up by the name they then
+  printed; the double check `search` will make was not said; the pattern-stack `sort_not_combinable` was in no fixture.
+- `CLAUDE.md`, both skills, ADR-049's "Today" table, SHAPES-1, the vendored pagination comments and two comments printed
+  into generated files still described the use cases as the owners of the reads.
 
 ## Out of scope
 

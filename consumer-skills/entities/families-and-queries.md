@@ -146,7 +146,7 @@ queries:
     search: name                  # ilike column for free-text
 ```
 
-A `name: search` query generates the service's `search(input)` method, a search
+A `name: search` query generates the service's `search(input, { read? })` method, a search
 use case that calls it, and a `GET /<plural>/search` route. Search is the list endpoint with filters: the route takes the list's
 query (`page`, `pageSize`, `cursor`, `sort_by`, `sort_order`) plus one optional
 param per filter (and `search`), and returns the same `Page<T>` envelope as

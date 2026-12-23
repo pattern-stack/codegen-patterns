@@ -173,7 +173,7 @@ carries.
   scope), so rendering an entity alone re-renders every entity that refers to it
   (`inheritanceCounterparts`, `validate-inheritance.ts`).
 - **Search reads the HTTP summary.** The search use case is reached only from outside (its route, its command), so it
-  passes `<Entity>Shapes.http.summary`. Search rows now carry their references, as list rows do.
+  passes `<Entity>Shapes.http.summary` (to the service's `search`, which itself defaults to `summary`, since LAYER-2). Search rows now carry their references, as list rows do.
 - **`<Entity>ApiSummary`** adds only relation keys as optional; a column the summary leaves out stays out of the type.
   The helper type is `<Entity>ApiShape` (a `With…` name reads as a capability mixin to the capability smoke).
 - **Tables, not branches.** The printer's hop kinds (`HOP_ENTRIES`) and the read routes' bodies by read surface
