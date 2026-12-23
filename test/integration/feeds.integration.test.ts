@@ -171,7 +171,11 @@ describe.each(projects.map(([target]) => target))('%s: the feeds of a generated 
 
 	it('a link is read by whoever reads both its ends, on a target with a frontend and on one without', async () => {
 		const ends: NameRow = (row) => `${row.note_id} ${row.topic_id}`;
-		expect((await open(ADA, 'note_topics', ends)).ids()).toEqual([`${NOTE.n1} ${TOPIC.n}`]);
+		// The test before this one hid n1 and brought it back, and waited for its lines. Electric keeps the feed of its links apart from
+		// theirs, and may be some milliseconds behind on it.
+		const ada = await open(ADA, 'note_topics', ends);
+		expect(await ada.follow(() => ada.ids().length > 0)).toBe(true);
+		expect(ada.ids()).toEqual([`${NOTE.n1} ${TOPIC.n}`]);
 		expect((await open(BEN, 'note_topics', ends)).ids()).toEqual([`${NOTE.s1} ${TOPIC.s}`]);
 		expect((await mint({ [USER]: 'ada' }, 'note_topics')).refused).toMatchObject({ note_topics: { reason: 'workspace_required' } });
 	});
