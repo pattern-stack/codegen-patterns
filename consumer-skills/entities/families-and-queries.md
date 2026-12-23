@@ -192,7 +192,8 @@ param per filter (and `search`), and returns the same `Page<T>` envelope as
 `GET /<plural>` (`{ items, page, pageCount, total, pageSize, nextCursor }`). The
 service's `search` ANDs the filters into a `where` and pages through its `page`
 (the list's read), so paging defaults, the page-size clamp and sort are the
-list's. There is no
+list's. A filter that is sent is applied, `0`, `false` and empty text included; one that
+can't be read as its field's type is a 400. There is no
 `paginate:` or `order:` key on a search — either is a validation error.
 
 ## Non-obvious rules
