@@ -4233,7 +4233,9 @@
 			{
 				"role": "member",
 				"permission": "audit_entry.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4249,7 +4251,9 @@
 			{
 				"role": "member",
 				"permission": "contact.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4273,7 +4277,9 @@
 			{
 				"role": "member",
 				"permission": "contact.create",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4297,7 +4303,9 @@
 			{
 				"role": "member",
 				"permission": "contact.update",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4321,7 +4329,9 @@
 			{
 				"role": "member",
 				"permission": "contact.delete",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4345,7 +4355,9 @@
 			{
 				"role": "member",
 				"permission": "document.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4369,7 +4381,9 @@
 			{
 				"role": "member",
 				"permission": "document.update",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4393,7 +4407,9 @@
 			{
 				"role": "member",
 				"permission": "document.delete",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4417,7 +4433,9 @@
 			{
 				"role": "member",
 				"permission": "meeting.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4441,7 +4459,9 @@
 			{
 				"role": "member",
 				"permission": "meeting.create",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4465,7 +4485,9 @@
 			{
 				"role": "member",
 				"permission": "meeting.update",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4489,7 +4511,9 @@
 			{
 				"role": "member",
 				"permission": "meeting.delete",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4513,7 +4537,9 @@
 			{
 				"role": "member",
 				"permission": "memo.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4537,7 +4563,9 @@
 			{
 				"role": "member",
 				"permission": "memo.create",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4561,7 +4589,9 @@
 			{
 				"role": "member",
 				"permission": "memo.update",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4585,7 +4615,9 @@
 			{
 				"role": "member",
 				"permission": "memo.delete",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4609,7 +4641,9 @@
 			{
 				"role": "member",
 				"permission": "project.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4633,7 +4667,9 @@
 			{
 				"role": "member",
 				"permission": "project.create",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4657,7 +4693,9 @@
 			{
 				"role": "member",
 				"permission": "project.update",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4681,7 +4719,9 @@
 			{
 				"role": "member",
 				"permission": "project.delete",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4705,7 +4745,9 @@
 			{
 				"role": "member",
 				"permission": "report.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4729,7 +4771,9 @@
 			{
 				"role": "member",
 				"permission": "report.create",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4753,7 +4797,9 @@
 			{
 				"role": "member",
 				"permission": "report.update",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4777,7 +4823,9 @@
 			{
 				"role": "member",
 				"permission": "report.delete",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4801,7 +4849,9 @@
 			{
 				"role": "member",
 				"permission": "task.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4825,7 +4875,9 @@
 			{
 				"role": "member",
 				"permission": "task.create",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4849,7 +4901,9 @@
 			{
 				"role": "member",
 				"permission": "task.update",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4873,7 +4927,9 @@
 			{
 				"role": "member",
 				"permission": "task.delete",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4897,7 +4953,9 @@
 			{
 				"role": "bookkeeper",
 				"permission": "contact.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4917,7 +4975,9 @@
 			{
 				"role": "bookkeeper",
 				"permission": "document.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4937,7 +4997,9 @@
 			{
 				"role": "bookkeeper",
 				"permission": "invoice.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4957,7 +5019,9 @@
 			{
 				"role": "bookkeeper",
 				"permission": "invoice.create",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4977,7 +5041,9 @@
 			{
 				"role": "bookkeeper",
 				"permission": "invoice.update",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -4997,7 +5063,9 @@
 			{
 				"role": "bookkeeper",
 				"permission": "meeting.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5017,7 +5085,9 @@
 			{
 				"role": "bookkeeper",
 				"permission": "memo.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5037,7 +5107,9 @@
 			{
 				"role": "bookkeeper",
 				"permission": "project.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5057,7 +5129,9 @@
 			{
 				"role": "bookkeeper",
 				"permission": "report.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5077,7 +5151,9 @@
 			{
 				"role": "bookkeeper",
 				"permission": "task.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5097,7 +5173,9 @@
 			{
 				"role": "admin",
 				"permission": "asset.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5113,7 +5191,9 @@
 			{
 				"role": "admin",
 				"permission": "asset.create",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5129,7 +5209,9 @@
 			{
 				"role": "admin",
 				"permission": "asset.update",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5145,7 +5227,9 @@
 			{
 				"role": "admin",
 				"permission": "asset.delete",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5161,7 +5245,9 @@
 			{
 				"role": "admin",
 				"permission": "audit_entry.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5181,7 +5267,9 @@
 			{
 				"role": "admin",
 				"permission": "contact.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5226,7 +5314,9 @@
 			{
 				"role": "admin",
 				"permission": "contact.create",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5254,7 +5344,9 @@
 			{
 				"role": "admin",
 				"permission": "contact.update",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5282,7 +5374,9 @@
 			{
 				"role": "admin",
 				"permission": "contact.delete",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5310,7 +5404,9 @@
 			{
 				"role": "admin",
 				"permission": "document.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5355,7 +5451,9 @@
 			{
 				"role": "admin",
 				"permission": "document.update",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5383,7 +5481,9 @@
 			{
 				"role": "admin",
 				"permission": "document.delete",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5411,7 +5511,9 @@
 			{
 				"role": "admin",
 				"permission": "image.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5427,7 +5529,9 @@
 			{
 				"role": "admin",
 				"permission": "image.create",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5443,7 +5547,9 @@
 			{
 				"role": "admin",
 				"permission": "image.update",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5459,7 +5565,9 @@
 			{
 				"role": "admin",
 				"permission": "invoice.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5483,7 +5591,9 @@
 			{
 				"role": "admin",
 				"permission": "invoice.create",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5507,7 +5617,9 @@
 			{
 				"role": "admin",
 				"permission": "invoice.update",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5531,7 +5643,9 @@
 			{
 				"role": "admin",
 				"permission": "invoice_note.delete",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5547,7 +5661,9 @@
 			{
 				"role": "admin",
 				"permission": "meeting.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5592,7 +5708,9 @@
 			{
 				"role": "admin",
 				"permission": "meeting.create",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5620,7 +5738,9 @@
 			{
 				"role": "admin",
 				"permission": "meeting.update",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5648,7 +5768,9 @@
 			{
 				"role": "admin",
 				"permission": "meeting.delete",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5676,7 +5798,9 @@
 			{
 				"role": "admin",
 				"permission": "memo.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5721,7 +5845,9 @@
 			{
 				"role": "admin",
 				"permission": "memo.create",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5749,7 +5875,9 @@
 			{
 				"role": "admin",
 				"permission": "memo.update",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5777,7 +5905,9 @@
 			{
 				"role": "admin",
 				"permission": "memo.delete",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5805,7 +5935,9 @@
 			{
 				"role": "admin",
 				"permission": "project.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5850,7 +5982,9 @@
 			{
 				"role": "admin",
 				"permission": "project.create",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5878,7 +6012,9 @@
 			{
 				"role": "admin",
 				"permission": "project.update",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5906,7 +6042,9 @@
 			{
 				"role": "admin",
 				"permission": "project.delete",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5934,7 +6072,9 @@
 			{
 				"role": "admin",
 				"permission": "project.archive",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5950,7 +6090,9 @@
 			{
 				"role": "admin",
 				"permission": "report.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -5995,7 +6137,9 @@
 			{
 				"role": "admin",
 				"permission": "report.create",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -6023,7 +6167,9 @@
 			{
 				"role": "admin",
 				"permission": "report.update",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -6051,7 +6197,9 @@
 			{
 				"role": "admin",
 				"permission": "report.delete",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -6079,7 +6227,9 @@
 			{
 				"role": "admin",
 				"permission": "task.read",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -6124,7 +6274,9 @@
 			{
 				"role": "admin",
 				"permission": "task.create",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -6152,7 +6304,9 @@
 			{
 				"role": "admin",
 				"permission": "task.update",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [
@@ -6180,7 +6334,9 @@
 			{
 				"role": "admin",
 				"permission": "task.delete",
-				"scope": "all",
+				"levels": [
+					"tenant"
+				],
 				"via": [
 					{
 						"steps": [

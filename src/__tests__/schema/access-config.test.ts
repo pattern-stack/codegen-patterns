@@ -26,7 +26,7 @@ const role = { about: 'Does the work.' };
 describe('access:', () => {
 	it('fills the defaults: no grant sets, nobody, no includes, no grants', () => {
 		const config = parse({ roles: { member: role } });
-		expect(config.access).toEqual({ grant_sets: {}, nobody: [], roles: { member: { about: 'Does the work.', includes: [], grants: [] } } });
+		expect(config.access).toEqual({ role_source: 'config', grant_sets: {}, nobody: [], roles: { member: { about: 'Does the work.', includes: [], grants: [] } } });
 	});
 
 	it('is absent unless written, and so is contexts:', () => {
@@ -70,17 +70,24 @@ describe('access:', () => {
 	});
 
 	it('an unknown key is refused by name', () => {
-		expect(refusal({ roles: { member: role }, role_source: 'database' })).toContain('role_source');
+		expect(refusal({ roles: { member: role }, role_sources: 'config' })).toContain('role_sources');
 		expect(refusal({ roles: { member: role } }, { work: { grant_everything: true } })).toContain('grant_everything');
+	});
+});
+
+describe('access.role_source (ACCESS-2a)', () => {
+	it("is a row of the runtime's ROLE_SOURCES; another value is refused by name, with the rows there are", () => {
+		expect(parse({ roles: { member: role }, role_source: 'config' }).access!.role_source).toBe('config');
+		expect(refusal({ roles: { member: role }, role_source: 'database' })).toContain("access.role_source: 'database' isn't a role source: use one of config");
 	});
 });
 
 describe("the init scaffold's block", () => {
 	const scaffold = yaml.parse(DEFAULT_ACCESS_YAML) as { access: unknown; contexts: unknown };
 
-	it('parses, with member / admin / owner and member as the default role', () => {
+	it("parses, with member / admin / owner, `system` for the app's own work, and member as the default role", () => {
 		const config = parse(scaffold.access, scaffold.contexts);
-		expect(Object.keys(config.access!.roles)).toEqual(['member', 'admin', 'owner']);
+		expect(Object.keys(config.access!.roles)).toEqual(['member', 'admin', 'owner', 'system']);
 		expect(config.access!.default_role).toBe('member');
 		expect(config.contexts).toEqual({ [SCAFFOLD_CONTEXT]: { grant_children_automatically: true } });
 	});

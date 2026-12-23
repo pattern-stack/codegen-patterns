@@ -39,6 +39,10 @@ const ENTRIES = [
   // H-1: the commands' runtime and the bad-input body.
   'commands.ts',
   'validation-error.ts',
+  // ACCESS-2a: what an actor may do, its test helper, and every known error's answer.
+  'access/index.ts',
+  'access/testing.ts',
+  'known-errors.ts',
   // ID-1, WAYS-1: the requester port, and the answer every way in gives a refusal.
   'requester.ts',
   // H-1b: the Hono view of the commands.
@@ -110,6 +114,7 @@ describe('the Nest-free runtime entries', () => {
   it('the gate sees a Nest import when there is one (control)', () => {
     expect(nestChain('subsystems/events/index.ts')).toBeDefined();
     expect(nestChain('nest-logger.ts')).toBeDefined();
+    expect(nestChain('nest-access.module.ts')).toBeDefined();
   });
 });
 

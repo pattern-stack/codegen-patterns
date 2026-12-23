@@ -8,19 +8,14 @@
  * `tenant_id` did under ADR-022. The user axis is `superuser`: a run carries no acting user to scope by, so entering
  * with the system actor under the default `'user'` scope would filter every `user_tracking` repository to a user that
  * does not exist. A step acting for a particular user carries that user in its input and narrows the scope itself.
+ *
+ * The actor is `systemActor`, with the role `system`. Its grants are not resolved here yet (ACCESS-2b): a step that asks
+ * for a permission gets `MissingGrantsError`.
  */
 import { SYSTEM_TENANT } from '@pattern-stack/jobs';
 import type { RunScope } from '@pattern-stack/jobs/ports';
 
-import { SYSTEM_ACTOR_ID, withRequester } from '../../base-classes/tenant-context';
+import { systemActor, withRequester } from '../../base-classes/tenant-context';
 
 export const tenantRunScope: RunScope = (target, fn) =>
-  withRequester(
-    {
-      userId: SYSTEM_ACTOR_ID,
-      organizationId: null,
-      scope: 'superuser',
-      tenantId: target.tenantId === SYSTEM_TENANT ? null : target.tenantId,
-    },
-    fn,
-  );
+  withRequester(systemActor(target.tenantId === SYSTEM_TENANT ? null : target.tenantId), fn);

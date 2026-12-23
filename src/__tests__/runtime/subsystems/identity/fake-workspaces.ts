@@ -59,6 +59,7 @@ export function fakeWorkspaces() {
       return memberships.filter((m) => m.workspaceId === w && m.role === 'owner').map((m) => m.userId);
     },
   });
-  const as = (userId: string, role?: string) => <T>(fn: () => Promise<T>) => withRequester({ userId, tenantId: W, role }, fn);
+  /** Run as this user of W, with these roles there. */
+  const as = (userId: string, ...roles: string[]) => <T>(fn: () => Promise<T>) => withRequester({ userId, tenantId: W, roles }, fn);
   return { service, memberships, invalidated, evicted, lockedIn, as, failWith: (err: unknown) => (failCreate = err) };
 }

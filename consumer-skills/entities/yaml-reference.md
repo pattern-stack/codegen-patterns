@@ -589,8 +589,25 @@ contexts:
 `entity new` writes the same to `<generated>/ACCESS.md`, and `<generated>/permissions.ts` (`PERMISSIONS`, `Permission`,
 `ROLES`, `Role`, `DEFAULT_ROLE`, `ROLE_GRANTS`), so a permission you mistype in your own code is a compile error.
 
-**Nothing checks a permission at runtime yet.** This version derives, validates and prints; generated services do not
-refuse anyone. Use `Permission` to name the check in your own methods, and don't treat the table as enforced.
+**No generated service checks a permission yet**, so don't treat the table as enforced. Your own methods can ask, with
+`Access` from the runtime (`@shared/access/index` vendored, `@pattern-stack/codegen/runtime/access/index` as a package):
+
+```ts
+private readonly access = new Access<Permission>();
+async reassign(id: string, to: string) {
+  this.access.require('task.reassign');   // 401 with nobody signed in, 403 when their roles don't grant it
+  …
+}
+```
+
+- It reads the requester; there is nothing to inject. The requester carries its grants because whatever resolved it ran
+  `withGrants` first: the Hono layer does for every request. A job, a script or an event handler does it itself:
+  `withRequester(await app.system('access').withGrants(requester), fn)`.
+- **On Nest, no generated code takes that step yet.** Until yours does (`@Inject(ACCESS)`, where you resolve the
+  requester), every `require` and `allows` is a 500, `MissingGrantsError`.
+- `roles` on the requester: `['member']` is a role, `[]` is somebody with none (nothing granted), and leaving it out says
+  the way in names no role, which gives `access.default_role`.
+- Never set `grants` yourself, and never check a role by name: name the permission.
 
 ## Junctions — `junctions/*.yaml`
 

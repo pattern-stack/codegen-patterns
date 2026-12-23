@@ -221,7 +221,7 @@ async function withIdentity(tmpDir: string): Promise<void> {
 	fs.copyFileSync(REQUESTER_CHECK, path.join(tmpDir, 'src', 'requester-check.ts'));
 	withEntities(tmpDir, [...FIXTURES, SCOPED_FIXTURE]);
 	const httpTs = fs.readFileSync(path.join(tmpDir, 'src/generated/http.ts'), 'utf8');
-	if (!httpTs.includes("requesterStep(app.system('requester'))")) fail(`http.ts should ask identity's requester system who is asking:\n${httpTs}`);
+	if (!httpTs.includes("requesterStep(app.system('requester'), app.system('access'))")) fail(`http.ts should ask identity's requester system who is asking, and the access system what they hold:\n${httpTs}`);
 	typecheck(tmpDir, 'the Hono project with identity');
 	log("identity: http.ts asks its requester system; createApp takes no port; compiles");
 	if (POSTGRES_URL) {

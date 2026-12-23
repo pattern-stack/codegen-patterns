@@ -12,6 +12,10 @@ import { CODEGEN_BANNER, writeGeneratedFile } from '../../utils/generated-file.j
 export const PERMISSIONS_FILE = 'permissions.ts';
 export const ACCESS_DOC_FILE = 'ACCESS.md';
 
+/** `ROLE_GRANTS`' check: every role, each over permissions the catalog has. */
+const ROLE_GRANTS_TYPE =
+	'globalThis.Readonly<\n\tglobalThis.Record<Role, globalThis.Readonly<globalThis.Partial<globalThis.Record<Permission, readonly string[]>>>>\n>';
+
 const literal = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 
 function constArray(name: string, values: readonly string[]): string {
@@ -21,17 +25,17 @@ function constArray(name: string, values: readonly string[]): string {
 
 /**
  * `<generated>/permissions.ts`: the catalog as a `const` array and its union, so an unknown permission is a compile
- * error, and the resolved table as data (`ROLE_GRANTS`), which the `config` role source reads when the check lands
- * (ACCESS-2). Emitted names follow the `globalThis.<Name>` rule (#813).
+ * error, and the resolved table as data (`ROLE_GRANTS`: role → permission → the row levels held), which the app's
+ * `config` role source reads (`runtime/access/`, ACCESS-2a). Emitted names follow the `globalThis.<Name>` rule (#813).
  */
 export function renderPermissionsModule(access: ProjectAccess): string {
 	const { catalog, table } = access;
 	const grants = table.roles
-		.map((role) =>
-			role.permissions.length === 0
-				? `\t${role.name}: [],`
-				: `\t${role.name}: [\n${role.permissions.map((p) => `\t\t${literal(p)},`).join('\n')}\n\t],`,
-		)
+		.map((role) => {
+			const held = table.ticks.filter((t) => t.role === role.name);
+			if (held.length === 0) return `\t${role.name}: {},`;
+			return `\t${role.name}: {\n${held.map((t) => `\t\t${literal(t.permission)}: [${t.levels.map(literal).join(', ')}],`).join('\n')}\n\t},`;
+		})
 		.join('\n');
 	return [
 		CODEGEN_BANNER,
@@ -49,11 +53,14 @@ export function renderPermissionsModule(access: ProjectAccess): string {
 		'',
 		'export type Role = (typeof ROLES)[number];',
 		'',
-		'/** `access.default_role`: the role of an actor whose way in names none. `null`: such an actor is refused. */',
+		'/** `access.default_role`: the role of an actor whose way in names none. `null`: such an actor holds nothing. */',
 		`export const DEFAULT_ROLE: Role | null = ${table.defaultRole !== undefined ? literal(table.defaultRole) : 'null'};`,
 		'',
-		'/** What each role is granted, with `includes:`, grant sets, contexts and bases resolved. */',
-		`export const ROLE_GRANTS = {${grants ? `\n${grants}\n` : ''}} as const satisfies globalThis.Readonly<globalThis.Record<Role, readonly Permission[]>>;`,
+		'/**',
+		' * What each role is granted, with `includes:`, grant sets, contexts and bases resolved: each permission with the',
+		' * rows it covers (`tenant`: every row of the tenant). The running app resolves a requester\'s roles from it.',
+		' */',
+		`export const ROLE_GRANTS = {${grants ? `\n${grants}\n` : ''}} as const satisfies ${ROLE_GRANTS_TYPE};`,
 		'',
 	].join('\n');
 }
@@ -195,7 +202,7 @@ export function renderAccessMarkdown(access: ProjectAccess): string {
 		out.push('## Roles', '');
 		out.push(...mdTable(['Role', 'About', 'Includes'], roles.map((r) => [roleLabel(r), mdCell(r.about), r.includes.join(', ')])), '');
 		if (table.defaultRole === undefined) {
-			out.push('There is no `default_role`: an actor whose way in names no role is refused.', '');
+			out.push('There is no `default_role`: an actor whose way in names no role holds nothing.', '');
 		}
 		if (table.grantSets.length > 0) {
 			out.push('## Grant sets', '');

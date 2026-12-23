@@ -4,8 +4,9 @@
  * what prints from this: `codegen project access`, `<generated>/permissions.ts`, `ACCESS.md`, Studio's Access tab.
  * None re-lists a permission or re-resolves a grant.
  *
- * Nothing in a generated app checks a permission yet. The check (`Access`, the role source port, an actor at every
- * way in) is ACCESS-2; identity's `ROLE_RIGHTS` moves onto this catalog in ACCESS-3.
+ * A running app answers from the same table: `permissions.ts` carries it to the runtime's role source, and a requester
+ * carries what its roles hold (`runtime/access/`, ACCESS-2a). No generated code asks yet (ACCESS-2c); identity's
+ * `ROLE_RIGHTS` moves onto this catalog in ACCESS-3.
  */
 
 import { ACTIONS, ACTION_NAMES } from '../../access/actions.js';
@@ -16,8 +17,8 @@ import { resolveAccessTable } from './table.js';
 import type { AccessIssue, ProjectAccess } from './types.js';
 
 export * from './types.js';
-export { derivePermissionCatalog, permissionName, type AccessEntityInput } from './catalog.js';
-export { resolveAccessTable, formatChain } from './table.js';
+export { derivePermissionCatalog, permissionName, readPermissionOf, type AccessEntityInput } from './catalog.js';
+export { resolveAccessTable, formatChain, roleSourceOf } from './table.js';
 export { ISSUE_RULES, accessIssue } from './issues.js';
 
 export interface DeriveProjectAccessInput {

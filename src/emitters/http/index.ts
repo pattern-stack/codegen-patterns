@@ -62,7 +62,7 @@ function honoRequester(requester: HttpAppRequester): {
 			runtimeNames: ['requesterStep'],
 			imports: '',
 			option: '',
-			step: "requesterStep(app.system('requester'))",
+			step: "requesterStep(app.system('requester'), app.system('access'))",
 			prefix: "app.system('requester').workspaces.routePrefix",
 		};
 	}
@@ -75,7 +75,7 @@ function honoRequester(requester: HttpAppRequester): {
    */
   requester?: RequesterPort;
 `,
-		step: `options.requester ? requesterStep(options.requester) : noRequesterStep([${requester.scoped.map((e) => `'${e}'`).join(', ')}])`,
+		step: `options.requester ? requesterStep(options.requester, app.system('access')) : noRequesterStep([${requester.scoped.map((e) => `'${e}'`).join(', ')}])`,
 		prefix: "''",
 	};
 }
@@ -93,8 +93,8 @@ const hono: HttpRenderers = {
 /**
  * The app's HTTP layer (H-1b): every entity's routes, as views of its commands, the commands that carry their own
  * binding (the workspace commands), and \`/docs-json\` with every entity's schemas and operations (H-1b2, the ones the
- * Nest target documents). Who is asking is resolved before every route that runs a command (WAYS-1). Unknown routes and
- * crashes answer as the Nest target does. Runs on Bun and Node.
+ * Nest target documents). Who is asking, and what they may do, is resolved before every route that runs a command
+ * (WAYS-1, ACCESS-2a). Unknown routes and crashes answer as the Nest target does. Runs on Bun and Node.
  */
 import { Hono } from 'hono';
 import { OpenApiRegistry } from '${input.openApiImport}';
@@ -115,7 +115,7 @@ export function createApp(app: App, options: CreateAppOptions = {}): Hono {
   // Express's router (under Nest) ignores a trailing slash; Hono's must be told (case still matters: a known difference).
   const http = new Hono({ strict: false });
   useNestBodyLimit(http);
-  // Who is asking, before every route that runs a command.
+  // Who is asking, and what they may do, before every route that runs a command.
   const step = ${requester.step};
 ${mounts ? `  // Where the entities' routes sit: under the workspace, when a request names it in the path.\n  const prefix = ${requester.prefix};\n` : ''}  // The document, as the Nest target's main.ts serves it: at \`<path>-json\` when \`openapi.enabled\`, with the bearer
   // scheme \`DocumentBuilder.addBearerAuth()\` adds when \`openapi.auth\` is bearer.

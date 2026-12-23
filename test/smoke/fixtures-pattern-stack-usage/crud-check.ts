@@ -329,7 +329,7 @@ async function integrationCheck(
 }
 
 const refusalOf = (outcome: RequesterOutcome): string | null => ('refusal' in outcome ? outcome.refusal.reason : null);
-const roleOf = (outcome: RequesterOutcome): string | null => ('requester' in outcome ? (outcome.requester.role ?? null) : null);
+const rolesOf = (outcome: RequesterOutcome): string => ('requester' in outcome ? (outcome.requester.roles ?? ['absent']).join() : 'refused');
 
 async function until(what: string, ok: () => Promise<boolean>, ms = 2000): Promise<void> {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 25))) {
@@ -370,7 +370,7 @@ async function identityCheck(app: App, url: string): Promise<void> {
   assert(role === 'owner', 'the creator owns the workspace');
   const asA = await requester.resolve(facts(a!.id, workspace.id));
   assert(
-    'requester' in asA && asA.requester.tenantId === workspace.id && asA.requester.role === 'owner',
+    'requester' in asA && asA.requester.tenantId === workspace.id && rolesOf(asA) === 'owner',
     `the owner resolves in the workspace: ${JSON.stringify(asA)}`,
   );
   const ownerA = (asA as { requester: Parameters<typeof withRequester>[0] }).requester;
@@ -380,14 +380,17 @@ async function identityCheck(app: App, url: string): Promise<void> {
   assert(refusalOf(await requester.resolve(facts(c!.id, workspace.id))) === 'not-a-member', 'a non-member is refused');
 
   await withRequester(ownerA, () => workspaces.addMember({ userId: b!.id, role: 'member' }));
-  assert(roleOf(await requester.resolve(facts(b!.id, workspace.id))) === 'member', 'an added user resolves as member');
-  const memberB = { userId: b!.id, tenantId: workspace.id, role: 'member' };
+  assert(rolesOf(await requester.resolve(facts(b!.id, workspace.id))) === 'member', 'an added user resolves as member');
+  assert(rolesOf(await requester.resolve(facts(b!.id))) === '', 'in no workspace, a user has no role, and it is said');
+  const memberB = { userId: b!.id, tenantId: workspace.id, roles: ['member'] };
+  // A role nobody read is a ForbiddenError too (`role_unresolved`), so say which refusal this is.
+  const notAMembersJob = await withRequester(memberB, () => workspaces.addMember({ userId: c!.id, role: 'member' })).catch((err: unknown) => err);
   assert(
-    await refusedWith(ForbiddenError, () => withRequester(memberB, () => workspaces.addMember({ userId: c!.id, role: 'member' }))),
-    'a member may not add members',
+    notAMembersJob instanceof ForbiddenError && notAMembersJob.code !== 'role_unresolved' && notAMembersJob.message.includes("can't add members"),
+    `a member may not add members: ${String(notAMembersJob)}`,
   );
   await withRequester(ownerA, () => workspaces.changeRole({ userId: b!.id, role: 'admin' }));
-  assert(roleOf(await requester.resolve(facts(b!.id, workspace.id))) === 'admin', 'a role change is seen at once by the app that made it');
+  assert(rolesOf(await requester.resolve(facts(b!.id, workspace.id))) === 'admin', 'a role change is seen at once by the app that made it');
   assert(
     await refusedWith(ConflictError, () => withRequester(ownerA, () => workspaces.changeRole({ userId: a!.id, role: 'member' }))),
     'the last owner may not be demoted',
@@ -404,7 +407,7 @@ async function identityCheck(app: App, url: string): Promise<void> {
     const otherRequester = other.system('requester');
     const otherCache = otherRequester.cache as PostgresRequesterCache;
     await until('the second app\'s listener connects', async () => otherCache.caching);
-    assert(roleOf(await otherRequester.resolve(facts(b!.id, workspace.id))) === 'admin', 'the second app sees B as admin');
+    assert(rolesOf(await otherRequester.resolve(facts(b!.id, workspace.id))) === 'admin', 'the second app sees B as admin');
     assert(otherCache.size > 0, 'the second app cached the membership');
     await withRequester(ownerA, () => workspaces.removeMember({ userId: b!.id }));
     await until(

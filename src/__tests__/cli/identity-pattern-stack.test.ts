@@ -130,6 +130,7 @@ function compose(entitiesDir: string, principalSourceFile = path.join(REPO, 'tes
 		commandsImport: '@shared/commands',
 		openApiImport: '@shared/openapi',
 		banner: '// @generated',
+		access: { source: 'config', coreImport: '@shared/access/index' },
 		events: {
 			backend: 'drizzle',
 			multiTenant: false,
@@ -218,7 +219,7 @@ describe('the requester system and the workspaces module', () => {
 
 	it("the HTTP layer asks the requester system who is asking, and mounts the entities under its source's prefix (WAYS-1)", () => {
 		const http = file('/generated/http.ts')!;
-		expect(http).toContain("const step = requesterStep(app.system('requester'));");
+		expect(http).toContain("const step = requesterStep(app.system('requester'), app.system('access'));");
 		expect(http).toContain("const prefix = app.system('requester').workspaces.routePrefix;");
 		expect(http).toContain("http.route(prefix, accountRoutes(app.module('crm').account.useCases, step));");
 		expect(http).toContain("http.route('/', commandRoutes(COMMANDS, app, step));");

@@ -2,11 +2,12 @@
  * The requester port (ID-1): who a request is, and in which workspace. Framework-free, so every way in shares it.
  *
  * A way in that has a request (HTTP, `runtime/http/hono.ts`; tRPC, MCP and a sync token route the same way, WAYS-1)
- * reads its facts (`factsOf`), calls `resolveRequester(port, facts)`, and runs the rest of the request inside
+ * reads its facts (`factsOf`), calls `resolveRequester(port, access, facts)`, and runs the rest of the request inside
  * `withRequester(requester, …)`. A refusal is thrown as the application error every way in already knows how to answer
  * (`requesterError`, one table). A job or an agent, which has no request, asks the identity `requester` system's
- * `requesterFor({ principalId, workspaceId })` instead.
+ * `requesterFor({ principalId, workspaceId })` instead, then `withGrants` on the `access` system.
  */
+import type { GrantResolver } from './access/grant-resolver';
 import type { RequesterContext } from './base-classes/tenant-context';
 import { BadRequestError, ForbiddenError, UnauthorizedError, type AppError, type AppErrorOptions } from './errors';
 
@@ -78,23 +79,16 @@ export function requesterError({ reason, detail, instead }: RequesterRefusal): A
 }
 
 /**
- * What a resolved requester may do, added to it: the one place grants go on (ACCESS-2). Awaited once per request, after
- * the port has answered and before anything runs as the requester. Today it returns the requester unchanged.
+ * Who a request is and what they may do, or the error to answer it with, thrown: the one call every way in makes before
+ * it runs anything. What it returns goes to `withRequester(…)`. A port that answers with neither is a bug and throws, so
+ * a request never runs with no requester by accident. `access` is the app's `access` system: the requester's roles
+ * become its grants here, once for every way in, whatever grants the port gave (ACCESS-2a).
  */
-export async function withGrants(requester: RequesterContext): Promise<RequesterContext> {
-  return requester;
-}
-
-/**
- * Who a request is, or the error to answer it with, thrown: the one call every way in makes before it runs anything.
- * What it returns goes to `withRequester(…)`. A port that answers with neither is a bug and throws, so a request never
- * runs with no requester by accident.
- */
-export async function resolveRequester(port: RequesterPort, facts: RequestFacts): Promise<RequesterContext> {
+export async function resolveRequester(port: RequesterPort, access: GrantResolver, facts: RequestFacts): Promise<RequesterContext> {
   const outcome = await port.resolve(facts);
   if ('refusal' in outcome) throw requesterError(outcome.refusal);
   if (!outcome.requester) throw new Error('The requester port resolved a request to neither a requester nor a refusal.');
-  return await withGrants(outcome.requester);
+  return await access.withGrants(outcome.requester);
 }
 
 /** The code of the 400 a request gets when it names no workspace and asks for what is in one. */

@@ -726,6 +726,8 @@ d('a job step reads within the run\'s tenant', () => {
     const observed = await runJobFor(TENANT_A);
     expect(observed.ctx?.userId).toBe(SYSTEM_ACTOR_ID);
     expect(observed.ctx?.scope).toBe('superuser');
+    // The one system actor, with its role (ACCESS-2a); its grants are resolved where a job starts from ACCESS-2b.
+    expect([observed.ctx?.kind, observed.ctx?.roles, observed.ctx?.grants]).toEqual(['system', ['system'], undefined]);
     expect(observed.userScopedNames).toEqual(['owned-by-a-user']);
   });
 

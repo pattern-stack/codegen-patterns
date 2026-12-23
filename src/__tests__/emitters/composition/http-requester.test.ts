@@ -28,6 +28,7 @@ function httpFile(yamls: Record<string, string>): string {
 		commandsImport: '@shared/commands',
 		openApiImport: '@shared/openapi',
 		banner: '// @generated',
+		access: { source: 'config', coreImport: '@shared/access/index' },
 		http: { name: 'hono', runtimeImport: '@shared/http/hono', requesterImport: '@shared/requester' },
 		dryRun: true,
 	});

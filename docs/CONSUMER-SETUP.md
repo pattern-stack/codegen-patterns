@@ -63,6 +63,7 @@ code lands:
     │   └── accounts/
     └── generated/                 # codegen owns this tree — don't edit
         ├── modules.ts             # GENERATED_MODULES barrel
+        ├── permissions.ts         # the app's permissions and roles, and what each role is granted
         ├── schema.ts              # Drizzle schema barrel
         ├── relations.ts           # Drizzle 1.0 relations manifest
         └── app-config.ts          # boot values from codegen.config.yaml (openapi, auth, jobs)
@@ -510,14 +511,23 @@ export class AppModule {}
 `DatabaseModule` must come before `GENERATED_MODULES` so the `DRIZZLE`
 provider exists when generated modules instantiate.
 
-`GENERATED_MODULES` starts with `DbConstraintErrorsModule`
-(`runtime/nest-db-constraint-filter.ts`): one global exception filter that answers a write the database refused on
-a constraint with a 4xx instead of a 500 — a foreign key that names no row is **422** `foreign_key_violation`, a
-taken unique value **409** `unique_violation`, a delete of a row another still references **409**
-`still_referenced`. The body is the generated code's error shape, `{ statusCode, error, code, fields, constraint,
-message }`, where `fields` names the request's properties (`projectId`). Every other error keeps Nest's own handling.
-The classification is framework-free (`runtime/db-constraint-errors.ts`, `constraintViolationOf` +
-`constraintViolationBody`), so a non-Nest HTTP layer answers with the same body. `OpenApiModule` is
+`GENERATED_MODULES` starts with `KnownErrorsModule` (`runtime/nest-error-filter.ts`): one global exception filter that
+answers every error the runtime knows with its own status instead of a 500.
+
+- A write the database refused on a constraint: a foreign key that names no row is **422** `foreign_key_violation`, a
+  taken unique value **409** `unique_violation`, a delete of a row another still references **409** `still_referenced`.
+  The body is `{ statusCode, error, code, fields, constraint, message }`, where `fields` names the request's properties
+  (`projectId`).
+- An application error your code throws (`NotFoundError`, `ForbiddenError`, … from `runtime/errors.ts`): its status.
+- Work in a workspace, for a request that named none: **400** `workspace_required`.
+- An include outside a route's allowlist: **400** `include_not_allowed`.
+
+Every other error keeps Nest's own handling. The list is framework-free (`runtime/known-errors.ts`), and the Hono layer
+answers from it too, so both send the same body. Nest runs one filter per exception, the last registered first: a
+catch-all filter of your own takes these over.
+
+Next is `AccessModule`, which gives any module `ACCESS`: the step that turns a requester's roles into what they may do
+(see `access:` below). `OpenApiModule` is
 `@Global()` so every generated module's `@Inject(OPENAPI_REGISTRY)`
 resolves without the feature module having to import anything extra —
 NestJS's DI doesn't propagate providers from a parent into imported
@@ -647,7 +657,7 @@ generate:
   frontend: false                   # emit Electric-SQL frontend pipeline?
   semantic: false                   # emit the semantic model? (needs @pattern-stack/query-surface, below)
 
-access:                             # who can do what (ADR-049): three roles, one grant set over the `work` context
+access:                             # who can do what (ADR-049): the roles, one grant set over the `work` context
   default_role: member
   grant_sets:
     do_the_work:
@@ -658,6 +668,7 @@ access:                             # who can do what (ADR-049): three roles, on
     member: { about: Does the work., grants: [do_the_work] }
     admin: { about: Runs the app. Has what a member has until you grant it more., includes: [member] }
     owner: { about: Owns the app. Has what an admin has until you grant it more., includes: [admin] }
+    system: { about: "What jobs, integration runs and event handlers run as. No person has it.", grants: [do_the_work] }
 
 contexts:
   work:
@@ -668,6 +679,15 @@ The example entity in `<entities>/README.md` says `context: work`, so a project 
 entity in no context, or in one of your own, is reported by `entity new` as granted to no role until a grant names it
 (`{ entity: task, actions: [...] }`) or its context, and the `work` entry is reported as reaching nothing until an
 entity is in it. `codegen project access` prints the table; `--check` fails on each of these.
+
+**Asking for a permission in your own code.** No generated service checks one yet. `new Access<Permission>()`
+(`runtime/access/index`, with `Permission` from `<generated>/permissions.ts`) does: `require('task.reassign')` throws a 401
+when nobody is signed in and a 403 when their roles don't grant it; `allows(…)` answers yes or no. It reads what the
+requester carries, so there is nothing to inject. Whatever resolves the requester puts it there:
+`withRequester(await grants.withGrants({ userId, tenantId, roles }), fn)`, where `grants` is `app.system('access')`
+(pattern-stack; the Hono layer does it for every request) or `@Inject(ACCESS)`. **On Nest no generated code does it yet**:
+until yours does, each `require` or `allows` is a 500 (`MissingGrantsError`). Say what the roles are: `[]` is somebody with
+none, who holds nothing, and leaving `roles` out gives them `default_role`.
 
 ### `generate.semantic: true` — install `@pattern-stack/query-surface`
 
@@ -708,7 +728,7 @@ blocks are:
 | `frontend` | the frontend emitter (README › Frontend generation) |
 | `dev` | `port` for `codegen dev` |
 | `auth` | `devAllowAnonymous` (ADR-043), `redirect_uri_base` (auth subsystem) |
-| `access` | who can do what (ADR-049): `roles` (each `about`, `includes`, `grants`), `grant_sets` (each `about`, `grants`), `default_role`, `nobody`. A grant is a grant set's name or a line, `{ entity, actions }` or `{ context, actions }`. `project init` writes member / admin / owner and one grant set over the `work` context. Read by `codegen project access`, `<generated>/permissions.ts` and `ACCESS.md`; nothing checks a permission at runtime yet (`docs/specs/ACCESS-1.md`) |
+| `access` | who can do what (ADR-049): `roles` (each `about`, `includes`, `grants`), `grant_sets` (each `about`, `grants`), `default_role`, `role_source` (`config`, the only one), `nobody`. A grant is a grant set's name or a line, `{ entity, actions }` or `{ context, actions }`. `project init` writes member / admin / owner / system and one grant set over the `work` context. Read by `codegen project access`, `<generated>/permissions.ts` and `ACCESS.md`, and through `permissions.ts` by the running app; no generated service checks a permission yet (`docs/specs/ACCESS-1.md`, `docs/specs/ACCESS-2a.md`) |
 | `contexts` | keyed by an entity `context:` name: `grant_children_automatically` (default `false`). `true` lets a grant name the context and makes it cover every entity that says `context: <name>`, including ones added later. An entry no entity is in is reported |
 | `subsystems` | `install:` — the installed-subsystem list in package mode |
 | `events`, `jobs`, `bridge`, `integration`, `observability`, `openapi`, `cache`, `storage` | written by `codegen subsystem install <name>`; see each subsystem's section |

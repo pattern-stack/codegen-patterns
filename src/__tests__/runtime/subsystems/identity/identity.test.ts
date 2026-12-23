@@ -76,7 +76,7 @@ describe('the lookup resolver', () => {
     expect(await resolver.resolve(facts())).toMatchObject({ refusal: { reason: 'unauthenticated' } });
     expect(await resolver.resolve(facts(A, 'acme'))).toMatchObject({ refusal: { reason: 'bad-workspace' } });
     expect(await resolver.resolve(facts(B, W))).toMatchObject({ refusal: { reason: 'not-a-member' } });
-    expect(await resolver.resolve(facts(A, W))).toEqual({ requester: { userId: A, tenantId: W, role: 'owner' } });
+    expect(await resolver.resolve(facts(A, W))).toEqual({ requester: { userId: A, tenantId: W, roles: ['owner'] } });
   });
 
   it('every refusal says what to do instead', async () => {
@@ -88,14 +88,15 @@ describe('the lookup resolver', () => {
   it("a principal that isn't a user id is unauthenticated, not an error; ids match whatever their case", async () => {
     expect(await resolver.resolve(facts('auth0|42', W))).toMatchObject({ refusal: { reason: 'unauthenticated' } });
     expect(await resolver.requesterFor({ principalId: A.toUpperCase(), workspaceId: W.toUpperCase() })).toEqual({
-      requester: { userId: A, tenantId: W, role: 'owner' },
+      requester: { userId: A, tenantId: W, roles: ['owner'] },
     });
     expect(await resolver.requesterFor({ principalId: A, workspaceId: 'acme' })).toMatchObject({ refusal: { reason: 'bad-workspace' } });
   });
 
-  it('no workspace named: the principal alone, no tenant; requesterFor is the same check by ids', async () => {
-    expect(await resolver.resolve(facts(A))).toEqual({ requester: { userId: A } });
-    expect(await resolver.requesterFor({ principalId: A, workspaceId: W })).toEqual({ requester: { userId: A, tenantId: W, role: 'owner' } });
+  it('no workspace named: no tenant, and no roles, said as [] so no default role is theirs; requesterFor is the same check by ids', async () => {
+    expect(await resolver.resolve(facts(A))).toEqual({ requester: { userId: A, roles: [] } });
+    expect(await resolver.requesterFor({ principalId: A })).toEqual({ requester: { userId: A, roles: [] } });
+    expect(await resolver.requesterFor({ principalId: A, workspaceId: W })).toEqual({ requester: { userId: A, tenantId: W, roles: ['owner'] } });
   });
 });
 
@@ -238,8 +239,14 @@ describe('the workspace operations', () => {
   it('the rights table: a member adds nobody, an admin makes no owner, an unknown user is not found, twice is a conflict', async () => {
     const t = setup();
     await withRequester({ userId: A }, () => t.service.createWorkspace({ name: 'Acme', slug: 'acme' }));
-    await expect(t.as(B, 'member')(() => t.service.addMember({ userId: B, role: 'member' }))).rejects.toBeInstanceOf(ForbiddenError);
-    await expect(t.as(B, 'admin')(() => t.service.addMember({ userId: B, role: 'owner' }))).rejects.toBeInstanceOf(ForbiddenError);
+    // By message: a requester whose roles were never read is a ForbiddenError too (role_unresolved).
+    await expect(t.as(B, 'member')(() => t.service.addMember({ userId: B, role: 'member' }))).rejects.toThrow("can't add members");
+    await expect(t.as(B, 'admin')(() => t.service.addMember({ userId: B, role: 'owner' }))).rejects.toThrow("can't make someone an owner");
+    // Several roles have the rights of any of them.
+    await t.as(A, 'member', 'admin')(() => t.service.addMember({ userId: B, role: 'admin' }));
+    await expect(t.as(A, 'member', 'admin')(() => t.service.changeRole({ userId: B, role: 'owner' }))).rejects.toThrow("can't grant or take away 'owner'");
+    await t.as(A, 'admin', 'owner')(() => t.service.changeRole({ userId: B, role: 'owner' }));
+    await t.as(A, 'admin', 'owner')(() => t.service.removeMember({ userId: B }));
     await expect(t.as(A, 'owner')(() => t.service.addMember({ userId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', role: 'member' }))).rejects.toBeInstanceOf(NotFoundError);
     await t.as(A, 'owner')(() => t.service.addMember({ userId: B, role: 'member' }));
     await expect(t.as(A, 'owner')(() => t.service.addMember({ userId: B, role: 'member' }))).rejects.toBeInstanceOf(ConflictError);
@@ -270,10 +277,13 @@ describe('the workspace operations', () => {
     });
   });
 
-  it('a request state with a workspace and no resolved role has no rights', async () => {
+  it('a request state with a workspace and no role, absent or none, has no rights', async () => {
     const t = setup();
     await withRequester({ userId: A }, () => t.service.createWorkspace({ name: 'Acme', slug: 'acme' }));
     await expect(t.as(B)(() => t.service.removeMember({ userId: B }))).rejects.toMatchObject({ code: 'role_unresolved' });
+    await expect(withRequester({ userId: B, tenantId: W }, () => t.service.removeMember({ userId: B }))).rejects.toMatchObject({
+      code: 'role_unresolved',
+    });
   });
 
   it('the last owner stays whatever the case of the id sent (ids are normalised where they come in)', async () => {
@@ -301,7 +311,7 @@ describe('the workspace operations', () => {
 
   it("a request with no workspace is told what the configured source wants", async () => {
     const t = setup();
-    await expect(withRequester({ userId: A, role: 'owner' }, () => t.service.addMember({ userId: B, role: 'member' }))).rejects.toThrow(
+    await expect(withRequester({ userId: A, roles: ['owner'] }, () => t.service.addMember({ userId: B, role: 'member' }))).rejects.toThrow(
       'name the workspace somehow',
     );
   });

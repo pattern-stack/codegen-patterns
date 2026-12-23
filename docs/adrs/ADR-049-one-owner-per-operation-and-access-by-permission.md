@@ -188,6 +188,23 @@ Agents and jobs are principals with a role. Jobs, integration runs and bridge ha
 role, `system`, is granted what it needs like any other role; nothing bypasses the check. ACCESS-2 writes that role
 into the config, with the actor that has it.
 
+*Revision 2026-12-23 (ACCESS-2a, `docs/specs/ACCESS-2a.md`). Settled while building; the owner to confirm:*
+
+- An actor's grants are resolved **once, where the requester is resolved**, and travel on it (`RequesterContext.grants`,
+  permission → the levels held). Only that step asks the role source, so a source may be async, and one request gets one
+  answer throughout. A requester that skipped the step is a programming error (500), never an answer.
+- `Access` therefore reads the ambient requester and nothing else: it is not a port, and **no service takes it as an
+  argument**. The base service holds it as a field and a generated service narrows its type to the app's permissions, so
+  `this.access.require('<permission>')` is written as above, and a service's constructor, its module's dependencies and
+  the class graph do not change for access. Where §1's table lists `Access` among a service's ports, read this.
+- A requester that is there but **names nobody** (no user and no role, such as a webhook that set only a tenant) is a
+  401 too, and gets no default role.
+- `default_role` is for a way in that says nothing of roles. **`roles: []` gets no default**: somebody looked, and there
+  are none.
+- Inside `withTenantScope` and `withAllTenants` the actor **keeps the roles and grants of the workspace the request
+  named**: server code chose to act for that actor in another tenant.
+- A grant covers rows by **level**; the one built-in level is `tenant`, every row of the tenant.
+
 **Roles are data.** They are declared in `codegen.config.yaml`. This example is for an app with identity installed and
 a `work` context:
 
@@ -315,6 +332,9 @@ Each step ships with its spec, `docs/specs/<KEY>.md`.
 | LAYER-4 | Custom fields are written and read by the owner's repository. The last two-call use cases become one line. |
 | LAYER-5 | Commands and every surface call service methods; the use-case templates are deleted; the layer check is added. |
 | ACCESS-2 | The check: `Access`, the `config` role source, a permission check in every public service method, a requester at every way in (and the `system` actor), Nest's 403, and coverage made fatal. |
+| — 2a | `Access`, the `config` role source, grants resolved on the requester (Hono first), the `system` actor, and Nest's 403. Nothing asks yet. |
+| — 2b | An actor with grants at every other way in: Nest HTTP, jobs, integration runs, event handlers, a CLI, MCP. |
+| — 2c | The check in every public service method, and coverage made fatal. |
 | ACCESS-3 | Identity on the catalog: `ROLE_RIGHTS` becomes two permissions, role names come from config, and `visitor`. |
 | LAYER-6 | `ExecuteIntegrationUseCase` is renamed as the runner it is. |
 

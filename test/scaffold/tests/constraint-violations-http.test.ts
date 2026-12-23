@@ -1,6 +1,6 @@
 /**
  * A write the database refuses on a constraint is the caller's mistake: a 4xx naming the field, never a 500
- * (`runtime/db-constraint-errors.ts`, `runtime/nest-db-constraint-filter.ts`).
+ * (`runtime/db-constraint-errors.ts`, `runtime/nest-error-filter.ts`).
  *
  * - a foreign key that names no row → 422 `foreign_key_violation`
  * - a unique value that is taken → 409 `unique_violation`
