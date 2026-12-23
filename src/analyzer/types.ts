@@ -10,6 +10,7 @@ import type {
 	EntityDefinition,
 	MetricDefinition,
 } from '../schema/entity-definition.schema';
+import type { DeclaredIndex } from '../derived/constraints/declared';
 import type { RelationshipType } from '../schema/relationship-kinds';
 
 // The semantic-model vocabulary is declared once, in the Zod schema; these
@@ -103,6 +104,8 @@ export interface ParsedRelationship {
 	resolved: boolean;
 	/** The relationship's own `nullable:` (a `cardinality: one` role's, when derived); `undefined` = not declared. */
 	nullable?: boolean;
+	/** Whether the key column gets an index of its own (`keyIsIndexed`); `undefined` on a type that holds no key. */
+	keyIsIndexed?: boolean;
 	/**
 	 * `match:` as `{ <local column>: <target column> }` (the list shorthand is
 	 * expanded to same-name pairs). Composite FK, RFC-0006 §2.4.
@@ -265,6 +268,8 @@ export interface ParsedEntity {
 	 * where the constraint is emitted, not here.
 	 */
 	uniqueIndexes: ParsedUniqueIndex[];
+	/** The entity's `indexes:` entries as authored (DDL-1) — `[]` when there are none. */
+	indexes: DeclaredIndex[];
 	/** `entity.sync` as declared — `undefined` resolves through the global `frontend.sync.mode`. */
 	sync?: 'api' | 'electric';
 	/** `inherits:` (RFC-0006): the base entity and this child's kind value (`as:`, default the entity name). */

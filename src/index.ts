@@ -8,6 +8,7 @@
 import { loadEntities, loadRelationships, resolveReferences, resolveRelationshipReferences } from './parser';
 import { validateSemanticModel } from './parser/validate-semantic.js';
 import { validateInheritance } from './parser/validate-inheritance.js';
+import { validateIndexNames } from './parser/validate-index-names.js';
 import { validateParts } from './parser/validate-parts.js';
 import { buildDomainGraph, checkConsistency, computeStatistics } from './analyzer';
 import { validatePatternComposition } from './patterns/validate-composition.js';
@@ -120,6 +121,10 @@ export async function analyzeDomain(
 	const partIssues = validateParts(entities, {
 		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
 	});
+	// DDL-1 — index names are the database's, not a table's, so two entities can't share one.
+	const indexNameIssues = validateIndexNames(entities, {
+		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
+	});
 	// CAP-2 — role targets must be Actors; many-roles must name a junction
 	// between the two entities.
 	const rolesProjectIssues = validateRolesProject({
@@ -155,6 +160,7 @@ export async function analyzeDomain(
 		...semanticIssues,
 		...inheritanceIssues,
 		...partIssues,
+		...indexNameIssues,
 		...rolesProjectIssues,
 		...tableCollisionIssues,
 	];

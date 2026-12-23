@@ -518,7 +518,8 @@ provider exists when generated modules instantiate.
 `GENERATED_MODULES` starts with `KnownErrorsModule` (`runtime/nest-error-filter.ts`): one global exception filter that
 answers every error the runtime knows with its own status instead of a 500.
 
-- A write the database refused on a constraint: a foreign key that names no row is **422** `foreign_key_violation`, a
+- A write the database refused on a constraint: a foreign key that names no row is **422** `foreign_key_violation`,
+  values that break a `checks:` entry or a field's range **422** `check_violation` (`constraint` names the rule), a
   taken unique value **409** `unique_violation`, a delete of a row another still references **409** `still_referenced`.
   The body is `{ statusCode, error, code, fields, constraint, message }`, where `fields` names the request's properties
   (`projectId`).

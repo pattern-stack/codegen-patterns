@@ -9,6 +9,7 @@ export * from '../modules/deals/deal.entity';
 export * from '../modules/deal-states/deal-state.entity';
 export * from '../modules/emails/email.entity';
 export * from '../modules/email-threads/email-thread.entity';
+export * from '../modules/invoices/invoice.entity';
 export * from '../modules/meetings/meeting.entity';
 export * from '../modules/meeting-transcripts/meeting-transcript.entity';
 export * from '../modules/opportunities/opportunity.entity';

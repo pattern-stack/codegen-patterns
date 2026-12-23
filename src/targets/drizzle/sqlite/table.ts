@@ -9,6 +9,7 @@
 
 import type { ConstraintFact } from '../../../derived/constraints/types.js';
 import type { ColumnFact } from '../../../derived/tables/types.js';
+import { unknownConstraint } from '../../constraints.js';
 import { sqliteStorageChecks } from '../../sqlite/checks.js';
 import { renderSqliteColumn } from './columns.js';
 import { drizzleSqliteConstraints as render } from './constraints.js';
@@ -53,26 +54,37 @@ export function renderSqliteTable(t: SqliteTableInput, tableParam: string): Rend
 		return `${c.prop}: ${r.drizzleChain}${refs.get(c.name) ?? ''}`;
 	});
 	const extra: { comment: string | null; expr: string }[] = [];
+	const entry = (builder: string, expr: string, comment: string | null = null) => {
+		builders.add(builder);
+		extra.push({ comment, expr });
+	};
 	for (const c of t.constraints) {
-		if (c.kind === 'index') {
-			builders.add('index');
-			extra.push({ comment: null, expr: render.index(c.fact, tableParam) });
-		} else if (c.kind === 'unique') {
-			const u = render.unique(c.fact, tableParam);
-			builders.add(u.builder);
-			extra.push({ comment: u.comment, expr: u.expr });
-		} else if (c.kind === 'foreignKey') {
-			builders.add('foreignKey');
-			extra.push({ comment: null, expr: render.foreignKey(c.fact, tableParam) });
-		} else if (c.kind === 'check') {
-			builders.add('check');
-			extra.push({ comment: null, expr: render.check(c.fact, tableParam) });
+		switch (c.kind) {
+			case 'reference':
+				// The column's own suffix, printed with the column above.
+				break;
+			case 'index':
+				entry('index', render.index(c.fact, tableParam));
+				break;
+			case 'unique': {
+				const u = render.unique(c.fact, tableParam);
+				entry(u.builder, u.expr, u.comment);
+				break;
+			}
+			case 'foreignKey':
+				entry('foreignKey', render.foreignKey(c.fact, tableParam));
+				break;
+			case 'check':
+				entry('check', render.check(c.fact, tableParam));
+				break;
+			case 'range':
+				entry('check', render.range(c.fact, tableParam));
+				break;
+			default:
+				unknownConstraint(c, `sqlite table '${t.name}'`);
 		}
 	}
-	for (const c of sqliteStorageChecks(t.name, t.columns)) {
-		builders.add('check');
-		extra.push({ comment: null, expr: render.check(c, tableParam) });
-	}
+	for (const c of sqliteStorageChecks(t.name, t.columns)) entry('check', render.check(c, tableParam));
 	const text = [...columns, ...extra.map((e) => e.expr)].join('\n');
 	return {
 		columns,

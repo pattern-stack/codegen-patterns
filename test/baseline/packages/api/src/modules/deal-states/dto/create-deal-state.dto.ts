@@ -7,7 +7,7 @@ export const CreateDealStateSchema = z.object({
   displayName: z.string().max(100),
   stateType: z.enum(['open', 'won', 'lost', 'stalled']),
   sortOrder: z.number().int(),
-  probabilityDefault: z.number().int().nullable().optional(),
+  probabilityDefault: z.number().int().min(0).max(100).nullable().optional(),
   color: z.string().max(20).nullable().optional(),
   weight: z.number().int().optional(),
   description: z.string().nullable().optional(),

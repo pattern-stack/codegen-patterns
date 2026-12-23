@@ -5,7 +5,8 @@
 
 import { describe, expect, it } from 'bun:test';
 import { processFieldFeatures } from '../../../templates/entity/new/backend/entity-locals.js';
-import { constraintRendererFor } from '../../targets/constraints';
+import type { ConstraintFact, IndexFact, IndexKey } from '../../derived/constraints/types';
+import { constraintRendererFor, recordingConstraints } from '../../targets/constraints';
 import { drizzlePostgresConstraints as pg } from '../../targets/drizzle/postgres/constraints';
 import { TARGET_RENDERERS } from '../../targets/renderers';
 
@@ -25,11 +26,82 @@ describe('drizzle/postgres constraints', () => {
 		);
 	});
 
-	it('an index is index(name).on(<param>.<prop>, …)', () => {
-		expect(pg.index({ name: 'deals_stage_idx', props: ['stage'] }, 'tCols')).toBe(
-			"index('deals_stage_idx').on(tCols.stage)",
+});
+
+describe('drizzle/postgres indexes (DDL-1)', () => {
+	const col = (column: string, over: Partial<IndexKey> = {}): IndexKey => ({
+		on: { column, prop: column },
+		order: 'asc',
+		nulls: null,
+		opclass: null,
+		...over,
+	});
+	const lower: IndexKey['on'] = { expression: [{ text: 'lower(' }, { column: 'email', prop: 'email' }, { text: ')' }] };
+	const text = (keys: IndexKey[], over: Partial<IndexFact> = {}) => pg.index({ name: 'i', method: 'btree', keys, where: null, ...over }, 'tCols');
+
+	it('columns in the default order are bare', () => {
+		expect(text([col('a')])).toBe("index('i').on(tCols.a)");
+		expect(text([col('a'), col('b')])).toBe("index('i').on(tCols.a, tCols.b)");
+	});
+
+	it("a descending key says where NULLs go: Drizzle's bare .desc() is NULLS LAST, which Postgres's DESC is not", () => {
+		expect(text([col('a', { order: 'desc' })])).toBe("index('i').on(tCols.a.desc().nullsFirst())");
+		expect(text([col('a', { order: 'desc', nulls: 'last' })])).toBe("index('i').on(tCols.a.desc().nullsLast())");
+		expect(text([col('a', { nulls: 'first' })])).toBe("index('i').on(tCols.a.asc().nullsFirst())");
+	});
+
+	it('an operator class', () => {
+		expect(text([col('a', { opclass: 'text_pattern_ops' })])).toBe("index('i').on(tCols.a.op('text_pattern_ops'))");
+		expect(text([col('a', { order: 'desc', opclass: 'text_pattern_ops' })])).toBe("index('i').on(tCols.a.desc().nullsFirst().op('text_pattern_ops'))");
+	});
+
+	it('an expression is SQL text in parentheses of its own, its order and class after it', () => {
+		expect(text([col('t'), { ...col('x'), on: lower }])).toBe("index('i').on(tCols.t, sql`(lower(${tCols.email}))`)");
+		expect(text([{ on: lower, order: 'desc', nulls: null, opclass: 'text_pattern_ops' }])).toBe(
+			"index('i').on(sql`(lower(${tCols.email})) text_pattern_ops DESC NULLS FIRST`)",
 		);
-		expect(pg.index({ name: 'x_a_b_idx', props: ['a', 'b'] }, 'tCols')).toBe("index('x_a_b_idx').on(tCols.a, tCols.b)");
+	});
+
+	it('gin, and a partial index', () => {
+		expect(text([col('tags')], { method: 'gin' })).toBe("index('i').using('gin', tCols.tags)");
+		expect(text([col('a')], { where: [{ column: 'deleted_at', prop: 'deletedAt' }, { text: ' IS NULL' }] })).toBe(
+			"index('i').on(tCols.a).where(sql`${tCols.deletedAt} IS NULL`)",
+		);
+	});
+});
+
+describe('drizzle/postgres ranges (DDL-1)', () => {
+	const range = (min: number | null, max: number | null) =>
+		pg.range({ name: 'r', column: 'pct', prop: 'pct', type: 'decimal', min, max }, 'tCols');
+
+	it('both bounds, or the one declared; zero is a bound', () => {
+		expect(range(0, 100)).toBe("check('r', sql`${tCols.pct} >= 0 AND ${tCols.pct} <= 100`)");
+		expect(range(-5, null)).toBe("check('r', sql`${tCols.pct} >= -5`)");
+		expect(range(null, 0)).toBe("check('r', sql`${tCols.pct} <= 0`)");
+	});
+});
+
+describe('recordingConstraints', () => {
+	it('records every method that writes a constraint: a fact it leaves out would vanish from the SQLite DDL', () => {
+		const recorded: ConstraintFact[] = [];
+		const recording = recordingConstraints(pg, recorded);
+		const methods = Object.entries(pg).filter(([key, value]) => typeof value === 'function' && key !== 'predicate');
+		const facts: Record<string, unknown> = {
+			columnReference: { column: 'a', targetExport: 'x', targetTable: 'x', targetColumn: 'id', targetProp: 'id' },
+			index: { name: 'i', method: 'btree', keys: [{ on: { column: 'a', prop: 'a' }, order: 'asc', nulls: null, opclass: null }], where: null },
+			unique: { name: 'u', props: ['a'], where: null, nullsNotDistinct: false, referenced: false, tenant: null },
+			foreignKey: { name: 'f', props: ['a'], columns: ['a'], targetExport: 'x', targetTable: 'x', targetProps: ['id'], targetColumns: ['id'], onDelete: 'cascade' },
+			check: { name: 'c', expression: [{ column: 'a', prop: 'a' }] },
+			range: { name: 'r', column: 'a', prop: 'a', type: 'integer', min: 0, max: null },
+		};
+		for (const [method, plain] of methods) {
+			expect(facts[method], `this test has no fact for the renderer's '${method}'`).toBeDefined();
+			const before = recorded.length;
+			const printed = (recording as unknown as Record<string, (f: unknown, t: string) => unknown>)[method]!(facts[method], 'tCols');
+			expect(printed).toEqual((plain as (f: unknown, t: string) => unknown)(facts[method], 'tCols'));
+			expect(recorded.slice(before).map((r) => r.fact as unknown)).toEqual([facts[method]]);
+		}
+		expect(new Set(recorded.map((r) => r.kind)).size).toBe(methods.length);
 	});
 });
 

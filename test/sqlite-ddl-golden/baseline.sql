@@ -100,6 +100,7 @@ CREATE TABLE IF NOT EXISTS "deal_states" (
   "weight" INTEGER NOT NULL DEFAULT 0,
   "description" TEXT,
   "metadata" TEXT,
+  CONSTRAINT "deal_states_probability_default_range_check" CHECK ("probability_default" >= 0 AND "probability_default" <= 100),
   CONSTRAINT "deal_states_name_len" CHECK (length("name") <= 50),
   CONSTRAINT "deal_states_display_name_len" CHECK (length("display_name") <= 100),
   CONSTRAINT "deal_states_state_type_in" CHECK ("state_type" IN ('open', 'won', 'lost', 'stalled')),
@@ -143,6 +144,33 @@ CREATE TABLE IF NOT EXISTS "emails" (
   CONSTRAINT "emails_kind_check" CHECK ("kind" = 'email')
 );
 CREATE INDEX IF NOT EXISTS "emails_tenant_id_idx" ON "emails" ("tenant_id");
+CREATE TABLE IF NOT EXISTS "invoices" (
+  "id" TEXT PRIMARY KEY NOT NULL,
+  "customer_id" TEXT NOT NULL REFERENCES "accounts"("id") ON DELETE RESTRICT,
+  "number" TEXT(32) NOT NULL,
+  "contact_email" TEXT,
+  "status" TEXT NOT NULL,
+  "line_count" INTEGER NOT NULL,
+  "discount_percent" TEXT,
+  "issued_at" TEXT NOT NULL,
+  "due_at" TEXT,
+  "paid_at" TEXT,
+  "tenant_id" TEXT,
+  "created_at" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  "updated_at" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  "deleted_at" TEXT,
+  CONSTRAINT "invoices_line_count_range_check" CHECK ("line_count" >= 1),
+  CONSTRAINT "invoices_discount_percent_range_check" CHECK (CAST("discount_percent" AS REAL) >= 0 AND CAST("discount_percent" AS REAL) <= 100),
+  CONSTRAINT "invoices_paid_has_a_date" CHECK ("status" <> 'paid' OR "paid_at" IS NOT NULL),
+  CONSTRAINT "invoices_due_not_before_issued" CHECK ("due_at" IS NULL OR "due_at" >= "issued_at"),
+  CONSTRAINT "invoices_number_len" CHECK (length("number") <= 32),
+  CONSTRAINT "invoices_status_in" CHECK ("status" IN ('open', 'paid'))
+);
+CREATE INDEX IF NOT EXISTS "invoices_tenant_id_customer_id_issued_at_idx" ON "invoices" ("tenant_id", "customer_id", "issued_at" DESC);
+CREATE INDEX IF NOT EXISTS "invoices_customer_id_issued_at_idx" ON "invoices" ("customer_id", "issued_at");
+CREATE INDEX IF NOT EXISTS "invoices_unpaid_due_idx" ON "invoices" ("tenant_id", "due_at") WHERE "paid_at" IS NULL AND "deleted_at" IS NULL;
+CREATE INDEX IF NOT EXISTS "invoices_contact_email_lower_idx" ON "invoices" ("tenant_id", (lower("contact_email")));
+CREATE INDEX IF NOT EXISTS "invoices_tenant_id_idx" ON "invoices" ("tenant_id");
 CREATE TABLE IF NOT EXISTS "meetings" (
   "id" TEXT PRIMARY KEY NOT NULL,
   "kind" TEXT NOT NULL DEFAULT 'meeting',

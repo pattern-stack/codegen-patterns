@@ -9,6 +9,7 @@
 import { camelCase } from '../../config/file-naming.js';
 import { stringLengthBounds } from '../../schema/field-length.js';
 import { fieldColumnNullable, hasColumnDefault } from '../../schema/field-nullability.js';
+import { numericRange } from '../../schema/field-range.js';
 import { fieldWithTimezone } from '../../schema/field-timestamp.js';
 import { enumTypeNames } from '../api/names.js';
 import type { EnumResolver, FieldFacts } from './types.js';
@@ -43,6 +44,8 @@ type DeclaredField = Readonly<Record<string, unknown>> & {
 	timezone?: boolean;
 	min_length?: unknown;
 	max_length?: unknown;
+	min?: unknown;
+	max?: unknown;
 };
 
 /**
@@ -70,6 +73,7 @@ export function deriveFieldFacts(
 		const hasChoices = Array.isArray(choices) && choices.length > 0;
 		const own = hasChoices && !imported ? enumTypeNames(entityName, fieldName) : null;
 		const { minLength, maxLength } = stringLengthBounds(field, type, hasChoices);
+		const { min, max } = numericRange(field, type, hasChoices);
 
 		facts.push({
 			name: fieldName,
@@ -90,6 +94,8 @@ export function deriveFieldFacts(
 			enumImport: imported ? { enumName: imported.enumName, importPath: imported.importPath } : null,
 			minLength,
 			maxLength,
+			min,
+			max,
 		});
 	}
 	return facts;

@@ -580,7 +580,7 @@ describe('unique_indexes shapes (#784)', () => {
     expect(output).toContain("import { type InferSelectModel } from 'drizzle-orm';");
   });
 
-  it('rewrites through the column map: FK column, soft_delete column, absent behavior column', () => {
+  it('rewrites through the column map: FK column, soft_delete column; a column the entity does not have is refused', () => {
     const fk = render(
       msgDef([{ fields: ['sequence'], where: 'account_id IS NOT NULL', name: 'm_fk_uniq' }], {
         fields: {
@@ -599,10 +599,10 @@ describe('unique_indexes shapes (#784)', () => {
       }),
     );
     expect(sd.output).toContain('${tCols.deletedAt} IS NULL');
-    const none = render(
-      msgDef([{ fields: ['sequence'], where: 'deleted_at IS NULL', name: 'm_none_uniq' }]),
+    // No soft_delete, so no deleted_at: the predicate would fail at `drizzle-kit push`, far from this YAML.
+    expect(() => render(msgDef([{ fields: ['sequence'], where: 'deleted_at IS NULL', name: 'm_none_uniq' }]))).toThrow(
+      /unique_indexes\[0\] where: 'deleted_at' at offset 0 is not a column/,
     );
-    expect(none.output).toContain('sql`deleted_at IS NULL`');
   });
 
   it('C1: an unknown field throws, naming the entry, the name and the columns', () => {
