@@ -317,8 +317,10 @@ codegen entity new --all --force && codegen junction new --all --force
   `...GENERATED_MODULES` to `app.module.ts` and `export * from
   './generated/schema'` to your schema root. Codegen keeps the barrel contents
   fresh; you never re-touch `app.module.ts` for new entities.
-- **`drizzle.config.ts` names one file**, `./src/generated/schema.ts` (`project
-  init` writes it). Don't add `subsystems-schema.ts` or a subsystem's schema
+- **`drizzle.config.ts` names `./src/generated/schema.ts`** (`project init`
+  writes it) **and any file with tables the app wrote by hand.** A hand-written
+  file left out means the next migration drops its tables, and drizzle-kit
+  doesn't ask. Don't add `subsystems-schema.ts` or a subsystem's schema
   file beside it: a table read twice is "duplicate column name". An older
   config that does gets a warning from `entity new`, `junction new` and
   `subsystem install` with the line to write. Run `entity new --all` before you change it, or the
