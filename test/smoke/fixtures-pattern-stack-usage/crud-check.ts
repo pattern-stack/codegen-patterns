@@ -150,9 +150,9 @@ export async function crudCheck(url: string): Promise<void> {
     assert(page.items.some((a) => a.id === account.id), 'list pages it');
     // LAYER-2: the service's search takes its caller's read, as `page` does.
     const active = await crm.account.service.search({ status: 'active' }, { read: { columns: { id: true } } });
-    const found = active.items.find((a) => a.id === account.id);
+    const narrow = active.items.find((a) => a.id === account.id);
     // @ts-expect-error `name` was not asked for
-    assert(found !== undefined && found.name === undefined, "a search returns its caller's columns only");
+    assert(narrow !== undefined && narrow.name === undefined, "a search returns its caller's columns only");
     const byStatus = await crm.account.useCases.findByStatus.execute('active');
     assert(byStatus.some((a) => a.id === account.id), 'the declarative query finds it');
 
