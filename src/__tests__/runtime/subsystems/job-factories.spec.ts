@@ -55,6 +55,7 @@ function fakeUseCase() {
         recordsFound: 3,
         recordsProcessed: 3,
         recordsFailed: 0,
+        recordsPassedOver: 0,
         cursorBefore: null,
         cursorAfter: null,
         durationMs: 1,

@@ -14,8 +14,6 @@ execute(input)
   │
   ├─ for await (change of source.listChanges(sub, cursorBefore)):
   │    recordsFound++
-  │    latestCursor = change.cursor
-  │    cursorAdvanced = true
   │
   │    try:
   │      if loopback.isEchoOfOwnWrite(…): recordItem({operation:'noop', status:'skipped'}); continue
@@ -35,8 +33,10 @@ execute(input)
   │    catch:
   │      recordsFailed++
   │      recordItem({status:'failed', error})
+  │      if the error is about who is asking: stop the run before this record
+  │    settle the record's cursor
   │
-  ├─ if cursorAdvanced: cursors.put(subId, latestCursor, tenantId)
+  ├─ if any record was processed: cursors.put(subId, <last settled>, tenantId)
   └─ recorder.completeRun(runId, { status, counts, cursorAfter, durationMs, error })
 ```
 
@@ -52,43 +52,38 @@ independently re-validate at their write boundary (defense in depth);
 all three sites use the shared `assertTenantId` helper so error
 messages are identical.
 
-### 2. Cursor advance is per-successful-yield, not per-run
+### 2. The cursor follows the records settled, and is saved once
 
-`latestCursor = change.cursor` updates on every iterator yield. The
-cursor is persisted in `cursors.put()` once at the end — but the value
-is whatever the iterator last produced, regardless of whether that
-record succeeded, failed, or was skipped for loopback.
+A record is settled once it was processed or failed on its own account
+(`RunCursor`, `run-cursor.ts`). The cursor is persisted in `cursors.put()`
+once at the end, when at least one record was processed.
 
 Consequence: a source that yields 10 records and throws on record 11
 still persists the cursor of record 10. Re-running picks up at record
 11, not back at the beginning.
 
-### 3. All-failed runs still advance the cursor
+### 3. The cursor never passes a record the run had no right to skip
 
-If every record in a run throws from the sink, the orchestrator:
-- records each failure as a `integration_run_items` row with `status='failed'`
-- marks the run `status='failed'` with `error: 'all N records failed'`
-- **still persists the new cursor** (last-yielded)
+| What happened | The run | The cursor |
+|---|---|---|
+| A record is **refused**: its error is about who is asking, not about the record (`saysNonRetryable`, `runtime/errors.ts`) | stops there, `failed`, `error: "stopped at record '…': …"` | before that record |
+| **Every** record failed | `failed`, `error: 'all N records failed'` | stays where it was |
+| Some failed, some were processed | `success` | moves on; `recordsPassedOver` counts the failures it is now past, and one warning is logged |
 
-Rationale: the source kept yielding. Re-running would not re-deliver
-those records. Retry semantics (dead-letter replay, `action: 'manual'`
-resync with a `sourceOverride`) are caller-owned.
-
-**This is the most common "wait, what?" moment for first-time
-consumers.** Document it in your runbooks. If you want different
-semantics (hold cursor on all-fail), wrap the orchestrator with a
-retry policy layer — don't change the subsystem default.
+"Before that record" is the last cursor that differs from its own, since
+records can share one. A record that always fails is tried again by every
+run until another one is processed beside it (CURSOR-1).
 
 ### 4. Source-iterator throws persist last-good cursor
 
 If `source.listChanges(...)` throws mid-iteration (auth expiry,
 network error, upstream rate-limit), the orchestrator catches,
-marks the run `status='failed'`, persists `latestCursor`, and runs
-`completeRun` in the finally clause.
+marks the run `status='failed'`, persists the cursor of the last record
+settled, and runs `completeRun` in the finally clause.
 
-> **Atomic-cursor caveat (RFC-0003 R2).** The orchestrator persists
-> last-yielded unconditionally — which is correct *only* for divisible
-> cursors. For atomic opaque tokens (Gmail `historyId`, Calendar
+> **Atomic-cursor caveat (RFC-0003 R2).** Saving a record's cursor
+> mid-walk is correct *only* for divisible cursors. For atomic opaque
+> tokens (Gmail `historyId`, Calendar
 > `syncToken`) an `IncrementalReadBase` subclass with
 > `cursorDivisible = false` **withholds** the per-ref cursor until a safe
 > boundary (end-of-walk), so the orchestrator never persists an
@@ -96,10 +91,10 @@ marks the run `status='failed'`, persists `latestCursor`, and runs
 > the orchestrator lifecycle is unchanged.
 
 Consequence: partial runs don't lose progress. Re-running resumes
-from the last successful yield.
+after the last record settled.
 
 Source throws BEFORE any yield (e.g. connect timeout) → cursor is not
-advanced (`cursorAdvanced` stays false); `cursors.put()` is skipped;
+advanced; `cursors.put()` is skipped;
 `completeRun` runs with `cursorAfter: cursorBefore`.
 
 ### 5. `completeRun` is in a finally block
@@ -116,8 +111,9 @@ The orchestrator's try/catch is per-record. One bad record increments
 successes + 1 failure is `status='success'` with
 `recordsProcessed: 9, recordsFailed: 1`.
 
-Only when **every** record fails AND at least one was seen does the
-run get `status='failed'` (see design decision 3).
+`recordsPassedOver: 1` says the saved cursor is past it. The run gets
+`status='failed'` when **every** record fails, or when one is refused
+(see design decision 3).
 
 ## Loopback filter
 

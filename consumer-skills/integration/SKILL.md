@@ -108,11 +108,11 @@ export class AppModule {}
    and do not author entity YAMLs for them (that produces redundant
    repositories/services shadowing the subsystem).
 
-6. **All-failed runs still advance the cursor.** If every record in a run
-   fails, the run is `status='failed'` but the cursor still persists as
-   last-yielded — the source kept yielding, so re-running would not re-deliver
-   those records. This is the most common "wait, what?" moment; document it in
-   your runbooks. Retry semantics are caller-owned.
+6. **A run doesn't lose records it failed to write.** If every record fails (an
+   outage), the run is `status='failed'` and the cursor stays, so the next run
+   reads them again. A record refused for who is asking (a `ForbiddenError`, say)
+   stops the run with the cursor before it. If some fail and others are written,
+   the run moves past them and `recordsPassedOver` says how many: watch it.
 
 7. **Event emission is an opt-in seam; scheduling/retry/subscription-resolution
    stay consumer concerns.** Declare `integration.sink.emit_changes: true` on an

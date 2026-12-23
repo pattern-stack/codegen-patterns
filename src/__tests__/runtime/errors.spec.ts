@@ -6,12 +6,18 @@
 import { describe, expect, it } from 'bun:test';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 
+import { MissingGrantsError } from '../../../runtime/access/index';
+import { MissingTenantIdError, MissingUserIdError } from '../../../runtime/base-classes/tenant-context';
 import {
   AppError,
   BadRequestError,
+  ConflictError,
   errorBody,
+  ForbiddenError,
   isAppError,
   NotFoundError,
+  saysNonRetryable,
+  UnauthorizedError,
 } from '../../../runtime/errors';
 
 /** What Nest sends for an exception (`getResponse()` is the JSON body). */
@@ -70,5 +76,28 @@ describe('details', () => {
     for (const key of ['statusCode', 'error', 'code', 'message']) {
       expect(() => new BadRequestError('m', { details: { [key]: 500 } })).toThrow(TypeError);
     }
+  });
+});
+
+describe('an error about who is asking (CURSOR-1)', () => {
+  it('says it is not worth another try; one about the request does not', () => {
+    for (const err of [new UnauthorizedError('m'), new ForbiddenError('m'), new MissingGrantsError('task.read'), new MissingTenantIdError('TaskRepository')]) {
+      expect([err.name, saysNonRetryable(err)]).toEqual([err.name, true]);
+    }
+    // A record that names no owner is that record's fault, so the next one may be fine.
+    for (const err of [new BadRequestError('m'), new NotFoundError('m'), new ConflictError('m'), new MissingUserIdError('NoteRepository'), new Error('m')]) {
+      expect([err.name, saysNonRetryable(err)]).toEqual([err.name, false]);
+    }
+  });
+
+  it('only true counts, on any value', () => {
+    for (const value of [{ nonRetryable: 'true' }, { nonRetryable: 1 }, { nonRetryable: false }, {}, null, undefined, 'nonRetryable']) {
+      expect(saysNonRetryable(value)).toBe(false);
+    }
+    expect(saysNonRetryable({ nonRetryable: true })).toBe(true);
+  });
+
+  it('is not in the body a client gets', () => {
+    expect(errorBody(new ForbiddenError('m', { code: 'not_granted' }))).toEqual({ statusCode: 403, error: 'Forbidden', code: 'not_granted', message: 'm' });
   });
 });

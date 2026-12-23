@@ -137,8 +137,8 @@ export class SalesforceOpportunityChangeSource
 
 2. **The cursor must be strictly increasing per yield.** Order by your cursor
    column ASC. If you yield out of cursor order, a mid-run crash persists the
-   cursor of the *last-yielded* (not last-successful) record, and the next run
-   skips everything between the crash point and that yield.
+   cursor of the last record *settled*, and the next run skips everything between
+   the crash point and that record.
 
 3. **Auth refresh belongs in the adapter, not the orchestrator.** The
    orchestrator has no notion of session expiry. Wrap upstream client calls

@@ -5,15 +5,16 @@
  * everything here reads the requester and nothing else: it is synchronous, and it holds nothing to inject.
  */
 import { namesNobody, tryGetRequester, type RequesterContext } from '../base-classes/tenant-context';
-import { ForbiddenError, UnauthorizedError } from '../errors';
+import { ForbiddenError, UnauthorizedError, type NonRetryable } from '../errors';
 import type { RowLevel } from './names';
 
 /**
  * A requester was asked what it may do before anybody decided. A mistake in the app, not in the request: a plain error,
  * so every HTTP layer answers 500 and logs it. It is raised only when something asks.
  */
-export class MissingGrantsError extends Error {
+export class MissingGrantsError extends Error implements NonRetryable {
   override readonly name = 'MissingGrantsError';
+  readonly nonRetryable = true as const;
 
   constructor(readonly permission: string) {
     super(
