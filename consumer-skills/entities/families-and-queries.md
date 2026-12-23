@@ -81,7 +81,10 @@ await accounts.list({
   such an override could never run — construction throws, naming the method and your
   class. To narrow which rows every read sees, override `scopeAndOn`; to wrap a read,
   give the wrapper its own name, or override it on a subclass of the generated class.
-  (`count` is fine to override: the generated one calls `super`.)
+- **On a service base, the same goes for `get`, `page`, `search` (when the entity declares
+  one) and `count`.** `page` counts through the repository, so a service's own `count`
+  would not change a page's `total`: override `count` on the repository base, where the
+  generated one calls `super`.
 
 **Reading outside a repository.** A hand-written `db.query.<table>` read gets every
 HOP scoped by the generated relations manifest, but its ROOT is scoped by nobody.
