@@ -15,7 +15,9 @@
  * Both are ONE statement (charter I4) and both run through the repository's
  * own `baseQuery()` / `scopeAnd()`, so tenant scope (ALS-fed, ADR-042) and
  * soft-delete apply exactly as they do to `findById` — no scope parameter
- * (charter I3).
+ * (charter I3). A many-role's junction is read under its own scope too
+ * (`via.scope`, LINK-1): a link counts only while the actor at its other end is
+ * one the caller can read.
  *
  * `participants` returns ids only. Role targets are different entities;
  * hydrating them is the relation graph's job (typed includes), not a second
@@ -28,6 +30,7 @@ import type { SQL } from 'drizzle-orm';
 import { unionAll } from 'drizzle-orm/pg-core';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { column } from './base-repository';
+import { scopeFilter, type TableScope } from './scope-filters';
 import type { CapabilityCtor, EntityOf, RepositoryCtor } from './capability-mixin';
 
 /** A `cardinality: one` role — an FK column on this entity's own table. */
@@ -45,8 +48,8 @@ export interface ManyRoleEdge {
 	/** Actor entity name (the role's `target:`). */
 	readonly target: string;
 	readonly via: {
-		/** The junction's Drizzle table. */
-		readonly table: PgTable;
+		/** The junction's scope, which carries its Drizzle table: the manifest's `SCOPES.<table>`. */
+		readonly scope: TableScope<PgTable>;
 		/** camelCase key of the junction column referencing THIS entity. */
 		readonly self: string;
 		/** camelCase key of the junction column referencing the actor. */
@@ -134,12 +137,12 @@ export function WithCommunication<TBase extends RepositoryCtor>(
 		private rolePredicate(role: string, actorId: string): SQL {
 			const edge = this.roleEdge(role);
 			if (edge.cardinality === 'one') return eq(this.col(edge.column), actorId);
-			const { self, target } = this.junctionColumns(edge);
+			const { table, self, target, inScope } = this.junctionOf(edge);
 			return exists(
 				this.db
 					.select({ one: sql`1` })
-					.from(edge.via.table)
-					.where(and(eq(self, this.col('id')), eq(target, actorId))),
+					.from(table)
+					.where(and(eq(self, this.col('id')), eq(target, actorId), inScope)),
 			);
 		}
 
@@ -158,12 +161,12 @@ export function WithCommunication<TBase extends RepositoryCtor>(
 					.from(this.tableRef)
 					.where(this.scopeAnd(and(eq(this.col('id'), id), isNotNull(fk)), guard));
 			}
-			const { self, target } = this.junctionColumns(edge);
+			const { table, self, target, inScope } = this.junctionOf(edge);
 			return this.db
 				.select({ ...labels, id: sql<string>`${target}`.as('id') })
-				.from(edge.via.table)
+				.from(table)
 				.innerJoin(this.tableRef, eq(this.col('id'), self))
-				.where(this.scopeAnd(eq(self, id), guard));
+				.where(this.scopeAnd(and(eq(self, id), inScope), guard));
 		}
 
 		private roleEdges(): Readonly<Record<string, RoleEdge>> {
@@ -189,11 +192,20 @@ export function WithCommunication<TBase extends RepositoryCtor>(
 			return edge;
 		}
 
-		private junctionColumns(edge: ManyRoleEdge): { self: PgColumn; target: PgColumn } {
+		/** The junction a many-role goes through: its table, its two key columns, and its rows' scope. */
+		private junctionOf(edge: ManyRoleEdge): {
+			table: PgTable;
+			self: PgColumn;
+			target: PgColumn;
+			inScope: SQL | undefined;
+		} {
+			const { scope, self, target } = edge.via;
 			const owner = `${this.constructor.name} (junction)`;
 			return {
-				self: column(edge.via.table, edge.via.self, owner),
-				target: column(edge.via.table, edge.via.target, owner),
+				table: scope.table,
+				self: column(scope.table, self, owner),
+				target: column(scope.table, target, owner),
+				inScope: scopeFilter(scope.table, scope, owner),
 			};
 		}
 	}

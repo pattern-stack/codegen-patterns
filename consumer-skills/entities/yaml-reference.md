@@ -617,6 +617,25 @@ Payload fields are part of the service's `<Junction>LinkInput`, so `attach` (and
 `attach<X>` / `addTo<X>`) can write them. A `required: true` field is a required key, and the
 `link` argument becomes required too.
 
+**A link is in scope exactly when both the rows it joins are.** A junction declares no scope and has no tenant
+column; it follows its two entities. So a read through a repository, a `with` or `rootScope` leaves a link out when
+either end is another tenant's, another user's or soft-deleted, and has it again when that end is restored.
+
+**Two reads don't apply this yet:** an Electric shape of a junction table and a semantic query both see every link in the
+table, every tenant's included. Don't count on either to keep tenants apart.
+
+- Reading or writing a link needs what reading its entities needs: a requester (`withRequester`) when one is
+  `tenant_scoped`, with a `userId` in it when one is `user_tracking`.
+- A sync (`integrationUpsertOne`, `findByExternalIdProjected`, `softDeleteByExternalId`) is the exception. It finds both
+  rows by external id in the requester's tenant, whoever owns them and soft-deleted or not, so it needs a tenant and no
+  user.
+- `attach` and `updateLink` to a row the caller can't read answer 422 `foreign_key_violation`, the same as for an id
+  that names no row. `detach` still removes a link whose end is soft-deleted.
+- A link write is refused inside `withAllTenants()` when an end is tenant-scoped, because a link has no tenant to name.
+  Use `withTenantScope(tenantId, fn)`.
+- A repository you write yourself on `JunctionIntegrationRepository` must say what its ends are:
+  `ends: SCOPES.<table>.ends` in `behaviors`. It doesn't compile without it.
+
 To adopt an existing link table that lacks some base columns, turn them off: `temporal: false`,
 `sourced: false`, `is_primary: false`, `timestamps: false`. With `timestamps: false` you may
 declare `created_at` / `updated_at` yourself as fields (for example, when the table has only one of them).

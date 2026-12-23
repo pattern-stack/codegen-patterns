@@ -35,9 +35,15 @@ function renderScopeLiteral(cfg: ScopeConfigLiteral): string {
 		? `, ownerScope: { table: schema.${cfg.ownerScope.table}, key: '${cfg.ownerScope.key}', ` +
 			`scope: ${renderScopeLiteral(cfg.ownerScope.scope)} }`
 		: '';
+	// LINK-1: an end's scope is exactly its own constant (its tenant axis is on), so it is named, not printed again.
+	const ends = cfg.ends
+		? `, ends: [${cfg.ends
+				.map((end) => `{ table: schema.${end.table}, key: '${end.key}', scope: ${scopeConstName(end.table)} }`)
+				.join(', ')}]`
+		: '';
 	return (
 		`{ tenantScoped: ${cfg.tenantScoped}, ${tenantColumn}softDelete: ${cfg.softDelete}, ` +
-		`userTracking: ${cfg.userTracking}, enforcement: '${cfg.enforcement}'${baseScope}${ownerScope} }`
+		`userTracking: ${cfg.userTracking}, enforcement: '${cfg.enforcement}'${baseScope}${ownerScope}${ends} }`
 	);
 }
 
@@ -76,11 +82,13 @@ function renderEdge(edge: RelationEdge): string {
 }
 
 /**
- * The scope constants, name-sorted, one per SCOPED entity table — every table
- * that declares a scope, whether or not anything points at it, plus any hop
- * target (always an entity, so the same set). EXPORTED (READ-1 §5, #843): a
- * read outside a generated repository applies its root scope from these, rather
- * than re-deriving them from YAML (charter I1).
+ * The scope constants, one per SCOPED table — every table with a scope, whether
+ * or not anything points at it, plus any hop target (the same set). EXPORTED
+ * (READ-1 §5, #843): a read outside a generated repository applies its root
+ * scope from these, rather than re-deriving them from YAML (charter I1).
+ *
+ * Name-sorted, the entities' first and the links' after them: a link's constant
+ * names its ends' (LINK-1), so it can only be declared once they are.
  *
  * Each entity's config is emitted here AND as the repository's `behaviors` —
  * both derived from the same YAML declaration, which is what I1 asks for
@@ -89,7 +97,7 @@ function renderEdge(edge: RelationEdge): string {
  */
 function scopeConstants(graph: RelationGraph): string[] {
 	const byName = new Map<string, { table: string; cfg: ScopeConfigLiteral }>();
-	for (const { table, scope } of graph.entityScopes) {
+	for (const { table, scope } of graph.tableScopes) {
 		if (scope !== null) byName.set(scopeConstName(table), { table, cfg: scope });
 	}
 	for (const { edges } of graph.tables) {
@@ -101,8 +109,9 @@ function scopeConstants(graph: RelationGraph): string[] {
 	// `tableScope(schema.<t>, …)` binds the config to its table at the TYPE level,
 	// so `scopedRoot(ACCOUNTS_SCOPE, …)` on another table's query is a compile
 	// error (READ-1 §5.2). The literal itself is still checked against `ScopeConfig`.
+	const linksLast = (cfg: ScopeConfigLiteral) => (cfg.ends === undefined ? 0 : 1);
 	return [...byName.entries()]
-		.sort((a, b) => a[0].localeCompare(b[0]))
+		.sort((a, b) => linksLast(a[1].cfg) - linksLast(b[1].cfg) || a[0].localeCompare(b[0]))
 		.map(
 			([name, { table, cfg }]) =>
 				`export const ${name} = tableScope(schema.${table}, ${renderScopeLiteral(cfg)});`,
@@ -110,21 +119,21 @@ function scopeConstants(graph: RelationGraph): string[] {
 }
 
 /**
- * `SCOPES` — every ENTITY table's scope, keyed by its schema export, ALWAYS
- * emitted (READ-1 §5.1): an entity that declares none maps to the runtime's
+ * `SCOPES` — every table's scope, keyed by its schema export, ALWAYS
+ * emitted (READ-1 §5.1): a table that has none maps to the runtime's
  * `UNSCOPED`, bound to its table and named explicitly, so an ABSENT key never
  * reads as "unscoped" — and a loader written against an unscoped project already
  * applies the root scope the day an entity becomes scoped. A project with no
  * entities gets `{}`.
  */
 function scopesMap(graph: RelationGraph): string {
-	const lines = graph.entityScopes.map(
+	const lines = graph.tableScopes.map(
 		({ table, scope }) =>
 			`\t${table}: ${scope === null ? `tableScope(schema.${table}, UNSCOPED)` : scopeConstName(table)},`,
 	);
 	return (
 		'/**\n' +
-		" * Every entity table's declared root scope (READ-1 §5), each bound to its table. The\n" +
+		" * Every entity and junction table's root scope (READ-1 §5), each bound to its table. The\n" +
 		' * relations below scope every HOP of a `db.query.*` read; nothing scopes its ROOT\n' +
 		' * unless the read goes through a generated repository. A read that cannot must AND\n' +
 		' * `rootScope.<table>(owner)` into its root `where`.\n' +
@@ -145,7 +154,7 @@ function scopesMap(graph: RelationGraph): string {
  * emitted, like `SCOPES`.
  */
 function rootScopeMap(graph: RelationGraph): string {
-	const lines = graph.entityScopes.map(
+	const lines = graph.tableScopes.map(
 		({ table }) => `\t${table}: (owner: string) => scopedRoot(SCOPES.${table}, owner),`,
 	);
 	return (
@@ -209,8 +218,8 @@ export function buildRelationsManifest(
 	// `SCOPES` and `rootScope` are emitted for EVERY project (READ-1 §5.1); only
 	// the imports they do not use are dropped, so a consumer's `noUnusedLocals`
 	// stays clean on an unscoped or empty project.
-	const hasEntities = graph.entityScopes.length > 0;
-	const needsUnscoped = graph.entityScopes.some((e) => e.scope === null);
+	const hasEntities = graph.tableScopes.length > 0;
+	const needsUnscoped = graph.tableScopes.some((e) => e.scope === null);
 	const needsHop = graph.tables.some(({ edges }) => edges.some((e) => e.targetScope !== null));
 	const scopeImports = [
 		...(needsHop ? ['hopScope'] : []),
@@ -260,5 +269,5 @@ export function buildRelationsManifestFromContext(
 
 /** The manifest a project with no entities gets (`project init`). */
 export function emptyRelationsManifest(schemaImport = './schema'): string {
-	return buildRelationsManifest({ tables: [], warnings: [], entityScopes: [] }, schemaImport);
+	return buildRelationsManifest({ tables: [], warnings: [], tableScopes: [] }, schemaImport);
 }

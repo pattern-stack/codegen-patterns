@@ -14,9 +14,10 @@ import * as schema from './schema';
 
 export const ACCOUNTS_SCOPE = tableScope(schema.accounts, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: true, enforcement: 'strict' });
 export const CONTACTS_SCOPE = tableScope(schema.contacts, { tenantScoped: false, softDelete: true, userTracking: false, enforcement: 'lenient' });
+export const OPPORTUNITY_CONTACTS_SCOPE = tableScope(schema.opportunityContacts, { tenantScoped: false, softDelete: false, userTracking: false, enforcement: 'lenient', ends: [{ table: schema.contacts, key: 'contactId', scope: CONTACTS_SCOPE }] });
 
 /**
- * Every entity table's declared root scope (READ-1 §5), each bound to its table. The
+ * Every entity and junction table's root scope (READ-1 §5), each bound to its table. The
  * relations below scope every HOP of a `db.query.*` read; nothing scopes its ROOT
  * unless the read goes through a generated repository. A read that cannot must AND
  * `rootScope.<table>(owner)` into its root `where`.
@@ -26,6 +27,7 @@ export const SCOPES = {
 	contacts: CONTACTS_SCOPE,
 	notes: tableScope(schema.notes, UNSCOPED),
 	opportunities: tableScope(schema.opportunities, UNSCOPED),
+	opportunityContacts: OPPORTUNITY_CONTACTS_SCOPE,
 	persons: tableScope(schema.persons, UNSCOPED),
 } as const satisfies Partial<Record<keyof typeof schema, ScopeConfig>>;
 
@@ -35,6 +37,7 @@ export const rootScope = {
 	contacts: (owner: string) => scopedRoot(SCOPES.contacts, owner),
 	notes: (owner: string) => scopedRoot(SCOPES.notes, owner),
 	opportunities: (owner: string) => scopedRoot(SCOPES.opportunities, owner),
+	opportunityContacts: (owner: string) => scopedRoot(SCOPES.opportunityContacts, owner),
 	persons: (owner: string) => scopedRoot(SCOPES.persons, owner),
 };
 
@@ -47,7 +50,7 @@ export const relations = defineRelations(schema, (r) => ({
 	contacts: {
 		account: r.one.accounts({ from: r.contacts.accountId, to: r.accounts.id, optional: true, where: { RAW: (t) => hopScope(t, ACCOUNTS_SCOPE, 'contacts.account') } }),
 		opportunities: r.many.opportunities({ from: r.contacts.id.through(r.opportunityContacts.contactId), to: r.opportunities.id.through(r.opportunityContacts.opportunityId) }),
-		opportunityContacts: r.many.opportunityContacts({ from: r.contacts.id, to: r.opportunityContacts.contactId }),
+		opportunityContacts: r.many.opportunityContacts({ from: r.contacts.id, to: r.opportunityContacts.contactId, where: { RAW: (t) => hopScope(t, OPPORTUNITY_CONTACTS_SCOPE, 'contacts.opportunityContacts') } }),
 		people: r.many.persons({ from: r.contacts.id, to: r.persons.contactId }),
 	},
 	notes: {
@@ -56,11 +59,11 @@ export const relations = defineRelations(schema, (r) => ({
 	opportunities: {
 		account: r.one.accounts({ from: r.opportunities.accountId, to: r.accounts.id, optional: true, where: { RAW: (t) => hopScope(t, ACCOUNTS_SCOPE, 'opportunities.account') } }),
 		contacts: r.many.contacts({ from: r.opportunities.id.through(r.opportunityContacts.opportunityId), to: r.contacts.id.through(r.opportunityContacts.contactId), where: { RAW: (t) => hopScope(t, CONTACTS_SCOPE, 'opportunities.contacts') } }),
-		opportunityContacts: r.many.opportunityContacts({ from: r.opportunities.id, to: r.opportunityContacts.opportunityId }),
+		opportunityContacts: r.many.opportunityContacts({ from: r.opportunities.id, to: r.opportunityContacts.opportunityId, where: { RAW: (t) => hopScope(t, OPPORTUNITY_CONTACTS_SCOPE, 'opportunities.opportunityContacts') } }),
 		primaryNote: r.one.notes({ from: r.opportunities.id, to: r.notes.opportunityId, optional: true }),
 	},
 	opportunityContacts: {
-		contact: r.one.contacts({ from: r.opportunityContacts.contactId, to: r.contacts.id, optional: true, where: { RAW: (t) => hopScope(t, CONTACTS_SCOPE, 'opportunityContacts.contact') } }),
+		contact: r.one.contacts({ from: r.opportunityContacts.contactId, to: r.contacts.id, optional: false, where: { RAW: (t) => hopScope(t, CONTACTS_SCOPE, 'opportunityContacts.contact') } }),
 		opportunity: r.one.opportunities({ from: r.opportunityContacts.opportunityId, to: r.opportunities.id, optional: false }),
 	},
 	persons: {

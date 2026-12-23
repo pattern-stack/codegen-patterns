@@ -27,6 +27,7 @@ import {
   userScopePredicateFor,
   withoutLifecycle,
   type BaseScope,
+  type LinkEnd,
   type OwnerScope,
   type ScopeConfig,
   type TenantAxis,
@@ -128,6 +129,11 @@ export type BehaviorConfig = TenantAxis & {
    * both from the relations manifest's `<TABLE>_SCOPE`, the one printed copy.
    */
   ownerScope?: OwnerScope;
+  /**
+   * `pattern: Junction` (LINK-1): a link's reads are in scope only while both its ends' rows are. Only a link has
+   * them, and there the key is required (`JunctionIntegrationRepository`).
+   */
+  ends?: readonly LinkEnd[];
 };
 
 /** One ordering term, as a COLUMN KEY rather than a rendered expression. */
@@ -503,6 +509,10 @@ export abstract class BaseRepository<
    * Default naive implementation — family repositories override with
    * proper conflict-target upsert (e.g., CrmEntityRepository).
    *
+   * One input after another: a `create()` may send more than one statement (a
+   * link's checks its ends first), and inputs sent side by side would still be
+   * inserting after a refused one had rolled the transaction back.
+   *
    * This default delegates to `create()`, so it inherits the tenant stamp.
    * An override that builds its own `INSERT … ON CONFLICT` does NOT: the
    * conflict target must include the tenant column or tenant B's write will update
@@ -510,7 +520,9 @@ export abstract class BaseRepository<
    * `MetadataEntityRepository.upsertMany` for how each one rules on that.
    */
   async upsertMany(inputs: Array<Partial<TEntity>>, tx?: DrizzleTx): Promise<TEntity[]> {
-    return Promise.all(inputs.map((input) => this.create(input, tx)));
+    const created: TEntity[] = [];
+    for (const input of inputs) created.push(await this.create(input, tx));
+    return created;
   }
 
   // ============================================================================
@@ -559,15 +571,17 @@ export abstract class BaseRepository<
   protected scopeConfigFor(opts?: { softDelete?: boolean }): ScopeConfig {
     // `opts.softDelete` means "apply the lifecycle guards": every READ passes `true`, a by-id write passes nothing
     // (or `false`) and still matches a soft-deleted row. What it applies is decided by the declaration — this
-    // entity's own `soft_delete`, a joined-table child's base's (`baseScope`) and a part's owner's (`ownerScope`,
-    // PART-2) — so the flag has one meaning, and `withoutLifecycle` is the one place it is turned off.
-    const { baseScope, ownerScope } = this.behaviors;
+    // entity's own `soft_delete`, a joined-table child's base's (`baseScope`), a part's owner's (`ownerScope`,
+    // PART-2) and a link's ends' (`ends`, LINK-1) — so the flag has one meaning, and `withoutLifecycle` is the one
+    // place it is turned off.
+    const { baseScope, ownerScope, ends } = this.behaviors;
     const rest = {
       softDelete: this.behaviors.softDelete,
       userTracking: this.behaviors.userTracking,
       enforcement: this.scopeEnforcement,
       ...(baseScope === undefined ? {} : { baseScope }),
       ...(ownerScope === undefined ? {} : { ownerScope }),
+      ...(ends === undefined ? {} : { ends }),
     };
     const cfg: ScopeConfig = this.behaviors.tenantScoped
       ? { tenantScoped: true, tenantColumn: this.tenantColumn, ...rest }

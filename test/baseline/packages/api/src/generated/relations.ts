@@ -20,7 +20,7 @@ export const EMAILS_SCOPE = tableScope(schema.emails, { tenantScoped: true, tena
 export const MEETINGS_SCOPE = tableScope(schema.meetings, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false, enforcement: 'strict' });
 
 /**
- * Every entity table's declared root scope (READ-1 §5), each bound to its table. The
+ * Every entity and junction table's root scope (READ-1 §5), each bound to its table. The
  * relations below scope every HOP of a `db.query.*` read; nothing scopes its ROOT
  * unless the read goes through a generated repository. A read that cannot must AND
  * `rootScope.<table>(owner)` into its root `where`.

@@ -461,3 +461,61 @@ describe('ownerScope — a part follows its owner (PART-2)', () => {
 		expect(scopeFilter(labors, withoutLifecycle(child), 'labors')).toBeUndefined();
 	});
 });
+
+// LINK-1 — a link (a `pattern: Junction` row) is in scope exactly when both its ends are: one EXISTS per end that can
+// drop a row, on the end's row, under the end's WHOLE scope. Its tenant axis stays on, because nothing pins a link's
+// tenant the way a composite key pins a part's.
+describe('ends — a link is in scope exactly when both its ends are (LINK-1)', () => {
+	const shops = pgTable('shops', {
+		id: uuid('id').primaryKey().defaultRandom(),
+		tenantId: uuid('tenant_id'),
+		deletedAt: timestamp('deleted_at'),
+	});
+	const tools = pgTable('tools', { id: uuid('id').primaryKey().defaultRandom(), deletedAt: timestamp('deleted_at') });
+	const shopTools = pgTable('shop_tools', { shopId: uuid('shop_id').notNull(), toolId: uuid('tool_id').notNull() });
+	const link: ScopeConfig = {
+		...cfg(),
+		ends: [
+			{ table: shops, key: 'shopId', scope: cfg({ tenantScoped: true, softDelete: true, enforcement: 'strict' }) },
+			{ table: tools, key: 'toolId', scope: cfg({ softDelete: true }) },
+		],
+	};
+	const T1 = '11111111-1111-4111-8111-111111111111';
+	const asT1 = <T>(fn: () => Promise<T>) => withRequester({ userId: 'u1', organizationId: null, tenantId: T1 }, fn);
+
+	it("two EXISTS, in the ends' order, each joined on the link's key and carrying its end's whole scope", async () => {
+		await asT1(async () => {
+			const out = render(scopeFilter(shopTools, link, 'shop_tools'));
+			expect(out.sql).toBe(
+				'((exists (select 1 from "shops" where (("shops"."id" = "shop_tools"."shop_id") and (((("shops"."deleted_at" is null)) and ("shops"."tenant_id" = $1)))))) ' +
+					'and (exists (select 1 from "tools" where (("tools"."id" = "shop_tools"."tool_id") and (("tools"."deleted_at" is null))))))',
+			);
+			expect(out.params).toEqual([T1]);
+		});
+	});
+
+	it('renders against an aliased root (RQBv2 aliases it), each end by its real name', async () => {
+		await asT1(async () => {
+			const { sql } = render(scopeFilter(alias(shopTools, 'd1'), link, 'parts.shopTools'));
+			expect(sql).toContain('"shops"."id" = "d1"."shop_id"');
+			expect(sql).toContain('"tools"."id" = "d1"."tool_id"');
+			expect(sql).not.toContain('"shop_tools"');
+		});
+	});
+
+	it('withoutLifecycle (a by-pair write) drops the soft delete of every end and keeps its tenant', async () => {
+		await asT1(async () => {
+			expect(render(scopeFilter(shopTools, withoutLifecycle(link), 'shop_tools')).sql).toBe(
+				'exists (select 1 from "shops" where (("shops"."id" = "shop_tools"."shop_id") and ("shops"."tenant_id" = $1)))',
+			);
+		});
+	});
+
+	it("a strict end with no requester throws, naming the read, as that end's own read does", () => {
+		expect(() => scopeFilter(shopTools, link, 'parts.shopTools')).toThrow(/No requester context active/);
+	});
+
+	it('a link with a scoped end is not unscoped', () => {
+		expect(isUnscoped(link)).toBe(false);
+	});
+});

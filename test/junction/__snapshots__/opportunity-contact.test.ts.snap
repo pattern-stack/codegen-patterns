@@ -85,11 +85,9 @@ import { DRIZZLE } from '@shared/constants/tokens';
 import type { DrizzleClient, DrizzleTx } from '@shared/types/drizzle';
 import { JunctionIntegrationRepository } from '@shared/base-classes/junction-integration-repository';
 import type { JunctionIntegrationConfig } from '@shared/base-classes/junction-integration-repository';
-// REL-2 (#587): the generated relation graph binds the repository's third type
-// parameter. A junction table declares no scope of its own, so no hop INTO it
-// carries a predicate — REL-2 §1.5 measures exactly what that does and does not
-// allow, and a characterisation test pins it.
-import type { Relations } from '../../generated/relations';
+// The generated relation graph: \`Relations\` binds the repository's third type
+// parameter (REL-2, #587), and \`SCOPES\` carries the scope of both its ends (LINK-1).
+import { SCOPES, type Relations } from '../../generated/relations';
 import { opportunities } from '../opportunities/opportunity.entity';
 import { contacts } from '../contacts/contact.entity';
 import { opportunityContacts, type OpportunityContact } from './opportunity-contact.entity';
@@ -137,9 +135,10 @@ export class OpportunityContactRepository extends JunctionIntegrationRepository<
     timestamps: true,
     softDelete: false,
     userTracking: false,
-    // Junction tables are not tenant-scopable in v1 (ADR-042 / TEN-1 §11):
-    // \`JunctionDefinitionSchema\` is \`.strict()\` and declares no such key.
+    // A junction table has no tenant column: a link is in scope exactly when both
+    // the rows it joins are, and \`ends\` is how (LINK-1).
     tenantScoped: false as const,
+    ends: SCOPES.opportunityContacts.ends,
   };
 
   // Inbound-integration write surface (#374). Both endpoints resolve strictly against
@@ -204,7 +203,7 @@ export class OpportunityContactRepository extends JunctionIntegrationRepository<
 
   /**
    * Update every row linking this opportunity_id and contact_id, with the same timestamps \`update\` stamps.
-   * Returns the updated rows; none when the pair isn't linked.
+   * Returns the updated rows; none when the pair isn't linked. Moving the link to a row the caller can't read is refused.
    */
   async updateLink(
     opportunityId: string,
@@ -213,6 +212,7 @@ export class OpportunityContactRepository extends JunctionIntegrationRepository<
     tx?: DrizzleTx,
   ): Promise<OpportunityContact[]> {
     this.assertTenantWritable('update');
+    await this.assertEndsReadable(input as globalThis.Record<string, unknown>, tx, { opportunityId, contactId });
     const data = this.deriveColumns(
       this.guardTenantOnUpdate(this.withTimestamps(input as globalThis.Record<string, unknown>, 'update')),
       'update',
@@ -347,7 +347,9 @@ export class OpportunityContactService extends WithAnalytics(
   /**
    * List the targets associated with one side of the junction, composed as
    * \`{ entity, link }\`. Implementation: one repo call for the links, one
-   * \`findByIds\` call for the targets — no SQL JOIN. Cursor pagination by
+   * \`findByIds\` call for the targets — no SQL JOIN. The first returns only links
+   * whose two ends the caller can read, so \`limit\` counts readable links; a
+   * target gone by the second call takes its link with it. Cursor pagination by
    * right-entity \`id\` (matches CGP-358 has_many shape; time-ordered cursor
    * is deferred per spec Open Q3).
    */
@@ -358,22 +360,22 @@ export class OpportunityContactService extends WithAnalytics(
   ): Promise<Array<{ entity: Opportunity | Contact; link: OpportunityContact }>> {
     if (side === 'left') {
       const links = await this.repository.findByOpportunityId(anchorId, opts);
-      const targetIds = links.map((l) => (l as any).contactId as string);
+      const targetIds = links.map((l) => l.contactId);
       const targets = await this.contactRepo.findByIds(targetIds);
       const byId = new globalThis.Map(targets.map((t) => [(t as any).id, t]));
-      return links.map((link) => ({
-        entity: byId.get((link as any).contactId)! as Contact,
-        link,
-      }));
+      return links.flatMap((link) => {
+        const entity = byId.get(link.contactId);
+        return entity ? [{ entity, link }] : [];
+      });
     } else {
       const links = await this.repository.findByContactId(anchorId, opts);
-      const targetIds = links.map((l) => (l as any).opportunityId as string);
+      const targetIds = links.map((l) => l.opportunityId);
       const targets = await this.opportunityRepo.findByIds(targetIds);
       const byId = new globalThis.Map(targets.map((t) => [(t as any).id, t]));
-      return links.map((link) => ({
-        entity: byId.get((link as any).opportunityId)! as Opportunity,
-        link,
-      }));
+      return links.flatMap((link) => {
+        const entity = byId.get(link.opportunityId);
+        return entity ? [{ entity, link }] : [];
+      });
     }
   }
 

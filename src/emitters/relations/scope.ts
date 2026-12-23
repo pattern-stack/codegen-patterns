@@ -46,9 +46,15 @@ export interface ScopeConfigLiteral {
 	 * can drop a row. The runtime renders it as one `EXISTS` on the owner row, nested for a chain.
 	 */
 	ownerScope?: FollowedScope & { key: string };
+	/**
+	 * `pattern: Junction` (LINK-1): the two entities a link joins, on a link — it is in scope exactly when both are.
+	 * `key` is the link's key column prop, `scope` the end's whole scope with its tenant axis ON, because nothing pins a
+	 * link's tenant. An end that can drop no row is left out. Printed by name (`<END>_SCOPE`), never as a second literal.
+	 */
+	ends?: ReadonlyArray<FollowedScope & { key: string }>;
 }
 
-/** A row this one follows (a child's base, a part's owner): its table export and its scope, tenant axis off. */
+/** A row this one follows (a child's base, a part's owner, a link's end): its table export and its scope. */
 export interface FollowedScope {
 	table: string;
 	scope: ScopeConfigLiteral;
@@ -71,7 +77,8 @@ export function isUnscopedConfig(cfg: ScopeConfigLiteral): boolean {
 		!cfg.softDelete &&
 		!cfg.userTracking &&
 		cfg.baseScope === undefined &&
-		cfg.ownerScope === undefined
+		cfg.ownerScope === undefined &&
+		cfg.ends === undefined
 	);
 }
 
@@ -215,22 +222,18 @@ export function entityScope(
  * a NOT NULL FK onto another tenant's row is a data error, not a case for the
  * type to carry (#787 designs the constraint that makes it impossible), and
  * widening every tenant-scoped to-one would push a null check onto every
- * reader of valid data. An unscoped source (a global table, or a junction —
- * which declares no scope of its own) reads every tenant's rows, so the hop
- * drops each one whose target is outside the requester's tenant: valid data,
- * read as `null`.
+ * reader of valid data. An unscoped source (a global table) reads every
+ * tenant's rows, so the hop drops each one whose target is outside the
+ * requester's tenant: valid data, read as `null`.
  */
 export function hopCanDropTarget(
 	sourceScope: ScopeConfigLiteral | null,
 	targetScope: ScopeConfigLiteral | null,
 ): boolean {
 	if (targetScope === null) return false;
-	// `baseScope`: a child's base row can be soft-deleted or another user's, which
-	// drops the child — the same ordinary states of valid data. `ownerScope`: so
-	// can a part's owner, which drops the part (PART-2).
-	if (targetScope.softDelete || targetScope.userTracking || targetScope.baseScope || targetScope.ownerScope) {
-		return true;
-	}
+	// Anything but the tenant axis: its own lifecycle and user, or a row it follows (a child's base, a part's owner)
+	// that is soft-deleted or another user's — the same ordinary states of valid data.
+	if (!isUnscopedConfig({ ...targetScope, tenantScoped: false })) return true;
 	return targetScope.tenantScoped && !(sourceScope?.tenantScoped ?? false);
 }
 
@@ -277,6 +280,19 @@ export function scopeOfEntity(
 	},
 ): ScopeConfigLiteral | null {
 	return scopeWalk(entityName, input, []);
+}
+
+/**
+ * A link's scope (`pattern: Junction`, LINK-1): in scope exactly when both its ends are. A junction declares nothing, so
+ * this is all of it: every axis off, plus the ends whose own scope can drop a row, in `between:` order. `null` when
+ * neither can.
+ */
+export function scopeOfLink(
+	ends: ReadonlyArray<{ table: string; key: string; scope: ScopeConfigLiteral | null }>,
+): ScopeConfigLiteral | null {
+	const scoped = ends.flatMap(({ table, key, scope }) => (scope === null ? [] : [{ table, key, scope }]));
+	if (scoped.length === 0) return null;
+	return { tenantScoped: false, softDelete: false, userTracking: false, enforcement: 'lenient', ends: scoped };
 }
 
 /**
