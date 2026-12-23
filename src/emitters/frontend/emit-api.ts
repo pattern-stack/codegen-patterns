@@ -12,7 +12,7 @@
 import { join } from 'node:path';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { sortEntities } from './types';
-import { flatChild, writeRoutes, withBanner, writeFile } from './emit-utils';
+import { flatChild, entityRoutes, withBanner, writeFile } from './emit-utils';
 
 const SOURCE_DESC_SET = 'the entity set';
 
@@ -161,8 +161,8 @@ export type ${flat.flatInputType} = globalThis.Partial<globalThis.Omit<${flat.wi
 		: '';
 	// A mutation with no route (RFC-0006 §4.1 for a base whose every kind has a child; `generate: { writes: false }`)
 	// takes `never`, so nothing can call it, and it issues no request. It is still on the object because
-	// `EntityApi` requires the key. The reason is the derivation's (`writeRoutes().why`), never this file's guess.
-	const routes = writeRoutes(entity, ctx);
+	// `EntityApi` requires the key. The reason is the derivation's (`entityRoutes().why`), never this file's guess.
+	const routes = entityRoutes(entity, ctx);
 	const missing = (verb: string, route: string, why: string | undefined): string => {
 		const reason = why ?? 'not generated';
 		return `\t/** No \`${verb} ${route}\`: ${reason.replace(/\*\//g, '* /')}. */\n`;
@@ -179,11 +179,10 @@ export type ${flat.flatInputType} = globalThis.Partial<globalThis.Omit<${flat.wi
 		? `\tdelete: (id: string): Promise<void> =>\n\t\trequest<void>('DELETE', \`/${plural}/\${id}\`),\n`
 		: `${missing('DELETE', `/${plural}/:id`, routes.why.delete)}\tdelete: (_id: never): Promise<void> =>\n\t\t${reject('delete', routes.why.delete)},\n`;
 
-	const body = `import { MAX_PAGE_SIZE, type ListQuery, type Page, request, toListQueryString } from './client';
-import type { ${className} } from '${config.dbEntitiesImport}/${name}';
-${baseImport}${flatTypes}
-export const ${camelName}Api = {
-\t/**
+	// The same for the reads of an entity with no REST: its rows come as a feed, and there is nothing to request. Their
+	// parameters stay as they are, because the store's types ask for them.
+	const listMethod = routes.list
+		? `\t/**
 \t * Fetch one page of ${plural} (pagination-by-default). Threads page/cursor/
 \t * pageSize/sort + arbitrary where-filters into the querystring; returns the
 \t * \`Page<${className}>\` envelope. Call with no args for the unfiltered first page.
@@ -215,10 +214,26 @@ export const ${camelName}Api = {
 \t\treturn all;
 \t},
 
-\tget: (id: string): Promise<${readType}> =>
-\t\trequest<${readType}>('GET', \`/${plural}/\${id}\`),
+`
+		: `${missing('GET', `/${plural}`, routes.why.list)}\tlist: (_query?: ListQuery): Promise<Page<${readType}>> =>\n\t\t${reject('list', routes.why.list)},\n\n` +
+			`${missing('GET', `/${plural}`, routes.why.list)}\tlistAll: (_query?: globalThis.Omit<ListQuery, 'page' | 'pageSize' | 'cursor'>): Promise<${readType}[]> =>\n\t\t${reject('list', routes.why.list)},\n\n`;
+	const getMethod = routes.get
+		? `\tget: (id: string): Promise<${readType}> =>\n\t\trequest<${readType}>('GET', \`/${plural}/\${id}\`),\n\n`
+		: `${missing('GET', `/${plural}/:id`, routes.why.get)}\tget: (_id: string): Promise<${readType}> =>\n\t\t${reject('get', routes.why.get)},\n\n`;
+	const { list, get, create, update, delete: del } = routes;
+	const imports = [
+		...(list ? ['MAX_PAGE_SIZE'] : []),
+		'type ListQuery',
+		'type Page',
+		...(list || get || create || update || del ? ['request'] : []),
+		...(list ? ['toListQueryString'] : []),
+	];
 
-${createMethod}${updateMethod}${deleteMethod}};
+	const body = `import { ${imports.join(', ')} } from './client';
+import type { ${className} } from '${config.dbEntitiesImport}/${name}';
+${baseImport}${flatTypes}
+export const ${camelName}Api = {
+${listMethod}${getMethod}${createMethod}${updateMethod}${deleteMethod}};
 `;
 	return withBanner(`entities/${name}.yaml`, body);
 }

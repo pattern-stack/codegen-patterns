@@ -379,6 +379,7 @@
 			"commands": [
 				{
 					"name": "audit-entry find",
+					"procedure": "find",
 					"summary": "Find audit_entry by id",
 					"useCase": "FindAuditEntryByIdUseCase",
 					"kind": "find_by_id",
@@ -394,6 +395,7 @@
 				},
 				{
 					"name": "audit-entry list",
+					"procedure": "list",
 					"summary": "List audit_entries",
 					"useCase": "ListAuditEntriesUseCase",
 					"kind": "list",
@@ -410,6 +412,7 @@
 				},
 				{
 					"name": "audit-entry create",
+					"procedure": "create",
 					"summary": "Create audit_entry",
 					"useCase": "CreateAuditEntryUseCase",
 					"kind": "create",
@@ -426,6 +429,7 @@
 				},
 				{
 					"name": "audit-entry update",
+					"procedure": "update",
 					"summary": "Update audit_entry",
 					"useCase": "UpdateAuditEntryUseCase",
 					"kind": "update",
@@ -442,6 +446,7 @@
 				},
 				{
 					"name": "audit-entry delete",
+					"procedure": "delete",
 					"summary": "Delete audit_entry",
 					"useCase": "DeleteAuditEntryUseCase",
 					"kind": "delete",
@@ -884,6 +889,7 @@
 			"commands": [
 				{
 					"name": "sync-cursor find",
+					"procedure": "find",
 					"summary": "Find sync_cursor by id",
 					"useCase": "FindSyncCursorByIdUseCase",
 					"kind": "find_by_id",
@@ -899,6 +905,7 @@
 				},
 				{
 					"name": "sync-cursor list",
+					"procedure": "list",
 					"summary": "List sync_cursors",
 					"useCase": "ListSyncCursorsUseCase",
 					"kind": "list",
@@ -915,6 +922,7 @@
 				},
 				{
 					"name": "sync-cursor create",
+					"procedure": "create",
 					"summary": "Create sync_cursor",
 					"useCase": "CreateSyncCursorUseCase",
 					"kind": "create",
@@ -931,6 +939,7 @@
 				},
 				{
 					"name": "sync-cursor update",
+					"procedure": "update",
 					"summary": "Update sync_cursor",
 					"useCase": "UpdateSyncCursorUseCase",
 					"kind": "update",
@@ -947,6 +956,7 @@
 				},
 				{
 					"name": "sync-cursor delete",
+					"procedure": "delete",
 					"summary": "Delete sync_cursor",
 					"useCase": "DeleteSyncCursorUseCase",
 					"kind": "delete",

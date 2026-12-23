@@ -11,6 +11,7 @@ import { installIdentity, principalSourceScaffold } from '../../cli/shared/ident
 import { patternStackSubsystemRefusal } from '../../cli/shared/pattern-stack-subsystems';
 import { loadProjectApiContext } from '../../derived/api/project';
 import { planComposition, type CompositionIdentityInput } from '../../emitters/composition/emit-composition';
+import type { WayIn } from '../../schema/expose';
 import { ROLES } from '../../../runtime/subsystems/identity/names';
 import { CodegenConfigSchema } from '../../schema/codegen-config.schema';
 import { parse as parseYaml } from 'yaml';
@@ -109,7 +110,11 @@ function entities(mutate: (name: string, yaml: string) => string = (_n, y) => y,
 	return dir;
 }
 
-function compose(entitiesDir: string, principalSourceFile = path.join(REPO, 'test/smoke/fixtures-pattern-stack-usage/principal-source.ts')) {
+function compose(
+	entitiesDir: string,
+	principalSourceFile = path.join(REPO, 'test/smoke/fixtures-pattern-stack-usage/principal-source.ts'),
+	waysIn: readonly WayIn[] = ['rest'],
+) {
 	const identity: CompositionIdentityInput = {
 		coreImport: '@shared/subsystems/identity/core',
 		workspaceFrom: 'path',
@@ -128,6 +133,8 @@ function compose(entitiesDir: string, principalSourceFile = path.join(REPO, 'tes
 		generatedDir: `${ROOT}/generated`,
 		drizzleTypeImport: '@shared/types/drizzle',
 		commandsImport: '@shared/commands',
+		runtimeImport: (module: string) => `@shared/${module}`,
+		waysIn,
 		openApiImport: '@shared/openapi',
 		banner: '// @generated',
 		access: { source: 'config', coreImport: '@shared/access/index' },
@@ -145,6 +152,22 @@ function compose(entitiesDir: string, principalSourceFile = path.join(REPO, 'tes
 	});
 	return (suffix: string) => files.find((f) => f.path.endsWith(suffix))?.content ?? null;
 }
+
+describe('the workspace commands as tRPC procedures (ADR-051)', () => {
+	it('each is offered under the name it gives itself, a read as a query, on the workspaces module', () => {
+		const text = compose(entities(), undefined, ['rest', 'trpc'])('/generated/trpc.ts')!;
+		expect(text).toContain("import { workspaceOperations, type App } from './commands';");
+		const on = "(app: App) => app.module('workspaces')";
+		expect(text).toContain(
+			`  workspaces: router({\n    create: mutation('workspace create', workspaceOperations[0], ${on}),\n    listMine: query('workspace list-mine', workspaceOperations[1], ${on}),\n  }),\n`,
+		);
+		expect(text).toContain(
+			`  memberships: router({\n    add: mutation('membership add', workspaceOperations[2], ${on}),\n    changeRole: mutation('membership change-role', workspaceOperations[3], ${on}),\n    remove: mutation('membership remove', workspaceOperations[4], ${on}),\n  }),\n`,
+		);
+		// Identity's own entities have no way in, so none of their generic operations is there.
+		expect(text).not.toContain('users: router(');
+	});
+});
 
 describe("the workspace commands' routes can't collide with an entity's", () => {
 	/** The fixtures plus one routed entity of the given plural, at the entities root. */
@@ -205,14 +228,16 @@ describe('the requester system and the workspaces module', () => {
 	it('the workspace operations are in the commands table, hand-written, on the workspaces module (ID-1b)', () => {
 		const commands = file('/generated/commands.ts')!;
 		expect(commands).toContain("import { workspaceCommandsFor } from '@shared/subsystems/identity/core';");
+		// Exported with each command's own types: a typed way in (tRPC) names them one by one.
+		expect(commands).toContain('export const workspaceOperations = workspaceCommandsFor({ source: workspaceSource, limits: { name: 255, slug: 64 } });');
 		expect(commands).toContain("import { workspaceSource } from './requester-system';");
 		// The limits are the project's workspace.yaml's; the source is the requester system's.
 		expect(commands).toContain(
-			"  ...allOnApis(workspaceCommandsFor({ source: workspaceSource, limits: { name: 255, slug: 64 } }), (app: App) => app.module('workspaces')),\n];",
+			"  ...allOnApis(workspaceOperations, (app: App) => app.module('workspaces')),\n];",
 		);
 		// The table is typed with each command's HTTP binding, so a reader needn't cast.
-		expect(commands).toContain("import type { CommandHttp } from '@shared/commands';");
-		expect(commands).toContain('export type AppCommand = Command<App> & { readonly http?: CommandHttp };');
+		expect(commands).toContain("import type { CommandExpose, CommandHttp } from '@shared/commands';");
+		expect(commands).toContain('export type AppCommand = Command<App> & { readonly http?: CommandHttp; readonly expose?: CommandExpose };');
 		expect(commands).toContain('export const COMMANDS: readonly AppCommand[] = [');
 		expect(commands).toContain('export function commandNamed(name: string): AppCommand | undefined {');
 	});

@@ -8,7 +8,6 @@ import type {
 	Additivity,
 	Agg,
 	EntityDefinition,
-	ExposeLayer,
 	MetricDefinition,
 } from '../schema/entity-definition.schema';
 import type { DeclaredIndex } from '../derived/constraints/declared';
@@ -243,13 +242,6 @@ export interface ParsedEntity {
 	 * generated class's `patternConfig` property.
 	 */
 	patternConfig?: Record<string, unknown>;
-	/**
-	 * Which layers to generate (entity `expose:`, default
-	 * `['repository', 'rest', 'trpc']`). The frontend field-metadata emitter
-	 * (FE-3) derives write `capabilities` from whether `repository` or `trpc`
-	 * is exposed.
-	 */
-	expose: ExposeLayer[];
 	fields: Map<string, ParsedField>;
 	relationships: Map<string, ParsedRelationship>;
 	/**

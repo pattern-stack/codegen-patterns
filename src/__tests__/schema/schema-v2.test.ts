@@ -7,7 +7,7 @@
 
 import { describe, it, expect } from 'bun:test';
 import { apiIncludes, EntityDefinitionSchema } from '../../schema/entity-definition.schema';
-import { apiEnabled } from '../../derived/api/entity';
+import { exposure } from '../../derived/api/exposure';
 import { GenerateConfigSchema } from '../../schema/codegen-config.schema';
 import { loadEntityFromYaml } from '../../utils/yaml-loader';
 import { loadEntities } from '../../parser/load-entities';
@@ -50,7 +50,7 @@ describe('pattern / patterns / config', () => {
 	});
 
 	// REL-2 (#587) §5: `api:` gains an OBJECT form carrying the include allowlist.
-	// The boolean form is unchanged, and one reader (`apiEnabled`) serves both so
+	// The boolean form is unchanged, and one reader (`exposure`) serves both so
 	// `api: false` and `api: { enabled: false }` cannot diverge.
 	it('accepts the object form of `api:` with an include allowlist', () => {
 		const result = EntityDefinitionSchema.safeParse({
@@ -64,7 +64,7 @@ describe('pattern / patterns / config', () => {
 		});
 		expect(result.success).toBe(true);
 		if (result.success) {
-			expect(apiEnabled(result.data)).toBe(true);
+			expect(exposure(result.data, 'rest').exposed).toBe(true);
 			expect(Object.keys(apiIncludes(result.data) ?? {})).toEqual(['find_by_id', 'list']);
 			expect(apiIncludes(result.data)?.find_by_id?.max_depth).toBe(2);
 		}
@@ -74,9 +74,9 @@ describe('pattern / patterns / config', () => {
 		const boolOff = EntityDefinitionSchema.parse({ ...base, api: false });
 		const objOff = EntityDefinitionSchema.parse({ ...base, api: { enabled: false } });
 		const dflt = EntityDefinitionSchema.parse({ ...base });
-		expect(apiEnabled(boolOff)).toBe(false);
-		expect(apiEnabled(objOff)).toBe(false);
-		expect(apiEnabled(dflt)).toBe(true);
+		expect(exposure(boolOff, 'rest')).toEqual({ exposed: false, at: ['api'] });
+		expect(exposure(objOff, 'rest')).toEqual({ exposed: false, at: ['api', 'enabled'] });
+		expect(exposure(dflt, 'rest').exposed).toBe(true);
 		// A boolean `api:` carries no allowlist — absent means nothing is exposed.
 		expect(apiIncludes(boolOff)).toBeUndefined();
 		expect(apiIncludes(dflt)).toBeUndefined();
@@ -395,14 +395,6 @@ describe('entity layout keys — deleted by ARCH-1 (#682)', () => {
 			}
 		});
 	}
-
-	it('entity.expose survives — the frontend emitter reads it', () => {
-		const result = EntityDefinitionSchema.safeParse({
-			...base,
-			entity: { ...base.entity, expose: ['repository', 'rest'] },
-		});
-		expect(result.success).toBe(true);
-	});
 });
 
 describe('generate config', () => {
@@ -410,7 +402,7 @@ describe('generate config', () => {
 		const result = GenerateConfigSchema.safeParse({});
 		expect(result.success).toBe(true);
 		if (result.success) {
-			expect(result.data).toEqual({ frontend: false, semantic: false });
+			expect(result.data).toEqual({ frontend: false, semantic: false, trpc: false, mcp: false });
 		}
 	});
 

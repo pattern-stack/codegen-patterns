@@ -202,25 +202,10 @@ describe('emit-fields — entity metadata file', () => {
 		expect(out).toContain("defaultSort: { field: 'id', direction: 'desc' as const }");
 	});
 
-	it('capabilities gate write on repository|trpc exposure (default-on)', () => {
+	it('capabilities are the routes the backend generates (a registry-only context has every one)', () => {
 		const e = entry('thing', 'things');
-
-		// default expose → repository present → writable
-		const onCtx = ctx([e], {}, parsedMap(parsedEntity(e)));
-		const onOut = buildEntityFieldsFile(e, onCtx);
-		expect(onOut).toContain('create: true,');
-		expect(onOut).toContain('update: true,');
-		expect(onOut).toContain('delete: true,');
-
-		// expose: ['rest'] only → no repository, no trpc → not writable
-		const offCtx = ctx([e], {}, parsedMap(parsedEntity(e, { expose: ['rest'] })));
-		const offOut = buildEntityFieldsFile(e, offCtx);
-		expect(offOut).toContain('create: false,');
-		expect(offOut).toContain('update: false,');
-		expect(offOut).toContain('delete: false,');
-		// read is never gated.
-		expect(offOut).toContain('list: true,');
-		expect(offOut).toContain('get: true,');
+		const out = buildEntityFieldsFile(e, ctx([e], {}, parsedMap(parsedEntity(e))));
+		for (const capability of ['create', 'update', 'delete', 'list', 'get']) expect(out).toContain(`${capability}: true,`);
 	});
 });
 

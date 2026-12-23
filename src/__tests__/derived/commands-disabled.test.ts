@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { commandsDisabledBy } from '../../derived/api/entity';
+import { commandsDisabledBy } from '../../derived/api/exposure';
 import { deriveProjectApiSurface, loadProjectApiContext } from '../../derived/api/project';
 
 function surfaceOf(yaml: string) {

@@ -28,7 +28,7 @@ import { emittedNameViolations } from '../../../../test/_emitted-name-hygiene';
 import { buildBackendLocals } from '../../../../templates/entity/new/backend/entity-locals.js';
 import { withEntities } from '../../backend/_entity-lookup';
 import { deriveProjectApiSurface } from '../../../derived/api/project';
-import { flatChild, projectSurface, writeRoutes } from '../../../emitters/frontend/emit-utils';
+import { flatChild, projectSurface, entityRoutes } from '../../../emitters/frontend/emit-utils';
 import { createEntityLookup } from '../../../../templates/_shared/entity-naming.mjs';
 import { buildClientGraph, emitFrontendSet, loadFrontendEmitContext } from '../../../emitters/frontend/index';
 import { buildRelationGraph } from '../../../emitters/relations/build-graph';
@@ -206,20 +206,23 @@ describe('a base with a child for every kind has no create route (S5)', () => {
 		// does not generate turns this red if the frontend still emits its mutation.
 		const lookup = createEntityLookup(ENTITIES, { tablePrefix: '' });
 		const definitions = ctx.definitions!;
-		let noCreate = 0;
+		const noCreate: string[] = [];
 		// Every entity the frontend has: one with no API is not in it, and has no route to agree on.
 		expect([...definitions.keys()].filter((name) => !ctx.entities.some((e) => e.name === name))).toEqual(['billing_secret']);
 		for (const { name } of ctx.entities) {
 			const locals = buildBackendLocals(lookup.definition(name), { ...withEntities(), entityLookup: lookup });
-			const routes = writeRoutes(ctx.entities.find((e) => e.name === name)!, ctx);
+			const routes = entityRoutes(ctx.entities.find((e) => e.name === name)!, ctx);
 			const printed = (handler: string) =>
 				(locals.apiSurface as { http: { routes: { handler: string }[] } }).http.routes.some((r) => r.handler === handler);
+			expect(routes.list, `${name} list`).toBe(printed('getAll'));
+			expect(routes.get, `${name} get`).toBe(printed('getById'));
 			expect(routes.create, `${name} create`).toBe(printed('create'));
 			expect(routes.update, `${name} update`).toBe(printed('update'));
 			expect(routes.delete, `${name} delete`).toBe(printed('remove') || printed('delete'));
-			if (!routes.create) noCreate += 1;
+			if (!routes.create) noCreate.push(name);
 		}
-		expect(noCreate).toBe(2); // communication_part (every kind has a child) and audit_entry (writes: false); communication keeps its base-only kind `message`
+		// `writes: false`, every kind has a child, and no REST at all; communication keeps its base-only kind `message`.
+		expect(noCreate.sort()).toEqual(['audit_entry', 'communication_part', 'notice']);
 	});
 });
 
@@ -246,8 +249,8 @@ describe('an entity generated without writes has no mutation (S6 R2: the emitter
 		expect(fields).toContain('list: true,');
 	});
 
-	// Item 7 (S6 R2 fixes): the previous test here compared `writeRoutes` with the `useCases` it used to read, i.e.
-	// itself. It is deleted; the gate is the test in the S5 describe above, which pins `writeRoutes` against the
+	// Item 7 (S6 R2 fixes): the previous test here compared `entityRoutes` with the `useCases` it used to read, i.e.
+	// itself. It is deleted; the gate is the test in the S5 describe above, which pins `entityRoutes` against the
 	// `apiSurface.http.routes` the backend's REAL `buildBackendLocals` prints its controller from.
 });
 
@@ -295,7 +298,7 @@ describe('an entity with `api: false` is not in the frontend (SYNC-1)', () => {
 
 	it('an edge to it is dropped with a warning that names both ends and says why', () => {
 		const { c } = emit({ ledger: yaml('ledger', '\napi: false\n'), task: yaml('task', refersTo('ledger')) });
-		expect(buildClientGraph(c).warnings).toEqual(["task.ledger: 'ledger' says 'api: false', so the frontend does not have it — relation skipped"]);
+		expect(buildClientGraph(c).warnings).toEqual(["task.ledger: 'ledger' has no way for its rows to reach the browser (api: false, or no rest in expose:), so the frontend does not have it — relation skipped"]);
 	});
 
 	it('a kind keeps its flat HTTP client when its base has no API, and gets no join to a collection that is not there', () => {
@@ -309,7 +312,7 @@ describe('an entity with `api: false` is not in the frontend (SYNC-1)', () => {
 	it('a project where every entity says it has nothing to emit, and says so', () => {
 		const dir = mkdtempSync(join(tmpRoot, 'api-false-all-'));
 		writeFileSync(join(dir, 'ledger.yaml'), yaml('ledger', '\napi: false\n'));
-		expect(loadFrontendEmitContext(tmpRoot, {}, { entitiesDir: dir }).skip).toBe("every entity says 'api: false', so there is nothing to load");
+		expect(loadFrontendEmitContext(tmpRoot, {}, { entitiesDir: dir }).skip).toBe('no entity has a way for its rows to reach the browser (api: false, or no rest in expose:), so there is nothing to load');
 	});
 });
 
@@ -333,15 +336,15 @@ describe('golden', () => {
 	});
 });
 
-describe('writeRoutes and flatChild never answer for an entity they cannot resolve (Gate 2.5)', () => {
+describe('entityRoutes and flatChild never answer for an entity they cannot resolve (Gate 2.5)', () => {
 	it('throws, naming the entity, when definitions exist but the surface has no entry for it', () => {
 		const ghost = { ...ctx.entities[0]!, name: 'ghost_entity' };
-		expect(() => writeRoutes(ghost, ctx)).toThrow(/ghost_entity/);
+		expect(() => entityRoutes(ghost, ctx)).toThrow(/ghost_entity/);
 	});
 
 	it('keeps the permissive answer only for a registry-only context (no definitions)', () => {
 		const bare = { ...ctx, definitions: undefined } as FrontendEmitContext;
-		const routes = writeRoutes(ctx.entities[0]!, bare);
+		const routes = entityRoutes(ctx.entities[0]!, bare);
 		expect([routes.create, routes.update, routes.delete]).toEqual([true, true, true]);
 	});
 

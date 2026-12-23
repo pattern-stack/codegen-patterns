@@ -1,0 +1,15 @@
+# An entity that syncs and has no REST (TRPC-1): with its commands off it has no way in but the feed. Its rows come from
+# Electric, so its api client must request nothing, and the store's full load must leave it out.
+entity:
+  name: notice
+  plural: notices
+  sync: electric
+
+generate:
+  commands: false
+
+fields:
+  label:
+    type: string
+    required: true
+    max_length: 64

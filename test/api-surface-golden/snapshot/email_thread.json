@@ -375,6 +375,7 @@
 	"commands": [
 		{
 			"name": "email-thread find",
+			"procedure": "find",
 			"summary": "Find email_thread by id",
 			"useCase": "FindEmailThreadByIdUseCase",
 			"kind": "find_by_id",
@@ -404,6 +405,7 @@
 		},
 		{
 			"name": "email-thread list",
+			"procedure": "list",
 			"summary": "List email_threads",
 			"useCase": "ListEmailThreadsUseCase",
 			"kind": "list",
@@ -430,6 +432,7 @@
 		},
 		{
 			"name": "email-thread create",
+			"procedure": "create",
 			"summary": "Create email_thread",
 			"useCase": "CreateEmailThreadUseCase",
 			"kind": "create",
@@ -456,6 +459,7 @@
 		},
 		{
 			"name": "email-thread update",
+			"procedure": "update",
 			"summary": "Update email_thread",
 			"useCase": "UpdateEmailThreadUseCase",
 			"kind": "update",
@@ -484,6 +488,7 @@
 		},
 		{
 			"name": "email-thread delete",
+			"procedure": "delete",
 			"summary": "Delete email_thread",
 			"useCase": "DeleteEmailThreadUseCase",
 			"kind": "delete",

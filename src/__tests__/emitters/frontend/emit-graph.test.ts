@@ -236,7 +236,7 @@ describe('junction collections exist only where junction rows can sync', () => {
 		expect(graph.junctions).toEqual([]);
 		expect(graph.nodes.map((n) => n.collection)).toEqual(['accounts', 'contacts']);
 		expect(graph.warnings.filter((w) => w.includes('accountTags'))).toEqual([
-			"account.accountTags: 'account_tag' joins 'tag', which says 'api: false', so the frontend does not have it — relation skipped",
+			"account.accountTags: 'account_tag' joins 'tag', which has no way for its rows to reach the browser (api: false, or no rest in expose:), so the frontend does not have it — relation skipped",
 		]);
 	});
 

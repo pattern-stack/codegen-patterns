@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { allRoutesSuffixes, type PatternStackHttpLayer } from '../../targets/http.js';
 import { HTTP_APP_FILE } from '../http/index.js';
+import { allWayInFiles } from '../../targets/ways-in.js';
 
 /** The routes-file suffixes of every HTTP layer but `current` (H-1b). */
 function otherRoutesSuffixes(current: PatternStackHttpLayer | null): string[] {
@@ -97,13 +98,14 @@ export function removeOtherWiringFiles(input: {
 					...GENERATED_SYSTEM_FILES.map((f) => path.join(generatedDir, f)).filter((f) => !keep.has(f)),
 					// H-1b: an HTTP layer's files, once the target has none (or another).
 					...underModules.filter((f) => otherRoutesSuffixes(input.httpLayer ?? null).some((s) => f.endsWith(s))),
-					...[path.join(generatedDir, HTTP_APP_FILE)].filter((f) => !keep.has(f)),
+					// ADR-051: and a way in's file, once `generate:` turns it off.
+					...[HTTP_APP_FILE, ...allWayInFiles()].map((f) => path.join(generatedDir, f)).filter((f) => !keep.has(f)),
 				]
 			: [
 					...underModules.filter((f) => path.basename(f) === 'module.ts' || f.endsWith('.wiring.ts') || f.endsWith('.commands.ts')),
 					...Object.values(COMPOSITION_GENERATED_FILES).map((f) => path.join(generatedDir, f)),
 					...GENERATED_SYSTEM_FILES.map((f) => path.join(generatedDir, f)),
-					path.join(generatedDir, HTTP_APP_FILE),
+					...[HTTP_APP_FILE, ...allWayInFiles()].map((f) => path.join(generatedDir, f)),
 					...underModules.filter((f) => otherRoutesSuffixes(null).some((s) => f.endsWith(s))),
 				];
 	const stale = [...candidates, ...integrationCandidates].filter((f) => !keep.has(f) && fs.existsSync(f) && isGenerated(f));

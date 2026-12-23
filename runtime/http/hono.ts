@@ -20,7 +20,7 @@ import { attempt, invokeCommand, type CommandHttp } from '../commands';
 import { BadRequestError, errorBody } from '../errors';
 import { createLogger } from '../logger';
 import type { GrantResolver } from '../access/grant-resolver';
-import { factsOf, resolveRequester, type RequesterPort } from '../requester';
+import { factsOf, resolveRequester, type RequesterPort, type WayInHandler } from '../requester';
 
 const logger = createLogger('http');
 
@@ -197,6 +197,19 @@ export function commandRoutes<Apis>(commands: readonly TableCommand<Apis>[], api
     });
   }
   return app;
+}
+
+/**
+ * Mounts a way in that answers whole requests (tRPC, MCP): at `path` under the workspace's `prefix`, and at the root, where
+ * a call that needs no workspace answers. The handler resolves who is asking itself, so it can refuse in its own words.
+ */
+export function mountWayIn(app: Hono, { path, prefix, handler }: { path: string; prefix: string; handler: WayInHandler }): void {
+  for (const at of new Set([`${prefix}${path}`, path])) {
+    const depth = at.split('/').length;
+    const serve = (c: Context) => handler(c.req.raw, new URL(c.req.url).pathname.split('/').slice(0, depth).join('/'));
+    app.all(at, serve);
+    app.all(`${at}/*`, serve);
+  }
 }
 
 /** Nest's JSON body parser's limit (body-parser's default, 100kb): a larger body is refused before it is read. */

@@ -826,6 +826,7 @@
 	"commands": [
 		{
 			"name": "email find",
+			"procedure": "find",
 			"summary": "Find email by id",
 			"useCase": "FindEmailByIdUseCase",
 			"kind": "find_by_id",
@@ -855,6 +856,7 @@
 		},
 		{
 			"name": "email list",
+			"procedure": "list",
 			"summary": "List emails",
 			"useCase": "ListEmailsUseCase",
 			"kind": "list",
@@ -881,6 +883,7 @@
 		},
 		{
 			"name": "email create",
+			"procedure": "create",
 			"summary": "Create email",
 			"useCase": "CreateEmailUseCase",
 			"kind": "create",
@@ -907,6 +910,7 @@
 		},
 		{
 			"name": "email update",
+			"procedure": "update",
 			"summary": "Update email",
 			"useCase": "UpdateEmailUseCase",
 			"kind": "update",
@@ -935,6 +939,7 @@
 		},
 		{
 			"name": "email delete",
+			"procedure": "delete",
 			"summary": "Delete email",
 			"useCase": "DeleteEmailUseCase",
 			"kind": "delete",

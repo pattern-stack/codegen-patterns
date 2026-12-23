@@ -379,6 +379,7 @@
 			"commands": [
 				{
 					"name": "shelf find",
+					"procedure": "find",
 					"summary": "Find shelf by id",
 					"useCase": "FindShelfByIdUseCase",
 					"kind": "find_by_id",
@@ -408,6 +409,7 @@
 				},
 				{
 					"name": "shelf list",
+					"procedure": "list",
 					"summary": "List shelves",
 					"useCase": "ListShelvesUseCase",
 					"kind": "list",
@@ -434,6 +436,7 @@
 				},
 				{
 					"name": "shelf create",
+					"procedure": "create",
 					"summary": "Create shelf",
 					"useCase": "CreateShelfUseCase",
 					"kind": "create",
@@ -460,6 +463,7 @@
 				},
 				{
 					"name": "shelf update",
+					"procedure": "update",
 					"summary": "Update shelf",
 					"useCase": "UpdateShelfUseCase",
 					"kind": "update",
@@ -488,6 +492,7 @@
 				},
 				{
 					"name": "shelf delete",
+					"procedure": "delete",
 					"summary": "Delete shelf",
 					"useCase": "DeleteShelfUseCase",
 					"kind": "delete",
@@ -1285,6 +1290,7 @@
 			"commands": [
 				{
 					"name": "tote find",
+					"procedure": "find",
 					"summary": "Find tote by id",
 					"useCase": "FindToteByIdUseCase",
 					"kind": "find_by_id",
@@ -1314,6 +1320,7 @@
 				},
 				{
 					"name": "tote list",
+					"procedure": "list",
 					"summary": "List totes",
 					"useCase": "ListTotesUseCase",
 					"kind": "list",
@@ -1340,6 +1347,7 @@
 				},
 				{
 					"name": "tote create",
+					"procedure": "create",
 					"summary": "Create tote",
 					"useCase": "CreateToteUseCase",
 					"kind": "create",
@@ -1366,6 +1374,7 @@
 				},
 				{
 					"name": "tote update",
+					"procedure": "update",
 					"summary": "Update tote",
 					"useCase": "UpdateToteUseCase",
 					"kind": "update",
@@ -1394,6 +1403,7 @@
 				},
 				{
 					"name": "tote delete",
+					"procedure": "delete",
 					"summary": "Delete tote",
 					"useCase": "DeleteToteUseCase",
 					"kind": "delete",
@@ -2224,6 +2234,7 @@
 			"commands": [
 				{
 					"name": "bin find",
+					"procedure": "find",
 					"summary": "Find bin by id",
 					"useCase": "FindBinByIdUseCase",
 					"kind": "find_by_id",
@@ -2253,6 +2264,7 @@
 				},
 				{
 					"name": "bin list",
+					"procedure": "list",
 					"summary": "List bins",
 					"useCase": "ListBinsUseCase",
 					"kind": "list",
@@ -2279,6 +2291,7 @@
 				},
 				{
 					"name": "bin create",
+					"procedure": "create",
 					"summary": "Create bin",
 					"useCase": "CreateBinUseCase",
 					"kind": "create",
@@ -2305,6 +2318,7 @@
 				},
 				{
 					"name": "bin update",
+					"procedure": "update",
 					"summary": "Update bin",
 					"useCase": "UpdateBinUseCase",
 					"kind": "update",
@@ -2333,6 +2347,7 @@
 				},
 				{
 					"name": "bin delete",
+					"procedure": "delete",
 					"summary": "Delete bin",
 					"useCase": "DeleteBinUseCase",
 					"kind": "delete",

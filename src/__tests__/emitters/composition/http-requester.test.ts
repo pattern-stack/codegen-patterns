@@ -26,6 +26,8 @@ function httpFile(yamls: Record<string, string>): string {
 		generatedDir: `${ROOT}/generated`,
 		drizzleTypeImport: '@shared/types/drizzle',
 		commandsImport: '@shared/commands',
+		runtimeImport: (module: string) => `@shared/${module}`,
+		waysIn: ['rest'],
 		openApiImport: '@shared/openapi',
 		banner: '// @generated',
 		access: { source: 'config', coreImport: '@shared/access/index' },
@@ -66,10 +68,22 @@ describe("the entities createApp can't serve without a requester", () => {
 		).toBe("'book', 'item'");
 	});
 
-	it("names one with no routes of its own, which a neighbour's read still returns", () => {
+	it('does not name one with its commands off: it has no way in, so every read leaves it out (ADR-051)', () => {
 		const draft = 'generate:\n  commands: false\nbehaviors:\n  - user_tracking\n';
 		const bulletin = 'relationships:\n  draft:\n    type: belongs_to\n    target: draft\n    foreign_key: draft_id\n';
-		expect(scoped({ draft: entity('draft', 'drafts', draft), bulletin: entity('bulletin', 'bulletins', bulletin) })).toBe("'draft'");
+		expect(scoped({ draft: entity('draft', 'drafts', draft), bulletin: entity('bulletin', 'bulletins', bulletin) })).toBe('');
+		// With its commands on, the neighbour's read returns it, and it is named.
+		const on = entity('draft', 'drafts', 'behaviors:\n  - user_tracking\n');
+		expect(scoped({ draft: on, bulletin: entity('bulletin', 'bulletins', bulletin) })).toBe("'draft'");
+	});
+
+	it("names the ones that hold an entity's custom fields, with no way in of their own", () => {
+		const values =
+			'entity:\n  name: field_value\n  plural: field_values\neav_value_table: true\neav_definition_table: field_definition\napi: false\nbehaviors:\n  - user_tracking\n' +
+			'fields:\n  entity_type: { type: string, required: true }\n  entity_id: { type: uuid, required: true }\n  field_definition_id: { type: uuid, required: true }\n  user_id: { type: uuid, required: true }\n  value: { type: json }\n';
+		const names = entity('field_definition', 'field_definitions', 'api: false\n');
+		expect(scoped({ lead: entity('lead', 'leads', 'eav: true\n'), field_value: values, field_definition: names })).toBe("'field_value'");
+		expect(scoped({ lead: entity('lead', 'leads'), field_value: values, field_definition: names })).toBe('');
 	});
 
 	it('is empty when no reachable rows depend on who is asking: the app starts, and runs with no requester', () => {

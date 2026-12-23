@@ -405,6 +405,7 @@
 	"commands": [
 		{
 			"name": "invoice find",
+			"procedure": "find",
 			"summary": "Find invoice by id",
 			"useCase": "FindInvoiceByIdUseCase",
 			"kind": "find_by_id",
@@ -434,6 +435,7 @@
 		},
 		{
 			"name": "invoice list",
+			"procedure": "list",
 			"summary": "List invoices",
 			"useCase": "ListInvoicesUseCase",
 			"kind": "list",
@@ -460,6 +462,7 @@
 		},
 		{
 			"name": "invoice create",
+			"procedure": "create",
 			"summary": "Create invoice",
 			"useCase": "CreateInvoiceUseCase",
 			"kind": "create",
@@ -486,6 +489,7 @@
 		},
 		{
 			"name": "invoice update",
+			"procedure": "update",
 			"summary": "Update invoice",
 			"useCase": "UpdateInvoiceUseCase",
 			"kind": "update",
@@ -514,6 +518,7 @@
 		},
 		{
 			"name": "invoice delete",
+			"procedure": "delete",
 			"summary": "Delete invoice",
 			"useCase": "DeleteInvoiceUseCase",
 			"kind": "delete",

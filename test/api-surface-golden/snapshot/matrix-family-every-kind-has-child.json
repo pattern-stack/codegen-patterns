@@ -691,6 +691,7 @@
 			"commands": [
 				{
 					"name": "shipment find",
+					"procedure": "find",
 					"summary": "Find shipment by id",
 					"useCase": "FindShipmentByIdUseCase",
 					"kind": "find_by_id",
@@ -720,6 +721,7 @@
 				},
 				{
 					"name": "shipment list",
+					"procedure": "list",
 					"summary": "List shipments",
 					"useCase": "ListShipmentsUseCase",
 					"kind": "list",
@@ -746,6 +748,7 @@
 				},
 				{
 					"name": "shipment update",
+					"procedure": "update",
 					"summary": "Update shipment",
 					"useCase": "UpdateShipmentUseCase",
 					"kind": "update",
@@ -774,6 +777,7 @@
 				},
 				{
 					"name": "shipment delete",
+					"procedure": "delete",
 					"summary": "Delete shipment",
 					"useCase": "DeleteShipmentUseCase",
 					"kind": "delete",
@@ -1603,6 +1607,7 @@
 			"commands": [
 				{
 					"name": "air-freight find",
+					"procedure": "find",
 					"summary": "Find air_freight by id",
 					"useCase": "FindAirFreightByIdUseCase",
 					"kind": "find_by_id",
@@ -1632,6 +1637,7 @@
 				},
 				{
 					"name": "air-freight list",
+					"procedure": "list",
 					"summary": "List air_freights",
 					"useCase": "ListAirFreightsUseCase",
 					"kind": "list",
@@ -1658,6 +1664,7 @@
 				},
 				{
 					"name": "air-freight create",
+					"procedure": "create",
 					"summary": "Create air_freight",
 					"useCase": "CreateAirFreightUseCase",
 					"kind": "create",
@@ -1684,6 +1691,7 @@
 				},
 				{
 					"name": "air-freight update",
+					"procedure": "update",
 					"summary": "Update air_freight",
 					"useCase": "UpdateAirFreightUseCase",
 					"kind": "update",
@@ -1712,6 +1720,7 @@
 				},
 				{
 					"name": "air-freight delete",
+					"procedure": "delete",
 					"summary": "Delete air_freight",
 					"useCase": "DeleteAirFreightUseCase",
 					"kind": "delete",

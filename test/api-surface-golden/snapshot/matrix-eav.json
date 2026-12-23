@@ -567,6 +567,7 @@
 			"commands": [
 				{
 					"name": "lead find",
+					"procedure": "find",
 					"summary": "Find lead by id",
 					"useCase": "FindLeadByIdUseCase",
 					"kind": "find_by_id",
@@ -596,6 +597,7 @@
 				},
 				{
 					"name": "lead list",
+					"procedure": "list",
 					"summary": "List leads",
 					"useCase": "ListLeadsUseCase",
 					"kind": "list",
@@ -622,6 +624,7 @@
 				},
 				{
 					"name": "lead find-with-fields",
+					"procedure": "findWithFields",
 					"summary": "Find lead with EAV fields",
 					"useCase": "FindLeadByIdWithFieldsUseCase",
 					"kind": "find_by_id_with_fields",
@@ -658,6 +661,7 @@
 				},
 				{
 					"name": "lead list-with-fields",
+					"procedure": "listWithFields",
 					"summary": "List leads with EAV fields",
 					"useCase": "ListLeadsWithFieldsUseCase",
 					"kind": "list_with_fields",
@@ -692,6 +696,7 @@
 				},
 				{
 					"name": "lead create",
+					"procedure": "create",
 					"summary": "Create lead",
 					"useCase": "CreateLeadUseCase",
 					"kind": "create",
@@ -718,6 +723,7 @@
 				},
 				{
 					"name": "lead update",
+					"procedure": "update",
 					"summary": "Update lead",
 					"useCase": "UpdateLeadUseCase",
 					"kind": "update",
@@ -746,6 +752,7 @@
 				},
 				{
 					"name": "lead delete",
+					"procedure": "delete",
 					"summary": "Delete lead",
 					"useCase": "DeleteLeadUseCase",
 					"kind": "delete",

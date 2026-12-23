@@ -34,7 +34,7 @@ describe('HTTP_LAYERS', () => {
 
 const CONTACT = { module: 'crm', key: 'contact', routesFunction: 'contactRoutes', registerPathsFunction: 'registerContactPaths', routesImport: '../modules/crm/contacts/contact.routes' };
 const appFile = (requester: HttpAppRequester, entities = [CONTACT]) =>
-	HTTP_RENDERERS.hono.appFile({ banner: '// banner', entities, runtimeImport: '@shared/http/hono', openApiImport: '@shared/openapi', requester, sync: null });
+	HTTP_RENDERERS.hono.appFile({ banner: '// banner', entities, runtimeImport: '@shared/http/hono', openApiImport: '@shared/openapi', requester, waysIn: [], sync: null });
 const OPTION: HttpAppRequester = { from: 'option', portImport: '@shared/requester', scoped: ['task', 'note'] };
 
 describe('an entity\'s routes template', () => {
@@ -113,6 +113,7 @@ export const registerTaskPaths = (openApi) => openApi.registerPath('/tasks/{id}'
 				runtimeImport: path.join(REPO, 'runtime/http/hono'),
 				openApiImport: path.join(REPO, 'runtime/shared/openapi'),
 				requester,
+				waysIn: [],
 				sync: feeds ? { routesImport: path.join(REPO, 'runtime/sync/hono'), feedsImport: './feeds' } : null,
 			}),
 		);

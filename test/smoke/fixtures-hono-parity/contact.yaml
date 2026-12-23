@@ -15,6 +15,12 @@ relationships:
     type: belongs_to
     target: account
     foreign_key: account_id
+  # No way in of its own (vault.yaml).
+  vault:
+    type: belongs_to
+    target: vault
+    foreign_key: vault_id
+    nullable: true
 
 behaviors:
   - timestamps

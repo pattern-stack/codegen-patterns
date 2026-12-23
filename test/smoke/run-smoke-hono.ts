@@ -19,6 +19,9 @@
  * 7. A second fresh project, with `subsystem install identity`: `createApp` asks its requester system who is asking and
  *    takes no port, and it compiles. On Postgres, the people of two workspaces send requests over a real port
  *    (`fixtures-hono-usage/requester-check.ts`).
+ * 8. The same project with `generate.trpc: true` (TRPC-1): `entity new` says what is still missing, `project update`
+ *    vendors the runtime, and it compiles with a client typed by `AppRouter` alone (`fixtures-hono-usage/trpc-check.ts`),
+ *    which on Postgres makes every call beside the same one over REST.
  */
 
 import { execSync, spawn, spawnSync } from 'node:child_process';
@@ -41,6 +44,8 @@ const FIXTURES = [
 const USAGE_FILE = path.join(import.meta.dirname, 'fixtures-hono-usage', 'http-check.ts');
 const SCOPED_FIXTURE = path.join(import.meta.dirname, 'fixtures-hono-requester', 'project.yaml');
 const REQUESTER_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'requester-check.ts');
+const TRPC_FIXTURES = ['draft.yaml', 'ledger.yaml'].map((f) => path.join(import.meta.dirname, 'fixtures-hono-requester', f));
+const TRPC_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'trpc-check.ts');
 const PRINCIPAL_SOURCE = path.join(import.meta.dirname, 'fixtures-pattern-stack-usage', 'principal-source.ts');
 const POSTGRES_URL = (() => {
 	const i = process.argv.indexOf('--postgres');
@@ -234,6 +239,36 @@ async function withIdentity(tmpDir: string): Promise<void> {
 	}
 }
 
+/** The same project with tRPC on (TRPC-1): what turning it on takes, that it compiles, and every call on Postgres. */
+function withTrpc(tmpDir: string): void {
+	if (fs.existsSync(path.join(tmpDir, 'src/generated/trpc.ts'))) fail('no tRPC router before generate.trpc says so');
+	const configPath = path.join(tmpDir, 'codegen.config.yaml');
+	const config = fs.readFileSync(configPath, 'utf8');
+	if (!/^generate:$/m.test(config)) fail(`init should write a generate: block:\n${config}`);
+	// `ledger` says `expose: [rest]`, so an app where every way in is REST is the same app with or without it.
+	fs.writeFileSync(configPath, config.replace(/^generate:$/m, 'generate:\n  trpc: true'));
+	for (const f of TRPC_FIXTURES) fs.copyFileSync(f, path.join(tmpDir, 'entities', path.basename(f)));
+	fs.copyFileSync(TRPC_CHECK, path.join(tmpDir, 'src', 'trpc-check.ts'));
+	const generated = spawnSync('sh', ['-c', `${CLI} entity new --all 2>&1`], { cwd: tmpDir, encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0' } });
+	const said = generated.stdout;
+	if (generated.status !== 0) fail(`entity new --all with tRPC on failed:\n${said}`);
+	if (said.includes('before their YAML changed')) fail(`entity new --all leaves no entity's files behind:\n${said}`);
+	for (const says of ['bun add @trpc/server@11', 'codegen project update']) {
+		if (!said.includes(says)) fail(`entity new should say '${says}' while tRPC is on and not there:\n${said}`);
+	}
+	run(`${CLI} project update --force --skip-skills --skip-subsystems`, tmpDir);
+	run('bun add @trpc/server@11 @trpc/client@11', tmpDir);
+	for (const f of ['src/generated/trpc.ts', 'src/shared/trpc.ts', 'src/shared/days.ts']) {
+		if (!fs.existsSync(path.join(tmpDir, f))) fail(`generate.trpc should bring ${f}`);
+	}
+	typecheck(tmpDir, 'the Hono project with tRPC');
+	log('tRPC: the router compiles, and so does a client typed by it alone, each wrong call refused by tsc');
+	if (POSTGRES_URL) {
+		onPostgres(tmpDir, 'hono_trpc', 'src/trpc-check.ts');
+		log('tRPC on Postgres: every call and every refusal beside REST');
+	}
+}
+
 async function main(): Promise<number> {
 	const made: string[] = [];
 	const tmp = (name: string): string => {
@@ -244,7 +279,9 @@ async function main(): Promise<number> {
 	try {
 		run('bun run build', path.join(REPO_ROOT, 'packages', 'wiring'));
 		await noRequester(tmp('open'));
-		await withIdentity(tmp('identity'));
+		const identity = tmp('identity');
+		await withIdentity(identity);
+		withTrpc(identity);
 		console.log('\nPASS — Hono smoke');
 		return 0;
 	} catch (err) {

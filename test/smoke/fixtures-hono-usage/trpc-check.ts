@@ -1,0 +1,205 @@
+/**
+ * The tRPC router (TRPC-1), as a client sees it: tRPC's own client, typed by `AppRouter` alone, over a real port and
+ * Postgres, beside the same calls over REST. Copied into the smoke project's `src/`; the compile half type-checks it (each
+ * promise a real assignment, each error a real `@ts-expect-error`), `--postgres <url>` runs it.
+ */
+import type { AddressInfo } from 'node:net';
+import { serve, type ServerType } from '@hono/node-server';
+import { createTRPCClient, httpBatchLink, httpLink, TRPCClientError } from '@trpc/client';
+import { composeApp } from './compose';
+import { createApp } from './generated/http';
+import type { AppRouter } from './generated/trpc';
+
+const assert = (ok: unknown, what: string): void => {
+  if (!ok) throw new Error(`trpc-check: ${what}`);
+};
+const same = (actual: unknown, expected: unknown, what: string): void =>
+  assert(JSON.stringify(actual) === JSON.stringify(expected), `${what}: got ${JSON.stringify(actual)}, not ${JSON.stringify(expected)}`);
+
+type Client = ReturnType<typeof createTRPCClient<AppRouter>>;
+
+/** What a client is promised, held by `tsc` (never called). */
+export async function types(trpc: Client): Promise<void> {
+  // A field with a default may be left out; a result has it. A date is taken as a string or a Date, and arrives a string.
+  const draft = await trpc.drafts.create.mutate({ title: 'a', dueOn: '2027-03-12' });
+  const written: { id: string; title: string; priority: 'low' | 'high'; dueOn: string | null; opensAt: string | null; createdAt: string } = draft;
+  await trpc.drafts.create.mutate({ title: written.title, dueOn: new Date(0), priority: 'high' });
+  const page = await trpc.accounts.list.query({ page: 1, sort_by: 'name' });
+  const names: string[] = page.items.map((account) => account.name);
+  // Every field of a list's input is optional, so there may be none at all.
+  await trpc.accounts.list.query();
+  await trpc.accounts.search.query({ search: names[0], status: 'active' });
+  // A filter takes the value or the text a query string would carry.
+  await trpc.drafts.search.query({ pinned: false, dueOn: '2027-03-12' });
+  await trpc.drafts.search.query({ pinned: 'false' });
+  const contact = await trpc.contacts.find.query({ id: draft.id });
+  const accountId: string | undefined = contact.account?.id;
+  await trpc.memberships.add.mutate({ userId: accountId ?? '', role: 'member' });
+
+  // @ts-expect-error: `title` is required.
+  await trpc.drafts.create.mutate({ priority: 'low' });
+  // @ts-expect-error: whose row it is comes from who is asking, never from the caller.
+  await trpc.drafts.create.mutate({ title: 'a', userId: written.id });
+  // @ts-expect-error: a date is a string or a Date, not a number.
+  await trpc.drafts.create.mutate({ title: 'a', dueOn: 12 });
+  // @ts-expect-error: `urgent` is not one of the choices.
+  await trpc.drafts.create.mutate({ title: 'a', priority: 'urgent' });
+  // @ts-expect-error: a misspelt filter.
+  await trpc.accounts.search.query({ statsu: 'active' });
+  // @ts-expect-error: a day to filter by is a string, not a number.
+  await trpc.drafts.search.query({ dueOn: 12 });
+  // @ts-expect-error: a boolean, or its text, not a number.
+  await trpc.drafts.search.query({ pinned: 0 });
+  // @ts-expect-error: a date in a result is a string.
+  const moment: Date = draft.createdAt;
+  // @ts-expect-error: no such procedure.
+  await trpc.accounts.archive.mutate({ id: String(moment) });
+  // @ts-expect-error: a read is a query, not a mutation.
+  await trpc.accounts.list.mutate({});
+  // @ts-expect-error: `ledger` says `expose: [rest]`.
+  await trpc.ledgers.list.query();
+  // @ts-expect-error: identity's own entities have no way in.
+  await trpc.users.list.query();
+}
+
+export async function trpcCheck(url: string): Promise<void> {
+  const app = composeApp({ databaseUrl: url });
+  await app.start();
+  const server = await new Promise<ServerType>((resolve) => {
+    const s: ServerType = serve({ fetch: createApp(app).fetch, port: 0 }, () => resolve(s));
+  });
+  try {
+    const base = `http://localhost:${(server.address() as AddressInfo).port}`;
+    const headersOf = (who?: string, workspace?: string): Record<string, string> => ({
+      ...(who === undefined ? {} : { 'X-Smoke-Principal': who }),
+      ...(workspace === undefined ? {} : { 'X-Workspace': workspace }),
+    });
+    const as = (who?: string, workspace?: string, link: typeof httpLink | typeof httpBatchLink = httpLink): Client =>
+      createTRPCClient<AppRouter>({ links: [link({ url: `${base}/trpc`, headers: headersOf(who, workspace) })] });
+    const rest = async (method: string, path: string, { who, workspace, body }: { who?: string; workspace?: string; body?: unknown } = {}) => {
+      const res = await fetch(`${base}${path}`, {
+        method,
+        headers: { ...headersOf(who, workspace), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      const text = await res.text();
+      return { status: res.status, body: text === '' ? null : (JSON.parse(text) as unknown) };
+    };
+    /** Both ways in refuse the call: the same status and, from tRPC, the body REST sends beside its reason and way out. */
+    const refused = async (code: string, call: Promise<unknown>, answered: ReturnType<typeof rest>, what: string): Promise<void> => {
+      const error = await call.then(
+        (result) => {
+          throw new Error(`trpc-check: ${what} should be refused: ${JSON.stringify(result)}`);
+        },
+        (err: unknown) => err as TRPCClientError<AppRouter>,
+      );
+      const { status, body } = await answered;
+      const data = error.data;
+      assert(data?.code === code && data.httpStatus === status, `${what} is ${code}, as REST's ${status}: ${error.message} ${JSON.stringify(data)}`);
+      same(data?.refusal?.body, body, `${what}: the body REST sends`);
+      assert(data?.refusal?.reason !== '' && data?.refusal?.instead !== '', `${what} says why and what to do instead: ${JSON.stringify(data?.refusal)}`);
+      assert(!('stack' in (data ?? {})), `${what} carries no stack`);
+    };
+
+    const users = app.module('identity').user.useCases;
+    const person = async (name: string) => (await users.create.execute({ email: `${name}@trpc.test`, displayName: name })).id;
+    const [ada, ben, cleo] = [await person('ada'), await person('ben'), await person('cleo')];
+    const nothing = '00000000-0000-4000-8000-000000000000';
+
+    // The workspace commands, under the names they give themselves.
+    const north = (await as(ada).workspaces.create.mutate({ name: 'north', slug: 'trpc-north' })).workspace.id;
+    const south = (await as(ben).workspaces.create.mutate({ name: 'south', slug: 'trpc-south' })).workspace.id;
+    same((await as(ada).workspaces.listMine.query()).map((m) => m.workspace.id), [north], "Ada's workspaces");
+    await as(ada, north).memberships.add.mutate({ userId: cleo, role: 'member' });
+
+    // Every operation, and the row it left is the one REST reads.
+    const asAda = as(ada, north);
+    const account = await asAda.accounts.create.mutate({ name: 'acme', status: 'active' });
+    const contact = await asAda.contacts.create.mutate({ email: 'one@acme.test', accountId: account.id });
+    same(await asAda.accounts.find.query({ id: account.id }), (await rest('GET', `/accounts/${account.id}`, { who: ada })).body, 'find, beside REST');
+    same((await asAda.contacts.find.query({ id: contact.id })).account?.id, account.id, 'a read carries its reference');
+    same(await asAda.accounts.list.query(), (await rest('GET', '/accounts', { who: ada })).body, 'list, beside REST');
+    same(
+      await asAda.accounts.search.query({ search: 'acm', status: 'active' }),
+      (await rest('GET', '/accounts/search?search=acm&status=active', { who: ada })).body,
+      'search, beside REST',
+    );
+    same((await asAda.accounts.update.mutate({ id: account.id, status: 'inactive' })).status, 'inactive', 'update');
+
+    // Every refusal, beside REST's for the same call.
+    await refused('NOT_FOUND', asAda.accounts.find.query({ id: nothing }), rest('GET', `/accounts/${nothing}`, { who: ada }), 'a row that is not there');
+    await refused('NOT_FOUND', asAda.accounts.update.mutate({ id: nothing, name: 'x' }), rest('PATCH', `/accounts/${nothing}`, { who: ada, body: { name: 'x' } }), 'an update of one');
+    await refused(
+      'BAD_REQUEST',
+      asAda.accounts.create.mutate({ name: 7 as unknown as string, status: 'active' }),
+      rest('POST', '/accounts', { who: ada, body: { name: 7, status: 'active' } }),
+      'an input the schema refuses',
+    );
+    await refused('BAD_REQUEST', asAda.accounts.list.query({ include: 'contacts' }), rest('GET', '/accounts?include=contacts', { who: ada }), 'an include nothing allows');
+    await refused(
+      'UNPROCESSABLE_CONTENT',
+      asAda.contacts.create.mutate({ email: 'x', accountId: nothing }),
+      rest('POST', '/contacts', { who: ada, body: { email: 'x', accountId: nothing } }),
+      'a reference to nothing',
+    );
+    await refused('CONFLICT', asAda.accounts.delete.mutate({ id: account.id }), rest('DELETE', `/accounts/${account.id}`, { who: ada }), 'a delete of what is still referred to');
+    await refused('CONFLICT', asAda.memberships.add.mutate({ userId: cleo, role: 'member' }), rest('POST', '/memberships', { who: ada, workspace: north, body: { userId: cleo, role: 'member' } }), 'a second membership');
+    await refused(
+      'FORBIDDEN',
+      as(cleo, north).memberships.add.mutate({ userId: ben, role: 'member' }),
+      rest('POST', '/memberships', { who: cleo, workspace: north, body: { userId: ben, role: 'member' } }),
+      'a member adding a member',
+    );
+    await refused('UNAUTHORIZED', as(undefined, north).projects.list.query(), rest('GET', '/projects', { workspace: north }), 'nobody signed in');
+    await refused('FORBIDDEN', as(ben, north).projects.list.query(), rest('GET', '/projects', { who: ben, workspace: north }), "another's workspace");
+    await refused('BAD_REQUEST', as(ada).projects.list.query(), rest('GET', '/projects', { who: ada }), 'a list in no workspace');
+
+    // Two workspaces see only their own rows.
+    await asAda.projects.create.mutate({ title: 'roof' });
+    const garden = await as(ben, south).projects.create.mutate({ title: 'garden' });
+    const titles = async (client: Client) => (await client.projects.list.query()).items.map((p) => p.title);
+    same([await titles(asAda), await titles(as(ben, south))], [['roof'], ['garden']], "each workspace's projects");
+    await refused('NOT_FOUND', asAda.projects.find.query({ id: garden.id }), rest('GET', `/projects/${garden.id}`, { who: ada, workspace: north }), "the other workspace's project");
+
+    // One person's rows: nobody signed in gets none of them, and nobody else does either. A day is a day.
+    const draft = await as(ada).drafts.create.mutate({ title: 'mine', dueOn: '2027-03-12', opensAt: '2027-03-12T09:30:00.000Z' });
+    same([draft.priority, draft.dueOn, draft.opensAt], ['low', '2027-03-12', '2027-03-12T09:30:00.000Z'], 'a default, a day and a moment');
+    same(draft.userId, ada, "the draft belongs to who is asking");
+    same((await as(ada).drafts.find.query({ id: draft.id })).dueOn, '2027-03-12', 'a day, read back');
+    same((await as(ada).drafts.list.query()).items.map((d) => [d.id, d.dueOn]), [[draft.id, '2027-03-12']], 'a day, in a page');
+    // Each filter given is applied: `false` is false, and a day is that day.
+    const pinned = await as(ada).drafts.create.mutate({ title: 'pinned', pinned: true, dueOn: '2027-03-13' });
+    const found = async (filters: Parameters<Client['drafts']['search']['query']>[0]) => (await as(ada).drafts.search.query(filters)).items.map((d) => d.id);
+    same(await found({ pinned: false }), [draft.id], 'the drafts that are not pinned');
+    same(await found({ dueOn: '2027-03-13' }), [pinned.id], 'the drafts due on a day');
+    await refused('BAD_REQUEST', as(ada).drafts.search.query({ dueOn: 'soon' }), rest('GET', '/drafts/search?dueOn=soon', { who: ada }), 'a day that is not one');
+    await as(ada).drafts.delete.mutate({ id: pinned.id });
+    await refused('UNAUTHORIZED', as().drafts.list.query(), rest('GET', '/drafts'), "one person's rows, with nobody signed in");
+    same((await as(ben).drafts.list.query()).items, [], "Ben's drafts are not Ada's");
+
+    // An entity hidden from tRPC has no procedure, whatever a client asks for; REST has it.
+    const hidden = await fetch(`${base}/trpc/ledgers.list`, { headers: headersOf(ada) });
+    const said = (await hidden.json()) as { error?: { data?: { code?: string } } };
+    assert(hidden.status === 404 && said.error?.data?.code === 'NOT_FOUND', `ledgers.list is no procedure: ${hidden.status} ${JSON.stringify(said)}`);
+    assert((await rest('GET', '/ledgers', { who: ada })).status === 200, 'GET /ledgers answers');
+
+    // Two calls in one request.
+    const both = as(ada, north, httpBatchLink);
+    const [projects, accounts] = await Promise.all([both.projects.list.query(), both.accounts.list.query()]);
+    same([projects.items.length, accounts.items.length], [1, 1], 'a batch of two');
+
+    await asAda.contacts.delete.mutate({ id: contact.id });
+    await asAda.accounts.delete.mutate({ id: account.id });
+    same((await asAda.accounts.list.query()).items, [], 'deleted');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await app.stop();
+  }
+}
+
+if (import.meta.main) {
+  const url = process.argv[2];
+  if (!url) throw new Error('usage: bun src/trpc-check.ts <postgres url>');
+  await trpcCheck(url);
+  console.log('trpc-check: OK');
+}

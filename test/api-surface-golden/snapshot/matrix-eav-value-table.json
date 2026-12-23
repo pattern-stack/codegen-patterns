@@ -546,6 +546,7 @@
 			"commands": [
 				{
 					"name": "field-value find",
+					"procedure": "find",
 					"summary": "Find field_value by id",
 					"useCase": "FindFieldValueByIdUseCase",
 					"kind": "find_by_id",
@@ -575,6 +576,7 @@
 				},
 				{
 					"name": "field-value list",
+					"procedure": "list",
 					"summary": "List field_values",
 					"useCase": "ListFieldValuesUseCase",
 					"kind": "list",
@@ -601,6 +603,7 @@
 				},
 				{
 					"name": "field-value create",
+					"procedure": "create",
 					"summary": "Create field_value",
 					"useCase": "CreateFieldValueUseCase",
 					"kind": "create",
@@ -627,6 +630,7 @@
 				},
 				{
 					"name": "field-value update",
+					"procedure": "update",
 					"summary": "Update field_value",
 					"useCase": "UpdateFieldValueUseCase",
 					"kind": "update",
@@ -655,6 +659,7 @@
 				},
 				{
 					"name": "field-value delete",
+					"procedure": "delete",
 					"summary": "Delete field_value",
 					"useCase": "DeleteFieldValueUseCase",
 					"kind": "delete",

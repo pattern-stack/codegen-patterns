@@ -152,7 +152,7 @@ describe('loadProjectConfig', () => {
 		const config = loadProjectConfig(dir);
 		expect(config?.runtime).toBe('package');
 		expect(config?.paths.generated).toBe('src/generated');
-		expect(config?.generate).toEqual({ frontend: false, semantic: false });
+		expect(config?.generate).toEqual({ frontend: false, semantic: false, trpc: false, mcp: false });
 	});
 
 	it('walks upward from cwd, like the CLI', () => {

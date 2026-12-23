@@ -49,6 +49,28 @@ export const WORKSPACE_ROUTES = {
 } as const;
 export type WorkspaceCommandName = keyof typeof WORKSPACE_ROUTES;
 
+/** Whether running each twice is safe (`Effect`): a read, a write that lands once, or neither. */
+export const WORKSPACE_COMMAND_EFFECTS = {
+  'workspace create': 'side-effect',
+  'workspace list-mine': 'read',
+  'membership add': 'side-effect',
+  'membership change-role': 'idempotent',
+  'membership remove': 'side-effect',
+} as const satisfies Record<WorkspaceCommandName, 'read' | 'idempotent' | 'side-effect'>;
+
+/**
+ * Where each workspace command is offered besides its route, in the commands' order (ADR-051 §2): its tRPC procedure and
+ * its MCP tool. Making a workspace and listing your own are offered to both. Changing who is a member is not offered to
+ * an agent.
+ */
+export const WORKSPACE_EXPOSE = {
+  'workspace create': { trpc: 'workspaces.create', mcp: 'create_workspace' },
+  'workspace list-mine': { trpc: 'workspaces.listMine', mcp: 'list_my_workspaces' },
+  'membership add': { trpc: 'memberships.add' },
+  'membership change-role': { trpc: 'memberships.changeRole' },
+  'membership remove': { trpc: 'memberships.remove' },
+} as const satisfies Record<WorkspaceCommandName, { trpc?: string; mcp?: string }>;
+
 /** The workspace's field limits the `workspace create` input checks: the project's `workspace.yaml` `max_length`s. */
 export interface WorkspaceFieldLimits {
   readonly name: number;

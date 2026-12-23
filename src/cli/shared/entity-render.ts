@@ -48,6 +48,7 @@ import { resolveInstalledSubsystems } from './subsystem-detect.js';
 import { issueRejections, type RejectionEntry, type RunRejection } from './run-rejections.js';
 import { classGraphRejections } from './class-graph-check.js';
 import { syncRejections } from './project-sync.js';
+import { exposureRejections } from './project-exposure.js';
 import type { RelationsConfigInput } from '../../emitters/relations/load-context.js';
 import { printError, printInfo, printSuccess, printWarning } from '../ui/output.js';
 import { isJsonMode } from '../ui/json.js';
@@ -338,6 +339,8 @@ export async function preflightEntityTargets(
 	if (runRejections.length === 0) {
 		const sourceOf = new Map(allEntitiesForEmits.map((e) => [e.name, e.sourcePath]));
 		runRejections.push(...(await syncRejections(ctx, (entity) => sourceOf.get(entity) ?? null)));
+		// ADR-051: `expose:` naming a way in this project does not generate, and an entity a read would show where it is hidden.
+		runRejections.push(...exposureRejections(ctx, (entity) => sourceOf.get(entity) ?? null));
 	}
 
 	// Reuses the entity set the emits pre-flight already loaded. A bad role is

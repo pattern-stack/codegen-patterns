@@ -43,6 +43,7 @@ import {
 	useCaseClassName,
 	useCaseKey,
 	commandName,
+	procedureName,
 	commandsConstName,
 	notFoundMessage,
 	routesFunctionName,
@@ -66,6 +67,8 @@ import type {
 	YamlRef,
 } from './types.js';
 import { holdsKey } from '../../schema/relationship-kinds.js';
+import type { WayIn } from '../../schema/expose.js';
+import { commandsDisabledBy, exposure } from './exposure.js';
 import type { OwnedPart } from '../../schema/parts.js';
 
 // ============================================================================
@@ -77,6 +80,7 @@ export interface EntityBlockInput {
 	name: string;
 	plural?: string;
 	context?: string;
+	expose?: readonly WayIn[];
 }
 
 export interface RelationshipInput {
@@ -136,25 +140,6 @@ export function writesDisabledBy(definition: {
 }): YamlPath | null {
 	if (definition.generate?.writes === false) return ['generate', 'writes'];
 	return null;
-}
-
-/**
- * The YAML declaration that turns the entity's generated commands off (H-1) — `generate.commands: false` — or `null`
- * when it has them. The ONE owner: `deriveEntityApiSurface` reads it for `commands`, and the commands template and the
- * whole-set table read that, so an entity with none gets no file and no entry.
- */
-export function commandsDisabledBy(definition: { generate: EntityDefinitionInput['generate'] }): YamlPath | null {
-	if (definition.generate?.commands === false) return ['generate', 'commands'];
-	return null;
-}
-
-/**
- * Whether an entity has HTTP routes under an HTTP layer (H-1b): its HTTP is on and it has commands to view (routes are
- * views of commands). The one rule: the routes template, its file path and `<generated>/http.ts` read it (through
- * `http.routesFunction`, present exactly when this holds).
- */
-export function routesOn(definition: Pick<EntityDefinitionInput, 'api' | 'generate'>): boolean {
-	return apiEnabled(definition) && commandsDisabledBy({ generate: definition.generate }) === null;
 }
 
 /**
@@ -356,22 +341,6 @@ function splitMethodList(lines: readonly string[]): string[] {
 
 function pluralOf(block: EntityBlockInput): string {
 	return entityModuleNaming(block, '').plural;
-}
-
-// ============================================================================
-// The readers other halves share — one each (PLAN §3.2)
-// ============================================================================
-
-/**
- * Is this entity's HTTP data plane emitted at all? (ADR-043 §6.) One reader for both forms of the key, so
- * `api: false` and `api: { enabled: false }` cannot diverge — and for both spellings of the input: raw YAML with
- * no `api:` key, and the zod-parsed definition whose default filled it in (§4.3). Absent ⇒ enabled.
- */
-export function apiEnabled(def: Pick<EntityDefinitionInput, 'api'>): boolean {
-	const api = def.api;
-	if (api === false) return false;
-	if (typeof api === 'object' && api !== null) return api.enabled !== false;
-	return true;
 }
 
 // ============================================================================
@@ -962,15 +931,13 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 	// ── HTTP ────────────────────────────────────────────────────────────────
 	const api = definition.api;
 	const apiBlock = typeof api === 'object' && api !== null ? api : null;
-	const enabled = apiEnabled(definition);
-	const disabledBy: YamlRef | undefined =
-		api === false ? ref(['api']) : apiBlock && apiBlock.enabled === false ? ref(['api', 'enabled']) : undefined;
+	const rest = exposure(definition, 'rest');
 	const includeRoutes = apiBlock?.includes ? Object.keys(apiBlock.includes) : [];
 	const includeRoute = (key: 'list' | 'find_by_id') =>
 		typedInclude && includeRoutes.includes(key) ? { includeRoute: key } : {};
 
 	const routes: Route[] = [];
-	if (enabled) {
+	if (rest.exposed) {
 		const controller = controllerClassName(entityName);
 		const crud = (
 			verb: Route['verb'],
@@ -1052,19 +1019,19 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 		}
 	}
 
-	const commandsOff = commandsDisabledBy({ generate: definition.generate });
+	const commandsOff = commandsDisabledBy(definition);
 	const commands = commandsOff ? [] : deriveCommands(entityName, plural, useCases, routes, includeRoute);
 
 	const http: EntityApiSurface['http'] = {
-		enabled,
+		enabled: rest.exposed,
 		routes,
 		includeRoutes,
 		includesConst: includesConstName(plural),
-		...(routesOn(definition)
+		...(rest.exposed
 			? { routesFunction: routesFunctionName(entityName), registerPathsFunction: registerPathsName(entityName) }
 			: {}),
 	};
-	if (disabledBy) http.disabledBy = disabledBy;
+	if (!rest.exposed) http.disabledBy = ref(rest.at);
 
 	return {
 		entity: entityName,
@@ -1118,6 +1085,7 @@ export function deriveCommands(
 		const shape = COMMAND_SHAPES[kind];
 		commands.push({
 			name: commandName(kind, entityName),
+			procedure: procedureName(kind),
 			summary: shape.summary(entityName, plural),
 			useCase: u.className,
 			kind,

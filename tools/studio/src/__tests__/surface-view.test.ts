@@ -224,12 +224,29 @@ describe('HTTP', () => {
     expect(row(http, 'GET /contacts').flags).toEqual(['operationId listContacts']);
   });
 
-  test('api: false reads as HTTP off, credited to the declaration', () => {
+  test('api: false reads as REST off, credited to the declaration', () => {
     const http = sectionOf(VARIANTS, 'opportunity', 'http');
     expect(http.rows).toEqual([]);
-    expect(http.off?.text).toBe('HTTP off — no controller is generated');
+    expect(http.off?.text).toBe('REST off — no route is generated');
     expect(http.off?.origin?.text).toBe('← api');
     expect(http.off?.origin?.yaml).toEqual({ doc: { kind: 'entity', name: 'opportunity' }, path: ['api'] });
+  });
+
+  test.each([
+    ['expose: [trpc]', ['entity', 'expose'], '← entity.expose', '  expose: [trpc]'],
+    ['generate: { commands: false }', ['generate', 'commands'], '← generate.commands', 'generate: { commands: false }'],
+  ])('%s reads as REST off, credited to its line', (_what, path, chip, line) => {
+    const off = structuredClone(DEMO);
+    const { http: derived } = off.entities.contact!;
+    Object.assign(derived, { enabled: false, routes: [], disabledBy: { doc: { kind: 'entity', name: 'contact' }, path } });
+
+    const http = sectionOf(off, 'contact', 'http');
+    expect(http.rows).toEqual([]);
+    expect(http.off?.text).toBe('REST off — no route is generated');
+    expect(http.off?.origin?.text).toBe(chip);
+    // The chip opens that line, in the YAML that declares it.
+    const yaml = path[0] === 'entity' ? CONTACT_YAML.replace('  plural: contacts\n', `  plural: contacts\n${line}\n`) : `${CONTACT_YAML}\n${line}\n`;
+    expect(yaml.split('\n')[locatePath(yaml, http.off!.origin!.yaml!.path)!.line - 1]).toBe(line);
   });
 
   test('writes off (generate.writes: false) reads as no create, update or delete, credited to that key', () => {

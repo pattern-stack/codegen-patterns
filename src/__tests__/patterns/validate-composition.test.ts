@@ -53,7 +53,6 @@ function makeEntity(partial: Partial<ParsedEntity> & { name: string }): ParsedEn
 		pattern: partial.pattern,
 		patterns: partial.patterns,
 		patternConfig: partial.patternConfig,
-		expose: partial.expose ?? ['repository', 'rest', 'trpc'],
 		fields: partial.fields ?? new Map<string, ParsedField>(),
 		relationships: new Map(),
 		behaviors: partial.behaviors ?? [],

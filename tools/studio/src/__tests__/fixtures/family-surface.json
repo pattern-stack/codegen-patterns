@@ -859,6 +859,7 @@
     "commands": [
      {
       "name": "communication find",
+      "procedure": "find",
       "summary": "Find communication by id",
       "useCase": "FindCommunicationByIdUseCase",
       "kind": "find_by_id",
@@ -888,6 +889,7 @@
      },
      {
       "name": "communication list",
+      "procedure": "list",
       "summary": "List communications",
       "useCase": "ListCommunicationsUseCase",
       "kind": "list",
@@ -914,6 +916,7 @@
      },
      {
       "name": "communication create",
+      "procedure": "create",
       "summary": "Create communication",
       "useCase": "CreateCommunicationUseCase",
       "kind": "create",
@@ -940,6 +943,7 @@
      },
      {
       "name": "communication update",
+      "procedure": "update",
       "summary": "Update communication",
       "useCase": "UpdateCommunicationUseCase",
       "kind": "update",
@@ -968,6 +972,7 @@
      },
      {
       "name": "communication delete",
+      "procedure": "delete",
       "summary": "Delete communication",
       "useCase": "DeleteCommunicationUseCase",
       "kind": "delete",
@@ -1501,6 +1506,7 @@
     "commands": [
      {
       "name": "communication-note find",
+      "procedure": "find",
       "summary": "Find communication_note by id",
       "useCase": "FindCommunicationNoteByIdUseCase",
       "kind": "find_by_id",
@@ -1530,6 +1536,7 @@
      },
      {
       "name": "communication-note list",
+      "procedure": "list",
       "summary": "List communication_notes",
       "useCase": "ListCommunicationNotesUseCase",
       "kind": "list",
@@ -1556,6 +1563,7 @@
      },
      {
       "name": "communication-note create",
+      "procedure": "create",
       "summary": "Create communication_note",
       "useCase": "CreateCommunicationNoteUseCase",
       "kind": "create",
@@ -1582,6 +1590,7 @@
      },
      {
       "name": "communication-note update",
+      "procedure": "update",
       "summary": "Update communication_note",
       "useCase": "UpdateCommunicationNoteUseCase",
       "kind": "update",
@@ -1610,6 +1619,7 @@
      },
      {
       "name": "communication-note delete",
+      "procedure": "delete",
       "summary": "Delete communication_note",
       "useCase": "DeleteCommunicationNoteUseCase",
       "kind": "delete",
@@ -2490,6 +2500,7 @@
     "commands": [
      {
       "name": "communication-part find",
+      "procedure": "find",
       "summary": "Find communication_part by id",
       "useCase": "FindCommunicationPartByIdUseCase",
       "kind": "find_by_id",
@@ -2519,6 +2530,7 @@
      },
      {
       "name": "communication-part list",
+      "procedure": "list",
       "summary": "List communication_parts",
       "useCase": "ListCommunicationPartsUseCase",
       "kind": "list",
@@ -2545,6 +2557,7 @@
      },
      {
       "name": "communication-part update",
+      "procedure": "update",
       "summary": "Update communication_part",
       "useCase": "UpdateCommunicationPartUseCase",
       "kind": "update",
@@ -2573,6 +2586,7 @@
      },
      {
       "name": "communication-part delete",
+      "procedure": "delete",
       "summary": "Delete communication_part",
       "useCase": "DeleteCommunicationPartUseCase",
       "kind": "delete",
@@ -3135,6 +3149,7 @@
     "commands": [
      {
       "name": "communication-participant find",
+      "procedure": "find",
       "summary": "Find communication_participant by id",
       "useCase": "FindCommunicationParticipantByIdUseCase",
       "kind": "find_by_id",
@@ -3164,6 +3179,7 @@
      },
      {
       "name": "communication-participant list",
+      "procedure": "list",
       "summary": "List communication_participants",
       "useCase": "ListCommunicationParticipantsUseCase",
       "kind": "list",
@@ -3190,6 +3206,7 @@
      },
      {
       "name": "communication-participant create",
+      "procedure": "create",
       "summary": "Create communication_participant",
       "useCase": "CreateCommunicationParticipantUseCase",
       "kind": "create",
@@ -3216,6 +3233,7 @@
      },
      {
       "name": "communication-participant update",
+      "procedure": "update",
       "summary": "Update communication_participant",
       "useCase": "UpdateCommunicationParticipantUseCase",
       "kind": "update",
@@ -3244,6 +3262,7 @@
      },
      {
       "name": "communication-participant delete",
+      "procedure": "delete",
       "summary": "Delete communication_participant",
       "useCase": "DeleteCommunicationParticipantUseCase",
       "kind": "delete",
@@ -3717,6 +3736,7 @@
     "commands": [
      {
       "name": "communication-participant-role find",
+      "procedure": "find",
       "summary": "Find communication_participant_role by id",
       "useCase": "FindCommunicationParticipantRoleByIdUseCase",
       "kind": "find_by_id",
@@ -3746,6 +3766,7 @@
      },
      {
       "name": "communication-participant-role list",
+      "procedure": "list",
       "summary": "List communication_participant_roles",
       "useCase": "ListCommunicationParticipantRolesUseCase",
       "kind": "list",
@@ -3772,6 +3793,7 @@
      },
      {
       "name": "communication-participant-role create",
+      "procedure": "create",
       "summary": "Create communication_participant_role",
       "useCase": "CreateCommunicationParticipantRoleUseCase",
       "kind": "create",
@@ -3798,6 +3820,7 @@
      },
      {
       "name": "communication-participant-role update",
+      "procedure": "update",
       "summary": "Update communication_participant_role",
       "useCase": "UpdateCommunicationParticipantRoleUseCase",
       "kind": "update",
@@ -3826,6 +3849,7 @@
      },
      {
       "name": "communication-participant-role delete",
+      "procedure": "delete",
       "summary": "Delete communication_participant_role",
       "useCase": "DeleteCommunicationParticipantRoleUseCase",
       "kind": "delete",
@@ -4750,6 +4774,7 @@
     "commands": [
      {
       "name": "email find",
+      "procedure": "find",
       "summary": "Find email by id",
       "useCase": "FindEmailByIdUseCase",
       "kind": "find_by_id",
@@ -4779,6 +4804,7 @@
      },
      {
       "name": "email list",
+      "procedure": "list",
       "summary": "List emails",
       "useCase": "ListEmailsUseCase",
       "kind": "list",
@@ -4805,6 +4831,7 @@
      },
      {
       "name": "email create",
+      "procedure": "create",
       "summary": "Create email",
       "useCase": "CreateEmailUseCase",
       "kind": "create",
@@ -4831,6 +4858,7 @@
      },
      {
       "name": "email update",
+      "procedure": "update",
       "summary": "Update email",
       "useCase": "UpdateEmailUseCase",
       "kind": "update",
@@ -4859,6 +4887,7 @@
      },
      {
       "name": "email delete",
+      "procedure": "delete",
       "summary": "Delete email",
       "useCase": "DeleteEmailUseCase",
       "kind": "delete",
@@ -5783,6 +5812,7 @@
     "commands": [
      {
       "name": "email-communication-part find",
+      "procedure": "find",
       "summary": "Find email_communication_part by id",
       "useCase": "FindEmailCommunicationPartByIdUseCase",
       "kind": "find_by_id",
@@ -5812,6 +5842,7 @@
      },
      {
       "name": "email-communication-part list",
+      "procedure": "list",
       "summary": "List email_communication_parts",
       "useCase": "ListEmailCommunicationPartsUseCase",
       "kind": "list",
@@ -5838,6 +5869,7 @@
      },
      {
       "name": "email-communication-part create",
+      "procedure": "create",
       "summary": "Create email_communication_part",
       "useCase": "CreateEmailCommunicationPartUseCase",
       "kind": "create",
@@ -5864,6 +5896,7 @@
      },
      {
       "name": "email-communication-part update",
+      "procedure": "update",
       "summary": "Update email_communication_part",
       "useCase": "UpdateEmailCommunicationPartUseCase",
       "kind": "update",
@@ -5892,6 +5925,7 @@
      },
      {
       "name": "email-communication-part delete",
+      "procedure": "delete",
       "summary": "Delete email_communication_part",
       "useCase": "DeleteEmailCommunicationPartUseCase",
       "kind": "delete",
@@ -6365,6 +6399,7 @@
     "commands": [
      {
       "name": "email-thread find",
+      "procedure": "find",
       "summary": "Find email_thread by id",
       "useCase": "FindEmailThreadByIdUseCase",
       "kind": "find_by_id",
@@ -6394,6 +6429,7 @@
      },
      {
       "name": "email-thread list",
+      "procedure": "list",
       "summary": "List email_threads",
       "useCase": "ListEmailThreadsUseCase",
       "kind": "list",
@@ -6420,6 +6456,7 @@
      },
      {
       "name": "email-thread create",
+      "procedure": "create",
       "summary": "Create email_thread",
       "useCase": "CreateEmailThreadUseCase",
       "kind": "create",
@@ -6446,6 +6483,7 @@
      },
      {
       "name": "email-thread update",
+      "procedure": "update",
       "summary": "Update email_thread",
       "useCase": "UpdateEmailThreadUseCase",
       "kind": "update",
@@ -6474,6 +6512,7 @@
      },
      {
       "name": "email-thread delete",
+      "procedure": "delete",
       "summary": "Delete email_thread",
       "useCase": "DeleteEmailThreadUseCase",
       "kind": "delete",
@@ -7422,6 +7461,7 @@
     "commands": [
      {
       "name": "meeting find",
+      "procedure": "find",
       "summary": "Find meeting by id",
       "useCase": "FindMeetingByIdUseCase",
       "kind": "find_by_id",
@@ -7451,6 +7491,7 @@
      },
      {
       "name": "meeting list",
+      "procedure": "list",
       "summary": "List meetings",
       "useCase": "ListMeetingsUseCase",
       "kind": "list",
@@ -7478,6 +7519,7 @@
      },
      {
       "name": "meeting create",
+      "procedure": "create",
       "summary": "Create meeting",
       "useCase": "CreateMeetingUseCase",
       "kind": "create",
@@ -7504,6 +7546,7 @@
      },
      {
       "name": "meeting update",
+      "procedure": "update",
       "summary": "Update meeting",
       "useCase": "UpdateMeetingUseCase",
       "kind": "update",
@@ -7532,6 +7575,7 @@
      },
      {
       "name": "meeting delete",
+      "procedure": "delete",
       "summary": "Delete meeting",
       "useCase": "DeleteMeetingUseCase",
       "kind": "delete",
@@ -7559,6 +7603,7 @@
      },
      {
       "name": "meeting search",
+      "procedure": "search",
       "summary": "Search meetings",
       "useCase": "SearchMeetingsUseCase",
       "kind": "search",
@@ -8107,6 +8152,7 @@
     "commands": [
      {
       "name": "meeting-transcript find",
+      "procedure": "find",
       "summary": "Find meeting_transcript by id",
       "useCase": "FindMeetingTranscriptByIdUseCase",
       "kind": "find_by_id",
@@ -8136,6 +8182,7 @@
      },
      {
       "name": "meeting-transcript list",
+      "procedure": "list",
       "summary": "List meeting_transcripts",
       "useCase": "ListMeetingTranscriptsUseCase",
       "kind": "list",
@@ -8162,6 +8209,7 @@
      },
      {
       "name": "meeting-transcript create",
+      "procedure": "create",
       "summary": "Create meeting_transcript",
       "useCase": "CreateMeetingTranscriptUseCase",
       "kind": "create",
@@ -8188,6 +8236,7 @@
      },
      {
       "name": "meeting-transcript update",
+      "procedure": "update",
       "summary": "Update meeting_transcript",
       "useCase": "UpdateMeetingTranscriptUseCase",
       "kind": "update",
@@ -8216,6 +8265,7 @@
      },
      {
       "name": "meeting-transcript delete",
+      "procedure": "delete",
       "summary": "Delete meeting_transcript",
       "useCase": "DeleteMeetingTranscriptUseCase",
       "kind": "delete",
@@ -9110,6 +9160,7 @@
     "commands": [
      {
       "name": "message-communication-part find",
+      "procedure": "find",
       "summary": "Find message_communication_part by id",
       "useCase": "FindMessageCommunicationPartByIdUseCase",
       "kind": "find_by_id",
@@ -9139,6 +9190,7 @@
      },
      {
       "name": "message-communication-part list",
+      "procedure": "list",
       "summary": "List message_communication_parts",
       "useCase": "ListMessageCommunicationPartsUseCase",
       "kind": "list",
@@ -9165,6 +9217,7 @@
      },
      {
       "name": "message-communication-part create",
+      "procedure": "create",
       "summary": "Create message_communication_part",
       "useCase": "CreateMessageCommunicationPartUseCase",
       "kind": "create",
@@ -9191,6 +9244,7 @@
      },
      {
       "name": "message-communication-part update",
+      "procedure": "update",
       "summary": "Update message_communication_part",
       "useCase": "UpdateMessageCommunicationPartUseCase",
       "kind": "update",
@@ -9219,6 +9273,7 @@
      },
      {
       "name": "message-communication-part delete",
+      "procedure": "delete",
       "summary": "Delete message_communication_part",
       "useCase": "DeleteMessageCommunicationPartUseCase",
       "kind": "delete",
@@ -9692,6 +9747,7 @@
     "commands": [
      {
       "name": "party find",
+      "procedure": "find",
       "summary": "Find party by id",
       "useCase": "FindPartyByIdUseCase",
       "kind": "find_by_id",
@@ -9721,6 +9777,7 @@
      },
      {
       "name": "party list",
+      "procedure": "list",
       "summary": "List parties",
       "useCase": "ListPartiesUseCase",
       "kind": "list",
@@ -9747,6 +9804,7 @@
      },
      {
       "name": "party create",
+      "procedure": "create",
       "summary": "Create party",
       "useCase": "CreatePartyUseCase",
       "kind": "create",
@@ -9773,6 +9831,7 @@
      },
      {
       "name": "party update",
+      "procedure": "update",
       "summary": "Update party",
       "useCase": "UpdatePartyUseCase",
       "kind": "update",
@@ -9801,6 +9860,7 @@
      },
      {
       "name": "party delete",
+      "procedure": "delete",
       "summary": "Delete party",
       "useCase": "DeletePartyUseCase",
       "kind": "delete",
@@ -10755,6 +10815,7 @@
     "commands": [
      {
       "name": "transcript-communication-part find",
+      "procedure": "find",
       "summary": "Find transcript_communication_part by id",
       "useCase": "FindTranscriptCommunicationPartByIdUseCase",
       "kind": "find_by_id",
@@ -10784,6 +10845,7 @@
      },
      {
       "name": "transcript-communication-part list",
+      "procedure": "list",
       "summary": "List transcript_communication_parts",
       "useCase": "ListTranscriptCommunicationPartsUseCase",
       "kind": "list",
@@ -10810,6 +10872,7 @@
      },
      {
       "name": "transcript-communication-part create",
+      "procedure": "create",
       "summary": "Create transcript_communication_part",
       "useCase": "CreateTranscriptCommunicationPartUseCase",
       "kind": "create",
@@ -10836,6 +10899,7 @@
      },
      {
       "name": "transcript-communication-part update",
+      "procedure": "update",
       "summary": "Update transcript_communication_part",
       "useCase": "UpdateTranscriptCommunicationPartUseCase",
       "kind": "update",
@@ -10864,6 +10928,7 @@
      },
      {
       "name": "transcript-communication-part delete",
+      "procedure": "delete",
       "summary": "Delete transcript_communication_part",
       "useCase": "DeleteTranscriptCommunicationPartUseCase",
       "kind": "delete",

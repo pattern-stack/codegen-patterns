@@ -375,6 +375,7 @@
 	"commands": [
 		{
 			"name": "deal-state find",
+			"procedure": "find",
 			"summary": "Find deal_state by id",
 			"useCase": "FindDealStateByIdUseCase",
 			"kind": "find_by_id",
@@ -404,6 +405,7 @@
 		},
 		{
 			"name": "deal-state list",
+			"procedure": "list",
 			"summary": "List deal_states",
 			"useCase": "ListDealStatesUseCase",
 			"kind": "list",
@@ -430,6 +432,7 @@
 		},
 		{
 			"name": "deal-state create",
+			"procedure": "create",
 			"summary": "Create deal_state",
 			"useCase": "CreateDealStateUseCase",
 			"kind": "create",
@@ -456,6 +459,7 @@
 		},
 		{
 			"name": "deal-state update",
+			"procedure": "update",
 			"summary": "Update deal_state",
 			"useCase": "UpdateDealStateUseCase",
 			"kind": "update",
@@ -484,6 +488,7 @@
 		},
 		{
 			"name": "deal-state delete",
+			"procedure": "delete",
 			"summary": "Delete deal_state",
 			"useCase": "DeleteDealStateUseCase",
 			"kind": "delete",
