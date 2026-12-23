@@ -1,7 +1,10 @@
 /**
  * `runtime/http/hono.ts` (H-1b): the answers a Hono route and app send, each the Nest target's.
  */
+import { connect } from 'node:net';
+import { join } from 'node:path';
 import { describe, expect, it } from 'bun:test';
+import { createMcpHandler, Server } from '@modelcontextprotocol/server';
 import { Hono } from 'hono';
 import {
 	answer,
@@ -67,6 +70,44 @@ describe('a way in that answers whole requests (tRPC, MCP)', () => {
 		mountWayIn(app, { path: '/way', prefix: '/w/:workspaceId', handler: async (request) => new Response(factsOf(request).path) });
 		// The router takes this to the workspace's mount, so who is asking must be asked about that workspace too.
 		expect(await (await app.request('/%77/one%FF/way/contacts.find')).text()).toBe('/w/one%FF/way/contacts.find');
+	});
+
+	it("reaches MCP's own handler with its body whole, on Bun's server, after a wait for who is asking", async () => {
+		const mcp = createMcpHandler(() => {
+			const server = new Server({ name: 'test', version: '0' }, { capabilities: { tools: {} } });
+			server.setRequestHandler('tools/list', async () => ({ tools: [] }));
+			return server;
+		});
+		const app = new Hono();
+		useNestBodyLimit(app);
+		mountWayIn(app, {
+			path: '/mcp',
+			prefix: '',
+			handler: async (request) => {
+				await Bun.sleep(5);
+				return mcp.fetch(request);
+			},
+		});
+		const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: app.fetch });
+		try {
+			const answer = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+				body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+			});
+			expect([answer.status, await answer.text()]).toEqual([200, expect.stringContaining('"tools":[]')]);
+		} finally {
+			await server.stop(true);
+		}
+	});
+
+	it('still refuses a body over the limit, and hands on what else the request had', async () => {
+		const app = new Hono();
+		useNestBodyLimit(app);
+		mountWayIn(app, { path: '/way', prefix: '', handler: async (request) => Response.json([request.method, request.headers.get('x-who'), new URL(request.url).search, await request.text()]) });
+		const send = (body: string) => app.request('/way?a=1', { method: 'POST', headers: { 'x-who': 'me', 'content-length': String(body.length) }, body });
+		expect(await (await send('hello')).json()).toEqual(['POST', 'me', '?a=1', 'hello']);
+		expect((await send('x'.repeat(BODY_LIMIT_BYTES + 1))).status).toBe(413);
 	});
 });
 
@@ -395,4 +436,38 @@ describe('the routes of the commands that carry their own (WAYS-1)', () => {
 			['/w/{workspaceId}/tasks/{id}', 'get', { parameters: [{ name: 'workspaceId', in: 'path', required: true, schema: { type: 'string' } }, { name: 'id' }] }],
 		]);
 	});
+});
+
+describe('a body nobody reads to its end', () => {
+	const piece = `4000\r\n${'x'.repeat(0x4000)}\r\n`;
+	const REQUESTS = {
+		'over the limit, in pieces, never ended': { status: 413, sent: `POST /nowhere HTTP/1.1\r\nHost: app\r\nTransfer-Encoding: chunked\r\n\r\n${piece.repeat(8)}` },
+		'half of a small one, from somebody not signed in': { status: 401, sent: 'POST /signed-in-only HTTP/1.1\r\nHost: app\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{"a":' },
+	};
+	const APPS = { 'as init writes it': [], 'with something around fetch': ['wrapped'] };
+	for (const [app, args] of Object.entries(APPS)) {
+		for (const [body, { status, sent }] of Object.entries(REQUESTS)) {
+			it.concurrent(`does not stop an app on node-server, ${app}: ${body}`, async () => {
+				const child = Bun.spawn([process.execPath, join(import.meta.dir, 'fixtures/serve-on-node-server.ts'), ...args], { stdout: 'pipe', stderr: 'ignore' });
+				try {
+					const { value } = await child.stdout.getReader().read();
+					const port = Number(/port (\d+)/.exec(new TextDecoder().decode(value))![1]);
+					const socket = connect(port, '127.0.0.1');
+					const answer = new Promise<string>((resolve) => socket.once('data', (data) => resolve(String(data))));
+					const closed = new Promise<void>((resolve) => socket.once('close', () => resolve()));
+					socket.on('error', () => undefined);
+					socket.write(sent);
+					expect(await answer).toStartWith(`HTTP/1.1 ${status}`);
+					// node-server gives such a body half a second, then ends the connection.
+					await closed;
+					await Bun.sleep(100);
+					expect(child.exitCode).toBeNull();
+					expect(await (await fetch(`http://127.0.0.1:${port}/ok`)).text()).toBe('ok');
+				} finally {
+					child.kill();
+					await child.exited;
+				}
+			});
+		}
+	}
 });
