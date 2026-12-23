@@ -11,7 +11,7 @@ import type { AirFreightFlat, AirFreightInclude, AirFreightNoInclude } from '../
 export class ListAirFreightsUseCase {
   constructor(private readonly service: AirFreightService) {}
 
-  execute<TWith extends AirFreightInclude = AirFreightNoInclude>(
+  execute<TWith extends AirFreightInclude & { shipment?: never } = AirFreightNoInclude>(
     listQuery?: ListQuery,
     listOptions: { include?: TWith; where?: RowFilter<typeof air_freights> } = {},
   ): Promise<Page<AirFreightFlat<TWith>>> {

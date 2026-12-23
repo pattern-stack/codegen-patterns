@@ -508,6 +508,9 @@
 				"params": [
 					{
 						"name": "searchInput"
+					},
+					{
+						"name": "searchOptions"
 					}
 				],
 				"returns": "many",

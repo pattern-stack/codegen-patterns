@@ -10,8 +10,8 @@ import type {
   CatalogEntryResult,
 } from './catalog-entry.repository';
 import type { DrizzleTx } from '@shared/types/drizzle';
-import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
+import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { catalog_entries, type CatalogEntry } from './catalog-entry.entity';
 import { CatalogEntryShapes, type CatalogEntryReadOptions, type CatalogEntryResultOfRead } from './catalog-entry.shapes';
 
@@ -29,9 +29,10 @@ export class CatalogEntryService extends WithAnalytics(
     protected override readonly repository: CatalogEntryRepository,
   ) {
     super(repository);
-    // findById / findByIds / list are forwarded below — an override of one on a
-    // pattern's service base would never run, so construction throws, naming it.
-    this.claimGeneratedReads(CatalogEntryService);
+    // findById / findByIds / list are forwarded below and the API reads are defined
+    // there — a method of that name (or `count`) on a pattern's service base would
+    // never run, so construction throws, naming it.
+    this.claimGeneratedReads(CatalogEntryService, ['get', 'page']);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -134,9 +135,9 @@ export class CatalogEntryService extends WithAnalytics(
    * widening what the reader can see.
    */
   async page<R extends CatalogEntryReadOptions = typeof CatalogEntryShapes.summary>(
-    listQuery?: ListQuery,
-    listOptions: { read?: R; where?: RowFilter<typeof catalog_entries> } = {},
-  ): Promise<Page<CatalogEntryResultOfRead<R>>> {
+    listQuery?: RuntimeListQuery,
+    listOptions: { read?: R; where?: RuntimeRowFilter<typeof catalog_entries> } = {},
+  ): Promise<RuntimePage<CatalogEntryResultOfRead<R>>> {
     const { read: readShape = CatalogEntryShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -157,7 +158,7 @@ export class CatalogEntryService extends WithAnalytics(
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
     const isKnownColumn = hasColumn(catalog_entries, sortColumn);
-    const sortTerms: SortTerm[] = isKnownColumn
+    const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },
           { column: 'id', direction: 'desc' },

@@ -9,8 +9,8 @@ import type {
   EmailThreadNoInclude,
   EmailThreadResult,
 } from './email-thread.repository';
-import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
+import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { email_threads, type EmailThread } from './email-thread.entity';
 import { EmailThreadShapes, type EmailThreadReadOptions, type EmailThreadResultOfRead } from './email-thread.shapes';
 
@@ -28,9 +28,10 @@ export class EmailThreadService extends WithAnalytics(
     protected override readonly repository: EmailThreadRepository,
   ) {
     super(repository);
-    // findById / findByIds / list are forwarded below — an override of one on a
-    // pattern's service base would never run, so construction throws, naming it.
-    this.claimGeneratedReads(EmailThreadService);
+    // findById / findByIds / list are forwarded below and the API reads are defined
+    // there — a method of that name (or `count`) on a pattern's service base would
+    // never run, so construction throws, naming it.
+    this.claimGeneratedReads(EmailThreadService, ['get', 'page']);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -124,9 +125,9 @@ export class EmailThreadService extends WithAnalytics(
    * widening what the reader can see.
    */
   async page<R extends EmailThreadReadOptions = typeof EmailThreadShapes.summary>(
-    listQuery?: ListQuery,
-    listOptions: { read?: R; where?: RowFilter<typeof email_threads> } = {},
-  ): Promise<Page<EmailThreadResultOfRead<R>>> {
+    listQuery?: RuntimeListQuery,
+    listOptions: { read?: R; where?: RuntimeRowFilter<typeof email_threads> } = {},
+  ): Promise<RuntimePage<EmailThreadResultOfRead<R>>> {
     const { read: readShape = EmailThreadShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -150,7 +151,7 @@ export class EmailThreadService extends WithAnalytics(
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
     const isKnownColumn = hasColumn(email_threads, sortColumn);
-    const sortTerms: SortTerm[] = isKnownColumn
+    const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },
           { column: 'id', direction: 'desc' },

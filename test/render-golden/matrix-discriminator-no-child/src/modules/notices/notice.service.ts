@@ -9,8 +9,8 @@ import type {
   NoticeNoInclude,
   NoticeResult,
 } from './notice.repository';
-import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
+import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { notices, type Notice } from './notice.entity';
 import { NoticeShapes, type NoticeReadOptions, type NoticeResultOfRead } from './notice.shapes';
 
@@ -28,9 +28,10 @@ export class NoticeService extends WithAnalytics(
     protected override readonly repository: NoticeRepository,
   ) {
     super(repository);
-    // findById / findByIds / list are forwarded below — an override of one on a
-    // pattern's service base would never run, so construction throws, naming it.
-    this.claimGeneratedReads(NoticeService);
+    // findById / findByIds / list are forwarded below and the API reads are defined
+    // there — a method of that name (or `count`) on a pattern's service base would
+    // never run, so construction throws, naming it.
+    this.claimGeneratedReads(NoticeService, ['get', 'page']);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -124,9 +125,9 @@ export class NoticeService extends WithAnalytics(
    * widening what the reader can see.
    */
   async page<R extends NoticeReadOptions = typeof NoticeShapes.summary>(
-    listQuery?: ListQuery,
-    listOptions: { read?: R; where?: RowFilter<typeof notices> } = {},
-  ): Promise<Page<NoticeResultOfRead<R>>> {
+    listQuery?: RuntimeListQuery,
+    listOptions: { read?: R; where?: RuntimeRowFilter<typeof notices> } = {},
+  ): Promise<RuntimePage<NoticeResultOfRead<R>>> {
     const { read: readShape = NoticeShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -150,7 +151,7 @@ export class NoticeService extends WithAnalytics(
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
     const isKnownColumn = hasColumn(notices, sortColumn);
-    const sortTerms: SortTerm[] = isKnownColumn
+    const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },
           { column: 'id', direction: 'desc' },

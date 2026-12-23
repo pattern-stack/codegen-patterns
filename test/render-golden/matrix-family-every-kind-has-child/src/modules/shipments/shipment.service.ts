@@ -13,8 +13,8 @@ import type {
   ShipmentNoInclude,
   ShipmentResult,
 } from './shipment.repository';
-import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
+import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { shipments, type Shipment } from './shipment.entity';
 import { ShipmentShapes, type ShipmentReadOptions, type ShipmentResultOfRead } from './shipment.shapes';
 
@@ -32,9 +32,10 @@ export class ShipmentService extends WithAnalytics(
     protected override readonly repository: ShipmentRepository,
   ) {
     super(repository);
-    // findById / findByIds / list are forwarded below — an override of one on a
-    // pattern's service base would never run, so construction throws, naming it.
-    this.claimGeneratedReads(ShipmentService);
+    // findById / findByIds / list are forwarded below and the API reads are defined
+    // there — a method of that name (or `count`) on a pattern's service base would
+    // never run, so construction throws, naming it.
+    this.claimGeneratedReads(ShipmentService, ['get', 'page']);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -84,7 +85,7 @@ export class ShipmentService extends WithAnalytics(
     return this.repository.listKind<K>(kind, query);
   }
 
-  countKind(kind: ShipmentKind, where?: RowFilter<typeof shipments>): Promise<number> {
+  countKind(kind: ShipmentKind, where?: RuntimeRowFilter<typeof shipments>): Promise<number> {
     return this.repository.countKind(kind, where);
   }
 
@@ -154,9 +155,9 @@ export class ShipmentService extends WithAnalytics(
    * widening what the reader can see.
    */
   async page<R extends ShipmentReadOptions = typeof ShipmentShapes.summary>(
-    listQuery?: ListQuery,
-    listOptions: { read?: R; where?: RowFilter<typeof shipments> } = {},
-  ): Promise<Page<ShipmentResultOfRead<R>>> {
+    listQuery?: RuntimeListQuery,
+    listOptions: { read?: R; where?: RuntimeRowFilter<typeof shipments> } = {},
+  ): Promise<RuntimePage<ShipmentResultOfRead<R>>> {
     const { read: readShape = ShipmentShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -180,7 +181,7 @@ export class ShipmentService extends WithAnalytics(
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
     const isKnownColumn = hasColumn(shipments, sortColumn);
-    const sortTerms: SortTerm[] = isKnownColumn
+    const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },
           { column: 'id', direction: 'desc' },

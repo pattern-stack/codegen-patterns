@@ -15,8 +15,8 @@ import type {
 } from './sea-freight.repository';
 import { SEA_FREIGHT_BASE_KEYS } from './sea-freight.repository';
 import type { DrizzleTx } from '@shared/types/drizzle';
-import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
+import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { sea_freights, type SeaFreight } from './sea-freight.entity';
 import { shipments } from '../shipments/shipment.entity';
 import { flattenBase } from '@shared/base-classes/inheritance';
@@ -39,9 +39,10 @@ export class SeaFreightService extends WithAnalytics(
     protected override readonly repository: SeaFreightRepository,
   ) {
     super(repository);
-    // findById / findByIds / list are forwarded below — an override of one on a
-    // pattern's service base would never run, so construction throws, naming it.
-    this.claimGeneratedReads(SeaFreightService);
+    // findById / findByIds / list are forwarded below and the API reads are defined
+    // there — a method of that name (or `count`) on a pattern's service base would
+    // never run, so construction throws, naming it.
+    this.claimGeneratedReads(SeaFreightService, ['get', 'page']);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -97,7 +98,7 @@ export class SeaFreightService extends WithAnalytics(
   }
 
   /** How many rows `listFlat` ranges over, on the same scope. */
-  countFlat(where?: RowFilter<typeof shipments>): Promise<number> {
+  countFlat(where?: RuntimeRowFilter<typeof shipments>): Promise<number> {
     return this.repository.countFlat(where);
   }
 
@@ -203,10 +204,10 @@ export class SeaFreightService extends WithAnalytics(
    * `OrphanBaseError` (a whole page fails loudly, as the corruption it is), while the child-rooted read starts at
    * this table and never sees the row.
    */
-  async page<TWith extends SeaFreightInclude = SeaFreightNoInclude>(
-    listQuery?: ListQuery,
-    listOptions: { include?: TWith; where?: RowFilter<typeof sea_freights> } = {},
-  ): Promise<Page<SeaFreightFlat<TWith>>> {
+  async page<TWith extends SeaFreightInclude & { shipment?: never } = SeaFreightNoInclude>(
+    listQuery?: RuntimeListQuery,
+    listOptions: { include?: TWith; where?: RuntimeRowFilter<typeof sea_freights> } = {},
+  ): Promise<RuntimePage<SeaFreightFlat<TWith>>> {
     const { include: includeTree, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -246,7 +247,7 @@ export class SeaFreightService extends WithAnalytics(
         message: `sort_by '${resolvedQuery.sortBy}' is a column of shipment and cannot be combined with this filter in v1: sort on a sea_freight column, or drop the filter.`,
       });
     }
-    const sortTerms: SortTerm[] = childRooted
+    const sortTerms: RuntimeSortTerm[] = childRooted
       ? isChildColumn
         ? [
             { column: sortColumn, direction: resolvedQuery.sortOrder },

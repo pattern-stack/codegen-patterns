@@ -2,7 +2,7 @@
 import { BadRequestException, Controller, Get, Post, Patch, Delete, Body, NotFoundException, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
-import type { Page } from '@shared/http/page';
+import type { Page as RuntimePage } from '@shared/http/page';
 import { ListMeetingsQuerySchema } from './dto/list-meetings.query';
 import type { ListMeetingsQueryDto } from './dto/list-meetings.query';
 import { FindMeetingByIdUseCase } from './use-cases/find-meeting-by-id.use-case';
@@ -98,7 +98,7 @@ export class MeetingController {
   async getAll(
     @Query(new ZodValidationPipe(ListMeetingsQuerySchema)) query: ListMeetingsQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<MeetingApiResult>> {
+  ): Promise<RuntimePage<MeetingApiResult>> {
     return this.listUseCase.execute(query, {
       include: this.resolveInclude(include, MEETINGS_API_INCLUDES.list),
     });

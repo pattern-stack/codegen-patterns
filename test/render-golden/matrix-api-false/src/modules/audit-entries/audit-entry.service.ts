@@ -9,8 +9,8 @@ import type {
   AuditEntryNoInclude,
   AuditEntryResult,
 } from './audit-entry.repository';
-import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
+import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { audit_entries, type AuditEntry } from './audit-entry.entity';
 import { AuditEntryShapes, type AuditEntryReadOptions, type AuditEntryResultOfRead } from './audit-entry.shapes';
 
@@ -28,9 +28,10 @@ export class AuditEntryService extends WithAnalytics(
     protected override readonly repository: AuditEntryRepository,
   ) {
     super(repository);
-    // findById / findByIds / list are forwarded below — an override of one on a
-    // pattern's service base would never run, so construction throws, naming it.
-    this.claimGeneratedReads(AuditEntryService);
+    // findById / findByIds / list are forwarded below and the API reads are defined
+    // there — a method of that name (or `count`) on a pattern's service base would
+    // never run, so construction throws, naming it.
+    this.claimGeneratedReads(AuditEntryService, ['get', 'page']);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -124,9 +125,9 @@ export class AuditEntryService extends WithAnalytics(
    * widening what the reader can see.
    */
   async page<R extends AuditEntryReadOptions = typeof AuditEntryShapes.summary>(
-    listQuery?: ListQuery,
-    listOptions: { read?: R; where?: RowFilter<typeof audit_entries> } = {},
-  ): Promise<Page<AuditEntryResultOfRead<R>>> {
+    listQuery?: RuntimeListQuery,
+    listOptions: { read?: R; where?: RuntimeRowFilter<typeof audit_entries> } = {},
+  ): Promise<RuntimePage<AuditEntryResultOfRead<R>>> {
     const { read: readShape = AuditEntryShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -150,7 +151,7 @@ export class AuditEntryService extends WithAnalytics(
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
     const isKnownColumn = hasColumn(audit_entries, sortColumn);
-    const sortTerms: SortTerm[] = isKnownColumn
+    const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },
           { column: 'id', direction: 'desc' },

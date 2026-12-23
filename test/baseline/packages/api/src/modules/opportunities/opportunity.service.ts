@@ -10,8 +10,8 @@ import type {
   OpportunityNoInclude,
   OpportunityResult,
 } from './opportunity.repository';
-import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
+import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { opportunities, type Opportunity } from './opportunity.entity';
 import { OpportunityShapes, type OpportunityReadOptions, type OpportunityResultOfRead } from './opportunity.shapes';
 
@@ -29,9 +29,10 @@ export class OpportunityService extends WithAnalytics(
     protected override readonly repository: OpportunityRepository,
   ) {
     super(repository);
-    // findById / findByIds / list are forwarded below — an override of one on a
-    // pattern's service base would never run, so construction throws, naming it.
-    this.claimGeneratedReads(OpportunityService);
+    // findById / findByIds / list are forwarded below and the API reads are defined
+    // there — a method of that name (or `count`) on a pattern's service base would
+    // never run, so construction throws, naming it.
+    this.claimGeneratedReads(OpportunityService, ['get', 'page']);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -126,9 +127,9 @@ export class OpportunityService extends WithAnalytics(
    * widening what the reader can see.
    */
   async page<R extends OpportunityReadOptions = typeof OpportunityShapes.summary>(
-    listQuery?: ListQuery,
-    listOptions: { read?: R; where?: RowFilter<typeof opportunities> } = {},
-  ): Promise<Page<OpportunityResultOfRead<R>>> {
+    listQuery?: RuntimeListQuery,
+    listOptions: { read?: R; where?: RuntimeRowFilter<typeof opportunities> } = {},
+  ): Promise<RuntimePage<OpportunityResultOfRead<R>>> {
     const { read: readShape = OpportunityShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -152,7 +153,7 @@ export class OpportunityService extends WithAnalytics(
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
     const isKnownColumn = hasColumn(opportunities, sortColumn);
-    const sortTerms: SortTerm[] = isKnownColumn
+    const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },
           { column: 'id', direction: 'desc' },

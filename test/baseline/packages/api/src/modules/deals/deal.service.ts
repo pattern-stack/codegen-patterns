@@ -10,14 +10,14 @@ import type {
   DealNoInclude,
   DealResult,
 } from './deal.repository';
-import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
+import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { deals, type Deal } from './deal.entity';
 import { DealShapes, type DealReadOptions, type DealResultOfRead } from './deal.shapes';
 import { and, eq, ilike, type SQL } from 'drizzle-orm';
 
 /** The list query (paging + sort) plus the filters declared in deal.yaml's `queries: - name: search`. */
-export interface SearchDealsInput extends ListQuery {
+export interface SearchDealsInput extends RuntimeListQuery {
   stage?: 'prospecting' | 'qualification' | 'proposal' | 'negotiation' | 'closed_won' | 'closed_lost';
   ownerId?: string;
   search?: string;
@@ -37,9 +37,10 @@ export class DealService extends WithAnalytics(
     protected override readonly repository: DealRepository,
   ) {
     super(repository);
-    // findById / findByIds / list are forwarded below — an override of one on a
-    // pattern's service base would never run, so construction throws, naming it.
-    this.claimGeneratedReads(DealService);
+    // findById / findByIds / list are forwarded below and the API reads are defined
+    // there — a method of that name (or `count`) on a pattern's service base would
+    // never run, so construction throws, naming it.
+    this.claimGeneratedReads(DealService, ['get', 'page', 'search']);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -133,9 +134,9 @@ export class DealService extends WithAnalytics(
    * widening what the reader can see.
    */
   async page<R extends DealReadOptions = typeof DealShapes.summary>(
-    listQuery?: ListQuery,
-    listOptions: { read?: R; where?: RowFilter<typeof deals> } = {},
-  ): Promise<Page<DealResultOfRead<R>>> {
+    listQuery?: RuntimeListQuery,
+    listOptions: { read?: R; where?: RuntimeRowFilter<typeof deals> } = {},
+  ): Promise<RuntimePage<DealResultOfRead<R>>> {
     const { read: readShape = DealShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -156,7 +157,7 @@ export class DealService extends WithAnalytics(
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
     const isKnownColumn = hasColumn(deals, sortColumn);
-    const sortTerms: SortTerm[] = isKnownColumn
+    const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },
           { column: 'id', direction: 'desc' },
@@ -195,8 +196,12 @@ export class DealService extends WithAnalytics(
    * A search is the list with a `where`: it ANDs the declared filters
    * (and an ilike on `name`) and pages through `page`,
    * so paging, sort and the `Page<T>` envelope are the list endpoint's own (#744).
+   * With no `read`, each row is the `summary`, as `page`'s is.
    */
-  async search(searchInput: SearchDealsInput): Promise<Page<DealResultOfRead<typeof DealShapes.http.summary>>> {
+  async search<R extends DealReadOptions = typeof DealShapes.summary>(
+    searchInput: SearchDealsInput,
+    searchOptions: { read?: R } = {},
+  ): Promise<RuntimePage<DealResultOfRead<R>>> {
     // A ROW FILTER, not a rendered SQL: the list renders it against the table
     // handle its executing path holds — the aliased root on the relational path
     // (READ-1 §4). Built from `t`, never from the imported table.
@@ -218,12 +223,7 @@ export class DealService extends WithAnalytics(
       globalThis.Boolean(searchInput.search),
     ].some(globalThis.Boolean);
 
-    // SHAPES-1: a search is a way in from outside (the search route, its command), so its rows are the HTTP summary,
-    // which leaves out any hop to an entity with no HTTP data plane.
-    return this.page(searchInput, {
-      read: DealShapes.http.summary,
-      ...(hasFilter ? { where: rowFilter } : {}),
-    });
+    return this.page(searchInput, { ...searchOptions, ...(hasFilter ? { where: rowFilter } : {}) });
   }
 
   // ═══════════════════════════════════════════════════════════════════════

@@ -10,8 +10,8 @@ import type {
   ContactNoInclude,
   ContactResult,
 } from './contact.repository';
-import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
+import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { contacts, type Contact } from './contact.entity';
 import { ContactShapes, type ContactReadOptions, type ContactResultOfRead } from './contact.shapes';
 
@@ -29,9 +29,10 @@ export class ContactService extends WithAnalytics(
     protected override readonly repository: ContactRepository,
   ) {
     super(repository);
-    // findById / findByIds / list are forwarded below — an override of one on a
-    // pattern's service base would never run, so construction throws, naming it.
-    this.claimGeneratedReads(ContactService);
+    // findById / findByIds / list are forwarded below and the API reads are defined
+    // there — a method of that name (or `count`) on a pattern's service base would
+    // never run, so construction throws, naming it.
+    this.claimGeneratedReads(ContactService, ['get', 'page']);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -125,9 +126,9 @@ export class ContactService extends WithAnalytics(
    * widening what the reader can see.
    */
   async page<R extends ContactReadOptions = typeof ContactShapes.summary>(
-    listQuery?: ListQuery,
-    listOptions: { read?: R; where?: RowFilter<typeof contacts> } = {},
-  ): Promise<Page<ContactResultOfRead<R>>> {
+    listQuery?: RuntimeListQuery,
+    listOptions: { read?: R; where?: RuntimeRowFilter<typeof contacts> } = {},
+  ): Promise<RuntimePage<ContactResultOfRead<R>>> {
     const { read: readShape = ContactShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -148,7 +149,7 @@ export class ContactService extends WithAnalytics(
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
     const isKnownColumn = hasColumn(contacts, sortColumn);
-    const sortTerms: SortTerm[] = isKnownColumn
+    const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },
           { column: 'id', direction: 'desc' },

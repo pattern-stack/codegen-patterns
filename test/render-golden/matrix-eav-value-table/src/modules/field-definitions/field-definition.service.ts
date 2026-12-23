@@ -9,8 +9,8 @@ import type {
   FieldDefinitionNoInclude,
   FieldDefinitionResult,
 } from './field-definition.repository';
-import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
+import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { field_definitions, type FieldDefinition } from './field-definition.entity';
 import { FieldDefinitionShapes, type FieldDefinitionReadOptions, type FieldDefinitionResultOfRead } from './field-definition.shapes';
 
@@ -28,9 +28,10 @@ export class FieldDefinitionService extends WithAnalytics(
     protected override readonly repository: FieldDefinitionRepository,
   ) {
     super(repository);
-    // findById / findByIds / list are forwarded below — an override of one on a
-    // pattern's service base would never run, so construction throws, naming it.
-    this.claimGeneratedReads(FieldDefinitionService);
+    // findById / findByIds / list are forwarded below and the API reads are defined
+    // there — a method of that name (or `count`) on a pattern's service base would
+    // never run, so construction throws, naming it.
+    this.claimGeneratedReads(FieldDefinitionService, ['get', 'page']);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -123,9 +124,9 @@ export class FieldDefinitionService extends WithAnalytics(
    * widening what the reader can see.
    */
   async page<R extends FieldDefinitionReadOptions = typeof FieldDefinitionShapes.summary>(
-    listQuery?: ListQuery,
-    listOptions: { read?: R; where?: RowFilter<typeof field_definitions> } = {},
-  ): Promise<Page<FieldDefinitionResultOfRead<R>>> {
+    listQuery?: RuntimeListQuery,
+    listOptions: { read?: R; where?: RuntimeRowFilter<typeof field_definitions> } = {},
+  ): Promise<RuntimePage<FieldDefinitionResultOfRead<R>>> {
     const { read: readShape = FieldDefinitionShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -146,7 +147,7 @@ export class FieldDefinitionService extends WithAnalytics(
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
     const isKnownColumn = hasColumn(field_definitions, sortColumn);
-    const sortTerms: SortTerm[] = isKnownColumn
+    const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },
           { column: 'id', direction: 'desc' },

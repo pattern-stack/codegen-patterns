@@ -10,14 +10,14 @@ import type {
   TaskNoInclude,
   TaskResult,
 } from './task.repository';
-import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
+import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { tasks, type Task } from './task.entity';
 import { TaskShapes, type TaskReadOptions, type TaskResultOfRead } from './task.shapes';
 import { and, eq, ilike, type SQL } from 'drizzle-orm';
 
 /** The list query (paging + sort) plus the filters declared in task.yaml's `queries: - name: search`. */
-export interface SearchTasksInput extends ListQuery {
+export interface SearchTasksInput extends RuntimeListQuery {
   projectId?: string;
   search?: string;
 }
@@ -36,9 +36,10 @@ export class TaskService extends WithAnalytics(
     protected override readonly repository: TaskRepository,
   ) {
     super(repository);
-    // findById / findByIds / list are forwarded below — an override of one on a
-    // pattern's service base would never run, so construction throws, naming it.
-    this.claimGeneratedReads(TaskService);
+    // findById / findByIds / list are forwarded below and the API reads are defined
+    // there — a method of that name (or `count`) on a pattern's service base would
+    // never run, so construction throws, naming it.
+    this.claimGeneratedReads(TaskService, ['get', 'page', 'search']);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -132,9 +133,9 @@ export class TaskService extends WithAnalytics(
    * widening what the reader can see.
    */
   async page<R extends TaskReadOptions = typeof TaskShapes.summary>(
-    listQuery?: ListQuery,
-    listOptions: { read?: R; where?: RowFilter<typeof tasks> } = {},
-  ): Promise<Page<TaskResultOfRead<R>>> {
+    listQuery?: RuntimeListQuery,
+    listOptions: { read?: R; where?: RuntimeRowFilter<typeof tasks> } = {},
+  ): Promise<RuntimePage<TaskResultOfRead<R>>> {
     const { read: readShape = TaskShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -158,7 +159,7 @@ export class TaskService extends WithAnalytics(
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
     const isKnownColumn = hasColumn(tasks, sortColumn);
-    const sortTerms: SortTerm[] = isKnownColumn
+    const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },
           { column: 'id', direction: 'desc' },
@@ -194,8 +195,12 @@ export class TaskService extends WithAnalytics(
    * A search is the list with a `where`: it ANDs the declared filters
    * (and an ilike on `title`) and pages through `page`,
    * so paging, sort and the `Page<T>` envelope are the list endpoint's own (#744).
+   * With no `read`, each row is the `summary`, as `page`'s is.
    */
-  async search(searchInput: SearchTasksInput): Promise<Page<TaskResultOfRead<typeof TaskShapes.http.summary>>> {
+  async search<R extends TaskReadOptions = typeof TaskShapes.summary>(
+    searchInput: SearchTasksInput,
+    searchOptions: { read?: R } = {},
+  ): Promise<RuntimePage<TaskResultOfRead<R>>> {
     // A ROW FILTER, not a rendered SQL: the list renders it against the table
     // handle its executing path holds — the aliased root on the relational path
     // (READ-1 §4). Built from `t`, never from the imported table.
@@ -215,12 +220,7 @@ export class TaskService extends WithAnalytics(
       globalThis.Boolean(searchInput.search),
     ].some(globalThis.Boolean);
 
-    // SHAPES-1: a search is a way in from outside (the search route, its command), so its rows are the HTTP summary,
-    // which leaves out any hop to an entity with no HTTP data plane.
-    return this.page(searchInput, {
-      read: TaskShapes.http.summary,
-      ...(hasFilter ? { where: rowFilter } : {}),
-    });
+    return this.page(searchInput, { ...searchOptions, ...(hasFilter ? { where: rowFilter } : {}) });
   }
 
   // ═══════════════════════════════════════════════════════════════════════

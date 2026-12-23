@@ -10,8 +10,8 @@ import type {
   TeamNoInclude,
   TeamResult,
 } from './team.repository';
-import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
+import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { teams, type Team } from './team.entity';
 import { TeamShapes, type TeamReadOptions, type TeamResultOfRead } from './team.shapes';
 
@@ -29,9 +29,10 @@ export class TeamService extends WithAnalytics(
     protected override readonly repository: TeamRepository,
   ) {
     super(repository);
-    // findById / findByIds / list are forwarded below — an override of one on a
-    // pattern's service base would never run, so construction throws, naming it.
-    this.claimGeneratedReads(TeamService);
+    // findById / findByIds / list are forwarded below and the API reads are defined
+    // there — a method of that name (or `count`) on a pattern's service base would
+    // never run, so construction throws, naming it.
+    this.claimGeneratedReads(TeamService, ['get', 'page']);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -125,9 +126,9 @@ export class TeamService extends WithAnalytics(
    * widening what the reader can see.
    */
   async page<R extends TeamReadOptions = typeof TeamShapes.summary>(
-    listQuery?: ListQuery,
-    listOptions: { read?: R; where?: RowFilter<typeof teams> } = {},
-  ): Promise<Page<TeamResultOfRead<R>>> {
+    listQuery?: RuntimeListQuery,
+    listOptions: { read?: R; where?: RuntimeRowFilter<typeof teams> } = {},
+  ): Promise<RuntimePage<TeamResultOfRead<R>>> {
     const { read: readShape = TeamShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -148,7 +149,7 @@ export class TeamService extends WithAnalytics(
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
     const isKnownColumn = hasColumn(teams, sortColumn);
-    const sortTerms: SortTerm[] = isKnownColumn
+    const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },
           { column: 'id', direction: 'desc' },

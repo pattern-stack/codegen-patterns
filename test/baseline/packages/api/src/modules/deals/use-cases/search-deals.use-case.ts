@@ -2,7 +2,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Page } from '@shared/http/page';
 import { DealService, type SearchDealsInput } from '../deal.service';
-import type { DealShapes, DealResultOfRead } from '../deal.shapes';
+import { DealShapes, type DealResultOfRead } from '../deal.shapes';
 
 /** One line (LAYER-2): the service's `search` ANDs the declared filters and pages through the list. */
 @Injectable()
@@ -10,6 +10,8 @@ export class SearchDealsUseCase {
   constructor(private readonly service: DealService) {}
 
   execute(searchInput: SearchDealsInput): Promise<Page<DealResultOfRead<typeof DealShapes.http.summary>>> {
-    return this.service.search(searchInput);
+    // SHAPES-1: a way in from outside (the search route, its command), so its rows are the HTTP summary, which leaves
+    // out any hop to an entity with no HTTP data plane.
+    return this.service.search(searchInput, { read: DealShapes.http.summary });
   }
 }

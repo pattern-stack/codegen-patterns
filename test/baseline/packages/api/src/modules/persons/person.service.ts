@@ -9,8 +9,8 @@ import type {
   PersonNoInclude,
   PersonResult,
 } from './person.repository';
-import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
+import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { persons, type Person } from './person.entity';
 import { PersonShapes, type PersonReadOptions, type PersonResultOfRead } from './person.shapes';
 
@@ -28,9 +28,10 @@ export class PersonService extends WithAnalytics(
     protected override readonly repository: PersonRepository,
   ) {
     super(repository);
-    // findById / findByIds / list are forwarded below — an override of one on a
-    // pattern's service base would never run, so construction throws, naming it.
-    this.claimGeneratedReads(PersonService);
+    // findById / findByIds / list are forwarded below and the API reads are defined
+    // there — a method of that name (or `count`) on a pattern's service base would
+    // never run, so construction throws, naming it.
+    this.claimGeneratedReads(PersonService, ['get', 'page']);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -124,9 +125,9 @@ export class PersonService extends WithAnalytics(
    * widening what the reader can see.
    */
   async page<R extends PersonReadOptions = typeof PersonShapes.summary>(
-    listQuery?: ListQuery,
-    listOptions: { read?: R; where?: RowFilter<typeof persons> } = {},
-  ): Promise<Page<PersonResultOfRead<R>>> {
+    listQuery?: RuntimeListQuery,
+    listOptions: { read?: R; where?: RuntimeRowFilter<typeof persons> } = {},
+  ): Promise<RuntimePage<PersonResultOfRead<R>>> {
     const { read: readShape = PersonShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -150,7 +151,7 @@ export class PersonService extends WithAnalytics(
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
     const isKnownColumn = hasColumn(persons, sortColumn);
-    const sortTerms: SortTerm[] = isKnownColumn
+    const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },
           { column: 'id', direction: 'desc' },

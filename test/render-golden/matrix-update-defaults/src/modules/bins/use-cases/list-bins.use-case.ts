@@ -11,7 +11,7 @@ import type { BinFlat, BinInclude, BinNoInclude } from '../bin.repository';
 export class ListBinsUseCase {
   constructor(private readonly service: BinService) {}
 
-  execute<TWith extends BinInclude = BinNoInclude>(
+  execute<TWith extends BinInclude & { tote?: never } = BinNoInclude>(
     listQuery?: ListQuery,
     listOptions: { include?: TWith; where?: RowFilter<typeof bins> } = {},
   ): Promise<Page<BinFlat<TWith>>> {

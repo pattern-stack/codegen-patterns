@@ -15,15 +15,15 @@ import type {
 } from './meeting.repository';
 import { MEETING_BASE_KEYS } from './meeting.repository';
 import type { DrizzleTx } from '@shared/types/drizzle';
-import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
+import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { meetings, type Meeting } from './meeting.entity';
 import { communications } from '../communications/communication.entity';
 import { flattenBase } from '@shared/base-classes/inheritance';
 import { and, eq, ilike, type SQL } from 'drizzle-orm';
 
 /** The list query (paging + sort) plus the filters declared in meeting.yaml's `queries: - name: search`. */
-export interface SearchMeetingsInput extends ListQuery {
+export interface SearchMeetingsInput extends RuntimeListQuery {
   link?: string;
   search?: string;
 }
@@ -46,9 +46,10 @@ export class MeetingService extends WithAnalytics(
     protected override readonly repository: MeetingRepository,
   ) {
     super(repository);
-    // findById / findByIds / list are forwarded below — an override of one on a
-    // pattern's service base would never run, so construction throws, naming it.
-    this.claimGeneratedReads(MeetingService);
+    // findById / findByIds / list are forwarded below and the API reads are defined
+    // there — a method of that name (or `count`) on a pattern's service base would
+    // never run, so construction throws, naming it.
+    this.claimGeneratedReads(MeetingService, ['get', 'page', 'search']);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -104,7 +105,7 @@ export class MeetingService extends WithAnalytics(
   }
 
   /** How many rows `listFlat` ranges over, on the same scope. */
-  countFlat(where?: RowFilter<typeof communications>): Promise<number> {
+  countFlat(where?: RuntimeRowFilter<typeof communications>): Promise<number> {
     return this.repository.countFlat(where);
   }
 
@@ -218,10 +219,10 @@ export class MeetingService extends WithAnalytics(
    * `OrphanBaseError` (a whole page fails loudly, as the corruption it is), while the child-rooted read starts at
    * this table and never sees the row.
    */
-  async page<TWith extends MeetingInclude = MeetingNoInclude>(
-    listQuery?: ListQuery,
-    listOptions: { include?: TWith; where?: RowFilter<typeof meetings> } = {},
-  ): Promise<Page<MeetingFlat<TWith>>> {
+  async page<TWith extends MeetingInclude & { communication?: never } = MeetingNoInclude>(
+    listQuery?: RuntimeListQuery,
+    listOptions: { include?: TWith; where?: RuntimeRowFilter<typeof meetings> } = {},
+  ): Promise<RuntimePage<MeetingFlat<TWith>>> {
     const { include: includeTree, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -258,7 +259,7 @@ export class MeetingService extends WithAnalytics(
         message: `sort_by '${resolvedQuery.sortBy}' is a column of communication and cannot be combined with this filter in v1: sort on a meeting column, or drop the filter.`,
       });
     }
-    const sortTerms: SortTerm[] = childRooted
+    const sortTerms: RuntimeSortTerm[] = childRooted
       ? isChildColumn
         ? [
             { column: sortColumn, direction: resolvedQuery.sortOrder },
@@ -317,8 +318,12 @@ export class MeetingService extends WithAnalytics(
    * A search is the list with a `where`: it ANDs the declared filters
    * (and an ilike on `title`) and pages through `page`,
    * so paging, sort and the `Page<T>` envelope are the list endpoint's own (#744).
+   * `include` is the typed include tree, as `page` takes it.
    */
-  async search(searchInput: SearchMeetingsInput): Promise<Page<MeetingFlat>> {
+  async search<TWith extends MeetingInclude & { communication?: never } = MeetingNoInclude>(
+    searchInput: SearchMeetingsInput,
+    searchOptions: { include?: TWith } = {},
+  ): Promise<RuntimePage<MeetingFlat<TWith>>> {
     // A ROW FILTER, not a rendered SQL: the list renders it against the table
     // handle its executing path holds — the aliased root on the relational path
     // (READ-1 §4). Built from `t`, never from the imported table.
@@ -338,7 +343,7 @@ export class MeetingService extends WithAnalytics(
       globalThis.Boolean(searchInput.search),
     ].some(globalThis.Boolean);
 
-    return this.page(searchInput, hasFilter ? { where: rowFilter } : {});
+    return this.page(searchInput, { ...searchOptions, ...(hasFilter ? { where: rowFilter } : {}) });
   }
 
 }

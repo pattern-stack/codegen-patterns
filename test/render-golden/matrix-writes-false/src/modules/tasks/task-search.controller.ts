@@ -2,7 +2,7 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
-import { ListQuerySchema, type Page } from '@shared/http/page';
+import { ListQuerySchema, type Page as RuntimePage } from '@shared/http/page';
 import { SearchTasksUseCase } from './use-cases/search-tasks.use-case';
 import type { TaskApiSummary } from './task.repository';
 
@@ -29,7 +29,7 @@ export class TaskSearchController {
   async search(
     @Query(new ZodValidationPipe(TaskFiltersSchema))
     query: z.infer<typeof TaskFiltersSchema>,
-  ): Promise<Page<TaskApiSummary>> {
+  ): Promise<RuntimePage<TaskApiSummary>> {
     return this.searchUseCase.execute(query);
   }
 }

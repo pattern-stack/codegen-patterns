@@ -10,8 +10,8 @@ import type {
   SyncCursorNoInclude,
   SyncCursorResult,
 } from './sync-cursor.repository';
-import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
+import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { sync_cursors, type SyncCursor } from './sync-cursor.entity';
 import { SyncCursorShapes, type SyncCursorReadOptions, type SyncCursorResultOfRead } from './sync-cursor.shapes';
 
@@ -29,9 +29,10 @@ export class SyncCursorService extends WithAnalytics(
     protected override readonly repository: SyncCursorRepository,
   ) {
     super(repository);
-    // findById / findByIds / list are forwarded below — an override of one on a
-    // pattern's service base would never run, so construction throws, naming it.
-    this.claimGeneratedReads(SyncCursorService);
+    // findById / findByIds / list are forwarded below and the API reads are defined
+    // there — a method of that name (or `count`) on a pattern's service base would
+    // never run, so construction throws, naming it.
+    this.claimGeneratedReads(SyncCursorService, ['get', 'page']);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -125,9 +126,9 @@ export class SyncCursorService extends WithAnalytics(
    * widening what the reader can see.
    */
   async page<R extends SyncCursorReadOptions = typeof SyncCursorShapes.summary>(
-    listQuery?: ListQuery,
-    listOptions: { read?: R; where?: RowFilter<typeof sync_cursors> } = {},
-  ): Promise<Page<SyncCursorResultOfRead<R>>> {
+    listQuery?: RuntimeListQuery,
+    listOptions: { read?: R; where?: RuntimeRowFilter<typeof sync_cursors> } = {},
+  ): Promise<RuntimePage<SyncCursorResultOfRead<R>>> {
     const { read: readShape = SyncCursorShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -151,7 +152,7 @@ export class SyncCursorService extends WithAnalytics(
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
     const isKnownColumn = hasColumn(sync_cursors, sortColumn);
-    const sortTerms: SortTerm[] = isKnownColumn
+    const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },
           { column: 'id', direction: 'desc' },

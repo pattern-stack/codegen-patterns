@@ -10,8 +10,8 @@ import type {
   CategoryNoInclude,
   CategoryResult,
 } from './category.repository';
-import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
+import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { categories, type Category } from './category.entity';
 import { CategoryShapes, type CategoryReadOptions, type CategoryResultOfRead } from './category.shapes';
 
@@ -29,9 +29,10 @@ export class CategoryService extends WithAnalytics(
     protected override readonly repository: CategoryRepository,
   ) {
     super(repository);
-    // findById / findByIds / list are forwarded below — an override of one on a
-    // pattern's service base would never run, so construction throws, naming it.
-    this.claimGeneratedReads(CategoryService);
+    // findById / findByIds / list are forwarded below and the API reads are defined
+    // there — a method of that name (or `count`) on a pattern's service base would
+    // never run, so construction throws, naming it.
+    this.claimGeneratedReads(CategoryService, ['get', 'page']);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -125,9 +126,9 @@ export class CategoryService extends WithAnalytics(
    * widening what the reader can see.
    */
   async page<R extends CategoryReadOptions = typeof CategoryShapes.summary>(
-    listQuery?: ListQuery,
-    listOptions: { read?: R; where?: RowFilter<typeof categories> } = {},
-  ): Promise<Page<CategoryResultOfRead<R>>> {
+    listQuery?: RuntimeListQuery,
+    listOptions: { read?: R; where?: RuntimeRowFilter<typeof categories> } = {},
+  ): Promise<RuntimePage<CategoryResultOfRead<R>>> {
     const { read: readShape = CategoryShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -151,7 +152,7 @@ export class CategoryService extends WithAnalytics(
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
     const isKnownColumn = hasColumn(categories, sortColumn);
-    const sortTerms: SortTerm[] = isKnownColumn
+    const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },
           { column: 'id', direction: 'desc' },

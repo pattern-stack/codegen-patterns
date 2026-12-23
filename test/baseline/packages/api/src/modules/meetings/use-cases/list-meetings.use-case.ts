@@ -11,7 +11,7 @@ import type { MeetingFlat, MeetingInclude, MeetingNoInclude } from '../meeting.r
 export class ListMeetingsUseCase {
   constructor(private readonly service: MeetingService) {}
 
-  execute<TWith extends MeetingInclude = MeetingNoInclude>(
+  execute<TWith extends MeetingInclude & { communication?: never } = MeetingNoInclude>(
     listQuery?: ListQuery,
     listOptions: { include?: TWith; where?: RowFilter<typeof meetings> } = {},
   ): Promise<Page<MeetingFlat<TWith>>> {

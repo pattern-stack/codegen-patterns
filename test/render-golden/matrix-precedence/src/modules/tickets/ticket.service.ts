@@ -10,8 +10,8 @@ import type {
   TicketNoInclude,
   TicketResult,
 } from './ticket.repository';
-import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
+import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { tickets, type Ticket } from './ticket.entity';
 import { TicketShapes, type TicketReadOptions, type TicketResultOfRead } from './ticket.shapes';
 
@@ -29,9 +29,10 @@ export class TicketService extends WithAnalytics(
     protected override readonly repository: TicketRepository,
   ) {
     super(repository);
-    // findById / findByIds / list are forwarded below — an override of one on a
-    // pattern's service base would never run, so construction throws, naming it.
-    this.claimGeneratedReads(TicketService);
+    // findById / findByIds / list are forwarded below and the API reads are defined
+    // there — a method of that name (or `count`) on a pattern's service base would
+    // never run, so construction throws, naming it.
+    this.claimGeneratedReads(TicketService, ['get', 'page']);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -124,9 +125,9 @@ export class TicketService extends WithAnalytics(
    * widening what the reader can see.
    */
   async page<R extends TicketReadOptions = typeof TicketShapes.summary>(
-    listQuery?: ListQuery,
-    listOptions: { read?: R; where?: RowFilter<typeof tickets> } = {},
-  ): Promise<Page<TicketResultOfRead<R>>> {
+    listQuery?: RuntimeListQuery,
+    listOptions: { read?: R; where?: RuntimeRowFilter<typeof tickets> } = {},
+  ): Promise<RuntimePage<TicketResultOfRead<R>>> {
     const { read: readShape = TicketShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -147,7 +148,7 @@ export class TicketService extends WithAnalytics(
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
     const isKnownColumn = hasColumn(tickets, sortColumn);
-    const sortTerms: SortTerm[] = isKnownColumn
+    const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },
           { column: 'id', direction: 'desc' },

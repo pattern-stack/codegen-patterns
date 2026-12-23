@@ -2,7 +2,7 @@
 import { BadRequestException, Controller, Get, Post, Patch, Delete, Body, NotFoundException, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
-import type { Page } from '@shared/http/page';
+import type { Page as RuntimePage } from '@shared/http/page';
 import { ListNoticesQuerySchema } from './dto/list-notices.query';
 import type { ListNoticesQueryDto } from './dto/list-notices.query';
 import { FindNoticeByIdUseCase } from './use-cases/find-notice-by-id.use-case';
@@ -99,7 +99,7 @@ export class NoticeController {
   async getAll(
     @Query(new ZodValidationPipe(ListNoticesQuerySchema)) query: ListNoticesQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<NoticeApiSummary>> {
+  ): Promise<RuntimePage<NoticeApiSummary>> {
     // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1). With no allowlist for this route
     // any `?include=` is a 400, and nothing widens it (charter I6).
     return this.listUseCase.execute(query, {

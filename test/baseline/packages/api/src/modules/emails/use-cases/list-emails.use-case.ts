@@ -11,7 +11,7 @@ import type { EmailFlat, EmailInclude, EmailNoInclude } from '../email.repositor
 export class ListEmailsUseCase {
   constructor(private readonly service: EmailService) {}
 
-  execute<TWith extends EmailInclude = EmailNoInclude>(
+  execute<TWith extends EmailInclude & { communication?: never } = EmailNoInclude>(
     listQuery?: ListQuery,
     listOptions: { include?: TWith; where?: RowFilter<typeof emails> } = {},
   ): Promise<Page<EmailFlat<TWith>>> {

@@ -9,8 +9,8 @@ import type {
   MemberNoInclude,
   MemberResult,
 } from './member.repository';
-import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
+import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { members, type Member } from './member.entity';
 import { MemberShapes, type MemberReadOptions, type MemberResultOfRead } from './member.shapes';
 import { MemberSkillService, MemberSkillLinkInput } from '../member-skills/member-skill.service';
@@ -31,9 +31,10 @@ export class MemberService extends WithAnalytics(
     protected override readonly repository: MemberRepository,
   ) {
     super(repository);
-    // findById / findByIds / list are forwarded below — an override of one on a
-    // pattern's service base would never run, so construction throws, naming it.
-    this.claimGeneratedReads(MemberService);
+    // findById / findByIds / list are forwarded below and the API reads are defined
+    // there — a method of that name (or `count`) on a pattern's service base would
+    // never run, so construction throws, naming it.
+    this.claimGeneratedReads(MemberService, ['get', 'page']);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -127,9 +128,9 @@ export class MemberService extends WithAnalytics(
    * widening what the reader can see.
    */
   async page<R extends MemberReadOptions = typeof MemberShapes.summary>(
-    listQuery?: ListQuery,
-    listOptions: { read?: R; where?: RowFilter<typeof members> } = {},
-  ): Promise<Page<MemberResultOfRead<R>>> {
+    listQuery?: RuntimeListQuery,
+    listOptions: { read?: R; where?: RuntimeRowFilter<typeof members> } = {},
+  ): Promise<RuntimePage<MemberResultOfRead<R>>> {
     const { read: readShape = MemberShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -153,7 +154,7 @@ export class MemberService extends WithAnalytics(
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
     const isKnownColumn = hasColumn(members, sortColumn);
-    const sortTerms: SortTerm[] = isKnownColumn
+    const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },
           { column: 'id', direction: 'desc' },

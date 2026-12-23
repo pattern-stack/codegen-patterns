@@ -2,7 +2,7 @@
 import { BadRequestException, Controller, Get, Post, Patch, Delete, Body, NotFoundException, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
-import type { Page } from '@shared/http/page';
+import type { Page as RuntimePage } from '@shared/http/page';
 import { ListSeaFreightsQuerySchema } from './dto/list-sea-freights.query';
 import type { ListSeaFreightsQueryDto } from './dto/list-sea-freights.query';
 import { FindSeaFreightByIdUseCase } from './use-cases/find-sea-freight-by-id.use-case';
@@ -96,7 +96,7 @@ export class SeaFreightController {
   async getAll(
     @Query(new ZodValidationPipe(ListSeaFreightsQuerySchema)) query: ListSeaFreightsQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<SeaFreightApiResult>> {
+  ): Promise<RuntimePage<SeaFreightApiResult>> {
     return this.listUseCase.execute(query, {
       include: this.resolveInclude(include, undefined),
     });

@@ -11,7 +11,7 @@ import type { SeaFreightFlat, SeaFreightInclude, SeaFreightNoInclude } from '../
 export class ListSeaFreightsUseCase {
   constructor(private readonly service: SeaFreightService) {}
 
-  execute<TWith extends SeaFreightInclude = SeaFreightNoInclude>(
+  execute<TWith extends SeaFreightInclude & { shipment?: never } = SeaFreightNoInclude>(
     listQuery?: ListQuery,
     listOptions: { include?: TWith; where?: RowFilter<typeof sea_freights> } = {},
   ): Promise<Page<SeaFreightFlat<TWith>>> {

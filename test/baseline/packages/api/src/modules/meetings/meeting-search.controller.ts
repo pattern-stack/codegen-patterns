@@ -2,7 +2,7 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
-import { ListQuerySchema, type Page } from '@shared/http/page';
+import { ListQuerySchema, type Page as RuntimePage } from '@shared/http/page';
 import { SearchMeetingsUseCase } from './use-cases/search-meetings.use-case';
 import type { MeetingFlat } from './meeting.repository';
 
@@ -29,7 +29,7 @@ export class MeetingSearchController {
   async search(
     @Query(new ZodValidationPipe(MeetingFiltersSchema))
     query: z.infer<typeof MeetingFiltersSchema>,
-  ): Promise<Page<MeetingFlat>> {
+  ): Promise<RuntimePage<MeetingFlat>> {
     return this.searchUseCase.execute(query);
   }
 }

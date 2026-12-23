@@ -2,7 +2,7 @@
 import { BadRequestException, Controller, Get, Post, Patch, Delete, Body, NotFoundException, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
-import type { Page } from '@shared/http/page';
+import type { Page as RuntimePage } from '@shared/http/page';
 import { ListOpportunityLineItemsQuerySchema } from './dto/list-opportunity-line-items.query';
 import type { ListOpportunityLineItemsQueryDto } from './dto/list-opportunity-line-items.query';
 import { FindOpportunityLineItemByIdUseCase } from './use-cases/find-opportunity-line-item-by-id.use-case';
@@ -99,7 +99,7 @@ export class OpportunityLineItemController {
   async getAll(
     @Query(new ZodValidationPipe(ListOpportunityLineItemsQuerySchema)) query: ListOpportunityLineItemsQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<OpportunityLineItemApiSummary>> {
+  ): Promise<RuntimePage<OpportunityLineItemApiSummary>> {
     // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1). With no allowlist for this route
     // any `?include=` is a 400, and nothing widens it (charter I6).
     return this.listUseCase.execute(query, {

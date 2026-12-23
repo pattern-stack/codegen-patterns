@@ -9,8 +9,8 @@ import type {
   WorkspaceNoInclude,
   WorkspaceResult,
 } from './workspace.repository';
-import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
+import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { workspaces, type Workspace } from './workspace.entity';
 import { WorkspaceShapes, type WorkspaceReadOptions, type WorkspaceResultOfRead } from './workspace.shapes';
 import { WorkspaceMemberService, WorkspaceMemberLinkInput } from '../workspace-members/workspace-member.service';
@@ -31,9 +31,10 @@ export class WorkspaceService extends WithAnalytics(
     protected override readonly repository: WorkspaceRepository,
   ) {
     super(repository);
-    // findById / findByIds / list are forwarded below — an override of one on a
-    // pattern's service base would never run, so construction throws, naming it.
-    this.claimGeneratedReads(WorkspaceService);
+    // findById / findByIds / list are forwarded below and the API reads are defined
+    // there — a method of that name (or `count`) on a pattern's service base would
+    // never run, so construction throws, naming it.
+    this.claimGeneratedReads(WorkspaceService, ['get', 'page']);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -127,9 +128,9 @@ export class WorkspaceService extends WithAnalytics(
    * widening what the reader can see.
    */
   async page<R extends WorkspaceReadOptions = typeof WorkspaceShapes.summary>(
-    listQuery?: ListQuery,
-    listOptions: { read?: R; where?: RowFilter<typeof workspaces> } = {},
-  ): Promise<Page<WorkspaceResultOfRead<R>>> {
+    listQuery?: RuntimeListQuery,
+    listOptions: { read?: R; where?: RuntimeRowFilter<typeof workspaces> } = {},
+  ): Promise<RuntimePage<WorkspaceResultOfRead<R>>> {
     const { read: readShape = WorkspaceShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -153,7 +154,7 @@ export class WorkspaceService extends WithAnalytics(
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
     const isKnownColumn = hasColumn(workspaces, sortColumn);
-    const sortTerms: SortTerm[] = isKnownColumn
+    const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },
           { column: 'id', direction: 'desc' },

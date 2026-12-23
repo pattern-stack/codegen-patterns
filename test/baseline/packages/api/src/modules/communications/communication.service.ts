@@ -14,8 +14,8 @@ import type {
   CommunicationResult,
 } from './communication.repository';
 import type { DrizzleTx } from '@shared/types/drizzle';
-import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
+import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { communications, type Communication } from './communication.entity';
 import { CommunicationShapes, type CommunicationReadOptions, type CommunicationResultOfRead } from './communication.shapes';
 
@@ -33,9 +33,10 @@ export class CommunicationService extends WithAnalytics(
     protected override readonly repository: CommunicationRepository,
   ) {
     super(repository);
-    // findById / findByIds / list are forwarded below — an override of one on a
-    // pattern's service base would never run, so construction throws, naming it.
-    this.claimGeneratedReads(CommunicationService);
+    // findById / findByIds / list are forwarded below and the API reads are defined
+    // there — a method of that name (or `count`) on a pattern's service base would
+    // never run, so construction throws, naming it.
+    this.claimGeneratedReads(CommunicationService, ['get', 'page']);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -85,7 +86,7 @@ export class CommunicationService extends WithAnalytics(
     return this.repository.listKind<K>(kind, query);
   }
 
-  countKind(kind: CommunicationKind, where?: RowFilter<typeof communications>): Promise<number> {
+  countKind(kind: CommunicationKind, where?: RuntimeRowFilter<typeof communications>): Promise<number> {
     return this.repository.countKind(kind, where);
   }
 
@@ -165,9 +166,9 @@ export class CommunicationService extends WithAnalytics(
    * widening what the reader can see.
    */
   async page<R extends CommunicationReadOptions = typeof CommunicationShapes.summary>(
-    listQuery?: ListQuery,
-    listOptions: { read?: R; where?: RowFilter<typeof communications> } = {},
-  ): Promise<Page<CommunicationResultOfRead<R>>> {
+    listQuery?: RuntimeListQuery,
+    listOptions: { read?: R; where?: RuntimeRowFilter<typeof communications> } = {},
+  ): Promise<RuntimePage<CommunicationResultOfRead<R>>> {
     const { read: readShape = CommunicationShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -188,7 +189,7 @@ export class CommunicationService extends WithAnalytics(
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
     const isKnownColumn = hasColumn(communications, sortColumn);
-    const sortTerms: SortTerm[] = isKnownColumn
+    const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },
           { column: 'id', direction: 'desc' },

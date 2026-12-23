@@ -11,7 +11,7 @@ import type { CrateFlat, CrateInclude, CrateNoInclude } from '../crate.repositor
 export class ListCratesUseCase {
   constructor(private readonly service: CrateService) {}
 
-  execute<TWith extends CrateInclude = CrateNoInclude>(
+  execute<TWith extends CrateInclude & { parcel?: never } = CrateNoInclude>(
     listQuery?: ListQuery,
     listOptions: { include?: TWith; where?: RowFilter<typeof crates> } = {},
   ): Promise<Page<CrateFlat<TWith>>> {

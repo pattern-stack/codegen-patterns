@@ -15,8 +15,8 @@ import type {
 } from './bin.repository';
 import { BIN_BASE_KEYS } from './bin.repository';
 import type { DrizzleTx } from '@shared/types/drizzle';
-import { hasColumn, type ListOptions, type ReadOptions, type RowFilter, type SortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery, type Page } from '@shared/http/page';
+import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
+import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { bins, type Bin } from './bin.entity';
 import { totes } from '../totes/tote.entity';
 import { flattenBase } from '@shared/base-classes/inheritance';
@@ -39,9 +39,10 @@ export class BinService extends WithAnalytics(
     protected override readonly repository: BinRepository,
   ) {
     super(repository);
-    // findById / findByIds / list are forwarded below — an override of one on a
-    // pattern's service base would never run, so construction throws, naming it.
-    this.claimGeneratedReads(BinService);
+    // findById / findByIds / list are forwarded below and the API reads are defined
+    // there — a method of that name (or `count`) on a pattern's service base would
+    // never run, so construction throws, naming it.
+    this.claimGeneratedReads(BinService, ['get', 'page']);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -97,7 +98,7 @@ export class BinService extends WithAnalytics(
   }
 
   /** How many rows `listFlat` ranges over, on the same scope. */
-  countFlat(where?: RowFilter<typeof totes>): Promise<number> {
+  countFlat(where?: RuntimeRowFilter<typeof totes>): Promise<number> {
     return this.repository.countFlat(where);
   }
 
@@ -203,10 +204,10 @@ export class BinService extends WithAnalytics(
    * `OrphanBaseError` (a whole page fails loudly, as the corruption it is), while the child-rooted read starts at
    * this table and never sees the row.
    */
-  async page<TWith extends BinInclude = BinNoInclude>(
-    listQuery?: ListQuery,
-    listOptions: { include?: TWith; where?: RowFilter<typeof bins> } = {},
-  ): Promise<Page<BinFlat<TWith>>> {
+  async page<TWith extends BinInclude & { tote?: never } = BinNoInclude>(
+    listQuery?: RuntimeListQuery,
+    listOptions: { include?: TWith; where?: RuntimeRowFilter<typeof bins> } = {},
+  ): Promise<RuntimePage<BinFlat<TWith>>> {
     const { include: includeTree, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -246,7 +247,7 @@ export class BinService extends WithAnalytics(
         message: `sort_by '${resolvedQuery.sortBy}' is a column of tote and cannot be combined with this filter in v1: sort on a bin column, or drop the filter.`,
       });
     }
-    const sortTerms: SortTerm[] = childRooted
+    const sortTerms: RuntimeSortTerm[] = childRooted
       ? isChildColumn
         ? [
             { column: sortColumn, direction: resolvedQuery.sortOrder },
