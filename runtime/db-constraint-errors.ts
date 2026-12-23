@@ -6,7 +6,7 @@
  * | Postgres | When | Status | `code` |
  * |---|---|---|---|
  * | 23503 on insert / update | a foreign key names no row (`projectId` = an id that isn't a project) | 422 | `foreign_key_violation` |
- * | 23503 on delete | the row is still referenced (a `restrict` FK) | 409 | `still_referenced` |
+ * | 23503 or 23001 | the row is still referenced: a delete, or an update that moves a value a reference holds | 409 | `still_referenced` |
  * | 23505 | a unique constraint already has the value | 409 | `unique_violation` |
  * | 23514 | a row would break a `checks:` entry or a field's `min` / `max` (on a delete, a row whose key it clears) | 422 | `check_violation` |
  * | 23514 on a `match:` rule | an optional reference names no row (see `referenceViolation`) | 422 | `foreign_key_violation` |
@@ -16,7 +16,8 @@
  * columns camelCased, as the generated DTOs name them; several are comma-separated; for a unique over an expression, the
  * column inside `lower(email)`, and no field at all when any part is another expression), and `constraint`, the
  * constraint's name. A `check_violation` has no `fields`: Postgres names no column for a CHECK, and its detail is the
- * whole row, which is never repeated to the caller.
+ * whole row, which is never repeated to the caller. Nor has a `still_referenced`: Postgres lists the whole key and never
+ * says which part moved.
  *
  * A CHECK that is not the caller's to keep is no violation here, so it stays a crash: one with no name (no partition
  * takes the row), or one on a table the runtime itself writes (`RUNTIME_TABLES`).
@@ -82,7 +83,8 @@ interface PgErrorShape {
   readonly constraint_name?: string;
 }
 
-const CODES = new Set(['23503', '23505', '23514']);
+/** 23001 is Postgres 18's code for a `restrict` key that refuses a delete; earlier versions say 23503. */
+const CODES = new Set(['23503', '23001', '23505', '23514']);
 
 /**
  * A foreign key refused before the write, because it names no row the caller can read. It carries what Postgres sends
@@ -206,13 +208,14 @@ export function constraintViolationOf(err: unknown): ConstraintViolation | null 
     };
   }
 
-  // 23503: on insert/update the key names no row; on delete the row is still referenced.
+  // 23503: on insert/update the key names no row; on delete the row is still referenced ("is still referenced from table").
+  // 23001 says only the second ("is referenced from table").
   const otherTable = tableIn(pg.detail);
-  if (pg.detail?.includes('is still referenced from table')) {
+  if (pg.code === '23001' || pg.detail?.includes('is still referenced from table')) {
     return {
       status: 409,
       code: 'still_referenced',
-      fields,
+      fields: [],
       constraint,
       message:
         `This row is still referenced from ${otherTable ?? 'another table'}${suffix}: ` +
