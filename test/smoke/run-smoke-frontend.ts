@@ -28,7 +28,9 @@
  *  6. `bunx tsc --noEmit` over the emitted tree, scoped through
  *     `_consumer-errors.ts` BY LOCATION ONLY. No message filters, no directory
  *     carve-outs, no predicate added to that helper (charter I9, GATE-2).
- *  7. Clean up unless KEEP_SMOKE_DIR=1.
+ *  7. Run what types can't show (`fixtures-frontend/run/`): the emitted write hooks of a live entity, mounted with the
+ *     real packages over a fake server. They once compiled and sent nothing.
+ *  8. Clean up unless KEEP_SMOKE_DIR=1.
  *
  * FE-REL (#589) added the second half of step 6. Compiling the emitted tree
  * proves it is VALID TypeScript; it does not prove the graph accessors are
@@ -60,12 +62,12 @@ const KEEP = process.env.KEEP_SMOKE_DIR === '1';
  * Deps the emitted frontend does NOT import but the toolchain needs: React (a
  * peer of the sync layer and of `@tanstack/react-db`), `zod` (the consumer's
  * `@repo/db` schemas are Zod, as they are in every pattern-stack app), and
- * TypeScript itself. The emitted-tree deps come from `FRONTEND_EMITTED_DEPS`
+ * TypeScript itself; and `happy-dom`, the page the write hooks are run on. The emitted-tree deps come from `FRONTEND_EMITTED_DEPS`
  * via `mergeFrontendDeps` — they are NOT duplicated here, so this harness can
  * never drift from the contract it is gating.
  */
 const TOOLCHAIN_DEPS = ['react@^19', 'react-dom@^19', 'zod@^4'];
-const TOOLCHAIN_DEV_DEPS = ['typescript@5', '@types/react@^19', '@types/react-dom@^19'];
+const TOOLCHAIN_DEV_DEPS = ['typescript@5', '@types/react@^19', '@types/react-dom@^19', 'happy-dom@^20'];
 
 const t0 = Date.now();
 const elapsed = (): string => `[+${((Date.now() - t0) / 1000).toFixed(1).padStart(5)}s]`;
@@ -370,6 +372,19 @@ async function main(): Promise<number> {
 			exitCode = 1;
 		} else {
 			log('tsc OK (the emitted frontend tree compiles against the real install)');
+		}
+
+		// 7. Run the emitted write hooks.
+		const runDir = path.join(tmpDir, 'run');
+		fs.cpSync(path.join(FIXTURES, 'run'), runDir, { recursive: true });
+		log('running the emitted write hooks of a live entity');
+		const hooks = spawnSync('bun', ['--tsconfig-override=tsconfig.frontend.json', 'run/write-hooks.ts'], { cwd: tmpDir, encoding: 'utf-8', timeout: 60_000 });
+		if (hooks.status === 0) {
+			log(hooks.stdout.trim().split('\n').at(-1) ?? '');
+		} else {
+			console.error(`${hooks.stdout}${hooks.stderr}`);
+			logError(`the emitted write hooks don't write (exit ${hooks.status ?? hooks.signal})`);
+			exitCode = 1;
 		}
 	} catch (err: unknown) {
 		logError(err instanceof Error ? err.message : String(err));

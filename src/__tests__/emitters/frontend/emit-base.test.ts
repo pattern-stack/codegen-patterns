@@ -2,7 +2,7 @@
  * Frontend emitter — base files tests (ADR-038, FE-2).
  *
  * query-client.ts (staleTime/gcTime, replaceability comment) and config.ts
- * (per-entity mode table, getSyncMode/setEntityConfig, no 'offline').
+ * (per-entity mode table, getSyncMode, no 'offline').
  */
 
 import { describe, expect, it } from 'bun:test';
@@ -55,11 +55,11 @@ describe('emit-base — config.ts', () => {
 		expect(out).not.toContain('| offline');
 	});
 
-	it('exports getSyncMode and setEntityConfig runtime accessors', () => {
+	it('exports getSyncMode, and nothing that would change a mode at runtime', () => {
 		const c = ctx([entry('contact', 'contacts')]);
 		const out = buildConfigFile(c);
 		expect(out).toContain('export function getSyncMode(entity: EntityName): SyncMode {');
-		expect(out).toContain('export function setEntityConfig(entity: EntityName, config: EntitySyncConfig): void {');
+		expect(out).not.toContain('setEntityConfig');
 		expect(out).toContain('export const defaultConfig:');
 	});
 

@@ -1,7 +1,7 @@
 /**
  * Frontend emitter — REST api client tests (ADR-038, FE-2).
  *
- * Covers client.ts baseURL variants + auth on/off + 204 handling, per-entity
+ * Covers client.ts baseURL variants + auth on/off + empty answers, per-entity
  * routes/verbs (clean → PUT, backend → PATCH), the plain entity-type
  * import, and the index barrel.
  */
@@ -40,13 +40,14 @@ describe('emit-api — client.ts', () => {
 		expect(out).not.toContain('Authorization');
 	});
 
-	it('throws with METHOD path → status on non-ok, returns undefined for 204', () => {
+	it('throws with METHOD path → status on non-ok, returns undefined for an answer with no body', () => {
 		const out = buildClientFile(ctx([]));
 		expect(out).toContain(
 			'throw new Error(`${method} ${path} → ${res.status} ${res.statusText}`);',
 		);
-		expect(out).toContain('if (res.status === 204) {');
-		expect(out).toContain('return undefined as T;');
+		// A delete answers with no body, whatever its status: `res.json()` on it throws after the row is gone.
+		expect(out).toContain("return (text === '' ? undefined : JSON.parse(text)) as T;");
+		expect(out).not.toContain('res.json()');
 	});
 
 	it('starts with the house banner', () => {

@@ -2,7 +2,7 @@
 // Hand edits are overwritten on re-emit. Regenerate with `bun run codegen`.
 
 /**
- * Per-entity sync configuration + runtime overrides.
+ * Per-entity sync configuration.
  *
  * `mode` selects the collection backing for an entity:
  *   - 'electric' → real-time shape sync (electricCollectionOptions)
@@ -27,15 +27,7 @@ export const defaultConfig: Record<EntityName, EntitySyncConfig> = {
 	user: { mode: 'api' },
 };
 
-/** Runtime overrides, layered over `defaultConfig`. */
-const overrides: Partial<Record<EntityName, EntitySyncConfig>> = {};
-
-/** Resolve an entity's effective sync mode (override wins over default). */
+/** How an entity's rows reach the browser. Its collection is generated for this mode, so it can't change at runtime. */
 export function getSyncMode(entity: EntityName): SyncMode {
-	return (overrides[entity] ?? defaultConfig[entity]).mode;
-}
-
-/** Override an entity's sync config at runtime. */
-export function setEntityConfig(entity: EntityName, config: EntitySyncConfig): void {
-	overrides[entity] = config;
+	return defaultConfig[entity].mode;
 }
