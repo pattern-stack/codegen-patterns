@@ -163,7 +163,7 @@ export function namesNobody(requester: RequesterContext): boolean {
   return !requester.userId && !requester.roles?.length;
 }
 
-const als = new AsyncLocalStorage<RequesterContext>();
+const als = new AsyncLocalStorage<RequesterContext | undefined>();
 
 /**
  * Set the ambient requester context for the duration of `fn`. The context
@@ -183,6 +183,19 @@ export function withRequester<T>(
   fn: () => PromiseLike<T> | T,
 ): Promise<T> {
   return als.run(ctx, async () => await fn());
+}
+
+/**
+ * Run `fn` with no requester, whatever context it is called in: what `withRequester` is for a caller nobody has resolved.
+ * `fn`'s value is awaited inside, as there.
+ *
+ * **Only for an entry point**: the code a request, a message or a connection arrives at, before it knows who is asking. A
+ * request that starts inside another's context would otherwise run as that person. It is no way out of a scope for an
+ * app's own code: with no requester a scoped table throws, on a read and on a write. For the app's own work use
+ * `systemActor`; to cross tenants, `withTenantScope` / `withAllTenants`.
+ */
+export function withNoRequester<T>(fn: () => PromiseLike<T> | T): Promise<T> {
+  return als.run(undefined, async () => await fn());
 }
 
 /**

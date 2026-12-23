@@ -4,6 +4,51 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### A request nobody is resolved for has no requester
+
+#### Security
+
+- **On Nest, a request with no sign-in could pass the sign-in guard as somebody else.** `installRequesterContext` left such a request in
+  whatever context it started in.
+  - **Open to anybody, all the time: an app that calls `app.listen()` inside `withRequester(…)`.** Look in `main.ts`, around a seed or a
+    start-up job. Every request with no sign-in ran as that requester. Inside `withRequester(systemActor(…))` that is the app itself, which
+    is held to no one user's rows. No generated file does this. If yours does, take this version now. To see whether it was used, look in
+    your logs and `domain_events` (`metadata.userId` is `__system__` for the system actor) for writes at times the app itself made none.
+    Only the events an entity declares with `emits:` name a user; the automatic lifecycle events name none. So finding no `__system__`
+    there doesn't rule it out. Your web server's log says more: requests without a sign-in that got a 200 on a guarded route.
+  - **With `listen()` called outside one,** it took a request that started inside another's context, by a fault in a runtime or a library or
+    by a middleware of the app's own. That kind was never seen, nor found by a load test made to look for it.
+
+  The whole step now starts with no requester, the look-up in your `IUserContext` too. So that request is a 401, and a `@Public()` route
+  finds nobody. The first request that arrives with a requester already set is logged as a warning, once, with nobody's name in it.
+- **Hono, tRPC and MCP** already answered a refused request without running it. Their look-up starts with no requester now too, and so
+  does every request of an app that has no requester port.
+- **`count()` no longer turns a broken answer into 0.** Postgres answers a count with one row, always. With none, `count()` said 0,
+  which reads as "there are none", and so did a page's `total`. Anything but a number is an error now, which names the repository. A
+  real 0 is still 0.
+
+**In an app:** take the new version; with `runtime: vendored`, run `codegen project update`. **Check the order in `main.ts`:** a
+middleware of your own that sets a context, a tenant read from the host for example, goes **after** `installRequesterContext(app)`.
+Before it, that context is dropped: a public route that reads a tenant's rows throws, and **a job it starts without naming a tenant runs
+in the system tenant instead of the host's, with no error**. The warning in the log is what tells you. Let somebody signed in keep their
+own tenant, as here, or a member of one could read another's rows through its host:
+
+```ts
+import { tryGetRequester, withRequester } from '@pattern-stack/codegen/runtime/base-classes/tenant-context'; // vendored: ./shared/base-classes/tenant-context
+
+installRequesterContext(app);
+app.use((req: unknown, _res: unknown, next: () => void) =>
+  tryGetRequester() ? next() : void withRequester({ tenantId: tenantOf(req) }, next),
+);
+```
+
+**On Hono, tRPC and MCP with no requester port,** a context your app wraps around the generated routes is dropped as well, with no
+warning. Say who is asking with a port of your own: `createApp(app, { requester })`.
+
+An `IUserContext`, or a requester port, that reads a scoped table while it looks somebody up enters the context it needs itself, with
+`withRequester`.
+`onUnresolved: 'reject'` does what it did, a refusal when the look-up **throws**; its comment said also when it finds nobody.
+
 ### Sign-in and the bridge work with the packaged runtime
 
 **With `runtime: package` and the auth subsystem on Nest, every request was a 500,** public routes included. The package build drops the types Nest

@@ -11,7 +11,7 @@ import { NestFactory } from '@nestjs/core';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
 import { assertUserInScope } from '../../../../../runtime/base-classes/scope-filters';
-import { getTenantId, requireRequester, withRequester, type RequesterContext } from '../../../../../runtime/base-classes/tenant-context';
+import { getTenantId, requireRequester, tryGetRequester, withRequester, type RequesterContext } from '../../../../../runtime/base-classes/tenant-context';
 import {
   AUTH_CONNECTION_GRANT_SINK,
   AUTH_USER_CONTEXT,
@@ -150,7 +150,7 @@ export interface OAuthAppOptions {
   guards?: CanActivate[];
   /** What a signed-in person may see. By default, their own rows. */
   requesterOf?: (user: string) => RequesterContext;
-  /** What the app knows of every request before it knows who sent it: a tenant, from the host say. */
+  /** What the app's own step gives a request nobody is signed in for: a tenant, from the host say. */
   boundary?: RequesterContext;
   /** The app made its connections `tenant_scoped`, so one can't be saved without a tenant. */
   tenantScoped?: boolean;
@@ -209,8 +209,11 @@ export async function startOAuthApp(adapter: AdapterName, options: OAuthAppOptio
   if (options.prefix) nest.setGlobalPrefix(options.prefix);
   nest.useGlobalGuards(...(options.guards ?? []));
   const { boundary } = options;
-  if (boundary) nest.use((_req: unknown, _res: unknown, next: () => void) => void withRequester(boundary, next));
   installRequesterContext(nest);
+  // After it: a request starts there with no requester, and somebody signed in keeps their own tenant.
+  if (boundary) {
+    nest.use((_req: unknown, _res: unknown, next: () => void) => (tryGetRequester() ? next() : void withRequester(boundary, next)));
+  }
   await nest.listen(0, '127.0.0.1');
   const port = (nest.getHttpServer().address() as { port: number }).port;
   return {

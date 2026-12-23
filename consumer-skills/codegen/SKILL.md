@@ -77,6 +77,9 @@ The generated data plane is **closed by default**:
   no `IUserContext` is bound under `AUTH_USER_CONTEXT`.
   `auth.devAllowAnonymous: true` in `codegen.config.yaml` bypasses this — after
   you regenerate (see below). It is for localhost only; never ship it.
+- Every request starts at `installRequesterContext(app)` with no requester. A middleware of the app's own that sets a
+  context (a tenant from the host) goes after that call, and only where `tryGetRequester()` finds nobody, or a member
+  of one tenant would become a member of another. `docs/consumer/auth.md` in the package's repository has the lines.
 - Generated controllers do **not** read `x-user-id` / `x-tenant-id` headers.
   Use cases get the actor from the request context (`tryGetRequester()`).
   Don't add header-sourced identity back.

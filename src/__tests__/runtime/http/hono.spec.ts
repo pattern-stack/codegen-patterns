@@ -21,7 +21,7 @@ import {
 	useNestFallbacks,
 } from '../../../../runtime/http/hono';
 import { createGrantResolver } from '../../../../runtime/access';
-import { requireRequester, tryGetRequester } from '../../../../runtime/base-classes/tenant-context';
+import { requireRequester, tryGetRequester, withRequester } from '../../../../runtime/base-classes/tenant-context';
 import { refusalOf } from '../../../../runtime/commands';
 import { NotFoundError } from '../../../../runtime/errors';
 import { factsOf, type RequesterPort } from '../../../../runtime/requester';
@@ -294,6 +294,36 @@ describe('the step before every route that runs a command (WAYS-1)', () => {
 		const app = new Hono();
 		app.get('/open', noRequesterStep([]), (c) => c.json({ requester: tryGetRequester() ?? null }));
 		expect(await (await app.request('/open')).json()).toEqual({ requester: null });
+	});
+
+	it("looks up who is asking as nobody, whoever's context the request started in", async () => {
+		const as: unknown[] = [];
+		const seen = () => void as.push(tryGetRequester()?.userId ?? 'nobody');
+		const port: RequesterPort = { resolve: async () => (seen(), { requester: { userId: 'u' } }) };
+		const app = new Hono();
+		app.get('/me', requesterStep(port, { ...access, withGrants: async (r) => (seen(), access.withGrants(r)) }), (c) => c.json({}));
+		expect((await withRequester({ userId: 'somebody' }, async () => await app.request('/me'))).status).toBe(200);
+		expect(as).toEqual(['nobody', 'nobody']);
+	});
+
+	it("a request that starts inside somebody else's context: refused, its own requester, or nobody; never them", async () => {
+		let ran = 0;
+		const app = new Hono();
+		app.get('/me', requesterStep(headerPort().port, access), async (c) => {
+			ran += 1;
+			await new Promise((r) => setTimeout(r, 1));
+			return c.json([tryGetRequester()?.userId, tryGetRequester()?.tenantId ?? null]);
+		});
+		app.get('/open', noRequesterStep([]), async (c) => {
+			await new Promise((r) => setTimeout(r, 1));
+			return c.json({ requester: tryGetRequester() ?? null });
+		});
+		const inside = (path: string, headers = {}) =>
+			withRequester({ userId: 'somebody', tenantId: 'theirs' }, async () => await app.request(path, { headers }));
+		expect((await inside('/me')).status).toBe(401);
+		expect(ran).toBe(0);
+		expect(await (await inside('/me', { 'X-User': 'u' })).json()).toEqual(['u', null]);
+		expect(await (await inside('/open')).json()).toEqual({ requester: null });
 	});
 });
 
