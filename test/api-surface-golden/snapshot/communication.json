@@ -640,6 +640,57 @@
 				}
 			},
 			{
+				"name": "get",
+				"kind": "get",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "read"
+					}
+				],
+				"returns": "one",
+				"delegatesTo": {
+					"entity": "communication",
+					"layer": "repository",
+					"method": "findById"
+				},
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "page",
+				"kind": "page",
+				"emitted": true,
+				"params": [
+					{
+						"name": "listQuery"
+					},
+					{
+						"name": "listOptions"
+					}
+				],
+				"returns": "many",
+				"delegatesTo": {
+					"entity": "communication",
+					"layer": "repository",
+					"method": "list"
+				},
+				"alsoCalls": [
+					{
+						"entity": "communication",
+						"layer": "repository",
+						"method": "count"
+					}
+				],
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
 				"name": "count",
 				"kind": "inherited",
 				"emitted": false,
@@ -747,7 +798,7 @@
 			"calls": {
 				"entity": "communication",
 				"layer": "service",
-				"method": "findById"
+				"method": "get"
 			},
 			"origin": {
 				"from": "base"
@@ -759,7 +810,7 @@
 			"calls": {
 				"entity": "communication",
 				"layer": "service",
-				"method": "list"
+				"method": "page"
 			},
 			"origin": {
 				"from": "base"

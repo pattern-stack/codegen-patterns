@@ -118,8 +118,7 @@ hand-written code to the rules, except where a line says it can't be done yet.
   helpers. It calls its own repository and the ports its own operations need
   (the event bus, `JobStarter`, mail, an external system's client). Never
   another service or another entity's repository. *Today* the generated service
-  still takes the repository of each `belongs_to` or `has_many` target (for
-  its relation methods), `FieldValueService` on an EAV entity, the field
+  still takes `FieldValueService` on an EAV entity, the field
   definition's repository on an `eav_value_table` entity, and a junction's
   service on a junction's parent; a coming release removes each. *Today* a service has no
   transaction helper (`BaseRepository.db` is protected), so a hand-written
@@ -139,10 +138,10 @@ hand-written code to the rules, except where a line says it can't be done yet.
 - **Controller / routes** — thin adapter: one call, a service method or a use
   case. `@Body()` is run through `ZodValidationPipe` (422 on failure); `GET :id`
   throws 404 when the row is missing or soft-deleted. *Today* the generator
-  emits a one-call use case per operation (the list one pages, find-by-id adds
-  the default shape and the 404, a write publishes its event) and the
-  controller calls it. A coming release moves those bodies into the service and
-  stops generating the use cases; don't copy the one-call pattern into
+  emits a one-call use case per operation (a read one calls the service's
+  `get`, `page` or `search`; a write one publishes its event) and the
+  controller calls it. A coming release moves the write bodies into the service
+  too and stops generating the use cases; don't copy the one-call pattern into
   hand-written code.
 
 ## Non-obvious rules

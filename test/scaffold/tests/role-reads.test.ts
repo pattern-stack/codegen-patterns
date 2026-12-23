@@ -13,6 +13,8 @@
  *         statement
  *   RR-2  the actor's scope rides the role hop: a soft-deleted caller reads back `null`, as any hop's target does
  *   RR-3  `CallShapes.detailed` carries each role as the actor's reference (`{ id, name }`), never its other columns
+ *   RR-4  the service's API reads (LAYER-2) default to those shapes: `get` (detailed) and `page` (summary) each carry
+ *         both roles as the actor's reference, in one statement for `get` and one per query for `page`
  *
  * Gated behind SCAFFOLD_INTEGRATION=1 — see ./_skip-guard.ts.
  */
@@ -31,6 +33,7 @@ let calls: typeof Calls;
 // Codegen OUTPUT, imported once the CLI has run, so there is no type to name here (as in shapes.test.ts).
 let CallRepository: any;
 let CallShapes: any;
+let CallService: any;
 let countingDb: any;
 let endCountingPool: () => Promise<void>;
 let statementCount = 0;
@@ -41,6 +44,7 @@ beforeAll(async () => {
 	({ agents, calls } = await import('../schema'));
 	({ CallRepository } = await import('@gen/modules/calls/call.repository'));
 	({ CallShapes } = await import('@gen/modules/calls/call.shapes'));
+	({ CallService } = await import('@gen/modules/calls/call.service'));
 	// A client that counts the statements it is handed (as shapes.test.ts does).
 	const { Pool } = await import('pg');
 	const { drizzle } = await import('drizzle-orm/node-postgres');
@@ -116,5 +120,24 @@ d('CAP-2 — a role reads through the repository, in one statement, scoped like 
 
 		expect(row.caller).toEqual({ id: ada.id, name: 'Ada' });
 		expect(row.handler).toEqual({ id: bo.id, name: 'Bo' });
+	});
+
+	test("RR-4 — the service's get and page carry each role as the actor's reference, by default", async () => {
+		const { ada, bo, call } = await seed();
+		const service = new CallService(new CallRepository(countingDb));
+
+		statementCount = 0;
+		const row = await service.get(call.id);
+		expect(statementCount).toBe(1);
+		expect(row.caller).toEqual({ id: ada.id, name: 'Ada' });
+		expect(row.handler).toEqual({ id: bo.id, name: 'Bo' });
+
+		statementCount = 0;
+		const page = await service.page();
+		// One statement for the rows, one for the count.
+		expect(statementCount).toBe(2);
+		expect(page.total).toBe(1);
+		expect(page.items[0].caller).toEqual({ id: ada.id, name: 'Ada' });
+		expect(page.items[0].handler).toEqual({ id: bo.id, name: 'Bo' });
 	});
 });

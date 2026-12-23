@@ -207,6 +207,57 @@
 						}
 					},
 					{
+						"name": "get",
+						"kind": "get",
+						"emitted": true,
+						"params": [
+							{
+								"name": "id"
+							},
+							{
+								"name": "read"
+							}
+						],
+						"returns": "one",
+						"delegatesTo": {
+							"entity": "member",
+							"layer": "repository",
+							"method": "findById"
+						},
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
+						"name": "page",
+						"kind": "page",
+						"emitted": true,
+						"params": [
+							{
+								"name": "listQuery"
+							},
+							{
+								"name": "listOptions"
+							}
+						],
+						"returns": "many",
+						"delegatesTo": {
+							"entity": "member",
+							"layer": "repository",
+							"method": "list"
+						},
+						"alsoCalls": [
+							{
+								"entity": "member",
+								"layer": "repository",
+								"method": "count"
+							}
+						],
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
 						"name": "attachSkill",
 						"kind": "junction_attach",
 						"emitted": true,
@@ -401,7 +452,7 @@
 					"calls": {
 						"entity": "member",
 						"layer": "service",
-						"method": "findById"
+						"method": "get"
 					},
 					"origin": {
 						"from": "base"
@@ -413,7 +464,7 @@
 					"calls": {
 						"entity": "member",
 						"layer": "service",
-						"method": "list"
+						"method": "page"
 					},
 					"origin": {
 						"from": "base"
@@ -869,6 +920,57 @@
 						}
 					},
 					{
+						"name": "get",
+						"kind": "get",
+						"emitted": true,
+						"params": [
+							{
+								"name": "id"
+							},
+							{
+								"name": "read"
+							}
+						],
+						"returns": "one",
+						"delegatesTo": {
+							"entity": "skill",
+							"layer": "repository",
+							"method": "findById"
+						},
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
+						"name": "page",
+						"kind": "page",
+						"emitted": true,
+						"params": [
+							{
+								"name": "listQuery"
+							},
+							{
+								"name": "listOptions"
+							}
+						],
+						"returns": "many",
+						"delegatesTo": {
+							"entity": "skill",
+							"layer": "repository",
+							"method": "list"
+						},
+						"alsoCalls": [
+							{
+								"entity": "skill",
+								"layer": "repository",
+								"method": "count"
+							}
+						],
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
 						"name": "addToMember",
 						"kind": "junction_attach",
 						"emitted": true,
@@ -1063,7 +1165,7 @@
 					"calls": {
 						"entity": "skill",
 						"layer": "service",
-						"method": "findById"
+						"method": "get"
 					},
 					"origin": {
 						"from": "base"
@@ -1075,7 +1177,7 @@
 					"calls": {
 						"entity": "skill",
 						"layer": "service",
-						"method": "list"
+						"method": "page"
 					},
 					"origin": {
 						"from": "base"
@@ -1531,6 +1633,57 @@
 						}
 					},
 					{
+						"name": "get",
+						"kind": "get",
+						"emitted": true,
+						"params": [
+							{
+								"name": "id"
+							},
+							{
+								"name": "read"
+							}
+						],
+						"returns": "one",
+						"delegatesTo": {
+							"entity": "workspace",
+							"layer": "repository",
+							"method": "findById"
+						},
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
+						"name": "page",
+						"kind": "page",
+						"emitted": true,
+						"params": [
+							{
+								"name": "listQuery"
+							},
+							{
+								"name": "listOptions"
+							}
+						],
+						"returns": "many",
+						"delegatesTo": {
+							"entity": "workspace",
+							"layer": "repository",
+							"method": "list"
+						},
+						"alsoCalls": [
+							{
+								"entity": "workspace",
+								"layer": "repository",
+								"method": "count"
+							}
+						],
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
 						"name": "attachMember",
 						"kind": "junction_attach",
 						"emitted": true,
@@ -1693,7 +1846,7 @@
 					"calls": {
 						"entity": "workspace",
 						"layer": "service",
-						"method": "findById"
+						"method": "get"
 					},
 					"origin": {
 						"from": "base"
@@ -1705,7 +1858,7 @@
 					"calls": {
 						"entity": "workspace",
 						"layer": "service",
-						"method": "list"
+						"method": "page"
 					},
 					"origin": {
 						"from": "base"

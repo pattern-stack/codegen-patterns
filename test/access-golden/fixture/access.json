@@ -85,6 +85,18 @@
 					},
 					{
 						"entity": "asset",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "asset",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "asset",
 						"layer": "use_case",
 						"name": "FindAssetByIdUseCase",
 						"kind": "find_by_id"
@@ -188,6 +200,18 @@
 					},
 					{
 						"entity": "audit_entry",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "audit_entry",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "audit_entry",
 						"layer": "use_case",
 						"name": "FindAuditEntryByIdUseCase",
 						"kind": "find_by_id"
@@ -229,6 +253,18 @@
 						"layer": "service",
 						"name": "list",
 						"kind": "read"
+					},
+					{
+						"entity": "contact",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "contact",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
 					},
 					{
 						"entity": "contact",
@@ -366,6 +402,18 @@
 					},
 					{
 						"entity": "document",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "document",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "document",
 						"layer": "use_case",
 						"name": "FindDocumentByIdUseCase",
 						"kind": "find_by_id"
@@ -495,6 +543,18 @@
 						"layer": "service",
 						"name": "countFlat",
 						"kind": "count_flat"
+					},
+					{
+						"entity": "image",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "image",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
 					},
 					{
 						"entity": "image",
@@ -632,6 +692,18 @@
 					},
 					{
 						"entity": "invoice",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "invoice",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "invoice",
 						"layer": "use_case",
 						"name": "FindInvoiceByIdUseCase",
 						"kind": "find_by_id"
@@ -662,6 +734,18 @@
 					},
 					{
 						"entity": "invoice_line",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "invoice_line",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "invoice_line",
 						"layer": "use_case",
 						"name": "FindInvoiceLineByIdUseCase",
 						"kind": "find_by_id"
@@ -689,6 +773,18 @@
 						"layer": "service",
 						"name": "list",
 						"kind": "read"
+					},
+					{
+						"entity": "invoice_note",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "invoice_note",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
 					},
 					{
 						"entity": "invoice_note",
@@ -855,6 +951,18 @@
 					},
 					{
 						"entity": "meeting",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "meeting",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "meeting",
 						"layer": "use_case",
 						"name": "FindMeetingByIdUseCase",
 						"kind": "find_by_id"
@@ -983,6 +1091,18 @@
 					},
 					{
 						"entity": "memo",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "memo",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "memo",
 						"layer": "use_case",
 						"name": "FindMemoByIdUseCase",
 						"kind": "find_by_id"
@@ -1102,6 +1222,18 @@
 						"layer": "service",
 						"name": "list",
 						"kind": "read"
+					},
+					{
+						"entity": "project",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "project",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
 					},
 					{
 						"entity": "project",
@@ -1255,6 +1387,18 @@
 					},
 					{
 						"entity": "report",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "report",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "report",
 						"layer": "use_case",
 						"name": "FindReportByIdUseCase",
 						"kind": "find_by_id"
@@ -1374,6 +1518,18 @@
 						"layer": "service",
 						"name": "list",
 						"kind": "read"
+					},
+					{
+						"entity": "task",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "task",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
 					},
 					{
 						"entity": "task",
@@ -1599,6 +1755,28 @@
 			},
 			{
 				"entity": "asset",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "asset.read"
+					}
+				]
+			},
+			{
+				"entity": "asset",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "asset.read"
+					}
+				]
+			},
+			{
+				"entity": "asset",
 				"layer": "use_case",
 				"name": "FindAssetByIdUseCase",
 				"kind": "find_by_id",
@@ -1705,6 +1883,28 @@
 			},
 			{
 				"entity": "audit_entry",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "audit_entry.read"
+					}
+				]
+			},
+			{
+				"entity": "audit_entry",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "audit_entry.read"
+					}
+				]
+			},
+			{
+				"entity": "audit_entry",
 				"layer": "use_case",
 				"name": "FindAuditEntryByIdUseCase",
 				"kind": "find_by_id",
@@ -1752,6 +1952,28 @@
 				"layer": "service",
 				"name": "list",
 				"kind": "read",
+				"requires": [
+					{
+						"permission": "contact.read"
+					}
+				]
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "contact.read"
+					}
+				]
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
 				"requires": [
 					{
 						"permission": "contact.read"
@@ -1895,6 +2117,28 @@
 				"layer": "service",
 				"name": "findOrphans",
 				"kind": "orphans",
+				"requires": [
+					{
+						"permission": "document.read"
+					}
+				]
+			},
+			{
+				"entity": "document",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "document.read"
+					}
+				]
+			},
+			{
+				"entity": "document",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
 				"requires": [
 					{
 						"permission": "document.read"
@@ -2057,6 +2301,28 @@
 			},
 			{
 				"entity": "image",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "image.read"
+					}
+				]
+			},
+			{
+				"entity": "image",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "image.read"
+					}
+				]
+			},
+			{
+				"entity": "image",
 				"layer": "use_case",
 				"name": "FindImageByIdUseCase",
 				"kind": "find_by_id",
@@ -2137,6 +2403,28 @@
 				"layer": "service",
 				"name": "list",
 				"kind": "read",
+				"requires": [
+					{
+						"permission": "invoice.read"
+					}
+				]
+			},
+			{
+				"entity": "invoice",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "invoice.read"
+					}
+				]
+			},
+			{
+				"entity": "invoice",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
 				"requires": [
 					{
 						"permission": "invoice.read"
@@ -2233,6 +2521,36 @@
 				"layer": "service",
 				"name": "list",
 				"kind": "read",
+				"requires": [
+					{
+						"permission": "invoice.read",
+						"through": [
+							"invoice_line",
+							"invoice"
+						]
+					}
+				]
+			},
+			{
+				"entity": "invoice_line",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "invoice.read",
+						"through": [
+							"invoice_line",
+							"invoice"
+						]
+					}
+				]
+			},
+			{
+				"entity": "invoice_line",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
 				"requires": [
 					{
 						"permission": "invoice.read",
@@ -2365,6 +2683,36 @@
 			},
 			{
 				"entity": "invoice_note",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "invoice.read",
+						"through": [
+							"invoice_note",
+							"invoice"
+						]
+					}
+				]
+			},
+			{
+				"entity": "invoice_note",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "invoice.read",
+						"through": [
+							"invoice_note",
+							"invoice"
+						]
+					}
+				]
+			},
+			{
+				"entity": "invoice_note",
 				"layer": "use_case",
 				"name": "FindInvoiceNoteByIdUseCase",
 				"kind": "find_by_id",
@@ -2461,6 +2809,28 @@
 				"layer": "service",
 				"name": "list",
 				"kind": "read",
+				"requires": [
+					{
+						"permission": "meeting.read"
+					}
+				]
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "meeting.read"
+					}
+				]
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
 				"requires": [
 					{
 						"permission": "meeting.read"
@@ -2634,6 +3004,28 @@
 			},
 			{
 				"entity": "memo",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "memo.read"
+					}
+				]
+			},
+			{
+				"entity": "memo",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "memo.read"
+					}
+				]
+			},
+			{
+				"entity": "memo",
 				"layer": "use_case",
 				"name": "FindMemoByIdUseCase",
 				"kind": "find_by_id",
@@ -2714,6 +3106,28 @@
 				"layer": "service",
 				"name": "list",
 				"kind": "read",
+				"requires": [
+					{
+						"permission": "project.read"
+					}
+				]
+			},
+			{
+				"entity": "project",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "project.read"
+					}
+				]
+			},
+			{
+				"entity": "project",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
 				"requires": [
 					{
 						"permission": "project.read"
@@ -2887,6 +3301,28 @@
 			},
 			{
 				"entity": "report",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "report.read"
+					}
+				]
+			},
+			{
+				"entity": "report",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "report.read"
+					}
+				]
+			},
+			{
+				"entity": "report",
 				"layer": "use_case",
 				"name": "FindReportByIdUseCase",
 				"kind": "find_by_id",
@@ -2967,6 +3403,28 @@
 				"layer": "service",
 				"name": "list",
 				"kind": "read",
+				"requires": [
+					{
+						"permission": "task.read"
+					}
+				]
+			},
+			{
+				"entity": "task",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "task.read"
+					}
+				]
+			},
+			{
+				"entity": "task",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
 				"requires": [
 					{
 						"permission": "task.read"

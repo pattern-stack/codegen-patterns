@@ -129,9 +129,9 @@ required `inverse:` naming the owner's edge). What each relationship `type:` is 
 reference, each `cardinality: one` role's actor as its reference, the parts in full as their `asPart`). The facts are `deriveEntityShapes`
 (`src/derived/shapes/`); `templates/_shared/shapes.mjs` prints them into `<entity>.reference.ts` (a leaf: referrers import
 it, so there is no import cycle) and `<entity>.shapes.ts` (`<Entity>Shapes`, its `http` variants without hops to `api:
-false` entities, the result types and the HTTP schemas). The repository stays plain with no options; the find-by-id and
-list use cases default to `detailed` / `summary`, and the controller and commands pass `withInclude(<Entity>Shapes.http
-.<shape>, include)` (`runtime/http/includes.ts`). A family child keeps its flat reads (S6). Rules S1–S6:
+false` entities, the result types and the HTTP schemas). The repository stays plain with no options; the service's API
+reads default to `detailed` / `summary` (LAYER-2, below), and the controller and commands pass `withInclude(<Entity>Shapes
+.http.<shape>, include)` (`runtime/http/includes.ts`). A family child keeps its flat reads (S6). Rules S1–S6:
 `src/schema/shapes.ts`.
 
 **A generated service takes only its own repository** (LAYER-1, ADR-049 §1 / ADR-048 step 4, `docs/specs/LAYER-1.md`):
@@ -141,6 +141,18 @@ the role name, so `callRepo.findById(id, { with: { caller: true } })` reads the 
 junction fan-out (until ADR-048 step 5) and the EAV classes (until LAYER-4); `class-graph.test.ts` holds the list, and
 uses every row. The service's constructor is printed from the class graph (`resolveServiceConstructorParams`), as the
 use cases' are.
+
+**The reads live in the service** (LAYER-2, ADR-049, `docs/specs/LAYER-2.md`). Beside the plain forwarders
+(`findById` / `findByIds` / `list`: no options → the plain row, a missing one → null; READ-1 §2.3, which the base classes
+and hand-written callers rely on), the service has the entity's API reads, derived once as service method kinds (names
+in `API_READ_METHOD`): `get(id, read?)` (`detailed` by default; throws not-found), `page(listQuery?, { read?, where? })`
+(`summary` by default; paging, sort, the count) and, with `queries: - name: search`, `search(input, { read? })` (`summary`
+by default; pages through `page`; its input type lives in the service file; the search use case passes the HTTP summary). A
+family child's take its include tree instead of read options and keep its flat reads (`findWithBase`, the two list roots). Each reads its own repository. `findByIdWithFields` throws
+not-found too. The read use cases are one line onto them, and they are still what the controller and commands call
+until LAYER-5 rebinds. A pattern's service method with one of those names is refused: declared, by the composition check
+(`apiReadVocabulary`, at `entity validate` and at generation); undeclared, by the service's constructor
+(`claimGeneratedReads`), which also refuses a service base's `count`, since `page` counts through the repository.
 
 ### Joined-table inheritance (`inherits:`, RFC-0006, #875)
 
@@ -509,8 +521,8 @@ source, not a new kind of setting.
 
 ### Access (ADR-049 §4, ACCESS-1, `docs/specs/ACCESS-1.md`)
 
-ADR-049 (one owner per operation, access by permission) is on its own branch; its "Layers and access" paragraph is not
-in this file yet, so this section stands in for the access half. Spec keys: `LAYER-N` (the layers), `ACCESS-N`
+The access half of ADR-049 (one owner per operation, access by permission); "Layers and access" below has the layers
+and what has landed. Spec keys: `LAYER-N` (the layers), `ACCESS-N`
 (permissions, roles, the check). **Landed: ACCESS-1. Nothing in a generated app checks a permission yet** (ACCESS-2).
 
 A permission is `<entity>.<action>`. The built-in actions are ONE table, `ACTIONS` (`src/access/actions.ts`): what each
@@ -563,13 +575,10 @@ external systems), never another service; a use case exists only for two or more
 only; a surface makes one call. Access is by permission (`<entity>.<action>`, derived from the `ACTIONS` table and
 declared `permissions:`); roles and grant sets are data in `codegen.config.yaml` (`access:`, `contexts:`), additive
 only, and codegen prints the resolved role × permission table. Services name permissions, never roles. Spec keys:
-`LAYER-N`, `ACCESS-N`; the ADR's "The steps" table lists them. **Landed so far: LAYER-0 (the ADR).** What is still
-true of the generated code, each until the step named:
+`LAYER-N`, `ACCESS-N`; the ADR's "The steps" table lists them. **Landed so far: LAYER-0 (the ADR), ACCESS-1 (the
+catalog; nothing is checked yet), LAYER-1 (a service takes only its own repository) and LAYER-2 (the reads live in the
+service).** What is still true of the generated code, each until the step named:
 
-- a service takes the repository of each `belongs_to` or `has_many` target (and a to-one role's) for its relation
-  methods (LAYER-1);
-- the read use cases hold real bodies: paging (`list` + `count`), the default shape and 404, search calling the list
-  use case (LAYER-2);
 - when the entity declares `emits:`, the write use cases publish typed events in a transaction; `BaseService` fires
   lifecycle events through `emitSafely` with no transaction (LAYER-3);
 - EAV's repository, service and write use cases take `FieldValueService`, and an `eav_value_table` entity's service

@@ -92,45 +92,45 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 
 | Permission | What it means | Why it exists | Checked by |
 | --- | --- | --- | --- |
-| asset.read | See it. | built-in action `read` | 10 generated operations |
+| asset.read | See it. | built-in action `read` | 12 generated operations |
 | asset.create | Add one. | built-in action `create` | 1 generated operation |
 | asset.update | Change one. | built-in action `update` | 1 generated operation |
 | asset.delete | Remove one. | built-in action `delete` | 1 generated operation |
-| audit_entry.read | See it. | built-in action `read` | 5 generated operations |
-| contact.read | See it. | built-in action `read` | 5 generated operations |
+| audit_entry.read | See it. | built-in action `read` | 7 generated operations |
+| contact.read | See it. | built-in action `read` | 7 generated operations |
 | contact.create | Add one. | built-in action `create` | 1 generated operation |
 | contact.update | Change one. | built-in action `update` | 1 generated operation |
 | contact.delete | Remove one. | built-in action `delete` | 1 generated operation |
-| document.read | See it. | built-in action `read` | 10 generated operations |
+| document.read | See it. | built-in action `read` | 12 generated operations |
 | document.update | Change one. | built-in action `update` | 1 generated operation |
 | document.delete | Remove one. | built-in action `delete` | 1 generated operation |
-| image.read | See it. | built-in action `read` | 13 generated operations |
+| image.read | See it. | built-in action `read` | 15 generated operations |
 | image.create | Add one. | built-in action `create` | 2 generated operations |
 | image.update | Change one. | built-in action `update` | 3 generated operations |
 | image.delete | Remove one. | built-in action `delete` | 3 generated operations |
-| invoice.read | See it. | built-in action `read` | 15 generated operations |
+| invoice.read | See it. | built-in action `read` | 21 generated operations |
 | invoice.create | Add one. | built-in action `create` | 1 generated operation |
 | invoice.update | Change one. | built-in action `update` | 6 generated operations |
 | invoice.delete | Remove one. | built-in action `delete` | 1 generated operation |
 | invoice_note.delete | Remove one. | declared by invoice_note (`permissions:`) | 1 generated operation |
-| meeting.read | See it. | built-in action `read` | 5 generated operations |
+| meeting.read | See it. | built-in action `read` | 7 generated operations |
 | meeting.create | Add one. | built-in action `create` | 1 generated operation |
 | meeting.update | Change one. | built-in action `update` | 1 generated operation |
 | meeting.delete | Remove one. | built-in action `delete` | 1 generated operation |
-| memo.read | See it. | built-in action `read` | 9 generated operations |
+| memo.read | See it. | built-in action `read` | 11 generated operations |
 | memo.create | Add one. | built-in action `create` | 2 generated operations |
 | memo.update | Change one. | built-in action `update` | 2 generated operations |
 | memo.delete | Remove one. | built-in action `delete` | 2 generated operations |
-| project.read | See it. | built-in action `read` | 5 generated operations |
+| project.read | See it. | built-in action `read` | 7 generated operations |
 | project.create | Add one. | built-in action `create` | 1 generated operation |
 | project.update | Change one. | built-in action `update` | 1 generated operation |
 | project.delete | Remove one. | built-in action `delete` | 1 generated operation |
 | project.archive | Put a finished project away, out of every list. | declared by project (`permissions:`) | hand-written methods |
-| report.read | See it. | built-in action `read` | 9 generated operations |
+| report.read | See it. | built-in action `read` | 11 generated operations |
 | report.create | Add one. | built-in action `create` | 2 generated operations |
 | report.update | Change one. | built-in action `update` | 2 generated operations |
 | report.delete | Remove one. | built-in action `delete` | 2 generated operations |
-| task.read | See it. | built-in action `read` | 5 generated operations |
+| task.read | See it. | built-in action `read` | 7 generated operations |
 | task.create | Add one. | built-in action `create` | 1 generated operation |
 | task.update | Change one. | built-in action `update` | 1 generated operation |
 | task.delete | Remove one. | built-in action `delete` | 1 generated operation |

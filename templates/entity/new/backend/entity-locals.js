@@ -46,7 +46,7 @@ import {
 // globs before this helper runs — we only read the registry here, through
 // `resolvePatternComposition`.
 import { discriminatorKindsOf, inheritanceBaseOf, inheritsOf, naturalKeyIndexOf } from '../../../../src/schema/inheritance.js';
-import { detectMethodCollisions } from '../../../../src/patterns/compose.js';
+import { apiReadVocabulary, detectMethodCollisions } from '../../../../src/patterns/compose.js';
 import { resolvePatternComposition } from '../../../../src/patterns/resolve-composition.js';
 import '../../../../src/patterns/library/index.js';
 import { deriveEntityApiSurface } from '../../../../src/derived/api/entity.js';
@@ -1073,9 +1073,10 @@ function processQueries(queriesBlock, processedFields, entityNamePascal) {
  * Process the `queries: - name: search` declarations into template locals.
  *
  * A search query compiles down to:
- *   - A `SearchXsUseCase` class that ANDs the filters (and the optional
- *     ilike search) into a `where` and pages through the list use case, so
- *     search returns the list's own `Page<T>` (#744).
+ *   - The service's `search`, which ANDs the filters (and the optional
+ *     ilike search) into a `where` and pages through its `page`, so search
+ *     returns the list's own `Page<T>` (#744), and a `SearchXsUseCase` class
+ *     that calls it.
  *   - A thin `@Get('search')` controller route that runs the request
  *     querystring through a Zod schema before delegating.
  *   - A `searchUseCase` / output-path entry so the module/controller
@@ -2677,7 +2678,7 @@ export function buildBackendLocals(definition, baseLocals) {
   // the module folder) and its key in the returned object (a fixed kind's camelCased name; a declarative query's
   // service method). The constructor arguments are the templates' own: the repository takes `db` (and a child its
   // base's repository); the service takes its repository only (LAYER-1), plus the EAV and junction fan-out classes
-  // the class graph names; a use case its service (a search the list use case).
+  // the class graph names; a use case its service.
   const useCaseFiles = {
     find_by_id: outputPaths.findByIdUseCase,
     list: outputPaths.listUseCase,
@@ -2722,10 +2723,8 @@ export function buildBackendLocals(definition, baseLocals) {
   });
   // PW-EAV: what each use case's constructor takes, as `<entity>.wiring.ts` passes it — read from the class graph
   // (`constructorParts`: its edges, then its systems), each mapped to its argument here. The template prints the list.
-  const listUseCaseKey = camelCase('list');
   const USE_CASE_ARG = {
     own: () => 'service',
-    list_use_case: () => listUseCaseKey,
     eav_field_values: () => `deps.${FIELD_VALUES_DEPS_FIELD}`,
   };
   const useCaseArgs = (className) =>
@@ -2852,7 +2851,7 @@ export function buildBackendLocals(definition, baseLocals) {
     listQuerySchema: `List${entityNamePluralPascal}QuerySchema`,
   };
   // SHAPES-1 (ADR-048 §3) — the entity's shapes, derived once (`src/derived/shapes/`), printed by `reference.ejs.t`
-  // and `shapes.ejs.t`; the find-by-id and list use cases default to `detailed` / `summary`.
+  // and `shapes.ejs.t`; the service's `get` and `page` default to `detailed` / `summary`.
   const shapes = shapesLocals({
     facts: deriveEntityShapes({
       definition,
@@ -3116,7 +3115,7 @@ export function buildBackendLocals(definition, baseLocals) {
   // surfaces as a consumer compile error, which ADR-041 §4 accepts as
   // irreducible.
   //
-  // Only collisions INVOLVING a capability are errors here — the `queries:` ×
+  // Only collisions INVOLVING a capability, or one of the service's own API reads (LAYER-2), are errors here — the `queries:` ×
   // FK-traversal overlap is pre-existing and resolved by the precedence rule
   // derived in src/derived/api/entity.ts (ADR-046), not an undetected clash.
   const compositionCollisions = detectMethodCollisions([
@@ -3147,12 +3146,16 @@ export function buildBackendLocals(definition, baseLocals) {
       source: `the spine '${patternBase.patternName}' (repository)`,
       methods: splitMethodList(patternBase.repositoryInheritedMethods),
       capability: false,
+      layer: 'repository',
     },
     {
       source: `the spine '${patternBase.patternName}' (service)`,
       methods: splitMethodList(patternBase.serviceInheritedMethods),
       capability: false,
+      layer: 'service',
     },
+    // LAYER-2: the names the generated service defines itself, whoever else contributes one.
+    apiReadVocabulary(!!searchQueryResolved),
   ]);
   if (compositionCollisions.length > 0) {
     throw new Error(

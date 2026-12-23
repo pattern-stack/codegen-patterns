@@ -88,14 +88,24 @@ describe('the derived family reads', () => {
 		}
 	});
 
-	it('a child\'s list use case names both roots: list / count, and listFlat / countFlat', () => {
+	it('a child\'s page names both roots: list / count, and listFlat / countFlat (LAYER-2)', () => {
+		const repo = (entity: string, method: string) => ({ entity, layer: 'repository', method });
+		const svc = (entity: string, method: string) => ({ entity, layer: 'service', method });
 		for (const child of ['email', 'meeting']) {
-			const list = surfaces.get(child)!.useCases.find((u) => u.kind === 'list')!;
-			const ref = (method: string) => ({ entity: child, layer: 'service', method });
-			expect(list.calls).toEqual(ref('list'));
-			expect(list.alsoCalls).toEqual([ref('count'), ref('listFlat'), ref('countFlat')]);
+			const s = surfaces.get(child)!;
+			const page = s.service.methods.find((m) => m.kind === 'page')!;
+			expect(page.delegatesTo).toEqual(repo(child, 'list'));
+			expect(page.alsoCalls).toEqual([repo(child, 'count'), repo(child, 'listFlat'), repo(child, 'countFlat')]);
+			// A child is read flat, through its base row.
+			expect(s.service.methods.find((m) => m.kind === 'get')!.delegatesTo).toEqual(repo(child, 'findWithBase'));
+			// The use cases are one call onto them.
+			expect(s.useCases.find((u) => u.kind === 'list')!.calls).toEqual(svc(child, 'page'));
+			expect(s.useCases.find((u) => u.kind === 'find_by_id')!.calls).toEqual(svc(child, 'get'));
 		}
-		expect(surfaces.get('communication')!.useCases.find((u) => u.kind === 'list')!.alsoCalls).toBeUndefined();
+		// A base reads plain: one root, its own list and count.
+		const base = surfaces.get('communication')!.service.methods;
+		expect(base.find((m) => m.kind === 'page')!.alsoCalls).toEqual([repo('communication', 'count')]);
+		expect(base.find((m) => m.kind === 'get')!.delegatesTo).toEqual(repo('communication', 'findById'));
 	});
 
 	it('a delete use case records its pre-read only when the entity publishes `<entity>_deleted`', () => {
