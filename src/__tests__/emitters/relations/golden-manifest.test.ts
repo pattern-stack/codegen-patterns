@@ -123,13 +123,13 @@ describe('relations golden manifest', () => {
 		expect(emitted).toContain(
 			"import { hopScope, scopedRoot, tableScope, UNSCOPED, type ScopeConfig } from '@pattern-stack/codegen/runtime/base-classes/scope-filters';",
 		);
-		// account: tenant_scoped + soft_delete + user_tracking ⇒ strict.
+		// account: tenant_scoped + soft_delete + user_tracking.
 		expect(emitted).toContain(
-			"export const ACCOUNTS_SCOPE = tableScope(schema.accounts, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: true, enforcement: 'strict' });",
+			"export const ACCOUNTS_SCOPE = tableScope(schema.accounts, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: true });",
 		);
-		// contact: soft_delete only ⇒ lenient, one conjunct.
+		// contact: soft_delete only, one conjunct.
 		expect(emitted).toContain(
-			"export const CONTACTS_SCOPE = tableScope(schema.contacts, { tenantScoped: false, softDelete: true, userTracking: false, enforcement: 'lenient' });",
+			"export const CONTACTS_SCOPE = tableScope(schema.contacts, { tenantScoped: false, softDelete: true, userTracking: false });",
 		);
 		// note / opportunity / person declare nothing, so no constant.
 		expect(emitted).not.toContain('NOTES_SCOPE');
@@ -140,7 +140,7 @@ describe('relations golden manifest', () => {
 	it("a link's constant names its scoped end's own (LINK-1)", () => {
 		// Only `contact` can drop a row, so it is the only end. `scope:` is a reference: one printed copy per scope.
 		expect(emitted).toContain(
-			"export const OPPORTUNITY_CONTACTS_SCOPE = tableScope(schema.opportunityContacts, { tenantScoped: false, softDelete: false, userTracking: false, enforcement: 'lenient', ends: [{ table: schema.contacts, key: 'contactId', scope: CONTACTS_SCOPE }] });",
+			"export const OPPORTUNITY_CONTACTS_SCOPE = tableScope(schema.opportunityContacts, { tenantScoped: false, softDelete: false, userTracking: false, ends: [{ table: schema.contacts, key: 'contactId', scope: CONTACTS_SCOPE }] });",
 		);
 	});
 

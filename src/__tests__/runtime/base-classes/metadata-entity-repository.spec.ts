@@ -53,6 +53,24 @@ class TagRepository extends MetadataEntityRepository<Tag, typeof tags, never> {
 }
 
 describe('MetadataEntityRepository.upsertMany with a conflict target', () => {
+	it("is refused where it would overwrite a row its caller can't write: a user's, or one that follows an owner or a base (USER-1)", async () => {
+		const plain = { timestamps: false, softDelete: false, userTracking: false, tenantScoped: false } as const;
+		const scope = { ...plain, userTracking: true };
+		for (const [behaviors, why] of [
+			[scope, /TagRepository\.upsertMany: .* that is user-tracked/],
+			[{ ...plain, ownerScope: { table: tags, key: 'id', scope } }, /that follows its owner/],
+			[{ ...plain, baseScope: { table: tags, scope } }, /that follows its base/],
+		] as const) {
+			class FollowingTagRepository extends TagRepository {
+				protected override readonly behaviors = behaviors;
+			}
+			const { db, captured } = makeDb();
+			const upsert = new FollowingTagRepository(db as never).upsertMany([{ id: 'a' }], undefined, { conflictTarget: 'id' });
+			await expect(upsert).rejects.toThrow(why);
+			expect(captured.values).toEqual([]);
+		}
+	});
+
 	it('fills the derived column on the inserted rows and on the conflict SET', async () => {
 		const { db, captured } = makeDb();
 		const repo = new TagRepository(db as never);

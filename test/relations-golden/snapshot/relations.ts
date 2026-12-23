@@ -12,9 +12,9 @@ import type { BuildQueryResult, DBQueryConfig } from 'drizzle-orm';
 import { hopScope, scopedRoot, tableScope, UNSCOPED, type ScopeConfig } from '@pattern-stack/codegen/runtime/base-classes/scope-filters';
 import * as schema from './schema';
 
-export const ACCOUNTS_SCOPE = tableScope(schema.accounts, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: true, enforcement: 'strict' });
-export const CONTACTS_SCOPE = tableScope(schema.contacts, { tenantScoped: false, softDelete: true, userTracking: false, enforcement: 'lenient' });
-export const OPPORTUNITY_CONTACTS_SCOPE = tableScope(schema.opportunityContacts, { tenantScoped: false, softDelete: false, userTracking: false, enforcement: 'lenient', ends: [{ table: schema.contacts, key: 'contactId', scope: CONTACTS_SCOPE }] });
+export const ACCOUNTS_SCOPE = tableScope(schema.accounts, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: true });
+export const CONTACTS_SCOPE = tableScope(schema.contacts, { tenantScoped: false, softDelete: true, userTracking: false });
+export const OPPORTUNITY_CONTACTS_SCOPE = tableScope(schema.opportunityContacts, { tenantScoped: false, softDelete: false, userTracking: false, ends: [{ table: schema.contacts, key: 'contactId', scope: CONTACTS_SCOPE }] });
 
 /**
  * Every entity and junction table's root scope (READ-1 §5), each bound to its table. The

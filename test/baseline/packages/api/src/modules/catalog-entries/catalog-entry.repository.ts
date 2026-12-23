@@ -106,16 +106,6 @@ export class CatalogEntryRepository extends BaseRepository<CatalogEntry, typeof 
     tenantColumn: 'tenantId',
   };
 
-  // ADR-042 / TEN-1 — a tenant-scoped entity enforces STRICTLY, with no
-  // opt-down: a missing ambient tenant throws rather than reading the union of
-  // every tenant (charter I3). Install the boundary that supplies `tenantId`
-  // BEFORE flipping `tenant_scoped: true`; see the ADR's rollout section.
-  //
-  // The same knob governs the user axis, so a tenant-scoped entity that also
-  // declares `user_tracking` is strict for that too. Both axes read the same
-  // ambient context, and a missing boundary is a missing boundary.
-  protected override readonly scopeEnforcement = 'strict' as const;
-
   constructor(@Inject(DRIZZLE) db: DrizzleClient<Relations>) {
     super(db);
     // Every read runs on db.query.catalog_entries — fail HERE, naming the cause,
@@ -218,19 +208,19 @@ export class CatalogEntryRepository extends BaseRepository<CatalogEntry, typeof 
    * `SET` carries the columns the input carries plus `updated_at` — never the key, the kind, the tenant, the natural
    * key's columns or `created_at`; a key left out is left alone, an explicit `null` clears. A soft-deleted match is
    * updated and stays deleted. `created` is true when the row was inserted (`xmax = 0`).
-   * The user axis scopes the write like every other (charter I3): the conflict's `WHERE` carries the ambient user
-   * predicate, so a caller never overwrites another user's row, and the user column is never SET. A row that exists
-   * but is out of scope throws `OutOfScopeWriteError`.
+   * The scope guards the write like every other (charter I3): the conflict's `WHERE` carries what `update` carries, so a
+   * caller never overwrites a row it can't write, and the user column is never SET. A row that exists but is out of
+   * scope throws `OutOfScopeWriteError`.
    */
   async upsertByNaturalKey(
     input: globalThis.Partial<CatalogEntry>,
     tx?: DrizzleTx,
   ): Promise<{ row: CatalogEntry; created: boolean }> {
     const carried = input as globalThis.Record<string, unknown>;
-    const values = this.deriveColumns(this.stampTenant(this.withTimestamps(carried, 'create')), 'create');
+    const values = this.deriveColumns(this.stampScope(this.withTimestamps(carried, 'create')), 'create');
     const set = this.deriveColumns(this.withTimestamps(upsertSet(carried, CATALOG_ENTRY_UPSERT_NEVER), 'update'), 'update');
     const conflictWhere = and(
-      this.scopePredicate(),
+      this.scopeAnd(),
     );
     const rows = await this.runner(tx)
       .insert(this.tableRef)

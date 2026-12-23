@@ -259,16 +259,17 @@ function assertEmission(tmpDir: string, mode: Mode): void {
 		'account.repository.ts groupConfig literal',
 	);
 	// CAP-3: the library `Actor` config is RESOLVED — `members: contacts` (a
-	// has_many) becomes the live `contacts` table + its FK key.
+	// has_many) becomes the manifest's scope for `contacts` (its table and whose rows
+	// a caller may read, USER-1) + its FK key.
 	assertContains(
 		accountRepo,
-		/^  override readonly actorConfig = \{\s*kind: 'group',\s*members: \{\s*table: contacts,\s*foreignKey: 'accountId',\s*\},\s*\} as const;/m,
+		/^  override readonly actorConfig = \{\s*kind: 'group',\s*members: \{\s*scope: SCOPES\.contacts,\s*foreignKey: 'accountId',\s*\},\s*\} as const;/m,
 		'account.repository.ts actorConfig (group, resolved members)',
 	);
 	assertContains(
 		accountRepo,
-		/import \{ contacts \} from '\.\.\/contacts\/contact\.entity';/,
-		'account.repository.ts imports the member table',
+		/import \{ SCOPES \} from '\.\.\/\.\.\/generated\/relations';/,
+		"account.repository.ts imports the members' scope",
 	);
 	// The spine is `Integrated` even though it is second in `patterns:` — the
 	// integration write surface is the observable proof.

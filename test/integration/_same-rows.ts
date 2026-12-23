@@ -191,7 +191,7 @@ const WITHOUT: Readonly<Record<string, (scope: ScopeConfig) => ScopeConfig>> = {
 	tenantScoped: ({ tenantColumn: _column, ...scope }) => ({ ...scope, tenantScoped: false }),
 };
 /** The keys of a scope that ask nothing of a row by themselves. */
-const NOT_A_TEST = new Set(['table', 'tenantColumn', 'enforcement']);
+const NOT_A_TEST = new Set(['table', 'tenantColumn']);
 
 /** The scope once per test it asks, with that test taken out. A test with no row above is refused, not skipped. */
 export function eachTestMissing(scope: TableScope<PgTable>): { test: string; scope: TableScope<PgTable> }[] {

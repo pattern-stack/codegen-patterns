@@ -45,10 +45,13 @@ import type { PgTable } from 'drizzle-orm/pg-core';
 
 import { column } from './table-columns';
 import {
+  CrossUserWriteError,
   getTenantId,
   MissingUserIdError,
+  personOf,
   requireRequester,
   tryGetRequester,
+  type RequesterContext,
   type RequesterScope,
 } from './tenant-context';
 
@@ -71,8 +74,6 @@ export type ScopeConfig = TenantAxis & {
   softDelete: boolean;
   /** The `user_tracking` behavior — filter by the ambient requester's scope. */
   userTracking: boolean;
-  /** What a MISSING ambient context means: silence, or a throw. */
-  enforcement: 'lenient' | 'strict';
   /**
    * `inherits:` (RFC-0006 §2.3) — the BASE's scope, for a child table.
    * `soft_delete` and `user_tracking` live on the base only, with no copy on the
@@ -197,9 +198,8 @@ export function withoutLifecycle(cfg: ScopeConfig): ScopeConfig {
 /**
  * The tenant predicate for ANY table (TEN-1 §3.1 / ADR-042 §3).
  *
- *   `undefined` tenantId -> `undefined` (lenient, no context): do not scope.
- *   `null`               -> `IS NULL` (the null-tenant partition, not a wildcard).
- *   a string             -> `= tenantId`.
+ *   `null`   -> `IS NULL` (the null-tenant partition, not a wildcard).
+ *   a string -> `= tenantId`.
  *
  * `tenantColumn` is the column's property key (`'tenantId'`, `'organizationId'`, …)
  * and is required — there is no default key (#791).
@@ -210,11 +210,10 @@ export function withoutLifecycle(cfg: ScopeConfig): ScopeConfig {
  */
 export function tenantPredicateFor(
   table: PgTable,
-  tenantId: string | null | undefined,
+  tenantId: string | null,
   owner: string,
   tenantColumn: string,
-): SQL | undefined {
-  if (tenantId === undefined) return undefined;
+): SQL {
   const col = column(table, tenantColumn, owner);
   return tenantId === null ? isNull(col) : eq(col, tenantId);
 }
@@ -223,10 +222,10 @@ export function tenantPredicateFor(
  * The tenant axis for one table, GUARDED by its declared config — the form both
  * `BaseRepository.tenantPredicate()` and every hop use.
  *
- * `undefined` when the table is not tenant-scoped, when `withAllTenants(...)` is
- * in effect (a deliberate cross-tenant read), or when `lenient` and no tenant is
- * established. Under `strict` there is no third case: `getTenantId` throws rather
- * than returning `undefined`, so this either filters or raises.
+ * `undefined` when the table is not tenant-scoped, or when `withAllTenants(...)`
+ * is in effect (a deliberate cross-tenant read). There is no third case:
+ * `getTenantId` throws when no tenant is established, so this either filters or
+ * raises.
  */
 export function tenantAxisPredicate(
   table: PgTable,
@@ -237,49 +236,69 @@ export function tenantAxisPredicate(
   if (tryGetRequester()?.tenantScope === 'all') return undefined;
   return tenantPredicateFor(
     table,
-    getTenantId(cfg.enforcement, owner),
+    getTenantId(owner),
     owner,
     cfg.tenantColumn,
   );
 }
 
+/** The user column's property key (`user_tracking`; the column is `user_id`, or the entity's own by that name). */
+export const USER_KEY = 'userId';
+
 /**
- * The user-axis predicate for ANY table — `user_tracking`'s half of the scope.
- *
- * `'user'` -> `user_id = ctx.userId`; `'org'` -> `user_id IN ctx.orgUserIds`
- * (an empty list matches nothing — fail-closed); `'superuser'` -> no filter.
- *
- * No context at all: `lenient` -> no filter, `strict` -> throws. A context with
- * no `userId` in `'user'` scope throws `MissingUserIdError` under either
- * enforcement (#853). Every user-axis guard — root reads, by-id writes
- * (`scopeAnd`), and include hops (`hopScope`) — goes through here.
+ * Whose rows a requester reads and writes, one row per {@link RequesterScope} (USER-1). `null`: everyone's. The read
+ * predicate and the write guard both ask it, so a row a requester may write is a row it can read back.
  */
-export function userScopePredicateFor(
-  table: PgTable,
-  enforcement: 'lenient' | 'strict',
-  owner: string,
-): SQL | undefined {
-  const ctx = enforcement === 'strict' ? requireRequester() : tryGetRequester();
-  if (!ctx) return undefined;
-  const scope: RequesterScope = ctx.scope ?? 'user';
-  switch (scope) {
-    case 'superuser':
-      return undefined;
-    case 'org':
-      return ctx.orgUserIds && ctx.orgUserIds.length > 0
-        ? inArray(column(table, 'userId', owner), ctx.orgUserIds as string[])
-        : sql`false`;
-    case 'user':
-    default:
-      // A context that IS present but carries no user (a tenant-only boundary,
-      // #853) cannot scope a user-owned table in 'user' scope. That is a
-      // programming error under BOTH enforcements: `lenient` relaxes only a
-      // MISSING context (the `!ctx` return above), never a present one that
-      // lacks the axis this table needs — reading unfiltered here would hand a
-      // tenant-only caller every user's rows.
-      if (ctx.userId === undefined) throw new MissingUserIdError(owner);
-      return eq(column(table, 'userId', owner), ctx.userId);
-  }
+const USERS_IN_SCOPE: Record<RequesterScope, (ctx: RequesterContext, owner: string) => readonly string[] | null> = {
+  user: (ctx, owner) => {
+    // A context with no user (a tenant-only boundary, #853) can't scope a user-owned table: reading unfiltered would
+    // hand a tenant-only caller every user's rows.
+    if (ctx.userId === undefined) throw new MissingUserIdError(owner);
+    return [ctx.userId];
+  },
+  // An empty (or forgotten) member list is nobody's rows: fail-closed.
+  org: (ctx) => ctx.orgUserIds ?? [],
+  superuser: () => null,
+};
+
+function usersInScope(owner: string): readonly string[] | null {
+  const ctx = requireRequester(owner);
+  return USERS_IN_SCOPE[ctx.scope ?? 'user'](ctx, owner);
+}
+
+/**
+ * The user-axis predicate for ANY table — `user_tracking`'s half of the scope:
+ * `user_id` is one of the users in scope, or no filter for a superuser. Every
+ * user-axis guard — root reads, by-id writes (`scopeAnd`), and include hops
+ * (`hopScope`) — goes through here.
+ */
+export function userScopePredicateFor(table: PgTable, owner: string): SQL | undefined {
+  const users = usersInScope(owner);
+  if (users === null) return undefined;
+  if (users.length === 0) return sql`false`;
+  const col = column(table, USER_KEY, owner);
+  return users.length === 1 ? eq(col, users[0]) : inArray(col, [...users]);
+}
+
+/**
+ * Refuse a write that names a user outside the requester's scope; `null` is a row that belongs to nobody. An id that
+ * names the app (`personOf`) is in no scope, a superuser's included.
+ */
+export function assertUserInScope(userId: string | null, owner: string): void {
+  const users = usersInScope(owner);
+  const isApp = userId !== null && personOf(userId) === undefined;
+  if (isApp || (users !== null && (userId === null || !users.includes(userId)))) throw new CrossUserWriteError(owner, userId);
+}
+
+/**
+ * The user a new row belongs to: the one the write names, else the acting user, and either way one whose rows the
+ * requester may write. The system actor is nobody, so a job names the owner.
+ */
+export function ownerOfNew(named: string | null | undefined, owner: string): string | null {
+  const userId = named === null ? null : (personOf(named) ?? personOf(requireRequester(owner).userId));
+  if (userId === undefined) throw new MissingUserIdError(owner, 'create');
+  assertUserInScope(userId, owner);
+  return userId;
 }
 
 /**
@@ -291,9 +310,8 @@ export function userScopePredicateFor(
  * every hop — from this one place (charter I3, I4).
  *
  * `undefined` when that row's guards resolve to nothing at runtime (a
- * `user_tracking`-only base or owner read under `lenient` with no ambient
- * context, a superuser, or a by-id write that turned the lifecycle off —
- * {@link withoutLifecycle}).
+ * `user_tracking`-only base or owner read by a superuser, or a by-id write that
+ * turned the lifecycle off — {@link withoutLifecycle}).
  *
  * The subquery names the followed table by its real name, the innermost FROM
  * entry, so it holds when the outer query is aliased (RQBv2's `"d0"`); R-rules
@@ -330,7 +348,7 @@ export function scopeFilter(
   if (cfg.softDelete) conditions.push(isNull(column(table, 'deletedAt', owner)));
 
   if (cfg.userTracking) {
-    const user = userScopePredicateFor(table, cfg.enforcement, owner);
+    const user = userScopePredicateFor(table, owner);
     if (user) conditions.push(user);
   }
 
@@ -359,12 +377,11 @@ export function scopeFilter(
 /**
  * `scopeFilter`, shaped for a relation's predefined `where` — which takes a
  * `SQL`, not `SQL | undefined`. A config that resolves to nothing at runtime
- * (`user_tracking` with no ambient context under `lenient`) renders `true`
- * rather than dropping the relation's own join condition.
+ * (`user_tracking` read by a superuser) renders `true` rather than dropping the
+ * relation's own join condition.
  *
  * This is the function the generated manifest calls, once per TRAVERSED
- * relation. A query with no include never invokes it, so root-only reads —
- * background work, lenient contexts — are untouched (REL-2 §1.2).
+ * relation. A query with no include never invokes it (REL-2 §1.2).
  */
 export function hopScope(table: PgTable, cfg: ScopeConfig, owner: string): SQL {
   return scopeFilter(table, cfg, owner) ?? sql`true`;
@@ -380,7 +397,6 @@ export const UNSCOPED: ScopeConfig = Object.freeze({
   tenantScoped: false,
   softDelete: false,
   userTracking: false,
-  enforcement: 'lenient',
 });
 
 /**

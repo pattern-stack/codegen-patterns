@@ -1,10 +1,9 @@
 /**
  * TEN-1 (#585) — what `tenant_scoped: true` emits (ADR-042 §5, the backend pipeline).
  *
- * One YAML flag drives five emissions, and this file is the contract for each:
- * the nullable column, its index, the `BehaviorConfig` field, the STRICT
- * enforcement override, and the per-tenant rewrite of every uniqueness
- * constraint (#784; IDENT-1: when two empty values collide). It also pins the two negative cases — a `clean` project is
+ * One YAML flag drives four emissions, and this file is the contract for each:
+ * the nullable column, its index, the `BehaviorConfig` field, and the per-tenant
+ * rewrite of every uniqueness constraint (#784; IDENT-1: when two empty values collide). It also pins the two negative cases — a `clean` project is
  * refused outright, and an entity with a `unique: true` field emits only the
  * tenant-prefixed unique, never a bare single-column one (#511: field uniques go
  * through the same builder as `unique_indexes:`, which applies ADR-042 §5(c)).
@@ -100,11 +99,6 @@ describe('tenant_scoped — the repository', () => {
     expect(out).toContain('tenantScoped: true');
   });
 
-  it('emits scopeEnforcement: strict — there is no lenient opt-down', () => {
-    const out = renderRepository(localsFor(noteDefinition()));
-    expect(out).toContain("protected override readonly scopeEnforcement = 'strict' as const;");
-  });
-
   it('emits the literal even for an otherwise behaviorless entity', () => {
     // The guard used to fire on timestamps/softDelete/userTracking only, which
     // would have dropped `tenantScoped: true` on the floor for this entity.
@@ -119,11 +113,10 @@ describe('tenant_scoped — the repository', () => {
     );
   });
 
-  it('a non-tenant entity states tenantScoped: false and stays lenient', () => {
+  it('a non-tenant entity states tenantScoped: false', () => {
     const def = noteDefinition({ tenant_scoped: false });
     const out = renderRepository(localsFor(def));
     expect(out).toContain('tenantScoped: false');
-    expect(out).not.toContain('scopeEnforcement');
   });
 });
 

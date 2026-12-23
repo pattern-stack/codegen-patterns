@@ -42,6 +42,8 @@ function loadDef(name: string) {
 // A messaging entity declaring a `user_id` field + a belongs_to FK — exercises
 // the copy-through write (incl. userId: record.userId) AND the FK-null seam.
 // google.yaml's `transcript` surface is reused as the provider's surface tag.
+// `user_tracking` (USER-1): the sink fills in the owner a record leaves out, so that
+// line is compiled here too.
 const ENTITY = {
   entity: {
     name: 'transcript',
@@ -54,11 +56,13 @@ const ENTITY = {
     user_id: { type: 'string' },
     title: { type: 'string' },
   },
+  behaviors: ['user_tracking'],
   relationships: {},
 };
 
 // Stub the repo module the emitted base imports (projection + write + repo class).
-// userId + title are on the projection; userId is on the write surface (#528 D2).
+// userId + title are on the projection; userId is on the write surface (#528 D2), where
+// a user-tracked entity's may be left out (USER-1).
 const STUB_REPO_TS = `
 export interface TranscriptIntegrationProjection {
   id: string;
@@ -68,7 +72,7 @@ export interface TranscriptIntegrationProjection {
 }
 export interface TranscriptIntegrationWrite {
   externalId: string;
-  userId: string;
+  userId?: string;
   title: string;
 }
 export class TranscriptRepository {
@@ -196,6 +200,7 @@ describe('#528 — emitted sink base compiles against the swe-brain layout', () 
     );
     expect(writeBlock).toContain('userId: record.userId,');
     expect(writeBlock).not.toMatch(/^\s*userId,\s*$/m);
+    expect(base).toContain('integrationUpsertOne(owned, this.provider)');
   });
 
   it('tsc --noEmit exits 0 against the swe-brain layout (both defects fixed)', () => {

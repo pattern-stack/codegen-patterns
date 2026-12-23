@@ -6,8 +6,8 @@
 #
 # REL-2: the FULLY scoped entity of the set — tenant + soft-delete + user
 # tracking, so every relation whose target is this table carries a `where` built
-# from `ACCOUNTS_SCOPE` with `enforcement: 'strict'`. It also carries the HTTP
-# include allowlist, so the golden covers `api-includes.ts` too.
+# from `ACCOUNTS_SCOPE`. It also carries the HTTP include allowlist, so the golden
+# covers `api-includes.ts` too.
 entity:
   name: account
   plural: accounts

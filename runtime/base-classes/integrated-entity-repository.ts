@@ -9,12 +9,13 @@
  * params default to the entity, so a non-integrated subclass names only the
  * first two. `pattern: Integrated` repos declare all four plus `integrationConfig`.
  */
-import { and, eq, inArray, isNull, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import type { AnyRelations } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import type { DrizzleTx } from '../types/drizzle';
 import { BaseRepository } from './base-repository';
-import { tableScope, tenantAxisPredicate, type TableScope } from './scope-filters';
+import { OutOfScopeWriteError } from './inheritance';
+import { ownerOfNew, tableScope, tenantAxisPredicate, USER_KEY, type TableScope } from './scope-filters';
 import { column } from './table-columns';
 import { CrossTenantWriteError, tryGetRequester } from './tenant-context';
 import type {
@@ -123,6 +124,12 @@ export abstract class IntegratedEntityRepository<
    * with no identity is refused before any statement: an empty one never
    * conflicts, so it would insert a new row on every run.
    *
+   * A user-tracked row belongs to the user the write names (`userId`), else the
+   * acting one; a job acts for nobody, so a write that names none is refused
+   * there before any statement. A conflicting row keeps its owner, one that has
+   * none yet (it was synced before its owner was) gets the write's, and one the
+   * caller can't write throws `OutOfScopeWriteError` (USER-1).
+   *
    * @param write     canonical fields + parent external ids + custom-field bag
    * @param provider  adapter/provider label persisted + used to scope lookups
    * @param tx        optional outer transaction; when omitted we open our own
@@ -134,12 +141,19 @@ export abstract class IntegratedEntityRepository<
   ): Promise<TIntegrationProjection> {
     const cfg = this.integrationConfig;
     const w = write as Record<string, unknown>;
+    const self = this.constructor.name;
     const empty = !w['externalId'] ? 'externalId' : !provider ? 'provider' : null;
     if (empty !== null) {
       throw new Error(
-        `${this.constructor.name}.integrationUpsertOne: a synced row needs an identity: '${empty}' is empty. Nothing was written.`,
+        `${self}.integrationUpsertOne: a synced row needs an identity: '${empty}' is empty. Nothing was written.`,
       );
     }
+    // A `belongs_to` onto a synced user names the owner by its external id: `resolveFk` answers for that one.
+    const userByFk = cfg.fkResolvers.some((fk) => fk.column === USER_KEY);
+    const owned =
+      this.behaviors.userTracking && !userByFk
+        ? { [USER_KEY]: ownerOfNew(w[USER_KEY] as string | null | undefined, self) }
+        : {};
 
     const run = async (db: DrizzleTx): Promise<TIntegrationProjection> => {
       // 1. FK resolution (provider-scoped). Strict → throw; else opportunistic null.
@@ -161,9 +175,10 @@ export abstract class IntegratedEntityRepository<
       for (const col of cfg.writeColumns) copyThrough[col] = w[col];
 
       // `deriveColumns`: a `match:` column is a copy of a parent's column, filled in this statement (RFC-0006 §2.4).
-      const values: Record<string, unknown> = this.deriveColumns(this.stampTenant({
+      const values: Record<string, unknown> = this.deriveColumns(this.stampScope({
         externalId: w['externalId'],
         provider,
+        ...owned,
         ...copyThrough,
         ...resolvedFks,
         ...localFks,
@@ -174,9 +189,9 @@ export abstract class IntegratedEntityRepository<
         ...(this.behaviors.timestamps ? { createdAt: now, updatedAt: now } : {}),
       }), 'create');
 
-      // `set` excludes the identity (externalId/provider) AND the tenant column,
-      // which is never in `writeColumns` — a conflicting row's owning tenant is
-      // never rewritten. Resolved FKs are only written when non-null this run — never
+      // `set` excludes the identity (externalId/provider) AND the tenant and user
+      // columns, which are never in `writeColumns` — a conflicting row's tenant
+      // is never rewritten, nor an owner it has. Resolved FKs are only written when non-null this run — never
       // clobber a previously resolved parent with null on a later run that
       // dropped the ref.
       const written: Record<string, unknown> = {
@@ -191,14 +206,25 @@ export abstract class IntegratedEntityRepository<
       // A foreign key this run resolved re-derives the `match:` column that follows it (and only then).
       const set = this.deriveColumns(written, 'update');
       // Belt-and-braces (#715): whatever a hand-written config lists, the
-      // upsert `set` never carries the tenant column.
+      // upsert `set` never carries the tenant column, and never moves a row to another user.
       if (this.behaviors.tenantScoped) delete set[this.tenantColumn];
+      if (this.behaviors.userTracking) {
+        const user = this.col(USER_KEY);
+        set[USER_KEY] = sql`coalesce(${user}, excluded.${sql.identifier(user.name)})`;
+      }
+      await this.assertFollowedReadable(values, db, { lifecycle: false });
 
       const rows = await db
         .insert(this.tableRef)
         .values(values)
-        .onConflictDoUpdate({ ...this.conflictTarget(cfg, values), set })
+        .onConflictDoUpdate({
+          ...this.conflictTarget(cfg, values),
+          set,
+          // A conflict writes a row that exists, so it carries what `update` does: the scope, lifecycle off.
+          setWhere: this.scopeAnd(),
+        })
         .returning();
+      if (rows.length === 0) throw new OutOfScopeWriteError(self);
 
       const saved = rows[0] as Record<string, unknown>;
 
@@ -208,7 +234,7 @@ export abstract class IntegratedEntityRepository<
         await this.writeCustomFields(
           db,
           saved['id'] as string,
-          w['userId'] as string,
+          saved[USER_KEY] as string,
           fields,
         );
       }

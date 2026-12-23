@@ -194,7 +194,8 @@ upsert table; `yaml-reference.md` (field `unique:`, `unique_indexes:`, `natural_
 ## Not in this
 
 - The junction half of #702 (LINK-1). `MetadataEntityRepository.upsertMany` (#687, #703). A **local** parent key pinned to the tenant (#787).
-- A user-axis guard on `integrationUpsertOne`'s update, which `upsertByNaturalKey` has. Until it lands, an identity belongs to the tenant, not to a user.
+- A user-axis guard on `integrationUpsertOne`'s update, which `upsertByNaturalKey` has. *Done in USER-1: the conflict carries the row's scope, so a request
+  can't update another user's row. An identity still belongs to the tenant: a second user's record with it is that same row, and is refused.*
 - A joined-table child's uniques, which carry no tenant column.
 - **For the open stack #935–#937** (Integrated on a family child), which rewrites this area:
   - `writeIntegrationRow`'s default body spreads `conflictTarget(cfg, values)` where it passes `target:`.

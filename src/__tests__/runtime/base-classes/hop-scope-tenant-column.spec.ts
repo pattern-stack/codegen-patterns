@@ -30,10 +30,10 @@ const notes = pgTable('notes', {
 
 const schema = { deals, notes };
 
-const DEALS_SCOPE: ScopeConfig = { tenantScoped: true, tenantColumn: 'organizationId', softDelete: false, userTracking: false, enforcement: 'strict' };
-const NOTES_SCOPE: ScopeConfig = { tenantScoped: true, tenantColumn: 'organizationId', softDelete: false, userTracking: false, enforcement: 'strict' };
+const DEALS_SCOPE: ScopeConfig = { tenantScoped: true, tenantColumn: 'organizationId', softDelete: false, userTracking: false };
+const NOTES_SCOPE: ScopeConfig = { tenantScoped: true, tenantColumn: 'organizationId', softDelete: false, userTracking: false };
 // A manifest naming the wrong column: `tenantId` on a table that has no `tenant_id`.
-const NOTES_SCOPE_DEFAULT: ScopeConfig = { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false, enforcement: 'strict' };
+const NOTES_SCOPE_DEFAULT: ScopeConfig = { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false };
 
 const relations = defineRelations(schema, (r) => ({
 	deals: {

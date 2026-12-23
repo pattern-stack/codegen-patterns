@@ -82,6 +82,33 @@ provider is called. Your part is to send the person's own browser to that route,
 (a link, a button or a popup), and to pass `redirect` as a path on that site. If you write your own connect routes, build
 them on `startOAuthConnect` and `finishOAuthConnect` from the auth subsystem. See `docs/specs/AUTH-1.md`.
 
+## Whose connection it is
+
+A connection belongs to the user who made it (`user_tracking`), and it holds that user's encrypted tokens. So it has no way in
+from outside: `api: false` (no route, no OpenAPI schema), no generated write or command, and no Electric shape. Only the
+store's classes write it, because only they encrypt. To show a user their connections, write a route of your own over
+`ConnectionsService.listByUser`, which leaves the encrypted tokens out.
+
+Every read and write runs as someone, or throws:
+
+| Path | Runs as |
+|---|---|
+| an OAuth callback | its boundary belongs to the access work (ADR-049) |
+| the facade, from one of your routes | the caller: another user's id finds nothing |
+| the reader and the token writer, from a job (a background refresh) | the job, which reads every user's |
+| the reader and the token writer, from a request | the caller, so a request can't call out with someone else's connection |
+
+A connection that one user shares with others needs `'org'` scope around the call.
+
+With `generate.frontend: true` the frontend still gets a `connection`: a client and a collection that call `GET /connections`,
+which doesn't exist (a 404), a store entry, and `fields/connection.ts`, which names both encrypted columns. No row or token
+reaches the browser. Don't render those fields; build a settings page over your own route.
+
+An app that vendored `connection.yaml` earlier: delete its `user_id` field and add `user_tracking`, `api: false`,
+`generate: { writes: false, commands: false }` and `sync: api`, as this copy has them, then run `entity new connection`. The
+table doesn't change; the `/connections` routes go. Delete what they leave on disk (`connection.controller.ts`, and the create,
+update and delete use cases), and take this copy's `disconnect-connection` and `mark-connection-requires-reauth` use cases.
+
 ## Two interfaces, two purposes
 
 The auth subsystem requires three narrow ports:
@@ -136,7 +163,8 @@ After install:
       nothing is saved.
 - [ ] `markRequiresReauth(connectionId)` flips status to `requires_reauth`.
 - [ ] `disconnect(connectionId)` flips status to `revoked` and clears the
-      stored ciphertexts.
+      stored ciphertexts. Another user's id changes nothing, as an id that
+      names no row does.
 - [ ] `OAuth2RefreshStrategy.resolve()` end-to-end refresh works against a
       provider-strategy you've registered (out of scope — provider strategies
       are consumer-side per ADR-031).

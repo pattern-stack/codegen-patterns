@@ -28,7 +28,7 @@ const tasks = pgTable('app_tasks', {
 });
 
 const scope = (over: Partial<ScopeConfig> = {}) => tableScope(tasks, { ...UNSCOPED, ...over } as ScopeConfig);
-const TENANT_SCOPED = { tenantScoped: true, tenantColumn: 'workspaceId', enforcement: 'strict' } as const;
+const TENANT_SCOPED = { tenantScoped: true, tenantColumn: 'workspaceId' } as const;
 const PROJECT_SCOPE: ScopeConfig = { ...UNSCOPED, softDelete: true };
 
 function refusal(print: () => unknown): FeedRefusal {
@@ -107,11 +107,8 @@ describe('feedRule: what it prints', () => {
 });
 
 describe('feedRule: what it refuses', () => {
-	it('a tenant-scoped table and a caller with no tenant, whatever the enforcement', () => {
-		for (const enforcement of ['strict', 'lenient'] as const) {
-			const s = scope({ ...TENANT_SCOPED, enforcement });
-			expect(() => feedRule(s, { userId: 'user-1' }, 'Tasks')).toThrow(MissingTenantIdError);
-		}
+	it('a tenant-scoped table and a caller with no tenant', () => {
+		expect(() => feedRule(scope(TENANT_SCOPED), { userId: 'user-1' }, 'Tasks')).toThrow(MissingTenantIdError);
 	});
 
 	it('a tenant-scoped table and a caller in the system partition, or across tenants', () => {

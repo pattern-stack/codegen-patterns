@@ -573,7 +573,7 @@ function assertTenancyColumnEmission(tmpDir: string): void {
 	const manifest = reads('generated/relations.ts');
 	assertContains(
 		manifest,
-		/const ORG_TASKS_SCOPE = tableScope\(schema\.org_tasks, \{ tenantScoped: true, tenantColumn: 'organizationId', softDelete: false, userTracking: false, enforcement: 'strict' \}\);/,
+		/const ORG_TASKS_SCOPE = tableScope\(schema\.org_tasks, \{ tenantScoped: true, tenantColumn: 'organizationId', softDelete: false, userTracking: false \}\);/,
 		'the manifest scopes hops into org_tasks on organization_id',
 	);
 	assertContains(
@@ -706,7 +706,7 @@ function assertRelationshipEmission(tmpDir: string): void {
 	);
 	assertContains(
 		manifest,
-		/export const ACCOUNTS_SCOPE = tableScope\(schema\.accounts, \{ tenantScoped: false, softDelete: true, userTracking: true, enforcement: 'lenient' \}\);/,
+		/export const ACCOUNTS_SCOPE = tableScope\(schema\.accounts, \{ tenantScoped: false, softDelete: true, userTracking: true \}\);/,
 		"generated/relations.ts EXPORTS accounts' declared scope as a constant (READ-1 #843)",
 	);
 	// READ-1 (#843): every entity table's root scope, unscoped ones named explicitly.

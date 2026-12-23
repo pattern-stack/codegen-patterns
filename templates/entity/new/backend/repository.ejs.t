@@ -61,7 +61,13 @@ const _baseWrites = _methods.some((m) => m.kind === 'kind_guard');
 // A base with a child table refuses a write that names a kind owned by a child (the one owner of `KindRequiresChildError`, D16).
 const _createGuard = _methods.some((m) => m.kind === 'create_guard');
 const _discProp = familyBase ? familyBase.discriminatorProp : null;
-const _upsertGuarded = _upsert && (_discProp !== null || hasUserTracking);
+// USER-1: a conflict that can find somebody else's row carries the scope (`scopeHasUserAxis`).
+const _upsertGuarded = _upsert && (_discProp !== null || scopeHasUserAxis);
+// A write of an entity that is a part names an owner its caller can read. `create` and `update` check it in the base class;
+// the statements this file prints check it themselves.
+const _ownerCheck = (values, tx, opts) =>
+  followedScopes?.ownerScope ? `    await this.assertFollowedReadable(${values}, ${tx}${opts ? `, ${opts}` : ''});\n` : '';
+const _LIFECYCLE_OFF = '{ lifecycle: false }';
 // Every drizzle-orm name this file imports, in ONE set printed as ONE import (a second import of a name is TS2300).
 const _orm = [...new Set([
   'eq', 'inArray',
@@ -78,7 +84,9 @@ const _inhValues = [...new Set([
   ...(_createGuard ? ['assertBaseOnlyKind'] : []),
   ...(_base ? ['asKind', 'flattenBase'] : []),
   ...(_baseWrites ? ['KindImmutableError'] : []),
-  ...(_upsert ? ['upsertSet', ...(_discProp ? ['KindMismatchError'] : []), ...(hasUserTracking ? ['OutOfScopeWriteError'] : []), ...(_discProp && hasUserTracking ? ['holdsInserted'] : [])] : []),
+  ...(_upsert ? ['upsertSet', ...(_discProp ? ['KindMismatchError'] : []), ...(_discProp && scopeHasUserAxis ? ['holdsInserted'] : [])] : []),
+  ...((_upsert || _childUpsert) && scopeHasUserAxis ? ['OutOfScopeWriteError'] : []),
+  ...(_childUpsert && scopeHasUserAxis ? ['inSavepoint'] : []),
   ...(_derived ? ['fillDerivedColumns'] : []),
 ])].sort((a, b) => a.localeCompare(b, 'en'));
 const _inhTypes = [...(_child || _base ? ['Flattened'] : []), ...(_createGuard ? ['PairWrite'] : []), ...(_derived ? ['DerivedColumn'] : [])].sort();
@@ -441,18 +449,6 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
 <% } -%>
   };
 <% } -%>
-<% if (scopeTenantScoped) { -%>
-
-  // ADR-042 / TEN-1 — a tenant-scoped entity enforces STRICTLY, with no
-  // opt-down: a missing ambient tenant throws rather than reading the union of
-  // every tenant (charter I3). Install the boundary that supplies `tenantId`
-  // BEFORE flipping `tenant_scoped: true`; see the ADR's rollout section.
-  //
-  // The same knob governs the user axis, so a tenant-scoped entity that also
-  // declares `user_tracking` is strict for that too. Both axes read the same
-  // ambient context, and a missing boundary is a missing boundary.
-  protected override readonly scopeEnforcement = 'strict' as const;
-<% } -%>
 <% if (hasPatternConfig) { -%>
 
   // Per-entity `<%= patternName %>` pattern config (from YAML `config:` block).
@@ -813,6 +809,7 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
   override async <%= m.name %>(<%= _p[0] %>: <%= E %>Create, <%= _p[1] %>?: DrizzleTx): Promise<<%= E %>Flat> {
     const { base, own } = splitByOwner(<%= _p[0] %>, <%= _C('BASE_KEYS') %>);
     this.assertOwnKind(base);
+<%- _ownerCheck('own', _p[1]) -%>
     return inTransaction(this.db, <%= _p[1] %>, async (txClient) => {
       const baseRow = await this.baseRepo.create({ ...base, <%= _child.discriminatorProp %>: '<%= _child.as %>' }, txClient, PAIR_WRITE);
       const [childRow] = await this.runner(txClient)
@@ -849,6 +846,7 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
     }
     this.assertTenantWritable('update');
     const { base, own } = splitByOwner(<%= _p[1] %>, <%= _C('BASE_KEYS') %>);
+<%- _ownerCheck('own', _p[2], _LIFECYCLE_OFF) -%>
     return inTransaction(this.db, <%= _p[2] %>, async (txClient) => {
       const [existing] = await this.runner(txClient)
         .select()
@@ -922,6 +920,11 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
    * `created` is THIS table's: whether the <%= entityName %> row was inserted. `baseCreated` is the base's. They differ
    * when a base row exists with no child row (an orphan): the upsert repairs it, and that is a created <%= entityName %>
    * under an updated <%= _child.baseName %>.
+<%_ if (scopeHasUserAxis) { _%>
+   *
+   * The conflict carries what `update` carries, so a caller never takes a <%= entityName %> it can't write: that throws
+   * `OutOfScopeWriteError`, and the base's write goes back with it, in a transaction of the caller's own too.
+<%_ } _%>
    */
   async <%= m.name %>(
     <%= _p[0] %>: <%= E %>Create,
@@ -929,7 +932,8 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
   ): Promise<{ row: <%= E %>Flat; created: boolean; baseCreated: boolean }> {
     const { base, own } = splitByOwner(<%= _p[0] %>, <%= _C('BASE_KEYS') %>);
     this.assertOwnKind(base);
-    return inTransaction(this.db, <%= _p[1] %>, async (txClient) => {
+<%- _ownerCheck('own', _p[1], _LIFECYCLE_OFF) -%>
+    return <%= scopeHasUserAxis ? 'inSavepoint' : 'inTransaction' %>(this.db, <%= _p[1] %>, async (txClient) => {
       const { row: baseRow, created: baseCreated } = await this.baseRepo.upsertByNaturalKey(
         { ...base, <%= _child.discriminatorProp %>: '<%= _child.as %>' },
         txClient,
@@ -943,8 +947,14 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
           target: this.col('id'),
           // Nothing of the child's own to set: a no-op update, so RETURNING still yields the row.
           set: globalThis.Object.keys(set).length > 0 ? set : { id: sql`${this.col('id')}` },
+<%_ if (scopeHasUserAxis) { _%>
+          setWhere: this.scopeAnd(),
+<%_ } _%>
         })
         .returning({ ...getTableColumns(this.table), upsertCreated: sql<boolean>`(xmax = 0)` });
+<%_ if (scopeHasUserAxis) { _%>
+      if (written === undefined) throw new OutOfScopeWriteError('<%= entityName %>');
+<%_ } _%>
       const { upsertCreated, ...childRow } = written as globalThis.NonNullable<typeof written>;
       return { row: this.flat(childRow as <%= E %>, baseRow), created: upsertCreated, baseCreated };
     });
@@ -962,10 +972,10 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
    * A row with this key under ANOTHER kind is not updated: the conflict's `WHERE` fails, nothing is written, and
    * `KindMismatchError` is thrown — whether or not the caller owns the transaction.
 <%_ } _%>
-<%_ if (hasUserTracking) { _%>
-   * The user axis scopes the write like every other (charter I3): the conflict's `WHERE` carries the ambient user
-   * predicate, so a caller never overwrites another user's row, and the user column is never SET. A row that exists
-   * but is out of scope throws `OutOfScopeWriteError`.
+<%_ if (scopeHasUserAxis) { _%>
+   * The scope guards the write like every other (charter I3): the conflict's `WHERE` carries what `update` carries, so a
+   * caller never overwrites a row it can't write, and the user column is never SET. A row that exists but is out of
+   * scope throws `OutOfScopeWriteError`.
 <%_ } _%>
    */
   async <%= m.name %>(
@@ -979,15 +989,16 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
     assertBaseOnlyKind('<%= entityName %>', <%= _p[0] %>.<%= _discProp %>, <%= _C('CHILD_CREATE_PATH') %>, <%= _p[2] %>);
 <%_ } _%>
     const carried = <%= _p[0] %> as globalThis.Record<string, unknown>;
-    const values = this.deriveColumns(this.stampTenant(this.withTimestamps(carried, 'create')), 'create');
+    const values = this.deriveColumns(this.stampScope(this.withTimestamps(carried, 'create')), 'create');
+<%- _ownerCheck('values', _p[1], _LIFECYCLE_OFF) -%>
     const set = this.deriveColumns(this.withTimestamps(upsertSet(carried, <%= _C('UPSERT_NEVER') %>), 'update'), 'update');
 <%_ if (_upsertGuarded) { _%>
     const conflictWhere = and(
 <%_ if (_discProp) { _%>
       eq(this.col('<%= _discProp %>'), sql`excluded.${sql.identifier(this.col('<%= _discProp %>').name)}`),
 <%_ } _%>
-<%_ if (hasUserTracking) { _%>
-      this.scopePredicate(),
+<%_ if (scopeHasUserAxis) { _%>
+      this.scopeAnd(),
 <%_ } _%>
     );
 <%_ } _%>
@@ -1005,8 +1016,8 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
     const [written] = rows;
 <%_ if (_upsertGuarded) { _%>
     if (written === undefined) {
-<%_ if (_discProp && hasUserTracking) { _%>
-      // The conflict's WHERE refused the update — the kind or the user axis. ONE read of the conflicting row says which.
+<%_ if (_discProp && scopeHasUserAxis) { _%>
+      // The conflict's WHERE refused the update — the kind or the scope. ONE read of the conflicting row says which.
       const [existing] = await this.runner(<%= _p[1] %>)
         .select({ kind: this.col('<%= _discProp %>') })
         .from(this.tableRef)

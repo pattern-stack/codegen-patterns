@@ -40,6 +40,19 @@ export * from '@gen/modules/inspections/inspection.entity';
 export * from '@gen/modules/checklists/checklist.entity';
 export * from '@gen/modules/checklist-items/checklist-item.entity';
 export * from '@gen/modules/checklist-photos/checklist-photo.entity';
+// USER-1: `user_tracking` alone, with a declared `user_id`, synced from a provider, and on a family base.
+export * from '@gen/modules/memo-books/memo-book.entity';
+export * from '@gen/modules/memos/memo.entity';
+export * from '@gen/modules/pins/pin.entity';
+export * from '@gen/modules/synced-memos/synced-memo.entity';
+export * from '@gen/modules/cards/card.entity';
+export * from '@gen/modules/photo-cards/photo-card.entity';
+export * from '@gen/modules/attachments/attachment.entity';
+export * from '@gen/modules/scans/scan.entity';
+export * from '@gen/modules/crew-members/crew-member.entity';
+export * from '@gen/modules/shifts/shift.entity';
+// USER-1: the sign-in starter's own YAML, through a symlink, so its store runs here over what codegen emits for it.
+export * from '@gen/modules/connections/connection.entity';
 // SHAPES-1: the work order's referred entities (one with a declared reference, one with `api: false`).
 export * from '@gen/modules/work-sites/work-site.entity';
 export * from '@gen/modules/vendors/vendor.entity';

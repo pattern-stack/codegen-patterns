@@ -1,0 +1,20 @@
+# USER-1: an entity with no scope that has many user-tracked ones, so what says whose rows an include returns is the hop's
+# own scope.
+entity:
+  name: memo_book
+  plural: memo_books
+
+fields:
+  title:
+    type: string
+    required: true
+
+relationships:
+  memos:
+    type: has_many
+    target: memo
+    foreign_key: memo_book_id
+  pins:
+    type: has_many
+    target: pin
+    foreign_key: memo_book_id

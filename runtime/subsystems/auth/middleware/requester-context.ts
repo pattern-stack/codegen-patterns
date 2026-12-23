@@ -33,10 +33,10 @@
  *   hand-threaded `userId`.
  * - When the requester cannot be resolved (no/invalid credentials — e.g. a
  *   public route, or the OAuth callback itself), the request proceeds WITHOUT
- *   an ambient context (`onUnresolved: 'unscoped'`, the default). A
- *   `userTracking` repo in lenient mode then runs unscoped; in strict mode it
- *   throws downstream — which is correct: unauthenticated callers must not
- *   reach scoped data. Set `onUnresolved: 'reject'` to fail the request at the
+ *   an ambient context (`onUnresolved: 'unscoped'`, the default). A public
+ *   route that touches no scoped table works; a repository with a tenant or a
+ *   user axis throws downstream, never reads unscoped (USER-1) — which is
+ *   correct: unauthenticated callers must not reach scoped data. Set `onUnresolved: 'reject'` to fail the request at the
  *   boundary instead.
  */
 import type { INestApplication, INestApplicationContext } from '@nestjs/common';
@@ -56,7 +56,7 @@ export interface RequesterContextOptions {
    * What to do when `IUserContext` cannot resolve a requester (throws, or
    * returns no `userId`).
    * - `'unscoped'` (default): proceed without a context — public routes work;
-   *   scoped repos run unscoped (lenient) or throw downstream (strict).
+   *   a repository with a tenant or a user axis throws downstream.
    * - `'reject'`: fail the request at the boundary (`next(error)`).
    */
   onUnresolved?: 'unscoped' | 'reject';

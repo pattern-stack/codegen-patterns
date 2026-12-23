@@ -13,12 +13,11 @@ import {
 import { rawFixture } from '../parser/inheritance-family';
 
 describe('resolveChildTenancy', () => {
-	it('derives column, tenantScoped and strict enforcement from the base', () => {
+	it('derives column and tenantScoped from the base', () => {
 		expect(resolveChildTenancy('communication', rawFixture('communication'), 'tenant_id')).toEqual({
 			column: 'tenant_id',
 			prop: 'tenantId',
 			tenantScoped: true,
-			scopeEnforcement: 'strict',
 			base: 'communication',
 		});
 	});

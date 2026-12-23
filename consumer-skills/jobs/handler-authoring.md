@@ -75,7 +75,9 @@ export class ContactsService extends ContactService {
 
 - It runs inside the repositories' requester scope for the run's tenant, as superuser on the user axis:
   entity-repository reads and writes inside a step are scoped to that tenant with no plumbing. `SYSTEM_TENANT` is the
-  null tenant partition.
+  null tenant partition. A step acts for no user, so when it creates a row of a `user_tracking` entity it names the owner
+  (`create({ userId, … })`), or the create throws `MissingUserIdError`. A step doing one user's work carries that user in its
+  input and runs the calls in `withRequester({ userId, tenantId }, fn)`.
 - Its input and earlier outputs are plain JSON (no `Date`; times are ISO strings), at most 1 MB each.
 - It may run again after a crash before its output was recorded: make side effects idempotent (a dedupe key at the
   provider, an upsert).

@@ -139,9 +139,9 @@ export class <%= classNames.repository %> extends JunctionIntegrationRepository<
     tx?: DrizzleTx,
   ): Promise<<%= classNames.entity %>[]> {
     this.assertTenantWritable('update');
-    await this.assertEndsReadable(input as globalThis.Record<string, unknown>, tx, { <%= leftColumnCamel %>, <%= rightColumnCamel %> });
+    await this.assertFollowedReadable(input as globalThis.Record<string, unknown>, tx, { current: { <%= leftColumnCamel %>, <%= rightColumnCamel %> } });
     const data = this.deriveColumns(
-      this.guardTenantOnUpdate(this.withTimestamps(input as globalThis.Record<string, unknown>, 'update')),
+      this.guardScopeOnUpdate(this.withTimestamps(input as globalThis.Record<string, unknown>, 'update')),
       'update',
     );
     const rows = await this.runner(tx)

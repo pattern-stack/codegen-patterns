@@ -122,7 +122,27 @@ required `inverse:` naming the owner's edge). What each relationship `type:` is 
   manifest's `<TABLE>_SCOPE`, and the repository's `behaviors` read it from there. A family child's `baseScope` has
   the same shape (`{ table, scope }`, the base's whole scope, its tenant axis off), so a base that is a part passes its
   owner on to its children; the runtime has one predicate for both (`followedRowPredicate`). A part's owner edge is never
-  null (`belongsToOptional` reads `owns`); a reference to such a part is optional.
+  null (`belongsToOptional` reads `owns`); a reference to such a part is optional. A write that puts a part under an owner
+  its caller can't read is refused (`assertFollowedReadable`, a 422), as it is for a link's end.
+
+### Whose row it is (`user_tracking`, USER-1, `docs/specs/USER-1.md`)
+
+**A table with a tenant or a user axis is read with a requester, or refused.** There is no lenient mode and no knob; a
+missing context throws, naming the repository or the hop. `user_tracking` means ownership: it adds `user_id` unless the
+entity declares it. `created_by` / `updated_by` are ordinary fields.
+
+- **One column rule**, `src/schema/user-column.ts`: `fieldsWithUserColumn` puts the column among the entity's fields, so the
+  table, the response, a finder's type and an event's payload need no rule of their own; `userColumnOf` is for what must
+  not write it (request bodies, the columns a sync copies through).
+- **One scope rule**, `USERS_IN_SCOPE` (`runtime/base-classes/scope-filters.ts`): whose rows each requester scope reads **and**
+  writes. An insert goes through `stampScope` (a family child's through its base's), an update through `guardScopeOnUpdate`, and
+  an upsert that can find somebody else's row (`hasUserAxis`: its own, its base's or its owner's) carries `scopeAnd()` in its
+  conflict. A write that builds its own statement does the same, or is refused (`upsertMany` with a conflict target).
+- **A job acts for nobody** (`SYSTEM_ACTOR_ID`, superuser), so it names the owner of a row it creates. A synced record
+  names its owner in `userId`, or its run does; `'system'` is nobody. A conflict never moves a row to another user; it gives
+  one that has none its owner.
+- The app's own work outside a request (a seed, a script, a timer) runs in
+  `withRequester(systemActor(tenantId), fn)`. Never add an exception to the rule.
 
 ### Links (`pattern: Junction`, LINK-1, `docs/specs/LINK-1.md`)
 
@@ -131,7 +151,7 @@ is derived (`scopeOfLink`, `src/emitters/relations/scope.ts`) as `ends`, one `EX
 the end's whole scope with its tenant axis on. It rides `scopeFilter` like `ownerScope`, is printed once in the manifest's
 `<TABLE>_SCOPE` (link tables are in `SCOPES` / `rootScope` too), and the junction repository reads `SCOPES.<table>.ends`.
 The key is required on `JunctionIntegrationRepository`, so a repository that doesn't state it doesn't compile. A link's own
-edges are never null. Writes check the ends they name (`assertEndsReadable`) and answer as Postgres does for an id that
+edges are never null. Writes check the ends they name (`assertFollowedReadable`) and answer as Postgres does for an id that
 names no row (`MissingReferenceError`). A write of a link with a tenant-scoped end is refused inside `withAllTenants()`.
 A sync looks its ends up by tenant alone, so it needs no user. A many-role's `via.scope` is the same constant. ADR-048
 step 5 replaces the junction, and `ends` with it.
@@ -201,7 +221,7 @@ is the design and, in its "as built" notes, the truth; `consumer-skills/entities
 - **`natural_key: true`** on one `unique_indexes` entry (every column NOT NULL, or the entry says `nulls_not_distinct: true`, R11) makes **`upsertByNaturalKey` exist on
   every entity that has one**, family or not (`{ row, created }`). A child gets it through its **base's** key: the base on its key,
   then the child on `id`, in one transaction (`{ row, created, baseCreated }`); a child of a keyless base has none. A soft-deleted match is updated and stays deleted; another kind under the key is
-  `KindMismatchError`; a `user_tracking` entity's upsert is guarded by the user axis.
+  `KindMismatchError`; a conflict on somebody else's row is `OutOfScopeWriteError` (USER-1).
 - **Reads** are the READ-1 surface (the base is a relation, `with: { communication: true }`); a child's reads are scoped by
   its own tenant column and the base's lifecycle (`EXISTS`). `findWithBase` / `listFlat` return `<Child>Flat`;
   `<Base>.findAllKinds` / `listKind` read across kinds in one statement; `findOrphans` finds a base with no child.
@@ -504,7 +524,8 @@ encryption key from `settings.auth`, the OAuth state store, `callbackUrl`). The 
 are plain; `createConnectionStore(rows, key)` is their one construction, called by Nest's `ConnectionsAuthModule` and by
 the `connections` system (which builds its own `ConnectionRepository`, because provider systems refresh through it and
 a system can't depend on a module). With `connections` composed, each provider factory takes the store as its second
-argument. The OAuth routes, `IUserContext` and the guard are H-2's.
+argument. The OAuth routes, `IUserContext` and the guard are H-2's. A connection belongs to its user (USER-1): no route,
+command or OpenAPI schema, and every call runs as somebody. The callback's boundary belongs to the access work (ADR-049).
 
 **An OAuth connect is finished by the browser that started it (AUTH-1, `docs/specs/AUTH-1.md`).** The `state` says whose
 connect a callback finishes, never who arrived with it. `runtime/subsystems/auth/runtime/oauth-connect.ts` (Nest-free, in

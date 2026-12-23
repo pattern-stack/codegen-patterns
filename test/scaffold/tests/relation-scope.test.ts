@@ -397,12 +397,12 @@ d('REL-2 leak tests — every hop of an include tree is scoped', () => {
 		expect(columns).not.toContain('deletedAt');
 	});
 
-	// ── L7 / L8 · the enforcement boundary ──────────────────────────────────
+	// ── L7 / L8 · the requester boundary ────────────────────────────────────
 	test('L7 — a traversing query with no ambient context throws before any SQL', async () => {
 		await seed();
 		const db = getTestDb();
 
-		// `tenant_scoped: true` ⇒ `enforcement: 'strict'` (TEN-1 §3.4), so a missing
+		// A table with a tenant or a user axis needs a requester (USER-1), so a missing
 		// boundary is a throw at query BUILD, not an unscoped read. Asserted by
 		// building the statement — no SQL is sent.
 		expect(() =>
