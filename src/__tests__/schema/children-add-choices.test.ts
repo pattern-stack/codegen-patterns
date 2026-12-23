@@ -13,6 +13,7 @@ import { buildManifest } from '../../analyzer/manifest';
 import { serializeDomainGraph } from '../../analyzer/serialize-graph';
 import type { ParsedEntity } from '../../analyzer/types';
 import { deriveFieldMeta } from '../../emitters/frontend/field-meta';
+import { entityTableColumns } from '../../derived/tables/entity';
 import { loadEntityDefinitions } from '../../emitters/relations/load-context';
 import { loadEntities } from '../../parser/load-entities';
 import { validateInheritance } from '../../parser/validate-inheritance';
@@ -68,6 +69,18 @@ describe('every reader of a set sees the whole list', () => {
 		const kinds = discriminatorKindsOf(definitions.get('rule')!, definitions.values());
 		expect(kinds).toEqual(ALL);
 		expect(baseOnlyKinds(kinds!, ['weight', 'price', 'badge'])).toEqual(['always', 'never']);
+	});
+	it("a table's columns, which the templates and the feeds both read", () => {
+		const definitions = loadEntityDefinitions(dir, []);
+		const choices = (name: string) =>
+			entityTableColumns({
+				definition: definitions.get(name)!,
+				definitionOf: (other) => definitions.get(other)!,
+				tenancyColumn: 'tenant_id',
+				behaviorsTimezone: true,
+			}).find((column) => column.name === 'kind')?.choices;
+		expect(choices('rule')).toEqual(ALL);
+		expect(choices('rule_kind_label')).toEqual(ALL);
 	});
 	it('nothing is wrong with the set', () => {
 		expect(validateInheritance(entities, OPTIONS).filter((i) => i.severity === 'error')).toEqual([]);
