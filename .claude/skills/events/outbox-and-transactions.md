@@ -44,7 +44,7 @@ Same guarantee; the facade stamps `id`, `occurredAt`, `metadata.pool`, `metadata
 | `occurred_at`       | Wall-clock                                             |
 | `processed_at`      | NULL until drained                                     |
 | `status`            | `pending | processed | failed`                         |
-| `error`             | Last dispatch error message                            |
+| `error`             | What the failed subscribers threw; null when none did  |
 | `metadata` (jsonb)  | Routing hints (still carries `pool`/`direction` for protocol stability) |
 | `pool`              | Routing pool column (EVT-1). Populated at insert by `DrizzleEventBus.publish()` from `metadata.pool`. |
 | `direction`         | Routing direction column (EVT-1). Populated from `metadata.direction`. |
@@ -75,17 +75,17 @@ tx.select()
   .for('update', { skipLocked: true });
 ```
 
-Run inside a transaction so the row is locked for the duration of dispatch. `SKIP LOCKED` means multiple worker processes can poll concurrently without double-dispatching. Default interval: 1000ms. Default batch size: 50.
+The claim is its own transaction; its locks go when it commits, before dispatch. Default interval: 1000ms. Default batch size: 50.
 
 **Per-batch dispatch flow:**
-1. Claim rows with `FOR UPDATE SKIP LOCKED` in a read transaction.
-2. For each row: invoke all registered handlers for `event.type`.
-3. On success: `UPDATE domain_events SET status='processed', processed_at=now() WHERE id=...`.
-4. On failure: retry up to `MAX_RETRIES` (3); if still failing, `UPDATE ... SET status='failed', error=...`. Row is not re-claimed.
+1. Claim rows with `FOR UPDATE SKIP LOCKED`.
+2. For each row, one transaction: the bridge hook, then `status='processed'`, `processed_at=now()` (guarded by `status='pending'`). A throw rolls both back and the next poll claims the row again.
+3. After the commit: invoke all registered handlers for `event.type`. One that throws does not stop the others.
+4. If any threw, a separate statement writes their error names and messages to the row's `error` (one a line, at most 2,000 characters; a Drizzle query error is read as its cause, and copied `Failed query:` text is cut from there on; the database's own message can still quote a value). If that write fails it is logged and the drain goes on. **No retry and no other status:** whether a failed subscriber should run again is an open design question.
 
 **Pool filtering (EVT-4, shipped).** Each worker process can restrict itself to a subset of pools by passing `pools: [...]` to `EventsModule.forRoot({...})`. E.g. an inbound-webhook worker drains `events_inbound` only; a change-event worker drains `events_change` only. This is how lane isolation is enforced at the bus layer — the jobs-side pools are the destination for event-triggered work; the bus-side pool-filtered drain is what carries events into those jobs. `pools` defaults to `undefined` → drain all (backwards-compatible default).
 
-**No stale-event sweeper (EVT-Q7).** Unlike jobs (`job_run.claimed_at`), events have no claim timestamp. The `FOR UPDATE SKIP LOCKED` lock is held only for the polling transaction, and `status='processed'` is updated in that same transaction — so no rows can be stranded in a half-claimed state. If you find yourself tempted to add a "sweep stuck pending" recovery loop, stop: the lock-lifetime model already handles it.
+**No stale-event sweeper (EVT-Q7).** Unlike jobs (`job_run.claimed_at`), events have no claim timestamp. A row is either `pending` (claimed again by the next poll) or `processed`, so nothing is stranded. If you find yourself tempted to add a "sweep stuck pending" recovery loop, stop.
 
 **Test hook.** `DrizzleEventBus.drainOnce()` runs exactly one `processBatch` cycle and returns. Use it in integration tests instead of sleeping past the poll interval.
 
@@ -95,7 +95,7 @@ Run inside a transaction so the row is locked for the duration of dispatch. `SKI
 
 Rules:
 - **Do not regenerate `id` on replay.** If you re-publish an event (e.g. a webhook backfill), compute the id deterministically from the source event (Stripe's `evt_...`, Salesforce's `ReplayId`, etc.) so the outbox insert hits `ON CONFLICT (id) DO NOTHING`.
-- **Handlers should be idempotent.** The drain loop can redeliver (process crashes between dispatch and `status='processed'` update). Handlers should be safe to call twice with the same event.id. A common pattern: handlers track seen ids in a small table and short-circuit duplicates.
+- **Handlers should be idempotent.** An event can reach them twice: two drains can claim one row before either stamps it, and a row set back to `pending` is delivered again. The stamp comes before dispatch, so a process that dies after it loses the subscribers' work, with `error` null. Handlers should be safe to call twice with the same event.id. A common pattern: handlers track seen ids in a small table and short-circuit duplicates.
 - **Inbound webhook events should reuse the source system's event id.** If Stripe sends `evt_123` twice, you want the second outbox insert to fail uniquely, not create a duplicate event.
 
 ## Ordering guarantees
@@ -109,7 +109,7 @@ If your handler depends on strict cross-aggregate ordering — it probably shoul
 
 - **Events published outside a transaction.** Look for `publish(event)` (no `tx`) inside a `db.transaction(async (tx) => ...)` block. That's a bug — the publish is not part of the transaction.
 - **Handlers doing heavy I/O synchronously.** A handler that makes an HTTP call on every event blocks the drain batch. The drain loop serially dispatches a batch of 50. Handlers should be fast; slow work belongs in a job (see `directions-and-pools.md` — subscriber enqueues a job into `events_outbound` or a user pool).
-- **`status='failed'` rows pile up.** Something is permanently broken. Check `error` column, fix the handler, and requeue (set `status='pending'`). There's no automatic retry after the 3-attempt limit — that's intentional; infinite retry on a broken handler burns a worker.
+- **`error` is set on `processed` rows.** A subscriber failed and its work was not done. Fix the handler. Nothing runs it again by itself; setting the row back to `status='pending'` delivers it to every subscriber and the bridge again.
 - **Throughput ceiling.** The outbox drain maxes around ~1000 events/s on a modest Postgres. If you blow through that, the escape hatch is a backend swap (Redis Streams, NATS) — `IEventBus.forRoot({ backend: '...' })`, no use-case changes.
 
 ## See also

@@ -386,6 +386,25 @@ describe('subsystem — install (real)', () => {
 		expect(fs.existsSync(outsideDep)).toBe(false);
 	});
 
+	test('an install and an update both write the file the event bus reads thrown values with', async () => {
+		const root = mkTempProject();
+		tempDirs.push(root);
+		const cli = buildCli();
+		cli.register(ProjectUpdateCommand);
+		await capture(() => cli.run(['subsystem', 'install', 'events', '--force', '--json', '--cwd', root]));
+		const file = path.join(root, 'src/shared/subsystems/events/failure-reason.ts');
+		expect(fs.existsSync(file)).toBe(true);
+		// An app that installed events before the file existed.
+		fs.rmSync(file);
+
+		const { result } = await capture(() =>
+			cli.run(['project', 'update', '--force', '--skip-skills', '--json', '--cwd', root])
+		);
+
+		expect(result).toBe(0);
+		expect(fs.existsSync(file)).toBe(true);
+	});
+
 	test('second install is idempotent without --force', async () => {
 		const root = mkTempProject();
 		tempDirs.push(root);

@@ -10,6 +10,7 @@ import path from 'node:path';
 import { Command, Option } from 'clipanion';
 
 import { loadContext } from '../shared/context.js';
+import { reportSurfaceRejections, surfacePreflight } from '../shared/project-surface.js';
 import { checkSource, projectSettings, settingRows, type SettingRow } from '../shared/project-settings.js';
 import { printError, printInfo, printSuccess } from '../ui/output.js';
 import { isJsonMode, printJson, setJsonMode } from '../ui/json.js';
@@ -60,6 +61,9 @@ export class ProjectSettingsCommand extends Command {
 	async execute(): Promise<number> {
 		if (this.json) setJsonMode(true);
 		const ctx = await loadContext({ cwd: this.cwd, configPath: this.configPath, json: this.json, skipDetection: true });
+		// A project with no entities directory has settings all the same.
+		const stop = surfacePreflight(ctx);
+		if (stop !== null && 'rejections' in stop) return reportSurfaceRejections('project settings', stop.rejections);
 		let rows: SettingRow[];
 		try {
 			rows = settingRows(projectSettings(ctx), checkSource(ctx));

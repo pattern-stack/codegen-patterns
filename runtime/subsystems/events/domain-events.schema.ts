@@ -61,7 +61,7 @@ export const domainEvents = pgTable(
     processedAt: timestamp('processed_at', { withTimezone: true }),
     /** Lifecycle status: pending | processed | failed */
     status: text('status').notNull().default('pending'),
-    /** Error message from the last failed dispatch attempt. */
+    /** What the failed subscribers threw; null when none did. */
     error: text('error'),
     metadata: jsonb('metadata').$type<Record<string, unknown>>(),
     /** Routing pool (e.g. `events_inbound`, `events_change`, `events_outbound`). Populated by DrizzleEventBus.publish() in EVT-4. NULL when `tier='audit'`. */

@@ -48,9 +48,9 @@ import {
 	parseCodegenConfig,
 } from '../../config/project-config.js';
 import { projectLayout } from '../shared/project-layout.js';
-import { loadProjectSurface, rejectionsPayload, surfacePreflight } from '../shared/project-surface.js';
+import { loadProjectSurface, reportSurfaceRejections, surfacePreflight } from '../shared/project-surface.js';
 import { definitionSetRejections } from '../shared/entity-render.js';
-import { printRejections, reportPreflightStop, type RejectionEntry, type RunRejection } from '../shared/run-rejections.js';
+import { printRejections, reportPreflightStop, type RunRejection } from '../shared/run-rejections.js';
 
 import { loadContext, type Context } from '../shared/context.js';
 import {
@@ -990,28 +990,13 @@ export class ProjectGraphCommand extends Command {
  * empty stdout (#669) — Studio's `GET /api/surface` forwards `error` as the 502's detail, so the API tab shows the
  * CLI's own reason (an invalid `api.includes` path is a generation error).
  */
-function reportSurfaceError(error: string, failed?: RejectionEntry[]): 1 {
+function reportSurfaceError(error: string): 1 {
 	if (isJsonMode()) {
-		printJson({ command: 'project surface', status: 'error', error, ...(failed ? { failed } : {}) });
+		printJson({ command: 'project surface', status: 'error', error });
 	} else {
 		printError(error);
 	}
 	return 1;
-}
-
-/**
- * `project surface` has no `entity new` pre-flight in front of it, so it runs the same
- * definition-set check itself (#915): an invalid entity, relationship or junction file is named, by file and
- * issue, instead of reaching the loaders' "the pre-flight should have stopped it" invariant. In `--json` the
- * `error` string carries the names (Studio's API tab shows it as the 502 detail) and `failed[]` the structure.
- */
-function reportSurfaceRejections(rejections: RunRejection[]): 1 {
-	if (!isJsonMode()) {
-		printRejections(rejections);
-		return 1;
-	}
-	const { error, failed } = rejectionsPayload(rejections);
-	return reportSurfaceError(error, failed);
 }
 
 export class ProjectSurfaceCommand extends Command {
@@ -1041,7 +1026,7 @@ export class ProjectSurfaceCommand extends Command {
 
 		const entitiesDir = projectLayout(ctx.cwd, ctx.config).entities;
 		const stop = surfacePreflight(ctx);
-		if (stop !== null) return 'missing' in stop ? reportSurfaceError(stop.missing) : reportSurfaceRejections(stop.rejections);
+		if (stop !== null) return 'missing' in stop ? reportSurfaceError(stop.missing) : reportSurfaceRejections('project surface', stop.rejections);
 
 		let surface: ProjectApiSurface;
 		try {
