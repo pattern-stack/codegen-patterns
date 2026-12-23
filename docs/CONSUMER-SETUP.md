@@ -64,7 +64,9 @@ code lands:
     └── generated/                 # codegen owns this tree — don't edit
         ├── modules.ts             # GENERATED_MODULES barrel
         ├── permissions.ts         # the app's permissions and roles, and what each role is granted
-        ├── schema.ts              # Drizzle schema barrel
+        ├── schema.ts              # every table the app has: the next two, re-exported
+        ├── entities-schema.ts     # the entities' and junctions' tables
+        ├── subsystems-schema.ts   # the installed subsystems' tables
         ├── relations.ts           # Drizzle 1.0 relations manifest
         └── app-config.ts          # boot values from codegen.config.yaml (openapi, auth, jobs)
 ```
@@ -373,8 +375,14 @@ export * from './generated/schema';
 ```
 
 The generator writes `src/generated/schema.ts` on every run — do not edit it, do not include additional tables there.
-The `drizzle.config.ts` init writes points drizzle-kit at that barrel (`schema: './src/generated/schema.ts'`). If you
-have hand-authored tables outside the codegen entity set, re-export both from `src/schema.ts` and point
+It holds **every table the app has**: the entities' (`entities-schema.ts`) and each installed subsystem's
+(`subsystems-schema.ts`: `domain_events`, `job_runs`, …). `codegen subsystem install` and `remove` keep it current too,
+so after either one the next migration has the change. The `drizzle.config.ts` init writes points drizzle-kit at that
+barrel (`schema: './src/generated/schema.ts'`), and that one path is enough under every wiring. Don't list
+`subsystems-schema.ts` or a subsystem's own schema file beside it: drizzle-kit reads the table twice and stops with
+"duplicate column name".
+
+If you have hand-authored tables outside the codegen set, re-export both from `src/schema.ts` and point
 `drizzle.config.ts`'s `schema:` at it instead:
 
 ```ts
@@ -430,7 +438,7 @@ env "local" {
 
 drizzle-kit 1.0 has no `introspect:pg` (its commands are `generate`, `migrate`, `pull`, `push`, `export`); `pull`
 reads a database, not your schema, so it is not the source here. Check the wiring with
-`atlas schema inspect --env local --url env://src` — it prints the tables your entities define.
+`atlas schema inspect --env local --url env://src` — it prints the tables your entities and subsystems define.
 
 Swap `bunx` for `npx` if your project uses npm/pnpm. Add more `env "…"` blocks (e.g. `env "ci"`, `env "prod"`) as you grow — they all share the same `data "external_schema"` source.
 

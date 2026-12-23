@@ -33,7 +33,6 @@ import {
 	regenerateBarrels,
 } from '../shared/barrel-generator.js';
 import { regenerateSubsystemBarrel } from '../shared/subsystem-barrel-generator.js';
-import { regenerateSubsystemSchemaBarrel } from '../shared/subsystem-schema-generator.js';
 import { generateBridgeRegistry } from '../shared/bridge-registry-generator.js';
 import { generateOrchestrationModules } from '../shared/orchestration-generator.js';
 import {
@@ -81,6 +80,7 @@ import { icons } from '../ui/icons.js';
 import { printError, printInfo, printSuccess, printWarning } from '../ui/output.js';
 import { isJsonMode, printJson, setJsonMode } from '../ui/json.js';
 import { reportRegenerationFailure } from '../shared/generated-file.js';
+import { withDrizzleConfigWarning } from '../shared/drizzle-config.js';
 import { generating } from '../../utils/generated-file.js';
 import type { PaneOutput } from '../ui/pane.js';
 import type { Hint } from '../ui/hints.js';
@@ -89,7 +89,6 @@ import {
 	bridgeInstalled,
 	bridgeRegistryFile,
 	eventsInstalled,
-	integrationInstalled,
 	jobsInstalled,
 	planPatternStackComposition,
 	writePatternStackIntegrations,
@@ -506,10 +505,7 @@ export class EntityNewCommand extends Command {
 				}
 				if (eventsInstalled(ctx)) {
 					const plannedEvents = await runEventCodegen({ wiring: 'pattern-stack', dryRun: true });
-					eventFiles = [
-						...plannedEvents.files.map((f) => f.outputPath),
-						path.resolve(generatedDir, 'subsystems-schema.ts'),
-					];
+					eventFiles = plannedEvents.files.map((f) => f.outputPath);
 				}
 			} catch (err: unknown) {
 				// JSON mode gets the reason too, never an empty stdout.
@@ -525,7 +521,7 @@ export class EntityNewCommand extends Command {
 					dryRun: true,
 					wiring: 'pattern-stack',
 					...clientCheck,
-					barrels: { modules: null, schema: barrelPlan.schemaBarrel, entityCount: barrelPlan.entityCount },
+					barrels: { modules: null, schema: barrelPlan.schemaBarrel, schemaFiles: barrelPlan.schemaFiles, entityCount: barrelPlan.entityCount },
 					composition: compositionFiles,
 					events: eventFiles,
 					integrations: integrationFiles,
@@ -534,6 +530,7 @@ export class EntityNewCommand extends Command {
 					sync: syncPlan.report,
 				});
 			} else {
+				for (const f of barrelPlan.schemaFiles) printInfo(`[dry run] schema: ${path.relative(ctx.cwd, f)}`);
 				for (const f of compositionFiles) printInfo(`[dry run] composition: ${path.relative(ctx.cwd, f)}`);
 				for (const f of eventFiles) printInfo(`[dry run] events: ${path.relative(ctx.cwd, f)}`);
 				for (const f of integrationFiles) printInfo(`[dry run] integrations: ${path.relative(ctx.cwd, f)}`);
@@ -558,7 +555,7 @@ export class EntityNewCommand extends Command {
 					command: 'entity new',
 					dryRun: true,
 					storageOnly: true,
-					barrels: { modules: null, schema: barrelPlan.schemaBarrel, entityCount: barrelPlan.entityCount },
+					barrels: { modules: null, schema: barrelPlan.schemaBarrel, schemaFiles: barrelPlan.schemaFiles, entityCount: barrelPlan.entityCount },
 					sync: syncPlan.report,
 				});
 			} else {
@@ -641,9 +638,11 @@ export class EntityNewCommand extends Command {
 					barrels: {
 						modules: barrelPlan.modulesBarrel,
 						schema: barrelPlan.schemaBarrel,
+						schemaFiles: barrelPlan.schemaFiles,
 						entityCount: barrelPlan.entityCount,
 						modulesContent: barrelPlan.modulesContent,
 						schemaContent: barrelPlan.schemaContent,
+						entitiesSchemaContent: barrelPlan.entitiesSchemaContent,
 					},
 					relations: {
 						file: relationsPlan?.file ?? null,
@@ -708,7 +707,7 @@ export class EntityNewCommand extends Command {
 				console.log('');
 				printInfo(`Barrels (${barrelPlan.entityCount} entities):`);
 				console.log(`  ${theme.muted(icons.arrow)} ${barrelPlan.modulesBarrel}`);
-				console.log(`  ${theme.muted(icons.arrow)} ${barrelPlan.schemaBarrel}`);
+				for (const f of barrelPlan.schemaFiles) console.log(`  ${theme.muted(icons.arrow)} ${f}`);
 				if (semanticPlan) {
 					printInfo(
 						semanticPlan.skip !== undefined
@@ -745,13 +744,11 @@ export class EntityNewCommand extends Command {
 		const failed: RejectionEntry[] = [...invalid.map(rejectionEntry), ...rendered.failed];
 
 		// Regenerate the barrels once, after all Hygen invocations. Each is total:
-		// - `<generated>/modules.ts` + `schema.ts` — every .yaml in entitiesDir is
-		//   re-scanned, so deleting an entity YAML and re-running removes it (ADR-017);
+		// - `<generated>/modules.ts` + the schema barrels — every .yaml in entitiesDir is
+		//   re-scanned, so deleting an entity YAML and re-running removes it (ADR-017), and each installed
+		//   subsystem's tables are listed beside the entities' (SCHEMA-1, #348);
 		// - `<generated>/subsystems.ts` + `app-config.ts` — re-read from
 		//   `subsystems.install` + the per-subsystem option blocks;
-		// - `<generated>/subsystems-schema.ts` — each installed subsystem's Drizzle
-		//   tables + pgEnums, so drizzle-kit emits their CREATE TABLE / CREATE TYPE
-		//   without the consumer hand-re-exporting them (the "#9 footgun").
 		// The app imports every one of them: a failed regeneration fails the
 		// command, naming the file (JOBS-0, #655).
 		let barrelResult: Awaited<ReturnType<typeof regenerateBarrels>>;
@@ -768,6 +765,9 @@ export class EntityNewCommand extends Command {
 		} catch (err: unknown) {
 			return reportRegenerationFailure('entity new', err);
 		}
+		// `schema.ts` has the subsystems' tables from here on, so an older config that names their file reads them twice, and
+		// this is the moment it can be taken out without a migration that drops them (SCHEMA-1).
+		const checks = withDrizzleConfigWarning(ctx, clientCheck);
 
 		// Sync (SYNC-1): `<generated>/sync/electric.sql`, everything Electric needs from the database, written when an
 		// entity syncs and removed when none does. Under every target and wiring: it is read by a database, not by the app,
@@ -832,22 +832,12 @@ export class EntityNewCommand extends Command {
 		if (patternStackWiring) {
 			if (relationsFailed) return 1;
 			// S-1: with the events subsystem installed, its generated files (the typed bus without Nest, the registry the
-			// scheduler reads) and the `domain_events` table in the subsystem schema barrel; the composition then writes
-			// the `events` system.
+			// scheduler reads); the composition then writes the `events` system.
 			const withEvents = eventsInstalled(ctx);
 			// J-1: the jobs system and the bridge (the drain the events system passes to its bus).
 			const withJobs = jobsInstalled(ctx);
 			const withBridge = bridgeInstalled(ctx);
 			// (The bridge's prerequisite was checked before the dry run, for both.)
-			// S-3: the `integration_*` audit tables reach drizzle-kit through the same barrel; J-1: the job tables and
-			// `bridge_delivery` too.
-			if (withEvents || integrationInstalled(ctx) || withJobs || withBridge) {
-				try {
-					await regenerateSubsystemSchemaBarrel({ ctx, generatedDir });
-				} catch (err: unknown) {
-					return reportRegenerationFailure('entity new', err);
-				}
-			}
 			if (withEvents) {
 				try {
 					await writeEventCodegen('pattern-stack');
@@ -940,7 +930,7 @@ export class EntityNewCommand extends Command {
 				printJson({
 					command: 'entity new',
 					wiring: 'pattern-stack',
-					...clientCheck,
+					...checks,
 					totals: { succeeded: succeeded.length, failed: failed.length },
 					succeeded,
 					failed,
@@ -992,7 +982,6 @@ export class EntityNewCommand extends Command {
 		let barrel: Awaited<ReturnType<typeof regenerateSubsystemBarrel>>;
 		try {
 			barrel = await regenerateSubsystemBarrel({ ctx, generatedDir });
-			await regenerateSubsystemSchemaBarrel({ ctx, generatedDir });
 		} catch (err: unknown) {
 			return reportRegenerationFailure('entity new', err);
 		}
@@ -1259,7 +1248,7 @@ export class EntityNewCommand extends Command {
 		if (isJsonMode()) {
 			printJson({
 				command: 'entity new',
-				...clientCheck,
+				...checks,
 				totals: {
 					succeeded: succeeded.length,
 					failed: failed.length,

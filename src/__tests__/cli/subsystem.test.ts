@@ -21,6 +21,7 @@ import {
 import { copyRuntime } from '../../cli/shared/runtime-copier.js';
 import { ProjectUpdateCommand } from '../../cli/commands/project-update.js';
 import { loadContext } from '../../cli/shared/context.js';
+import { SCHEMA_BARREL_CONTENT } from '../../cli/shared/barrel-generator.js';
 import { patternStackEventsInput } from '../../cli/shared/pattern-stack-composition.js';
 import { parse as parseYaml } from 'yaml';
 
@@ -1146,7 +1147,7 @@ describe('subsystem — install (runtime: package)', () => {
 		expect(barrel).not.toContain('./shared/subsystems/');
 	});
 
-	test('emits subsystems-schema.ts with tables + pgEnums (symptom #9 fixed)', async () => {
+	test("emits subsystems-schema.ts over each subsystem's own schema file", async () => {
 		const root = mkPackageProject();
 		const cli = buildCli();
 		await capture(() => cli.run(['subsystem', 'install', 'events', '--cwd', root]));
@@ -1156,12 +1157,29 @@ describe('subsystem — install (runtime: package)', () => {
 			path.join(root, 'src/generated/subsystems-schema.ts'),
 			'utf-8',
 		);
-		// events table (no enum); the @pattern-stack/jobs tables (no enums, JOBS-3).
-		expect(schema).toContain('domainEvents');
-		expect(schema).toContain('jobRuns, jobRunSteps, jobRunItems');
-		expect(schema).not.toContain('jobRunStatusEnum');
-		expect(schema).toContain(
-			"from '@pattern-stack/codegen/runtime/subsystems/jobs/index'",
+		expect(schema.match(/^export .*$/gm)).toEqual([
+			"export * from '@pattern-stack/codegen/runtime/subsystems/events/domain-events.schema';",
+			"export * from '@pattern-stack/jobs/schema';",
+		]);
+	});
+
+	test("says to run entity new first while schema.ts doesn't export the subsystems' tables", async () => {
+		const root = mkPackageProject();
+		const cli = buildCli();
+		const install = async (name: string) =>
+			(await capture(() => cli.run(['subsystem', 'install', name, '--cwd', root]))).out.replace(/\s+/g, ' ');
+		const schema = path.join(root, 'src/generated/schema.ts');
+
+		// None yet; then one an older version wrote, holding the entities' tables itself.
+		expect(await install('events')).toContain(
+			'Run `codegen entity new --all`, which puts its tables (domain_events) in src/generated/schema.ts, then your migration.',
+		);
+		fs.writeFileSync(schema, "export * from '../modules/notes/note.entity';\n");
+		expect(await install('integration')).toContain('Run `codegen entity new --all`');
+
+		fs.writeFileSync(schema, SCHEMA_BARREL_CONTENT);
+		expect(await install('auth')).toContain(
+			'Run your migration: its tables (auth_oauth_state) are in src/generated/schema.ts.',
 		);
 	});
 
@@ -1247,21 +1265,18 @@ describe('subsystem — install (runtime: package)', () => {
 		expect(main).toContain('JOBS — the job executor (@pattern-stack/jobs, JOBS-3)');
 	});
 
-	test('jobs: package-mode install does NOT vendor the schema template (#517)', async () => {
-		const root = mkPackageProject();
-		const cli = buildCli();
-		await capture(() => cli.run(['subsystem', 'install', 'jobs', '--cwd', root]));
-
-		// The schema ships in the package — no templated copy under the
-		// consumer's subsystems tree.
-		expect(
-			fs.existsSync(
-				path.join(
-					root,
-					'src/shared/subsystems/jobs/job-orchestration.schema.ts',
-				),
-			),
-		).toBe(false);
+	test('jobs: neither mode writes a schema file: the app reads the tables from the package', async () => {
+		const vendored = mkTempProject();
+		tempDirs.push(vendored);
+		for (const root of [mkPackageProject(), vendored]) {
+			const cli = buildCli();
+			await capture(() => cli.run(['subsystem', 'install', 'jobs', '--force', '--cwd', root]));
+			expect(fs.readFileSync(path.join(root, 'src/generated/subsystems-schema.ts'), 'utf-8')).toContain(
+				"export * from '@pattern-stack/jobs/schema';",
+			);
+			const written = fs.readdirSync(path.join(root, 'src'), { recursive: true, encoding: 'utf-8' });
+			expect(written.filter((f) => f.endsWith('.schema.ts') && f.includes('jobs'))).toEqual([]);
+		}
 	});
 
 	test('jobs: package-mode injects the jobs config block EXACTLY ONCE (no double-injection) (#517)', async () => {
@@ -1291,7 +1306,7 @@ describe('subsystem — install (runtime: package)', () => {
 		expect(poolHeaderCount).toBe(1);
 	});
 
-	test('jobs: package-mode dry-run lists the worker + main-hook targets, not the schema (#517)', async () => {
+	test('jobs: package-mode dry-run lists the worker + main-hook targets (#517)', async () => {
 		const root = mkPackageProject();
 		const cli = buildCli();
 		const { out } = await capture(() =>
@@ -1310,13 +1325,9 @@ describe('subsystem — install (runtime: package)', () => {
 		expect(parsed.dryRun).toBe(true);
 		expect(parsed.scaffold).toBeDefined();
 		const planned: string[] = parsed.scaffold.planned;
-		// worker + main.ts hook planned; schema (ships in the package) and config
-		// block (owned by step 2b) are NOT in the scaffold's planned list.
+		// worker + main.ts hook planned; the config block (owned by step 2b) is NOT in the scaffold's planned list.
 		expect(planned.some((p) => p.endsWith('worker.ts'))).toBe(true);
 		expect(planned.some((p) => p.endsWith('main.ts'))).toBe(true);
-		expect(planned.some((p) => p.endsWith('job-orchestration.schema.ts'))).toBe(
-			false,
-		);
 		expect(planned.some((p) => p.endsWith('codegen.config.yaml'))).toBe(false);
 		// Dry-run must not actually write the worker.
 		expect(fs.existsSync(path.join(root, 'src/worker.ts'))).toBe(false);

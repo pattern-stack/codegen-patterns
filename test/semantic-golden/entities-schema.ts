@@ -1,9 +1,9 @@
 /**
- * Stand-in for the generated Drizzle schema barrel (SEM-3).
+ * Stand-in for the generated entities' schema barrel (SEM-3).
  *
  * `snapshot/model.ts` — the checked-in EMITTED semantic model — does
- * `import * as schema from '../schema'`. In a real project that resolves to
- * `<paths.generated>/schema.ts`, which re-exports every entity's generated
+ * `import * as schema from '../entities-schema'`. In a real project that resolves to
+ * `<paths.generated>/entities-schema.ts`, which re-exports every entity's generated
  * `pgTable`. The golden fixture tree has no generated code, so without this
  * file the snapshot could be diffed but never RUN.
  *

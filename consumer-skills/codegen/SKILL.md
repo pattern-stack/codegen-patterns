@@ -32,7 +32,9 @@ machine-readable output and `--cwd <path>` to target another project root.
   adapters.
 - **Codegen owns** (don't hand-edit — regenerated every run):
   - `src/generated/modules.ts` — the `GENERATED_MODULES` barrel
-  - `src/generated/schema.ts` — the Drizzle schema barrel
+  - `src/generated/schema.ts` — every table the app has: the entities'
+    (`entities-schema.ts`) and each installed subsystem's
+    (`subsystems-schema.ts`). drizzle-kit reads this one file
   - `src/generated/app-config.ts` — the config values your app reads at boot
   - the per-entity module tree (`src/modules/<plural>/…`)
 
@@ -57,11 +59,12 @@ machine-readable output and `--cwd <path>` to target another project root.
   modes by accident.
 
 The generation pipeline: `YAML → parse → analyze → templates → code`. After any
-generation run the two barrels are rewritten and you wire them into
+generation run the barrels are rewritten and you wire `GENERATED_MODULES` into
 `app.module.ts` exactly once — codegen never edits that file again. Installed
-subsystems get their own pair: `src/generated/subsystems.ts`
-(`SUBSYSTEM_MODULES`) and `src/generated/subsystems-schema.ts`. Wire each of
-those once as well.
+subsystems are composed in `src/generated/subsystems.ts` (`SUBSYSTEM_MODULES`):
+wire that once as well. Their tables need no wiring: they are in
+`src/generated/schema.ts` as soon as the subsystem is installed, so the next
+migration creates them.
 
 ## Authentication (ADR-043, 0.30.0+)
 
@@ -314,6 +317,12 @@ codegen entity new --all --force && codegen junction new --all --force
   `...GENERATED_MODULES` to `app.module.ts` and `export * from
   './generated/schema'` to your schema root. Codegen keeps the barrel contents
   fresh; you never re-touch `app.module.ts` for new entities.
+- **`drizzle.config.ts` names one file**, `./src/generated/schema.ts` (`project
+  init` writes it). Don't add `subsystems-schema.ts` or a subsystem's schema
+  file beside it: a table read twice is "duplicate column name". An older
+  config that does gets a warning from `entity new`, `junction new` and
+  `subsystem install` with the line to write. Run `entity new --all` before you change it, or the
+  next migration drops the subsystems' tables.
 - **Migrations are not `drizzle-kit push` in shared/CI/prod.** Generate
   reviewable SQL with Atlas (`atlas migrate diff` → review → `atlas migrate
   apply`). `push` is dev-loop-only.

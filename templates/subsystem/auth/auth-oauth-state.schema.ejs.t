@@ -3,7 +3,6 @@ to: "<%= schemaPath %>"
 force: true
 ---
 <%- typeof generatedBanner !== 'undefined' ? generatedBanner : '' %>
-// Schema barrel append tracked in #284 — same gap as events/jobs/integration today.
 /**
  * Drizzle schema for the `auth_oauth_state` table — backs the
  * `DrizzleOAuthStateStore` (`state-store.drizzle-backend.ts`).

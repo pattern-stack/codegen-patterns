@@ -39,14 +39,18 @@ import {
 } from './provider-module-generator.js';
 import { loadEntities } from '../../parser/load-entities.js';
 import { TablesConfigSchema } from '../../schema/codegen-config.schema.js';
-import { sqlTableCollisionMessage, sqlTableCollisions } from '../../config/table-naming.js';
+import { sqlTableCollisionMessage, sqlTableCollisions, type SqlTableOwner } from '../../config/table-naming.js';
 import { junctionTableName } from '../../config/junction-naming.js';
+import { subsystemsWithTables } from './subsystem-schema-generator.js';
+import { SUBSYSTEM_TABLES, subsystemTableOwners } from './subsystem-tables.js';
 import { findYamlFiles, listEntityYamls } from '../../utils/find-yaml-files.js';
-import type { AnalysisIssue } from '../../analyzer/types.js';
+import type { AnalysisIssue, ParsedEntity } from '../../analyzer/types.js';
+import { configOrDefaults } from '../../config/project-config.js';
+import { targetPairRow } from '../../targets/pairs.js';
 import { projectLayout } from './project-layout.js';
 import { loadJobs } from '../../parser/load-jobs.js';
 import { jobLoadRejections, jobSubsystemRejections } from './emit-jobs.js';
-import { resolveInstalledSubsystems } from './subsystem-detect.js';
+import { resolveInstalledSubsystems, type SubsystemName } from './subsystem-detect.js';
 import { issueRejections, type RejectionEntry, type RunRejection } from './run-rejections.js';
 import { classGraphRejections } from './class-graph-check.js';
 import { syncRejections } from './project-sync.js';
@@ -73,6 +77,42 @@ export interface EntityPreflight {
 	jobLoad: ReturnType<typeof loadJobs>;
 	providerSet: ReturnType<typeof loadProviderSet>;
 	tsAliases: ReturnType<typeof resolveTsconfigAliases>;
+}
+
+/** The SQL tables the project's own YAML declares, for the one-table-one-owner check (TABLE-0). */
+function definedTableOwners(
+	entities: readonly ParsedEntity[],
+	junctions: ReturnType<typeof loadJunctionSet>['junctions'],
+	tablePrefix: string,
+): SqlTableOwner[] {
+	return [
+		...entities.map((e) => ({ table: e.table, owner: `entity '${e.name}'`, file: e.sourcePath })),
+		...junctions.map((j) => ({
+			table: junctionTableName(j.tableSource, tablePrefix),
+			owner: `junction '${j.name}'`,
+			file: j.file,
+		})),
+	];
+}
+
+/**
+ * Why a subsystem can't be installed here: the project's YAML already declares a table it brings, its own or one its
+ * tables reference (SCHEMA-1). Null when none does. A YAML that doesn't load is `entity new`'s to report.
+ */
+export function subsystemTableRefusal(ctx: Context, name: SubsystemName): string | null {
+	const row = SUBSYSTEM_TABLES[name];
+	if (row === null || targetPairRow(configOrDefaults(ctx.config).target).layers === 'storage') return null;
+	const layout = projectLayout(ctx.cwd, ctx.config);
+	const tablePrefix = TablesConfigSchema.parse(ctx.config?.tables ?? {}).prefix;
+	const collisions = sqlTableCollisions([
+		...definedTableOwners(
+			loadEntities(layout.entities, { tablePrefix, nonEntityDirs: layout.nonEntityDirs }).entities,
+			loadJunctionSet(junctionsDirFor(ctx.cwd)).junctions,
+			tablePrefix,
+		),
+		...subsystemTableOwners([name, ...(row.references ?? [])]),
+	]).filter((c) => c.owners.some((o) => o.file === null));
+	return collisions.length === 0 ? null : collisions.map(sqlTableCollisionMessage).join('\n');
 }
 
 /**
@@ -333,19 +373,16 @@ export async function preflightEntityTargets(
 	// share the database's namespace. `table:` / prefixes let two
 	// definitions meet on a table without sharing a plural, which no other
 	// check sees; emitting both would be two `pgTable('…')` over one table.
+	// An installed subsystem's tables are in the same schema (SCHEMA-1), so an entity can't take one either.
 	const tableCollisions = sqlTableCollisions([
-		...allEntitiesForEmits.map((e) => ({ table: e.table, owner: `entity '${e.name}'`, file: e.sourcePath })),
-		...junctionSet.junctions.map((j) => ({
-			table: junctionTableName(j.tableSource, tablePrefix),
-			owner: `junction '${j.name}'`,
-			file: j.file,
-		})),
+		...definedTableOwners(allEntitiesForEmits, junctionSet.junctions, tablePrefix),
+		...subsystemTableOwners(subsystemsWithTables(ctx)),
 	]);
 	for (const c of tableCollisions) {
 		runRejections.push({
 			file: c.owners[0]!.file,
 			message: sqlTableCollisionMessage(c),
-			details: c.owners.map((o) => `${o.owner}: ${o.file}`),
+			details: c.owners.map((o) => `${o.owner}: ${o.file ?? 'installed'}`),
 		});
 	}
 

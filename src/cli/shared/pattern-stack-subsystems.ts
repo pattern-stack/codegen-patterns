@@ -109,8 +109,7 @@ export const PATTERN_STACK_SUBSYSTEMS: Readonly<Record<SubsystemName, PatternSta
 		nextStep:
 			'Next: `codegen entity new --all` writes the typed bus and the `events` system (`<generated>/events-system.ts`), ' +
 			'listed in `SYSTEMS` (`<generated>/composition.ts`). compose.ts must compose them — ' +
-			'`systems: [databaseSystem(...), ...SYSTEMS]` (`project init` writes it so; add it to an older compose.ts) — and ' +
-			"drizzle.config.ts's `schema` must include `<generated>/subsystems-schema.ts` (the `domain_events` table).",
+			'`systems: [databaseSystem(...), ...SYSTEMS]` (`project init` writes it so; add it to an older compose.ts).',
 	},
 	// Config-only: the `openapi:` block, which pattern-stack's `<generated>/openapi.ts` reads too.
 	'openapi-config': { backends: 'any', skipped: new Set(), entryFile: null, nextStep: null },
@@ -131,8 +130,7 @@ export const PATTERN_STACK_SUBSYSTEMS: Readonly<Record<SubsystemName, PatternSta
 		nextStep:
 			'Next: `codegen entity new --all` writes the `auth` system (`<generated>/auth-system.ts`: the encryption key, the ' +
 			'OAuth state store and `callbackUrl(provider)`, from the `auth` settings), listed in `SYSTEMS` ' +
-			"(`<generated>/composition.ts`). compose.ts must compose them, and drizzle.config.ts's `schema` must include " +
-			'`<generated>/subsystems-schema.ts` (the `auth_oauth_state` table). For the connection store: ' +
+			'(`<generated>/composition.ts`). compose.ts must compose them. For the connection store: ' +
 			'`codegen subsystem install auth-integrations`.',
 	},
 	// S-2: the connections starter. It also needs auth installed, which the install checks itself (it needs the project).
@@ -145,8 +143,7 @@ export const PATTERN_STACK_SUBSYSTEMS: Readonly<Record<SubsystemName, PatternSta
 		nextStep:
 			'Next: `codegen entity new --all` writes the `integration` system (`<generated>/integration-system.ts`: the cursor ' +
 			'store, the run recorder and the differ every `IntegrationRunner` takes), listed in `SYSTEMS` ' +
-			"(`<generated>/composition.ts`). compose.ts must compose them (`systems: [databaseSystem(...), ...SYSTEMS]`), and " +
-			"drizzle.config.ts's `schema` must include `<generated>/subsystems-schema.ts` (the `integration_*` tables).",
+			'(`<generated>/composition.ts`). compose.ts must compose them (`systems: [databaseSystem(...), ...SYSTEMS]`).',
 	},
 	// J-1: the Nest host (the module and `JobStarter`) is skipped; the `jobs` system builds the engine and a
 	// `JobRunStarter` (`core.ts`). One backend: the jobs store is the package's Postgres tables.
@@ -158,8 +155,7 @@ export const PATTERN_STACK_SUBSYSTEMS: Readonly<Record<SubsystemName, PatternSta
 		nextStep:
 			'Next: `codegen entity new --all` writes the job registry (`<generated>/jobs.ts`, every `defineJob` / `jobFactory` ' +
 			'export under the jobs directory) and the `jobs` system (`<generated>/jobs-system.ts`), listed in `SYSTEMS`. Its ' +
-			'executor runs in this process when `JOBS_WORKER` is true (the default; `codegen project settings` lists it). ' +
-			"drizzle.config.ts's `schema` must include `<generated>/subsystems-schema.ts` (the job tables).",
+			'executor runs in this process when `JOBS_WORKER` is true (the default; `codegen project settings` lists it).',
 	},
 	// J-1: the Nest half (the module, the tokens, the drain hook, the `EventFlowService` facade and the Nest Drizzle repo)
 	// is skipped; the `events` system builds `BridgeOutboxDrainer` over the framework-free `DrizzleBridgeDeliveries`.
@@ -179,8 +175,7 @@ export const PATTERN_STACK_SUBSYSTEMS: Readonly<Record<SubsystemName, PatternSta
 		afterInstall: writeEmptyBridgeRegistry,
 		nextStep:
 			'Next: declare `jobTriggers(...)` beside a job, then `codegen entity new --all` writes the bridge registry and ' +
-			"passes the drain to the `events` system, which starts each trigger's run in the event's transaction. " +
-			"drizzle.config.ts's `schema` must include `<generated>/subsystems-schema.ts` (the `bridge_delivery` table).",
+			"passes the drain to the `events` system, which starts each trigger's run in the event's transaction.",
 	},
 	// ID-1: its own install (`executeIdentity`, refused under Nest by `IDENTITY_INSTALL`) vendors the runtime, three
 	// entity YAMLs, its config block and the principal source. The cache's backend is the identity: block's row, not

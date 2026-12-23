@@ -39,6 +39,7 @@ import { printError, printInfo, printSuccess, printWarning } from '../ui/output.
 import { regenerateRelationsManifest } from '../shared/relations-generator.js';
 import { runAccessPostStep } from '../shared/project-access.js';
 import { scopedClientPreflight } from '../shared/database-file.js';
+import { withDrizzleConfigWarning } from '../shared/drizzle-config.js';
 import { runSyncPostStep } from '../shared/project-sync.js';
 import { isJsonMode, printJson, setJsonMode } from '../ui/json.js';
 import { reportRegenerationFailure } from '../shared/generated-file.js';
@@ -374,6 +375,8 @@ export class JunctionNewCommand extends Command {
 		} catch (err: unknown) {
 			return reportRegenerationFailure('junction new', err);
 		}
+		// As `entity new` does: `schema.ts` has the subsystems' tables from here on (SCHEMA-1).
+		const checks = withDrizzleConfigWarning(ctx, clientCheck);
 
 		// Relations manifest (REL-1, ADR-044). Whole-set, like the barrels above.
 		// NOT warn-but-don't-fail: the emitted `database.module.ts` imports the
@@ -422,7 +425,7 @@ export class JunctionNewCommand extends Command {
 		if (isJsonMode()) {
 			printJson({
 				command: 'junction new',
-				...clientCheck,
+				...checks,
 				totals: {
 					succeeded: succeeded.length,
 					failed: failed.length,

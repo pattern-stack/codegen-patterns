@@ -251,6 +251,22 @@ describe('entity new rejects the run on an app-pattern file it cannot load (JOBS
 	});
 });
 
+describe("entity new rejects the run on an entity over an installed subsystem's table (SCHEMA-1)", () => {
+	test('the migration would declare the table twice: both owners named, nothing written', async () => {
+		const root = mkProject('paths:\n  entities: entities\nsubsystems:\n  install: [events]\n');
+		const file = path.join(root, 'entities', 'note.yaml');
+		fs.writeFileSync(file, VALID_ENTITY.replace('  plural: notes\n', '  plural: notes\n  table: domain_events\n'));
+		const { code, out } = await run(['entity', 'new', '--all', '--force', '--json', '--cwd', root]);
+		expect(code).toBe(1);
+		expect(JSON.parse(out).failed).toMatchObject([
+			{ file, message: expect.stringContaining("entity 'note' and subsystem 'events' resolve to the same SQL table 'domain_events'") },
+		]);
+		// Renaming its `table:` would rename the subsystem's own in the next migration.
+		expect(JSON.parse(out).failed[0].message).toContain("subsystem 'events' declares this table: delete entity 'note'");
+		expect(fs.existsSync(noteEntity(root))).toBe(false);
+	});
+});
+
 const PROVIDER = (surface: string) =>
 	[
 		'slug: hubspot',

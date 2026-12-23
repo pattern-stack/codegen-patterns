@@ -4,7 +4,7 @@
 import { getColumns } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 
-import * as schema from '../schema';
+import * as schema from '../entities-schema';
 import {
 	measuresFromRegistry,
 	type AggRegistry,

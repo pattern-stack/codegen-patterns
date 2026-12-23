@@ -1,7 +1,7 @@
 /**
  * Golden fixture barrel ↔ emitted model (SEM-3).
  *
- * `test/semantic-golden/schema.ts` is the ONE hand-written file in the golden
+ * `test/semantic-golden/entities-schema.ts` is the ONE hand-written file in the golden
  * tree — a stand-in for the generated Drizzle schema barrel, so the checked-in
  * emitted `snapshot/model.ts` can be IMPORTED and executed by
  * `test/integration/semantic-fanout.drizzle.integration.test.ts`.

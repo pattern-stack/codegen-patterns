@@ -373,7 +373,8 @@ function parentFile(entity: string, kind: 'service' | 'module'): string {
 
 function assertBarrelIncludes(generatedSrc: string, pluralName: string): void {
   const modulesBarrel = path.join(generatedSrc, P.generated, 'modules.ts');
-  const schemaBarrel = path.join(generatedSrc, P.generated, 'schema.ts');
+  // The entities' and junctions' tables: `schema.ts` re-exports this file (SCHEMA-1).
+  const schemaBarrel = path.join(generatedSrc, P.generated, 'entities-schema.ts');
 
   if (!fs.existsSync(modulesBarrel)) {
     throw new Error(`modules barrel not found: ${modulesBarrel}`);
