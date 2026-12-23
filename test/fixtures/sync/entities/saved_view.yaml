@@ -1,0 +1,16 @@
+# Each row is one person's, so it cannot be a feed: it says so.
+entity:
+  name: saved_view
+  plural: saved_views
+  sync: api
+
+tenant_scoped: true
+behaviors: [timestamps, user_tracking]
+
+fields:
+  workspace_id:
+    type: uuid
+    required: true
+  name:
+    type: string
+    required: true

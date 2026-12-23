@@ -1,0 +1,9 @@
+# No `sync:`, and no frontend: no feed. No feed's rule reads it either, so it is not published.
+entity:
+  name: organization
+  plural: organizations
+
+fields:
+  name:
+    type: string
+    required: true

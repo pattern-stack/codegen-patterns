@@ -159,8 +159,8 @@ export type ${flat.flatInputType} = globalThis.Partial<globalThis.Omit<${flat.wi
 	const baseImport = flat
 		? `import type { ${flat.base.className} } from '${config.dbEntitiesImport}/${flat.base.name}';\n`
 		: '';
-	// A mutation with no route (RFC-0006 §4.1 for a base whose every kind has a child; `generate: { writes: false }`;
-	// `api: false`) takes `never`, so nothing can call it, and it issues no request. It is still on the object because
+	// A mutation with no route (RFC-0006 §4.1 for a base whose every kind has a child; `generate: { writes: false }`)
+	// takes `never`, so nothing can call it, and it issues no request. It is still on the object because
 	// `EntityApi` requires the key. The reason is the derivation's (`writeRoutes().why`), never this file's guess.
 	const routes = writeRoutes(entity, ctx);
 	const missing = (verb: string, route: string, why: string | undefined): string => {

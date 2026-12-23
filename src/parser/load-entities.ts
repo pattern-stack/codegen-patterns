@@ -258,9 +258,7 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 	// Parse integration configuration
 	if (definition.integration) {
 		const integrationDef = definition.integration;
-		const parsedIntegration: ParsedIntegration = {
-			electric: integrationDef.electric ?? false,
-		};
+		const parsedIntegration: ParsedIntegration = {};
 
 		if (integrationDef.providers) {
 			parsedIntegration.providers = {};

@@ -9,7 +9,8 @@
 
 import { join } from 'node:path';
 import type { FrontendEmitContext } from './types';
-import { resolveSyncMode, sortEntities } from './types';
+import { resolveSync } from '../../derived/sync/mode';
+import { sortEntities } from './types';
 import { withBanner, writeFile } from './emit-utils';
 
 const SOURCE_DESC = 'the entity set';
@@ -54,7 +55,7 @@ export function buildConfigFile(ctx: FrontendEmitContext): string {
 			: 'string';
 
 	const defaultEntries = entities
-		.map((e) => `\t${e.name}: { mode: '${resolveSyncMode(e, ctx.config)}' },`)
+		.map((e) => `\t${e.name}: { mode: '${resolveSync(e.sync, ctx.config.globalSyncMode).mode}' },`)
 		.join('\n');
 
 	const body = `/**

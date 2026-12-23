@@ -8,9 +8,11 @@ import type {
 	Additivity,
 	Agg,
 	EntityDefinition,
+	ExposeLayer,
 	MetricDefinition,
 } from '../schema/entity-definition.schema';
 import type { DeclaredIndex } from '../derived/constraints/declared';
+import type { SyncDeclaration } from '../schema/sync';
 import type { RelationshipType } from '../schema/relationship-kinds';
 
 // The semantic-model vocabulary is declared once, in the Zod schema; these
@@ -197,7 +199,6 @@ export interface ParsedProviderIntegration {
 }
 
 export interface ParsedIntegration {
-	electric: boolean;
 	providers?: Record<string, ParsedProviderIntegration>;
 }
 
@@ -246,7 +247,7 @@ export interface ParsedEntity {
 	 * (FE-3) derives write `capabilities` from whether `repository` or `trpc`
 	 * is exposed.
 	 */
-	expose: ('repository' | 'rest' | 'trpc' | 'electric')[];
+	expose: ExposeLayer[];
 	fields: Map<string, ParsedField>;
 	relationships: Map<string, ParsedRelationship>;
 	/**
@@ -273,8 +274,8 @@ export interface ParsedEntity {
 	uniqueIndexes: ParsedUniqueIndex[];
 	/** The entity's `indexes:` entries as authored (DDL-1) — `[]` when there are none. */
 	indexes: DeclaredIndex[];
-	/** `entity.sync` as declared — `undefined` resolves through the global `frontend.sync.mode`. */
-	sync?: 'api' | 'electric';
+	/** `entity.sync` as declared. What it, or its absence, resolves to is `resolveSync`'s (`src/derived/sync/`). */
+	sync?: SyncDeclaration;
 	/** `inherits:` (RFC-0006): the base entity and this child's kind value (`as:`, default the entity name). */
 	inherits?: { base: string; as: string };
 	/** `discriminator:` (RFC-0006): the base's kind enum field. */

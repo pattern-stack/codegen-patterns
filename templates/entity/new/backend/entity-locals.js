@@ -35,6 +35,7 @@ import { TABLE_CALLBACK_PARAM as T } from '../../../_shared/table-callback.mjs';
 import {
   familyReads,
   inheritanceFor,
+  definitionOfLookup,
   matchColumns,
   ownTenantColumnOf,
   resolveEnumField,
@@ -83,8 +84,8 @@ import {
 } from '../../../../src/derived/constraints/declared.js';
 import { deriveRanges } from '../../../../src/derived/constraints/range.js';
 import { onDeleteAction } from '../../../../src/derived/constraints/on-delete.js';
+import { entityTableColumns } from '../../../../src/derived/tables/entity.js';
 import { identityNames, NO_TENANT_SUFFIX, uniqueFactsOf, uniqueNames } from '../../../../src/derived/constraints/uniques.js';
-import { deriveTableColumns } from '../../../../src/derived/tables/columns.js';
 import { DECIMAL_TEXT, INTEGER_LIMITS } from '../../../../src/schema/field-range.js';
 import { MATCH_CHECK_SUFFIX } from '../../../../runtime/db-constraint-errors.js';
 import { renderSqliteTable } from '../../../../src/targets/drizzle/sqlite/table.js';
@@ -1787,8 +1788,8 @@ export function buildBackendLocals(definition, baseLocals) {
   const fieldEnumResolver = (fieldName, field) =>
     resolveEnumField({ lookup: entityLookup, modulesDir, fromNaming: ownNaming, entityName, fieldName, field });
   const processedFields = processFields(fields, { entityName, enumResolver: fieldEnumResolver, columns });
-  // TGT-2a: the same fields as FACTS, for the table's column facts. A processed record is the template's shape and
-  // leaves facts out (`elementType`, `isArray`, `withTimezone`), so the table reads the derivation itself.
+  // The same fields as FACTS, for the rules a number must keep (DDL-1): a processed record is the template's shape and
+  // leaves facts out. The table's own columns come from `entityTableColumns`.
   const fieldFactsByName = new Map(deriveFieldFacts(fields, entityName, fieldEnumResolver).map((f) => [f.name, f]));
 
   // Behavior flags (re-read from behaviors array for backend use).
@@ -2145,21 +2146,13 @@ export function buildBackendLocals(definition, baseLocals) {
   }
 
   // `match:` — one derived local column per distinct local name, unless the
-  // table already has that column (its own discriminator: M2's exception; a
-  // child's carried kind / tenant column).
-  const existingMatchColumns = new Set(inheritedKeyColumns.map((c) => c.column));
-  if (typeof definition.discriminator === 'string') existingMatchColumns.add(definition.discriminator);
-  for (const f of Object.keys(fields)) existingMatchColumns.add(f);
-  if (ownTenantColumn !== null) existingMatchColumns.add(ownTenantColumn);
+  // table already has that column (`matchedColumns`, `src/derived/tables/entity.ts`).
   const matched = matchColumns({
-    entityName,
-    relationships,
+    definition,
     lookup: entityLookup,
-    existing: existingMatchColumns,
-    nullableByRel: new Map(belongsTo.map((r) => [r.relName, r.nullable])),
     modulesDir,
     fromNaming: ownNaming,
-    tenantColumn: ownTenantColumn,
+    tenancyColumn: projectTenancyColumn,
   });
   const matchDerivedColumns = matched.derived.map((d) => {
     let chain;
@@ -2185,32 +2178,14 @@ export function buildBackendLocals(definition, baseLocals) {
     return { column: d.column, prop: camelCase(d.column), line: `${camelCase(d.column)}: ${chain}`, drizzleType, enumImport };
   });
 
-  // Field-level `unique: true` (#511) and composite unique indexes (#356),
-  // through one builder.
-  // TGT-2a: every column of the table, as facts — the one owner of the column list (`src/derived/tables/`). The
-  // template prints each group's own text; every column lookup reads this list, and the SQLite DDL renders it whole.
-  const tableColumnFacts = deriveTableColumns({
-    isChild,
-    inherited: isChild
-      ? {
-          kind: { column: inheritedChild.kind.column, prop: inheritedChild.kind.prop, as: inheritedChild.as },
-          tenant: inheritedChild.tenant,
-        }
-      : null,
-    matched: matched.derived.map((d) => ({
-      column: d.column,
-      prop: camelCase(d.column),
-      nullable: d.nullable,
-      kind: d.kind,
-      field: d.field,
-      enumRef: d.enumRef,
-    })),
-    belongsTo,
-    fields: nonFkFields.map((f) => fieldFactsByName.get(f.name)),
-    externalIdTracking: hasExternalIdTracking,
-    tenant: tenancy && !tenancy.adopted ? { column: tenancy.column, prop: tenancy.prop } : null,
-    timestamps: hasTimestamps ? { withTimezone: timestampsWithTimezone } : null,
-    softDelete: hasSoftDelete ? { withTimezone: softDeleteWithTimezone } : null,
+  // TGT-2a: every column of the table, as facts, from the YAML (`src/derived/tables/entity.ts`, the one owner of the
+  // column list). The template prints each group's own text; every column lookup reads this list, and the SQLite DDL
+  // renders it whole.
+  const tableColumnFacts = entityTableColumns({
+    definition,
+    definitionOf: definitionOfLookup(entityLookup),
+    tenancyColumn: projectTenancyColumn,
+    behaviorsTimezone: projectBehaviorsTimezone,
   });
   const tableColumns = tableColumnFacts.map((c) => ({ column: c.name, prop: c.prop }));
   // The table an author's rules are about (DDL-1): every column it has. A family child's own table holds a copy of its
@@ -2222,6 +2197,8 @@ export function buildBackendLocals(definition, baseLocals) {
     tenantColumn: ownTenantColumn,
     baseName: inheritedChild?.base ?? null,
   };
+  // Field-level `unique: true` (#511) and composite unique indexes (#356),
+  // through one builder.
   const uniqueIndexExpressions = processUniqueIndexes(
     [
       ...fieldUniqueEntries(fields, ownTenantColumn),

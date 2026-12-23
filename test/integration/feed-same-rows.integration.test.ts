@@ -9,14 +9,14 @@
  * `just test-electric`, in CI's integration job. Without Docker it fails.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { getTableName } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { Pool } from 'pg';
 
 import type { TableScope } from '../../runtime/base-classes/scope-filters';
-import { feedRule } from '../../runtime/sync/feed-rule';
+import { FeedRefusedError, feedRule } from '../../runtime/sync/feed-rule';
+import { ELECTRIC_ROLE } from '../../src/derived/sync';
 import { startElectric, type ElectricStack } from './_electric';
-import { Feed } from './_feed';
+import { askElectric, Feed } from './_feed';
 import { eachTestMissing, hiddenOnlyBy, sameRows, WrongRowsError, type SameRowsCase, type World } from './_same-rows';
 import { generateSyncProject } from './_sync-project';
 
@@ -27,9 +27,8 @@ let pool: Pool | undefined;
 let world: World;
 
 beforeAll(async () => {
-	stack = await startElectric();
-	pool = new Pool({ connectionString: stack.databaseUrl });
-	for (const statement of await project.ddl()) await pool.query(statement);
+	stack = await startElectric({ ddl: await project.ddl(), electricSql: project.electricSql });
+	pool = new Pool({ connectionString: stack.databaseUrl, application_name: 'the suite' });
 	world = { stack, db: project.database(pool) };
 }, 180_000);
 
@@ -55,12 +54,12 @@ const TASK = {
 	b1: 'b0000000-0000-4000-8000-000000000001',
 	bDeleted: 'b0000000-0000-4000-8000-000000000002',
 };
+/** A task needs a project. Tasks refer to one and don't follow it, so which project says nothing about who reads a task. */
+const PROJECT = 'd0000000-0000-4000-8000-000000000001';
 const LABEL = {
 	one: 'c0000000-0000-4000-8000-000000000001',
 	added: 'c0000000-0000-4000-8000-000000000002',
 };
-
-const byTable = (a: TableScope<PgTable>, b: TableScope<PgTable>): number => getTableName(a.table).localeCompare(getTableName(b.table));
 
 const CASES: SameRowsCase[] = [
 	{
@@ -69,9 +68,11 @@ const CASES: SameRowsCase[] = [
 		list: () => project.repository('TaskRepository', world.db).list(),
 		callers: { [A]: { userId: 'user-a', tenantId: TENANT_A }, [B]: { userId: 'user-b', tenantId: TENANT_B } },
 		seed: write(
-			`INSERT INTO app_tasks (id, title, workspace_id, deleted_at) VALUES
-				('${TASK.a1}', 'one', $1, NULL), ('${TASK.a2}', 'two', $1, NULL), ('${TASK.aDeleted}', 'gone', $1, now()),
-				('${TASK.b1}', 'one', $2, NULL), ('${TASK.bDeleted}', 'gone', $2, now())`,
+			`WITH project AS (INSERT INTO work_projects (id, name, workspace_id) VALUES ('${PROJECT}', 'any', $1) RETURNING id)
+			INSERT INTO app_tasks (id, title, workspace_id, deleted_at, project_id)
+			SELECT task.*, project.id FROM project, (VALUES
+				('${TASK.a1}'::uuid, 'one', $1::uuid, NULL::timestamptz), ('${TASK.a2}', 'two', $1, NULL), ('${TASK.aDeleted}', 'gone', $1, now()),
+				('${TASK.b1}', 'one', $2, NULL), ('${TASK.bDeleted}', 'gone', $2, now())) AS task`,
 			TENANT_A,
 			TENANT_B,
 		),
@@ -132,8 +133,20 @@ const CASES: SameRowsCase[] = [
 	},
 ];
 
-it('every generated entity has a case', () => {
-	expect(CASES.map((c) => c.scope).sort(byTable)).toEqual(Object.values(project.scopes).sort(byTable));
+it('every test a generated scope asks is held by a case, or has no feed', () => {
+	const asked = (scope: TableScope<PgTable>) => eachTestMissing(scope).map(({ test }) => test);
+	const held = new Set(CASES.flatMap((c) => asked(c.scope)));
+	const caller = { userId: 'user-a', tenantId: TENANT_A };
+	const missed = Object.entries(project.scopes).flatMap(([table, scope]) => {
+		try {
+			feedRule(scope, caller, table);
+		} catch (error) {
+			if (error instanceof FeedRefusedError) return [];
+			throw error;
+		}
+		return asked(scope).filter((test) => !held.has(test)).map((test) => `${table}: ${test}`);
+	});
+	expect(missed).toEqual([]);
 });
 
 /** What the guard throws, or null when it passes. */
@@ -162,6 +175,27 @@ for (const c of CASES) {
 		}
 	});
 }
+
+// SYNC-1: every case above ran over the login and the publication `electric.sql` made, so they show that it is enough.
+describe('the login that electric.sql makes', () => {
+	it('is who Electric is: for every connection, and for the one that follows the log', async () => {
+		const users = async (sql: string) => (await pool!.query(sql)).rows.map((row) => row.usename);
+		expect(await users(`SELECT DISTINCT usename FROM pg_stat_activity WHERE datname = current_database() AND application_name <> 'the suite'`)).toEqual([ELECTRIC_ROLE]);
+		expect(await users('SELECT usename FROM pg_stat_replication')).toEqual([ELECTRIC_ROLE]);
+	});
+
+	it('reads no table that no feed reads: Electric has no feed of it, also when somebody publishes it', async () => {
+		const credentials = { table: '"app_credentials"', where: null, params: {} };
+		const refused = async (message: string) => {
+			const { status, body } = await askElectric(stack!, credentials);
+			expect({ status, body }).toEqual({ status: 503, body: { message: expect.stringContaining(message) } });
+		};
+		await refused('missing from the publication');
+		await pool!.query('ALTER TABLE app_credentials REPLICA IDENTITY FULL; ALTER PUBLICATION electric_publication_default ADD TABLE app_credentials');
+		await refused('permission denied for table app_credentials');
+		await pool!.query('ALTER PUBLICATION electric_publication_default DROP TABLE app_credentials');
+	});
+});
 
 // After the cases: the tasks are there, as their seed left them.
 describe('the guard', () => {

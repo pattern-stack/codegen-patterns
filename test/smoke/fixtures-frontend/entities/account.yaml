@@ -12,6 +12,8 @@
 # Deliberately NO relation to `contact`: contact is `sync: api`, and an
 # electric→api hop is a generation error (FE-REL §4.4). The api side is
 # exercised as a DEFERRAL instead — contact keeps its own belongs_to.
+#
+# SYNC-1: its `billing_secret` has no API, so the frontend drops that edge.
 entity:
   name: account
   plural: accounts
@@ -43,6 +45,11 @@ relationships:
     type: belongs_to
     target: account
     foreign_key: parent_account_id
+  billing_secret:
+    type: belongs_to
+    target: billing_secret
+    foreign_key: billing_secret_id
+    nullable: true
   opportunities:
     type: has_many
     target: opportunity

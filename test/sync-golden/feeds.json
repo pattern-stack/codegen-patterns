@@ -1,0 +1,257 @@
+{
+	"projectMode": "api",
+	"feeds": [
+		{
+			"id": "assets",
+			"entity": "asset",
+			"table": "app_assets",
+			"load": "whole",
+			"primaryKey": [
+				"id"
+			],
+			"columns": [
+				"id",
+				"project_id",
+				"workspace_id",
+				"kind",
+				"title",
+				"created_at",
+				"updated_at",
+				"deleted_at"
+			],
+			"tenantColumn": "workspace_id",
+			"readsTables": [
+				"app_assets",
+				"work_projects"
+			],
+			"readPermission": "project.read"
+		},
+		{
+			"id": "comment_reactions",
+			"entity": "comment_reaction",
+			"table": "app_comment_reactions",
+			"load": "whole",
+			"primaryKey": [
+				"id"
+			],
+			"columns": [
+				"id",
+				"comment_id",
+				"workspace_id",
+				"emoji"
+			],
+			"tenantColumn": "workspace_id",
+			"readsTables": [
+				"app_comment_reactions",
+				"app_task_comments",
+				"app_tasks"
+			],
+			"readPermission": "task.read"
+		},
+		{
+			"id": "countries",
+			"entity": "country",
+			"table": "ref_countries",
+			"load": "whole",
+			"primaryKey": [
+				"id"
+			],
+			"columns": [
+				"id",
+				"code"
+			],
+			"tenantColumn": null,
+			"readsTables": [
+				"ref_countries"
+			],
+			"readPermission": "country.read"
+		},
+		{
+			"id": "documents",
+			"entity": "document",
+			"table": "app_documents",
+			"load": "whole",
+			"primaryKey": [
+				"id"
+			],
+			"columns": [
+				"id",
+				"kind",
+				"workspace_id",
+				"body"
+			],
+			"tenantColumn": "workspace_id",
+			"readsTables": [
+				"app_assets",
+				"app_documents",
+				"work_projects"
+			],
+			"readPermission": "document.read"
+		},
+		{
+			"id": "images",
+			"entity": "image",
+			"table": "app_images",
+			"load": "whole",
+			"primaryKey": [
+				"id"
+			],
+			"columns": [
+				"id",
+				"kind",
+				"workspace_id",
+				"width"
+			],
+			"tenantColumn": "workspace_id",
+			"readsTables": [
+				"app_assets",
+				"app_images",
+				"work_projects"
+			],
+			"readPermission": "image.read"
+		},
+		{
+			"id": "invoice_lines",
+			"entity": "invoice_line",
+			"table": "app_invoice_lines",
+			"load": "whole",
+			"primaryKey": [
+				"id"
+			],
+			"columns": [
+				"id",
+				"invoice_id",
+				"workspace_id",
+				"amount"
+			],
+			"tenantColumn": "workspace_id",
+			"readsTables": [
+				"app_invoice_lines",
+				"app_invoices"
+			],
+			"readPermission": "invoice.read"
+		},
+		{
+			"id": "labels",
+			"entity": "label",
+			"table": "app_labels",
+			"load": "whole",
+			"primaryKey": [
+				"id"
+			],
+			"columns": [
+				"id",
+				"name"
+			],
+			"tenantColumn": null,
+			"readsTables": [
+				"app_labels"
+			],
+			"readPermission": "label.read"
+		},
+		{
+			"id": "people",
+			"entity": "person",
+			"table": "app_people",
+			"load": "whole",
+			"primaryKey": [
+				"id"
+			],
+			"columns": [
+				"id",
+				"workspace_id",
+				"full_name"
+			],
+			"tenantColumn": "workspace_id",
+			"readsTables": [
+				"app_people"
+			],
+			"readPermission": "person.read"
+		},
+		{
+			"id": "projects",
+			"entity": "project",
+			"table": "work_projects",
+			"load": "whole",
+			"primaryKey": [
+				"id"
+			],
+			"columns": [
+				"id",
+				"workspace_id",
+				"name",
+				"created_at",
+				"updated_at",
+				"deleted_at"
+			],
+			"tenantColumn": "workspace_id",
+			"readsTables": [
+				"work_projects"
+			],
+			"readPermission": "project.read"
+		},
+		{
+			"id": "tasks",
+			"entity": "task",
+			"table": "app_tasks",
+			"load": "on_demand",
+			"primaryKey": [
+				"id"
+			],
+			"columns": [
+				"id",
+				"project_id",
+				"assignee_id",
+				"workspace_id",
+				"title",
+				"created_at",
+				"updated_at",
+				"deleted_at"
+			],
+			"tenantColumn": "workspace_id",
+			"readsTables": [
+				"app_tasks"
+			],
+			"readPermission": "task.read"
+		},
+		{
+			"id": "task_comments",
+			"entity": "task_comment",
+			"table": "app_task_comments",
+			"load": "whole",
+			"primaryKey": [
+				"id"
+			],
+			"columns": [
+				"id",
+				"task_id",
+				"workspace_id",
+				"body",
+				"created_at",
+				"updated_at",
+				"deleted_at"
+			],
+			"tenantColumn": "workspace_id",
+			"readsTables": [
+				"app_task_comments",
+				"app_tasks"
+			],
+			"readPermission": "task.read"
+		}
+	],
+	"tables": [
+		"app_assets",
+		"app_comment_reactions",
+		"app_documents",
+		"app_images",
+		"app_invoice_lines",
+		"app_invoices",
+		"app_labels",
+		"app_people",
+		"app_task_comments",
+		"app_tasks",
+		"ref_countries",
+		"work_projects"
+	],
+	"issues": []
+}

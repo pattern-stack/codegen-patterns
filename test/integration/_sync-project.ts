@@ -6,7 +6,7 @@
  * To cover another kind of entity, add its YAML to the fixture and a case to `feed-same-rows`.
  */
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -35,6 +35,8 @@ export interface SyncProject {
 	repository(name: string, db: NodePgDatabase): ListingRepository;
 	/** The statements that create the generated tables. */
 	ddl(): Promise<string[]>;
+	/** The generated `sync/electric.sql`. */
+	readonly electricSql: string;
 }
 
 /** Generates the project, loads it, and removes it from disk again. */
@@ -59,6 +61,7 @@ export async function generateSyncProject(): Promise<SyncProject> {
 		return {
 			schema,
 			scopes: SCOPES,
+			electricSql: readFileSync(join(dir, 'src/generated/sync/electric.sql'), 'utf-8'),
 			database: (pool) => drizzle({ client: pool, relations }) as NodePgDatabase,
 			repository(name, db) {
 				const Repository = classes[name];

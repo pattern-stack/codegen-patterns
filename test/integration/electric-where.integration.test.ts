@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { Pool } from 'pg';
 
 import type { FeedRule } from '../../runtime/sync/feed-rule';
+import { renderElectricSql } from '../../src/emitters/sync';
 import { RESTARTS, startElectric, type ElectricStack } from './_electric';
 import { askElectric, Feed, type ElectricMessage } from './_feed';
 
@@ -47,9 +48,8 @@ let stack: ElectricStack | undefined;
 let pool: Pool | undefined;
 
 beforeAll(async () => {
-	stack = await startElectric();
+	stack = await startElectric({ ddl: [DDL], electricSql: renderElectricSql(['customers', 'notes', 'projects', 'tasks']) });
 	pool = new Pool({ connectionString: stack.databaseUrl });
-	await pool.query(DDL);
 }, 180_000);
 
 afterAll(async () => {

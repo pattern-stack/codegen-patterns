@@ -1,5 +1,5 @@
-# The project the Electric suites generate (SYNC-0, `just test-electric`). The table prefix and the tenant column are not
-# the defaults, so a rule that guessed either name instead of reading it from the table would fail.
+# The project every sync test generates: the sync golden, `just test-project-sync` and `just test-electric`. The table
+# prefix and the tenant column are not the defaults, so what guessed either name instead of reading it would fail.
 runtime: vendored
 paths:
   backend_src: src

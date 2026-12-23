@@ -2,6 +2,10 @@
  * A Postgres that replicates and an Electric that reads it, for the suites that must ask a real Electric (SYNC-0):
  * what it accepts in a `where` is not settled by its docs, and a test on Postgres alone proves nothing about it.
  *
+ * Electric is set up as an app sets it up (SYNC-1): the tables are made, `electric.sql` is applied, its login gets a
+ * password by the statement the file's header gives, and Electric connects as that login and publishes nothing itself. So
+ * every case here also holds that the file gives Electric all it needs, and a table it leaves out has no feed.
+ *
  * Every run has its own Docker network and its own two containers, named with this checkout's id and the run's, on random host ports,
  * so sibling checkouts (and a second run here) never share one. `stop()` removes all three. A start that fails half way
  * removes what it started. A run that is interrupted or killed leaves the removal to testcontainers' reaper, which
@@ -10,8 +14,10 @@
  * Docker is required: without it the suites fail rather than skip, because a gate that can't run can't fail.
  */
 import { randomBytes } from 'node:crypto';
+import { Client } from 'pg';
 import { GenericContainer, Network, Wait, type StartedNetwork, type StartedTestContainer } from 'testcontainers';
 
+import { ELECTRIC_ROLE } from '../../src/derived/sync';
 import { checkoutId } from '../scaffold/harness-env';
 
 /**
@@ -22,9 +28,12 @@ export const ELECTRIC_IMAGE = 'electricsql/electric:1.7.10';
 const POSTGRES_IMAGE = 'postgres:16';
 
 const PG = { user: 'postgres', password: 'postgres', database: 'sync' } as const;
+/** Who owns the app's database: it may make a login that replicates, and is not a superuser, as on most hosted databases. */
+const OWNER = { user: 'app_owner', password: 'owner' } as const;
 const PG_ALIAS = 'postgres';
 /** Electric refuses a request without it; the gateway (SYNC-2) is what adds it for a browser. */
 const SECRET = 'electric-test-secret';
+const ROLE_PASSWORD = 'electric-test-password';
 
 /** How Electric ends before it starts again: the milliseconds it has to finish what it is doing. */
 export const RESTARTS = {
@@ -35,7 +44,7 @@ export const RESTARTS = {
 } as const;
 
 export interface ElectricStack {
-	/** Postgres, as its owner: for the DDL and the seed. */
+	/** Postgres, as the database's owner, not a superuser: for the seed, and for every change. */
 	readonly databaseUrl: string;
 	/** Electric's shape endpoint, its secret included. A new URL each call: a restart moves the host port. */
 	shapeUrl(): URL;
@@ -45,7 +54,22 @@ export interface ElectricStack {
 	stop(): Promise<void>;
 }
 
-export async function startElectric(): Promise<ElectricStack> {
+/** What the database holds before Electric first connects. */
+export interface ElectricDatabase {
+	/** The statements that make the tables, and what is in them from the start. Run as the owner. */
+	readonly ddl: readonly string[];
+	/** `<generated>/sync/electric.sql`, as the generator prints it. */
+	readonly electricSql: string;
+}
+
+/** What a person runs once: the statement `electric.sql`'s header gives, with a password in it. */
+function loginStatement(electricSql: string): string {
+	const [, statement] = /^-- +(ALTER ROLE .* PASSWORD '\.\.\.');$/m.exec(electricSql) ?? [];
+	if (statement === undefined) throw new Error('the header of electric.sql gives no statement that sets the login');
+	return statement.replace('...', ROLE_PASSWORD);
+}
+
+export async function startElectric({ ddl, electricSql }: ElectricDatabase): Promise<ElectricStack> {
 	const run = `codegen-electric-${checkoutId()}-${randomBytes(4).toString('hex')}`;
 	const started: { stop(): Promise<unknown> }[] = [];
 	const stop = async (): Promise<void> => {
@@ -65,7 +89,7 @@ export async function startElectric(): Promise<ElectricStack> {
 			.withName(`${run}-postgres`)
 			.withNetwork(network)
 			.withNetworkAliases(PG_ALIAS)
-			.withEnvironment({ POSTGRES_USER: PG.user, POSTGRES_PASSWORD: PG.password, POSTGRES_DB: PG.database })
+			.withEnvironment({ POSTGRES_USER: PG.user, POSTGRES_PASSWORD: PG.password })
 			// Electric reads the write-ahead log. No fsync: the database is thrown away.
 			.withCommand(['postgres', '-c', 'wal_level=logical', '-c', 'fsync=off'])
 			.withExposedPorts(5432)
@@ -75,11 +99,30 @@ export async function startElectric(): Promise<ElectricStack> {
 			.start();
 		started.push(postgres);
 
+		const urlOf = ({ user, password }: { user: string; password: string }, database: string) =>
+			`postgresql://${user}:${password}@${postgres.getHost()}:${postgres.getMappedPort(5432)}/${database}`;
+		const runAll = async (url: string, statements: readonly string[]) => {
+			const client = new Client({ connectionString: url });
+			await client.connect();
+			try {
+				for (const statement of statements) await client.query(statement);
+			} finally {
+				await client.end();
+			}
+		};
+		await runAll(urlOf(PG, 'postgres'), [
+			`CREATE ROLE ${OWNER.user} LOGIN PASSWORD '${OWNER.password}' CREATEROLE REPLICATION`,
+			`CREATE DATABASE ${PG.database} OWNER ${OWNER.user}`,
+		]);
+		const databaseUrl = urlOf(OWNER, PG.database);
+		await runAll(databaseUrl, [...ddl, electricSql, loginStatement(electricSql)]);
+
 		const electric: StartedTestContainer = await new GenericContainer(ELECTRIC_IMAGE)
 			.withName(`${run}-electric`)
 			.withNetwork(network)
 			.withEnvironment({
-				DATABASE_URL: `postgresql://${PG.user}:${PG.password}@${PG_ALIAS}:5432/${PG.database}?sslmode=disable`,
+				DATABASE_URL: `postgresql://${ELECTRIC_ROLE}:${ROLE_PASSWORD}@${PG_ALIAS}:5432/${PG.database}?sslmode=disable`,
+				ELECTRIC_MANUAL_TABLE_PUBLISHING: 'true',
 				ELECTRIC_SECRET: SECRET,
 				ELECTRIC_USAGE_REPORTING: 'false',
 			})
@@ -90,7 +133,7 @@ export async function startElectric(): Promise<ElectricStack> {
 		started.push(electric);
 
 		return {
-			databaseUrl: `postgresql://${PG.user}:${PG.password}@${postgres.getHost()}:${postgres.getMappedPort(5432)}/${PG.database}`,
+			databaseUrl,
 			shapeUrl() {
 				const url = new URL(`http://${electric.getHost()}:${electric.getMappedPort(3000)}/v1/shape`);
 				url.searchParams.set('secret', SECRET);

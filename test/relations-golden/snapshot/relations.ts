@@ -12,8 +12,9 @@ import type { BuildQueryResult, DBQueryConfig } from 'drizzle-orm';
 import { hopScope, scopeSql, tableScope, UNSCOPED, type ScopeConfig } from '@pattern-stack/codegen/runtime/base-classes/scope-filters';
 import * as schema from './schema';
 
-export const ACCOUNTS_SCOPE = tableScope(schema.accounts, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: true });
+export const ACCOUNTS_SCOPE = tableScope(schema.accounts, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: false });
 export const CONTACTS_SCOPE = tableScope(schema.contacts, { tenantScoped: false, softDelete: true, userTracking: false });
+export const SAVED_VIEWS_SCOPE = tableScope(schema.saved_views, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: true });
 export const OPPORTUNITY_CONTACTS_SCOPE = tableScope(schema.opportunityContacts, { tenantScoped: false, softDelete: false, userTracking: false, ends: [{ table: schema.contacts, key: 'contactId', scope: CONTACTS_SCOPE }] });
 
 /**
@@ -28,6 +29,7 @@ export const SCOPES = {
 	opportunities: tableScope(schema.opportunities, UNSCOPED),
 	opportunityContacts: OPPORTUNITY_CONTACTS_SCOPE,
 	persons: tableScope(schema.persons, UNSCOPED),
+	saved_views: SAVED_VIEWS_SCOPE,
 } as const satisfies Partial<Record<keyof typeof schema, ScopeConfig>>;
 
 /**
@@ -42,6 +44,7 @@ export const inScope = {
 	opportunities: scopeSql(SCOPES.opportunities),
 	opportunityContacts: scopeSql(SCOPES.opportunityContacts),
 	persons: scopeSql(SCOPES.persons),
+	saved_views: scopeSql(SCOPES.saved_views),
 };
 
 export const relations = defineRelations(schema, (r) => ({
@@ -71,6 +74,9 @@ export const relations = defineRelations(schema, (r) => ({
 	},
 	persons: {
 		contact: r.one.contacts({ from: r.persons.contactId, to: r.contacts.id, optional: true, where: { RAW: (t) => hopScope(t, CONTACTS_SCOPE, 'persons.contact') } }),
+	},
+	saved_views: {
+		parentView: r.one.saved_views({ from: r.saved_views.parentViewId, to: r.saved_views.id, optional: true, where: { RAW: (t) => hopScope(t, SAVED_VIEWS_SCOPE, 'saved_views.parentView') } }),
 	},
 }));
 

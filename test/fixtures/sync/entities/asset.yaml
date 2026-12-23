@@ -1,0 +1,28 @@
+# The base of a family, and a part of a project: its kinds follow it, and through it the project.
+entity:
+  name: asset
+  plural: assets
+  sync: electric
+
+discriminator: kind
+tenant_scoped: true
+behaviors: [timestamps, soft_delete]
+
+fields:
+  workspace_id:
+    type: uuid
+    required: true
+  kind:
+    type: enum
+    choices: [image, document]
+    required: true
+  title:
+    type: string
+    required: true
+
+relationships:
+  project:
+    type: part_of
+    target: project
+    foreign_key: project_id
+    inverse: assets

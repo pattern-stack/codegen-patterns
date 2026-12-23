@@ -72,8 +72,8 @@ const outDir = join(tmpRoot, 'generated');
 const loaded = loadFrontendEmitContext(
 	FIXTURES,
 	// Auth off keeps the snapshot free of the header lines FE-2 already covers;
-	// the sync mode is the default (`electric`) for every fixture, which is the
-	// mode the accessors are emitted for.
+	// the sync mode is the default (`electric`) for every fixture but `saved_view`,
+	// which is the mode the accessors are emitted for.
 	{ frontend: { auth: { function: null } } },
 	{
 		entitiesDir: join(FIXTURES, 'entities'),
