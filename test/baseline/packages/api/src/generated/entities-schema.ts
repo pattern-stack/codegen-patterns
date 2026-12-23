@@ -16,6 +16,7 @@ export * from '../modules/opportunities/opportunity.entity';
 export * from '../modules/opportunity-line-items/opportunity-line-item.entity';
 export * from '../modules/organizations/organization.entity';
 export * from '../modules/persons/person.entity';
+export * from '../modules/price-changes/price-change.entity';
 export * from '../modules/price-lists/price-list.entity';
 export * from '../modules/price-list-lines/price-list-line.entity';
 export * from '../modules/price-list-versions/price-list-version.entity';

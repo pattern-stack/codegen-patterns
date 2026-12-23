@@ -51,10 +51,10 @@ const columnsOf = (def: Def) => [
 	{ column: 'created_at', prop: 'createdAt' },
 	{ column: 'updated_at', prop: 'updatedAt' },
 ];
-const shapesOf = (def: Def, over: { pagingColumn?: string | null } = {}) =>
+const shapesOf = (def: Def, over: { pagingColumn?: string | null; parts?: ReturnType<typeof partsOf> } = {}) =>
 	deriveEntityShapes({
 		definition: def,
-		parts: partsOf(def.entity.name, SET as never),
+		parts: over.parts ?? partsOf(def.entity.name, SET as never),
 		lookup,
 		// The test's rule: only the key's own nullability (the real one is REL-1's, tested below through the locals).
 		referenceOptional: (_name, rel) => rel.nullable === true || (rel.foreign_key === 'vault_id'),
@@ -120,6 +120,25 @@ describe('deriveEntityShapes', () => {
 		expect(thrown).toBeInstanceOf(ShapesError);
 		expect((thrown as Error).message).toBe(
 			"S3 — 'order.shapes.summary' names 'lines', the parts 'order_line' (its inverse). A shape lists columns: the parts are read only in 'detailed', in full.",
+		);
+	});
+
+	it('S3 — a part its owner’s whole read leaves out is asked for by name, and the message says so', () => {
+		const logged = { ...line, insert_only: true };
+		const versions = { ...line, relationships: { order: { ...line.relationships!['order'], type: 'version_of' } } };
+		const refusal = (part: unknown) => {
+			try {
+				shapesOf({ ...order, shapes: { summary: ['lines'] } }, { parts: partsOf('order', [order, part] as never) });
+			} catch (err) {
+				return (err as Error).message;
+			}
+			return 'accepted';
+		};
+		expect(refusal(logged)).toBe(
+			"S3 — 'order.shapes.summary' names 'lines', the parts 'order_line' (its inverse). A shape lists columns: the rows are asked for by name, with an include.",
+		);
+		expect(refusal(versions)).toBe(
+			"S3 — 'order.shapes.summary' names 'lines', the versions 'order_line' (its inverse). A shape lists columns: the rows are asked for by name, with an include.",
 		);
 	});
 

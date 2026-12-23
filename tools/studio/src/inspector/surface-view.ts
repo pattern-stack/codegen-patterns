@@ -202,8 +202,9 @@ function serviceSection(surface: ProjectApiSurface, e: EntityApiSurface): Surfac
  * table (`discriminator:`, #875 S5) — each credited to the declaration that caused it. Writes off wins: it removes the
  * create too.
  */
-function writesOff(surface: ProjectApiSurface, e: EntityApiSurface, text: string, createText: string): SurfaceSection['off'] {
+function writesOff(surface: ProjectApiSurface, e: EntityApiSurface, text: string, createText: string, changesText: string): SurfaceSection['off'] {
   if (e.writesDisabledBy) return { text, origin: yamlChip(surface, e.writesDisabledBy) };
+  if (e.changesDisabledBy) return { text: changesText, origin: yamlChip(surface, e.changesDisabledBy) };
   if (e.createDisabledBy) return { text: createText, origin: yamlChip(surface, e.createDisabledBy) };
   return undefined;
 }
@@ -228,6 +229,7 @@ function useCaseSection(surface: ProjectApiSurface, e: EntityApiSurface): Surfac
     e,
     'Writes off — no create, update or delete use case',
     'No create use case — every kind has a child table, so a row is created through its child',
+    'No update or delete use case — rows are only ever added',
   );
   if (off) s.off = off;
   return s;
@@ -263,6 +265,7 @@ function httpSection(surface: ProjectApiSurface, e: EntityApiSurface): SurfaceSe
       e,
       'Writes off — no POST, PATCH or DELETE route',
       'No POST route — every kind has a child table, so a row is created through its child',
+      'No PATCH or DELETE route — rows are only ever added',
     );
     if (off) s.off = off;
   }

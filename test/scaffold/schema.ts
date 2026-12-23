@@ -59,6 +59,9 @@ export * from '@gen/modules/photo-notes/photo-note.entity';
 // versions an engine publishes.
 export * from '@gen/modules/price-lists/price-list.entity';
 export * from '@gen/modules/price-regions/price-region.entity';
+export * from '@gen/modules/price-changes/price-change.entity';
+export * from '@gen/modules/diary-entries/diary-entry.entity';
+export * from '@gen/modules/handbook-remarks/handbook-remark.entity';
 export * from '@gen/modules/price-list-versions/price-list-version.entity';
 export * from '@gen/modules/price-sections/price-section.entity';
 export * from '@gen/modules/price-lines/price-line.entity';

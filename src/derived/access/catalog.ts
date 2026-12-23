@@ -36,6 +36,7 @@ import {
 import { BASE_GRANTS_CHILDREN_BY_DEFAULT } from '../../schema/access-rules.js';
 import { inheritanceChildrenOf, inheritsOf, type InheritanceChild } from '../../schema/inheritance.js';
 import { ownsTarget } from '../../schema/relationship-kinds.js';
+import { changesDisabledBy } from '../api/entity.js';
 import type { ProjectApiSurface, YamlRef } from '../api/types.js';
 import { accessIssue } from './issues.js';
 import type {
@@ -56,6 +57,8 @@ export interface AccessEntityInput {
 	discriminator?: string;
 	permissions?: readonly (string | { name: string; about?: string })[] | null;
 	access?: { grant_children_automatically?: boolean } | null;
+	/** Rows are only ever added, so an upsert of one changes nothing. */
+	insert_only?: boolean;
 }
 
 interface Declared {
@@ -196,9 +199,13 @@ export function derivePermissionCatalog(
 	for (const name of names) {
 		const entity = surface.entities[name];
 		if (!entity) unreachable(`the entity ${name} has a definition and no entry in the API surface`);
+		// Asked of the definition: the surface doesn't say it when every write is off already.
+		const onlyAdds = changesDisabledBy({ insert_only: defs.get(name)!.insert_only }) !== null;
 		for (const m of entity.service.methods) {
 			const op: OperationRef = { entity: name, layer: 'service', name: m.name, kind: m.kind };
-			const actions = actionsGatingService(m.kind);
+			const gating = actionsGatingService(m.kind);
+			// Its upsert adds a row or returns the one that is there as it is, so it needs `create` and no `update`.
+			const actions = onlyAdds && m.kind === 'upsert_own' ? gating.filter((action) => action !== 'update') : gating;
 			if (actions.length === 0) {
 				// Listed whether or not it is emitted: an inherited base-class method can be called all the same.
 				const reason = (UNGATED_SERVICE_KINDS as Readonly<Record<string, string>>)[m.kind];

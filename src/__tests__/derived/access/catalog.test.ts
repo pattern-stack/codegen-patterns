@@ -177,6 +177,24 @@ describe('families and what the table reads', () => {
 		expect(upsert.requires).toEqual([{ permission: 'catalog_entry.create' }, { permission: 'catalog_entry.update' }]);
 	});
 
+	it('an upsert of rows that are only ever added needs create alone, so a log has no update nobody can use (VERSION-1)', () => {
+		const key = { unique_indexes: [{ fields: ['name'], natural_key: true }] };
+		const upsertOf = (access: ReturnType<typeof accessOf>, name: string) => access.catalog.requirements.find((r) => r.entity === name && r.name === 'upsertByNaturalKey')!;
+		const access = accessOf([entity('visit', { insert_only: true, ...key }), entity('tag', key)]);
+		expect(names(access)).toEqual(['tag.read', 'tag.create', 'tag.update', 'tag.delete', 'visit.read', 'visit.create']);
+		expect(upsertOf(access, 'visit').requires).toEqual([{ permission: 'visit.create' }]);
+		expect(perms(upsertOf(access, 'tag'))).toEqual(['tag.create', 'tag.update']);
+
+		// With every write use case off the upsert is still on the service, and still only adds.
+		const quiet = accessOf([entity('visit', { insert_only: true, generate: { writes: false }, ...key })]);
+		expect(names(quiet)).toEqual(['visit.read', 'visit.create']);
+
+		// A log that is a part: adding to it changes its owner, as adding any part does.
+		const part = accessOf([entity('task'), partOf('change', 'task', 'changes', { insert_only: true, unique_indexes: [{ fields: ['task_id', 'name'], natural_key: true }] })]);
+		expect(names(part)).toEqual(['task.read', 'task.create', 'task.update', 'task.delete']);
+		expect(perms(upsertOf(part, 'change'))).toEqual(['task.update']);
+	});
+
 	it("each permission of an upsert on a part says its own path: the part's own create, the owner's update", () => {
 		const access = accessOf([
 			entity('invoice'),

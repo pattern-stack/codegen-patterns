@@ -113,6 +113,8 @@ export interface EntityDefinitionInput {
 	queries?: readonly QueryInput[] | null;
 	api?: boolean | { enabled?: boolean; includes?: Readonly<Record<string, unknown>> } | null;
 	generate?: { writes?: boolean; commands?: boolean } | null;
+	/** Rows are only ever added: `update` and `delete` don't exist (`changesDisabledBy`). */
+	insert_only?: boolean;
 	/** `inherits:` (RFC-0006) — a bare base name or `{ base, as? }`. */
 	inherits?: string | { base: string; as?: string };
 	/** The base's kind column (RFC-0006 §1.1). */
@@ -143,6 +145,14 @@ export function writesDisabledBy(definition: {
 }): YamlPath | null {
 	if (definition.generate?.writes === false) return ['generate', 'writes'];
 	return null;
+}
+
+/**
+ * The YAML declaration that removes `update` and `delete` (their use cases, routes, commands and mutations) while
+ * `create` stays, or `null`: `insert_only: true`. The ONE owner of that decision, as `writesDisabledBy` is of its own.
+ */
+export function changesDisabledBy(definition: { insert_only: EntityDefinitionInput['insert_only'] }): YamlPath | null {
+	return definition.insert_only === true ? ['insert_only'] : null;
 }
 
 /**
@@ -893,6 +903,8 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 	// A base whose every kind has a child table has no create of its own (RFC-0006 §4.1, S5).
 	const createOff = generateWrites ? createDisabledBy(definition, input.inheritanceChildren, input.discriminatorKinds) : null;
 	const generateCreate = generateWrites && createOff === null;
+	const changesOff = generateWrites ? changesDisabledBy({ insert_only: definition.insert_only }) : null;
+	const generateChanges = generateWrites && changesOff === null;
 	const useCases: UseCase[] = [
 		{
 			className: useCaseClassName('find_by_id', entityName, plural),
@@ -931,7 +943,7 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 			['update', 'update'],
 			['delete', 'delete'],
 		] as const) {
-			if (kind === 'create' && !generateCreate) continue;
+			if (kind === 'create' ? !generateCreate : !generateChanges) continue;
 			useCases.push({
 				className: useCaseClassName(kind, entityName, plural),
 				kind,
@@ -1035,10 +1047,12 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 			if (generateCreate) {
 				routes.push(crud('POST', undefined, 'create', 'create', useCaseClassName('create', entityName, plural), BASE));
 			}
-			routes.push(
-				crud('PATCH', ':id', 'update', 'update', useCaseClassName('update', entityName, plural), BASE),
-				crud('DELETE', ':id', 'remove', 'delete', useCaseClassName('delete', entityName, plural), BASE),
-			);
+			if (generateChanges) {
+				routes.push(
+					crud('PATCH', ':id', 'update', 'update', useCaseClassName('update', entityName, plural), BASE),
+					crud('DELETE', ':id', 'remove', 'delete', useCaseClassName('delete', entityName, plural), BASE),
+				);
+			}
 		}
 		if (hasSearch && searchQuery) {
 			routes.push({
@@ -1086,6 +1100,8 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 		http,
 		// Recorded only when writes are off, so an entity that emits them carries no new key.
 		...(writesOff ? { writesDisabledBy: ref(writesOff) } : {}),
+		// Recorded only for an entity whose rows are only ever added.
+		...(changesOff ? { changesDisabledBy: ref(changesOff) } : {}),
 		// Recorded only when commands are off (ID-1: identity's entities), so an entity that has them carries no new key.
 		...(commandsOff ? { commandsDisabledBy: ref(commandsOff) } : {}),
 		// Recorded only for a base with no create of its own; the note names the kinds that all have a child table.

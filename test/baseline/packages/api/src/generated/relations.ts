@@ -53,6 +53,7 @@ export const SCOPES = {
 	opportunity_line_items: tableScope(schema.opportunity_line_items, UNSCOPED),
 	organizations: tableScope(schema.organizations, UNSCOPED),
 	persons: tableScope(schema.persons, UNSCOPED),
+	price_changes: tableScope(schema.price_changes, UNSCOPED),
 	price_list_lines: tableScope(schema.price_list_lines, UNSCOPED),
 	price_list_versions: tableScope(schema.price_list_versions, UNSCOPED),
 	price_lists: tableScope(schema.price_lists, UNSCOPED),
@@ -81,6 +82,7 @@ export const inScope = {
 	opportunity_line_items: scopeSql(SCOPES.opportunity_line_items),
 	organizations: scopeSql(SCOPES.organizations),
 	persons: scopeSql(SCOPES.persons),
+	price_changes: scopeSql(SCOPES.price_changes),
 	price_list_lines: scopeSql(SCOPES.price_list_lines),
 	price_list_versions: scopeSql(SCOPES.price_list_versions),
 	price_lists: scopeSql(SCOPES.price_lists),
@@ -140,6 +142,9 @@ export const relations = defineRelations(schema, (r) => ({
 		opportunities: r.many.opportunities({ from: r.organizations.id, to: r.opportunities.organizationId }),
 		parent: r.one.organizations({ from: r.organizations.parentId, to: r.organizations.id, optional: true }),
 	},
+	price_changes: {
+		priceList: r.one.price_lists({ from: r.price_changes.priceListId, to: r.price_lists.id, optional: false }),
+	},
 	price_list_lines: {
 		priceListVersion: r.one.price_list_versions({ from: r.price_list_lines.priceListVersionId, to: r.price_list_versions.id, optional: false }),
 	},
@@ -148,6 +153,7 @@ export const relations = defineRelations(schema, (r) => ({
 		priceList: r.one.price_lists({ from: r.price_list_versions.priceListId, to: r.price_lists.id, optional: false }),
 	},
 	price_lists: {
+		changes: r.many.price_changes({ from: r.price_lists.id, to: r.price_changes.priceListId }),
 		liveVersion: r.one.price_list_versions({ from: r.price_lists.id, to: r.price_list_versions.priceListId, optional: true, where: { RAW: (t) => versionIs(t, 'live') } }),
 		versions: r.many.price_list_versions({ from: r.price_lists.id, to: r.price_list_versions.priceListId }),
 	},

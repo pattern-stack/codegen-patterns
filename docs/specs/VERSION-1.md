@@ -1,6 +1,6 @@
 # VERSION-1: versions of an entity, and rows that are only added
 
-**Status:** part 1 built (branch `dugshub/schema-versions`); part 2 (`insert_only`) after it, on its own branch. **Issue:** #789 (the revision half). **First user:** ADR-050 (ladders).
+**Status:** built: part 1 on branch `dugshub/schema-versions`, part 2 (`insert_only`) on `dugshub/schema-insert-only`. **Issue:** #789 (the revision half). **First user:** ADR-050 (ladders).
 **Builds on:** ADR-048 and PART-1/PART-2 (a version is a part), ADR-049 (who owns an operation).
 
 **Words.** A **part** is an entity that is `part_of` an **owner** and lives and dies with it; `inverse` is the owner's name for its parts. A row's **scope** is
@@ -260,10 +260,25 @@ relationships:
   price_list: { type: part_of, target: price_list, foreign_key: price_list_id, inverse: changes }
 ```
 
-Both rules ask "may this row still change?" in `changing()`, and share nothing else: a version stops taking parts when it freezes, a log never does. No update or
-delete: no use case, route, command or frontend mutation. The repository's `update`, `delete`, `Metadata.upsertMany` with a conflict target and the custom-field
-upsert throw a 409, `insert_only`. `upsertByNaturalKey` inserts, or returns the row that is there, untouched, with `created: false` and no event. Rows still go
-with their owner, or by a cascade. Refused with `soft_delete`, `version_of`, `Integrated`, and in a family.
+Built. Both rules ask "may this row still change?" in `changing()`, and share nothing else: a version stops taking parts when it freezes, a log never does. The
+facts: `changesDisabledBy` (`src/derived/api/entity.ts`) removes the update and delete use cases, and with them the routes, commands and frontend mutations; the
+repository's `behaviors.insertOnly` names the entity, and `changing()` refuses an update or a delete without reading the row, so the answer is the same for one the caller can't see. That is a 409, `insert_only`: "A
+row of price change is only ever added: it can't be updated. Add another one instead." `Metadata.upsertMany`
+answers the same: it returns rows and not which it added, so its caller would never learn that a row already there kept its own values.
+
+`upsertByNaturalKey` inserts, or returns the row that is there with `created: false` and no event. The statement stays one `INSERT … ON CONFLICT DO UPDATE`,
+which sets only `id` to itself (`conflictSet`, so every upsert but a sync's does the same): every value stays, `updated_at` too, though Postgres does write a new
+copy of the row. Its `WHERE` still asks whether the caller may write the row that is there; one that may not is refused and learns nothing of it. `DO NOTHING`
+would need a second read, which would have to ask that again, and can't find a row whose key column the caller left to its default. Rows still go with their owner, or by a cascade, and a `set_null` on a row outside still
+empties the reference.
+
+An owner's `detailed` read leaves these rows out, as it does versions, and `api.includes` may name them: a log only grows, and with 5,000 rows one default read
+of its owner was 1.4 million characters. `partsOf` (`src/schema/parts.ts`) decides both.
+
+Refused when generating (`src/schema/insert-only.ts`): `soft_delete`, `external_id_tracking` (so `Integrated`), `version_of`, a family (`inherits:`,
+`discriminator:`), and `eav` or `eav_value_table`, whose values change after the row is added; and an `emits:` entry for
+the entity's update or delete, which nothing would publish. A part of a version can be `insert_only`: an update or a delete is
+refused as `insert_only` in every state, and once the version is frozen so is an add, even of an entry that is there (`version_frozen`).
 
 ## Later
 
@@ -274,6 +289,8 @@ with their owner, or by a cascade. Refused with `soft_delete`, `version_of`, `In
 - **The other half of #789, a history table keyed by an outside release:** a second table per entity, filled when a release arrives, with no draft, owner or
   publish. It would be a key of its own on the source entity, and its rows would be `insert_only`.
 
+- **An `emits:` entry for a write the entity doesn't have** is silent under `generate: { writes: false }`: nothing publishes it, and nothing says so. `insert_only`
+  refuses its own two. One rule for both, in one place, is a follow-up; the silence for `_created` and `_updated` is older than this.
 - **A relationship file (`relationships/*.yaml`) with an end under a version is not refused yet,** as a junction is: its links neither freeze nor get copied.
 - **Two routes to a shared owner are not checked.** Only ownership is followed (`part_of`, `version_of`, and a kind to its base): a tax table that merely
   `belongs_to` the shop with `cascade` is not seen as under it. And a field's own `foreign_key:` to something under a shared owner is not asked for an `on_delete`.

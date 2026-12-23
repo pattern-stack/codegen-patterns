@@ -11,6 +11,7 @@ import type { AnyRelations } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { BaseRepository, type ConflictKey } from './base-repository';
 import { assertBaseOnlyKind } from './inheritance';
+import { insertOnlyRefusal } from './versions';
 import type { DrizzleTx } from '../types/drizzle';
 
 export abstract class MetadataEntityRepository<
@@ -46,6 +47,9 @@ export abstract class MetadataEntityRepository<
     conflictTarget: ReadonlyArray<keyof TTable['_']['columns'] & string>,
     tx?: DrizzleTx,
   ): Promise<TEntity[]> {
+    // It returns rows and not which it added, so a caller would never learn that a row already there kept its own values.
+    const { insertOnly } = this.behaviors;
+    if (insertOnly !== undefined) throw insertOnlyRefusal(insertOnly, `updated by an upsert on (${conflictTarget.join(', ')})`);
     const key = this.uniqueKeyOf(conflictTarget);
     for (const input of inputs) assertBaseOnlyKind(this.entityName, this.insertedKind(input), this.childKinds);
     return (await this.upsertRows(inputs, key, tx)).map(({ row }) => row);

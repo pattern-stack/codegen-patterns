@@ -322,6 +322,11 @@ describe('BridgeOutboxDrainHook — audit-tier guard', () => {
     warnSpy.mockRestore();
   });
 
+  // The prototype is the whole process's: left silenced, it silences the warnings another file waits for.
+  afterEach(() => {
+    warnSpy.mockRestore();
+  });
+
   function auditEvent(overrides: Partial<DomainEvent> = {}): DomainEvent {
     return event({
       id: 'audit-evt-1',

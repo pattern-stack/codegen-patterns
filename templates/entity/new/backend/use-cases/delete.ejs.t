@@ -42,10 +42,11 @@ export class <%= classNames.deleteUseCase %> {
   ): Promise<void> {
     const requester = tryGetRequester();
     return this.db.transaction(async (tx) => {
+<%_ /* Rendered before `skip_if` is read, so also for an entity with no delete use case. One that has it and no `preRead` still throws (#638). */ _%>
 <% if (isInheritanceChild) { -%>
       // The flat row: the event payload reads base fields too (RFC-0006 §5).
 <% } -%>
-      const entity = await this.service.<%= apiSurface.useCases.find((u) => u.kind === 'delete').preRead.method %>(id);
+      const entity = await this.service.<%= apiSurface.useCases.find((u) => u.kind === 'delete')?.preRead.method %>(id);
       if (!entity) {
         throw new <%= patternStackWiring ? 'NotFoundError' : 'NotFoundException' %>(`<%= classNames.entity %> with id ${id} not found`);
       }

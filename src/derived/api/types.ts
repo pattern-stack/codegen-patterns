@@ -272,6 +272,11 @@ export interface EntityApiSurface {
 	 * provider — `generate.writes: false`. Absent when the entity emits writes.
 	 */
 	writesDisabledBy?: YamlRef;
+	/**
+	 * The declaration that removed the `update` and `delete` use cases, routes and commands while `create` stays:
+	 * `insert_only`. Absent otherwise, and when every write is off already.
+	 */
+	changesDisabledBy?: YamlRef;
 	/** The declaration that turned the generated commands off — `generate.commands: false` (ID-1). Absent when it has them. */
 	commandsDisabledBy?: YamlRef;
 	/**
