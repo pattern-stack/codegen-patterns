@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Ladders: the logic (LADDER-1, part A)
+
+- `runtime/subsystems/ladders/`: ordered tiers a subject moves through (a hiring pipeline, a loyalty program), where each
+  subject stands, and why it moved. `core.ts` is its Nest-free entry. It reads no table and can't be installed yet; the
+  tables and the operations come next. The rules are ADR-050's, the build is `docs/specs/LADDER-1.md`.
+- `rowFor` lives in `runtime/keyed-row.ts`, so runtime code can read its tables through it too.
+
 ### `@pattern-stack/jobs` 0.3.0: agents as steps of workflow jobs (J-3 Part 1)
 
 A workflow job is an ordinary `defineJob` whose steps may run agents, decide, branch and loop. Every model and tool
