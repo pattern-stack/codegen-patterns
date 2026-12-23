@@ -68,6 +68,19 @@ export * from '@gen/modules/crew-members/crew-member.entity';
 export * from '@gen/modules/shifts/shift.entity';
 // USER-1: the sign-in starter's own YAML, through a symlink, so its store runs here over what codegen emits for it.
 export * from '@gen/modules/connections/connection.entity';
+// FAM-1: a family whose children leave with an owner of their own (hard delete, two levels, soft delete, another user).
+export * from '@gen/modules/albums/album.entity';
+export * from '@gen/modules/album-items/album-item.entity';
+export * from '@gen/modules/item-tags/item-tag.entity';
+export * from '@gen/modules/shelves/shelf.entity';
+export * from '@gen/modules/photo-rolls/photo-roll.entity';
+export * from '@gen/modules/film-stocks/film-stock.entity';
+export * from '@gen/modules/photo-items/photo-item.entity';
+export * from '@gen/modules/scanners/scanner.entity';
+export * from '@gen/modules/scan-items/scan-item.entity';
+export * from '@gen/modules/clip-reels/clip-reel.entity';
+export * from '@gen/modules/clip-items/clip-item.entity';
+export * from '@gen/modules/print-orders/print-order.entity';
 // SHAPES-1: the work order's referred entities (one with a declared reference, one with `api: false`).
 export * from '@gen/modules/work-sites/work-site.entity';
 export * from '@gen/modules/vendors/vendor.entity';

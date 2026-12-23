@@ -50,7 +50,7 @@ import {
 	servicesFactoryName,
 } from '../../derived/api/names.js';
 import { junctionIdentity } from '../../emitters/relations/build-graph.js';
-import { scopeOfEntity, type ScopeConfigLiteral } from '../../emitters/relations/scope.js';
+import { followedScopes, scopeOfEntity, type ScopeConfigLiteral } from '../../emitters/relations/scope.js';
 import { rowFor } from '../../utils/keyed-row.js';
 import { junctionWiringFile } from '../../config/junction-naming.js';
 import { camelCase, emittedDir } from '../../config/file-naming.js';
@@ -72,6 +72,7 @@ import { projectEntityApiInputs } from '../../derived/api/project.js';
 import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
 import type { WayIn } from '../../schema/expose.js';
 import { FEEDS_FILE } from '../sync/routes.js';
+import { inheritsOf } from '../../schema/inheritance.js';
 
 /** The module name of the entities that declare no `context:`. */
 export const ROOT_MODULE = 'entities';
@@ -881,18 +882,21 @@ function reachable(definitions: readonly EntityDefinition[], waysIn: readonly Wa
 
 /**
  * Do an entity's rows depend on who is asking (WAYS-1)? Read from its scope, the one the relations manifest carries: its
- * own tenant or user axis, or the one it follows through its base or its owner.
+ * own tenant or user axis, or the one it follows through its base, its owner or its child's owner. A family child lists and
+ * writes through its base, so its base's whole scope counts too, and with it the owners of the other kinds (FAM-2).
  */
 function rowsDependOnRequester(relations: ProjectApiContext['relations'], entity: string): boolean {
-	const asks = (scope: ScopeConfigLiteral | null | undefined): boolean =>
-		!!scope && (scope.tenantScoped || scope.userTracking || asks(scope.baseScope?.scope) || asks(scope.ownerScope?.scope));
-	return asks(
-		scopeOfEntity(entity, {
-			definitionOf: (name) => relations.definitions.get(name),
-			pluralOf: (name) => relations.entities.find((e) => e.name === name)?.plural,
+	const asks = (scope: ScopeConfigLiteral | null): boolean =>
+		scope !== null && (scope.tenantScoped || scope.userTracking || followedScopes(scope).some((row) => asks(row.scope)));
+	const scopeOf = (name: string) =>
+		scopeOfEntity(name, {
+			definitions: () => relations.definitions.values(),
+			definitionOf: (n) => relations.definitions.get(n),
+			pluralOf: (n) => relations.entities.find((e) => e.name === n)?.plural,
 			tenancyColumn: relations.tenancyColumn,
-		}),
-	);
+		});
+	const base = inheritsOf(relations.definitions.get(entity)!)?.base;
+	return asks(scopeOf(entity)) || (base !== undefined && asks(scopeOf(base)));
 }
 
 /** A system codegen generates, beside `wiring.ts`: its key in `SystemApis`, its API type, its manifest and file. */

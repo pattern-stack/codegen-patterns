@@ -43,7 +43,7 @@ export const partOf = (name: string, owner: string, block: Doc = {}, extra: Doc 
 export const baseOf = (name: string, kinds: string[], block: Doc = {}, extra: Doc = {}): Doc =>
 	entity(name, block, { discriminator: 'kind', fields: { kind: { type: 'enum', choices: kinds, required: true } }, ...extra });
 
-export const kindOf = (name: string, base: string, block: Doc = {}): Doc => entity(name, block, { inherits: base });
+export const kindOf = (name: string, base: string, block: Doc = {}, extra: Doc = {}): Doc => entity(name, block, { inherits: base, ...extra });
 
 /** `from` refers to `to`. */
 export const refersTo = (name: string, to: string, block: Doc = {}, extra: Doc = {}): Doc =>

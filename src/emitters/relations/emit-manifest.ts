@@ -31,19 +31,22 @@ function renderScopeLiteral(cfg: ScopeConfigLiteral): string {
 	const baseScope = cfg.baseScope
 		? `, baseScope: { table: schema.${cfg.baseScope.table}, scope: ${renderScopeLiteral(cfg.baseScope.scope)} }`
 		: '';
-	const ownerScope = cfg.ownerScope
-		? `, ownerScope: { table: schema.${cfg.ownerScope.table}, key: '${cfg.ownerScope.key}', ` +
-			`scope: ${renderScopeLiteral(cfg.ownerScope.scope)} }`
-		: '';
+	const renderOwnerScope = (o: NonNullable<ScopeConfigLiteral['ownerScope']>) =>
+		`ownerScope: { table: schema.${o.table}, key: '${o.key}', scope: ${renderScopeLiteral(o.scope)} }`;
+	const ownerScope = cfg.ownerScope ? `, ${renderOwnerScope(cfg.ownerScope)}` : '';
 	// LINK-1: an end's scope is exactly its own constant (its tenant axis is on), so it is named, not printed again.
 	const ends = cfg.ends
 		? `, ends: [${cfg.ends
 				.map((end) => `{ table: schema.${end.table}, key: '${end.key}', scope: ${scopeConstName(end.table)} }`)
 				.join(', ')}]`
 		: '';
+	// FAM-2: a base's children, each with the owner scope it carries itself.
+	const children = cfg.children
+		? `, children: [${cfg.children.map((c) => `{ table: schema.${c.table}, ${renderOwnerScope(c.ownerScope)} }`).join(', ')}]`
+		: '';
 	return (
 		`{ tenantScoped: ${cfg.tenantScoped}, ${tenantColumn}softDelete: ${cfg.softDelete}, ` +
-		`userTracking: ${cfg.userTracking}${baseScope}${ownerScope}${ends} }`
+		`userTracking: ${cfg.userTracking}${baseScope}${ownerScope}${ends}${children} }`
 	);
 }
 

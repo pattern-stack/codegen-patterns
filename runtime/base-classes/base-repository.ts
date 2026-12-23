@@ -43,6 +43,7 @@ import {
   userScopePredicateFor,
   withoutLifecycle,
   type BaseScope,
+  type ChildScope,
   type LinkEnd,
   type OwnerScope,
   type ScopeConfig,
@@ -150,6 +151,11 @@ export type BehaviorConfig = TenantAxis & {
    * them, and there the key is required (`JunctionIntegrationRepository`).
    */
   ends?: readonly LinkEnd[];
+  /**
+   * `discriminator:` (FAM-2): a family base's reads leave out a row whose child's owner is out of scope. Absent unless a
+   * child has such an owner.
+   */
+  children?: readonly ChildScope[];
 };
 
 /**
@@ -719,8 +725,9 @@ export abstract class BaseRepository<
   }
 
   /**
-   * The rows an upsert may update (its `DO UPDATE`'s `WHERE`): those `update()` may, by the tenant, the user and a
-   * part's owner (PART-2), without the lifecycle; and on a family base, of the same kind.
+   * The rows an upsert may update (its `DO UPDATE`'s `WHERE`): those `update()` may, by the tenant, the user, a
+   * part's owner (PART-2) and, on a family base, its kind's owner (FAM-2), without the lifecycle; and there, of the same
+   * kind.
    *
    * `targetWhere` is the target's. Postgres resolves a target to every unique index that fits it, not to one: a row with
    * no tenant targets `(cols) WHERE <tenant> IS NULL`, and a global unique over the same columns (`tenant: false`) fits
@@ -863,15 +870,16 @@ export abstract class BaseRepository<
     // `opts.softDelete` means "apply the lifecycle guards": every READ passes `true`, a by-id write passes nothing
     // (or `false`) and still matches a soft-deleted row. What it applies is decided by the declaration — this
     // entity's own `soft_delete`, a joined-table child's base's (`baseScope`), a part's owner's (`ownerScope`,
-    // PART-2) and a link's ends' (`ends`, LINK-1) — so the flag has one meaning, and `withoutLifecycle` is the one
-    // place it is turned off.
-    const { baseScope, ownerScope, ends } = this.behaviors;
+    // PART-2), a link's ends' (`ends`, LINK-1) and a base's children's owners' (`children`, FAM-2) — so the flag has one
+    // meaning, and `withoutLifecycle` is the one place it is turned off.
+    const { baseScope, ownerScope, ends, children } = this.behaviors;
     const rest = {
       softDelete: this.behaviors.softDelete,
       userTracking: this.behaviors.userTracking,
       ...(baseScope === undefined ? {} : { baseScope }),
       ...(ownerScope === undefined ? {} : { ownerScope }),
       ...(ends === undefined ? {} : { ends }),
+      ...(children === undefined ? {} : { children }),
     };
     const cfg: ScopeConfig = this.behaviors.tenantScoped
       ? { tenantScoped: true, tenantColumn: this.tenantColumn, ...rest }

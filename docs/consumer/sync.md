@@ -73,8 +73,8 @@ login use the schema the tables are in. Then, for every table a feed reads, it:
 - grants `SELECT` on that table, and on no other;
 - adds the table to the publication.
 
-Some of these tables may have no feed of their own: the owner of a part, the base of a kind. Their rows decide which others
-are in sight, so Electric must see them change too. A new table that you don't apply the file for never moves in the
+Some of these tables may have no feed of their own: the owner of a part, the base of a kind, a kind that has an owner. Their
+rows decide which others are in sight, so Electric must see them change too. A new table that you don't apply the file for never moves in the
 browser, and nothing reports an error.
 
 **3. Set the login's password, once, by hand.** The file never holds it:

@@ -5,7 +5,8 @@
  *
  *   P1  at most one `part_of` per entity
  *   P2  the owner is in the set and is not the part itself
- *   P3  no cycle through `part_of` (chains are fine)
+ *   P3  no cycle through `part_of` (chains are fine), nor through a family: a base row is in scope only while its child's
+ *       owner is (FAM-2), so a base stands between its children's owners and its own parts
  *   P4  a part's `context:` is its owner's (both absent, or the same value)
  *   P5  a part is `tenant_scoped` exactly when its owner is, on the same column
  *   P6  the owner declares no `has_many` / `has_one` onto the part over the part's key: `inverse` already is that edge
@@ -21,11 +22,34 @@ import { camelCase } from '../config/file-naming.js';
 import { familyRelationKey } from '../schema/inheritance.js';
 import { holdsKey, ownsTarget } from '../schema/relationship-kinds.js';
 import { memberTenantColumn, tenantColumnNotNullIssue } from '../schema/tenancy.js';
+import { followedParts, ownerName } from './scope-steps.js';
 import { tenancyInput } from './validate-inheritance.js';
 
 export interface ValidatePartsOptions {
 	/** The project's `tenancy.column`, resolved by the caller through `TenancyConfigSchema` (the one owner of the default). */
 	tenancyColumn: string;
+}
+
+/**
+ * The chain from `part` back to itself, or `null` (P3). Each step goes from a part to its owner, and on to a part whose owner
+ * that one's scope follows (`followedParts`): itself, its base, or a child.
+ */
+function cycleThrough(part: ParsedEntity, byName: ReadonlyMap<string, ParsedEntity>, all: readonly ParsedEntity[]): string[] | null {
+	const seen = new Set<string>();
+	const walk = (from: ParsedEntity, path: string[]): string[] | null => {
+		const owner = byName.get(ownerName(from) ?? '');
+		if (owner === undefined) return null;
+		for (const next of followedParts(owner, all)) {
+			const way = [...path, owner.name, ...(next === owner ? [] : [next.name])];
+			if (next === part) return way;
+			if (seen.has(next.name)) continue;
+			seen.add(next.name);
+			const found = walk(next, way);
+			if (found !== null) return found;
+		}
+		return null;
+	};
+	return walk(part, [part.name]);
 }
 
 export function validateParts(entities: ParsedEntity[], options: ValidatePartsOptions): AnalysisIssue[] {
@@ -77,17 +101,16 @@ export function validateParts(entities: ParsedEntity[], options: ValidatePartsOp
 			continue;
 		}
 
-		// P3 — walk the owner chain; a part met again is a cycle.
-		const seen = [part.name];
-		let cursor: ParsedEntity | undefined = owner;
-		while (cursor) {
-			if (seen.includes(cursor.name)) {
-				error(part, 'part_of_cycle', `P3 — ${where} closes a cycle: ${[...seen, cursor.name].join(' → ')}. Parts can have parts, but no chain returns to where it started.`, rel.name);
-				break;
-			}
-			seen.push(cursor.name);
-			const next: ParsedRelationship | undefined = partsOfEntity(cursor)[0];
-			cursor = next ? byName.get(next.target) : undefined;
+		// P3
+		const cycle = cycleThrough(part, byName, entities);
+		if (cycle !== null) {
+			error(
+				part,
+				'part_of_cycle',
+				`P3 — ${where} closes a cycle: ${cycle.join(' → ')}. Parts can have parts, but no chain returns to where it started, ` +
+					"through a family either: a base row is read only while its child's owner is. Make one of the edges a 'belongs_to'.",
+				rel.name,
+			);
 		}
 
 		// P4

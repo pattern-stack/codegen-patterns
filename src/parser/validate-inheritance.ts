@@ -38,6 +38,7 @@ import {
 import { holdsKey } from '../schema/relationship-kinds.js';
 import { resolveSync } from '../derived/sync/mode.js';
 import type { SyncMode } from '../schema/sync.js';
+import { scopeFollowers } from './scope-steps.js';
 
 export interface ValidateInheritanceOptions {
 	/** The project's `tenancy.column`, resolved through `TenancyConfigSchema` by the caller (the one owner of the default). */
@@ -556,17 +557,19 @@ export function validateInheritance(
  * (`inheritanceCounterpartNames`, the one reader). Names only; ones already in
  * `rendered`, and the entity itself, are left out.
  *
- * Rendering a child re-renders its base, so a stale base becomes current and a
- * rejected base rejects the child. It does not go the other way: a base rendered
- * alone leaves its children as they were.
+ * Rendering a child re-renders its base, so a stale base becomes current and a rejected base rejects the child.
  *
  * SHAPES-1: an entity's REFERRERS too (every entity with a `belongs_to` / `part_of` / to-one role onto it). A
  * referrer's shapes print what they read of it: whether its HTTP default keeps the hop (`api:`) and whether the
  * reference can read back null (its scope: soft delete, user tracking, tenancy). So rendering an entity alone re-renders
  * them, and flipping it to `api: false` cannot leave a referrer exposing it.
+ *
+ * FAM-2: and what reads its SCOPE, however far down (`scopeFollowers`), with the referrers of each: `soft_delete` on an
+ * owner changes the repository of a part of its part, of a base's children, and of the base of a part that is a child.
  */
 export function inheritanceCounterparts(entities: ParsedEntity[], rendered: ReadonlySet<string>): string[] {
 	const byName = new Map(entities.map((e) => [e.name, e]));
+	const followersOf = scopeFollowers(entities);
 	const out: string[] = [];
 	for (const name of rendered) {
 		const e = byName.get(name);
@@ -575,10 +578,12 @@ export function inheritanceCounterparts(entities: ParsedEntity[], rendered: Read
 			base: e.inherits?.base ?? null,
 			relationships: e.relationships.values(),
 		});
+		const followers = followersOf(name);
+		const followed = new Set([name, ...followers]);
 		const referrers = entities
-			.filter((other) => [...other.relationships.values()].some((r) => holdsKey(r) && r.target === name))
+			.filter((other) => [...other.relationships.values()].some((r) => holdsKey(r) && followed.has(r.target)))
 			.map((other) => other.name);
-		for (const c of [...counterparts, ...referrers]) {
+		for (const c of [...counterparts, ...followers, ...referrers]) {
 			if (c === name || rendered.has(c) || out.includes(c) || !byName.has(c)) continue;
 			out.push(c);
 		}

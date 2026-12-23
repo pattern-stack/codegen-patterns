@@ -71,6 +71,24 @@ describe('mintFeeds: every feed asked for is answered once', () => {
 		}
 	});
 
+	it("a family base whose kind has an owner: the signed rule leaves out what the owner hides, and there is none when the owner is one person's (FAM-2)", async () => {
+		const handouts = pgTable('app_handouts', { id: uuid('id').primaryKey(), courseId: uuid('course_id').notNull() });
+		const courses = pgTable('app_courses', { id: uuid('id').primaryKey(), deletedAt: timestamp('deleted_at'), userId: uuid('user_id') });
+		const materials = (course: Partial<ScopeConfig>) => {
+			const children = [{ table: handouts, ownerScope: { table: courses, key: 'courseId', scope: { ...UNSCOPED, softDelete: true, ...course } as ScopeConfig } }];
+			return { materials: { id: 'materials', scope: tableScope(tasks, { ...TENANT_SCOPED, children } as ScopeConfig), columns: ['id'], load: 'whole', permissions: [] } } as Feeds;
+		};
+		const open = (feeds: Feeds) => mintFeeds({ feeds, ids: ['materials'], requester: MEMBER, signer, now: NOW });
+
+		const { tokens } = await open(materials({}));
+		expect(decodeJwt<{ shape: SignedShape }>(tokens.materials!.token).shape.where).toBe(
+			'"workspace_id" = $1 AND "id" NOT IN (SELECT "id" FROM "app_handouts" WHERE NOT ("course_id" IN (SELECT "id" FROM "app_courses" WHERE "deleted_at" IS NULL)))',
+		);
+		const personal = await open(materials({ userTracking: true }));
+		expect(personal.tokens).toEqual({});
+		expect(personal.refused).toMatchObject({ materials: { reason: 'not_available' } });
+	});
+
 	it('an app with no feeds refuses every name', async () => {
 		const { tokens, refused } = await mintFeeds({ feeds: {}, ids: ['tasks', 'labels'], requester: MEMBER, signer, now: NOW });
 		expect(tokens).toEqual({});

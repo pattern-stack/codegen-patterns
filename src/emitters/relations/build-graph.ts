@@ -129,6 +129,7 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 	// permissive (CLAUDE.md gate rule (c)).
 	const scopeOf = (entityName: string): ScopeConfigLiteral | null =>
 		scopeOfEntity(entityName, {
+			definitions: () => ctx.definitions.values(),
 			definitionOf: (name) => ctx.definitions.get(name),
 			pluralOf: (name) => registry.get(name)?.plural,
 			tenancyColumn: ctx.tenancyColumn,
