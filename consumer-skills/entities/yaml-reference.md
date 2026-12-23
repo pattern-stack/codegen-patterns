@@ -596,9 +596,8 @@ entity:
 - An entity a read reaches (a reference, a part, an allowed include) must have every way in the reader has. Otherwise
   `entity new` stops, naming both. An entity with `api: false` is left out of every read, so it is never in the way.
 - With `eav: true` an entity also reaches `field_value` and `field_definition` (the entity that names its fields), so neither can
-  be hidden from a way in the owner has. `api: false` on either takes away their own routes only: every custom field is still
-  read and written through the entity it belongs to. To keep custom fields out of a way in, leave that way out of the
-  owner's `expose:`.
+  be hidden from a way in the owner has. `api: false` on either takes away their own routes only: custom fields are still
+  read through the entity they belong to. To keep them out of a way in, leave that way out of the owner's `expose:`.
 - A kind (`inherits:`) can't be hidden from a way in its base has: the base's list, update and delete reach every kind's
   rows. Expose the kind there too, or hide the base there. The other way round is fine: a kind shows its base's columns
   as its own, even when the base is hidden.
@@ -615,8 +614,8 @@ api: false            # no way in of its own over the network: no REST, tRPC, MC
 
 Two kinds of row are still reached through another entity, because they are that entity's too:
 
-- `api: false` on `field_value` or `field_definition` takes away their own routes only: every custom field is still read and
-  written through the entity it belongs to. To keep custom fields out of a way in, leave that way out of the owner's `expose:`.
+- `api: false` on `field_value` or `field_definition` takes away their own routes only: custom fields are still read through the
+  entity they belong to (its with-fields reads). To keep them out of a way in, leave that way out of the owner's `expose:`.
 - `api: false` on a kind takes away the kind's own routes only: its rows are still listed, changed and deleted through the base.
 
 The key also takes an object, which opens `?include=` on chosen read routes:
@@ -970,8 +969,19 @@ When `eav: true`:
   not-found, LAYER-2); same for `list`.
 - `Create*` / `Update*` use cases accept `{ ...core, fields?: Record<string,
   unknown> }` and run a transactional dual-write.
-- Controller adds `GET /:id/with-fields`, `GET /with-fields`, and accepts the
-  `fields` bag on POST/PATCH.
+- Controller adds `GET /:id/with-fields` and `GET /with-fields`.
+- **Nothing generated writes custom fields over the network.** A create or update body has no `fields`: one sent there is
+  dropped, and the request still succeeds. Write a route of your own that reads the entity through its own service, then saves
+  (`docs/CONSUMER-SETUP.md`, "A route that writes custom fields", has it for Nest and for Hono):
+
+  ```ts
+  const row = await this.opportunities.get(id); // read as whoever is asking: a row they can't see is a 404
+  await this.values.upsertFieldsTransactional('opportunity', row.id, row.userId, fields);
+  ```
+
+  **Never call `upsertFieldsTransactional` with an id the app hasn't read for this caller:** it checks nothing, so it saves onto
+  another tenant's or another person's row. A key with no definition is skipped in silence, no `updated` event is recorded, and
+  the entity's `updated_at` doesn't move.
 
 ```yaml
 # On the value-table entity itself (e.g. field_value): mark it AS the EAV store
@@ -979,8 +989,39 @@ eav_value_table: true
 eav_definition_table: field_definition   # where keys → definition ids resolve
 ```
 
-`api: false` on this entity, or on `field_definition`, takes away their own routes only: every custom field is still read and
-written through the entity it belongs to. To keep custom fields out of a way in, leave that way out of the owner's `expose:`.
+`api: false` on this entity, or on `field_definition`, takes away their own routes only: custom fields are still read through the
+entity they belong to. To keep them out of a way in, leave that way out of the owner's `expose:`.
+
+**Close it, or give it a tenant, when its custom fields are somebody's.** A value's row doesn't say whose it is, so an open value
+table gives everybody's away: by its routes, tRPC, MCP, the commands table and its feed. `entity new` and `entity validate`
+refuse one:
+
+| The entities with custom fields, or the definitions, belong to | Write on the value table |
+|---|---|
+| nobody: every row is for everybody | nothing |
+| a tenant | `tenant_scoped: true`, or close it |
+| a user, with a tenant or without | close it. It can't say which user |
+
+They belong to one themselves, or through a base or a part's owner. The definitions count with no `eav: true` entity in the project
+too. Closed is both lines, because each leaves something open by itself:
+
+```yaml
+api: false                      # alone, the commands table still has it
+generate: { commands: false }   # alone, its feed still runs
+```
+
+On Nest `api: false` alone closes everything generated today. Write the second line all the same: Nest gets a commands table next.
+
+Closing it ends what called the table itself. Reads go through the entity that has the fields; an app that wrote custom fields
+through `/field_values` needs a route of its own (above).
+
+Choose the tenant when tenants are meant to see their own value rows directly. An existing table needs the new column filled before
+the new code runs, each row from the entity it belongs to, or from its definition when that entity has no tenant: a row left empty
+is read by no tenant. The table's unique goes from three columns to four, so between the migration and the new code the old code
+can't save a custom field, and the entity's own write goes back with it: do the two together, or stop saving custom fields
+meanwhile. A script or a sync then has to run in a tenant: with nobody set a save is refused, and with the tenant set to
+`null` it isn't, and saves values that no tenant reads. Where custom fields are synced onto an entity every tenant shares, close the
+table instead.
 
 When `eav_value_table: true`:
 - The table gets a unique over `(entity_type, entity_id, field_definition_id)`, one current value per owner and field.

@@ -13,6 +13,12 @@ entity:
 eav_value_table: true
 eav_definition_table: field_definition
 
+# Closed: no routes, no feed, no commands of its own. A value doesn't say whose it is, so any of them would give away
+# everybody's. The README says how the app then writes one.
+api: false
+generate:
+  commands: false
+
 fields:
   # Must match the enum in field_definition.yaml.
   entity_type:

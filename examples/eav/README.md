@@ -15,7 +15,10 @@ defines, attributes an organization adds to an entity you already have.
 2. Change the `entity_type` choices in both to the entity types that take custom fields.
 3. Set `eav: true` on each of those entities. Each is `pattern: Integrated` and has a `user_id`, because a value records
    who saved it.
-4. Run `codegen entity new --all`, then make a migration.
+4. Leave `field_value.yaml` closed (`api: false` and `generate: { commands: false }`). A value doesn't say whose it is, so its own
+   routes, commands or feed would give away everybody's. If your custom fields belong to a tenant and to no user,
+   `tenant_scoped: true` can take the place of the two. If they belong to nobody, neither is needed.
+5. Run `codegen entity new --all`, then make a migration.
 
 Generated for you:
 
@@ -24,7 +27,20 @@ Generated for you:
 - On each `eav: true` entity, create and update write the row and its fields in one transaction, and
   `findByIdWithFields` / `listWithFields` read them together.
 
-What is left to you: create the `field_definition` rows. A key with no definition is skipped.
+What is left to you:
+
+- **Create the `field_definition` rows.** A key with no definition is skipped.
+- **A route that writes custom fields.** `GET /<entity>/:id/with-fields` reads them, and nothing generated writes them over the network: a
+  create or update body has no `fields`, so one sent there is dropped and the request still succeeds. Write a route of your own that reads
+  the entity through its own service, then saves:
+
+  ```ts
+  const row = await this.accounts.get(id); // read as whoever is asking: a row they can't see is a 404
+  await this.values.upsertFieldsTransactional('account', row.id, row.userId, fields);
+  ```
+
+  Never call `upsertFieldsTransactional` with an id the app hasn't read for this caller: it checks nothing, so it saves onto another tenant's
+  or another person's row. It records no `updated` event, and the entity's `updated_at` doesn't move.
 
 A value table holds current values only. Keep history in a table of its own.
 

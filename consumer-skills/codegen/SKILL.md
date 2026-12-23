@@ -164,8 +164,9 @@ await trpc.workOrders.create.mutate({ title: 'fix the roof' });   // the router 
   says `expose: [rest]` and is itself in tRPC, `entity new` stops, naming both. Expose the account too, or hide it
   everywhere with `api: false`, which every read leaves out.
 - **Custom fields (`eav: true`) belong to their owner.** `expose:` that hides `field_value` or `field_definition` from a way in
-  the owner has is an error. `api: false` on either takes away their own routes only: every custom field is still read and
-  written through the entity it belongs to. To keep custom fields out of a way in, leave that way out of the owner's `expose:`.
+  the owner has is an error. `api: false` on either takes away their own routes only: custom fields are still read
+  through the entity they belong to. To keep them out of a way in, leave that way out of the owner's `expose:`. No generated body
+  takes `fields`, so writing one over the network is a route of the app's own (the `entities` skill, "EAV").
 - **Hiding a kind doesn't hide its rows from its base.** `expose:` that hides a kind where its base is exposed is an error:
   expose the kind too, or hide the base. `api: false` on a kind is allowed, and its rows can still be listed, changed and
   deleted through the base.
