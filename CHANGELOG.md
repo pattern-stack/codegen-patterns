@@ -10,6 +10,29 @@ All notable changes to this project will be documented in this file.
   subject stands, and why it moved. `core.ts` is its Nest-free entry. It reads no table and can't be installed yet; the
   tables and the operations come next. The rules are ADR-050's, the build is `docs/specs/LADDER-1.md`.
 - `rowFor` lives in `runtime/keyed-row.ts`, so runtime code can read its tables through it too.
+### Security: an OAuth connect is finished by the browser that started it (AUTH-1)
+
+For apps that mount the auth subsystem's OAuth routes (`AuthModule.forRoot({ enableController: true })`).
+
+- **Before:** the callback saved the approved account for whoever had started the connect, whichever browser arrived. If one
+  person started a connect and another approved it, the second person's tokens were saved into the first person's
+  connection.
+- **Now:** `connect` sets a cookie on its browser, and `callback` answers 403 (`oauth_connect_refused`) to any browser
+  without it, before the provider is called.
+- `connect?redirect=` takes a path on this site. Any other value is a 400 (`redirect_not_a_path`); it used to be followed.
+- A state made for one provider can't be finished at another's callback. An unknown, expired or used state answers 403,
+  not 500.
+
+**Upgrading**
+
+- Vendored runtime: `codegen subsystem install auth --force`.
+- With `oauthStateStore: 'drizzle'`, `auth_oauth_state` gains `browser_key_hash`. `drizzle-kit generate` writes the one
+  statement; apply it before the new release starts. Connects under way are started again. A Nest app must have the table in
+  its `drizzle.config.ts` for that, and nothing said so before: see "The state table" in `docs/consumer/auth.md`.
+- A state store of your own keeps `browserKeyHash` with the record and says its `ttlMs`.
+- People must open `/auth/:provider/connect` in the browser that will approve, on the same host as `redirectUriBase`. An app that
+  fetches the provider's link and opens it elsewhere, or passes a full URL as `redirect`, must change:
+  `docs/specs/AUTH-1.md` says how.
 
 ### `@pattern-stack/jobs` 0.3.0: agents as steps of workflow jobs (J-3 Part 1)
 

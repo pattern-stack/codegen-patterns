@@ -13,13 +13,20 @@ import {
   type IChangeSource,
   type IIntegrationSink,
 } from './shared/subsystems/integration/core';
-import { OAuth2RefreshStrategy, OAuthStateError, type AuthCredentials, type ParsedRefreshResponse } from './shared/subsystems/auth/core';
+import {
+  authOAuthState,
+  finishOAuthConnect,
+  OAuth2RefreshStrategy,
+  startOAuthConnect,
+  type AuthCredentials,
+  type ParsedRefreshResponse,
+} from './shared/subsystems/auth/core';
 import { connections } from './modules/connections/connection.entity';
 import { memberships } from './modules/identity/memberships/membership.entity';
 import { IDENTITY_REQUESTER_CHANNEL, PostgresRequesterCache, requestFacts, type RequesterOutcome } from './shared/subsystems/identity/core';
 import { PgNotifyListener, listenerPoolOf } from './shared/subsystems/events/pg-notify';
 import { withRequester } from './shared/base-classes/tenant-context';
-import { BadRequestError, ConflictError, ForbiddenError, errorBody } from './shared/errors';
+import { BadRequestError, ConflictError, ForbiddenError, errorBody, isAppError } from './shared/errors';
 import { composeApp } from './compose';
 import { registerOpenApiSchemas } from './generated/openapi';
 import { NotFoundError } from './shared/errors';
@@ -530,7 +537,8 @@ class SmokeOAuthStrategy extends OAuth2RefreshStrategy {
 }
 
 /**
- * Auth (S-2) on the `auth` and `connections` systems: an OAuth state is single-use in Postgres; a grant is stored
+ * Auth (S-2) on the `auth` and `connections` systems: an OAuth connect is finished once, by the browser that started it
+ * (AUTH-1, the calls an OAuth route makes), over the state table in Postgres; a grant is stored
  * encrypted and read back decrypted; a refresh through a strategy built on the store's reader and writer persists the
  * rotated tokens; the callback URL is the redirect base's.
  */
@@ -540,16 +548,25 @@ async function authCheck(
   db: SystemApis['database']['db'],
 ): Promise<void> {
   const userId = '00000000-0000-4000-8000-000000000002';
-  const state = await auth.oauthState.generate({ userId, redirect: '/settings' });
-  const consumed = await auth.oauthState.consume(state);
-  assert(consumed.userId === userId && consumed.redirect === '/settings', 'an OAuth state reads back once');
-  let replay: unknown;
-  try {
-    await auth.oauthState.consume(state);
-  } catch (err) {
-    replay = err;
-  }
-  assert(replay instanceof OAuthStateError && replay.reason === 'missing', 'a consumed OAuth state is refused');
+  const smoke = { provider: 'smoke', callbackUrl: auth.callbackUrl('smoke') };
+  const connect = async () => {
+    const { state, setCookie } = await startOAuthConnect(auth.oauthState, { ...smoke, userId, redirect: '/settings' });
+    return { state, cookies: setCookie.split(';')[0]! };
+  };
+  const refusal = (state: string, cookies?: string): Promise<unknown> =>
+    finishOAuthConnect(auth.oauthState, { ...smoke, state, cookies }).then(
+      () => 'finished',
+      (err: unknown) => (isAppError(err) ? err.code : err),
+    );
+  const own = await connect();
+  const [kept] = await db.select().from(authOAuthState).where(eq(authOAuthState.state, own.state));
+  assert(/^[0-9a-f]{64}$/.test(kept?.browserKeyHash ?? ''), "the state's row has the hash of the browser's key");
+  const finished = await finishOAuthConnect(auth.oauthState, { ...smoke, ...own });
+  assert(finished.userId === userId && finished.redirect === '/settings', 'the browser that started a connect finishes it');
+  assert((await refusal(own.state, own.cookies)) === 'oauth_connect_refused', 'a connect is finished once');
+  const sentOn = await connect();
+  assert((await refusal(sentOn.state)) === 'oauth_connect_refused', 'another browser is refused');
+  assert((await refusal(sentOn.state, sentOn.cookies)) === 'oauth_connect_refused', 'and the refusal uses the state up');
   assert(
     auth.callbackUrl('smoke') === 'http://localhost:3000/auth/smoke/callback',
     `the callback URL is the redirect base's: ${auth.callbackUrl('smoke')}`,

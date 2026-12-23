@@ -6,6 +6,8 @@
  * a fake `IUserContext`, the real `MemoryOAuthStateStore`, and a fake
  * `IConnectionGrantSink` that just captures calls.
  *
+ * Who may finish a connect is AUTH-1's, over HTTP: `oauth-connect.http.spec.ts`.
+ *
  * Asserts:
  *   - `/auth/:provider/connect` 302s to the strategy's authorize URL with a
  *     valid state token.
@@ -47,13 +49,17 @@ interface CapturedRedirect {
 
 function makeRes() {
   const captured: CapturedRedirect[] = [];
+  const cookies: string[] = [];
   const res = {
     redirect: (status: number, url: string) => {
       captured.push({ status, url });
       return undefined;
     },
+    header: (_name: string, value: string) => void cookies.push(value),
   };
-  return { res, captured };
+  /** The browser's next request: it sends back the cookies it was given here. */
+  const nextRequest = () => ({ headers: { cookie: cookies.map((c) => c.split(';')[0]).join('; ') } });
+  return { res, captured, nextRequest };
 }
 
 function makeFakeStrategy(slug: string): IProviderStrategy {
@@ -142,7 +148,7 @@ describe('AuthController', () => {
 
     // ── /callback ────────────────────────────────────────────────────────
     const cbRes = makeRes();
-    await controller.callback('hubspot', 'auth-code-xyz', state, cbRes.res);
+    await controller.callback('hubspot', 'auth-code-xyz', state, connectRes.nextRequest(), cbRes.res);
 
     expect(cbRes.captured.length).toBe(1);
     expect(cbRes.captured[0]!.status).toBe(302);
@@ -176,7 +182,7 @@ describe('AuthController', () => {
     );
 
     const cbRes = makeRes();
-    await controller.callback('hubspot', 'code', state, cbRes.res);
+    await controller.callback('hubspot', 'code', state, connectRes.nextRequest(), cbRes.res);
     expect(cbRes.captured[0]!.url).toBe(
       '/settings/connections?connected=hubspot',
     );
@@ -234,7 +240,7 @@ describe('AuthController', () => {
     const { controller } = await makeController();
     let caught: unknown;
     try {
-      await controller.callback('hubspot', undefined, 'something', makeRes().res);
+      await controller.callback('hubspot', undefined, 'something', { headers: {} }, makeRes().res);
     } catch (e) {
       caught = e;
     }
