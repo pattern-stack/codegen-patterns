@@ -136,7 +136,8 @@ test-smoke-capability:
 # Subsystems smoke (#6 swe-brain-unblock criterion): events + jobs drizzle
 # install + full-tree tsc with NO subsystem excludes + no static
 # bullmq/ioredis imports in the vendored tree. Locks in the lazy-load +
-# filter contract from PRs ce88e17/99673d9/3a5134a. ~60-120s.
+# filter contract from PRs ce88e17/99673d9/3a5134a. Then the same in package mode
+# with jobs, auth and the auth-integrations starter: full-tree tsc and a boot. ~60-120s.
 test-smoke-subsystems:
     bun test/smoke/run-smoke-subsystems.ts
 

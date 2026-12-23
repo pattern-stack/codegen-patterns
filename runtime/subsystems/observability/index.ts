@@ -15,7 +15,7 @@
  *   OBSERVABILITY,
  *   ObservabilityModule,
  *   type IObservability,
- * } from '@pattern-stack/codegen/runtime/subsystems/observability';
+ * } from '@pattern-stack/codegen/runtime/subsystems/observability/index';
  *
  * // In AppModule
  * ObservabilityModule.forRoot(),

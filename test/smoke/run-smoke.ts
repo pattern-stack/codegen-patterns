@@ -29,34 +29,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { composeSubsystemModules } from './_compose-subsystems';
 import { tscGateErrors } from './_consumer-errors';
+import { cli, installTarballs, TARBALL } from './_tarball';
 import { assertTimestampColumns, collectTimezoneOptOuts, projectBehaviorsTimezone } from './_timestamp-columns';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
-const CLI_PATH = path.join(REPO_ROOT, 'src', 'cli', 'index.ts');
-
-// #190 tarball mode: when SMOKE_TARBALL points at a packed
-// @pattern-stack/codegen tarball, the smoke installs it into the tmp project
-// and runs the CLI from node_modules — so the CLI, hygen templates, vendored
-// runtime sources, and examples/ all come from what consumers actually
-// receive, not the repo checkout. This is the only mode that catches the
-// works-from-checkout-broken-from-tarball class (0.3.0 runtimeRoot, 0.4.1
-// missing runtime/*.ts, 0.6.0 prompt.js importing unshipped src/ — #266).
-// Run under bun, matching real consumers (`.js`→`.ts` extension resolution
-// inside templates only exists in bun).
-const TARBALL = process.env.SMOKE_TARBALL ?? '';
-// The workspace packages the root builds against (`@pattern-stack/jobs`), packed beside it by the tarball smoke:
-// installed with it, as a consumer installs codegen's peers. One path per line.
-const PEER_TARBALLS = (process.env.SMOKE_PEER_TARBALLS ?? '').split('\n').filter(Boolean);
-if (TARBALL && !fs.existsSync(TARBALL)) {
-	console.error(`SMOKE_TARBALL does not exist: ${TARBALL}`);
-	process.exit(2);
-}
-const INSTALLED_CLI = 'node_modules/@pattern-stack/codegen/dist/src/cli/index.js';
-
-/** CLI invocation prefix — repo checkout by default, installed package in tarball mode. */
-function cli(tmpDir: string): string {
-	return TARBALL ? `bun ${path.join(tmpDir, INSTALLED_CLI)}` : `bun ${CLI_PATH}`;
-}
 
 // CGP-62: `--scenario` selects which fixture set the smoke generates against.
 // `default` (no flag) preserves the historical behavior. `relationship`
@@ -888,10 +864,7 @@ async function main(): Promise<number> {
 		// 2.5. Tarball mode (#190): install the packed @pattern-stack/codegen —
 		// every subsequent CLI call runs from node_modules, exercising the
 		// published files manifest instead of the checkout.
-		if (TARBALL) {
-			run(`bun add ${[TARBALL, ...PEER_TARBALLS].join(' ')}`, tmpDir);
-			log(`tarball mode: CLI runs from ${INSTALLED_CLI}`);
-		}
+		if (TARBALL) installTarballs(tmpDir, run);
 
 		// 3. Run `codegen project init --yes --with-tsconfig`
 		//    tsconfig.json already exists (bun init), so init will merge aliases.
@@ -1155,11 +1128,10 @@ async function main(): Promise<number> {
 		}
 
 		// #303 fix #3: vendored adapters must NOT carry the bare-package
-		// `@pattern-stack/codegen/runtime/subsystems/auth` import — those
-		// fail to resolve through the package's `exports` map AND would
-		// pin against publisher-side token Symbols (duplicate-DI hazard).
-		// The install rewrites them to relative paths into the consumer's
-		// vendored auth subsystem at copy time.
+		// `@pattern-stack/codegen/runtime/subsystems/auth` import — the
+		// package's `exports` map refuses it. The install points them at the
+		// project's auth subsystem at copy time: here the vendored copy. The
+		// package mode is `run-smoke-subsystems.ts`' package leg.
 		for (const rel of expectedVendoredFiles) {
 			const abs = path.join(connectionsRoot, rel);
 			const src = fs.readFileSync(abs, 'utf-8');

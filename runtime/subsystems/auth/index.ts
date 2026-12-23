@@ -37,7 +37,7 @@
  *   type IProviderStrategy,
  *   type ProviderStrategyRegistry,
  *   type ExchangedTokens,
- * } from '@pattern-stack/codegen/runtime/subsystems/auth';
+ * } from '@pattern-stack/codegen/runtime/subsystems/auth/index';
  * ```
  */
 
