@@ -489,8 +489,8 @@ a system can't depend on a module). With `connections` composed, each provider f
 argument. The OAuth routes, `IUserContext` and the guard are H-2's.
 
 **Identity under pattern-stack (ID-1, `docs/specs/ID-1.md`).** `subsystem install identity` (pattern-stack only; refused
-under Nest) vendors `runtime/subsystems/identity/` and `runtime/requester.ts` (the requester port H-2's middleware
-calls: `resolve(RequestFacts) → { requester } | { refusal }`, each refusal with `instead`), the `user` / `workspace` /
+under Nest) vendors `runtime/subsystems/identity/` and `runtime/requester.ts` (the requester port every way in calls,
+WAYS-1 below: `resolve(RequestFacts) → { requester } | { refusal }`, each refusal with `instead`), the `user` / `workspace` /
 `membership` YAMLs into `<entities>/identity/` (`context: identity`; workspace and membership `writes: false`), the
 `identity:` block and `tenancy.column: workspace_id`, and an emit-once `<backend_src>/identity/principal-source.ts`
 (lets nobody in until sign-in is bound). Every option is a registry row, never a branch on a config value:
@@ -581,11 +581,23 @@ body the Nest target sends for it, from that error's own owner (`errorBody`, `co
 `validationErrorBody`). Every way in (HTTP, MCP, a CLI) calls `invokeCommand`; never re-translate errors in a view.
 Under `http: hono` (H-1b) each entity's `<entity>.routes.ts` is a view of its commands: bind, `invokeCommand`,
 `answer` (`runtime/http/hono.ts`: a refusal answers with the `statusCode` its owner's body names, no table of its own); `<generated>/http.ts`'s
-`createApp(app)` mounts them. What an HTTP layer emits is its row in `HTTP_LAYERS` (`src/targets/http.ts`) and
+`createApp(app)` mounts them, and every command in `COMMANDS` that carries its own `http` (`commandRoutes`: the workspace
+commands). What an HTTP layer emits is its row in `HTTP_LAYERS` (`src/targets/http.ts`) and
 `HTTP_RENDERERS` (`src/emitters/http/`); the port is the layer's setting. `just test-smoke-hono` holds it. The parity
 gate (H-1c, `test/smoke/run-parity-hono.ts`, in `test-integration`) generates one YAML as both targets, sends both the
 same requests over HTTP, compares every answer and `/docs-json`, and holds the differences to a named list
 (`fixtures-hono-parity/known-differences.ts`, present and sole): a new difference is a fix or an entry with its reason.
+
+**Who is asking (WAYS-1, `docs/specs/WAYS-1.md`).** Every way in calls `resolveRequester(port, factsOf(request))`
+(`runtime/requester.ts`, framework-free) before it runs a command, and runs the rest inside `withRequester`; a refusal is
+an `AppError` by one table (`requesterError`: 401, 403, 400), and a port that answers with neither throws. What a
+requester may do goes on in one place, `withGrants`, which `resolveRequester` awaits last (ACCESS-2). Under Hono it is
+`requesterStep`, an argument of every `<entity>Routes` and of `commandRoutes`, so a route can't be mounted without it.
+The port is identity's `requester` system (then `createApp` takes none), or `createApp(app, { requester })`; with neither, `createApp` refuses to start
+when the rows of any entity but an `api: false` one depend on who is asking (`tenant_scoped`, `user_tracking`, or either through a base or owner).
+A requester that named no workspace, asking for what is in one, is 400 `workspace_required` (`refusalOf`); the same error
+from the app's own mistake stays a crash. The Hono smoke's Postgres leg holds it with two workspaces over a real port; the
+parity gate can't see it.
 
 ### Layers and access (ADR-049)
 

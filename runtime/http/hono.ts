@@ -6,12 +6,20 @@
  * `answer`: a result with the route's success status, a refusal with the status its body names (the error owner's)
  * and that body (the Nest target's, byte for byte). What a route checks before it binds, and what
  * the app answers outside any route, are Nest's too: a malformed `:id` (`ParseUUIDPipe`), an unknown route, a crash.
+ *
+ * Every route that runs a command has one step before it (WAYS-1, `docs/specs/WAYS-1.md`): who is asking
+ * (`requesterStep`). It is an argument of each `<entity>Routes` and of `commandRoutes`, so a route can't be mounted
+ * without saying what runs before it.
  */
-import type { Context, Hono } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import type { Outcome } from '@pattern-stack/wiring/commands';
+import type { z } from 'zod';
+import type { Command, Outcome } from '@pattern-stack/wiring/commands';
+import { withRequester } from '../base-classes/tenant-context';
+import { attempt, invokeCommand, type CommandHttp } from '../commands';
 import { BadRequestError, errorBody } from '../errors';
 import { createLogger } from '../logger';
+import { factsOf, resolveRequester, type RequesterPort } from '../requester';
 
 const logger = createLogger('http');
 
@@ -127,6 +135,65 @@ export function bindInput(body: unknown, fields: Readonly<Record<string, unknown
   return { ...body, ...fields };
 }
 
+/**
+ * The step before every route that runs a command: who is asking, by the app's requester port, for the rest of the
+ * request. A refusal is answered here (401, 403, 400: `requesterError`'s), so the command never runs. It sits on the
+ * routes themselves, so an unknown route is still a 404 and the OpenAPI document is still public.
+ */
+export function requesterStep(port: RequesterPort): MiddlewareHandler {
+  return async (c, next) => {
+    const resolved = await attempt(() => resolveRequester(port, factsOf(c.req.raw)));
+    if (!resolved.ok) return answer(c, resolved, 200);
+    await withRequester(resolved.result, next);
+  };
+}
+
+/**
+ * The step of an app that says nothing about who is asking: its commands run with no requester. Only for an app where
+ * that decides nothing: `scoped` names the entities a request can reach whose rows depend on who is asking, and with any the app
+ * doesn't start, because each of their reads would fail or, scoped by user alone, return every user's rows.
+ */
+export function noRequesterStep(scoped: readonly string[]): MiddlewareHandler {
+  if (scoped.length > 0) {
+    throw new Error(
+      `createApp: which rows a request gets from ${scoped.join(', ')} depends on who is asking (tenant_scoped or user_tracking ` +
+        'in the entity YAML), and this app has no way to know. Install identity (`codegen subsystem install identity`), or pass ' +
+        'your own requester port: createApp(app, { requester }).',
+    );
+  }
+  return (_c, next) => next();
+}
+
+/** A command in the app's table, routed when it carries its HTTP binding. */
+type TableCommand<Apis> = Command<Apis> & { readonly http?: CommandHttp };
+type RoutedCommand<Apis> = Command<Apis> & { readonly http: CommandHttp };
+
+const routedOf = <Apis>(commands: readonly TableCommand<Apis>[]): RoutedCommand<Apis>[] =>
+  commands.filter((command): command is RoutedCommand<Apis> => command.http !== undefined);
+
+/**
+ * The routes of the commands that carry their own HTTP binding (the hand-written ones, as the workspace commands do; an
+ * entity's generated commands have their routes in its `<entity>.routes.ts`): the same view, bound at runtime by each
+ * command's `binding`. A command with no binding has no route.
+ */
+export function commandRoutes<Apis>(commands: readonly TableCommand<Apis>[], apis: Apis, step: MiddlewareHandler): Hono {
+  const app = new Hono();
+  for (const command of routedOf(commands)) {
+    const { verb, path, binding, success } = command.http;
+    app.on(verb, path, step, async (c) => {
+      const query = queryOf(c);
+      const fields = {
+        ...(binding.query === 'all' ? query : Object.fromEntries(binding.query.map((name) => [name, query[name]]))),
+        ...Object.fromEntries(binding.path.map((name) => [name, c.req.param(name)])),
+      };
+      const read = binding.body ? await jsonBody(c) : { ok: true as const, body: {} };
+      if (!read.ok) return read.response;
+      return answer(c, await invokeCommand(command, apis, bindInput(read.body, fields), {}), success);
+    });
+  }
+  return app;
+}
+
 /** Nest's JSON body parser's limit (body-parser's default, 100kb): a larger body is refused before it is read. */
 export const BODY_LIMIT_BYTES = 100 * 1024;
 
@@ -157,4 +224,72 @@ export function nestOpenApiDocument<D extends { info: object }>(document: D): D 
     tags: [],
     servers: [],
   };
+}
+
+/** What the document's builders below need of the `OpenApiRegistry`. */
+interface OpenApiPaths {
+  registerPath(path: string, method: 'get' | 'post' | 'patch' | 'delete' | 'put', spec: Record<string, unknown>): void;
+}
+
+/** `/w/:workspaceId` as OpenAPI writes it, `/w/{workspaceId}`. */
+const openApiPath = (path: string): string => path.replace(/:([A-Za-z_]\w*)/g, '{$1}');
+
+/** A path's own parameters (`:workspaceId`), as an operation lists them. */
+const pathParameters = (path: string): object[] =>
+  [...path.matchAll(/:([A-Za-z_]\w*)/g)].map(([, name]) => ({ name, in: 'path', required: true, schema: { type: 'string' } }));
+
+/**
+ * The registry as an entity registers its operations on it when its routes are mounted under `prefix`: each path starts
+ * with it, and each operation lists its parameters. No prefix: the registry's own.
+ */
+export function pathsUnder(prefix: string, openApi: OpenApiPaths): OpenApiPaths {
+  if (prefix === '') return openApi;
+  return {
+    registerPath: (path, method, spec) =>
+      openApi.registerPath(`${openApiPath(prefix)}${path}`, method, {
+        ...spec,
+        parameters: [...pathParameters(prefix), ...((spec['parameters'] as object[] | undefined) ?? [])],
+      }),
+  };
+}
+
+const VERB_METHODS = { GET: 'get', POST: 'post', PATCH: 'patch', DELETE: 'delete' } as const satisfies Record<CommandHttp['verb'], string>;
+
+/**
+ * The operations of the commands `commandRoutes` mounts, from the commands themselves: the body is the command's own
+ * input schema without the fields the path carries. A command describes no result, so its success has no schema.
+ */
+export function registerCommandPaths<Apis>(
+  openApi: OpenApiPaths & { registerSchema(name: string, schema: z.ZodType): void },
+  commands: readonly TableCommand<Apis>[],
+): void {
+  const error = { description: '', content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponseDto' } } } };
+  for (const { name, summary, input, http } of routedOf(commands)) {
+    const words = name.split(/[ -]/).map((w) => w[0]!.toUpperCase() + w.slice(1)).join('');
+    // The wiring types an input by what it does (`safeParse`); a routed command's is a Zod object.
+    const fields = input as unknown as z.ZodObject;
+    const { path, query } = http.binding;
+    const parameters = [
+      ...pathParameters(http.path),
+      ...(query === 'all' ? Object.keys(fields.shape).filter((field) => !path.includes(field)) : query).map((field) => ({
+        name: field,
+        in: 'query',
+        required: false,
+        schema: { type: 'string' },
+      })),
+    ];
+    if (http.binding.body) {
+      openApi.registerSchema(`${words}Input`, fields.omit(Object.fromEntries(path.map((field) => [field, true])) as never));
+    }
+    openApi.registerPath(openApiPath(http.path), VERB_METHODS[http.verb], {
+      summary,
+      operationId: words[0]!.toLowerCase() + words.slice(1),
+      ...(parameters.length > 0 ? { parameters } : {}),
+      ...(http.binding.body
+        ? { requestBody: { required: true, content: { 'application/json': { schema: { $ref: `#/components/schemas/${words}Input` } } } } }
+        : {}),
+      responses: { [http.success]: { description: '' }, 400: error, 401: error, 403: error },
+      security: [{ bearer: [] }],
+    });
+  }
 }

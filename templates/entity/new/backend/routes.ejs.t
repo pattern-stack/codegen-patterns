@@ -24,22 +24,22 @@ const _fields = (c) => [
 _%>
 /**
  * <%= classNames.entity %>'s HTTP routes (H-1b), as views of its commands: each binds the request onto its command's
- * input, runs it, and answers with the result or the refusal (the bodies are the Nest target's). `<generated>/http.ts`
- * mounts them.
+ * input, runs it, and answers with the result or the refusal (the bodies are the Nest target's). `step` runs before
+ * each (WAYS-1: who is asking). `<generated>/http.ts` mounts them.
  */
-import { Hono } from 'hono';
+import { Hono, type MiddlewareHandler } from 'hono';
 import { answer<% if (_routed.some(({ c }) => c.http.binding.path.includes('id'))) { %>, badId<% } %><% if (_routed.some(({ c }) => c.http.binding.body)) { %>, bindInput, jsonBody<% } %><% if (_routed.some(({ c }) => c.http.binding.query === 'all')) { %>, queryOf<% } %> } from '<%= httpRuntimeImport %>';
 import { invokeCommand } from '<%= commandsImport %>';
 import type { OpenApiRegistry } from '<%= openApiImport %>';
 import { <%= apiSurface.commandsConst %> } from './<%= entityFileStem %>.commands';
 import type { <%= classNames.entity %>Services } from './<%= entityFileStem %>.wiring';
 
-export function <%= apiSurface.http.routesFunction %>(useCases: <%= classNames.entity %>Services['useCases']): Hono {
+export function <%= apiSurface.http.routesFunction %>(useCases: <%= classNames.entity %>Services['useCases'], step: MiddlewareHandler): Hono {
   const app = new Hono();
 <% _ordered.forEach(({ c, index }) => { -%>
 
   // <%= c.name %>: <%= c.summary %>
-  app.<%= c.http.verb.toLowerCase() %>('<%= c.http.path %>', async (c) => {
+  app.<%= c.http.verb.toLowerCase() %>('<%= c.http.path %>', step, async (c) => {
 <% if (c.http.binding.path.includes('id')) { -%>
     const id = c.req.param('id');
     const malformed = badId(c, id);
@@ -64,7 +64,7 @@ export function <%= apiSurface.http.routesFunction %>(useCases: <%= classNames.e
  * <%= classNames.entity %>'s operations in the OpenAPI document (H-1b2): the paths, parameters, bodies and responses
  * the Nest target's controller decorators document, from the same source (`openApiOperations`).
  */
-export function <%= apiSurface.http.registerPathsFunction %>(openApi: OpenApiRegistry): void {
+export function <%= apiSurface.http.registerPathsFunction %>(openApi: Pick<OpenApiRegistry, 'registerPath'>): void {
 <% openApiOperations.forEach((o) => { -%>
   openApi.registerPath('<%= openApiDocs.openApiPath(o.route.path) %>', '<%= o.route.verb.toLowerCase() %>', <%- JSON.stringify(openApiDocs.openApiPathSpec(o), null, 2).replace(/\n/g, '\n  ') %>);
 <% }) -%>

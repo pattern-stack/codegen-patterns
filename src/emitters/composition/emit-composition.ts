@@ -49,6 +49,7 @@ import {
 	servicesFactoryName,
 } from '../../derived/api/names.js';
 import { junctionIdentity } from '../../emitters/relations/build-graph.js';
+import { scopeOfEntity, type ScopeConfigLiteral } from '../../emitters/relations/scope.js';
 import { rowFor } from '../../utils/keyed-row.js';
 import { junctionWiringFile } from '../../config/junction-naming.js';
 import { camelCase, emittedDir } from '../../config/file-naming.js';
@@ -61,7 +62,7 @@ import { SETTINGS_FILE, settingsContent } from '../settings/emit-settings.js';
 import { IDENTITY_ENTITIES, type WorkspaceFieldLimits } from '../../../runtime/subsystems/identity/names.js';
 import { HTTP_APP_FILE, HTTP_RENDERERS } from '../http/index.js';
 import { HTTP_LAYERS, type PatternStackHttp } from '../../targets/http.js';
-import { routesOn } from '../../derived/api/entity.js';
+import { apiEnabled, routesOn } from '../../derived/api/entity.js';
 
 /** The module name of the entities that declare no `context:`. */
 export const ROOT_MODULE = 'entities';
@@ -178,8 +179,16 @@ export interface CompositionInput {
 	 * The HTTP layer (H-1b), when the target has one: `<generated>/http.ts` from its row in `HTTP_RENDERERS`, mounting
 	 * each entity's routes (`<entity><routesFileSuffix>`, its `HTTP_LAYERS` row). Null ⇒ no HTTP.
 	 */
-	http?: { name: PatternStackHttp; runtimeImport: string } | null;
+	http?: CompositionHttpInput | null;
 	dryRun?: boolean;
+}
+
+/** The HTTP layer's composition (H-1b): which layer, its runtime entry, and the requester port's (WAYS-1). */
+export interface CompositionHttpInput {
+	name: PatternStackHttp;
+	runtimeImport: string;
+	/** `runtimeImport(mode, 'requester')`: `RequesterPort`, which an app without identity passes to `createApp`. */
+	requesterImport: string;
 }
 
 /** The jobs subsystem's composition (J-1): the engine's entry, the job factories' dependencies, and the bridge. */
@@ -738,6 +747,14 @@ export function commandNamed(name: string): AppCommand | undefined {
 				entities: routed,
 				runtimeImport: input.http.runtimeImport,
 				openApiImport: input.openApiImport,
+				requester: identityPlan
+					? { from: 'system' }
+					: {
+							from: 'option',
+							portImport: input.http.requesterImport,
+							// Not `routesOn`: an entity with no routes of its own is still read through a neighbour's, unless it is `api: false`.
+							scoped: definitions.filter((d) => apiEnabled(d) && rowsDependOnRequester(relations, d.entity.name)).map((d) => d.entity.name),
+						},
 			}),
 		});
 	}
@@ -766,6 +783,22 @@ ${entities.map((e) => `  ${registerSchemasName(e)}(openApi);`).join('\n')}
 	}
 	if (input.jobs) files.push(input.jobs.registry);
 	return files;
+}
+
+/**
+ * Do an entity's rows depend on who is asking (WAYS-1)? Read from its scope, the one the relations manifest carries: its
+ * own tenant or user axis, or the one it follows through its base or its owner.
+ */
+function rowsDependOnRequester(relations: ProjectApiContext['relations'], entity: string): boolean {
+	const asks = (scope: ScopeConfigLiteral | null | undefined): boolean =>
+		!!scope && (scope.tenantScoped || scope.userTracking || asks(scope.baseScope?.scope) || asks(scope.ownerScope?.scope));
+	return asks(
+		scopeOfEntity(entity, {
+			definitionOf: (name) => relations.definitions.get(name),
+			pluralOf: (name) => relations.entities.find((e) => e.name === name)?.plural,
+			tenancyColumn: relations.tenancyColumn,
+		}),
+	);
 }
 
 /** A system codegen generates, beside `wiring.ts`: its key in `SystemApis`, its API type, its manifest and file. */
@@ -946,7 +979,7 @@ function requesterSystemContent(identity: CompositionIdentityInput, plan: Identi
 	const create = `create${repositoryClassName('membership')}`;
 	return `${banner}
 /**
- * The \`requester\` system (ID-1): the requester port H-2's middleware calls (\`resolve\`), and \`requesterFor\` for
+ * The \`requester\` system (ID-1): the requester port the HTTP layer calls before every command (\`resolve\`), and \`requesterFor\` for
  * work with no request (a job, an agent). The principal comes from your \`principalSource\`, the workspace from the
  * \`${identity.workspaceFrom}\` source, the role from the \`${identity.cache}\` requester cache (filled from the memberships, evicted
  * when one changes). Each port is its registry's row for codegen.config.yaml's \`identity:\` block.

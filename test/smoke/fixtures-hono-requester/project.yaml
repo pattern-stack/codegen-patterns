@@ -1,0 +1,21 @@
+# Hono smoke (WAYS-1): an entity whose rows are a workspace's. With no requester port the app that serves it doesn't
+# start; with identity installed, each workspace reads and writes its own.
+entity:
+  name: project
+  plural: projects
+
+tenant_scoped: true
+
+fields:
+  title:
+    type: string
+    required: true
+    max_length: 255
+
+behaviors:
+  - timestamps
+
+queries:
+  - name: search
+    filters: [title]
+    search: title

@@ -1,10 +1,16 @@
 /**
  * `HTTP_LAYERS` (H-1b): one row per `target.http` value, read through `rowFor`; the renderers have one per layer.
  */
-import { describe, expect, it } from 'bun:test';
+import { afterAll, describe, expect, it } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { Hono } from 'hono';
 import { TARGET_HTTPS } from '../../targets/apps';
 import { HTTP_LAYERS, patternStackHttpLayer, patternStackHttpName } from '../../targets/http';
-import { HTTP_RENDERERS } from '../../emitters/http';
+import { HTTP_RENDERERS, type HttpAppRequester } from '../../emitters/http';
+import { requireRequester } from '../../../runtime/base-classes/tenant-context';
+import { REQUESTER_RESOLVERS, WORKSPACE_SOURCES } from '../../../runtime/subsystems/identity/core';
 
 describe('HTTP_LAYERS', () => {
 	it('has a row for every http value, and renderers for every layer', () => {
@@ -25,19 +31,140 @@ describe('HTTP_LAYERS', () => {
 	});
 });
 
+const CONTACT = { module: 'crm', key: 'contact', routesFunction: 'contactRoutes', registerPathsFunction: 'registerContactPaths', routesImport: '../modules/crm/contacts/contact.routes' };
+const appFile = (requester: HttpAppRequester, entities = [CONTACT]) =>
+	HTTP_RENDERERS.hono.appFile({ banner: '// banner', entities, runtimeImport: '@shared/http/hono', openApiImport: '@shared/openapi', requester });
+const OPTION: HttpAppRequester = { from: 'option', portImport: '@shared/requester', scoped: ['task', 'note'] };
+
+describe('an entity\'s routes template', () => {
+	// `tsc` can't see a route that leaves the step out, and only the Docker suites run a generated one.
+	it('registers every route with the step before its handler (WAYS-1)', () => {
+		const template = fs.readFileSync(path.join(import.meta.dirname, '../../../templates/entity/new/backend/routes.ejs.t'), 'utf8');
+		const routes = template.split('\n').filter((line) => /^\s*app\.(?!route\b)/.test(line));
+		expect(routes).toHaveLength(1);
+		for (const line of routes) expect(line).toMatch(/', step, async \(c\) => \{$/);
+	});
+});
+
 describe('the Hono app file', () => {
-	it('mounts each entity on its module and serves the document', () => {
-		const text = HTTP_RENDERERS.hono.appFile({
-			banner: '// banner',
-			entities: [{ module: 'crm', key: 'contact', routesFunction: 'contactRoutes', registerPathsFunction: 'registerContactPaths', routesImport: '../modules/crm/contacts/contact.routes' }],
-			runtimeImport: '@shared/http/hono',
-			openApiImport: '@shared/openapi',
-		});
+	it('mounts each entity on its module, and the commands with their own binding, behind the step; and serves the document', () => {
+		const text = appFile(OPTION);
 		expect(text).toContain("import { registerContactPaths, contactRoutes } from '../modules/crm/contacts/contact.routes';");
-		expect(text).toContain("http.route('/', contactRoutes(app.module('crm').contact.useCases));");
+		expect(text).toContain("http.route(prefix, contactRoutes(app.module('crm').contact.useCases, step));");
+		expect(text).toContain("http.route('/', commandRoutes(COMMANDS, app, step));");
 		expect(text).toContain("http.get(`${docs.path}-json`");
 		expect(text).toContain("if (docs.auth === 'bearer') openApi.registerSecurityScheme('bearer'");
 		expect(text).toContain('useNestFallbacks(http);');
-		expect(text).toContain('    registerContactPaths(openApi);');
+		expect(text).toContain('    registerContactPaths(paths);');
+		expect(text).toContain('    registerCommandPaths(openApi, COMMANDS);');
+	});
+
+	it("without identity, takes the app's own port, and names the entities it can't serve without one (WAYS-1)", () => {
+		const text = appFile(OPTION);
+		expect(text).toContain("import type { RequesterPort } from '@shared/requester';");
+		expect(text).toContain('  requester?: RequesterPort;');
+		expect(text).toContain("const step = options.requester ? requesterStep(options.requester) : noRequesterStep(['task', 'note']);");
+	});
+
+	it("with identity, uses the composition's requester system: there is no port to pass, and none to forget", () => {
+		const text = appFile({ from: 'system' });
+		expect(text).toContain("const step = requesterStep(app.system('requester'));");
+		expect(text).toContain("const prefix = app.system('requester').workspaces.routePrefix;");
+		expect(text).not.toContain('RequesterPort');
+		expect(text).not.toContain('noRequesterStep');
+	});
+
+	it('over no entity, declares nothing it does not use', () => {
+		const text = appFile(OPTION, []);
+		expect(text).not.toContain('prefix');
+		expect(text).not.toContain('pathsUnder');
+	});
+});
+
+/**
+ * The generated `createApp`, run: its text over stand-ins for the files beside it (one routed entity, no hand-written
+ * command), with the real runtime and identity's real resolver and workspace sources.
+ */
+describe('createApp, run (WAYS-1)', () => {
+	const REPO = path.resolve(import.meta.dir, '../../..');
+	const dirs: string[] = [];
+	afterAll(() => dirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
+
+	const load = async (requester: HttpAppRequester): Promise<(app: unknown, options?: object) => Hono> => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'http-app-'));
+		dirs.push(dir);
+		fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(dir, 'node_modules'));
+		const write = (name: string, text: string) => fs.writeFileSync(path.join(dir, name), text);
+		write('commands.ts', 'export const COMMANDS = [];');
+		write('app-config.ts', "export const openapiConfig = { enabled: true, path: '/docs', title: 't', version: '1', auth: 'none' };");
+		write('openapi.ts', 'export const registerOpenApiSchemas = () => {};');
+		write(
+			'task.routes.ts',
+			`import { Hono } from 'hono';
+export const taskRoutes = (useCases, step) => new Hono().get('/tasks/:id', step, async (c) => c.json({ id: c.req.param('id'), as: await useCases.who() }));
+export const registerTaskPaths = (openApi) => openApi.registerPath('/tasks/{id}', 'get', { operationId: 'findTaskById' });`,
+		);
+		write(
+			'http.ts',
+			HTTP_RENDERERS.hono.appFile({
+				banner: '',
+				entities: [{ module: 'work', key: 'task', routesFunction: 'taskRoutes', registerPathsFunction: 'registerTaskPaths', routesImport: './task.routes' }],
+				runtimeImport: path.join(REPO, 'runtime/http/hono'),
+				openApiImport: path.join(REPO, 'runtime/shared/openapi'),
+				requester,
+			}),
+		);
+		return ((await import(path.join(dir, 'http.ts'))) as { createApp: (app: unknown, options?: object) => Hono }).createApp;
+	};
+
+	const USER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+	const OURS = '11111111-1111-4111-8111-111111111111';
+	const THEIRS = '22222222-2222-4222-8222-222222222222';
+	const module = () => ({ task: { useCases: { who: async () => requireRequester() } } });
+	/** An app with identity: one user, a member of OURS only. */
+	const identified = (source: 'header' | 'path') => {
+		const workspaces = WORKSPACE_SOURCES[source]();
+		const resolver = REQUESTER_RESOLVERS.lookup({
+			principals: { principalOf: async (request) => request.header('X-User') ?? null },
+			workspaces,
+			cache: { role: async ({ workspaceId }: { workspaceId: string }) => (workspaceId === OURS ? 'member' : null) } as never,
+		});
+		return { module, system: () => ({ resolve: (r: never) => resolver.resolve(r), workspaces }) };
+	};
+	const get = async (http: Hono, url: string, headers: Record<string, string> = { 'X-User': USER }) => {
+		const res = await http.request(url, { headers });
+		return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+	};
+
+	it('workspace_from: path: the routes are under the workspace, and the requester reads it from there', async () => {
+		const http = (await load({ from: 'system' }))(identified('path'));
+		expect(await get(http, `/w/${OURS}/tasks/1`)).toEqual({ status: 200, body: { id: '1', as: { userId: USER, tenantId: OURS, role: 'member' } } });
+		expect(await get(http, `/w/${THEIRS}/tasks/1`)).toMatchObject({ status: 403, body: { code: 'not-a-member' } });
+		// The router decodes a path before it matches; the step reads the same one, so escaping it changes nothing.
+		expect(await get(http, `/%77/${THEIRS}/tasks/1`)).toMatchObject({ status: 403, body: { code: 'not-a-member' } });
+		// A broken escape reaches the route too, and names a malformed workspace, not none.
+		expect(await get(http, `/%77/${THEIRS}%FF/tasks/1`)).toMatchObject({ status: 400, body: { code: 'bad-workspace' } });
+		expect(await get(http, '/w/nope/tasks/1')).toMatchObject({ status: 400, body: { code: 'bad-workspace' } });
+		expect((await get(http, '/tasks/1')).status).toBe(404);
+		const document = await get(http, '/docs-json', {});
+		expect(document.status).toBe(200);
+		expect(document.body['paths']).toEqual({
+			'/w/{workspaceId}/tasks/{id}': { get: { operationId: 'findTaskById', parameters: [{ name: 'workspaceId', in: 'path', required: true, schema: { type: 'string' } }] } },
+		});
+	});
+
+	it('workspace_from: header: the routes are at the root, and the document and an unknown route need nobody signed in', async () => {
+		const http = (await load({ from: 'system' }))(identified('header'));
+		expect(await get(http, '/tasks/1', { 'X-User': USER, 'X-Workspace': OURS })).toMatchObject({ status: 200, body: { as: { tenantId: OURS } } });
+		expect(await get(http, '/tasks/1', { 'X-Workspace': OURS })).toMatchObject({ status: 401, body: { code: 'unauthenticated' } });
+		expect((await get(http, '/docs-json', {})).status).toBe(200);
+		expect((await get(http, '/nope', {})).status).toBe(404);
+	});
+
+	it("without identity: refuses to start over scoped rows, and takes the app's own port", async () => {
+		const createApp = await load({ from: 'option', portImport: path.join(REPO, 'runtime/requester'), scoped: ['task'] });
+		expect(() => createApp({ module })).toThrow(/task depends on who is asking/);
+		const http = createApp({ module }, { requester: { resolve: async () => ({ requester: { userId: USER, tenantId: OURS } }) } });
+		expect(await get(http, '/tasks/1')).toMatchObject({ status: 200, body: { as: { tenantId: OURS } } });
 	});
 });

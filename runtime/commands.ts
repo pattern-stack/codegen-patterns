@@ -4,9 +4,9 @@
  * A generated command runs one use case. What the use case throws for a caller's mistake becomes a refusal here, by
  * one table, so every way in (HTTP, MCP tools, a CLI) refuses the same things the same way: a missing row, an include
  * the route doesn't allow, a malformed request the use case itself refuses, a write the database refuses on a
- * constraint. A refusal's `data` is the body the Nest target answers it with, byte for byte, from that error's own
- * owner (`errorBody`, `constraintViolationBody`); an HTTP view sends it with the status of its reason. Anything else is
- * a crash, and throws.
+ * constraint, a workspace the request didn't name. A refusal's `data` is the body the Nest target answers it with, byte
+ * for byte, from that error's own owner (`errorBody`, `constraintViolationBody`); an HTTP view sends it with the status
+ * of its reason. Anything else is a crash, and throws.
  *
  * One exception: a malformed `id` here is `invalid-input` (the input's `z.guid()`), where the Nest route answers
  * `ParseUUIDPipe`'s body. An HTTP view checks `:id` the way `ParseUUIDPipe` does before it binds the input (H-1b), so
@@ -15,9 +15,11 @@
  * `ctx.idempotencyKey` is not read yet: H-1d stores a `side-effect` command's outcome per key.
  */
 import type { Command, CommandContext, Outcome, Refusal } from '@pattern-stack/wiring/commands';
+import { MissingTenantIdError, tryGetRequester } from './base-classes/tenant-context';
 import { constraintViolationBody, constraintViolationOf, type ConstraintViolationCode } from './db-constraint-errors';
 import { AppError, BadRequestError, errorBody, NotFoundError, type AppErrorStatus } from './errors';
 import { IncludeNotAllowedError } from './http/includes';
+import { workspaceRequired } from './requester';
 import { validationErrorBody, type ValidationIssueInput } from './validation-error';
 
 /**
@@ -81,13 +83,24 @@ function refusal(reason: RefusalReason, detail: string, data: object): Refusal {
   return { reason, detail, instead: REFUSALS[reason], data: data as Readonly<Record<string, unknown>> };
 }
 
-/** The refusal a thrown error is, or null when it is a crash. */
+/**
+ * Is a missing tenant the caller's to fix: they are known, they named no workspace, and what they asked for is in one?
+ * With no requester at all, with one that has a workspace, or thrown inside `withAllTenants(…)` (a write that names no
+ * owner), the same error is a mistake in the app: a crash.
+ */
+function namedNoWorkspace(err: MissingTenantIdError): boolean {
+  const requester = tryGetRequester();
+  return requester !== undefined && requester.tenantId === undefined && err.tenantScope !== 'all';
+}
+
+/** The refusal a thrown error is, or null when it is a crash. Call it inside the request's requester, as `attempt` does. */
 export function refusalOf(err: unknown): Refusal | null {
   if (err instanceof IncludeNotAllowedError) {
     // The body the Nest controller builds for it: `{ statusCode, error, code, path, message }`.
     const asBadRequest = new BadRequestError(err.message, { code: err.code, details: { path: err.path } });
     return refusal('include-not-allowed', err.message, errorBody(asBadRequest));
   }
+  if (err instanceof MissingTenantIdError && namedNoWorkspace(err)) return refusalOf(workspaceRequired());
   if (err instanceof AppError) return refusal(APP_ERROR_REASONS[err.status], err.message, errorBody(err));
   const violation = constraintViolationOf(err);
   if (violation) return refusal(CONSTRAINT_REASONS[violation.code], violation.message, constraintViolationBody(violation));
