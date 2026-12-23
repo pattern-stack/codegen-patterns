@@ -4,6 +4,28 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### A broadcast socket joins a channel only when the app says it may (BCAST-1)
+
+**Security.** The Socket.IO gateway that `broadcast new` generates let any socket join any channel and receive every
+payload sent there, with no sign-in and no tenant check. A global guard does not run on a gateway, so installing auth
+did not close it. An app that serves this gateway should regenerate.
+
+- The gateway asks the app's `IUserContext` who is connecting, then a new port, `BroadcastAccess.mayJoin(requester,
+  channel)`, whether they may join. A refusal reaches the client as Nest's `exception` event.
+- The app does not start without both `AUTH_USER_CONTEXT` and `BROADCAST_ACCESS`. There is no default.
+
+**Upgrading.** Run `broadcast new` again, then bind a class with `mayJoin` in `AppModule`:
+
+```ts
+{ provide: BROADCAST_ACCESS, useClass: TenantChannels }
+```
+
+- With `runtime: vendored`, the output now imports the auth subsystem: run `codegen subsystem install auth` first.
+- Clients should listen for `exception`: a refused `subscribe` is not acknowledged.
+- The generated listener still sends every tenant's events on one shared channel per topic (`session`). In an app with
+  tenants, refuse those names and publish on a channel that names the tenant.
+- A full example: `consumer-skills/subsystems/broadcast.md`. Spec: `docs/specs/BCAST-1.md`.
+
 ### A family's kinds can come from its children (LADDER-1)
 
 - `children_add_choices: true` on a base's `discriminator:` field: its kinds are its own `choices:`, then each child's.
