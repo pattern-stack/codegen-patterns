@@ -266,6 +266,6 @@ export class CallRepository extends WithCommunication(ActivityEntityRepository<C
   }
 
   // Inherited from ActivityEntityRepository:
-  //   findById, findByIds, list, count, exists, create, update, delete, upsertMany
+  //   findById, findByIds, list, count, exists, create, update, delete
   //   findByDateRange, findByUserId, findBySubjectId, findRecentBySubjectId
 }

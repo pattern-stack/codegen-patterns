@@ -12,8 +12,8 @@
  * extension on the consumer side.
  *
  * Contract lock:
- *   - Repository: `upsertCurrentValues(rows, tx?)` with composite
- *     (entity_type, entity_id, field_definition_id) conflict target.
+ *   - Repository: `upsertCurrentValues(rows, tx?)` on the value table's own
+ *     unique, (entity_type, entity_id, field_definition_id).
  *   - Service: `upsertFieldsTransactional(entityType, entityId, userId, fields, tx)`
  *     and `findMergedByEntity(entityType, entityId)`, resolving
  *     definition-key↔id internally via an injected definition-table repo.
@@ -156,23 +156,19 @@ describe('backend eav_value_table — @generated banner', () => {
 });
 
 describe('backend eav_value_table — repository emission', () => {
-  it('emits upsertCurrentValues with composite conflict target when flag set', () => {
+  it('emits upsertCurrentValues, one call of the shared upsert on the printed key, when the flag is set', () => {
     const locals = buildBackendLocals(valueEntity, withEntities());
     const output = render('repository.ejs.t', locals);
 
     expect(output).toContain('async upsertCurrentValues(');
     expect(output).toContain('tx?: DrizzleTx');
-    expect(output).toContain("import { eq, inArray, sql } from 'drizzle-orm';");
+    expect(output).toContain("import { eq, inArray } from 'drizzle-orm';");
     expect(output).toContain("import type { DrizzleClient, DrizzleTx } from '@shared/types/drizzle';");
-    expect(output).toContain('onConflictDoUpdate');
-    // REL-0: columns resolve through the base's `col()` (getColumns-backed),
-    // and the insert runs against the widened `tableRef`.
-    expect(output).toContain("this.col('entityType')");
-    expect(output).toContain("this.col('entityId')");
-    expect(output).toContain("this.col('fieldDefinitionId')");
-    expect(output).toContain('.insert(this.tableRef)');
-    // Runner threaded through the tx.
-    expect(output).toContain('this.runner(tx)');
+    // The statement, its `SET` and the transaction are the runtime's (`upsertRows`, UPSERT-1).
+    expect(output).toContain(
+      "this.upsertRows(inputs, { conflictTarget: ['entityType', 'entityId', 'fieldDefinitionId'] }, tx)",
+    );
+    expect(output).not.toContain('onConflictDoUpdate');
   });
 
   it('omits upsertCurrentValues when the flag is absent', () => {
@@ -180,8 +176,52 @@ describe('backend eav_value_table — repository emission', () => {
     const output = render('repository.ejs.t', locals);
 
     expect(output).not.toContain('upsertCurrentValues');
-    expect(output).not.toContain('onConflictDoUpdate');
+    expect(output).not.toContain('upsertRows');
     expect(output).not.toContain('DrizzleTx');
+  });
+});
+
+describe('backend eav_value_table — the unique its upsert conflicts on (UPSERT-1)', () => {
+  const emitted = (def: Record<string, unknown>) => {
+    const locals = buildBackendLocals(def, withEntities());
+    return { entity: render('entity.ejs.t', locals), repository: render('repository.ejs.t', locals) };
+  };
+  /** The unique the table declares and the target the upsert names, each as its column keys. */
+  const keys = ({ entity, repository }: ReturnType<typeof emitted>) => ({
+    unique: entity.match(/'uq_field_values_current_value'\)\.on\(([^)]*)\)/)?.[1]?.replaceAll('tCols.', '').split(', '),
+    target: repository.match(/upsertRows\(inputs, \{ conflictTarget: \[([^\]]*)\]/)?.[1]?.replaceAll("'", '').split(', '),
+  });
+
+  it('is declared by the generator, and the printed target is read off it', () => {
+    const { unique, target } = keys(emitted(valueEntity));
+    expect(unique).toEqual(['entityType', 'entityId', 'fieldDefinitionId']);
+    expect(target as string[]).toEqual(unique as string[]);
+  });
+
+  it('on a tenant-scoped table both lead with the tenant, and the rows with no tenant are one partition (#703)', () => {
+    const out = emitted({ ...valueEntity, tenant_scoped: true });
+    const { unique, target } = keys(out);
+    expect(unique).toEqual(['tenantId', 'entityType', 'entityId', 'fieldDefinitionId']);
+    expect(target as string[]).toEqual(unique as string[]);
+    expect(out.entity).toMatch(/unique\('uq_field_values_current_value'\)\.on\([^)]*\)\.nullsNotDistinct\(\)/);
+    expect(out.repository).toContain("tenantColumn: 'tenantId'");
+  });
+
+  it('is not declared on any other entity', () => {
+    expect(emitted(entityWithoutFlag).entity).not.toContain('current_value');
+  });
+
+  // The author's entry is one rule said twice, whatever it is called: the name alone must not decide the message.
+  it.each([undefined, 'uq_field_values_current_value'])('declared again in unique_indexes, it is refused (name: %p)', (name) => {
+    const entry = { fields: ['entity_type', 'entity_id', 'field_definition_id'], ...(name === undefined ? {} : { name }) };
+    expect(() => emitted({ ...valueEntity, unique_indexes: [entry] })).toThrow(
+      /unique_indexes\[0\] and eav_value_table declare the same unique over \(entity_type, entity_id, field_definition_id\)\. Declare it once\./,
+    );
+  });
+
+  it('allows a partial unique over the same columns', () => {
+    const entry = { fields: ['entity_type', 'entity_id', 'field_definition_id'], where: 'user_id IS NOT NULL', name: 'fv_owned' };
+    expect(emitted({ ...valueEntity, unique_indexes: [entry] }).entity).toContain('fv_owned');
   });
 });
 

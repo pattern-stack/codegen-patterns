@@ -281,7 +281,7 @@ checks: [{ name, sql }]         # CHECK constraints; one number's range is min: 
 unique_indexes: [...]           # unique constraints: 1+ fields or { expression }, where: (partial), tenant: false (global). Two empty values never collide, except that
                                 #   rows with no tenant are one tenant; nulls_not_distinct: true = all equal, false = none (IDENT-1)
 eav: true                       # paired *WithFields reads + transactional compound writes
-eav_value_table: true           # this entity IS the value table (needs eav_definition_table)
+eav_value_table: true           # this entity IS the value table (needs eav_definition_table); the generator declares its unique
 eav_definition_table: field_definition
 integration: { ... }            # providers / sink (exclude_fields, emit_changes)
 detection: { ... }              # per-provider change detection
@@ -395,7 +395,17 @@ before them (#566, #612).
 ## Entity families
 
 All families get `findById`, `findByIds`, `list`, `count`, `exists`, `create`,
-`update`, `delete`, `upsertMany`. Writes take an optional `tx`.
+`update`, `delete`. Writes take an optional `tx`.
+
+**Upserts (UPSERT-1, `docs/specs/UPSERT-1.md`).** One statement in `BaseRepository`, under every generated upsert
+(`upsertRows`, a batch, in a savepoint of a caller's transaction; `upsertRow`, one row, under `upsertByNaturalKey`, without one): `upsertMany(rows, ['key'], tx)` (Metadata only; it looks the columns up in the printed `uniqueKeys`),
+`upsertByNaturalKey` and `upsertCurrentValues`. `conflictSet` is what an upsert may set, `conflictTarget` where it
+conflicts, and its `WHERE` is `scopeAnd()` plus the kind (`discriminator`, printed on a family base). Its rows are stamped and
+their owners checked as `create` does it (`stampScope`, `assertFollowedReadable`, USER-1). Never write a second `ON CONFLICT` in a
+template. `integrationUpsertOne` shares the target and the guard; what it sets is its own. A row with an empty value in its key is
+`EmptyKeyError`, unless the printed key says `emptyValuesEqual`; on a base, one of a kind in the printed `childKinds` is refused.
+A child's pair write is `inSavepoint` too (its `delete` is one write, `inTransaction`). **Never run two of these in parallel on one
+transaction:** Drizzle names every savepoint at one depth alike, so a refused one undoes rows another reported as saved.
 
 **The read surface (READ-1, `docs/specs/READ-1.md`).** Every generated read —
 `findById`, `findByIds`, `list`, each plain `queries:` and `belongs_to` finder — takes

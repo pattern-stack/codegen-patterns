@@ -74,15 +74,16 @@ describe('MetadataEntityService', () => {
   });
 
   describe('upsertValues', () => {
-    it('delegates to repository.upsertMany with conflict target', async () => {
+    it('delegates to repository.upsertMany with the conflict target and the transaction', async () => {
       const inputs = [{ fieldName: 'status' }] as Array<Partial<TestEntity>>;
       const entities: TestEntity[] = [{ id: '1', fieldName: 'status' }];
       const repo = makeMockRepo({ upsertMany: mock(async () => entities) });
       const service = new TestMetadataService(repo);
 
-      const result = await service.upsertValues(inputs, 'id');
+      const tx = {};
+      const result = await service.upsertValues(inputs, ['fieldName'], tx);
       expect(result).toEqual(entities);
-      expect(repo.upsertMany).toHaveBeenCalledWith(inputs, undefined, { conflictTarget: 'id' });
+      expect(repo.upsertMany).toHaveBeenCalledWith(inputs, ['fieldName'], tx);
     });
   });
 });

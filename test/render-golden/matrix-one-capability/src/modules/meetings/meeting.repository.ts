@@ -231,6 +231,6 @@ export class MeetingRepository extends WithCommunication(ActivityEntityRepositor
   }
 
   // Inherited from ActivityEntityRepository:
-  //   findById, findByIds, list, count, exists, create, update, delete, upsertMany
+  //   findById, findByIds, list, count, exists, create, update, delete
   //   findByDateRange, findByUserId, findBySubjectId, findRecentBySubjectId
 }

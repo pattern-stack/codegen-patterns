@@ -1,16 +1,17 @@
 # EAV: Field Value
-# Stored value for one (entity_id, field_definition_id) cell.
-# Polymorphic — entity_type + entity_id reference any entity type declared in field_definition.
+# The current value of one field of one owner. Polymorphic: entity_type + entity_id name a row of any entity type
+# declared in field_definition.
 #
-# TODO: this starter should become an `EavPattern` (see docs/RFC-app-defined-patterns.md).
-# Once Patterns land, apps will declare `patterns: [Eav]` on their entities and the
-# base class will contribute upsertWithFields / findByIdWithFields / read-merge automatically,
-# instead of consumers hand-writing dual-write in their service layer.
+# `eav_value_table` makes (entity_type, entity_id, field_definition_id) unique and generates the write that conflicts on
+# it, so there is one row per owner and field and no history here. Keep history in a table of its own.
 
 entity:
   name: field_value
   plural: field_values
   pattern: Metadata
+
+eav_value_table: true
+eav_definition_table: field_definition
 
 fields:
   # Must match the enum in field_definition.yaml.
@@ -35,20 +36,11 @@ fields:
     type: json
     nullable: true
 
-  # Multi-tenant scoping. Remove if your app is single-tenant.
+  # Who saved the value last. The generated write sets it.
   user_id:
     type: uuid
     required: true
     index: true
-
-  # Temporal validity for value history (optional — omit if you don't need history).
-  valid_from:
-    type: datetime
-    nullable: true
-
-  valid_to:
-    type: datetime
-    nullable: true
 
 behaviors:
   - timestamps

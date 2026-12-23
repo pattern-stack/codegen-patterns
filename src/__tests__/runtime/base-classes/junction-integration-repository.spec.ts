@@ -424,28 +424,6 @@ describe('JunctionIntegrationRepository with scoped ends (LINK-1)', () => {
     await expect(asT1(() => repo.check({ opportunityId: 'o-2' }, undefined, { current: pair }))).rejects.toBeInstanceOf(MissingReferenceError);
   });
 
-  it('a refused link ends its batch: no other insert is sent, before the rollback or after it', async () => {
-    // A pg client, down to what matters here: it takes statements at once and answers them one by one, in order.
-    const sent: string[] = [];
-    let answered: Promise<unknown> = Promise.resolve();
-    const client = {
-      query: (query: string | { text: string }, params: unknown[] = []) => {
-        sent.push(typeof query === 'string' ? query : query.text);
-        const answer = { rows: params.includes('theirs') ? [] : [['o-1']] };
-        answered = answered.then(() => new Promise((resolve) => setTimeout(resolve, 0, answer)));
-        return answered;
-      },
-    };
-    const db = drizzlePg({ client: client as never });
-    const repo = scopedRepository(db);
-    const batch = ['theirs', 'o-1', 'o-2'].map((opportunityId) => ({ opportunityId, contactId: 'c-1' }));
-    const refused = asT1(() => db.transaction((tx) => repo.upsertMany(batch, tx as never)));
-    await expect(refused).rejects.toBeInstanceOf(MissingReferenceError);
-    // Whatever the other inputs still had to send, they would send now, outside the transaction.
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(sent.map((sql) => sql.split(' ')[0])).toEqual(['begin', 'select', 'rollback']);
-  });
-
   it('no write runs inside withAllTenants(), and the refusal says why', async () => {
     const { repo, sent } = recording();
     await expect(

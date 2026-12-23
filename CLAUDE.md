@@ -150,8 +150,8 @@ entity declares it. `created_by` / `updated_by` are ordinary fields.
   not write it (request bodies, the columns a sync copies through).
 - **One scope rule**, `USERS_IN_SCOPE` (`runtime/base-classes/scope-filters.ts`): whose rows each requester scope reads **and**
   writes. An insert goes through `stampScope` (a family child's through its base's), an update through `guardScopeOnUpdate`, and
-  an upsert that can find somebody else's row (`hasUserAxis`: its own, its base's or its owner's) carries `scopeAnd()` in its
-  conflict. A write that builds its own statement does the same, or is refused (`upsertMany` with a conflict target).
+  an upsert carries `scopeAnd()` in its conflict (§ Upserts; a family child's own statement where `hasUserAxis`: its base's or its
+  owner's). A write that builds its own statement does the same.
 - **A job acts for nobody** (`SYSTEM_ACTOR_ID`, superuser), so it names the owner of a row it creates. A synced record
   names its owner in `userId`, or its run does; `'system'` is nobody. A conflict never moves a row to another user; it gives
   one that has none its owner.
@@ -251,7 +251,7 @@ is the design and, in its "as built" notes, the truth; `consumer-skills/entities
 - **`natural_key: true`** on one `unique_indexes` entry (every column NOT NULL, or the entry says `nulls_not_distinct: true`, R11) makes **`upsertByNaturalKey` exist on
   every entity that has one**, family or not (`{ row, created }`). A child gets it through its **base's** key: the base on its key,
   then the child on `id`, in one transaction (`{ row, created, baseCreated }`); a child of a keyless base has none. A soft-deleted match is updated and stays deleted; another kind under the key is
-  `KindMismatchError`; a conflict on somebody else's row is `OutOfScopeWriteError` (USER-1).
+  `KindMismatchError`, and a row `update()` would not match is `OutOfScopeWriteError` (§ Upserts).
 - **Reads** are the READ-1 surface (the base is a relation, `with: { communication: true }`); a child's reads are scoped by
   its own tenant column and the base's lifecycle (`EXISTS`). `findWithBase` / `listFlat` return `<Child>Flat`;
   `<Base>.findAllKinds` / `listKind` read across kinds in one statement; `findOrphans` finds a base with no child.
@@ -518,6 +518,18 @@ violation) with its status and body. A command's `refusalOf` reads it, and so do
 which `KnownErrorsModule` registers (`runtime/nest-error-filter.ts`) — listed first in `GENERATED_MODULES` by the barrel
 generator, never wired per use case. Add an error there, never a second filter: Nest runs one per exception.
 `test/scaffold/tests/constraint-violations-http.test.ts` and `runtime/nest-error-filter.spec.ts` hold it.
+
+### Upserts (UPSERT-1, `docs/specs/UPSERT-1.md`)
+
+`BaseRepository` holds the one upsert statement: `upsertRows(inputs, key, tx)`, a batch, under `upsertCurrentValues` and Metadata's
+`upsertMany(rows, ['key'], tx)`, and `upsertRow` under `upsertByNaturalKey`. Each is called on a unique the generator printed (`ConflictKey`). `conflictSet` is the one
+owner of what an upsert may set: `excluded.<column>` for each column a row names, never the key, the `id`, the tenant, the kind,
+`created_at` or a `user_tracking` entity's user. Each row is stamped and its owner checked as `create` does it (USER-1). It updates only
+a row `update()` would (`scopeAnd()`), of the same kind (`discriminator`, printed on a family base as `behaviors` is); a refused row throws, and so does one with
+an empty value in its key (`EmptyKeyError`, unless the key says `emptyValuesEqual`) or, on a base, of a kind that has a child table (`childKinds`). A batch lands
+whole, in a savepoint inside a caller's transaction whatever its size, and so does a family child's pair write (`inSavepoint`); `upsertRow` has none. Never run two
+of them in parallel on one transaction (`inSavepoint`'s comment says why). An `eav_value_table` gets its unique from the generator (`EAV_VALUE_KEY`, `src/schema/eav.ts`). Never print a second
+`ON CONFLICT`. `integrationUpsertOne` shares `conflictTarget` and the guard, the kind's included; what it sets is its own (`writeColumns`, and an owner for a row that has none).
 
 ### Infrastructure Subsystems (ADR-008)
 

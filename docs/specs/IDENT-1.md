@@ -4,6 +4,10 @@
 **Does TGT-1b** (`docs/specs/TGT-1.md`). **Revises:** ADR-042 (the #784 note), TEN-1 §5.1 and RFC-0006's R11, and **reverses
 decision D1 of #784**: an optional unique field allowed one empty value per tenant.
 
+> **Later change — 2026-12-23 (UPSERT-1).** `conflictTarget` moved up to `BaseRepository`, unchanged, and so did the read behind a refused upsert: the
+> runtime's `upsertRows` calls `holdsInserted`, for every key an upsert names, and its test is `upsert.spec.ts`. A batch has one target, as the closing note
+> says, except inside `withAllTenants()`, where each row names its tenant. Spec: `docs/specs/UPSERT-1.md`.
+
 A row's **identity** is `(provider, external_id)`: what the provider calls it. It is NULL on a row made by hand and on a detached one.
 
 ## The problem

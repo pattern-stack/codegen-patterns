@@ -11,7 +11,7 @@ export interface IMetadataEntityRepository<TEntity> extends IBaseRepository<TEnt
   findByEntityIdAndType(entityId: string, entityType: string): Promise<TEntity[]>;
   listByEntityId(entityId: string): Promise<TEntity[]>;
   listHistoryByEntityId(entityId: string): Promise<TEntity[]>;
-  upsertMany(inputs: Array<Partial<TEntity>>, tx?: unknown, options?: { conflictTarget?: string }): Promise<TEntity[]>;
+  upsertMany(inputs: Array<Partial<TEntity>>, conflictTarget: readonly string[], tx?: unknown): Promise<TEntity[]>;
 }
 
 export abstract class MetadataEntityService<
@@ -40,9 +40,9 @@ export abstract class MetadataEntityService<
   }
 
   /**
-   * Bulk upsert metadata values.
+   * Batch upsert on the columns of one unique the table declares: the repository's `upsertMany`.
    */
-  upsertValues(inputs: Array<Partial<TEntity>>, conflictTarget: string, tx?: unknown): Promise<TEntity[]> {
-    return this.repository.upsertMany(inputs, tx, { conflictTarget });
+  upsertValues(inputs: Array<Partial<TEntity>>, conflictTarget: readonly string[], tx?: unknown): Promise<TEntity[]> {
+    return this.repository.upsertMany(inputs, conflictTarget, tx);
   }
 }

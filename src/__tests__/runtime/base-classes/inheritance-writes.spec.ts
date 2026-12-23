@@ -3,9 +3,9 @@
  *
  * The generated repositories are driven against Postgres by
  * `test/scaffold/tests/inheritance-writes.test.ts`; this file pins what has no
- * need of one: the owner split, the transaction rule, the upsert's `SET`, the
- * derived-column subquery's SQL, and the lifecycle events a child service
- * emits under both names.
+ * need of one: the owner split, the transaction rule, the derived-column
+ * subquery's SQL, and the lifecycle events a child service emits under both
+ * names. What an upsert sets is `upsert.spec.ts`.
  */
 import { describe, expect, it, mock } from 'bun:test';
 import { PgDialect, pgEnum, pgTable, text, uuid } from 'drizzle-orm/pg-core';
@@ -20,7 +20,6 @@ import {
 	MatchColumnImmutableError,
 	PAIR_WRITE,
 	splitByOwner,
-	upsertSet,
 	type DerivedColumn,
 } from '../../../../runtime/base-classes/inheritance';
 
@@ -67,18 +66,6 @@ describe('inTransaction', () => {
 				throw new Error('boom');
 			}),
 		).rejects.toThrow('boom');
-	});
-});
-
-describe('upsertSet', () => {
-	it('carries the columns the input carries, minus the ones an upsert never rewrites', () => {
-		const never = new Set(['id', 'kind', 'tenantId', 'source', 'externalId', 'createdAt']);
-		const set = upsertSet(
-			{ id: 'x', kind: 'meeting', tenantId: 't', source: 's', externalId: 'e', createdAt: 1, title: 'a', link: null, endsAt: undefined },
-			never,
-		);
-		// `link: null` clears; `endsAt: undefined` is absent and left alone.
-		expect(set).toEqual({ title: 'a', link: null });
 	});
 });
 

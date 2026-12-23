@@ -137,6 +137,9 @@ const TOTE_CHILD_CREATE_PATH = {
 export class ToteRepository extends BaseRepository<Tote, typeof totes, Relations> {
   readonly table = totes;
 
+  // The kind of a row never changes (RFC-0006 §4.1), so an upsert neither sets it nor updates a row of another one.
+  protected override readonly discriminator = 'kind';
+
   constructor(@Inject(DRIZZLE) db: DrizzleClient<Relations>) {
     super(db);
     // Every read runs on db.query.totes — fail HERE, naming the cause,
@@ -337,10 +340,10 @@ export class ToteRepository extends BaseRepository<Tote, typeof totes, Relations
 
   /** A kind with a child table is created through the child (`KindRequiresChildError`); a base-only kind is created here. */
   override async create(input: globalThis.Partial<Tote>, tx?: DrizzleTx, via?: PairWrite): Promise<Tote> {
-    assertBaseOnlyKind('tote', input.kind, TOTE_CHILD_CREATE_PATH, via);
+    assertBaseOnlyKind('tote', this.insertedKind(input), TOTE_CHILD_CREATE_PATH, via);
     return super.create(input, tx);
   }
 
   // Inherited from BaseRepository:
-  //   findById, findByIds, list, count, exists, create, update, delete, upsertMany
+  //   findById, findByIds, list, count, exists, create, update, delete
 }

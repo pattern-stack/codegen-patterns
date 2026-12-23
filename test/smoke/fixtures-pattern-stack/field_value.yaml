@@ -1,5 +1,6 @@
 # Pattern-stack wiring smoke: the EAV value table (`eav_value_table: true`), in its own context. Its service takes
-# FieldDefinitionRepository, to resolve a definition's id from its key.
+# FieldDefinitionRepository, to resolve a definition's id from its key. The unique `upsertCurrentValues` conflicts on is
+# the generator's (UPSERT-1), so none is declared here.
 entity:
   name: field_value
   plural: field_values
@@ -28,7 +29,3 @@ fields:
 
 behaviors:
   - timestamps
-
-# One current value per (owner, field): what `upsertCurrentValues` conflicts on.
-unique_indexes:
-  - fields: [entity_type, entity_id, field_definition_id]

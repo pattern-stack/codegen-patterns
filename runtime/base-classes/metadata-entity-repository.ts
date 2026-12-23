@@ -2,14 +2,15 @@
  * MetadataEntityRepository<TEntity, TTable>
  *
  * Family-specific base for metadata entities (field values, field history, tags).
- * Adds entity-scoped lookups, type filtering, history ordering, and bulk upsert.
+ * Adds entity-scoped lookups, type filtering, history ordering, and the batch upsert.
  *
  * Concrete repos extend this and declare their table + behaviors.
  */
 import { eq, and, desc } from 'drizzle-orm';
 import type { AnyRelations } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
-import { BaseRepository } from './base-repository';
+import { BaseRepository, type ConflictKey } from './base-repository';
+import { assertBaseOnlyKind } from './inheritance';
 import type { DrizzleTx } from '../types/drizzle';
 
 export abstract class MetadataEntityRepository<
@@ -18,75 +19,53 @@ export abstract class MetadataEntityRepository<
   TRelations extends AnyRelations,
 > extends BaseRepository<TEntity, TTable, TRelations> {
   /**
-   * Bulk upsert with a caller-specified conflict target.
-   * Uses Drizzle's onConflictDoUpdate to merge records.
-   *
-   * **Not available on a tenant-scoped or user-tracked repository, nor on one whose rows follow another's** (a part's
-   * owner, a child's base) (ADR-042 / TEN-1 §5.2, USER-1).
-   * The conflict target here is a SINGLE caller-supplied column, backed by an
-   * author-declared unique index. Prepending the tenant column would break `ON
-   * CONFLICT` inference against that index, and NOT prepending it means tenant
-   * B's batch updates tenant A's row — an active cross-tenant write. Neither is
-   * acceptable, so the combination throws instead; a user's rows, and a followed
-   * row's, are crossed the same way, and get the same answer. The `conflictTarget`-less
-   * path delegates to `create()` and is covered.
-   *
-   * Known, separate defect on this method (#687): with a conflict target, every
-   * conflicting row in the batch is overwritten with `data[0]`'s values rather
-   * than its own. Untouched here — it is orthogonal to tenancy, and the path a
-   * tenant-scoped repo would take now throws before reaching it.
+   * The uniques `upsertMany` may name, printed by the generator from the facts the table's own constraints print from:
+   * each one's columns without the tenant's, and whether the rows with no tenant have an index of their own. A partial
+   * one, one over an expression, a global one (`tenant: false`) and one over a `match:` column that can be empty are not
+   * among them. Empty on a table that declares no other, and on a joined-table child, whose row is written with its base's.
    */
-  override async upsertMany(
+  protected readonly uniqueKeys: readonly ConflictKey[] = [];
+
+  /**
+   * On a family's base, the kinds that have a child table, each with the call that writes both rows. A row of one of
+   * them, written here alone, would have no child, so `upsertMany` refuses it.
+   */
+  protected readonly childKinds: Readonly<Record<string, string>> = {};
+
+  /**
+   * Insert each row, or update the row already under its key, each with its own values (`upsertRows`, UPSERT-1).
+   *
+   * `conflictTarget` is the columns of one unique this table declares, in any order; leave the tenant column out, it is
+   * added on a tenant-scoped repository. A row names every required column, and a value for each column of the key. On a
+   * row that is there, a column the input doesn't name keeps its value, an explicit `null` clears it, and the row keeps
+   * its user. The batch lands whole or not at all, in a savepoint of a caller's transaction: two batches on one
+   * transaction go one after another.
+   */
+  async upsertMany(
     inputs: Array<Partial<TEntity>>,
+    conflictTarget: ReadonlyArray<keyof TTable['_']['columns'] & string>,
     tx?: DrizzleTx,
-    options?: { conflictTarget?: keyof TTable['_']['columns'] & string },
   ): Promise<TEntity[]> {
-    if (inputs.length === 0) return [];
-    const conflictTarget = options?.conflictTarget;
+    const key = this.uniqueKeyOf(conflictTarget);
+    for (const input of inputs) assertBaseOnlyKind(this.entityName, this.insertedKind(input), this.childKinds);
+    return (await this.upsertRows(inputs, key, tx)).map(({ row }) => row);
+  }
 
-    // Fall back to base class naive upsert when no conflict target provided.
-    if (!conflictTarget) {
-      return super.upsertMany(inputs, tx);
-    }
-
-    if (this.behaviors.tenantScoped) {
-      throw new Error(
-        `${this.constructor.name}.upsertMany: a conflict target ` +
-          `('${conflictTarget}') is not supported on a tenant-scoped ` +
-          'repository. The ON CONFLICT target decides which row is updated ' +
-          'before any WHERE applies, so this upsert would cross the tenant ' +
-          'boundary. Call upsertMany without `conflictTarget` (it delegates ' +
-          'to create(), which stamps and scopes), or declare a composite ' +
-          `(${this.tenantColumnRef(this.constructor.name).name}, …) unique index and upsert through it. See ADR-042, ` +
-          'TEN-1 §5.2 and #703.',
-      );
-    }
-    const { userTracking, ownerScope, baseScope } = this.behaviors;
-    if (userTracking || ownerScope || baseScope) {
-      const why = userTracking ? 'is user-tracked' : `follows its ${ownerScope ? 'owner' : 'base'}`;
-      throw new Error(
-        `${this.constructor.name}.upsertMany: a conflict target ('${conflictTarget}') is not supported on an entity ` +
-          `that ${why}: the upsert would overwrite a row its caller can't write. Call upsertMany without ` +
-          '`conflictTarget`, which stamps and checks each row.',
-      );
-    }
-
-    // `deriveColumns` fills a `match:` column in the same statement (RFC-0006 §2.4). `set` is the first row's
-    // data, so the derived value is in it already.
-    const data = inputs.map((input) =>
-      this.deriveColumns(this.withTimestamps(input as Record<string, unknown>, 'create'), 'create'),
+  private uniqueKeyOf(columns: readonly string[]): ConflictKey {
+    const key = this.uniqueKeys.find(
+      ({ conflictTarget: own }) => own.length === columns.length && own.every((name) => columns.includes(name)),
     );
-
-    const rows = await this.runner(tx)
-      .insert(this.tableRef)
-      .values(data)
-      .onConflictDoUpdate({
-        target: this.col(conflictTarget),
-        set: data[0] ?? {},
-      })
-      .returning();
-
-    return rows as TEntity[];
+    if (key !== undefined) return key;
+    const list = (names: readonly string[]) => `(${names.join(', ')})`;
+    throw new Error(
+      `${this.constructor.name}.upsertMany: ${list(columns)} is not a unique it can upsert on. ` +
+        (this.uniqueKeys.length === 0
+          ? 'It has none. '
+          : `Those it can: ${this.uniqueKeys.map(({ conflictTarget }) => list(conflictTarget)).join(', ')}` +
+            (this.behaviors.tenantScoped ? ', each within the tenant. ' : '. ')) +
+        "Never one: a unique with a 'where:', an expression, 'tenant: false' or a 'match:' column that can be empty, and any of " +
+        'a joined-table child, which upsertByNaturalKey writes with its base.',
+    );
   }
 
   /**

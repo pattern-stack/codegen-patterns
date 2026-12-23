@@ -147,7 +147,7 @@ d('a row with no identity never collides with another one (#931, #829)', () => {
     for (const externalId of [null, '', undefined]) {
       await expect(
         inTenant(TENANT_A, () => suppliers().integrationUpsertOne({ externalId, name: 'other', email: null }, CRM)),
-      ).rejects.toThrow("needs an identity: 'externalId' is empty");
+      ).rejects.toThrow("needs an identity: 'external_id' is empty");
     }
     await expect(
       inTenant(TENANT_A, () => suppliers().integrationUpsertOne({ externalId: 's-2', name: 'other', email: null }, '')),

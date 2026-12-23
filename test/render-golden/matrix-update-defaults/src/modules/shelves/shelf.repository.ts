@@ -181,5 +181,5 @@ export class ShelfRepository extends BaseRepository<Shelf, typeof shelves, Relat
   }
 
   // Inherited from BaseRepository:
-  //   findById, findByIds, list, count, exists, create, update, delete, upsertMany
+  //   findById, findByIds, list, count, exists, create, update, delete
 }

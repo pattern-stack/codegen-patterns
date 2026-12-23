@@ -237,5 +237,5 @@ export class OpportunityRepository extends BaseRepository<Opportunity, typeof op
   }
 
   // Inherited from BaseRepository:
-  //   findById, findByIds, list, count, exists, create, update, delete, upsertMany
+  //   findById, findByIds, list, count, exists, create, update, delete
 }

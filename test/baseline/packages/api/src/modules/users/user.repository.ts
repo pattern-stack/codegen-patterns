@@ -207,5 +207,5 @@ export class UserRepository extends BaseRepository<User, typeof users, Relations
   }
 
   // Inherited from BaseRepository:
-  //   findById, findByIds, list, count, exists, create, update, delete, upsertMany
+  //   findById, findByIds, list, count, exists, create, update, delete
 }

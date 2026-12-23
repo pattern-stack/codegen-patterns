@@ -55,8 +55,7 @@ BaseRepository<TEntity>
   ├── exists(id): Promise<boolean>
   ├── create(input): Promise<TEntity>
   ├── update(id, input): Promise<TEntity>
-  ├── delete(id): Promise<void>
-  └── upsertMany(inputs): Promise<TEntity[]>
+  └── delete(id): Promise<void>
 
   ┌──────────┴──────────┬──────────────────────┬───────────────────┐
   │                     │                      │                   │
@@ -119,7 +118,7 @@ Concrete repositories (`OpportunityRepository`, `AccountRepository`, etc.) exten
 ```ts
 class OpportunityRepository extends CrmEntityRepository<Opportunity> {
   // Inherited: findById, findByExternalId, findAllByUserId, findVisibleByUserId,
-  //            syncUpsert, create, update, delete, upsertMany, etc.
+  //            syncUpsert, create, update, delete, etc.
 
   // Entity-specific additions:
   async findSingleOpportunityAccountIds(userId: string): Promise<Map<string, string>> { ... }

@@ -1,0 +1,13 @@
+# UPSERT-1: the field-definitions half of the custom-field pair, under another name. `attribute_value` and
+# `tenant_attribute_value` resolve their keys here.
+entity:
+  name: attribute_definition
+  plural: attribute_definitions
+
+fields:
+  entity_type:
+    type: string
+    required: true
+  key:
+    type: string
+    required: true

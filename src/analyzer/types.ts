@@ -268,6 +268,8 @@ export interface ParsedEntity {
 	uniqueIndexes: ParsedUniqueIndex[];
 	/** The entity's `indexes:` entries as authored (DDL-1) — `[]` when there are none. */
 	indexes: DeclaredIndex[];
+	/** `eav_value_table: true`: the table holds custom-field values, so the generator makes its key unique (UPSERT-1). */
+	eavValueTable?: true;
 	/** `entity.sync` as declared. What it, or its absence, resolves to is `resolveSync`'s (`src/derived/sync/`). */
 	sync?: SyncDeclaration;
 	/** `inherits:` (RFC-0006): the base entity and this child's kind value (`as:`, default the entity name). */
