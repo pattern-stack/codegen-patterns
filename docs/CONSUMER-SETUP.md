@@ -133,8 +133,26 @@ decorator flags in `tsconfig.json`. In their place:
 | `src/main.ts` | compose, `start()`, `run(app)`, `stop()`; SIGINT / SIGTERM stop the app first. Replace `run` with the app's work | you |
 | `src/generated/{wiring,composition,openapi}.ts` | the composition, empty until the first entity; `entity new` rewrites it | codegen |
 
-Read a module with `app.module('<context>')` (one module per entity `context:`) and call its use cases. There is no HTTP
-layer yet.
+Read a module with `app.module('<context>')` (one module per entity `context:`) and call its use cases.
+
+**An HTTP server** comes with `--http hono`, which writes `target: { wiring: pattern-stack, http: hono }`:
+
+```bash
+bunx codegen project init --yes --with-tsconfig --wiring pattern-stack --http hono
+bun add hono@4 @hono/node-server@1      # beside the packages above
+```
+
+- `src/generated/http.ts` has `createApp(app)`: every entity's REST routes, and once `openapi.enabled` is true the API document at
+  `<openapi.path>-json`. `entity new` rewrites it.
+- `src/main.ts` then composes, starts and serves `createApp(app)` on the port in `PORT` (3000), and stops on SIGINT / SIGTERM.
+  It is yours after init. It listens on every address of the machine.
+- **Who is asking is yours to say.** Pass `createApp(app, { requester })`, a `RequesterPort` that reads your sign-in, or run
+  `codegen subsystem install identity`. With neither, an app whose rows depend on who is asking doesn't start.
+- `createApp` mounts the other ways in too: tRPC and MCP with `generate: { trpc: true, mcp: true }` in `codegen.config.yaml`
+  ([mcp.md](consumer/mcp.md)), and a live feed for each entity whose YAML says `sync: electric` ([sync.md](consumer/sync.md)).
+
+A project that has a `codegen.config.yaml` already sets `target.http: hono` there; init then writes only what is missing, so a
+`src/main.ts` from before stays as it is and doesn't serve.
 
 **Events.** `bunx codegen subsystem install events` (drizzle or memory backend) vendors the Nest-free events runtime.
 The next `entity new` writes the typed bus and an `events` system, `<generated>/events-system.ts`. That system is

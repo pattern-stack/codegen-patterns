@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### A Hono app on Bun: it stays up, and MCP answers
+
+#### Security
+
+- **One request from anybody could stop a Hono app that runs on Bun.** A body over 100 kB, sent in pieces and never ended, was answered with a 413; half a
+  second later the process ended with `socket.destroySoon is not a function`. Half of a small body did the same, so a size limit in a proxy is no
+  protection. No sign-in was needed. It is the scaffolded set-up, `bun src/main.ts`
+  with `@hono/node-server`.
+  - **Who is affected:** an app made with 0.36.0 or later, `target.http: hono`, that runs on Bun with `@hono/node-server` 1.19.12 or a later 1.x,
+    or with 2.0.x. Not one on Node, and not one served with `Bun.serve`.
+  - **Take this version now.** With `runtime: vendored`, run `codegen project update`. Your `main.ts` stays as it is.
+  - **If you can't upgrade today,** run the app on Node, or use `@hono/node-server` 2.1 or later, or add `autoCleanupIncoming: false` to `serve({ … })` in `main.ts`.
+
+#### Fixed
+
+- **Under `Bun.serve`, every call to `/mcp` was a 400,** "the request body could not be read". The scaffolded `@hono/node-server` was not affected. The app
+  now reads the body, which is at most 100 kB, before it asks who is calling. With `runtime: vendored`, run `codegen project update`.
+- **The set-up guide said there is no HTTP layer without NestJS.** There is: `codegen project init --wiring pattern-stack --http hono`.
+
 ### A request nobody is resolved for has no requester
 
 #### Security
