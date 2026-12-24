@@ -104,7 +104,9 @@ tables on its next `entity new`, with nothing to edit. Two simpler shapes lose:
    guide had package-mode apps write `src/auth-schema.ts`), and a glob or a folder over `src/generated`, which now reads the
    entities twice as well.
 3. **Read the next migration under Nest.** It creates the installed subsystems' tables. Where they were made by hand, it
-   would stop on a table that exists: compare the two, alter what differs, and mark the migration applied. **Where one was
+   would stop on a table that exists. Settle that before upgrading, with the old packages: name those tables in the config, generate, and record
+   that one migration as applied. Never the upgrade's own: it holds every other change too, and none would happen. (This step said so
+   at first; a rehearsed upgrade showed it.) **Where one was
    declared as an entity** (`table: domain_events`, a way round #348), step 1 is refused: delete the entity's YAML and its
    module folder, then run it. The next migration changes the table to the subsystem's columns. Read it first: a required column it
    adds fails on a table that has rows.

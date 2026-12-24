@@ -411,6 +411,7 @@ address for a whole table. Don't answer that with a plain route to Electric: it 
   that login may read that no feed needs. Run Electric with `ELECTRIC_MANUAL_TABLE_PUBLISHING=true`, and Postgres with `wal_level = logical`.
 - **An `api: false` entity is no longer in the frontend.** Delete its files in the generated frontend folder: `api/`, `fields/`, `entities/` and
   `collections/<entity>.ts`, and `graph/<entity>.ts` if it is there. Nothing generates or removes them any more, and the one in `entities/` doesn't compile.
+  Simplest, and it catches the files of an entity that is no longer live as well: delete the whole generated frontend folder, then run `entity new --all`.
 - **An entity whose rows belong to one person can't be a feed.** `entity new` stops and lists every entity to write `sync: api` on.
 
 **If you write your own browser client:** use `@tanstack/electric-db-collection` 0.3.15 with `@tanstack/db` 0.6.17, the pair we ran, in a package apart from the generated
@@ -482,8 +483,10 @@ Spec: `docs/specs/SCHEMA-1.md`.
   next migration drops every subsystem's table. The CLI warns about those files. It doesn't see two others, which stop
   drizzle-kit the same way: a file of your own that re-exports a subsystem's table (an earlier auth guide had you write
   `src/auth-schema.ts`), and a glob or a folder over `src/generated`, which now reads the entities twice as well.
-- **The next migration under Nest creates the installed subsystems' tables.** If you made them by hand, compare them with
-  the migration, then mark it applied: run as it is, it stops on a table that exists. If you declared one as an entity
+- **The next migration under Nest creates the installed subsystems' tables.** **If you made them by hand,** that
+  migration would stop on a table that exists. Settle it before you upgrade, with the packages you have: name those tables in
+  `drizzle.config.ts`, run `drizzle-kit generate`, and record that one migration as applied. **Don't mark the upgrade's own
+  migration applied:** it holds every other change as well, and none of them would happen. If you declared one as an entity
   (`table: domain_events`), the first step is refused: delete that entity's YAML and module folder, then run it, and read the
   next migration: it changes the table to the subsystem's columns, and a required one it adds fails on a table with rows.
 - `schema.ts` also exports the types and enums those files declare (`CacheEntry`, `DomainEventRecord`,
