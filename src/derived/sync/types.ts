@@ -19,7 +19,7 @@ export interface ResolvedSync {
 
 /** One entity's rows, or one junction's, as Electric streams them. */
 export interface Feed {
-	/** The feed's name in a token, a URL and the browser: the entity's `plural`, or the junction's. */
+	/** The feed's name in a URL and the browser: the entity's `plural`, or the junction's. */
 	id: string;
 	/** The entity, or the junction, by its name. */
 	entity: string;

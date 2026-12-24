@@ -53,7 +53,7 @@ new ShapeStream({ url: `${api}/sync/shape`, params: { feed: 'tasks' }, headers: 
 
 | `code` | | |
 |---|---|---|
-| `unauthenticated` | 401 | nobody is signed in. A guard or a sign-in of yours may answer first, in its own words |
+| `unauthenticated` | 401 | nobody is signed in, or only a role with no `userId`: a feed is one person's own. A guard or a sign-in of yours may answer first, in its own words |
 | `unknown_feed` | 404 | nothing that syncs has that name (it is the entity's `plural`, or the junction's: `note_tags`) |
 | `workspace_required` | 400 | the rows belong to workspaces, and the request doesn't act in one |
 | `not_available` | 404 | the feed can't be opened: the generated files are out of step. Your server's log says why; run `entity new --all` |

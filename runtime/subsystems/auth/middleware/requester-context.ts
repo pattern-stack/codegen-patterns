@@ -44,6 +44,7 @@
  */
 import type { INestApplication, INestApplicationContext } from '@nestjs/common';
 import {
+  namesUser,
   tryGetRequester,
   withNoRequester,
   withRequester,
@@ -83,10 +84,11 @@ export async function resolveRequesterContext(
 ): Promise<RequesterContext | undefined> {
   if (typeof userContext.resolveRequester === 'function') {
     const ctx = await userContext.resolveRequester(req);
-    return ctx?.userId ? ctx : undefined;
+    return ctx && namesUser(ctx) ? ctx : undefined;
   }
   const userId = await userContext.getCurrentUserId(req);
-  return userId ? { userId, organizationId: null } : undefined;
+  const ctx: RequesterContext = { userId, organizationId: null };
+  return namesUser(ctx) ? ctx : undefined;
 }
 
 /**

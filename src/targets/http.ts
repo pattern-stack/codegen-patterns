@@ -22,6 +22,8 @@ export interface PatternStackHttpLayer {
 	readonly runtimeModule: string;
 	/** What the app installs for it, as `bun add` takes them. */
 	readonly packages: readonly string[];
+	/** What `project init` says about who may call a generated route, before the first one answers. */
+	readonly signInStep: string;
 	/** The settings it reads at startup (SET-1): `src/derived/settings` lists them with the project's. */
 	readonly settings: readonly {
 		readonly group: string;
@@ -41,6 +43,7 @@ export const HTTP_LAYERS = {
 		runtimeFiles: ['http/hono.ts'],
 		runtimeModule: 'http/hono',
 		packages: ['hono@4', '@hono/node-server@1'],
+		signInStep: 'every generated route answers 401 until createApp knows who is asking: pass it your sign-in, createApp(app, { requester }), or run `codegen subsystem install identity` (docs/CONSUMER-SETUP.md has one for development)',
 		settings: [{ group: 'http', key: 'port', env: 'PORT', default: '3000', format: 'port', description: 'The port the HTTP server listens on.' }],
 	},
 } as const satisfies { readonly [H in TargetHttp]: PatternStackHttpLayer | null };

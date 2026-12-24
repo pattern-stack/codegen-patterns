@@ -52,6 +52,7 @@ import {
   CrossUserWriteError,
   getTenantId,
   MissingUserIdError,
+  namesUser,
   personOf,
   requireRequester,
   tryGetRequester,
@@ -274,7 +275,7 @@ const USERS_IN_SCOPE: Record<RequesterScope, (ctx: RequesterContext, owner: stri
   user: (ctx, owner) => {
     // A context with no user (a tenant-only boundary, #853) can't scope a user-owned table: reading unfiltered would
     // hand a tenant-only caller every user's rows.
-    if (ctx.userId === undefined) throw new MissingUserIdError(owner);
+    if (!namesUser(ctx)) throw new MissingUserIdError(owner);
     return [ctx.userId];
   },
   // An empty (or forgotten) member list is nobody's rows: fail-closed.

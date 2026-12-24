@@ -496,6 +496,9 @@ context. `<Entity>Result<TWith, TColumns>` (both defaulted — REL-2's
 
 ## Generated HTTP surface + auth (ADR-043, 0.30.0)
 
+- Under Hono the same holds in `resolveRequester` (`runtime/requester.ts`): no port, or a port that names nobody, is a
+  401 on REST, tRPC, MCP and the live feeds (`src/__tests__/cli/hono-routes-sign-in.test.ts`; the feeds in
+  `src/__tests__/targets/http.test.ts`). A feed also needs a user (`signedIn`, `runtime/sync/open-feed.ts`): a role alone is a 401 there, on Nest too.
 - The data plane is **closed by default**. Every generated controller is printed with
   `@UseGuards(SignedInGuard)` (`runtime/nest-signed-in.guard.ts`, which also owns `@Public()`): 401 unless the
   requester names somebody, with or without the auth subsystem. A new kind of generated controller prints it too;

@@ -148,8 +148,9 @@ bun add hono@4 @hono/node-server@1      # beside the packages above
   `<openapi.path>-json`. `entity new` rewrites it.
 - `src/main.ts` then composes, starts and serves `createApp(app)` on the port in `PORT` (3000), and stops on SIGINT / SIGTERM.
   It is yours after init. It listens on every address of the machine.
-- **Who is asking is yours to say.** Pass `createApp(app, { requester })`, a `RequesterPort` that reads your sign-in, or run
-  `codegen subsystem install identity`. With neither, an app whose rows depend on who is asking doesn't start.
+- **Who is asking is yours to say, and until you do every generated route answers 401.** Pass `createApp(app, { requester })`, a
+  `RequesterPort` that reads your sign-in, or run `codegen subsystem install identity`. [One for development](#who-may-call-a-generated-route)
+  is a few lines. With neither, an app whose rows depend on who is asking doesn't start.
 - `createApp` mounts the other ways in too: tRPC and MCP with `generate: { trpc: true, mcp: true }` in `codegen.config.yaml`
   ([mcp.md](consumer/mcp.md)), and a live feed for each entity whose YAML says `sync: electric` ([sync.md](consumer/sync.md)).
 
@@ -851,8 +852,8 @@ const logger = createAppLogger('warn'); // ignores LOG_LEVEL
 
 ## Who may call a generated route
 
-On Nest, every generated controller needs somebody signed in, whichever sign-in the app uses. A request from nobody is a 401, and nothing
-reaches the database. No option turns this off.
+Every generated route needs somebody signed in, on Nest and on Hono, whichever sign-in the app uses. A request from nobody is a 401, and nothing
+reaches the database. No option turns this off. [On Hono](#on-hono-the-requester-port) it is the requester port that says who is asking. On Nest:
 
 - **Who is signed in** is what your `IUserContext` answers. Bind it under `AUTH_USER_CONTEXT`, and call `installRequesterContext(app)` in
   `main.ts` after `NestFactory.create`; the `main.ts` that `project init` writes does. A sign-in of your own that is only a guard, one that sets
@@ -885,6 +886,43 @@ installRequesterContext(app);
 A vendored app imports them from `./shared/subsystems/auth`, once `codegen subsystem install auth` has put it there; you don't have to import `AuthModule`.
 A middleware of your own that calls `withRequester({ userId }, next)` works too, if it is added after `installRequesterContext(app)` (what is set before that line is dropped) and finds the user itself, from the session or the token. It runs before every guard, so it can't read the `req.user` that a
 guard sets: done that way, everybody gets 401.
+
+### On Hono: the requester port
+
+REST, tRPC, MCP and the live feeds ask one `RequesterPort` who is asking. A request it refuses is a 401, and so is one it names nobody for (a tenant
+alone, or a blank user id or role). An app without a port has nobody signed in, so all of them answer 401, and the log says so when it starts. With a live
+feed, or an entity with `tenant_scoped` or `user_tracking`, it doesn't start without one, and the error names them. The API document, an unknown path and the routes you mount yourself on what `createApp` returns need nobody.
+
+A role with no `userId` is somebody, an API key say, everywhere but on a live feed: a feed is one person's own, so there it is a 401.
+
+`codegen subsystem install identity` gives the app a port over a users table. Then say who is signed in, in `<backend_src>/identity/principal-source.ts`: as
+written it answers nobody, so everybody gets a 401. Or pass a port of your own. This one is for development:
+
+```ts
+// src/requester.ts
+import type { RequesterPort } from '@shared/requester'; // runtime: package: '@pattern-stack/codegen/runtime/requester'
+
+/** Whoever sends the key in DEV_KEY is signed in, as an owner. With no DEV_KEY set, nobody is. */
+export const requester: RequesterPort = {
+  resolve: async (request) => {
+    const key = process.env.DEV_KEY;
+    if (!key || request.header('x-dev-key') !== key) {
+      return { refusal: { reason: 'unauthenticated', detail: 'nobody is signed in', instead: 'send the key in x-dev-key' } };
+    }
+    return { requester: { userId: '00000000-0000-4000-8000-000000000001', roles: ['owner'] } };
+  },
+};
+```
+
+An entity with `tenant_scoped` also needs a `tenantId` here, beside `userId`: without one it answers 400, `workspace_required`.
+
+In `src/main.ts`, import it and pass it: `createApp(app, { requester })`. Then:
+
+```bash
+DEV_KEY=something-long bun src/main.ts
+curl -i http://localhost:3000/<plural>                                  # 401
+curl -i -H 'x-dev-key: something-long' http://localhost:3000/<plural>   # 200
+```
 
 ## `codegen.config.yaml`
 

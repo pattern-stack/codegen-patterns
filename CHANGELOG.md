@@ -65,12 +65,44 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<your app>/<a relationship's pl
 **Nothing changes** for your own controllers, your global guards and your own mark for public routes: this guard is on the generated controllers and the live feeds' route alone, and
 runs after your global guards. With `AuthModule`, its guard stays on every route.
 
+- **A blank user id or a blank role is nobody.** `''.split(',')` gives one blank role, so a sign-in that splits a missing roles header lets nobody in.
 - **`@Public()`** is in `runtime/nest-signed-in.guard` and still exported by the auth subsystem. In a vendored app
   `src/shared/subsystems/auth/guards/public.decorator.ts` is no longer used: delete it once nothing of yours imports it.
 - **To check an app,** ask a list route of an entity that has no tenant, without signing in: it answers 401.
 - **With no `IUserContext` bound, `installRequesterContext(app)` still starts every request with no requester.** It installed nothing, so an app that called `app.listen()` inside `runAs` or
   `withRequester` served every request as that requester.
 - **`ZodValidationPipe` throws when it is made with something that has no `safeParse`.** Such a route failed on every request; now the app doesn't start.
+
+### Every generated route needs somebody signed in (Hono)
+
+A Hono app that can't say who is asking answers 401 on every generated way in: REST routes, tRPC, MCP and the live feeds. No command runs and
+nothing reaches the database. No option opens it.
+
+The app still starts, and says so in its log, unless it has a live feed, or an entity with `tenant_scoped` or `user_tracking`: that app doesn't start until it
+can say who is asking, and the error names them.
+
+#### Security
+
+- **0.36.0 to 0.37.1:** a Hono app answers strangers on every entity without a tenant, unless a middleware of your own in front of it refuses them.
+  **Every such entity can be listed, read, created, changed and deleted by anybody who reaches the app.** A per-user entity is one of them: its list gives
+  everybody's rows, and a change or a delete goes by the id alone. Having a sign-in doesn't help by itself: the app never asks it.
+- **0.36.0 to 0.37.1, with everybody signed in:** a signed-in person could create a `user_tracking` row in somebody else's name, and give one of their own
+  rows to somebody else, because create and update took `userId` from the body. This version answers 400 to such a body.
+
+#### Upgrading
+
+1. Take the package, run `codegen project update` if your runtime is vendored, then `codegen entity new --all`.
+2. Say who is asking, one of two ways:
+   - **Pass a port:** `createApp(app, { requester })` in `main.ts`. The port gets the request's headers and path. `docs/CONSUMER-SETUP.md`, "On Hono: the
+     requester port", has one for development.
+   - **Install identity:** `codegen subsystem install identity`, then say who is signed in, in `<backend_src>/identity/principal-source.ts`: as written it
+     answers nobody, so everybody gets a 401. `createApp(app)` then uses it, and has no `requester` option.
+3. If a middleware in front of the app calls `withRequester`, move its look-up into the port: what it sets no longer says who is asking.
+4. A requester names a user or a role. One with only a tenant, or with a blank user id or role, is nobody. Never give a stranger a role: a requester with a
+   role is somebody, except on a live feed, which is one person's own and needs a user.
+5. Tests that call a generated route sign in first.
+
+**Nothing changes** for the API document, an unknown path (still a 404) and the routes you mount yourself on what `createApp` returns: they need nobody.
 
 ### The new package and `entity new --all` are one step
 
@@ -521,8 +553,7 @@ With this, what a client sends is read or refused, never dropped in silence.
 
   The whole step now starts with no requester, the look-up in your `IUserContext` too. So that request is a 401, and a `@Public()` route
   finds nobody. The first request that arrives with a requester already set is logged as a warning, once, with nobody's name in it.
-- **Hono, tRPC and MCP** already answered a refused request without running it. Their look-up starts with no requester now too, and so
-  does every request of an app that has no requester port.
+- **Hono, tRPC and MCP** already answered a refused request without running it. Their look-up starts with no requester now too.
 - **`count()` no longer turns a broken answer into 0.** Postgres answers a count with one row, always. With none, `count()` said 0,
   which reads as "there are none", and so did a page's `total`. Anything but a number is an error now, which names the repository. A
   real 0 is still 0.
@@ -542,8 +573,8 @@ app.use((req: unknown, _res: unknown, next: () => void) =>
 );
 ```
 
-**On Hono, tRPC and MCP with no requester port,** a context your app wraps around the generated routes is dropped as well, with no
-warning. Say who is asking with a port of your own: `createApp(app, { requester })`.
+**On Hono, tRPC and MCP,** a context your app wraps around the generated routes is dropped as well, with no warning. Say who is asking
+with a port of your own, `createApp(app, { requester })`: without one, every request is refused.
 
 An `IUserContext`, or a requester port, that reads a scoped table while it looks somebody up enters the context it needs itself, with
 `withRequester`.

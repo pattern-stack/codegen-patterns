@@ -121,12 +121,19 @@ async function serveAndStop(tmpDir: string): Promise<void> {
 		if (res.status !== 404) fail(`GET /nope on the served app is ${res.status}`);
 		const body = (await res.json()) as { message?: string };
 		if (body.message !== 'Cannot GET /nope') fail(`the served 404 should be Nest's: ${JSON.stringify(body)}`);
+		// Nothing says who is asking, so nobody is signed in: refused before the database that isn't there is asked.
+		for (const method of ['GET', 'POST']) {
+			const refused = await fetch(`http://localhost:${port}/accounts`, { method });
+			const { code } = (await refused.json()) as { code?: string };
+			if (refused.status !== 401 || code !== 'unauthenticated') fail(`${method} /accounts with no requester port should be a 401 unauthenticated, and is ${refused.status} ${code}`);
+		}
+		if (!out.includes('every generated route answers 401')) fail(`main.ts should log that nobody can sign in: ${out}`);
 	} finally {
 		child.kill('SIGTERM');
 	}
 	const code = await exited;
 	if (code !== 0) fail(`main.ts should stop cleanly on SIGTERM (exit ${code}): ${out}`);
-	log(`main.ts served on ${port} (Nest's 404 for an unknown route) and stopped on SIGTERM`);
+	log(`main.ts served on ${port} (Nest's 404 for an unknown route, a 401 for a generated one with nobody signed in) and stopped on SIGTERM`);
 }
 
 /** `bun src/main.ts` over a workspace's entity with nothing that says who is asking: it exits, naming the entity. */

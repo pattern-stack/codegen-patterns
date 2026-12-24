@@ -68,9 +68,20 @@ describe('AuthenticatedGuard', () => {
     await withRequester({ tenantId: 't-1' }, async () => {
       expect(() => guard.canActivate(guardedCtx)).toThrow(UnauthorizedException);
     });
-    await withRequester({ userId: '', tenantId: 't-1' }, async () => {
-      expect(() => guard.canActivate(guardedCtx)).toThrow(UnauthorizedException);
-    });
+    for (const userId of ['', ' ']) {
+      await withRequester({ userId, tenantId: 't-1' }, async () => {
+        expect(() => guard.canActivate(guardedCtx)).toThrow(UnauthorizedException);
+      });
+    }
+  });
+
+  it('rejects a role with no person: unlike the generated routes, this guard needs a user', async () => {
+    const guard = makeGuard();
+    for (const userId of [undefined, ' ']) {
+      await withRequester({ userId, roles: ['robot'] }, async () => {
+        expect(() => guard.canActivate(guardedCtx)).toThrow(UnauthorizedException);
+      });
+    }
   });
 
   it('passes a @Public() route with no ambient requester (the escape hatch)', () => {
