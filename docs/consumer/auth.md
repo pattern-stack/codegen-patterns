@@ -241,11 +241,26 @@ export class ConnectionStoreAdapter
 export class ConnectionStoreModule {}
 ```
 
-The `examples/auth-integrations/definitions/entities/connection.yaml` starter
-ships a canonical `connection` entity whose generated service + use case satisfy
-these ports out of the box — tracked alongside the integration subsystem roadmap.
-A connection belongs to its user and has no HTTP surface: the starter's README says
-who each path runs as.
+Or install the starter, which has both ports and the callback's grant sink over a
+`connection` entity of its own:
+
+```bash
+codegen subsystem install auth-integrations
+codegen entity new connection
+```
+
+It copies the entity's YAML into `paths.entities` and its classes into
+`src/modules/connections/`, in either runtime mode: they are your files. They import the
+auth subsystem from where your app has it, `@pattern-stack/codegen/subsystems` or, in a
+vendored project, `src/shared/subsystems/auth`. Then add `ConnectionsAuthModule` to
+`AppModule`, after `AuthModule`:
+
+```ts
+import { ConnectionsAuthModule } from './modules/connections/connections-auth.module';
+```
+
+A connection belongs to its user and has no HTTP surface: the starter's
+[README](../../examples/auth-integrations/README.md) says who each path runs as.
 
 **A connection's tokens never leave the app.** `codegen entity new` stops on any entity
 that would give out a column whose name ends in `_encrypted`, in any spelling, unless it is

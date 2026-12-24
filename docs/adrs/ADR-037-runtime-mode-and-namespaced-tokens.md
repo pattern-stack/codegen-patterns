@@ -87,6 +87,10 @@ no package specifier.
 > `Page<T>`, imported via the same `paginationImport` local — one pagination
 > envelope per generated API.
 
+> **Revision (2026-12-23):** `@shared/connections/*` was listed here too. The `auth-integrations` starter is the app's own
+> source under `<modules_dir>/connections/`, and nothing is at `@shared/connections`. What its files import from the auth
+> subsystem does go through this helper: in package mode they named the vendored folder, and didn't compile.
+
 `vendored` mode is **byte-for-byte unchanged from today** — the helper returns
 exactly the `@shared/...` specifiers the generators already emitted.
 

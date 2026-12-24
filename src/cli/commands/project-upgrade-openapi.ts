@@ -9,14 +9,15 @@
  * Behaviour:
  *   1. Resolve project root (`--path` or cwd, walking up for
  *      `codegen.config.yaml` / `package.json`).
- *   2. Vendor the `<backend_src>/shared/openapi/*` slice of VENDORED_RUNTIME_FILES
- *      (idempotent; `--force` overwrites).
+ *   2. With `runtime: vendored`, vendor the `<backend_src>/shared/openapi/*` slice of
+ *      VENDORED_RUNTIME_FILES (idempotent; `--force` overwrites).
  *   3. Patch `<backend_src>/app.module.ts`:
  *        - Merge `@nestjs/common` import to include `Global`, `Module`.
- *        - Add `import { OPENAPI_REGISTRY, OpenApiRegistry } from
- *          './shared/openapi'`.
+ *        - Point an import of the OpenAPI runtime at this runtime mode's place
+ *          (`openApiPlaces`): an older version of this command wrote the
+ *          vendored path into package-mode apps too. `main.ts` the same.
  *        - Insert `@Global() class OpenApiModule {}` above `AppModule` (if
- *          missing).
+ *          missing), with an import of the two names it uses.
  *        - Add `OpenApiModule` to `AppModule.imports: [...]`.
  *   4. (Re)generate `<paths.generated>/app-config.ts` (CFG-1).
  *   5. Patch `<backend_src>/main.ts` (best-effort):
@@ -26,13 +27,17 @@
  *          generated module (the app never parses codegen.config.yaml).
  *   6. Report what changed, exit 0 on success, 1 on bail.
  *
+ * It writes when all of it is worked out. A file it can't be sure of (it doesn't
+ * parse, or it has the registry from a path codegen doesn't know) stops it: it
+ * changes nothing, names the file and the import to write, and exits 1.
+ *
  * `--dry-run` prints the diff but writes nothing.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { Command, Option } from 'clipanion';
-import { Project, IndentationText, QuoteKind, NewLineKind } from 'ts-morph';
+import { Project, IndentationText, QuoteKind, NewLineKind, type SourceFile } from 'ts-morph';
 
 import { printError, printInfo, printSuccess, printWarning } from '../ui/output.js';
 import { isJsonMode, printJson, setJsonMode } from '../ui/json.js';
@@ -44,9 +49,14 @@ import {
 	ensureClassDeclaration,
 	ensureModuleImportEntry,
 	ensureMainSwaggerBlock,
+	ensureModuleNames,
+	repointImports,
+	type ModulePlaces,
 	type PatchResult,
 } from '../shared/ast-patch.js';
-import { loadRuntimeFile, VENDORED_RUNTIME_FILES } from '../shared/init-scaffold.js';
+import { loadRuntimeFile, openApiImportFrom, VENDORED_RUNTIME_FILES, type VendoredRuntimeFile } from '../shared/init-scaffold.js';
+import { openApiImport, resolveRuntimeMode, type RuntimeMode } from '../shared/runtime-import.js';
+import { rowFor } from '../../utils/keyed-row.js';
 import { importSpecifier, projectLayout, type ProjectLayout } from '../shared/project-layout.js';
 import { APP_CONFIG_FILE, syncAppConfig } from '../shared/app-config-generator.js';
 import { loadProjectConfig } from '../../config/project-config.js';
@@ -59,8 +69,11 @@ const CONSUMER_SETUP_POINTER =
 	'For manual wiring, see docs/CONSUMER-SETUP.md §OpenAPI or ' +
 	'https://github.com/pattern-stack/codegen-patterns/blob/main/docs/CONSUMER-SETUP.md';
 
-/** The OpenAPI slice of VENDORED_RUNTIME_FILES (targets under `<shared>/openapi/`). */
-const OPENAPI_VENDORED_FILES = VENDORED_RUNTIME_FILES.filter((v) => v.target.startsWith('openapi/'));
+/** The OpenAPI files each runtime mode copies into the app: the slice of VENDORED_RUNTIME_FILES under `<shared>/openapi/`, or none. */
+const OPENAPI_FILES: Readonly<Record<RuntimeMode, readonly VendoredRuntimeFile[]>> = {
+	package: [],
+	vendored: VENDORED_RUNTIME_FILES.filter((v) => v.target.startsWith('openapi/')),
+};
 
 const OPEN_API_MODULE_SNIPPET = `/**
  * OpenApiModule — @Global() wrapper around the OPENAPI_REGISTRY singleton.
@@ -110,11 +123,32 @@ const MAIN_SWAGGER_BLOCK = `  // OPENAPI-4: build the document in two passes —
   }
 `;
 
-/** The imports the Swagger block needs, `main.ts`-relative where local. */
+/** What the code this command inserts takes from the OpenAPI runtime. */
+const REGISTRY_NAMES = ['OPENAPI_REGISTRY', 'OpenApiRegistry'];
+
+/** The OpenAPI runtime as one file of the app imports it: the package's, or the vendored copy by path or by alias. */
+function openApiPlaces(mode: RuntimeMode, layout: ProjectLayout, file: string): ModulePlaces {
+	const files = ['', ...OPENAPI_FILES.vendored.map((v) => v.target.replace(/^openapi|\.ts$/g, ''))];
+	const below = (root: string, target: string): string | undefined =>
+		files.find((f) => `${root}${f}` === target.replace(/\.[jt]s$/, ''));
+	const vendored = path.join(layout.shared, 'openapi');
+	const reached: Readonly<Record<RuntimeMode, (specifier: string) => string | undefined>> = {
+		package: (s) => below(openApiImport('package'), s),
+		vendored: (s) => below(vendored, path.resolve(path.dirname(file), s)) ?? below(openApiImport('vendored'), s),
+	};
+	return {
+		specifier: openApiImportFrom(mode, layout, file),
+		locate: (specifier) => {
+			const from = (Object.keys(reached) as RuntimeMode[]).find((m) => reached[m](specifier) !== undefined);
+			return from === undefined ? null : { below: reached[from](specifier)!, current: from === mode };
+		},
+	};
+}
+
+/** The other imports the Swagger block needs, `main.ts`-relative where local. */
 function mainSwaggerImports(layout: ProjectLayout): string[] {
 	return [
 		"import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';",
-		`import { OPENAPI_REGISTRY, OpenApiRegistry } from '${importSpecifier(layout.mainTs, path.join(layout.shared, 'openapi'))}';`,
 		`import { openapiConfig } from '${importSpecifier(layout.mainTs, path.join(layout.generated, 'app-config'))}';`,
 	];
 }
@@ -169,15 +203,23 @@ export interface UpgradeOptions {
 export async function runUpgradeOpenapi(opts: UpgradeOptions): Promise<UpgradeReport> {
 	const { projectRoot, dryRun, force } = opts;
 	const changes: UpgradeChange[] = [];
+	// Every write, done once the whole upgrade is worked out: a bail changes nothing.
+	const writes: Array<() => void> = [];
+	const bailed = (file: string, reason: string, snippet?: string): UpgradeReport => ({
+		projectRoot,
+		changes: [],
+		bail: { file, reason, ...(snippet ? { snippet } : {}) },
+	});
 	// Every target resolves from the project's `paths.*` (PATH-0).
 	const config = loadProjectConfig(projectRoot);
 	const layout = projectLayout(projectRoot, config);
+	const mode = resolveRuntimeMode(config);
 	const relToRoot = (abs: string) => path.relative(projectRoot, abs).split(path.sep).join('/');
 	const appModuleRel = relToRoot(layout.appModule);
 	const mainRel = relToRoot(layout.mainTs);
 
 	// 1. Vendor openapi files
-	for (const v of OPENAPI_VENDORED_FILES) {
+	for (const v of rowFor('runtime mode', OPENAPI_FILES, mode)) {
 		const target = path.join(layout.shared, v.target);
 		const targetRel = relToRoot(target);
 		const exists = fs.existsSync(target);
@@ -194,10 +236,10 @@ export async function runUpgradeOpenapi(opts: UpgradeOptions): Promise<UpgradeRe
 				});
 			}
 		} else {
-			if (!dryRun) {
+			writes.push(() => {
 				fs.mkdirSync(path.dirname(target), { recursive: true });
 				fs.writeFileSync(target, newContent);
-			}
+			});
 			changes.push({
 				path: targetRel,
 				action: exists ? 'updated' : 'created',
@@ -207,15 +249,9 @@ export async function runUpgradeOpenapi(opts: UpgradeOptions): Promise<UpgradeRe
 
 	// 2. Patch app.module.ts
 	const appModulePath = layout.appModule;
+	const appPlaces = openApiPlaces(mode, layout, appModulePath);
 	if (!fs.existsSync(appModulePath)) {
-		return {
-			projectRoot,
-			changes,
-			bail: {
-				file: appModuleRel,
-				reason: 'file does not exist — run `codegen project init` first, or author it manually',
-			},
-		};
+		return bailed(appModuleRel, 'file does not exist — run `codegen project init` first, or author it manually');
 	}
 
 	const project = new Project({
@@ -232,24 +268,24 @@ export async function runUpgradeOpenapi(opts: UpgradeOptions): Promise<UpgradeRe
 
 	const appSource = project.addSourceFileAtPath(appModulePath);
 	const appBefore = appSource.getFullText();
+	const appUnsure = syntaxError(project, appSource);
+	if (appUnsure) return bailed(appModuleRel, appUnsure, importToWrite(appModuleRel, appPlaces));
 
 	if (!appSource.getClass('AppModule')) {
-		return {
-			projectRoot,
-			changes,
-			bail: {
-				file: appModuleRel,
-				reason: 'no `AppModule` class found (factory function or unusual shape)',
-				snippet: suggestAppModuleSnippet(),
-			},
-		};
+		return bailed(
+			appModuleRel,
+			'no `AppModule` class found (factory function or unusual shape)',
+			suggestAppModuleSnippet(appPlaces.specifier),
+		);
 	}
 
 	const patches: PatchResult[] = [];
+	patches.push(repointImports(appSource, appPlaces, REGISTRY_NAMES));
 	patches.push(ensureImport(appSource, '@nestjs/common', ['Global', 'Module']));
-	patches.push(
-		ensureImport(appSource, './shared/openapi', ['OPENAPI_REGISTRY', 'OpenApiRegistry'])
-	);
+	// The snippet's own names. A class that is there has whatever it uses.
+	if (!appSource.getClass('OpenApiModule')) patches.push(ensureModuleNames(appSource, appPlaces, REGISTRY_NAMES));
+	const unsure = patches.find((p) => p.bail);
+	if (unsure) return bailed(appModuleRel, unsure.bail!, importToWrite(appModuleRel, appPlaces));
 	patches.push(
 		ensureClassDeclaration(appSource, 'OpenApiModule', OPEN_API_MODULE_SNIPPET, {
 			insertBeforeClass: 'AppModule',
@@ -259,35 +295,16 @@ export async function runUpgradeOpenapi(opts: UpgradeOptions): Promise<UpgradeRe
 	// forgets nodes when raw text is inserted into the source file.
 	const appModuleClassFresh = appSource.getClass('AppModule');
 	if (!appModuleClassFresh) {
-		return {
-			projectRoot,
-			changes,
-			bail: {
-				file: appModuleRel,
-				reason: 'AppModule disappeared after patching (parser desync)',
-				snippet: suggestAppModuleSnippet(),
-			},
-		};
+		return bailed(appModuleRel, 'AppModule disappeared after patching (parser desync)', suggestAppModuleSnippet(appPlaces.specifier));
 	}
 	const importEntry = ensureModuleImportEntry(appModuleClassFresh, 'OpenApiModule');
 	patches.push(importEntry);
-
-	if (importEntry.bail) {
-		return {
-			projectRoot,
-			changes,
-			bail: {
-				file: appModuleRel,
-				reason: importEntry.bail,
-				snippet: suggestAppModuleSnippet(),
-			},
-		};
-	}
+	if (importEntry.bail) return bailed(appModuleRel, importEntry.bail, suggestAppModuleSnippet(appPlaces.specifier));
 
 	const appAfter = appSource.getFullText();
 	const appChanged = appAfter !== appBefore;
 	if (appChanged) {
-		if (!dryRun) appSource.saveSync();
+		writes.push(() => appSource.saveSync());
 		const notes = patches
 			.filter((p) => p.changed)
 			.map((p) => p.note)
@@ -306,36 +323,40 @@ export async function runUpgradeOpenapi(opts: UpgradeOptions): Promise<UpgradeRe
 	// 3. (Re)generate <generated>/app-config.ts — the patched block imports
 	// `openapiConfig` from it (CFG-1).
 	{
-		const action = syncAppConfig(layout.generated, config, dryRun);
+		const action = syncAppConfig(layout.generated, config, true);
+		writes.push(() => void syncAppConfig(layout.generated, config, false));
 		changes.push({ path: relToRoot(path.join(layout.generated, APP_CONFIG_FILE)), action });
 	}
 
-	// 4. Patch main.ts (best-effort)
+	// 4. Patch main.ts (the Swagger block is best-effort)
 	const mainPath = layout.mainTs;
 	if (fs.existsSync(mainPath)) {
+		const mainPlaces = openApiPlaces(mode, layout, mainPath);
 		const mainSource = project.addSourceFileAtPath(mainPath);
 		const mainBefore = mainSource.getFullText();
-		const result = ensureMainSwaggerBlock(mainSource, {
+		const mainUnsure = syntaxError(project, mainSource);
+		if (mainUnsure) return bailed(mainRel, mainUnsure, importToWrite(mainRel, mainPlaces));
+		const repointed = repointImports(mainSource, mainPlaces, REGISTRY_NAMES);
+		const block = ensureMainSwaggerBlock(mainSource, {
 			swaggerImports: mainSwaggerImports(layout),
 			swaggerBlock: MAIN_SWAGGER_BLOCK,
 		});
-		if (result.bail) {
-			changes.push({
-				path: mainRel,
-				action: 'skipped',
-				note: `${result.bail} — see CONSUMER-SETUP §OpenAPI`,
-			});
-		} else if (result.changed) {
-			const mainAfter = mainSource.getFullText();
-			if (!dryRun) mainSource.saveSync();
+		const names: PatchResult = block.changed ? ensureModuleNames(mainSource, mainPlaces, REGISTRY_NAMES) : { changed: false };
+		const uncertain = repointed.bail ?? names.bail;
+		if (uncertain) return bailed(mainRel, uncertain, importToWrite(mainRel, mainPlaces));
+
+		const mainAfter = mainSource.getFullText();
+		const blockNote = block.bail ? `${block.bail} — see CONSUMER-SETUP §OpenAPI` : block.note;
+		if (mainAfter !== mainBefore) {
+			writes.push(() => mainSource.saveSync());
 			changes.push({
 				path: mainRel,
 				action: 'updated',
-				note: result.note,
+				note: [repointed.changed ? repointed.note : undefined, blockNote].filter(Boolean).join('; '),
 				diff: simpleDiff(mainBefore, mainAfter),
 			});
 		} else {
-			changes.push({ path: mainRel, action: 'unchanged', note: result.note });
+			changes.push({ path: mainRel, action: block.bail ? 'skipped' : 'unchanged', note: blockNote });
 		}
 	} else {
 		changes.push({
@@ -345,14 +366,28 @@ export async function runUpgradeOpenapi(opts: UpgradeOptions): Promise<UpgradeRe
 		});
 	}
 
+	if (!dryRun) for (const write of writes) write();
 	return { projectRoot, changes };
 }
 
-function suggestAppModuleSnippet(): string {
+/** Why a file can't be patched: its first syntax error. Null when it parses. */
+function syntaxError(project: Project, source: SourceFile): string | null {
+	const [first] = project.getProgram().getSyntacticDiagnostics(source);
+	if (!first) return null;
+	const message = first.getMessageText();
+	return `line ${first.getLineNumber()} does not parse: ${typeof message === 'string' ? message : message.getMessageText()}`;
+}
+
+/** The import a person writes where the command can't be sure of the one that is there. */
+const importToWrite = (file: string, places: ModulePlaces): string =>
+	`Nothing was changed. In ${file}, import the registry with this line, in place of any other, and run the command again:\n\n` +
+	`  import { ${REGISTRY_NAMES.join(', ')} } from '${places.specifier}';\n`;
+
+function suggestAppModuleSnippet(openApiImport: string): string {
 	return `Expected shape:
 
   import { Global, Module } from '@nestjs/common';
-  import { OPENAPI_REGISTRY, OpenApiRegistry } from './shared/openapi';
+  import { OPENAPI_REGISTRY, OpenApiRegistry } from '${openApiImport}';
 
   @Global()
   @Module({
@@ -479,7 +514,8 @@ export class ProjectUpgradeOpenapiCommand extends Command {
 		if (this.dryRun) {
 			printWarning('dry-run — no files written');
 		} else {
-			printSuccess('upgrade-openapi complete');
+			const changed = report.changes.some((c) => c.action === 'created' || c.action === 'updated');
+			printSuccess(changed ? 'upgrade-openapi complete' : 'upgrade-openapi: nothing to change');
 		}
 		console.log('');
 		printInfo('Next steps:');

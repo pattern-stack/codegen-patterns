@@ -81,9 +81,9 @@ import {
 	type SubsystemBackend,
 	type InstalledSubsystem,
 } from '../shared/subsystem-detect.js';
-import { resolveRuntimeMode, subsystemCoreImport } from '../shared/runtime-import.js';
+import { resolveRuntimeMode, subsystemCoreImport, subsystemsImport } from '../shared/runtime-import.js';
 import { ensureSubsystemInstalled } from '../shared/subsystems-install-config.js';
-import { projectLayout } from '../shared/project-layout.js';
+import { importSpecifier, projectLayout } from '../shared/project-layout.js';
 import { writeAppConfig } from '../shared/app-config-generator.js';
 import { loadCodegenConfig } from '../../config/project-config.js';
 
@@ -1071,14 +1071,14 @@ export class SubsystemInstallCommand extends Command {
 
 		if (scaffold.authModuleRegistered === false) {
 			printWarning(
-				'AuthModule.forRoot(...) not detected in app.module.ts. Run `cdp subsystem install auth` first — ConnectionsAuthModule requires ENCRYPTION_KEY from it.',
+				'AuthModule.forRoot(...) not detected in app.module.ts. Run `codegen subsystem install auth`, then `codegen project upgrade-auth`: ConnectionsAuthModule takes ENCRYPTION_KEY from it.',
 			);
 		}
 
 		printInfo('auth-integrations starter vendored.');
 		printInfo('Next steps:');
 		printInfo('  1. Run `cdp entity new connection` to scaffold the codegen layer (`<paths.modules_dir>/connections/connection.service`) the adapters import.');
-		printInfo('  2. Ensure AuthModule.forRoot(...) is registered in AppModule (run `cdp subsystem install auth` if not).');
+		printInfo('  2. Ensure AuthModule.forRoot(...) is registered in AppModule (`codegen project upgrade-auth` adds it once auth is installed).');
 		printInfo('  3. Wire ConnectionsAuthModule into AppModule (see TODO appended to app.module.ts).');
 		return 0;
 	}
@@ -1910,9 +1910,8 @@ interface AuthIntegrationsCopyResult {
  * absolute destination paths.
  *
  * Optional `transform` rewrites file contents on copy (used by the
- * auth-integrations install to swap bare `@pattern-stack/codegen/runtime/
- * subsystems/auth` imports for relative paths into the consumer's
- * vendored auth subsystem). Binary files are left as-is — `transform`
+ * auth-integrations install to point the starter's auth imports at the
+ * app's auth subsystem). Binary files are left as-is — `transform`
  * is only invoked for `.ts`/`.tsx` files.
  */
 function copyTreeIdempotent(
@@ -1962,76 +1961,44 @@ function copyTreeIdempotent(
 }
 
 /**
- * Build a transform that rewrites every
- * `from '@pattern-stack/codegen/runtime/subsystems/auth'` import in the
- * vendored auth-integrations adapters to a relative path that resolves
- * against the consumer's vendored auth subsystem at
- * `<subsystemsRoot>/auth`.
- *
- * Two reasons we can't keep the bare imports:
- *   1. The package's `exports` map exposes `./runtime/*` against
- *      `dist/runtime/*` (compiled `.d.ts` + `.js`), not against deep
- *      subdirectory paths — so `tsc --noEmit` fails to resolve the
- *      sub-path in published consumers.
- *   2. Even when types resolve, the package re-emits its own copies
- *      of the auth tokens at runtime; injecting against those tokens
- *      vs the consumer's vendored copy creates duplicate-DI-token
- *      bugs (different Symbol identities).
- *
- * Vendoring the auth subsystem means there's exactly one set of token
- * Symbols, owned by the consumer, and these adapters import from it
- * directly via relative paths.
+ * The starter's sources name the auth subsystem by this specifier, which no app can resolve: the package's `exports` map
+ * has no entry for a folder. The install rewrites it to `AuthIntegrationsInstall.authImport`.
  */
 const AUTH_BARE_IMPORT_RE =
 	/(['"])@pattern-stack\/codegen\/runtime\/subsystems\/auth\1/g;
 
-function buildAuthImportRewriter(
-	subsystemsRoot: string,
-	install: AuthIntegrationsInstall = AUTH_INTEGRATIONS_INSTALL.nest,
-	mode: RuntimeMode = 'vendored',
-): (content: string, destPath: string) => string {
-	// S-2: under pattern-stack the starter imports the Nest-free entry, `auth/core` (the vendored `index.ts` isn't there).
-	const authRoot = path.join(subsystemsRoot, 'auth', ...install.authEntry);
-	const packageImport = mode === 'package' ? install.packageImport : null;
-	return (content: string, destPath: string): string => {
-		if (!AUTH_BARE_IMPORT_RE.test(content)) {
-			AUTH_BARE_IMPORT_RE.lastIndex = 0;
-			return content;
-		}
-		AUTH_BARE_IMPORT_RE.lastIndex = 0;
-		if (packageImport !== null) {
-			return content.replace(AUTH_BARE_IMPORT_RE, (_match, quote: string) => `${quote}${packageImport}${quote}`);
-		}
-		let rel = path.relative(path.dirname(destPath), authRoot);
-		if (!rel.startsWith('.')) rel = `./${rel}`;
-		// Use forward slashes regardless of platform — TS module specifiers
-		// are POSIX even on Windows.
-		const relPosix = rel.split(path.sep).join('/');
-		return content.replace(
-			AUTH_BARE_IMPORT_RE,
-			(_match, quote: string) => `${quote}${relPosix}${quote}`,
-		);
-	};
-}
+/** The specifier a starter file (`destPath`) imports the auth subsystem by. */
+type AuthImport = (destPath: string, subsystemsRoot: string) => string;
+
+/** Relative to the vendored auth folder, so it holds for any `paths.modules_dir`. */
+const vendoredAuth =
+	(...entry: string[]): AuthImport =>
+	(destPath, subsystemsRoot) =>
+		importSpecifier(destPath, path.join(subsystemsRoot, 'auth', ...entry));
 
 /** How the auth-integrations starter installs under each wiring (S-2). */
 interface AuthIntegrationsInstall {
 	/** Starter files not vendored: under pattern-stack the Nest module (the composition writes the `connections` system). */
 	skip: ReadonlySet<string>;
-	/** The vendored auth folder the starter's imports point at: the barrel, or the Nest-free `core`. */
-	authEntry: readonly string[];
-	/** The specifier the imports take in package mode, or null to point at the vendored auth folder. */
-	packageImport: string | null;
+	/**
+	 * Where the starter's imports point, by runtime mode: where the rest of the app takes auth from, or they reach a
+	 * folder that isn't there (package mode vendors none).
+	 */
+	authImport: Readonly<Record<RuntimeMode, AuthImport>>;
 	/** Whether the install adds the app.module.ts TODO (a pattern-stack project has no app.module.ts). */
 	appModuleTodo: boolean;
 }
 
 const AUTH_INTEGRATIONS_INSTALL: Readonly<Record<TargetWiring, AuthIntegrationsInstall>> = {
-	nest: { skip: new Set(), authEntry: [], packageImport: null, appModuleTodo: true },
+	nest: {
+		skip: new Set(),
+		authImport: { package: () => subsystemsImport('package', 'auth'), vendored: vendoredAuth() },
+		appModuleTodo: true,
+	},
+	// The Nest-free entry, `auth/core`: the vendored `index.ts` isn't there.
 	'pattern-stack': {
 		skip: new Set([CONNECTIONS_AUTH_MODULE_FILE]),
-		authEntry: ['core'],
-		packageImport: subsystemCoreImport('package', 'auth'),
+		authImport: { package: () => subsystemCoreImport('package', 'auth'), vendored: vendoredAuth('core') },
 		appModuleTodo: false,
 	},
 };
@@ -2095,15 +2062,18 @@ function runAuthIntegrationsScaffold(
 		};
 	}
 
-	// Vendor the adapters tree, rewriting the bare-package auth imports
-	// to relative paths that resolve against the consumer's vendored
-	// auth subsystem (see buildAuthImportRewriter).
+	// Vendor the adapters tree, its auth imports pointed at this app's auth subsystem.
 	const subsystemsRoot = projectLayout(cwd, config).subsystems;
+	const authImport = rowFor('runtime mode', install.authImport, resolveRuntimeMode(config));
 	const adapterCopy = copyTreeIdempotent(
 		adaptersSrc,
 		adaptersDest,
 		opts.force,
-		buildAuthImportRewriter(subsystemsRoot, install, resolveRuntimeMode(config)),
+		(content, destPath) =>
+			content.replace(
+				AUTH_BARE_IMPORT_RE,
+				(_match, quote: string) => `${quote}${authImport(destPath, subsystemsRoot)}${quote}`,
+			),
 		(name) => install.skip.has(name),
 	);
 

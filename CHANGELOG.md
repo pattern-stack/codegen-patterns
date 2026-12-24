@@ -22,6 +22,37 @@ All notable changes to this project will be documented in this file.
 - **Under `Bun.serve`, every call to `/mcp` was a 400,** "the request body could not be read". The scaffolded `@hono/node-server` was not affected. The app
   now reads the body, which is at most 100 kB, before it asks who is calling. With `runtime: vendored`, run `codegen project update`.
 - **The set-up guide said there is no HTTP layer without NestJS.** There is: `codegen project init --wiring pattern-stack --http hono`.
+### The sign-in starter compiles in a package-mode app
+
+- **`codegen subsystem install auth-integrations` wrote seven files that didn't compile** in a Nest app with `runtime: package`, the default. They
+  imported the auth subsystem from `src/shared/subsystems/auth`, a folder that only a vendored app has. They import it from
+  `@pattern-stack/codegen/subsystems` now, the entry `AppModule` and `main.ts` take auth from. A vendored app and one with `wiring: pattern-stack` get
+  the files they got before.
+- **The TODO it leaves in `app.module.ts` named a path that exists in no app** (`@shared/connections/…`). It prints the one that works.
+- **`codegen project upgrade-openapi` had the same mistake.** In a package-mode app it copied the OpenAPI runtime into `src/shared/openapi` and
+  imported the registry from there, beside the import that was there already, so the app stopped compiling. It copies nothing there now, and
+  imports from the package. An import that an earlier run left is corrected, not added to. Where it can't be sure (the file doesn't parse, or has the
+  registry from a path codegen doesn't know), it changes nothing, says which line to write, and exits 1.
+
+**In an app that has the starter:**
+
+- **You corrected the imports by hand:** there is nothing to do. The install never writes over a file it finds, and any entry that compiles
+  (`@pattern-stack/codegen/subsystems`, `…/runtime/subsystems/auth/index` or `…/auth/core`) is the same code with the same tokens.
+- **It still doesn't compile:** in `src/modules/connections/`, replace each `…/shared/subsystems/auth` with `@pattern-stack/codegen/subsystems`.
+  `codegen subsystem install auth-integrations --force` does it too, but writes every file of the starter and `connection.yaml` anew, so your own
+  changes to them go.
+- **You added a `src/shared/subsystems/auth` of your own to make it compile:** delete it after replacing the imports.
+- **Your `app.module.ts` imports `ConnectionsAuthModule` as the old TODO said:** that line never resolved. Change it (the path follows `paths.modules_dir`):
+
+  ```ts
+  import { ConnectionsAuthModule } from '@shared/connections/connections-auth.module';    // old
+  import { ConnectionsAuthModule } from './modules/connections/connections-auth.module'; // new
+  ```
+
+  The old TODO itself stays in the file, with `--force` too. Delete it.
+- **You ran `project upgrade-openapi` in a package-mode app before:** run it again. It points `app.module.ts` and `main.ts` at the package, and takes
+  out a doubled import. Then `src/shared/openapi/` can go, if nothing else imports it: delete it and run `bunx tsc --noEmit`, which names every
+  file that still does. In those, import from `@pattern-stack/codegen/runtime/shared/openapi`.
 
 ### A request nobody is resolved for has no requester
 

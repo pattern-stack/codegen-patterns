@@ -8,7 +8,7 @@ skip_if: "ConnectionsAuthModule"
 // TODO: Register ConnectionsAuthModule (vendored from auth-integrations starter)
 // Add to AppModule.imports AFTER AuthModule:
 //
-//   import { ConnectionsAuthModule } from '@shared/connections/connections-auth.module';
+//   import { ConnectionsAuthModule } from '<%= connectionsAuthModuleImport %>';
 //   // ...
 //   ConnectionsAuthModule,
 //

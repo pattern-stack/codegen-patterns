@@ -6,18 +6,23 @@
  * consumer projects.
  */
 
-import { describe, test, expect, afterEach } from 'bun:test';
+import { describe, test, expect, afterEach, spyOn } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { Cli } from 'clipanion';
 
-import { runUpgradeOpenapi } from '../../cli/commands/project-upgrade-openapi.js';
+import { ProjectUpgradeOpenapiCommand, runUpgradeOpenapi } from '../../cli/commands/project-upgrade-openapi.js';
+import { loadContext } from '../../cli/shared/context.js';
+import { buildInitPlan, writePlan } from '../../cli/shared/init-scaffold.js';
 
 let tempRoots: string[] = [];
 
-function mkTempDir(prefix: string): string {
+/** Vendored unless the test says otherwise: these projects are older than the package runtime (ADR-037). */
+function mkTempDir(prefix: string, runtime: 'package' | 'vendored' = 'vendored'): string {
 	const d = fs.mkdtempSync(path.join(os.tmpdir(), `upgrade-oapi-${prefix}-`));
 	tempRoots.push(d);
+	fs.writeFileSync(path.join(d, 'codegen.config.yaml'), `runtime: ${runtime}\n`);
 	return d;
 }
 
@@ -136,6 +141,173 @@ describe('runUpgradeOpenapi', () => {
 			(c) => c.action !== 'unchanged' && c.action !== 'skipped'
 		);
 		expect(nonNoop.length).toBe(0);
+	});
+
+	test('runtime: package — vendors nothing, and imports the registry from the package', async () => {
+		const cwd = mkTempDir('package', 'package');
+		seedPre041(cwd);
+
+		const report = await runUpgradeOpenapi({ projectRoot: cwd, dryRun: false, force: false });
+		expect(report.bail).toBeUndefined();
+		expect(fs.existsSync(path.join(cwd, 'src/shared/openapi'))).toBe(false);
+		for (const file of ['app.module.ts', 'main.ts']) {
+			const text = fs.readFileSync(path.join(cwd, 'src', file), 'utf-8');
+			expect(text).toContain("OpenApiRegistry } from '@pattern-stack/codegen/runtime/shared/openapi';");
+			expect(text).not.toContain("'./shared/openapi'");
+		}
+	});
+
+	test('runtime: package — an app that project init wired is left as it is', async () => {
+		const cwd = mkTempDir('package-current', 'package');
+		const ctx = await loadContext({ cwd, skipDetection: true });
+		writePlan(await buildInitPlan(ctx, { cwd, skipScan: true, runtimeMode: 'package' }));
+		const read = () => ['app.module.ts', 'main.ts'].map((f) => fs.readFileSync(path.join(cwd, 'src', f), 'utf-8'));
+		const before = read();
+
+		const report = await runUpgradeOpenapi({ projectRoot: cwd, dryRun: false, force: false });
+		expect(report.bail).toBeUndefined();
+		expect(read()).toEqual(before);
+	});
+
+	describe('an app the command upgraded before it knew the runtime mode', () => {
+		const PACKAGE = '@pattern-stack/codegen/runtime/shared/openapi';
+		const OLD_LINE = "import { OPENAPI_REGISTRY, OpenApiRegistry } from './shared/openapi';";
+		const NEW_LINE = `import { OPENAPI_REGISTRY, OpenApiRegistry } from '${PACKAGE}';`;
+		const FILES = ['app.module.ts', 'main.ts'] as const;
+		const read = (cwd: string) => FILES.map((f) => fs.readFileSync(path.join(cwd, 'src', f), 'utf-8'));
+		const write = (cwd: string, file: (typeof FILES)[number], text: string) => fs.writeFileSync(path.join(cwd, 'src', file), text);
+		const tree = (cwd: string) =>
+			Object.fromEntries(
+				(fs.readdirSync(cwd, { recursive: true }) as string[])
+					.filter((f) => fs.statSync(path.join(cwd, f)).isFile())
+					.map((f) => [f, fs.readFileSync(path.join(cwd, f), 'utf-8')]),
+			);
+		const upgrade = (cwd: string, force = false) => runUpgradeOpenapi({ projectRoot: cwd, dryRun: false, force });
+
+		/** What it wrote in either mode: the vendored imports. The app is in package mode. */
+		async function upgradedBefore(prefix: string): Promise<string> {
+			const cwd = mkTempDir(prefix, 'vendored');
+			seedPre041(cwd);
+			await upgrade(cwd);
+			for (const text of read(cwd)) expect(text).toContain(OLD_LINE);
+			fs.writeFileSync(path.join(cwd, 'codegen.config.yaml'), 'runtime: package\n');
+			return cwd;
+		}
+
+		test('its imports are repointed, in both files, and nothing else changes', async () => {
+			const cwd = await upgradedBefore('old');
+			const before = read(cwd);
+
+			const report = await upgrade(cwd);
+			expect(report.bail).toBeUndefined();
+			expect(read(cwd)).toEqual(before.map((text) => text.replace(OLD_LINE, NEW_LINE)));
+			expect(report.changes.filter((c) => c.action === 'updated').map((c) => c.path)).toEqual(['src/app.module.ts', 'src/main.ts']);
+
+			const after = tree(cwd);
+			const again = await upgrade(cwd);
+			expect(again.bail).toBeUndefined();
+			expect(again.changes.map((c) => c.action)).toEqual(['unchanged', 'unchanged', 'unchanged']);
+			expect(tree(cwd)).toEqual(after);
+		});
+
+		for (const force of [false, true]) {
+			test(`an import doubled beside init's own is one again${force ? ' (--force)' : ''}`, async () => {
+				const cwd = await upgradedBefore('doubled');
+				const ctx = await loadContext({ cwd, skipDetection: true });
+				fs.rmSync(path.join(cwd, 'src/app.module.ts'));
+				const plan = await buildInitPlan(ctx, { cwd, skipScan: true, runtimeMode: 'package' });
+				const init = plan.entries.find((e) => e.relPath === 'src/app.module.ts')!.content!;
+				expect(init).toContain(NEW_LINE);
+				write(cwd, 'app.module.ts', init.replace(NEW_LINE, `${NEW_LINE}\n${OLD_LINE}`));
+				const main = read(cwd)[1]!;
+
+				const report = await upgrade(cwd, force);
+				expect(report.bail).toBeUndefined();
+				expect(read(cwd)).toEqual([init, main.replace(OLD_LINE, NEW_LINE)]);
+			});
+		}
+
+		for (const [written, repointed] of [
+			['import { OPENAPI_REGISTRY, OpenApiRegistry } from "./shared/openapi"', `import { OPENAPI_REGISTRY, OpenApiRegistry } from "${PACKAGE}"`],
+			["import { OpenApiRegistry, OPENAPI_REGISTRY } from '@shared/openapi';", `import { OpenApiRegistry, OPENAPI_REGISTRY } from '${PACKAGE}';`],
+			["import {\n  OPENAPI_REGISTRY as TOKEN,\n  OpenApiRegistry as Registry,\n} from './shared/openapi/index';", `import {\n  OPENAPI_REGISTRY as TOKEN,\n  OpenApiRegistry as Registry,\n} from '${PACKAGE}/index';`],
+			["import * as openapi from './shared/openapi';", `import * as openapi from '${PACKAGE}';`],
+			[
+				"import { OpenApiRegistry } from './shared/openapi/registry.js';\nimport { OPENAPI_REGISTRY } from './shared/openapi/registry.tokens.js';",
+				`import { OpenApiRegistry } from '${PACKAGE}/registry';\nimport { OPENAPI_REGISTRY } from '${PACKAGE}/registry.tokens';`,
+			],
+		] as const) {
+			test(`however it is written: ${written.replace(/\s+/g, ' ')}`, async () => {
+				const cwd = await upgradedBefore('written');
+				for (const [i, file] of FILES.entries()) write(cwd, file, read(cwd)[i]!.replace(OLD_LINE, written));
+				const before = read(cwd);
+
+				expect((await upgrade(cwd)).bail).toBeUndefined();
+				expect(read(cwd)).toEqual(before.map((text) => text.replace(written, repointed)));
+			});
+		}
+
+		test('of a type and a value of one name, the value stays', async () => {
+			const cwd = await upgradedBefore('type-twin');
+			const [, main] = read(cwd);
+			write(cwd, 'main.ts', main!.replace(OLD_LINE, `import type { OpenApiRegistry } from './shared/openapi';\n${NEW_LINE}`));
+			expect((await upgrade(cwd)).bail).toBeUndefined();
+			expect(read(cwd)[1]).toBe(main!.replace(OLD_LINE, NEW_LINE));
+		});
+
+		test('an app that went from the package to the vendored copy is repointed the other way', async () => {
+			const cwd = mkTempDir('to-vendored', 'package');
+			seedPre041(cwd);
+			await upgrade(cwd);
+			const before = read(cwd);
+			fs.writeFileSync(path.join(cwd, 'codegen.config.yaml'), 'runtime: vendored\n');
+			expect((await upgrade(cwd)).bail).toBeUndefined();
+			expect(read(cwd)).toEqual(before.map((text) => text.replace(NEW_LINE, OLD_LINE)));
+			expect(fs.existsSync(path.join(cwd, 'src/shared/openapi/index.ts'))).toBe(true);
+		});
+
+		test('a vendored app keeps its import, however it names the copy', async () => {
+			const cwd = mkTempDir('vendored-alias');
+			seedPre041(cwd);
+			await upgrade(cwd);
+			for (const [i, file] of FILES.entries()) write(cwd, file, read(cwd)[i]!.replace("'./shared/openapi'", "'@shared/openapi'"));
+			const before = tree(cwd);
+			expect((await upgrade(cwd)).bail).toBeUndefined();
+			expect(tree(cwd)).toEqual(before);
+		});
+
+		for (const [what, file, edit] of [
+			['a path it does not know', 'app.module.ts', (t: string) => t.replace("'./shared/openapi'", "'~/shared/openapi'")],
+			['a path it does not know', 'main.ts', (t: string) => t.replace("'./shared/openapi'", "'~/shared/openapi'")],
+			['another thing of that name', 'main.ts', () => `import { NestFactory } from '@nestjs/core';\nimport { AppModule } from './app.module';\n\nconst OPENAPI_REGISTRY = 'mine';\nexport const app = await NestFactory.create(AppModule);\n`],
+			['a file that does not parse', 'main.ts', (t: string) => t.replace(OLD_LINE, "import { OPENAPI_REGISTRY, from './shared/openapi';")],
+		] as const) {
+			test(`${what}, in ${file}: it changes nothing, and says which line to write`, async () => {
+				const cwd = await upgradedBefore('unsure');
+				write(cwd, file, edit(read(cwd)[FILES.indexOf(file)]!));
+				const before = tree(cwd);
+
+				const cli = new Cli({ binaryName: 'codegen' });
+				cli.register(ProjectUpgradeOpenapiCommand);
+				const printed: string[] = [];
+				const log = spyOn(console, 'log').mockImplementation((...a) => void printed.push(a.join(' ')));
+				const error = spyOn(console, 'error').mockImplementation((...a) => void printed.push(a.join(' ')));
+				const stderr = spyOn(process.stderr, 'write').mockImplementation((text) => (printed.push(String(text)), true));
+				let code: number;
+				try {
+					code = await cli.run(['project', 'upgrade-openapi', '--path', cwd]);
+				} finally {
+					for (const spy of [log, error, stderr]) spy.mockRestore();
+				}
+				expect(code).toBe(1);
+				expect(tree(cwd)).toEqual(before);
+				const out = printed.join('\n');
+				expect(out).toContain(`src/${file}`);
+				expect(out).toContain(NEW_LINE);
+				expect(out).not.toContain('[OK]');
+				expect(out).not.toContain('complete');
+			});
+		}
 	});
 
 	test('dry-run writes no files', async () => {

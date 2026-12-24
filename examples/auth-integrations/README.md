@@ -51,24 +51,31 @@ connection repository and the `auth` system's key, and each provider's factory r
 ## How to install
 
 ```bash
-cdp subsystem install auth          # one-time: vendor the auth subsystem
-cdp subsystem install auth-integrations
-cdp entity new connection          # emits the entity module next to the vendor
+codegen subsystem install auth               # one-time
+codegen project upgrade-auth                 # Nest: AuthModule.forRoot(...) into app.module.ts
+codegen subsystem install auth-integrations
+codegen entity new connection                # emits the entity module next to the starter
 ```
+
+Then, under Nest, add `ConnectionsAuthModule` to `AppModule.imports` after `AuthModule`, as the TODO in `app.module.ts` shows.
 
 The `auth-integrations` install:
 - copies `definitions/entities/connection.yaml` into your entities
   directory (`paths.entities`, default `entities/`).
-- vendors `runtime/connections/**` under
-  `<backend_src>/modules/connections/` (override via `paths.modules_dir`),
-  rewriting bare `@pattern-stack/codegen/runtime/subsystems/auth` imports to
-  relative paths that resolve against the vendored auth subsystem at
-  `<backend_src>/shared/subsystems/auth`.
+- copies `runtime/connections/**` to `<backend_src>/modules/connections/`
+  (override via `paths.modules_dir`), in both runtime modes: these files are
+  yours to change. Their imports of the auth subsystem are pointed at the one
+  your app uses:
+
+  | | Nest | `wiring: pattern-stack` |
+  |---|---|---|
+  | `runtime: package` (the default) | `@pattern-stack/codegen/subsystems` | `@pattern-stack/codegen/runtime/subsystems/auth/core` |
+  | `runtime: vendored` | `<backend_src>/shared/subsystems/auth`, by relative path | `…/shared/subsystems/auth/core`, by relative path |
+
 - appends a TODO to `<backend_src>/app.module.ts` reminding you to register
   `ConnectionsAuthModule` AFTER `AuthModule.forRoot(...)` (Nest only).
-- under pattern-stack wiring: needs `auth` installed first, skips
-  `connections-auth.module.ts`, and rewrites the auth imports to the Nest-free
-  entry (`…/auth/core`).
+- under pattern-stack wiring: needs `auth` installed first, and skips
+  `connections-auth.module.ts`.
 
 `ConnectionsAuthModule` is `@Global()` because `AuthController` (inside
 `AuthModule`'s injector) resolves the `AUTH_CONNECTION_*` providers exposed

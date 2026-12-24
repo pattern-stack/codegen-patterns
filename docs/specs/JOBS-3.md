@@ -196,7 +196,7 @@ Branch `dugshub/jobs-engine` (local), from origin/main `a727f338`; the commits l
 - **Collisions are on the dedupe key** (d36), and `queued` is a run status outside the open index.
 - **Packaging:** `@opentelemetry/api` is a dependency of the package (its `./nest` imports it at load);
   `@pattern-stack/jobs` is an optional peer of `@pattern-stack/codegen`. The smokes install the package from a
-  packed tarball (`addJobsPackage`), and `aliasPackageRuntime` pins `drizzle-orm` to the project's copy.
+  packed tarball (`addJobsPackage`), and `installPackageRuntime` copies the runtime into the project, so its `drizzle-orm` is the project's.
 - **Job factories** (§5) — added after the PM's call on 2026-11-27. The Nest binding is the package's `JobsModule`.
 - **After `/code-review` (2026-11-27):**
   - A YAML job always emits `limits` (YAML `limits:`, each field optional; default 1000 items, $10, 1000 calls, one
