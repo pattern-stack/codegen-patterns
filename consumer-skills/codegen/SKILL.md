@@ -199,6 +199,13 @@ feed.
   sets the replica identity, the grant and the publication for every table a feed reads, which includes tables with no
   feed of their own (the owner of a part, the base of a kind). Skip it for a new table and that feed never moves, with
   no error anywhere. It can be run again safely. Never edit it; don't copy its lines into a migration.
+- **It also takes back this project's own tables that no feed reads any more:** they leave Electric's publication, and Electric's login loses the
+  `SELECT` it was given on them. So apply it again when an entity stops being a feed: screens of the version before lose that feed within about
+  a minute. **After a rollback, wait until the feed answers with an error (`feed_busy`) before you apply that version's file:** given back sooner, it misses what was
+  written in between, and only starting Electric with an empty disk puts every feed right. When another app in the same database streams one of these tables, this closes its feed: write
+  `sync: electric` on the entity in both, or keep it out of this YAML. Any other table, and
+  that of an entity whose YAML was deleted, is left: the check names it, and the owner decides. When the last feed goes the file is removed: run the check
+  once more, and the statements it prints.
 - **Put `codegen project sync --check --database-url` in the deploy**, after it. It names each thing missing.
   With no `--database-url` it says `database not checked`: that is not a pass.
 - An entity with `user_tracking`, or one that follows such a row, cannot be a feed: `entity new` stops and lists every
@@ -213,25 +220,29 @@ feed.
   a person sets its password, once, and `--check` fails until then.
 - **That login stays on the server, and only Electric gets it.** It may replicate, so whoever holds it can follow the
   changes of every table in the database, not only the ones it was granted. Never put it in the app, a script or a
-  browser. `--check` fails on a table it may read that no feed reads, and says how to take the right away.
+  browser. `--check` fails on a table it may read, or that is published, and no feed reads, and says how to end it.
 
-**The app serves the feeds** (`http: nest` and `http: hono`). `entity new` writes `<generated>/sync/feeds.ts` and the routes:
-`POST /sync/tokens` (someone signed in asks for feeds by name) and `/sync/shape` (the holder of a token reads one). Never
+**The app serves the feeds** (`http: nest` and `http: hono`). `entity new` writes `<generated>/sync/feeds.ts` and the route:
+`GET /sync/shape?feed=<name>`, for whoever is signed in, beside the entities' routes. Never
 point a browser at Electric, and never write a route that proxies it.
 
-- Install `jose` and set `ELECTRIC_URL`, `ELECTRIC_SECRET` and `SYNC_TOKEN_SECRET` (32 bytes or more; the
-  address takes no user or password);
-  `codegen project settings --check` names what is missing. The app doesn't start without them.
-- On Nest, `SyncModule` is in `GENERATED_MODULES`. Exempt `/sync/shape` from a guard on every route: its bearer token is the
-  feed's. On Hono the app needs identity, or its own requester port.
+- Set `ELECTRIC_URL` (no user or password in it) and `ELECTRIC_SECRET`;
+  `codegen project settings --check` names what is missing. The app doesn't start without them. `ELECTRIC_INSECURE=true` in place of the
+  secret is for an Electric on a machine nobody else reaches: it answers any web page open in a browser there. Never set it for a user
+  who didn't ask. `HTTP_ORIGINS` names the pages on another origin that may read the feeds.
+- On Nest, `SyncModule` is in `GENERATED_MODULES`, and the app's guards are on the route as on any other: leave them there. On Hono the app needs identity, or its own requester port.
+- A client sends each feed request what it sends to every other route: the sign-in, and the workspace. It leaves `liveSse` off: event streams are refused.
+- Each person has a feed of their own, so what was deleted before they opened it isn't in it. They can read back four hours of their own. **Give each person a `userId` of their own.**
+- Run Electric with `ELECTRIC_MAX_SHAPES` far above people × feeds × 7, and start it with an empty disk now and then: it tidies up nothing by itself.
 - **A feed doesn't run the app's use cases, controllers or guards. Every signed-in member of the workspace can read all of
   it.** If one of those decides who may see an entity, write `sync: api` on it; its links stay out with it. Look for such a check before you write
   `sync: electric`, or `mode: electric`, which makes every entity with routes and no `sync:` of its own a feed.
-- Which rows a token gives is the entity's own read scope. Don't filter a feed anywhere else: change the entity's YAML.
-- Somebody taken out of a workspace keeps an open feed until its token ends, 30 minutes at most. Changing
-  `SYNC_TOKEN_SECRET` ends every feed at once.
+- Which rows a feed gives is the entity's own read scope. Don't filter a feed anywhere else: change the entity's YAML.
+- Somebody taken out of a workspace is refused as soon as the app's sign-in says so: at once when it looks the membership up on each request, not when it reads the
+  workspace out of a signed session. Look it up.
 - `load: on_demand` lets the browser ask for a subset: quoted columns compared with `$n` parameters, and a plain list to
   sort by. A function or two columns compared is a 400.
+- **Don't write `load: on_demand` on a part, a kind of a base, or a base whose kind has an owner:** in the client's on-demand mode a row stays on the page after the row it follows is hidden. A junction's feed is always loaded whole.
 - The guide is `docs/consumer/sync-gateway.md` in the codegen repository.
 
 ## CLI quick reference

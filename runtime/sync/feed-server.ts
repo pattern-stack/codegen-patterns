@@ -1,22 +1,34 @@
 /**
- * The two halves of the feeds' server from an app's settings (SYNC-2): the mint and the gateway, made once at startup, over
- * one secret. Each HTTP target mounts them (`./hono`, `./nest`).
+ * One request of a feed, from who is asking to Electric's answer (SYNC-2): what both HTTP targets mount (`./hono`, `./nest`).
  */
-import { createShapeGateway, type ShapeGateway } from './gateway';
-import { feedSigner } from './feed-token';
-import { createFeedMint, type Feeds } from './tokens';
+import type { RequesterContext } from '../base-classes/tenant-context';
+import { AppError, BadRequestError, errorBody } from '../errors';
+import { allowedOrigins, foreignPage } from '../http/origin';
+import { createShapeGateway, json } from './gateway';
+import { openFeed, signedIn, type Feeds } from './open-feed';
+import { electricSecretProblem } from './setting-checks';
 
 /** The `sync` settings, as they are loaded. */
 export interface FeedSettings {
   readonly electricUrl: string;
   readonly electricSecret: string | undefined;
-  readonly tokenSecret: string;
+  /** `true` says that Electric runs with no secret. */
+  readonly electricInsecure: string | undefined;
+  /** The pages on other origins that may read the feeds. None: only the app's own. */
+  readonly origins: string | undefined;
 }
 
-export interface FeedServer {
-  readonly mint: ReturnType<typeof createFeedMint>;
-  readonly shape: ShapeGateway;
+export interface FeedServerOptions {
+  readonly feeds: Feeds;
+  readonly settings: FeedSettings;
+  readonly now?: () => Date;
 }
+
+/**
+ * Answers a feed's request, a refusal included, for whoever is asking: `requester` is this request's own, looked up for it as for
+ * any other route's. `gone` aborts when the caller leaves. What it throws is a crash.
+ */
+export type FeedServer = (request: Request, requester: RequesterContext | undefined, gone?: AbortSignal) => Promise<Response>;
 
 /** A connection that says when it closes: a Node `Socket`. */
 export interface Closing {
@@ -41,7 +53,28 @@ export function hangUp(connection: Closing): AbortSignal {
   return closed.signal;
 }
 
+/** The feed a request names. */
+function named(request: Request): string {
+  const [id, second] = new URL(request.url).searchParams.getAll('feed');
+  if (!id || second !== undefined) throw new BadRequestError('name one feed: ?feed=<name>', { code: 'feed_required' });
+  return id;
+}
+
 /** Throws when a setting could not serve a feed, so the app doesn't start. */
-export function createFeedServer({ feeds, settings }: { feeds: Feeds; settings: FeedSettings }): FeedServer {
-  return { mint: createFeedMint({ feeds, signer: feedSigner(settings.tokenSecret) }), shape: createShapeGateway(settings) };
+export function createFeedServer({ feeds, settings, now = () => new Date() }: FeedServerOptions): FeedServer {
+  const problem = electricSecretProblem(settings);
+  if (problem !== null) throw new Error(`ELECTRIC_SECRET: ${problem}.`);
+  const gateway = createShapeGateway(settings);
+  const origins = allowedOrigins(settings.origins);
+  return async (request, requester, gone) => {
+    try {
+      const foreign = foreignPage(request.headers, origins);
+      if (foreign !== null) throw foreign;
+      const person = signedIn(requester);
+      return await gateway(request, openFeed({ feeds, id: named(request), requester: person, now: now() }), gone);
+    } catch (error) {
+      if (error instanceof AppError) return json(error.status, errorBody(error));
+      throw error;
+    }
+  };
 }

@@ -1,6 +1,6 @@
 # SYNC-0: one row rule, printed for the repository and for Electric
 
-**Status:** built · **Follows:** LAYER-2, PART-2, REL-2 · **Next:** SYNC-1 (publication), SYNC-2 (tokens and the gateway)
+**Status:** built · **Follows:** LAYER-2, PART-2, REL-2 · **Next:** SYNC-1 (publication), SYNC-2 (the route and the gateway)
 · **Issue:** #733
 
 ## Problem

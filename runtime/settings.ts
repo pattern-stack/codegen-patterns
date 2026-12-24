@@ -16,10 +16,11 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { z } from 'zod';
 
-import { serverAddressProblem, signingSecretProblem } from './sync/setting-checks';
+import { originsProblem } from './http/origin';
+import { electricSecretProblem, serverAddressProblem } from './sync/setting-checks';
 
 /** How a setting's value is checked: the one list (codegen's derived settings read the type too). */
-export const SETTING_FORMATS = ['string', 'url', 'boolean', 'port', 'number', 'signing-secret', 'server-address'] as const;
+export const SETTING_FORMATS = ['string', 'url', 'boolean', 'port', 'number', 'server-address', 'origins'] as const;
 export type SettingFormat = (typeof SETTING_FORMATS)[number];
 
 /** A check by a rule of its own, which says what is wrong without the value. */
@@ -39,9 +40,9 @@ export const SETTING_FORMAT_SCHEMAS: Readonly<Record<SettingFormat, () => z.ZodT
     z.string().refine((v) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 65535, { error: 'expected a port, 1 to 65535' }),
   // J-3: a positive number (a rate, a dollar ceiling).
   number: () => z.string().refine((v) => /^\d+(\.\d+)?$/.test(v) && Number(v) > 0, { error: 'expected a positive number' }),
-  // SYNC-2: a secret that signs, long enough to; and the address of a server this app asks.
-  'signing-secret': heldTo(signingSecretProblem),
+  // SYNC-2: the address of a server this app asks; and the pages on other origins that may ask this one.
   'server-address': heldTo(serverAddressProblem),
+  origins: heldTo(originsProblem),
 };
 
 /** One setting: the env var it is read from, whether it is a secret, its default, and what it is for. */
@@ -160,6 +161,14 @@ export function settingValueProblem(spec: Pick<SettingSpec, 'format'>, raw: stri
   return parsed.success ? null : (parsed.error.issues[0]?.message ?? 'invalid');
 }
 
+/** What is wrong with a group's settings taken together, beside each one's own check, and the key it is said on. Null: nothing. */
+export type GroupRule = { readonly on: string; readonly problemOf: (values: { readonly [key: string]: string | undefined }) => string | null };
+
+/** The groups with such a rule. {@link loadSettings} holds them at startup, and `codegen project settings --check` before it. */
+export const GROUP_RULES: { readonly [group: string]: GroupRule } = {
+  sync: { on: 'electricSecret', problemOf: electricSecretProblem },
+};
+
 /**
  * Read and check every setting of `spec` through `source`: one Zod schema over them all. Throws a
  * {@link SettingsError} naming each missing or malformed value; never stops at the first.
@@ -186,6 +195,10 @@ export function loadSettings<S extends SettingsSpec>(spec: S, source: SettingsSo
       }
       out[group]![key] = raw;
     }
+    const rule = globalThis.Object.hasOwn(GROUP_RULES, group) ? GROUP_RULES[group]! : undefined;
+    const said = rule && settings[rule.on];
+    const problem = said ? rule.problemOf(out[group]!) : null;
+    if (problem !== null) problems.push({ group, key: rule!.on, env: said!.env, problem: out[group]![rule!.on] === undefined ? 'missing' : 'invalid', message: problem });
   }
   if (problems.length > 0) throw new SettingsError(problems);
   return out as SettingsOf<S>;

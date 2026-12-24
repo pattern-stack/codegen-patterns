@@ -41,13 +41,16 @@ export class ProjectSyncCommand extends Command {
 			A junction syncs when both the entities it joins do.
 
 			\`entity new\` writes \`<generated>/sync/electric.sql\`: the role, the publication, and for each table a feed reads
-			its replica identity, grant and place in the publication. Apply it after the migrations.
+			its replica identity, grant and place in the publication. It also takes back the project's own
+			tables that no feed reads any more. Apply it
+			after the migrations.
 
 			\`--database-url\` also compares that with a real Postgres, both ways. It only reads. \`--check\` exits 1 on every
 			error: an entity that cannot have a feed; a junction whose feed would have an entity's name; Electric's role missing, unable to log in or to replicate; a table a feed
-			reads that is missing, unpublished, without a full replica identity or not granted; a feed whose table has no
-			index that starts with its tenant column. A published table no feed reads, an on-demand feed with an unindexed
-			foreign key, and a junction with no feed because only one of its entities has one, are warnings. Without
+			reads that is missing, unpublished, without a full replica identity or not granted; a table no feed reads that is
+			published, or that Electric's role may read; a feed whose table has no index that starts with its tenant column. An
+			on-demand feed with an unindexed foreign key, and a junction with no feed because only one of its entities has one,
+			are warnings. Without
 			\`--database-url\` it says the database was not checked.
 		`,
 		examples: [
@@ -84,7 +87,7 @@ export class ProjectSyncCommand extends Command {
 		try {
 			sync = await projectSync(ctx, { entitiesDir: projectLayout(ctx.cwd, ctx.config).entities });
 			issues = [...sync.issues];
-			if (this.databaseUrl !== undefined) issues.push(...databaseIssues(sync, await readElectricDatabase(this.databaseUrl, sync.tables)));
+			if (this.databaseUrl !== undefined) issues.push(...databaseIssues(sync, await readElectricDatabase(this.databaseUrl, sync)));
 		} catch (err: unknown) {
 			return reportSyncError(errorText(err));
 		}

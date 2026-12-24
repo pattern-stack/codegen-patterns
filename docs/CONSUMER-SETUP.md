@@ -625,7 +625,7 @@ Swap `bunx` for `npx` if your project uses npm/pnpm. Add more `env "…"` blocks
    ```
    Atlas records every applied migration in an `atlas_schema_revisions` table so re-runs are no-ops. Failures roll back atomically.
    When an entity syncs, apply `<paths.generated>/sync/electric.sql` straight after, every time: a migration that makes
-   a table does not publish it ([Streaming rows to the browser](./consumer/sync.md)).
+   a table does not publish it, and an entity that stops being a feed stays published until then ([Streaming rows to the browser](./consumer/sync.md)).
 5. **Commit the migration file** alongside the schema / YAML change in the same PR. The `migrations/` directory is part of your source tree; reviewers should see schema change and SQL change together.
 
 In CI, add `atlas migrate lint --env local --latest=1` before merge to catch destructive diffs before they ship. In production, `atlas migrate apply --env prod` runs the same file set, ensuring dev and prod converge on identical schema.
@@ -834,7 +834,7 @@ reaches the database. No option turns this off.
 - **Who is signed in** is what your `IUserContext` answers. Bind it under `AUTH_USER_CONTEXT`, and call `installRequesterContext(app)` in
   `main.ts` after `NestFactory.create`; the `main.ts` that `project init` writes does. A sign-in of your own that is only a guard, one that sets
   `req.user` say, needs one too: bind an `IUserContext`, that is the supported way (the lines are below).
-- **Your own routes and guards are yours.** This guard is on the generated controllers alone, and runs after your global guards. `AuthModule` puts
+- **Your own routes and guards are yours.** This guard is on the generated controllers and the live feeds' route alone, and runs after your global guards. `AuthModule` puts
   its guard on every route of the app: then a route of your own needs somebody signed in too, unless it says `@Public()`.
 - **In a microservice, `AuthModule`'s guard is also before each `@MessagePattern` handler** that shares the app's global guards, and nobody has a requester
   there yet. Mark such a handler `@Public()`, and have it say who it runs as: `access.runAs(systemActor(tenantId), fn)`. The generated routes' own guard never

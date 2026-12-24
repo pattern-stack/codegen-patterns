@@ -298,5 +298,10 @@
 		"ref_countries",
 		"work_projects"
 	],
+	"unreadTables": [
+		"app_credentials",
+		"app_organizations",
+		"app_saved_views"
+	],
 	"issues": []
 }

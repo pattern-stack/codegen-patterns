@@ -141,10 +141,10 @@ ${requester.option}  /** Overrides of \`openapi:\` (codegen.config.yaml, emitted
 export function createApp(app: App, options: CreateAppOptions = {}): Hono {
   // Express's router (under Nest) ignores a trailing slash; Hono's must be told (case still matters: a known difference).
   const http = new Hono({ strict: false });
-${sync ? `  // The live feeds (SYNC-2). The gateway comes before the body limit, because it has its own.\n  const feeds = feedRoutes({ feeds: FEEDS, settings: app.system('settings').sync });\n  http.route('/', feeds.gateway);\n` : ''}  useNestBodyLimit(http);
-  // Who is asking, and what they may do, before every route that runs a command.
+  // Who is asking, and what they may do, before every route that runs a command${sync ? ' or gives a live feed' : ''}.
   const step = ${requester.step};
-${mounts || waysIn || sync ? `  // Where the entities' routes sit: under the workspace, when a request names it in the path.\n  const prefix = ${requester.prefix};\n` : ''}  // The document, as the Nest target's main.ts serves it: at \`<path>-json\` when \`openapi.enabled\`, with the bearer
+${mounts || waysIn || sync ? `  // Where the entities' routes sit: under the workspace, when a request names it in the path.\n  const prefix = ${requester.prefix};\n` : ''}${sync ? `  // The live feeds (SYNC-2), before the body limit, because they have their own.\n  http.route(prefix, feedRoutes({ feeds: FEEDS, settings: app.system('settings').sync }, step));\n` : ''}  useNestBodyLimit(http);
+  // The document, as the Nest target's main.ts serves it: at \`<path>-json\` when \`openapi.enabled\`, with the bearer
   // scheme \`DocumentBuilder.addBearerAuth()\` adds when \`openapi.auth\` is bearer.
   const docs: { enabled: boolean; path: string; title: string; version: string; description?: string; auth: string } = {
     ...openapiConfig,
@@ -171,7 +171,7 @@ ${mounts ? '    const paths = pathsUnder(prefix, openApi);\n' : ''}${input.entit
     );
   }
 ${input.entities.map((e) => `  http.route(prefix, ${e.routesFunction}(app.module('${e.module}').${e.key}.useCases, step));`).join('\n')}
-${input.waysIn.map((w) => `  mountWayIn(http, { path: '${w.mountPath}', prefix, handler: ${w.handlerFunction}(app, ${requester.port}) });\n`).join('')}${sync ? '  http.route(prefix, feeds.tokens(step));\n' : ''}  http.route('/', commandRoutes(COMMANDS, app, step));
+${input.waysIn.map((w) => `  mountWayIn(http, { path: '${w.mountPath}', prefix, handler: ${w.handlerFunction}(app, ${requester.port}) });\n`).join('')}  http.route('/', commandRoutes(COMMANDS, app, step));
   useNestFallbacks(http);
   return http;
 }

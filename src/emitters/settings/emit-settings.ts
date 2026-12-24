@@ -107,9 +107,9 @@ export function envExampleContent(settings: readonly ProjectSetting[]): string {
 	}
 	const blocks = owners.map(([label, list]) => {
 		const lines = list.map((s) => {
-			const marks = [...(s.secret ? ['secret'] : []), ...(s.optional ? ['optional'] : [])];
+			const marks = [...(s.secret ? ['secret'] : []), ...(s.unless ? [`needed unless ${s.unless}`] : s.optional ? ['optional'] : [])];
 			const what = `# ${s.group}.${s.key}${marks.length > 0 ? ` (${marks.join(', ')})` : ''}: ${oneLine(s.description)}`;
-			const value = s.default !== undefined || s.optional ? `# ${s.env}=${s.default ?? ''}` : `${s.env}=`;
+			const value = s.default !== undefined || (s.optional && !s.unless) ? `# ${s.env}=${s.default ?? ''}` : `${s.env}=`;
 			return `${what}\n${value}`;
 		});
 		return `# ── ${label} ──\n${lines.join('\n')}`;

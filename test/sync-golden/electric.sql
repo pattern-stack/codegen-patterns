@@ -4,6 +4,9 @@
 -- What Electric needs from this database. Apply it after the migrations, each time they run; it is safe to run again:
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f electric.sql
 --
+-- AFTER A ROLLBACK, WAIT before you apply it, until a feed that the later version closed answers with an error (feed_busy):
+-- about a minute. Given back sooner, that feed misses what was written in between, and stays that way.
+--
 -- Run Electric with ELECTRIC_MANUAL_TABLE_PUBLISHING=true, so it never changes the publication itself, and the
 -- server with wal_level = logical.
 --
@@ -14,6 +17,10 @@
 --
 -- Each table below is one a feed streams, or one a feed reads to decide which rows a person may see. The second
 -- kind is here because Electric follows a change only in a table that is published.
+--
+-- The end takes back what no feed reads any more: this project's other tables, by name. electric_user loses the SELECT it
+-- was given on them, and they leave the publication. Each one is said in the output. Any other table is somebody else's,
+-- and is left: `codegen project sync --check` names one that this login may read or that is published.
 --
 -- REPLICA IDENTITY FULL puts whole rows, every column, in the write-ahead log. They go no further than Electric,
 -- which sends on only the columns a feed asks for.
@@ -114,4 +121,19 @@ GRANT SELECT ON TABLE "work_projects" TO "electric_user";
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_publication p, LATERAL pg_get_publication_tables(p.pubname) t WHERE p.pubname = 'electric_publication_default' AND t.relid = '"work_projects"'::regclass)
   THEN ALTER PUBLICATION "electric_publication_default" ADD TABLE "work_projects"; END IF;
+END $$;
+
+DO $$ DECLARE t regclass; BEGIN
+  FOR t IN SELECT c.oid FROM unnest(ARRAY['"app_credentials"', '"app_organizations"', '"app_saved_views"']) AS own(name) JOIN pg_class c ON c.oid = to_regclass(own.name)
+    WHERE c.relowner <> '"electric_user"'::regrole AND pg_has_role(c.relowner, 'USAGE') AND (
+      EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = '"electric_user"'::regrole AND a.privilege_type = 'SELECT')
+      OR EXISTS (SELECT 1 FROM pg_attribute k, aclexplode(k.attacl) a WHERE a.grantee = '"electric_user"'::regrole AND a.privilege_type = 'SELECT' AND k.attrelid = c.oid))
+  LOOP RAISE NOTICE 'electric.sql: no feed reads %, so electric_user loses the SELECT it was given on it', t; EXECUTE format('REVOKE SELECT ON TABLE %s FROM "electric_user"', t); END LOOP;
+END $$;
+DO $$ DECLARE t regclass; BEGIN
+  FOR t IN SELECT c.oid FROM unnest(ARRAY['"app_credentials"', '"app_organizations"', '"app_saved_views"']) AS own(name) JOIN pg_class c ON c.oid = to_regclass(own.name)
+    WHERE EXISTS (
+      SELECT 1 FROM pg_publication_rel r JOIN pg_publication p ON p.oid = r.prpubid
+      WHERE r.prrelid = c.oid AND p.pubname = 'electric_publication_default' AND pg_has_role(p.pubowner, 'USAGE'))
+  LOOP RAISE NOTICE 'electric.sql: no feed reads %, so it leaves electric_publication_default', t; EXECUTE format('ALTER PUBLICATION "electric_publication_default" DROP TABLE %s', t); END LOOP;
 END $$;

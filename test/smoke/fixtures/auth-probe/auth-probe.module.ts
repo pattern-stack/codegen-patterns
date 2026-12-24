@@ -35,12 +35,12 @@ interface HeaderCarrier {
   headers?: Record<string, string | string[] | undefined>;
 }
 
-/** Dev IUserContext: any Authorization header → a fixed principal; none → unresolved. */
+/** Dev IUserContext: the one sign-in token → a fixed principal; anything else → unresolved. */
 @Injectable()
 export class DevUserContext implements IUserContext {
   async getCurrentUserId(req: unknown): Promise<string> {
     const auth = (req as HeaderCarrier)?.headers?.authorization;
-    return auth ? 'probe-user' : '';
+    return auth === 'Bearer probe-token' ? 'probe-user' : '';
   }
 }
 

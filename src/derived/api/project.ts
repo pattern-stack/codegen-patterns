@@ -30,6 +30,7 @@ import type { PatternDeclaringEntity } from '../../patterns/compose.js';
 import { resolvePatternComposition } from '../../patterns/resolve-composition.js';
 import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
 import { discriminatorKindsOf, INHERITS_PATH, inheritanceBaseOf, inheritanceChildrenOf, inheritsOf, inheritsRelationId } from '../../schema/inheritance.js';
+import { sqlTableName } from '../../config/table-naming.js';
 import { findYamlFiles } from '../../utils/find-yaml-files.js';
 import { loadRelationshipFromYaml } from '../../utils/yaml-loader.js';
 import { invalidDefinitionError, relationshipFileFailure } from '../../utils/definition-invariant.js';
@@ -61,8 +62,8 @@ import { roleRelationId } from '../../roles/derive.js';
 export interface ProjectApiContext {
 	/** REL-1's emit context — the entity + junction set, from `loadRelationsEmitContext`. */
 	relations: RelationsEmitContext;
-	/** The project's `relationship:` definitions (`relationships/`), by name. Listed under `unmodelled` only. */
-	relationships: readonly { name: string }[];
+	/** The project's `relationship:` definitions (`relationships/`), by name, each with its SQL table. Listed under `unmodelled` only. */
+	relationships: readonly { name: string; table: string }[];
 }
 
 /**
@@ -80,22 +81,24 @@ export function loadProjectApiContext(
 		entitiesDir: dirs.entitiesDir,
 		junctionsDir: dirs.junctionsDir,
 	});
-	return { relations: ctx, relationships: loadRelationshipNames(dirs.relationshipsDir) };
+	return { relations: ctx, relationships: loadRelationships(dirs.relationshipsDir) };
 }
 
-function loadRelationshipNames(dir: string): { name: string }[] {
+function loadRelationships(dir: string): { name: string; table: string }[] {
 	if (!existsSync(dir) || !statSync(dir).isDirectory()) return [];
-	const names: { name: string }[] = [];
+	const found: { name: string; table: string }[] = [];
 	for (const file of findYamlFiles(dir)) {
 		const result = loadRelationshipFromYaml(file);
 		if (result.success) {
-			names.push({ name: result.definition.relationship.name });
+			const { name, table } = result.definition.relationship;
+			// As its template names it (`templates/relationship/new/prompt.js`): the project's table prefix isn't put in front.
+			found.push({ name, table: sqlTableName({ name, table }, '') });
 		} else if (relationshipFileFailure(file, false, result)) {
 			// The same rule the pre-flight and the barrels use for "a relationship file that failed" (#915).
 			throw invalidDefinitionError(result);
 		}
 	}
-	return names.sort((a, b) => a.name.localeCompare(b.name));
+	return found.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**
