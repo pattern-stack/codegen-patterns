@@ -16,9 +16,8 @@
  * deterministic unit-level proof of the race seam lives in
  * `src/__tests__/runtime/subsystems/listen-notify.spec.ts`.
  *
- * Self-contained / CI-friendly: spins its own ephemeral `postgres:16` via
- * testcontainers and skips gracefully (not fails) when Docker is unavailable.
- * NOT part of `just test-unit`; run via `just test-listen-notify-leak-integration`.
+ * It starts its own Postgres. `just test-listen-notify-leak-integration`, in CI's `test-integration` job; without
+ * Docker it fails rather than skip, because a gate that can't run can't fail.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { Pool } from 'pg';
@@ -31,30 +30,6 @@ import { DRIZZLE } from '../../runtime/constants/tokens';
 import { AccessModule } from '../../runtime/nest-access.module';
 import { EventsModule } from '../../runtime/subsystems/events/events.module';
 import type { DrizzleClient } from '../../runtime/types/drizzle';
-
-// ────────────────────────────────────────────────────────────────────────────
-// Docker availability probe → skip gracefully when absent.
-// ────────────────────────────────────────────────────────────────────────────
-
-async function dockerIsAvailable(): Promise<boolean> {
-  try {
-    const proc = Bun.spawn(['docker', 'info'], {
-      stdout: 'ignore',
-      stderr: 'ignore',
-    });
-    return (await proc.exited) === 0;
-  } catch {
-    return false;
-  }
-}
-
-const DOCKER_OK = await dockerIsAvailable();
-if (!DOCKER_OK) {
-  // eslint-disable-next-line no-console
-  console.warn(
-    '[listen-notify-leak integration] Docker not available — skipping testcontainers Postgres suite.',
-  );
-}
 
 // ────────────────────────────────────────────────────────────────────────────
 // DDL — the events outbox. Mirrors the schema file closely enough to boot the
@@ -91,7 +66,6 @@ let container: import('@testcontainers/postgresql').StartedPostgreSqlContainer;
 let connectionString: string;
 
 beforeAll(async () => {
-  if (!DOCKER_OK) return;
   const { PostgreSqlContainer } = await import('@testcontainers/postgresql');
   container = await new PostgreSqlContainer('postgres:16')
     .withWaitStrategy(Wait.forHealthCheck())
@@ -158,9 +132,7 @@ function makeAppModule(db: DrizzleClient): DynamicModule {
   return { module: AppModule } as unknown as DynamicModule;
 }
 
-const maybe = DOCKER_OK ? describe : describe.skip;
-
-maybe('LISTEN-NOTIFY-2 — app.close() releases every wake listener', () => {
+describe('LISTEN-NOTIFY-2 — app.close() releases every wake listener', () => {
   it('boots a real Nest context (the drainer\'s LISTEN backend), then close() leaves zero', async () => {
     // Dedicated observer connection — never counted by the LISTEN query.
     const observer = new Pool({ connectionString, max: 1 });

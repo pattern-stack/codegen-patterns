@@ -201,11 +201,8 @@ test-integration: build-jobs
 test-integration-quick:
     bun test/scaffold/run-integration.ts --skip-codegen
 
-# OBS-LIST-1 Drizzle read paths against a real Postgres (testcontainers).
-# Spins its own ephemeral postgres:16 — no `just db-up` needed. Requires
-# Docker; skips gracefully when Docker is unavailable. NOT in test-unit/CI
-# unit run (it needs Docker). Closes the OBS-LIST-1 "Drizzle SQL not
-# exercised" gap (metadata->>'rootRunId' + keyset OR-expansion).
+# The events read port's SQL on real Postgres (OBS-LIST-1, testcontainers, needs Docker): each filter, the JSON one
+# (metadata->>'rootRunId') and paging by keyset. In CI's test-integration job. Without Docker it fails.
 test-obs-integration:
     bun test "{{justfile_directory()}}/test/integration/observability-list-reads.drizzle.integration.test.ts"
 
@@ -243,9 +240,8 @@ test-electric:
 # LISTEN-NOTIFY-2 (0.17.2) — `app.close()` leaves ZERO surviving LISTEN %wake%
 # backends. Boots a real Nest context with the events drainer's listen_notify ON
 # against a real Postgres (testcontainers), closes it, and asserts pg_stat_activity
-# shows no orphaned listener sockets (JOBS-3: the jobs listeners are gone). Spins its own ephemeral postgres:16; skips
-# gracefully when Docker is unavailable. NOT in test-unit/CI unit run. Proves the
-# swe-brain boot-check / CI hang (a stop() racing PgNotifyListener.connect()) is gone.
+# shows no orphaned listener sockets (JOBS-3: the jobs listeners are gone), which kept a process from exiting (a stop()
+# racing PgNotifyListener.connect()). In CI's test-integration job. Without Docker it fails.
 test-listen-notify-leak-integration:
     bun test "{{justfile_directory()}}/test/integration/listen-notify-shutdown-leak.drizzle.integration.test.ts"
 

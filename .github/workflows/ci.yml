@@ -93,6 +93,13 @@ jobs:
       - name: Run the jobs engine's Postgres gate
         run: just test-jobs-integration
 
+      # The events subsystem on real Postgres, one short-lived database each: what `listEvents` filters and pages by, and
+      # that `app.close()` leaves no LISTEN connection behind.
+      - name: Run the events read gate
+        run: just test-obs-integration
+      - name: Run the listener shutdown gate
+        run: just test-listen-notify-leak-integration
+
       # SYNC-1: electric.sql and `codegen project sync --check --database-url` on real Postgres.
       - name: Run the sync gate
         run: just test-project-sync

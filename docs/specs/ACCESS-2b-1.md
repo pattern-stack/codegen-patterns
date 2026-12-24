@@ -373,10 +373,12 @@ handlers that act join it in ACCESS-2b-2.
 | `barrel-generator`, `emit-composition` tests | `tenants`, printed from the entity set, on both targets | |
 | `test-smoke-pattern-stack` on Postgres, with a tenant-scoped entity added | A step, a handler and a run each ask for a permission and get an answer, the step and the run in the tenant they name. A step whose event named no tenant can't read that entity; a job started with none is refused; a killed job resumes in its tenant and sees no other's rows | |
 
-**Left to CI**, none run here: `test-smoke`, `test-smoke-subsystems`, `-integration`, `-hono`, `-junction`, `-frontend` and
-the other smokes, `test-junction`, `test-baseline`'s typecheck, `test-integration-emit`, `test-studio`, `test-integration`,
-`test-obs-integration`. Of those, `test-smoke-subsystems` boots the Nest hosts, and `test-smoke-hono` runs identity's
-`runAs` on Postgres, through a check this branch adds.
+**Run on the finished code:** the unit suite, `test-jobs`, the goldens, `test-smoke-integration`, `test-integration` (with the
+pattern-stack and Hono smokes on Postgres; the Hono one runs identity's `runAs`, through a check this branch adds) and the
+two events tests in `test/integration`, `test-obs-integration` and `test-listen-notify-leak-integration`. All green but one
+case of the first, red since long before and since put right ([OBS-LIST-1](OBS-LIST-1.md)). **Left to CI:**
+`test-smoke`, `test-smoke-subsystems` (it boots the Nest hosts), `-junction`, `-frontend` and the other smokes,
+`test-junction`, `test-baseline`'s typecheck, `test-integration-emit` and `test-studio`.
 
 **What no gate runs:** Nest's jobs, events and integration hosts on Postgres. Their wiring is held by booting each module
 with its memory backend, and by the census.

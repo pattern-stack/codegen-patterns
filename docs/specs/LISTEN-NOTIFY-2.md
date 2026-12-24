@@ -120,7 +120,7 @@ window closes before `stop()`). The proof therefore comes in two forms:
 | Test | Asserts |
 |------|---------|
 | `listen-notify.spec` §6 (3 cases) | RC1: stop()-during-`pool.connect()` releases the client + never LISTENs; stop()-during-`LISTEN` releases the client; `stop()` does not resolve while a checkout is in flight (then releases it). All FAIL pre-fix, PASS post-fix. |
-| `listen-notify-shutdown-leak.drizzle.integration` (2 cases) | Real Nest boot (6 LISTEN backends) → `app.close()` → zero surviving `LISTEN %wake%` in `pg_stat_activity`, over repeated cycles; one settled + one tight-race variant. Tight variant times out (leaks) pre-fix; both pass post-fix. Skips gracefully without Docker. |
+| `listen-notify-shutdown-leak.drizzle.integration` (2 cases) | Real Nest boot (6 LISTEN backends) → `app.close()` → zero surviving `LISTEN %wake%` in `pg_stat_activity`, over repeated cycles; one settled + one tight-race variant. Tight variant times out (leaks) pre-fix; both pass post-fix. A step of CI's `test-integration` job since 2026-12-23 (`just test-listen-notify-leak-integration`); without Docker it fails. |
 | existing `listen-notify.spec` §1–§5 | unchanged green (no behaviour change to the happy path). |
 | `just test-unit` (2574 tests) | unchanged green. |
 
