@@ -109,7 +109,7 @@ const TARGETS: Record<string, () => Promise<Send>> = {
 			const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
 			try {
 				app.use((_req: unknown, _res: unknown, next: () => void) => withRequester({ userId: ASKING, tenantId }, next));
-				await app.listen(0);
+				await app.listen(0, '127.0.0.1');
 				const [url, init] = request(id);
 				const res = await fetch((await app.getUrl()).replace('[::1]', '127.0.0.1') + url, init);
 				return { status: res.status, saved };
