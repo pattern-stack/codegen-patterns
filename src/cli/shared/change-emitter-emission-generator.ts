@@ -21,7 +21,8 @@
  * 'integration' }` — the provenance marker `source` lets a future write-back
  * action detect integration-originated changes and break the inbound→writeback
  * loop. `changedFields` is forwarded only for created/edited (deletes are
- * tombstones with no diff). The published `aggregateId` is the local entity id.
+ * tombstones with no diff), without the entity's encrypted columns (USER-1). The published
+ * `aggregateId` is the local entity id.
  *
  * ## Wiring
  *
@@ -41,8 +42,12 @@
  * triad via mergeEvents' top-level-wins policy).
  */
 
+import { encryptedFields } from "../../derived/api/encrypted.js";
+import { isEncrypted } from "../../../runtime/base-classes/encrypted.js";
+import { camelCase } from "../../config/file-naming.js";
 import { integrationImportFor, runtimeImport, subsystemsImport, type RuntimeMode } from "./runtime-import";
 import type { TargetWiring as Wiring } from "../../targets/apps.js";
+import type { EmitAdaptersEntity } from "./adapter-emission-generator";
 
 // ============================================================================
 // Banner
@@ -65,6 +70,8 @@ export interface ChangeEmitterEmitInput {
   entityName: string;
   /** PascalCase entity class (`Message`). Drives the emitter class name. */
   entityClass: string;
+  /** The entity's YAML: which fields named like an encrypted column are none, so that a change event keeps them. */
+  definition: Pick<EmitAdaptersEntity, "fields">;
   /** Surface tag (`messaging`). For the doc banner only. */
   surface: string;
   /**
@@ -91,6 +98,14 @@ export function changeEmitterClass(entityClass: string): string {
   return `${entityClass}ChangeEmitter`;
 }
 
+/** The declared fields named like an encrypted column that can't hold a ciphertext (`is_encrypted`), in both casings: a change keeps them. */
+function plainFields({ entityName, definition }: ChangeEmitterEmitInput): string[] {
+  const fields = Object.fromEntries(Object.entries(definition.fields ?? {}).map(([name, field]) => [name, { ...field }]));
+  const encrypted = encryptedFields(fields, entityName);
+  const plain = Object.keys(fields).filter((name) => isEncrypted(name, "string") && !encrypted.includes(name));
+  return [...new Set(plain.flatMap((name) => [camelCase(name), name]))];
+}
+
 // ============================================================================
 // Emitter
 // ============================================================================
@@ -110,6 +125,9 @@ export function generateChangeEmitter(input: ChangeEmitterEmitInput): string {
   const createdType = `${input.entityName}_created`;
   const editedType = `${input.entityName}_edited`;
   const deletedType = `${input.entityName}_deleted`;
+
+  const plain = plainFields(input);
+  const plainArg = plain.length === 0 ? "" : `, [${plain.map((name) => `'${name}'`).join(", ")}]`;
 
   const nestImports = patternStack
     ? ""
@@ -138,9 +156,10 @@ export function generateChangeEmitter(input: ChangeEmitterEmitInput): string {
     ? `Given to the ${input.entityName} runners by the \`integrations\` module`
     : `Bound to INTEGRATION_CHANGE_EMITTER in the ${input.entityName} integration\n * assembly`;
   return `${generatedBanner(input.sourceDesc)}
-${nestImports}${contextImport}import type {
-  IIntegrationChangeEmitter,
-  IntegrationChangeNotification,
+${nestImports}${contextImport}import {
+  withoutEncrypted,
+  type IIntegrationChangeEmitter,
+  type IntegrationChangeNotification,
 } from '${integrationImport}';
 
 /**
@@ -189,9 +208,9 @@ ${patternStack ? "" : "@Injectable()\n"}export class ${cls} implements IIntegrat
       provider: notification.provider,
       source: 'integration',
     };
-    // changedFields is present on created/edited only (deletes are tombstones).
+    // changedFields is present on created/edited only (deletes are tombstones), without the encrypted columns.
     if (notification.changedFields !== undefined) {
-      payload['changedFields'] = notification.changedFields;
+      payload['changedFields'] = withoutEncrypted(notification.changedFields${plainArg});
     }
 
 ${publishing}

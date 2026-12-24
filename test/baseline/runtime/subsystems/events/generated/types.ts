@@ -68,7 +68,7 @@ export interface MessageCreatedEvent extends DomainEvent {
 	readonly type: 'message_created';
 	readonly aggregateType: 'message';
 	readonly payload: {
-		/** Differ's per-field before/after map (same value as integration_run_items.changed_fields). */
+		/** Differ's per-field before/after map (integration_run_items.changed_fields, without the encrypted columns). */
 		changedFields: Record<string, unknown> | null;
 		/** Local aggregate id the sink wrote/soft-deleted. */
 		entityId: string;
@@ -100,7 +100,7 @@ export interface MessageEditedEvent extends DomainEvent {
 	readonly type: 'message_edited';
 	readonly aggregateType: 'message';
 	readonly payload: {
-		/** Differ's per-field before/after map (same value as integration_run_items.changed_fields). */
+		/** Differ's per-field before/after map (integration_run_items.changed_fields, without the encrypted columns). */
 		changedFields: Record<string, unknown> | null;
 		/** Local aggregate id the sink wrote/soft-deleted. */
 		entityId: string;

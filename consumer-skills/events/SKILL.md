@@ -25,7 +25,7 @@ The single most important rule: **always pass the transaction (`tx`) when publis
 
 **Who publishes.** An event is a fact about one entity, so that entity's service records it, in the write's own transaction. Two sorts, and you write no code for either:
 
-- **Lifecycle events**, for every write through a generated service when the subsystem is installed: `contact.created`, `contact.updated` with one `contact.field_changed` per field, `contact.deleted`. They are untyped and `audit` tier: an audit trail you can subscribe to, never a job's trigger. Their payload is the row, so an entity that holds a credential says `generate: { lifecycle_events: false }`.
+- **Lifecycle events**, for every write through a generated service when the subsystem is installed: `contact.created`, `contact.updated` with one `contact.field_changed` per field, `contact.deleted`. They are untyped and `audit` tier: an audit trail you can subscribe to, never a job's trigger. Their payload is the row without its `_encrypted` columns, so an entity that holds a secret under another name says `generate: { lifecycle_events: false }`. A declared event can't list an `_encrypted` column either.
 - **Declared events** (`emits:`), typed and `domain` tier, for what the rest of the app reacts to. See `authoring-events.md`.
 
 An event that can't be written fails the write, so push the `domain_events` table before you deploy. An event about a workflow (a merge) is published by a method on the service of the entity it is about: see `typed-bus-and-outbox.md`.

@@ -84,7 +84,7 @@ found, so four things have to hold together.
   connections before it was fixed: 40P01 in seven tests of seven.
 - **The guard finds the row the write will match**, the live one, or for a `restore` the deleted one. A deleted part of a frozen version
   is therefore not found, rather than frozen, and so is an update or a delete of a version whose owner is deleted, a `label`'s
-  included. An upsert by its key still finds such a row.
+  included. An upsert by its key still finds such a row in a draft; in a frozen version it is the 409.
 - **Where the guard finds no row, nothing is sent.** `changing()` answers `null`, the not-found every one of these writes has. It holds
   no lock then, and the write is a statement of its own that sees what others have committed since: a deleted list restored in
   between, and an update changed a line of its live version. A new row that names no version is still sent, because the database
@@ -94,8 +94,9 @@ found, so four things have to hold together.
   read is the 422, then a frozen version is the 409, which names the version. The locked read runs before `update`, so under a
   version it asks about the owner first, a family child's base's owner too. Any other part keeps its one check, in `update`.
   Two exceptions. Where only its tenant hides the owner, the version is asked first, so an update of a row in a frozen one is the 409
-  whatever owner it names (VERSION-1). And an update of a missing row that names another user or another tenant is not found with
-  events, and without them still an error with no status of its own, a 500: HTTP-1 has that one.
+  whatever owner it names (VERSION-1). And an update of a missing row that names another user, another tenant or a column derived from
+  a parent (`match:`) is not found with events, and without them still an error with no status of its own, a 500. A generated body
+  that refuses those keys will close that for a request; a call from code still gets the error.
 
 A family child's update asks once for both its halves, before the first is written: the base's half may take the row out of the
 caller's scope (a patch that sets `deletedAt`). The guard locks a version's own row as strongly as the update will (`lockFor`), so
@@ -286,7 +287,7 @@ Rule 5 used to print `null as unknown as string` with a TODO in a file codegen o
 | | Lifecycle and field-change events | Typed events |
 |---|---|---|
 | Type | `<entity>.created` / `.updated` / `.deleted` / `.field_changed`, and the base's copy for a family child | `<entity>_created` / `_updated` / `_deleted`, when `emits:` lists it |
-| Payload | `{ snapshot }`, `{ fieldName, oldValue, newValue }`, or nothing for a delete | the event's declared fields |
+| Payload | `{ snapshot }`, `{ fieldName, oldValue, newValue }`, or nothing for a delete; without encrypted columns (below) | the event's declared fields |
 | Metadata | `{ category, tier: 'audit' }`, from the builders in `lifecycle-events.ts` | `{ userId }` from the requester, plus what the typed bus stamps |
 
 ### Who publishes now
@@ -334,8 +335,38 @@ promising the YAML for it. It is derived once, printed as that field, and in the
 base's `false`: a child's snapshot is the flat row, base columns included.
 
 The `auth-integrations` starter's `connection` sets it. Under Nest its store writes through the generated service, so each
-token refresh recorded a `connection.field_changed` with the old and new ciphertexts. Events must not hold credentials.
-And a refreshed token must not be lost because an event failed: the provider has already retired the old one.
+token refresh recorded a `connection.field_changed` with the old and new ciphertexts. They are left out of any entity's events now
+(next section), and the starter keeps the switch: its row holds the provider's metadata in plain text, and a refreshed token must not
+be lost because an event failed, since the provider has already retired the old one.
+
+## An encrypted column is in no event
+
+An event is stored, and goes to everything that listens. So a column whose name ends in `_encrypted` (USER-1) is in no snapshot, and a
+change of it is no event, on every path that records a write: a create, an update, an upsert, a junction's, a version's operation, a
+family child's under both names, and a `recordWrite` written by hand. An update of nothing else is still an `updated`.
+
+- **One rule**, `isEncrypted(name, kind)` in `runtime/base-classes/encrypted.ts`, a leaf that the generator reads too (USER-1's refusal,
+  the event schemas). It asks the name, in any spelling (`key_a_encrypted` is `keyAEncrypted` in a row), and what the column stores: `is_encrypted`, a boolean, stays in.
+- **The table says what a column stores.** `repository.isEncrypted(key)` looks the property up in the Drizzle table. The value can't say it: a
+  `NULL` has no type, and a decimal arrives as a string like a ciphertext. Nothing is printed for it, so there is no list in a generated
+  file to go stale, and a repository or service written by hand has it too.
+- **A family child's row is flat, and its table has only half of it.** A key the child's table doesn't have is asked of the table its `id`
+  refers to, its base's, by the property and by the column's own name there. `baseScope` isn't it: a family that is only tenant-scoped has none.
+- **A key neither table has** (a row widened by hand) goes by its name alone, so it is left out.
+- `entitySnapshot(row, isEncrypted)` takes the question as a required argument, so a caller can't forget it.
+
+**The other ways a value gets into an event:**
+
+| | |
+|---|---|
+| a declared event (`emits:`, or one the app publishes) | A payload field that is such a column is refused by the schema, also when the value isn't a column's (an app that sends a ciphertext on purpose gives the field another name), in `events/*.yaml` (`payload.<field>`) and in an entity's `events:` block (`events.0.body.<field>`): `src/schema/encrypted-payload.ts` |
+| a sync's change event (`emit_changes`) | `changedFields` holds old and new values. The generated change emitter hands them to `withoutEncrypted`, which asks the same rule of each field's name, in either casing, so a field the YAML doesn't have is left out too. The emitter names the fields that stay (`is_encrypted`, a boolean), from the YAML |
+| the broadcast bridge | Nothing to do: it forwards a fixed list of events and fields, none of them a row's |
+| the event-to-job bridge | Nothing to do: it hands a declared event's payload on, and never an audit event |
+
+Not covered: a secret under another name; one inside a JSON column of another name, or inside a relation of a
+row handed to `recordWrite` by hand; and a sync's own log
+(`integration_run_items.changed_fields`), which is no event and still has every changed value.
 
 ## Junctions
 
@@ -584,14 +615,9 @@ In the changelog too. The first two are about data; do them first.
 
 1. **With events installed, the `domain_events` table has to exist** before you deploy: without it every write fails. SCHEMA-1's
    upgrade puts it in the one generated `schema.ts` (`docs/specs/SCHEMA-1.md`): do that one first, in its order, then run your migration.
-2. **An entity whose row holds a secret says `generate: { lifecycle_events: false }`.** If you installed the
-   `auth-integrations` starter, that is your own `connection.yaml`: the starter was copied into your app once, so its fix doesn't
-   reach you. Under Nest, without the line, every token refresh records the old and the new ciphertext, and a failed event loses
-   the refreshed token. In this order:
-   1. Add the line to `connection.yaml` and to every other entity whose row holds a secret, and run `entity new --all`.
-   2. **Deploy.** Until the new code runs, the old one keeps writing those rows.
-   3. Delete what each of those entities left: `DELETE FROM domain_events WHERE type LIKE 'connection.%'`, and the same with
-      `'<entity>.%'` for the others.
+2. **Take the secrets out of your events, the stored ones too.** The changelog has the steps in order, and the two SQL statements (LAYER-3,
+   "Upgrading", step 2). If you installed the `auth-integrations` starter, your own `connection.yaml` needs a line: the starter was
+   copied into your app once, so its fix doesn't reach you.
 
    On pattern-stack your copy of the starter also stops compiling, because `repository.update` can answer `null`. Take the
    starter's `connection-rows.ts`, its token writer and its three use cases again (its README lists what else changed, USER-1). In
@@ -620,7 +646,7 @@ In the changelog too. The first two are about data; do them first.
 11. **An event field the row can't supply is a generation error.** Add the column, make the field nullable, or publish that
     event yourself. `created_by` on an `_updated` or `_deleted` event is such a field unless the row has the column.
 12. **What you build by hand.** A service of an `emits:` entity takes the typed bus in its constructor. A repository that doesn't
-    extend `BaseRepository`, and a fake of an `<Entity>RepositoryPort`, needs `transaction`, `findForWrite` and `tenantOf`.
+    extend `BaseRepository`, and a fake of an `<Entity>RepositoryPort`, needs `transaction`, `findForWrite`, `tenantOf` and `isEncrypted`.
     `new RedisEventBus(url, options)` takes the module's options.
 13. **A pattern's own base class** that overrides `readBeforeUpdate`, or calls `emitKeyedLifecycle` or `emitSafely`: all three are
     gone. Override `eventEntityId(row)` for a row with no `id`, and publish through `recordWrite`. An override of

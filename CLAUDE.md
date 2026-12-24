@@ -917,6 +917,12 @@ no tenant belongs to none: with nobody naming one its events are `null`'s (`abou
 the change emitter's; ACCESS-2b-1), while a scoped row's are refused. Reads take no `tx` yet: a use
 case works from what its writes return.
 
+**No event carries an encrypted column** (USER-1; LAYER-3's spec). What one is, is one rule, `isEncrypted(name, kind)`
+(`runtime/base-classes/encrypted.ts`, a leaf the generator reads too): never a second list or pattern. A write's lifecycle and change
+events ask `repository.isEncrypted(key)`, which reads the Drizzle table (a family child's base's too); a declared event that lists one is
+refused by the schema; a sync's generated change emitter leaves them out (`withoutEncrypted`). The upgrade SQL in the
+changelog has the same pattern, held by a test.
+
 ### Entity Families
 
 Base classes in `runtime/base-classes/`:

@@ -1267,6 +1267,7 @@ export function emitAdapters(opts: EmitAdaptersOptions): EmitAdaptersResult {
           const emitterPath = join(sinksDir, `${emittedStem(entityName)}.change-emitter.ts`);
           const emitterContent = generateChangeEmitter({
             entityName,
+            definition: def!,
             entityClass: loc.entityClass,
             surface,
             tenantScoped: rowsHaveTenant(def!, opts.tenancyColumn, (name) => entityByName.get(name) ?? null),

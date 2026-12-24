@@ -120,7 +120,7 @@ same check and ends in the same step (ACCESS-2b-1).
     400 `workspace_required` on what is in one, and answered on what isn't;
   - a person creates a workspace over HTTP, lists it, adds a member, and removes them (refused on the next request);
   - each workspace's list and search hold its own rows; another workspace's id answers as an id that doesn't exist: 404
-    for a read and an update; a delete is 200 either way (H-1: it doesn't say whether there was a row) and deletes nothing;
+    for a read, an update and a delete, which deletes nothing (until LAYER-3 a delete was a 200 either way);
   - sixty requests at once, half per workspace, each see their own;
   - an unowned path or verb is 404 and `/docs-json` answers, with nobody signed in.
 - It fails on its own subject: with the step removed, with the requester resolved but not carried, with one route left

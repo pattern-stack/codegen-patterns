@@ -11,6 +11,7 @@
  * consumers can rely on the shape in downstream queries.
  */
 import { z } from 'zod';
+import { isEncrypted } from '../../base-classes/encrypted';
 
 // ============================================================================
 // FieldDiff shape — the ADR-0003 contract
@@ -34,6 +35,15 @@ export const FieldDiffSchema = z.record(z.string(), FieldDiffValueSchema);
 
 export type FieldDiffValue = z.infer<typeof FieldDiffValueSchema>;
 export type FieldDiff = z.infer<typeof FieldDiffSchema>;
+
+/**
+ * A diff as a change event carries it: without the encrypted columns (USER-1), because an event is stored and goes to everything
+ * that listens. A field goes by its name, in either casing, so one the entity's YAML doesn't have is left out too. `plain`: the
+ * fields named like one whose column can't hold a ciphertext (`is_encrypted`, a boolean).
+ */
+export function withoutEncrypted(diff: Record<string, unknown>, plain: readonly string[] = []): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(diff).filter(([field]) => plain.includes(field) || !isEncrypted(field, 'string')));
+}
 
 /** Result of comparing a new record against its existing local state. */
 export type DiffResult = FieldDiff | 'noop';

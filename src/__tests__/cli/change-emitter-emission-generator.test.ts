@@ -29,12 +29,14 @@ import {
   changeEmitterClass,
   type ChangeEmitterEmitInput,
 } from "../../cli/shared/change-emitter-emission-generator";
+import { withoutEncrypted } from "../../../runtime/subsystems/integration/core";
 
 const messageInput: ChangeEmitterEmitInput = {
   entityName: "message",
   entityClass: "Message",
   surface: "messaging",
   tenantScoped: true,
+  definition: { fields: { body: { type: "string" } } },
   sourceDesc: "definitions entity 'message' (integration.sink.emit_changes)",
 };
 
@@ -85,7 +87,7 @@ describe("generateChangeEmitter — output contract", () => {
 
   test("changedFields forwarded only when present (created/edited)", () => {
     expect(out).toContain("if (notification.changedFields !== undefined)");
-    expect(out).toContain("payload['changedFields'] = notification.changedFields;");
+    expect(out).toContain("payload['changedFields'] = withoutEncrypted(notification.changedFields);");
   });
 
   test("publishes via the bus with aggregateId = entityId and the tx/tenant opts", () => {
@@ -97,7 +99,7 @@ describe("generateChangeEmitter — output contract", () => {
   test("package mode imports from @pattern-stack/codegen/subsystems (events token + integration types)", () => {
     expect(out).toContain("import { TYPED_EVENT_BUS } from '@pattern-stack/codegen/subsystems';");
     expect(out).toContain(
-      "import type {\n  IIntegrationChangeEmitter,\n  IntegrationChangeNotification,\n} from '@pattern-stack/codegen/subsystems';",
+      "import {\n  withoutEncrypted,\n  type IIntegrationChangeEmitter,\n  type IntegrationChangeNotification,\n} from '@pattern-stack/codegen/subsystems';",
     );
   });
 });
@@ -117,12 +119,12 @@ describe("whose event it is when a run names no tenant (ACCESS-2b-1)", () => {
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   const RUNTIME = join(import.meta.dir, "../../../runtime");
 
-  /** The generated class, loaded: its one runtime import points at this checkout's own runtime. */
+  /** The generated class, loaded: its runtime imports point at this checkout's own runtime. */
   async function emitterOf(tenantScoped: boolean, bus: unknown) {
     const text = generateChangeEmitter({ ...messageInput, tenantScoped, mode: "vendored", wiring: "pattern-stack" });
     // A folder each: Bun lists a folder once, so it wouldn't find a second file written into this one.
     const file = join(mkdtempSync(join(dir, "of-")), "emitter.ts");
-    writeFileSync(file, text.replaceAll("'@shared/base-classes/", `'${RUNTIME}/base-classes/`));
+    writeFileSync(file, text.replaceAll("'@shared/", `'${RUNTIME}/`));
     const { MessageChangeEmitter } = await import(file);
     return new MessageChangeEmitter(bus) as { emitChange(n: object): Promise<void> };
   }
@@ -166,5 +168,39 @@ describe("whose event it is when a run names no tenant (ACCESS-2b-1)", () => {
     expect(text(true, "vendored")).not.toContain("aboutUntenantedRow");
     expect(text(false, "vendored")).toContain("import { aboutUntenantedRow } from '@shared/base-classes/tenant-context';");
     expect(text(false, "package")).toContain("import { aboutUntenantedRow } from '@pattern-stack/codegen/runtime/base-classes/tenant-context';");
+  });
+});
+
+// USER-1: a sync compares every field it writes, so a ciphertext it changed is in the diff, as old and new value.
+describe("generateChangeEmitter — an encrypted column's change", () => {
+  /** The emitted class, run on a change of each of `fields`: the ones it published. */
+  const published = async (definition: ChangeEmitterEmitInput["definition"], fields: string[]) => {
+    const text = generateChangeEmitter({ ...messageInput, definition, wiring: "pattern-stack" });
+    const js = new Bun.Transpiler({ loader: "ts" }).transformSync(text).replace(/^import [^;]*;$/gm, "").replace(/^export /gm, "");
+    const Emitter = new Function("withoutEncrypted", `${js}\nreturn MessageChangeEmitter;`)(withoutEncrypted);
+    const sent: { changedFields: Record<string, unknown> }[] = [];
+    await new Emitter({ publish: async (_type: string, _id: string, payload: never) => void sent.push(payload) }).emitChange({
+      entityId: "m1", externalId: "x1", provider: "acme", action: "updated",
+      changedFields: Object.fromEntries(fields.map((f) => [f, { from: "a", to: "b" }])),
+    });
+    expect(sent).toHaveLength(1);
+    return Object.keys(sent[0]!.changedFields);
+  };
+  const definition = {
+    fields: { body: { type: "string" }, token_encrypted: { type: "string" }, is_encrypted: { type: "boolean" } },
+    relationships: { key: { type: "belongs_to", target: "key", foreign_key: "key_encrypted" } },
+  };
+
+  test("is not in `changedFields`, and the rest is, in either spelling", async () => {
+    expect(await published(definition, ["body", "tokenEncrypted", "keyEncrypted", "isEncrypted"])).toEqual(["body", "isEncrypted"]);
+    expect(await published(definition, ["body", "token_encrypted", "key_encrypted", "is_encrypted"])).toEqual(["body", "is_encrypted"]);
+  });
+
+  test("a key the YAML doesn't have goes by its name", async () => {
+    expect(await published({}, ["other", "otherEncrypted", "isEncrypted"])).toEqual(["other"]);
+  });
+
+  test("an update of nothing else is still published", async () => {
+    expect(await published(definition, ["tokenEncrypted"])).toEqual([]);
   });
 });
