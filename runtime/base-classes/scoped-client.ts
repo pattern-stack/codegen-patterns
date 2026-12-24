@@ -13,12 +13,14 @@
  * `inScope.<table>(table, owner)` into those.
  *
  * It uses Drizzle's public surface only: `query.<table>.find*(config)`,
- * `transaction(run, config)`, and `where`'s `RAW` and `AND` keys.
+ * `transaction(run, config)`, `where`'s `RAW` and `AND` keys, and `$client`, the
+ * pool it listens to for cut connections (`pool-errors.ts`).
  */
 import type { AnyRelations } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 
 import type { DrizzleClient } from '../types/drizzle';
+import { logCutConnections } from './pool-errors';
 import { hopScope, isUnscoped, whileScopeApplies, type TableScope } from './scope-filters';
 
 /**
@@ -47,6 +49,7 @@ type Scopes = Readonly<Record<string, TableScope<PgTable> | undefined>>;
 interface Client {
   readonly query: Queries;
   transaction(run: (tx: Client) => Promise<unknown>, config?: unknown): Promise<unknown>;
+  readonly $client?: unknown;
   readonly $primary?: Client;
   readonly $replica?: Client;
   readonly $replicas?: readonly Client[];
@@ -83,7 +86,13 @@ export function scopedClient<TClient extends DrizzleClient<any>>(
   client: TClient,
   scopes: TableScopes<TClient['_']['relations']>,
 ): TClient {
+  logCutsUnder(client as unknown as Client);
   return wrap(client as unknown as Client, scopes as Scopes) as unknown as TClient;
+}
+
+/** The pool under the client (a replica set's is its primary's) and under each replica. Never `$replica`: it picks one. */
+function logCutsUnder(client: Client): void {
+  for (const each of [client, ...(client.$replicas ?? [])]) logCutConnections(each?.$client);
 }
 
 /**
