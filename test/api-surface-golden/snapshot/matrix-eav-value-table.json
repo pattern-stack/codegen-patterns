@@ -270,6 +270,75 @@
 						}
 					},
 					{
+						"name": "create",
+						"kind": "create",
+						"emitted": true,
+						"params": [
+							{
+								"name": "input"
+							},
+							{
+								"name": "tx"
+							}
+						],
+						"returns": "one",
+						"delegatesTo": {
+							"entity": "field_value",
+							"layer": "repository",
+							"method": "create"
+						},
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
+						"name": "update",
+						"kind": "update",
+						"emitted": true,
+						"params": [
+							{
+								"name": "id"
+							},
+							{
+								"name": "patch"
+							},
+							{
+								"name": "tx"
+							}
+						],
+						"returns": "one",
+						"delegatesTo": {
+							"entity": "field_value",
+							"layer": "repository",
+							"method": "update"
+						},
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
+						"name": "delete",
+						"kind": "delete",
+						"emitted": true,
+						"params": [
+							{
+								"name": "id"
+							},
+							{
+								"name": "tx"
+							}
+						],
+						"returns": "none",
+						"delegatesTo": {
+							"entity": "field_value",
+							"layer": "repository",
+							"method": "delete"
+						},
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
 						"name": "get",
 						"kind": "get",
 						"emitted": true,
@@ -414,39 +483,6 @@
 						}
 					},
 					{
-						"name": "create",
-						"kind": "inherited",
-						"emitted": false,
-						"params": [],
-						"returns": "forwarded",
-						"origin": {
-							"from": "pattern",
-							"pattern": "Metadata"
-						}
-					},
-					{
-						"name": "update",
-						"kind": "inherited",
-						"emitted": false,
-						"params": [],
-						"returns": "forwarded",
-						"origin": {
-							"from": "pattern",
-							"pattern": "Metadata"
-						}
-					},
-					{
-						"name": "delete",
-						"kind": "inherited",
-						"emitted": false,
-						"params": [],
-						"returns": "forwarded",
-						"origin": {
-							"from": "pattern",
-							"pattern": "Metadata"
-						}
-					},
-					{
 						"name": "findByEntityIdAndType",
 						"kind": "inherited",
 						"emitted": false,
@@ -458,7 +494,7 @@
 						}
 					},
 					{
-						"name": "listByEntityId",
+						"name": "listByEntity",
 						"kind": "inherited",
 						"emitted": false,
 						"params": [],
@@ -469,7 +505,7 @@
 						}
 					},
 					{
-						"name": "listHistoryByEntityId",
+						"name": "listHistory",
 						"kind": "inherited",
 						"emitted": false,
 						"params": [],

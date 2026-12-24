@@ -24,6 +24,7 @@ import { holdsKey } from '../../src/schema/relationship-kinds.js';
 import { keyPairsOf } from '../../src/schema/parts.js';
 import { resolveTenancy } from '../../src/schema/tenancy.js';
 import { inheritedColumns, matchedColumns, ownTenantColumn } from '../../src/derived/tables/entity.js';
+import { writesDisabledBy } from '../../src/derived/api/entity.js';
 import { dtoFileStem, dtoSchemaNames, entityClassName, enumTypeNames, FAMILY_METHOD, repositoryClassName, serviceClassName } from '../../src/derived/api/names.js';
 import { baseOnlyKinds, choicesAreText, enumChoices, familyRelationKey, inheritanceChildrenOf, inheritsOf } from '../../src/schema/inheritance.js';
 import { entityModuleNaming, relativeModuleDir } from './entity-naming.mjs';
@@ -345,7 +346,14 @@ export function familyReads({ entityName, definition, lookup, ownNaming, modules
     if (!lookup?.definitions) {
       throw new Error(`[codegen] '${entityName}' declares discriminator '${definition.discriminator}', but no entity lookup was supplied to find its children.`);
     }
-    const children = inheritanceChildrenOf(entityName, lookup.definitions()).map((c) => {
+    const definitions = [...lookup.definitions()];
+    /** The class of a child that has its writes: its service, or its repository when they are off. */
+    const writerOf = (name) => {
+      const child = definitions.find((d) => d.entity.name === name);
+      const off = writesDisabledBy({ entity: child.entity, generate: child.generate }) !== null;
+      return (off ? repositoryClassName : serviceClassName)(name);
+    };
+    const children = inheritanceChildrenOf(entityName, definitions).map((c) => {
       const ref = moduleRef(lookup, ownNaming, modulesDir, c.name, `'${c.name}' inherits '${entityName}'`);
       return {
         as: c.as,
@@ -355,11 +363,11 @@ export function familyReads({ entityName, definition, lookup, ownNaming, modules
         className: entityClassName(c.name),
         entityImportPath: ref.importPath,
         // What a write through the base is told to use for this kind (KindRequiresChildError): the method of the child's
-        // service that does the same, so a create is never sent to an upsert, which changes a row that exists. Names the
-        // derived surface owns. A domain error, never an HTTP answer: over HTTP the DTO refuses the request first
-        // (RFC-0006 §4.1).
-        createPath: `${serviceClassName(c.name)}.${FAMILY_METHOD.create}`,
-        upsertPath: `${serviceClassName(c.name)}.${FAMILY_METHOD.upsertByNaturalKey}`,
+        // service that does the same, so a create is never sent to an upsert, which changes a row that exists; or its
+        // repository's, when the child's writes are off (LAYER-3b). Names the derived surface owns. A domain error, never
+        // an HTTP answer: over HTTP the DTO refuses the request first (RFC-0006 §4.1).
+        createPath: `${writerOf(c.name)}.${FAMILY_METHOD.create}`,
+        upsertPath: `${writerOf(c.name)}.${FAMILY_METHOD.upsertByNaturalKey}`,
         // S5 — the child's own columns as an output schema (nested under its kind key in `<Base>OfKindSchema`).
         ownOutputSchema: dtoSchemaNames(c.name).ownOutputSchema,
         outputImportPath: `../${ref.dir}/dto/${dtoFileStem(c.name, 'output')}.dto`,

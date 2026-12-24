@@ -519,6 +519,53 @@
 						}
 					},
 					{
+						"name": "update",
+						"kind": "update",
+						"emitted": true,
+						"params": [
+							{
+								"name": "id"
+							},
+							{
+								"name": "patch"
+							},
+							{
+								"name": "tx"
+							}
+						],
+						"returns": "one",
+						"delegatesTo": {
+							"entity": "shipment",
+							"layer": "repository",
+							"method": "update"
+						},
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
+						"name": "delete",
+						"kind": "delete",
+						"emitted": true,
+						"params": [
+							{
+								"name": "id"
+							},
+							{
+								"name": "tx"
+							}
+						],
+						"returns": "none",
+						"delegatesTo": {
+							"entity": "shipment",
+							"layer": "repository",
+							"method": "delete"
+						},
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
 						"name": "get",
 						"kind": "get",
 						"emitted": true,
@@ -582,39 +629,6 @@
 					},
 					{
 						"name": "exists",
-						"kind": "inherited",
-						"emitted": false,
-						"params": [],
-						"returns": "forwarded",
-						"origin": {
-							"from": "pattern",
-							"pattern": "Base"
-						}
-					},
-					{
-						"name": "create",
-						"kind": "inherited",
-						"emitted": false,
-						"params": [],
-						"returns": "forwarded",
-						"origin": {
-							"from": "pattern",
-							"pattern": "Base"
-						}
-					},
-					{
-						"name": "update",
-						"kind": "inherited",
-						"emitted": false,
-						"params": [],
-						"returns": "forwarded",
-						"origin": {
-							"from": "pattern",
-							"pattern": "Base"
-						}
-					},
-					{
-						"name": "delete",
 						"kind": "inherited",
 						"emitted": false,
 						"params": [],
@@ -1396,7 +1410,7 @@
 					},
 					{
 						"name": "create",
-						"kind": "pair_create",
+						"kind": "create",
 						"emitted": true,
 						"params": [
 							{
@@ -1427,7 +1441,7 @@
 					},
 					{
 						"name": "update",
-						"kind": "pair_update",
+						"kind": "update",
 						"emitted": true,
 						"params": [
 							{
@@ -1461,8 +1475,8 @@
 					},
 					{
 						"name": "delete",
-						"kind": "pair_delete",
-						"emitted": false,
+						"kind": "delete",
+						"emitted": true,
 						"params": [
 							{
 								"name": "id"

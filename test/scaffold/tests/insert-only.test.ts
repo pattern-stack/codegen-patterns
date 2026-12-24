@@ -60,8 +60,17 @@ beforeAll(async () => {
 	service = new (PriceChangeService as any)(changes);
 	const { DrizzleEventBus } = await import('@shared/subsystems/events/event-bus.drizzle-backend');
 	// The same service over the bus an app has, whose events are rows, and over none.
-	recording = Object.assign(new (PriceChangeService as any)(changes), { eventBus: new (DrizzleEventBus as any)(getTestDb()) });
-	quiet = Object.assign(new (PriceChangeService as any)(changes), { eventBus: null });
+	// The service has no `update` and no `delete` (LAYER-3b); a method of the app's own could still call their bodies.
+	class Rewriting extends (PriceChangeService as any) {
+		update(id: string, input: object) {
+			return (this as any).updateRow(id, input);
+		}
+		delete(id: string) {
+			return (this as any).deleteRow(id);
+		}
+	}
+	recording = Object.assign(new (Rewriting as any)(changes), { eventBus: new (DrizzleEventBus as any)(getTestDb()) });
+	quiet = Object.assign(new (Rewriting as any)(changes), { eventBus: null });
 	service.eventBus = {
 		publishMany: async (events: Array<{ type: string }>) => void published.push(...events.map((e) => e.type)),
 	};
@@ -100,20 +109,19 @@ async function seed() {
 }
 
 d('insert_only — a row is added, and nothing changes it', () => {
-	test('every update and delete is refused, from the repository and the service, and the row stays as it was', async () => {
+	test('every update and delete is refused by the repository, the service has neither, and the row stays as it was', async () => {
 		const { added } = await seed();
 		const before = await rows();
 		const attempts: Record<string, () => Promise<unknown>> = {
 			update: () => changes.update(added.id, { note: 'x' }),
 			'an empty update': () => changes.update(added.id, {}),
 			delete: () => changes.delete(added.id),
-			'service update': () => service.update(added.id, { note: 'x' }),
-			'service delete': () => service.delete(added.id),
 			'a row that is not there': () => changes.delete('00000000-0000-4000-8000-000000000001'),
 		};
 		const got: Record<string, string> = {};
 		for (const [name, call] of Object.entries(attempts)) got[name] = await as(A, () => outcome(call));
 		expect(got).toEqual(Object.fromEntries(Object.keys(attempts).map((name) => [name, 'insert_only'])));
+		expect(['create', 'upsertByNaturalKey', 'update', 'delete'].filter((name) => name in service)).toEqual(['create', 'upsertByNaturalKey']);
 		expect(await rows()).toEqual(before);
 	});
 

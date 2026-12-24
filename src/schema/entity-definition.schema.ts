@@ -494,7 +494,7 @@ const RelationshipTypeSchema = z.enum(RELATIONSHIP_TYPES);
  * on_delete — governs database-level FK cascade behaviour for hard-deletes.
  *
  * Applies only to belongs_to relations; ignored on has_many / has_one.
- * Per ADR-021, this has NO effect under soft-delete: BaseService.delete()
+ * Per ADR-021, this has NO effect under soft-delete: the service's delete
  * issues an UPDATE (sets deleted_at), never a DELETE, so Postgres cascade
  * rules never fire for a soft-deleted parent.
  *
@@ -1214,7 +1214,9 @@ export type AnalyticsBlock = z.infer<typeof AnalyticsBlockSchema>;
  * Per-entity opt-outs for code generation.
  *
  * - `writes`: when `false`, suppresses create/update/delete use cases,
- *   matching controller routes, and module providers. Defaults to `true`.
+ *   matching controller routes, and module providers, and the service has no
+ *   `create`, `update`, `delete` or `upsertByNaturalKey` (LAYER-3b). The
+ *   repository keeps every write. Defaults to `true`.
  * - `commands`: when `false`, the entity gets no generated commands (H-1): no
  *   `<entity>.commands.ts`, no entry in `<generated>/commands.ts`, so no way in
  *   (HTTP, MCP, a CLI) reaches its use cases generically. For entities whose
@@ -1228,7 +1230,11 @@ export type AnalyticsBlock = z.infer<typeof AnalyticsBlockSchema>;
  */
 const GenerateConfigSchema = z
   .object({
-    writes: z.boolean().optional().default(true),
+    writes: z
+      .boolean()
+      .optional()
+      .default(true)
+      .describe('false: no create, update or delete, as a route, a use case or a method of the service. The repository keeps them'),
     commands: z
       .boolean()
       .optional()

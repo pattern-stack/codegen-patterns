@@ -165,12 +165,17 @@ not ADR-041.1's entity `roles:` of §3.
 - An entity may declare more actions for its hand-written methods: `permissions: [reassign]` gives `task.reassign`.
 - The catalog is derived once, with provenance (ADR-046), from the API surface: a permission exists when a generated
   operation needs it, or when the entity declares it. Nothing else is hand-listed.
-- **What `generate: { writes: false }` gives.** It removes the entity's write use cases and routes, so the entity has
-  no write permission of its own operations' making. It keeps a write permission wherever a generated write on it
-  still exists, because something has to gate a method that can be called. There are three such cases: a read-only
-  owner of a writable part has `update` (the part's writes check it); a natural-key upsert is a public service method,
-  so the entity keeps `create` and `update`; and a parent in a junction has `update` for its attach, detach and
-  set-primary methods. Otherwise a `writes: false` entity has only `read`.
+- **What `generate: { writes: false }` gives.** It removes the entity's write use cases and routes, and the writes of
+  its service: `create`, `update`, `delete` and a natural key's upsert. So the entity has no write permission of its own
+  operations' making. It keeps one wherever a generated write still checks it, in three cases: a read-only owner of a
+  writable part has `update` (the part's writes check it); an end of a junction has `update` for its attach, detach and
+  set-primary methods; and a kind whose writable base sets `grant_children_automatically: false` has `update` and
+  `delete` (the base's own check them, on a row of that kind). Until LAYER-4 there is a fourth: a custom-field value
+  table keeps `create` and `update`, because its service keeps `upsertFieldsTransactional`. Otherwise a `writes: false`
+  entity has only `read`. Its repository keeps every write, for a sync and for a method the app writes on the service.
+  *(2026-12-23, LAYER-3b: the service used to keep all four writes, and this paragraph kept `create` and `update` for the
+  upsert, "because something has to gate a method that can be called". An upsert is a create and an update, so a service
+  with neither no longer has it.)*
 - Codegen prints the catalog into the app as `<generated>/permissions.ts`: a `const` array and a union type, so an
   unknown permission is a compile error.
 - Identity's `ROLE_RIGHTS` becomes `workspace.manage_members` and `workspace.manage_owners` in the same catalog,
@@ -352,6 +357,7 @@ Each step ships with its spec, `docs/specs/<KEY>.md`.
 | ACCESS-1 | `ACTIONS`, the catalog, `permissions:`, the `access:` and `contexts:` config, and the printed table (`codegen project access`, `permissions.ts`, `ACCESS.md`, Studio). Nothing is checked; coverage warns. |
 | LAYER-2 | Reads into the service: `get`, `page` and `search`. The read use cases become one line. |
 | LAYER-3 | Writes and events into the service, in its transaction. `emitSafely` is deleted. The write use cases become one line. |
+| LAYER-3b | `generate: { writes: false }` takes the writes off the service too. A generated service declares its own writes, over the base's protected bodies. |
 | LAYER-4 | Custom fields are written and read by the owner's repository. The last two-call use cases become one line. |
 | LAYER-5 | Commands and every surface call service methods; the use-case templates are deleted; the layer check is added. |
 | ACCESS-2 | The check: `Access`, the `config` role source, a permission check in every public service method, a requester at every way in (and the `system` actor), Nest's 403, and coverage made fatal. |

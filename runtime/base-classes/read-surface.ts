@@ -15,6 +15,10 @@
  * {@link assertGeneratedReadsOwned}, which throws at construction, naming the
  * method and the class that overrides it. A SUBCLASS of the generated class is
  * not checked — its override runs.
+ *
+ * The same check holds the service's writes (LAYER-3b, `BaseService`). It looks
+ * at the instance too: a method written as a field (`create = async () => …`) is
+ * on no prototype, and would hide the generated one.
  */
 
 /** The base-class read names a generated repository and service define themselves. */
@@ -36,17 +40,24 @@ export function refuseOlderGeneratedCode(what: string): never {
 /** Any class, abstract or not. */
 type AnyClass = abstract new (...args: any[]) => unknown;
 
-/** The first class between `base` and `owner` (exclusive at both ends) that has its own member named in `methods`. */
-export function overrideBetween(
+/**
+ * The first of `methods` that a class between `base` and `owner` (exclusive at both ends) has for itself, and `at`: what
+ * an error calls it. `instance` is being constructed by `owner`, so its fields are those classes' (a subclass's come later).
+ */
+export function overrideBetween<M extends string>(
+  instance: object,
   owner: AnyClass,
   base: AnyClass,
-  methods: readonly string[],
-): { by: string; method: string } | null {
-  return firstOverride(Object.getPrototypeOf(owner.prototype), base, methods);
+  methods: readonly M[],
+): { at: string; method: M } | null {
+  const field = methods.find((method) => Object.hasOwn(instance, method));
+  if (field) return { at: `the field \`${field}\` on one of its base classes`, method: field };
+  const found = firstOverride(Object.getPrototypeOf(owner.prototype), base, methods);
+  return found && { at: `${found.by}.${found.method}`, method: found.method };
 }
 
 /** The first prototype from `from` up to `base` (which is not looked at) that has its own member named in `methods`. */
-function firstOverride(from: object | null, base: AnyClass, methods: readonly string[]): { by: string; method: string } | null {
+function firstOverride<M extends string>(from: object | null, base: AnyClass, methods: readonly M[]): { by: string; method: M } | null {
   let proto = from;
   while (proto !== null && proto !== base.prototype) {
     for (const method of methods) {
@@ -64,11 +75,17 @@ function firstOverride(from: object | null, base: AnyClass, methods: readonly st
  * own member named in `reads`: the reads `owner` defines itself. `hint` says
  * where that logic belongs.
  */
-export function assertGeneratedReadsOwned(owner: AnyClass, base: AnyClass, reads: readonly string[], hint: string): void {
-  const found = overrideBetween(owner, base, reads);
+export function assertGeneratedReadsOwned(
+  instance: object,
+  owner: AnyClass,
+  base: AnyClass,
+  reads: readonly string[],
+  hint: string,
+): void {
+  const found = overrideBetween(instance, owner, base, reads);
   if (!found) return;
   throw new Error(
-    `${owner.name}: ${found.by}.${found.method} overrides a read the generated ${owner.name} defines itself, ` +
+    `${owner.name}: ${found.at} overrides a read the generated ${owner.name} defines itself, ` +
       `so it would never run (READ-1 §3.4). The generated ${reads.join(' / ')} own those names. ${hint}`,
   );
 }

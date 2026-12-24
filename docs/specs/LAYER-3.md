@@ -299,8 +299,7 @@ change").
 A row is printed for every write event `emits:` names, whatever `generate:` says. An entity with `generate: { writes: false }`
 has the three write bodies too, for its own hand-written methods to call, so its rows are printed and each write publishes.
 
-An upsert records lifecycle events only, and `upsertMany`, `upsertValues` and the custom-field writes record none, all as
-before.
+An upsert records lifecycle events only, and `upsertMany` and the custom-field writes record none, all as before.
 
 ## Events under `events.multi_tenant: true`
 
@@ -334,10 +333,11 @@ A per-entity switch, beside `writes` and `commands`. The base class had the fiel
 promising the YAML for it. It is derived once, printed as that field, and in the editor schema. A family child takes its
 base's `false`: a child's snapshot is the flat row, base columns included.
 
-The `auth-integrations` starter's `connection` sets it. Under Nest its store writes through the generated service, so each
-token refresh recorded a `connection.field_changed` with the old and new ciphertexts. They are left out of any entity's events now
-(next section), and the starter keeps the switch: its row holds the provider's metadata in plain text, and a refreshed token must not
-be lost because an event failed, since the provider has already retired the old one.
+The `auth-integrations` starter's `connection` sets it. Under Nest its store wrote through the generated service
+(through the repository since LAYER-3b), so each token refresh recorded a `connection.field_changed` with the old and new
+ciphertexts. They are left out of any entity's events now (next section), and the starter keeps the switch: its row holds the
+provider's metadata in plain text, and a refreshed token must not be lost because an event failed, since the provider has already
+retired the old one.
 
 ## An encrypted column is in no event
 

@@ -293,6 +293,8 @@ export interface ParsedEntity {
 	 * `[]` ⇒ explicit opt-out (no warning, no typed emission).
 	 */
 	emits?: string[];
+	/** The entity's service has no public write (`generate: { writes: false }`, `writesDisabledBy`). Absent when it has them. */
+	writesOff?: true;
 	/**
 	 * Entity-level `analytics:` block (SEM-1) — the composite metric catalog.
 	 * An authoring home, not a scope: the emitted catalog is one flat

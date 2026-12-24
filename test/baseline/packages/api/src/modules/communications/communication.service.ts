@@ -13,6 +13,7 @@ import type {
   CommunicationNoInclude,
   CommunicationResult,
 } from './communication.repository';
+import type { CreateCommunicationDto } from './dto/create-communication.dto';
 import type { DrizzleTx } from '@shared/types/drizzle';
 import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
 import { buildPage, resolveListQuery, unknownSortColumn, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
@@ -95,6 +96,27 @@ export class CommunicationService extends WithAnalytics(
     return this.repository.findOrphans(opts);
   }
 
+  // ═══════════════════════════════════════════════════════════════════════
+  // The entity's writes (LAYER-3b)
+  //
+  // Each records its events in the write's own transaction (`createRow`,
+  // `updateRow`, `deleteRow`, in BaseService). With `generate: { writes: false }`
+  // this service has none of them.
+  // ═══════════════════════════════════════════════════════════════════════
+
+  /** Takes every field a create request must have, and any other column of the row. */
+  create(input: CreateCommunicationDto & globalThis.Partial<Communication>, tx?: DrizzleTx): Promise<Communication> {
+    return this.createRow(input, tx);
+  }
+
+  update(id: string, patch: globalThis.Partial<Communication>, tx?: DrizzleTx): Promise<Communication> {
+    return this.updateRow(id, patch, tx);
+  }
+
+  delete(id: string, tx?: DrizzleTx): Promise<void> {
+    return this.deleteRow(id, tx);
+  }
+
   // RFC-0006 §4.2 — `natural_key: true`: one statement, `INSERT … ON CONFLICT … DO UPDATE`, and its events beside it.
   upsertByNaturalKey(
     input: globalThis.Partial<Communication>,
@@ -112,7 +134,7 @@ export class CommunicationService extends WithAnalytics(
   // installed.
   //
   // Inherited from ActivityEntityService:
-  //   findById, findByIds, list, count, exists, create, update, delete
+  //   findById, findByIds, list, count, exists
   //   findByDateRange, findByUser, findBySubject, findRecent
 
   // ═══════════════════════════════════════════════════════════════════════

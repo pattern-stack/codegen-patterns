@@ -48,6 +48,7 @@ import {
 	registerPathsName,
 	type JunctionSide,
 	WRITE_EVENTS,
+	WRITE_METHOD,
 	writeEventType,
 } from './names.js';
 import type {
@@ -131,7 +132,7 @@ export interface EntityDefinitionInput {
 
 /**
  * The YAML declaration that turns the write side off — create / update / delete use cases, their routes and
- * their module providers — or `null` when writes are emitted: `generate.writes: false`. A child's `inherits:` is no
+ * their module providers, and the service's own three and its upsert — or `null` when writes are emitted: `generate.writes: false`. A child's `inherits:` is no
  * cause (RFC-0006 §13.2, #875 S5): its flat DTOs extend the base's and its repository's pair write is the write.
  *
  * The ONE owner of this decision — `deriveEntityApiSurface` reads it for the use cases and routes, and the
@@ -269,8 +270,8 @@ export function familyReadSurface(
  * The write half of the family surface (RFC-0006 §4, #875 S4) and the natural-key upsert — which methods exist, and
  * which declaration causes each:
  *
- * - `pairWrite` — a child (`inherits:`): `create` / `update` / `delete` in its repository and `create` / `update` in
- *   its service override the inherited ones, because the inherited `create` would insert a row with no base row.
+ * - `pairWrite` — a child (`inherits:`): `create` / `update` / `delete` in its repository override the inherited ones,
+ *   because the inherited `create` would insert a row with no base row. Its service's take the same flat input.
  * - `upsert` — `upsertByNaturalKey`. `'own'`: the entity declares `natural_key: true` on a `unique_indexes` entry.
  *   `'through_base'`: a child whose base declares one (R11: a child declares none of its own). A child whose base
  *   declares none has no upsert — there is no base conflict target to write through.
@@ -651,6 +652,16 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 		}
 	}
 
+	// ── Which writes exist ──────────────────────────────────────────────────
+	// The service's methods, the use cases and the routes all read these three.
+	const writesOff = writesDisabledBy({ entity: definition.entity, generate: definition.generate });
+	const generateWrites = writesOff === null;
+	// A base whose every kind has a child table has no create of its own (RFC-0006 §4.1, S5).
+	const createOff = generateWrites ? createDisabledBy(definition, input.inheritanceChildren, input.discriminatorKinds) : null;
+	const generateCreate = generateWrites && createOff === null;
+	const changesOff = generateWrites ? changesDisabledBy({ insert_only: definition.insert_only }) : null;
+	const generateChanges = generateWrites && changesOff === null;
+
 	// ── Service ─────────────────────────────────────────────────────────────
 	const service: ServiceMethod[] = [
 		{
@@ -696,16 +707,21 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 		});
 	}
 
-	// The write half, forwarded: a child's pair write, the upsert. A base's create guard is the repository's.
-	if (writeFamily.pairWrite) {
+	// The entity's writes (LAYER-3b): declared when it has them, over `BaseService`'s bodies, which are not public. A
+	// base's create guard is the repository's.
+	const writeOrigin = writeFamily.pairWrite ? inheritsOrigin : BASE;
+	if (generateCreate) {
+		service.push({ name: WRITE_METHOD.create, kind: 'create', emitted: true, params: [{ name: 'input' }, { name: 'tx' }], returns: 'one', delegatesTo: repoRef(entityName, FAMILY_METHOD.create), origin: writeOrigin });
+	}
+	if (generateChanges) {
 		service.push(
-			{ name: FAMILY_METHOD.create, kind: 'pair_create', emitted: true, params: [{ name: 'input' }, { name: 'tx' }], returns: 'one', delegatesTo: repoRef(entityName, FAMILY_METHOD.create), origin: inheritsOrigin },
-			{ name: FAMILY_METHOD.update, kind: 'pair_update', emitted: true, params: [{ name: 'id' }, { name: 'patch' }, { name: 'tx' }], returns: 'one', delegatesTo: repoRef(entityName, FAMILY_METHOD.update), origin: inheritsOrigin },
-			// `BaseService`'s own `delete`, over the repository's: nothing of a child's to narrow.
-			{ name: FAMILY_METHOD.delete, kind: 'pair_delete', emitted: false, params: [{ name: 'id' }, { name: 'tx' }], returns: 'none', delegatesTo: repoRef(entityName, FAMILY_METHOD.delete), origin: inheritsOrigin },
+			// `options`: custom fields are saved beside the row, and its update use case says when (HTTP-1). Both templates read it here.
+			{ name: WRITE_METHOD.update, kind: 'update', emitted: true, params: [{ name: 'id' }, { name: 'patch' }, { name: 'tx' }, ...(definition.eav === true ? [{ name: 'options' }] : [])], returns: 'one', delegatesTo: repoRef(entityName, FAMILY_METHOD.update), origin: writeOrigin },
+			{ name: WRITE_METHOD.delete, kind: 'delete', emitted: true, params: [{ name: 'id' }, { name: 'tx' }], returns: 'none', delegatesTo: repoRef(entityName, FAMILY_METHOD.delete), origin: writeOrigin },
 		);
 	}
-	if (writeFamily.upsert !== null) {
+	// An upsert may add a row, so the service has it only when it has `create`. The repository's stays.
+	if (writeFamily.upsert !== null && generateCreate) {
 		service.push({
 			name: FAMILY_METHOD.upsertByNaturalKey,
 			kind: writeFamily.upsert === 'own' ? 'upsert_own' : 'upsert_through_base',
@@ -719,7 +735,7 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 
 	// `generate: { writes: false }` closes a version's operations to every caller of the service, as it closes the write
 	// use cases: an engine with work to do between them calls the repository's (VERSION-1).
-	if (writesDisabledBy({ entity: definition.entity, generate: definition.generate }) === null) {
+	if (generateWrites) {
 		for (const op of versionOperations) {
 			service.push({
 				name: op.name,
@@ -917,8 +933,8 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 	}
 
 	// ── The typed events the service's writes publish (LAYER-3, ADR-049 §2) ──
-	// One per write event `emits:` names. The service has `create`, `update` and `delete` whatever `generate:` says, and
-	// whoever calls one records its event.
+	// One per write event `emits:` names, whether or not the service has the public write: `BaseService`'s bodies publish
+	// it, and a method of the app's own calls those (LAYER-3b).
 	const publishes: PublishedEvent[] = WRITE_EVENTS.flatMap((write) => {
 		const event = writeEventType(entityName, write);
 		const index = (definition.emits ?? []).indexOf(event);
@@ -926,13 +942,6 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 	});
 
 	// ── Use cases ───────────────────────────────────────────────────────────
-	const writesOff = writesDisabledBy({ entity: definition.entity, generate: definition.generate });
-	const generateWrites = writesOff === null;
-	// A base whose every kind has a child table has no create of its own (RFC-0006 §4.1, S5).
-	const createOff = generateWrites ? createDisabledBy(definition, input.inheritanceChildren, input.discriminatorKinds) : null;
-	const generateCreate = generateWrites && createOff === null;
-	const changesOff = generateWrites ? changesDisabledBy({ insert_only: definition.insert_only }) : null;
-	const generateChanges = generateWrites && changesOff === null;
 	const useCases: UseCase[] = [
 		{
 			className: useCaseClassName('find_by_id', entityName, plural),
@@ -966,16 +975,12 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 		);
 	}
 	if (generateWrites) {
-		for (const [kind, method] of [
-			['create', 'create'],
-			['update', 'update'],
-			['delete', 'delete'],
-		] as const) {
+		for (const kind of ['create', 'update', 'delete'] as const) {
 			if (kind === 'create' ? !generateCreate : !generateChanges) continue;
 			useCases.push({
 				className: useCaseClassName(kind, entityName, plural),
 				kind,
-				calls: serviceRef(entityName, method),
+				calls: serviceRef(entityName, WRITE_METHOD[kind]),
 				origin: BASE,
 			});
 		}

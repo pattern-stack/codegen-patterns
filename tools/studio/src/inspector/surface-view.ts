@@ -205,7 +205,16 @@ function serviceSection(surface: ProjectApiSurface, e: EntityApiSurface): Surfac
       methods.filter((m) => !m.emitted).map((m) => ({ row: toRow(m), origin: originChip(surface, m.origin) })),
     ),
   );
-  if (e.lifecycleEventsDisabledBy) {
+  const off = writesOff(
+    surface,
+    e,
+    'Writes off — the service has no create, update or delete',
+    'No create — every kind has a child table, so a row is created through its child',
+    'No update or delete — rows are only ever added',
+  );
+  if (off) {
+    s.off = off;
+  } else if (e.lifecycleEventsDisabledBy) {
     s.off = { text: 'Lifecycle events off — a write records none', origin: yamlChip(surface, e.lifecycleEventsDisabledBy) };
   }
   return s;

@@ -82,6 +82,10 @@ describe('sections', () => {
       'API page:page',
       'finder:findByAccountId',
       'finder:findByEmail',
+      // LAYER-3b: the writes the service declares.
+      'create:create',
+      'update:update',
+      'delete:delete',
     ]);
   });
 
@@ -255,6 +259,7 @@ describe('HTTP', () => {
     const isWrite = (name: string) => /^(Create|Update|Delete)/.test(name);
     contact.useCases = contact.useCases.filter((u) => !isWrite(u.className));
     contact.http.routes = contact.http.routes.filter((r) => !['POST', 'PATCH', 'DELETE'].includes(r.verb));
+    contact.service.methods = contact.service.methods.filter((m) => !['create', 'update', 'delete'].includes(m.kind));
     contact.writesDisabledBy = { doc: { kind: 'entity', name: 'contact' }, path: ['generate', 'writes'] };
 
     const http = sectionOf(off, 'contact', 'http');
@@ -265,6 +270,10 @@ describe('HTTP', () => {
     const useCases = sectionOf(off, 'contact', 'useCases');
     expect(useCases.off?.text).toBe('Writes off — no create, update or delete use case');
     expect(useCases.off?.origin?.text).toBe('← generate.writes');
+    const service = sectionOf(off, 'contact', 'service');
+    expect(service.rows.map((r) => r.name)).not.toContain('create');
+    expect(service.off?.text).toBe('Writes off — the service has no create, update or delete');
+    expect(service.off?.origin?.text).toBe('← generate.writes');
     // An entity that emits writes carries no such note.
     expect(sectionOf(DEMO, 'contact', 'useCases').off).toBeUndefined();
   });

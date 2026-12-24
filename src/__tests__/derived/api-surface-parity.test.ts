@@ -21,36 +21,12 @@ import { searchControllerClassName } from '../../derived/api/names';
 import type { EntityBlockInput } from '../../derived/api/entity';
 import type { EntityApiSurface } from '../../derived/api/types';
 import { compareEntity } from './_parity-compare';
-import { diskTree, memoryTree, readGeneratedEntity, type GeneratedTree } from './_generated-files';
+import { baseChains, diskTree, memoryTree, readGeneratedEntity, type GeneratedTree } from './_generated-files';
+import { LIBRARY_PATTERN_DEFINITIONS } from '../../patterns/library/index';
+import { isCapabilityPattern, type PatternDefinition } from '../../patterns/pattern-definition';
 import { BASELINE_ROOT, baselineModulesDir, baselineSet, deriveSet } from './_inputs';
 import { RENDER_MATRIX } from './_render-matrix';
 import { RENDER_MODULES_DIR, renderEntities } from './_render';
-
-/**
- * A named expectation, shaped like the #680 one (`test/run-test.ts`): exact case, exact messages, asserted
- * present AND sole.
- *
- * The Metadata pattern declares `listByEntityId` / `listHistoryByEntityId` as inherited by the SERVICE
- * (`src/patterns/library/metadata.pattern.ts`), but `MetadataEntityService` declares `listByEntity` /
- * `listHistory` — those two names exist only on `MetadataEntityRepository`. The derivation lists what the
- * pattern declares; parity reports that the base chain does not have them.
- *
- * Unfiled — drafted in the S1 packet; when metadata.pattern.ts is corrected this fails and must be deleted.
- */
-const METADATA_INHERITED_EXPECTATION = {
-	caseId: 'matrix-eav-value-table',
-	entity: 'field_value',
-	messages: [
-		'api-surface parity: FieldValueService lists `listByEntityId` as inherited, but no class in its base chain (MetadataEntityService → BaseService) declares it',
-		'api-surface parity: FieldValueService lists `listHistoryByEntityId` as inherited, but no class in its base chain (MetadataEntityService → BaseService) declares it',
-	],
-} as const;
-
-function expectedDisagreements(caseId: string, entity: string): readonly string[] {
-	return caseId === METADATA_INHERITED_EXPECTATION.caseId && entity === METADATA_INHERITED_EXPECTATION.entity
-		? METADATA_INHERITED_EXPECTATION.messages
-		: [];
-}
 
 function disagreements(
 	surface: EntityApiSurface,
@@ -108,11 +84,6 @@ describe('api-surface parity — Subject A: the checked-in baseline', () => {
 });
 
 describe('api-surface parity — Subject B: the render matrix', () => {
-	it('the Metadata expectation names a real case and subject', () => {
-		const c = RENDER_MATRIX.find((m) => m.id === METADATA_INHERITED_EXPECTATION.caseId);
-		expect(c?.subjects).toContain(METADATA_INHERITED_EXPECTATION.entity);
-	});
-
 	for (const matrixCase of RENDER_MATRIX) {
 		const surfaces = deriveSet(matrixCase);
 		const tree = memoryTree(renderEntities(matrixCase, matrixCase.subjects));
@@ -122,11 +93,35 @@ describe('api-surface parity — Subject B: the render matrix', () => {
 				const surface = surfaces.get(name);
 				expect(definition).toBeDefined();
 				expect(surface).toBeDefined();
-				// Exact equality: a named expectation's messages must all be present and be the only ones.
-				expect(disagreements(surface!, definition!.entity, tree, RENDER_MODULES_DIR)).toEqual([
-					...expectedDisagreements(matrixCase.id, name),
-				]);
+				expect(disagreements(surface!, definition!.entity, tree, RENDER_MODULES_DIR)).toEqual([]);
 			});
 		}
+	}
+});
+
+/**
+ * A library pattern lists the methods its base classes add. The catalog, `ACCESS.md` and Studio read that list, so it is
+ * held to the classes' source: what is only `protected` can't be told apart at run time. A public write on a library
+ * service base would be one no `generate: { writes: false }` takes off (LAYER-3b); it has to be listed here to pass, and
+ * `writeVocabulary` refuses the three names on every pattern.
+ */
+describe('a library pattern lists what its base classes really have', () => {
+	const spines = LIBRARY_PATTERN_DEFINITIONS.filter((p) => !isCapabilityPattern(p) && p.serviceClass !== undefined) as PatternDefinition[];
+	const listed = (lines: readonly string[] | undefined) => (lines ?? []).flatMap((l) => l.split(',').map((m) => m.trim()));
+
+	it('there are five', () => {
+		expect(spines.map((p) => p.name).sort()).toEqual(['Activity', 'Base', 'Integrated', 'Knowledge', 'Metadata']);
+	});
+
+	for (const pattern of spines) {
+		const chains = baseChains(resolvePatternComposition({ name: 'x', pattern: pattern.name }));
+		it(`${pattern.name}: the service's public methods are the listed ones, both ways`, () => {
+			const has = new Set(chains.service.flatMap((link) => [...link.methods]));
+			expect([...has].sort()).toEqual(listed(pattern.serviceInheritedMethods).sort());
+		});
+		it(`${pattern.name}: the repository has every method listed`, () => {
+			const has = new Set(chains.repository.flatMap((link) => [...link.methods]));
+			expect(listed(pattern.repositoryInheritedMethods).filter((m) => !has.has(m))).toEqual([]);
+		});
 	}
 });

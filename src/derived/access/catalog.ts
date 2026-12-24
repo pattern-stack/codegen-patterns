@@ -36,7 +36,6 @@ import {
 import { BASE_GRANTS_CHILDREN_BY_DEFAULT } from '../../schema/access-rules.js';
 import { inheritanceChildrenOf, inheritsOf, type InheritanceChild } from '../../schema/inheritance.js';
 import { ownsTarget } from '../../schema/relationship-kinds.js';
-import { changesDisabledBy } from '../api/entity.js';
 import type { ProjectApiSurface, YamlRef } from '../api/types.js';
 import { accessIssue } from './issues.js';
 import type {
@@ -199,8 +198,8 @@ export function derivePermissionCatalog(
 	for (const name of names) {
 		const entity = surface.entities[name];
 		if (!entity) unreachable(`the entity ${name} has a definition and no entry in the API surface`);
-		// Asked of the definition: the surface doesn't say it when every write is off already.
-		const onlyAdds = changesDisabledBy({ insert_only: defs.get(name)!.insert_only }) !== null;
+		// With every write off there is no upsert to ask about, so the surface's own answer is enough.
+		const onlyAdds = entity.changesDisabledBy !== undefined;
 		for (const m of entity.service.methods) {
 			const op: OperationRef = { entity: name, layer: 'service', name: m.name, kind: m.kind };
 			const gating = actionsGatingService(m.kind);

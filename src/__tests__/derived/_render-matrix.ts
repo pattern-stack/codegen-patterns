@@ -135,6 +135,8 @@ const task = def({
 	entity: { name: 'task', plural: 'tasks' },
 	fields: { title: { type: 'string', required: true } },
 	relationships: { project: { type: 'belongs_to', target: 'project', foreign_key: 'project_id' } },
+	// A natural key with the writes off: the upsert is the repository's only (LAYER-3b).
+	unique_indexes: [{ fields: ['title'], natural_key: true }],
 	generate: { writes: false },
 	queries: [{ by: ['title'] }, { name: 'search', filters: ['project_id'], search: 'title' }],
 });
@@ -304,7 +306,7 @@ export const RENDER_MATRIX: readonly MatrixCase[] = [
 	},
 	{
 		id: 'matrix-writes-false',
-		covers: '`generate.writes: false` — no write use cases or routes; a search beside it',
+		covers: '`generate.writes: false` — no write use cases, routes or service methods, a natural key included; a search beside it',
 		subjects: ['task'],
 		entities: [project, task, account],
 		junctions: [],

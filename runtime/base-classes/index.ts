@@ -98,7 +98,16 @@ export { SYSTEM_ROLE } from '../access/names';
 export type { RequesterContext, RequesterKind, RequesterScope } from './tenant-context';
 
 export { BaseService } from './base-service';
-export type { IBaseRepository, ServiceEventBus, TypedEventOptions, TypedWriteEvents, WriteEvent } from './base-service';
+export type {
+  CreateInput,
+  IBaseRepository,
+  ServiceEventBus,
+  TypedEventOptions,
+  TypedWriteEvents,
+  UpdateInput,
+  WriteEvent,
+  WrittenRow,
+} from './base-service';
 
 export {
   entitySnapshot,

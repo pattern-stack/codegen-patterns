@@ -13,6 +13,7 @@ import type {
   ShipmentNoInclude,
   ShipmentResult,
 } from './shipment.repository';
+import type { DrizzleTx } from '@shared/types/drizzle';
 import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
 import { buildPage, resolveListQuery, unknownSortColumn, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { shipments, type Shipment } from './shipment.entity';
@@ -94,12 +95,29 @@ export class ShipmentService extends WithAnalytics(
     return this.repository.findOrphans(opts);
   }
 
+  // ═══════════════════════════════════════════════════════════════════════
+  // The entity's writes (LAYER-3b)
+  //
+  // Each records its events in the write's own transaction (`updateRow`,
+  // `deleteRow`, in BaseService). There is no create: every kind has a child
+  // table, so a row is created through its child. With
+  // `generate: { writes: false }` this service has none of them.
+  // ═══════════════════════════════════════════════════════════════════════
+
+  update(id: string, patch: globalThis.Partial<Shipment>, tx?: DrizzleTx): Promise<Shipment> {
+    return this.updateRow(id, patch, tx);
+  }
+
+  delete(id: string, tx?: DrizzleTx): Promise<void> {
+    return this.deleteRow(id, tx);
+  }
+
   // BaseService records each write's lifecycle events (created/updated/deleted +
   // per-field changes) in the write's transaction, when the events subsystem is
   // installed.
   //
   // Inherited from BaseService:
-  //   findById, findByIds, list, count, exists, create, update, delete
+  //   findById, findByIds, list, count, exists
 
   // ═══════════════════════════════════════════════════════════════════════
   // The entity's API reads (LAYER-2, ADR-049)
