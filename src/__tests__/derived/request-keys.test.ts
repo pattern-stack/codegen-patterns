@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { Module, type INestApplication, type Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
+import { withRequester } from '../../../runtime/base-classes/tenant-context';
 import { invokeCommand } from '../../../runtime/commands';
 import type { Command } from '@pattern-stack/wiring/commands';
 import { anyClass, evaluate } from './_evaluate';
@@ -39,6 +40,8 @@ describe('an eav entity under Nest', () => {
 		@Module({ controllers: [controller], providers })
 		class AppModule {}
 		app = await NestFactory.create(AppModule, { logger: false });
+		// A generated route is a 401 without a sign-in: the same person for every request.
+		app.use((_req: unknown, _res: unknown, next: () => void) => void withRequester({ userId: 'ann' }, async () => next()));
 		await app.listen(0, '127.0.0.1'); // where it is called: a port free on every address may be another process's there
 		base = await app.getUrl();
 	});

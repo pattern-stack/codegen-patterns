@@ -11,6 +11,7 @@ import { HttpAdapterHost } from '@nestjs/core';
 import { ApiExcludeController } from '@nestjs/swagger';
 
 import { tryGetRequester } from '../base-classes/tenant-context';
+import { Public } from '../nest-signed-in.guard';
 import { createFeedServer, hangUp, type FeedServer, type FeedSettings } from './feed-server';
 import { SHAPE_PATH, TOKENS_PATH, type Feeds, type MintedFeeds } from './tokens';
 
@@ -42,6 +43,7 @@ export class FeedsController {
   }
 
   /** For the holder of a token: the gateway checks it, and nothing about who is signed in. */
+  @Public()
   @All(SHAPE_PATH)
   async shape(@Req() req: ParsedRequest, @Res() res: ServerResponse): Promise<void> {
     await send(await this.server.shape(webRequest(req), hangUp(req.socket)), res);

@@ -2,6 +2,7 @@
 import { BadRequestException, Controller, Get, Post, Patch, Delete, Body, HttpCode, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JsonBodyGuard } from '@shared/http/json-body.guard';
+import { SignedInGuard } from '@shared/nest-signed-in.guard';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
 import type { Page as RuntimePage } from '@shared/http/page';
 import { includeQuerySchema, type IncludeQuery as RuntimeIncludeQuery } from '@shared/http/request';
@@ -37,6 +38,7 @@ import { PROJECTS_API_INCLUDES } from '../../generated/api-includes';
 // registry.
 @ApiBearerAuth()
 @ApiTags('projects')
+@UseGuards(SignedInGuard)
 @Controller('projects')
 export class ProjectController {
   constructor(

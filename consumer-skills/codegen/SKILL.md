@@ -70,13 +70,19 @@ migration creates them.
 
 The generated data plane is **closed by default**:
 
-- `AuthModule.forRoot` binds `AuthenticatedGuard` globally. Any route not
-  marked `@Public()` returns 401 when the request has no authenticated
-  requester.
+- Every generated controller carries `@UseGuards(SignedInGuard)`: 401 unless
+  somebody is signed in, with or without the auth subsystem. No option turns it
+  off. A sign-in of the app's own must set the requester (`IUserContext` plus
+  `installRequesterContext(app)`). Never give a stranger a role: a requester with
+  a role is somebody.
+- `AuthModule.forRoot` binds `AuthenticatedGuard` globally, for the app's own
+  routes too. Any route not marked `@Public()` returns 401 when the request has
+  no authenticated requester.
 - `main.ts` calls `installRequesterContext(app)` and **refuses to start** when
   no `IUserContext` is bound under `AUTH_USER_CONTEXT`.
   `auth.devAllowAnonymous: true` in `codegen.config.yaml` bypasses this — after
-  you regenerate (see below). It is for localhost only; never ship it.
+  you regenerate (see below), and opens no generated route. It is for localhost
+  only; never ship it.
 - Every request starts at `installRequesterContext(app)` with no requester. A middleware of the app's own that sets a
   context (a tenant from the host) goes after that call, and only where `tryGetRequester()` finds nobody, or a member
   of one tenant would become a member of another. `docs/consumer/auth.md` in the package's repository has the lines.

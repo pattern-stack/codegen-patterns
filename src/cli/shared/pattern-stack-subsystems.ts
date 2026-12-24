@@ -124,7 +124,6 @@ export const PATTERN_STACK_SUBSYSTEMS: Readonly<Record<SubsystemName, PatternSta
 			'index.ts',
 			'controllers/auth.controller.ts',
 			'guards/authenticated.guard.ts',
-			'guards/public.decorator.ts',
 			'middleware/requester-context.ts',
 		]),
 		entryFile: 'core.ts',

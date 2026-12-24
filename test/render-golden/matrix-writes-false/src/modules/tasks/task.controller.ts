@@ -1,6 +1,7 @@
 
-import { BadRequestException, Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { SignedInGuard } from '@shared/nest-signed-in.guard';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
 import type { Page as RuntimePage } from '@shared/http/page';
 import { includeQuerySchema, type IncludeQuery as RuntimeIncludeQuery } from '@shared/http/request';
@@ -28,6 +29,7 @@ import type { TaskApiResult, TaskApiSummary } from './task.repository';
 // registry.
 @ApiBearerAuth()
 @ApiTags('tasks')
+@UseGuards(SignedInGuard)
 @Controller('tasks')
 export class TaskController {
   constructor(

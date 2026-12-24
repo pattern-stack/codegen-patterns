@@ -27,8 +27,8 @@ Either way, a junction is a feed when both the entities it joins are.
 3. Say who is asking.
    - **Nest:** as for your other routes: whatever puts the request inside `withRequester({ userId, tenantId }, …)`. With no
      `userId` in it nobody is signed in, and the answer is 401.
-     `SyncModule` is in `GENERATED_MODULES`, so there is nothing to import. If your app has a guard on every route, let
-     `/sync/shape` past it: its bearer token is the feed's, not your sign-in's. The Express server is the one it runs on.
+     `SyncModule` is in `GENERATED_MODULES`, so there is nothing to import. `AuthModule`'s guard lets `/sync/shape` past. If your app has
+     a guard of its own on every route, let it past there too: its bearer token is the feed's, not your sign-in's. The Express server is the one it runs on.
    - **Hono:** install identity, or pass your own requester port to `createApp`. An app with a feed and neither doesn't
      start.
 

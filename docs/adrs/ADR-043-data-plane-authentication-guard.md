@@ -7,6 +7,17 @@
 
 > **Sequencing note.** This ADR settles *authentication* — "is there a verified principal on this request at all." It is the missing first half of the trust chain whose second half (ADR-042) settles *isolation* — "which rows may that principal touch." 042 is safe to ship before this only under `scopeEnforcement: 'lenient'` on a trusted boundary; under any real deployment the two land together, because scoping by a **self-asserted** actor (today's `x-user-id` header) is isolation theater. The machinery this ADR needs already exists — the `RequesterContext` ALS, the `installRequesterContext` boundary middleware, the `IUserContext` port. What is missing is *enforcement* (a request with no resolvable principal is currently served, not rejected) and *wiring* (the boundary is a commented hint in `main.ts`, not auto-installed). This ADR adds both.
 
+> **Revision, 2026-12-23: the generated routes carry their own guard.** §2 bound the guard in `AuthModule.forRoot`, and §3 said its posture goes by
+> whether any `IUserContext` is bound. Every generated controller is printed with `@UseGuards(SignedInGuard)`
+> (`runtime/nest-signed-in.guard.ts`), so a generated route answers 401 to a request from nobody whichever sign-in the app uses, and with none.
+>
+> - **On the generated controllers, not on every route.** An app that doesn't import `AuthModule` may have a global guard and a public mark of its
+>   own, and routes a stranger must reach: a health check, a webhook. Those stay the app's. `AuthModule` binds its guard on every route, as §2 says.
+> - **Printed on the controller, not passed through the modules barrel.** It is then in the file whose routes it guards, a global guard needs no list
+>   of which controllers are ours, and a controller's guards run after the app's global ones, in any order of registration.
+> - It asks `namesNobody`: a role with no person (an API key) is somebody. `@Public()` works on both guards, and has one definition.
+> - `auth.devAllowAnonymous` starts an app nobody can sign in to. It opens no generated route.
+
 ## Context
 
 The generated data plane ships **unauthenticated**. Surfaced during a security audit of a consumer (swe-brain @ codegen 0.28.3), GitHub #557:

@@ -6,7 +6,7 @@ import 'reflect-metadata';
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { connect, type AddressInfo } from 'node:net';
 import { serve } from '@hono/node-server';
-import { Module } from '@nestjs/common';
+import { Module, type DynamicModule } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { pgTable, uuid } from 'drizzle-orm/pg-core';
@@ -18,6 +18,7 @@ import { createGrantResolver } from '../../../../runtime/access/grant-resolver';
 import { requesterStep, useNestBodyLimit } from '../../../../runtime/http/hono';
 import { feedRoutes } from '../../../../runtime/sync/hono';
 import { KnownErrorsModule } from '../../../../runtime/nest-error-filter';
+import { AuthModule } from '../../../../runtime/subsystems/auth';
 import { FeedsModule } from '../../../../runtime/sync/nest';
 import type { Feeds } from '../../../../runtime/sync/tokens';
 
@@ -59,9 +60,9 @@ interface Served {
 const at = (server: unknown) => `http://127.0.0.1:${((server as { address(): AddressInfo }).address()).port}`;
 
 /** As `GENERATED_MODULES` lists them: the filter that answers the runtime's own errors, and the feeds. */
-const module = () => {
+const module = (...more: DynamicModule[]) => {
 	class AppModule {}
-	Module({ imports: [KnownErrorsModule, FeedsModule.forRoot({ feeds: FEEDS, settings: () => settings })] })(AppModule);
+	Module({ imports: [...more, KnownErrorsModule, FeedsModule.forRoot({ feeds: FEEDS, settings: () => settings })] })(AppModule);
 	return AppModule;
 };
 type NestApp = Awaited<ReturnType<typeof NestFactory.create>>;
@@ -74,6 +75,8 @@ async function listening(app: NestApp): Promise<Served> {
 
 const TARGETS: Record<string, () => Promise<Served>> = {
 	nest: async () => listening(await NestFactory.create(module(), { logger: false })),
+	// Its guard is on every route: the gateway's checks a token, not who is signed in.
+	'nest, with AuthModule': async () => listening(await NestFactory.create(module(AuthModule.forRoot({ encryptionKey: { useValue: {} } as never })), { logger: false })),
 	// A testing module makes the server after the modules, so Nest's own parser reads the body first.
 	'nest, in a testing module': async () => listening((await Test.createTestingModule({ imports: [module()] }).compile()).createNestApplication({ logger: false })),
 	hono: async () => {
@@ -185,7 +188,8 @@ describe.each(Object.keys(TARGETS))('%s', (target) => {
 		const nobody = await fetch(`${app.url}/sync/tokens`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"feeds":["labels"]}' });
 		expect(nobody.status).toBe(401);
 		// The caller is told in the body every other route of the app answers with.
-		expect(await nobody.json()).toMatchObject({ statusCode: 401, error: 'Unauthorized', code: 'unauthenticated' });
+		// With `AuthModule` its guard answers first, with Nest's own body.
+		if (target !== 'nest, with AuthModule') expect(await nobody.json()).toMatchObject({ statusCode: 401, error: 'Unauthorized', code: 'unauthenticated' });
 		expect((await fetch(`${app.url}/sync/tokens`)).status).toBe(404);
 	});
 });

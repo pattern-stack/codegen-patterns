@@ -38,7 +38,10 @@ import { validationErrorBody } from '../validation-error';
 export class ZodValidationPipe<TSchema extends z.ZodType = z.ZodType>
   implements PipeTransform
 {
-  constructor(private readonly schema: TSchema) {}
+  constructor(private readonly schema: TSchema) {
+    // Now, while the controller loads: a schema that can't check anything would let the app start and fail each request.
+    if (typeof schema.safeParse !== 'function') throw new Error('ZodValidationPipe was given no Zod schema.');
+  }
 
   transform(value: unknown, _metadata: ArgumentMetadata): unknown {
     const result = this.schema.safeParse(value);
