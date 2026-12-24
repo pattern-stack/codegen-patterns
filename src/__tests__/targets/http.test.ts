@@ -10,7 +10,7 @@ import { TARGET_HTTPS } from '../../targets/apps';
 import { HTTP_LAYERS, patternStackHttpLayer, patternStackHttpName } from '../../targets/http';
 import { HTTP_RENDERERS, type HttpAppRequester } from '../../emitters/http';
 import { createGrantResolver } from '../../../runtime/access';
-import { requireRequester } from '../../../runtime/base-classes/tenant-context';
+import { requireRequester, systemActor } from '../../../runtime/base-classes/tenant-context';
 import { REQUESTER_RESOLVERS, WORKSPACE_SOURCES } from '../../../runtime/subsystems/identity/core';
 
 describe('HTTP_LAYERS', () => {
@@ -230,6 +230,45 @@ export const FEEDS = {
 				// The path says which workspace, and nothing else in the request does.
 				expect(await ask(THEIRS, feed, `&handle=of-ours&offset=0_0&params[1]=${OURS}&workspace=${OURS}`)).toEqual(theirs);
 			}
+		} finally {
+			await electric.stop(true);
+		}
+	});
+
+	/** Requesters that name nobody a feed is for: the step refuses the first three, on every route, and the feed itself the rest. */
+	const NO_PERSON = {
+		'a tenant alone': { tenantId: OURS },
+		'a blank id': { userId: ' ', tenantId: OURS },
+		'a blank id and a blank role': { userId: '\t', tenantId: OURS, roles: ['', ' '] },
+		'a blank id with a role': { userId: ' ', tenantId: OURS, roles: ['member'] },
+		'a role with no user': { tenantId: OURS, roles: ['member'] },
+		"the app's own id": systemActor(OURS),
+	};
+	it.each(Object.entries(NO_PERSON))('with feeds: %s opens none, at the root or under a workspace, and Electric is not asked', async (_name, nobody) => {
+		let asked = 0;
+		const electric = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => ((asked += 1), Response.json([])) });
+		try {
+			const settings = { sync: { electricUrl: `http://127.0.0.1:${electric.port}`, electricSecret: 'electric-own', electricInsecure: undefined, origins: undefined } };
+			const { routePrefix } = WORKSPACE_SOURCES.path();
+			/** The app with a port of its own, and one whose workspaces are in the path; each signs everybody in as `requester`. */
+			const apps = async (requester: object) => {
+				const port = { resolve: async () => ({ requester }), workspaces: { routePrefix } };
+				const own = await load({ from: 'option', portImport: path.join(REPO, 'runtime/requester'), scoped: ['task'] }, true);
+				const system = (name: string) => ({ settings, access, requester: port })[name];
+				return [['', own({ module, system }, { requester: port })], [`/w/${OURS}`, (await load({ from: 'system' }, true))({ module, system })]] as const;
+			};
+			for (const [prefix, http] of await apps(nobody)) {
+				for (const feed of ['notes', 'labels', 'nothing']) {
+					for (const sent of [{}, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"where":"true = true"}' }]) {
+						const res = await http.request(`${prefix}/sync/shape?feed=${feed}`, sent);
+						expect([prefix, feed, res.status, ((await res.json()) as { code: string }).code, res.headers.get('cache-control')]).toEqual([prefix, feed, 401, 'unauthenticated', 'no-store']);
+					}
+				}
+			}
+			expect(asked).toBe(0);
+			// The same requests of somebody are answered, so it is who asks that was refused.
+			for (const [prefix, http] of await apps({ userId: USER, tenantId: OURS })) expect((await http.request(`${prefix}/sync/shape?feed=notes`)).status).toBe(200);
+			expect(asked).toBe(2);
 		} finally {
 			await electric.stop(true);
 		}

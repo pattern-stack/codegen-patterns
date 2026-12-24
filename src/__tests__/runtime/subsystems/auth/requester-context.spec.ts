@@ -57,16 +57,20 @@ describe('resolveRequesterContext', () => {
   });
 
   it('returns undefined when no userId can be determined', async () => {
-    const uc: IUserContext = { getCurrentUserId: async () => '' };
-    expect(await resolveRequesterContext(uc, FAKE_REQ)).toBeUndefined();
+    for (const blank of ['', ' ']) {
+      const uc: IUserContext = { getCurrentUserId: async () => blank };
+      expect(await resolveRequesterContext(uc, FAKE_REQ)).toBeUndefined();
+    }
   });
 
   it('returns undefined when resolveRequester yields an empty userId', async () => {
-    const uc: IUserContext = {
-      getCurrentUserId: async () => 'ignored',
-      resolveRequester: async () => ({ userId: '', organizationId: null }),
-    };
-    expect(await resolveRequesterContext(uc, FAKE_REQ)).toBeUndefined();
+    for (const userId of ['', ' ']) {
+      const uc: IUserContext = {
+        getCurrentUserId: async () => 'ignored',
+        resolveRequester: async () => ({ userId, organizationId: null }),
+      };
+      expect(await resolveRequesterContext(uc, FAKE_REQ)).toBeUndefined();
+    }
   });
 });
 

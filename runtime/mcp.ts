@@ -15,7 +15,7 @@
 import { createMcpHandler, ProtocolError, ProtocolErrorCode, Server, type CallToolResult, type Tool } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { done, refuse, type Command, type Outcome, type Refusal } from '@pattern-stack/wiring/commands';
-import { withNoRequester, withRequester } from './base-classes/tenant-context';
+import { withRequester } from './base-classes/tenant-context';
 import { attempt, invalidInput, invokeCommand } from './commands';
 import { pageWithDays, withDays, type DayMap } from './days';
 import { createLogger } from './logger';
@@ -632,7 +632,7 @@ export async function callTool(tools: ReadonlyMap<string, ListedTool>, name: str
 
 /**
  * The app's MCP server as a way in the HTTP layer mounts: no session, and each request answered by itself. `requester` is
- * the app's port, or null for an app where who is asking decides nothing (`createApp` refuses to start one where it does).
+ * the app's port, or null for an app that has none, whose every request is refused as nobody's.
  * A port that crashes throws, and the HTTP layer answers it as it answers any crash.
  */
 export function mcpWayIn<App>(mcp: McpApp<App>, app: App, requester: RequesterPort | null, access: GrantResolver): WayInHandler {
@@ -648,7 +648,6 @@ export function mcpWayIn<App>(mcp: McpApp<App>, app: App, requester: RequesterPo
     { onerror: (err) => logger.warn(`a request was refused: ${err.message}`) },
   );
   return async (request) => {
-    if (requester === null) return withNoRequester(() => handler.fetch(request));
     const asking = await attempt(() => resolveRequester(requester, access, factsOf(request)));
     if (!asking.ok) return Response.json(asking.refusal.data, { status: asking.refusal.data!['statusCode'] as number });
     return withRequester(asking.result, () => handler.fetch(request));

@@ -139,8 +139,11 @@ const signedIn: RequesterPort = {
   },
 };
 
+/** An app whose every request is somebody's. */
+const somebody: RequesterPort = { resolve: async () => ({ requester: { userId: 'somebody' } }) };
+
 /** MCP's own client, over the handler. */
-async function connected(app: McpApp<unknown> = APP, { who, requester = null, options }: { who?: string; requester?: RequesterPort | null; options?: ClientOptions } = {}) {
+async function connected(app: McpApp<unknown> = APP, { who, requester = somebody, options }: { who?: string; requester?: RequesterPort; options?: ClientOptions } = {}) {
   const handler = mcpWayIn(app, {}, requester, access);
   const client = new Client({ name: 'test', version: '0' }, options);
   await client.connect(
@@ -211,7 +214,7 @@ describe('the tool list', () => {
 describe('what each tool runs', () => {
   it('get_record finds one, with what it was asked to include', async () => {
     const { answer } = await call('get_record', { entity: 'project', id: ID, include: ['notes', 'notes.author'] });
-    expect(ran).toEqual([{ command: 'project find', input: { id: ID, include: 'notes,notes.author' }, as: undefined }]);
+    expect(ran).toEqual([{ command: 'project find', input: { id: ID, include: 'notes,notes.author' }, as: 'somebody' }]);
     // A day is a day, and a moment a moment.
     expect(answer.record).toMatchObject({ id: ID, dueOn: '2027-03-12', opensAt: '2027-03-12T09:30:00.000Z' });
   });
@@ -223,7 +226,7 @@ describe('what each tool runs', () => {
 
   it('find_records lists, with a page small enough to read and the way to the next', async () => {
     const { answer } = await call('find_records', { entity: 'project', sort_by: 'createdAt', sort_order: 'asc', page: 2, include: ['notes'] });
-    expect(ran).toEqual([{ command: 'project list', input: { page: 2, pageSize: 20, sort_by: 'createdAt', sort_order: 'asc', include: 'notes' }, as: undefined }]);
+    expect(ran).toEqual([{ command: 'project list', input: { page: 2, pageSize: 20, sort_by: 'createdAt', sort_order: 'asc', include: 'notes' }, as: 'somebody' }]);
     expect(answer).toMatchObject({ total: 45, page: 2, pages: 3, next_page: 3, records: [{ dueOn: '2027-03-12' }] });
     expect((await call('find_records', { entity: 'project', page: 3 })).answer.next_page).toBeNull();
   });
@@ -606,13 +609,12 @@ describe('who is asking', () => {
     expect(ran.map((r) => r.as)).toEqual(['ada']);
   });
 
-  it("is never whoever's context the request started in: its own requester, a refusal, or nobody", async () => {
+  it("is never whoever's context the request started in: its own requester, or a refusal", async () => {
     const inside = <T>(fn: () => Promise<T>) => withRequester({ userId: 'somebody' }, fn);
     await inside(async () => call('delete_record', { entity: 'project', id: ID }, await connected(APP, { who: 'ada', requester: signedIn })));
-    await inside(async () => call('delete_record', { entity: 'project', id: ID }, await connected(APP, { requester: null })));
-    expect(ran.map((r) => r.as)).toEqual(['ada', undefined]);
+    expect(ran.map((r) => r.as)).toEqual(['ada']);
     await expect(inside(() => connected(APP, { requester: signedIn }))).rejects.toThrow('nobody is signed in');
-    expect(ran).toHaveLength(2);
+    expect(ran).toHaveLength(1);
   });
 
   it('reads the workspace from the path it was reached by, where that is where a request names one', async () => {
@@ -624,14 +626,20 @@ describe('who is asking', () => {
     expect(ran.map((r) => r.as)).toEqual(['/w/north/mcp']);
   });
 
-  it('answers a refused request as REST does, before any tool is listed or run', async () => {
-    const handler = mcpWayIn(APP, {}, signedIn, access);
+  const namesNobody: RequesterPort = { resolve: async () => ({ requester: { tenantId: 't' } }) };
+  const NOBODY = 'nobody is signed in, and this needs somebody who is: sign in, then try again';
+  it.each([
+    ['its port refuses', signedIn, 'nobody is signed in: sign in'],
+    ['the app has no port', null, NOBODY],
+    ['its port names nobody', namesNobody, NOBODY],
+  ] as const)('answers a refused request as REST does, before any tool is listed or run: %s', async (_why, port, message) => {
+    const handler = mcpWayIn(APP, {}, port, access);
     for (const method of ['tools/list', 'tools/call', 'initialize']) {
       const answer = await handler(
         new Request('http://app.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: {} }) }),
         '/mcp',
       );
-      expect([method, answer.status, await answer.json()]).toEqual([method, 401, { statusCode: 401, error: 'Unauthorized', code: 'unauthenticated', message: 'nobody is signed in: sign in' }]);
+      expect([method, answer.status, await answer.json()]).toEqual([method, 401, { statusCode: 401, error: 'Unauthorized', code: 'unauthenticated', message }]);
     }
     expect(ran).toEqual([]);
   });

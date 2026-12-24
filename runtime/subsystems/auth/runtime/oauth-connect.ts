@@ -11,7 +11,7 @@
  * `callbackUrl(provider)`). The errors are the application's own (`runtime/errors.ts`), answered as any other.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { personOf, tryGetRequester, type RequesterContext } from '../../../base-classes/tenant-context';
+import { namesUser, personOf, tryGetRequester, type RequesterContext } from '../../../base-classes/tenant-context';
 import { BadRequestError, ForbiddenError } from '../../../errors';
 import { createLogger } from '../../../logger';
 import {
@@ -122,10 +122,9 @@ function starter(provider: string, { userId, tenantId }: OAuthStateRecord): Requ
   return tenantId === undefined ? { userId } : { userId, tenantId };
 }
 
-/** Whether a requester names a person, and it isn't `userId`. A tenant alone or the app's own work names none. */
+/** Whether a requester names a person, and it isn't `userId`. A tenant alone, a blank id or the app's own work names none. */
 function namesSomebodyElse(requester: RequesterContext | undefined, userId: string): boolean {
-  const person = personOf(requester?.userId);
-  return Boolean(person) && person !== userId;
+  return namesUser(requester) && personOf(requester.userId) !== undefined && requester.userId !== userId;
 }
 
 /** The `Set-Cookie` line that removes a connect's cookie: for every callback that names a state, refused or not. */

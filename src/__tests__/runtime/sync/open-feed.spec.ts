@@ -104,8 +104,9 @@ describe('openFeed: the rule, now, for whoever asks', () => {
 describe('signedIn: only a person reads a feed', () => {
 	it('a requester that names nobody is nobody, and so is what the app itself runs as', () => {
 		// An app may set a requester for every request: a visitor's looks like one of these. And everybody who came in under the
-		// app's own id would share one feed, with all that was deleted from it.
-		const nobodys = [undefined, {}, { userId: undefined }, { userId: '' }, { tenantId: TENANT }, { tenantId: null }, systemActor(TENANT), { userId: SYSTEM_ACTOR_ID }, { userId: 'system', tenantId: TENANT }];
+		// app's own id, or under a blank one, would share one feed, with all that was deleted from it. A role is no person either.
+		const blanks = [{ userId: '' }, { userId: ' ' }, { userId: '\t\n', tenantId: TENANT }, { userId: ' ', roles: ['member'] }, { roles: ['member'], tenantId: TENANT }];
+		const nobodys = [undefined, {}, { userId: undefined }, ...blanks, { tenantId: TENANT }, { tenantId: null }, systemActor(TENANT), { userId: SYSTEM_ACTOR_ID }, { userId: 'system', tenantId: TENANT }];
 		for (const requester of nobodys as (RequesterContext | undefined)[]) {
 			expect(refusalOf(() => signedIn(requester))).toEqual({ statusCode: 401, error: 'Unauthorized', code: 'unauthenticated', message: 'sign in to open a feed' });
 		}

@@ -31,6 +31,8 @@ describe('SignedInGuard', () => {
 	it.each<[string, RequesterContext]>([
 		['a tenant and nobody in it', { tenantId: 't' }],
 		['an empty id', { userId: '', roles: [], tenantId: 't' }],
+		['a blank id', { userId: ' ' }],
+		['a blank role', { roles: [''], tenantId: 't' }],
 		['nothing', {}],
 	])('%s is a 401', async (_who, requester) => {
 		await expect(withRequester(requester, guarded)).rejects.toThrow(UnauthorizedException);

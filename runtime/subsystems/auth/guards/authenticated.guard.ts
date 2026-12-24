@@ -33,7 +33,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { tryGetRequester } from '../../../base-classes/tenant-context';
+import { namesUser, tryGetRequester } from '../../../base-classes/tenant-context';
 import { IS_PUBLIC_KEY } from '../../../nest-signed-in.guard';
 
 @Injectable()
@@ -50,7 +50,7 @@ export class AuthenticatedGuard implements CanActivate {
     // a verified principal, and it never establishes one without a userId. A
     // context with no userId is a tenant-only boundary (#853), not a caller:
     // it does not authenticate the route.
-    if (tryGetRequester()?.userId) return true;
+    if (namesUser(tryGetRequester())) return true;
     throw new UnauthorizedException();
   }
 }
