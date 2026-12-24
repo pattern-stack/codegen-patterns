@@ -85,6 +85,23 @@ now says what to do: "this app's generated code is from an older codegen … Run
   an owner or a soft delete. Both may start. Generate again all the same.
 - **`entity new --all` first asks for `scopedClient(…)` in your database file,** and says how.
 
+### A cut database connection no longer ends the app
+
+**When Postgres restarted, failed over or ended a session, a Node app's whole process ended,** with every request in it: `pg` reports the cut as
+an `error` event, and nothing listened. `scopedClient` now listens on the pool under the client, and on each pool of a replica set. A cut
+connection is logged at most once, at `error`, as one line. A cut while a single query is running rejects the query, and logs nothing when the
+server announces the cut (the pool then closes the connection itself) or one line when the connection just drops (a killed host, a proxy, a
+reset). In a transaction the running query, or the next one, rejects.
+
+**This is one of two halves, and both are in this release.** The listeners keep a cut from ending the process. They don't give a lost
+connection back: on Drizzle rc.4 a transaction cut as it starts keeps its connection for good, and the move to rc.5 below is what mends
+that. Upgrading Drizzle alone is not enough either: on rc.5 the pool reports that cut itself, and without the listeners the process ends.
+
+**In an app:** `scopedClient` is new in this release, so upgrading alone doesn't cover an app. Wrap your client, as "Upgrading" under "A read
+written by hand is scoped by the client (#844)" below says. Move to rc.5 too, as "Upgrading" under "Drizzle 1.0.0-rc.5 (DRZ-3)" below says:
+a `^` on rc.4 in your `package.json` may leave a bun app on rc.4, which loses connections. An app that already adds its own
+`pool.on('error', …)` keeps it and then sees two lines for an idle cut; it may take its own out.
+
 ### Drizzle 1.0.0-rc.5 (DRZ-3)
 
 **`drizzle-orm` 1.0.0-rc.5 is the one version codegen works with now**, for `@pattern-stack/codegen` and `@pattern-stack/jobs`: the peer range is
@@ -92,6 +109,8 @@ now says what to do: "this app's generated code is from an older codegen … Run
 
 **Why.** On rc.4 a transaction whose connection is cut as it starts never gives that connection back. An app that lives through a
 database restart runs out of connections, and then every query waits for ever: a pool of 10 lost 6 of them in three restarts under load.
+This mends the lost connections only. What keeps the app's process alive through the restart is `scopedClient`, under "A cut database
+connection no longer ends the app" above; a new Drizzle alone does not.
 
 #### Upgrading
 
