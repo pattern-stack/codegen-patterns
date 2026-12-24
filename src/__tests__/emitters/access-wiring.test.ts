@@ -96,8 +96,8 @@ describe('Nest: ACCESS, from the modules barrel', () => {
 
 		const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
 		try {
-			await app.listen(0);
-			const res = await fetch(`${(await app.getUrl()).replace('[::1]', '127.0.0.1')}/may-read`);
+			await app.listen(0, '127.0.0.1');
+			const res = await fetch(`${await app.getUrl()}/may-read`);
 			expect(await res.json()).toEqual(reads);
 		} finally {
 			await app.close();

@@ -29,6 +29,7 @@ const FEEDS = {
 const streams = { open: 0, opened: 0 };
 const electric = Bun.serve({
 	port: 0,
+	hostname: '127.0.0.1',
 	async fetch(request) {
 		if (new URL(request.url).searchParams.get('live') !== 'true') return new Response(await request.text(), { headers: { 'content-type': 'application/json' } });
 		let beat: ReturnType<typeof setInterval>;
