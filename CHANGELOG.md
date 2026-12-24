@@ -33,6 +33,89 @@ junctions". Before, it stopped on `Cannot find module '…/nest-db-constraint-fi
 - **Under `Bun.serve`, every call to `/mcp` was a 400,** "the request body could not be read". The scaffolded `@hono/node-server` was not affected. The app
   now reads the body, which is at most 100 kB, before it asks who is calling. With `runtime: vendored`, run `codegen project update`.
 - **The set-up guide said there is no HTTP layer without NestJS.** There is: `codegen project init --wiring pattern-stack --http hono`.
+### `codegen update` writes no runtime into a package-mode app
+
+#### Fixed
+
+- With `runtime: package` (the default), `codegen update` wrote the runtime into `src/shared/` (59 files in a Nest app with
+  only events installed). Nothing imports them, and they hold a second copy of the request context, so an import that
+  lands on one asks "who is asking" of the wrong copy. It now writes, changes and deletes nothing there; it refreshes the
+  skills and says that the runtime comes from the package. `--json` gives `runtime` and `subsystems` empty, with `mode`.
+- **An app that ran `update` before, or moved from `runtime: vendored`:** `update` names the copies (the first ten and
+  the count; all of them as `unused` under `--json`). It names files by the path the package ships them at, so one of yours
+  at such a path is named too.
+  1. **Before you delete anything,** run `codegen subsystem install <name>` for each subsystem `update` names
+     (`notInstalled` under `--json`). A vendored install never wrote `subsystems.install`, which is where a package app's
+     subsystems are listed: without this, `entity new` leaves their modules and tables out.
+  2. Delete the copies once nothing imports them, and `subsystems/*/generated` with them; `tsc --noEmit` shows what
+     still does, in your own files too (`main.ts`, `app.module.ts`, `database.module.ts`, `drizzle.config.ts`).
+  3. Point those imports at `@pattern-stack/codegen/runtime/<the same file>` (`runtime/http/pagination` for
+     `http/page`). A subsystem's folder is `@pattern-stack/codegen/runtime/subsystems/<name>/index` (`<name>/core` under
+     pattern-stack); `jobTriggers` is in `bridge`'s, and `TypedEventBus` in `<generated>/events/bus`.
+     `codegen project upgrade-openapi` repoints `main.ts` and `app.module.ts` for `openapi/`.
+  4. With the connections starter, `codegen subsystem install auth-integrations --force` writes it again, over your edits
+     to its files and `connection.yaml` (commit first).
+  5. Commit (under git, `entity new` is refused over uncommitted changes), then `codegen entity new --all`.
+
+  **Expect a migration** on `domain_events` if the app has events. The package's events schema has a unique index for
+  scheduled events that the vendored table never had, so `drizzle-kit generate` adds it, whatever your settings. With
+  `events.multi_tenant` off it also adds a `tenant_id` column; `events.multi_tenant: false` keeps working, the bus writes
+  no tenant and the column stays empty. Nothing is dropped; read the migration before you apply it.
+
+  The unique index can't be created if the table already holds two events of the same schedule slot (same `type` and
+  same `metadata ->> 'scheduleSlot'`), which nearly every vendored app with a scheduled event has. This finds them:
+
+  ```sql
+  SELECT type, metadata ->> 'scheduleSlot' AS slot, count(*)
+  FROM domain_events
+  WHERE metadata ->> 'scheduleSlot' IS NOT NULL
+  GROUP BY type, metadata ->> 'scheduleSlot'
+  HAVING count(*) > 1;
+  ```
+
+### `codegen update` leaves out what this app's wiring leaves out
+
+#### Fixed
+
+- In a `target.wiring: pattern-stack` app, `codegen update` wrote the Nest files of an installed subsystem into its
+  folder (`events.module.ts`, `index.ts` and the like), which `subsystem install` leaves out there. It now asks the same
+  filter as the install.
+- Files an earlier update wrote are not deleted. `update` names them, in text and as `unused` on the subsystem's entry
+  under `--json`. It names only files the package ships for that subsystem, so a file of the same name that you wrote
+  or edited there is named too.
+- **Delete them once nothing imports them;** `tsc --noEmit` after deleting shows what still does. In an app moved from
+  Nest that is also `<generated>/subsystems.ts`, which this wiring no longer writes (delete it), and the
+  `auth-integrations` starter: `codegen subsystem install auth-integrations --force` writes this wiring's over your
+  edits to its files and `connection.yaml` (commit first), then delete `connections-auth.module.ts`.
+  Commit, then run `codegen entity new --all`.
+- A vendored Nest app updates as before.
+
+### `codegen update` says which file it refuses
+
+#### Fixed
+
+- `codegen update` (`codegen project update`) over a YAML the new version refuses, such as `expose: [repository]`, ended in
+  a stack trace. It now names the file, the key and the reason, exits 1 and writes nothing, `--dry-run` alike; with
+  `--json` it prints one document with `failed[]`.
+- `codegen project settings` over such a YAML does the same now; it printed an internal message, under `--json` too.
+- It checks every entity, relationship and junction file first, on every target, so a project with an invalid one no longer
+  gets its vendored files refreshed. **Upgrading:** YAML first, then `codegen update`.
+
+### A failed event subscriber is written on its event
+
+#### Fixed
+
+- The Drizzle event bus stamps an event `processed` and then runs its subscribers; one that threw was only logged, and
+  `domain_events.error` stayed empty. Now `error` holds each failure's name and message, one a line, at most 2,000
+  characters, and each failure is logged once, not twice. A Drizzle query error is read as its cause, and where its
+  `Failed query: …` text was copied into another message, everything from there on is cut, in the row and in the bus's
+  log lines (the Redis backend's too). The database's own message is kept, and it can quote a value.
+- A subscriber that throws something with no text (a symbol, an object with no prototype) no longer ends the batch.
+- The `processed` stamp clears `error`, so an event set back to `pending` doesn't keep an earlier run's error.
+- The row stays `processed` and nothing is retried. Whether a failed subscriber should run again is an open design
+  question.
+- No migration: the column was there. **Upgrading:** YAML first, then `codegen update` (with `runtime: vendored`).
+
 ### The sign-in starter compiles in a package-mode app
 
 - **`codegen subsystem install auth-integrations` wrote seven files that didn't compile** in a Nest app with `runtime: package`, the default. They
@@ -64,31 +147,6 @@ junctions". Before, it stopped on `Cannot find module '…/nest-db-constraint-fi
 - **You ran `project upgrade-openapi` in a package-mode app before:** run it again. It points `app.module.ts` and `main.ts` at the package, and takes
   out a doubled import. Then `src/shared/openapi/` can go, if nothing else imports it: delete it and run `bunx tsc --noEmit`, which names every
   file that still does. In those, import from `@pattern-stack/codegen/runtime/shared/openapi`.
-### `codegen update` says which file it refuses
-
-#### Fixed
-
-- `codegen update` (`codegen project update`) over a YAML the new version refuses, such as `expose: [repository]`, ended in
-  a stack trace. It now names the file, the key and the reason, exits 1 and writes nothing, `--dry-run` alike; with
-  `--json` it prints one document with `failed[]`.
-- `codegen project settings` over such a YAML does the same now; it printed an internal message, under `--json` too.
-- It checks every entity, relationship and junction file first, on every target, so a project with an invalid one no longer
-  gets its vendored files refreshed. **Upgrading:** YAML first, then `codegen update`.
-
-### A failed event subscriber is written on its event
-
-#### Fixed
-
-- The Drizzle event bus stamps an event `processed` and then runs its subscribers; one that threw was only logged, and
-  `domain_events.error` stayed empty. Now `error` holds each failure's name and message, one a line, at most 2,000
-  characters, and each failure is logged once, not twice. A Drizzle query error is read as its cause, and where its
-  `Failed query: …` text was copied into another message, everything from there on is cut, in the row and in the bus's
-  log lines (the Redis backend's too). The database's own message is kept, and it can quote a value.
-- A subscriber that throws something with no text (a symbol, an object with no prototype) no longer ends the batch.
-- The `processed` stamp clears `error`, so an event set back to `pending` doesn't keep an earlier run's error.
-- The row stays `processed` and nothing is retried. Whether a failed subscriber should run again is an open design
-  question.
-- No migration: the column was there. **Upgrading:** YAML first, then `codegen update` (with `runtime: vendored`).
 
 ### A request nobody is resolved for has no requester
 

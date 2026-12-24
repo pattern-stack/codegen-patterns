@@ -40,6 +40,7 @@ import {
 	vendoredRuntimeFiles,
 	type OptionalRuntime,
 	otherWiringVendoredFiles,
+	VENDORED_RUNTIME_FILES,
 	loadRuntimeFile,
 	runtimeRoot,
 } from '../shared/init-scaffold.js';
@@ -50,9 +51,14 @@ import { projectLayout } from '../shared/project-layout.js';
 import { reportSurfaceRejections, surfacePreflight } from '../shared/project-surface.js';
 import { syncLayerOf } from '../shared/sync-layer.js';
 import {
+	CONNECTIONS_AUTH_MODULE_FILE,
+	configuredSubsystemNames,
 	detectInstalledSubsystems,
 	type InstalledSubsystem,
 } from '../shared/subsystem-detect.js';
+import { resolveRuntimeMode, type RuntimeMode } from '../shared/runtime-import.js';
+import { INSTALL_FILE_FILTER } from '../shared/pattern-stack-subsystems.js';
+import { rowFor } from '../../utils/keyed-row.js';
 import { backendFileFilter, subsystemSource } from './subsystem.js';
 import { runSkillsInstall } from './skills.js';
 
@@ -126,30 +132,37 @@ export function syncVendoredRuntime(ctx: Context, write: boolean): FileChange[] 
 interface SubsystemSyncResult {
 	name: string;
 	changes: FileChange[];
+	/** Absolute paths of the files this run writes or finds current. */
+	planned: string[];
+	/** Files in the app that the package ships for this subsystem and the app's wiring leaves out. */
+	unused: string[];
 	skippedReason?: string;
 }
 
 async function syncSubsystemRuntime(
-	cwd: string,
+	ctx: Context,
 	inst: InstalledSubsystem,
 	write: boolean,
 ): Promise<SubsystemSyncResult> {
+	const nothing = { name: inst.name, changes: [], planned: [], unused: [] };
 	if (NON_RUNTIME_SUBSYSTEMS.has(inst.name)) {
-		return { name: inst.name, changes: [], skippedReason: 'config-only / vendored elsewhere' };
+		return { ...nothing, skippedReason: 'config-only / vendored elsewhere' };
 	}
 
 	const source = subsystemSource(inst.name);
 	if (!fs.existsSync(source)) {
-		return { name: inst.name, changes: [], skippedReason: 'no runtime source in package' };
+		return { ...nothing, skippedReason: 'no runtime source in package' };
 	}
 
 	// Match `subsystem install` dep placement: deps land at
 	// resolve(<subsystems-root>, '..') i.e. the parent of the subsystems dir.
 	const subsystemsRoot = path.dirname(inst.path);
+	const shipped = backendFileFilter(inst.backend, inst.name);
+	const wiring = targetWiring(configOrDefaults(ctx.config).target);
 	const result = await copyRuntime({
 		sourceDir: source,
 		targetDir: inst.path,
-		filter: backendFileFilter(inst.backend, inst.name),
+		filter: rowFor('target.wiring', INSTALL_FILE_FILTER, wiring)(inst.name, shipped),
 		resolveDeps: true,
 		runtimeRoot: runtimeRoot(),
 		depsTargetRoot: path.resolve(subsystemsRoot, '..'),
@@ -162,16 +175,151 @@ async function syncSubsystemRuntime(
 		refreshInstalled: true,
 	});
 
+	// What the wiring's filter leaves out of the backend's files, where the app has it all the same.
+	const everyWiring = await copyRuntime({ sourceDir: source, targetDir: inst.path, filter: shipped, dryRun: true });
+	const unused = everyWiring.planned.filter((p) => !result.planned.includes(p) && fs.existsSync(p));
+
 	const changes: FileChange[] = [];
-	for (const p of result.written) changes.push({ path: rel(cwd, p), action: 'created' });
-	for (const p of result.updated) changes.push({ path: rel(cwd, p), action: 'updated' });
-	for (const p of result.unchanged) changes.push({ path: rel(cwd, p), action: 'unchanged' });
-	return { name: inst.name, changes };
+	for (const p of result.written) changes.push({ path: rel(ctx.cwd, p), action: 'created' });
+	for (const p of result.updated) changes.push({ path: rel(ctx.cwd, p), action: 'updated' });
+	for (const p of result.unchanged) changes.push({ path: rel(ctx.cwd, p), action: 'unchanged' });
+	return { name: inst.name, changes, planned: result.planned, unused };
+}
+
+/** The last step: `entity new` refuses to write over uncommitted changes, which the steps before it made. */
+const THEN_GENERATE = 'Then commit (under git, `entity new` is refused over uncommitted changes) and run `codegen entity new --all`.';
+
+/** What else a Nest app moved to another wiring still has that imports the unused files, and what to do about it. */
+function nestLeftovers(ctx: Context): string[] {
+	const layout = projectLayout(ctx.cwd, ctx.config);
+	const lines: string[] = [];
+	const barrel = path.join(layout.generated, 'subsystems.ts');
+	if (fs.existsSync(barrel)) {
+		lines.push(`${rel(ctx.cwd, barrel)} is the Nest app's subsystem barrel, which this wiring no longer writes: delete it too.`);
+	}
+	const starter = path.join(layout.modules, 'connections', CONNECTIONS_AUTH_MODULE_FILE);
+	if (fs.existsSync(starter)) {
+		lines.push(
+			"The connections starter is still the Nest one. `codegen subsystem install auth-integrations --force` writes this wiring's, " +
+				'over your edits to its files and `connection.yaml` (commit first). Then delete ' +
+				`${rel(ctx.cwd, starter)}.`,
+		);
+	}
+	if (lines.length > 0) lines.push(THEN_GENERATE);
+	return lines;
 }
 
 function rel(cwd: string, abs: string): string {
 	return path.relative(cwd, abs) || abs;
 }
+
+// ---------------------------------------------------------------------------
+// 3. by `runtime:` mode
+// ---------------------------------------------------------------------------
+
+/**
+ * The files under `<shared>` that this package ships as runtime to vendor: in a package app they are copies, from an
+ * earlier `update` or from its vendored days. Found by path.
+ */
+function runtimeCopies(ctx: Context): string[] {
+	const { shared, subsystems } = projectLayout(ctx.cwd, ctx.config);
+	const source = path.join(runtimeRoot(), 'subsystems');
+	const subsystemFiles = fs
+		.readdirSync(source, { recursive: true, encoding: 'utf-8' })
+		// A file of a subsystem's folder. `generated/` is codegen's to write, not a copy.
+		.filter((f) => f.endsWith('.ts') && f.includes(path.sep) && !f.split(path.sep).includes('generated'))
+		.map((f) => path.join(subsystems, f));
+	const candidates = [...VENDORED_RUNTIME_FILES.map((v) => path.join(shared, v.target)), ...subsystemFiles];
+	return [...new Set(candidates.filter((f) => fs.existsSync(f)))].map((f) => rel(ctx.cwd, f)).sort();
+}
+
+/** What a package app still has of the runtime it vendored. */
+interface Leftovers {
+	/** Copies of the package's runtime files, by path. */
+	copies: string[];
+	/** Subsystems that have a folder but aren't in `subsystems.install`, where a package app's are listed. */
+	notInstalled: string[];
+}
+
+async function packageLeftovers(ctx: Context): Promise<Leftovers> {
+	const { subsystems } = projectLayout(ctx.cwd, ctx.config);
+	const listed: string[] = configuredSubsystemNames(ctx.config);
+	// The vendored scan knows an install by its folder.
+	const notInstalled = (await detectInstalledSubsystems(ctx))
+		.filter((s) => s.path.startsWith(subsystems + path.sep) && !listed.includes(s.name))
+		.map((s) => s.name);
+	return { copies: runtimeCopies(ctx), notInstalled };
+}
+
+/** Whether the connections starter still imports a vendored subsystem. */
+function starterImportsVendored(ctx: Context): boolean {
+	const dir = path.join(projectLayout(ctx.cwd, ctx.config).modules, 'connections');
+	if (!fs.existsSync(dir)) return false;
+	return fs
+		.readdirSync(dir, { recursive: true, encoding: 'utf-8' })
+		.some((f) => f.endsWith('.ts') && /['"][^'"]*shared\/subsystems\//.test(fs.readFileSync(path.join(dir, f), 'utf-8')));
+}
+
+/** How many copies are printed by name before the rest are counted; `--json` has them all. */
+const NAMED_COPIES = 10;
+
+/** What to say about the copies a package app has, and what to do with them. */
+function printLeftovers(ctx: Context, { copies, notInstalled }: Leftovers): void {
+	const { shared, subsystems } = projectLayout(ctx.cwd, ctx.config);
+	console.log('');
+	// First: once the folders are gone nothing says the app had these.
+	if (notInstalled.length > 0) {
+		printWarning(
+			`Subsystems with a folder under ${rel(ctx.cwd, subsystems)} that aren't in \`subsystems.install\`, so \`entity new\` ` +
+				'leaves their modules and tables out. Before you delete anything, run:',
+		);
+		for (const name of notInstalled) console.warn(`    codegen subsystem install ${name}`);
+	}
+	printWarning(
+		'These are copies of runtime this app now reads from the package, and an import that lands on one gets a second ' +
+			'copy, of who is asking too. Delete them once nothing imports them: type-check (`tsc --noEmit`) after deleting to see.',
+	);
+	if (copies.length > NAMED_COPIES) {
+		console.warn(`  ${copies.length} files under ${rel(ctx.cwd, shared)}, the first ten:`);
+	}
+	for (const p of copies.slice(0, NAMED_COPIES)) console.warn(`    ${theme.muted(icons.dash)} ${p}`);
+	for (const dir of fs.existsSync(subsystems) ? fs.readdirSync(subsystems) : []) {
+		const generated = path.join(subsystems, dir, 'generated');
+		if (fs.existsSync(generated)) {
+			printWarning(`${rel(ctx.cwd, generated)} was written by codegen for the vendored runtime and imports them: delete it too.`);
+		}
+	}
+	printWarning(
+		'An import of one belongs on the package, `@pattern-stack/codegen/runtime/<the same file>` ' +
+			"(`runtime/http/pagination` for `http/page`); a subsystem's folder is " +
+			'`@pattern-stack/codegen/runtime/subsystems/<name>/index` (`<name>/core` under pattern-stack; `jobTriggers` is in ' +
+			"`bridge`'s, and `TypedEventBus` in `<generated>/events/bus`); for `openapi/`, `codegen project upgrade-openapi` " +
+			'repoints `main.ts` and `app.module.ts`.',
+	);
+	if (starterImportsVendored(ctx)) {
+		printWarning(
+			'The connections starter still imports a vendored subsystem: `codegen subsystem install auth-integrations --force` ' +
+				'writes it again, over your edits to its files and `connection.yaml` (commit first).',
+		);
+	}
+	printWarning(THEN_GENERATE);
+}
+
+/** What `update` does about the runtime, by the `runtime:` mode. */
+interface RuntimeSync {
+	/** The subsystems whose folders it writes. */
+	installed(ctx: Context): Promise<InstalledSubsystem[]>;
+	/** The shared runtime it writes and removes. */
+	shared(ctx: Context, write: boolean): FileChange[];
+	/** What the app has left of a vendored runtime, or null where its runtime is vendored. */
+	leftovers(ctx: Context): Promise<Leftovers | null>;
+}
+
+const RUNTIME_SYNC: Readonly<Record<RuntimeMode, RuntimeSync>> = {
+	vendored: { installed: detectInstalledSubsystems, shared: syncVendoredRuntime, leftovers: async () => null },
+	// The runtime comes from the package: nothing under `<shared>` is written, changed or removed.
+	package: { installed: async () => [], shared: () => [], leftovers: packageLeftovers },
+};
 
 // ---------------------------------------------------------------------------
 // Command
@@ -220,11 +368,13 @@ export class ProjectUpdateCommand extends Command {
 		const stop = surfacePreflight(ctx);
 		if (stop !== null && 'rejections' in stop) return reportSurfaceRejections('project update', stop.rejections);
 
-		const installed = this.skipSubsystems ? [] : await detectInstalledSubsystems(ctx);
+		const mode = resolveRuntimeMode(ctx.config);
+		const runtime = rowFor('runtime mode', RUNTIME_SYNC, mode);
+		const installed = this.skipSubsystems ? [] : await runtime.installed(ctx);
 
 		// --- Git gate (classify dry first; never mix update writes with WIP) ---
 		if (!this.dryRun && !this.force) {
-			const vendoredDry = syncVendoredRuntime(ctx, false);
+			const vendoredDry = runtime.shared(ctx, false);
 			const vendoredDirtyCandidates = vendoredDry
 				.filter((c) => c.action === 'updated' || c.action === 'removed')
 				.map((c) => path.join(ctx.cwd, c.path));
@@ -262,13 +412,18 @@ export class ProjectUpdateCommand extends Command {
 		const write = !this.dryRun;
 
 		// --- 1. shared vendored runtime ---
-		const vendored = syncVendoredRuntime(ctx, write);
+		const vendored = runtime.shared(ctx, write);
+		const left = await runtime.leftovers(ctx);
 
 		// --- 2. installed subsystems ---
 		const subsystemResults: SubsystemSyncResult[] = [];
 		for (const inst of installed) {
-			subsystemResults.push(await syncSubsystemRuntime(ctx.cwd, inst, write));
+			subsystemResults.push(await syncSubsystemRuntime(ctx, inst, write));
 		}
+		// A file one subsystem leaves out, another may bring as its dependency.
+		const written = new Set(subsystemResults.flatMap((s) => s.planned));
+		for (const s of subsystemResults) s.unused = s.unused.filter((p) => !written.has(p)).map((p) => rel(ctx.cwd, p)).sort();
+		const unused = subsystemResults.flatMap((s) => s.unused);
 
 		// --- 3. consumer skills ---
 		const skills = this.skipSkills
@@ -287,10 +442,12 @@ export class ProjectUpdateCommand extends Command {
 			printJson({
 				command: 'project update',
 				dryRun: this.dryRun,
+				...(left ? { mode, unused: left.copies, notInstalled: left.notInstalled } : {}),
 				runtime: vendored,
 				subsystems: subsystemResults.map((s) => ({
 					name: s.name,
 					skipped: s.skippedReason ?? null,
+					unused: s.unused,
 					...tally(s.changes),
 				})),
 				skills:
@@ -309,6 +466,10 @@ export class ProjectUpdateCommand extends Command {
 		console.log('');
 
 		// Runtime
+		if (left) {
+			const { shared } = projectLayout(ctx.cwd, ctx.config);
+			printInfo(`The runtime comes from the package (\`runtime: ${mode}\`): nothing to update under ${rel(ctx.cwd, shared)}.`);
+		}
 		renderSection('shared runtime', vendored);
 
 		// Subsystems
@@ -339,12 +500,24 @@ export class ProjectUpdateCommand extends Command {
 			console.log(`  ${theme.muted(icons.dash)} ${theme.muted('skills skipped (--skip-skills)')}`);
 		}
 
+		if (unused.length > 0) {
+			console.log('');
+			printWarning(
+				"This app's wiring doesn't use these files. Delete them once nothing imports them: type-check (`tsc --noEmit`) after deleting to see.",
+			);
+			for (const p of unused) console.warn(`    ${theme.muted(icons.dash)} ${p}`);
+			for (const line of nestLeftovers(ctx)) printWarning(line);
+		}
+
+		if (left && left.copies.length > 0) printLeftovers(ctx, left);
+
 		console.log('');
 		if (this.dryRun) {
 			printWarning('dry-run — no files written');
 			return 0;
 		}
 		printSuccess('update complete');
+		if (left) return 0;
 		printInfo(
 			'Schema shape changes are NOT re-synced — if a subsystem schema changed across versions, run `codegen subsystem install <name> --force --force-config`.',
 		);
