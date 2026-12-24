@@ -1,82 +1,138 @@
 /**
  * The feeds' routes on each HTTP target (SYNC-2), over a fake Electric on a real port: what only shows on a socket. A stream
- * comes through as it is written, a caller who leaves closes Electric's side, and a body reaches the gateway unread.
+ * comes through as it is written, a caller who leaves closes Electric's side, a body reaches the gateway unread, and every
+ * request of a feed is somebody's, whose place in the workspace and whose rule are asked again each time.
  */
 import 'reflect-metadata';
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { rmSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { connect, type AddressInfo } from 'node:net';
 import { serve } from '@hono/node-server';
-import { Module, type DynamicModule } from '@nestjs/common';
+import { Module, UnauthorizedException, type DynamicModule, type ExecutionContext } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { pgTable, uuid } from 'drizzle-orm/pg-core';
 import { Hono } from 'hono';
 
-import { tableScope, UNSCOPED } from '../../../../runtime/base-classes/scope-filters';
-import { withRequester } from '../../../../runtime/base-classes/tenant-context';
+import { tableScope, UNSCOPED, type ScopeConfig } from '../../../../runtime/base-classes/scope-filters';
+import type { RequesterContext } from '../../../../runtime/base-classes/tenant-context';
 import { createGrantResolver } from '../../../../runtime/access/grant-resolver';
-import { requesterStep, useNestBodyLimit } from '../../../../runtime/http/hono';
+import { requesterStep, useNestBodyLimit, useNestFallbacks } from '../../../../runtime/http/hono';
+import { consoleLoggerFactory, setLoggerFactory } from '../../../../runtime/logger';
 import { feedRoutes } from '../../../../runtime/sync/hono';
 import { KnownErrorsModule } from '../../../../runtime/nest-error-filter';
 import { AuthModule } from '../../../../runtime/subsystems/auth';
+import { makeRequesterContextMiddleware, type RequesterContextOptions } from '../../../../runtime/subsystems/auth/middleware/requester-context';
 import { FeedsModule } from '../../../../runtime/sync/nest';
-import type { Feeds } from '../../../../runtime/sync/tokens';
+import type { Feeds } from '../../../../runtime/sync/open-feed';
 
-const FEEDS = {
+const NORTH = '11111111-1111-4111-8111-111111111111';
+const SOUTH = '22222222-2222-4222-8222-222222222222';
+
+const FEEDS: Feeds = {
 	labels: { id: 'labels', scope: tableScope(pgTable('labels', { id: uuid('id').primaryKey() }), UNSCOPED), columns: ['id'], load: 'on_demand', permissions: ['label.read'] },
-} as const satisfies Feeds;
+	notes: {
+		id: 'notes',
+		scope: tableScope(pgTable('notes', { id: uuid('id').primaryKey(), workspaceId: uuid('workspace_id').notNull() }), { ...UNSCOPED, tenantScoped: true, tenantColumn: 'workspaceId' } as ScopeConfig),
+		columns: ['id', 'title'],
+		load: 'on_demand',
+		permissions: ['note.read'],
+	},
+};
+/** What each app serves. A test changes it as a new version of the app would. */
+const feeds: Record<string, Feeds[string]> = { ...FEEDS };
 
-/** Electric, as far as a socket is concerned: an endless event stream for a live request, else what it was sent. */
+/** Who is a member of what, as the app's database has it. `down`: it can't be asked. */
+const database = { down: false, lookUps: 0, members: new Set<string>() };
+const everybody = [`ada ${NORTH}`, `ada ${SOUTH}`, `ben ${NORTH}`, 'ada none', 'ben none', '__system__ none'];
+const reset = () => {
+	database.down = false;
+	database.members = new Set(everybody);
+	for (const id of Object.keys(feeds)) delete feeds[id];
+	Object.assign(feeds, FEEDS);
+};
+reset();
+afterEach(reset);
+
+/** The app's sign-in: `Authorization` says who, and a header in which workspace. */
+async function lookUp(header: (name: string) => string | undefined): Promise<(RequesterContext & { userId: string }) | null> {
+	const [, userId] = /^Bearer sign-in-of-(\w+)$/.exec(header('authorization') ?? '') ?? [];
+	if (userId === undefined) return null;
+	await Bun.sleep(1);
+	database.lookUps += 1;
+	if (database.down) throw new Error('the database is down');
+	const tenantId = header('x-workspace');
+	return database.members.has(`${userId} ${tenantId ?? 'none'}`) ? { userId, ...(tenantId === undefined ? {} : { tenantId }) } : null;
+}
+const signIn = (user: string, workspace?: string): Record<string, string> => ({ authorization: `Bearer sign-in-of-${user}`, ...(workspace === undefined ? {} : { 'x-workspace': workspace }) });
+
+/** Electric, as far as a socket is concerned: an endless answer for a live request, else what it was sent. */
 const streams = { open: 0, opened: 0 };
+const asked: URL[] = [];
 const electric = Bun.serve({
 	port: 0,
 	hostname: '127.0.0.1',
 	async fetch(request) {
-		if (new URL(request.url).searchParams.get('live') !== 'true') return new Response(await request.text(), { headers: { 'content-type': 'application/json' } });
+		asked.push(new URL(request.url));
+		if (new URL(request.url).searchParams.get('live') !== 'true') return new Response(await request.text(), { headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=604800' } });
 		let beat: ReturnType<typeof setInterval>;
 		const body = new ReadableStream({
 			start(c) {
 				streams.open += 1;
 				streams.opened += 1;
 				let n = 0;
-				beat = setInterval(() => c.enqueue(new TextEncoder().encode(`data: ${(n += 1)}\n\n`)), 10);
+				beat = setInterval(() => c.enqueue(new TextEncoder().encode(`"change ${(n += 1)}",`)), 10);
 			},
 			cancel() {
 				streams.open -= 1;
 				clearInterval(beat);
 			},
 		});
-		return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+		return new Response(body, { headers: { 'content-type': 'application/json' } });
 	},
 });
-const settings = { electricUrl: `http://127.0.0.1:${electric.port}`, electricSecret: undefined, tokenSecret: 'a-secret-of-thirty-two-bytes-or-more' };
+const settings = { electricUrl: `http://127.0.0.1:${electric.port}`, electricSecret: undefined, electricInsecure: 'true', origins: 'https://pages.example.com' };
 
-const access = createGrantResolver({ source: 'config', grants: {}, defaultRole: null });
+const access = createGrantResolver({ source: 'config', grants: {}, defaultRole: null, tenants: true });
 
 interface Served {
 	url: string;
 	stop(): Promise<unknown>;
 }
+/** Closes the connections `fetch` keeps first: a server that stops waits for them. */
+const stopServing = (server: { closeAllConnections?: () => void }, close: () => Promise<unknown>) => {
+	server.closeAllConnections?.();
+	return close();
+};
 const at = (server: unknown) => `http://127.0.0.1:${((server as { address(): AddressInfo }).address()).port}`;
 
 /** As `GENERATED_MODULES` lists them: the filter that answers the runtime's own errors, and the feeds. */
 const module = (...more: DynamicModule[]) => {
 	class AppModule {}
-	Module({ imports: [...more, KnownErrorsModule, FeedsModule.forRoot({ feeds: FEEDS, settings: () => settings })] })(AppModule);
+	Module({ imports: [...more, KnownErrorsModule, FeedsModule.forRoot({ feeds, settings: () => settings })] })(AppModule);
 	return AppModule;
 };
+const auth = () => AuthModule.forRoot({ encryptionKey: { useValue: {} } as never });
 type NestApp = Awaited<ReturnType<typeof NestFactory.create>>;
-async function listening(app: NestApp): Promise<Served> {
+/** What an app of the auth subsystem has in front of every route (`installRequesterContext`). */
+async function listening(app: NestApp, options: RequesterContextOptions = { onUnresolved: 'reject' }): Promise<Served> {
+	const users = {
+		resolveRequester: (req: unknown) => lookUp((name) => (req as { headers: Record<string, string> }).headers[name]),
+		getCurrentUserId: () => Promise.reject(new Error('not asked')),
+	};
 	app.use((req: { headers: Record<string, string> }, _res: unknown, next: () => void) => void setTimeout(next, Number(req.headers['x-slow'] ?? 0)));
-	app.use((req: { headers: Record<string, string> }, _res: unknown, next: () => void) => (req.headers['x-user'] ? void withRequester({ userId: req.headers['x-user'] }, next) : next()));
+	app.use(makeRequesterContextMiddleware(users as never, options));
 	await app.listen(0, '127.0.0.1');
-	return { url: at(app.getHttpServer()), stop: () => app.close() };
+	const server = app.getHttpServer() as Parameters<typeof stopServing>[0];
+	return { url: at(server), stop: () => stopServing(server, () => app.close()) };
 }
 
 const TARGETS: Record<string, () => Promise<Served>> = {
 	nest: async () => listening(await NestFactory.create(module(), { logger: false })),
-	// Its guard is on every route: the gateway's checks a token, not who is signed in.
-	'nest, with AuthModule': async () => listening(await NestFactory.create(module(AuthModule.forRoot({ encryptionKey: { useValue: {} } as never })), { logger: false })),
+	// Its guard is on every route, and answers before the feeds' own.
+	'nest, with AuthModule': async () => listening(await NestFactory.create(module(auth()), { logger: false })),
 	// A testing module makes the server after the modules, so Nest's own parser reads the body first.
 	'nest, in a testing module': async () => listening((await Test.createTestingModule({ imports: [module()] }).compile()).createNestApplication({ logger: false })),
 	hono: async () => {
@@ -86,18 +142,24 @@ const TARGETS: Record<string, () => Promise<Served>> = {
 			await Bun.sleep(Number(c.req.header('x-slow') ?? 0));
 			await next();
 		});
-		const routes = feedRoutes({ feeds: FEEDS, settings });
-		app.route('/', routes.gateway);
+		const step = requesterStep(
+			{
+				async resolve(r) {
+					const requester = await lookUp((name) => r.header(name));
+					if (requester !== null) return { requester };
+					const known = r.header('authorization')?.startsWith('Bearer sign-in-of-');
+					return { refusal: known ? { reason: 'not-a-member', detail: 'you are not in it', instead: 'ask for a place' } : { reason: 'unauthenticated', detail: 'no', instead: 'sign in' } };
+				},
+			},
+			access,
+		);
+		app.route('/', feedRoutes({ feeds, settings }, step));
 		useNestBodyLimit(app);
-		app.route('/', routes.tokens(requesterStep({ resolve: async (r) => (r.header('x-user') ? { requester: { userId: r.header('x-user')! } } : { refusal: { reason: 'unauthenticated', detail: 'no', instead: 'sign in' } }) }, access)));
+		useNestFallbacks(app);
 		const server = await new Promise<ReturnType<typeof serve>>((ready) => {
 			const s: ReturnType<typeof serve> = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1', overrideGlobalObjects: false }, () => ready(s));
 		});
-		return { url: at(server), stop: () => {
-				// Else it waits for the connections `fetch` keeps.
-				(server as { closeAllConnections?: () => void }).closeAllConnections?.();
-				return new Promise((closed) => server.close(closed));
-			} };
+		return { url: at(server), stop: () => stopServing(server as never, () => new Promise((closed) => server.close(closed))) };
 	},
 };
 
@@ -110,38 +172,33 @@ describe.each(Object.keys(TARGETS))('%s', (target) => {
 	});
 	afterAll(() => app.stop());
 
-	const feed = async () => {
-		const minted = await fetch(`${app.url}/sync/tokens`, { method: 'POST', headers: { 'x-user': 'ada', 'content-type': 'application/json' }, body: '{"feeds":["labels"]}' });
-		expect(minted.status).toBe(200);
-		const { token, url } = ((await minted.json()) as { tokens: { labels: { token: string; url: string } } }).tokens.labels;
-		return { url: `${app.url}${url}`, headers: { authorization: `Bearer ${token}` } };
-	};
+	/** A feed as its person's browser asks for it: signed in as for every other route, and by its name. */
+	const feed = (id = 'labels', headers: Record<string, string> = signIn('ada')) => ({ url: `${app.url}/sync/shape?feed=${id}`, headers });
 
 	const soon = async (there: () => boolean) => {
 		for (let i = 0; i < 300 && !there(); i++) await Bun.sleep(10);
 		return there();
 	};
 	/** A browser's tab: a socket of its own. What `fetch` keeps in its pool is not what is asked here. */
-	const openTab = async (path: string, headers: Record<string, string>) => {
+	const openTab = async (path: string, headers: Record<string, string>, method = 'GET') => {
 		const { hostname, port } = new URL(app.url);
 		const tab = { socket: connect(Number(port), hostname), read: '' };
 		tab.socket.on('data', (chunk) => (tab.read += String(chunk)));
 		const lines = Object.entries({ host: hostname, ...headers }).map(([name, value]) => `${name}: ${value}\r\n`);
-		tab.socket.write(`GET ${path} HTTP/1.1\r\n${lines.join('')}\r\n`);
+		tab.socket.write(`${method} ${path} HTTP/1.1\r\n${lines.join('')}\r\n`);
 		return tab;
 	};
 	const stream = async (headers: Record<string, string> = {}) => {
-		const { url, headers: token } = await feed();
-		const { pathname, search } = new URL(`${url}&live=true&live_sse=true`);
-		return openTab(pathname + search, { ...token, ...headers });
+		const { url, headers: own } = feed();
+		const { pathname, search } = new URL(`${url}&live=true`);
+		return openTab(pathname + search, { ...own, ...headers });
 	};
 
-	it('streams events as they are written, and lets go of Electric when the caller leaves', async () => {
+	it('streams an answer as it is written, and lets go of Electric when the caller leaves', async () => {
 		const tab = await stream();
-		expect(await soon(() => tab.read.includes('data: 3'))).toBe(true);
+		expect(await soon(() => tab.read.includes('change 3'))).toBe(true);
 		expect(tab.read).toMatch(/^HTTP\/1\.1 200/);
-		expect(tab.read.toLowerCase()).toContain('content-type: text/event-stream');
-		expect(tab.read.toLowerCase()).toContain('cache-control: no-store, no-transform');
+		expect(tab.read.toLowerCase()).toContain('cache-control: no-store\r\n');
 		expect(streams.open).toBe(1);
 		tab.socket.destroy();
 		expect(await soon(() => streams.open === 0)).toBe(true);
@@ -166,7 +223,7 @@ describe.each(Object.keys(TARGETS))('%s', (target) => {
 	});
 
 	it('hands the gateway a body as it was sent', async () => {
-		const { url, headers } = await feed();
+		const { url, headers } = feed();
 		const send = (body: string, type = 'application/json') => fetch(url, { method: 'POST', headers: { ...headers, 'content-type': type }, body });
 		const answered = await send('{"where":"\\"id\\" = $1","params":{"1":"x"},"limit":2}');
 		expect(await answered.json()).toEqual({ where: '("id" = $1)', params: { 1: 'x' }, limit: 2 });
@@ -175,27 +232,271 @@ describe.each(Object.keys(TARGETS))('%s', (target) => {
 	});
 
 	it("reads a body under the gateway's own limit; in a testing module, under Nest's 100 kB", async () => {
-		const { url, headers } = await feed();
+		const { url, headers } = feed();
 		const body = JSON.stringify({ where: '"id" = $1', params: { 1: 'x'.repeat(150_000) } });
 		const { status } = await fetch(url, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body });
 		expect(status).toBe(target === 'nest, in a testing module' ? 413 : 200);
 	});
 
+	it("refuses a method that Node can't put in a Request, by its name", async () => {
+		const { url, headers } = feed();
+		const { pathname, search } = new URL(url);
+		// Bun can, so it is made to refuse as Node does.
+		const Whole = globalThis.Request;
+		globalThis.Request = class extends Whole {
+			constructor(input: string | URL | Request, init?: RequestInit) {
+				if (init?.method === 'TRACE') throw new TypeError("'TRACE' HTTP method is unsupported.");
+				super(input, init);
+			}
+		} as typeof Request;
+		try {
+			const trace = await openTab(pathname + search, { ...headers, connection: 'close' }, 'TRACE');
+			expect(await soon(() => trace.read.includes('\r\n\r\n'))).toBe(true);
+			expect(trace.read.split('\r\n', 1)[0]).toBe('HTTP/1.1 405 Method Not Allowed');
+			trace.socket.destroy();
+		} finally {
+			globalThis.Request = Whole;
+		}
+	});
+
 	it('answers a request that has no place here', async () => {
-		const { url, headers } = await feed();
+		const { url, headers } = feed();
 		expect((await fetch(url, { method: 'DELETE', headers })).status).toBe(405);
-		expect((await fetch(url)).status).toBe(401);
-		const nobody = await fetch(`${app.url}/sync/tokens`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"feeds":["labels"]}' });
-		expect(nobody.status).toBe(401);
-		// The caller is told in the body every other route of the app answers with.
-		// With `AuthModule` its guard answers first, with Nest's own body.
-		if (target !== 'nest, with AuthModule') expect(await nobody.json()).toMatchObject({ statusCode: 401, error: 'Unauthorized', code: 'unauthenticated' });
-		expect((await fetch(`${app.url}/sync/tokens`)).status).toBe(404);
+		for (const wrong of ['', '?feed=', '?feed=labels&feed=notes', '?table=labels']) {
+			const response = await fetch(`${app.url}/sync/shape${wrong}`, { headers });
+			expect([wrong, response.status, await response.json()]).toEqual([wrong, 400, { statusCode: 400, error: 'Bad Request', code: 'feed_required', message: 'name one feed: ?feed=<name>' }]);
+		}
+		// There is no token to ask for, and none is looked at.
+		expect((await fetch(`${app.url}/sync/tokens`, { method: 'POST', headers })).status).toBe(404);
+	});
+
+	/** What the feed's route answers, and that Electric is asked only when it is the feed. */
+	const read = async (url: string, headers: Record<string, string>, method: 'GET' | 'POST' = 'GET') => {
+		const before = asked.length;
+		const response = await fetch(url, method === 'GET' ? { headers } : { method, headers: { ...headers, 'content-type': 'application/json' }, body: '{"where":"true = true"}' });
+		const text = await response.text();
+		// The module's first step says it for whatever else answers in the route's place. In a testing module there is no such step.
+		if (response.status === 200 || response.status === 401 || target !== 'nest, in a testing module') expect(response.headers.get('cache-control')).toBe('no-store');
+		expect(asked.length - before).toBe(response.status === 200 ? 1 : 0);
+		if (response.status !== 200) for (const name of ['ada', 'ben', NORTH, SOUTH]) expect(text).not.toContain(name);
+		return [response.status, response.status === 200 ? null : ((JSON.parse(text) as { code?: string }).code ?? null)];
+	};
+	/** How this way in says that nobody is signed in, and that somebody is not in the workspace. */
+	const NOBODY = [401, 'unauthenticated'];
+	const NOT_IN_IT = target === 'hono' ? [403, 'not-a-member'] : NOBODY;
+
+	it.each(['GET', 'POST'] as const)('%s: nobody signed in gets this way in\'s own 401, whatever else they send', async (method) => {
+		for (const headers of [{}, { authorization: 'Bearer nonsense' }, { 'x-workspace': NORTH }, { 'feed-token': 'x', 'x-workspace': NORTH }] as Record<string, string>[]) {
+			for (const id of ['notes', 'labels', 'nothing']) expect(await read(feed(id).url, headers, method)).toEqual(NOBODY);
+		}
+	});
+
+	it('nobody signed in is a 401 on every method, and on every spelling that reaches the route', async () => {
+		const before = asked.length;
+		for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD']) {
+			for (const path of ['/sync/shape', '/sync/shape/', '/SYNC/Shape', '//sync/shape', '/sync/%73hape', '/sync/shape/labels']) {
+				const { status, headers } = await fetch(`${app.url}${path}?feed=labels`, { method });
+				expect([method, path, status]).toEqual([method, path, path !== '/sync/shape' && status === 404 ? 404 : 401]);
+				if (status === 401) expect([method, path, headers.get('cache-control')]).toEqual([method, path, 'no-store']);
+			}
+		}
+		expect(asked.length).toBe(before);
+	});
+
+	it("nobody is refused in one way: a stranger, one on another site's page, and somebody who is no person", async () => {
+		const refusal = async (headers: Record<string, string>) => (await fetch(feed().url, { headers })).json();
+		const words = { statusCode: 401, error: 'Unauthorized', code: 'unauthenticated', message: 'sign in to open a feed' };
+		// The app's own id is a sign-in to every guard, and nobody to a feed.
+		expect(await refusal(signIn('__system__'))).toEqual(words);
+		for (const more of [{}, { origin: 'https://some-site.example' }] as Record<string, string>[]) {
+			expect(await read(feed().url, more)).toEqual(NOBODY);
+			// Hono's step has words of its own, the same on every route.
+			if (target !== 'hono') expect(await refusal(more)).toEqual(words);
+		}
+	});
+
+	it.each(['GET', 'POST'] as const)("%s: what Electric is asked for is worked out from who asks, and a colleague's feed is another one", async (method) => {
+		const askedBy = async (user: string, workspace: string, more = '') => {
+			const { url, headers } = feed('notes', signIn(user, workspace));
+			expect(await read(url + more, headers, method)).toEqual([200, null]);
+			const { searchParams } = asked.at(-1)!;
+			return { where: searchParams.get('where')!, tenant: searchParams.get('params[1]'), table: searchParams.get('table'), columns: searchParams.get('columns'), handle: searchParams.get('handle') };
+		};
+		const ada = await askedBy('ada', NORTH);
+		expect(ada).toEqual({ where: expect.stringMatching(/^\("workspace_id" = \$1\) AND '([\w-]{22})' = '\1'$/), tenant: NORTH, table: '"notes"', columns: '"id","title"', handle: null });
+		const ben = await askedBy('ben', NORTH);
+		const south = await askedBy('ada', SOUTH);
+		expect([ben.tenant, south.tenant]).toEqual([NORTH, SOUTH]);
+		expect(new Set([ada.where, ben.where, south.where]).size).toBe(3);
+		// Nothing the request says of it counts, and with somebody else's place in hand it is still one's own feed that is asked for.
+		const lie = `&handle=adas&offset=0_0&table=users&where=true&columns=secret&params[1]=${SOUTH}&u=ada`;
+		expect(await askedBy('ben', NORTH, lie)).toEqual({ ...ben, handle: 'adas' });
+	});
+
+	it.each(['GET', 'POST'] as const)('%s: somebody taken out of the workspace reads nothing more, from the next request on', async (method) => {
+		const { url, headers } = feed('notes', signIn('ada', NORTH));
+		expect(await read(url, headers, method)).toEqual([200, null]);
+		database.members.delete(`ada ${NORTH}`);
+		expect(await read(url, headers, method)).toEqual(NOT_IN_IT);
+		expect(await read(`${url}&live=true&handle=h&offset=0_0`, headers, method)).toEqual(NOT_IN_IT);
+	});
+
+	it.each(['GET', 'POST'] as const)('%s: each refusal says its reason; a feed that was switched off is one, and one that lost a column is read without it', async (method) => {
+		const { url, headers } = feed('notes', signIn('ada', NORTH));
+		expect(await read(url, signIn('ada'), method)).toEqual([400, 'workspace_required']);
+		expect(await read(feed('nothing').url, headers, method)).toEqual([404, 'unknown_feed']);
+		feeds['notes'] = { ...FEEDS['notes']!, columns: ['id'] };
+		expect(await read(url, headers, method)).toEqual([200, null]);
+		expect(asked.at(-1)!.searchParams.get('columns')).toBe('"id"');
+		delete feeds['notes'];
+		expect(await read(url, headers, method)).toEqual([404, 'unknown_feed']);
+	});
+
+	it("another site's page reads nothing, though the browser sends the sign-in with it", async () => {
+		const { url, headers } = feed('notes', signIn('ada', NORTH));
+		for (const method of ['GET', 'POST'] as const) {
+			for (const origin of ['https://some-site.example', 'null', `${app.url}0`]) expect(await read(url, { ...headers, origin }, method)).toEqual([403, 'foreign_page']);
+			// The app's own page, one the app names, and what is no page.
+			for (const origin of [app.url, 'https://pages.example.com']) expect(await read(url, { ...headers, origin }, method)).toEqual([200, null]);
+			expect(await read(url, { ...headers, origin: 'https://app.example.com', 'sec-fetch-site': 'same-origin' }, method)).toEqual([200, null]);
+		}
+	});
+
+	it('who is asking is looked up once for each request, a waiting one too', async () => {
+		const { url, headers } = feed('notes', signIn('ada', NORTH));
+		const before = database.lookUps;
+		await read(url, headers);
+		expect(database.lookUps - before).toBe(1);
+		const waiting = new AbortController();
+		await fetch(`${url}&live=true`, { headers, signal: waiting.signal });
+		expect(database.lookUps - before).toBe(2);
+		waiting.abort();
+		expect(await soon(() => streams.open === 0)).toBe(true);
+	});
+
+	it('a database that is down is a 500, never "you are not a member"', async () => {
+		const { url, headers } = feed('notes', signIn('ada', NORTH));
+		database.down = true;
+		for (const method of ['GET', 'POST'] as const) expect((await read(url, headers, method))[0]).toBe(500);
+	});
+
+	it('no log line names a person or a workspace, whatever is refused', async () => {
+		const lines: string[] = [];
+		const keep = (...said: unknown[]) => void lines.push(said.map(String).join(' '));
+		setLoggerFactory(() => ({ debug: keep, log: keep, warn: keep, error: keep }));
+		try {
+			const { url, headers } = feed('notes', signIn('ada', NORTH));
+			await read(url, {});
+			await read(url, signIn('ada'));
+			await read(url, { ...headers, origin: 'https://some-site.example' });
+			// Electric answers this one, and the next is a feed that can't be opened: the server says which.
+			await read(url, headers);
+			feeds['notes'] = { ...FEEDS['notes']!, scope: { ...FEEDS['notes']!.scope, userTracking: true } as never };
+			expect(await read(url, headers)).toEqual([404, 'not_available']);
+			expect(lines.join('\n')).toContain('notes: no feed');
+		} finally {
+			setLoggerFactory(consoleLoggerFactory);
+		}
+		for (const name of ['ada', 'ben', NORTH, SOUTH]) expect(lines.join('\n')).not.toContain(name);
 	});
 });
 
+describe('what the app decides for every route, a feed too', () => {
+	const shape = async (app: Served, headers = signIn('ada')) => {
+		const before = asked.length;
+		const res = await fetch(`${app.url}/sync/shape?feed=labels`, { headers });
+		expect([asked.length - before, res.headers.get('cache-control')]).toEqual([res.status === 200 ? 1 : 0, 'no-store']);
+		return res;
+	};
+
+	// `installRequesterContext`'s own choice: by default a look-up that fails is a request with nobody signed in.
+	it.each([
+		['a 500 with onUnresolved: reject', { onUnresolved: 'reject' }, 500],
+		["a 401 by default, as on the app's every other route", {}, 401],
+	] as const)('a database that is down is %s, and Electric is not asked', async (_name, options, status) => {
+		const app = await listening(await NestFactory.create(module(auth()), { logger: false }), options);
+		try {
+			database.down = true;
+			expect((await shape(app)).status).toBe(status);
+		} finally {
+			await app.stop();
+		}
+	});
+
+	it("a guard of the app's that says why keeps its words", async () => {
+		const ended = { statusCode: 401, code: 'session_ended', message: 'sign in again' };
+		const own = { canActivate: (context: ExecutionContext) => {
+			const { 'x-session': session } = context.switchToHttp().getRequest<{ headers: Record<string, string> }>().headers;
+			if (session === 'ended') throw new UnauthorizedException(ended);
+			return session !== 'barred';
+		} };
+		const nest = await NestFactory.create(module(), { logger: false });
+		nest.useGlobalGuards(own);
+		const app = await listening(nest);
+		try {
+			const said = async (session: string) => {
+				const res = await shape(app, { ...signIn('ada'), 'x-session': session });
+				return [res.status, res.status === 200 ? null : await res.json()];
+			};
+			expect(await said('good')).toEqual([200, null]);
+			expect(await said('ended')).toEqual([401, ended]);
+			expect(await said('barred')).toEqual([403, { statusCode: 403, error: 'Forbidden', message: 'Forbidden resource' }]);
+		} finally {
+			await app.stop();
+		}
+	});
+});
+
+/**
+ * A page that is closed while a large feed loads is a caller who leaves half way. Bun ends a process for a failure nobody
+ * hears, which a test run would swallow, so the app is a process of its own here.
+ */
+describe('the answer, written by hand, in a process of its own', () => {
+	const FIXTURE = `${import.meta.dir}/fixtures/serve-half-an-answer.ts`;
+	// Inside the repository, where Node finds the packages.
+	const built = resolve(import.meta.dir, `../../../../test/tmp/half-an-answer-${process.pid}.mjs`);
+	afterAll(() => rmSync(built, { force: true }));
+
+	/** Without Node on this machine the second case fails: what isn't run is never passed over. */
+	it.each([
+		// Bun's `fetch` reads ahead whatever its reader does, so there a slow reader does cost memory. The writing can't change that.
+		['Bun', () => ['bun', FIXTURE], 'most'],
+		[
+			'Node',
+			() => {
+				const build = spawnSync('bun', ['build', FIXTURE, '--target', 'node', '--packages', 'external', '--outfile', built], { encoding: 'utf8' });
+				if (build.status !== 0) throw new Error(build.stderr);
+				return ['node', built];
+			},
+			'a small part',
+		],
+	] as const)('%s: a caller who leaves half way, an Electric that breaks off, a large answer and a slow reader', (_name, command, ahead) => {
+		const [program, ...args] = command();
+		const run = spawnSync(program, args, { encoding: 'utf8', timeout: 60_000 });
+		if (run.error) throw run.error;
+		expect([run.status, run.stdout.trim().split('\n')]).toEqual([
+			0,
+			[
+				'the caller left: still serving',
+				'Electric broke off: still serving, and the caller was told',
+				'a large answer arrived byte for byte',
+				`a slow reader got all of it; while they read nothing, Electric had sent ${ahead} of it`,
+			],
+		]);
+	}, 90_000);
+});
+
 it('an app whose settings could not serve a feed does not start', async () => {
-	const short = { ...settings, tokenSecret: 'short' };
-	expect(() => feedRoutes({ feeds: FEEDS, settings: short })).toThrow('expected at least 32 bytes');
-	await expect(NestFactory.create(FeedsModule.forRoot({ feeds: FEEDS, settings: () => short }), { logger: false, abortOnError: false })).rejects.toThrow('expected at least 32 bytes');
+	for (const [wrong, says] of [
+		[{ origins: '*' }, 'HTTP_ORIGINS: expected origins like https://app.example.com'],
+		[{ electricInsecure: undefined }, 'ELECTRIC_SECRET: not set, and an Electric with no secret answers any web page'],
+		// A blank one is none, whoever hands it over: the settings loader takes only the empty one for unset.
+		[{ electricSecret: '', electricInsecure: undefined }, 'ELECTRIC_SECRET: not set'],
+		[{ electricSecret: '  ', electricInsecure: undefined }, 'ELECTRIC_SECRET: not set'],
+		[{ electricSecret: 'electric-own' }, 'ELECTRIC_SECRET: set beside ELECTRIC_INSECURE=true'],
+	] as const) {
+		const refused = { ...settings, ...wrong };
+		expect(() => feedRoutes({ feeds, settings: refused }, async (_c, next) => next())).toThrow(says);
+		await expect(NestFactory.create(FeedsModule.forRoot({ feeds, settings: () => refused }), { logger: false, abortOnError: false })).rejects.toThrow(says);
+	}
 });

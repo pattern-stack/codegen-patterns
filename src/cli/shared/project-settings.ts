@@ -20,7 +20,7 @@ import { envExampleContent, isGeneratedEnvExample } from '../../emitters/setting
 import { generating } from '../../utils/generated-file.js';
 import { configOrDefaults } from '../../config/project-config.js';
 import { targetApp } from '../../targets/apps.js';
-import { projectSource, settingValueProblem, type SettingsSource } from '../../../runtime/settings.js';
+import { GROUP_RULES, projectSource, settingValueProblem, type SettingsSource } from '../../../runtime/settings.js';
 import { syncLayerOf } from './sync-layer.js';
 import { printWarning } from '../ui/output.js';
 
@@ -55,7 +55,7 @@ export function projectSettings(ctx: Context): ProjectSetting[] {
 		http: targetApp(configOrDefaults(ctx.config).target).http,
 		// J-3 §1.7: each model provider's rate and the spend ceiling, when the project lists its providers.
 		jobsProviders: ctx.config?.jobs?.providers ?? [],
-		// SYNC-2: the gateway's and the mint's, when the project serves feeds.
+		// SYNC-2: the feeds', when the project serves any.
 		feeds: syncLayerOf(ctx) !== null,
 	});
 }
@@ -108,9 +108,9 @@ export interface SettingRow extends ProjectSetting {
 	problem?: string;
 }
 
-/** Each setting with its status under `source`. */
+/** Each setting with its status under `source`: its own check, then its group's, as `loadSettings` applies them at startup. */
 export function settingRows(settings: readonly ProjectSetting[], source: SettingsSource): SettingRow[] {
-	return settings.map((s) => {
+	const rows = settings.map((s): SettingRow => {
 		const value = source({ group: s.group, key: s.key, env: s.env });
 		const shown = value !== undefined && !s.secret ? { value } : {};
 		const raw = value ?? s.default;
@@ -119,5 +119,12 @@ export function settingRows(settings: readonly ProjectSetting[], source: Setting
 		const problem = settingValueProblem(s, raw);
 		if (problem) return { ...s, status: 'invalid' as const, problem, ...shown };
 		return { ...s, status: value !== undefined ? ('set' as const) : ('default' as const), ...shown };
+	});
+	return rows.map((row) => {
+		const rule = GROUP_RULES[row.group];
+		if (rule?.on !== row.key) return row;
+		const values = rows.filter((r) => r.group === row.group && r.status !== 'invalid').map((r) => [r.key, source(r) ?? r.default] as const);
+		const problem = rule.problemOf(Object.fromEntries(values));
+		return problem === null ? row : { ...row, status: row.status === 'unset' ? 'missing' : 'invalid', problem };
 	});
 }

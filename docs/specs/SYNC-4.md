@@ -1,7 +1,7 @@
 # SYNC-4: rows that follow other rows
 
 **Status:** built, for the rows a scope already follows; `visibility:` is under Left · **Follows:** SYNC-1, LINK-1 ·
-**Next:** SYNC-2 (tokens and the gateway), SYNC-3 (the browser), SYNC-5 (levels) · **Issue:** #733
+**Next:** SYNC-2 (the route and the gateway), SYNC-3 (the browser), SYNC-5 (levels) · **Issue:** #733
 
 ## Problem
 

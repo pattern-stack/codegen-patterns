@@ -5,7 +5,9 @@
  */
 
 import { describe, expect, it } from 'bun:test';
+import { parse } from 'yaml';
 
+import { EntityDefinitionSchema } from '../../../schema/entity-definition.schema';
 import { databaseIssues, SYNC_RULES, syncIssueLine, type DatabaseTableFacts, type ElectricDatabaseFacts, type ProjectSync } from '../../../derived/sync';
 
 const feed = (over: Partial<ProjectSync['feeds'][number]>): ProjectSync['feeds'][number] => ({
@@ -26,6 +28,7 @@ const SYNC: ProjectSync = {
 	projectMode: 'api',
 	feeds: [feed({ id: 'comments', entity: 'comment', table: 'comments', load: 'on_demand', readsTables: ['comments', 'tasks'] })],
 	tables: ['comments', 'tasks'],
+	unreadTables: ['notes', 'old_notes'],
 	issues: [],
 };
 
@@ -35,11 +38,11 @@ const ready = (table: string, over: Partial<DatabaseTableFacts> = {}): DatabaseT
 	fullReplicaIdentity: true,
 	granted: true,
 	published: true,
-	indexedFirst: ['id', 'organization_id', 'task_id'],
+	indexes: [['id'], ['organization_id'], ['task_id']],
 	foreignKeys: ['task_id'],
 	...over,
 });
-const database = (comments: Partial<DatabaseTableFacts> = {}, tasks: Partial<DatabaseTableFacts> = {}, otherPublished: string[] = []): ElectricDatabaseFacts => ({
+const database = (comments: Partial<DatabaseTableFacts> = {}, tasks: Partial<DatabaseTableFacts> = {}, otherPublished: ElectricDatabaseFacts['otherPublished'] = []): ElectricDatabaseFacts => ({
 	name: 'app',
 	role: { canLogin: true, canConnect: true, canReplicate: true },
 	tables: [ready('comments', comments), ready('tasks', tasks)],
@@ -68,25 +71,84 @@ describe('databaseIssues', () => {
 	});
 
 	it('a table that is not there is that one error, not five', () => {
-		const gone = { exists: false, published: false, granted: false, fullReplicaIdentity: false, indexedFirst: [], foreignKeys: [] };
+		const gone = { exists: false, published: false, granted: false, fullReplicaIdentity: false, indexes: [], foreignKeys: [] };
 		expect(found(database(gone))).toEqual([['table_missing', 'error', 'comments']]);
 	});
 
 	it('a feed whose table has no index that starts with its tenant column is an error; a table that is only read is not asked', () => {
-		expect(found(database({ indexedFirst: ['id', 'task_id'] }))).toEqual([['tenant_index', 'error', 'comments']]);
-		expect(found(database({}, { indexedFirst: ['id'] }))).toEqual([]);
+		expect(found(database({ indexes: [['id'], ['task_id']] }))).toEqual([['tenant_index', 'error', 'comments']]);
+		expect(found(database({ indexes: [['id'], ['task_id', 'organization_id']] }))).toEqual([['tenant_index', 'error', 'comments']]);
+		expect(found(database({}, { indexes: [['id']] }))).toEqual([]);
 		const shared = { ...SYNC, feeds: [feed({ ...SYNC.feeds[0], tenantColumn: null })] };
-		expect(found(database({ indexedFirst: ['id', 'task_id'] }), shared)).toEqual([]);
+		expect(found(database({ indexes: [['id'], ['task_id']] }), shared)).toEqual([]);
 	});
 
 	it('an on-demand feed with a foreign key no index starts with is a warning; a whole one is not asked', () => {
-		expect(found(database({ indexedFirst: ['id', 'organization_id'] }))).toEqual([['foreign_key_index', 'warning', 'comments']]);
+		const bare = { indexes: [['id'], ['organization_id']] };
+		expect(found(database(bare))).toEqual([['foreign_key_index', 'warning', 'comments']]);
 		const whole = { ...SYNC, feeds: [feed({ ...SYNC.feeds[0], load: 'whole' })] };
-		expect(found(database({ indexedFirst: ['id', 'organization_id'] }), whole)).toEqual([]);
+		expect(found(database(bare), whole)).toEqual([]);
 	});
 
-	it('a published table no feed reads is a warning', () => {
-		expect(found(database({}, {}, ['old_notes']))).toEqual([['published_unread', 'warning', 'old_notes']]);
+	it("an index on the tenant and then the key serves the feed, which filters on both; one with anything else in front doesn't", () => {
+		expect(found(database({ indexes: [['organization_id', 'task_id']] }))).toEqual([]);
+		expect(found(database({ indexes: [['organization_id', 'task_id', 'created_at']] }))).toEqual([]);
+		const warned = [['foreign_key_index', 'warning', 'comments']];
+		expect(found(database({ indexes: [['organization_id', 'created_at', 'task_id']] }))).toEqual(warned);
+		expect(found(database({ indexes: [['organization_id'], [null, 'task_id'], ['created_at', 'task_id']] }))).toEqual(warned);
+		// A feed with no tenant filters on the key alone.
+		const shared = { ...SYNC, feeds: [feed({ ...SYNC.feeds[0], tenantColumn: null })] };
+		expect(found(database({ indexes: [['organization_id', 'task_id']] }), shared)).toEqual(warned);
+	});
+
+	it('says what to write: an entry the schema takes for a key that is a relationship, which is no field', () => {
+		const [issue] = databaseIssues(SYNC, database({ indexes: [['organization_id']] }));
+		expect(issue!.message).toBe(
+			"no index starts with the foreign key task_id, or with organization_id and then task_id, and the feed comments is loaded on demand, often by a key. " +
+				'Add `- fields: [task_id]` under `indexes:` on comment, then run entity new and the migrations.',
+		);
+		const entity = {
+			entity: { name: 'comment', plural: 'comments' },
+			fields: { body: { type: 'string' } },
+			relationships: { task: { type: 'belongs_to', target: 'task', foreign_key: 'task_id' } },
+			// Beside an entry it has already.
+			...(parse(`indexes:\n  - fields: [body]\n  ${/Add `(.+?)` under/.exec(issue!.message)![1]!}`) as object),
+		};
+		expect(EntityDefinitionSchema.safeParse(entity).error?.issues ?? []).toEqual([]);
+	});
+
+	it("a published table no feed reads is an error: the file ends one of the project's own; the owner decides about any other", () => {
+		const published = database({}, {}, [
+			{ table: 'old_notes', by: 'entry' },
+			{ table: 'shop_orders', by: 'foreign_entry' },
+		]);
+		expect(found(published)).toEqual([
+			['published_unread', 'error', 'old_notes'],
+			['published_unread', 'error', 'shop_orders'],
+		]);
+		const [own, foreign] = databaseIssues(SYNC, published);
+		expect(own!.message).toEndWith(' Apply electric.sql, or run ALTER PUBLICATION electric_publication_default DROP TABLE old_notes.');
+		expect(foreign!.message).toEndWith(
+			" electric.sql takes back only the tables of this project's own entities, so it leaves this. If nothing else needs it, run ALTER PUBLICATION electric_publication_default DROP TABLE shop_orders.",
+		);
+	});
+
+	it('a publication of everything is made again in one transaction with the file: Postgres refuses to drop one table from it', () => {
+		const wide = database({}, {}, [{ table: 'secrets', by: 'wider' }]);
+		expect(databaseIssues(SYNC, wide)[0]!.message).toEndWith(
+			'Make it again in one step, or changes written in between are lost: `psql "$DATABASE_URL" -1 -v ON_ERROR_STOP=1 -c \'DROP PUBLICATION electric_publication_default\' -f <generated>/sync/electric.sql`. ' +
+				"If another app's feeds use it, add its file to the same command, with a second `-f`.",
+		);
+		expect(databaseIssues({ ...SYNC, feeds: [], tables: [] }, { ...wide, tables: [] })[0]!.message).toEndWith(" If no other app's feeds use it, run DROP PUBLICATION electric_publication_default.");
+	});
+
+	it('with no feed there is no electric.sql to apply: the statement alone', () => {
+		const none = { ...SYNC, feeds: [], tables: [] };
+		const issues = databaseIssues(none, { ...database(), tables: [], otherPublished: [{ table: 'notes', by: 'entry' }], otherReadable: [{ table: 'notes', by: 'grant', through: null }] });
+		expect(issues.map((i) => i.message.replace(/^.*?\. /, ''))).toEqual([
+			'Run REVOKE SELECT ON notes FROM electric_user.',
+			'Run ALTER PUBLICATION electric_publication_default DROP TABLE notes.',
+		]);
 	});
 
 	it('a table the database was not asked about is a bug, never a table with nothing wrong', () => {
@@ -107,17 +169,21 @@ describe('databaseIssues', () => {
 			{ table: 'logs', by: 'grant', through: null },
 			{ table: 'plans', by: 'member', through: '"Staff"' },
 			{ table: 'secrets', by: 'public', through: null },
+			{ table: 'shop_orders', by: 'foreign_grant', through: null },
 		];
 		const issues = databaseIssues(SYNC, { ...database(), otherReadable });
-		expect(issues.map((i) => [i.rule, i.severity, i.name])).toEqual(Array(4).fill(['role_reads_more', 'error', 'electric_user']));
-		expect(issues.map((i) => /Run (.+)\.$/.exec(i.message)?.[1])).toEqual([
+		expect(issues.map((i) => [i.rule, i.severity, i.name])).toEqual(Array(5).fill(['role_reads_more', 'error', 'electric_user']));
+		expect(issues.map((i) => /[Rr]un (.+)\.$/.exec(i.message)?.[1])).toEqual([
 			'REVOKE SELECT ON audits, logs FROM electric_user',
 			'REVOKE readers FROM electric_user',
 			'REVOKE "Staff" FROM electric_user',
 			'REVOKE SELECT ON secrets FROM PUBLIC',
+			'REVOKE SELECT ON shop_orders FROM electric_user',
 		]);
+		// The file ends what is on the project's own tables, and says it leaves the rest.
+		expect(issues.map((i) => [i.message.includes('Apply electric.sql'), i.message.includes('so it leaves this')])).toEqual([[true, false], [false, false], [false, false], [false, false], [false, true]]);
 		// Also when nothing syncs any more: what was granted for a feed is still granted.
-		expect(found({ ...database(), tables: [], otherPublished: [], otherReadable }, { ...SYNC, feeds: [], tables: [] })).toHaveLength(4);
+		expect(found({ ...database(), tables: [], otherPublished: [], otherReadable }, { ...SYNC, feeds: [], tables: [] })).toHaveLength(5);
 	});
 
 	it('with no feed there is nothing for a role to do, so none is asked for', () => {
@@ -128,7 +194,6 @@ describe('databaseIssues', () => {
 		expect(Object.entries(SYNC_RULES).filter(([, r]) => r.severity === 'warning').map(([k]) => k)).toEqual([
 			'junction_rows',
 			'on_demand_in_browser',
-			'published_unread',
 			'foreign_key_index',
 		]);
 	});

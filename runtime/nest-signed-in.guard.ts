@@ -1,7 +1,7 @@
 /**
  * The generated routes need somebody signed in (Nest). Every generated controller is printed with
  * `@UseGuards(SignedInGuard)`, so an app has it by regenerating, whichever sign-in it uses and with or without the auth
- * subsystem. There is no option that turns it off.
+ * subsystem. The live feeds' controller (`sync/nest.ts`) carries it too. There is no option that turns it off.
  *
  * It reads the requester, and asks no sign-in itself: whoever is asking is set before any guard runs, by
  * `installRequesterContext(app)` over the app's `IUserContext`, or by a middleware of the app's own that calls

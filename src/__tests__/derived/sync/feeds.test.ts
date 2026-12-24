@@ -78,6 +78,32 @@ describe('the tables a rule reads', () => {
 	});
 });
 
+describe('the project’s own tables that no feed reads', () => {
+	const own = async (...set: Parameters<typeof syncOf>) => {
+		const { tables, unreadTables } = await syncOf(...set);
+		return { tables, unreadTables };
+	};
+
+	it('are its entities’, by SQL name, and not one that a feed only follows', async () => {
+		const set = [entity('a', {}, SOFT), partOf('image', 'a', E), entity('note', { table: 'old_notes' }), entity('tag', { table_prefix: '' })];
+		expect(await own(set, { tables: { prefix: 'app_' } })).toEqual({ tables: ['app_as', 'app_images'], unreadTables: ['old_notes', 'tags'] });
+	});
+
+	it('are its junctions’, and its `relationship:` definitions’ as their template names them, with no prefix', async () => {
+		const set = [entity('note', E), entity('tag')];
+		const relationships = [
+			{ name: 'note_history', from: 'note', to: 'note' },
+			{ name: 'tag_parent', table: 'tag_tree', from: 'tag', to: 'tag' },
+		];
+		expect(await own(set, { tables: { prefix: 'app_' } }, [['note', 'tag']], relationships)).toEqual({
+			tables: ['app_notes'],
+			unreadTables: ['app_note_tags', 'app_tags', 'note_histories', 'tag_tree'],
+		});
+		// The junction is a feed once both its ends are.
+		expect((await own([entity('note', E), entity('tag', E)], {}, [['note', 'tag']])).unreadTables).toEqual([]);
+	});
+});
+
 describe('a feed’s facts', () => {
 	it('name the tenant column the entity is scoped on: the project’s, its own, or its base’s for a child', async () => {
 		const org = { organization_id: { type: 'uuid', required: true } };

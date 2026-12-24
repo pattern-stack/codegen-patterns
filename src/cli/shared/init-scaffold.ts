@@ -322,13 +322,14 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	// controller, because the `?include=` parameter is validated on every read
 	// route whether or not the entity exposes an allowlist (closed by default).
 	{ runtime: 'http/includes.ts', target: 'http/includes.ts' },
+	// SYNC-2: which web pages may read what the app answers. The settings loader reads it, so it comes with the loader.
+	{ runtime: 'http/origin.ts', target: 'http/origin.ts' },
 	// SYNC-0: an entity's scope printed for Electric. Reads the scope and the requester context above, which are vendored
 	// too.
 	{ runtime: 'sync/feed-rule.ts', target: 'sync/feed-rule.ts' },
-	// SYNC-2: the mint and the gateway, and each target's routes to them. They import `jose`, so they come only with feeds
-	// (their target's SYNC_LAYERS row).
-	{ runtime: 'sync/feed-token.ts', target: 'sync/feed-token.ts' },
-	{ runtime: 'sync/tokens.ts', target: 'sync/tokens.ts' },
+	// SYNC-2: what a person may read of a feed, the gateway, and each target's route. They come only with feeds (their target's
+	// SYNC_LAYERS row).
+	{ runtime: 'sync/open-feed.ts', target: 'sync/open-feed.ts' },
 	{ runtime: 'sync/subset.ts', target: 'sync/subset.ts' },
 	{ runtime: 'sync/gateway.ts', target: 'sync/gateway.ts' },
 	{ runtime: 'sync/feed-server.ts', target: 'sync/feed-server.ts' },

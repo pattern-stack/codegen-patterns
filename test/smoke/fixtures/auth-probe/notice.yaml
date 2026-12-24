@@ -1,0 +1,14 @@
+# Smoke fixture: notice, the one live feed of the default scenario. `run-smoke.ts` copies it beside the others, so the app
+# that installs the auth subsystem also serves a feed; `verify-auth-boot.ts` opens it through the auth subsystem's guard.
+entity:
+  name: notice
+  plural: notices
+  sync: electric
+
+fields:
+  title:
+    type: string
+    required: true
+
+behaviors:
+  - timestamps

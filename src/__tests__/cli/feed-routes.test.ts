@@ -14,10 +14,10 @@ import { projectSettings, settingRows } from '../../cli/shared/project-settings.
 import { projectSync } from '../../cli/shared/project-sync.js';
 import { BaseRepository } from '../../../runtime/base-classes/base-repository.js';
 import { loadSettings } from '../../../runtime/settings.js';
-import { feedSigner } from '../../../runtime/sync/feed-token.js';
-import { mintFeeds, type Feeds } from '../../../runtime/sync/tokens.js';
+import { openFeed, type Feeds } from '../../../runtime/sync/open-feed.js';
 import { TARGET_HTTPS } from '../../targets/apps.js';
 import { SYNC_LAYERS, syncHttp, type SyncLayer } from '../../targets/sync.js';
+import { envExampleContent } from '../../emitters/settings/emit-settings.js';
 import { SYNC_RENDERERS } from '../../emitters/sync/routes.js';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -56,12 +56,10 @@ const read = (root: string, file: string) => fs.readFileSync(path.join(root, 'sr
 const context = (root: string) => loadContext({ cwd: root, skipDetection: true });
 
 describe('SYNC_LAYERS', () => {
-	test('has a row for every http value, a renderer for every layer, and the version this package takes', () => {
+	test('has a row for every http value, and a renderer for every layer', () => {
 		expect(Object.keys(SYNC_LAYERS).sort()).toEqual([...TARGET_HTTPS].sort());
 		const layers = Object.entries(SYNC_LAYERS).filter((row): row is [string, SyncLayer & object] => row[1] !== null);
 		expect(Object.keys(SYNC_RENDERERS).sort()).toEqual(layers.map(([http]) => http).sort());
-		const { peerDependencies } = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')) as { peerDependencies: Record<string, string> };
-		for (const [, layer] of layers) for (const [name, range] of Object.entries(layer.packages)) expect([name, peerDependencies[name]]).toEqual([name, range]);
 		expect(syncHttp({})).toBe('nest');
 		expect(syncHttp(HONO.target)).toBe('hono');
 		expect(syncHttp(NO_HTTP.target)).toBeNull();
@@ -69,10 +67,9 @@ describe('SYNC_LAYERS', () => {
 });
 
 describe('what a project that syncs is generated', () => {
-	test('Nest: the feeds, their module in the barrel, and the runtime, with what to install said once', () => {
+	test('Nest: the feeds, their module in the barrel, and the runtime, with nothing to install', () => {
 		const root = project([note({ sync: { mode: 'electric', load: 'on_demand' } }), tag(), { ...tag(), entity: { name: 'secret', plural: 'secrets' }, api: false }]);
-		const out = generate(root);
-		expect(out.match(/bun add jose@\^6\.2\.3/g)).toHaveLength(1);
+		expect(generate(root)).not.toContain('bun add');
 		const feeds = read(root, 'generated/sync/feeds.ts');
 		expect([...feeds.matchAll(/^ {2}(\w+): \{$/gm)].map(([, id]) => id)).toEqual(['notes']);
 		expect(feeds).toContain("columns: ['id', 'title'],");
@@ -84,7 +81,7 @@ describe('what a project that syncs is generated', () => {
 		expect(has(root, 'shared/sync/hono.ts')).toBe(false);
 	});
 
-	test('Hono: the feeds, and createApp mounts the gateway before the body limit and the tokens behind the step', () => {
+	test('Hono: the feeds, and createApp mounts their route behind the step and before the body limit', () => {
 		const root = project([note({ sync: 'electric' }, { api: true })], HONO);
 		generate(root);
 		expect(has(root, 'generated/sync/feeds.ts')).toBe(true);
@@ -94,17 +91,16 @@ describe('what a project that syncs is generated', () => {
 			expect(http).toContain(text);
 			return http.indexOf(text);
 		};
-		const order = ["http.route('/', feeds.gateway);", 'useNestBodyLimit(http);', 'const step =', 'http.route(prefix, feeds.tokens(step));', 'useNestFallbacks(http);'].map(at);
+		const order = ['const step =', "http.route(prefix, feedRoutes({ feeds: FEEDS, settings: app.system('settings').sync }, step));", 'useNestBodyLimit(http);', 'useNestFallbacks(http);'].map(at);
 		expect(order).toEqual([...order].sort((a, b) => a - b));
 		// An open entity asks nothing of the requester; its feed does.
 		expect(http).toContain('noRequesterStep([], globalThis.Object.keys(FEEDS))');
-		expect(read(root, 'generated/settings.ts')).toContain("tokenSecret: { env: 'SYNC_TOKEN_SECRET', secret: true, format: 'signing-secret' },");
+		expect(read(root, 'generated/settings.ts')).toContain("origins: { env: 'HTTP_ORIGINS', secret: false, optional: true, format: 'origins' },");
 	});
 
 	test('nothing to serve them with, or nothing that syncs: none of it', async () => {
 		for (const root of [project([note({ sync: 'electric' })], NO_HTTP), project([note()], HONO), project([note()])]) {
-			const out = generate(root);
-			expect(out).not.toContain('jose');
+			generate(root);
 			for (const file of ['generated/sync/feeds.ts', 'generated/sync/sync.module.ts', 'shared/sync/gateway.ts']) expect([file, has(root, file)]).toEqual([file, false]);
 			expect(projectSettings(await context(root)).filter((s) => s.group === 'sync')).toEqual([]);
 		}
@@ -279,23 +275,25 @@ test.each([
 	generate(root, 'junction');
 
 	const { FEEDS } = (await import(path.join(root, 'src/generated/sync/feeds.ts'))) as { FEEDS: Feeds };
-	const { tokens, refused } = await mintFeeds({ feeds: FEEDS, ids: ['note_tags', 'labels'], requester: { userId: 'ada' }, signer: feedSigner('x'.repeat(32)), now: new Date() });
-	expect(Object.keys(tokens)).toEqual(live ? ['note_tags', 'labels'] : ['labels']);
-	expect(refused).toEqual(live ? {} : { note_tags: { reason: 'unknown_feed', message: 'there is no such feed' } });
-	expect(read(root, 'generated/sync/electric.sql').includes('"note_tags"')).toBe(live);
+	const open = (id: string) => openFeed({ feeds: FEEDS, id, requester: { userId: 'ada' }, now: new Date() }).table;
+	expect(open('labels')).toBe('"labels"');
+	if (live) expect(open('note_tags')).toBe('"note_tags"');
+	else expect(() => open('note_tags')).toThrow('there is no such feed');
+	expect(read(root, 'generated/sync/electric.sql').includes('ALTER TABLE "note_tags"')).toBe(live);
 	expect(read(root, 'modules/note-tags/note-tag.repository.ts').includes('this.claimFeedScope();')).toBe(live);
 });
 
-test('the settings: two required, one optional, and a secret too short to sign with is refused by the check', async () => {
+test('the settings: two required, one that says Electric has no secret, and the pages on other origins', async () => {
 	const settings = projectSettings(await context(project([note({ sync: 'electric' })]))).filter((s) => s.group === 'sync');
 	const statusWith = (env: Record<string, string>) => Object.fromEntries(settingRows(settings, (s) => env[s.env]).map((r) => [r.env, r.status]));
-	expect(statusWith({})).toEqual({ ELECTRIC_URL: 'missing', ELECTRIC_SECRET: 'unset', SYNC_TOKEN_SECRET: 'missing' });
-	expect(statusWith({ ELECTRIC_URL: 'http://localhost:3000', ELECTRIC_SECRET: 's', SYNC_TOKEN_SECRET: 'x'.repeat(31) })).toEqual({
+	expect(statusWith({})).toEqual({ ELECTRIC_URL: 'missing', ELECTRIC_SECRET: 'missing', ELECTRIC_INSECURE: 'unset', HTTP_ORIGINS: 'unset' });
+	expect(statusWith({ ELECTRIC_URL: 'http://localhost:3000', ELECTRIC_SECRET: 's', HTTP_ORIGINS: '*' })).toEqual({
 		ELECTRIC_URL: 'set',
 		ELECTRIC_SECRET: 'set',
-		SYNC_TOKEN_SECRET: 'invalid',
+		ELECTRIC_INSECURE: 'unset',
+		HTTP_ORIGINS: 'invalid',
 	});
-	expect(statusWith({ SYNC_TOKEN_SECRET: 'x'.repeat(32) })['SYNC_TOKEN_SECRET']).toBe('set');
+	expect(statusWith({ HTTP_ORIGINS: 'https://app.example.com' })['HTTP_ORIGINS']).toBe('set');
 	// An address with a password in it is refused, by the check and at start-up, and neither shows it.
 	const address = 'http://me:hunter2@electric.internal';
 	const [row] = settingRows(settings, (s) => (s.env === 'ELECTRIC_URL' ? address : undefined));
@@ -303,4 +301,36 @@ test('the settings: two required, one optional, and a secret too short to sign w
 	expect(JSON.stringify(row)).not.toContain('hunter2');
 	const spec = { sync: Object.fromEntries(settings.map(({ key, env, secret, format }) => [key, { env, secret, format }])) };
 	expect(() => loadSettings(spec, (s) => (s.env === 'ELECTRIC_URL' ? address : 'x'.repeat(32)))).toThrow(/ELECTRIC_URL[^]*no user or password in it(?![^]*hunter2)/);
+});
+
+test('an app goes without Electric\'s secret only when it says so: the check and the start refuse the same, and `.env.example` says it', async () => {
+	const settings = projectSettings(await context(project([note({ sync: 'electric' })]))).filter((s) => s.group === 'sync');
+	const spec = { sync: Object.fromEntries(settings.map(({ key, env, secret, optional, format }) => [key, { env, secret, format, ...(optional ? { optional } : {}) }])) };
+	const under = (own: Record<string, string>) => {
+		const env: Record<string, string> = { ELECTRIC_URL: 'http://localhost:3000', ...own };
+		const row = settingRows(settings, (s) => env[s.env]).find((r) => r.env === 'ELECTRIC_SECRET')!;
+		let started = 'starts';
+		try {
+			loadSettings(spec, (s) => env[s.env]);
+		} catch (error) {
+			started = (error as Error).message;
+		}
+		// Whatever the check says of it, the start says too.
+		expect(started.includes(row.problem ?? 'starts')).toBe(true);
+		expect(started).not.toContain('electric-own');
+		return [row.status, /ELECTRIC_INSECURE=true/.test(started) ? 'refused' : started];
+	};
+	expect(under({})).toEqual(['missing', 'refused']);
+	expect(under({ ELECTRIC_INSECURE: 'false' })).toEqual(['missing', 'refused']);
+	expect(under({ ELECTRIC_SECRET: '  ' })).toEqual(['invalid', 'refused']);
+	// Written into the wrong one: refused, and not shown.
+	expect(under({ ELECTRIC_INSECURE: 'electric-own' })).toEqual(['missing', 'refused']);
+	expect(under({ ELECTRIC_SECRET: 'electric-own' })).toEqual(['set', 'starts']);
+	expect(under({ ELECTRIC_SECRET: 'electric-own', ELECTRIC_INSECURE: 'false' })).toEqual(['set', 'starts']);
+	expect(under({ ELECTRIC_INSECURE: 'true' })).toEqual(['unset', 'starts']);
+	expect(under({ ELECTRIC_SECRET: 'electric-own', ELECTRIC_INSECURE: 'true' })).toEqual(['invalid', 'refused']);
+
+	const example = envExampleContent(settings);
+	expect(example).toMatch(/# sync\.electricSecret \(secret, needed unless ELECTRIC_INSECURE=true\): .+\nELECTRIC_SECRET=\n/);
+	expect(example).toMatch(/# sync\.electricInsecure \(secret, optional\): true: Electric runs with no secret\. .+\n# ELECTRIC_INSECURE=\n/);
 });

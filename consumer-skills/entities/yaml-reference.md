@@ -75,7 +75,8 @@ entity:
   Apply it after each migration. With it come the routes a browser opens feeds through (`codegen` skill → "Streaming rows").
   `codegen project sync` prints the feeds, and `--check --database-url` compares them
   with a real database.
-- Index what an on-demand feed is asked by: `index: true` on a `belongs_to` key. `project sync` warns about one without.
+- Index what an on-demand feed is asked by: an `indexes:` entry for each `belongs_to` key (`- fields: [project_id]`). `project sync` warns
+  about a key without one.
 
 ## `tenant_scoped:` — the tenant column
 

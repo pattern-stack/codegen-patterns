@@ -96,6 +96,10 @@ async function main(): Promise<void> {
 	process.env.INTEGRATION_TOKEN_ENCRYPTION_KEY =
 		process.env.INTEGRATION_TOKEN_ENCRYPTION_KEY ?? Buffer.alloc(32, 7).toString('base64');
 
+	// The default scenario has a live feed, whose settings are read as the app is created. Nothing asks Electric here.
+	process.env.ELECTRIC_URL = process.env.ELECTRIC_URL ?? 'http://127.0.0.1:1';
+	process.env.ELECTRIC_SECRET = process.env.ELECTRIC_SECRET ?? 'never-asked';
+
 	const appModuleUrl = pathToFileURL(
 		path.join(tmpDir, 'src', 'app.module.ts'),
 	).href;

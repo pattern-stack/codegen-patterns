@@ -8,7 +8,8 @@
  *
  * The check is shown to fail on each thing it exists to catch: a fresh database, the role before a person gives it a
  * login, then one table at a time out of the publication, without its grant, its replica identity, its index, and gone;
- * and, the other way, a table the role may read that no feed does, by each road to it.
+ * and, the other way, a table the role may read that no feed does, by each road to it. An entity that stops being a feed is
+ * both: the file, generated again and applied, takes back what an earlier one gave, and nothing of another app's.
  *
  * The tables, the file and the check are the database owner's, who is not a superuser: on most hosted databases that is who
  * runs them, and Postgres refuses such a login a good deal it lets a superuser do. Only what a test breaks is a superuser's.
@@ -19,12 +20,13 @@
 
 import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { Client } from 'pg';
 
 import type { SyncIssue } from '../../src/derived/sync';
+import { renderElectricSql } from '../../src/emitters/sync';
 
 setDefaultTimeout(180_000);
 
@@ -66,10 +68,38 @@ async function setUpAsStored(): Promise<unknown> {
 	return rows;
 }
 
+/** What Electric gets of a table, as its login. */
+async function reads(table: string): Promise<string> {
+	const electric = new Client({ connectionString: urlOf('electric_user', 'set-by-hand') });
+	await electric.connect();
+	try {
+		return await electric.query(`SELECT * FROM public.${table}`).then(() => 'reads', (error: Error) => error.message);
+	} finally {
+		await electric.end();
+	}
+}
+
+/** What `electric.sql` says as it is applied: a line for each thing it takes back. */
+async function apply(sql: string): Promise<string[]> {
+	const said: string[] = [];
+	const hear = (notice: { message?: string }) => void said.push(notice.message ?? '');
+	owner.on('notice', hear);
+	try {
+		await owner.query(sql);
+	} finally {
+		owner.off('notice', hear);
+	}
+	return said;
+}
+
+/** The statement a message gives, as it is printed. */
+const statementOf = (issue: SyncIssue): string => /[Rr]un (.+)\.$/.exec(issue.message)![1]!;
+
 /** The one warning the fixture has by design: a task is loaded on demand, and its key to a person has no index. */
 const UNINDEXED_KEY = 'warning foreign_key_index app_tasks';
 /** What a person has to do, once, after the file made the role. */
 const SET_LOGIN = `ALTER ROLE electric_user LOGIN PASSWORD 'set-by-hand'`;
+/** The feeds' tables. */
 const PUBLISHED = [
 	'app_assets',
 	'app_comment_reactions',
@@ -160,9 +190,13 @@ describe('electric.sql', () => {
 		await db.query('ALTER PUBLICATION electric_publication_default DROP TABLE public.app_tasks');
 		// The other schema's table does not stand in for it, in the check or in the file. The owner may not even use that
 		// schema, and neither stops at it.
-		expect(check().found).toEqual(['error not_published app_tasks', UNINDEXED_KEY, 'warning published_unread other.app_tasks']);
+		expect(check().found).toEqual(['error not_published app_tasks', UNINDEXED_KEY, 'error published_unread other.app_tasks']);
 		await owner.query(electricSql);
-		expect(check().found).toEqual([UNINDEXED_KEY, 'warning published_unread other.app_tasks']);
+		// Nor may the owner take the other one out: the check still names it, for somebody who may.
+		const { found, issues } = check();
+		expect(found).toEqual([UNINDEXED_KEY, 'error published_unread other.app_tasks']);
+		await db.query(statementOf(issues[1]!));
+		expect(check()).toMatchObject({ code: 0, found: [UNINDEXED_KEY] });
 		await db.query('DROP SCHEMA other CASCADE');
 	});
 });
@@ -196,21 +230,11 @@ describe('one thing wrong at a time', () => {
 	});
 
 	it('a schema the role may not use: it reads nothing, whatever it was granted, until the file is applied again', async () => {
-		/** What Electric gets of a table, as its login. */
-		const reads = async (): Promise<string> => {
-			const electric = new Client({ connectionString: urlOf('electric_user', 'set-by-hand') });
-			await electric.connect();
-			try {
-				return await electric.query('SELECT id FROM public.app_tasks').then(() => 'reads', (error: Error) => error.message);
-			} finally {
-				await electric.end();
-			}
-		};
 		await db.query('REVOKE USAGE ON SCHEMA public FROM PUBLIC');
-		expect(await reads()).toBe('permission denied for schema public');
+		expect(await reads('app_tasks')).toBe('permission denied for schema public');
 		expect(check()).toMatchObject({ code: 1, found: [...PUBLISHED.map((t) => `error not_granted ${t}`), UNINDEXED_KEY] });
 		await again();
-		expect(await reads()).toBe('reads');
+		expect(await reads('app_tasks')).toBe('reads');
 		expect(check()).toMatchObject({ code: 0, found: [UNINDEXED_KEY] });
 		await db.query('GRANT USAGE ON SCHEMA public TO PUBLIC; REVOKE USAGE ON SCHEMA public FROM electric_user');
 	});
@@ -229,7 +253,6 @@ describe('one thing wrong at a time', () => {
 	 */
 	describe('a table the role may read and no feed does', () => {
 		const ERROR = 'error role_reads_more electric_user';
-		const statementOf = (issue: SyncIssue): string => /Run (.+)\.$/.exec(issue.message)![1]!;
 		/** Open it, see the check name it, run the statement the message gives, see the check pass. */
 		async function opened(statement: string, says: string): Promise<void> {
 			await db.query(statement);
@@ -243,6 +266,33 @@ describe('one thing wrong at a time', () => {
 		it('by a grant, to the table or to one of its columns', async () => {
 			await opened('GRANT SELECT ON app_credentials, app_saved_views TO electric_user', 'it was given the right to read app_credentials, app_saved_views');
 			await opened('GRANT SELECT (secret) ON app_credentials TO electric_user', 'it was given the right to read app_credentials');
+		});
+
+		it("by a grant on an entity's table, or on one of its columns: the file ends it, saying each; a grant on a view it leaves", async () => {
+			await db.query('CREATE VIEW peek AS SELECT secret FROM app_credentials; ALTER VIEW peek OWNER TO app_owner');
+			await db.query('GRANT SELECT ON app_organizations, peek TO electric_user; GRANT SELECT (secret) ON app_credentials TO electric_user');
+			const before = check();
+			expect(before.found).toEqual([ERROR, ERROR, UNINDEXED_KEY]);
+			expect(before.issues[0]!.message).toContain('it was given the right to read app_credentials, app_organizations, and no feed does. Apply electric.sql, or run ');
+			expect(await apply(electricSql)).toEqual(
+				['app_credentials', 'app_organizations'].map((t) => `electric.sql: no feed reads ${t}, so electric_user loses the SELECT it was given on it`),
+			);
+			const { found, issues } = check();
+			expect(found).toEqual([ERROR, UNINDEXED_KEY]);
+			expect(issues[0]!.message).toContain("it was given the right to read peek, and no feed does. electric.sql takes back only the tables of this project's own entities");
+			await db.query(statementOf(issues[0]!));
+			expect(check()).toMatchObject({ code: 0, found: [UNINDEXED_KEY] });
+			await db.query('DROP VIEW peek');
+		});
+
+		it("not by the file, where the right is not the role's own or the table is another login's: it stops at neither, and the check still names both", async () => {
+			await db.query('GRANT SELECT ON app_credentials TO PUBLIC; ALTER TABLE app_saved_views OWNER TO CURRENT_USER; GRANT SELECT ON app_saved_views TO electric_user');
+			expect(await apply(electricSql)).toEqual([]);
+			const { code, found, issues } = check();
+			expect({ code, found }).toEqual({ code: 1, found: [ERROR, ERROR, UNINDEXED_KEY] });
+			for (const issue of issues.slice(0, 2)) await db.query(statementOf(issue));
+			expect(check()).toMatchObject({ code: 0, found: [UNINDEXED_KEY] });
+			await db.query('ALTER TABLE app_saved_views OWNER TO app_owner');
 		});
 
 		it('by a grant to everyone', async () => {
@@ -301,20 +351,187 @@ describe('one thing wrong at a time', () => {
 		await db.query('ALTER TABLE ref_countries RENAME TO parked');
 		expect(check()).toMatchObject({
 			code: 1,
-			found: ['error role_reads_more electric_user', 'error table_missing ref_countries', UNINDEXED_KEY, 'warning published_unread parked'],
+			found: ['error role_reads_more electric_user', 'error table_missing ref_countries', UNINDEXED_KEY, 'error published_unread parked'],
 		});
 		await db.query('ALTER TABLE parked RENAME TO ref_countries');
 		expect(check()).toMatchObject({ code: 0, found: [UNINDEXED_KEY] });
 	});
 
-	it('a published table no feed reads is a warning, and does not fail the check', async () => {
-		await db.query('ALTER PUBLICATION electric_publication_default ADD TABLE app_credentials');
-		expect(check()).toMatchObject({ code: 0, found: [UNINDEXED_KEY, 'warning published_unread app_credentials'] });
-		await db.query('ALTER PUBLICATION electric_publication_default DROP TABLE app_credentials');
+	it('a published table no feed reads: the statement the message gives ends it, and so does the file', async () => {
+		const publish = 'ALTER PUBLICATION electric_publication_default ADD TABLE app_credentials';
+		const issue = await breaks(publish, 'error published_unread app_credentials', again);
+		await breaks(publish, 'error published_unread app_credentials', () => owner.query(statementOf(issue)));
 	});
 
-	it('an index on the key clears the warning', async () => {
-		await db.query('CREATE INDEX tasks_assignee_idx ON app_tasks (assignee_id)');
+	it("a publication that is another login's: the file changes nothing in it and doesn't stop, and the check goes on naming the table", async () => {
+		await db.query('CREATE ROLE provider; ALTER PUBLICATION electric_publication_default OWNER TO provider; ALTER PUBLICATION electric_publication_default ADD TABLE app_credentials');
+		expect(await apply(electricSql)).toEqual([]);
+		expect(check()).toMatchObject({ code: 1, found: [UNINDEXED_KEY, 'error published_unread app_credentials'] });
+		await db.query('ALTER PUBLICATION electric_publication_default OWNER TO app_owner; DROP ROLE provider');
+		expect(await apply(electricSql)).toEqual(['electric.sql: no feed reads app_credentials, so it leaves electric_publication_default']);
+		expect(check()).toMatchObject({ code: 0, found: [UNINDEXED_KEY] });
+	});
+
+	/**
+	 * Electric reads the log from where it stopped, and Postgres decodes each change with the publication as it was when the
+	 * change was written. The slot here is Electric's place in the log, as `pgoutput` gives it.
+	 */
+	it('a publication of the whole database: the command the message prints makes it again, and no change is lost to who reads the log', async () => {
+		const everything = () => db.query('DROP PUBLICATION electric_publication_default; CREATE PUBLICATION electric_publication_default FOR ALL TABLES');
+		const published = async () => {
+			const { rows } = await db.query<{ tablename: string }>(`SELECT tablename FROM pg_publication_tables WHERE pubname = 'electric_publication_default'`);
+			return rows.map((r) => r.tablename).sort();
+		};
+		// Another app's, whose feeds use the same publication.
+		await owner.query('CREATE TABLE shop_orders (id int PRIMARY KEY)');
+		await everything();
+		await owner.query(electricSql);
+		const { code, found, issues } = check();
+		expect({ code, found }).toEqual({
+			code: 1,
+			found: [UNINDEXED_KEY, ...['app_credentials', 'app_organizations', 'app_saved_views', 'shop_orders'].map((t) => `error published_unread ${t}`)],
+		});
+
+		await db.query(`SELECT pg_create_logical_replication_slot('reader', 'pgoutput')`);
+		const write = (table: string, name: string) => owner.query(`INSERT INTO ${table} (id, name) VALUES (gen_random_uuid(), '${name}')`);
+		const heard = async (): Promise<string[]> => {
+			const { rows } = await db.query<{ log: string }>(
+				`SELECT encode(data, 'escape') AS log FROM pg_logical_slot_get_binary_changes('reader', NULL, NULL, 'proto_version', '1', 'publication_names', 'electric_publication_default')`,
+			);
+			return rows.flatMap(({ log }) => /written-\w+/.exec(log)?.[0] ?? []);
+		};
+		/** The command, run by psql as it is printed: a superuser's, since only one can own such a publication. */
+		const command = /`(psql .+?)`\. If another app's feeds use it, add its file to the same command, with a second `-f`\.$/.exec(issues[1]!.message)![1]!.replace('<generated>/sync/electric.sql', '/tmp/electric.sql');
+		await container!.copyContentToContainer([{ content: electricSql, target: '/tmp/electric.sql' }]);
+		const url = `postgres://${container!.getUsername()}:${container!.getPassword()}@localhost:5432/App-db`;
+
+		await write('app_labels', 'written-before');
+		// Held at the file's last table, after the publication is gone and made again: a write now is in between.
+		const holding = new Client({ connectionString: ownerUrl });
+		await holding.connect();
+		await holding.query('BEGIN; LOCK TABLE work_projects IN ACCESS SHARE MODE');
+		const psql = (line: string) => container!.exec(['sh', '-c', `export DATABASE_URL='${url}'; ${line}`]);
+		const run = psql(command);
+		const held = async () => (await db.query(`SELECT 1 FROM pg_locks WHERE NOT granted AND relation = 'work_projects'::regclass`)).rowCount === 1;
+		for (let i = 0; i < 200 && !(await held()); i++) await Bun.sleep(50);
+		expect(await held()).toBe(true);
+		await write('app_organizations', 'written-between');
+		await holding.query('COMMIT');
+		await holding.end();
+		expect(await run).toMatchObject({ exitCode: 0 });
+		await write('app_labels', 'written-after');
+		expect(await heard()).toEqual(['written-before', 'written-between', 'written-after']);
+		expect(check()).toMatchObject({ code: 0, found: [UNINDEXED_KEY] });
+
+		// The other app's feeds went with it. With its file beside ours, as the message says, both apps' tables are there.
+		expect(await published()).toEqual([...PUBLISHED].sort());
+		await everything();
+		await container!.copyContentToContainer([{ content: renderElectricSql({ tables: ['shop_orders'], unreadTables: [] }), target: '/tmp/shop.sql' }]);
+		expect(await psql(`${command} -f /tmp/shop.sql`)).toMatchObject({ exitCode: 0 });
+		expect(await published()).toEqual([...PUBLISHED, 'shop_orders'].sort());
+		await owner.query('DROP TABLE shop_orders');
+
+		// The two steps apart, with a write in between, is what the message warns of: on this Postgres the reader is stuck.
+		await db.query('DROP PUBLICATION electric_publication_default');
+		await write('app_labels', 'written-lost');
+		await owner.query(electricSql);
+		const stuck = await heard().then(String, (error: Error) => error.message);
+		expect(stuck).toContain('publication "electric_publication_default" does not exist');
+		await db.query(`SELECT pg_drop_replication_slot('reader')`);
+	});
+
+	it('an index that starts with the key clears the warning, or with the tenant column and then the key; no other does', async () => {
+		const withIndex = async (keys: string) => {
+			await db.query(`CREATE INDEX probe_idx ON app_tasks ${keys}`);
+			const { found } = check();
+			await db.query('DROP INDEX probe_idx');
+			return [keys, found];
+		};
+		for (const keys of ['(assignee_id)', '(workspace_id, assignee_id)']) expect(await withIndex(keys)).toEqual([keys, []]);
+		for (const keys of ['(workspace_id) INCLUDE (assignee_id)', '(lower(title), assignee_id)', '(workspace_id, lower(title), assignee_id)']) {
+			expect(await withIndex(keys)).toEqual([keys, [UNINDEXED_KEY]]);
+		}
+	});
+
+	it('what the warning says to write gives the index that clears it', async () => {
+		const says = /Add `(.+?)` under `indexes:` on task, /.exec(check().issues[0]!.message)![1]!;
+		appendFileSync(join(project, 'entities/task.yaml'), `\nindexes:\n  ${says}\n`);
+		const generated = codegen('entity', 'new', '--all', '--force');
+		expect(generated.code === 0 ? 0 : generated.out).toBe(0);
+		// The table's own text says which columns it covers: the generator puts the tenant column in front.
+		const [, name] = /index\('(\w+)'\)\.on\(tCols\.workspaceId, tCols\.assigneeId\)/.exec(readFileSync(join(project, 'src/modules/tasks/task.entity.ts'), 'utf8')) ?? [];
+		expect(name).toBeDefined();
+		await owner.query(`CREATE INDEX ${name} ON app_tasks (workspace_id, assignee_id)`);
 		expect(check()).toMatchObject({ code: 0, found: [] });
+	});
+});
+
+describe('an entity that stops being a feed', () => {
+	/** Write `sync: api` on these entities' files, and generate. */
+	function stop(files: string[]): void {
+		for (const file of files) {
+			const at = join(project, 'entities', file);
+			writeFileSync(at, readFileSync(at, 'utf8').replace(/^  sync: .+$/m, '  sync: api'));
+		}
+		const generated = codegen('entity', 'new', '--all', '--force');
+		if (generated.code !== 0) throw new Error(`entity new failed:\n${generated.out}`);
+	}
+	const file = () => join(project, 'src/generated/sync/electric.sql');
+	const others = (stored: unknown) => (stored as { relname: string }[]).filter((t) => t.relname !== 'app_labels');
+	const READS = 'error role_reads_more electric_user';
+
+	it("loses its place and its grant when the file is applied; another app's table in the same database keeps both, and so do the feeds'", async () => {
+		// Another app's: its tables are made by the same login, and its feeds share Electric's login and publication.
+		await owner.query('CREATE TABLE shop_orders (id int PRIMARY KEY); GRANT SELECT ON shop_orders TO electric_user; ALTER PUBLICATION electric_publication_default ADD TABLE shop_orders');
+		const before = await setUpAsStored();
+		stop(['label.yaml']);
+		const { code, found, issues } = check();
+		expect({ code, found }).toEqual({ code: 1, found: [READS, READS, 'error published_unread app_labels', 'error published_unread shop_orders'] });
+		expect(issues[0]!.message).toBe('it was given the right to read app_labels, and no feed does. Apply electric.sql, or run REVOKE SELECT ON app_labels FROM electric_user.');
+		expect(await reads('app_labels')).toBe('reads');
+
+		expect(await apply(readFileSync(file(), 'utf8'))).toEqual([
+			'electric.sql: no feed reads app_labels, so electric_user loses the SELECT it was given on it',
+			'electric.sql: no feed reads app_labels, so it leaves electric_publication_default',
+		]);
+		expect(await reads('app_labels')).toBe('permission denied for table app_labels');
+		expect([await reads('app_tasks'), await reads('shop_orders')]).toEqual(['reads', 'reads']);
+		const after = await setUpAsStored();
+		expect(others(after)).toEqual(others(before));
+
+		// Again: it finds nothing, and changes nothing.
+		expect(await apply(readFileSync(file(), 'utf8'))).toEqual([]);
+		expect(await setUpAsStored()).toEqual(after);
+
+		// The check goes on naming the other app's table, for the owner to decide.
+		const left = check();
+		expect({ code: left.code, found: left.found }).toEqual({ code: 1, found: [READS, 'error published_unread shop_orders'] });
+		for (const issue of left.issues) {
+			expect(issue.message).toContain("electric.sql takes back only the tables of this project's own entities, so it leaves this. If nothing else needs it, run ");
+			await owner.query(statementOf(issue));
+		}
+		expect(check()).toMatchObject({ code: 0, found: [] });
+		await owner.query('DROP TABLE shop_orders');
+	});
+
+	it('one whose YAML is deleted is no longer known: the file leaves its table, and the check names it', async () => {
+		rmSync(join(project, 'entities/country.yaml'));
+		stop([]);
+		expect(await apply(readFileSync(file(), 'utf8'))).toEqual([]);
+		const { code, found, issues } = check();
+		expect({ code, found }).toEqual({ code: 1, found: [READS, 'error published_unread ref_countries'] });
+		for (const issue of issues) await owner.query(statementOf(issue));
+		expect(check()).toMatchObject({ code: 0, found: [] });
+	});
+
+	it('the last one: the file is gone, the check fails for every table, and the statements it prints end it', async () => {
+		stop(readdirSync(join(project, 'entities')));
+		expect(existsSync(file())).toBe(false);
+		const { code, found, issues } = check();
+		const left = PUBLISHED.filter((t) => t !== 'app_labels' && t !== 'ref_countries');
+		expect({ code, found }).toEqual({ code: 1, found: ['error role_reads_more electric_user', ...left.map((t) => `error published_unread ${t}`)] });
+		for (const issue of issues) await owner.query(statementOf(issue));
+		expect(check()).toMatchObject({ code: 0, found: [] });
+		expect(await reads('app_tasks')).toBe('permission denied for table app_tasks');
 	});
 });

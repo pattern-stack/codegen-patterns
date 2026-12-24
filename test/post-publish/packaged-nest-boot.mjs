@@ -38,7 +38,10 @@ Controller('probe')(ProbeController);
 
 /** Whoever says so is signed in. */
 const userContext = { getCurrentUserId: async (req) => (req.headers.authorization === 'Bearer probe' ? 'user-1' : '') };
-const jobs = { registered: () => true, started: [] };
+/** The bridge asks it at start-up whether the app registers each trigger's job. */
+const jobs = { has: (key) => key === 'welcome' };
+/** One trigger, as the generated registry holds it: an app with none starts whatever the bridge got. */
+const registry = { contact_created: [{ triggerId: 'welcome#0', jobKey: 'welcome', map: (event) => event }] };
 
 class Around {}
 Module({
@@ -54,7 +57,7 @@ const around = { module: Around, global: true };
 
 class App {}
 Module({
-	imports: [around, AuthModule.forRoot({ encryptionKey: 'env', oauthStateStore: 'memory' }), BridgeModule.forRoot({ backend: 'memory', registry: {} })],
+	imports: [around, AuthModule.forRoot({ encryptionKey: 'env', oauthStateStore: 'memory' }), BridgeModule.forRoot({ backend: 'memory', registry })],
 	controllers: [ProbeController],
 })(App);
 

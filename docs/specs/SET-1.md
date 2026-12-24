@@ -32,7 +32,7 @@ declaration:
 | `env` | the environment variable it is read from (`SALESFORCE_CLIENT_ID`) |
 | `secret` | masked in every listing; `.env.example` leaves it blank; the later sops step encrypts it |
 | `default` | used when unset; a setting with none is **required**, unless `optional` |
-| `optional` | the app runs without it: unset, it loads as `undefined` (SYNC-2) |
+| `optional` | the app runs without it: unset, it loads as `undefined` (SYNC-2). A rule over its group may still ask for it (`GROUP_RULES`, `runtime/settings.ts`): `unless` is the line that lets the app go without, as `.env.example` prints it |
 | `owner` | who needs it: a provider, a subsystem, or the project |
 | `source` | the YAML (or the subsystem) that declared it: provenance, as `src/derived/api` carries it |
 
