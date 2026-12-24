@@ -28,6 +28,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { eq, and, inArray, asc, desc, gte, lt, lte, or, sql, type SQL } from 'drizzle-orm';
+import { getTableConfig } from 'drizzle-orm/pg-core';
 import type {
   DomainEvent,
   DrizzleTransaction,
@@ -60,6 +61,8 @@ import {
   pgNotify,
 } from './pg-notify';
 
+/** The unique index `materializeScheduledEvent` rests on: one row per (type, slot). */
+const SCHEDULE_SLOT_INDEX = 'idx_domain_events_schedule_slot';
 /** How long to wait between polling cycles (ms). */
 const POLL_INTERVAL_MS = 1_000;
 /** Max events claimed per polling cycle to bound memory usage. */
@@ -456,6 +459,25 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
       await this.emitWakeNotify(this.db, [spec.pool], false);
     }
     return { created: true };
+  }
+
+  /**
+   * What is wrong with the table `materializeScheduledEvent` writes to, or null. Without its unique index the
+   * `ON CONFLICT DO NOTHING` there has nothing to conflict with. The table is looked up as an insert finds it, by the
+   * search path, so one in another schema is not reported as missing.
+   */
+  async scheduledEventProblem(): Promise<string | null> {
+    const { name } = getTableConfig(domainEvents);
+    const found = await this.db
+      .select({ found: sql<number>`1` })
+      .from(sql`pg_index i join pg_class c on c.oid = i.indexrelid`)
+      .where(sql`i.indrelid = to_regclass(${`"${name}"`}) and c.relname = ${SCHEDULE_SLOT_INDEX} and i.indisunique and i.indisvalid`);
+    if (found.length > 0) return null;
+    return (
+      `${name} has no unique index ${SCHEDULE_SLOT_INDEX}: a scheduled event is written more than once in a slot, and ` +
+      `its subscribers and jobs run each time. Create the index with a migration; the CHANGELOG has the steps, which ` +
+      `clear the duplicates first.`
+    );
   }
 
   /** Most recent scheduled tick's `occurred_at` (epoch ms) for `type`, or null.

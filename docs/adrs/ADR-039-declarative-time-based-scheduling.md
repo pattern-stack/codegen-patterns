@@ -126,6 +126,15 @@ ON CONFLICT (type, schedule_slot) WHERE schedule_slot IS NOT NULL DO NOTHING
 
 The **exactly-one-event-per-slot invariant** is enforced at the database via a new **partial unique index** on `(type, metadata->>'scheduleSlot')` (a generated/expression index; see Schema). The slot key is a pure function of `(eventType, slotStart)`, so two app instances — or boot racing a tick — both attempt the same insert and the second is a no-op. No advisory lock, no leader election, no double-emit across a multi-instance deployment. This is swe-brain's slot-keyed-dedupe trick, lifted to the events layer and hardened with a real constraint instead of a windowed read.
 
+> **Revised 2026-12-23.** The index was declared in the runtime's schema only. The template a vendored app gets did not
+> have it, so there nothing conflicted and each tick wrote the slot again. The template declares it now, a test holds
+> every subsystem schema template to the runtime's tables, and the scheduler logs at start when the index is missing.
+> The upgrade steps are in the CHANGELOG.
+>
+> What the start check and the test don't see: the check knows the index by its name, so the right index under another
+> name gets the error line, that name on another definition is not reported, and a missing table is reported as a missing
+> index. The template test does not see an index column's order: `.desc()` in the template alone passes.
+
 Once the event row exists, the **existing outbox drain** carries it: Tier-1 subscribers fire, and the bridge (Tier 3) spawns wrapper + user runs per matched `@JobHandler({ triggers })`. The scheduler touches none of that — it only produces the fact.
 
 #### 3. Misfire / catch-up — run once on recovery by default

@@ -435,3 +435,107 @@ describe('EventSchedulerLifecycle — boot-tick ordering (Group 8)', () => {
     await lifecycle.onModuleDestroy();
   });
 });
+
+// ============================================================================
+// The unique index the Drizzle bus rests on: looked for once, at start
+// ============================================================================
+
+import { DrizzleEventBus } from '../../../../runtime/subsystems/events/event-bus.drizzle-backend';
+import { getLoggerFactory, setLoggerFactory } from '../../../../runtime/logger';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
+
+describe('a scheduler over a table without the schedule-slot index', () => {
+  const schedules = scheduledEventsFromRegistry({ tick: { schedule: { every: '1h' }, direction: 'change', pool: 'events_change' } });
+
+  /** A Drizzle client whose catalog query finds `found` rows; records the query's condition. */
+  function makeDb(found: unknown[] | Error) {
+    const asked: SQL[] = [];
+    let inserts = 0;
+    const db = {
+      select: () => ({
+        from: () => ({
+          where: async (condition: SQL) => {
+            asked.push(condition);
+            if (found instanceof Error) throw found;
+            return found;
+          },
+        }),
+      }),
+      insert: () => ({
+        values: () => ({
+          onConflictDoNothing: () => ({
+            returning: async () => {
+              inserts++;
+              return [{ id: 'x' }];
+            },
+          }),
+        }),
+      }),
+    };
+    return { db, asked, inserts: () => inserts };
+  }
+
+  /** Starts and stops a scheduler over `db`, returning what was logged at `error` and `warn`. */
+  async function start(db: unknown) {
+    const logged: { error: string[]; warn: string[] } = { error: [], warn: [] };
+    const before = getLoggerFactory();
+    setLoggerFactory(() => ({
+      debug: () => {},
+      log: () => {},
+      warn: (message) => void logged.warn.push(String(message)),
+      error: (message) => void logged.error.push(String(message)),
+    }));
+    try {
+      const scheduler = new EventScheduler(new DrizzleEventBus(db as never), schedules);
+      await scheduler.start();
+      scheduler.stop();
+    } finally {
+      setLoggerFactory(before);
+    }
+    return logged;
+  }
+
+  it('says at error level which index is missing from which table, and still schedules', async () => {
+    const m = makeDb([]);
+
+    const logged = await start(m.db);
+
+    expect(logged.error).toHaveLength(1);
+    expect(logged.error[0]).toContain('idx_domain_events_schedule_slot');
+    expect(logged.error[0]).toContain('domain_events');
+    expect(m.inserts()).toBe(1);
+  });
+
+  it('says nothing when the index is there', async () => {
+    const m = makeDb([{ found: 1 }]);
+
+    const logged = await start(m.db);
+
+    expect(logged).toEqual({ error: [], warn: [] });
+  });
+
+  it('asks about the table as the search path finds it, not about one schema', async () => {
+    const m = makeDb([{ found: 1 }]);
+
+    await start(m.db);
+
+    const query = new PgDialect().sqlToQuery(m.asked[0]!);
+    expect(query.sql).toContain('to_regclass');
+    // An index that isn't unique, or that a failed build left invalid, takes no conflict.
+    expect(query.sql).toContain('i.indisunique and i.indisvalid');
+    expect(query.sql).not.toContain('public');
+    expect(query.params).toEqual(['"domain_events"', 'idx_domain_events_schedule_slot']);
+  });
+
+  it('warns, and still schedules, when the catalog cannot be read', async () => {
+    const m = makeDb(new Error('permission denied'));
+
+    const logged = await start(m.db);
+
+    expect(logged.error).toEqual([]);
+    expect(logged.warn).toHaveLength(1);
+    expect(logged.warn[0]).toContain('permission denied');
+    expect(m.inserts()).toBe(1);
+  });
+});
