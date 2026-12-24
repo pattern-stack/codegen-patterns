@@ -28,7 +28,7 @@ export function fakeWorkspaces() {
       return m;
     },
     update: async (id, input) => Object.assign(memberships.find((m) => m.id === id)!, input),
-    delete: async (id) => void memberships.splice(memberships.findIndex((m) => m.id === id), 1),
+    delete: async (id) => memberships.splice(memberships.findIndex((m) => m.id === id), 1)[0] ?? null,
     findByWorkspaceIdAndUserId: async (w, u) => memberships.find((m) => m.workspaceId === w && m.userId === u) ?? null,
     findByUserId: async (u) => memberships.filter((m) => m.userId === u),
     findByWorkspaceId: async (w) => memberships.filter((m) => m.workspaceId === w),

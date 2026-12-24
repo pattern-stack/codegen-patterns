@@ -11,7 +11,7 @@ export class UpdateWorkspaceUseCase {
   async execute(
     id: string,
     dto: UpdateWorkspaceDto,
-  ): Promise<Workspace | null> {
+  ): Promise<Workspace> {
     return this.service.update(id, dto);
   }
 }

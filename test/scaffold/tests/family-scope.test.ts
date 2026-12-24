@@ -9,7 +9,7 @@
  *   FS-2  another user's reel does the same, and a write through the base finds nothing; its own user reads everything
  *   FS-3  over HTTP: the clips' list answers after its reel is deleted
  *   FS-4  a real orphan is not a hidden row: it is still found
- *   FS-5  a by-id update still matches a base row hidden by a soft delete
+ *   FS-5  a base row hidden by a soft delete isn't there for an update or a delete by its id (LAYER-3); an upsert by its key still finds it
  *   FS-6  an upsert that finds another user's hidden base row is refused; one of a base row that hides nothing isn't
  *   FS-7  the base, every kind that goes through it, and every part of it need a user: a caller with only a tenant is refused, the app's own work isn't
  *
@@ -163,7 +163,7 @@ d("FAM-2 — a base row is in scope only while its child's owner is", () => {
 	test("FS-2 — so does a reel that is another user's; a write through the base finds nothing", async () => {
 		const s = await seed();
 		expect(await reads(s, USER_OTHER)).toEqual(HIDDEN);
-		expect(await as(() => items.update(s.clip.id, { caption: 'taken' }), USER_OTHER)).toBeUndefined();
+		expect(await as(() => items.update(s.clip.id, { caption: 'taken' }), USER_OTHER)).toBeNull();
 		await as(() => items.delete(s.clip.id), USER_OTHER);
 		expect(await stored('album_items', 'caption')).toEqual(['clip', 'text']);
 		expect(await reads(s)).toEqual({ child: s.clip.id, ...SEEN });
@@ -178,10 +178,13 @@ d("FAM-2 — a base row is in scope only while its child's owner is", () => {
 		expect(captionsOf(await as(() => items.list()))).toEqual(['lost', 'text']);
 	});
 
-	test('FS-5 — a by-id update still matches a base row hidden by a soft delete', async () => {
+	test("FS-5 — a base row hidden by a soft delete isn't there for an update or a delete by its id; an upsert by its key still finds it", async () => {
 		const s = await seed();
 		await as(() => reels.delete(s.reel.id));
-		expect((await as(() => items.update(s.clip.id, { caption: 'renamed' })))?.caption).toBe('renamed');
+		expect(await as(() => items.update(s.clip.id, { caption: 'renamed' }))).toBeNull();
+		expect(await as(() => items.delete(s.clip.id))).toBeNull();
+		const clip = { caption: 'clip', albumId: s.album.id, seconds: 10, reelId: s.reel.id };
+		expect(await as(() => clips.upsertByNaturalKey(clip))).toMatchObject({ row: { id: s.clip.id, seconds: 10 }, created: false });
 	});
 
 	test("FS-6 — an upsert that finds another user's hidden base row is refused, and writes nothing", async () => {

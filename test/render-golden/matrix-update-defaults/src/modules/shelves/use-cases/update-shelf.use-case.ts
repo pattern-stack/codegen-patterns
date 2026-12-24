@@ -11,7 +11,7 @@ export class UpdateShelfUseCase {
   async execute(
     id: string,
     dto: UpdateShelfDto,
-  ): Promise<Shelf | null> {
+  ): Promise<Shelf> {
     return this.service.update(id, dto);
   }
 }

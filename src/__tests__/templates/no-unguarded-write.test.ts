@@ -81,13 +81,19 @@ interface Write {
 	guarded: boolean;
 }
 
-function writesIn(file: string): Write[] {
+/** A file without its comment lines, and where each of its `this.changing(…)` calls begins and ends. */
+function scan(file: string): { source: string; guarded: Array<[number, number]> } {
 	const source = readFileSync(join(REPO, file), 'utf8')
 		.split('\n')
 		.map((l) => (/^\s*(\*|\/\/|\/\*)/.test(l) ? '' : l))
 		.join('\n');
 	const guarded: Array<[number, number]> = [];
 	for (const m of source.matchAll(/this\.changing\(/g)) guarded.push([m.index, closeParen(source, m.index + m[0].length - 1)]);
+	return { source, guarded };
+}
+
+function writesIn(file: string): Write[] {
+	const { source, guarded } = scan(file);
 	return [...source.matchAll(/\.(insert|update|delete)\(this\.table(Ref)?\)/g)].map((m) => ({
 		file,
 		write: m[0],
@@ -99,6 +105,29 @@ function writesIn(file: string): Write[] {
 
 const writes = FILES.flatMap(writesIn);
 
+/** The row locks a file takes: `.for('update')`, `.for(strength)`. */
+function locksIn(file: string): { file: string; at: string; guarded: boolean }[] {
+	const { source, guarded } = scan(file);
+	return [...source.matchAll(/(?<!Symbol)\.for\(/g)].map((m) => ({
+		file,
+		at: `${file}:${source.slice(0, m.index).split('\n').length}`,
+		guarded: guarded.some(([from, to]) => m.index > from && m.index < to),
+	}));
+}
+
+const LOCK_EXCEPTIONS: ReadonlyArray<{ file: string; locks: number; why: string }> = [
+	{
+		file: 'runtime/base-classes/inheritance.ts',
+		locks: 3,
+		why: '`baseRowsUnder`, the walk of a hard delete, which `BaseRepository.delete` calls inside `changing`',
+	},
+	{
+		file: 'runtime/base-classes/versions.ts',
+		locks: 4,
+		why: 'what `changing` asks (two), and an operation’s own locks: the owner, then the version',
+	},
+];
+
 describe('no write on a repository’s table outside `changing`', () => {
 	it('finds the writes it is about', () => {
 		expect(writes.filter((w) => w.file.endsWith('base-repository.ts') && w.guarded).map((w) => w.write)).toEqual([
@@ -108,6 +137,8 @@ describe('no write on a repository’s table outside `changing`', () => {
 			// A hard delete's two forms: one statement, and the one that takes the base rows of its family children (FAM-1).
 			'.delete(this.tableRef)',
 			'.delete(this.tableRef)',
+			// `restore` (LAYER-3).
+			'.update(this.tableRef)',
 			// `writeUpsert`, which every upsert but a sync's goes through (UPSERT-1).
 			'.insert(this.tableRef)',
 		]);
@@ -122,5 +153,14 @@ describe('no write on a repository’s table outside `changing`', () => {
 			const found = unguarded.filter((w) => e.file === w.file && e.write === w.write && w.statement.includes(e.near));
 			expect(found, `${e.file} ${e.write} near ${e.near}`).toHaveLength(1);
 		}
+	});
+
+	it('no row is locked before its version: every row lock is taken inside `changing` too, or is a named exception (LAYER-3)', () => {
+		const locks = FILES.flatMap(locksIn);
+		// `findForWrite`, a hard delete that walks its cascades, and a family child's locked pair.
+		expect(locks.filter((lock) => lock.guarded)).toHaveLength(3);
+		const named = (file: string) => LOCK_EXCEPTIONS.find((e) => e.file === file);
+		expect(locks.filter((lock) => !lock.guarded && !named(lock.file)).map((lock) => lock.at)).toEqual([]);
+		for (const e of LOCK_EXCEPTIONS) expect(locks.filter((lock) => lock.file === e.file), e.why).toHaveLength(e.locks);
 	});
 });

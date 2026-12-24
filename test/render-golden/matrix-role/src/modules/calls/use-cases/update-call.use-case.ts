@@ -11,7 +11,7 @@ export class UpdateCallUseCase {
   async execute(
     id: string,
     dto: UpdateCallDto,
-  ): Promise<Call | null> {
+  ): Promise<Call> {
     return this.service.update(id, dto);
   }
 }

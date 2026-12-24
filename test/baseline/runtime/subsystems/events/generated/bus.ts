@@ -5,6 +5,7 @@ import { Injectable, Inject } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { EVENT_BUS, EVENTS_MULTI_TENANT } from '../events.tokens';
 import { MissingTenantIdError } from '../events-errors';
+import { eventTenant } from '../event-tenant';
 import type { IEventBus, DrizzleTransaction } from '../event-bus.protocol';
 import { eventPayloadSchemas } from './schemas';
 import { getEventMetadata } from './registry';
@@ -31,11 +32,12 @@ import type { EventTypeName, EventOfType, PayloadOfType } from './types';
  * not crash a hot path.
  *
  * Multi-tenancy (EVT-6): when the EventsModule is configured with
- * `multiTenant: true`, every publish must supply `opts.metadata.tenantId`
- * — otherwise `publish()` throws `MissingTenantIdError`. When `multiTenant`
- * is `false` (default), no tenantId is required. If a tenantId IS supplied,
- * it is preserved on `event.metadata` and the Drizzle backend writes it to
- * `domain_events.tenant_id` (EVT-4).
+ * `multiTenant: true`, an event carries the tenant `opts.metadata.tenantId`
+ * names, else the requester's (`eventTenant`). With neither, `publish()` throws
+ * `MissingTenantIdError`; `null`, the null-tenant partition, is a tenant like any
+ * other. The Drizzle backend writes it to `domain_events.tenant_id` (EVT-4).
+ * When `multiTenant` is `false` (default) nothing is asked and nothing stamped;
+ * a tenantId the caller supplies is still kept on `event.metadata`.
  */
 @Injectable()
 export class TypedEventBus {
@@ -75,8 +77,8 @@ export class TypedEventBus {
 			}
 		}
 
-		const tenantId = opts?.metadata?.['tenantId'];
-		if (this.multiTenant && (tenantId === undefined || tenantId === null)) {
+		const tenantId = this.multiTenant ? eventTenant(opts?.metadata) : undefined;
+		if (this.multiTenant && tenantId === undefined) {
 			throw new MissingTenantIdError(type as string);
 		}
 
@@ -106,6 +108,7 @@ export class TypedEventBus {
 			baseMetadata['tier'] = 'domain';
 		}
 		baseMetadata['version'] = meta.version;
+		if (tenantId !== undefined) baseMetadata['tenantId'] = tenantId;
 
 		await this.bus.publish(
 			{

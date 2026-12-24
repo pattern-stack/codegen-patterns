@@ -12,7 +12,9 @@
  *   The `tx` parameter (Drizzle transaction) is accepted to satisfy the
  *   IEventBus interface but has no effect — Redis Pub/Sub is not transactional.
  *   Events published with a `tx` argument are dispatched immediately without
- *   waiting for the surrounding transaction to commit. If you need
+ *   waiting for the surrounding transaction to commit. A subscriber that reads
+ *   the row again may read the old one, or one that is then rolled back (LAYER-3);
+ *   don't fill a cache from it. If you need
  *   at-least-once delivery tied to a database transaction, use DrizzleEventBus.
  *
  * Connection model:
@@ -30,7 +32,9 @@
  */
 import { Injectable, OnModuleInit, OnModuleDestroy, Inject, Logger } from '@nestjs/common';
 import type { DomainEvent, DrizzleTransaction, IEventBus } from './event-bus.protocol';
-import { REDIS_URL } from './events.tokens';
+import { withEventTenant } from './event-tenant';
+import type { EventsModuleOptions } from './events-options';
+import { EVENTS_MODULE_OPTIONS, REDIS_URL } from './events.tokens';
 
 /** Redis channel prefix for all domain events. */
 const CHANNEL_PREFIX = 'events:';
@@ -76,7 +80,10 @@ export class RedisEventBus implements IEventBus, OnModuleInit, OnModuleDestroy {
    */
   private readonly subscribedTypes = new Set<string>();
 
-  constructor(@Inject(REDIS_URL) private readonly redisUrl: string) {}
+  constructor(
+    @Inject(REDIS_URL) private readonly redisUrl: string,
+    @Inject(EVENTS_MODULE_OPTIONS) private readonly opts: EventsModuleOptions,
+  ) {}
 
   // ============================================================================
   // Lifecycle
@@ -145,7 +152,8 @@ export class RedisEventBus implements IEventBus, OnModuleInit, OnModuleDestroy {
 
   /**
    * Publish multiple events using a pipeline so all PUBLISH commands are sent
-   * in a single round-trip.
+   * in a single round-trip. A pipeline resolves with each command's error in its
+   * result; the first one is thrown, as `publish` throws its own.
    *
    * `tx` is accepted but ignored — see module-level JSDoc for details.
    */
@@ -160,7 +168,9 @@ export class RedisEventBus implements IEventBus, OnModuleInit, OnModuleDestroy {
       const channel = `${CHANNEL_PREFIX}${event.type}`;
       pipeline.publish(channel, payload);
     }
-    await pipeline.exec();
+    const results = (await pipeline.exec()) as Array<[Error | null, unknown]> | null;
+    const failed = results?.find(([err]) => err !== null)?.[0];
+    if (failed) throw failed;
   }
 
   /**
@@ -225,7 +235,9 @@ export class RedisEventBus implements IEventBus, OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private serialize(event: DomainEvent): string {
+  /** The message as it is sent, with its tenant under `events.multi_tenant: true` (`./event-tenant`), as every bus stores it. */
+  private serialize(published: DomainEvent): string {
+    const event = this.opts.multiTenant ? withEventTenant(published) : published;
     return JSON.stringify({
       ...event,
       occurredAt: event.occurredAt.toISOString(),

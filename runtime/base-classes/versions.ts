@@ -6,14 +6,17 @@
  * {@link assertChangeable} here. The rule sits on the repository's writes and never on a foreign key: a cascade from a
  * row outside the version still takes the part that refers to it, and the version stays, one part shorter.
  *
- * **Lock order: the owner, then the version.** Every operation keeps it. A write to a part takes only the version
- * (`FOR SHARE`), and an update of the version's own row takes it too. So `lockDraft` comes FIRST in any transaction that
+ * **Lock order: the owner, then the version, then what is under it.** Every operation keeps it. A write to a part takes
+ * the version (`FOR SHARE`) and then the part, and so does the locked read a service makes before an update
+ * (`findForWrite`): a part locked first would wait for the version while a delete of the draft holds that and waits for the
+ * part. An update of the version's own row takes the version too. So `lockDraft` comes FIRST in any transaction that
  * writes the version or anything under it and then touches the version, its owner, or runs an operation. Without it, that
  * transaction holds the version and waits for the owner while an operation holds the owner and waits for the version, and
  * Postgres ends one of them (40P01). A refused edit holds the version as well: after one, start a new transaction.
  *
- * A version is locked `FOR NO KEY UPDATE`, or `FOR UPDATE` where its `number` changes: `number` is in a plain unique
- * index, so that write needs the strongest lock anyway, and taking it at once means no lock is ever raised.
+ * A version is locked `FOR NO KEY UPDATE`, or `FOR UPDATE` where a column of a unique changes, as its `number` does or
+ * what an update names (`ChangeScope.lock`): that write needs the strongest lock anyway, and taking it at once means no lock
+ * is ever raised.
  * The operations are written for READ COMMITTED (each statement sees what committed while it waited). REPEATABLE READ
  * is safe, but answers 40001 where they would have waited.
  */
@@ -186,16 +189,27 @@ export function askedOnce(tree: VersionTree, table: PgTable, changes: readonly R
   return [...asked.values()];
 }
 
-/** What a repository is about to write. */
-export type RowChange =
-  | { readonly kind: 'create'; readonly input: Readonly<Record<string, unknown>> }
+/** A row a repository is about to add; an upsert is one too. */
+export interface NewRow {
+  readonly kind: 'create';
+  readonly input: Readonly<Record<string, unknown>>;
+}
+
+/** A change a repository is about to make to one row, by its id. */
+export type ChangeById =
   | { readonly kind: 'update'; readonly id: string; readonly input: Readonly<Record<string, unknown>> }
-  | { readonly kind: 'delete'; readonly id: string };
+  | { readonly kind: 'delete'; readonly id: string }
+  | { readonly kind: 'restore'; readonly id: string };
+
+/** What a repository is about to write. */
+export type RowChange = NewRow | ChangeById;
 
 /** The repository's own predicates: which of its rows this caller may write, and its tenant on any table of the tree. */
 export interface ChangeScope {
-  /** ANDed to a by-id read of the repository's own table, so a row out of scope stays "not there". */
+  /** Narrows a by-id read of the repository's own table to the row the write will match, so any other stays "not there". */
   readonly row: (where: SQL) => SQL | undefined;
+  /** How strongly the write locks its own row. */
+  readonly lock: 'update' | 'no key update';
   /** The tenant's predicate on another table of the tree; `undefined` when there is none. */
   readonly tenant: (table: PgTable) => SQL | undefined;
 }
@@ -207,7 +221,7 @@ export interface ChangeScope {
  */
 export function changeNeedsVersion(tree: VersionTree, table: PgTable, change: RowChange): boolean {
   if (table !== tree.table) return true;
-  if (change.kind === 'delete') return true;
+  if (change.kind === 'delete' || change.kind === 'restore') return true;
   refuseOperationColumns(tree, change.input);
   if (change.kind === 'create') return true;
   const named = Object.keys(change.input).filter((key) => change.input[key] !== undefined);
@@ -228,8 +242,12 @@ export function changeNeedsVersion(tree: VersionTree, table: PgTable, change: Ro
  *
  * **A refusal says nothing about a row the caller may not see.** One that names a version is given only to a caller who
  * can read it: whether they may read the owner a write names is asked before this (`assertFollowedReadable`, and here the
- * tenant), and an id that names a row they can't see answers exactly as an id that names none. A row to be changed that
- * isn't there, or isn't in scope, passes: the write that follows matches nothing.
+ * tenant), and an id that names a row they can't see answers exactly as an id that names none.
+ *
+ * **`false` when the row to change by its id isn't one the write would match**: it isn't there, isn't in scope, or was
+ * deleted. Nothing is locked then, so the write must not be sent. It is a statement of its own and would see what others
+ * committed since: the row back, and its version frozen. A new row is always `true`: with nothing to ask about it (it names
+ * no version), the database answers.
  */
 export async function assertChangeable(
   tx: DrizzleTx,
@@ -237,23 +255,26 @@ export async function assertChangeable(
   table: PgTable,
   change: RowChange,
   scope: ChangeScope,
-): Promise<void> {
+): Promise<boolean> {
   const path = pathToVersion(tree, table);
   const [part] = path;
 
   if (part === undefined) {
-    if (change.kind === 'create') return assertOwnerSeen(tx, tree, change.input[tree.owner.key], scope);
+    if (change.kind === 'create') {
+      await assertOwnerSeen(tx, tree, change.input[tree.owner.key], scope);
+      return true;
+    }
     const rows = await tx
       .select()
       .from(tree.table)
       .where(scope.row(eq(idOf(tree.table), change.id)))
-      .for(change.kind === 'delete' ? 'update' : 'no key update');
+      .for(scope.lock);
     const row = rows[0] as unknown as VersionRow | undefined;
-    if (row === undefined) return;
+    if (row === undefined) return false;
     if (versionState(row) !== 'draft') throw frozen(tree, row, tree.entity);
-    if (change.kind === 'delete') return;
+    if (change.kind !== 'update') return true;
     const owner = change.input[tree.owner.key];
-    if (owner === undefined) return;
+    if (owner === undefined) return true;
     // The database's own comparison (`A0EE…` is `a0ee…`), against this row's owner. Any other id is a move, and whether it
     // names a row is not said.
     const same = await tx
@@ -263,32 +284,34 @@ export async function assertChangeable(
     if (same.length === 0) {
       throw refuse('version_moved', tree, row, `${nameOf(row)} belongs to its ${words(tree.owner.entity)} and can't move to another.`);
     }
-    return;
+    return true;
   }
 
-  const aboveId = change.kind === 'delete' ? undefined : change.input[part.key];
   if (change.kind === 'create') {
+    const aboveId = change.input[part.key];
     // No owner in the input: the key is NOT NULL, and the insert says so.
-    if (aboveId === undefined || aboveId === null) return;
+    if (aboveId === undefined || aboveId === null) return true;
     const version = await versionAbove(tx, tree, part.of, and(eq(idOf(part.of), aboveId), scope.tenant(tree.table)), true);
     if (version === undefined) throw noRowAbove(part, aboveId);
     if (versionState(version) !== 'draft') throw frozen(tree, version, part.entity);
     await refuseOtherVersions(tx, tree, part, version, change.input);
-    return;
+    return true;
   }
 
   const version = await versionAbove(tx, tree, table, scope.row(eq(idOf(table), change.id)), true);
-  if (version === undefined) return;
+  if (version === undefined) return false;
   if (versionState(version) !== 'draft') throw frozen(tree, version, part.entity);
-  if (change.kind === 'delete') return;
+  if (change.kind !== 'update') return true;
   await refuseOtherVersions(tx, tree, part, version, change.input);
+  const aboveId = change.input[part.key];
   // A family child's `key` is its own id, which an update never moves.
-  if (aboveId === undefined || aboveId === null || part.key === 'id') return;
+  if (aboveId === undefined || aboveId === null || part.key === 'id') return true;
   const next = await versionAbove(tx, tree, part.of, and(eq(idOf(part.of), aboveId), scope.tenant(tree.table)), false);
   if (next === undefined) throw noRowAbove(part, aboveId);
   if (next.id !== version.id) {
     throw refuse('version_moved', tree, version, `This ${words(part.entity)} belongs to its version and can't move to another one. Add it there instead.`);
   }
+  return true;
 }
 
 /**

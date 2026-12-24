@@ -208,6 +208,7 @@ describe('a joined-table family', () => {
 			'return inSavepoint(', // create
 			'return inSavepoint(', // update
 			'return inTransaction(', // delete: one write, the base's
+			'return inTransaction(', // restore: likewise
 			'return inSavepoint(', // upsertByNaturalKey
 		]);
 	});

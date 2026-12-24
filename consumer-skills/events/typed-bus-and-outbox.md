@@ -6,42 +6,33 @@ How to publish events transactionally, how the outbox drain works, how to subscr
 
 ## Publishing inside a transaction
 
-Every write that emits an event **must pass the transaction** so the event row is part of the same atomic write. *Today* that transaction is opened where the generated `emits:` use cases open it, in the use case, which hands `tx` to the entity's service and to the typed facade. A coming release moves the write and its events into the service itself (ADR-049); until then, write it like this:
+A generated service does this for you: `create`, `update`, `delete`, the upserts and a junction's `attach` / `detach` / `setPrimary` record their events in the write's transaction. Don't publish an event the entity already `emits:` beside a call to its service, or it is recorded twice.
+
+**Every one of them takes `tx` last.** A use case that makes two service calls opens the transaction and passes its handle to both; the writes and all their events then commit together or not at all:
 
 ```ts
-import { Inject, Injectable } from '@nestjs/common';
-import { DRIZZLE } from '@shared/constants/tokens';
-import type { DrizzleClient } from '@shared/types/drizzle';
-import { TypedEventBus, TYPED_EVENT_BUS } from '@shared/subsystems/events';
+return this.db.transaction(async (tx) => {
+  const contact = await this.contacts.create(input, tx);
+  await this.tasks.create({ contactId: contact.id, title: 'Say hello' }, tx);
+  return contact;
+});
+```
 
-@Injectable()
-export class CreateContactUseCase {
-  constructor(
-    @Inject(TYPED_EVENT_BUS) private readonly events: TypedEventBus,
-    @Inject(DRIZZLE) private readonly db: DrizzleClient,
-    private readonly contacts: ContactService,
-  ) {}
+(A read takes no `tx` yet, so it doesn't see rows this transaction has written. Use what the writes return.)
 
-  async execute(input: CreateContactInput): Promise<Contact> {
-    return this.db.transaction(async (tx) => {
-      const contact = await this.contacts.create(input, tx);
-      await this.events.publish(
-        'contact_created',
-        contact.id,
-        {
-          contactId: contact.id,
-          accountId: contact.accountId,
-          createdBy: input.actorId,
-        },
-        { tx }, // ← the outbox guarantee
-      );
-      return contact;
-    });
-  }
+An event no generated write publishes comes from a method you write on the entity's service. It passes the handle to every write and every publish:
+
+```ts
+async merge(sourceId: string, targetId: string, tx?: DrizzleTx): Promise<Contact> {
+  // One transaction for all of it: the caller's, or one of its own.
+  if (!tx) return this.repository.transaction((own) => this.merge(sourceId, targetId, own));
+  const target = await this.update(targetId, { mergedFrom: sourceId }, tx); // the write, and its events, on tx
+  await this.events.publish('contact_merged', targetId, { sourceId, targetId }, { tx }); // ← the outbox guarantee
+  return target;
 }
 ```
 
-> **Package mode (`runtime: package`):** the `@pattern-stack/codegen/subsystems` barrel exports the `TYPED_EVENT_BUS` token only, not the `TypedEventBus` class (the package's own class is typed to the package's events, not yours). Import the token from the barrel and the class from your generated bus, `<paths.generated>/events/bus`. Generated `emits:` use cases already do this (#814).
+> **Package mode (`runtime: package`):** the `@pattern-stack/codegen/subsystems` barrel exports the `TYPED_EVENT_BUS` token only, not the `TypedEventBus` class (the package's own class is typed to the package's events, not yours). Import the token from the barrel and the class from your generated bus, `<paths.generated>/events/bus`. The generated service of an entity with `emits:` already does this (#814).
 
 `TypedEventBus.publish(type, aggregateId, payload, opts?)`:
 - Validates the payload against the generated Zod schema at the boundary (skippable with `CODEGEN_EVENT_VALIDATE=off`).
@@ -136,8 +127,8 @@ export class AppModule {}
 ### Backend notes
 
 - **`drizzle`** (default) — Postgres outbox; transactional, crash-safe; ~1s polling floor.
-- **`memory`** — synchronous, in-process, for tests. `publish` dispatches immediately (no `tx` semantics); exposes `publishedEvents[]`, `publishedEventsForPool()`, `publishedEventsForDirection()`, and `clear()` for assertions. Because dispatch is synchronous, tests need no timers.
-- **`redis`** — present but not a scaffold default. **It does not participate in the Drizzle transaction** — passing `tx` is a silent no-op, so you lose the outbox guarantee. Only reach for it after measuring an actual throughput bottleneck (the Drizzle outbox tops out around ~1000 events/s).
+- **`memory`** — synchronous, in-process, for tests. `publish` dispatches immediately (no `tx` semantics), **inside the write's transaction and before it commits**: a subscriber must not read or write the row it hears about, or the write fails or waits for ever. A subscriber that throws fails the write. It exposes `publishedEvents[]`, `publishedEventsForPool()`, `publishedEventsForDirection()`, and `clear()` for assertions. Because dispatch is synchronous, tests need no timers.
+- **`redis`** — present but not a scaffold default. **It does not participate in the Drizzle transaction** — passing `tx` is a silent no-op, so you lose the outbox guarantee: an event is sent before the commit, and stays sent when the write is rolled back. A subscriber that reads the row again reads the old one. Writes fail while Redis is down. Only reach for it after measuring an actual throughput bottleneck (the Drizzle outbox tops out around ~1000 events/s).
 
 ### Multi-tenancy
 
@@ -147,7 +138,7 @@ Set `events.multi_tenant: true` in config, re-run `codegen subsystem install eve
 EventsModule.forRoot({ backend: 'drizzle', multiTenant: true });
 ```
 
-When on, `publish` throws `MissingTenantIdError` (naming the event type) if `opts.metadata.tenantId` is absent. Explicit `null` is permitted for tenant-less background events. Keep the config flag and the module option in agreement.
+When on, an event belongs to the tenant it names (`opts.metadata.tenantId`), else to the requester's, on every backend. `TypedEventBus.publish` throws `MissingTenantIdError` (naming the event type) when there is neither. `null`, named or the requester's, is a tenant like any other: tenant-less background work. A generated service's event is in its row's tenant, inside `withAllTenants()` too; there, name the tenant of an event you publish yourself. Keep the config flag and the module option in agreement.
 
 ## Testing with events
 

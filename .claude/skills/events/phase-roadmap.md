@@ -13,7 +13,7 @@ Delivered by `EVT-1` through `EVT-8`:
 - Backends: Drizzle outbox poller (`FOR UPDATE SKIP LOCKED`, pool-filtered drain via `opts.pools`), Memory (sync test backend with `publishedEvents[]`, `publishedEventsForPool()`, `publishedEventsForDirection()`, `clear()`, and `opts.pools` filtering that mirrors Drizzle).
 - YAML source of truth: `events/<name>.yaml` plus entity `events:` sugar that desugars to top-level files at parse time.
 - Generator: `src/cli/shared/event-codegen-generator.ts` emits five files under `runtime/subsystems/events/generated/` — `types.ts` (`AppDomainEvent` union, `EventOfType<T>`, `PayloadOfType<T>`), `schemas.ts` (Zod payload schemas), `registry.ts` (`eventRegistry` keyed by type with direction/pool/aggregate/version), `bus.ts` (`TypedEventBus` facade, stamps metadata, enforces multi-tenant `tenantId`), `index.ts` (re-export surface).
-- Typed facade: `TypedEventBus` injectable wrapper with `publish<T>()` / `subscribe<T>()` overloads. Stamps `metadata.pool`, `metadata.direction`, `metadata.version`. Throws `MissingTenantIdError` when `multiTenant: true` and `metadata.tenantId` is absent.
+- Typed facade: `TypedEventBus` injectable wrapper with `publish<T>()` / `subscribe<T>()` overloads. Stamps `metadata.pool`, `metadata.direction`, `metadata.version`. Throws `MissingTenantIdError` when `multiTenant: true` and neither `metadata.tenantId` nor the requester names a tenant.
 - Three directions + reserved pools: `inbound | change | outbound` → `events_inbound`, `events_change`, `events_outbound` (reserved exclusively for the outbox drain; user `@JobHandler` decorations targeting a reserved pool fail at build time — see jobs SKILL.md).
 - NestJS module: `EventsModule.forRoot({ backend, multiTenant?, pools? })`, `global: true`; provides `EVENT_BUS`, `TYPED_EVENT_BUS`, `EVENTS_MULTI_TENANT`.
 - Scaffold: `just gen-subsystem events` (backends = `drizzle | memory`; Redis backend exists as runtime file but is not offered via the Phase 1 scaffold surface).
@@ -48,7 +48,7 @@ Three-tier model (see ADR-023 §*Three tiers of event-driven work*):
 A new CLI — `codegen events consumers <type>` — indexes all three tiers and ships in Phase 2 (BRIDGE-9).
 
 Depends on the shipped events registry (Phase 1) — that's why EVT-1..EVT-8 had to land first. Until BRIDGE-1..9 merge:
-- **Do NOT** subscribe a heavy handler directly to `IEventBus` inside a consumer service. Publish the event inside the write's transaction (today from the generated `emits:` use case; from LAYER-3 the entity's service writes it, ADR-049), and start a job from the service method whose operation needs it, never inside a subscriber. Subscribers that make HTTP/external calls block the outbox drain.
+- **Do NOT** subscribe a heavy handler directly to `IEventBus` inside a consumer service. Publish the event inside the write's transaction (the entity's service does, for the events `emits:` declares), and start a job from the service method whose operation needs it, never inside a subscriber. Subscribers that make HTTP/external calls block the outbox drain.
 - If you absolutely need a reactive bridge today, write a thin subscriber that calls `IJobOrchestrator.start(...)` and nothing else. Leave a `// TODO(ADR-023)` comment so the generated bridge can replace it cleanly.
 
 ## Phase B — Selective JobEvent broadcast (ADR-026)

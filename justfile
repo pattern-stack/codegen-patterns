@@ -46,8 +46,9 @@ gen-subsystem name:
 # Paths are anchored via justfile_directory(): `bun test <path>` treats the
 # arg as a SUBSTRING filter, so a relative `src/__tests__/` also matches any
 # checkout under worktrees/<x>/src/__tests__/ and runs its stale tests.
+# 30 s for one test, not bun's 5: some generate a whole project, and on a slow CI runner seven of them took 5 to 10 s and were cut off.
 test-unit:
-    bun test "{{justfile_directory()}}/src/__tests__/"
+    bun test --timeout 30000 "{{justfile_directory()}}/src/__tests__/"
 
 # Run end-to-end smoke test: scaffold + generate + typecheck a fresh project.
 # Completes in ~60-120s. Set KEEP_SMOKE_DIR=1 to preserve the tmp project.

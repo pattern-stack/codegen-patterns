@@ -11,7 +11,7 @@ export class UpdateSkillUseCase {
   async execute(
     id: string,
     dto: UpdateSkillDto,
-  ): Promise<Skill | null> {
+  ): Promise<Skill> {
     return this.service.update(id, dto);
   }
 }

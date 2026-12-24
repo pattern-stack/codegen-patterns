@@ -96,6 +96,10 @@ export interface RepositoryMethod {
 		| 'pair_update'
 		/** A child's `delete` — both rows, one transaction. */
 		| 'pair_delete'
+		/** A child's `restore`: its base row's (LAYER-3). */
+		| 'pair_restore'
+		/** A child's `findForWrite` — the live flat row an update is about to change, its two rows locked, base first (LAYER-3). */
+		| 'find_for_write'
 		/** `upsertByNaturalKey` on `natural_key: true` of the entity's own index (§4.2). */
 		| 'upsert_own'
 		/** `upsertByNaturalKey` through the base's natural key, by way of `inherits:` (§4.2). */
@@ -149,7 +153,7 @@ export interface ServiceMethod {
 		| 'pair_create'
 		/** A child's `update`, likewise. */
 		| 'pair_update'
-		/** A child's `delete`: a no-op, emitting nothing, for an id that is not a row of this kind. */
+		/** A child's `delete`: `BaseService`'s, over the repository's pair delete. */
 		| 'pair_delete'
 		/** `upsertByNaturalKey` on the entity's own natural key, forwarded; emits the pair's events. */
 		| 'upsert_own'
@@ -200,11 +204,15 @@ export interface UseCase {
 		| 'query'
 		| 'search';
 	calls: MethodRef;
-	/**
-	 * The read a delete makes before it deletes, because the event it publishes (`<entity>_deleted`) takes its payload
-	 * from the row — `findById`, or a child's `findWithBase` (RFC-0006 §5). Absent when the delete publishes nothing.
-	 */
-	preRead?: MethodRef;
+	origin: Origin;
+}
+
+/** A typed event one of the service's writes publishes (`emits:`), in the write's transaction (LAYER-3). */
+export interface PublishedEvent {
+	/** What the write is called once it has happened: the row of the service's `typedWriteEvents` it is printed as. */
+	write: 'created' | 'updated' | 'deleted';
+	/** The event's type: `contact_created`. */
+	event: string;
 	origin: Origin;
 }
 
@@ -259,14 +267,18 @@ export interface EntityApiSurface {
 	plural: string;
 	className: string;
 	repository: { className: string; baseClass: string; typedInclude: boolean; methods: RepositoryMethod[] };
-	service: { className: string; baseClass: string; methods: ServiceMethod[] };
+	service: {
+		className: string;
+		baseClass: string;
+		methods: ServiceMethod[];
+		/** The typed events its `create` / `update` / `delete` publish: the write events `emits:` names. */
+		publishes: PublishedEvent[];
+	};
 	useCases: UseCase[];
 	/** One per use case but a declarative query (H-1). */
 	commands: EntityCommand[];
 	/** The export in `<entity>.commands.ts` that lists them. */
 	commandsConst: string;
-	/** A missing row's message, around its id: `${before}${id}${after}` (the Nest controller's and the commands'). */
-	notFoundMessage: { before: string; after: string };
 	/**
 	 * The declaration that turned the write side off: no `create` / `update` / `delete` use case, route or
 	 * provider — `generate.writes: false`. Absent when the entity emits writes.
@@ -279,6 +291,11 @@ export interface EntityApiSurface {
 	changesDisabledBy?: YamlRef;
 	/** The declaration that turned the generated commands off — `generate.commands: false` (ID-1). Absent when it has them. */
 	commandsDisabledBy?: YamlRef;
+	/**
+	 * The declaration that turned the service's lifecycle events off — `generate.lifecycle_events: false`, its own or
+	 * the base's it is a kind of. Absent when its writes record them.
+	 */
+	lifecycleEventsDisabledBy?: YamlRef;
 	/**
 	 * The declaration that removed a base's own `create` use case, route and provider while its `update` / `delete`
 	 * stay: the `discriminator:`, every kind of which has a child table (RFC-0006 §4.1). Absent otherwise.

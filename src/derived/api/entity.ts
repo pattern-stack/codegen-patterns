@@ -45,11 +45,11 @@ import {
 	commandName,
 	procedureName,
 	commandsConstName,
-	notFoundMessage,
 	routesFunctionName,
 	registerPathsName,
 	type JunctionSide,
-	publishedWriteEvent,
+	WRITE_EVENTS,
+	writeEventType,
 } from './names.js';
 import type {
 	EntityApiSurface,
@@ -57,6 +57,7 @@ import type {
 	MethodRef,
 	Origin,
 	Param,
+	PublishedEvent,
 	ReadOptionsShape,
 	RepositoryMethod,
 	Route,
@@ -112,7 +113,7 @@ export interface EntityDefinitionInput {
 	roles?: Readonly<Record<string, RoleDefinition>> | null;
 	queries?: readonly QueryInput[] | null;
 	api?: boolean | { enabled?: boolean; includes?: Readonly<Record<string, unknown>> } | null;
-	generate?: { writes?: boolean; commands?: boolean } | null;
+	generate?: { writes?: boolean; commands?: boolean; lifecycle_events?: boolean } | null;
 	/** Rows are only ever added: `update` and `delete` don't exist (`changesDisabledBy`). */
 	insert_only?: boolean;
 	/** `inherits:` (RFC-0006) — a bare base name or `{ base, as? }`. */
@@ -144,6 +145,22 @@ export function writesDisabledBy(definition: {
 	generate: EntityDefinitionInput['generate'];
 }): YamlPath | null {
 	if (definition.generate?.writes === false) return ['generate', 'writes'];
+	return null;
+}
+
+/**
+ * The YAML declaration that turns the service's lifecycle events off (LAYER-3) — `generate.lifecycle_events: false`, the
+ * entity's own or its base's — or `null` when a write records them. A child follows its base because its snapshot is the
+ * flat row: a credential on the base would be in the child's events. The ONE owner: the service template prints its class
+ * field from the surface's `lifecycleEventsDisabledBy`.
+ */
+export function lifecycleEventsDisabledBy(
+	definition: { entity: { name: string }; generate: EntityDefinitionInput['generate'] },
+	base: InheritanceBase | null,
+): YamlRef | null {
+	const at = (name: string): YamlRef => ({ doc: { kind: 'entity', name }, path: ['generate', 'lifecycle_events'] });
+	if (definition.generate?.lifecycle_events === false) return at(definition.entity.name);
+	if (base !== null && !base.lifecycleEvents) return at(base.name);
 	return null;
 }
 
@@ -518,7 +535,9 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 		repository.push(
 			{ name: FAMILY_METHOD.create, kind: 'pair_create', emitted: true, params: [{ name: 'input' }, { name: 'tx' }], returns: 'one', readOptions: 'none', origin: inheritsOrigin },
 			{ name: FAMILY_METHOD.update, kind: 'pair_update', emitted: true, params: [{ name: 'id' }, { name: 'patch' }, { name: 'tx' }], returns: 'one', readOptions: 'none', origin: inheritsOrigin },
-			{ name: FAMILY_METHOD.delete, kind: 'pair_delete', emitted: true, params: [{ name: 'id' }, { name: 'tx' }], returns: 'none', readOptions: 'none', origin: inheritsOrigin },
+			{ name: FAMILY_METHOD.delete, kind: 'pair_delete', emitted: true, params: [{ name: 'id' }, { name: 'tx' }], returns: 'one', readOptions: 'none', origin: inheritsOrigin },
+			{ name: FAMILY_METHOD.restore, kind: 'pair_restore', emitted: true, params: [{ name: 'id' }, { name: 'tx' }], returns: 'one', readOptions: 'none', origin: inheritsOrigin },
+			{ name: FAMILY_METHOD.findForWrite, kind: 'find_for_write', emitted: true, params: [{ name: 'id' }, { name: 'patch' }, { name: 'tx' }], returns: 'one', readOptions: 'none', origin: inheritsOrigin },
 		);
 	}
 	if (writeFamily.kindGuardUpdate) {
@@ -683,7 +702,8 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 		service.push(
 			{ name: FAMILY_METHOD.create, kind: 'pair_create', emitted: true, params: [{ name: 'input' }, { name: 'tx' }], returns: 'one', delegatesTo: repoRef(entityName, FAMILY_METHOD.create), origin: inheritsOrigin },
 			{ name: FAMILY_METHOD.update, kind: 'pair_update', emitted: true, params: [{ name: 'id' }, { name: 'patch' }, { name: 'tx' }], returns: 'one', delegatesTo: repoRef(entityName, FAMILY_METHOD.update), origin: inheritsOrigin },
-			{ name: FAMILY_METHOD.delete, kind: 'pair_delete', emitted: true, params: [{ name: 'id' }, { name: 'tx' }], returns: 'none', delegatesTo: repoRef(entityName, FAMILY_METHOD.delete), origin: inheritsOrigin },
+			// `BaseService`'s own `delete`, over the repository's: nothing of a child's to narrow.
+			{ name: FAMILY_METHOD.delete, kind: 'pair_delete', emitted: false, params: [{ name: 'id' }, { name: 'tx' }], returns: 'none', delegatesTo: repoRef(entityName, FAMILY_METHOD.delete), origin: inheritsOrigin },
 		);
 	}
 	if (writeFamily.upsert !== null) {
@@ -797,7 +817,7 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 				name: junctionAttachName(fan.side, fan.counterparty),
 				kind: 'junction_attach',
 				emitted: true,
-				params: [{ name: selfIdParam }, { name: counterpartyIdParam }, { name: 'link' }],
+				params: [{ name: selfIdParam }, { name: counterpartyIdParam }, { name: 'link' }, { name: 'tx' }],
 				returns: 'one',
 				delegatesTo: serviceRef(fan.junction, 'attach'),
 				origin,
@@ -806,7 +826,7 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 				name: junctionDetachName(fan.side, fan.counterparty),
 				kind: 'junction_detach',
 				emitted: true,
-				params: [{ name: selfIdParam }, { name: counterpartyIdParam }],
+				params: [{ name: selfIdParam }, { name: counterpartyIdParam }, { name: 'tx' }],
 				returns: 'none',
 				delegatesTo: serviceRef(fan.junction, 'detach'),
 				origin,
@@ -826,7 +846,7 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 				name: junctionSetPrimaryName(fan.counterpartyPlural),
 				kind: 'junction_set_primary',
 				emitted: true,
-				params: [{ name: selfIdParam }, { name: counterpartyIdParam }],
+				params: [{ name: selfIdParam }, { name: counterpartyIdParam }, { name: 'tx' }],
 				returns: 'none',
 				delegatesTo: serviceRef(fan.junction, 'setPrimary'),
 				origin,
@@ -897,6 +917,15 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 		});
 	}
 
+	// ── The typed events the service's writes publish (LAYER-3, ADR-049 §2) ──
+	// One per write event `emits:` names. The service has `create`, `update` and `delete` whatever `generate:` says, and
+	// whoever calls one records its event.
+	const publishes: PublishedEvent[] = WRITE_EVENTS.flatMap((write) => {
+		const event = writeEventType(entityName, write);
+		const index = (definition.emits ?? []).indexOf(event);
+		return index === -1 ? [] : [{ write, event, origin: fromYaml(['emits', index]) }];
+	});
+
 	// ── Use cases ───────────────────────────────────────────────────────────
 	const writesOff = writesDisabledBy({ entity: definition.entity, generate: definition.generate });
 	const generateWrites = writesOff === null;
@@ -948,12 +977,6 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 				className: useCaseClassName(kind, entityName, plural),
 				kind,
 				calls: serviceRef(entityName, method),
-				// A delete that publishes `<entity>_deleted` reads the row first, because the payload reads it; a child
-				// reads the flat row, since the payload reads base fields too (RFC-0006 §5). A delete with no event
-				// makes no such read, so none is recorded.
-				...(kind === 'delete' && publishedWriteEvent(entityName, kind, definition.emits) !== null
-					? { preRead: serviceRef(entityName, family.child ? FAMILY_METHOD.findWithBase : 'findById') }
-					: {}),
 				origin: BASE,
 			});
 		}
@@ -1069,6 +1092,7 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 	}
 
 	const commandsOff = commandsDisabledBy(definition);
+	const lifecycleOff = lifecycleEventsDisabledBy({ entity: definition.entity, generate: definition.generate }, input.inheritanceBase);
 	const commands = commandsOff ? [] : deriveCommands(entityName, plural, useCases, routes, includeRoute);
 
 	const http: EntityApiSurface['http'] = {
@@ -1092,11 +1116,10 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 			typedInclude,
 			methods: repository,
 		},
-		service: { className: serviceClassName(entityName), baseClass: composition.serviceBaseClass, methods: service },
+		service: { className: serviceClassName(entityName), baseClass: composition.serviceBaseClass, methods: service, publishes },
 		useCases,
 		commands,
 		commandsConst: commandsConstName(entityName),
-		notFoundMessage: notFoundMessage(entityName),
 		http,
 		// Recorded only when writes are off, so an entity that emits them carries no new key.
 		...(writesOff ? { writesDisabledBy: ref(writesOff) } : {}),
@@ -1104,6 +1127,8 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 		...(changesOff ? { changesDisabledBy: ref(changesOff) } : {}),
 		// Recorded only when commands are off (ID-1: identity's entities), so an entity that has them carries no new key.
 		...(commandsOff ? { commandsDisabledBy: ref(commandsOff) } : {}),
+		// Recorded only when a write records no lifecycle events (LAYER-3).
+		...(lifecycleOff ? { lifecycleEventsDisabledBy: lifecycleOff } : {}),
 		// Recorded only for a base with no create of its own; the note names the kinds that all have a child table.
 		...(createOff
 			? {

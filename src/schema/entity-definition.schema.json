@@ -610,6 +610,11 @@
           "default": true,
           "description": "false: no generated commands for this entity (its only commands are hand-written ones)",
           "type": "boolean"
+        },
+        "lifecycle_events": {
+          "default": true,
+          "description": "false: a write records no lifecycle events (`<entity>.created`, `.field_changed`, …), whose payload is the row. For a row that holds a credential. A family child follows its base; `emits:` is not affected",
+          "type": "boolean"
         }
       },
       "additionalProperties": false

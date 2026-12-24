@@ -4,7 +4,7 @@
  *
  * A permission `<entity>.<action>` exists for one of two reasons, and carries which:
  *
- * 1. A generated operation needs it. Every use case and every emitted service method the surface lists is looked up
+ * 1. A generated operation needs it. Every use case and every service method the surface lists is looked up
  *    in `ACTIONS` by kind; the actions that gate it are what it requires. So an entity with `generate: { writes:
  *    false }` has no write permissions unless a generated write on it still exists (a writable part's, a junction's
  *    fan-out, a natural-key upsert): it has no write use cases, and nothing is hand-listed.
@@ -213,7 +213,6 @@ export function derivePermissionCatalog(
 				ungated.push({ ...op, reason });
 				continue;
 			}
-			if (!m.emitted) continue;
 			require(op, actions, actionsReachingKindRows({ layer: 'service', kind: m.kind }));
 		}
 		for (const u of entity.useCases) {

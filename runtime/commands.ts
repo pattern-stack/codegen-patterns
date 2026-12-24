@@ -15,7 +15,6 @@
  * `ctx.idempotencyKey` is not read yet: H-1d stores a `side-effect` command's outcome per key.
  */
 import type { Command, CommandContext, Outcome, Refusal } from '@pattern-stack/wiring/commands';
-import { NotFoundError } from './errors';
 import { knownErrorAnswer, type KnownErrorKey } from './known-errors';
 import { validationErrorBody, type ValidationIssueInput } from './validation-error';
 
@@ -111,12 +110,6 @@ export async function attempt<T>(fn: () => Promise<T>): Promise<Outcome<T>> {
 /** The refusal for an input its schema refused. */
 export function invalidInput(issues: readonly ValidationIssueInput[]): Refusal {
   return refusal('invalid-input', 'Validation failed', validationErrorBody(issues));
-}
-
-/** A use case's "no such row" (`null`), as the Nest controller throws it: `<Entity> <id> not found`. */
-export function orNotFound<T>(row: T | null | undefined, message: string): T {
-  if (row === null || row === undefined) throw new NotFoundError(message);
-  return row;
 }
 
 /**

@@ -9,7 +9,7 @@
  *
  * NOT @Injectable — concrete repositories are @Injectable and inject DRIZZLE.
  */
-import { and, asc, desc, eq, getColumns, getTableName, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getColumns, getTableName, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type {
   AnyPgSelectQueryBuilder,
   PgColumn,
@@ -27,12 +27,13 @@ import {
   insertedValue,
   inTransaction,
   KindMismatchError,
+  MatchColumnImmutableError,
   OutOfScopeWriteError,
   RepeatedKeyError,
 } from './inheritance';
-import { column } from './table-columns';
+import { column, keyColumns } from './table-columns';
 import { assertFeedReadsWhatRepositoryReads, assertGeneratedReadsOwned, GENERATED_READS } from './read-surface';
-import { askedOnce, assertChangeable, assertUpsertKeepsVersion, changeNeedsVersion, insertOnlyRefusal, VersionOperations, type RowChange, type VersionTree } from './versions';
+import { askedOnce, assertChangeable, assertUpsertKeepsVersion, changeNeedsVersion, insertOnlyRefusal, VersionOperations, type ChangeById, type NewRow, type RowChange, type VersionTree } from './versions';
 import {
   assertUserInScope,
   ownerOfNew,
@@ -154,8 +155,8 @@ export type BehaviorConfig = TenantAxis & {
    */
   version?: VersionTree;
   /**
-   * `insert_only` (VERSION-1): the entity's name, for the refusal, when its rows are only ever added. `changing` then
-   * refuses every update and delete. Absent on any other entity.
+   * `insert_only` (VERSION-1): the entity's name, for the refusal, when its rows are only ever added. Every update and
+   * delete is then refused before anything is read. Absent on any other entity.
    */
   insertOnly?: string;
   /**
@@ -534,53 +535,97 @@ export abstract class BaseRepository<
   }
 
   /**
-   * Update an existing entity by id. updatedAt is auto-injected when
+   * Run `fn` in a transaction this repository opens, and hand it the handle its writes take. The way a service puts a
+   * write and its events together (LAYER-3): the repository stays the only holder of `db`.
+   */
+  transaction<T>(fn: (tx: DrizzleTx) => Promise<T>): Promise<T> {
+    return inTransaction(this.db, undefined, fn);
+  }
+
+  /**
+   * The live row an update is about to change, on the update's own connection and locked until its transaction ends
+   * (LAYER-3): what the service compares the written row with. `null` when `update` would match nothing.
+   *
+   * The core builder, not the generated relational read, so this row and the update's `RETURNING` are mapped by the
+   * same code and a difference between them is a difference in the data. `input` is what the update will write: it
+   * decides the lock ({@link lockFor}).
+   *
+   * Refused inside `withAllTenants()`, as the write it is for: a caller that reads here and writes somewhere else must
+   * not get another tenant's row to write about.
+   *
+   * Under a version (VERSION-1) it asks what `update` asks, in the same order, because it runs before it: the owner
+   * `input` names, then the version, which it locks before the row ({@link changing}).
+   */
+  async findForWrite(id: string, input: Partial<TEntity>, tx?: DrizzleTx): Promise<TEntity | null> {
+    this.refuseInsertOnly('update');
+    this.assertTenantWritable('findForWrite');
+    const written = input as Record<string, unknown>;
+    if (this.behaviors.version !== undefined && !(await this.ownersReadable(id, written, tx))) return null;
+    return this.changing({ kind: 'update', id, input: written }, tx, async (handle) => {
+      const rows = await this.runner(handle)
+        .select()
+        .from(this.tableRef)
+        .where(this.liveRow(id))
+        .for(this.lockFor(input, this.tableRef));
+      return (rows[0] as TEntity | undefined) ?? null;
+    });
+  }
+
+  /**
+   * Update a live row by id and return it. updatedAt is auto-injected when
    * timestamps=true. The SET payload may not move the row to another tenant or
    * to a user out of scope (`guardScopeOnUpdate`), nor under an owner the caller
-   * can't read, and on a tenant-scoped repository the call is refused inside
-   * `withAllTenants()` (`assertTenantWritable`).
-   * Returns the updated entity.
+   * can't read, a soft-deleted one included, as a `create` may not. On a
+   * tenant-scoped repository the call is refused inside `withAllTenants()`
+   * (`assertTenantWritable`).
+   *
+   * `null` when no live row in the caller's scope has the id: missing, another
+   * tenant's or user's, or soft-deleted. {@link restore} brings a soft-deleted
+   * row back.
    */
-  async update(id: string, input: Partial<TEntity>, tx?: DrizzleTx): Promise<TEntity> {
+  async update(id: string, input: Partial<TEntity>, tx?: DrizzleTx): Promise<TEntity | null> {
+    this.refuseInsertOnly('update');
     this.assertTenantWritable('update');
     const data = this.deriveColumns(
       this.guardScopeOnUpdate(this.withTimestamps(input as Record<string, unknown>, 'update')),
       'update',
     );
-    await this.assertFollowedReadable(data, tx, { lifecycle: false });
+    // First whether the caller may see what the update names, then the version's freeze: a refusal by the freeze names it.
+    if (!(await this.ownersReadable(id, data, tx))) return null;
     return this.changing({ kind: 'update', id, input: input as Record<string, unknown> }, tx, async (runner) => {
       const rows = await this.runner(runner)
         .update(this.tableRef)
         .set(data)
-        .where(this.scopeAnd(eq(this.col('id'), id)))
+        .where(this.liveRow(id))
         .returning();
-      return rows[0] as TEntity;
+      return (rows[0] as TEntity | undefined) ?? null;
     });
   }
 
   /**
-   * Delete an entity by id.
-   * - softDelete=true: sets deletedAt to current timestamp
+   * Delete a live row by id and return it, `null` when there was none (as {@link update}).
+   * - softDelete=true: sets deletedAt to current timestamp. A second delete matches nothing.
    * - softDelete=false: hard-deletes the row, and with it the base row of every family child that delete cascades to
    *   (FAM-1, `baseRowsUnder`), in one transaction: the caller's when a `tx` is passed, else one opened here
    */
-  async delete(id: string, tx?: DrizzleTx): Promise<void> {
+  async delete(id: string, tx?: DrizzleTx): Promise<TEntity | null> {
+    this.refuseInsertOnly('delete');
     this.assertTenantWritable('delete');
-    await this.changing({ kind: 'delete', id }, tx, async (handle) => {
-      const thisRow = this.scopeAnd(eq(this.col('id'), id));
+    return this.changing({ kind: 'delete', id }, tx, async (handle) => {
+      const thisRow = this.liveRow(id);
       if (this.behaviors.softDelete) {
-        await this.runner(handle).update(this.tableRef).set({ deletedAt: new Date() }).where(thisRow);
-        return;
+        const rows = await this.runner(handle).update(this.tableRef).set({ deletedAt: new Date() }).where(thisRow).returning();
+        return (rows[0] as TEntity | undefined) ?? null;
       }
       const { cascades } = this;
       if (cascades?.steps[cascades.from] === undefined) {
-        await this.runner(handle).delete(this.tableRef).where(thisRow);
-        return;
+        const rows = (await this.runner(handle).delete(this.tableRef).where(thisRow).returning()) as TEntity[];
+        return rows[0] ?? null;
       }
-      await inTransaction(this.db, handle, async (t) => {
+      return inTransaction(this.db, handle, async (t) => {
         // Locked, so nothing can be added under the row while the walk reads what is there. Out of scope: nothing is taken.
         const [row] = await t.select({ id: this.col('id') }).from(this.tableRef).where(thisRow).for('update');
-        if (row === undefined) return;
+        if (row === undefined) return null;
         const baseRows = await baseRowsUnder(t, cascades, row.id, this.constructor.name);
         // ONE statement: a key between any two rows IN it is checked after both are gone, `restrict` or not. A row that
         // leaves only by a cascade of it has no such promise (`baseRowsUnder`).
@@ -589,8 +634,28 @@ export abstract class BaseRepository<
         );
         // By id alone: the row is locked, and its scope was asked when it was. Asked again, a scope that has moved since (its
         // owner handed to another user) would match no row here, and the base rows would go without it.
-        await t.with(...taken).delete(this.tableRef).where(eq(this.col('id'), row.id));
+        const rows = (await t.with(...taken).delete(this.tableRef).where(eq(this.col('id'), row.id)).returning()) as TEntity[];
+        return rows[0] ?? null;
       });
+    });
+  }
+
+  /**
+   * Bring a soft-deleted row in the caller's scope back, and return it; `null` when no deleted row has the id. No
+   * service, route or command calls it, and it records no event. Throws on an entity with no `soft_delete`.
+   */
+  async restore(id: string, tx?: DrizzleTx): Promise<TEntity | null> {
+    if (!this.behaviors.softDelete) {
+      throw new Error(`${this.constructor.name}.restore: this entity has no soft_delete, so a deleted row is gone.`);
+    }
+    this.assertTenantWritable('restore');
+    return this.changing({ kind: 'restore', id }, tx, async (handle) => {
+      const rows = await this.runner(handle)
+        .update(this.tableRef)
+        .set(this.withTimestamps({ deletedAt: null }, 'update'))
+        .where(this.deletedAnd(eq(this.col('id'), id)))
+        .returning();
+      return (rows[0] as TEntity | undefined) ?? null;
     });
   }
 
@@ -607,7 +672,8 @@ export abstract class BaseRepository<
    *   - Each row writes its own values ({@link conflictSet}). Rows that name different columns go in different
    *     statements: in one, a column that only some of them name is `excluded.<default>` for the others.
    *   - Each row is stamped as `create()` stamps it, and an owner it names is one the caller can read
-   *     ({@link assertFollowedReadable}, its lifecycle left out as `update()` leaves it).
+   *     ({@link assertFollowedReadable}). A soft-deleted owner counts as one, which it doesn't for an `update()`: a
+   *     sync may write a part back whole whatever became of its owner.
    *   - It updates a row only where `update()` would, and only one of the same kind ({@link conflictGuard}). A row it
    *     leaves alone is not returned, and throws `OutOfScopeWriteError` or `KindMismatchError`. A row it updates keeps its
    *     user, whomever the input names: a job may write anyone's row, a request only what its requester may. A part goes
@@ -618,7 +684,7 @@ export abstract class BaseRepository<
    *     caller that catches any refusal can go on, one by Postgres included. {@link upsertRow} is one row without that.
    *     Batches on one transaction go one after another, never in parallel (`inSavepoint` says why).
    *
-   * A soft-deleted match is updated and stays deleted, as `update()` leaves it.
+   * A soft-deleted match is updated and stays deleted, where an `update()` finds no row.
    */
   protected async upsertRows(
     inputs: ReadonlyArray<Partial<TEntity>>,
@@ -762,8 +828,9 @@ export abstract class BaseRepository<
 
   /**
    * The rows an upsert may update (its `DO UPDATE`'s `WHERE`): those `update()` may, by the tenant, the user, a
-   * part's owner (PART-2) and, on a family base, its kind's owner (FAM-2), without the lifecycle; and there, of the same
-   * kind.
+   * part's owner (PART-2) and, on a family base, its kind's owner (FAM-2); and there, of the same kind. Without the
+   * lifecycle, which is an upsert's alone: it finds a row that is soft-deleted or hidden by a deleted owner, where an
+   * `update()` or a `delete()` by id finds none (LAYER-3).
    *
    * `targetWhere` is the target's. Postgres resolves a target to every unique index that fits it, not to one: a row with
    * no tenant targets `(cols) WHERE <tenant> IS NULL`, and a global unique over the same columns (`tenant: false`) fits
@@ -854,13 +921,93 @@ export abstract class BaseRepository<
     for (const row of named.values()) await this.assertFollowedReadable(row, on as DrizzleTx, { lifecycle: false });
   }
 
+  /** The tenant `row` belongs to: what its events are recorded under (LAYER-3). `undefined` on an entity that has none. */
+  tenantOf(row: TEntity): string | null | undefined {
+    if (!this.behaviors.tenantScoped) return undefined;
+    return (row as Record<string, unknown>)[this.tenantColumn] as string | null | undefined;
+  }
+
   // ============================================================================
   // Protected Helpers
   // ============================================================================
 
+  /**
+   * Refuse an update that puts a row under an owner the caller can't read ({@link assertFollowedReadable}). `false` when
+   * the row to update isn't there itself: that is not found, whatever the update names, with events (whose locked read
+   * finds it out) and without (LAYER-3).
+   */
+  protected async ownersReadable(id: string, input: Record<string, unknown>, tx?: DrizzleTx): Promise<boolean> {
+    try {
+      await this.assertFollowedReadable(input, tx);
+      return true;
+    } catch (err) {
+      if (err instanceof MissingReferenceError && !(await this.isLive(id, tx))) return false;
+      throw err;
+    }
+  }
+
+  /** Whether a by-id write would match a row, asked on its own connection. */
+  private async isLive(id: string, tx?: DrizzleTx): Promise<boolean> {
+    const rows = await this.runner(tx).select({ id: this.col('id') }).from(this.tableRef).where(this.liveRow(id)).limit(1);
+    return rows.length > 0;
+  }
+
+  /** The row a by-id write matches: the live one a read would return, in the caller's scope. */
+  protected liveRow(id: string): SQL | undefined {
+    return this.scopeAnd(eq(this.col('id'), id), { softDelete: true });
+  }
+
+  /** `where` over the soft-deleted rows in the caller's scope: what `restore` matches. */
+  private deletedAnd(where: SQL): SQL | undefined {
+    return this.scopeAnd(and(where, isNotNull(this.col('deletedAt'))));
+  }
+
+  /**
+   * The live rows of a family child, for a read that joins its base (`from base inner join child`): this table's own
+   * guards, and the base's on the joined base row itself. Everywhere else the base's half is an `EXISTS`
+   * ({@link scopeFilter}); a read that waits for a row's lock needs it here, because Postgres checks the joined rows
+   * again after the wait and not a subquery.
+   */
+  protected scopeWithBase(extra: SQL): SQL | undefined {
+    const { baseScope, ...own } = this.scopeConfigFor({ softDelete: true });
+    const owner = this.constructor.name;
+    return and(
+      scopeFilter(this.tableRef, own as ScopeConfig, owner),
+      baseScope && scopeFilter(baseScope.table, baseScope.scope, owner),
+      extra,
+    );
+  }
+
+  /**
+   * The row lock an update of `input` will take, so a read before it can take the same one. Taking the weaker lock
+   * first and the stronger one later deadlocks against a transaction that inserted a row referencing this one and then
+   * updates it. `tables`: every table the update writes (a family child's two). The columns this repository derives from
+   * what `input` names (`match:`) are written too; an input that names one itself is refused by the update, not here.
+   */
+  protected lockFor(input: object, ...tables: PgTable[]): 'update' | 'no key update' {
+    let columns = input as Record<string, unknown>;
+    try {
+      columns = this.deriveColumns(columns, 'update');
+    } catch (err) {
+      if (!(err instanceof MatchColumnImmutableError)) throw err;
+    }
+    const written = Object.entries(columns).filter(([, value]) => value !== undefined);
+    return written.some(([key]) => tables.some((table) => keyColumns(table).has(key))) ? 'update' : 'no key update';
+  }
+
   /** A row as an INSERT writes it: the timestamps, the scope stamp, then the columns derived from a parent row. */
   protected insertValues(input: Record<string, unknown>): Record<string, unknown> {
     return this.deriveColumns(this.stampScope(this.withTimestamps(input, 'create')), 'create');
+  }
+
+  /**
+   * Refuse to change or delete a row of an entity whose rows are only ever added (`insert_only`). First in every method
+   * that would, before anything is read: the answer is then the same for a row that isn't there, one the caller can't see
+   * and an owner they can't read, and the same with events (whose locked read comes before the update) and without.
+   */
+  private refuseInsertOnly(kind: RowChange['kind']): void {
+    const { insertOnly } = this.behaviors;
+    if (insertOnly !== undefined && kind !== 'create') throw insertOnlyRefusal(insertOnly, `${kind}d`);
   }
 
   /**
@@ -870,31 +1017,40 @@ export abstract class BaseRepository<
    * that has read the version, refused the write if that is frozen, and holds it still until the write commits
    * (`assertChangeable`, VERSION-1).
    *
-   * On an entity whose rows are only ever added (`behaviors.insertOnly`) an update or a delete is refused before
-   * anything is read: the answer is the same for a row that isn't there.
+   * A change by id whose row isn't there answers `null`, and `write` is not run: nothing holds the version then, and a
+   * row that came back meanwhile could be under a frozen one. What isn't asked about (no version, or a version's `label`
+   * alone) is left to the write's own `WHERE`.
    *
-   * A family base, a mixin or a hand-written method that issues its own INSERT / UPDATE / DELETE on this table calls
-   * this too; `no-unguarded-write.test.ts` fails on one that doesn't.
+   * On an entity whose rows are only ever added an update or a delete is refused ({@link refuseInsertOnly}).
+   *
+   * A family base, a mixin or a hand-written method that issues its own INSERT / UPDATE / DELETE on this table, or locks a
+   * row of it, calls this too: a row locked before its version deadlocks against whoever has the version.
+   * `no-unguarded-write.test.ts` fails on one that doesn't.
    */
+  protected changing<T>(change: NewRow | readonly NewRow[], tx: DrizzleTx | undefined, write: (tx: DrizzleTx | undefined) => Promise<T>): Promise<T>;
+  protected changing<T>(change: ChangeById, tx: DrizzleTx | undefined, write: (tx: DrizzleTx | undefined) => Promise<T>): Promise<T | null>;
   protected changing<T>(
-    change: RowChange | readonly RowChange[],
+    change: RowChange | readonly NewRow[],
     tx: DrizzleTx | undefined,
     write: (tx: DrizzleTx | undefined) => Promise<T>,
-  ): Promise<T> {
-    const { insertOnly, version: tree } = this.behaviors;
+  ): Promise<T | null> {
+    const { version: tree } = this.behaviors;
     const asked: readonly RowChange[] = [change].flat();
-    // Before anything else, and under no version too: rows that are only ever added are not updated or deleted.
-    const other = insertOnly === undefined ? undefined : asked.find(({ kind }) => kind !== 'create');
-    if (other !== undefined) throw insertOnlyRefusal(insertOnly!, `${other.kind}d`);
+    // Under no version too, and for a write by hand: the methods here have asked it before their first read.
+    for (const { kind } of asked) this.refuseInsertOnly(kind);
     if (tree === undefined) return write(tx);
     const changes = asked.filter((one) => changeNeedsVersion(tree, this.tableRef, one));
     if (changes.length === 0) return write(tx);
     return inTransaction(this.db, tx, async (handle) => {
       for (const one of askedOnce(tree, this.tableRef, changes)) {
-        await assertChangeable(handle, tree, this.tableRef, one, {
-          row: (where) => this.scopeAnd(where),
+        const there = await assertChangeable(handle, tree, this.tableRef, one, {
+          // The row the write matches, and as strongly as it locks it. A deleted row under a frozen version is not there,
+          // rather than frozen.
+          row: (where) => (one.kind === 'restore' ? this.deletedAnd(where) : this.scopeAnd(where, { softDelete: true })),
+          lock: one.kind === 'update' ? this.lockFor(one.input, this.tableRef) : 'update',
           tenant: (table) => tenantAxisPredicate(table, this.scopeConfigFor(), this.constructor.name),
         });
+        if (!there) return null;
       }
       return write(handle);
     });
@@ -945,13 +1101,12 @@ export abstract class BaseRepository<
    * the entity's YAML declaration, which is what keeps the root and the hops from
    * drifting apart (charter I1/I3).
    *
-   * `softDelete` is per-CALL: reads pass `true` (apply the lifecycle guards), the by-id
-   * write paths (`update` / `delete`) pass nothing and must still match a soft-deleted
-   * row. Everything else is a property of the entity.
+   * `softDelete` is per-CALL: a read and a by-id write pass `true` (apply the lifecycle guards). What must still match a
+   * soft-deleted row passes nothing: `restore`, and the integration writes by external id. Everything else is a
+   * property of the entity.
    */
   protected scopeConfigFor(opts?: { softDelete?: boolean }): ScopeConfig {
-    // `opts.softDelete` means "apply the lifecycle guards": every READ passes `true`, a by-id write passes nothing
-    // (or `false`) and still matches a soft-deleted row. What it applies is decided by the declaration — this
+    // `opts.softDelete` means "apply the lifecycle guards". What it applies is decided by the declaration — this
     // entity's own `soft_delete`, a joined-table child's base's (`baseScope`), a part's owner's (`ownerScope`,
     // PART-2), a link's ends' (`ends`, LINK-1) and a base's children's owners' (`children`, FAM-2) — so the flag has one
     // meaning, and `withoutLifecycle` is the one place it is turned off.
@@ -1273,16 +1428,16 @@ export abstract class BaseRepository<
    * (LINK-1) — with the answer an id that names no row gets, so the refusal never says that the row exists. One
    * primary-key read per followed row the write names, none for an entity that follows nothing.
    *
-   * `lifecycle: false` leaves soft deletes out, as a by-id write does: a part whose owner is soft-deleted can still be
-   * written back whole. `current` is the row a write addresses; a key it leaves as it is isn't checked.
+   * `lifecycle: false` leaves soft deletes out, for the two upserts: a sync or a natural-key upsert finds a part whatever
+   * became of its owner, and may write it back whole. `current` is the row a write addresses; a key it leaves as it is
+   * isn't checked.
    */
   protected async assertFollowedReadable(
     input: Record<string, unknown>,
     tx?: DrizzleTx,
     opts: { lifecycle?: boolean; current?: Record<string, unknown> } = {},
   ): Promise<void> {
-    const { ownerScope, ends } = this.behaviors;
-    for (const { table, key, scope } of [...(ownerScope ? [ownerScope] : []), ...(ends ?? [])]) {
+    for (const { of, table, key, scope } of this.followed()) {
       const id = input[key];
       if (id === undefined || id === null || id === opts.current?.[key]) continue;
       const owner = `${this.constructor.name}.${key}`;
@@ -1299,8 +1454,20 @@ export abstract class BaseRepository<
           ),
         )
         .limit(1);
-      if (rows.length === 0) throw new MissingReferenceError(this.col(key).name, String(id), getTableName(table));
+      if (rows.length === 0) throw new MissingReferenceError(column(of, key, owner).name, String(id), getTableName(table));
     }
+  }
+
+  /**
+   * The rows this one follows, each by the key that names it and the table (`of`) the key is a column of: a part's owner, a
+   * link's ends, and for a family child its base's owner. A child's flat input can name that one, and a write of the child's
+   * own half never does.
+   */
+  private followed(): Array<OwnerScope & { of: PgTable }> {
+    const { ownerScope, ends = [], baseScope } = this.behaviors;
+    const own = [...(ownerScope ? [ownerScope] : []), ...ends].map((row) => ({ ...row, of: this.tableRef }));
+    const ofBase = baseScope?.scope.ownerScope;
+    return baseScope && ofBase ? [...own, { ...ofBase, of: baseScope.table }] : own;
   }
 
   /**

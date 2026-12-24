@@ -283,16 +283,18 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	// Events protocol — imported transitively by base-service + lifecycle-events
 	{ runtime: 'subsystems/events/event-bus.protocol.ts', target: 'subsystems/events/event-bus.protocol.ts' },
 	// The generated typed bus facade (`subsystems/events/generated/bus.ts`,
-	// emitted by the event codegen post-step) imports exactly three vendored
-	// siblings — `eventsRuntimeImports()` in event-codegen-generator.ts:114-118
-	// is the closed list: `../event-bus.protocol` (above), `../events.tokens`
-	// and `../events-errors`. Only the protocol was vendored, so every
+	// emitted by the event codegen post-step) imports exactly four vendored
+	// siblings (`BUS_BODY` in event-codegen-generator.ts):
+	// `../event-bus.protocol` (above), `../events.tokens`, `../events-errors`
+	// and `../event-tenant`, which reads the requester. Only the protocol was vendored, so every
 	// vendored-runtime project shipped a `generated/bus.ts` that could not
 	// compile (#575 for the errors module; the tokens module had the same gap).
-	// `events-errors.ts` has no relative imports; `events.tokens.ts` imports
+	// `events-errors.ts` and `event-tenant.ts` read the requester (`base-classes/tenant-context.ts`); `known-errors.ts` reads
+	// the errors too. `events.tokens.ts` imports
 	// `../token-key`, which is why that file is here too. If the generated bus
-	// ever grows a fourth `../` import, it belongs in this block.
+	// ever grows another `../` import, it belongs in this block.
 	{ runtime: 'subsystems/events/events-errors.ts', target: 'subsystems/events/events-errors.ts' },
+	{ runtime: 'subsystems/events/event-tenant.ts', target: 'subsystems/events/event-tenant.ts' },
 	{ runtime: 'subsystems/events/events.tokens.ts', target: 'subsystems/events/events.tokens.ts' },
 	{ runtime: 'subsystems/token-key.ts', target: 'subsystems/token-key.ts' },
 	// Pipes — ZodValidationPipe is wired on every generated controller

@@ -1,5 +1,5 @@
 # Hono parity (H-1c): belongs_to account (422 foreign_key_violation on a missing one), no include allowlist (any
-# `?include=` is a 400).
+# `?include=` is a 400). Its create publishes a declared event, beside the lifecycle events of every write (LAYER-3).
 entity:
   name: contact
   plural: contacts
@@ -24,3 +24,13 @@ relationships:
 
 behaviors:
   - timestamps
+
+emits:
+  - contact_created
+
+events:
+  - name: contact_created
+    queue: domain-events
+    body:
+      contact_id: uuid
+      email: string

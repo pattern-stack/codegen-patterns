@@ -14,8 +14,8 @@ import type { Lead } from '../lead.entity';
  * single transaction: core columns go to the lead table via
  * LeadService, dynamic `fields` go to `field_values` via
  * FieldValueService.upsertFieldsTransactional (which owns the
- * FieldDefinition lookup internally). Atomicity comes from the shared tx;
- * each service still only writes its own domain.
+ * FieldDefinition lookup internally). Atomicity comes from the shared tx, and
+ * the service records the write's events in it.
  */
 @Injectable()
 export class CreateLeadUseCase {

@@ -247,7 +247,8 @@ describe('backend eav templates — compound-write use cases', () => {
     expect(output).toContain(
       'const entity = await this.service.update(id, core as UpdateOpportunityDto, tx);',
     );
-    expect(output).toContain('if (!entity) return null;');
+    // The service throws for a missing row (LAYER-3), so nothing is written for one.
+    expect(output).not.toContain('return null');
 
     // Update reads userId from the loaded entity (update DTO omits userId).
     expect(output).toContain('this.fields.upsertFieldsTransactional(');

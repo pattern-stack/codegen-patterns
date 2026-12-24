@@ -347,7 +347,7 @@ export class ShipmentRepository extends BaseRepository<Shipment, typeof shipment
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Refuses a `kind` key: a row does not change kind. The database refuses it for any row with a child. */
-  override async update(id: string, input: globalThis.Partial<Shipment>, tx?: DrizzleTx): Promise<Shipment> {
+  override async update(id: string, input: globalThis.Partial<Shipment>, tx?: DrizzleTx): Promise<Shipment | null> {
     if (input.kind !== undefined) throw new KindImmutableError('shipment');
     return super.update(id, input, tx);
   }

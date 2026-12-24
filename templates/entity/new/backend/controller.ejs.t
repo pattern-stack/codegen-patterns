@@ -44,7 +44,7 @@ const _summary = (kind) => apiSurface.commands.find((c) => c.kind === kind).summ
 const _docs = (kind) => openApiDocs.nestDecorators(openApiOperations.find((o) => o.command.kind === kind).items);
 _%>
 <% if (_list) { -%>
-import { BadRequestException, Controller, Get<% if (_create) { %>, Post<% } %><% if (_changes) { %>, Patch, Delete<% } %><% if (_body) { %>, Body<% } %><% if (_changes) { %>, NotFoundException<% } %>, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import { BadRequestException, Controller, Get<% if (_create) { %>, Post<% } %><% if (_changes) { %>, Patch, Delete<% } %><% if (_body) { %>, Body<% } %>, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, <% if (_body) { %>ApiBody, <% } %>ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { ZodValidationPipe } from '<%= zodValidationPipeImport %>';
 <%_ /* Aliased: an entity named `page` declares a class `Page`, imported below */ _%>
@@ -176,7 +176,7 @@ export class <%= _list.controller %> {
     @Param('id', ParseUUIDPipe) id: string,
     @Query('include') include?: string,
   ): Promise<<%= classNames.entity %>ApiResult> {
-    // The service's API read throws NotFoundException on a missing row (LAYER-2).
+    // The service's API read throws not-found on a missing row (LAYER-2).
 <% if (isInheritanceChild) { -%>
     return this.findByIdUseCase.execute(
       id,
@@ -197,7 +197,7 @@ export class <%= _list.controller %> {
   async <%= _findByIdWithFields.handler %>(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<<%= classNames.entity %> & { fields: globalThis.Record<string, unknown> }> {
-    // The service throws NotFoundException on a missing row (LAYER-2).
+    // The service throws not-found on a missing row (LAYER-2).
     return this.findByIdWithFieldsUseCase.execute(id);
   }
 <% } %>
@@ -219,9 +219,8 @@ export class <%= _list.controller %> {
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(<%= classNames.updateSchema %>)) dto: <%= classNames.updateDto %>,
   ): Promise<<%= _W %>> {
-    const entity = await this.updateUseCase.execute(id, dto);
-    if (!entity) throw new NotFoundException(`<%= apiSurface.notFoundMessage.before %>${id}<%= apiSurface.notFoundMessage.after %>`);
-    return entity;
+    // The service throws not-found for a row that is missing, deleted or out of scope; so does its delete (LAYER-3).
+    return this.updateUseCase.execute(id, dto);
   }
 
 <%- _docs('delete') %>

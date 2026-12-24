@@ -446,7 +446,8 @@
 							"pattern": "Integrated"
 						}
 					}
-				]
+				],
+				"publishes": []
 			},
 			"useCases": [
 				{
@@ -768,10 +769,6 @@
 				}
 			],
 			"commandsConst": "leadCommands",
-			"notFoundMessage": {
-				"before": "Lead ",
-				"after": " not found"
-			},
 			"http": {
 				"enabled": true,
 				"routes": [

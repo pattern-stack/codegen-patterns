@@ -147,7 +147,7 @@ required `inverse:` naming the owner's edge). What each relationship `type:` is 
   the same shape (`{ table, scope }`, the base's whole scope, its tenant axis off), so a base that is a part passes its
   owner on to its children; the runtime has one predicate for both (`followedRowPredicate`). A part's owner edge is never
   null (`belongsToOptional` reads `owns`); a reference to such a part is optional. A write that puts a part under an owner
-  its caller can't read is refused (`assertFollowedReadable`, a 422), as it is for a link's end.
+  its caller can't read, a soft-deleted one included, is refused (`assertFollowedReadable`, a 422), as it is for a link's end.
 - **A family's base row is in scope only while its child's owner is** (FAM-2, `docs/specs/FAM-2.md`). A base carries `children`
   in its scope: each child whose owner can drop a row, with that child's own `ownerScope`, as one `NOT EXISTS`. Never "its
   child is in scope": a real orphan stays visible to `findOrphans()`. An owner chain that comes back through a family is
@@ -196,12 +196,14 @@ versions. The states are `VERSION_STATES` (`runtime/base-classes/version-states.
 
 - **Every write of a repository goes through `BaseRepository.changing()`.** It refuses a write to a frozen version or to anything
   under one, and a key that names a row of another version. A base class, mixin or template that issues its own INSERT /
-  UPDATE / DELETE wraps it in `changing`; `no-unguarded-write.test.ts` fails on one that doesn't.
-- **Lock order: the owner, then the version.** Every operation (`draftFrom`, `freeze`, `goLive`, `publish`, `withdraw`, `retire`)
+  UPDATE / DELETE, or locks a row, wraps it in `changing`; `no-unguarded-write.test.ts` fails on one that doesn't. The guard looks for
+  the row the write will match. Where there is none it holds no lock, so `changing` answers `null` and the write is not sent.
+- **Lock order: the owner, then the version, then what is under it.** Every operation (`draftFrom`, `freeze`, `goLive`, `publish`, `withdraw`, `retire`)
   keeps it; a transaction that writes under a version and then touches the version or its owner calls `lockDraft` first.
-- The operations are repository and service methods only; routes and commands wait for LAYER-5.
+- The operations are repository and service methods only; routes and commands wait for LAYER-5. Each records its events in its own
+  transaction, for every version that changed (LAYER-3).
 - **`insert_only: true`** (rows only ever added): `changesDisabledBy` removes update and delete from every generated way in, and
-  `changing()` refuses them by `behaviors.insertOnly`. `partsOf` leaves such a part, and a version, out of the owner's `detailed`.
+  the repository refuses them by `behaviors.insertOnly`, before it reads anything (`refuseInsertOnly`). `partsOf` leaves such a part, and a version, out of the owner's `detailed`.
 
 ### Shapes (`shapes:`, ADR-048 §3, `docs/specs/SHAPES-1.md`)
 
@@ -864,11 +866,10 @@ only; a surface makes one call. Access is by permission (`<entity>.<action>`, de
 declared `permissions:`); roles and grant sets are data in `codegen.config.yaml` (`access:`, `contexts:`), additive
 only, and codegen prints the resolved role × permission table. Services name permissions, never roles. Spec keys:
 `LAYER-N`, `ACCESS-N`; the ADR's "The steps" table lists them. **Landed so far: LAYER-0 (the ADR), ACCESS-1 (the
-catalog), LAYER-1 (a service takes only its own repository), LAYER-2 (the reads live in the service) and ACCESS-2a (the
-running app can say what an actor may do; no generated service asks yet).** What is still true of the generated code, each until the step named:
+catalog), LAYER-1 (a service takes only its own repository), LAYER-2 (the reads live in the service), LAYER-3 (writes and
+their events live in the service, in its transaction) and ACCESS-2a (the running app can say what an actor may do; no generated
+service asks yet).** What is still true of the generated code, each until the step named:
 
-- when the entity declares `emits:`, the write use cases publish typed events in a transaction; `BaseService` fires
-  lifecycle events through `emitSafely` with no transaction (LAYER-3);
 - EAV's repository, service and write use cases take `FieldValueService`, and an `eav_value_table` entity's service
   takes the definition's repository (LAYER-4);
 - every operation has a generated use case and every surface calls it, because `Route.useCase` and
@@ -879,6 +880,22 @@ running app can say what an actor may do; no generated service asks yet).** What
 
 Don't add a new use-case kind: a new generated operation waits for LAYER-5 or goes through a one-line use case. Each
 step updates this paragraph.
+
+**Writes and events (LAYER-3, `docs/specs/LAYER-3.md`).** `BaseService.create` / `update` / `delete`, the upserts and a
+junction's `attach` / `detach` / `setPrimary` have one path: `writing(tx, fn, write?)` runs the body in the caller's
+`tx`, else in one it opens when there is an event to record, else with none; `recordWrite` publishes on that handle, the
+lifecycle events (`contact.created`, `.field_changed`) then the typed one. An event that can't be written fails the
+write: never catch one inside a transaction, because Postgres has aborted it and `COMMIT` won't say so. A write matches the
+rows a read returns: a missing, foreign or soft-deleted row (or a part of a deleted owner) is `null` from the repository
+and `<Entity> <id> not found` from the service, with no event; `repository.restore(id)` is the only way back. `update`
+compares with `findForWrite`, a locked read on the write's own connection (its lock is the one the `UPDATE` will take,
+`lockFor`); never `findById`, which reads off the transaction. Every write takes `tx` last. A hand-written operation of more
+than one write, or with an event of its own, opens one transaction (`this.repository.transaction`) and hands it on. Which write
+publishes which declared event (`emits:`) is `surface.service.publishes`; what fills each payload field is
+`src/derived/events/write-payload.ts`, and a field nothing can fill is a generation error. `generate: { lifecycle_events:
+false }` is for a row that holds a credential. Whose tenant an event is in is one rule for the three buses
+(`runtime/subsystems/events/event-tenant.ts`), and a service publishes in its row's (`tenantOf`). Reads take no `tx` yet: a use
+case works from what its writes return.
 
 ### Entity Families
 

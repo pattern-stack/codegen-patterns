@@ -14,37 +14,16 @@ This is strictly stronger than `await db.commit(); await bus.publish(...)`. It s
 
 ## The publish-inside-transaction contract
 
-Every use case that mutates domain state **MUST** pass the transaction to `IEventBus.publish`:
+A generated write does this by itself (LAYER-3): the service runs the write and every event about it in one transaction, the caller's when it was passed one. A hand-written operation is a method on the entity's service. It **MUST** pass the handle to every write and every publish:
 
 ```ts
-// src/modules/contacts/use-cases/create-contact.use-case.ts
-async execute(input: CreateContactInput): Promise<Contact> {
-  return this.db.transaction(async (tx) => {
-    const contact = await this.contacts.create(input, tx);
-    await this.eventBus.publish(
-      {
-        id: randomUUID(),
-        type: 'contact_created',
-        aggregateId: contact.id,
-        aggregateType: 'contact',
-        occurredAt: new Date(),
-        payload: { contactId: contact.id, accountId: contact.accountId, createdBy: input.actorId },
-      },
-      tx, // ← CRITICAL: this is the outbox guarantee
-    );
-    return contact;
-  });
+async merge(sourceId: string, targetId: string, tx?: DrizzleTx): Promise<Contact> {
+  // One transaction for all of it: the caller's, or one of its own.
+  if (!tx) return this.repository.transaction((own) => this.merge(sourceId, targetId, own));
+  const target = await this.update(targetId, { mergedFrom: sourceId }, tx); // the write, and its events, on tx
+  await this.events.publish('contact_merged', targetId, { sourceId, targetId }, { tx }); // ← the outbox guarantee
+  return target;
 }
-```
-
-Once the `TypedEventBus` facade ships (see `event-codegen.md`), the call collapses to:
-
-```ts
-await this.events.publish('contact_created', contact.id, {
-  contactId: contact.id,
-  accountId: contact.accountId,
-  createdBy: input.actorId,
-}, { tx });
 ```
 
 Same guarantee; the facade stamps `id`, `occurredAt`, `metadata.pool`, `metadata.direction` from the generated registry.

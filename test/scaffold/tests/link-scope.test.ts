@@ -21,6 +21,7 @@
  *   K-8  no link write runs inside `withAllTenants()`; `withTenantScope()` is the way across
  *   K-9  a read with no requester throws
  *   K-10 a sync resolves each end in the caller's own tenant, whoever owns the row
+ *   K-11 a link the caller can't read, or can't make, records nothing; the caller's own records its events (LAYER-3)
  *
  * Links are planted with raw Drizzle where the point is what a READ returns, not what a write refuses.
  *
@@ -397,5 +398,35 @@ d("LINK-1 — integration: each end resolves in the caller's own tenant", () => 
 
 		expect(await asJob(() => ownedLinks.softDeleteByExternalId(id, 'crm'))).toEqual({ id });
 		expect(await db.select().from(schema.crmOwnedLinks)).toEqual([]);
+	});
+
+	test('K-11 — a link out of scope is neither removed nor recorded, and a refused one leaves no event', async () => {
+		const { accountId, mine, theirs } = await seedAccount();
+		const published: { type: string; aggregateId: string }[] = [];
+		accountSites.eventBus = { publishMany: async (events: any[]) => void published.push(...events) };
+		try {
+			await as(TENANT_A, async () => {
+				await accountSites.detach(accountId, theirs);
+				await expect(accountSites.attach(accountId, theirs)).rejects.toThrow(/is not present/);
+				expect(published).toEqual([]);
+				expect(await accountLinks()).toEqual([mine, theirs].sort());
+
+				await accountSites.detach(accountId, mine);
+				await accountSites.attach(accountId, mine);
+				const key = `${accountId}:${mine}`;
+				expect(published.map((e) => [e.type, e.aggregateId])).toEqual([
+					['account_work_site.deleted', key],
+					['account_work_site.created', key],
+				]);
+			});
+			// A link has no tenant column of its own to be recorded under, so none is written where the caller's isn't the row's.
+			expect(accountSiteLinks.tenantOf({ accountId, workSiteId: mine })).toBeUndefined();
+			await as(TENANT_A, () =>
+				withAllTenants(() => expect(accountSites.attach(accountId, theirs)).rejects.toThrow(/withTenantScope/)),
+			);
+			expect(published).toHaveLength(2);
+		} finally {
+			accountSites.eventBus = undefined;
+		}
 	});
 });

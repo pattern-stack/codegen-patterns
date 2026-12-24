@@ -459,7 +459,7 @@ export const MCP_TOOLS: Readonly<Record<McpToolName, McpTool>> = {
     hints: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     runs: ['delete'],
     input: (entity) => z.strictObject({ entity, id: ID }),
-    // A delete does not say whether there was a row (H-1), so neither does this.
+    // What holds once it is gone. A row that wasn't there is the command's own refusal, not found (LAYER-3).
     call: async ({ entity, id }, targets) =>
       answered(await targets.get(entity)!.run('delete', { id }), () => ({ id, now: `there is no ${entity} with this id that you can see` })),
   }),

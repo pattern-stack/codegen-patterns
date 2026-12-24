@@ -337,7 +337,7 @@ export class ToteRepository extends BaseRepository<Tote, typeof totes, Relations
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Refuses a `kind` key: a row does not change kind. The database refuses it for any row with a child. */
-  override async update(id: string, input: globalThis.Partial<Tote>, tx?: DrizzleTx): Promise<Tote> {
+  override async update(id: string, input: globalThis.Partial<Tote>, tx?: DrizzleTx): Promise<Tote | null> {
     if (input.kind !== undefined) throw new KindImmutableError('tote');
     return super.update(id, input, tx);
   }

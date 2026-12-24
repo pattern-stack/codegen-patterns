@@ -145,7 +145,7 @@ describe('validateEntityEmits — absent emits block', () => {
 		expect(issues).toHaveLength(2);
 		expect(issues.every((i) => i.severity === 'warning')).toBe(true);
 		expect(issues.every((i) => i.type === 'no_emits')).toBe(true);
-		expect(issues[0]?.message).toContain('no emits: block');
+		expect(issues[0]?.message).toContain('no emits: block, so its writes record lifecycle events only');
 	});
 
 	it('does NOT warn for explicit empty array', () => {

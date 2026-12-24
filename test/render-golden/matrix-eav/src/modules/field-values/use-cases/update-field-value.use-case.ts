@@ -11,7 +11,7 @@ export class UpdateFieldValueUseCase {
   async execute(
     id: string,
     dto: UpdateFieldValueDto,
-  ): Promise<FieldValue | null> {
+  ): Promise<FieldValue> {
     return this.service.update(id, dto);
   }
 }

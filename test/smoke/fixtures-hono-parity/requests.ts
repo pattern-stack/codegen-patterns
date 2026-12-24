@@ -8,10 +8,21 @@
  * (`known-differences.ts`) come last, so a differing body can't shift the id masks of a step after it.
  *
  * Step names are unique: the transcripts are compared by them.
+ *
+ * Between requests it states the events the last ones recorded (`recorded`, LAYER-3): each app is held to that list, and
+ * the two apps' event rows are compared like any answer.
  */
 import type { Answer } from '../_parity-diff';
 
 export type Send = (step: string, method: string, path: string, body?: { json: unknown } | { raw: string; type?: string }) => Promise<Answer>;
+
+/** What the script can do to one app beside sending it a request. */
+export interface AppDatabase {
+	/** The types of the events recorded since the last call must be `types`, in any order; their rows join the transcript. */
+	recorded: (step: string, types: string[]) => Promise<void>;
+	/** A statement on the app's own database. */
+	sql: (statement: string) => Promise<void>;
+}
 
 const MISSING = '00000000-0000-4000-8000-000000000000';
 
@@ -26,11 +37,12 @@ const answers = (status: number, answer: Answer, step: string): void => {
 	if (answer.status !== status) throw new Error(`requests: '${step}' answered ${answer.status}: ${JSON.stringify(answer.body)}`);
 };
 
-export async function requests(send: Send, exec: (sql: string) => Promise<void>): Promise<void> {
+export async function requests(send: Send, { recorded, sql }: AppDatabase): Promise<void> {
 	// Accounts: create, and each create refusal.
 	const initech = idOf(await send('create an account', 'POST', '/accounts', { json: { name: 'Initech', status: 'active' } }), 'create');
 	const initrode = idOf(await send('create a second account', 'POST', '/accounts', { json: { name: 'Initrode', status: 'inactive' } }), 'create');
 	await send('create: a taken name is 409 unique', 'POST', '/accounts', { json: { name: 'Initech', status: 'active' } });
+	await recorded('events: two creates, and none for the 409', ['account.created', 'account.created']);
 	await send('create: no name is 400', 'POST', '/accounts', { json: { status: 'active' } });
 	await send('create: an unknown enum value is 400', 'POST', '/accounts', { json: { name: 'Hooli', status: 'gone' } });
 	const broken = 'create: values that break a rule are 422';
@@ -64,6 +76,7 @@ export async function requests(send: Send, exec: (sql: string) => Promise<void>)
 	await send('update: values that break a rule are 422', 'PATCH', `/accounts/${initech}`, { json: { status: 'inactive', seats: 3 } });
 	await send('update: a malformed id is 400', 'PATCH', '/accounts/not-a-uuid', { json: { name: 'x' } });
 	await send('update: a missing row is 404', 'PATCH', `/accounts/${MISSING}`, { json: { name: 'x' } });
+	await recorded('events: one update', ['account.updated', 'account.field_changed']);
 
 	// Contacts: a foreign key, an entity with no include allowlist.
 	await send('create a contact: a missing account is 422', 'POST', '/contacts', { json: { email: 'o@x.test', accountId: MISSING } });
@@ -76,16 +89,24 @@ export async function requests(send: Send, exec: (sql: string) => Promise<void>)
 	await send('find an account with its contacts', 'GET', `/accounts/${initech}?include=contacts`);
 	await send('list accounts with their contacts', 'GET', '/accounts?include=contacts');
 	await send('update a contact: a missing account is 422', 'PATCH', `/contacts/${contact}`, { json: { accountId: MISSING } });
+	await recorded('events: a contact, with its declared one', ['contact.created', 'contact_created']);
+	// The database refuses the declared event only. The lifecycle one was accepted before it, and goes with the row.
+	await sql("ALTER TABLE domain_events ADD CONSTRAINT no_contact_created CHECK (type <> 'contact_created') NOT VALID");
+	await send('create a contact: its event is refused, so the create is a 500', 'POST', '/contacts', { json: { email: 'lost@initech.test', accountId: initech } });
+	await sql('ALTER TABLE domain_events DROP CONSTRAINT no_contact_created');
+	await recorded('events: none for a create that failed', []);
 	await send('list contacts', 'GET', '/contacts');
 
 	// Deletes.
 	await send('delete: a referenced account is 409', 'DELETE', `/accounts/${initech}`);
 	await send('delete a contact', 'DELETE', `/contacts/${contact}`);
 	await send('delete an account', 'DELETE', `/accounts/${initech}`);
-	await send('delete: a deleted row again', 'DELETE', `/accounts/${initech}`);
+	await send('delete: a deleted row again is 404', 'DELETE', `/accounts/${initech}`);
+	await send('delete: a missing row is 404', 'DELETE', `/accounts/${MISSING}`);
 	await send('delete: a malformed id is 400', 'DELETE', '/accounts/not-a-uuid');
 	await send('find: a deleted row is 404', 'GET', `/accounts/${initech}`);
 	await send('delete the second account', 'DELETE', `/accounts/${initrode}`);
+	await recorded('events: three deletes, and none for a refused, a repeated or a missing one', ['contact.deleted', 'account.deleted', 'account.deleted']);
 
 	// Versions (VERSION-1): a draft is written like any row; a frozen version, and what is under it, answers 409.
 	const list = idOf(await send('create a price list', 'POST', '/price_lists', { json: { name: 'Retail' } }), 'create a price list');
@@ -100,13 +121,20 @@ export async function requests(send: Send, exec: (sql: string) => Promise<void>)
 		await send('create a line in the draft', 'POST', '/price_list_lines', { json: { priceListVersionId: version, code: 'A1' } }),
 		'create a line',
 	);
-	await exec(`update price_list_versions set number = 1, frozen_at = '2026-01-01T00:00:00Z', live_from = '2026-01-01T00:00:00Z' where id = '${version}'`);
+	await sql(`update price_list_versions set number = 1, frozen_at = '2026-01-01T00:00:00Z', live_from = '2026-01-01T00:00:00Z' where id = '${version}'`);
 	await send('update a frozen version is 409', 'PATCH', `/price_list_versions/${version}`, { json: { currency: 'USD' } });
 	await send('update a frozen version: its label alone', 'PATCH', `/price_list_versions/${version}`, { json: { label: 'Spring' } });
 	await send('update a line of a frozen version is 409', 'PATCH', `/price_list_lines/${line}`, { json: { code: 'B2' } });
 	await send('create a line in a frozen version is 409', 'POST', '/price_list_lines', { json: { priceListVersionId: version, code: 'C3' } });
 	await send('delete a line of a frozen version is 409', 'DELETE', `/price_list_lines/${line}`);
 	await send('delete a frozen version is 409', 'DELETE', `/price_list_versions/${version}`);
+	await recorded('events: a list, its version, a line and a new label, and none for a refused write', [
+		'price_list.created',
+		'price_list_version.created',
+		'price_list_line.created',
+		'price_list_version.updated',
+		'price_list_version.field_changed',
+	]);
 	await send('find a price list: its versions are not in it', 'GET', `/price_lists/${list}`);
 	await send('find a price list with its live version', 'GET', `/price_lists/${list}?include=liveVersion.lines`);
 

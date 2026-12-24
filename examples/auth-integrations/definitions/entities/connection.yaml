@@ -23,6 +23,10 @@ api: false
 generate:
   writes: false
   commands: false
+  # A write records no lifecycle events: their payload is the row, and this one holds the token ciphertexts. An event would
+  # keep the old ones after a refresh or a disconnect cleared them, and a refreshed token must not be lost because an event
+  # could not be written (the provider has already retired the old one).
+  lifecycle_events: false
 
 fields:
   # Provider slug — matches the strategy.provider in STRATEGY_REGISTRY.

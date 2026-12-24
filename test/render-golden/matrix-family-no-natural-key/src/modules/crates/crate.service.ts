@@ -1,5 +1,6 @@
 
-import { BadRequestException, Injectable, Inject, NotFoundException, Optional } from '@nestjs/common';
+import { Injectable, Inject, Optional } from '@nestjs/common';
+import { BadRequestError } from '@shared/errors';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { BaseService } from '@shared/base-classes/base-service';
@@ -26,6 +27,7 @@ export class CrateService extends WithAnalytics(
   BaseService<CrateRepository, Crate>,
 ) {
   protected override readonly entityName = 'crate';
+  protected override readonly entityLabel = 'Crate';
 
   // RFC-0006 §5, A11 — a child write is announced under the base's name too, with the base's slice of the row.
   protected override readonly baseEntityName = 'parcel';
@@ -103,7 +105,7 @@ export class CrateService extends WithAnalytics(
   }
 
   // ═══════════════════════════════════════════════════════════════════════
-  // The pair write (RFC-0006 §4.1) — the repository's, wrapped in BaseService's events
+  // The pair write (RFC-0006 §4.1) — BaseService's, over the repository's
   //
   // The repository's `create` / `update` take the FLAT input (the base's columns and this table's) and return the
   // FLAT row; `BaseService`'s are typed on the table row alone, so these narrow them to what actually flows.
@@ -113,30 +115,14 @@ export class CrateService extends WithAnalytics(
     return super.create(input as globalThis.Partial<Crate>, tx) as Promise<CrateFlat>;
   }
 
-  /** Not a crate in scope: nothing is written (the repository's update is a no-op) and nothing is emitted — `BaseService` would snapshot `undefined`. */
-  override async update(id: string, patch: CrateUpdate, tx?: DrizzleTx): Promise<CrateFlat> {
-    if ((await this.repository.findWithBase(id)) === null) return undefined as unknown as CrateFlat;
+  override update(id: string, patch: CrateUpdate, tx?: DrizzleTx): Promise<CrateFlat> {
     return super.update(id, patch as globalThis.Partial<Crate>, tx) as Promise<CrateFlat>;
   }
 
-  /** The pre-update read is the FLAT row: against the table's own columns every base field would look changed. */
-  protected override readBeforeUpdate(id: string): Promise<Crate | null> {
-    return this.repository.findWithBase(id);
-  }
 
-  /**
-   * The repository's delete is a no-op for an id that is not a crate (a row of another kind is never deleted
-   * through this service), so `BaseService`'s events fire only when there was a row of this kind to delete — a
-   * `parcel.deleted` for a row that still exists would drop it from every subscriber.
-   */
-  override async delete(id: string, tx?: unknown): Promise<void> {
-    if ((await this.repository.findWithBase(id)) === null) return;
-    return super.delete(id, tx);
-  }
-
-
-  // Lifecycle events (created/updated/deleted + per-field changes) are emitted
-  // automatically by BaseService when the events subsystem is installed.
+  // BaseService records each write's lifecycle events (created/updated/deleted +
+  // per-field changes) in the write's transaction, when the events subsystem is
+  // installed.
   //
   // Inherited from BaseService:
   //   findById, findByIds, list, count, exists, create, update, delete
@@ -162,9 +148,7 @@ export class CrateService extends WithAnalytics(
       id,
       include === undefined ? undefined : { with: include },
     );
-    if (entity === null || entity === undefined) {
-      throw new NotFoundException(`Crate not found: ${id}`);
-    }
+    if (entity === null || entity === undefined) throw this.notFound(id);
     return entity;
   }
 
@@ -240,12 +224,10 @@ export class CrateService extends WithAnalytics(
     // column with a filter is refused, not answered in another order. (A request that names no `sort_by` is not
     // refused: it gets the child-rooted default, `id desc`.)
     if (whereClause !== undefined && isBaseColumn && listQuery?.sort_by !== undefined) {
-      throw new BadRequestException({
-        statusCode: 400,
-        error: 'Bad Request',
-        code: 'sort_not_combinable',
-        message: `sort_by '${resolvedQuery.sortBy}' is a column of parcel and cannot be combined with this filter in v1: sort on a crate column, or drop the filter.`,
-      });
+      throw new BadRequestError(
+        `sort_by '${resolvedQuery.sortBy}' is a column of parcel and cannot be combined with this filter in v1: sort on a crate column, or drop the filter.`,
+        { code: 'sort_not_combinable' },
+      );
     }
     const sortTerms: RuntimeSortTerm[] = childRooted
       ? isChildColumn

@@ -75,7 +75,8 @@ ownerScope?: {
 - **The same per-call rule as `baseScope`.** Reads pass the lifecycle guards and by-id writes don't
   (`scopeConfigFor`). With no guards, the owner's `softDelete` (and the soft delete at every level below it) is off and
   its user axis stays on. So an `update` or `delete` of a part whose owner is soft-deleted still matches the part, as
-  it does for a family child whose base is soft-deleted.
+  it does for a family child whose base is soft-deleted. *(Not since LAYER-3: a by-id write passes the guards too, and only an
+  upsert, a sync and `restore` leave them out.)*
 - **One derivation, printed once.** `scopeOfEntity` (`src/emitters/relations/scope.ts`) derives `ownerScope` from the
   part's `part_of`, walking the owner chain. The manifest prints it inside the part's `<TABLE>_SCOPE` constant. *As
   built:* the repository does not print a second copy. Its `behaviors` read `ownerScope: <TABLE>_SCOPE.ownerScope` from
@@ -101,7 +102,7 @@ ownerScope?: {
 2. **Refusing a part's create under a soft-deleted owner is a follow-up**, recorded in PART-1. Today the key accepts
    it, the create returns the row, and the part reads as missing until the owner is restored. *Done 2026-12-23
    (USER-1): `BaseRepository.assertFollowedReadable` refuses it with a 422, as it does a part put under another user's
-   owner.*
+   owner; and, since LAYER-3, a live part moved under a deleted one.*
 3. **The wider reference types are accepted.** A reference to a part of a soft-delete owner is optional, the rule
    every soft-delete target already follows. No fixture had such a reference.
 
@@ -116,7 +117,7 @@ ownerScope?: {
     from its repository's `findById`, `list` and `count`, and hides the note two levels down. A restore brings both back.
   - **P-7:** a hop into a part drops it. A hand-written `db.query.work_order_line_notes` with `with: { workOrderLine }`
     and no root scope reads the note, with its line `null`, while the order is soft-deleted.
-  - **P-8:** a by-id `update` of a line of a soft-deleted order still matches.
+  - **P-8:** a by-id `update` of a line of a soft-deleted order still matches. *(Not since LAYER-3: it finds no row.)*
 
   After the review:
   - P-8 covers the delete too;
@@ -163,7 +164,8 @@ ownerScope?: {
 
 ## Known limits
 
-- **A part of a soft-deleted owner can be written but not read.** `PATCH` and `DELETE` by id match it (the lifecycle
+- *(Closed by LAYER-3, 2026-12-23: an update and a delete match the rows a read returns, so both are a 404 with no event.)*
+  **A part of a soft-deleted owner can be written but not read.** `PATCH` and `DELETE` by id match it (the lifecycle
   guards are a read's, as for a family child of a soft-deleted base), while `GET` answers 404. The service's
   `readBeforeUpdate` reads it as `null`, so an update of such a part emits no change event. That's by design for now,
   and recorded as a follow-up beside refusing the create.

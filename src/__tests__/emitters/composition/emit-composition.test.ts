@@ -216,7 +216,7 @@ describe('junctions in the composition (PW-3c)', () => {
 		const lines = crm.split('\n');
 		const at = (needle: string) => lines.findIndex((l) => l.includes(needle));
 		expect(at('const accountTagRepository = createAccountTagRepository(db);')).toBeGreaterThan(at('const tagRepository ='));
-		expect(at('const accountTagService = createAccountTagService({ repository: accountTagRepository, left: accountRepository, right: tagRepository });')).toBeGreaterThan(
+		expect(at('const accountTagService = createAccountTagService({ repository: accountTagRepository, left: accountRepository, right: tagRepository, eventBus: deps.events.bus });')).toBeGreaterThan(
 			at('const accountTagRepository ='),
 		);
 		expect(at('accountTagService: accountTagService })')).toBeGreaterThan(at('const accountTagService ='));
@@ -269,7 +269,7 @@ describe("a junction's module (PW-3c)", () => {
 			'pattern: Junction\nbetween: [account, invoice]\nexpose_on_parent:\n  left: false\n  right: true\n',
 		);
 		const billing = files.find((f) => f.path.endsWith('/billing/module.ts'))!.content;
-		expect(billing).toContain('const accountInvoiceService = createAccountInvoiceService({ repository: accountInvoiceRepository, left: deps.crm.repositories.account, right: invoiceRepository });');
+		expect(billing).toContain('const accountInvoiceService = createAccountInvoiceService({ repository: accountInvoiceRepository, left: deps.crm.repositories.account, right: invoiceRepository, eventBus: deps.events.bus });');
 		expect(billing).toContain("dependsOn: ['crm']");
 		expect(files.find((f) => f.path.endsWith('/crm/module.ts'))!.content).not.toContain('accountInvoice');
 	});
@@ -282,11 +282,11 @@ describe('EAV in the composition', () => {
 		expect(crm).toContain("dependsOn: ['customFields'],");
 		expect(crm).toContain('  const leadRepository = createLeadRepository(db, deps.customFields.fieldValue.service);');
 		expect(crm).toContain(
-			'  const lead = createLeadServices({ repository: leadRepository, fieldValues: deps.customFields.fieldValue.service, db });',
+			'  const lead = createLeadServices({ repository: leadRepository, fieldValues: deps.customFields.fieldValue.service, db, eventBus: deps.events.bus });',
 		);
 		// The value table's service takes its definition entity's repository.
 		expect(get('/modules/custom-fields/module.ts')).toContain(
-			'  const fieldValue = createFieldValueServices({ repository: fieldValueRepository, fieldDefinitionRepo: fieldDefinitionRepository });',
+			'  const fieldValue = createFieldValueServices({ repository: fieldValueRepository, eventBus: deps.events.bus, fieldDefinitionRepo: fieldDefinitionRepository });',
 		);
 	});
 
@@ -328,8 +328,26 @@ describe('the events system in the composition (S-1)', () => {
 		expect(billing).toContain("uses: ['database', 'events'],");
 		expect(billing).toContain('events: EventsApi');
 		expect(billing).toContain('typedEvents: deps.events.typed');
-		// A module with no publishing use case doesn't use it.
-		expect(get('/modules/crm/module.ts')).toContain("uses: ['database'],");
+		// LAYER-3: every service records its writes on the bus, so a module that publishes no declared event uses it too.
+		const crm = get('/modules/crm/module.ts');
+		expect(crm).toContain("uses: ['database', 'events'],");
+		expect(crm).toContain('createAccountServices({ repository: accountRepository, eventBus: deps.events.bus');
+		expect(crm).not.toContain('typedEvents');
+	});
+
+	it('with no events subsystem, every service and junction service is told so: `eventBus: null`', () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'no-events-'));
+		for (const f of fs.readdirSync(FIXTURES).filter((f) => f.endsWith('.yaml'))) {
+			// The one entity that publishes a declared event, which needs the subsystem.
+			const yaml = fs.readFileSync(path.join(FIXTURES, f), 'utf8');
+			fs.writeFileSync(path.join(dir, f), f === 'invoice.yaml' ? yaml.replace(/^emits:\n {2}- invoice_created\n/m, '') : yaml);
+		}
+		const crm = plan(dir, JUNCTIONS, null)('/modules/crm/module.ts');
+		expect(crm).toContain("uses: ['database'],");
+		expect(crm).not.toContain('deps.events');
+		const built = crm.split('\n').filter((l) => /^ {2}const \w+ = create\w+(Services|TagService)\(/.test(l));
+		expect(built.length).toBeGreaterThan(3);
+		for (const line of built) expect(line).toContain('eventBus: null');
 	});
 
 	it('refuses a publishing entity when the events subsystem is not installed, naming the install', () => {

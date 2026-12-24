@@ -54,6 +54,16 @@
 				},
 				{
 					"entity": "bin",
+					"layer": "repository",
+					"method": "restore"
+				},
+				{
+					"entity": "bin",
+					"layer": "repository",
+					"method": "findForWrite"
+				},
+				{
+					"entity": "bin",
 					"layer": "service",
 					"method": "findWithBase"
 				},

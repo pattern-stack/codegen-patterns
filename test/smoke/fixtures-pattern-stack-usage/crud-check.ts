@@ -140,9 +140,17 @@ export async function crudCheck(url: string): Promise<void> {
     const tagged = await crm.tag.service.accountsList(tag.id);
     assert(tagged.some((t) => t.entity.id === account.id && t.link.note === 'from the smoke'), 'the other parent lists it');
     assert((await crm.junctions.accountTag.findByAccountId(account.id)).length === 1, 'the junction service reads the link');
-    // `detach` is broken for every junction (it deletes by an `id` the table lacks; reported separately).
-    await db.delete(accountTags).where(eq(accountTags.accountId, account.id));
+    await crm.account.service.detachTag(account.id, tag.id);
+    assert((await db.select().from(accountTags).where(eq(accountTags.accountId, account.id))).length === 0, 'a parent detaches it');
     await crm.tag.useCases.delete.execute(tag.id);
+
+    // LAYER-3: a service records its writes on the events system's bus, which the composition passed it. A link has no
+    // `id`, so its events are known by the pair.
+    const recorded = async (aggregateId: string) =>
+      (await db.execute<{ type: string }>(sql`SELECT type FROM domain_events WHERE aggregate_id = ${aggregateId} ORDER BY type`)).rows.map((r) => r.type);
+    assert((await recorded(account.id)).join() === 'account.created', `account's create is recorded: ${await recorded(account.id)}`);
+    const linkEvents = await recorded(`${account.id}:${tag.id}`);
+    assert(linkEvents.join() === 'account_tag.created,account_tag.deleted', `a link's events, by the pair: ${linkEvents}`);
 
     // EAV: a lead's custom fields go to custom_fields' field_values in the same transaction as the row, and read back
     // merged (the composition built FieldValueService in customFields before crm's lead repository and service).
@@ -155,6 +163,15 @@ export async function crudCheck(url: string): Promise<void> {
     await crm.lead.useCases.update.execute(lead.id, { fields: { budget: 6000 } });
     const leads = await crm.lead.useCases.listWithFields.execute();
     assert(leads.some((l) => l.id === lead.id && l.fields.budget === 6000), 'an update rewrites the value, and the list merges it');
+    // LAYER-3: the row, its event and then its custom fields share one transaction. The last is refused; all three go.
+    await db.execute(sql`ALTER TABLE field_values ADD CONSTRAINT no_thirteen CHECK (value::text <> '13')`);
+    const refusedLead = await crm.lead.useCases.create.execute({ name: 'Refused', userId, fields: { budget: 13 } }).then(() => 'stored', () => 'refused');
+    await db.execute(sql`ALTER TABLE field_values DROP CONSTRAINT no_thirteen`);
+    const refusedRows = await db.execute(sql`
+      SELECT 1 FROM leads WHERE name = 'Refused' UNION ALL
+      SELECT 1 FROM domain_events WHERE type = 'lead.created' AND payload->'snapshot'->>'name' = 'Refused'`);
+    assert(refusedLead === 'refused' && refusedRows.rows.length === 0, `a refused custom field leaves no lead and no event: ${refusedLead}, ${refusedRows.rows.length} rows`);
+    assert((await recorded(lead.id)).includes('lead.created'), "a stored lead's create is recorded");
 
     const page = await crm.account.useCases.list.execute();
     assert(page.items.some((a) => a.id === account.id), 'list pages it');
@@ -167,7 +184,8 @@ export async function crudCheck(url: string): Promise<void> {
     assert(byStatus.some((a) => a.id === account.id), 'the declarative query finds it');
 
     const updated = await crm.account.useCases.update.execute(account.id, { name: 'Acme 2' });
-    assert(updated?.name === 'Acme 2', 'update writes');
+    assert(updated.name === 'Acme 2', 'update writes');
+    assert((await recorded(account.id)).includes('account.field_changed'), 'an update records what changed');
 
     // A part (PART-1, ADR-048 §2): the invoice reads its lines in one statement, and deleting it deletes them.
     const line = await billing.invoiceLine.useCases.create.execute({ invoiceId: invoice.id, description: 'Seats', amountCents: 1200 });

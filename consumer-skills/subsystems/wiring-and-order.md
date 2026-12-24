@@ -134,7 +134,8 @@ Three coordinated steps — never a runtime-only toggle:
 
 With `multiTenant: true`, the enforcement sites throw a `MissingTenantIdError`
 when a tenant id is required but absent (explicit `null` is allowed for
-tenant-less / cross-tenant work).
+tenant-less / cross-tenant work). An event takes its requester's tenant when it
+names none.
 
 ## Why ordering matters (the dependency graph)
 

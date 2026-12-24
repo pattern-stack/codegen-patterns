@@ -3,7 +3,7 @@
  * combined with, from its own file: each is a way to change or hide a row that is there.
  */
 
-import { publishedWriteEvent } from '../derived/api/names.js';
+import { writeEventType } from '../derived/api/names.js';
 import { type PatternDeclaration, resolvedBehaviorNames } from '../patterns/implied-behaviors.js';
 import { isVersionOf } from './relationship-kinds.js';
 
@@ -47,9 +47,10 @@ export function insertOnlyIssues(def: InsertOnlyInput): InsertOnlyIssue[] {
 	if (def.eav || def.eav_value_table) {
 		refuse([def.eav ? 'eav' : 'eav_value_table'], 'custom fields are refused: their values change after the row is added. Declare what the row holds as fields.');
 	}
-	for (const kind of ['update', 'delete']) {
-		const event = publishedWriteEvent(name, kind, def.emits);
-		if (event !== null) refuse(['emits', def.emits!.indexOf(event)], `nothing ${kind}s a row, so nothing would publish '${event}'. Remove it from emits.`);
+	for (const [what, write] of [['updates', 'updated'], ['deletes', 'deleted']] as const) {
+		const event = writeEventType(name, write);
+		const at = (def.emits ?? []).indexOf(event);
+		if (at !== -1) refuse(['emits', at], `nothing ${what} a row, so nothing would publish '${event}'. Remove it from emits.`);
 	}
 	return issues;
 }

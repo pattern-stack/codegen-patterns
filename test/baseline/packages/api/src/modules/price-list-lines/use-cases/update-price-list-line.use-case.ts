@@ -11,7 +11,7 @@ export class UpdatePriceListLineUseCase {
   async execute(
     id: string,
     dto: UpdatePriceListLineDto,
-  ): Promise<PriceListLine | null> {
+  ): Promise<PriceListLine> {
     return this.service.update(id, dto);
   }
 }

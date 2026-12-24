@@ -1,5 +1,5 @@
 
-import { Injectable, Inject, NotFoundException, Optional } from '@nestjs/common';
+import { Injectable, Inject, Optional } from '@nestjs/common';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { IntegratedEntityService } from '@shared/base-classes/integrated-entity-service';
@@ -20,6 +20,7 @@ export class LeadService extends WithAnalytics(
   IntegratedEntityService<LeadRepository, Lead>,
 ) {
   protected override readonly entityName = 'lead';
+  protected override readonly entityLabel = 'Lead';
 
   /** Injected by NestJS when EventsModule is registered. */
   @Optional() @Inject(EVENT_BUS)
@@ -65,8 +66,9 @@ export class LeadService extends WithAnalytics(
     return this.repository.list<C>(listOptions);
   }
 
-  // Lifecycle events (created/updated/deleted + per-field changes) are emitted
-  // automatically by BaseService when the events subsystem is installed.
+  // BaseService records each write's lifecycle events (created/updated/deleted +
+  // per-field changes) in the write's transaction, when the events subsystem is
+  // installed.
   //
   // Inherited from IntegratedEntityService:
   //   findById, findByIds, list, count, exists, create, update, delete
@@ -95,9 +97,7 @@ export class LeadService extends WithAnalytics(
     const entity = (await this.repository.findById(id, (read ?? LeadShapes.detailed) as never)) as unknown as
       | LeadResultOfRead<R>
       | null;
-    if (entity === null || entity === undefined) {
-      throw new NotFoundException(`Lead not found: ${id}`);
-    }
+    if (entity === null || entity === undefined) throw this.notFound(id);
     return entity;
   }
 
@@ -194,9 +194,7 @@ export class LeadService extends WithAnalytics(
     id: string,
   ): Promise<Lead & { fields: globalThis.Record<string, unknown> }> {
     const entity = await this.repository.findById(id);
-    if (!entity) {
-      throw new NotFoundException(`Lead ${id} not found`);
-    }
+    if (!entity) throw this.notFound(id);
     const fields = await this.fieldValues.findMergedByEntity('lead', id);
     return { ...entity, fields };
   }

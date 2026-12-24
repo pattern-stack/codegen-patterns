@@ -10,7 +10,7 @@
  * Gated behind SCAFFOLD_INTEGRATION=1 — see ./_skip-guard.ts.
  */
 import { test, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
 
 import type { getTestDb as GetTestDb, truncateAll as TruncateAll, closeDb as CloseDb } from './setup';
@@ -21,9 +21,12 @@ let truncateAll: typeof TruncateAll;
 let closeDb: typeof CloseDb;
 let s: typeof Schema;
 let withRequester: typeof import('@shared/base-classes/tenant-context').withRequester;
+let withAllTenants: typeof import('@shared/base-classes/tenant-context').withAllTenants;
 // Codegen OUTPUT, imported once the CLI has run, so there is no type to name here (as in relation-scope.test.ts).
 let changes: any;
 let service: any;
+let recording: any;
+let quiet: any;
 let diary: any;
 let remarks: any;
 let handbooks: any;
@@ -41,11 +44,9 @@ beforeAll(async () => {
 	if (!SHOULD_RUN_SCAFFOLD) return;
 	({ getTestDb, truncateAll, closeDb } = await import('./setup'));
 	s = await import('../schema');
-	({ withRequester } = await import('@shared/base-classes/tenant-context'));
+	({ withRequester, withAllTenants } = await import('@shared/base-classes/tenant-context'));
 	const { PriceChangeRepository } = await import('@gen/modules/price-changes/price-change.repository');
 	const { PriceChangeService } = await import('@gen/modules/price-changes/price-change.service');
-	const { PriceListRepository } = await import('@gen/modules/price-lists/price-list.repository');
-	const { VendorRepository } = await import('@gen/modules/vendors/vendor.repository');
 	({ knownErrorAnswer } = await import('@shared/known-errors'));
 	const { DiaryEntryRepository } = await import('@gen/modules/diary-entries/diary-entry.repository');
 	const { HandbookRepository } = await import('@gen/modules/handbooks/handbook.repository');
@@ -56,9 +57,12 @@ beforeAll(async () => {
 	handbookVersions = new HandbookVersionRepository(getTestDb());
 	remarks = new HandbookRemarkRepository(getTestDb());
 	changes = new PriceChangeRepository(getTestDb());
-	service = new (PriceChangeService as any)(changes, new PriceListRepository(getTestDb()), new VendorRepository(getTestDb()));
+	service = new (PriceChangeService as any)(changes);
+	const { DrizzleEventBus } = await import('@shared/subsystems/events/event-bus.drizzle-backend');
+	// The same service over the bus an app has, whose events are rows, and over none.
+	recording = Object.assign(new (PriceChangeService as any)(changes), { eventBus: new (DrizzleEventBus as any)(getTestDb()) });
+	quiet = Object.assign(new (PriceChangeService as any)(changes), { eventBus: null });
 	service.eventBus = {
-		publish: async (event: { type: string }) => void published.push(event.type),
 		publishMany: async (events: Array<{ type: string }>) => void published.push(...events.map((e) => e.type)),
 	};
 });
@@ -113,6 +117,50 @@ d('insert_only — a row is added, and nothing changes it', () => {
 		expect(await rows()).toEqual(before);
 	});
 
+	test('an update and a delete are refused alike, with events and without, whatever the row is and whatever the update names', async () => {
+		const { list, added } = await seed();
+		const [own] = await getTestDb().insert(s.price_lists).values({ tenantId: B, name: 'Own' }).returning();
+		const mine: any = await as(B, () => changes.create({ priceListId: own!.id, entry: 1, note: 'mine' }));
+		const before = await rows();
+		const answer = async (call: () => Promise<unknown>) => {
+			const known = knownErrorAnswer(await as(B, () => call().then((value) => value, (e: unknown) => e)));
+			return known && [known.status, (known.body as { message: string }).message];
+		};
+		const refused = (what: string) => [409, `A row of price change is only ever added: it can't be ${what}. Add another one instead.`];
+		const got: Record<string, unknown> = {};
+		const expected: Record<string, unknown> = {};
+		for (const [by, on] of Object.entries({ 'the repository': changes, 'a service without events': quiet, 'a service with events': recording })) {
+			for (const [row, id] of Object.entries({ 'its own row': mine.id, 'no row': NOTHING, 'another tenant’s row': added.id })) {
+				got[`${by}: update ${row}`] = await answer(() => on.update(id, { note: 'x' }));
+				got[`${by}: update ${row}, under a list it can’t read`] = await answer(() => on.update(id, { priceListId: list.id }));
+				got[`${by}: delete ${row}`] = await answer(() => on.delete(id));
+			}
+		}
+		got['the locked read, naming a list it can’t read'] = await answer(() => changes.findForWrite(mine.id, { priceListId: list.id }));
+		for (const [name, call] of Object.entries({
+			update: () => changes.update(mine.id, { note: 'x' }),
+			delete: () => changes.delete(mine.id),
+			'update, by its locked read': () => changes.findForWrite(mine.id, { note: 'x' }),
+		})) {
+			got[`inside withAllTenants(): ${name}`] = await answer(() => withAllTenants(call));
+		}
+		for (const name of Object.keys(got)) expected[name] = refused(name.includes('delete') ? 'deleted' : 'updated');
+		expect(got).toEqual(expected);
+		expect(await rows()).toEqual(before);
+		expect(await getTestDb().execute(sql`select type from domain_events`).then((r) => r.rows)).toEqual([]);
+	});
+
+	test('an upsert stores one event for the row it adds, and none for the one it finds', async () => {
+		const { list } = await seed();
+		const recorded = async () => (await getTestDb().execute<{ type: string }>(sql`select type from domain_events order by occurred_at`)).rows.map((r) => r.type);
+		await as(A, async () => {
+			expect(await recording.upsertByNaturalKey({ priceListId: list.id, entry: 2, note: 'raised' })).toMatchObject({ created: true });
+			expect(await recorded()).toEqual(['price_change.created']);
+			expect(await recording.upsertByNaturalKey({ priceListId: list.id, entry: 2, note: 'again' })).toMatchObject({ created: false, row: { note: 'raised' } });
+			expect(await recorded()).toEqual(['price_change.created']);
+		});
+	});
+
 	test('to another tenant the answers are those for a row, and a list, that isn’t there', async () => {
 		const { list, added } = await seed();
 		const [own] = await getTestDb().insert(s.price_lists).values({ tenantId: B, name: 'Own' }).returning();
@@ -141,14 +189,12 @@ d('insert_only — a row is added, and nothing changes it', () => {
 		await as(A, async () => {
 			const second = await service.upsertByNaturalKey({ priceListId: list.id, entry: 2, note: 'raised' });
 			expect(second).toMatchObject({ created: true, row: { entry: 2, note: 'raised' } });
-			await Bun.sleep(5);
 			expect(published).toEqual(['price_change.created']);
 			const before = await rows();
 			published = [];
 			const again = await service.upsertByNaturalKey({ priceListId: list.id, entry: 1, note: 'rewritten', vendorId: null });
 			expect(again).toEqual({ created: false, row: added });
 			expect(await rows()).toEqual(before);
-			await Bun.sleep(5);
 			expect(published).toEqual([]);
 		});
 	});

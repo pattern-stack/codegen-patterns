@@ -220,6 +220,41 @@ describe('a service takes only its own repository (LAYER-1)', () => {
 	});
 });
 
+// ── LAYER-3: a write's events are its service's, in its service's transaction ──
+
+describe('the systems a class takes (LAYER-3)', () => {
+	const inputs = SETS.map((set) => ({ set, relations: load(set) }));
+
+	for (const { set, relations } of inputs) {
+		it(`${set.name}: every service takes the event bus, and the typed one exactly when it publishes; no use case takes either`, () => {
+			const { graph } = deriveProjectClassGraph(relations);
+			const publishers = new Set(
+				projectEntityApiInputs(relations)
+					.filter((i) => deriveEntityApiSurface(i).service.publishes.length > 0)
+					.map((i) => i.definition.entity.name),
+			);
+			const eav = new Set(projectEntityApiInputs(relations).filter((i) => i.definition.eav).map((i) => i.definition.entity.name));
+			for (const node of graph.nodes) {
+				const expected = {
+					repository: ['db'],
+					service: ['event_bus', ...(publishers.has(node.owner) ? ['typed_event_bus'] : [])],
+					// Two service calls in one transaction, until LAYER-4.
+					use_case: eav.has(node.owner) && (node.useCaseKind === 'create' || node.useCaseKind === 'update') ? ['db'] : [],
+					controller: [],
+				}[node.role];
+				expect({ class: node.id, systems: node.systems }).toEqual({ class: node.id, systems: expected as typeof node.systems });
+			}
+		});
+	}
+
+	it('is not vacuous: the sets have a publisher, a junction service and an EAV write', () => {
+		const nodes = inputs.flatMap(({ relations }) => deriveProjectClassGraph(relations).graph.nodes);
+		expect(nodes.some((n) => n.role === 'service' && n.systems.includes('typed_event_bus'))).toBe(true);
+		expect(nodes.some((n) => n.role === 'service' && n.ownerKind === 'junction')).toBe(true);
+		expect(nodes.some((n) => n.role === 'use_case' && n.systems.includes('db'))).toBe(true);
+	});
+});
+
 // ── The controllers' order (H-1c: the parity gate found `GET /accounts/search` answered by `/accounts/:id`) ──
 
 const route = (controller: string, verb: Route['verb'], path: string): Route =>

@@ -1,31 +1,29 @@
 /**
  * BaseService<TRepo, TEntity>
  *
- * Abstract base class providing 8 CRUD pass-through methods delegating to
- * an injected repository. Every generated service extends this class.
+ * The base of every generated service: the plain reads, forwarded to the
+ * repository, and the three writes.
  *
- * Lifecycle event emission (LIFECYCLE + CHANGE categories) is built into
- * create/update/delete — matching pattern-stack's BaseService. Events are
- * fire-and-forget: emission never fails the CRUD operation. If no IEventBus
- * is injected (eventBus is undefined), emission is silently skipped.
+ * A write and every event about it are recorded in one transaction (LAYER-3,
+ * ADR-049 §2): the lifecycle events, and the typed event the entity's `emits:`
+ * declares. They commit together or not at all, so an event that cannot be
+ * written fails the write. With nothing to record, a write opens no transaction.
  *
- * Generated services set `entityName` and optionally inject `eventBus` via
- * NestJS property injection (@Inject(EVENT_BUS) @Optional()).
+ * Generated services set `entityName`, `entityLabel` and `typedWriteEvents`, and
+ * receive the event bus: Nest injects the `eventBus` property
+ * (@Inject(EVENT_BUS) @Optional()), pattern-stack wiring passes it to the
+ * constructor. With no bus there are no lifecycle events.
  *
  * Note: @Injectable() is applied on concrete services (not here) so that
  * NestJS DI metadata is emitted at the concrete class level. This matches
  * the pattern established by BaseRepository.
  */
 
-import type { IEventBus } from '../subsystems/events/event-bus.protocol';
-import {
-  entitySnapshot,
-  diffSnapshots,
-  buildLifecycleEvent,
-  buildChangeEvents,
-  emitSafely,
-} from './lifecycle-events';
+import { NotFoundError } from '../errors';
+import type { DomainEvent, DrizzleTransaction, IEventBus } from '../subsystems/events/event-bus.protocol';
+import { entitySnapshot, diffSnapshots, buildLifecycleEvent, buildChangeEvents } from './lifecycle-events';
 import { assertGeneratedReadsOwned, GENERATED_READS, overrideBetween } from './read-surface';
+import { tryGetRequester, withTenantScope } from './tenant-context';
 
 // ============================================================================
 // IBaseRepository interface
@@ -51,8 +49,45 @@ export interface IBaseRepository<TEntity> {
   count(where?: unknown): Promise<number>;
   exists(id: string): Promise<boolean>;
   create(input: Partial<TEntity>, tx?: unknown): Promise<TEntity>;
-  update(id: string, input: Partial<TEntity>, tx?: unknown): Promise<TEntity>;
-  delete(id: string, tx?: unknown): Promise<void>;
+  /** The live row, updated; `null` when none in scope has the id. */
+  update(id: string, input: Partial<TEntity>, tx?: unknown): Promise<TEntity | null>;
+  /** The row it removed; `null` when no live one in scope has the id. */
+  delete(id: string, tx?: unknown): Promise<TEntity | null>;
+  /** The live row an update of `input` is about to change, read and locked on `tx`. */
+  findForWrite(id: string, input: Partial<TEntity>, tx?: unknown): Promise<TEntity | null>;
+  /** The tenant a row belongs to; `undefined` on an entity that has none. */
+  tenantOf(row: TEntity): string | null | undefined;
+  /** Runs `fn` in a transaction the repository opens, with its handle. */
+  transaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T>;
+}
+
+// ============================================================================
+// Events
+// ============================================================================
+
+/** All a service needs of the event bus: its lifecycle events, published together on the write's transaction. */
+export type ServiceEventBus = Pick<IEventBus, 'publishMany'>;
+
+/** What a write is called once it has happened: the last word of its events' types. */
+export type WriteEvent = 'created' | 'updated' | 'deleted';
+
+/** What the typed bus is given beside the payload: the write's transaction, and who made it. */
+export interface TypedEventOptions {
+  tx?: DrizzleTransaction;
+  metadata?: Record<string, unknown>;
+}
+
+/**
+ * The typed event each write publishes (`emits:`), as the generated service prints them: one row per write, each the
+ * publish call itself, so the compiler holds its payload to the declared event's. `actorId` is the requester's user id,
+ * `null` when nobody is signed in.
+ *
+ * The rows are declared as methods: a family child's take its flat row, which is more than `TEntity`.
+ */
+export interface TypedWriteEvents<TEntity> {
+  created?(entity: TEntity, options: TypedEventOptions, actorId: string | null): Promise<void>;
+  updated?(entity: TEntity, options: TypedEventOptions, actorId: string | null): Promise<void>;
+  deleted?(entity: TEntity, options: TypedEventOptions, actorId: string | null): Promise<void>;
 }
 
 // ============================================================================
@@ -65,6 +100,9 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
    * Set by generated services. If empty, lifecycle events are skipped.
    */
   protected entityName?: string;
+
+  /** How an error names a row of this entity: `Contact`. Set by generated services; `entityName` without it. */
+  protected entityLabel?: string;
 
   /**
    * A joined-table child's base entity name (RFC-0006 §5, A11): `communication` for
@@ -82,17 +120,16 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
   protected baseSliceKeys?: ReadonlySet<string>;
 
   /**
-   * Event bus for lifecycle/change event emission.
-   * Injected via @Inject(EVENT_BUS) @Optional() on generated services.
-   * If undefined (no events subsystem installed), emission is silently skipped.
+   * The bus the lifecycle events go to. Absent when no events subsystem is
+   * installed, and then a write records none.
    */
-  protected eventBus?: IEventBus;
+  protected eventBus?: ServiceEventBus | null;
 
-  /**
-   * Whether to emit lifecycle events. Default: true.
-   * Override to false in entity YAML via behaviors or in the service class.
-   */
+  /** Whether a write records lifecycle events. `generate: { lifecycle_events: false }` in the entity YAML turns it off. */
   protected emitLifecycleEvents = true;
+
+  /** The typed event each write publishes. Empty unless the entity's `emits:` names one. */
+  protected readonly typedWriteEvents: TypedWriteEvents<TEntity> = {};
 
   constructor(protected readonly repository: TRepo) {}
 
@@ -164,149 +201,171 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
     return this.repository.exists(id);
   }
 
+  // ==========================================================================
+  // Writes
+  // ==========================================================================
+
   /**
-   * Insert a new entity.
-   * Emits a LIFECYCLE 'created' event with entity snapshot — under the base's
+   * Insert a new entity, and record its `created` events — under the base's
    * name as well, with the base's slice, for a joined-table child.
    */
-  async create(input: Partial<TEntity>, tx?: unknown): Promise<TEntity> {
-    const result = await this.repository.create(input, tx);
-
-    if (this._shouldEmit()) {
-      const snap = entitySnapshot(result as Record<string, unknown>);
-      const id = (result as Record<string, unknown>).id as string;
-      void emitSafely(this.eventBus, [
-        buildLifecycleEvent(this.entityName!, 'created', id, snap),
-        ...this._baseLifecycle('created', id, snap),
-      ]);
-    }
-
-    return result;
+  create(input: Partial<TEntity>, tx?: unknown): Promise<TEntity> {
+    return this.writing(
+      tx,
+      async (handle) => {
+        const row = await this.repository.create(input, handle);
+        await this.recordWrite('created', row, undefined, handle);
+        return row;
+      },
+      'created',
+    );
   }
 
   /**
-   * The row an update diffs against — read before the write. A joined-table
-   * child overrides it to read the FLAT row: against the child's own columns,
-   * every base field would look changed.
+   * Update a live row by id, and record its `updated` events, with a CHANGE
+   * event for each field that changed. Throws {@link notFound} when no live row
+   * in the caller's scope has the id. A joined-table child also records the
+   * base's lifecycle event (base slice) and the CHANGE events of the base's own
+   * fields under the base's name.
    */
-  protected readBeforeUpdate(id: string): Promise<TEntity | null> {
-    return this.repository.findById(id);
+  update(id: string, input: Partial<TEntity>, tx?: unknown): Promise<TEntity> {
+    return this.writing(
+      tx,
+      async (handle) => {
+        const before = this.recordsLifecycle() ? await this.repository.findForWrite(id, input, handle) : undefined;
+        if (before === null) throw this.notFound(id);
+        const row = await this.repository.update(id, input, handle);
+        if (row === null) throw this.notFound(id);
+        await this.recordWrite('updated', row, before, handle);
+        return row;
+      },
+      'updated',
+    );
   }
 
   /**
-   * Update an existing entity by id.
-   * Emits a LIFECYCLE 'updated' event + CHANGE events for each modified field.
-   * A joined-table child also emits the base's lifecycle event (base slice) and
-   * the CHANGE events of the base's own fields under the base's name.
+   * Delete a live row by id, and record its `deleted` events — a joined-table
+   * child's under the base's name too (its delete removes the base row). Throws
+   * {@link notFound} when no live row in the caller's scope has the id.
    */
-  async update(id: string, input: Partial<TEntity>, tx?: unknown): Promise<TEntity> {
-    // Snapshot before for change diffing
-    let before: Record<string, unknown> | undefined;
-    if (this._shouldEmit()) {
-      const existing = await this.readBeforeUpdate(id);
-      if (existing) {
-        before = entitySnapshot(existing as Record<string, unknown>);
-      }
-    }
-
-    const result = await this.repository.update(id, input, tx);
-
-    if (this._shouldEmit()) {
-      const after = entitySnapshot(result as Record<string, unknown>);
-      const events = [
-        buildLifecycleEvent(this.entityName!, 'updated', id, after),
-        ...this._baseLifecycle('updated', id, after),
-      ];
-      // Append per-field CHANGE events
-      if (before) {
-        const changes = diffSnapshots(before, after);
-        if (changes.length > 0) {
-          events.push(...buildChangeEvents(this.entityName!, id, changes));
-          const baseChanges = this.baseSliceKeys
-            ? changes.filter((c) => this.baseSliceKeys!.has(c.field))
-            : [];
-          if (this.baseEntityName && baseChanges.length > 0) {
-            events.push(...buildChangeEvents(this.baseEntityName, id, baseChanges));
-          }
-        }
-      }
-      void emitSafely(this.eventBus, events);
-    }
-
-    return result;
+  delete(id: string, tx?: unknown): Promise<void> {
+    return this.writing(
+      tx,
+      async (handle) => {
+        const row = await this.repository.delete(id, handle);
+        if (row === null) throw this.notFound(id);
+        await this.recordWrite('deleted', row, undefined, handle);
+      },
+      'deleted',
+    );
   }
 
+  /** The error for an id that no live row in the caller's scope has. The one text: `Contact <id> not found`. */
+  protected notFound(id: string): NotFoundError {
+    return new NotFoundError(`${this.entityLabel ?? this.entityName ?? 'Row'} ${id} not found`);
+  }
+
+  // ==========================================================================
+  // The write's transaction and its events
+  // ==========================================================================
+
   /**
-   * Delete an entity by id.
-   * Emits a LIFECYCLE 'deleted' event — a joined-table child's under the base's
-   * name too (its delete removes the base row).
+   * Run a write: in the caller's transaction when it passed one; in one this opens when there is an event to record
+   * beside it; else with none. `write` names the write a typed event could be declared for; an upsert has none. A `null`
+   * `tx` is none, as it is to the repositories and the buses.
    */
-  async delete(id: string, tx?: unknown): Promise<void> {
-    await this.repository.delete(id, tx);
-
-    if (this._shouldEmit()) {
-      void emitSafely(this.eventBus, [
-        buildLifecycleEvent(this.entityName!, 'deleted', id),
-        ...this._baseLifecycle('deleted', id),
-      ]);
-    }
+  protected writing<T, TTx = unknown>(
+    tx: TTx | null | undefined,
+    fn: (handle: TTx | undefined) => Promise<T>,
+    write?: WriteEvent,
+  ): Promise<T> {
+    const records = this.recordsLifecycle() || (write !== undefined && this.typedWriteEvents[write] !== undefined);
+    if (tx || !records) return fn(tx ?? undefined);
+    return this.repository.transaction((handle) => fn(handle as TTx));
   }
 
   /**
-   * Emit the lifecycle event of an `upsertByNaturalKey`: 'created' or 'updated'
+   * Record everything a write publishes, on its transaction: the lifecycle events, then the typed one. `before` is the
+   * row an update changed. An error here fails the write.
+   */
+  protected recordWrite(write: WriteEvent, row: TEntity, before: TEntity | undefined, tx: unknown): Promise<void> {
+    return this.inTenantOf(row, async () => {
+      await this.recordLifecycle(write, write, row, before, tx);
+      const requester = tryGetRequester();
+      await this.typedWriteEvents[write]?.(
+        row,
+        {
+          tx: tx as DrizzleTransaction | undefined,
+          metadata: requester ? { userId: requester.userId } : undefined,
+        },
+        requester?.userId ?? null,
+      );
+    });
+  }
+
+  /**
+   * Record the lifecycle event of an `upsertByNaturalKey`: 'created' or 'updated'
    * from the repository's `created` flag, under both names for a joined-table
    * child (RFC-0006 §4.2). The child's name follows the child row's `created`, the
    * base's follows the base row's (`baseCreated`): repairing an orphan base row is a
    * created child under an updated base. No per-field CHANGE events: an upsert
    * reads no row before it writes.
    */
-  protected emitUpserted(row: object, created: boolean, baseCreated: boolean): void {
-    if (!this._shouldEmit()) return;
-    const record = row as Record<string, unknown>;
-    const id = record.id as string;
-    const snap = entitySnapshot(record);
-    const action = created ? 'created' : 'updated';
-    const baseAction = baseCreated ? 'created' : 'updated';
-    void emitSafely(this.eventBus, [
-      buildLifecycleEvent(this.entityName!, action, id, snap),
-      ...this._baseLifecycle(baseAction, id, snap),
-    ]);
+  protected emitUpserted(row: TEntity, created: boolean, baseCreated: boolean, tx: unknown): Promise<void> {
+    return this.inTenantOf(row, () =>
+      this.recordLifecycle(created ? 'created' : 'updated', baseCreated ? 'created' : 'updated', row, undefined, tx),
+    );
   }
 
   /**
-   * Emit the LIFECYCLE event of a write that is not `create` / `update` / `delete`: a junction link, by its pair
-   * (`deleteLink` / `updateLink`), or a version its operation changed (`version_of`). `key` is the event's entity id; `row` is the written row's snapshot, when there
-   * is one. No per-field CHANGE events: no row is read before the write.
+   * Publish in the tenant the row is in. A bus takes an event's tenant from the requester, and everywhere but inside
+   * `withAllTenants()` that is the row's own. There a create names its row's owner itself, which may be any tenant, so its
+   * events (the whole row, and the jobs they start) would land in the caller's.
    */
-  protected emitKeyedLifecycle(action: 'created' | 'updated' | 'deleted', key: string, row?: object): void {
-    if (!this._shouldEmit()) return;
-    const snap = row ? entitySnapshot(row as Record<string, unknown>) : undefined;
-    void emitSafely(this.eventBus, [
-      buildLifecycleEvent(this.entityName!, action, key, snap),
-      ...this._baseLifecycle(action, key, snap),
-    ]);
+  private inTenantOf(row: TEntity, publish: () => Promise<void>): Promise<void> {
+    if (tryGetRequester()?.tenantScope !== 'all') return publish();
+    const tenantId = this.repository.tenantOf(row);
+    return tenantId === undefined ? publish() : withTenantScope(tenantId, publish);
   }
 
-  /** The base's copy of a child's lifecycle event, its payload cut to the base's columns. */
-  private _baseLifecycle(
-    action: 'created' | 'updated' | 'deleted',
-    id: string,
-    snap?: Record<string, unknown>,
-  ) {
-    if (!this.baseEntityName) return [];
-    const slice =
-      snap && this.baseSliceKeys
-        ? Object.fromEntries(Object.entries(snap).filter(([key]) => this.baseSliceKeys!.has(key)))
-        : undefined;
-    return [buildLifecycleEvent(this.baseEntityName, action, id, slice)];
+  /** The id an event about `row` carries: the row's own. A junction, whose key is its pair, overrides it. */
+  protected eventEntityId(row: TEntity): string {
+    return (row as { id: string }).id;
   }
 
-  /** Check whether lifecycle event emission is active. */
-  private _shouldEmit(): boolean {
-    return Boolean(
-      this.emitLifecycleEvents &&
-      this.entityName &&
-      this.eventBus,
-    );
+  /** Whether a write records lifecycle events: a bus is installed, and the entity has them on. */
+  private recordsLifecycle(): boolean {
+    return Boolean(this.emitLifecycleEvents && this.entityName && this.eventBus);
+  }
+
+  /** The lifecycle and CHANGE events of one write, in one publish: the entity's own, then the base's copy of a child's. */
+  private async recordLifecycle(
+    write: WriteEvent,
+    baseWrite: WriteEvent,
+    row: TEntity,
+    before: TEntity | undefined,
+    tx: unknown,
+  ): Promise<void> {
+    if (!this.recordsLifecycle()) return;
+    const id = this.eventEntityId(row);
+    const after = write === 'deleted' ? undefined : entitySnapshot(row as Record<string, unknown>);
+    const events: DomainEvent[] = [buildLifecycleEvent(this.entityName!, write, id, after)];
+    if (this.baseEntityName) {
+      events.push(buildLifecycleEvent(this.baseEntityName, baseWrite, id, after && this.baseSliceKeys ? this.baseSlice(after) : undefined));
+    }
+    if (before !== undefined && after !== undefined) {
+      const changes = diffSnapshots(entitySnapshot(before as Record<string, unknown>), after);
+      events.push(...buildChangeEvents(this.entityName!, id, changes));
+      if (this.baseEntityName) {
+        const baseChanges = changes.filter((c) => this.baseSliceKeys?.has(c.field));
+        events.push(...buildChangeEvents(this.baseEntityName, id, baseChanges));
+      }
+    }
+    await this.eventBus!.publishMany(events, tx as DrizzleTransaction | undefined);
+  }
+
+  /** A child's flat snapshot, cut to the base's columns. */
+  private baseSlice(snapshot: Record<string, unknown>): Record<string, unknown> {
+    return Object.fromEntries(Object.entries(snapshot).filter(([key]) => this.baseSliceKeys!.has(key)));
   }
 }

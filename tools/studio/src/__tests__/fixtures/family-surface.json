@@ -780,7 +780,8 @@
         "pattern": "Activity"
        }
       }
-     ]
+     ],
+     "publishes": []
     },
     "useCases": [
      {
@@ -988,10 +989,6 @@
      }
     ],
     "commandsConst": "communicationCommands",
-    "notFoundMessage": {
-     "before": "Communication ",
-     "after": " not found"
-    },
     "http": {
      "enabled": true,
      "routes": [
@@ -1415,7 +1412,8 @@
         "pattern": "Base"
        }
       }
-     ]
+     ],
+     "publishes": []
     },
     "useCases": [
      {
@@ -1623,10 +1621,6 @@
      }
     ],
     "commandsConst": "communicationNoteCommands",
-    "notFoundMessage": {
-     "before": "CommunicationNote ",
-     "after": " not found"
-    },
     "http": {
      "enabled": true,
      "routes": [
@@ -2409,7 +2403,8 @@
         "pattern": "Base"
        }
       }
-     ]
+     ],
+     "publishes": []
     },
     "useCases": [
      {
@@ -2578,10 +2573,6 @@
      }
     ],
     "commandsConst": "communicationPartCommands",
-    "notFoundMessage": {
-     "before": "CommunicationPart ",
-     "after": " not found"
-    },
     "http": {
      "enabled": true,
      "routes": [
@@ -3034,7 +3025,8 @@
         "pattern": "Base"
        }
       }
-     ]
+     ],
+     "publishes": []
     },
     "useCases": [
      {
@@ -3242,10 +3234,6 @@
      }
     ],
     "commandsConst": "communicationParticipantCommands",
-    "notFoundMessage": {
-     "before": "CommunicationParticipant ",
-     "after": " not found"
-    },
     "http": {
      "enabled": true,
      "routes": [
@@ -3609,7 +3597,8 @@
         "pattern": "Base"
        }
       }
-     ]
+     ],
+     "publishes": []
     },
     "useCases": [
      {
@@ -3817,10 +3806,6 @@
      }
     ],
     "commandsConst": "communicationParticipantRoleCommands",
-    "notFoundMessage": {
-     "before": "CommunicationParticipantRole ",
-     "after": " not found"
-    },
     "http": {
      "enabled": true,
      "routes": [
@@ -4145,7 +4130,64 @@
          "name": "tx"
         }
        ],
-       "returns": "none",
+       "returns": "one",
+       "readOptions": "none",
+       "origin": {
+        "from": "yaml",
+        "at": {
+         "doc": {
+          "kind": "entity",
+          "name": "email"
+         },
+         "path": [
+          "inherits"
+         ]
+        }
+       }
+      },
+      {
+       "name": "restore",
+       "kind": "pair_restore",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "tx"
+        }
+       ],
+       "returns": "one",
+       "readOptions": "none",
+       "origin": {
+        "from": "yaml",
+        "at": {
+         "doc": {
+          "kind": "entity",
+          "name": "email"
+         },
+         "path": [
+          "inherits"
+         ]
+        }
+       }
+      },
+      {
+       "name": "findForWrite",
+       "kind": "find_for_write",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "patch"
+        },
+        {
+         "name": "tx"
+        }
+       ],
+       "returns": "one",
        "readOptions": "none",
        "origin": {
         "from": "yaml",
@@ -4490,7 +4532,7 @@
       {
        "name": "delete",
        "kind": "pair_delete",
-       "emitted": true,
+       "emitted": false,
        "params": [
         {
          "name": "id"
@@ -4635,7 +4677,8 @@
         "pattern": "Base"
        }
       }
-     ]
+     ],
+     "publishes": []
     },
     "useCases": [
      {
@@ -4843,10 +4886,6 @@
      }
     ],
     "commandsConst": "emailCommands",
-    "notFoundMessage": {
-     "before": "Email ",
-     "after": " not found"
-    },
     "http": {
      "enabled": true,
      "routes": [
@@ -5171,7 +5210,64 @@
          "name": "tx"
         }
        ],
-       "returns": "none",
+       "returns": "one",
+       "readOptions": "none",
+       "origin": {
+        "from": "yaml",
+        "at": {
+         "doc": {
+          "kind": "entity",
+          "name": "email_communication_part"
+         },
+         "path": [
+          "inherits"
+         ]
+        }
+       }
+      },
+      {
+       "name": "restore",
+       "kind": "pair_restore",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "tx"
+        }
+       ],
+       "returns": "one",
+       "readOptions": "none",
+       "origin": {
+        "from": "yaml",
+        "at": {
+         "doc": {
+          "kind": "entity",
+          "name": "email_communication_part"
+         },
+         "path": [
+          "inherits"
+         ]
+        }
+       }
+      },
+      {
+       "name": "findForWrite",
+       "kind": "find_for_write",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "patch"
+        },
+        {
+         "name": "tx"
+        }
+       ],
+       "returns": "one",
        "readOptions": "none",
        "origin": {
         "from": "yaml",
@@ -5516,7 +5612,7 @@
       {
        "name": "delete",
        "kind": "pair_delete",
-       "emitted": true,
+       "emitted": false,
        "params": [
         {
          "name": "id"
@@ -5661,7 +5757,8 @@
         "pattern": "Base"
        }
       }
-     ]
+     ],
+     "publishes": []
     },
     "useCases": [
      {
@@ -5869,10 +5966,6 @@
      }
     ],
     "commandsConst": "emailCommunicationPartCommands",
-    "notFoundMessage": {
-     "before": "EmailCommunicationPart ",
-     "after": " not found"
-    },
     "http": {
      "enabled": true,
      "routes": [
@@ -6236,7 +6329,8 @@
         "pattern": "Base"
        }
       }
-     ]
+     ],
+     "publishes": []
     },
     "useCases": [
      {
@@ -6444,10 +6538,6 @@
      }
     ],
     "commandsConst": "emailThreadCommands",
-    "notFoundMessage": {
-     "before": "EmailThread ",
-     "after": " not found"
-    },
     "http": {
      "enabled": true,
      "routes": [
@@ -6772,7 +6862,64 @@
          "name": "tx"
         }
        ],
-       "returns": "none",
+       "returns": "one",
+       "readOptions": "none",
+       "origin": {
+        "from": "yaml",
+        "at": {
+         "doc": {
+          "kind": "entity",
+          "name": "meeting"
+         },
+         "path": [
+          "inherits"
+         ]
+        }
+       }
+      },
+      {
+       "name": "restore",
+       "kind": "pair_restore",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "tx"
+        }
+       ],
+       "returns": "one",
+       "readOptions": "none",
+       "origin": {
+        "from": "yaml",
+        "at": {
+         "doc": {
+          "kind": "entity",
+          "name": "meeting"
+         },
+         "path": [
+          "inherits"
+         ]
+        }
+       }
+      },
+      {
+       "name": "findForWrite",
+       "kind": "find_for_write",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "patch"
+        },
+        {
+         "name": "tx"
+        }
+       ],
+       "returns": "one",
        "readOptions": "none",
        "origin": {
         "from": "yaml",
@@ -7087,7 +7234,7 @@
       {
        "name": "delete",
        "kind": "pair_delete",
-       "emitted": true,
+       "emitted": false,
        "params": [
         {
          "name": "id"
@@ -7264,7 +7411,8 @@
         "pattern": "Base"
        }
       }
-     ]
+     ],
+     "publishes": []
     },
     "useCases": [
      {
@@ -7532,10 +7680,6 @@
      }
     ],
     "commandsConst": "meetingCommands",
-    "notFoundMessage": {
-     "before": "Meeting ",
-     "after": " not found"
-    },
     "http": {
      "enabled": true,
      "routes": [
@@ -7965,7 +8109,8 @@
         "pattern": "Base"
        }
       }
-     ]
+     ],
+     "publishes": []
     },
     "useCases": [
      {
@@ -8173,10 +8318,6 @@
      }
     ],
     "commandsConst": "meetingTranscriptCommands",
-    "notFoundMessage": {
-     "before": "MeetingTranscript ",
-     "after": " not found"
-    },
     "http": {
      "enabled": true,
      "routes": [
@@ -8501,7 +8642,64 @@
          "name": "tx"
         }
        ],
-       "returns": "none",
+       "returns": "one",
+       "readOptions": "none",
+       "origin": {
+        "from": "yaml",
+        "at": {
+         "doc": {
+          "kind": "entity",
+          "name": "message_communication_part"
+         },
+         "path": [
+          "inherits"
+         ]
+        }
+       }
+      },
+      {
+       "name": "restore",
+       "kind": "pair_restore",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "tx"
+        }
+       ],
+       "returns": "one",
+       "readOptions": "none",
+       "origin": {
+        "from": "yaml",
+        "at": {
+         "doc": {
+          "kind": "entity",
+          "name": "message_communication_part"
+         },
+         "path": [
+          "inherits"
+         ]
+        }
+       }
+      },
+      {
+       "name": "findForWrite",
+       "kind": "find_for_write",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "patch"
+        },
+        {
+         "name": "tx"
+        }
+       ],
+       "returns": "one",
        "readOptions": "none",
        "origin": {
         "from": "yaml",
@@ -8816,7 +9014,7 @@
       {
        "name": "delete",
        "kind": "pair_delete",
-       "emitted": true,
+       "emitted": false,
        "params": [
         {
          "name": "id"
@@ -8961,7 +9159,8 @@
         "pattern": "Base"
        }
       }
-     ]
+     ],
+     "publishes": []
     },
     "useCases": [
      {
@@ -9169,10 +9368,6 @@
      }
     ],
     "commandsConst": "messageCommunicationPartCommands",
-    "notFoundMessage": {
-     "before": "MessageCommunicationPart ",
-     "after": " not found"
-    },
     "http": {
      "enabled": true,
      "routes": [
@@ -9536,7 +9731,8 @@
         "pattern": "Base"
        }
       }
-     ]
+     ],
+     "publishes": []
     },
     "useCases": [
      {
@@ -9744,10 +9940,6 @@
      }
     ],
     "commandsConst": "partyCommands",
-    "notFoundMessage": {
-     "before": "Party ",
-     "after": " not found"
-    },
     "http": {
      "enabled": true,
      "routes": [
@@ -10072,7 +10264,64 @@
          "name": "tx"
         }
        ],
-       "returns": "none",
+       "returns": "one",
+       "readOptions": "none",
+       "origin": {
+        "from": "yaml",
+        "at": {
+         "doc": {
+          "kind": "entity",
+          "name": "transcript_communication_part"
+         },
+         "path": [
+          "inherits"
+         ]
+        }
+       }
+      },
+      {
+       "name": "restore",
+       "kind": "pair_restore",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "tx"
+        }
+       ],
+       "returns": "one",
+       "readOptions": "none",
+       "origin": {
+        "from": "yaml",
+        "at": {
+         "doc": {
+          "kind": "entity",
+          "name": "transcript_communication_part"
+         },
+         "path": [
+          "inherits"
+         ]
+        }
+       }
+      },
+      {
+       "name": "findForWrite",
+       "kind": "find_for_write",
+       "emitted": true,
+       "params": [
+        {
+         "name": "id"
+        },
+        {
+         "name": "patch"
+        },
+        {
+         "name": "tx"
+        }
+       ],
+       "returns": "one",
        "readOptions": "none",
        "origin": {
         "from": "yaml",
@@ -10447,7 +10696,7 @@
       {
        "name": "delete",
        "kind": "pair_delete",
-       "emitted": true,
+       "emitted": false,
        "params": [
         {
          "name": "id"
@@ -10592,7 +10841,8 @@
         "pattern": "Base"
        }
       }
-     ]
+     ],
+     "publishes": []
     },
     "useCases": [
      {
@@ -10800,10 +11050,6 @@
      }
     ],
     "commandsConst": "transcriptCommunicationPartCommands",
-    "notFoundMessage": {
-     "before": "TranscriptCommunicationPart ",
-     "after": " not found"
-    },
     "http": {
      "enabled": true,
      "routes": [
@@ -11097,6 +11343,16 @@
      },
      {
       "entity": "email_communication_part",
+      "layer": "repository",
+      "method": "restore"
+     },
+     {
+      "entity": "email_communication_part",
+      "layer": "repository",
+      "method": "findForWrite"
+     },
+     {
+      "entity": "email_communication_part",
       "layer": "service",
       "method": "findWithBase"
      },
@@ -11220,6 +11476,16 @@
       "entity": "email",
       "layer": "repository",
       "method": "delete"
+     },
+     {
+      "entity": "email",
+      "layer": "repository",
+      "method": "restore"
+     },
+     {
+      "entity": "email",
+      "layer": "repository",
+      "method": "findForWrite"
      },
      {
       "entity": "email",
@@ -11379,6 +11645,16 @@
      },
      {
       "entity": "meeting",
+      "layer": "repository",
+      "method": "restore"
+     },
+     {
+      "entity": "meeting",
+      "layer": "repository",
+      "method": "findForWrite"
+     },
+     {
+      "entity": "meeting",
       "layer": "service",
       "method": "findWithBase"
      },
@@ -11500,6 +11776,16 @@
      },
      {
       "entity": "message_communication_part",
+      "layer": "repository",
+      "method": "restore"
+     },
+     {
+      "entity": "message_communication_part",
+      "layer": "repository",
+      "method": "findForWrite"
+     },
+     {
+      "entity": "message_communication_part",
       "layer": "service",
       "method": "findWithBase"
      },
@@ -11594,6 +11880,16 @@
       "entity": "transcript_communication_part",
       "layer": "repository",
       "method": "delete"
+     },
+     {
+      "entity": "transcript_communication_part",
+      "layer": "repository",
+      "method": "restore"
+     },
+     {
+      "entity": "transcript_communication_part",
+      "layer": "repository",
+      "method": "findForWrite"
      },
      {
       "entity": "transcript_communication_part",

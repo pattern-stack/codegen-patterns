@@ -817,7 +817,8 @@
 					"pattern": "Base"
 				}
 			}
-		]
+		],
+		"publishes": []
 	},
 	"useCases": [
 		{
@@ -1047,10 +1048,6 @@
 		}
 	],
 	"commandsConst": "priceListVersionCommands",
-	"notFoundMessage": {
-		"before": "PriceListVersion ",
-		"after": " not found"
-	},
 	"http": {
 		"enabled": true,
 		"routes": [

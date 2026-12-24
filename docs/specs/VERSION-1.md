@@ -114,7 +114,9 @@ export const PRICE_LIST_VERSIONS_TREE: VersionTree = {
 ## Frozen: one rule, in one place
 
 Every write in the base repository, its family classes and the generated repository runs through one protected method, `changing(what, tx, write)`. For an
-entity in no tree the write runs as today. In a tree it runs in the caller's transaction, or one it opens, after these checks:
+entity in no tree the write runs as today. In a tree it runs in the caller's transaction, or one it opens, after these checks. They look for the row the write
+will match, the live one (for a `restore` the deleted one); where there is none, `changing` answers `null` and the write is not sent, because nothing holds the
+version then (LAYER-3). A row is locked after its version, never before: the read that locks a row for an update goes through here too.
 
 - **A part, or a family child of one.** It reads the version `FOR SHARE`, joining up the tree from the row (from the owner in the input, for a create), and
   throws if that is frozen. A row can move within its version. An update that would put it under another version throws.
@@ -123,7 +125,8 @@ entity in no tree the write runs as today. In a tree it runs in the caller's tra
   row's version, without a lock (no row changes version) and without the caller's scope, because the plain key would accept a row out of it, and throws when it
   is another. A row whose reference already crosses versions,
   or one written by a raw `db.insert`, is outside the rule. A version may refer to a version of something else, by `restrict`: the tax table it was priced with.
-- **The version's own row.** An update takes it `FOR NO KEY UPDATE` and a delete `FOR UPDATE`, then throws if it is frozen. An update whose only key is `label`
+- **The version's own row.** An update takes it as strongly as it will need it (`FOR UPDATE` where it names a column of a unique, else `FOR NO KEY UPDATE`) and a delete
+  `FOR UPDATE`, then throws if it is frozen. An update whose only key is `label`
   is allowed in any state. An input that names `number`, `frozenAt`, `liveFrom` or `liveUntil` throws, and so does a change of owner.
 
 **A refusal says nothing about a row the caller may not see.** The order is: may they read what the write names, then the freeze, then the write. A refusal
@@ -132,7 +135,7 @@ another user's, answers with the same status and body as an id that names none:
 
 | The write names | Answer when it is out of sight, or not there |
 |---|---|
-| an owner: a new version's, a new part's, or a part moved under one | 422 `foreign_key_violation`, before any version is read |
+| an owner: a new version's, a new part's, or a part moved under one | 422 `foreign_key_violation`. Where the owner can be hidden by a user or a soft delete, before any version is read. Where only its tenant hides it, the row's own version is asked first: an update of a row in a frozen one is the 409 about that version, whatever the id |
 | a row of the tree by a cascading key | the same. A version of another list is out of reach whoever may see it, so it answers this too |
 | another owner for a version | 409 `version_moved` for every other id, there or not: a version never moves (422 where the owner can also be hidden by a user or a soft delete) |
 | the row to change, or the version to operate on | nothing happens, and a 404 |
@@ -180,9 +183,10 @@ Methods on the version's repository, offered by its service. Each takes the vers
   version is as it was. To check a version as it is frozen, freeze it, check it, and throw if it is wrong.
 - **`retire`** ends the live version with nothing after it, as archiving a price list does. `live_version` is then `null` until the next publish, which has
   nothing to close. A draft or a waiting version is left as it is.
-- In the repository `goLive` and `publish` return `{ version, closed }`, the others the row; the service returns the row, and announces `<entity>.updated` for
-  every version that changed (`.created` for `draftFrom`). An id that isn't there, or isn't in scope, is a 404. So is a version of a soft-deleted owner:
-  its versions are hidden with it, though an update of a `label` still goes through.
+- In the repository `goLive` and `publish` return `{ version, closed }`, the others the row; the service returns the row, and records what a write records for
+  every version that changed, in the operation's transaction (LAYER-3): `<entity>.updated`, or `.created` for `draftFrom`, and the typed event `emits:`
+  declares for it. The version that ended comes first. There is no `field_changed`: the row before isn't read. An id that isn't there, or isn't in scope, is a 404. So is a version of a soft-deleted owner:
+  its versions are hidden with it, and an update of a `label` doesn't find one either.
 - **`generate: { writes: false }`** takes them all off the service, and so off every way in. They stay on the repository, for an engine with work of its own.
 - A first version is `create`d like any row and is a draft. A second one is the database's 409: `unique_violation` on `price_list_versions_one_draft_uniq`.
 
@@ -272,7 +276,7 @@ relationships:
 
 Built. Both rules ask "may this row still change?" in `changing()`, and share nothing else: a version stops taking parts when it freezes, a log never does. The
 facts: `changesDisabledBy` (`src/derived/api/entity.ts`) removes the update and delete use cases, and with them the routes, commands and frontend mutations; the
-repository's `behaviors.insertOnly` names the entity, and `changing()` refuses an update or a delete without reading the row, so the answer is the same for one the caller can't see. That is a 409, `insert_only`: "A
+repository's `behaviors.insertOnly` names the entity, and `update`, `delete` and the locked read before an update refuse first, before anything is read, so the answer is the same for a row the caller can't see or an owner they can't read. `changing()` refuses too, for a write added by hand. That is a 409, `insert_only`: "A
 row of price change is only ever added: it can't be updated. Add another one instead." `Metadata.upsertMany`
 answers the same: it returns rows and not which it added, so its caller would never learn that a row already there kept its own values.
 
@@ -293,14 +297,14 @@ refused as `insert_only` in every state, and once the version is frozen so is an
 ## Later
 
 - **LAYER-5** (services become what every way in calls; on the access lane's branches, which will sit under this one) turns each operation into a table row, and
-  so a route (`POST /price-list-versions/:id/publish`) and a command. LAYER-3 records its event in the transaction; its permission is the owner's `update`.
+  so a route (`POST /price-list-versions/:id/publish`) and a command. Its permission is the owner's `update`.
 - **`state` in the output.** An HTTP answer is the row as read, so a derived value there touches how every entity answers. Until then clients use the columns.
 - **`asOf(owner, moment)`,** a finder for what was in force then. The columns already hold the answer; nothing calls it yet.
 - **The other half of #789, a history table keyed by an outside release:** a second table per entity, filled when a release arrives, with no draft, owner or
   publish. It would be a key of its own on the source entity, and its rows would be `insert_only`.
 
-- **An `emits:` entry for a write the entity doesn't have** is silent under `generate: { writes: false }`: nothing publishes it, and nothing says so. `insert_only`
-  refuses its own two. One rule for both, in one place, is a follow-up; the silence for `_created` and `_updated` is older than this.
+- **An `emits:` entry for a write no way in has** (`generate: { writes: false }`) is accepted without a word. The service still publishes it for whoever calls the
+  write there (LAYER-3). `insert_only` refuses its own two, because that write is refused itself.
 - **A relationship file (`relationships/*.yaml`) with an end under a version is not refused yet,** as a junction is: its links neither freeze nor get copied.
 - **One route to a shared owner is not checked:** a field's own `foreign_key:` to something that goes with the owner is not asked for an `on_delete`.
 - **The same-version rule in the database.** A composite key, `(section_id, version_id)` to the section's own pair, would hold it against hand-written SQL too.

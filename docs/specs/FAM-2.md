@@ -46,8 +46,8 @@ children?: readonly ChildScope[]; // { table, ownerScope }: only the children wh
   `baseScope` leaves it out: the child's own `ownerScope` says it.
 - **Everything that walks a scope counts it.** In the generator that is one list, `followedScopes`: the tables a feed reads, `hasUserAxis` and Hono's
   `rowsDependOnRequester`; and `isUnscopedConfig`. In the runtime: `isUnscoped`, `withoutLifecycle`, `scopeConfigFor`, and the scoped client, which has a row for it so that a
-  repository's own copy is in the SQL once. So a by-id write still matches a row hidden by a soft delete, and never one hidden by its user. An upsert asks the same of
-  the row it finds, whichever upsert it is: each one's conflict carries `scopeAnd()` (`conflictGuard`, UPSERT-1).
+  repository's own copy is in the SQL once. An upsert still finds a row hidden by a soft delete, and never one hidden by its user, whichever
+  upsert it is: each one's conflict carries `scopeAnd()` (`conflictGuard`, UPSERT-1). That holds for an upsert only: an `update` or a `delete` by id finds neither, as no read does (LAYER-3).
 - **A live feed of such a base** holds the same rows (SYNC-4): `"id" NOT IN (SELECT "id" FROM clip_items WHERE NOT ("reel_id" IN (SELECT "id" FROM clip_reels WHERE
   <in scope>)))`. Electric 1.7.10 takes it and follows it live, an orphan included. `readsTables` names the kind and its owner, so both are published. Behind a
   `user_tracking` owner the family has no feed, as nothing user-tracked has.
@@ -65,9 +65,9 @@ children?: readonly ChildScope[]; // { table, ownerScope }: only the children wh
 
 `test/scaffold/tests/family-scope.test.ts`, on Postgres. **FS-1** a soft-deleted reel hides the clip's base row and tag from every read, and a restore brings
 them back. **FS-2** another user's reel does the same, and a write by id through the base finds nothing. **FS-3** `GET /clip_items` answers 200 with the clip gone.
-**FS-4** a real orphan is still found. **FS-5** a by-id update still matches a base row hidden by a soft delete. **FS-6** an upsert that finds another user's hidden
-base row is refused, the base's half alone too. **FS-7** who needs a user (below). With `children` taken out of the generated manifest, all but FS-5 fail; FS-5 guards
-against going too far.
+**FS-4** a real orphan is still found. **FS-5** an update or a delete by id doesn't find a base row hidden by a soft delete, and an upsert by its key still does. **FS-6** an upsert that finds another user's hidden
+base row is refused, the base's half alone too. **FS-7** who needs a user (below). With `children` taken out of the generated manifest, all fail; FS-5's upsert
+guards against going too far.
 
 Unit: the predicate (on an aliased root, for a superuser, without lifecycle); the derivation and the manifest's text; the loop refused by name, in each of
 its forms; the feed's rule and the tables it reads; the steps above over every small model; three lone renders through the CLI (an owner of a child, an owner of a base, a base).
@@ -92,7 +92,7 @@ A page is a nested loop over the rows it walks, its offset included. A count joi
 - **A base's reads and `count` leave out a row whose child is hidden**, and a `belongs_to` onto such a base becomes `| null` in the generated types and schemas.
 - **A base with a child behind a `user_tracking` owner needs a user, and so does whatever goes through it.** With the clips behind a user's reel, a caller with a tenant
   and no user gets `MissingUserIdError` from:
-  - the base: its reads, its by-id `update` and `delete`, its upsert;
+  - the base: its reads, its `update` and `delete` by id, its upsert;
   - every kind, the photos too: its list, `update`, `delete` and upsert, and its read with the base (`findWithBase`, so `GET /photo_items/:id`);
   - every part of the base, an `item_tag`: its reads and its writes.
 

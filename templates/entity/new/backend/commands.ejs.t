@@ -38,7 +38,7 @@ _%>
  */
 import { z } from 'zod';
 import { defineCommand } from '@pattern-stack/wiring/commands';
-import { attempt<% if (_update) { %>, orNotFound<% } %> } from '<%= commandsImport %>';
+import { attempt } from '<%= commandsImport %>';
 import { resolveAllowedInclude<% if (!isInheritanceChild && _cmds.some((c) => c.kind === 'list' || c.kind === 'find_by_id')) { %>, withInclude<% } %> } from '<%= includesImport %>';
 <% if (!isInheritanceChild && _cmds.some((c) => c.kind === 'list' || c.kind === 'find_by_id')) { -%>
 // SHAPES-1: a read command's default is the entity's HTTP shape, widened by an allowlisted include. A command is a way
@@ -112,8 +112,7 @@ export const <%= apiSurface.commandsConst %> = [
 <%_ } else if (c.kind === 'create') { _%>
     run: (useCases: UseCases, dto) => attempt(() => useCases.<%= c.useCaseKey %>.execute(dto)),
 <%_ } else if (c.kind === 'update') { _%>
-    run: (useCases: UseCases, { id, ...dto }) =>
-      attempt(async () => orNotFound(await useCases.<%= c.useCaseKey %>.execute(id, dto), `<%= apiSurface.notFoundMessage.before %>${id}<%= apiSurface.notFoundMessage.after %>`)),
+    run: (useCases: UseCases, { id, ...dto }) => attempt(() => useCases.<%= c.useCaseKey %>.execute(id, dto)),
 <%_ } else if (c.kind === 'delete') { _%>
     run: (useCases: UseCases, { id }) => attempt(() => useCases.<%= c.useCaseKey %>.execute(id)),
 <%_ } _%>

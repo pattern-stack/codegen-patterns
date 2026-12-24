@@ -17,6 +17,8 @@
  *   U-9  an upsert through a child's base never takes another user's part
  *   U-10 the sign-in starter: another user's connection is an id that names no row, whatever the caller does with it
  *   U-11 a row synced before its owner gets that owner on a later run, and then keeps it
+ *   U-12 another user's row is not found by a write and by the read before it, with events and without, and nothing is
+ *        recorded (LAYER-3)
  *
  * Gated behind SCAFFOLD_INTEGRATION=1 — see ./_skip-guard.ts.
  */
@@ -52,6 +54,7 @@ let connections: any;
 let crew: any;
 let shifts: any;
 let ConnectionService: any;
+let services: Record<'item' | 'photoCard' | 'scan', any>;
 let createConnectionStore: typeof import('../../../examples/auth-integrations/runtime/connections/connection-store').createConnectionStore;
 
 const USER_A = '33333333-3333-4333-8333-333333333333';
@@ -90,6 +93,9 @@ beforeAll(async () => {
 	const { ShiftRepository } = await import('@gen/modules/shifts/shift.repository');
 	({ ConnectionService } = await import('@gen/modules/connections/connection.service'));
 	({ createConnectionStore } = await import('../../../examples/auth-integrations/runtime/connections/connection-store'));
+	const { ChecklistItemService } = await import('@gen/modules/checklist-items/checklist-item.service');
+	const { PhotoCardService } = await import('@gen/modules/photo-cards/photo-card.service');
+	const { ScanService } = await import('@gen/modules/scans/scan.service');
 	const db = getTestDb() as any;
 	memos = new MemoRepository(db);
 	books = new MemoBookRepository(db);
@@ -104,6 +110,7 @@ beforeAll(async () => {
 	connections = new ConnectionRepository(db);
 	crew = new CrewMemberRepository(db);
 	shifts = new ShiftRepository(db);
+	services = { item: new ChecklistItemService(items), photoCard: new PhotoCardService(photoCards), scan: new ScanService(scans) };
 });
 
 beforeEach(async () => {
@@ -302,11 +309,14 @@ d('USER-1 — a user-tracked row is read as that user, or refused', () => {
 		expect(await as(USER_A, () => body(() => under(theirs.id), theirs.id))).toEqual(noSuchRow);
 		expect(await as(USER_A, () => body(() => items.update(item.id, { checklistId: theirs.id }), theirs.id))).toEqual(noSuchRow);
 
-		// Under a soft-deleted owner: no new part, and the parts it has can still be written back whole.
+		// Under a soft-deleted owner: no new part, and the parts it has are not found until it is back (LAYER-3).
 		const old = await as(USER_A, () => under(gone.id));
 		await as(USER_A, () => checklists.delete(gone.id));
 		expect(await as(USER_A, () => body(() => under(gone.id), gone.id))).toEqual(noSuchRow);
-		await as(USER_A, () => items.update(old.id, { label: 'kept', checklistId: gone.id }));
+		const whole = () => as(USER_A, () => items.update(old.id, { label: 'kept', checklistId: gone.id }));
+		expect(await whole()).toBeNull();
+		await as(USER_A, () => checklists.restore(gone.id));
+		expect(await whole()).toMatchObject({ label: 'kept', checklistId: gone.id });
 
 		const owners = await getTestDb().select().from(schema.checklist_items);
 		expect(owners.map((r) => [r.label, r.checklistId]).sort()).toEqual([['kept', gone.id], ['x', mine.id]].sort());
@@ -395,5 +405,56 @@ d('USER-1 — a user-tracked row is read as that user, or refused', () => {
 		await asJob(() => shift('dropped', null));
 		expect(await as(second.id, () => refusal(() => shift('taken', 'u-2')))).toContain('OutOfScopeWriteError');
 		expect(await row()).toEqual([['dropped', first.id]]);
+	});
+
+	test('U-12 — another user’s row is not found by a write, nor by the read before it, and nothing is recorded', async () => {
+		const [memo, list] = [
+			await as(USER_A, () => memos.create({ body: 'mine' })),
+			await as(USER_A, () => checklists.create({ title: 'Mine' })),
+		];
+		const byB = await as(USER_B, () => memos.create({ body: 'theirs' }));
+		const url = 'https://example.test/1.png';
+		// A row of A's, by each way a row comes to be a user's; and, for a part, an update that also names an owner.
+		const ROWS = [
+			['Memo', memoService, memos, memo.id, { body: 'taken' }],
+			['PhotoCard', services.photoCard, photoCards, (await as(USER_A, () => photoCards.create({ title: 'Lake', url }))).id, { title: 'taken' }],
+			['ChecklistItem', services.item, items, (await as(USER_A, () => items.create({ kind: 'text', label: 'x', checklistId: list.id }))).id, { label: 'taken' }],
+			['Scan', services.scan, scans, (await as(USER_A, () => scans.create({ ref: 'r-1', title: 'S', url, memoId: memo.id }))).id, { url: 'taken', memoId: byB.id }],
+		] as const;
+		const tables = ['memos', 'cards', 'photo_cards', 'checklist_items', 'attachments', 'scans'];
+		const stored = async () => Promise.all(tables.map((t) => getTestDb().select().from((schema as any)[t])));
+
+		const published: { type: string }[] = [];
+		const bus = { publishMany: async (events: { type: string }[]) => void published.push(...events) };
+		const before = await stored();
+		for (const [entity, service, repository, id, patch] of ROWS) {
+			for (const eventBus of [undefined, bus]) {
+				service.eventBus = eventBus;
+				for (const target of [id, NO_ROW]) {
+					expect(await as(USER_B, () => repository.findForWrite(target, patch))).toBeNull();
+					const answers = [
+						await as(USER_B, () => refusal(() => service.update(target, patch))),
+						await as(USER_B, () => refusal(() => service.delete(target))),
+					];
+					expect(answers).toEqual(Array(2).fill(`NotFoundError: ${entity} ${target} not found`));
+				}
+			}
+			// The table says whose the row is, not which tenant's: these have none.
+			expect(repository.tenantOf(await as(USER_A, () => repository.findById(id)))).toBeUndefined();
+		}
+		expect(published).toEqual([]);
+		expect(await stored()).toEqual(before);
+
+		// Its owner, and an admin who reads its owner's rows, do find it.
+		expect(await asOrg([USER_A], () => memoService.update(memo.id, { body: 'edited' }))).toMatchObject({ body: 'edited', userId: USER_A });
+		expect(published.map((e) => e.type)).toEqual(['memo.updated', 'memo.field_changed']);
+		memoService.eventBus = undefined;
+	});
+
+	test('U-12b — a write that names an owner still answers for the row first: a row that isn’t there is not found', async () => {
+		const theirs = await as(USER_B, () => checklists.create({ title: 'Theirs' }));
+		const memo = await as(USER_B, () => memos.create({ body: 'theirs' }));
+		expect(await as(USER_A, () => items.update(NO_ROW, { checklistId: theirs.id }))).toBeNull();
+		expect(await as(USER_A, () => scans.update(NO_ROW, { memoId: memo.id }))).toBeNull();
 	});
 });
