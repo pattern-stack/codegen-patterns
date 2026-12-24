@@ -1,0 +1,22 @@
+# Hono smoke (MCP-2): a part of `widget` with a reference that may be empty. It comes with its widget, and in full inside one.
+entity:
+  name: section
+  plural: sections
+  description: One piece of a widget.
+
+fields:
+  heading:
+    type: string
+    required: true
+
+relationships:
+  widget:
+    type: part_of
+    target: widget
+    foreign_key: widget_id
+    inverse: sections
+  account:
+    type: belongs_to
+    target: account
+    foreign_key: account_id
+    nullable: true

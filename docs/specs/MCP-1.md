@@ -46,11 +46,17 @@ export function mcpHandler(app: App, requester: RequesterPort | null): WayInHand
   What `values` and `filters` take is the command's own Zod schema, through the OpenAPI registry's conversion (`inputJsonSchema`), so it can't differ from what the call accepts. The filters are what a search takes
   that a list does not, so no second list of them exists. A pattern beside a format is left out: the format says it in a word. A key's description says whose id it is, never the REST route the OpenAPI document names, and the
   example leaves the placeholder ids out.
-- **The fields** are `entityTableColumns`' (`src/derived/api/describe.ts`), the function the tables and the feeds use; a kind's include its base's. The includes are the compiled allowlist's.
+- **The fields** are what `outputColumns` leaves of `entityTableColumns`' (`src/derived/api/describe.ts`): the columns an answer holds (HTTP-1), by the functions the tables, the answers and the feeds use; a kind's include its base's. The includes are the compiled allowlist's.
 - **What an entity or a field means** comes from the YAML: an optional `description:` on both, one or two sentences, 300 characters at most (`src/schema/description.ts`, whose `descriptionOf` is its one reader). Every
   request and response body's schema carries it, so the OpenAPI document prints it on both targets; `describe_entities` gives it once, as `about`. A missing one is left out, never made up. A kind's copy of its base's column
   takes the base's words. `entity new` prints one warning, not an error, naming the entities a way in would tell a client about that have none (`undescribed` in `--json`; `WAYS_IN`'s `describes` says which ways in tell). A junction's
   payload field and a first-class relationship's field refuse the key: neither has a body in the API docs, so nothing would print it.
+- **What comes with a record is said** (`comes_with`, per tool): each entity it refers to, with the fields of that entity's reference, and for `get_record`
+  the parts in full (`fields: all`, and what comes inside each). Each entry is its name in the record, the entity, the fields, `may_be_empty` (the rule the
+  generated shapes are printed with) and `list`. It is the hops of `deriveEntityShapes`, never listed again; a hop to an entity MCP does not have is left out,
+  as the read over the API leaves it out. Nothing comes with a kind read by its own name (it is read flat), nor with a `get_record` that reads custom fields
+  (it reads the plain row, and adds `fields`). A part that is a kind has its own table's columns only, so its entry lists them. An entity with nothing has no
+  key. Asking for an include can make a reference the whole row; `comes_with` is what comes without asking.
 - **A day with no time** (`type: date`) is described as a `date` and sent as `2027-03-12`, by TRPC-1's `runtime/days.ts`. A `datetime` is a moment.
 - **Results** carry `structuredContent` and the same as text. **Refusals** are `isError: true` with `{ reason, detail, instead }` and the fields at fault. `detail` is the wording that names no table and no constraint (`ConstraintViolation.detail`), but for a broken `checks:` rule, which
   it names without its table, since the name is all there is to act on; REST's body is as it was. A crash is logged and says only that it failed, and that part
@@ -75,6 +81,9 @@ export function mcpHandler(app: App, requester: RequesterPort | null): WayInHand
 - On Postgres, in the Hono smoke (`fixtures-hono-usage/mcp-check.ts`), MCP's own client over a real port: the tools, describe, get (beside REST), filters (0, false, a day, a moment, a decimal, and a bad one of each, refused and not a crash), words, two pages, create, update, delete, each
   refusal. Hidden entities (`expose: [rest]`, `api: false`, identity's own) are in neither the enum nor the words, though an exposed one holds a key to one and another refers to it; the refusal that names a table over REST names none here. Two
   workspaces, forty requests at once; one person's rows; nobody signed in is 401, another's workspace 403; the same hostile words from `describe_entities` and `/docs-json`.
+- On the same smoke, for every entity the server has: the keys of each real record from `find_records` and `get_record` are exactly the fields named and
+  the names in `comes_with`, and each related object's keys are exactly its `fields`; every entry is seen with a record in it. The smoke has a part, a part
+  of a part, a part that is a kind, a reference to a base and a reference that may be empty.
 - They fail on their own subject: each rule above was broken in turn, and its test went red.
 
 ## Left

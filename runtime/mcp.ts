@@ -56,6 +56,20 @@ export interface McpField {
   readonly points_at?: string;
 }
 
+/** A related record a read returns inside a record without being asked: an entity it refers to, or its parts. */
+export interface McpRelated {
+  /** The name it has in the record. */
+  readonly name: string;
+  readonly entity: string;
+  /** The fields it has there, or `all`: every field of that entity. */
+  readonly fields: readonly string[] | 'all';
+  readonly may_be_empty?: true;
+  /** It is a list of them. */
+  readonly list?: true;
+  /** What comes inside each one of them in turn. */
+  readonly comes_with?: readonly McpRelated[];
+}
+
 /** One entity exposed to MCP: what it is, and its commands by kind. */
 export interface McpEntity<App> {
   /** What it is, when the YAML says (`description:`). */
@@ -72,6 +86,8 @@ export interface McpEntity<App> {
   readonly base_fields?: readonly string[];
   /** The one field `query` looks in, where the entity can be searched by text. */
   readonly query_field?: string;
+  /** The related records each read returns unasked. A read with nothing of the kind has no entry. */
+  readonly comes_with?: Readonly<Partial<Record<McpCommandKind, readonly McpRelated[]>>>;
   /** What each read may include, from the compiled allowlist. */
   readonly includes: Readonly<Partial<Record<McpCommandKind, readonly string[]>>>;
   /** Its table, as the days map names it. */
@@ -358,11 +374,11 @@ export const MCP_TOOLS: Readonly<Record<McpToolName, McpTool>> = {
   }),
   get_record: tool({
     title: 'Get a record',
-    description: 'One record by its id, with all of its fields.',
+    description: 'One record by its id, with all of its fields. Related records may come inside it (comes_with in describe_entities): take their ids from there.',
     hints: READS,
     runs: READS_ONE,
     input: (entity) =>
-      z.strictObject({ entity, id: ID, include: INCLUDE.describe('Related records to add, by the names describe_entities lists for get_record.') }),
+      z.strictObject({ entity, id: ID, include: INCLUDE.describe('Related records to add, or to get in full where a record has only some of their fields, by the names describe_entities lists for get_record.') }),
     call: async ({ entity, id, include = [] }, targets) => {
       const at = targets.get(entity)!;
       const kind = readsOne(at);
@@ -374,7 +390,7 @@ export const MCP_TOOLS: Readonly<Record<McpToolName, McpTool>> = {
   find_records: tool({
     title: 'Find records',
     description:
-      'A page of records: the ones that match filters and query, or all of them when you give neither. total is how many there are, and next_page is the page to ask for next, or null when this is the last. A record here may have only some of its fields: describe_entities says which, and get_record returns them all.',
+      'A page of records: the ones that match filters and query, or all of them when you give neither. total is how many there are, and next_page is the page to ask for next, or null when this is the last. A record here may have only some of its fields: describe_entities says which, and get_record returns them all. Related records may come inside each one (comes_with in describe_entities): take their ids from there.',
     hints: READS,
     runs: ['list', 'search'],
     input: (entity, pageSize) =>
@@ -386,7 +402,7 @@ export const MCP_TOOLS: Readonly<Record<McpToolName, McpTool>> = {
         sort_order: z.enum(['asc', 'desc']).optional().describe('Which way sort_by goes: desc when you leave it out.'),
         page: z.number().int().min(1).optional().describe('The page to get, from 1.'),
         page_size: z.number().int().min(1).max(pageSize.max).default(pageSize.default).describe('How many records in a page.'),
-        include: INCLUDE.describe('Related records to add, by the names describe_entities lists for find_records. Not together with filters or query.'),
+        include: INCLUDE.describe('Related records to add, or to get in full where a record has only some of their fields, by the names describe_entities lists for find_records. Not together with filters or query.'),
       }),
     call: async ({ entity, filters = {}, query, sort_by, sort_order, page, page_size, include = [] }, targets) => {
       const at = targets.get(entity)!;
@@ -480,10 +496,16 @@ function overview({ name, entity: { about, part_of, kind_of, kinds }, tools }: T
 /** What a page never has, for an entity whose people add fields of their own to it. */
 const CUSTOM_FIELDS = 'its custom fields: get_record has them, under fields';
 
+/** The related records a read returns unasked, where there are any. */
+const comesWith = ({ entity }: Target, kind: McpCommandKind): Json => {
+  const related = entity.comes_with?.[kind];
+  return related === undefined ? {} : { comes_with: related };
+};
+
 /** What each tool takes, for one entity. */
 const TAKES: { readonly [T in Exclude<McpToolName, 'describe_entities'>]: (at: Target) => Json } = {
-  get_record: (at) => ({ include: at.entity.includes[readsOne(at)] ?? [] }),
-  find_records: (at) => ({ returns: at.entity.found_fields ?? 'every field listed above', ...(at.has('find_by_id_with_fields') ? { without: CUSTOM_FIELDS } : {}), filters: at.filters, ...(at.entity.query_field === undefined ? {} : { query_field: at.entity.query_field }), include: at.entity.includes.list ?? [] }),
+  get_record: (at) => ({ ...comesWith(at, readsOne(at)), include: at.entity.includes[readsOne(at)] ?? [] }),
+  find_records: (at) => ({ returns: at.entity.found_fields ?? 'every field listed above', ...(at.has('find_by_id_with_fields') ? { without: CUSTOM_FIELDS } : {}), ...comesWith(at, 'list'), filters: at.filters, ...(at.entity.query_field === undefined ? {} : { query_field: at.entity.query_field }), include: at.entity.includes.list ?? [] }),
   create_record: (at) => ({ values: at.values('create') }),
   update_record: (at) => ({ values: at.values('update') }),
   delete_record: () => ({}),

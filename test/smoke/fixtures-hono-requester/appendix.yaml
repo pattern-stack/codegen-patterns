@@ -1,0 +1,19 @@
+# Hono smoke (MCP-2): a kind of `document` that is a part of `widget`. Inside its widget it has its own table's fields only.
+entity:
+  name: appendix
+  plural: appendixes
+  description: A document attached to a widget.
+
+inherits: document
+
+fields:
+  label:
+    type: string
+    required: true
+
+relationships:
+  widget:
+    type: part_of
+    target: widget
+    foreign_key: widget_id
+    inverse: appendixes
