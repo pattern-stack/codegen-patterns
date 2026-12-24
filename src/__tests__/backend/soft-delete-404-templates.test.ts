@@ -78,9 +78,9 @@ describe('backend controller 404 semantics on :id routes', () => {
     // calls the service, which throws not-found, so the controller body is a one-liner.
     // REL-2 (#587) adds the `?include=` parameter — VALIDATED on every read route
     // whether or not the entity exposes an allowlist (charter I6) — and widens the
-    // return to the row plus any allowlisted relation.
+    // return to the row plus any allowlisted relation. It is the query's one key (HTTP-1).
     expect(output).toMatch(
-      /async getById\(\n\s*@Param\('id', ParseUUIDPipe\) id: string,\n\s*@Query\('include'\) include\?: string,\n\s*\): Promise<ContactApiResult> \{/,
+      /async getById\(\n\s*@Param\('id', ParseUUIDPipe\) id: string,\n\s*@Query\(new ZodValidationPipe\(includeQuerySchema\)\) \{ include \}: RuntimeIncludeQuery,\n\s*\): Promise<ContactApiResult> \{/,
     );
     // SHAPES-1: the HTTP default is the `detailed` shape (minus any hop to an `api: false` entity), widened by an
     // allowlisted include; with no allowlist any `?include=` is a 400 and nothing widens it.
@@ -95,9 +95,10 @@ describe('backend controller 404 semantics on :id routes', () => {
     const output = render('controller.ejs.t', locals);
 
     // ADR-043 §5: no header-threaded actor — use-case reads the principal from ALS.
-    expect(output).toContain('return this.updateUseCase.execute(id, dto);');
-    // Signature returns Promise<Entity>, not Entity | null.
-    expect(output).toMatch(/async update\([\s\S]*?\): Promise<Contact> \{/);
+    // A synced entity keeps its vendor columns back, so the row it answers is picked (HTTP-1).
+    expect(output).toContain('return pickOutput(ContactOutputSchema, await this.updateUseCase.execute(id, dto));');
+    // Signature returns the row, not the row | null.
+    expect(output).toMatch(/async update\([\s\S]*?\): Promise<RuntimeOutputOf<Contact, ContactOutputDto>> \{/);
   });
 
   it('DELETE /:id is one call, void', () => {
@@ -118,11 +119,11 @@ describe('backend controller 404 semantics on :id routes', () => {
     const service = render('service.ejs.t', locals);
 
     // The controller makes one call; the service throws.
-    expect(controller).toContain('return this.findByIdWithFieldsUseCase.execute(id);');
+    expect(controller).toContain('return pickOutput(ContactOutputSchema, await this.findByIdWithFieldsUseCase.execute(id), { fields: true });');
     expect(controller).not.toContain('const entity = await this.findByIdWithFieldsUseCase');
     expect(service).toContain('if (!entity) throw this.notFound(id);');
     // Signature type widens to include the fields bag but drops | null.
-    expect(controller).toMatch(/Promise<Contact & \{ fields: globalThis\.Record<string, unknown> \}>/);
+    expect(controller).toMatch(/Promise<RuntimeOutputOf<Contact, ContactOutputDto> & \{ fields: globalThis\.Record<string, unknown> \}>/);
     expect(service).toMatch(/async findByIdWithFields\(\n\s*id: string,\n\s*\): Promise<Contact & \{ fields: globalThis\.Record<string, unknown> \}> \{/);
     expect(service).not.toContain('Promise<(Contact & { fields: globalThis.Record<string, unknown> }) | null>');
   });
@@ -136,7 +137,7 @@ describe('backend controller 404 semantics on :id routes', () => {
     expect(output).toMatch(/@Get\(\)\s+async getAll\(/);
     // SHAPES-1: the list's rows are the HTTP summary.
     expect(output).toContain('): Promise<RuntimePage<ContactApiSummary>> {');
-    expect(output).toContain('read: withInclude(ContactShapes.http.summary, this.resolveInclude(include, undefined)),');
+    expect(output).toContain('read: withInclude(ContactShapes.http.summary, this.resolveInclude(query.include, undefined)),');
     expect(output).not.toContain('Promise<Contact[]>');
   });
 });

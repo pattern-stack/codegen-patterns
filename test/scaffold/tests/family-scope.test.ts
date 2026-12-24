@@ -266,7 +266,7 @@ d('FAM-2 — over HTTP', () => {
 			return clips.create({ caption: 'kept', albumId: s.album.id, seconds: 1, reelId: reel.id });
 		});
 		expect((await request.get('/clip_items').expect(200)).body.items).toHaveLength(2);
-		await request.delete(`/clip_reels/${s.reel.id}`).expect(200);
+		await request.delete(`/clip_reels/${s.reel.id}`).expect(204);
 		const after = await request.get('/clip_items').expect(200);
 		expect(after.body.items.map((c: { id: string }) => c.id)).toEqual([kept.id]);
 		expect(after.body.total).toBe(1);

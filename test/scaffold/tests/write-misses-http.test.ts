@@ -88,7 +88,7 @@ const MISSES: Record<string, { entity: string; path: string; patch: object; id: 
     patch: { title: 'x' },
     id: async () => {
       const id = await orderOf();
-      await call('delete', `/work_orders/${id}`).expect(200);
+      await call('delete', `/work_orders/${id}`).expect(204);
       return id;
     },
   },
@@ -100,7 +100,7 @@ const MISSES: Record<string, { entity: string; path: string; patch: object; id: 
     id: async () => {
       const workOrderId = await orderOf();
       const line = await call('post', '/work_order_lines', { workOrderId, description: 'Paint' }).expect(201);
-      await call('delete', `/work_orders/${workOrderId}`).expect(200);
+      await call('delete', `/work_orders/${workOrderId}`).expect(204);
       return line.body.id;
     },
   },
@@ -133,7 +133,7 @@ for (const app of ['no events', 'events'] as const) {
     test('PATCH that moves a part under a deleted owner: the 422 an id that names no row gets; a missing part: still the 404', async () => {
       const [workOrderId, gone] = [await orderOf(), await orderOf()];
       const line = (await call('post', '/work_order_lines', { workOrderId, description: 'Paint' }).expect(201)).body.id;
-      await call('delete', `/work_orders/${gone}`).expect(200);
+      await call('delete', `/work_orders/${gone}`).expect(204);
       const before = await events();
       const move = (part: string, owner: string) => call('patch', `/work_order_lines/${part}`, { workOrderId: owner, description: 'x' });
 
@@ -146,10 +146,44 @@ for (const app of ['no events', 'events'] as const) {
       expect(await events()).toEqual(before);
     });
 
+    test('an update that names no field (HTTP-1): the row as it is, nothing written and nothing recorded; a miss is still the 404', async () => {
+      const workOrderId = await orderOf();
+      const line = await call('post', '/work_order_lines', { workOrderId, description: 'Paint' }).expect(201);
+      const stored = async () => [await rows('SELECT * FROM work_orders'), await rows('SELECT * FROM work_order_lines')];
+      const [eventsBefore, storedBefore] = [await events(), await stored()];
+      // An order has timestamps and a line has none: `updated_at` moved on the one, and the other was a 500.
+      for (const path of [`/work_orders/${workOrderId}`, `/work_order_lines/${line.body.id}`]) {
+        const found = await call('get', path).expect(200);
+        const same = await call('patch', path, {}).expect(200);
+        expect(found.body).toMatchObject(same.body);
+        // None of its keys known: no crash, and nothing changes, whichever way it is answered.
+        expect((await call('patch', path, { titel: 'x', descripton: 'x' })).status).toBeLessThan(500);
+      }
+      for (const miss of Object.values(MISSES)) {
+        const id = await miss.id();
+        await call('patch', `${miss.path}/${id}`, {}).expect(404);
+      }
+      const mine = async () => (await stored()).map((table, i) => table.filter((r: any) => storedBefore[i]!.some((b: any) => b.id === r.id)));
+      expect(await mine()).toEqual(storedBefore);
+      expect((await events()).filter((type) => type.endsWith('.updated'))).toEqual(eventsBefore.filter((type) => type.endsWith('.updated')));
+    });
+
+    test("an update from code that names another tenant (HTTP-1): not found for a row that isn't there, refused for one that is", async () => {
+      // No body can name the column, so it is the service that is asked: what a route of an app's own calls.
+      const { WorkOrderService } = await import('@gen/modules/work-orders/work-order.service');
+      const { withRequester, CrossTenantWriteError } = await import('@shared/base-classes/tenant-context');
+      const { NotFoundError } = await import('@shared/errors');
+      const service = apps[app].get(WorkOrderService, { strict: false });
+      const move = (id: string) => withRequester({ userId: USER, tenantId: TENANT } as never, () => service.update(id, { title: 'x', tenantId: OTHER_TENANT }));
+      await expect(move(NO_SUCH_ID)).rejects.toThrow(NotFoundError);
+      await expect(move(await orderOf(OTHER_TENANT))).rejects.toThrow(NotFoundError);
+      await expect(move(await orderOf())).rejects.toThrow(CrossTenantWriteError);
+    });
+
     test('…and a row that is there is changed, with its events where there are any', async () => {
       const id = await orderOf();
       await call('patch', `/work_orders/${id}`, { title: 'Fix the door' }).expect(200);
-      await call('delete', `/work_orders/${id}`).expect(200);
+      await call('delete', `/work_orders/${id}`).expect(204);
       expect(await events()).toEqual(
         app === 'events' ? ['work_order.created', 'work_order.deleted', 'work_order.field_changed', 'work_order.updated'] : [],
       );

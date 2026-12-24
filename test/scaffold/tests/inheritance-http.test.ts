@@ -226,6 +226,18 @@ d('a child over HTTP is flat (A10)', () => {
     await request.get('/meetings?sort_by=occurred_at').set('x-tenant-id', TENANT_A).expect(200);
   });
 
+  test('a sort by a column of neither table is a 400 (HTTP-1); an empty one is none, with a filter too', async () => {
+    await createMeeting({ title: 'quarterly review' });
+    for (const path of ['/meetings?sort_by=titel', '/meetings/search?search=quarterly&sort_by=titel']) {
+      const refused = await request.get(path).set('x-tenant-id', TENANT_A).expect(400);
+      expect(refused.body).toMatchObject({ code: 'unknown_sort_column', message: "sort_by 'titel' names no column of meeting" });
+    }
+    for (const path of ['/meetings?sort_by=', '/meetings/search?search=quarterly&sort_by=']) {
+      const listed = await request.get(path).set('x-tenant-id', TENANT_A).expect(200);
+      expect(listed.body.items).toHaveLength(1);
+    }
+  });
+
   test('an UNFILTERED child search is the plain list: its default order and a base-column sort, never a 400', async () => {
     const { SearchMeetingsUseCase } = await import('@gen/modules/meetings/use-cases/search-meetings.use-case');
     const { withRequester } = await import('@shared/base-classes/tenant-context');
@@ -292,10 +304,19 @@ d('a child over HTTP is flat (A10)', () => {
 
   test('DELETE /meetings/:id removes both rows', async () => {
     const created = await createMeeting();
-    await request.delete(`/meetings/${created.id}`).set('x-tenant-id', TENANT_A).expect(200);
+    await request.delete(`/meetings/${created.id}`).set('x-tenant-id', TENANT_A).expect(204);
     expect(await rows(sql`SELECT id FROM meetings WHERE id = ${created.id}`)).toEqual([]);
     expect(await rows(sql`SELECT id FROM communications WHERE id = ${created.id}`)).toEqual([]);
     await request.get(`/meetings/${created.id}`).set('x-tenant-id', TENANT_A).expect(404);
+  });
+
+  test('PATCH /meetings/:id with no field: the flat row as it is, and neither table written (HTTP-1)', async () => {
+    const created = await createMeeting({ title: 'keep' });
+    const stored = async () => [await rows(sql`SELECT * FROM meetings`), await rows(sql`SELECT * FROM communications`)];
+    const before = await stored();
+    const same = await request.patch(`/meetings/${created.id}`).set('x-tenant-id', TENANT_A).send({}).expect(200);
+    expect(same.body).toMatchObject({ id: created.id, title: 'keep', kind: 'meeting', source: created.source });
+    expect(await stored()).toEqual(before);
   });
 
   test('another tenant`s meeting cannot be patched or deleted through the route', async () => {
@@ -309,42 +330,45 @@ d('a child over HTTP is flat (A10)', () => {
 });
 
 d('a body cannot set what the server owns', () => {
-  // Unknown keys are stripped, as for every DTO: the property that matters is that the key sets NOTHING.
-  test('POST /meetings: a kind or tenant column in the body sets nothing', async () => {
-    const res = await request
-      .post('/meetings')
-      .set('x-tenant-id', TENANT_A)
-      .send(meetingBody({ kind: 'email', tenantId: TENANT_B }));
-    expect(res.status).toBe(201);
-    expect(res.body).toMatchObject({ kind: 'meeting', tenantId: TENANT_A });
-    expect(await rows(sql`SELECT kind, tenant_id FROM communications WHERE id = ${res.body.id}`)).toEqual([
-      { kind: 'meeting', tenant_id: TENANT_A },
-    ]);
-    expect(await rows(sql`SELECT tenant_id FROM meetings WHERE id = ${res.body.id}`)).toEqual([{ tenant_id: TENANT_A }]);
+  /** A key the DTO doesn't take is refused by name (HTTP-1): the answer says so, and nothing is written. */
+  const refused = async (method: 'post' | 'patch', path: string, body: object, keys: string) => {
+    const res = await request[method](path).set('x-tenant-id', TENANT_A).send(body);
+    expect([res.status, res.body.issues?.[0]?.code]).toEqual([400, 'unrecognized_keys']);
+    expect(res.body.issues[0].message).toStartWith(`Unknown ${keys}. This request takes `);
+  };
+
+  test('POST /meetings: a kind or tenant column in the body is refused, and no row is made', async () => {
+    await refused('post', '/meetings', meetingBody({ kind: 'email', tenantId: TENANT_B }), "'kind', 'tenantId'");
+    expect(await rows(sql`SELECT id FROM communications`)).toEqual([]);
+    expect(await rows(sql`SELECT id FROM meetings`)).toEqual([]);
   });
 
-  test('PATCH /meetings/:id: a kind or tenant column in the body changes nothing', async () => {
+  test('PATCH /meetings/:id: a kind or tenant column in the body is refused, with the title it came with', async () => {
     const created = await createMeeting({ title: 'keep' });
-    const res = await request
-      .patch(`/meetings/${created.id}`)
-      .set('x-tenant-id', TENANT_A)
-      .send({ title: 'changed', kind: 'email', tenantId: TENANT_B });
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ kind: 'meeting', tenantId: TENANT_A, title: 'changed' });
+    await refused('patch', `/meetings/${created.id}`, { title: 'changed', kind: 'email', tenantId: TENANT_B }, "'kind', 'tenantId'");
     expect(await rows(sql`SELECT kind, tenant_id FROM communications WHERE id = ${created.id}`)).toEqual([
       { kind: 'meeting', tenant_id: TENANT_A },
     ]);
-    expect(await rows(sql`SELECT tenant_id FROM meetings WHERE id = ${created.id}`)).toEqual([{ tenant_id: TENANT_A }]);
+    expect(await rows(sql`SELECT tenant_id, title FROM meetings WHERE id = ${created.id}`)).toEqual([{ tenant_id: TENANT_A, title: 'keep' }]);
+  });
+
+  test('PATCH /meetings/:id: a row sent back whole is refused; the field that changed is taken', async () => {
+    const created = await createMeeting({ title: 'keep' });
+    const res = await request.patch(`/meetings/${created.id}`).set('x-tenant-id', TENANT_A).send({ ...created, title: 'changed' }).expect(400);
+    expect(res.body.issues.some((i: any) => i.code === 'unrecognized_keys' && i.message.includes("'id'") && i.message.includes("'createdAt'"))).toBe(true);
+    const ok = await request.patch(`/meetings/${created.id}`).set('x-tenant-id', TENANT_A).send({ title: 'changed' }).expect(200);
+    expect(ok.body).toMatchObject({ id: created.id, title: 'changed' });
   });
 
   test('a derived match: column is never client input (communication_note.communication_kind)', async () => {
     const meeting = await createMeeting({ title: 'noted' });
+    await refused('post', '/communication_notes', { body: 'hello', communicationId: meeting.id, communicationKind: 'email' }, "'communicationKind'");
     const res = await request
       .post('/communication_notes')
       .set('x-tenant-id', TENANT_A)
-      .send({ body: 'hello', communicationId: meeting.id, communicationKind: 'email' });
-    expect(res.status).toBe(201);
-    // the column follows the foreign key: the meeting's kind, whatever the body said
+      .send({ body: 'hello', communicationId: meeting.id })
+      .expect(201);
+    // the column follows the foreign key: the meeting's kind
     expect(await rows(sql`SELECT communication_kind FROM communication_notes WHERE id = ${res.body.id}`)).toEqual([
       { communication_kind: 'meeting' },
     ]);
@@ -379,8 +403,8 @@ d('the base`s create takes only base-only kinds (§4.1, §5)', () => {
 
   test('PATCH /communications/:id cannot change kind; a base field of any kind can be updated', async () => {
     const meeting = await createMeeting();
-    // a row does not change kind: the update schema has no `kind`, so it is stripped and nothing changes
-    await request.patch(`/communications/${meeting.id}`).set('x-tenant-id', TENANT_A).send({ kind: 'message' }).expect(200);
+    // a row does not change kind: the update schema has no `kind`, so the body is refused and nothing changes
+    await request.patch(`/communications/${meeting.id}`).set('x-tenant-id', TENANT_A).send({ kind: 'message' }).expect(400);
     expect(await rows(sql`SELECT kind FROM communications WHERE id = ${meeting.id}`)).toEqual([{ kind: 'meeting' }]);
     const ok = await request.patch(`/communications/${meeting.id}`).set('x-tenant-id', TENANT_A).send({ source: 'moved' }).expect(200);
     expect(ok.body).toMatchObject({ id: meeting.id, kind: 'meeting', source: 'moved' });

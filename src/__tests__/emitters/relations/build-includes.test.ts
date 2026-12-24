@@ -17,7 +17,6 @@ import { buildRelationGraph } from '../../../emitters/relations/build-graph';
 import {
 	buildIncludeAllowlists,
 	IncludeAllowlistError,
-	readRouteKeys,
 } from '../../../emitters/relations/build-includes';
 import { hasTypedInclude } from '../../../derived/api/entity';
 import { buildApiIncludes } from '../../../emitters/relations/emit-includes';
@@ -87,29 +86,6 @@ function compile(raws: unknown[], junctions: unknown[] = []) {
 	return buildIncludeAllowlists(ctx, buildRelationGraph(ctx));
 }
 
-describe('readRouteKeys', () => {
-	it('is find_by_id + list plus one route per `queries:` finder', () => {
-		const def = parse({
-			...ACCOUNT,
-			queries: [{ by: ['name'] }, { by: ['name', 'parent_account_id'] }],
-		});
-		expect(readRouteKeys(def)).toEqual([
-			'find_by_id',
-			'list',
-			'findByName',
-			'findByNameAndParentAccountId',
-		]);
-	});
-
-	it('excludes the named-search form — it is not a finder (§5.4)', () => {
-		const def = parse({
-			...ACCOUNT,
-			queries: [{ name: 'search', filters: ['name'] }],
-		});
-		expect(readRouteKeys(def)).toEqual(['find_by_id', 'list']);
-	});
-});
-
 describe('buildIncludeAllowlists — what compiles', () => {
 	it('is empty when nothing declares `api.includes` (closed by default)', () => {
 		expect(compile([ACCOUNT, CONTACT, OPPORTUNITY])).toEqual([]);
@@ -130,6 +106,18 @@ describe('buildIncludeAllowlists — what compiles', () => {
 			['opportunities', '{ opportunities: true }', 1],
 			['opportunities.account', '{ opportunities: { with: { account: true } } }', 2],
 		]);
+	});
+
+	it('a hop to an entity that keeps a column back names the ones its answer holds, at any depth (HTTP-1)', () => {
+		const [account] = compile([
+			{ ...ACCOUNT, api: { includes: { list: { max_depth: 2, paths: ['contacts.account'] } } } },
+			{ ...CONTACT, behaviors: ['external_id_tracking'] },
+			OPPORTUNITY,
+		]);
+		const [contacts, both] = account!.routes[0]!.paths.map((p) => p.fragment);
+		expect(contacts).toMatch(/^\{ contacts: \{ columns: \{ id: true, .*externalId: true.* \} \} \}$/);
+		expect(both).toMatch(/^\{ contacts: \{ columns: \{ .* \}, with: \{ account: true \} \} \}$/);
+		expect(contacts).not.toContain('provider');
 	});
 
 	it('a prefix of a declared path is allowed without a second declaration', () => {
@@ -242,16 +230,6 @@ describe('buildIncludeAllowlists — what fails the build', () => {
 				OPPORTUNITY,
 			]),
 		).toThrow(/is 2 hops deep but max_depth is 1/);
-	});
-
-	it('a route key that is not a generated read route', () => {
-		expect(() =>
-			compile([
-				{ ...ACCOUNT, api: { includes: { findByNope: { max_depth: 1, paths: ['contacts'] } } } },
-				CONTACT,
-				OPPORTUNITY,
-			]),
-		).toThrow(/'findByNope' is not a generated read route/);
 	});
 
 	it('an allowlist declared together with `api: false`', () => {

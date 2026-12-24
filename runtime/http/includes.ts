@@ -41,8 +41,9 @@ export function parseIncludeParam(raw: string | undefined | null): string[] {
  * Merge two allowlisted fragments.
  *
  * Both sides come from the emitter, so the only shapes here are `true` and
- * `{ with: … }`. `true` loses to `{ with: … }` (asking for `contacts` and
- * `contacts.account` means the deeper one wins), and two `{ with: … }` merge
+ * `{ columns?, with? }`; a relation's `columns` are the same in every fragment
+ * that names it. `true` loses to `{ with: … }` (asking for `contacts` and
+ * `contacts.account` means the deeper one wins), and two objects merge
  * key-wise. Never mutates its inputs — the fragments are `as const` literals
  * shared by every request.
  */
@@ -75,14 +76,15 @@ function mergeFragment(a: unknown, b: unknown): unknown {
  *
  * `allow` is the emitted `{ '<dot path>': <fragment> }` map for THIS route, or
  * `undefined` when the entity declares no `api.includes` entry for it. The
- * second case is not "allow everything": it is "allow nothing".
+ * second case is not "allow everything": it is "allow nothing", and the
+ * fragment it is typed as is `never`.
  *
  * The returned tree is typed as the union of the allowlisted fragments, not as
  * one literal — merging happens at runtime. Internal callers keep the exact
  * inferred include type (REL-2 §2.3); an HTTP response is serialized JSON whose
  * OpenAPI schema is generated from the same allowlist, so nothing is lost here.
  */
-export function resolveAllowedInclude<TFragment>(
+export function resolveAllowedInclude<TFragment = never>(
   raw: string | undefined | null,
   allow: Readonly<Record<string, TFragment>> | undefined,
 ): TFragment | undefined {
@@ -98,24 +100,25 @@ export function resolveAllowedInclude<TFragment>(
   return merged as TFragment;
 }
 
-/** One relation of a read option widened by an allowlisted fragment (`true` or `{ with }`) — see {@link withInclude}. */
+/** One relation of a read option widened by an allowlisted fragment (`true` or `{ columns?, with? }`) — see {@link withInclude}. */
 function widenRelation(current: unknown, asked: unknown): unknown {
-  if (current === undefined || current === true) return asked === true ? true : asked;
+  if (current === undefined || current === true) return asked;
   const { columns: _mask, ...rest } = current as Record<string, unknown>;
   if (asked === true) return Object.keys(rest).length === 0 ? true : rest;
-  const askedWith = (asked as { with?: Record<string, unknown> }).with ?? {};
+  // The include's own columns, in place of the reference's: the related row as an answer holds it (HTTP-1).
+  const { columns, with: askedWith } = asked as { columns?: unknown; with?: Record<string, unknown> };
   const currentWith = (rest as { with?: Record<string, unknown> }).with ?? {};
   const merged: Record<string, unknown> = { ...currentWith };
-  for (const [key, value] of Object.entries(askedWith)) merged[key] = widenRelation(currentWith[key], value);
-  return { ...rest, with: merged };
+  for (const [key, value] of Object.entries(askedWith ?? {})) merged[key] = widenRelation(currentWith[key], value);
+  return { ...rest, ...(columns === undefined ? {} : { columns }), ...(Object.keys(merged).length === 0 ? {} : { with: merged }) };
 }
 
 /**
  * A route's default read (a shape, SHAPES-1) widened by the include the caller asked for, already resolved against the
  * route's allowlist by {@link resolveAllowedInclude}. Returns `shape` itself when nothing was asked for.
  *
- * A relation the shape reads as a reference (a column mask) and the include names comes back as the full row: the
- * allowlist is the explicit ask. A relation the shape does not read is added. Never mutates `shape`, an `as const`
+ * A relation the shape reads as a reference (a column mask) and the include names comes back as the full row, or as the
+ * columns the include asks for where that entity keeps some back: the allowlist is the explicit ask. A relation the shape does not read is added. Never mutates `shape`, an `as const`
  * literal shared by every request. Typed as the shape: the HTTP result type (`<Entity>ApiResult`) is the widened form.
  */
 export function withInclude<TShape extends object>(shape: TShape, include: unknown): TShape {

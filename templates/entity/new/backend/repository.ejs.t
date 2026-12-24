@@ -40,6 +40,8 @@ const _PAIR = ['pair_create', 'pair_update', 'pair_delete', 'pair_restore', 'fin
 const _isPair = (m) => _PAIR.includes(m.kind);
 const _isWrite = (m) => _isPair(m) || m.kind === 'kind_guard' || m.kind === 'create_guard' || m.kind === 'upsert_own' || m.kind === 'upsert_through_base' || m.kind === 'version_operation';
 const _child = _methods.some((m) => m.kind === 'with_base') ? familyChild : null;
+// HTTP-1: a row an include adds holds what that entity's own answer does, so its type says a column may be missing.
+const _included = apiSurface.http.includeRoutes.length > 0;
 const _base = _methods.some(_isAcross) ? familyBase : null;
 const _listName = _methods.find((x) => x.kind === 'list').name;
 const _findByIdName = _methods.find((x) => x.kind === 'find_by_id').name;
@@ -161,6 +163,13 @@ import { <%= entityNamePlural %>, type <%= classNames.entity %> } from './<%= en
 // SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
 import type { <%= shapes.shapesConst %>, <%= classNames.entity %>ResultOfRead } from './<%= entityFileStem %>.shapes';
 <%_ } _%>
+<%_ const _outputTypes = [...(_included ? ['IncludedOf as RuntimeIncludedOf'] : []), ...(_child && answers.picks ? ['OutputOf as RuntimeOutputOf'] : [])]; _%>
+<%_ if (_outputTypes.length > 0) { _%>
+import type { <%= _outputTypes.join(', ') %> } from '<%= outputImport %>';
+<%_ } _%>
+<%_ if (_child && answers.picks) { _%>
+import type { <%= classNames.outputDto %> } from './dto/<%= outputDtoStem %>.dto';
+<%_ } _%>
 <%_ if (_child) { _%>
 import { <%= _child.baseTable %>, type <%= _child.baseClass %> } from '<%= _child.baseImportPath %>';
 import { <%= _child.baseRepositoryClass %> } from '<%= _child.baseRepositoryImportPath %>';
@@ -267,8 +276,8 @@ export type <%= E %>Result<
 <%_ } _%>
  */
 <%_ if (_child) { _%>
-export type <%= classNames.entity %>ApiResult = <%= classNames.entity %>Flat &
-  globalThis.Partial<globalThis.Omit<<%= classNames.entity %>Result<<%= classNames.entity %>Include>, '<%= _child.relKey %>'>>;
+export type <%= classNames.entity %>ApiResult = <%- answers.type(`${classNames.entity}Flat`) %> &
+  <%= _included ? 'RuntimeIncludedOf' : 'globalThis.Partial' %><globalThis.Omit<<%= classNames.entity %>Result<<%= classNames.entity %>Include>, '<%= _child.relKey %>'>>;
 <%_ } else { _%>
 /*
  * SHAPES-1: the body is the route's default shape (`<%= shapes.shapesConst %>.http.detailed` / `.http.summary`), exact, plus
@@ -277,7 +286,7 @@ export type <%= classNames.entity %>ApiResult = <%= classNames.entity %>Flat &
  * reference to the full row returns more than it types, never less).
  */
 type <%= classNames.entity %>ApiShape<TShape> = TShape &
-  globalThis.Partial<
+  <%= _included ? 'RuntimeIncludedOf' : 'globalThis.Partial' %><
     globalThis.Omit<
       globalThis.Pick<<%= classNames.entity %>Result<<%= classNames.entity %>Include>, keyof <%= classNames.entity %>Include & keyof <%= classNames.entity %>Result<<%= classNames.entity %>Include>>,
       keyof TShape

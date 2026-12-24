@@ -9,7 +9,10 @@ import 'reflect-metadata';
 import { describe, it, expect, beforeEach, mock } from 'bun:test';
 import { join } from 'node:path';
 import { BaseRepository, type BehaviorConfig, type ListOptions } from '../../../../runtime/base-classes/base-repository';
+import { BaseService } from '../../../../runtime/base-classes/base-service';
+import { NotFoundError } from '../../../../runtime/errors';
 import {
+  CrossUserWriteError,
   CrossTenantWriteError,
   MissingTenantIdError,
   MissingUserIdError,
@@ -97,7 +100,7 @@ function makeMockDb(returnValue: unknown = []) {
   };
 
   const chainMethods = [
-    'select', 'from', '$dynamic', 'where', 'limit', 'offset', 'orderBy',
+    'select', 'from', '$dynamic', 'where', 'limit', 'offset', 'orderBy', 'for',
     'insert', 'values', 'returning',
     'update', 'set',
     'delete',
@@ -262,6 +265,16 @@ describe('BaseRepository', () => {
       const result = await repo.update('upd-id', { name: 'Updated' });
       expect(result).toEqual(mockRow);
       expect((db as any).update).toHaveBeenCalled();
+    });
+
+    it('with nothing to set reads the row under the update\'s own lock, and sends no empty SET (HTTP-1)', async () => {
+      const row: TestEntity = { id: 'upd-id', name: 'As it was' };
+      const db = makeMockDb([row]);
+      const repo = new TestRepository(db, makeTable());
+      expect(await repo.update('upd-id', { name: undefined })).toEqual(row);
+      expect((db as any).update).not.toHaveBeenCalled();
+      expect((db as any).for).toHaveBeenCalledWith('no key update');
+      expect(await new TestRepository(makeMockDb([]), makeTable()).update('gone', {})).toBeNull();
     });
   });
 
@@ -570,6 +583,33 @@ describe('BaseRepository — a tenant-only context on a user_tracking repo (#853
       expect((db as unknown as { where: ReturnType<typeof mock> }).where).not.toHaveBeenCalled();
     }
   });
+
+  it("an update that names another user: refused for a row that is there, and not found for one that isn't (HTTP-1)", async () => {
+    const update = (found: unknown[]) => new MockDbScopingRepo(makeMockDb(found)).update('w1', { userId: 'u2' });
+    await withRequester({ userId: 'u1', organizationId: null, tenantId: null }, async () => {
+      await expect(update([{ id: 'w1' }])).rejects.toThrow(CrossUserWriteError);
+      expect(await update([])).toBeNull();
+    });
+  });
+
+  for (const events of [true, false]) {
+    it(`…and through a service the same, with events ${events ? 'on' : 'off'}: one not-found for a row that isn't there`, async () => {
+      class WidgetService extends BaseService<MockDbScopingRepo, { id: string; userId: string }> {
+        protected override entityName = 'widget';
+        protected override entityLabel = 'Widget';
+        protected override eventBus = events ? { publishMany: async () => undefined } : null;
+      }
+      const update = (found: unknown[]) => {
+        const db = makeMockDb(found) as DrizzleClient & Record<string, unknown>;
+        db.transaction = ((fn: (tx: unknown) => Promise<unknown>) => fn(db)) as never;
+        return new WidgetService(new MockDbScopingRepo(db)).update('w1', { userId: 'u2' });
+      };
+      await withRequester({ userId: 'u1', organizationId: null, tenantId: null }, async () => {
+        await expect(update([])).rejects.toThrow(new NotFoundError('Widget w1 not found'));
+        await expect(update([{ id: 'w1' }])).rejects.toThrow(CrossUserWriteError);
+      });
+    });
+  }
 
   it('with NO context at all, reads and writes throw before a statement is sent (USER-1)', async () => {
     const db = makeMockDb([{ id: 'w1' }]);

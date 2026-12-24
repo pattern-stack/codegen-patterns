@@ -405,15 +405,14 @@
 				"include": true
 			},
 			"http": {
+				"tag": "users",
 				"verb": "GET",
 				"path": "/users/:id",
 				"binding": {
 					"path": [
 						"id"
 					],
-					"query": [
-						"include"
-					],
+					"query": "all",
 					"body": false
 				},
 				"success": 200
@@ -436,6 +435,7 @@
 				"query": "list"
 			},
 			"http": {
+				"tag": "users",
 				"verb": "GET",
 				"path": "/users",
 				"binding": {
@@ -463,6 +463,7 @@
 				"dto": "create"
 			},
 			"http": {
+				"tag": "users",
 				"verb": "POST",
 				"path": "/users",
 				"binding": {
@@ -490,6 +491,7 @@
 				"dto": "update"
 			},
 			"http": {
+				"tag": "users",
 				"verb": "PATCH",
 				"path": "/users/:id",
 				"binding": {
@@ -518,6 +520,7 @@
 				"include": false
 			},
 			"http": {
+				"tag": "users",
 				"verb": "DELETE",
 				"path": "/users/:id",
 				"binding": {
@@ -527,7 +530,7 @@
 					"query": [],
 					"body": false
 				},
-				"success": 200
+				"success": 204
 			},
 			"origin": {
 				"from": "base"
@@ -596,6 +599,7 @@
 		],
 		"includeRoutes": [],
 		"includesConst": "USERS_API_INCLUDES",
+		"tag": "users",
 		"routesFunction": "userRoutes",
 		"registerPathsFunction": "registerUserPaths"
 	}

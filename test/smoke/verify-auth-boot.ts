@@ -34,6 +34,12 @@ function fail(msg: string): never {
   process.exit(1);
 }
 
+/** An answer nobody expected, whole: Nest's own 404 ("Cannot GET …") says the route isn't mounted, anything else that another server answered. */
+async function answerOf(res: Response): Promise<string> {
+  const headers = JSON.stringify(Object.fromEntries(res.headers));
+  return `${res.status} from ${res.url}\n  headers: ${headers}\n  body: ${(await res.text()).slice(0, 500)}`;
+}
+
 async function main(): Promise<void> {
   const tmpDir = process.argv[2];
   if (!tmpDir) fail('usage: verify-auth-boot.ts <tmpDir>');
@@ -72,19 +78,21 @@ async function main(): Promise<void> {
     abortOnError: false,
   })) as {
     use: (...args: unknown[]) => unknown;
-    listen: (port: number) => Promise<unknown>;
+    listen: (port: number, host: string) => Promise<unknown>;
     getUrl: () => Promise<string>;
     close: () => Promise<void>;
   };
   installRequesterContext(app);
-  await app.listen(0);
-  const base = (await app.getUrl()).replace('[::1]', '127.0.0.1');
+  // On 127.0.0.1 alone, where the check calls it. A port that is free on every address (`listen(0)`) can still be another
+  // process's on 127.0.0.1, whose server then answers: a 404 for the guarded route, about once in 300 on a busy machine.
+  await app.listen(0, '127.0.0.1');
+  const base = await app.getUrl();
 
   try {
     // ── negative: guarded route, no credentials → 401 ──
     const anon = await fetch(`${base}/probe/guarded`);
     if (anon.status !== 401) {
-      fail(`guarded route without auth: expected 401, got ${anon.status}`);
+      fail(`guarded route without auth: expected 401, got ${await answerOf(anon)}`);
     }
 
     // ── positive: guarded route, with credentials → 200 + ambient userId ──
@@ -92,7 +100,7 @@ async function main(): Promise<void> {
       headers: { authorization: 'Bearer probe-token' },
     });
     if (authed.status !== 200) {
-      fail(`guarded route with auth: expected 200, got ${authed.status}`);
+      fail(`guarded route with auth: expected 200, got ${await answerOf(authed)}`);
     }
     const body = (await authed.json()) as { userId?: string | null };
     if (body.userId !== 'probe-user') {
@@ -105,7 +113,7 @@ async function main(): Promise<void> {
     // ── @Public escape hatch: reachable with no credentials → 200 ──
     const pub = await fetch(`${base}/probe/public`);
     if (pub.status !== 200) {
-      fail(`@Public route without auth: expected 200, got ${pub.status}`);
+      fail(`@Public route without auth: expected 200, got ${await answerOf(pub)}`);
     }
 
     // ── an OAuth connect: refused in another browser, finished in the one that started it ──

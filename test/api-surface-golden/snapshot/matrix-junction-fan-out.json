@@ -519,15 +519,14 @@
 						"include": true
 					},
 					"http": {
+						"tag": "members",
 						"verb": "GET",
 						"path": "/members/:id",
 						"binding": {
 							"path": [
 								"id"
 							],
-							"query": [
-								"include"
-							],
+							"query": "all",
 							"body": false
 						},
 						"success": 200
@@ -550,6 +549,7 @@
 						"query": "list"
 					},
 					"http": {
+						"tag": "members",
 						"verb": "GET",
 						"path": "/members",
 						"binding": {
@@ -577,6 +577,7 @@
 						"dto": "create"
 					},
 					"http": {
+						"tag": "members",
 						"verb": "POST",
 						"path": "/members",
 						"binding": {
@@ -604,6 +605,7 @@
 						"dto": "update"
 					},
 					"http": {
+						"tag": "members",
 						"verb": "PATCH",
 						"path": "/members/:id",
 						"binding": {
@@ -632,6 +634,7 @@
 						"include": false
 					},
 					"http": {
+						"tag": "members",
 						"verb": "DELETE",
 						"path": "/members/:id",
 						"binding": {
@@ -641,7 +644,7 @@
 							"query": [],
 							"body": false
 						},
-						"success": 200
+						"success": 204
 					},
 					"origin": {
 						"from": "base"
@@ -710,6 +713,7 @@
 				],
 				"includeRoutes": [],
 				"includesConst": "MEMBERS_API_INCLUDES",
+				"tag": "members",
 				"routesFunction": "memberRoutes",
 				"registerPathsFunction": "registerMemberPaths"
 			}
@@ -1231,15 +1235,14 @@
 						"include": true
 					},
 					"http": {
+						"tag": "skills",
 						"verb": "GET",
 						"path": "/skills/:id",
 						"binding": {
 							"path": [
 								"id"
 							],
-							"query": [
-								"include"
-							],
+							"query": "all",
 							"body": false
 						},
 						"success": 200
@@ -1262,6 +1265,7 @@
 						"query": "list"
 					},
 					"http": {
+						"tag": "skills",
 						"verb": "GET",
 						"path": "/skills",
 						"binding": {
@@ -1289,6 +1293,7 @@
 						"dto": "create"
 					},
 					"http": {
+						"tag": "skills",
 						"verb": "POST",
 						"path": "/skills",
 						"binding": {
@@ -1316,6 +1321,7 @@
 						"dto": "update"
 					},
 					"http": {
+						"tag": "skills",
 						"verb": "PATCH",
 						"path": "/skills/:id",
 						"binding": {
@@ -1344,6 +1350,7 @@
 						"include": false
 					},
 					"http": {
+						"tag": "skills",
 						"verb": "DELETE",
 						"path": "/skills/:id",
 						"binding": {
@@ -1353,7 +1360,7 @@
 							"query": [],
 							"body": false
 						},
-						"success": 200
+						"success": 204
 					},
 					"origin": {
 						"from": "base"
@@ -1422,6 +1429,7 @@
 				],
 				"includeRoutes": [],
 				"includesConst": "SKILLS_API_INCLUDES",
+				"tag": "skills",
 				"routesFunction": "skillRoutes",
 				"registerPathsFunction": "registerSkillPaths"
 			}
@@ -1908,15 +1916,14 @@
 						"include": true
 					},
 					"http": {
+						"tag": "workspaces",
 						"verb": "GET",
 						"path": "/workspaces/:id",
 						"binding": {
 							"path": [
 								"id"
 							],
-							"query": [
-								"include"
-							],
+							"query": "all",
 							"body": false
 						},
 						"success": 200
@@ -1939,6 +1946,7 @@
 						"query": "list"
 					},
 					"http": {
+						"tag": "workspaces",
 						"verb": "GET",
 						"path": "/workspaces",
 						"binding": {
@@ -1966,6 +1974,7 @@
 						"dto": "create"
 					},
 					"http": {
+						"tag": "workspaces",
 						"verb": "POST",
 						"path": "/workspaces",
 						"binding": {
@@ -1993,6 +2002,7 @@
 						"dto": "update"
 					},
 					"http": {
+						"tag": "workspaces",
 						"verb": "PATCH",
 						"path": "/workspaces/:id",
 						"binding": {
@@ -2021,6 +2031,7 @@
 						"include": false
 					},
 					"http": {
+						"tag": "workspaces",
 						"verb": "DELETE",
 						"path": "/workspaces/:id",
 						"binding": {
@@ -2030,7 +2041,7 @@
 							"query": [],
 							"body": false
 						},
-						"success": 200
+						"success": 204
 					},
 					"origin": {
 						"from": "base"
@@ -2099,6 +2110,7 @@
 				],
 				"includeRoutes": [],
 				"includesConst": "WORKSPACES_API_INCLUDES",
+				"tag": "workspaces",
 				"routesFunction": "workspaceRoutes",
 				"registerPathsFunction": "registerWorkspacePaths"
 			}

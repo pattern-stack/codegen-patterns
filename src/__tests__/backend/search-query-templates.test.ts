@@ -6,8 +6,8 @@
  *   - the service's `search` with filter-AND + optional ilike, paged through the
  *     service's `page` so it returns the list's own `Page<T>` (#744), and
  *     SearchXsUseCase calling it in one line (LAYER-2)
- *   - <entity>-search.controller.ts validating the list's `ListQuerySchema`
- *     extended with the filters
+ *   - <entity>-search.controller.ts validating the list's keys
+ *     (`listQuerySchema`) and the filters
  *   - Module wires both into controllers[] and providers[]
  *
  * Entities without a search query keep the existing shape; non-search
@@ -144,7 +144,7 @@ describe('backend search templates — service and use-case rendering', () => {
     expect(output).toContain("this.claimGeneratedReads(OpportunityService, ['get', 'page', 'search']);");
     // The list endpoint's envelope, from the list's own specifier — never a
     // consumer-owned module (#744).
-    expect(output).toContain(`import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '${locals.paginationImport}';`);
+    expect(output).toContain(`import { buildPage, resolveListQuery, unknownSortColumn, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '${locals.paginationImport}';`);
     expect(output).not.toContain('@shared/http/pagination');
     // A where only when a declared filter is set: an always-defined closure would read as "filtered" to a child's list.
     expect(output).toContain('return this.page(searchInput, { ...searchOptions, ...(hasFilter ? { where: rowFilter } : {}) });');
@@ -209,10 +209,10 @@ describe('backend search templates — controller rendering', () => {
     expect(output).toContain('export class OpportunitySearchController');
     expect(output).toContain("@Controller('opportunities')");
     expect(output).toContain("@Get('search')");
-    // The list's query schema, extended — same paging + sort params (#744).
-    expect(output).toContain('const OpportunityFiltersSchema = ListQuerySchema.extend({');
+    // The list's query keys and the filters — same paging + sort params (#744), and no other key (HTTP-1).
+    expect(output).toContain('const OpportunityFiltersSchema = listQuerySchema({');
     expect(output).toContain(
-      `import { ListQuerySchema, type Page } from '${locals.paginationImport}';`,
+      `import { listQuerySchema, type Page } from '${locals.paginationImport}';`,
     );
     expect(output).not.toContain('@shared/http/pagination');
     expect(output).toContain('@Query(new ZodValidationPipe(OpportunityFiltersSchema))');

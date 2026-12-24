@@ -157,7 +157,7 @@ The rule is `encryptedIssues` (`src/derived/api/encrypted.ts`), beside the neigh
 
 | Asked | Of |
 |---|---|
-| which columns leave | `entityTableColumns`, every column of the table, for a way in and a command: they answer with the row as it was read, and no schema trims it. `outputColumns` for a feed. So a column counts whatever made it: a field of any type and spelling (`tokenEncrypted` too, and `keyAEncrypted`) that can hold a ciphertext, a key, a `match:` copy of another entity's. A boolean, a number and a date can't: `is_encrypted` is no secret. Which column is one, the runtime says (`isEncrypted`, `runtime/base-classes/encrypted.ts`), for both. A pattern's `columns:` reach no table |
+| which columns leave | `entityTableColumns`, every column of the table, for a way in and a command. Since HTTP-1 their answers leave out what `outputColumns` does, a `match:` copy among it, but the service's read still has the whole row, for a route an app writes over it: the rule keeps to the safe side. `outputColumns` for a feed. So a column counts whatever made it: a field of any type and spelling (`tokenEncrypted` too, and `keyAEncrypted`) that can hold a ciphertext, a key, a `match:` copy of another entity's. A boolean, a number and a date can't: `is_encrypted` is no secret. Which column is one, the runtime says (`isEncrypted`, `runtime/base-classes/encrypted.ts`), for both. A pattern's `columns:` reach no table |
 | through which ways in | `waysInOf`, of those the project generates (`projectWaysIn`) |
 | as a command | `commandsDisabledBy`, under pattern-stack wiring. Nest has no commands table |
 | as a live feed | `asksForFeed` and, for a link, `linkFeed` |

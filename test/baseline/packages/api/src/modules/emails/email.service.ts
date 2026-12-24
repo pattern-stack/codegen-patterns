@@ -17,7 +17,7 @@ import type {
 import { EMAIL_BASE_KEYS } from './email.repository';
 import type { DrizzleTx } from '@shared/types/drizzle';
 import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
+import { buildPage, resolveListQuery, unknownSortColumn, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { emails, type Email } from './email.entity';
 import { communications } from '../communications/communication.entity';
 import { flattenBase } from '@shared/base-classes/inheritance';
@@ -207,8 +207,8 @@ export class EmailService extends WithAnalytics(
 
     // Default sort: `created_at desc, id desc` (id is the stable keyset
     // tie-break). A caller `sort_by` that names a real column is honored in the
-    // requested direction with the id tie-break appended; an unknown column
-    // falls back to the default.
+    // requested direction with the id tie-break appended; one that names no
+    // column is refused (HTTP-1).
     //
     // Expressed as COLUMN KEYS, not a rendered SQL fragment: the repository
     // renders it against whichever table handle the executing path holds, and the
@@ -226,11 +226,12 @@ export class EmailService extends WithAnalytics(
     const inChild = hasColumn(emails, sortColumn);
     const isChildColumn = inChild && (whereClause !== undefined || !inBase);
     const isBaseColumn = inBase && !isChildColumn;
+    if (listQuery?.sort_by && !inBase && !inChild) throw unknownSortColumn(listQuery.sort_by, 'email');
     const childRooted = whereClause !== undefined || isChildColumn;
     // RFC-0006 §8: no single read filters on this table's columns and sorts on the base's. A caller who NAMES a base
     // column with a filter is refused, not answered in another order. (A request that names no `sort_by` is not
     // refused: it gets the child-rooted default, `id desc`.)
-    if (whereClause !== undefined && isBaseColumn && listQuery?.sort_by !== undefined) {
+    if (whereClause !== undefined && isBaseColumn && listQuery?.sort_by) {
       throw new BadRequestError(
         `sort_by '${resolvedQuery.sortBy}' is a column of communication and cannot be combined with this filter in v1: sort on a email column, or drop the filter.`,
         { code: 'sort_not_combinable' },

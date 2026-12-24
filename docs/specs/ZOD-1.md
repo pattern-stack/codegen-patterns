@@ -79,7 +79,7 @@ Measured on zod 4.6.7.
   (`componentSchema`). `@anatine/zod-openapi` (Zod 3 only) is gone, from the code, the peer list, the CLI's install
   hints and the docs, and so is `OpenApiPeerDepMissingError`. The OpenAPI smokes see the same documents: 90 schemas /
   59 paths and 13 / 8, as before.
-- **Idiom:** the event payload schemas are `z.strictObject(…)`, and `ListQuerySchema` is `z.looseObject(…)`; one-argument
+- **Idiom:** the event payload schemas are `z.strictObject(…)`, and `ListQuerySchema` is `z.looseObject(…)` (since HTTP-1 `listQuerySchema(…)`, a strict one); one-argument
   `z.record(v)` → `z.record(z.string(), v)` (event `json` fields, the relationship `json` type).
 - **`z.unknown()` keys:** Zod 4 requires a key whose schema is `z.unknown()`; Zod 3 let it be absent.
   - `FieldDiffValueSchema`'s `from` / `to` are `.optional()`, because a jsonb round trip drops an `undefined` side.

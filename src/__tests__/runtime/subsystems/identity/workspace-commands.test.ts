@@ -13,7 +13,7 @@ import {
 } from '../../../../../runtime/subsystems/identity/core';
 import { WORKSPACE_EXPOSE } from '../../../../../runtime/subsystems/identity/names';
 import { withRequester } from '../../../../../runtime/base-classes/tenant-context';
-import { NEST_SUCCESS_STATUS, invokeCommand } from '../../../../../runtime/commands';
+import { SUCCESS_STATUS, invokeCommand } from '../../../../../runtime/commands';
 import { allOnApis, type Command } from '@pattern-stack/wiring/commands';
 
 import { A, B, W, fakeWorkspaces } from './fake-workspaces';
@@ -74,28 +74,29 @@ describe('the workspace commands', () => {
       'GET /workspaces/mine 200',
       'POST /memberships 201',
       'PATCH /memberships/:userId 200',
-      'DELETE /memberships/:userId 200',
+      'DELETE /memberships/:userId 204',
     ]);
     expect(routes(WORKSPACE_SOURCES.path().routePrefix).slice(2)).toEqual([
       'POST /w/:workspaceId/memberships 201',
       'PATCH /w/:workspaceId/memberships/:userId 200',
-      'DELETE /w/:workspaceId/memberships/:userId 200',
+      'DELETE /w/:workspaceId/memberships/:userId 204',
     ]);
   });
 
-  it("every source's routes: under identity's own segments, binding only input fields, the status Nest's", () => {
+  it("every source's routes: under identity's own segments, binding only input fields, filed under the segment, the status its verb's", () => {
     for (const name of WORKSPACE_SOURCE_NAMES) {
       const source = WORKSPACE_SOURCES[name]();
       for (const c of workspaceCommandsFor({ source, limits: LIMITS })) {
         const own = c.http.path.startsWith(source.routePrefix) ? c.http.path.slice(source.routePrefix.length) : c.http.path;
         // Identity's own plurals, which no other entity can take.
         expect(['workspaces', 'memberships']).toContain(own.split('/')[1]!);
+        expect(c.http.tag).toBe(own.split('/')[1]!);
         const fields = Object.keys((c.input as unknown as { shape: Record<string, unknown> }).shape);
         for (const p of c.http.binding.path) {
           expect(fields).toContain(p);
           expect(c.http.path).toContain(`/:${p}`);
         }
-        expect(c.http.success).toBe(NEST_SUCCESS_STATUS[c.http.verb]);
+        expect(c.http.success).toBe(SUCCESS_STATUS[c.http.verb]);
         // A command with input fields takes them from the body or the path, never neither.
         const bound = new Set([...c.http.binding.path, ...(c.http.binding.body ? fields : [])]);
         expect(fields.every((f) => bound.has(f))).toBe(true);

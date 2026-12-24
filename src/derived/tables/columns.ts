@@ -230,3 +230,51 @@ export function outputColumns(columns: readonly ColumnFact[]): ColumnFact[] {
 	const inside = new Set(columns.filter((c) => !IN_OUTPUT[c.origin](c.name)).map((c) => c.name));
 	return columns.filter((c) => !inside.has(c.name));
 }
+
+/**
+ * The columns an answer asks the database for, by prop, or `null` where the table keeps none back and is read whole
+ * (HTTP-1). A shape's `columns: null` says the same.
+ */
+export function answerColumns(columns: readonly ColumnFact[]): readonly string[] | null {
+	const shown = outputColumns(columns);
+	return shown.length === columns.length ? null : shown.map((c) => c.prop);
+}
+
+/** Whether a request may set a column, by what made it: a declared one, a reference, a version's label. The rest are the server's. */
+const IN_INPUT: Readonly<Record<ColumnOrigin, (name: string) => boolean>> = {
+	id: hidden,
+	inherited: hidden,
+	belongs_to: shown,
+	field: shown,
+	match: hidden,
+	'behavior:external_id_tracking': hidden,
+	'behavior:timestamps': hidden,
+	'behavior:soft_delete': hidden,
+	// A version's `label` is a person's; its number and its three times are the operations' (VERSION-1).
+	version: (name) => VERSION_COLUMNS.some((c) => c.name === name && c.writable),
+	tenant: hidden,
+};
+
+/**
+ * The columns a create or an update may set, in the table's order: the keys of the generated create schema (the update is
+ * made from it) and of the browser client's input types (HTTP-1). `stamped`: the tenant and the user column, which the
+ * repository fills from the requester, declared or not.
+ */
+export function inputColumns(columns: readonly ColumnFact[], stamped: readonly (string | null | undefined)[]): ColumnFact[] {
+	// By name, as `outputColumns`: a declared field a behavior also adds is the behavior's. One no behavior adds is the
+	// author's, whatever it is called (`is_active`, `created_at` without `timestamps`).
+	const kept = new Set([...stamped, ...columns.filter((c) => !IN_INPUT[c.origin](c.name)).map((c) => c.name)]);
+	return columns.filter((c) => !kept.has(c.name));
+}
+
+/** The declared fields with the name of a time column a behavior would make, where none does, by prop (`createdAt` without `timestamps`). */
+export function declaredTimes(columns: readonly ColumnFact[]): string[] {
+	const made = new Set(columns.filter((c) => c.origin.startsWith('behavior:')).map((c) => c.name));
+	return columns.filter((c) => c.origin === 'field' && !made.has(c.name) && /^(created|updated|deleted)_at$/.test(c.name)).map((c) => c.prop);
+}
+
+/** The columns that stay inside, by prop: what `outputColumns` leaves out. */
+export function hiddenColumns(columns: readonly ColumnFact[]): string[] {
+	const shown = new Set(outputColumns(columns).map((c) => c.prop));
+	return columns.map((c) => c.prop).filter((prop) => !shown.has(prop));
+}

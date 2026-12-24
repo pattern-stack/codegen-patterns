@@ -24,6 +24,8 @@ relationships:
 
 behaviors:
   - timestamps
+  # HTTP-1: `provider` and `provider_metadata` (what the vendor sent) stay inside; no answer holds them.
+  - external_id_tracking
 
 emits:
   - contact_created

@@ -379,15 +379,14 @@
 						"include": true
 					},
 					"http": {
+						"tag": "shelves",
 						"verb": "GET",
 						"path": "/shelves/:id",
 						"binding": {
 							"path": [
 								"id"
 							],
-							"query": [
-								"include"
-							],
+							"query": "all",
 							"body": false
 						},
 						"success": 200
@@ -410,6 +409,7 @@
 						"query": "list"
 					},
 					"http": {
+						"tag": "shelves",
 						"verb": "GET",
 						"path": "/shelves",
 						"binding": {
@@ -437,6 +437,7 @@
 						"dto": "create"
 					},
 					"http": {
+						"tag": "shelves",
 						"verb": "POST",
 						"path": "/shelves",
 						"binding": {
@@ -464,6 +465,7 @@
 						"dto": "update"
 					},
 					"http": {
+						"tag": "shelves",
 						"verb": "PATCH",
 						"path": "/shelves/:id",
 						"binding": {
@@ -492,6 +494,7 @@
 						"include": false
 					},
 					"http": {
+						"tag": "shelves",
 						"verb": "DELETE",
 						"path": "/shelves/:id",
 						"binding": {
@@ -501,7 +504,7 @@
 							"query": [],
 							"body": false
 						},
-						"success": 200
+						"success": 204
 					},
 					"origin": {
 						"from": "base"
@@ -517,7 +520,7 @@
 						"path": "/shelves",
 						"controller": "ShelfController",
 						"handler": "getAll",
-						"operationId": "listShelfs",
+						"operationId": "listShelves",
 						"useCase": "ListShelvesUseCase",
 						"origin": {
 							"from": "base"
@@ -570,6 +573,7 @@
 				],
 				"includeRoutes": [],
 				"includesConst": "SHELVES_API_INCLUDES",
+				"tag": "shelves",
 				"routesFunction": "shelfRoutes",
 				"registerPathsFunction": "registerShelfPaths"
 			}
@@ -1275,15 +1279,14 @@
 						"include": true
 					},
 					"http": {
+						"tag": "totes",
 						"verb": "GET",
 						"path": "/totes/:id",
 						"binding": {
 							"path": [
 								"id"
 							],
-							"query": [
-								"include"
-							],
+							"query": "all",
 							"body": false
 						},
 						"success": 200
@@ -1306,6 +1309,7 @@
 						"query": "list"
 					},
 					"http": {
+						"tag": "totes",
 						"verb": "GET",
 						"path": "/totes",
 						"binding": {
@@ -1333,6 +1337,7 @@
 						"dto": "create"
 					},
 					"http": {
+						"tag": "totes",
 						"verb": "POST",
 						"path": "/totes",
 						"binding": {
@@ -1360,6 +1365,7 @@
 						"dto": "update"
 					},
 					"http": {
+						"tag": "totes",
 						"verb": "PATCH",
 						"path": "/totes/:id",
 						"binding": {
@@ -1388,6 +1394,7 @@
 						"include": false
 					},
 					"http": {
+						"tag": "totes",
 						"verb": "DELETE",
 						"path": "/totes/:id",
 						"binding": {
@@ -1397,7 +1404,7 @@
 							"query": [],
 							"body": false
 						},
-						"success": 200
+						"success": 204
 					},
 					"origin": {
 						"from": "base"
@@ -1466,6 +1473,7 @@
 				],
 				"includeRoutes": [],
 				"includesConst": "TOTES_API_INCLUDES",
+				"tag": "totes",
 				"routesFunction": "toteRoutes",
 				"registerPathsFunction": "registerTotePaths"
 			}
@@ -2261,15 +2269,14 @@
 						"include": true
 					},
 					"http": {
+						"tag": "bins",
 						"verb": "GET",
 						"path": "/bins/:id",
 						"binding": {
 							"path": [
 								"id"
 							],
-							"query": [
-								"include"
-							],
+							"query": "all",
 							"body": false
 						},
 						"success": 200
@@ -2292,6 +2299,7 @@
 						"query": "list"
 					},
 					"http": {
+						"tag": "bins",
 						"verb": "GET",
 						"path": "/bins",
 						"binding": {
@@ -2319,6 +2327,7 @@
 						"dto": "create"
 					},
 					"http": {
+						"tag": "bins",
 						"verb": "POST",
 						"path": "/bins",
 						"binding": {
@@ -2346,6 +2355,7 @@
 						"dto": "update"
 					},
 					"http": {
+						"tag": "bins",
 						"verb": "PATCH",
 						"path": "/bins/:id",
 						"binding": {
@@ -2374,6 +2384,7 @@
 						"include": false
 					},
 					"http": {
+						"tag": "bins",
 						"verb": "DELETE",
 						"path": "/bins/:id",
 						"binding": {
@@ -2383,7 +2394,7 @@
 							"query": [],
 							"body": false
 						},
-						"success": 200
+						"success": 204
 					},
 					"origin": {
 						"from": "base"
@@ -2452,6 +2463,7 @@
 				],
 				"includeRoutes": [],
 				"includesConst": "BINS_API_INCLUDES",
+				"tag": "bins",
 				"routesFunction": "binRoutes",
 				"registerPathsFunction": "registerBinPaths"
 			}

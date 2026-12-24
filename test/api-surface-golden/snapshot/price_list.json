@@ -375,15 +375,14 @@
 				"include": true
 			},
 			"http": {
+				"tag": "price_lists",
 				"verb": "GET",
 				"path": "/price_lists/:id",
 				"binding": {
 					"path": [
 						"id"
 					],
-					"query": [
-						"include"
-					],
+					"query": "all",
 					"body": false
 				},
 				"success": 200
@@ -406,6 +405,7 @@
 				"query": "list"
 			},
 			"http": {
+				"tag": "price_lists",
 				"verb": "GET",
 				"path": "/price_lists",
 				"binding": {
@@ -433,6 +433,7 @@
 				"dto": "create"
 			},
 			"http": {
+				"tag": "price_lists",
 				"verb": "POST",
 				"path": "/price_lists",
 				"binding": {
@@ -460,6 +461,7 @@
 				"dto": "update"
 			},
 			"http": {
+				"tag": "price_lists",
 				"verb": "PATCH",
 				"path": "/price_lists/:id",
 				"binding": {
@@ -488,6 +490,7 @@
 				"include": false
 			},
 			"http": {
+				"tag": "price_lists",
 				"verb": "DELETE",
 				"path": "/price_lists/:id",
 				"binding": {
@@ -497,7 +500,7 @@
 					"query": [],
 					"body": false
 				},
-				"success": 200
+				"success": 204
 			},
 			"origin": {
 				"from": "base"
@@ -566,6 +569,7 @@
 		],
 		"includeRoutes": [],
 		"includesConst": "PRICE_LISTS_API_INCLUDES",
+		"tag": "price_lists",
 		"routesFunction": "priceListRoutes",
 		"registerPathsFunction": "registerPriceListPaths"
 	}

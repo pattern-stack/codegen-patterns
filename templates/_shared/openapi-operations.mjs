@@ -19,11 +19,11 @@ const ERROR_REF = 'ErrorResponseDto';
 const lit = (v) => `'${String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 const ref = (name) => `#/components/schemas/${name}`;
 
-const PAGE_PARAMS = (paramExamples) => [
+const PAGE_PARAMS = ({ paramExamples, defaultSort }) => [
 	{ kind: 'query', name: 'page', type: 'integer', example: paramExamples.page, descriptionLiteral: "'1-based page number (default 1).'" },
 	{ kind: 'query', name: 'pageSize', type: 'integer', example: paramExamples.pageSize, descriptionLiteral: "'Page size (default 50, max 200).'" },
 	{ kind: 'query', name: 'cursor', type: 'string', descriptionLiteral: "'Opaque keyset cursor (accepted; v1 paginates by offset).'" },
-	{ kind: 'query', name: 'sort_by', type: 'string', descriptionLiteral: `"Sort column (default 'created_at')."` },
+	{ kind: 'query', name: 'sort_by', type: 'string', descriptionLiteral: `"A column of the answer to sort by (default '${defaultSort}')."` },
 	{ kind: 'query', name: 'sort_order', enum: ['asc', 'desc'], descriptionLiteral: `"Sort direction (default 'desc')."` },
 ];
 
@@ -67,82 +67,79 @@ const UNPROCESSABLE = ({ hasValueRules }) => ({
 const CLEARED = { kind: 'response', status: 422, description: 'Clearing the references to this row would break a rule of another table (code check_violation).', schema: ERROR_REF };
 const STILL = { kind: 'response', status: 409, description: 'Another row still references this one (code still_referenced).', schema: ERROR_REF };
 
+/** A search's own keys: each filter it declares, as its schema reads it, and the text search. */
+const FILTER_PARAMS = ({ filterParams }) => filterParams.map((f) => ({ kind: 'query', ...f, descriptionLiteral: lit(f.description) }));
+
 /**
- * Each routed command kind's operation: its documentation items after the operation, whether the operation is
- * printed on several lines (the EAV ones), whether it names the bearer security (`@ApiBearerAuth()` sits on the
- * entity controller; the search controller has none), and whether it has a summary (an `@ApiOperation`; the search
- * controller's handler has none, so Nest's document names only its default operationId). One row per kind.
+ * Each routed command kind's operation: its documentation items after the operation, and whether the operation is
+ * printed on several lines (the EAV ones). One row per kind. The success response names no status: that is the
+ * command's own (`SUCCESS_STATUS`, `runtime/commands.ts`), the one that is sent.
  */
 const OPERATIONS = {
 	list: {
 		// SHAPES-1: the list returns its summary rows, find-by-id its detailed body (a family child: its flat output).
-		items: ({ paramExamples, includeRoutes, summaryDto }) => [
-			...PAGE_PARAMS(paramExamples),
+		items: ({ paramExamples, defaultSort, includeRoutes, summaryDto }) => [
+			...PAGE_PARAMS({ paramExamples, defaultSort }),
 			includeParam('list', includeRoutes.includes('list'), paramExamples.include.list),
-			{ kind: 'response', status: 200, page: summaryDto },
-			...errors(401),
+			{ kind: 'success', page: summaryDto },
+			...errors(400, 401),
 		],
 		block: false,
-		bearer: true,
-		summarised: true,
 	},
-	list_with_fields: { items: () => [{ kind: 'response', status: 200 }, ...errors(401)], block: true, bearer: true, summarised: true },
+	list_with_fields: { items: () => [{ kind: 'success' }, ...errors(400, 401)], block: true },
 	find_by_id: {
 		items: ({ paramExamples, includeRoutes, detailedDto }) => [
-			{ kind: 'response', status: 200, schema: detailedDto },
-			...errors(401, 404),
+			{ kind: 'success', schema: detailedDto },
+			...errors(400, 401, 404),
 			idParam(paramExamples),
 			includeParam('find_by_id', includeRoutes.includes('find_by_id'), paramExamples.include.find_by_id),
 		],
 		block: false,
-		bearer: true,
-		summarised: true,
 	},
 	find_by_id_with_fields: {
-		items: ({ paramExamples }) => [{ kind: 'response', status: 200 }, ...errors(401, 404), idParam(paramExamples)],
+		items: ({ paramExamples }) => [{ kind: 'success' }, ...errors(400, 401, 404), idParam(paramExamples)],
 		block: true,
-		bearer: true,
-		summarised: true,
 	},
 	create: {
 		items: ({ createDto, outputDto, hasValueRules }) => [
 			{ kind: 'body', schema: createDto },
-			{ kind: 'response', status: 201, schema: outputDto },
+			{ kind: 'success', schema: outputDto },
 			...errors(400, UNIQUE, UNPROCESSABLE({ hasValueRules }), 401),
 		],
 		block: false,
-		bearer: true,
-		summarised: true,
 	},
 	update: {
 		items: ({ paramExamples, updateDto, outputDto, hasValueRules }) => [
 			{ kind: 'body', schema: updateDto },
-			{ kind: 'response', status: 200, schema: outputDto },
+			{ kind: 'success', schema: outputDto },
 			...errors(400, UNIQUE, UNPROCESSABLE({ hasValueRules }), 401, 404),
 			idParam(paramExamples),
 		],
 		block: false,
-		bearer: true,
-		summarised: true,
 	},
-	// Nest's docs say 204 (`@ApiResponse({ status: 204 })`) though it sends 200; the document keeps what Nest's says.
 	delete: {
-		items: ({ paramExamples }) => [{ kind: 'response', status: 204 }, ...errors(401, 404), STILL, CLEARED, idParam(paramExamples)],
+		items: ({ paramExamples }) => [{ kind: 'success' }, ...errors(401, 404), STILL, CLEARED, idParam(paramExamples)],
 		block: false,
-		bearer: true,
-		summarised: true,
 	},
-	// The search controller has no Swagger decorators: Nest's document gives it only its default 200 (its query is a
-	// Zod type Nest's scan can't read, so no parameters), and no security.
-	search: { items: () => [{ kind: 'response', status: 200 }], block: false, bearer: false, summarised: false },
+	// The list, with the filters the YAML declares: the same page of the same rows.
+	search: {
+		items: ({ paramExamples, defaultSort, filterParams, summaryDto }) => [
+			...PAGE_PARAMS({ paramExamples, defaultSort }),
+			...FILTER_PARAMS({ filterParams }),
+			{ kind: 'success', page: summaryDto },
+			...errors(400, 401),
+		],
+		block: false,
+	},
 };
 
 /**
  * Every routed command's operation: `{ command, items }`, `items[0]` the operation itself.
  *
  * `ctx`: `apiSurface`, `paramExamples`, and the DTO names (`outputDto`, `createDto`, `updateDto`, and the read routes'
- * `summaryDto` / `detailedDto`, SHAPES-1), and `hasValueRules` (the table, or a family child's base's, has a range or a
- * `checks:` entry, DDL-1).
+ * `summaryDto` / `detailedDto`, SHAPES-1), `hasValueRules` (the table, or a family child's base's, has a range or a
+ * `checks:` entry, DDL-1), `defaultSort` (the column a list is sorted by when none is asked for) and `filterParams` (its
+ * search's own keys, `searchQuery.filterParams`).
  */
 export function openApiOperations(ctx) {
 	const { apiSurface } = ctx;
@@ -155,8 +152,9 @@ export function openApiOperations(ctx) {
 				throw new Error(`[codegen] '${apiSurface.entity}': command '${c.name}' has no route with an operationId to document`);
 			}
 			const row = rowFor(`'${apiSurface.entity}' OpenAPI operation`, OPERATIONS, c.kind);
-			const operation = { kind: 'operation', summary: c.summary, summarised: row.summarised, operationId: route.operationId, block: row.block, bearer: row.bearer };
-			return { command: c, route, items: [operation, ...row.items(facts)] };
+			const operation = { kind: 'operation', summary: c.summary, operationId: route.operationId, tag: c.http.tag, block: row.block };
+			const items = row.items(facts).map((item) => (item.kind === 'success' ? { ...item, kind: 'response', status: c.http.success } : item));
+			return { command: c, route, items: [operation, ...items] };
 		});
 }
 
@@ -171,7 +169,7 @@ const NEST_PRINTERS = {
 			? `  @ApiOperation({\n    summary: ${lit(i.summary)},\n    operationId: ${lit(i.operationId)},\n  })`
 			: `  @ApiOperation({ summary: ${lit(i.summary)}, operationId: ${lit(i.operationId)} })`,
 	query: (i) =>
-		`  @ApiQuery({ name: ${lit(i.name)}, required: false, ${i.enum ? `enum: [${i.enum.map(lit).join(', ')}]` : `type: ${lit(i.type)}`}${i.example !== undefined ? `, example: ${i.example}` : ''}, description: ${i.descriptionLiteral} })`,
+		`  @ApiQuery({ name: ${lit(i.name)}, required: false, ${i.enum ? `enum: [${i.enum.map(lit).join(', ')}]` : `type: ${lit(i.type)}`}${i.format ? `, format: ${lit(i.format)}` : ''}${i.example !== undefined ? `, example: ${i.example}` : ''}, description: ${i.descriptionLiteral} })`,
 	include: (i) =>
 		[
 			'  @ApiQuery({',
@@ -231,6 +229,7 @@ export function openApiPathSpec(operation) {
 				// Nest's scan writes a parameter's example inside its schema.
 				schema: {
 					...(i.enum ? { type: 'string', enum: i.enum } : { type: i.type }),
+					...(i.format ? { format: i.format } : {}),
 					...(i.example !== undefined && i.example !== null ? { example: i.example } : {}),
 				},
 				description: literalValue(i.descriptionLiteral),
@@ -260,12 +259,13 @@ export function openApiPathSpec(operation) {
 		}
 	}
 	return {
-		...(op.summarised ? { summary: op.summary } : {}),
+		summary: op.summary,
 		operationId: op.operationId,
+		tags: [op.tag],
 		...(parameters.length > 0 ? { parameters } : {}),
 		...(requestBody ? { requestBody } : {}),
 		responses,
-		...(op.bearer ? { security: [{ bearer: [] }] } : {}),
+		security: [{ bearer: [] }],
 	};
 }
 

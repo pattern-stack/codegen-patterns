@@ -24,9 +24,9 @@ export interface Page<T> {
 }
 
 /**
- * Request query for a list endpoint: page-based pagination + default sort, plus
- * arbitrary where-filters (passed through to the backend querystring). All keys
- * optional — the unfiltered first page is the default.
+ * Request query for a list endpoint: page-based pagination, the sort and the include (allowlisted by `api.includes` in
+ * the entity YAML). All keys optional — the first page is the default. It takes no filter: the backend refuses a key it
+ * doesn't take (filters go to the search, `queries: - name: search`).
  */
 export interface ListQuery {
 	page?: number;
@@ -34,8 +34,16 @@ export interface ListQuery {
 	pageSize?: number;
 	sort_by?: string;
 	sort_order?: 'asc' | 'desc';
-	[key: string]: string | number | boolean | null | undefined;
+	include?: string;
 }
+
+/**
+ * A write's body: the row's columns a caller sets, each optional here (the backend says which a create needs). Every other
+ * column is the server's, and a body that holds one is refused, so a whole row does not compile: send what changes.
+ */
+export type InputOf<TRow, TKey extends PropertyKey> = globalThis.Partial<globalThis.Pick<TRow, globalThis.Extract<keyof TRow, TKey>>> & {
+	[K in globalThis.Exclude<keyof TRow, TKey>]?: never;
+};
 
 /**
  * Serialize a {@link ListQuery} into a querystring (leading `?`), skipping

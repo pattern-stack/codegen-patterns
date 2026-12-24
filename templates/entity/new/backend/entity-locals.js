@@ -7,6 +7,7 @@
 
 import { rowFor } from '../../../../src/utils/keyed-row.js';
 import { nestDecorators, openApiOperations, openApiPath, openApiPathSpec } from '../../../_shared/openapi-operations.mjs';
+import { wholeRowAnswers } from '../../../_shared/output.mjs';
 
 /** The files each `target.wiring` writes beside an entity's module, beyond the shared ones (PW-3, H-1a). */
 const WIRING_ENTITY_FILES = {
@@ -100,7 +101,7 @@ import {
 } from '../../../../src/derived/constraints/declared.js';
 import { deriveRanges } from '../../../../src/derived/constraints/range.js';
 import { onDeleteAction } from '../../../../src/derived/constraints/on-delete.js';
-import { outputColumns } from '../../../../src/derived/tables/columns.js';
+import { answerColumns, declaredTimes, hiddenColumns, inputColumns, outputColumns } from '../../../../src/derived/tables/columns.js';
 import { entityTableColumns } from '../../../../src/derived/tables/entity.js';
 import { eavValueNames, identityNames, NO_TENANT_SUFFIX, uniqueFactsOf, uniqueNames } from '../../../../src/derived/constraints/uniques.js';
 import { DECIMAL_TEXT, INTEGER_LIMITS } from '../../../../src/schema/field-range.js';
@@ -151,7 +152,6 @@ import { asksForFeed } from '../../../../src/derived/sync/mode.js';
 import { holdsKey, keyIsIndexed, onDeleteOf, ownsTarget } from '../../../../src/schema/relationship-kinds.js';
 import { keyPairsOf, partsOf } from '../../../../src/schema/parts.js';
 import {
-  VERSION_COLUMNS,
   versionFields,
   versionRelationshipOf,
   versionTreeConstName,
@@ -413,16 +413,6 @@ function zodValueFor({ type, hasChoices, choices }) {
     : (ZOD_TYPE_MAP[arrayElementType(type)] || 'z.unknown()');
   return isArrayType(type) ? `z.array(${element})` : element;
 }
-
-// Fields managed by behaviors — excluded from create DTO
-const BEHAVIOR_MANAGED_FIELDS = new Set([
-  'created_at',
-  'updated_at',
-  'deleted_at',
-  'valid_from',
-  'valid_to',
-  'is_active',
-]);
 
 // Fields injected by external_id_tracking behavior — only behavior-managed when
 // that behavior is enabled (otherwise 'provider' etc. could be a legitimate
@@ -1259,26 +1249,43 @@ function processSearchQueries(queriesBlock, processedFields, belongsTo, entityNa
   // Not a bare `z.coerce`: it reads the text 'false' as true and an empty one as 0, and a filter that is misread answers
   // with rows nobody asked for. And what a row lets through reaches the database, which answers a text it can't read as
   // the column's type with an error, a 500: so a row refuses what its column can't hold.
-  const FILTER_CHAINS = {
-    uuid: () => 'z.guid()',
-    enum: (f) => `z.enum([${f.choices.map((c) => `'${c}'`).join(', ')}])`,
-    boolean: () => "z.union([z.boolean(), z.stringbool({ truthy: ['true', '1'], falsy: ['false', '0'] })], 'expected true or false')",
+  // `document` is what the API document says of the same key (HTTP-1), beside the chain that reads it.
+  const FILTER_KINDS = {
+    uuid: { chain: () => 'z.guid()', document: () => ({ type: 'string', format: 'uuid' }) },
+    enum: { chain: (f) => `z.enum([${f.choices.map((c) => `'${c}'`).join(', ')}])`, document: (f) => ({ enum: f.choices }) },
+    boolean: {
+      chain: () => "z.union([z.boolean(), z.stringbool({ truthy: ['true', '1'], falsy: ['false', '0'] })], 'expected true or false')",
+      document: () => ({ type: 'boolean' }),
+    },
     // The one number type is `integer`, a 32-bit column.
-    number: () => "z.union([z.int32(), z.string().regex(/^-?\\d+$/).transform(globalThis.Number).pipe(z.int32())], 'expected a whole number')",
-    string: () => 'z.string()',
-    decimal: () => "z.coerce.string<string | number>().regex(/^-?\\d+(\\.\\d+)?$/, 'expected a number')",
+    number: {
+      chain: () => "z.union([z.int32(), z.string().regex(/^-?\\d+$/).transform(globalThis.Number).pipe(z.int32())], 'expected a whole number')",
+      document: () => ({ type: 'integer' }),
+    },
+    string: { chain: () => 'z.string()', document: () => ({ type: 'string' }) },
+    decimal: { chain: () => "z.coerce.string<string | number>().regex(/^-?\\d+(\\.\\d+)?$/, 'expected a number')", document: () => ({ type: 'number' }) },
     // A day, or a moment with its offset: never what `new Date` makes of any other text ('1' is a day in 2001).
-    Date: () => "z.union([z.iso.date(), z.iso.datetime({ offset: true })], 'expected a date').pipe(z.coerce.date())",
+    Date: {
+      chain: () => "z.union([z.iso.date(), z.iso.datetime({ offset: true })], 'expected a date').pipe(z.coerce.date())",
+      document: () => ({ type: 'string', format: 'date-time' }),
+    },
   };
   const filterKind = (f) => (f.isUuid ? 'uuid' : f.hasChoices ? 'enum' : f.isDecimal ? 'decimal' : f.tsType);
-  const filterChain = (f) => rowFor(`'${entityName}' search filter '${f.camelName}': type`, FILTER_CHAINS, filterKind(f))(f);
+  const filterRow = (f) => rowFor(`'${entityName}' search filter '${f.camelName}': type`, FILTER_KINDS, filterKind(f));
   const filtersSchemaFields = [
-    ...resolvedFilters.map((f) => `  ${f.camelName}: ${filterChain(f)}.optional(),`),
+    ...resolvedFilters.map((f) => `  ${f.camelName}: ${filterRow(f).chain(f)}.optional(),`),
     ...(searchField ? ['  search: z.string().optional(),'] : []),
   ];
 
   return {
     filters: resolvedFilters,
+    // The keys a caller filters by, as the list's refusal of an unknown key names them (HTTP-1).
+    filterKeys: [...resolvedFilters.map((f) => f.camelName), ...(searchField ? ['search'] : [])],
+    // The same keys as the API document lists them.
+    filterParams: [
+      ...resolvedFilters.map((f) => ({ name: f.camelName, ...filterRow(f).document(f), description: `Only rows whose ${f.camelName} is this.` })),
+      ...(searchField ? [{ name: 'search', type: 'string', description: `Only rows whose ${camelCase(searchField)} contains this, in any case.` }] : []),
+    ],
     filtersSchemaFields,
     searchField,
     searchFieldCamel: searchField ? camelCase(searchField) : null,
@@ -2304,12 +2311,10 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   const tableColumnFacts = columnFactsOf(definition);
   // Every column of the row a write returns, by name: a family child's is flat, its base's columns included. What a typed
   // event's payload may read (LAYER-3).
-  const rowColumns = new Set(
-    [
-      ...tableColumnFacts,
-      ...(family.child ? columnFactsOf(definitionOf(family.child.baseName, `'${entityName}' inherits '${family.child.baseName}'`)) : []),
-    ].map((c) => c.name),
-  );
+  const baseColumnFacts = family.child ? columnFactsOf(definitionOf(family.child.baseName, `'${entityName}' inherits '${family.child.baseName}'`)) : [];
+  const rowColumns = new Set([...tableColumnFacts, ...baseColumnFacts].map((c) => c.name));
+  // The columns no answer holds and no caller sorts by (HTTP-1): this table's, and for a family child its base's too.
+  const hidden = { own: hiddenColumns(tableColumnFacts), base: hiddenColumns(baseColumnFacts) };
   const tableColumns = tableColumnFacts.map((c) => ({ column: c.name, prop: c.prop }));
   // The table an author's rules are about (DDL-1): every column it has. A family child's own table holds a copy of its
   // base's tenant column, so its indexes and uniques take that one in front.
@@ -3019,8 +3024,8 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     // name, which a child's import of its base's schema reads too.
     ...dtoSchemaNames(entityName),
     ofKindDto: `${entityNamePascal}OfKindDto`,
-    // Pagination-by-default: list query DTO + schema (re-export of the shared
-    // ListQuerySchema). Named per-entity so the controller import is unambiguous.
+    // Pagination-by-default: list query DTO + schema (`listQuerySchema`). Named per-entity so the controller import
+    // is unambiguous.
     listQueryDto: `List${entityNamePluralPascal}QueryDto`,
     listQuerySchema: `List${entityNamePluralPascal}QuerySchema`,
   };
@@ -3030,6 +3035,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     facts: deriveEntityShapes({
       definition,
       parts: apiInput.parts,
+      answerColumns: answerColumns(tableColumnFacts),
       lookup: (name) => (entityLookup?.definition ? entityLookup.definition(name) : null),
       // REL-1's rule for whether a to-one hop can read back null (`belongsToOptional` over the two scopes), so the
       // HTTP schema's `.nullable()` agrees with the manifest's `optional`.
@@ -3078,20 +3084,12 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     throw new Error(`[codegen] '${entityName}': the class graph names ${n.id} (${n.role}), which classNames does not — the two class-name sources disagree (#894).`);
   }
 
-  // Fields for create DTO: exclude id, behavior-managed fields, and FK fields
-  // The tenant column (#791) and the user column (USER-1) are stamped by the
-  // repository from the ambient requester, declared or emitted: never a DTO input.
-  const isStampedColumn = (name) => (tenantScoped && name === tenancy.column) || name === userColumn?.column;
-  const writableVersionColumns = new Set(VERSION_COLUMNS.filter((c) => c.writable).map((c) => c.name));
-  const createDtoFields = [
-    ...nonFkFields.filter(
-      (f) => !BEHAVIOR_MANAGED_FIELDS.has(f.name)
-          && !(hasExternalIdTracking && EXTERNAL_ID_TRACKING_FIELDS.has(f.name))
-          && !isStampedColumn(f.name),
-    ),
-    // VERSION-1: a version's `label` is a person's; its number and its three times are never input.
-    ...versionColumnFields.filter((f) => writableVersionColumns.has(f.name)),
-  ];
+  // What a create may set (`inputColumns`, which the browser client's input types read too): never the id, a behavior's or
+  // a version's own column (but its `label`, VERSION-1), nor the tenant (#791) and user (USER-1) columns, which the
+  // repository stamps from the requester.
+  const input = inputColumns(tableColumnFacts, [tenantScoped ? tenancy.column : null, userColumn?.column]);
+  const inputNames = new Set(input.map((c) => c.name));
+  const createDtoFields = [...nonFkFields, ...versionColumnFields].filter((f) => inputNames.has(f.name));
 
   // FK fields from belongs_to for the entity's output DTO (every belongs_to)
   // A `description:` as the end of a field's chain (MCP-1), or nothing: OpenAPI and MCP read it from the schema.
@@ -3118,9 +3116,8 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   }));
 
   // ...and for the create DTO: an adopted tenant or user FK is stamped, not input.
-  const createFkFields = belongsToFkFields.filter(
-    (fk) => !(tenantScoped && fk.camelName === tenancy.prop) && fk.camelName !== userColumn?.prop,
-  );
+  const inputProps = new Set(input.map((c) => c.prop));
+  const createFkFields = belongsToFkFields.filter((fk) => inputProps.has(fk.camelName));
 
   // The kinds with no child table — the only ones a base's own create accepts (RFC-0006 §4.1, §5).
   const baseOnlyKinds = family.base === null ? [] : family.base.baseOnlyKinds;
@@ -3208,6 +3205,8 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     pageSize: 50,
     include: { list: firstIncludePath('list'), find_by_id: firstIncludePath('find_by_id') },
   };
+  // The column a list is sorted by when none is asked for. A child's default list is its base's (RFC-0006 §8).
+  const defaultSort = (family.child ? family.child.baseTimestamps : hasTimestamps) ? 'created_at' : 'id';
   // The entity's own `description:`, beside the example in each body's `.meta({ … })`.
   const entityDescription = descriptionOf(definition.entity);
   const descriptionMeta = entityDescription === null ? '' : `, description: ${exampleLiteral(entityDescription)}`;
@@ -3493,11 +3492,23 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     dtoExamples,
     descriptionMeta,
     paramExamples,
+    defaultSort,
+    hiddenColumns: hidden,
+    // What the service's events hold although a system column has the name. A family child's row has its base's too.
+    declaredTimes: declaredTimes([...tableColumnFacts, ...baseColumnFacts]),
+    // How an answer that is a whole row is printed (`templates/_shared/output.mjs`): picked, where a column is hidden.
+    answers: wholeRowAnswers({
+      picksOutput: hidden.own.length + hidden.base.length > 0,
+      outputSchema: classNames.outputSchema,
+      outputDto: classNames.outputDto,
+    }),
     // H-1b2: every routed command's OpenAPI operation (`templates/_shared/openapi-operations.mjs`): the Nest
     // controller's decorators and the Hono app's `registerPath` calls both print from it.
     openApiOperations: openApiOperations({
       apiSurface,
       paramExamples,
+      defaultSort,
+      filterParams: searchQueryResolved?.filterParams ?? [],
       outputDto: classNames.outputDto,
       createDto: classNames.createDto,
       updateDto: classNames.updateDto,

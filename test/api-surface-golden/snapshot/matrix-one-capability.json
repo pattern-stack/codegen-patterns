@@ -565,15 +565,14 @@
 						"include": true
 					},
 					"http": {
+						"tag": "meetings",
 						"verb": "GET",
 						"path": "/meetings/:id",
 						"binding": {
 							"path": [
 								"id"
 							],
-							"query": [
-								"include"
-							],
+							"query": "all",
 							"body": false
 						},
 						"success": 200
@@ -596,6 +595,7 @@
 						"query": "list"
 					},
 					"http": {
+						"tag": "meetings",
 						"verb": "GET",
 						"path": "/meetings",
 						"binding": {
@@ -623,6 +623,7 @@
 						"dto": "create"
 					},
 					"http": {
+						"tag": "meetings",
 						"verb": "POST",
 						"path": "/meetings",
 						"binding": {
@@ -650,6 +651,7 @@
 						"dto": "update"
 					},
 					"http": {
+						"tag": "meetings",
 						"verb": "PATCH",
 						"path": "/meetings/:id",
 						"binding": {
@@ -678,6 +680,7 @@
 						"include": false
 					},
 					"http": {
+						"tag": "meetings",
 						"verb": "DELETE",
 						"path": "/meetings/:id",
 						"binding": {
@@ -687,7 +690,7 @@
 							"query": [],
 							"body": false
 						},
-						"success": 200
+						"success": 204
 					},
 					"origin": {
 						"from": "base"
@@ -756,6 +759,7 @@
 				],
 				"includeRoutes": [],
 				"includesConst": "MEETINGS_API_INCLUDES",
+				"tag": "meetings",
 				"routesFunction": "meetingRoutes",
 				"registerPathsFunction": "registerMeetingPaths"
 			}

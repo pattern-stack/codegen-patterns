@@ -465,15 +465,14 @@
 				"include": true
 			},
 			"http": {
+				"tag": "opportunities",
 				"verb": "GET",
 				"path": "/opportunities/:id",
 				"binding": {
 					"path": [
 						"id"
 					],
-					"query": [
-						"include"
-					],
+					"query": "all",
 					"body": false
 				},
 				"success": 200
@@ -496,6 +495,7 @@
 				"query": "list"
 			},
 			"http": {
+				"tag": "opportunities",
 				"verb": "GET",
 				"path": "/opportunities",
 				"binding": {
@@ -523,6 +523,7 @@
 				"dto": "create"
 			},
 			"http": {
+				"tag": "opportunities",
 				"verb": "POST",
 				"path": "/opportunities",
 				"binding": {
@@ -550,6 +551,7 @@
 				"dto": "update"
 			},
 			"http": {
+				"tag": "opportunities",
 				"verb": "PATCH",
 				"path": "/opportunities/:id",
 				"binding": {
@@ -578,6 +580,7 @@
 				"include": false
 			},
 			"http": {
+				"tag": "opportunities",
 				"verb": "DELETE",
 				"path": "/opportunities/:id",
 				"binding": {
@@ -587,7 +590,7 @@
 					"query": [],
 					"body": false
 				},
-				"success": 200
+				"success": 204
 			},
 			"origin": {
 				"from": "base"
@@ -603,7 +606,7 @@
 				"path": "/opportunities",
 				"controller": "OpportunityController",
 				"handler": "getAll",
-				"operationId": "listOpportunitys",
+				"operationId": "listOpportunities",
 				"useCase": "ListOpportunitiesUseCase",
 				"origin": {
 					"from": "base"
@@ -656,6 +659,7 @@
 		],
 		"includeRoutes": [],
 		"includesConst": "OPPORTUNITIES_API_INCLUDES",
+		"tag": "opportunities",
 		"routesFunction": "opportunityRoutes",
 		"registerPathsFunction": "registerOpportunityPaths"
 	}

@@ -70,10 +70,12 @@ After boot, two routes mount under `<openapi.path>`:
 | `GET /docs-json` | OpenAPI 3.0.3 JSON document |
 
 Every generated controller method appears under `paths.*` with
-`operationId`, `summary`, `tags`, response shapes (`$ref` to
+`operationId`, `summary`, its entity's `plural:` as its tag (the auth controller has none), the status it sends, response shapes (`$ref` to
 `components.schemas.<EntityName>(Response|Output)Dto`), request body
 shapes for POST/PATCH/PUT, and a 4xx `$ref` to the shared
-`ErrorResponseDto`.
+`ErrorResponseDto`. An id over many rows is made from the plural
+(`listCategories`, `searchCategories`), over one from the entity
+(`findCategoryById`). A search documents the filters it takes.
 
 ### Prefilled requests ("Try it out")
 

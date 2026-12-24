@@ -397,15 +397,14 @@
 						"include": true
 					},
 					"http": {
+						"tag": "notices",
 						"verb": "GET",
 						"path": "/notices/:id",
 						"binding": {
 							"path": [
 								"id"
 							],
-							"query": [
-								"include"
-							],
+							"query": "all",
 							"body": false
 						},
 						"success": 200
@@ -428,6 +427,7 @@
 						"query": "list"
 					},
 					"http": {
+						"tag": "notices",
 						"verb": "GET",
 						"path": "/notices",
 						"binding": {
@@ -455,6 +455,7 @@
 						"dto": "create"
 					},
 					"http": {
+						"tag": "notices",
 						"verb": "POST",
 						"path": "/notices",
 						"binding": {
@@ -482,6 +483,7 @@
 						"dto": "update"
 					},
 					"http": {
+						"tag": "notices",
 						"verb": "PATCH",
 						"path": "/notices/:id",
 						"binding": {
@@ -510,6 +512,7 @@
 						"include": false
 					},
 					"http": {
+						"tag": "notices",
 						"verb": "DELETE",
 						"path": "/notices/:id",
 						"binding": {
@@ -519,7 +522,7 @@
 							"query": [],
 							"body": false
 						},
-						"success": 200
+						"success": 204
 					},
 					"origin": {
 						"from": "base"
@@ -588,6 +591,7 @@
 				],
 				"includeRoutes": [],
 				"includesConst": "NOTICES_API_INCLUDES",
+				"tag": "notices",
 				"routesFunction": "noticeRoutes",
 				"registerPathsFunction": "registerNoticePaths"
 			}

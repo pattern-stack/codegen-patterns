@@ -10,7 +10,7 @@ import type {
   AccountResult,
 } from './account.repository';
 import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
+import { buildPage, resolveListQuery, unknownSortColumn, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { accounts, type Account } from './account.entity';
 import { AccountShapes, type AccountReadOptions, type AccountResultOfRead } from './account.shapes';
 
@@ -131,13 +131,12 @@ export class AccountService extends WithAnalytics(
     const { read: readShape = AccountShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
-    // Default sort: `id desc`. This entity has no `timestamps` behavior, so
-    // there is no `created_at` column to sort by — and none is needed: the uuid
-    // primary key is already a total order, which is the property the tie-break
-    // exists for. `resolveListQuery` still defaults `sort_by` to `created_at`,
-    // which simply does not resolve to a column here and falls through to this
-    // branch. A caller `sort_by` that names a real column is honored in the
-    // requested direction with the id tie-break appended.
+    // Default sort: `id desc`. This entity has no `timestamps` behavior, and
+    // needs no `created_at`: the uuid primary key is already a total order,
+    // which is the property the tie-break exists for. `resolveListQuery` still
+    // defaults `sort_by` to `created_at`, so a column is looked up only when the
+    // caller names one: a real one is honored in the requested direction with
+    // the id tie-break appended; one that names no column is refused (HTTP-1).
     //
     // Expressed as COLUMN KEYS, not a rendered SQL fragment: the repository
     // renders it against whichever table handle the executing path holds, and the
@@ -150,7 +149,8 @@ export class AccountService extends WithAnalytics(
     );
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
-    const isKnownColumn = hasColumn(accounts, sortColumn);
+    const isKnownColumn = !!listQuery?.sort_by && hasColumn(accounts, sortColumn);
+    if (listQuery?.sort_by && !isKnownColumn) throw unknownSortColumn(listQuery.sort_by, 'account');
     const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },

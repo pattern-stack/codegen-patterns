@@ -198,7 +198,7 @@ Methods on the version's repository, offered by its service. Each takes the vers
 | `version_is_draft`, `_waiting`, `_live`, `_past` | 409 | an operation on a version in the wrong state. "Version 4 can't be retired: it is waiting to go live. Withdraw it instead." |
 | `owner_has_draft`, `owner_has_waiting` | 409 | `draftFrom`, `withdraw`, `freeze`. "Version 4 is waiting to go live. Put it live or withdraw it first." |
 | `version_copy_interrupted` | 409 | `draftFrom`, when a row the version refers to is deleted for good while it is copied. "Try again." |
-| `version_column` | 400 | an input that names a column the operations own. Over HTTP the DTO strips it first |
+| `version_column` | 400 | an input that names a column the operations own. Over HTTP the body is refused first, by name (HTTP-1) |
 
 **The copy.** It reads the ids of every row in the tree, gives each a new one, then writes each table with one `INSERT … SELECT` in which any uuid that names a
 copied row becomes the new one. So it needs no list of which columns point inside the version. The id map is two arrays, not `VALUES`, which stops at 65,535

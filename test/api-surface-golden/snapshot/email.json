@@ -883,15 +883,14 @@
 				"include": true
 			},
 			"http": {
+				"tag": "emails",
 				"verb": "GET",
 				"path": "/emails/:id",
 				"binding": {
 					"path": [
 						"id"
 					],
-					"query": [
-						"include"
-					],
+					"query": "all",
 					"body": false
 				},
 				"success": 200
@@ -914,6 +913,7 @@
 				"query": "list"
 			},
 			"http": {
+				"tag": "emails",
 				"verb": "GET",
 				"path": "/emails",
 				"binding": {
@@ -941,6 +941,7 @@
 				"dto": "create"
 			},
 			"http": {
+				"tag": "emails",
 				"verb": "POST",
 				"path": "/emails",
 				"binding": {
@@ -968,6 +969,7 @@
 				"dto": "update"
 			},
 			"http": {
+				"tag": "emails",
 				"verb": "PATCH",
 				"path": "/emails/:id",
 				"binding": {
@@ -996,6 +998,7 @@
 				"include": false
 			},
 			"http": {
+				"tag": "emails",
 				"verb": "DELETE",
 				"path": "/emails/:id",
 				"binding": {
@@ -1005,7 +1008,7 @@
 					"query": [],
 					"body": false
 				},
-				"success": 200
+				"success": 204
 			},
 			"origin": {
 				"from": "base"
@@ -1074,6 +1077,7 @@
 		],
 		"includeRoutes": [],
 		"includesConst": "EMAILS_API_INCLUDES",
+		"tag": "emails",
 		"routesFunction": "emailRoutes",
 		"registerPathsFunction": "registerEmailPaths"
 	}

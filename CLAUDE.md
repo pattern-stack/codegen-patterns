@@ -299,7 +299,7 @@ is the design and, in its "as built" notes, the truth; `consumer-skills/entities
   its own tenant column and the base's lifecycle (`EXISTS`). `findWithBase` / `listFlat` return `<Child>Flat`;
   `<Base>.findAllKinds` / `listKind` read across kinds in one statement; `findOrphans` finds a base with no child.
 - **Writes** go through the child's repository / service (the pair, one transaction; `KindImmutableError` on a `kind` in an
-  update). **HTTP is flat** (`<Child>` DTOs extend the base's; unknown keys such as `kind` are stripped); the base's `POST`
+  update). **HTTP is flat** (`<Child>` DTOs extend the base's; an unknown key such as `kind` is refused, HTTP-1); the base's `POST`
   accepts base-only kinds, and a base whose *every* kind has a child has **no create route**: `createDisabledBy`
   (`src/derived/api/entity.ts`) is the one owner, and the derived use-case / route lists carry it. The backend's templates print
   those lists and the frontend reads them too (`projectSurface` / `writeRoutes` in `emit-utils.ts` run `deriveProjectApiSurface` once per
@@ -830,7 +830,7 @@ once (`apiSurface.commands`), printed by `commands.ejs.t` into `<entity>.command
 throws for a caller's mistake becomes a refusal by one table, `runtime/commands.ts` (`refusalOf`), whose `data` is the
 body the Nest target sends for it, from that error's own owner (`errorBody`, `constraintViolationBody`,
 `validationErrorBody`). Every way in (HTTP, MCP, a CLI) calls `invokeCommand`; never re-translate errors in a view.
-Under `http: hono` (H-1b) each entity's `<entity>.routes.ts` is a view of its commands: bind, `invokeCommand`,
+Under `http: hono` (H-1b) each entity's `<entity>.routes.ts` is a view of its commands: bind, `runRouted`,
 `answer` (`runtime/http/hono.ts`: a refusal answers with the `statusCode` its owner's body names, no table of its own); `<generated>/http.ts`'s
 `createApp(app)` mounts them, and every command in `COMMANDS` that carries its own `http` (`commandRoutes`: the workspace
 commands). What an HTTP layer emits is its row in `HTTP_LAYERS` (`src/targets/http.ts`) and
@@ -838,6 +838,20 @@ commands). What an HTTP layer emits is its row in `HTTP_LAYERS` (`src/targets/ht
 gate (H-1c, `test/smoke/run-parity-hono.ts`, in `test-integration`) generates one YAML as both targets, sends both the
 same requests over HTTP, compares every answer and `/docs-json`, and holds the differences to a named list
 (`fixtures-hono-parity/known-differences.ts`, present and sole): a new difference is a fix or an entry with its reason.
+
+**What a request may hold (HTTP-1, `docs/specs/HTTP-1.md`).** A read's query and a write's body are `requestSchema(keys)`
+(`runtime/http/request.ts`; a list's is `listQuerySchema(keys, filters)`, over it): any other key is a 400 that names it and
+says what the request takes. The keys of a body are `inputColumns` (`src/derived/tables/columns.ts`), which the create DTO
+and the browser client's `<Entity>CreateInput` / `<Entity>UpdateInput` are both printed from. A command's input is the same schema, so every way in refuses it alike. Never read a query
+through a loose or a stripping object: an ignored filter answers with every row. A create's or an update's body that isn't
+sent as `application/json` is a 400 (`isJsonBody`, asked by Nest's `JsonBodyGuard` and Hono's `jsonBody`), so `{}` always
+means that nothing was asked: `BaseService.update` then answers the row as it is and writes nothing. A result's status is
+its command's, by verb (`SUCCESS_STATUS`, `runtime/commands.ts`: a delete is 204 with no body): the routes, the Nest
+controller's `@HttpCode` and the API document all print it, so none states a status of its own. **An answer holds the columns
+its output schema has** (`outputColumns`, `src/derived/tables/columns.ts`, which the live feeds read too): `<Entity>Shapes.http`
+and an allowlisted include ask the database for those alone, and a row that comes back whole (a write's, a family child's,
+one with its custom fields) goes through `pickOutput` (`runtime/http/output.ts`, printed by `templates/_shared/output.mjs`).
+Never answer a request with a repository row as it is.
 
 **Who is asking (WAYS-1, `docs/specs/WAYS-1.md`).** Every way in calls `resolveRequester(port, access,
 factsOf(request))` (`runtime/requester.ts`, framework-free) before it runs a command, and runs the rest inside `withRequester`; a refusal is

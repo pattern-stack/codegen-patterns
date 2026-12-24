@@ -245,7 +245,7 @@ describe('backend eav templates — compound-write use cases', () => {
       'dto: UpdateOpportunityDto & { fields?: globalThis.Record<string, unknown> },',
     );
     expect(output).toContain(
-      'const entity = await this.service.update(id, core as UpdateOpportunityDto, tx);',
+      'const entity = await this.service.update(id, core as UpdateOpportunityDto, tx, { savedBeside: saves });',
     );
     // The service throws for a missing row (LAYER-3), so nothing is written for one.
     expect(output).not.toContain('return null');
@@ -325,9 +325,9 @@ describe('backend eav templates — controller rendering', () => {
     );
     expect(output).toContain("@Get('with-fields')");
     expect(output).toContain("@Get(':id/with-fields')");
-    expect(output).toContain('return this.listWithFieldsUseCase.execute();');
+    expect(output).toContain('return (await this.listWithFieldsUseCase.execute()).map((row) => pickOutput(OpportunityOutputSchema, row, { fields: true }));');
     // LAYER-2: the service throws the 404; the handler makes one call.
-    expect(output).toContain('return this.findByIdWithFieldsUseCase.execute(id);');
+    expect(output).toContain('return pickOutput(OpportunityOutputSchema, await this.findByIdWithFieldsUseCase.execute(id), { fields: true });');
 
     // Ordering: static /with-fields route must be declared before the :id
     // param route so NestJS doesn't capture "with-fields" as an id.

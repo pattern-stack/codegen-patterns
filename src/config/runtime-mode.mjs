@@ -113,7 +113,7 @@ export function runtimeImportLocals(mode) {
     // generated API: the list endpoint and the `queries: search` endpoint both
     // import it from here (#744). ASYMMETRIC by mode:
     //   - package  → `@pattern-stack/codegen/runtime/http/pagination` (Page<T>,
-    //     ListQuerySchema, resolveListQuery, buildPage, cursor codec).
+    //     listQuerySchema, resolveListQuery, buildPage, cursor codec).
     //   - vendored → `@shared/http/page` (vendored to `src/shared/http/page.ts`
     //     by project init's VENDORED_RUNTIME_FILES).
     // Unlike most @shared/http/* files (which the package never owns), THIS one
@@ -121,6 +121,10 @@ export function runtimeImportLocals(mode) {
     // must ship with codegen (package mode) and be vendored (vendored mode).
     paginationImport:
       mode === "vendored" ? "@shared/http/page" : runtimeImport(mode, "http/pagination"),
+    // HTTP-1: what a request may hold (`requestSchema`): the controllers' and the commands' inputs.
+    requestImport: runtimeImport(mode, "http/request"),
+    outputImport: runtimeImport(mode, "http/output"),
+    jsonBodyGuardImport: runtimeImport(mode, "http/json-body.guard"),
     // REL-2 (#587): the request-time include-allowlist resolver. Like pagination
     // this one IS package-published (a generated controller always imports it),
     // but unlike pagination the vendored alias matches the runtime filename, so
