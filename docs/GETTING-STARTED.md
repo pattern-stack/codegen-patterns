@@ -159,7 +159,7 @@ import { SUBSYSTEM_MODULES } from './generated/subsystems';
 export class AppModule {}
 ```
 
-Their tables (`domain_events`, `job_runs`, …) are already in `generated/schema.ts`: run your migration (`bunx drizzle-kit generate`).
+Their tables (`domain_events`, `job_runs`, …) are already in `generated/schema.ts`: run your migration (`bunx drizzle-kit generate`). If it asks for `drizzle-kit up`, an older drizzle-kit made your migrations: [what to do](./consumer/drizzle.md#moving-up-from-an-earlier-release-candidate).
 
 `events:` takes `backend: memory` for tests — no Docker needed. Also available: `just gen-subsystem cache` and `just gen-subsystem storage`, whose modules the install tells you to register by hand.
 

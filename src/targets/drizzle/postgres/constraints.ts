@@ -63,16 +63,16 @@ const range = (fact: RangeFact, tableParam: string) => check(rangeCheck(fact, [{
 
 /**
  * - partial (`where`) → `uniqueIndex(name).on(…).where(sql\`…\`)`. A partial index cannot be NULLS NOT DISTINCT on
- *   drizzle-orm 1.0.0-rc.4, so that fact is refused (`uniqueFactsOf` never states it);
+ *   drizzle-orm 1.0.0-rc.5, so that fact is refused (`uniqueFactsOf` never states it);
  * - a referenced unique → `unique(name).on(…)`: a UNIQUE constraint, the target of a composite FK;
- * - NULLS NOT DISTINCT → `unique(name).on(…).nullsNotDistinct()`: only the table-constraint builder carries it on rc.4;
+ * - NULLS NOT DISTINCT → `unique(name).on(…).nullsNotDistinct()`: only the table-constraint builder carries it;
  * - otherwise → `uniqueIndex(name).on(…)`.
  */
 function unique(fact: UniqueFact, tableParam: string): RenderedConstraint {
 	const cols = uniqueKeys(fact, tableParam);
 	if (fact.where !== null) {
 		if (fact.nullsNotDistinct) {
-			throw new Error(`unique '${fact.name}': drizzle/postgres cannot write a partial unique NULLS NOT DISTINCT (rc.4).`);
+			throw new Error(`unique '${fact.name}': drizzle/postgres cannot write a partial unique NULLS NOT DISTINCT (drizzle-orm 1.0.0-rc.5 has no option for it).`);
 		}
 		return {
 			builder: 'uniqueIndex',

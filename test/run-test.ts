@@ -13,6 +13,7 @@ import { execSync } from 'node:child_process';
 import { entityNewArgs } from '../src/cli/shared/hygen';
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, cpSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { DRIZZLE_NEXT, DRIZZLE_VERSION } from '../src/config/drizzle-version';
 import { findYamlFiles } from '../src/utils/find-yaml-files';
 import { resolve, join, relative } from 'node:path';
 // Repo root — one level up from this file's directory (test/ → repo).
@@ -301,60 +302,38 @@ const ISSUE_680_EXPECTATION = {
  * #680 expectation above.
  */
 /**
- * READ-1 review #4 — the same typecheck against Drizzle **1.0.0-rc.5**, the pin
- * consumers run, through the `drizzle-orm-rc5` alias (a devDependency; types
- * only — nothing executes it). The repo pins rc.4, and READ-1 §10 Found #1 was a
- * fix (`this.checkColumns<C>(…)`) whose absence is clean on rc.4 and 70+ TS2352
- * on rc.5. Without this leg no gate could see it come back.
+ * The same typecheck against the Drizzle release after the pin (`DRIZZLE_NEXT`). It is how a fix whose absence
+ * shows only on a later release is held (READ-1 §10 Found #1).
  *
- * It compiles the WHOLE `runtime/` too, not only what the generated baseline
- * imports. An app vendors or loads a subsystem's runtime whether or not the
- * baseline has an entity that uses it, and every other typecheck here is on
- * rc.4: `runtime/subsystems/ladders/store.ts` read `.rows` off an `execute()`
- * that rc.5 types differently (TS2339), and no gate saw it.
- *
- * The tsconfig is DERIVED from `tsconfig.baseline.json` (its paths plus the two
- * `drizzle-orm` remaps), written beside it so its relative paths resolve, and
- * removed afterwards — one path list, not two that can drift.
+ * It compiles the WHOLE `runtime/` too, not only what the generated baseline imports: an app vendors or loads a subsystem's
+ * runtime whether or not the baseline has an entity that uses it, and every other typecheck here is on the pin.
  */
-function typecheckBaselineRc5() {
-  const base = JSON.parse(readFileSync(join(TEST_DIR, 'tsconfig.baseline.json'), 'utf8'));
-  const rc5 = join(ROOT, 'node_modules', 'drizzle-orm-rc5');
-  if (!existsSync(join(rc5, 'package.json'))) {
-    console.error('drizzle-orm-rc5 is not installed — run `just install` (the rc.5 typecheck leg needs it).');
+function typecheckBaselineNext() {
+  if (!existsSync(join(ROOT, 'node_modules', 'drizzle-orm-next', 'package.json'))) {
+    console.error('drizzle-orm-next is not installed: run `just install`.');
     process.exit(1);
   }
+  // Derived, its paths plus the two remaps, and written beside the other so its relative paths resolve: one path list, not two
+  // that can drift.
+  const base = JSON.parse(readFileSync(join(TEST_DIR, 'tsconfig.baseline.json'), 'utf8'));
+  const next = '../node_modules/drizzle-orm-next';
+  const paths = { ...base.compilerOptions.paths, 'drizzle-orm': [next], 'drizzle-orm/*': [`${next}/*`] };
   const derived = {
     ...base,
-    compilerOptions: {
-      ...base.compilerOptions,
-      paths: {
-        ...base.compilerOptions.paths,
-        'drizzle-orm': ['../node_modules/drizzle-orm-rc5'],
-        'drizzle-orm/*': ['../node_modules/drizzle-orm-rc5/*'],
-      },
-    },
+    compilerOptions: { ...base.compilerOptions, paths },
     include: [...base.include, '../runtime/**/*.ts'],
     // Without the runtime's own tests, as tsconfig.build.json leaves them out.
     exclude: ['../runtime/**/*.test.ts', '../runtime/**/*.spec.ts', '../runtime/**/__tests__/**'],
   };
-  const file = join(TEST_DIR, '.tsconfig.baseline.rc5.json');
-  // `typecheckBaseline` fails by `process.exit(1)`, which skips a `finally` — so
-  // the derived file is also removed on process exit (and is gitignored).
+  const file = join(TEST_DIR, '.tsconfig.baseline.next.json');
+  // On exit and not in a `finally`: `typecheckBaseline` fails by `process.exit(1)`. It is gitignored too.
   process.on('exit', () => rmSync(file, { force: true }));
   writeFileSync(file, JSON.stringify(derived, null, 2));
-  try {
-    typecheckBaseline(file, 'drizzle-orm@1.0.0-rc.5');
-  } finally {
-    rmSync(file, { force: true });
-  }
+  typecheckBaseline(file, DRIZZLE_NEXT);
 }
 
-function typecheckBaseline(
-  tsconfig = join(TEST_DIR, 'tsconfig.baseline.json'),
-  label = 'the repo pin',
-) {
-  console.log(`Typechecking generated backend output (packages/api/src) against ${label}...`);
+function typecheckBaseline(tsconfig = join(TEST_DIR, 'tsconfig.baseline.json'), drizzle = DRIZZLE_VERSION) {
+  console.log(`Typechecking generated backend output (packages/api/src) against drizzle-orm ${drizzle}...`);
   let output = '';
   // A non-zero (or missing) exit status fails the gate on its own, even with no
   // output — a tsc that dies silently compiled nothing (#688).
@@ -526,7 +505,7 @@ switch (command) {
     cleanGenDir();
     runCodegen();
     typecheckBaseline();
-    typecheckBaselineRc5();
+    typecheckBaselineNext();
     captureOutputState(GEN_DIR);
     const fullResult = compare();
     console.log('\n--- Results ---');

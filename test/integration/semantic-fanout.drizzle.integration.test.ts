@@ -36,7 +36,7 @@
  * §8 "probing against the wrong copy" hazard in its most dangerous form: a run
  * that *succeeds* against a stale 0.45 copy proves nothing about 1.0. Copying
  * `src/` under this repo makes resolution structural — the only `node_modules`
- * on the path up is this repo's, pinned to 1.0.0-rc.4 — so ONE drizzle copy is
+ * on the path up is this repo's pin — so ONE drizzle copy is
  * shared by the engine, the table objects and the db handle. A cross-copy
  * mismatch would fail loudly anyway: the package's `is(x, PgTable)` checks are
  * identity-based (the dual-type-identity hazard `init-scaffold.ts` documents).
@@ -83,7 +83,7 @@ const STAGE_ROOT = resolve(import.meta.dir, '../tmp');
 
 /**
  * Copy a checkout's `src/` under this repo so its bare imports resolve against
- * this repo's `node_modules` (drizzle-orm 1.0.0-rc.4) — see the header.
+ * this repo's `node_modules` — see the header.
  * `__tests__` is skipped: it is a third of the tree and none of it is imported.
  */
 function stagePackage(root: string): string {

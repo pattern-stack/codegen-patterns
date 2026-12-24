@@ -29,6 +29,7 @@ import path from 'node:path';
 import { actorProblem, readActorReport, type ActorLine } from './_actor-report';
 import { tscGateErrors } from './_consumer-errors';
 import { addJobsPackage } from './_package-runtime';
+import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../src/config/drizzle-version';
 
 // The database is a required setting. Nothing here connects without `--postgres` (the pool connects on first use), so any
 // well-formed URL serves the runs that need one.
@@ -54,8 +55,8 @@ const POSTGRES_URL = (() => {
 const KEEP = process.env.KEEP_SMOKE_DIR === '1';
 
 // No @nestjs/*, no reflect-metadata. drizzle-orm pinned exactly to the repo's own (one identity).
-const RUNTIME_DEPS = ['drizzle-orm@1.0.0-rc.4', 'pg@8', 'zod@4', `@pattern-stack/wiring@file:${path.join(REPO_ROOT, 'packages', 'wiring')}`];
-const DEV_DEPS = ['typescript@5', 'drizzle-kit@1.0.0-rc.4', '@types/bun', '@types/pg@8'];
+const RUNTIME_DEPS = [DRIZZLE_ORM, 'pg@8', 'zod@4', `@pattern-stack/wiring@file:${path.join(REPO_ROOT, 'packages', 'wiring')}`];
+const DEV_DEPS = ['typescript@5', DRIZZLE_KIT, '@types/bun', '@types/pg@8'];
 
 const t0 = Date.now();
 const log = (msg: string) => console.log(`[+${((Date.now() - t0) / 1000).toFixed(1)}s] ${msg}`);

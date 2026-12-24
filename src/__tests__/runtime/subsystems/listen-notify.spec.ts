@@ -7,6 +7,8 @@
  * debounce + degradation), which is what the framework owns.
  */
 import { describe, it, expect, mock } from 'bun:test';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 import { testAccess } from '../../../../runtime/access/testing';
 import { DrizzleEventBus } from '../../../../runtime/subsystems/events/event-bus.drizzle-backend';
@@ -18,13 +20,8 @@ import type { DomainEvent } from '../../../../runtime/subsystems/events/event-bu
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
-/** Render a captured drizzle `sql` chunk to its raw SQL string. */
-function sqlText(arg: unknown): string {
-  const q = arg as { queryChunks?: Array<{ value?: string[] }> };
-  const chunks = q?.queryChunks ?? [];
-  return chunks.map((c) => (c?.value ? c.value.join('') : '')).join('');
-}
-
+/** A captured `sql` statement as Drizzle sends it. */
+const rendered = (statement: unknown) => new PgDialect().sqlToQuery(statement as SQL);
 
 describe('DrizzleEventBus — listen_notify publish wake', () => {
   function makeDb() {
@@ -58,7 +55,7 @@ describe('DrizzleEventBus — listen_notify publish wake', () => {
     });
     await bus.publish(event);
     expect(executeCalls.length).toBe(1);
-    expect(sqlText(executeCalls[0][0]).toLowerCase()).toContain('pg_notify');
+    expect(rendered(executeCalls[0]![0])).toMatchObject({ sql: 'select pg_notify($1, $2)', params: [EVENTS_WAKE_CHANNEL, 'events_inbound'] });
   });
 
   it('does NOT emit when listen_notify is off', async () => {

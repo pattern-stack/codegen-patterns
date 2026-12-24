@@ -70,6 +70,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { tscGateErrors } from '../smoke/_consumer-errors';
 import { addJobsPackage } from '../smoke/_package-runtime';
+import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../src/config/drizzle-version';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const CLI_PATH = path.join(REPO_ROOT, 'src', 'cli', 'index.ts');
@@ -97,12 +98,12 @@ const RUNTIME_DEPS = [
 	'@nestjs/core@10',
 	'@nestjs/platform-express@10',
 	'@nestjs/swagger@7',
-	'drizzle-orm@1.0.0-rc.4',
+	DRIZZLE_ORM,
 	'reflect-metadata@0.2',
 	'pg@8',
 	'zod@4',
 ];
-const DEV_DEPS = ['typescript@5', 'drizzle-kit@1.0.0-rc.4', '@types/bun', '@types/node', '@types/pg@8'];
+const DEV_DEPS = ['typescript@5', DRIZZLE_KIT, '@types/bun', '@types/node', '@types/pg@8'];
 
 // ---------------------------------------------------------------------------
 // Logging
@@ -413,7 +414,7 @@ async function patternStackLeg(): Promise<number> {
 		run('bun run build', path.join(REPO_ROOT, 'packages', 'wiring'));
 		run('bun init -y', tmpDir);
 		run(
-			`bun add drizzle-orm@1.0.0-rc.4 pg@8 zod@4 @pattern-stack/wiring@file:${path.join(REPO_ROOT, 'packages', 'wiring')}`,
+			`bun add ${DRIZZLE_ORM} pg@8 zod@4 @pattern-stack/wiring@file:${path.join(REPO_ROOT, 'packages', 'wiring')}`,
 			tmpDir,
 		);
 		run(`bun add -D ${DEV_DEPS.join(' ')}`, tmpDir);

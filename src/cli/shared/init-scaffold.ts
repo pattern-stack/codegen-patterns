@@ -23,6 +23,7 @@ import {
 	FRONTEND_LOCKSTEP_DEPS,
 } from '../../emitters/frontend/deps.js';
 import { buildApiIncludes, emptyRelationsManifest, RELATIONS_MANIFEST_FILE } from '../../emitters/relations/index.js';
+import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../config/drizzle-version.js';
 import { DEFAULT_CODEGEN_CONFIG, parseCodegenConfigText } from '../../config/project-config.js';
 import { PERMISSIONS_FILE } from '../../emitters/access/index.js';
 import { regenerateAccess } from './project-access.js';
@@ -1168,9 +1169,9 @@ function relOf(cwd: string, abs: string): string {
  * (`consumer-setup-install.test.ts` holds the doc to this constant).
  * drizzle-orm / drizzle-kit are exact: prerelease pins are exact (charter §8).
  */
-const PIN = { drizzleOrm: 'drizzle-orm@1.0.0-rc.4', pg: 'pg@8', zod: 'zod@4' } as const;
+const PIN = { drizzleOrm: DRIZZLE_ORM, pg: 'pg@8', zod: 'zod@4' } as const;
 /** The dev tools, the same under every wiring. */
-const DEV_INSTALL_LINE = 'bun add -D drizzle-kit@1.0.0-rc.4 typescript@5 @types/pg@8';
+const DEV_INSTALL_LINE = `bun add -D ${DRIZZLE_KIT} typescript@5 @types/pg@8`;
 
 export const CONSUMER_INSTALL_LINES = [
 	`bun add @nestjs/common@10 @nestjs/core@10 @nestjs/platform-express@10 @nestjs/swagger@7 ${PIN.drizzleOrm} ${PIN.pg} reflect-metadata@0.2 rxjs@7 ${PIN.zod}`,

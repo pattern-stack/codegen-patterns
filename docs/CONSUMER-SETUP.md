@@ -12,7 +12,7 @@ You are running `@pattern-stack/codegen` (installed as a dependency, or as the `
 
 - **Bun** 1.0+ or **Node** 20+
 - **NestJS** 10, on Express (`@nestjs/platform-express`)
-- **Drizzle ORM** on the 1.0 line — `drizzle-orm@1.0.0-rc.4`, a peer you install (see [Drizzle in a generated project](./consumer/drizzle.md))
+- **Drizzle ORM** on the 1.0 line — `drizzle-orm@1.0.0-rc.5`, exactly: a peer you install (see [Drizzle in a generated project](./consumer/drizzle.md))
 - **Zod 4** — `zod@^4.6.7`. The generated DTOs, the validation pipe and the OpenAPI registry are Zod 4 (ZOD-1;
   upgrading an app generated before 0.35.0: [MIGRATION-zod4.md](./MIGRATION-zod4.md))
 - **TypeScript** 5+ with `"strict": true` and decorator metadata enabled
@@ -24,8 +24,8 @@ You are running `@pattern-stack/codegen` (installed as a dependency, or as the `
 bun init -y                                   # or your own package.json + tsconfig.json
 bun add @pattern-stack/codegen
 bunx codegen project init --yes --with-tsconfig
-bun add @nestjs/common@10 @nestjs/core@10 @nestjs/platform-express@10 @nestjs/swagger@7 drizzle-orm@1.0.0-rc.4 pg@8 reflect-metadata@0.2 rxjs@7 zod@4
-bun add -D drizzle-kit@1.0.0-rc.4 typescript@5 @types/pg@8
+bun add @nestjs/common@10 @nestjs/core@10 @nestjs/platform-express@10 @nestjs/swagger@7 drizzle-orm@1.0.0-rc.5 pg@8 reflect-metadata@0.2 rxjs@7 zod@4
+bun add -D drizzle-kit@1.0.0-rc.5 typescript@5 @types/pg@8
 # write entities/<name>.yaml, then:
 bunx codegen entity new --all
 bunx tsc --noEmit
@@ -33,7 +33,7 @@ DATABASE_URL=postgres://… bunx drizzle-kit push   # dev loop; versioned migrat
 DATABASE_URL=postgres://… bun src/main.ts
 ```
 
-The two `bun add` lines are the whole install (npm / pnpm: the same packages). `@nestjs/platform-express` is not a
+The two `bun add` lines are the whole install (npm / pnpm: the same packages, with `--save-exact` for the two Drizzle ones: a caret takes another build). `@nestjs/platform-express` is not a
 peer of the package, but the `main.ts` init writes boots on it. `codegen project init` prints the same two lines when
 it finishes. (`codegen init` is an alias of `codegen project init`.)
 
@@ -115,8 +115,8 @@ A merge into a `bun init` tsconfig also sets `verbatimModuleSyntax: false`, whic
 bun init -y
 bun add @pattern-stack/codegen
 bunx codegen project init --yes --with-tsconfig --wiring pattern-stack
-bun add @pattern-stack/wiring drizzle-orm@1.0.0-rc.4 pg@8 zod@4
-bun add -D drizzle-kit@1.0.0-rc.4 typescript@5 @types/pg@8
+bun add @pattern-stack/wiring drizzle-orm@1.0.0-rc.5 pg@8 zod@4
+bun add -D drizzle-kit@1.0.0-rc.5 typescript@5 @types/pg@8
 # write entities/<name>.yaml, then:
 bunx codegen entity new --all
 bunx tsc --noEmit
@@ -183,7 +183,25 @@ target:
   on 1.3.13 and 1.3.14), so a unique index that existing rows break would be missing without a word. Each statement ends with a `;` at the end of a line: `for (const s of sql.split(/;\s*\n/)) if (s.trim()) db.run(s)`.
   SQLite checks foreign keys on write, so file order doesn't matter. Turn `PRAGMA foreign_keys = ON` on per connection.
 - **Query through Drizzle** with the generated tables. On Bun, `drizzle-orm/sqlite-proxy` over your connection works
-  well; its callback must return rows as **positional arrays** (`Statement.values()`), not objects.
+  well. Give it three functions and Bun's codecs. The rows are **positional arrays** (`Statement.values()`), not objects:
+
+  ```ts
+  import { bunSQLiteCodecs } from 'drizzle-orm/bun-sqlite';
+  import { drizzle } from 'drizzle-orm/sqlite-proxy';
+
+  const values = async (q: string, params: any[]) => sqlite.query(q).values(...params);
+  const db = drizzle(
+    {
+      run: async (q, params) => sqlite.query(q).run(...params),
+      all: values,
+      get: async (q: string, params: any[]) => (await values(q, params))[0],
+    },
+    { codecs: bunSQLiteCodecs },
+  );
+  ```
+
+  **Without `codecs`, a boolean comes back as 0 or 1, and JSON as text**, with no error. The three functions cover every builder. `db.all(sql…)` and `db.get(sql…)` ask for objects (a third argument, `'object'`): answer
+  those with `Statement.all()` and `Statement.get()` if you use them.
 - **Storage:**
   - instants are ISO 8601 TEXT, and decimals are TEXT (exact strings; ordering by one is lexical);
   - booleans are INTEGER 0/1, and JSON and arrays are TEXT;
@@ -328,6 +346,10 @@ subclass them in your own module instead.
 
 ## Updating `@pattern-stack/codegen`
 
+**When the release moves Drizzle, do that first and alone,** whatever your `runtime`: both Drizzle packages, `bunx drizzle-kit up`, and a commit, before the new codegen. Then the new
+codegen with `codegen entity new --all`, a second commit, and one deploy for both.
+[Moving up from an earlier release candidate](./consumer/drizzle.md#moving-up-from-an-earlier-release-candidate) has the steps.
+
 In the default `runtime: package` the runtime comes from the package: `codegen update` writes, changes and deletes
 nothing under `src/shared/`, and only refreshes the skills. If your app has copies of the runtime there, from an earlier
 `update` or from `runtime: vendored`, it names them (all of them under `--json`) and says what to do, in order:
@@ -343,7 +365,8 @@ nothing under `src/shared/`, and only refreshes the skills. If your app has copi
 5. Commit, then `codegen entity new --all`. With events, expect `drizzle-kit generate` to add a unique index to
    `domain_events` that the vendored table never had, and with `events.multi_tenant` off a `tenant_id` column too (the
    setting keeps working, the column stays empty). The index can't be created over two events of the same schedule slot;
-   the CHANGELOG has the query that finds them.
+   the CHANGELOG has the query that finds them. If `generate` asks for `drizzle-kit up`, see
+   [Moving up](./consumer/drizzle.md#moving-up-from-an-earlier-release-candidate).
 
 The rest of this section is for `runtime: vendored`, where the package vendors three kinds of file into your project: the shared runtime
 (`src/shared/**` base classes, types, the `DRIZZLE` token, the Zod pipe, the
@@ -1434,7 +1457,7 @@ export CODEGEN_TEMPLATES_DIR=/path/to/codegen-patterns/templates
 
 Two incompatible `drizzle-orm` copies in the resolved module graph. The runtime base classes must typecheck against the same `drizzle-orm` your generated entities do — `drizzle-orm` is a **peer dependency** of `@pattern-stack/codegen` precisely so that there is only one. Fix the resolution, in this order:
 
-1. Make sure your project declares `drizzle-orm` on the 1.0 line (`^1.0.0-rc.4`) and that nothing else in the tree pins an older major. `bun pm ls drizzle-orm` / `npm ls drizzle-orm` should show exactly one version.
+1. Make sure your project declares `drizzle-orm` as exactly `1.0.0-rc.5`, with no `^`, and that nothing else in the tree pins an older major. `bun pm ls drizzle-orm` / `npm ls drizzle-orm` should show exactly one version.
 2. In a monorepo, dedupe it at the workspace root rather than per package.
 3. **If you `bun link` / `npm link` the generator**, its own dev copy of `drizzle-orm` is still on disk next to it, and a linked package resolves its own `node_modules` first — so you get two copies even with a correct declaration. Either install the generator from a tarball (`npm pack` → `bun add ./pattern-stack-codegen-*.tgz`, which is what `just test-post-publish` exercises), or force resolution with a tsconfig `paths` entry mapping `drizzle-orm` (and `drizzle-orm/*`) at your own copy. `preserveSymlinks` also works, with the usual caveats.
 

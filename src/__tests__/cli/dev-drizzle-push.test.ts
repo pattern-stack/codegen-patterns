@@ -41,8 +41,8 @@ describe('drizzlePushError', () => {
 		expect(msg).toContain('could not resolve "drizzle-kit"');
 	});
 
-	// What drizzle-kit 1.0.0-rc.4 prints: its progress on stdout, and a refused statement on stderr, the reason and then
-	// the whole SQL (`formatQueryError` in its `bin.cjs`).
+	// What drizzle-kit prints (checked on 1.0.0-rc.5): its progress on stdout, and a refused statement on stderr, the reason
+	// and then the whole SQL.
 	const columns = Array.from({ length: 20 }, (_, i) => `\t"customer_field_number_${i}" varchar(255) NOT NULL`).join(',\n');
 	const refused =
 		'┌── \u001b[41m\u001b[1mquery error:\u001b[22m\u001b[49m \u001b[31mtype "order_state" does not exist\u001b[39m\n\n' +
