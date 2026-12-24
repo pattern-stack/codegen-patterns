@@ -24,8 +24,8 @@
  * Known v1 limitation: the tenancy-gated Drizzle schema files
  * (`domain-events.schema.ts`, etc.) are Hygen-owned and skipped by the
  * subsystem copy filter, so `update` does NOT refresh them. If a schema SHAPE
- * changed across versions, re-run `codegen subsystem install <name> --force
- * --force-config` for that subsystem.
+ * changed across versions, re-run `codegen subsystem install <name> --force`
+ * for that subsystem: it writes the schema from your config.
  */
 
 import { allLayerRuntimeFiles, patternStackHttpLayer } from '../../targets/http.js';
@@ -55,7 +55,9 @@ import {
 	configuredSubsystemNames,
 	detectInstalledSubsystems,
 	type InstalledSubsystem,
+	type SubsystemName,
 } from '../shared/subsystem-detect.js';
+import { writtenByTemplate } from '../shared/templated-schemas.js';
 import { resolveRuntimeMode, type RuntimeMode } from '../shared/runtime-import.js';
 import { INSTALL_FILE_FILTER } from '../shared/pattern-stack-subsystems.js';
 import { rowFor } from '../../utils/keyed-row.js';
@@ -143,6 +145,7 @@ async function syncSubsystemRuntime(
 	ctx: Context,
 	inst: InstalledSubsystem,
 	write: boolean,
+	installed: readonly SubsystemName[],
 ): Promise<SubsystemSyncResult> {
 	const nothing = { name: inst.name, changes: [], planned: [], unused: [] };
 	if (NON_RUNTIME_SUBSYSTEMS.has(inst.name)) {
@@ -167,6 +170,7 @@ async function syncSubsystemRuntime(
 		runtimeRoot: runtimeRoot(),
 		depsTargetRoot: path.resolve(subsystemsRoot, '..'),
 		dryRun: !write,
+		keepDependency: writtenByTemplate(installed),
 		// Write every file of the installed subsystem (new ones too: the
 		// refreshed index.ts may import a file the old version lacked); refresh
 		// only already-installed dependencies outside its folder. copyRuntime
@@ -418,7 +422,7 @@ export class ProjectUpdateCommand extends Command {
 		// --- 2. installed subsystems ---
 		const subsystemResults: SubsystemSyncResult[] = [];
 		for (const inst of installed) {
-			subsystemResults.push(await syncSubsystemRuntime(ctx, inst, write));
+			subsystemResults.push(await syncSubsystemRuntime(ctx, inst, write, installed.map((i) => i.name)));
 		}
 		// A file one subsystem leaves out, another may bring as its dependency.
 		const written = new Set(subsystemResults.flatMap((s) => s.planned));
@@ -519,7 +523,8 @@ export class ProjectUpdateCommand extends Command {
 		printSuccess('update complete');
 		if (left) return 0;
 		printInfo(
-			'Schema shape changes are NOT re-synced — if a subsystem schema changed across versions, run `codegen subsystem install <name> --force --force-config`.',
+			'Schema shape changes are NOT re-synced — if a subsystem schema changed across versions, run `codegen subsystem install <name> --force`: ' +
+				"it writes over that subsystem's runtime files and its schema file, from your config, and keeps the config block (commit first).",
 		);
 		return 0;
 	}

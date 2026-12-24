@@ -25,7 +25,7 @@ integration:
   #     state is process-local; cross-tenant isolation there is not
   #     meaningful.
   # Enabling post-install requires a reinstall (`subsystem install integration
-  # --force --force-config`) plus an Atlas migration.
+  # --force`) plus an Atlas migration.
   multi_tenant: false
 
   # ── Default-differ tuning (DIFFER-UNIGNORE) ──

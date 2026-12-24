@@ -9,17 +9,23 @@
  */
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Command, Option } from 'clipanion';
 import type { CommandClass } from 'clipanion';
 
 import {
+	blockOf,
 	detectConfigBlock,
+	settingsLost,
+	commentsLost,
 	stripConfigBlock,
+	type LostSetting,
 	type ConfigBlockState,
 	type SubsystemName as DetectorSubsystemName,
 } from '../shared/config-block-detect.js';
 import { loadContext, type Context } from '../shared/context.js';
+import { TEMPLATED_SCHEMAS, writtenByTemplate } from '../shared/templated-schemas.js';
 import { checkGitSafety } from '../shared/git-safety.js';
 import { invokeHygen } from '../shared/hygen.js';
 import {
@@ -63,7 +69,7 @@ import {
 	patternStackSubsystem,
 	patternStackSubsystemRefusal,
 } from '../shared/pattern-stack-subsystems.js';
-import { installIdentity } from '../shared/identity-install.js';
+import { principalSourceFile, installIdentity } from '../shared/identity-install.js';
 import { rowFor } from '../../utils/keyed-row.js';
 import { CONNECTIONS_AUTH_MODULE_FILE } from '../shared/subsystem-detect.js';
 import { authInstalled } from '../shared/pattern-stack-composition.js';
@@ -73,6 +79,8 @@ import { configOrDefaults } from '../../config/project-config.js';
 import { isPatternStackWiring, targetWiring, type TargetWiring } from '../../targets/apps.js';
 import {
 	SUBSYSTEMS,
+	appBackend,
+	isSubsystemInstalled,
 	configuredSubsystemNames,
 	detectInstalledSubsystems,
 	detectSubsystemStates,
@@ -130,7 +138,7 @@ function describeSubsystem(name: string): SubsystemDescriptor | null {
 const PACKAGE_CONFIG_BLOCK: Partial<
 	Record<
 		SubsystemName,
-		{ detector: DetectorSubsystemName; actionFolder: ConfigBlockActionInput['actionFolder'] }
+		{ detector: DetectorSubsystemName; actionFolder: ConfigBlockActionInput['actionFolder']; replacesWithoutForce?: true }
 	>
 > = {
 	events: { detector: 'events', actionFolder: 'events-config' },
@@ -139,6 +147,8 @@ const PACKAGE_CONFIG_BLOCK: Partial<
 	bridge: { detector: 'bridge', actionFolder: 'bridge-config' },
 	observability: { detector: 'observability', actionFolder: 'observability-config' },
 	auth: { detector: 'auth', actionFolder: 'auth-config' },
+	// Its own install flow; here for the block `--force-config` replaces.
+	'openapi-config': { detector: 'openapi', actionFolder: 'openapi-config', replacesWithoutForce: true },
 };
 
 // ---------------------------------------------------------------------------
@@ -238,41 +248,8 @@ export function backendFileFilter(
 	subsystemName: SubsystemName,
 ): (file: string) => boolean {
 	return (file: string) => {
-		// EVT-8: the Hygen template
-		// `templates/subsystem/events/domain-events.schema.ejs.t` is the sole
-		// emitter for the events outbox schema, gating the `tenantId` column
-		// on `events.multi_tenant`. Skip here so `copyRuntime` never writes
-		// the always-tenant runtime source file.
-		if (
-			subsystemName === 'events' &&
-			file === 'domain-events.schema.ts'
-		) {
-			return false;
-		}
-
-		// SYNC-7: same pattern for integration — the Hygen template
-		// `templates/subsystem/integration/integration-audit.schema.ejs.t` is the sole
-		// emitter for the integration audit schema, gating the `tenant_id`
-		// columns on `integration.multi_tenant`. Skip here so `copyRuntime`
-		// never writes the always-tenant runtime source file.
-		if (
-			subsystemName === 'integration' &&
-			file === 'integration-audit.schema.ts'
-		) {
-			return false;
-		}
-
-		// #287: same pattern as events/jobs/integration — the auth Hygen template
-		// `templates/subsystem/auth/auth-oauth-state.schema.ejs.t` is the
-		// sole emitter for the `auth_oauth_state` schema in consumer
-		// projects. Skipping here ensures `copyRuntime` never writes the
-		// runtime source file.
-		if (
-			subsystemName === 'auth' &&
-			file === 'auth-oauth-state.schema.ts'
-		) {
-			return false;
-		}
+		// EVT-8, SYNC-7, #287: a schema a template writes from the app's config is not copied from the runtime source.
+		if (file === TEMPLATED_SCHEMAS[subsystemName]) return false;
 
 		// #6: alternate-backend pruning. Each subsystem ships every backend
 		// variant in `runtime/subsystems/<name>/`, but vendoring the BACKEND
@@ -322,18 +299,22 @@ export class SubsystemInstallCommand extends Command {
 			['Install the events subsystem', 'codegen subsystem install events'],
 			['Install cache with the memory backend', 'codegen subsystem install cache --backend memory'],
 			['Preview without writing', 'codegen subsystem install cache --dry-run'],
-			['Reinstall and regenerate the config block', 'codegen subsystem install jobs --force --force-config'],
+			['Reinstall, keeping the config block', 'codegen subsystem install jobs --force'],
 		],
 	});
 
 	name = Option.String({ required: true });
 	backend = Option.String('--backend', { required: false });
 	target = Option.String('--target', { required: false });
-	force = Option.Boolean('--force', false);
+	force = Option.Boolean('--force', false, {
+		description: "Reinstall, writing over the subsystem's runtime files and its schema file (from your config)",
+	});
 	// #121 (F13): --force no longer clobbers the subsystem config block in
 	// codegen.config.yaml. --force-config is the opt-in regeneration path.
-	forceConfig = Option.Boolean('--force-config', false);
-	yes = Option.Boolean('--yes,-y', false);
+	forceConfig = Option.Boolean('--force-config', false, {
+		description: 'Replace the config block with the default one; stops over settings that would go, unless --yes',
+	});
+	yes = Option.Boolean('--yes,-y', false, { description: 'Let --force-config replace your settings' });
 	dryRun = Option.Boolean('--dry-run', false);
 	json = Option.Boolean('--json', false);
 	cwd = Option.String('--cwd', { required: false });
@@ -354,6 +335,81 @@ export class SubsystemInstallCommand extends Command {
 		});
 	}
 
+	/** What `--force-config --yes` replaces, for `--json`. */
+	private replaced: LostSetting[] = [];
+	private commentsReplaced = false;
+
+	private replacedJson(): { replaced?: LostSetting[]; commentsReplaced?: true } {
+		return {
+			...(this.replaced.length > 0 ? { replaced: this.replaced } : {}),
+			...(this.commentsReplaced ? { commentsReplaced: true as const } : {}),
+		};
+	}
+
+	/**
+	 * `--force-config` over a block with settings the default one doesn't have: names each, and stops unless `--yes`.
+	 * Returns the exit code when the install is to stop, the new block when one replaces the app's, else null.
+	 */
+	private settingsForceConfigLoses(
+		ctx: Context,
+		block: NonNullable<(typeof PACKAGE_CONFIG_BLOCK)[SubsystemName]>,
+		backend: SubsystemBackend,
+	): number | Record<string, unknown> | null {
+		const configPath = path.join(ctx.cwd, 'codegen.config.yaml');
+		if (!fs.existsSync(configPath)) return null;
+		const current = fs.readFileSync(configPath, 'utf-8');
+		// A missing block loses nothing; a file that doesn't parse is the install's to refuse.
+		if (detectConfigBlock(current, block.detector) !== 'present') return null;
+
+		// The default block, as its own template writes it for this run.
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codegen-default-block-'));
+		let lost: LostSetting[];
+		let next: Record<string, unknown>;
+		let comments: boolean;
+		try {
+			const fresh = path.join(dir, 'codegen.config.yaml');
+			fs.writeFileSync(fresh, '# default\n');
+			const rendered = invokeConfigBlockHygen({
+				cwd: ctx.cwd,
+				actionFolder: block.actionFolder,
+				configPath: fresh,
+				subsystem: block.detector,
+				outcome: 'inject',
+				json: true,
+				backend,
+			});
+			if (!rendered.ok) {
+				return reportFailure('subsystem install', `the default \`${block.detector}:\` block could not be read: ${rendered.error}`);
+			}
+			const source = fs.readFileSync(fresh, 'utf-8');
+			lost = settingsLost(current, source, block.detector);
+			comments = commentsLost(current, source, block.detector);
+			next = blockOf(source, block.detector);
+		} finally {
+			fs.rmSync(dir, { recursive: true, force: true });
+		}
+		if (lost.length === 0 && !comments) return next;
+
+		const settings = lost
+			.map((s) => `  ${s.key}: ${JSON.stringify(s.old)} -> ${'new' in s ? JSON.stringify(s.new) : '(removed)'}`)
+			.join('\n');
+		const named =
+			`--force-config replaces the whole \`${block.detector}:\` block of codegen.config.yaml with the default one. ` +
+			(lost.length > 0
+				? `These settings go${comments ? ', and the comments in it' : ''}:\n${settings}`
+				: 'Your settings are the default ones, but the comments in it go.');
+		if (this.yes) {
+			this.replaced = lost;
+			this.commentsReplaced = comments;
+			printWarning(named);
+			return next;
+		}
+		const error = `${named}\nNothing was written. Leave --force-config out to keep them, or add --yes to replace the block all the same.`;
+		if (isJsonMode()) printJson({ command: 'subsystem install', status: 'error', error });
+		else printError(error, { whole: true });
+		return 1;
+	}
+
 	async execute(): Promise<number> {
 		if (this.json) setJsonMode(true);
 		const ctx = await this.loadInstallContext();
@@ -366,7 +422,9 @@ export class SubsystemInstallCommand extends Command {
 			return 2;
 		}
 
-		const backend = (this.backend ?? desc.defaultBackend) as SubsystemBackend;
+		// Without `--backend`, a reinstall keeps the one the app has.
+		const has = appBackend(ctx, desc.name);
+		const backend = (this.backend ?? (has && desc.backends.includes(has) ? has : desc.defaultBackend)) as SubsystemBackend;
 		if (this.backend && !isValidBackend(desc.name, this.backend)) {
 			printError(
 				`Backend '${this.backend}' not supported for '${desc.name}'. Valid: ${desc.backends.join(
@@ -386,6 +444,23 @@ export class SubsystemInstallCommand extends Command {
 				printError(refusal);
 				return 2;
 			}
+		}
+
+		// Before anything is written, on every install path.
+		const block = PACKAGE_CONFIG_BLOCK[desc.name];
+		// An installed subsystem is left alone without `--force`, its block too: nothing is said of replacing it.
+		if (this.forceConfig && !this.force && block && !block.replacesWithoutForce && isSubsystemInstalled(ctx, desc.name)) {
+			return reportFailure(
+				'subsystem install',
+				`${desc.name} is already installed, so --force-config would not replace its block. Nothing was changed. ` +
+					'Add --force to reinstall it with the default block.',
+			);
+		}
+		if (this.forceConfig && block) {
+			const replaced = this.settingsForceConfigLoses(ctx, block, backend);
+			if (typeof replaced === 'number') return replaced;
+			// This run's templates read the new block, so the schema and the config agree when it ends.
+			if (replaced) ctx.config = { ...ctx.config, [block.detector]: replaced } as Context['config'];
 		}
 
 		// OPENAPI-4: `openapi-config` is a config-only pseudo-subsystem.
@@ -451,7 +526,7 @@ export class SubsystemInstallCommand extends Command {
 					...(warnings.length > 0 ? { warnings } : {}),
 				});
 			} else {
-				printInfo(`${desc.name} is already installed at ${already.path} (pass --force to reinstall)`);
+				printInfo(`${desc.name} is already installed at ${already.path} (pass --force to reinstall, writing over the files it installed)`);
 				if (staleWorker) printWarning(staleWorker);
 				printMigrationHint(ctx, desc.name, schemaEmitted);
 				for (const w of warnings) printWarning(w);
@@ -504,6 +579,7 @@ export class SubsystemInstallCommand extends Command {
 				runtimeRoot: runtimeRoot(),
 				depsTargetRoot: path.resolve(targetRoot, '..'),
 				dryRun,
+				keepDependency: writtenByTemplate(installed.map((i) => i.name)),
 			});
 		const planned = [
 			...(plan?.run(ctx.cwd, ctx.config, { ...scaffoldOptions, dryRun: true }).planned ?? []),
@@ -549,6 +625,7 @@ export class SubsystemInstallCommand extends Command {
 		if (isJsonMode()) {
 			printJson({
 				command: 'subsystem install',
+				...this.replacedJson(),
 				subsystem: desc.name,
 				backend,
 				target: subsystemTarget,
@@ -703,6 +780,7 @@ export class SubsystemInstallCommand extends Command {
 			if (isJsonMode()) {
 				printJson({
 					command: 'subsystem install',
+					...this.replacedJson(),
 					subsystem: desc.name,
 					runtime: 'package',
 					dryRun: true,
@@ -815,6 +893,7 @@ export class SubsystemInstallCommand extends Command {
 		if (isJsonMode()) {
 			printJson({
 				command: 'subsystem install',
+				...this.replacedJson(),
 				subsystem: desc.name,
 				runtime: 'package',
 				backend,
@@ -881,6 +960,7 @@ export class SubsystemInstallCommand extends Command {
 			if (isJsonMode()) {
 				printJson({
 					command: 'subsystem install',
+					...this.replacedJson(),
 					subsystem: 'openapi-config',
 					dryRun: true,
 					configBlockOutcome: outcome,
@@ -922,6 +1002,7 @@ export class SubsystemInstallCommand extends Command {
 		if (isJsonMode()) {
 			printJson({
 				command: 'subsystem install',
+				...this.replacedJson(),
 				subsystem: 'openapi-config',
 				configBlockOutcome: outcome,
 				configPath,
@@ -953,11 +1034,16 @@ export class SubsystemInstallCommand extends Command {
 			regenerateSubsystemSchemaBarrel({ ctx: refreshed });
 		}
 		if (isJsonMode()) {
-			printJson({ command: 'subsystem install', subsystem: 'identity', dryRun: this.dryRun, ...result });
+			const ignored = this.forceConfig ? { forceConfig: 'ignored: the identity: block is not replaced' } : {};
+			printJson({ command: 'subsystem install', subsystem: 'identity', dryRun: this.dryRun, ...result, ...ignored });
 			return 0;
 		}
 		for (const f of result.written) printInfo(`${this.dryRun ? 'would write' : 'wrote'} ${path.relative(ctx.cwd, f)}`);
-		for (const f of result.skipped) printInfo(`kept ${path.relative(ctx.cwd, f)} (exists; --force replaces all but the principal source)`);
+		for (const f of result.skipped) printInfo(`kept ${path.relative(ctx.cwd, f)} (exists)`);
+		if (this.forceConfig) printInfo('--force-config does nothing for identity: its `identity:` block is not replaced.');
+		if (result.skipped.some((f) => f !== principalSourceFile(ctx))) {
+			printInfo('--force replaces them, your edits included (the identity YAMLs too); only the principal source stays.');
+		}
 		for (const n of result.notes) printWarning(n);
 		printSuccess('identity installed: workspaces, membership and the requester.');
 		const next = patternStackSubsystem('identity')?.nextStep;
@@ -990,7 +1076,7 @@ export class SubsystemInstallCommand extends Command {
 				});
 			} else {
 				printInfo(
-					`auth-integrations is already installed at ${already.path} (pass --force to reinstall)`,
+					`auth-integrations is already installed at ${already.path} (pass --force to reinstall, writing over your edits to its files and connection.yaml)`,
 				);
 			}
 			return 0;
@@ -1166,7 +1252,7 @@ function runConfigBlockAction(
 		case 'skipped': {
 			if (!input.json) {
 				printInfo(
-					`Config block \`${input.subsystem}:\` already exists in codegen.config.yaml — skipping re-injection. Pass --force-config to overwrite.`,
+					`Config block \`${input.subsystem}:\` already exists in codegen.config.yaml — kept as it is. (--force-config replaces it with the default one.)`,
 				);
 			}
 			return { ok: true };
