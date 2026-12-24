@@ -32,7 +32,7 @@
  */
 
 import { relative, resolve, sep } from "node:path";
-import { emittedStem } from '../../config/file-naming.js';
+import { emittedStem, pascalCase } from '../../config/file-naming.js';
 import { entityModuleNaming } from "../../config/module-tree.js";
 import { changeEmitterClass } from "./change-emitter-emission-generator";
 import { providerConstantCase, providerPascalCase } from "./provider-module-generator";
@@ -53,18 +53,6 @@ function generatedBanner(sourceDesc: string): string {
 // Names
 // ============================================================================
 
-/** Entity names are snake_case (`call_recording`); provider slugs are kebab
- *  (`ms-graph`). The provider helpers split on `-` only, so entity names need a
- *  `_`-aware PascalCase/CONSTANT_CASE transform (matching backend'
- *  `pascalCase`). e.g. `call_recording` → `CallRecording` / `CALL_RECORDING`. */
-function entityPascalCase(name: string): string {
-  return name
-    .split("_")
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join("");
-}
-
 function entityConstantCase(name: string): string {
   return name.replace(/-/g, "_").toUpperCase();
 }
@@ -78,7 +66,7 @@ export function integrationUseCaseToken(entityName: string, providerSlug: string
 /** Module class name for an (entity, provider) assembly. e.g.
  *  entity `meeting`, provider `google` → `MeetingIntegrationModule__Google`. */
 export function assemblyModuleClass(entityName: string, providerSlug: string): string {
-  return `${entityPascalCase(entityName)}IntegrationModule__${providerPascalCase(providerSlug)}`;
+  return `${pascalCase(entityName)}IntegrationModule__${providerPascalCase(providerSlug)}`;
 }
 
 /** The `Symbol.for(...)` key for an (entity, provider) use-case token. Mirrors
@@ -423,15 +411,6 @@ export interface ResolveEntityModuleImportsInput {
   aliases: Record<string, string>;
 }
 
-/** PascalCase a plural for the module class (`meetings` → `Meetings`). */
-function pluralPascalCase(plural: string): string {
-  return plural
-    .split("_")
-    .filter(Boolean)
-    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
-    .join("");
-}
-
 /** Express an absolute target file (no extension) as an alias import if any
  *  alias target dir is a prefix, else as a relative import from `fromDirAbs`.
  *  Always emits POSIX separators and strips the `.ts` extension.
@@ -475,9 +454,9 @@ export function toImportSpecifier(
 export function resolveEntityModuleImports(
   input: ResolveEntityModuleImportsInput,
 ): EntityModuleLocation {
-  const entityClass = entityPascalCase(input.entityName);
+  const entityClass = pascalCase(input.entityName);
   const repoClass = `${entityClass}Repository`;
-  const moduleClass = `${pluralPascalCase(input.entityPlural)}Module`;
+  const moduleClass = `${pascalCase(input.entityPlural)}Module`;
 
   // The backend module tree (`src/config/module-tree.ts`, GEN-0 #649).
   const naming = entityModuleNaming(

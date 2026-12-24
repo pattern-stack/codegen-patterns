@@ -29,7 +29,7 @@ import { junctionTableName } from '../../config/junction-naming.js';
 import type { EntityDefinition } from '../../schema/entity-definition.schema';
 import type { JunctionDefinition } from '../../schema/junction-definition.schema';
 import { buildRelationGraph, junctionIdentity } from '../relations/build-graph';
-import { camelCase } from '../relations/types';
+import { camelCase, pascalCase } from '../../config/file-naming.js';
 import type {
 	EntityRegistryEntry,
 	FrontendEmitContext,
@@ -118,11 +118,6 @@ export interface JunctionCollectionEntry {
 	/** The two FK column properties, camelCased, in `between:` order. */
 	keyColumns: [string, string];
 }
-
-const pascalCase = (s: string): string => {
-	const camel = camelCase(s);
-	return camel.charAt(0).toUpperCase() + camel.slice(1);
-};
 
 /** Build a junction's client naming record from its definition. */
 export function junctionCollectionEntry(

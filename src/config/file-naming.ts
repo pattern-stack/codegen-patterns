@@ -51,9 +51,23 @@ function splitWords(input: string): string[] {
 		.map((word) => word.toLowerCase());
 }
 
-/** The one camelCase primitive for a snake_case name. `organization_id` → `organizationId`. */
+/**
+ * The one camelCase rule for a name from the YAML (a column, a field, a relationship, an entity, a plural). `organization_id` → `organizationId`.
+ *
+ * Only an underscore before a lower-case letter is folded: `address_2` stays `address_2`, `billing_address_2` is
+ * `billingAddress_2`. The table, the DTOs, the relations manifest, the shapes, the routes and the client all print a
+ * name through this one function, so they cannot disagree (NAME-1 §10). The runtime, which cannot import `src/`, has
+ * the same rule once in `runtime/camel-case.ts`; a test holds the two to the same answers. Never write a second one
+ * (`one-camel-case.test.ts`).
+ */
 export function camelCase(snake: string): string {
 	return snake.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
+}
+
+/** `camelCase` with the first letter upper-cased: `billing_address_2` → `BillingAddress_2`. */
+export function pascalCase(name: string): string {
+	const camel = camelCase(name);
+	return camel.charAt(0).toUpperCase() + camel.slice(1);
 }
 
 /** The one kebab-case primitive. `deal_state` → `deal-state`. */

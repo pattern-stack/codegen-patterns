@@ -13,6 +13,7 @@
  */
 
 import type { ParsedField } from '../../analyzer/types';
+import { camelCase } from '../../config/file-naming.js';
 
 /** House default for the string→textarea max_length cutoff. */
 export const DEFAULT_TEXTAREA_THRESHOLD = 500;
@@ -90,9 +91,6 @@ export interface DerivedFieldMeta {
 export interface FieldMetaDefaults {
 	group?: string;
 }
-
-const CAMEL = (s: string): string =>
-	s.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
 
 /**
  * Humanize a snake_case field name into a Title Case label
@@ -214,7 +212,7 @@ export function deriveFieldMeta(
 ): DerivedFieldMeta {
 	const hasChoices = Array.isArray(field.choices) && field.choices.length > 0;
 	const meta: DerivedFieldMeta = {
-		field: CAMEL(field.name),
+		field: camelCase(field.name),
 		label: field.ui.label ?? formatLabel(field.name),
 		type: inferUiType(field, opts),
 		importance: inferUiImportance(field),
