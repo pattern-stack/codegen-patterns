@@ -268,6 +268,12 @@ describe('REL-2 §2.4 — the ROOT filter renders against the ALIASED table', ()
 		userTracking: false,
 	};
 
+	/** The root's own `where`. With an include Drizzle filters the root in a subquery and joins the includes to that. */
+	const rootWhere = (query: string): string => {
+		const inner = /from \(select "d0"\.\* from "accounts" as "d0" (where .*?)\) as "d0" left join/.exec(query);
+		return inner?.[1] ?? query.slice(query.indexOf('where ('));
+	};
+
 	it('a RAW callback that USES its table argument renders the alias', async () => {
 		await withRequester(AS_T1, async () => {
 			const { sql } = db.query.accounts
@@ -279,7 +285,7 @@ describe('REL-2 §2.4 — the ROOT filter renders against the ALIASED table', ()
 
 			// The root's own guards, on the alias — and NOT on the base table name,
 			// which is the whole difference between a query that runs and a 42P01.
-			const root = sql.slice(sql.lastIndexOf('where ('));
+			const root = rootWhere(sql);
 			expect(root).toContain('"d0"."deleted_at" is null');
 			expect(root).toMatch(/"d0"\."tenant_id" = \$\d+/);
 			expect(root).not.toContain('"accounts".');
@@ -318,12 +324,9 @@ describe('REL-2 §2.4 — the ROOT filter renders against the ALIASED table', ()
 				})
 				.toSQL();
 
-			// Same root predicate either way — one function, two builders. Bind
-			// ORDINALS differ (the include contributes its own params first), so
-			// compare the shape rather than the rendered `$n`.
-			const rootOf = (q: string): string =>
-				q.slice(q.lastIndexOf('where (')).replace(/\$\d+/g, '$?');
-			expect(rootOf(withInclude.sql)).toBe(rootOf(withoutInclude.sql));
+			// Same root predicate either way: one function, two builders.
+			expect(rootWhere(withInclude.sql)).toStartWith('where ((("d0"."deleted_at" is null)) and ("d0"."tenant_id" = $');
+			expect(rootWhere(withInclude.sql)).toBe(rootWhere(withoutInclude.sql));
 		});
 	});
 });

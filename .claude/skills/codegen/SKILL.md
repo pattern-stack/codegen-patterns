@@ -464,8 +464,8 @@ pattern-implied behaviors via `requireImpliedBehaviors` (throws on an unregister
 pattern); `regenerateRelationsManifest` loads the app patterns itself, so every command
 derives the same manifest. A caller column key goes through `hasColumn` (own keys only). Gates: `no-unscoped-db-query.test.ts` (every emitted
 `db.query.*.find*` carries `rootFilter`), `no-untethered-raw-callback.test.ts` (the
-alias shapes), and `just test-baseline`'s second typecheck against Drizzle rc.5 via the
-`drizzle-orm-rc5` alias. A generated repository's constructor calls
+alias shapes), and `just test-baseline`'s second typecheck, against the Drizzle release after the
+pin (`DRIZZLE_NEXT`, the `drizzle-orm-next` alias). A generated repository's constructor calls
 `requireRelationalQuery('<plural>')` and `claimGeneratedReads(<Class>)`; the generated
 service's calls `claimGeneratedReads(<Class>, ['get', 'page'])` too, plus `'search'` when it has one
 (`runtime/base-classes/read-surface.ts`).

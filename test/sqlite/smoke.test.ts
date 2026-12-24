@@ -16,6 +16,7 @@ import { afterAll, describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { bunSQLiteCodecs } from 'drizzle-orm/bun-sqlite';
 import { drizzle } from 'drizzle-orm/sqlite-proxy';
 import { consumerErrors } from '../smoke/_consumer-errors';
 
@@ -107,14 +108,15 @@ describe('a SQLite project, generated', () => {
 	it('the generated modules read and write the applied schema through sqlite-proxy', async () => {
 		const raw = new Database(':memory:');
 		raw.exec(ddl);
-		const db = drizzle(async (q, params, method) => {
-			if (method === 'run') {
-				raw.query(q).run(...(params as never[]));
-				return { rows: [] };
-			}
-			const rows = raw.query(q).values(...(params as never[]));
-			return { rows: method === 'get' ? (rows[0] ?? undefined) : rows } as { rows: unknown[] };
-		});
+		const values = async (q: string, params: unknown[]) => raw.query(q).values(...(params as never[]));
+		const db = drizzle(
+			{
+				run: async (q, params) => raw.query(q).run(...(params as never[])),
+				all: values,
+				get: async (q: string, params: unknown[]) => (await values(q, params))[0],
+			},
+			{ codecs: bunSQLiteCodecs },
+		);
 		const schema = (await import(join(PROJECT, 'src/generated/schema.ts'))) as Record<string, unknown>;
 		const tables = Object.entries(schema).filter(([, v]) => v && typeof v === 'object' && Symbol.for('drizzle:IsDrizzleTable') in (v as object));
 		expect(tables.length).toBe(entityNames.length);

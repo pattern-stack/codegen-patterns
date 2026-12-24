@@ -21,6 +21,7 @@ import { streamCli, streamCommand } from './cli-runner.js';
 import { getDiff } from './diff.js';
 import { hasRelationshipYamls } from './graph.js';
 import { drizzlePushPlan } from '../../cli/commands/dev.js';
+import { migrationsCheck, oldMigrationsFolder } from '../../cli/shared/migrations-folder.js';
 
 export type RunListener = (event: RunEvent) => void;
 
@@ -205,6 +206,12 @@ async function runStep(
 				log(push.error);
 				return false;
 			}
+			// The push doesn't read the migrations folder; the project's next `generate` or `migrate` does.
+			const said: string[] = [];
+			const [check, ...checkArgs] = migrationsCheck(plan.configFile).split(' ');
+			await streamCommand(check!, checkArgs, { cwd: projectDir }, (line) => said.push(line));
+			const warning = oldMigrationsFolder(said.join('\n'));
+			if (warning !== null) log(warning);
 			return push.exitCode === 0;
 		}
 

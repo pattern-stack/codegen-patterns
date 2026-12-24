@@ -10,8 +10,12 @@
  *     the UI would hang on a spinner forever.
  */
 import { describe, it, expect } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
-import { RunConflictError, RunRegistry, parseSteps } from '../../studio/server/runs';
+import { OLD_MIGRATIONS_FOLDER } from '../../cli/shared/migrations-folder';
+import { executeRun, RunConflictError, RunRegistry, parseSteps } from '../../studio/server/runs';
 import type { RunEvent } from '../../studio/shared/api';
 
 describe('parseSteps', () => {
@@ -148,5 +152,28 @@ describe('RunRegistry — subscription', () => {
 		expect(run.ok).toBe(false);
 		const done = run.events.at(-1);
 		expect(done?.type).toBe('done');
+	});
+});
+
+describe('dbPush', () => {
+	it('says when the migrations folder is an older drizzle-kit\'s, and the push still counts', async () => {
+		const projectDir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'studio-push-'));
+		fs.writeFileSync(path.join(projectDir, 'drizzle.config.ts'), 'export default {};\n');
+		// A stand-in for `bunx`: the push works, and the check finds the folder an old one.
+		const says = 'drizzle/1_first/snapshot.json is not of the latest version, please run "drizzle-kit up"';
+		fs.writeFileSync(path.join(projectDir, 'bunx'), `#!/bin/sh\ncase "$*" in *' check '*) echo '${says}' >&2; exit 1;; esac\necho pushed\n`, { mode: 0o755 });
+		const PATH = process.env.PATH;
+		process.env.PATH = `${projectDir}:${PATH}`;
+		try {
+			const registry = new RunRegistry();
+			const run = registry.begin(['dbPush']);
+			await executeRun({ projectDir, registry, run });
+			const lines = run.events.flatMap((e) => (e.type === 'log' ? [e.line] : []));
+			expect(lines).toEqual(['$ bunx --no-install drizzle-kit push --config drizzle.config.ts', 'pushed', OLD_MIGRATIONS_FOLDER]);
+			expect(run.ok).toBe(true);
+		} finally {
+			process.env.PATH = PATH;
+			fs.rmSync(projectDir, { recursive: true, force: true });
+		}
 	});
 });

@@ -188,8 +188,8 @@ async function crud(app: App, url: string): Promise<void> {
   await db.execute(sql`ALTER TABLE field_values ADD CONSTRAINT no_thirteen CHECK (value::text <> '13')`);
   const refusedLead = await crm.lead.useCases.create.execute({ name: 'Refused', userId, fields: { budget: 13 } }).then(() => 'stored', () => 'refused');
   await db.execute(sql`ALTER TABLE field_values DROP CONSTRAINT no_thirteen`);
-  const refusedRows = await db.execute(sql`
-    SELECT 1 FROM leads WHERE name = 'Refused' UNION ALL
+  const refusedRows = await db.execute<{ hit: number }>(sql`
+    SELECT 1 AS hit FROM leads WHERE name = 'Refused' UNION ALL
     SELECT 1 FROM domain_events WHERE type = 'lead.created' AND payload->'snapshot'->>'name' = 'Refused'`);
   assert(refusedLead === 'refused' && refusedRows.rows.length === 0, `a refused custom field leaves no lead and no event: ${refusedLead}, ${refusedRows.rows.length} rows`);
   assert((await recorded(lead.id)).includes('lead.created'), "a stored lead's create is recorded");

@@ -93,7 +93,7 @@ describe('unique_indexes block (#356)', () => {
     expect(result.success).toBe(false);
     const issue = result.error!.issues[0]!;
     expect(issue.path).toEqual(['unique_indexes', 0, 'nulls_not_distinct']);
-    expect(issue.message).toContain('rc.4');
+    expect(issue.message).toContain('rc.5');
   });
 
   it('rejects a blank where, a non-boolean nulls_not_distinct, a bad name and a 64-char name', () => {

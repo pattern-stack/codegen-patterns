@@ -124,7 +124,7 @@ codegen update                 # re-vendor the jobs and bridge runtime (vendored
 codegen entity new --all       # the subsystem barrel, app-config, the job registry, YAML jobs
 ```
 
-Then generate a migration. The job tables are new (`job_runs`, `job_run_steps`, `job_run_items`, `job_run_chunks`,
+Then generate a migration, after `bunx drizzle-kit up` if an older drizzle-kit made your migrations folder ([Moving up](./consumer/drizzle.md#moving-up-from-an-earlier-release-candidate)). The job tables are new (`job_runs`, `job_run_steps`, `job_run_items`, `job_run_chunks`,
 `job_run_events`, `job_run_values`, `job_item_results`, all `timestamptz`, tenant `text`), re-exported by the
 schema barrel. The old `job`, `job_run`, `job_step` tables and their enums are no longer declared: drop them once no
 run in them matters (the engine does not read them). `bridge_delivery.wrapper_run_id` is gone.

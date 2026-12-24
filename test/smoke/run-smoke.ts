@@ -31,6 +31,7 @@ import { composeSubsystemModules } from './_compose-subsystems';
 import { tscGateErrors } from './_consumer-errors';
 import { cli, installTarballs, TARBALL } from './_tarball';
 import { assertTimestampColumns, collectTimezoneOptOuts, projectBehaviorsTimezone } from './_timestamp-columns';
+import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../src/config/drizzle-version';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 
@@ -85,7 +86,7 @@ const RUNTIME_DEPS = [
 	// both use it implicitly.
 	'@nestjs/platform-express@10',
 	'@nestjs/swagger@7',
-	'drizzle-orm@1.0.0-rc.4',
+	DRIZZLE_ORM,
 	// SEM-4: the emitted semantic model (relationship scenario) imports its
 	// types from the package — exact, like drizzle-orm, matching the repo's
 	// devDependency. Without it: TS2307 in src/generated/semantic/*.ts.
@@ -97,7 +98,7 @@ const RUNTIME_DEPS = [
 	// values are emitted into <generated>/app-config.ts (CFG-1). Leaving the
 	// pin out proves it.
 ];
-const DEV_DEPS = ['typescript@5', 'drizzle-kit@1.0.0-rc.4', '@types/bun', '@types/pg@8'];
+const DEV_DEPS = ['typescript@5', DRIZZLE_KIT, '@types/bun', '@types/pg@8'];
 
 // ---------------------------------------------------------------------------
 // Logging

@@ -36,8 +36,9 @@ function textOf(err: unknown, depth: number): string {
 }
 
 function isQueryError(err: unknown): err is { cause?: unknown } {
-  const e = err as { query?: unknown; params?: unknown } | null | undefined;
-  return typeof e?.query === 'string' && Array.isArray(e.params);
+  const e = err as { query?: unknown } | null | undefined;
+  // `params` is there and `undefined` unless the app's client sets Drizzle's `paramsInErrors`.
+  return typeof e?.query === 'string' && 'params' in e;
 }
 
 /**

@@ -156,8 +156,13 @@ test-smoke-integration:
     bun test/smoke-integration/run.ts
     bun test/smoke-integration/run.ts --wiring pattern-stack
 
+# The runtime's and the jobs package's own tests on the Drizzle release after the pin (`DRIZZLE_NEXT`,
+# src/config/drizzle-version.ts). No Docker. ~25s.
+test-drizzle-next:
+    bun "{{justfile_directory()}}/test/drizzle-next/run.ts"
+
 # Run baseline test (generate + typecheck + compare to baseline)
-# The packages first: its rc.5 leg compiles the whole runtime, which reads their built declarations.
+# The packages first: its second typecheck compiles the whole runtime, which reads their built declarations.
 test-baseline: build-jobs build-wiring
     bun test/run-test.ts full
 
@@ -312,7 +317,7 @@ test-migrations: build-jobs
 # Run all tests. Docker-free by design — `just test-integration` needs Docker
 # and runs as its own CI job (see .github/workflows/ci.yml) so a Docker flake
 # cannot mask this suite.
-test-all: typecheck test-unit test-jobs test-migrations test-baseline test-smoke test-smoke-subsystems test-smoke-relationship test-smoke-junction test-smoke-junction-cross-domain test-smoke-capability test-junction test-sqlite test-integration-emit test-smoke-integration test-smoke-frontend test-studio test-wiring test-smoke-pattern-stack test-smoke-hono
+test-all: typecheck test-unit test-jobs test-migrations test-drizzle-next test-baseline test-smoke test-smoke-subsystems test-smoke-relationship test-smoke-junction test-smoke-junction-cross-domain test-smoke-capability test-junction test-sqlite test-integration-emit test-smoke-integration test-smoke-frontend test-studio test-wiring test-smoke-pattern-stack test-smoke-hono
 
 # ─── Domain Analysis ──────────────────────────────────────────────────────────
 

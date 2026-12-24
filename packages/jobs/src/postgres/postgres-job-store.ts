@@ -84,11 +84,8 @@ import {
  * and this package never names the backend's schema.
  */
 export interface JobDatabase {
-  /**
-   * Rows as objects: Drizzle's `'objects'` mode (rc.5) answers an array; rc.4's node-postgres answers a `QueryResult`
-   * whose `rows` are the objects. Both fit.
-   */
-  execute(query: SQL, mode: 'objects'): PromiseLike<unknown[] | { rows: unknown[] }>;
+  /** The rows, as objects. */
+  execute(query: SQL, mode: 'objects'): PromiseLike<unknown[]>;
   transaction<T>(fn: (tx: JobDatabase) => Promise<T>): Promise<T>;
 }
 
@@ -106,10 +103,7 @@ const SWEEP_LIMIT = 1000;
 /** Rows per multi-row INSERT. */
 const INSERT_PAGE = 1000;
 
-const rowsOf = async (db: JobDatabase, query: SQL): Promise<unknown[]> => {
-  const result = await db.execute(query, 'objects');
-  return Array.isArray(result) ? result : result.rows;
-};
+const rowsOf = async (db: JobDatabase, query: SQL): Promise<unknown[]> => db.execute(query, 'objects');
 
 const isTerminal = (to: RunTransition['to']): boolean =>
   TERMINAL_RUN.includes(to);

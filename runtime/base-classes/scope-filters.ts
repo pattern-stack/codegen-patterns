@@ -579,7 +579,7 @@ function sourceTable(table: PgTable): string {
   return schema === undefined ? `${name}` : `${schema}.${name}`;
 }
 
-/** Where Drizzle keeps them on a table (`Table.Symbol`, left out of its types). The same on 1.0.0-rc.4 and rc.5. */
+/** Where Drizzle keeps them on a table (`Table.Symbol`, left out of its types). */
 const ORIGINAL_NAME = Symbol.for('drizzle:OriginalName');
 const SCHEMA = Symbol.for('drizzle:Schema');
 

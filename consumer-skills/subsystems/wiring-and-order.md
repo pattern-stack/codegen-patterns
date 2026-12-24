@@ -103,7 +103,8 @@ runtime mode, the table is in `src/generated/schema.ts`, which `drizzle.config.t
 too: drizzle-kit stops on a table it reads twice.
 
 **Upgrading an app that already has the table:** run `codegen subsystem install auth --force` (vendored runtime), then
-`bunx drizzle-kit generate`, and apply the migration before the new release starts. It adds `browser_key_hash` and `tenant_id`,
+`bunx drizzle-kit generate` (if it asks for `drizzle-kit up`, an older drizzle-kit made the migrations folder: run `bunx drizzle-kit up`, commit
+the snapshots, and generate again), and apply the migration before the new release starts. It adds `browser_key_hash` and `tenant_id`,
 or the second alone when the app has the first. When it adds the first, connects under way are started again.
 
 ## Pool configuration (jobs)

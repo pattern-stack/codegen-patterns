@@ -67,7 +67,7 @@
     "@nestjs/common": "^10.0.0 || ^11.0.0",
     "@nestjs/core": "^10.0.0 || ^11.0.0",
     "bullmq": "^5.81.5",
-    "drizzle-orm": "^1.0.0-rc.4"
+    "drizzle-orm": ">=1.0.0-rc.5 <1.0.0-rc.6"
   },
   "peerDependenciesMeta": {
     "@nestjs/common": {
