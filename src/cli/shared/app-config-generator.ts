@@ -65,8 +65,8 @@ export function buildAppConfigContent(config: CodegenConfig | null): string {
 export const openapiConfig = ${literal(openapi)} as const;
 
 /**
- * \`auth:\` — \`devAllowAnonymous\` lets an app with no IUserContext bound serve an
- * UNAUTHENTICATED data plane instead of refusing to boot (ADR-043 §4).
+ * \`auth:\` — \`devAllowAnonymous\` lets an app with no IUserContext bound start
+ * instead of refusing to (ADR-043 §4). Its generated routes still answer 401.
  * LOCALHOST DEV ONLY.
  */
 export const authConfig = ${literal(auth)} as const;

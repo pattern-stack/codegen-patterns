@@ -66,26 +66,28 @@ const MAIN_AUTH_BLOCK = `  // ADR-043: bridge the verified principal into AsyncL
   // downstream repository read/write is scoped with no threaded userId.
   installRequesterContext(app);
 
-  // Closed-by-default data plane (ADR-043 §4). This is the HTTP entrypoint, so
-  // an unauthenticated data plane here is a real exposure. Refuse to serve when
-  // no IUserContext is bound, unless the localhost-only escape hatch is set.
+  // Closed-by-default data plane (ADR-043 §4). A generated route answers 401
+  // unless somebody is signed in, so with no IUserContext bound every one of them
+  // would. Refuse to serve then, unless the localhost-only switch is set, which
+  // starts the app and opens nothing.
   {
     const userContext = resolveUserContext(app);
     const allowAnonymous = authConfig.devAllowAnonymous;
     if (!userContext && !allowAnonymous) {
       throw new Error(
-        '[auth] FATAL: entity HTTP controllers are exposed but no IUserContext ' +
-          'is bound under AUTH_USER_CONTEXT. The data plane would be ' +
-          'unauthenticated. Bind an IUserContext (install the auth subsystem, ' +
-          'or provide your own), or set auth.devAllowAnonymous=true in ' +
-          'codegen.config.yaml and regenerate, for LOCALHOST DEV ONLY.',
+        '[auth] FATAL: nobody could sign in to this app: no IUserContext is bound ' +
+          'under AUTH_USER_CONTEXT, so every generated route would answer 401. ' +
+          'Bind an IUserContext (install the auth subsystem, or provide your ' +
+          'own), or set auth.devAllowAnonymous=true in codegen.config.yaml and ' +
+          'regenerate to start without one, for LOCALHOST DEV ONLY.',
       );
     }
     if (!userContext && allowAnonymous) {
       // eslint-disable-next-line no-console
       console.warn(
-        '[auth] auth.devAllowAnonymous=true — the data plane is UNAUTHENTICATED. ' +
-          'This must never be set in a non-localhost deployment.',
+        '[auth] auth.devAllowAnonymous=true — nobody can sign in, so every generated ' +
+          'route answers 401. Your own routes answer everybody. Never set this in a ' +
+          'non-localhost deployment.',
       );
     }
   }

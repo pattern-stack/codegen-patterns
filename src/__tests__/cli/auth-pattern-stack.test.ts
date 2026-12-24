@@ -57,7 +57,6 @@ describe('subsystem install auth under pattern-stack', () => {
 			'controllers/auth.controller.ts',
 			'auth.controller.ts',
 			'guards/authenticated.guard.ts',
-			'guards/public.decorator.ts',
 			'middleware/requester-context.ts',
 		]) {
 			expect(filter(f)).toBe(false);

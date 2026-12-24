@@ -143,6 +143,8 @@ export function runtimeImportLocals(mode) {
     versionsImport: runtimeImport(mode, "base-classes/versions"),
     eavHelpersImport: runtimeImport(mode, "eav-helpers"),
     zodValidationPipeImport: runtimeImport(mode, "pipes/zod-validation.pipe"),
+    // On every generated controller: its routes need somebody signed in.
+    signedInGuardImport: runtimeImport(mode, "nest-signed-in.guard"),
     // OpenAPI barrel: the runtime source lives at `runtime/shared/openapi`, but
     // the VENDORED target drops the leading `shared/` (vendored alias is
     // `@shared/openapi`, NOT `@shared/shared/openapi`). Package mode keeps the

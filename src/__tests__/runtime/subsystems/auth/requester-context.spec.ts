@@ -17,7 +17,7 @@ import {
   installRequesterContext,
   resolveUserContext,
 } from '../../../../../runtime/subsystems/auth/middleware/requester-context';
-import { tryGetRequester } from '../../../../../runtime/base-classes/tenant-context';
+import { systemActor, tryGetRequester, withRequester } from '../../../../../runtime/base-classes/tenant-context';
 import type { IUserContext } from '../../../../../runtime/subsystems/auth/protocols/user-context';
 
 @Module({})
@@ -126,15 +126,18 @@ describe('installRequesterContext', () => {
     expect(use).toHaveBeenCalledTimes(1);
   });
 
-  it('no-ops (does not call app.use) when AUTH_USER_CONTEXT is unbound', async () => {
+  it('installs the middleware when AUTH_USER_CONTEXT is unbound too: no request keeps the context it started in', async () => {
     const use = mock(() => {});
     // A real HTTP app, created as the generated main.ts creates it (#651):
     // `app.get(<unbound>, { strict: false })` throws — never a mock that
     // returns undefined.
     const app = await NestFactory.create(EmptyModule, { logger: false, abortOnError: false });
-    const spy = Object.assign(Object.create(app), { use });
-    installRequesterContext(spy);
-    expect(use).not.toHaveBeenCalled();
+    // Not an object over `app`: that is Nest's proxy, which would take the `use` for itself.
+    installRequesterContext({ get: app.get.bind(app), use } as unknown as Parameters<typeof installRequesterContext>[0]);
+    expect(use).toHaveBeenCalledTimes(1);
+    const [step] = use.mock.calls[0] as unknown as [(req: unknown, res: unknown, next: () => void) => void];
+    const seen = await withRequester(systemActor('t-1'), () => new Promise((resolve) => step(FAKE_REQ, {}, () => resolve(tryGetRequester() ?? null))));
+    expect(seen).toBeNull();
     await app.close();
   });
 });

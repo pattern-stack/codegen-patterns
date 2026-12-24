@@ -22,6 +22,7 @@
  */
 
 import { z } from 'zod';
+import { refuseOlderGeneratedCode } from '../base-classes/read-surface';
 import { BadRequestError } from '../errors';
 import { requestSchema } from './request';
 
@@ -89,6 +90,14 @@ const LIST_KEYS = {
 export function listQuerySchema<S extends z.ZodRawShape>(keys: S, filters: readonly string[] = []) {
   return requestSchema({ ...LIST_KEYS, ...keys }, filters);
 }
+
+/**
+ * Gone (HTTP-1), and here so that older generated code says what to run: every controller generated from 0.27 to 0.37.1 hands
+ * it to a `ZodValidationPipe` while it loads, and without the name the app stops on a missing export. Reading anything from it refuses; a Zod schema built around it refuses when it parses.
+ * An app that got past this would serve its old controllers, which ask nobody for a sign-in. In a controller of your own it
+ * is `listQuerySchema({ … })`.
+ */
+export const ListQuerySchema: never = new Proxy({}, { get: () => refuseOlderGeneratedCode('ListQuerySchema') }) as never;
 
 /** Parsed list query (pre-clamp). Use {@link resolveListQuery} to normalize. */
 export type ListQuery = z.infer<z.ZodObject<typeof LIST_KEYS>>;

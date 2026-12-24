@@ -14,6 +14,7 @@
 import 'reflect-metadata';
 import { test, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
+import { as, signIn } from './sign-in';
 
 let supertest: any;
 let request: any;
@@ -39,6 +40,7 @@ beforeAll(async () => {
     ['events', [AppModule, EventsModule.forRoot({ backend: 'drizzle' })]],
   ] as const) {
     apps[name] = (await Test.createTestingModule({ imports: [...imports] }).compile()).createNestApplication();
+    await signIn(apps[name]);
     await apps[name].init();
   }
   supertest = (await import('supertest')).default;
@@ -61,7 +63,7 @@ const recorded = async (): Promise<string[]> =>
 for (const name of ['no events', 'events'] as const) {
   d(`an app with ${name}`, () => {
     beforeAll(() => {
-      if (SHOULD_RUN_SCAFFOLD) request = supertest(apps[name].getHttpServer());
+      if (SHOULD_RUN_SCAFFOLD) request = as(supertest, apps[name]);
     });
 
     test(name === 'events' ? 'records its writes' : 'records nothing', async () => {

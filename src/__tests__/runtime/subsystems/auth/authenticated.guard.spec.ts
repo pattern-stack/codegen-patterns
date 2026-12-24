@@ -20,7 +20,7 @@ import { AuthenticatedGuard } from '../../../../../runtime/subsystems/auth/guard
 import {
   Public,
   IS_PUBLIC_KEY,
-} from '../../../../../runtime/subsystems/auth/guards/public.decorator';
+} from '../../../../../runtime/nest-signed-in.guard';
 import { AuthController } from '../../../../../runtime/subsystems/auth/controllers/auth.controller';
 import { withRequester } from '../../../../../runtime/base-classes/tenant-context';
 

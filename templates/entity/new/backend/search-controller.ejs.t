@@ -19,9 +19,10 @@ const _prefix = _list ? _list.path : '';
 const _docs = () => openApiDocs.nestDecorators(openApiOperations.find((o) => o.command.kind === 'search').items);
 _%>
 <% if (_search) { -%>
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
+import { SignedInGuard } from '<%= signedInGuardImport %>';
 import { ZodValidationPipe } from '<%= zodValidationPipeImport %>';
 import { listQuerySchema, type Page } from '<%= paginationImport %>';
 import { <%= _search.useCase %> } from './use-cases/search-<%= entityPluralFileStem %>.use-case';
@@ -53,6 +54,7 @@ const <%= searchQuery.filtersSchemaName %> = listQuerySchema({
  */
 @ApiBearerAuth()
 @ApiTags('<%= apiSurface.http.tag %>')
+@UseGuards(SignedInGuard)
 @Controller('<%= _prefix.slice(1) %>')
 export class <%= _search.controller %> {
   constructor(private readonly searchUseCase: <%= _search.useCase %>) {}

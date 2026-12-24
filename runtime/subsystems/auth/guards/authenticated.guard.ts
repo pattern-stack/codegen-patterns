@@ -34,7 +34,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { tryGetRequester } from '../../../base-classes/tenant-context';
-import { IS_PUBLIC_KEY } from './public.decorator';
+import { IS_PUBLIC_KEY } from '../../../nest-signed-in.guard';
 
 @Injectable()
 export class AuthenticatedGuard implements CanActivate {
