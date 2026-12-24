@@ -55,8 +55,8 @@ Application code injects `@Inject(EVENT_BUS) private readonly bus: IEventBus`. O
 `runtime/subsystems/events/event-bus.drizzle-backend.ts`. Postgres-backed with the transactional outbox pattern. Key properties:
 
 - **`publish(event, tx?)`** — inserts one row into `domain_events`. Uses `tx` if provided, else the top-level `DrizzleClient`. Never fails silently; throws if the DB is unreachable.
-- **`subscribe(type, handler)`** — registers in an in-memory `Map<string, Set<handler>>`. **Per-process subscription**: subscribers registered in process A do not receive events drained in process B. For multi-process setups, each process runs its own subscribers.
-- **Polling loop** — `OnModuleInit` starts a 1s-interval poll. Each cycle: `SELECT ... FOR UPDATE SKIP LOCKED LIMIT 50`, stamp each row `processed`, then dispatch to handlers. `OnModuleDestroy` stops the loop cleanly.
+- **`subscribe(type, handler)`** — registers in an in-memory `Map<string, Set<handler>>`. **Per-process subscription**: an event's subscribers run in one process, the one whose drain stamped it. Every process draining a pool needs the same subscribers for it; one without a subscriber still takes the event. The same holds for the bridge: a drain without it stamps the event and starts no trigger's run.
+- **Polling loop** — `OnApplicationBootstrap` starts a 1s-interval poll, so subscribe in a constructor or in `onModuleInit`; a subscriber added in `onApplicationBootstrap` can still miss events. Each cycle: `SELECT ... FOR UPDATE SKIP LOCKED LIMIT 50`, stamp each row `processed`, then dispatch to handlers. A row another process stamped first is passed over. `OnModuleDestroy` stops the loop cleanly.
 - **Failed subscribers** — not retried. The row stays `processed` and `error` says what threw (see `outbox-and-transactions.md`).
 
 Strengths: zero new infra beyond Postgres; transactional guarantee; survives process crashes. Weaknesses: ~1000 events/s ceiling; polling latency floor of 1s; not real-time.
@@ -91,7 +91,7 @@ Direct construction works for unit tests: `new MemoryEventBus(testAccess())` (`r
 
 `runtime/subsystems/events/event-bus.redis-backend.ts`. Present but not the default. Intended for higher-throughput / real-time fan-out. Selected via `EventsModule.forRoot({ backend: 'redis', redisUrl: '...' })`.
 
-Falls back to `REDIS_URL` env var or `redis://localhost:6379`. Note: the Redis backend does not participate in the Drizzle transaction — using `tx` with this backend is a silent no-op. Teams using Redis lose the transactional-outbox guarantee unless they layer their own outbox-table-then-publish dual-write pattern. This is called out here because it is easy to miss.
+Falls back to `REDIS_URL` env var or `redis://localhost:6379`. **Subscribe in `onApplicationBootstrap`**: the bus connects in its own `onModuleInit`, and a `subscribe` before that is logged and never tried again. Note: the Redis backend does not participate in the Drizzle transaction — using `tx` with this backend is a silent no-op. Teams using Redis lose the transactional-outbox guarantee unless they layer their own outbox-table-then-publish dual-write pattern. This is called out here because it is easy to miss.
 
 ## Factory — `EventsModule.forRoot`
 

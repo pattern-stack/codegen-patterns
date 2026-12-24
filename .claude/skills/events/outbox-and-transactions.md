@@ -79,7 +79,7 @@ The claim is its own transaction; its locks go when it commits, before dispatch.
 
 **Per-batch dispatch flow:**
 1. Claim rows with `FOR UPDATE SKIP LOCKED`.
-2. For each row, one transaction: the bridge hook, then `status='processed'`, `processed_at=now()` (guarded by `status='pending'`). A throw rolls both back and the next poll claims the row again.
+2. For each row, one transaction: `status='processed'`, `processed_at=now()` (guarded by `status='pending'`), then the bridge hook. The claim's locks end with the claim, so another drain can hold the same row; the stamp that changes no row loses, and that drain runs no bridge hook and no handler for it. A throw rolls both back and the next poll claims the row again.
 3. After the commit: invoke all registered handlers for `event.type`. One that throws does not stop the others.
 4. If any threw, a separate statement writes their error names and messages to the row's `error` (one a line, at most 2,000 characters; a Drizzle query error is read as its cause, and copied `Failed query:` text is cut from there on; the database's own message can still quote a value). If that write fails it is logged and the drain goes on. **No retry and no other status:** whether a failed subscriber should run again is an open design question.
 
@@ -95,12 +95,12 @@ The claim is its own transaction; its locks go when it commits, before dispatch.
 
 Rules:
 - **Do not regenerate `id` on replay.** If you re-publish an event (e.g. a webhook backfill), compute the id deterministically from the source event (Stripe's `evt_...`, Salesforce's `ReplayId`, etc.) so the outbox insert hits `ON CONFLICT (id) DO NOTHING`.
-- **Handlers should be idempotent.** An event can reach them twice: two drains can claim one row before either stamps it, and a row set back to `pending` is delivered again. The stamp comes before dispatch, so a process that dies after it loses the subscribers' work, with `error` null. Handlers should be safe to call twice with the same event.id. A common pattern: handlers track seen ids in a small table and short-circuit duplicates.
+- **Handlers should be idempotent.** A row set back to `pending` is delivered again, to every handler, the ones that succeeded included. The stamp comes before dispatch, so a process that dies after it loses the subscribers' work, with `error` null. Handlers should be safe to call twice with the same event.id. A common pattern: handlers track seen ids in a small table and short-circuit duplicates.
 - **Inbound webhook events should reuse the source system's event id.** If Stripe sends `evt_123` twice, you want the second outbox insert to fail uniquely, not create a duplicate event.
 
 ## Ordering guarantees
 
-- **Events for the same aggregate arrive in insertion order** — `ORDER BY occurred_at ASC` + `SKIP LOCKED` gives FIFO per aggregate under a single worker. With multiple workers, ordering holds *probabilistically* per aggregate (same aggregate_id rarely fans to two workers in one poll cycle) but is not guaranteed.
+- **Events for the same aggregate arrive in insertion order** — `ORDER BY occurred_at ASC` + `SKIP LOCKED` gives FIFO per aggregate under a single worker. Two drains on one pool can split a batch between them, so two events of one aggregate can run at the same time in two processes: no order is guaranteed then.
 - **Events across aggregates are NOT strictly ordered.** Treat cross-aggregate ordering as "roughly" wall-clock, not exact. If you need strict global ordering, you're on the wrong tool.
 
 If your handler depends on strict cross-aggregate ordering — it probably shouldn't. Re-shape the computation to tolerate independent aggregate timelines.
