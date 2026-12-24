@@ -59,7 +59,7 @@ export interface HttpMainInput {
 }
 
 export interface HttpRenderers {
-	/** `<generated>/http.ts`: `createApp(app)`, every entity's routes and the OpenAPI document. */
+	/** `<generated>/http.ts`: `createApp(app, { listenOn })`, every entity's routes and the OpenAPI document. */
 	appFile(input: HttpAppInput): string;
 	/** `<backend_src>/main.ts`: compose, start, serve, stop on a signal. */
 	mainContent(input: HttpMainInput): string;
@@ -108,7 +108,7 @@ const hono: HttpRenderers = {
 		const mounts = input.entities.length > 0;
 		const waysIn = input.waysIn.length > 0;
 		const runtimeNames = [
-			...['commandRoutes', 'nestJson', 'nestOpenApiDocument', 'registerCommandPaths', 'useNestBodyLimit', 'useNestFallbacks'],
+			...['commandRoutes', 'nestJson', 'nestOpenApiDocument', 'registerCommandPaths', 'useAddressCheck', 'useNestBodyLimit', 'useNestFallbacks'],
 			...requester.runtimeNames,
 			...(mounts ? ['pathsUnder'] : []),
 			...(waysIn ? ['mountWayIn'] : []),
@@ -134,13 +134,20 @@ ${sync ? `import { feedRoutes } from '${sync.routesImport}';\nimport { FEEDS } f
 ].join('\n')}
 
 export interface CreateAppOptions {
-${requester.option}  /** Overrides of \`openapi:\` (codegen.config.yaml, emitted as \`openapiConfig\`): the document is served when enabled. */
+${requester.option}  /**
+   * The address the server listens on: the \`http.listenOn\` setting, the same one \`serve\` is given. The app checks which name a
+   * request was sent to only when it knows that this machine alone reaches it, or when HTTP_HOSTS names its hosts.
+   */
+  listenOn: string;
+  /** Overrides of \`openapi:\` (codegen.config.yaml, emitted as \`openapiConfig\`): the document is served when enabled. */
   openApi?: { enabled?: boolean; path?: string; title?: string; version?: string; description?: string; auth?: 'bearer' | 'none' };
 }
 
-export function createApp(app: App, options: CreateAppOptions = {}): Hono {
+export function createApp(app: App, options: CreateAppOptions): Hono {
   // Express's router (under Nest) ignores a trailing slash; Hono's must be told (case still matters: a known difference).
   const http = new Hono({ strict: false });
+  // Which names it answers, and which pages may ask, before anything else.
+  useAddressCheck(http, { settings: app.system('settings').http, listenOn: options?.listenOn });
   // Who is asking, and what they may do, before every route that runs a command${sync ? ' or gives a live feed' : ''}.
   const step = ${requester.step};
 ${mounts || waysIn || sync ? `  // Where the entities' routes sit: under the workspace, when a request names it in the path.\n  const prefix = ${requester.prefix};\n` : ''}${sync ? `  // The live feeds (SYNC-2), before the body limit, because they have their own.\n  http.route(prefix, feedRoutes({ feeds: FEEDS, settings: app.system('settings').sync }, step));\n` : ''}  useNestBodyLimit(http);
@@ -185,7 +192,7 @@ import { createApp } from '${input.httpImport}';
 const SHUTDOWN_DEADLINE_MS = 10_000;
 
 /**
- * Compose, start, and serve the HTTP layer (H-1b) on the \`http.port\` setting. SIGINT / SIGTERM, from the start on,
+ * Compose, start, and serve the HTTP layer on the \`http.listenOn\` and \`http.port\` settings. SIGINT / SIGTERM, from the start on,
  * close the server (if it is listening), then stop the composition; a stop that outlasts the deadline exits anyway. A
  * server that can't listen (the port is taken) stops the composition and exits 1. \`@hono/node-server\` runs on Bun
  * and Node alike.
@@ -218,19 +225,22 @@ async function main(): Promise<void> {
   await app.start();
   // A signal during start stops what started; don't serve a stopped app.
   if (stopping) return;
-  // The \`port\` format checked it when the app composed: 1 to 65535.
-  const port = globalThis.Number(app.system('settings').http.port);
+  // Their formats checked both when the app composed.
+  const { listenOn, port } = app.system('settings').http;
+  const address = \`\${listenOn.includes(':') ? \`[\${listenOn}]\` : listenOn}:\${port}\`;
+  // \`createApp\` is told where the server listens: it decides which names it answers by it.
   // Every generated route needs somebody signed in, and answers 401 until the app can say who is asking. Pass a port that reads
-  // your sign-in, \`createApp(app, { requester })\`, or run \`codegen subsystem install identity\`. One for development is in
+  // your sign-in, \`createApp(app, { listenOn, requester })\`, or run \`codegen subsystem install identity\`. One for development is in
   // CONSUMER-SETUP.md, "Who may call a generated route".
-  server = serve({ fetch: createApp(app).fetch, port });
+  server = serve({ fetch: createApp(app, { listenOn }).fetch, hostname: listenOn, port: globalThis.Number(port) }, () => {
+    // eslint-disable-next-line no-console
+    console.log(\`listening on http://\${address}. HTTP_LISTEN_ON and PORT change it: 127.0.0.1 is this machine alone (behind a proxy on it, set HTTP_HOSTS to the names requests arrive with), 0.0.0.0 every IPv4 address (an app in a container needs that), :: every address where the system allows it\`);
+  });
   server.on('error', (err) => {
     // eslint-disable-next-line no-console
-    console.error(\`listening on \${port} failed:\`, err);
+    console.error(\`listening on \${address} failed:\`, err);
     stop('listen error', 1);
   });
-  // eslint-disable-next-line no-console
-  console.log(\`listening on http://localhost:\${port}\`);
 }
 
 main().catch((err) => {

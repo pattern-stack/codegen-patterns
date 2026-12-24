@@ -14,6 +14,7 @@ import { ApiExcludeController } from '@nestjs/swagger';
 
 import { tryGetRequester } from '../base-classes/tenant-context';
 import { errorBody } from '../errors';
+import { allowedOrigins, foreignPage } from '../http/origin';
 import { SignedInGuard } from '../nest-signed-in.guard';
 import { createFeedServer, hangUp, type FeedServer, type FeedSettings } from './feed-server';
 import { json, wrongMethod } from './gateway';
@@ -22,7 +23,7 @@ import { nobodySignedIn, SHAPE_PATH, type Feeds } from './open-feed';
 export interface FeedsModuleOptions {
   readonly feeds: Feeds;
   /** Called when the app is created: what it throws stops the app. */
-  readonly settings: () => FeedSettings;
+  readonly settings: () => { readonly sync: FeedSettings; readonly http: { /** `HTTP_ORIGINS`: the pages on other origins that may read the feeds. */ readonly origins: string | undefined } };
 }
 
 const FEED_SERVER = Symbol.for('@pattern-stack/codegen.sync.feed-server');
@@ -77,11 +78,25 @@ export class FeedsModule {
     return {
       module: FeedsModule,
       providers: [
-        { provide: FEED_SERVER, useFactory: (): FeedServer => createFeedServer({ feeds, settings: settings() }) },
+        {
+          provide: FEED_SERVER,
+          useFactory: (): FeedServer => {
+            const { sync, http } = settings();
+            return ownPagesOnly(allowedOrigins(http.origins), createFeedServer({ feeds, settings: sync }));
+          },
+        },
       ],
     };
   }
 }
+
+/** Another site's page reads no feed. A Hono app asks this in front of everything it serves; a Nest app here alone, for now. */
+const ownPagesOnly =
+  (pages: readonly string[], serveFeed: FeedServer): FeedServer =>
+  async (request, requester, gone) => {
+    const foreign = foreignPage(request, pages);
+    return foreign === null ? serveFeed(request, requester, gone) : json(foreign.status, errorBody(foreign));
+  };
 
 /** A request's path and its query, by hand: this sees every request of the app, and `new URL` throws on some (`GET //`). */
 const pathOf = (url = ''): string => url.split('?', 1)[0]!;

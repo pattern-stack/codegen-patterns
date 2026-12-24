@@ -75,7 +75,8 @@ describe('what a project that syncs is generated', () => {
 		expect(feeds).toContain("columns: ['id', 'title'],");
 		expect(feeds).toContain("load: 'on_demand',");
 		expect(feeds).toContain("permissions: ['note.read'],");
-		expect(read(root, 'generated/sync/sync.module.ts')).toContain('FeedsModule.forRoot({ feeds: FEEDS, settings: () => loadSettings(SETTINGS).sync })');
+		expect(read(root, 'generated/sync/sync.module.ts')).toContain('FeedsModule.forRoot({ feeds: FEEDS, settings: () => loadSettings(SETTINGS) })');
+		expect(read(root, 'generated/sync/sync.module.ts')).toContain("  http: {\n    /** The pages on other origins that may read this app's live feeds");
 		expect(read(root, 'generated/modules.ts')).toMatch(/NotesModule,\n\tSecretsModule,\n\tTagsModule,\n\tSyncModule,\n\] as const;/);
 		for (const file of ['sync/gateway.ts', 'sync/nest.ts']) expect(has(root, `shared/${file}`)).toBe(true);
 		expect(has(root, 'shared/sync/hono.ts')).toBe(false);
@@ -284,7 +285,7 @@ test.each([
 });
 
 test('the settings: two required, one that says Electric has no secret, and the pages on other origins', async () => {
-	const settings = projectSettings(await context(project([note({ sync: 'electric' })]))).filter((s) => s.group === 'sync');
+	const settings = projectSettings(await context(project([note({ sync: 'electric' })]))).filter((s) => s.group === 'sync' || s.group === 'http');
 	const statusWith = (env: Record<string, string>) => Object.fromEntries(settingRows(settings, (s) => env[s.env]).map((r) => [r.env, r.status]));
 	expect(statusWith({})).toEqual({ ELECTRIC_URL: 'missing', ELECTRIC_SECRET: 'missing', ELECTRIC_INSECURE: 'unset', HTTP_ORIGINS: 'unset' });
 	expect(statusWith({ ELECTRIC_URL: 'http://localhost:3000', ELECTRIC_SECRET: 's', HTTP_ORIGINS: '*' })).toEqual({

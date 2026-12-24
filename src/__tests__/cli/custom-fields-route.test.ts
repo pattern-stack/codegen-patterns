@@ -122,7 +122,7 @@ const TARGETS: Record<string, () => Promise<Send>> = {
 		const target = 'target: { database: postgres, orm: drizzle, wiring: pattern-stack, http: hono }\n';
 		const load = project(target, 'opportunity-fields.routes.ts', printed('function opportunityFieldsRoutes'));
 		const { opportunityFieldsRoutes } = (await load('opportunity-fields.routes.ts')) as unknown as { opportunityFieldsRoutes: (app: unknown, requester: RequesterPort) => Hono };
-		const { createApp } = (await load('generated/http.ts')) as unknown as { createApp: (app: unknown, options: { requester: RequesterPort }) => Hono };
+		const { createApp } = (await load('generated/http.ts')) as unknown as { createApp: (app: unknown, options: { listenOn: string; requester: RequesterPort }) => Hono };
 		const { compose, defineSystem } = (await load('generated/wiring.ts')) as unknown as Record<'compose' | 'defineSystem', (parts: object) => never>;
 		const { MODULES } = (await load('generated/composition.ts')) as unknown as { MODULES: unknown[] };
 		const { accessSystem } = await load('generated/access-system.ts');
@@ -130,9 +130,11 @@ const TARGETS: Record<string, () => Promise<Send>> = {
 		const { opportunities } = await load('modules/opportunities/opportunity.entity.ts');
 		return async (tenantId, id) => {
 			const { db, saved } = database(relations, opportunities);
-			const app = compose({ systems: [defineSystem({ name: 'database', uses: [], create: () => ({ db }) }), accessSystem], modules: MODULES });
+			// The one setting group the app reads: the HTTP layer's, with nothing set.
+			const settings = defineSystem({ name: 'settings', uses: [], create: () => ({ http: {} }) });
+			const app = compose({ systems: [settings, defineSystem({ name: 'database', uses: [], create: () => ({ db }) }), accessSystem], modules: MODULES });
 			const requester: RequesterPort = { resolve: async () => ({ requester: { userId: ASKING, tenantId } }) };
-			const http = createApp(app, { requester });
+			const http = createApp(app, { listenOn: '0.0.0.0', requester });
 			http.route('/', opportunityFieldsRoutes(app, requester));
 			return { status: (await http.request(...request(id))).status, saved };
 		};

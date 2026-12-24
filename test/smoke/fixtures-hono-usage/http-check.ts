@@ -1,5 +1,5 @@
 /**
- * The Hono app (H-1b), as a client sees it: requests through `createApp(app).request(…)` on Postgres, each answer's
+ * The Hono app (H-1b), as a client sees it: requests through `createApp(…).request(…)` on Postgres, each answer's
  * status and body checked against what the Nest target sends for the same request. Copied into the smoke project's
  * `src/`; the compile half type-checks it, `--postgres <url>` runs it.
  */
@@ -19,13 +19,13 @@ export async function httpCheck(url: string): Promise<void> {
     // The document is served only when `openapi.enabled` (as on the Nest target); this check turns it on.
     const openApi = { enabled: true };
     // Everybody is signed in here. With no requester port nobody is, and each way in is a 401 (the last assertion).
-    const http = createApp(app, { openApi, requester: { resolve: async () => ({ requester: { userId: '00000000-0000-4000-8000-00000000a11c' } }) } });
+    const http = createApp(app, { listenOn: '127.0.0.1', openApi, requester: { resolve: async () => ({ requester: { userId: '00000000-0000-4000-8000-00000000a11c' } }) } });
     const call = async (method: string, path: string, body?: unknown, raw?: string) => {
       const res = await http.request(path, {
         method,
-        ...(body !== undefined || raw !== undefined
-          ? { headers: { 'content-type': 'application/json' }, body: raw ?? JSON.stringify(body) }
-          : {}),
+        // No server here to be asked by a name, so the request says one.
+        headers: { host: 'localhost', ...(body !== undefined || raw !== undefined ? { 'content-type': 'application/json' } : {}) },
+        ...(body !== undefined || raw !== undefined ? { body: raw ?? JSON.stringify(body) } : {}),
       });
       const text = await res.text();
       return { status: res.status, body: text === '' ? null : (JSON.parse(text) as Record<string, unknown>) };
@@ -135,7 +135,7 @@ export async function httpCheck(url: string): Promise<void> {
     assert(unknown.status === 404, `an unknown route is 404: ${unknown.status}`);
     same(unknown.body, { message: 'Cannot GET /nope', error: 'Not Found', statusCode: 404 }, "the unknown route's body is Nest's");
 
-    const stranger = await createApp(app).request('/accounts');
+    const stranger = await createApp(app, { listenOn: '127.0.0.1' }).request('/accounts', { headers: { host: 'localhost' } });
     same([stranger.status, ((await stranger.json()) as { code: string }).code], [401, 'unauthenticated'], 'a list with no requester port');
   } finally {
     await app.stop();

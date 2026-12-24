@@ -33,7 +33,7 @@ export async function requesterCheck(url: string): Promise<void> {
   const app = composeApp({ databaseUrl: url });
   await app.start();
   const server = await new Promise<ServerType>((resolve) => {
-    const s: ServerType = serve({ fetch: createApp(app, { openApi: { enabled: true } }).fetch, port: 0, hostname: '127.0.0.1' }, () => resolve(s));
+    const s: ServerType = serve({ fetch: createApp(app, { listenOn: '127.0.0.1', openApi: { enabled: true } }).fetch, hostname: '127.0.0.1', port: 0 }, () => resolve(s));
   });
   try {
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -175,7 +175,12 @@ export async function requesterCheck(url: string): Promise<void> {
 /** With identity composed there is one answer to who is asking, so there is no port to pass (`tsc` holds it; never called). */
 export const noSecondPort = (app: Parameters<typeof createApp>[0]) =>
   // @ts-expect-error: `requester` is not an option of this app's createApp.
-  createApp(app, { requester: { resolve: async () => ({ requester: { userId: 'anyone' } }) } });
+  createApp(app, { listenOn: '127.0.0.1', requester: { resolve: async () => ({ requester: { userId: 'anyone' } }) } });
+
+/** Nor is an app made without the address it listens on (`tsc` holds it; never called). */
+export const notWithoutAddress = (app: Parameters<typeof createApp>[0]) =>
+  // @ts-expect-error: `listenOn` is not optional.
+  createApp(app, {});
 
 if (import.meta.main) {
   const url = process.argv[2];

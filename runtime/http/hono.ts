@@ -20,6 +20,7 @@ import { withRequester } from '../base-classes/tenant-context';
 import { attempt, invalidInput, invokeCommand, type CommandHttp } from '../commands';
 import { BadRequestError, errorBody } from '../errors';
 import { createLogger } from '../logger';
+import { addressCheck, type AddressCheckOptions } from './origin';
 import { isJsonBody, NOT_JSON } from './request';
 import type { GrantResolver } from '../access/grant-resolver';
 import { factsOf, nobodySignedIn, resolveRequester, type RequesterPort, type WayInHandler } from '../requester';
@@ -130,6 +131,30 @@ export function queryOf(c: Context): Record<string, string | string[]> {
   return out;
 }
 
+/**
+ * An HTTP/2 request's `:authority`, which `@hono/node-server` leaves out of the headers. It is read from the request Node's server
+ * took in, because only that says which HTTP it was: over HTTP/1 there is a `Host`, or nothing to go by.
+ */
+function authorityOf(c: Context): string | null {
+  const { incoming } = (c.env ?? {}) as { incoming?: { httpVersionMajor?: number; headers?: Readonly<Record<string, unknown>> } };
+  const authority = incoming?.httpVersionMajor === 2 ? incoming.headers?.[':authority'] : undefined;
+  return typeof authority === 'string' ? authority : null;
+}
+
+/**
+ * Refuses a request sent to a name that isn't the app's, or by a page that isn't (`./origin`), before anything of the app sees it,
+ * who is asking included. The first thing on the app: what is put on it later, by the app's own `main.ts` too, is behind it.
+ */
+export function useAddressCheck(app: Hono, options: Omit<AddressCheckOptions, 'warn'>): void {
+  const refusalOf = addressCheck({ ...options, warn: (message) => logger.warn(message) });
+  app.use('*', async (c, next) => {
+    const refusal = refusalOf({ method: c.req.raw.method, headers: c.req.raw.headers, authority: authorityOf(c) });
+    if (refusal === null) return next();
+    c.header('cache-control', 'no-store');
+    return nestJson(c, errorBody(refusal), 403);
+  });
+}
+
 /** Installs Nest's answers outside any route: an unknown route (404 `Cannot GET /x`) and a crash (500). */
 export function useNestFallbacks(app: Hono): void {
   app.notFound((c) => {
@@ -213,7 +238,7 @@ export function requesterStep(port: RequesterPort, access: GrantResolver): Middl
 }
 
 const SAY_WHO_IS_ASKING =
-  'Install identity (`codegen subsystem install identity`), or pass your own requester port: createApp(app, { requester }).';
+  'Install identity (`codegen subsystem install identity`), or pass your own requester port: createApp(app, { listenOn, requester }).';
 
 /**
  * The step of an app that says nothing about who is asking: nobody can be somebody there, so every route it is before is a

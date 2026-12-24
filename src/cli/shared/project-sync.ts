@@ -121,7 +121,7 @@ function emitFeedRoutes(
 			feedsImport: runtimeImport(mode, 'sync/open-feed'),
 			routesImport: runtimeImport(mode, SYNC_LAYERS[http].runtimeModule),
 			settingsImport: runtimeImport(mode, 'settings'),
-			settings: projectSettings(ctx).filter((s) => s.group === 'sync'),
+			settings: projectSettings(ctx).filter((s) => s.group === 'sync' || SYNC_LAYERS[http].settings.some(({ env }) => env === s.env)),
 		};
 		for (const [name, render] of Object.entries(SYNC_RENDERERS[http])) {
 			const content = render(input);
