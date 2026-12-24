@@ -33,6 +33,7 @@ export type {
 export {
   FieldDiffSchema,
   FieldDiffValueSchema,
+  withoutEncrypted,
 } from './integration-field-diff.protocol';
 export type { IIntegrationSink } from './integration-sink.protocol';
 export type {

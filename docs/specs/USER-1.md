@@ -157,7 +157,7 @@ The rule is `encryptedIssues` (`src/derived/api/encrypted.ts`), beside the neigh
 
 | Asked | Of |
 |---|---|
-| which columns leave | `entityTableColumns`, every column of the table, for a way in and a command: they answer with the row as it was read, and no schema trims it. `outputColumns` for a feed. So a column counts whatever made it: a field of any type and spelling (`tokenEncrypted` too) that can hold a ciphertext, a key, a `match:` copy of another entity's. A boolean, a number and a date can't: `is_encrypted` is no secret. A pattern's `columns:` reach no table |
+| which columns leave | `entityTableColumns`, every column of the table, for a way in and a command: they answer with the row as it was read, and no schema trims it. `outputColumns` for a feed. So a column counts whatever made it: a field of any type and spelling (`tokenEncrypted` too, and `keyAEncrypted`) that can hold a ciphertext, a key, a `match:` copy of another entity's. A boolean, a number and a date can't: `is_encrypted` is no secret. Which column is one, the runtime says (`isEncrypted`, `runtime/base-classes/encrypted.ts`), for both. A pattern's `columns:` reach no table |
 | through which ways in | `waysInOf`, of those the project generates (`projectWaysIn`) |
 | as a command | `commandsDisabledBy`, under pattern-stack wiring. Nest has no commands table |
 | as a live feed | `asksForFeed` and, for a link, `linkFeed` |
@@ -189,9 +189,9 @@ Not covered:
 
 - **a secret under another name.** The rule reads one ending, in any spelling. It does not look for `secret`, `api_key`, `token` or `password`: nobody should trust it for those;
 - a `relationship:` file's own routes: it has no `api:`, and the kind is about to be deleted;
-- the semantic model (`generate.semantic: true`): it lists every entity's columns, closed or not, and an encrypted string as searchable, for whatever the app builds on it;
-- **lifecycle events.** With an event bus bound, `BaseService` puts every column of the row in its `created` and `updated` events, and each changed column's old and new value in one of its own.
-  No YAML has to name the column. So the ciphertext is in the outbox, and reaches what listens. No generated way in reads the outbox.
+- the semantic model (`generate.semantic: true`): it lists every entity's columns, closed or not, and an encrypted string as searchable, for whatever the app builds on it.
+
+**Events leave it out too** (LAYER-3, "An encrypted column is in no event"), closed or not: it is in no lifecycle or change event, and a declared event that lists it is refused.
 
 ## Tests
 

@@ -13,10 +13,13 @@
  * Every other way to a closed entity is shut already. What a way in reads leaves out a reference to one and a part that is
  * one (`ShapeHop.exposed`), and an include through one is refused (`buildIncludeAllowlists`).
  *
+ * What an encrypted column is, the runtime says (`runtime/base-classes/encrypted.ts`): a write's events leave them out by the
+ * same rule, and an event's own payload can't name one (`src/schema/encrypted-payload.ts`).
+ *
  * Not in `package.json` `files`: CLI-only, like `neighbours.ts`.
  */
 
-import { kebab } from '../../config/file-naming.js';
+import { ENCRYPTED_RULE, isEncrypted } from '../../../runtime/base-classes/encrypted.js';
 import { junctionIdentity, buildRelationGraph } from '../../emitters/relations/build-graph.js';
 import type { RelationsEmitContext } from '../../emitters/relations/types.js';
 import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
@@ -30,7 +33,7 @@ import { asksForFeed, resolveSync } from '../sync/mode.js';
 import { changedTogether, togetherInput } from '../sync/together.js';
 import { fieldColumn, outputColumns } from '../tables/columns.js';
 import { entityTableColumns } from '../tables/entity.js';
-import type { ColumnFact, ColumnKind } from '../tables/types.js';
+import type { ColumnFact } from '../tables/types.js';
 import { commandsDisabledBy, exposure, waysInOf } from './exposure.js';
 import { allowedIncludes, type AllowedInclude } from './neighbours.js';
 
@@ -52,28 +55,16 @@ export interface EncryptedIssue {
 	readonly edits: readonly string[];
 }
 
-/** Whether a column of a kind can hold a ciphertext: `is_encrypted`, a boolean, only says there is one. */
-const HOLDS_CIPHERTEXT: Readonly<Record<ColumnKind, boolean>> = {
-	string: true,
-	json: true,
-	uuid: true,
-	enum: true,
-	boolean: false,
-	integer: false,
-	decimal: false,
-	date: false,
-	instant: false,
-};
+export const encryptedOf = (columns: readonly Pick<ColumnFact, 'name' | 'kind'>[]): string[] =>
+	columns.filter((c) => isEncrypted(c.name, c.kind)).map((c) => c.name);
 
-/** A field may be spelled `token_encrypted`, `tokenEncrypted` or `TOKEN_ENCRYPTED`, and its column with it. */
-const encryptedOf = (columns: readonly ColumnFact[]): string[] =>
-	columns.filter((c) => HOLDS_CIPHERTEXT[c.kind] && kebab(c.name).endsWith('-encrypted')).map((c) => c.name);
+/** The encrypted ones of a declared `fields:` block. */
+export const encryptedFields = (fields: Readonly<Record<string, Readonly<Record<string, unknown>>>>, entity: string): string[] =>
+	encryptedOf(deriveFieldFacts(fields, entity, null).map((f) => fieldColumn(f)));
 
 /** `a`, `a and b`, `a, b and c`. */
 const list = (words: readonly string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
 const quoted = (names: readonly string[]) => list(names.map((n) => `'${n}'`));
-
-const RULE = "A column whose name ends in '_encrypted' never leaves the app";
 
 export function encryptedIssues(input: EncryptedInput): EncryptedIssue[] {
 	const { relations, projectMode } = input;
@@ -128,7 +119,7 @@ export function encryptedIssues(input: EncryptedInput): EncryptedIssue[] {
 			on: 'entity',
 			name,
 			message:
-				`'${name}' would give out ${columns.join(', and ')} through ${list(through)}. ${RULE}, so close the entity. ` +
+				`'${name}' would give out ${columns.join(', and ')} through ${list(through)}. ${ENCRYPTED_RULE}, so close the entity. ` +
 				'The app still reads it through its service, and a route of your own gives out what you choose. ' +
 				'Route files from an earlier run stay on disk, unused: delete them. What to write:',
 			edits,
@@ -144,7 +135,7 @@ export function encryptedIssues(input: EncryptedInput): EncryptedIssue[] {
 	const linkIssue = (junction: RelationsEmitContext['junctions'][number]): EncryptedIssue[] => {
 		const { name, tableVar } = junctionIdentity(junction);
 		// The columns a link has of itself are its ends' keys and its dates: only a declared field can have the name.
-		const columns = encryptedOf(deriveFieldFacts(junction.fields ?? {}, name, null).map((f) => fieldColumn(f)));
+		const columns = encryptedFields(junction.fields ?? {}, name);
 		if (columns.length === 0) return [];
 		const feed = linkFeed(junction.between, (end) => hasFeed(definitionOf(end))).live;
 		const named = includesOf(tableVar);
@@ -157,7 +148,7 @@ export function encryptedIssues(input: EncryptedInput): EncryptedIssue[] {
 				on: 'link',
 				name,
 				message:
-					`The link '${name}' would give out ${list(columns)} through ${list(through)}. ${RULE}: ` +
+					`The link '${name}' would give out ${list(columns)} through ${list(through)}. ${ENCRYPTED_RULE}: ` +
 					"move it to an entity with no way in, or keep the link's rows inside. What to write:",
 				edits: [...(feed ? [syncEdit(notLive())] : []), ...includeEdits(named)],
 			},

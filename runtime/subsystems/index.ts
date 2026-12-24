@@ -136,10 +136,10 @@ export type { IIntegrationSink } from './integration';
 
 // Integration — EMIT-CHANGES seam. The generated per-entity change-emitter
 // (`<entity>.change-emitter.ts`) imports the `INTEGRATION_CHANGE_EMITTER` token
-// + the `IIntegrationChangeEmitter` port + `IntegrationChangeNotification` from
-// `@pattern-stack/codegen/subsystems`. Forwarded here so the emitted opt-in
+// + the `IIntegrationChangeEmitter` port + `IntegrationChangeNotification` +
+// `withoutEncrypted` from `@pattern-stack/codegen/subsystems`. Forwarded here so the emitted opt-in
 // emitter resolves them across the package boundary (package mode).
-export { INTEGRATION_CHANGE_EMITTER } from './integration';
+export { INTEGRATION_CHANGE_EMITTER, withoutEncrypted } from './integration';
 export type {
   IIntegrationChangeEmitter,
   IntegrationChangeAction,

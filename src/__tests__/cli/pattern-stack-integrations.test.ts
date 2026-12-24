@@ -172,6 +172,7 @@ describe('the adapters', () => {
 		const emitter = generateChangeEmitter({
 			entityName: 'message',
 			entityClass: 'Message',
+			definition: {},
 			surface: 'crm',
 			tenantScoped: true,
 			sourceDesc: 'x',

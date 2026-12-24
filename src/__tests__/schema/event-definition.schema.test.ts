@@ -14,6 +14,7 @@ import {
 	EventDefinitionSchema,
 	RESERVED_EVENT_POOLS,
 } from '../../schema/event-definition.schema';
+import { EntityDefinitionSchema } from '../../schema/entity-definition.schema';
 
 const FIXTURE_DIR = resolve(__dirname, '../../../test/fixtures/events');
 
@@ -654,5 +655,49 @@ describe('EventDefinitionSchema — schedule', () => {
 			schedule: { every: '1h', cron: '0 * * * *' },
 		});
 		expect(result.success).toBe(false);
+	});
+});
+
+// ----------------------------------------------------------------------------
+// USER-1: an event carries no encrypted column
+// ----------------------------------------------------------------------------
+
+describe('EventDefinitionSchema — an encrypted column in a payload', () => {
+	const said = (payload: Record<string, unknown>, over: Record<string, unknown> = {}) => {
+		const result = EventDefinitionSchema.safeParse({ type: 'grant_updated', direction: 'change', aggregate: 'grant', payload, ...over });
+		return result.success ? [] : result.error.issues.map((i) => [i.path.join('.'), i.message]);
+	};
+
+	it('is refused, whatever the event is, and says what to change', () => {
+		const message =
+			"'grant_updated' would carry 'token_encrypted' to everything that listens, and into the outbox. A column whose name ends in '_encrypted' " +
+			"never leaves the app, so take it out of 'payload', or give the field another name. A listener that needs it reads the row through its service.";
+		for (const over of [{}, { direction: 'outbound', aggregate: undefined }, { tier: 'audit', direction: undefined, aggregate: undefined }]) {
+			expect(said({ grant_id: { type: 'uuid' }, token_encrypted: { type: 'string', nullable: true } }, over)).toEqual([['payload.token_encrypted', message]]);
+		}
+	});
+
+	it('is asked of every type that can hold a ciphertext', () => {
+		for (const type of ['string', 'uuid', 'json']) expect(said({ x_encrypted: { type } })).toHaveLength(1);
+		expect(said({ x_encrypted: { type: 'array', items: 'string' } })).toHaveLength(1);
+		for (const type of ['boolean', 'number', 'date']) expect(said({ is_encrypted: { type } })).toEqual([]);
+		expect(said({ is_encrypted: { type: 'array', items: 'boolean' }, encrypted_at: { type: 'string' } })).toEqual([]);
+	});
+});
+
+describe("an entity's own `events:` block", () => {
+	const issues = (body: Record<string, string>) => {
+		const result = EntityDefinitionSchema.safeParse({
+			entity: { name: 'grant', plural: 'grants', table: 'grants' },
+			fields: { name: { type: 'string' } },
+			events: [{ name: 'grant_rotated', queue: 'q', body }],
+		});
+		return result.success ? [] : result.error.issues.map((i) => [i.path.join('.'), i.message]);
+	};
+	it('is held to the same', () => {
+		expect(issues({ grant_id: 'uuid', is_encrypted: 'boolean' })).toEqual([]);
+		expect(issues({ token_encrypted: 'string' })).toEqual([
+			['events.0.body.token_encrypted', expect.stringMatching(/^'grant_rotated' would carry 'token_encrypted' .* take it out of 'body'/)],
+		]);
 	});
 });

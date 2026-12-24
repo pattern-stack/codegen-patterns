@@ -57,6 +57,8 @@ export interface IBaseRepository<TEntity> {
   findForWrite(id: string, input: Partial<TEntity>, tx?: unknown): Promise<TEntity | null>;
   /** The tenant a row belongs to; `undefined` on an entity that has none. */
   tenantOf(row: TEntity): string | null | undefined;
+  /** Whether a key of a row is an encrypted column, which no event carries. */
+  isEncrypted(key: string): boolean;
   /** Runs `fn` in a transaction the repository opens, with its handle. */
   transaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T>;
 }
@@ -357,13 +359,14 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
   ): Promise<void> {
     if (!this.recordsLifecycle()) return;
     const id = this.eventEntityId(row);
-    const after = write === 'deleted' ? undefined : entitySnapshot(row as Record<string, unknown>);
+    const snapshot = (of: TEntity) => entitySnapshot(of as Record<string, unknown>, (key) => this.repository.isEncrypted(key));
+    const after = write === 'deleted' ? undefined : snapshot(row);
     const events: DomainEvent[] = [buildLifecycleEvent(this.entityName!, write, id, after)];
     if (this.baseEntityName) {
       events.push(buildLifecycleEvent(this.baseEntityName, baseWrite, id, after && this.baseSliceKeys ? this.baseSlice(after) : undefined));
     }
     if (before !== undefined && after !== undefined) {
-      const changes = diffSnapshots(entitySnapshot(before as Record<string, unknown>), after);
+      const changes = diffSnapshots(snapshot(before), after);
       events.push(...buildChangeEvents(this.entityName!, id, changes));
       if (this.baseEntityName) {
         const baseChanges = changes.filter((c) => this.baseSliceKeys?.has(c.field));

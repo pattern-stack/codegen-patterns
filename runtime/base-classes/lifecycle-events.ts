@@ -4,6 +4,7 @@
  *
  *   - LIFECYCLE events (`contact.created`) carry a snapshot of the row; a delete carries none.
  *   - CHANGE events (`contact.field_changed`) carry one field's old and new value.
+ *   - Neither carries an encrypted column (`./encrypted`).
  *
  * They are the audit trail: every write through a service with a bus installed, unless the entity says
  * `generate: { lifecycle_events: false }`. An entity's typed events (`emits:`) are beside them, not instead of them.
@@ -31,13 +32,14 @@ const SYSTEM_FIELDS = new Set([
 ]);
 
 /**
- * Snapshot an entity's field values, excluding system fields.
+ * Snapshot an entity's field values, excluding system fields and the encrypted columns: an event is stored, and goes to
+ * everything that listens. Changes are the difference of two snapshots, so there is none for such a column either.
  * Mirrors pattern-stack's `_get_entity_snapshot()`.
  */
-export function entitySnapshot(entity: Record<string, unknown>): Record<string, unknown> {
+export function entitySnapshot(entity: Record<string, unknown>, isEncrypted: (key: string) => boolean): Record<string, unknown> {
 	const snap: Record<string, unknown> = {};
 	for (const [key, value] of Object.entries(entity)) {
-		if (!SYSTEM_FIELDS.has(key)) {
+		if (!SYSTEM_FIELDS.has(key) && !isEncrypted(key)) {
 			snap[key] = value;
 		}
 	}

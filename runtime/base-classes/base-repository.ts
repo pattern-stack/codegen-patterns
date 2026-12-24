@@ -31,7 +31,7 @@ import {
   OutOfScopeWriteError,
   RepeatedKeyError,
 } from './inheritance';
-import { column, keyColumns } from './table-columns';
+import { column, isEncryptedKey, keyColumns } from './table-columns';
 import { assertFeedReadsWhatRepositoryReads, assertGeneratedReadsOwned, GENERATED_READS } from './read-surface';
 import { askedOnce, assertChangeable, assertUpsertKeepsVersion, changeNeedsVersion, insertOnlyRefusal, VersionOperations, type ChangeById, type NewRow, type RowChange, type VersionTree } from './versions';
 import {
@@ -829,7 +829,7 @@ export abstract class BaseRepository<
   /**
    * The rows an upsert may update (its `DO UPDATE`'s `WHERE`): those `update()` may, by the tenant, the user, a
    * part's owner (PART-2) and, on a family base, its kind's owner (FAM-2); and there, of the same kind. Without the
-   * lifecycle, which is an upsert's alone: it finds a row that is soft-deleted or hidden by a deleted owner, where an
+   * lifecycle, as a sync and `restore` are: it finds a row that is soft-deleted or hidden by a deleted owner, where an
    * `update()` or a `delete()` by id finds none (LAYER-3).
    *
    * `targetWhere` is the target's. Postgres resolves a target to every unique index that fits it, not to one: a row with
@@ -931,6 +931,11 @@ export abstract class BaseRepository<
     const tenantId = (row as Record<string, unknown>)[this.tenantColumn] as string | null | undefined;
     if (tenantId === undefined) throw new MissingTenantIdError(this.constructor.name);
     return tenantId;
+  }
+
+  /** Whether `key` of a row is an encrypted column, a family child's base's too: what its events leave out (LAYER-3). */
+  isEncrypted(key: string): boolean {
+    return isEncryptedKey(this.tableRef, key);
   }
 
   // ============================================================================

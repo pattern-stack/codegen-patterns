@@ -50,6 +50,7 @@ function harness(over: { row?: Contact | null; failBus?: boolean; typed?: readon
 		delete: async (_id, tx) => (on('delete', tx), row),
 		findForWrite: async (_id, _input, tx) => (on('findForWrite', tx), row),
 		tenantOf: (written) => (written as { tenantId?: string }).tenantId,
+		isEncrypted: () => false,
 		transaction: async (fn) => {
 			transactions.push('open');
 			try {

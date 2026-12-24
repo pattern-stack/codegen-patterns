@@ -242,6 +242,7 @@ describe('BaseService — a child announces under both names (A11)', () => {
 		// The child's repository answers with the FLAT row; a table-only one would make every base field look changed.
 		findForWrite: mock(async () => flat),
 		tenantOf: () => undefined,
+		isEncrypted: () => false,
 		transaction: async (fn) => fn({}),
 		...over,
 	});
