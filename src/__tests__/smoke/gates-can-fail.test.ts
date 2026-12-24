@@ -78,3 +78,15 @@ describe('the baseline never writes over a tracked file (#920)', () => {
 		}
 	});
 });
+
+describe('CI runs every test of test/integration', () => {
+	/** No glob runs that folder: a file runs when a recipe names it and a step of ci.yml runs that recipe. */
+	test('each file is named by a recipe that a CI step runs', () => {
+		const steps = [...fs.readFileSync(path.join(REPO, '.github/workflows/ci.yml'), 'utf8').matchAll(/^\s*run: just ([\w-]+)$/gm)].map((m) => m[1]!);
+		const recipes = fs.readFileSync(path.join(REPO, 'justfile'), 'utf8').split(/\n(?=\S)/);
+		const run = recipes.filter((text) => steps.includes(/^[\w-]+/.exec(text)?.[0] ?? '')).join('\n');
+		const files = fs.readdirSync(path.join(REPO, 'test/integration')).filter((name) => name.endsWith('.test.ts'));
+		expect(files.length).toBeGreaterThan(5);
+		expect(files.filter((name) => !run.includes(`/test/integration/${name}"`))).toEqual([]);
+	});
+});
