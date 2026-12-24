@@ -433,7 +433,8 @@ So `runtime/nest-db-constraint-filter.ts` becomes `runtime/nest-error-filter.ts`
 is first in `GENERATED_MODULES`. `MissingGrantsError` is no known error, so it stays a logged 500. No generated class names
 the filter. The generated controllers already answer their own not-founds and includes, so no route's answer moves but the
 two named at the top. `project update` does not delete a renamed file, so a vendored Nest app deletes its old
-`nest-db-constraint-filter.ts` by hand; nothing imports it once the barrel is regenerated.
+`nest-db-constraint-filter.ts` by hand; nothing imports it once the barrel is regenerated. The packaged runtime keeps a file of
+that name which only throws: a package-mode app that took the new package and didn't generate again reads there what to run.
 
 ## What is refused
 
