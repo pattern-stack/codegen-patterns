@@ -181,7 +181,9 @@ async function transcriptOf(side: Side, base: string, dbUrl: string): Promise<Tr
 		const init: RequestInit = { method };
 		if (body && 'json' in body) init.body = JSON.stringify(body.json);
 		if (body && 'raw' in body) init.body = body.raw;
-		if (body) init.headers = { 'content-type': 'raw' in body && body.type ? body.type : 'application/json' };
+		// `type: null` sends no header of its own, so `fetch` picks one from the body (text is text/plain).
+		const type = body && 'raw' in body && body.type !== undefined ? body.type : 'application/json';
+		if (body && type !== null) init.headers = { 'content-type': type };
 		// A route that never answers fails the step instead of hanging the job.
 		init.signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
 		const res = await fetch(`${base}${urlPath}`, init).catch((err: unknown) =>

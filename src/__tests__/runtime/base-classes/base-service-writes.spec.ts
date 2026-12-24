@@ -268,6 +268,38 @@ describe("a row that isn't there", () => {
 	}
 });
 
+describe('an update that names no field (HTTP-1)', () => {
+	const EMPTY: Record<string, Partial<Contact>> = { 'no key at all': {}, 'keys with no value': { name: undefined } };
+	for (const [name, input] of Object.entries(EMPTY)) {
+		for (const over of [{ bus: false }, {}, { typed: ['updated'] as const }]) {
+			it(`${name}: the row as it is, read and never written, nothing recorded (${JSON.stringify(over)})`, async () => {
+				const h = harness(over);
+				expect(await h.service.update('c1', input)).toEqual(ADA);
+				expect(h.calls.map((c) => c.call)).toEqual(['findForWrite']);
+				expect([h.events, h.typed]).toEqual([[], []]);
+			});
+		}
+	}
+
+	it("a row that isn't there is not found, as for any other update", async () => {
+		const h = harness({ row: null, bus: false });
+		await expect(h.service.update('c1', {})).rejects.toThrow(new NotFoundError('Contact c1 not found'));
+	});
+
+	it('with something of the row saved beside it (its custom fields), it is an update, with its events', async () => {
+		const h = harness({ typed: ['updated'] });
+		await h.service.update('c1', {}, undefined, { savedBeside: true });
+		expect(h.calls.map((c) => c.call)).toEqual(['findForWrite', 'update', 'publishMany', 'typed updated']);
+		expect(h.events.map((e) => e.type)).toEqual(['contact.updated']);
+	});
+
+	it('`null` is a value: it clears the field', async () => {
+		const h = harness({ bus: false });
+		await h.service.update('c1', { name: null as never });
+		expect(h.calls.map((c) => c.call)).toEqual(['update']);
+	});
+});
+
 describe('what an event holds', () => {
 	it("an update's: the row after it, and each field that changed; a delete's: nothing but the id", async () => {
 		const h = harness();

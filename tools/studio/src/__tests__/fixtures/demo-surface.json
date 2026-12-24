@@ -643,15 +643,14 @@
               "include": true
             },
             "http": {
+              "tag": "accounts",
               "verb": "GET",
               "path": "/accounts/:id",
               "binding": {
                 "path": [
                   "id"
                 ],
-                "query": [
-                  "include"
-                ],
+                "query": "all",
                 "body": false
               },
               "success": 200
@@ -674,6 +673,7 @@
               "query": "list"
             },
             "http": {
+              "tag": "accounts",
               "verb": "GET",
               "path": "/accounts",
               "binding": {
@@ -701,6 +701,7 @@
               "dto": "create"
             },
             "http": {
+              "tag": "accounts",
               "verb": "POST",
               "path": "/accounts",
               "binding": {
@@ -728,6 +729,7 @@
               "dto": "update"
             },
             "http": {
+              "tag": "accounts",
               "verb": "PATCH",
               "path": "/accounts/:id",
               "binding": {
@@ -756,6 +758,7 @@
               "include": false
             },
             "http": {
+              "tag": "accounts",
               "verb": "DELETE",
               "path": "/accounts/:id",
               "binding": {
@@ -765,7 +768,7 @@
                 "query": [],
                 "body": false
               },
-              "success": 200
+              "success": 204
             },
             "origin": {
               "from": "base"
@@ -834,6 +837,7 @@
           ],
           "includeRoutes": [],
           "includesConst": "ACCOUNTS_API_INCLUDES",
+          "tag": "accounts",
           "routesFunction": "accountRoutes",
           "registerPathsFunction": "registerAccountPaths"
         }
@@ -1491,15 +1495,14 @@
               "include": true
             },
             "http": {
+              "tag": "contacts",
               "verb": "GET",
               "path": "/contacts/:id",
               "binding": {
                 "path": [
                   "id"
                 ],
-                "query": [
-                  "include"
-                ],
+                "query": "all",
                 "body": false
               },
               "success": 200
@@ -1522,6 +1525,7 @@
               "query": "list"
             },
             "http": {
+              "tag": "contacts",
               "verb": "GET",
               "path": "/contacts",
               "binding": {
@@ -1549,6 +1553,7 @@
               "dto": "create"
             },
             "http": {
+              "tag": "contacts",
               "verb": "POST",
               "path": "/contacts",
               "binding": {
@@ -1576,6 +1581,7 @@
               "dto": "update"
             },
             "http": {
+              "tag": "contacts",
               "verb": "PATCH",
               "path": "/contacts/:id",
               "binding": {
@@ -1604,6 +1610,7 @@
               "include": false
             },
             "http": {
+              "tag": "contacts",
               "verb": "DELETE",
               "path": "/contacts/:id",
               "binding": {
@@ -1613,7 +1620,7 @@
                 "query": [],
                 "body": false
               },
-              "success": 200
+              "success": 204
             },
             "origin": {
               "from": "base"
@@ -1682,6 +1689,7 @@
           ],
           "includeRoutes": [],
           "includesConst": "CONTACTS_API_INCLUDES",
+          "tag": "contacts",
           "routesFunction": "contactRoutes",
           "registerPathsFunction": "registerContactPaths"
         }
@@ -2338,15 +2346,14 @@
               "include": true
             },
             "http": {
+              "tag": "opportunities",
               "verb": "GET",
               "path": "/opportunities/:id",
               "binding": {
                 "path": [
                   "id"
                 ],
-                "query": [
-                  "include"
-                ],
+                "query": "all",
                 "body": false
               },
               "success": 200
@@ -2369,6 +2376,7 @@
               "query": "list"
             },
             "http": {
+              "tag": "opportunities",
               "verb": "GET",
               "path": "/opportunities",
               "binding": {
@@ -2396,6 +2404,7 @@
               "dto": "create"
             },
             "http": {
+              "tag": "opportunities",
               "verb": "POST",
               "path": "/opportunities",
               "binding": {
@@ -2423,6 +2432,7 @@
               "dto": "update"
             },
             "http": {
+              "tag": "opportunities",
               "verb": "PATCH",
               "path": "/opportunities/:id",
               "binding": {
@@ -2451,6 +2461,7 @@
               "include": false
             },
             "http": {
+              "tag": "opportunities",
               "verb": "DELETE",
               "path": "/opportunities/:id",
               "binding": {
@@ -2460,7 +2471,7 @@
                 "query": [],
                 "body": false
               },
-              "success": 200
+              "success": 204
             },
             "origin": {
               "from": "base"
@@ -2476,7 +2487,7 @@
               "path": "/opportunities",
               "controller": "OpportunityController",
               "handler": "getAll",
-              "operationId": "listOpportunitys",
+              "operationId": "listOpportunities",
               "useCase": "ListOpportunitiesUseCase",
               "origin": {
                 "from": "base"
@@ -2529,6 +2540,7 @@
           ],
           "includeRoutes": [],
           "includesConst": "OPPORTUNITIES_API_INCLUDES",
+          "tag": "opportunities",
           "routesFunction": "opportunityRoutes",
           "registerPathsFunction": "registerOpportunityPaths"
         }

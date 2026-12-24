@@ -375,15 +375,14 @@
 				"include": true
 			},
 			"http": {
+				"tag": "deal_states",
 				"verb": "GET",
 				"path": "/deal_states/:id",
 				"binding": {
 					"path": [
 						"id"
 					],
-					"query": [
-						"include"
-					],
+					"query": "all",
 					"body": false
 				},
 				"success": 200
@@ -406,6 +405,7 @@
 				"query": "list"
 			},
 			"http": {
+				"tag": "deal_states",
 				"verb": "GET",
 				"path": "/deal_states",
 				"binding": {
@@ -433,6 +433,7 @@
 				"dto": "create"
 			},
 			"http": {
+				"tag": "deal_states",
 				"verb": "POST",
 				"path": "/deal_states",
 				"binding": {
@@ -460,6 +461,7 @@
 				"dto": "update"
 			},
 			"http": {
+				"tag": "deal_states",
 				"verb": "PATCH",
 				"path": "/deal_states/:id",
 				"binding": {
@@ -488,6 +490,7 @@
 				"include": false
 			},
 			"http": {
+				"tag": "deal_states",
 				"verb": "DELETE",
 				"path": "/deal_states/:id",
 				"binding": {
@@ -497,7 +500,7 @@
 					"query": [],
 					"body": false
 				},
-				"success": 200
+				"success": 204
 			},
 			"origin": {
 				"from": "base"
@@ -566,6 +569,7 @@
 		],
 		"includeRoutes": [],
 		"includesConst": "DEAL_STATES_API_INCLUDES",
+		"tag": "deal_states",
 		"routesFunction": "dealStateRoutes",
 		"registerPathsFunction": "registerDealStatePaths"
 	}

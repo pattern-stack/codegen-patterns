@@ -7,6 +7,8 @@
  */
 
 import { describe, expect, it } from 'bun:test';
+import { z } from 'zod';
+import { errorBody } from '../../../../runtime/errors';
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
@@ -16,8 +18,9 @@ import {
   computeNextCursor,
   decodeCursor,
   encodeCursor,
-  ListQuerySchema,
+  listQuerySchema,
   resolveListQuery,
+  unknownSortColumn,
 } from '../../../../runtime/http/pagination';
 
 describe('pagination — clampPageSize', () => {
@@ -64,17 +67,29 @@ describe('pagination — resolveListQuery', () => {
     expect(r.cursor).toBe('abc');
   });
   it('coerces string querystring numbers (page/pageSize)', () => {
-    const parsed = ListQuerySchema.parse({ page: '2', pageSize: '25' });
+    const parsed = listQuerySchema({}).parse({ page: '2', pageSize: '25' });
     const r = resolveListQuery(parsed);
     expect(r.page).toBe(2);
     expect(r.pageSize).toBe(25);
   });
   it('accepts a cursor without error even though v1 ignores it for fetching', () => {
-    expect(() => ListQuerySchema.parse({ cursor: 'opaque' })).not.toThrow();
+    expect(() => listQuerySchema({}).parse({ cursor: 'opaque' })).not.toThrow();
   });
-  it('passes through arbitrary where-filters', () => {
-    const parsed = ListQuerySchema.parse({ authorId: 'x', page: '1' });
-    expect((parsed as Record<string, unknown>).authorId).toBe('x');
+  it('a list query refuses a key it does not declare, and takes the ones its route adds (HTTP-1)', () => {
+    const query = listQuerySchema({ include: z.string().optional() }, ['authorId']);
+    expect(query.parse({ include: 'author', page: '1' })).toEqual({ include: 'author', page: 1 });
+    expect(query.safeParse({ authorId: 'x', page: '1' }).error?.issues.map((i) => i.message)).toEqual([
+      "Unknown 'authorId'. This request takes page, cursor, pageSize, sort_by, sort_order, include. Its filters are on its search: authorId.",
+    ]);
+  });
+  it("an empty sort_by, which a form sends for none, is the default; one that names no column is the caller's mistake", () => {
+    expect(resolveListQuery({ sort_by: '' }).sortBy).toBe('created_at');
+    expect(errorBody(unknownSortColumn('nmae', 'project'))).toEqual({
+      statusCode: 400,
+      error: 'Bad Request',
+      code: 'unknown_sort_column',
+      message: "sort_by 'nmae' names no column of project",
+    });
   });
 });
 

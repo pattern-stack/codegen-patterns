@@ -28,7 +28,6 @@ export type { RelationGraph } from './build-graph';
 export {
 	buildIncludeAllowlists,
 	IncludeAllowlistError,
-	readRouteKeys,
 } from './build-includes';
 export type {
 	CompiledEntityIncludes,

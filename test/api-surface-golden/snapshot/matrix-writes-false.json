@@ -511,15 +511,14 @@
 						"include": true
 					},
 					"http": {
+						"tag": "tasks",
 						"verb": "GET",
 						"path": "/tasks/:id",
 						"binding": {
 							"path": [
 								"id"
 							],
-							"query": [
-								"include"
-							],
+							"query": "all",
 							"body": false
 						},
 						"success": 200
@@ -542,6 +541,7 @@
 						"query": "list"
 					},
 					"http": {
+						"tag": "tasks",
 						"verb": "GET",
 						"path": "/tasks",
 						"binding": {
@@ -569,6 +569,7 @@
 						"query": "search"
 					},
 					"http": {
+						"tag": "tasks",
 						"verb": "GET",
 						"path": "/tasks/search",
 						"binding": {
@@ -624,7 +625,7 @@
 						"path": "/tasks/search",
 						"controller": "TaskSearchController",
 						"handler": "search",
-						"operationId": "TaskSearchController_search",
+						"operationId": "searchTasks",
 						"useCase": "SearchTasksUseCase",
 						"origin": {
 							"from": "yaml",
@@ -643,6 +644,7 @@
 				],
 				"includeRoutes": [],
 				"includesConst": "TASKS_API_INCLUDES",
+				"tag": "tasks",
 				"routesFunction": "taskRoutes",
 				"registerPathsFunction": "registerTaskPaths"
 			},

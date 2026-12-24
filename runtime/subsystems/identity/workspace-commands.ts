@@ -12,7 +12,8 @@
  */
 import { z } from 'zod';
 import { defineCommand, type Command } from '@pattern-stack/wiring/commands';
-import { attempt, NEST_SUCCESS_STATUS, type CommandExpose, type CommandHttp } from '../../commands';
+import { attempt, SUCCESS_STATUS, type CommandExpose, type CommandHttp } from '../../commands';
+import { requestSchema } from '../../http/request';
 import { ROLES, WORKSPACE_COMMAND_EFFECTS, WORKSPACE_EXPOSE, WORKSPACE_ROUTES, type WorkspaceCommandName, type WorkspaceFieldLimits } from './names';
 import type { WorkspaceService } from './workspace-service';
 import type { WorkspaceSource } from './workspace-sources';
@@ -34,7 +35,7 @@ const role = z.enum(ROLES);
  * Every workspace command, each exact, with where else it is offered (`expose`, from `WORKSPACE_EXPOSE`) and its HTTP
  * binding (`http`, the shape a derived command carries): its route
  * from `WORKSPACE_ROUTES`, under the source's `routePrefix` when it acts in a workspace (where the requester port reads
- * the workspace from), and its status from `NEST_SUCCESS_STATUS`.
+ * the workspace from), and its status from `SUCCESS_STATUS`.
  */
 export function workspaceCommandsFor({ source, limits }: WorkspaceCommandsOptions) {
   const prefixes = { root: '', workspace: source.routePrefix } as const;
@@ -45,10 +46,11 @@ export function workspaceCommandsFor({ source, limits }: WorkspaceCommandsOption
   ) => {
     const at = WORKSPACE_ROUTES[name];
     const http: CommandHttp = {
+      tag: at.tag,
       verb: at.verb,
       path: `${prefixes[at.under]}${at.path}`,
       binding: { path: [...at.pathFields], query: [], body: at.body },
-      success: NEST_SUCCESS_STATUS[at.verb],
+      success: SUCCESS_STATUS[at.verb],
     };
     const expose: CommandExpose = WORKSPACE_EXPOSE[name];
     return { ...defineCommand<WorkspaceCommandApis, S, T>({ name, effect: WORKSPACE_COMMAND_EFFECTS[name], ...spec } as never), http, expose };
@@ -58,30 +60,30 @@ export function workspaceCommandsFor({ source, limits }: WorkspaceCommandsOption
       summary: 'Create a workspace; you become its owner',
       destructive: false,
       args: ['name', 'slug'],
-      input: z.object({ name: z.string().min(1).max(limits.name), slug: z.string().min(1).max(limits.slug) }),
+      input: requestSchema({ name: z.string().min(1).max(limits.name), slug: z.string().min(1).max(limits.slug) }),
       run: (apis: WorkspaceCommandApis, input) => attempt(() => apis.service.createWorkspace(input)),
     }),
     route('workspace list-mine', {
       summary: 'List the workspaces you belong to, with your role in each',
-      input: z.object({}),
+      input: requestSchema({}),
       run: (apis: WorkspaceCommandApis) => attempt(() => apis.service.listMine()),
     }),
     route('membership add', {
       summary: 'Add an existing user to this workspace, with a role',
       args: ['userId', 'role'],
-      input: z.object({ userId: z.guid(), role }),
+      input: requestSchema({ userId: z.guid(), role }),
       run: (apis: WorkspaceCommandApis, input) => attempt(() => apis.service.addMember(input)),
     }),
     route('membership change-role', {
       summary: "Change a member's role in this workspace",
       args: ['userId', 'role'],
-      input: z.object({ userId: z.guid(), role }),
+      input: requestSchema({ userId: z.guid(), role }),
       run: (apis: WorkspaceCommandApis, input) => attempt(() => apis.service.changeRole(input)),
     }),
     route('membership remove', {
       summary: 'Remove a member from this workspace (yourself, to leave)',
       args: ['userId'],
-      input: z.object({ userId: z.guid() }),
+      input: requestSchema({ userId: z.guid() }),
       run: (apis: WorkspaceCommandApis, input) => attempt(() => apis.service.removeMember(input)),
     }),
   ] as const;

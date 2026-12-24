@@ -19,11 +19,11 @@ import { enumChoices, inheritsOf } from '../../schema/inheritance.js';
 import { keyPairsOf } from '../../schema/parts.js';
 import { holdsKey } from '../../schema/relationship-kinds.js';
 import { memberTenantColumn, resolveChildTenancy, resolveTenancy, type TenantScopedDeclaration } from '../../schema/tenancy.js';
-import { fieldsWithUserColumn } from '../../schema/user-column.js';
+import { fieldsWithUserColumn, userColumnOf } from '../../schema/user-column.js';
 import { versionRelationshipOf } from '../../schema/versions.js';
 import { deriveFieldFacts } from '../columns/fields.js';
 import type { FieldFacts } from '../columns/types.js';
-import { deriveTableColumns, type MatchedColumnInput, type TableColumnsInput } from './columns.js';
+import { deriveTableColumns, inputColumns, type MatchedColumnInput, type TableColumnsInput } from './columns.js';
 import type { ColumnFact } from './types.js';
 
 type FieldBlock = Readonly<Record<string, unknown>> &
@@ -233,4 +233,10 @@ export function entityTableColumns(input: EntityTableColumnsInput): ColumnFact[]
 		timestamps: at('timestamps'),
 		softDelete: at('soft_delete'),
 	});
+}
+
+/** The columns a create or an update of the entity may set on its own table (`inputColumns`). A family child's base has its own. */
+export function entityInputColumns(input: EntityTableInput): ColumnFact[] {
+	// Whether a time column has a zone names no column, so the project's setting is not asked for.
+	return inputColumns(entityTableColumns({ ...input, behaviorsTimezone: true }), [ownTenantColumn(input), userColumnOf(input.definition)?.column]);
 }

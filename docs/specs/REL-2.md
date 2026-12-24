@@ -507,6 +507,8 @@ api:
   forbids two names with one key). The compiled allowlist and the emitted map are in relation keys. A segment that
   names no relation fails generation listing the relation keys at that hop, plus `Did you mean '<key>'?` when one is
   close (lower-cased Levenshtein, limit `max(2, floor(maxLen / 3))`). Route keys are not normalised.
+- *(Revised 2026-12-23, HTTP-1.)* **A route key is `find_by_id` or `list`** (`INCLUDE_ROUTES`). A `queries:` finder has no
+  route, so its key could never be asked for; it is refused by name. The code that calls a finder passes `with`.
 - **Absent ⇒ nothing exposed.** No `api.includes` block, or no entry for a route, means a client-supplied include on
   that route is a `400`. This is the default for every entity that exists today, so REL-2 changes no HTTP behaviour
   until a consumer opts in.
@@ -830,7 +832,7 @@ refactor across three pipelines, not this PR's.
 
 **Revision (2026-11-14, ADR-046 B2):** resolved. #711 closed as one TypeScript rule rather than an `.mjs` twin —
 `finderName` in `src/derived/api/names.ts`, which hygen imports by a `.js` specifier as it does `file-naming.ts`.
-`entity-locals.js`, `templates/relationship/new/prompt.js` and `build-includes.ts#readRouteKeys` all read it;
+`entity-locals.js`, `templates/relationship/new/prompt.js` and `build-includes.ts#readRouteKeys` (gone since HTTP-1: a finder has no route) all read it;
 `src/schema/query-routes.ts` and the finder half of `route-name-parity.test.ts` are deleted.
 
 **Revision (2026-11-14, ADR-046 B3):** the allowlist constant's name went the same way — `includesConstName` in

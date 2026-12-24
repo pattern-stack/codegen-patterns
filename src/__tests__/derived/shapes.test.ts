@@ -1,5 +1,5 @@
 /**
- * SHAPES-1 (ADR-048 §3): the schema rules S1–S6, the derivation (`deriveEntityShapes`), its printed form
+ * SHAPES-1 (ADR-048 §3): the schema rules S1–S7, the derivation (`deriveEntityShapes`), its printed form
  * (`shapesLocals`), and the runtime widening of a shape by an allowlisted include (`withInclude`).
  */
 
@@ -51,7 +51,7 @@ const columnsOf = (def: Def) => [
 	{ column: 'created_at', prop: 'createdAt' },
 	{ column: 'updated_at', prop: 'updatedAt' },
 ];
-const shapesOf = (def: Def, over: { pagingColumn?: string | null; parts?: ReturnType<typeof partsOf> } = {}) =>
+const shapesOf = (def: Def, over: { pagingColumn?: string | null; answerColumns?: readonly string[] | null; parts?: ReturnType<typeof partsOf> } = {}) =>
 	deriveEntityShapes({
 		definition: def,
 		parts: over.parts ?? partsOf(def.entity.name, SET as never),
@@ -59,6 +59,7 @@ const shapesOf = (def: Def, over: { pagingColumn?: string | null; parts?: Return
 		// The test's rule: only the key's own nullability (the real one is REL-1's, tested below through the locals).
 		referenceOptional: (_name, rel) => rel.nullable === true || (rel.foreign_key === 'vault_id'),
 		columns: columnsOf(def),
+		answerColumns: over.answerColumns ?? null,
 		pagingColumn: over.pagingColumn ?? null,
 	});
 
@@ -104,6 +105,16 @@ describe('deriveEntityShapes', () => {
 		expect(() => shapesOf({ ...order, shapes: { reference: ['nope'] } })).toThrow(
 			"S2 — 'order.shapes.reference' names 'nope', which is not a column of 'order'. Columns: title, account_id, vault_id, created_at, updated_at.",
 		);
+	});
+
+	it('S7 — a column that never leaves the server: no answer could hold it (HTTP-1)', () => {
+		const answerColumns = ['id', 'title', 'accountId', 'createdAt', 'updatedAt'];
+		for (const shape of ['reference', 'summary']) {
+			expect(() => shapesOf({ ...order, shapes: { [shape]: ['title', 'vault_id'] } }, { answerColumns })).toThrow(
+				`S7 — 'order.shapes.${shape}' names 'vault_id', which never leaves the server`,
+			);
+		}
+		expect(shapesOf(order, { answerColumns }).answerColumns).toEqual(answerColumns);
 	});
 
 	it('a behavior column the YAML never declares is a column a shape may name', () => {
@@ -256,6 +267,7 @@ describe('the printed shapes (shapesLocals)', () => {
 				lookup: lookup2,
 				referenceOptional: () => false,
 				columns: columnsOf(order),
+				answerColumns: null,
 				pagingColumn: null,
 			}),
 			entityName: 'order',
@@ -290,7 +302,7 @@ describe('the printed shapes (shapesLocals)', () => {
 		const bare: Def = { ...line, relationships: { order: line.relationships!.order } };
 		expect(
 			shapesLocals({
-				facts: deriveEntityShapes({ definition: bare, parts: [], lookup, referenceOptional: () => false, columns: columnsOf(bare), pagingColumn: null }),
+				facts: deriveEntityShapes({ definition: bare, parts: [], lookup, referenceOptional: () => false, columns: columnsOf(bare), answerColumns: null, pagingColumn: null }),
 				entityName: 'order_line',
 				entityBlock: bare.entity,
 				modulesDir: 'src/modules',
@@ -343,5 +355,13 @@ describe('withInclude: a shape widened by an allowlisted include', () => {
 			},
 		});
 		expect(shape.with.account).toEqual({ columns: { id: true, name: true } });
+	});
+
+	it('an include over a reference keeps the columns it asks for: never the whole row of an entity that keeps some back (HTTP-1)', () => {
+		const columns = { id: true, name: true, note: true };
+		expect(withInclude(shape, { account: { columns } }).with.account).toEqual({ columns } as never);
+		expect(withInclude(shape, { account: { columns, with: { owner: true } } }).with.account).toEqual({ columns, with: { owner: true } } as never);
+		// A part keeps the hops the shape reads, and takes the include's columns.
+		expect(withInclude(shape, { lines: { columns } }).with.lines).toEqual({ columns, with: shape.with.lines.with } as never);
 	});
 });

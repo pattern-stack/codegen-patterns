@@ -1,7 +1,7 @@
 /**
  * VERSION-1 over HTTP, on the GENERATED Nest modules as emitted: a write to a frozen version, or under one, is a 409
  * with a body that names the version, never a 500. (`test/smoke/fixtures-hono-parity` holds the Hono target to the same
- * answers.) The create DTO strips what a body may not say of a version.
+ * answers.) The create DTO refuses what a body may not say of a version, by name (HTTP-1).
  *
  * Gated behind SCAFFOLD_INTEGRATION=1 — see ./_skip-guard.ts.
  */
@@ -66,10 +66,10 @@ const operate = (op: string, id: string) => withRequester({ userId: null, organi
 d('VERSION-1 over HTTP (Nest)', () => {
 	test('a draft is written like any row; once frozen, every write to it and under it is a 409 that names it', async () => {
 		const list = (await request.post('/price_lists').send({ name: 'Retail' }).expect(201)).body;
-		// What a body says of a version's number and times is stripped: a new version is a draft.
-		const draft = (
-			await request.post('/price_list_versions').send({ priceListId: list.id, currency: 'EUR', number: 9, liveFrom: '2026-01-01T00:00:00Z' }).expect(201)
-		).body;
+		// A version's number and times are the operations' own: a body that names one is refused, and a new version is a draft.
+		const owned = await request.post('/price_list_versions').send({ priceListId: list.id, currency: 'EUR', number: 9, liveFrom: '2026-01-01T00:00:00Z' }).expect(400);
+		expect(owned.body.issues[0].message).toBe("Unknown 'number', 'liveFrom'. This request takes priceListId, currency, label.");
+		const draft = (await request.post('/price_list_versions').send({ priceListId: list.id, currency: 'EUR' }).expect(201)).body;
 		expect(draft).toMatchObject({ number: null, frozenAt: null, liveFrom: null, liveUntil: null });
 		const line = (await request.post('/price_lines').send({ priceListVersionId: draft.id, code: 'A1', price: '10' }).expect(201)).body;
 		await request.patch(`/price_list_versions/${draft.id}`).send({ currency: 'USD' }).expect(200);

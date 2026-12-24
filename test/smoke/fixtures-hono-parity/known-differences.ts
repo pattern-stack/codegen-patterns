@@ -3,6 +3,9 @@
  * the step and the part of the answer (a prefix: `… › body` names every leaf of that body), and why. The gate asserts
  * each one present and the list sole, like the repo's named expectations: a difference that goes away fails the gate
  * until its entry is deleted, and any difference not listed here fails it.
+ *
+ * One it can't send with `fetch`, and so can't hold: a chunked body of no bytes with no content type is a 400 on Nest, whose guard
+ * sees only the headers, and an empty body on Hono (HTTP-1).
  */
 import type { KnownDifference } from '../_parity-diff';
 
@@ -20,11 +23,10 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
 	},
 	{ at: 'list: a path in another case › body', reason: 'The same: a list on Nest, the unknown-route 404 body on Hono.' },
 	{
-		at: 'search: a bracket query key › status',
+		at: 'search: a bracket query key › body',
 		reason:
-			"Express's query parser nests `status[in]=active` into `{ status: { in: 'active' } }`, which the filter refuses " +
-			"(400); Hono's reads `status[in]` as a key of its own, which the filter ignores (200). The generated queries " +
-			'have no nested key.',
+			"Both refuse it (400), in other words: Express's query parser nests `status[in]=active` into " +
+			"`{ status: { in: 'active' } }`, whose value the filter refuses; Hono's reads `status[in]` as a key of its own, which " +
+			'the search does not take. The generated queries have no nested key.',
 	},
-	{ at: 'search: a bracket query key › body', reason: "The same: Nest's 400 body, Hono's page." },
 ];

@@ -34,6 +34,8 @@ const ENTRIES = [
   'eav-helpers.ts',
   'http/pagination.ts',
   'http/includes.ts',
+  'http/request.ts',
+  'http/output.ts',
   'shared/openapi/index.ts',
   // SET-1: the settings loader every pattern-stack app's `settings` system calls.
   'settings.ts',

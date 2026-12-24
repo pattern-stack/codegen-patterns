@@ -405,15 +405,14 @@
 				"include": true
 			},
 			"http": {
+				"tag": "opportunity_line_items",
 				"verb": "GET",
 				"path": "/opportunity_line_items/:id",
 				"binding": {
 					"path": [
 						"id"
 					],
-					"query": [
-						"include"
-					],
+					"query": "all",
 					"body": false
 				},
 				"success": 200
@@ -436,6 +435,7 @@
 				"query": "list"
 			},
 			"http": {
+				"tag": "opportunity_line_items",
 				"verb": "GET",
 				"path": "/opportunity_line_items",
 				"binding": {
@@ -463,6 +463,7 @@
 				"dto": "create"
 			},
 			"http": {
+				"tag": "opportunity_line_items",
 				"verb": "POST",
 				"path": "/opportunity_line_items",
 				"binding": {
@@ -490,6 +491,7 @@
 				"dto": "update"
 			},
 			"http": {
+				"tag": "opportunity_line_items",
 				"verb": "PATCH",
 				"path": "/opportunity_line_items/:id",
 				"binding": {
@@ -518,6 +520,7 @@
 				"include": false
 			},
 			"http": {
+				"tag": "opportunity_line_items",
 				"verb": "DELETE",
 				"path": "/opportunity_line_items/:id",
 				"binding": {
@@ -527,7 +530,7 @@
 					"query": [],
 					"body": false
 				},
-				"success": 200
+				"success": 204
 			},
 			"origin": {
 				"from": "base"
@@ -596,6 +599,7 @@
 		],
 		"includeRoutes": [],
 		"includesConst": "OPPORTUNITY_LINE_ITEMS_API_INCLUDES",
+		"tag": "opportunity_line_items",
 		"routesFunction": "opportunityLineItemRoutes",
 		"registerPathsFunction": "registerOpportunityLineItemPaths"
 	}

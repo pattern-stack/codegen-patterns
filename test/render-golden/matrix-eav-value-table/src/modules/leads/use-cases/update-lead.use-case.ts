@@ -31,8 +31,10 @@ export class UpdateLeadUseCase {
   ): Promise<Lead> {
     return this.db.transaction(async (tx) => {
       const { fields, ...core } = dto;
-      const entity = await this.service.update(id, core as UpdateLeadDto, tx);
-      if (fields && globalThis.Object.keys(fields).length > 0) {
+      // Custom fields sent alone are an update of the row too (HTTP-1): its event is recorded and its `updated_at` moves.
+      const saves = fields !== undefined && globalThis.Object.keys(fields).length > 0;
+      const entity = await this.service.update(id, core as UpdateLeadDto, tx, { savedBeside: saves });
+      if (saves) {
         await this.fields.upsertFieldsTransactional(
           'lead',
           entity.id,

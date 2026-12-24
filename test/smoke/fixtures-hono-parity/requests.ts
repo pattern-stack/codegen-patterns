@@ -3,8 +3,9 @@
  * against the pattern-stack + Hono app, each on its own empty database, which the script seeds itself (the same rows,
  * in the same order, so the masked ids line up). Every route's success path and each refusal: 404, 400 invalid input,
  * 409 unique, 409 still referenced, 422 foreign key, 422 a broken rule, an include not allowed, a malformed `:id`; then the answers Nest
- * gives outside any route (unknown route, too large, trailing slash). `exec` runs SQL on the app's own database, for a
- * state no route reaches yet (a version is published through its service until LAYER-5 gives it a route). The steps whose bodies differ on purpose
+ * gives outside any route (unknown route, too large, trailing slash). HTTP-1's steps state their own status (`stated`),
+ * because two apps that are both wrong agree. `sql` runs a statement on the app's own database, for a state no route reaches yet (a
+ * version is published through its service until LAYER-5 gives it a route). The steps whose bodies differ on purpose
  * (`known-differences.ts`) come last, so a differing body can't shift the id masks of a step after it.
  *
  * Step names are unique: the transcripts are compared by them.
@@ -14,7 +15,7 @@
  */
 import type { Answer } from '../_parity-diff';
 
-export type Send = (step: string, method: string, path: string, body?: { json: unknown } | { raw: string; type?: string }) => Promise<Answer>;
+export type Send = (step: string, method: string, path: string, body?: { json: unknown } | { raw: string; type?: string | null }) => Promise<Answer>;
 
 /** What the script can do to one app beside sending it a request. */
 export interface AppDatabase {
@@ -37,7 +38,33 @@ const answers = (status: number, answer: Answer, step: string): void => {
 	if (answer.status !== status) throw new Error(`requests: '${step}' answered ${answer.status}: ${JSON.stringify(answer.body)}`);
 };
 
+/** The words a refused input is answered with, one per problem. */
+const words = (answer: Answer): string => ((answer.body as { issues?: { message: string }[] } | null)?.issues ?? []).map((i) => i.message).join(' | ');
+
+/** An answer's words must be these: a refusal has to say what to do, not only that it refused. */
+const says = (expected: string, answer: Answer, step: string): void => {
+	if (words(answer) !== expected) throw new Error(`requests: '${step}' said ${JSON.stringify(words(answer))}, not ${JSON.stringify(expected)}`);
+};
+
+/** HTTP-1: the document files every operation, names it once, and says the status its route sends. */
+const documents = ({ body }: Answer): void => {
+	const { paths } = body as { paths: Record<string, Record<string, { operationId: string; tags?: string[]; responses: Record<string, unknown> }>> };
+	const operations = Object.entries(paths).flatMap(([path, verbs]) => Object.entries(verbs).map(([verb, operation]) => ({ at: `${verb} ${path}`, verb, ...operation })));
+	const sent: Record<string, string> = { get: '200', post: '201', patch: '200', delete: '204' };
+	const wrong = operations.filter(({ verb, tags, responses }) => tags?.length !== 1 || !(sent[verb]! in responses));
+	if (wrong.length > 0) throw new Error(`requests: the document has no tag or another status for ${wrong.map((o) => o.at).join(', ')}`);
+	const ids = operations.map((o) => o.operationId);
+	if (new Set(ids).size !== ids.length) throw new Error(`requests: two operations have one id: ${ids.join(', ')}`);
+};
+
 export async function requests(send: Send, { recorded, sql }: AppDatabase): Promise<void> {
+	/** A request held to its status, whatever the other app answers. */
+	const stated = async (status: number, ...request: Parameters<Send>): Promise<Answer> => {
+		const answer = await send(...request);
+		answers(status, answer, request[0]);
+		return answer;
+	};
+
 	// Accounts: create, and each create refusal.
 	const initech = idOf(await send('create an account', 'POST', '/accounts', { json: { name: 'Initech', status: 'active' } }), 'create');
 	const initrode = idOf(await send('create a second account', 'POST', '/accounts', { json: { name: 'Initrode', status: 'inactive' } }), 'create');
@@ -51,7 +78,12 @@ export async function requests(send: Send, { recorded, sql }: AppDatabase): Prom
 	await send('create: a decimal outside its range is 400', 'POST', '/accounts', { json: { name: 'Hooli', status: 'active', discountPercent: '100.5' } });
 	await send('create: an array body is 400', 'POST', '/accounts', { json: [] });
 	await send('create: malformed JSON is 400', 'POST', '/accounts', { raw: '{"name":' });
-	await send('create: not JSON is an empty body (400)', 'POST', '/accounts', { raw: 'name=Hooli', type: 'text/plain' });
+	const saysJson = async (step: string, method: string, path: string, body: { raw: string; type?: string | null }) => {
+		const { message } = (await stated(400, step, method, path, body)).body as { message: string };
+		if (message !== 'Send the body as JSON, with the header content-type: application/json.') throw new Error(`requests: '${step}' said ${message}`);
+	};
+	await saysJson('create: not JSON is 400', 'POST', '/accounts', { raw: 'name=Hooli', type: 'text/plain' });
+	await saysJson('create: a form is 400', 'POST', '/accounts', { raw: 'name=Hooli&status=active', type: 'application/x-www-form-urlencoded' });
 
 	// Reads.
 	await send('find', 'GET', `/accounts/${initech}`);
@@ -63,11 +95,29 @@ export async function requests(send: Send, { recorded, sql }: AppDatabase): Prom
 	await send('list: paged and sorted', 'GET', '/accounts?page=2&pageSize=1&sort_by=name&sort_order=asc');
 	await send('list: include allowed', 'GET', '/accounts?include=contacts');
 	await send('list: include not allowed', 'GET', '/accounts?include=owner');
-	await send('list: a page size over the cap is 400', 'GET', '/accounts?pageSize=500');
+	await stated(200, 'list: a page size over the cap is clamped', 'GET', '/accounts?pageSize=500');
 	await send('list: a trailing slash lists', 'GET', '/accounts/');
 	await send('search: by a filter', 'GET', '/accounts/search?status=inactive');
 	await send('search: by text', 'GET', '/accounts/search?search=Init');
 	await send('search: a bad filter value is 400', 'GET', '/accounts/search?status=gone');
+
+	// HTTP-1: a read takes the keys its route declares, and says so.
+	const LIST = 'page, cursor, pageSize, sort_by, sort_order';
+	const filtered = 'list: a key it does not take is 400, and named';
+	says(`Unknown 'status'. This request takes ${LIST}, include. Its filters are on its search: status, search.`, await stated(400, filtered, 'GET', '/accounts?status=active'), filtered);
+	const misspelt = 'search: a key it does not take is 400, and named';
+	says(`Unknown 'stauts'. This request takes ${LIST}, status, search.`, await stated(400, misspelt, 'GET', '/accounts/search?stauts=inactive'), misspelt);
+	const stray = 'find: a key it does not take is 400, and named';
+	says(`Unknown 'status', 'id'. This request takes include.`, await stated(400, stray, 'GET', `/accounts/${initech}?status=active&id=${initrode}`), stray);
+	const unsearched = 'list contacts: a key it does not take, with no search to name';
+	says(`Unknown 'email'. This request takes ${LIST}, include.`, await stated(400, unsearched, 'GET', '/contacts?email=x'), unsearched);
+	await stated(400, 'list: a repeated include is 400', 'GET', '/accounts?include=contacts&include=owner');
+	await stated(400, 'find: a repeated include is 400', 'GET', `/accounts/${initech}?include=contacts&include=owner`);
+	await stated(400, 'find: a malformed id and a stray key', 'GET', '/accounts/not-a-uuid?status=active');
+	await stated(400, 'update: a malformed id and a bad value', 'PATCH', '/accounts/not-a-uuid', { json: { status: 'gone' } });
+	await stated(400, 'list: a sort by no column is 400', 'GET', '/accounts?sort_by=nmae');
+	await stated(400, 'search: a sort by no column is 400', 'GET', '/accounts/search?status=inactive&sort_by=nmae');
+	await stated(200, 'list: an empty sort is none', 'GET', '/accounts?sort_by=');
 
 	// Updates.
 	await send('update', 'PATCH', `/accounts/${initech}`, { json: { name: 'Initech 2' } });
@@ -78,51 +128,165 @@ export async function requests(send: Send, { recorded, sql }: AppDatabase): Prom
 	await send('update: a missing row is 404', 'PATCH', `/accounts/${MISSING}`, { json: { name: 'x' } });
 	await recorded('events: one update', ['account.updated', 'account.field_changed']);
 
+	// HTTP-1: an update that asks for nothing changes nothing, `updated_at` and the events included.
+	const asIs = async (step: string, answer: Answer): Promise<void> => {
+		const found = await send(`${step}: the row as it was`, 'GET', `/accounts/${initech}`);
+		if (JSON.stringify(found.body) !== JSON.stringify(untouched)) throw new Error(`requests: '${step}' (${answer.status}) changed the row: ${JSON.stringify(found.body)}`);
+	};
+	const { body: untouched } = await stated(200, 'find the updated account', 'GET', `/accounts/${initech}`);
+	const empty = await stated(200, 'update: with no field is the row as it is', 'PATCH', `/accounts/${initech}`, { json: {} });
+	if ((empty.body as { updatedAt: string }).updatedAt !== (untouched as { updatedAt: string }).updatedAt) throw new Error('requests: an empty update moved updated_at');
+	await asIs('an empty update', empty);
+	await stated(200, 'update: with no body is the same', 'PATCH', `/accounts/${initech}`);
+	await stated(404, 'update: with no field, of a missing row, is 404', 'PATCH', `/accounts/${MISSING}`, { json: {} });
+	const unknown = await send('update: that knows none of its keys', 'PATCH', `/accounts/${initech}`, { json: { nmae: 'x' } });
+	if (unknown.status >= 500) throw new Error(`requests: an update that knows none of its keys crashed: ${unknown.status}`);
+	await asIs('an update that knows none of its keys', unknown);
+	// `fetch` sends text without a content type as text/plain: read as nothing, it was a 200 that changed nothing.
+	await saysJson('update: JSON with no content type is 400', 'PATCH', `/accounts/${initech}`, { raw: '{"name":"Lost"}', type: null });
+	await saysJson('update: a form is 400', 'PATCH', `/accounts/${initech}`, { raw: 'name=Lost', type: 'application/x-www-form-urlencoded' });
+	await saysJson('update: not JSON, under a malformed id', 'PATCH', '/accounts/not-a-uuid', { raw: 'x', type: 'text/plain' });
+	await asIs('a refused body', unknown);
+	// HTTP-1: a body holds the keys its route takes, and says so: a misspelt one, and those the server owns.
+	const ACCOUNT_KEYS = 'name, status, seats, discountPercent';
+	const refusesKeys = async (step: string, method: string, path: string, json: object, unknownKeys: string, takes: string): Promise<void> => {
+		says(`Unknown ${unknownKeys}. This request takes ${takes}.`, await stated(400, step, method, path, { json }), step);
+	};
+	await refusesKeys('create: a misspelt field is 400, and named', 'POST', '/accounts', { name: 'Hooli', status: 'active', saets: 3 }, "'saets'", ACCOUNT_KEYS);
+	await refusesKeys('update: one key known and one not is 400', 'PATCH', `/accounts/${initech}`, { name: 'Lost', nmae: 'x' }, "'nmae'", ACCOUNT_KEYS);
+	await refusesKeys('update: an id in the body is 400', 'PATCH', `/accounts/${initech}`, { id: initrode, name: 'Lost' }, "'id'", ACCOUNT_KEYS);
+	await refusesKeys('update: the row sent back whole is 400', 'PATCH', `/accounts/${initech}`, untouched as object, "'id', 'createdAt', 'updatedAt'", ACCOUNT_KEYS);
+	await asIs('a body with a key it does not take', unknown);
+	await recorded('events: none for an update of nothing, or a refused one', []);
+
+	// HTTP-1: an answer holds the keys the document lists for it, and a contact's vendor columns are in none.
+	const { components } = (await stated(200, 'the document the answers are held to', 'GET', '/docs-json')).body as { components: { schemas: Record<string, { properties: object }> } };
+	const holds = (step: string, row: unknown, dto: string): void => {
+		const [has, lists] = [Object.keys(row as object).sort().join(), Object.keys(components.schemas[dto]!.properties).sort().join()];
+		if (has !== lists) throw new Error(`requests: '${step}' holds ${has}, and ${dto} lists ${lists}`);
+	};
+	const itemsOf = ({ body }: Answer): unknown[] => (body as { items: unknown[] }).items;
+
 	// Contacts: a foreign key, an entity with no include allowlist.
 	await send('create a contact: a missing account is 422', 'POST', '/contacts', { json: { email: 'o@x.test', accountId: MISSING } });
-	const contact = idOf(
-		await send('create a contact', 'POST', '/contacts', { json: { email: 'c@initech.test', accountId: initech } }),
-		'create a contact',
-	);
-	await send('find a contact', 'GET', `/contacts/${contact}`);
+	const made = await send('create a contact', 'POST', '/contacts', { json: { email: 'c@initech.test', accountId: initech } });
+	const contact = idOf(made, 'create a contact');
+	holds('create a contact', made.body, 'ContactOutputDto');
+	await sql(`UPDATE contacts SET provider = 'crm', provider_metadata = '{"raw":"what the vendor sent"}' WHERE id = '${contact}'`);
+	holds('find a contact', (await stated(200, 'find a contact', 'GET', `/contacts/${contact}`)).body, 'ContactDetailedDto');
 	await send('find a contact: any include is 400', 'GET', `/contacts/${contact}?include=account`);
-	await send('find an account with its contacts', 'GET', `/accounts/${initech}?include=contacts`);
-	await send('list accounts with their contacts', 'GET', '/accounts?include=contacts');
+	const withContacts = await stated(200, 'find an account with its contacts', 'GET', `/accounts/${initech}?include=contacts`);
+	holds('find an account with its contacts', (withContacts.body as { contacts: unknown[] }).contacts[0], 'ContactOutputDto');
+	const listed = (await stated(200, 'list accounts with their contacts', 'GET', '/accounts?include=contacts&sort_by=name&sort_order=asc')).body as { items: { contacts: unknown[] }[] };
+	holds('list accounts with their contacts', listed.items.find((a) => a.contacts.length > 0)!.contacts[0], 'ContactOutputDto');
+	holds('update a contact', (await stated(200, 'update a contact with nothing', 'PATCH', `/contacts/${contact}`, { json: {} })).body, 'ContactOutputDto');
+	await stated(400, 'list contacts: a sort by a column no answer holds is 400', 'GET', '/contacts?sort_by=provider');
+	const note = idOf(await send('create a note about the contact', 'POST', '/notes', { json: { body: 'call back', contactId: contact } }), 'create a note');
+	await stated(200, 'find a note: its contact is a reference', 'GET', `/notes/${note}`);
+	const widened = (await stated(200, 'find a note with its contact', 'GET', `/notes/${note}?include=contact`)).body as { contact: unknown };
+	holds('find a note with its contact', widened.contact, 'ContactOutputDto');
+	const page = itemsOf(await stated(200, 'list notes with their contact', 'GET', '/notes?include=contact')) as { contact: unknown }[];
+	holds('list notes with their contact', page[0]!.contact, 'ContactOutputDto');
+
+	// HTTP-1: an update with nothing to set, on a table without `updated_at` to set for it. Each names what it leaves alone.
+	const same = async (step: string, path: string, json: object | undefined, row: object): Promise<void> => {
+		const { body } = await stated(200, step, 'PATCH', path, json && { json });
+		const wrong = Object.entries(row).filter(([key, value]) => JSON.stringify((body as Record<string, unknown>)[key]) !== JSON.stringify(value));
+		if (wrong.length > 0) throw new Error(`requests: '${step}' answered ${JSON.stringify(body)}, not ${JSON.stringify(row)}`);
+	};
+	const asked = { id: note, body: 'call back', contactId: contact };
+	await same('no timestamps: an update with no field is the row as it is', `/notes/${note}`, {}, asked);
+	await same('no timestamps: an update with no body is too', `/notes/${note}`, undefined, asked);
+	const strange = await send('no timestamps: an update that knows none of its keys', 'PATCH', `/notes/${note}`, { json: { bdoy: 'x' } });
+	if (strange.status >= 500) throw new Error(`requests: an update that knows none of its keys crashed: ${strange.status}`);
+	await same('no timestamps: and it changed nothing', `/notes/${note}`, {}, asked);
+	await stated(404, 'no timestamps: an update with no field, of a missing row, is 404', 'PATCH', `/notes/${MISSING}`, { json: {} });
+	await stated(422, 'no timestamps: an update that names only a missing contact is 422', 'PATCH', `/notes/${note}`, { json: { contactId: MISSING } });
+	await refusesKeys('no timestamps: an unknown key is 400, and named', 'PATCH', `/notes/${note}`, { bdoy: 'x' }, "'bdoy'", 'contactId, body');
+
+	// A part under an owner that is deleted (LAYER-3): it can't be put there, and one that is there is gone with it.
+	const other = idOf(await send('create a second note', 'POST', '/notes', { json: { body: 'gone soon', contactId: contact } }), 'create a second note');
+	const noteLine = idOf(await stated(201, 'create a line of the note', 'POST', '/note_lines', { json: { text: 'one', noteId: note } }), 'create a line');
+	// In SQL: a delete's empty answer is a known difference already, and once is enough.
+	await sql(`UPDATE notes SET deleted_at = now() WHERE id = '${other}'`);
+	const refusedOwner = (answer: Answer, step: string): void => {
+		if ((answer.body as { code?: string }).code !== 'foreign_key_violation') throw new Error(`requests: '${step}' answered ${JSON.stringify(answer.body)}`);
+	};
+	refusedOwner(await stated(422, 'create a line under a deleted note is 422', 'POST', '/note_lines', { json: { text: 'two', noteId: other } }), 'create a line under a deleted note');
+	refusedOwner(await stated(422, 'move a line under a deleted note is 422', 'PATCH', `/note_lines/${noteLine}`, { json: { noteId: other } }), 'move a line under a deleted note');
+	await stated(404, 'a missing line, moved under a deleted note, is 404', 'PATCH', `/note_lines/${MISSING}`, { json: { noteId: other } });
+	await same('a part: an update with no field is the row as it is', `/note_lines/${noteLine}`, {}, { id: noteLine, text: 'one', noteId: note });
+	await sql(`UPDATE notes SET deleted_at = now() WHERE id = '${note}'`);
+	await stated(404, 'a part of a deleted owner: an update with no field is 404', 'PATCH', `/note_lines/${noteLine}`, { json: {} });
+	await sql(`DELETE FROM notes WHERE id IN ('${note}', '${other}')`);
+
+	// The same of a family child, whose row is two: empty means that neither half has anything to set.
+	const sent = await stated(201, 'create a letter', 'POST', '/letters', { json: { subject: 'Offer', pages: 2 } });
+	const letter = idOf(sent, 'create a letter');
+	holds('create a letter', sent.body, 'LetterOutputDto');
+	await sql(`UPDATE messages SET provider = 'crm', provider_metadata = '{"raw":"what the vendor sent"}' WHERE id = '${letter}'`);
+	const flat = { id: letter, kind: 'letter', subject: 'Offer', pages: 2 };
+	await same('a family child: an update with no field is the flat row as it is', `/letters/${letter}`, {}, flat);
+	await same("a family child: an update of the base's half alone", `/letters/${letter}`, { subject: 'Reply' }, { ...flat, subject: 'Reply' });
+	await same("a family child: an update of its own half alone", `/letters/${letter}`, { pages: 3 }, { ...flat, subject: 'Reply', pages: 3 });
+	await stated(404, 'a family child: an update with no field, of a missing row, is 404', 'PATCH', `/letters/${MISSING}`, { json: {} });
+	await same('a base with no timestamps: an update with no field is the row as it is', `/messages/${letter}`, {}, { id: letter, kind: 'letter', subject: 'Reply' });
+	holds('find a letter', (await stated(200, 'find a letter', 'GET', `/letters/${letter}`)).body, 'LetterOutputDto');
+	holds('list letters', itemsOf(await stated(200, 'list letters', 'GET', '/letters?sort_by=subject'))[0], 'LetterOutputDto');
+	holds('search letters', itemsOf(await stated(200, 'search letters', 'GET', '/letters/search?pages=3'))[0], 'LetterOutputDto');
+	await stated(400, 'list letters: a sort by a column its base keeps back is 400', 'GET', '/letters?sort_by=provider');
+	await refusesKeys('a family child: a kind in the body is 400', 'PATCH', `/letters/${letter}`, { pages: 4, kind: 'call' }, "'kind'", 'subject, pages');
+	await sql(`DELETE FROM messages WHERE id = '${letter}'`);
 	await send('update a contact: a missing account is 422', 'PATCH', `/contacts/${contact}`, { json: { accountId: MISSING } });
-	await recorded('events: a contact, with its declared one', ['contact.created', 'contact_created']);
+	await recorded('events: a contact, with its declared one, a note, and a letter under both its names', [
+		'contact.created',
+		'contact_created',
+		'note.created',
+		'note.created',
+		'note_line.created',
+		// One create and two updates of three: an update with nothing to set records nothing. A changed field of the base is
+		// announced under both names, one of the letter's own under its own.
+		...['created', 'updated', 'updated', 'field_changed'].flatMap((write) => [`letter.${write}`, `message.${write}`]),
+		'letter.field_changed',
+	]);
 	// The database refuses the declared event only. The lifecycle one was accepted before it, and goes with the row.
 	await sql("ALTER TABLE domain_events ADD CONSTRAINT no_contact_created CHECK (type <> 'contact_created') NOT VALID");
 	await send('create a contact: its event is refused, so the create is a 500', 'POST', '/contacts', { json: { email: 'lost@initech.test', accountId: initech } });
 	await sql('ALTER TABLE domain_events DROP CONSTRAINT no_contact_created');
 	await recorded('events: none for a create that failed', []);
-	await send('list contacts', 'GET', '/contacts');
+	holds('list contacts', itemsOf(await stated(200, 'list contacts', 'GET', '/contacts'))[0], 'ContactSummaryDto');
 
 	// Deletes.
 	await send('delete: a referenced account is 409', 'DELETE', `/accounts/${initech}`);
-	await send('delete a contact', 'DELETE', `/contacts/${contact}`);
-	await send('delete an account', 'DELETE', `/accounts/${initech}`);
+	await stated(204, 'delete a contact', 'DELETE', `/contacts/${contact}`);
+	await stated(204, 'delete an account', 'DELETE', `/accounts/${initech}`);
 	await send('delete: a deleted row again is 404', 'DELETE', `/accounts/${initech}`);
 	await send('delete: a missing row is 404', 'DELETE', `/accounts/${MISSING}`);
 	await send('delete: a malformed id is 400', 'DELETE', '/accounts/not-a-uuid');
 	await send('find: a deleted row is 404', 'GET', `/accounts/${initech}`);
-	await send('delete the second account', 'DELETE', `/accounts/${initrode}`);
+	await stated(204, 'delete the second account', 'DELETE', `/accounts/${initrode}`);
 	await recorded('events: three deletes, and none for a refused, a repeated or a missing one', ['contact.deleted', 'account.deleted', 'account.deleted']);
 
 	// Versions (VERSION-1): a draft is written like any row; a frozen version, and what is under it, answers 409.
 	const list = idOf(await send('create a price list', 'POST', '/price_lists', { json: { name: 'Retail' } }), 'create a price list');
 	const version = idOf(
-		await send('create a version: a draft, whatever the body says', 'POST', '/price_list_versions', {
-			json: { priceListId: list, currency: 'EUR', number: 9, liveFrom: '2026-01-01T00:00:00Z' },
-		}),
+		await send('create a version: a draft', 'POST', '/price_list_versions', { json: { priceListId: list, currency: 'EUR' } }),
 		'create a version',
 	);
+	const owned = { priceListId: list, currency: 'EUR', number: 9, liveFrom: '2026-01-01T00:00:00Z' };
+	await refusesKeys('create a version: its number and its times are never input', 'POST', '/price_list_versions', owned, "'number', 'liveFrom'", 'priceListId, currency, label');
 	await send('create a version: a second draft is 409 unique', 'POST', '/price_list_versions', { json: { priceListId: list, currency: 'USD' } });
 	const line = idOf(
 		await send('create a line in the draft', 'POST', '/price_list_lines', { json: { priceListVersionId: version, code: 'A1' } }),
 		'create a line',
 	);
+	await same('update a draft version with no field is the row as it is', `/price_list_versions/${version}`, {}, { id: version, currency: 'EUR', number: null, frozenAt: null });
 	await sql(`update price_list_versions set number = 1, frozen_at = '2026-01-01T00:00:00Z', live_from = '2026-01-01T00:00:00Z' where id = '${version}'`);
 	await send('update a frozen version is 409', 'PATCH', `/price_list_versions/${version}`, { json: { currency: 'USD' } });
+	// Nothing to set is an update all the same, and a frozen version takes none (HTTP-1 in LAYER-3's order).
+	await stated(409, 'update a frozen version with no field is 409', 'PATCH', `/price_list_versions/${version}`, { json: {} });
+	await stated(409, 'update a line of a frozen version with no field is 409', 'PATCH', `/price_list_lines/${line}`, { json: {} });
+	await stated(404, 'update a version that is not there with no field is 404', 'PATCH', `/price_list_versions/${MISSING}`, { json: {} });
 	await send('update a frozen version: its label alone', 'PATCH', `/price_list_versions/${version}`, { json: { label: 'Spring' } });
 	await send('update a line of a frozen version is 409', 'PATCH', `/price_list_lines/${line}`, { json: { code: 'B2' } });
 	await send('create a line in a frozen version is 409', 'POST', '/price_list_lines', { json: { priceListVersionId: version, code: 'C3' } });
@@ -144,7 +308,7 @@ export async function requests(send: Send, { recorded, sql }: AppDatabase): Prom
 	await send('a body over 100kb is 413', 'POST', '/accounts', { raw: JSON.stringify({ name: 'x'.repeat(200 * 1024) }) });
 
 	// The document: its examples hold fixed uuids, so it comes before any body that differs.
-	await send('the OpenAPI document', 'GET', '/docs-json');
+	documents(await stated(200, 'the OpenAPI document', 'GET', '/docs-json'));
 
 	// The bodies that differ on purpose (`known-differences.ts`), last.
 	await send('list: a path in another case', 'GET', '/ACCOUNTS');

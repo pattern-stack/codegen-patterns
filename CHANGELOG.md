@@ -193,6 +193,110 @@ has an actor".
   - For the app's own work write `access.runAs(systemActor(tenantId), fn)`. The upgrade notes begin with the lines to copy, for a
     `@Cron`, a boot hook and an app without a sign-in; then a table, and a search that finds your starts. Schedules and
     triggers are not affected.
+### The request, the answer and the document agree (HTTP-1)
+
+What a read asks for is answered or refused, and what comes back is what the API document says. The same on Nest, on Hono,
+over tRPC and in the generated browser client. Spec: `docs/specs/HTTP-1.md`.
+
+#### Changed
+
+- **A read refuses a key it doesn't take.** `GET /deals?stage=won` was a 200 with every deal; it is a 400 that names the key,
+  the keys the route takes, and the filters of the entity's search. So on a find, a list, a search and `with-fields`, and on a
+  command called with no HTTP. A repeated `?include=` is a 400 on both layers: Nest answered 500, and Hono's find read only
+  the first.
+- **A `sort_by` that names no column is a 400** `unknown_sort_column`. It answered in the default order. An empty one is none.
+- **An update that names no field changes nothing.** It is a 200 with the row as it is, on every entity (but under a frozen
+  version, which takes no update: a 409): nothing is written,
+  `updated_at` stays and no event is recorded. It was a 500 on an entity without `timestamps`, and on the others it moved
+  `updated_at` and recorded `<entity>.updated`. `service.update(id, {})` is the same; a miss is still the 404.
+- **A body that isn't JSON is a 400**, on a create and an update: `Send the body as JSON, with the header content-type:
+  application/json.` Text and JSON without the header were read as `{}`, so such a `PATCH` was a 200 that changed nothing. **A
+  form worked on Nest**, and is refused now; on Hono it was read as `{}`. No body at all is still `{}`.
+- **A successful `DELETE` is 204 with no body**, `…/memberships/:userId` included, as the API document already said. It was
+  200, and the generated browser client threw on the empty answer after the row was gone.
+- **The API document names what is there.** Every operation of an entity has its `plural:` as its tag and an id made from it
+  (`listCategories`, not `listCategorys`; `searchContacts`, not `ContactSearchController_search`). A search documents its
+  paging, its filters, its refusal and its security, a read its 400, and `sort_by` the default the entity has.
+- **`api.includes` takes `find_by_id` and `list`.** A `queries:` finder's key was accepted and nothing could ask for it; it is
+  a generation error now.
+- **An answer holds the columns its output schema has.** REST and the commands (tRPC with them) sent the whole row of a
+  synced entity, `provider` and `provider_metadata` (what the vendor sent) included, on its own routes and under any
+  `?include=` that reached it. They now leave out what the API document and the live feeds leave out: those two, a tenant
+  column codegen added, and a `match:` copy. None of them can be sorted on (`sort_by=provider` is a 400), and a shape that
+  lists one is a generation error (S7; it compiled, and the app didn't start). The service's own reads still return the whole row; its
+  `page` refuses that sort from your own code too.
+- **A declared `created_at`, `updated_at` or `deleted_at` that no behavior makes is a field like any other.** Without `timestamps` a
+  list is sorted by the id when nothing is asked for, as the API document says, and not by a declared `created_at`. An event about
+  an entity's row holds the three, and a change of one is announced: they were left out by name. An upsert by its key sets a
+  declared `created_at` on the row that is there.
+- `ListQuerySchema` is gone: `listQuerySchema({ … })` is a list's keys and yours. `requestSchema({ … })` (`@shared/http/request`)
+  is any other request's.
+- The browser client's `ListQuery` takes no filter and gains `include`; `use<Entity>List` takes no `where`.
+
+#### Upgrading
+
+With the vendored runtime, run `codegen project update` before you regenerate: the generated code imports three runtime files
+that are new (`http/request`, `http/output`, `http/json-body.guard`).
+
+1. A filter on a list never worked and is now refused: declare `queries: - name: search` with its `filters:`, and call
+   `…/search`. `use<Entity>List({ where })`, `<entity>Api.list({ stage })` and `service.page({ stage })` stop compiling. Take
+   `?_=…`, a token or any other stray key out of a read's query; `with-fields` takes no key at all, `?page=1` included.
+2. A `sort_by` with a wrong name is a 400, `created_at` on an entity that has none included.
+3. **An entity that declares `created_at` itself, without `timestamps`:** its list came newest first and now comes by id, with
+   no error to tell you. Ask for `sort_by=created_at`, or use `timestamps`. An upsert that passes `createdAt` now sets it on a
+   row that is there: leave it out to keep the old one.
+4. Every `POST` and `PATCH` with a body needs `content-type: application/json`; `fetch` doesn't add it. Look for an HTML form
+   and for a webhook that posts one to a generated route: under Nest both worked, and nothing but the 400 tells you. Your own
+   routes, an upload's too, are as they were.
+5. Code that called `service.update(id, {})` to move `updated_at`, or to have the event, names a field instead.
+6. Code that checks a delete's answer for 200 checks for 204.
+7. Generate your API client again, and expect its call sites to move: tags turn one `DefaultApi` into a class per entity,
+   and ids change where the plural isn't the name plus `s`, and for every search.
+8. Take a finder's key out of `api.includes`; the code that calls the finder passes `with`.
+9. `NEST_SUCCESS_STATUS` is `SUCCESS_STATUS`, and a routed command of your own (`http:`) needs a `tag`. A test or a class of yours
+   that calls a generated controller's method passes the query whole: `getById(id, { include })`, `getAll(query)`. `bindInput`
+   is gone: `runRouted` takes what was sent and what the path carries. `tsc` names each.
+10. A screen that reads `provider`, `providerMetadata` or a tenant column codegen added gets it from a route of yours over
+    the service, whose reads still have the whole row (a column you declare in the YAML is answered, unless a behavior adds
+    it too: declaring `provider` doesn't bring it back). `tsc` doesn't name such a screen: the browser client types a read by your own
+    `@repo/db/entities` row, so `contact.provider` compiles and is `undefined`. Search for the names, or take them out of that type:
+
+    ```ts
+    @Get('contacts/:id/source')
+    async source(@Param('id', ParseUUIDPipe) id: string) {
+      const { provider, externalId } = await this.contacts.get(id);
+      return { provider, externalId };
+    }
+    ```
+11. In your own controllers `ListQuerySchema.extend({ … })` becomes `listQuerySchema({ … })`.
+
+### A body refuses a key it doesn't take (HTTP-1, its last step)
+
+With this, what a client sends is read or refused, never dropped in silence.
+
+#### Changed
+
+- **A create, an update, a delete's command and the workspace commands answer a key they don't take with a 400** that names it
+  and what they take. A misspelt field was dropped, so a `POST` was a 201 without it. The server's own keys are refused too,
+  where they were dropped: `id`, `createdAt`, `externalId` where `external_id_tracking` makes it, the tenant, a kind, a `match:`
+  copy, and `fields` on an `eav: true` entity, whose schema never took it.
+- **A field you declare can be set, whatever it is called.** `is_active`, `valid_from`, `valid_to`, `created_at`, `updated_at` and
+  `deleted_at` were left out of every body by their names. They are left out now only where a behavior makes the column
+  (`timestamps`, `soft_delete`).
+- The browser client's `create`, `update` and hooks take `<Entity>CreateInput` / `<Entity>UpdateInput`, the same keys, so a whole
+  row doesn't compile.
+
+#### Upgrading
+
+1. **Send only the fields that change.** A form that sends the whole row back on `PATCH` or `POST` is a 400, and so is an `id` or a
+   kind in a body. Through the generated client `tsc` names each call; a `fetch` of your own it doesn't see. From code, a key a
+   command doesn't take is refused when it is set to `undefined` too (`{ ...form, nmae: undefined }`): leave it out.
+2. **Look for your own code that parses with a generated `Create<Entity>Schema` or `Update<Entity>Schema`**, a webhook or an import over
+   a vendor's payload: a key too many was dropped there and is refused now, and only a run tells you. `CreateContactSchema.strip()`
+   drops them as before.
+3. An entity that declares one of those six names itself: a client can set it now. One that a job of yours fills belongs under
+   another name, or behind a check of yours. **One that is `required: true` must be sent, with a `default:` too**, so a `POST` that
+   left it to the database is a 400: write `nullable: false` with the `default:` to let the database fill it.
 
 ### A request nobody is resolved for has no requester
 

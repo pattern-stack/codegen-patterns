@@ -221,11 +221,6 @@ export function trpcRouterKey(plural: string): string {
 	return camelCase(plural);
 }
 
-/** The operationId Nest's document gives a handler that names none: `<Controller>_<handler>` (@nestjs/swagger's rule). */
-export function nestDefaultOperationId(controller: string, handler: string): string {
-	return `${controller}_${handler}`;
-}
-
 /** The function in `<entity>.routes.ts` that registers an entity's operations in the OpenAPI document (H-1b2). */
 export function registerPathsName(entityName: string): string {
 	return `register${pascalCase(entityName)}Paths`;
@@ -350,20 +345,23 @@ export function routePath(plural: string, subPath?: string): string {
 }
 
 /** The route kinds that carry an `operationId`. */
-export type OperationKind = 'list' | 'list_with_fields' | 'find_by_id' | 'find_by_id_with_fields' | 'create' | 'update' | 'delete';
+export type OperationKind = 'list' | 'list_with_fields' | 'find_by_id' | 'find_by_id_with_fields' | 'search' | 'create' | 'update' | 'delete';
 
-/** `list<Entity>s` — the list operations pluralise by appending `s`, not from `plural:` (PLAN §3.4). */
-export function operationId(kind: OperationKind, entityName: string): string {
+/** An operation's id in the API document. One over many rows is named by the YAML's `plural:`: `listCategories`. */
+export function operationId(kind: OperationKind, entityName: string, plural: string): string {
 	const e = pascalCase(entityName);
+	const many = pascalCase(plural);
 	switch (kind) {
 		case 'list':
-			return `list${e}s`;
+			return `list${many}`;
 		case 'list_with_fields':
-			return `list${e}sWithFields`;
+			return `list${many}WithFields`;
 		case 'find_by_id':
 			return `find${e}ById`;
 		case 'find_by_id_with_fields':
 			return `find${e}ByIdWithFields`;
+		case 'search':
+			return `search${many}`;
 		case 'create':
 			return `create${e}`;
 		case 'update':

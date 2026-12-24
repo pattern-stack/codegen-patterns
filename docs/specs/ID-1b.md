@@ -22,7 +22,7 @@ Five hand-written commands in the identity runtime (`runtime/subsystems/identity
 | `workspace list-mine` | `{}` | read | `listMine` | `GET /workspaces/mine`, 200 |
 | `membership add` | `{ userId, role }` | side-effect | `addMember` | `POST <prefix>/memberships` (body), 201 |
 | `membership change-role` | `{ userId, role }` | idempotent | `changeRole` | `PATCH <prefix>/memberships/:userId` (role in the body), 200 |
-| `membership remove` | `{ userId }` | side-effect | `removeMember` | `DELETE <prefix>/memberships/:userId`, 200 |
+| `membership remove` | `{ userId }` | side-effect | `removeMember` | `DELETE <prefix>/memberships/:userId`, 200 (204 since HTTP-1) |
 
 - **Inputs are Zod schemas**, checked by `invokeCommand` before the service runs: `userId` is a `z.guid()`, `role` one
   of `ROLES`, and a workspace's `name` and `slug` are at most the project's own `workspace.yaml` `max_length`s. The
@@ -38,7 +38,7 @@ Five hand-written commands in the identity runtime (`runtime/subsystems/identity
   person runs it inside the `requester` system's `runAs({ principalId, workspaceId }, …)` (ACCESS-2b-1).
 - **Each is routed** (the Hono lane's ask): it carries `http`, a `CommandHttp` (`runtime/commands.ts`), the one shape:
   a derived command's `EntityCommand['http']` is that type. Its route is its `WORKSPACE_ROUTES` row (`names.ts`) and its
-  status `NEST_SUCCESS_STATUS[verb]` (moved to `runtime/commands.ts`, which the derivation imports), so H-2 mounts these
+  status `NEST_SUCCESS_STATUS[verb]` (`SUCCESS_STATUS` since HTTP-1, where a delete is 204; moved to `runtime/commands.ts`, which the derivation imports), so H-2 mounts these
   through the same view as the generated routes, inside `withRequester(resolved)`; a command without `http` isn't
   routed. `<prefix>` is the workspace source's `routePrefix`: `''` for `header`, `/w/:workspaceId` for `path`, where the
   requester port reads the workspace from (it is not an input field). The workspace itself is created and listed at the
@@ -67,7 +67,7 @@ Five hand-written commands in the identity runtime (`runtime/subsystems/identity
   the limits passed are the ones checked (one over refused, at the limit accepted); each service refusal's reason,
   `instead` and body; a crash throws. The fake service is shared with the ID-1 tests (`fake-workspaces.ts`).
 - Routes: each command's verb, path and status under both sources, each under identity's own plurals, every bound field
-  an input field and every path field a `:param`, the status `NEST_SUCCESS_STATUS`'s; the binding survives `allOnApis`.
+  an input field and every path field a `:param`, the status `SUCCESS_STATUS`'s; the binding survives `allOnApis`.
 - `src/__tests__/cli/identity-pattern-stack.test.ts`: the commands table's identity entry (the requester system's
   `workspaceSource`, the YAML's limits) and its `AppCommand` type; an edited `max_length` is the one printed; a missing
   one is refused; a `members` entity composes; a second `memberships` or `workspaces` entity is refused by name.

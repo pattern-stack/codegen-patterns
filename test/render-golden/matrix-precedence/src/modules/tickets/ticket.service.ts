@@ -11,7 +11,7 @@ import type {
   TicketResult,
 } from './ticket.repository';
 import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
+import { buildPage, resolveListQuery, unknownSortColumn, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { tickets, type Ticket } from './ticket.entity';
 import { TicketShapes, type TicketReadOptions, type TicketResultOfRead } from './ticket.shapes';
 
@@ -133,8 +133,8 @@ export class TicketService extends WithAnalytics(
 
     // Default sort: `created_at desc, id desc` (id is the stable keyset
     // tie-break). A caller `sort_by` that names a real column is honored in the
-    // requested direction with the id tie-break appended; an unknown column
-    // falls back to the default.
+    // requested direction with the id tie-break appended; one that names no
+    // column is refused (HTTP-1).
     //
     // Expressed as COLUMN KEYS, not a rendered SQL fragment: the repository
     // renders it against whichever table handle the executing path holds, and the
@@ -148,6 +148,7 @@ export class TicketService extends WithAnalytics(
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
     const isKnownColumn = hasColumn(tickets, sortColumn);
+    if (listQuery?.sort_by && !isKnownColumn) throw unknownSortColumn(listQuery.sort_by, 'ticket');
     const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },

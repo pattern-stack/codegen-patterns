@@ -625,15 +625,14 @@
 						"include": true
 					},
 					"http": {
+						"tag": "calls",
 						"verb": "GET",
 						"path": "/calls/:id",
 						"binding": {
 							"path": [
 								"id"
 							],
-							"query": [
-								"include"
-							],
+							"query": "all",
 							"body": false
 						},
 						"success": 200
@@ -656,6 +655,7 @@
 						"query": "list"
 					},
 					"http": {
+						"tag": "calls",
 						"verb": "GET",
 						"path": "/calls",
 						"binding": {
@@ -683,6 +683,7 @@
 						"dto": "create"
 					},
 					"http": {
+						"tag": "calls",
 						"verb": "POST",
 						"path": "/calls",
 						"binding": {
@@ -710,6 +711,7 @@
 						"dto": "update"
 					},
 					"http": {
+						"tag": "calls",
 						"verb": "PATCH",
 						"path": "/calls/:id",
 						"binding": {
@@ -738,6 +740,7 @@
 						"include": false
 					},
 					"http": {
+						"tag": "calls",
 						"verb": "DELETE",
 						"path": "/calls/:id",
 						"binding": {
@@ -747,7 +750,7 @@
 							"query": [],
 							"body": false
 						},
-						"success": 200
+						"success": 204
 					},
 					"origin": {
 						"from": "base"
@@ -816,6 +819,7 @@
 				],
 				"includeRoutes": [],
 				"includesConst": "CALLS_API_INCLUDES",
+				"tag": "calls",
 				"routesFunction": "callRoutes",
 				"registerPathsFunction": "registerCallPaths"
 			}

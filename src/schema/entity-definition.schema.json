@@ -678,7 +678,11 @@
             "includes": {
               "type": "object",
               "propertyNames": {
-                "type": "string"
+                "type": "string",
+                "enum": [
+                  "find_by_id",
+                  "list"
+                ]
               },
               "additionalProperties": {
                 "type": "object",

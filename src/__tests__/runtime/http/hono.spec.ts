@@ -5,11 +5,12 @@ import { connect } from 'node:net';
 import { join } from 'node:path';
 import { describe, expect, it } from 'bun:test';
 import { createMcpHandler, Server } from '@modelcontextprotocol/server';
+import { defineCommand } from '@pattern-stack/wiring/commands';
 import { Hono } from 'hono';
+import { z } from 'zod';
 import {
 	answer,
 	badId,
-	bindInput,
 	BODY_LIMIT_BYTES,
 	commandRoutes,
 	jsonBody,
@@ -20,6 +21,7 @@ import {
 	queryOf,
 	registerCommandPaths,
 	requesterStep,
+	runRouted,
 	useNestBodyLimit,
 	useNestFallbacks,
 } from '../../../../runtime/http/hono';
@@ -27,6 +29,7 @@ import { createGrantResolver } from '../../../../runtime/access';
 import { requireRequester, tryGetRequester, withRequester } from '../../../../runtime/base-classes/tenant-context';
 import { refusalOf } from '../../../../runtime/commands';
 import { NotFoundError } from '../../../../runtime/errors';
+import { requestSchema } from '../../../../runtime/http/request';
 import { factsOf, type RequesterPort } from '../../../../runtime/requester';
 import { OpenApiRegistry } from '../../../../runtime/shared/openapi';
 import { WORKSPACE_SOURCES, workspaceCommandsFor } from '../../../../runtime/subsystems/identity/core';
@@ -213,10 +216,17 @@ describe('the Hono view of the commands', () => {
 		const post = (body: string, type?: string) =>
 			app.request('/x/1', { method: 'POST', body, ...(type ? { headers: { 'content-type': type } } : {}) });
 		expect(await (await post('{"a":1}', 'application/json')).json()).toEqual({ body: { a: 1 } });
-		expect(await (await post('{"a":1}')).json()).toEqual({ body: {} });
-		// Only application/json is parsed (a charset is fine), as body-parser's default type.
+		// Only application/json is parsed (a charset is fine), as body-parser's default type. Any other body is refused
+		// (HTTP-1): read as `{}`, an update without its header would answer 200 and change nothing.
+		for (const type of [undefined, 'application/vnd.x+json', 'application/x-www-form-urlencoded']) {
+			const refused = await post('{"a":1}', type);
+			expect([refused.status, await refused.json()]).toEqual([
+				400,
+				{ message: 'Send the body as JSON, with the header content-type: application/json.', error: 'Bad Request', statusCode: 400 },
+			]);
+		}
+		expect(await (await app.request('/x/1', { method: 'POST' })).json()).toEqual({ body: {} });
 		expect(await (await post('{"a":1}', 'application/json; charset=utf-8')).json()).toEqual({ body: { a: 1 } });
-		expect(await (await post('{"a":1}', 'application/vnd.x+json')).json()).toEqual({ body: {} });
 		// Strict: a top level that is not an object or array is refused, as body-parser's strict mode refuses it.
 		const primitive = await post('"abc"', 'application/json');
 		expect(primitive.status).toBe(400);
@@ -233,10 +243,96 @@ describe('the Hono view of the commands', () => {
 		expect(await (await app.request('/q?a=1&b=2&b=3')).json()).toEqual({ a: '1', b: ['2', '3'] });
 	});
 
-	it('binds the path and query onto an object body, and leaves any other body as it is', () => {
-		expect(bindInput({ a: 1 }, { id: 'x' })).toEqual({ a: 1, id: 'x' });
-		expect(bindInput([1], { id: 'x' })).toEqual([1]);
-		expect(bindInput('s', { id: 'x' })).toBe('s');
+	describe('a routed command', () => {
+		const find = defineCommand({
+			name: 'thing find',
+			summary: 'Find one',
+			effect: 'read',
+			input: requestSchema({ id: z.string(), include: z.string().optional() }),
+			run: async (_apis: null, input) => ({ ok: true as const, result: input }),
+		});
+		const rename = defineCommand({
+			name: 'thing rename',
+			summary: 'Rename one',
+			effect: 'idempotent',
+			input: z.object({ id: z.string(), name: z.string() }),
+			run: async (_apis: null, input) => ({ ok: true as const, result: input }),
+		});
+		const app = new Hono();
+		app.get('/x/:id', (c) => runRouted(c, find, null, { sent: queryOf(c), path: { id: c.req.param('id') } }, 200));
+		app.patch('/x/:id', async (c) => runRouted(c, rename, null, { sent: await c.req.json(), path: { id: c.req.param('id') } }, 200));
+		const said = async (res: Response) => ((await res.json()) as { issues: { path: string; message: string }[] }).issues;
+
+		it("runs on what was sent and what the path carries", async () => {
+			expect(await (await app.request('/x/1?include=a')).json()).toEqual({ id: '1', include: 'a' });
+			expect(await (await app.request('/x/1', { method: 'PATCH', body: JSON.stringify({ name: 'n' }) })).json()).toEqual({ id: '1', name: 'n' });
+		});
+
+		it("refuses an id in the query, as Nest's query pipe does: the path's is the only one", async () => {
+			const res = await app.request('/x/1?id=2');
+			expect(res.status).toBe(400);
+			expect(await said(res)).toEqual([{ path: '', code: 'unrecognized_keys', message: "Unknown 'id'. This request takes include." }] as never);
+		});
+
+		it("an entity's id is checked after what was sent, in the order Nest's pipes run", async () => {
+			const rows = new Hono();
+			rows.get('/x/:id', (c) => runRouted(c, find, null, { sent: queryOf(c), id: c.req.param('id') }, 200));
+			const id = '00000000-0000-4000-8000-000000000001';
+			expect(await (await rows.request(`/x/${id}`)).json()).toEqual({ id });
+			expect(await (await rows.request('/x/1')).json()).toMatchObject({ statusCode: 400, message: 'Validation failed (uuid is expected)' });
+			expect(await said(await rows.request('/x/1?nope=2'))).toMatchObject([{ message: "Unknown 'nope'. This request takes include." }]);
+		});
+
+		describe('a hand-written command whose input can not lose the field its path carries', () => {
+			const range = z.object({ id: z.string(), from: z.coerce.number(), to: z.coerce.number() });
+			const INPUTS: Record<string, z.ZodType> = {
+				'a rule across its fields': range.refine((r) => r.from <= r.to, { path: ['to'], message: 'to comes after from' }),
+				'a union': z.union([range, z.object({ id: z.string(), from: z.literal('ever') })]),
+				'a transform': range.transform((r) => ({ id: r.id, from: r.from, to: r.to })),
+			};
+			for (const [name, input] of Object.entries(INPUTS)) {
+				it(`${name}: is checked whole, with the path's field`, async () => {
+					const command = {
+						...defineCommand({ name: 'thing range', summary: 'A range', effect: 'read', input, run: async (_apis: null, value) => ({ ok: true as const, result: value }) }),
+						http: { tag: 'things', verb: 'GET', path: '/things/:id', binding: { path: ['id'], query: 'all', body: false }, success: 200 },
+					};
+					const routes = commandRoutes([command] as never, null, async (_c, next) => next());
+					const good = await routes.request('/things/1?from=1&to=2');
+					expect([good.status, await good.json()]).toEqual([200, { id: '1', from: 1, to: 2 }]);
+					expect((await routes.request('/things/1?from=x')).status).toBe(400);
+					// The path's field is the path's, whatever the query says of it.
+					expect(await (await routes.request('/things/1?id=2&from=1&to=2')).json()).toMatchObject({ id: '1' });
+				});
+			}
+
+			it("a path field its input doesn't name: runs as it did, and the document is written", async () => {
+				const ping = {
+					...defineCommand({ name: 'thing ping', summary: 'Ping', effect: 'idempotent', input: z.object({ q: z.string() }), run: async (_apis: null, value) => ({ ok: true as const, result: value }) }),
+					http: { tag: 'things', verb: 'PATCH', path: '/things/:thingId/ping', binding: { path: ['thingId'], query: [], body: true }, success: 200 },
+				};
+				const routes = commandRoutes([ping] as never, null, async (_c, next) => next());
+				const res = await routes.request('/things/1/ping', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: '{"q":"x"}' });
+				expect([res.status, await res.json()]).toEqual([200, { q: 'x' }]);
+				const openApi = new OpenApiRegistry();
+				registerCommandPaths(openApi, [ping] as never);
+				const { paths } = await openApi.build({ title: 't', version: '1' });
+				expect(Object.keys(paths ?? {})).toEqual(['/things/{thingId}/ping']);
+			});
+
+			it('and the rule itself refuses, naming its field', async () => {
+				const command = defineCommand({ name: 'thing range', summary: 'A range', effect: 'read', input: INPUTS['a rule across its fields']!, run: async (_apis: null, value) => ({ ok: true as const, result: value }) });
+				const refused = await new Hono().get('/x/:id', (c) => runRouted(c, command, null, { sent: queryOf(c), path: { id: c.req.param('id') } }, 200)).request('/x/1?from=3&to=2');
+				expect(refused.status).toBe(400);
+				expect(await said(refused)).toMatchObject([{ path: 'to', message: 'to comes after from' }]);
+			});
+		});
+
+		it("never lets a body's id take the path's place, and refuses a body that is no object at its root", async () => {
+			expect(await (await app.request('/x/1', { method: 'PATCH', body: JSON.stringify({ id: '2', name: 'n' }) })).json()).toEqual({ id: '1', name: 'n' });
+			const list = await app.request('/x/1', { method: 'PATCH', body: '[1]' });
+			expect(list.status).toBe(400);
+			expect((await said(list))[0]).toMatchObject({ path: '' });
+		});
 	});
 
 	it("answers an unknown route and a crash as Nest does", async () => {
@@ -393,9 +489,13 @@ describe('the routes of the commands that carry their own (WAYS-1)', () => {
 		expect(await call('POST', '/workspaces', A, { name: 'Acme', slug: 'acme' })).toMatchObject({ status: 201, body: { role: 'owner' } });
 		expect(await call('GET', '/workspaces/mine', A)).toMatchObject({ status: 200, body: [{ role: 'owner' }] });
 		expect((await call('POST', '/memberships', A, { userId: B, role: 'member' })).status).toBe(201);
-		// The path names whose role changes, whatever the body says.
-		expect(await call('PATCH', `/memberships/${B}`, A, { userId: A, role: 'admin' })).toMatchObject({ status: 200, body: { userId: B, role: 'admin' } });
-		expect(await call('DELETE', `/memberships/${B}`, A)).toEqual({ status: 200, body: null });
+		// The path names whose role changes, and a body that names another is refused, not overruled (HTTP-1).
+		expect(await call('PATCH', `/memberships/${B}`, A, { userId: A, role: 'admin' })).toMatchObject({
+			status: 400,
+			body: { issues: [{ message: "Unknown 'userId'. This request takes role." }] },
+		});
+		expect(await call('PATCH', `/memberships/${B}`, A, { role: 'admin' })).toMatchObject({ status: 200, body: { userId: B, role: 'admin' } });
+		expect(await call('DELETE', `/memberships/${B}`, A)).toEqual({ status: 204, body: null });
 		expect(memberships.map((m) => m.userId)).toEqual([A]);
 	});
 

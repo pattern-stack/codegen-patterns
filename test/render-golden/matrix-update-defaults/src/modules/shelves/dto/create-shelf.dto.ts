@@ -1,7 +1,9 @@
 
 import { z } from 'zod';
+import { requestSchema } from '@shared/http/request';
 
-export const CreateShelfSchema = z.object({
+// A body holds these keys and no other: one the server sets, or a misspelt one, is refused by name (HTTP-1).
+export const CreateShelfSchema = requestSchema({
   label: z.string(),
   active: z.boolean().default(true),
   archived: z.boolean().default(false),

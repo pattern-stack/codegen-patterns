@@ -1,0 +1,27 @@
+# Hono parity (HTTP-1): it refers to the synced contact, and its routes may include it. The shape already reads that hop as
+# a reference, so the include widens it: to what a contact's own answer holds, never to its whole row.
+entity:
+  name: note
+  plural: notes
+  context: crm
+
+fields:
+  body:
+    type: string
+    required: true
+
+relationships:
+  contact:
+    type: belongs_to
+    target: contact
+    foreign_key: contact_id
+
+api:
+  includes:
+    find_by_id: { max_depth: 1, paths: [contact] }
+    list: { max_depth: 1, paths: [contact] }
+
+# No timestamps: an update with nothing to set was a 500 here, where `updated_at` hides it on the others. It can be deleted, so
+# its lines can lose their owner (note_line.yaml).
+behaviors:
+  - soft_delete

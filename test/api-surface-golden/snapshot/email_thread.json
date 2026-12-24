@@ -375,15 +375,14 @@
 				"include": true
 			},
 			"http": {
+				"tag": "email_threads",
 				"verb": "GET",
 				"path": "/email_threads/:id",
 				"binding": {
 					"path": [
 						"id"
 					],
-					"query": [
-						"include"
-					],
+					"query": "all",
 					"body": false
 				},
 				"success": 200
@@ -406,6 +405,7 @@
 				"query": "list"
 			},
 			"http": {
+				"tag": "email_threads",
 				"verb": "GET",
 				"path": "/email_threads",
 				"binding": {
@@ -433,6 +433,7 @@
 				"dto": "create"
 			},
 			"http": {
+				"tag": "email_threads",
 				"verb": "POST",
 				"path": "/email_threads",
 				"binding": {
@@ -460,6 +461,7 @@
 				"dto": "update"
 			},
 			"http": {
+				"tag": "email_threads",
 				"verb": "PATCH",
 				"path": "/email_threads/:id",
 				"binding": {
@@ -488,6 +490,7 @@
 				"include": false
 			},
 			"http": {
+				"tag": "email_threads",
 				"verb": "DELETE",
 				"path": "/email_threads/:id",
 				"binding": {
@@ -497,7 +500,7 @@
 					"query": [],
 					"body": false
 				},
-				"success": 200
+				"success": 204
 			},
 			"origin": {
 				"from": "base"
@@ -566,6 +569,7 @@
 		],
 		"includeRoutes": [],
 		"includesConst": "EMAIL_THREADS_API_INCLUDES",
+		"tag": "email_threads",
 		"routesFunction": "emailThreadRoutes",
 		"registerPathsFunction": "registerEmailThreadPaths"
 	}

@@ -703,15 +703,14 @@
 						"include": true
 					},
 					"http": {
+						"tag": "parcels",
 						"verb": "GET",
 						"path": "/parcels/:id",
 						"binding": {
 							"path": [
 								"id"
 							],
-							"query": [
-								"include"
-							],
+							"query": "all",
 							"body": false
 						},
 						"success": 200
@@ -734,6 +733,7 @@
 						"query": "list"
 					},
 					"http": {
+						"tag": "parcels",
 						"verb": "GET",
 						"path": "/parcels",
 						"binding": {
@@ -761,6 +761,7 @@
 						"dto": "create"
 					},
 					"http": {
+						"tag": "parcels",
 						"verb": "POST",
 						"path": "/parcels",
 						"binding": {
@@ -788,6 +789,7 @@
 						"dto": "update"
 					},
 					"http": {
+						"tag": "parcels",
 						"verb": "PATCH",
 						"path": "/parcels/:id",
 						"binding": {
@@ -816,6 +818,7 @@
 						"include": false
 					},
 					"http": {
+						"tag": "parcels",
 						"verb": "DELETE",
 						"path": "/parcels/:id",
 						"binding": {
@@ -825,7 +828,7 @@
 							"query": [],
 							"body": false
 						},
-						"success": 200
+						"success": 204
 					},
 					"origin": {
 						"from": "base"
@@ -894,6 +897,7 @@
 				],
 				"includeRoutes": [],
 				"includesConst": "PARCELS_API_INCLUDES",
+				"tag": "parcels",
 				"routesFunction": "parcelRoutes",
 				"registerPathsFunction": "registerParcelPaths"
 			}
@@ -1689,15 +1693,14 @@
 						"include": true
 					},
 					"http": {
+						"tag": "crates",
 						"verb": "GET",
 						"path": "/crates/:id",
 						"binding": {
 							"path": [
 								"id"
 							],
-							"query": [
-								"include"
-							],
+							"query": "all",
 							"body": false
 						},
 						"success": 200
@@ -1720,6 +1723,7 @@
 						"query": "list"
 					},
 					"http": {
+						"tag": "crates",
 						"verb": "GET",
 						"path": "/crates",
 						"binding": {
@@ -1747,6 +1751,7 @@
 						"dto": "create"
 					},
 					"http": {
+						"tag": "crates",
 						"verb": "POST",
 						"path": "/crates",
 						"binding": {
@@ -1774,6 +1779,7 @@
 						"dto": "update"
 					},
 					"http": {
+						"tag": "crates",
 						"verb": "PATCH",
 						"path": "/crates/:id",
 						"binding": {
@@ -1802,6 +1808,7 @@
 						"include": false
 					},
 					"http": {
+						"tag": "crates",
 						"verb": "DELETE",
 						"path": "/crates/:id",
 						"binding": {
@@ -1811,7 +1818,7 @@
 							"query": [],
 							"body": false
 						},
-						"success": 200
+						"success": 204
 					},
 					"origin": {
 						"from": "base"
@@ -1880,6 +1887,7 @@
 				],
 				"includeRoutes": [],
 				"includesConst": "CRATES_API_INCLUDES",
+				"tag": "crates",
 				"routesFunction": "crateRoutes",
 				"registerPathsFunction": "registerCratePaths"
 			}

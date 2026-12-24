@@ -375,15 +375,14 @@
 				"include": true
 			},
 			"http": {
+				"tag": "persons",
 				"verb": "GET",
 				"path": "/persons/:id",
 				"binding": {
 					"path": [
 						"id"
 					],
-					"query": [
-						"include"
-					],
+					"query": "all",
 					"body": false
 				},
 				"success": 200
@@ -406,6 +405,7 @@
 				"query": "list"
 			},
 			"http": {
+				"tag": "persons",
 				"verb": "GET",
 				"path": "/persons",
 				"binding": {
@@ -433,6 +433,7 @@
 				"dto": "create"
 			},
 			"http": {
+				"tag": "persons",
 				"verb": "POST",
 				"path": "/persons",
 				"binding": {
@@ -460,6 +461,7 @@
 				"dto": "update"
 			},
 			"http": {
+				"tag": "persons",
 				"verb": "PATCH",
 				"path": "/persons/:id",
 				"binding": {
@@ -488,6 +490,7 @@
 				"include": false
 			},
 			"http": {
+				"tag": "persons",
 				"verb": "DELETE",
 				"path": "/persons/:id",
 				"binding": {
@@ -497,7 +500,7 @@
 					"query": [],
 					"body": false
 				},
-				"success": 200
+				"success": 204
 			},
 			"origin": {
 				"from": "base"
@@ -566,6 +569,7 @@
 		],
 		"includeRoutes": [],
 		"includesConst": "PERSONS_API_INCLUDES",
+		"tag": "persons",
 		"routesFunction": "personRoutes",
 		"registerPathsFunction": "registerPersonPaths"
 	}

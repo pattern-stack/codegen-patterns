@@ -567,15 +567,14 @@
 						"include": true
 					},
 					"http": {
+						"tag": "leads",
 						"verb": "GET",
 						"path": "/leads/:id",
 						"binding": {
 							"path": [
 								"id"
 							],
-							"query": [
-								"include"
-							],
+							"query": "all",
 							"body": false
 						},
 						"success": 200
@@ -598,6 +597,7 @@
 						"query": "list"
 					},
 					"http": {
+						"tag": "leads",
 						"verb": "GET",
 						"path": "/leads",
 						"binding": {
@@ -624,13 +624,14 @@
 						"include": false
 					},
 					"http": {
+						"tag": "leads",
 						"verb": "GET",
 						"path": "/leads/:id/with-fields",
 						"binding": {
 							"path": [
 								"id"
 							],
-							"query": [],
+							"query": "all",
 							"body": false
 						},
 						"success": 200
@@ -661,11 +662,12 @@
 						"include": false
 					},
 					"http": {
+						"tag": "leads",
 						"verb": "GET",
 						"path": "/leads/with-fields",
 						"binding": {
 							"path": [],
-							"query": [],
+							"query": "all",
 							"body": false
 						},
 						"success": 200
@@ -697,6 +699,7 @@
 						"dto": "create"
 					},
 					"http": {
+						"tag": "leads",
 						"verb": "POST",
 						"path": "/leads",
 						"binding": {
@@ -724,6 +727,7 @@
 						"dto": "update"
 					},
 					"http": {
+						"tag": "leads",
 						"verb": "PATCH",
 						"path": "/leads/:id",
 						"binding": {
@@ -752,6 +756,7 @@
 						"include": false
 					},
 					"http": {
+						"tag": "leads",
 						"verb": "DELETE",
 						"path": "/leads/:id",
 						"binding": {
@@ -761,7 +766,7 @@
 							"query": [],
 							"body": false
 						},
-						"success": 200
+						"success": 204
 					},
 					"origin": {
 						"from": "base"
@@ -870,6 +875,7 @@
 				],
 				"includeRoutes": [],
 				"includesConst": "LEADS_API_INCLUDES",
+				"tag": "leads",
 				"routesFunction": "leadRoutes",
 				"registerPathsFunction": "registerLeadPaths"
 			}

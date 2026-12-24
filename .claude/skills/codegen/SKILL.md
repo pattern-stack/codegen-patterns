@@ -515,7 +515,9 @@ context. `<Entity>Result<TWith, TColumns>` (both defaulted — REL-2's
   actor from `tryGetRequester()` (ALS). Don't reintroduce header-sourced identity.
 - Upgrading an existing app: `codegen project upgrade-auth` (idempotent AST
   codemod), then bind an `IUserContext`.
-- Controllers pipe `@Body()` through `ZodValidationPipe` (422, RFC 7807), return
+- Controllers pipe `@Body()` through `ZodValidationPipe` (400, `validationErrorBody`), behind
+  `JsonBodyGuard` (a body that isn't `application/json` is a 400, HTTP-1), and every read's `@Query()` too: a
+  request holds only the keys its route takes (`requestSchema`; a body's are `inputColumns`). They return
   404 from `GET :id` for missing or soft-deleted rows, and carry Swagger decorators
   including `@ApiBearerAuth()`.
 - Tenant scoping at the repository level is built (ADR-042, TEN-1): a `tenant_scoped` entity's reads and writes are scoped from the requester.

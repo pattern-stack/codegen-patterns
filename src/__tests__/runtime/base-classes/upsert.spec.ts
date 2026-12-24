@@ -201,7 +201,6 @@ describe('conflictSet: what an upsert may set', () => {
 	it.each<[string, string, Partial<BehaviorConfig> & { discriminator?: string }]>([
 		['the key', 'code', {}],
 		['the id', 'id', {}],
-		['created_at', 'createdAt', {}],
 		['the tenant', 'tenantId', { tenantScoped: true, tenantColumn: 'tenantId' }],
 		['the user of a user_tracking entity', 'userId', { userTracking: true }],
 		['the discriminator of a family base', 'kind', { discriminator: 'kind' }],
@@ -211,6 +210,11 @@ describe('conflictSet: what an upsert may set', () => {
 
 	it('holds a user column that is no axis, and a `kind` that is no discriminator', () => {
 		expect(Object.keys(setup().repo.set({ code: 'a', userId: 'u', kind: 'k' }))).toEqual(['userId', 'kind']);
+	});
+
+	it("keeps the created_at `timestamps` made, and sets one the entity declares itself like any other column", () => {
+		expect(Object.keys(setup({ timestamps: true }).repo.set({ code: 'a', createdAt: 'x' }))).toEqual(['updatedAt']);
+		expect(Object.keys(setup().repo.set({ code: 'a', createdAt: 'x' }))).toEqual(['createdAt']);
 	});
 
 	it('moves updated_at when the entity has timestamps, whatever the input names', () => {

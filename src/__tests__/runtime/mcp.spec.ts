@@ -15,7 +15,7 @@ import { createGrantResolver } from '../../../runtime/access/grant-resolver';
 import { tryGetRequester, withRequester } from '../../../runtime/base-classes/tenant-context';
 import { attempt } from '../../../runtime/commands';
 import { NotFoundError } from '../../../runtime/errors';
-import { buildPage, ListQuerySchema, MAX_PAGE_SIZE, MCP_DEFAULT_PAGE_SIZE, resolveListQuery } from '../../../runtime/http/pagination';
+import { buildPage, listQuerySchema, MAX_PAGE_SIZE, MCP_DEFAULT_PAGE_SIZE, resolveListQuery, type ListQuery } from '../../../runtime/http/pagination';
 import { MCP_TOOLS, mcpWayIn, NOT_OFFERED, type McpApp, type McpEntity } from '../../../runtime/mcp';
 import type { RequesterPort } from '../../../runtime/requester';
 import { inputJsonSchema } from '../../../runtime/shared/openapi';
@@ -35,7 +35,7 @@ beforeEach(() => {
   ran = [];
 });
 
-/** A filter on a day, as `FILTER_CHAINS` prints it. */
+/** A filter on a day, as `FILTER_KINDS` prints it. */
 const DateFilter = z.union([z.iso.date(), z.iso.datetime({ offset: true })], 'expected a date').pipe(z.coerce.date());
 const Values = z.object({ title: z.string().min(1).max(40), dueOn: z.coerce.date<string | Date>().nullish(), priority: z.enum(['low', 'high']).default('low') });
 /** An update applies no default (ZOD-1). */
@@ -54,17 +54,17 @@ function commandsOf(entity: string) {
         return attempt(async () => result(given));
       },
     });
-  const page = (query: z.output<typeof ListQuerySchema>) => buildPage([row({})], 45, resolveListQuery(query));
+  const page = (query: ListQuery) => buildPage([row({})], 45, resolveListQuery(query));
   return {
     find: define('find', 'read', z.object({ id: z.guid(), include: z.string().optional() }), ({ id }) => {
       if (id !== ID) throw new NotFoundError(`${entity} ${id} not found`);
       return row({});
     }),
     findWithFields: define('find-with-fields', 'read', z.object({ id: z.guid() }), () => row({ fields: { colour: 'red' } })),
-    list: define('list', 'read', ListQuerySchema.extend({ include: z.string().optional() }), page),
+    list: define('list', 'read', listQuerySchema({ include: z.string().optional() }), page),
     listWithFields: define('list-with-fields', 'read', z.object({}), () => [row({})]),
-    search: define('search', 'read', ListQuerySchema.extend({ priority: z.enum(['low', 'high']).optional(), dueOn: DateFilter.optional(), search: z.string().optional() }), page),
-    filterOnly: define('search', 'read', ListQuerySchema.extend({ title: z.string().optional() }), page),
+    search: define('search', 'read', listQuerySchema({ priority: z.enum(['low', 'high']).optional(), dueOn: DateFilter.optional(), search: z.string().optional() }), page),
+    filterOnly: define('search', 'read', listQuerySchema({ title: z.string().optional() }), page),
     create: define('create', 'side-effect', Values, (values) => row(values)),
     update: define('update', 'idempotent', Changes.extend({ id: z.guid() }), (values) => row(values)),
     delete: define('delete', 'side-effect', z.object({ id: z.guid() }), () => undefined),
@@ -313,7 +313,7 @@ describe('what describe_entities says', () => {
 });
 
 /**
- * An entity as the generator writes one: filters as `FILTER_CHAINS` prints them, which read a query string's text too; a key's description from the OpenAPI
+ * An entity as the generator writes one: filters as `FILTER_KINDS` prints them, which read a query string's text too; a key's description from the OpenAPI
  * document; a page that leaves fields out; a base's own fields; a kind that says it has no way in.
  */
 const ROUTE = 'The id of an existing vault (GET /vaults lists them). The example is a placeholder: replace it with a real id before sending.';
@@ -329,7 +329,7 @@ const stock = {
     name: 'stock search',
     summary: 'search',
     effect: 'read',
-    input: ListQuerySchema.extend({
+    input: listQuerySchema({
       size: z.union([z.int32(), z.string().regex(/^-?\d+$/).transform(Number).pipe(z.int32())], 'expected a whole number').optional(),
       active: z.union([z.boolean(), z.stringbool({ truthy: ['true', '1'], falsy: ['false', '0'] })], 'expected true or false').optional(),
       title: z.string().optional(),

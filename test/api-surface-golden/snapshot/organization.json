@@ -405,15 +405,14 @@
 				"include": true
 			},
 			"http": {
+				"tag": "organizations",
 				"verb": "GET",
 				"path": "/organizations/:id",
 				"binding": {
 					"path": [
 						"id"
 					],
-					"query": [
-						"include"
-					],
+					"query": "all",
 					"body": false
 				},
 				"success": 200
@@ -436,6 +435,7 @@
 				"query": "list"
 			},
 			"http": {
+				"tag": "organizations",
 				"verb": "GET",
 				"path": "/organizations",
 				"binding": {
@@ -463,6 +463,7 @@
 				"dto": "create"
 			},
 			"http": {
+				"tag": "organizations",
 				"verb": "POST",
 				"path": "/organizations",
 				"binding": {
@@ -490,6 +491,7 @@
 				"dto": "update"
 			},
 			"http": {
+				"tag": "organizations",
 				"verb": "PATCH",
 				"path": "/organizations/:id",
 				"binding": {
@@ -518,6 +520,7 @@
 				"include": false
 			},
 			"http": {
+				"tag": "organizations",
 				"verb": "DELETE",
 				"path": "/organizations/:id",
 				"binding": {
@@ -527,7 +530,7 @@
 					"query": [],
 					"body": false
 				},
-				"success": 200
+				"success": 204
 			},
 			"origin": {
 				"from": "base"
@@ -596,6 +599,7 @@
 		],
 		"includeRoutes": [],
 		"includesConst": "ORGANIZATIONS_API_INCLUDES",
+		"tag": "organizations",
 		"routesFunction": "organizationRoutes",
 		"registerPathsFunction": "registerOrganizationPaths"
 	}

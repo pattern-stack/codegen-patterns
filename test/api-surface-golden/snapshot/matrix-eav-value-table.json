@@ -558,15 +558,14 @@
 						"include": true
 					},
 					"http": {
+						"tag": "field_values",
 						"verb": "GET",
 						"path": "/field_values/:id",
 						"binding": {
 							"path": [
 								"id"
 							],
-							"query": [
-								"include"
-							],
+							"query": "all",
 							"body": false
 						},
 						"success": 200
@@ -589,6 +588,7 @@
 						"query": "list"
 					},
 					"http": {
+						"tag": "field_values",
 						"verb": "GET",
 						"path": "/field_values",
 						"binding": {
@@ -616,6 +616,7 @@
 						"dto": "create"
 					},
 					"http": {
+						"tag": "field_values",
 						"verb": "POST",
 						"path": "/field_values",
 						"binding": {
@@ -643,6 +644,7 @@
 						"dto": "update"
 					},
 					"http": {
+						"tag": "field_values",
 						"verb": "PATCH",
 						"path": "/field_values/:id",
 						"binding": {
@@ -671,6 +673,7 @@
 						"include": false
 					},
 					"http": {
+						"tag": "field_values",
 						"verb": "DELETE",
 						"path": "/field_values/:id",
 						"binding": {
@@ -680,7 +683,7 @@
 							"query": [],
 							"body": false
 						},
-						"success": 200
+						"success": 204
 					},
 					"origin": {
 						"from": "base"
@@ -749,6 +752,7 @@
 				],
 				"includeRoutes": [],
 				"includesConst": "FIELD_VALUES_API_INCLUDES",
+				"tag": "field_values",
 				"routesFunction": "fieldValueRoutes",
 				"registerPathsFunction": "registerFieldValuePaths"
 			}

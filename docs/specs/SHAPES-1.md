@@ -34,6 +34,7 @@ Both keys are optional, and so is `shapes:`.
 | S4 | `id` | it is always in, so writing it is a second spelling |
 | S5 | a name listed twice | |
 | S6 | `shapes:` on a family child (`inherits:`) | families are a follow-up (below) |
+| S7 (HTTP-1) | a column that never leaves the server (`provider`, a tenant column codegen added, a `match:` copy) | no answer could hold it; the schema leaves it out, so the app didn't start |
 
 Each message names the entity, the shape and the name; S2's lists the table's columns. S1, S3 (a relationship or
 role), S4, S5 and S6 are single-file and in the schema. S2 and S3 for a part's name need the real column list and the
@@ -115,11 +116,12 @@ async execute<R extends OpportunityReadOptions = typeof OpportunityShapes.detail
   closed shape, so it is the kind of thing charter I6 allows (READ-1 §2.5 named it).
 - **`?include=` adds to it.** The controller (Nest) and the command (pattern-stack, H-1) resolve `?include=` against
   the route's allowlist as today, then widen the default with it (`withInclude(shape, fragment)`, one runtime helper:
-  a path the shape has as a reference becomes the full row; a new path is added).
+  a path the shape has as a reference becomes the full row; a new path is added). *Since HTTP-1* the full row of an entity
+  that keeps a column back is the columns its own answer holds: the compiled fragment names them, and widening keeps them.
 - **No exposure through a neighbour.** The HTTP default omits any hop to an `api: false` entity, and everything
   under it (ADR-044's 2026-09-20 revision). Internal callers keep the full shape. The derivation marks each hop's
   `api` exposure; the HTTP default is `<Entity>Shapes.http.detailed` / `.http.summary`, printed only where a hop is
-  dropped (otherwise it is the same literal).
+  dropped (otherwise it is the same literal). *Since HTTP-1* it also names the columns, where the entity keeps one back.
 - **The allowlist and the default don't overlap.** An `api.includes` path that the route's default already reads in
   full (a part, under `find_by_id`) is a generation error naming the path and the shape. A path that widens a
   reference to the full row (`account`) is allowed.
