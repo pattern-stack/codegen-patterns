@@ -79,6 +79,7 @@ export {
   // Tenant axis (ADR-042 / TEN-1)
   getTenantId,
   withTenantScope,
+  aboutUntenantedRow,
   withAllTenants,
   MissingTenantIdError,
   MissingUserIdError,
@@ -87,9 +88,13 @@ export {
   CrossUserWriteError,
   SYSTEM_ACTOR_ID,
   // The actor (ADR-049 §4, ACCESS-2a)
-  SYSTEM_ROLE,
   systemActor,
+  isTheAppItself,
+  NO_TENANT,
+  tenantOf,
+  StartedByNobodyError,
 } from './tenant-context';
+export { SYSTEM_ROLE } from '../access/names';
 export type { RequesterContext, RequesterKind, RequesterScope } from './tenant-context';
 
 export { BaseService } from './base-service';

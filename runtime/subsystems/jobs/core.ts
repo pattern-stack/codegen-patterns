@@ -5,6 +5,7 @@
  */
 export { createJobsEngine, type JobsEngine, type CreateJobsEngineOptions } from './jobs-engine';
 export { JobRunStarter, type JobRunStarterParts, type JobStartOptions } from './job-run-starter';
+export { MissingRunTenantError } from './run-tenant';
 export { tenantRunScope } from './tenant-run-scope';
 export { modelLimiterName, modelLimiters } from './model-limiters';
 export * from '@pattern-stack/jobs/schema';

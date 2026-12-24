@@ -41,7 +41,7 @@
  * triad via mergeEvents' top-level-wins policy).
  */
 
-import { integrationImportFor, subsystemCoreImport, subsystemsImport, type RuntimeMode } from "./runtime-import";
+import { integrationImportFor, runtimeImport, subsystemsImport, type RuntimeMode } from "./runtime-import";
 import type { TargetWiring as Wiring } from "../../targets/apps.js";
 
 // ============================================================================
@@ -67,6 +67,11 @@ export interface ChangeEmitterEmitInput {
   entityClass: string;
   /** Surface tag (`messaging`). For the doc banner only. */
   surface: string;
+  /**
+   * Whether the entity's rows belong to a tenant ({@link rowsHaveTenant} in the adapter emitter). One whose rows belong
+   * to none publishes them as the null partition's when the run names no tenant (ACCESS-2b-1), as the base service does.
+   */
+  tenantScoped: boolean;
   /** Source descriptor for the @generated banner. */
   sourceDesc: string;
   /** Runtime mode (ADR-037) — selects the events + integration subsystem import
@@ -112,11 +117,28 @@ export function generateChangeEmitter(input: ChangeEmitterEmitInput): string {
   const busSource = patternStack
     ? "The `integrations` module passes the `events` system's typed bus (the consumer's generated\n * one), which validates the payload against the generated event schema."
     : "The TYPED_EVENT_BUS token resolves to the consumer's generated bus at runtime\n * (bound by EventsModule.forRoot()), which validates the payload against the\n * generated event schema.";
+  const contextImport = input.tenantScoped
+    ? ""
+    : `import { aboutUntenantedRow } from '${runtimeImport(mode, "base-classes/tenant-context")}';\n`;
+  // One statement, in or out of the helper.
+  const publish = [
+    "this.bus.publish(type, notification.entityId, payload, {",
+    "  tx: notification.tx,",
+    "  metadata:",
+    "    notification.tenantId !== undefined && notification.tenantId !== null",
+    "      ? { tenantId: notification.tenantId }",
+    "      : undefined,",
+    "})",
+  ];
+  const publishing = input.tenantScoped
+    ? `    await ${publish.join("\n    ")};`
+    : `    // ${input.entityName} has no tenant, so with none named its events are the null partition's.\n` +
+      `    await aboutUntenantedRow(() =>\n      ${publish.join("\n      ")},\n    );`;
   const boundTo = patternStack
     ? `Given to the ${input.entityName} runners by the \`integrations\` module`
     : `Bound to INTEGRATION_CHANGE_EMITTER in the ${input.entityName} integration\n * assembly`;
   return `${generatedBanner(input.sourceDesc)}
-${nestImports}import type {
+${nestImports}${contextImport}import type {
   IIntegrationChangeEmitter,
   IntegrationChangeNotification,
 } from '${integrationImport}';
@@ -172,13 +194,7 @@ ${patternStack ? "" : "@Injectable()\n"}export class ${cls} implements IIntegrat
       payload['changedFields'] = notification.changedFields;
     }
 
-    await this.bus.publish(type, notification.entityId, payload, {
-      tx: notification.tx,
-      metadata:
-        notification.tenantId !== undefined && notification.tenantId !== null
-          ? { tenantId: notification.tenantId }
-          : undefined,
-    });
+${publishing}
   }
 }
 `;

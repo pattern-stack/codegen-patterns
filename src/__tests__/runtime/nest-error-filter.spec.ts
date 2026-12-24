@@ -154,7 +154,7 @@ describe('an app that never sets a tenant (ACCESS-2a review)', () => {
 			thrown.set('forgotten', new MissingTenantIdError('PaymentRepository'));
 			expect((await ask('forgotten', boundary)).status).toBe(400);
 			expect(warnings).toEqual([new MissingTenantIdError('InvoiceRepository').message, new MissingTenantIdError('PaymentRepository').message]);
-			expect(warnings[0]).toContain('withRequester({ userId, organizationId, tenantId }, fn)');
+			expect(warnings[0]).toContain('runAs({ userId, tenantId, … }, fn)');
 			// A refused constraint, or a crash, is no such mistake.
 			await ask('unique_violation');
 			await ask('missing-tenant');

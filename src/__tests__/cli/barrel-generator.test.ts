@@ -28,7 +28,7 @@ const DEFAULT_PATHS = DEFAULT_CODEGEN_CONFIG.paths;
 const tempDirs: string[] = [];
 
 function mkProject(opts: {
-	entities: Array<{ name: string; plural: string; file?: string; context?: string }>;
+	entities: Array<{ name: string; plural: string; file?: string; context?: string; tenantScoped?: string }>;
 	config?: string;
 }): string {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'barrel-'));
@@ -45,6 +45,7 @@ function mkProject(opts: {
 				`  plural: ${ent.plural}`,
 				// #403: `entity.context:` nests the module folder.
 				...(ent.context ? [`  context: ${ent.context}`] : []),
+				...(ent.tenantScoped ? [`tenant_scoped: ${ent.tenantScoped}`] : []),
 				'fields:',
 				'  id:',
 				'    type: uuid',
@@ -95,7 +96,7 @@ describe('buildModulesBarrel — content shape', () => {
 		expect(out).toContain('] as const;');
 	});
 
-	const ACCESS_ENTRY = "AccessModule.forRoot({ source: 'config', grants: ROLE_GRANTS, defaultRole: DEFAULT_ROLE })";
+	const ACCESS_ENTRY = "AccessModule.forRoot({ source: 'config', grants: ROLE_GRANTS, defaultRole: DEFAULT_ROLE, tenants: false })";
 
 	test("lists the runtime's modules first, from the runtime the project uses: the known errors, then access", () => {
 		const entities = [{ name: 'account', plural: 'accounts' }];
@@ -109,6 +110,29 @@ describe('buildModulesBarrel — content shape', () => {
 		const vendored = buildModulesBarrel(entities, 'src/generated/modules.ts', DEFAULT_PATHS, 'vendored', 'config');
 		expect(vendored).toContain("import { KnownErrorsModule } from '@shared/nest-error-filter';");
 		expect(vendored).toContain("import { AccessModule } from '@shared/nest-access.module';");
+	});
+
+	test('says the app has tenants when any entity is tenant-scoped, read from its YAML (ACCESS-2b-1)', async () => {
+		const says = async (tenantScoped?: string) => {
+			const dir = mkProject({
+				entities: [
+					{ name: 'account', plural: 'accounts' },
+					{ name: 'task', plural: 'tasks', ...(tenantScoped ? { tenantScoped } : {}) },
+				],
+			});
+			const { modulesContent } = await regenerateBarrels({
+				ctx: await loadContext({ cwd: dir }),
+				entitiesDir: path.join(dir, 'entities'),
+				nonEntityDirs: [],
+				generatedDir: path.join(dir, 'src/generated'),
+				dryRun: true,
+			});
+			return /tenants: (true|false)/.exec(modulesContent)?.[1];
+		};
+		expect(await says()).toBe('false');
+		expect(await says('false')).toBe('false');
+		expect(await says('true')).toBe('true');
+		expect(await says('{ column: workspace_id }')).toBe('true');
 	});
 
 	test("an empty entity set still lists the runtime's modules (no error)", () => {

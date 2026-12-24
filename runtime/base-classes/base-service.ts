@@ -23,7 +23,7 @@ import { NotFoundError } from '../errors';
 import type { DomainEvent, DrizzleTransaction, IEventBus } from '../subsystems/events/event-bus.protocol';
 import { entitySnapshot, diffSnapshots, buildLifecycleEvent, buildChangeEvents } from './lifecycle-events';
 import { assertGeneratedReadsOwned, GENERATED_READS, overrideBetween, refuseOlderGeneratedCode } from './read-surface';
-import { tryGetRequester, withTenantScope } from './tenant-context';
+import { aboutUntenantedRow, tryGetRequester, withTenantScope } from './tenant-context';
 
 // ============================================================================
 // IBaseRepository interface
@@ -291,9 +291,9 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
    * row an update changed. An error here fails the write.
    */
   protected recordWrite(write: WriteEvent, row: TEntity, before: TEntity | undefined, tx: unknown): Promise<void> {
+    const requester = tryGetRequester();
     return this.inTenantOf(row, async () => {
       await this.recordLifecycle(write, write, row, before, tx);
-      const requester = tryGetRequester();
       await this.typedWriteEvents[write]?.(
         row,
         {
@@ -323,11 +323,18 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
    * Publish in the tenant the row is in. A bus takes an event's tenant from the requester, and everywhere but inside
    * `withAllTenants()` that is the row's own. There a create names its row's owner itself, which may be any tenant, so its
    * events (the whole row, and the jobs they start) would land in the caller's.
+   *
+   * A row of an entity with no tenant belongs to none, so with nobody naming one its events are the null partition's
+   * (`aboutUntenantedRow`). A row that has a tenant, written by a requester who names none, publishes as they are: the
+   * bus refuses it.
    */
   private inTenantOf(row: TEntity, publish: () => Promise<void>): Promise<void> {
-    if (tryGetRequester()?.tenantScope !== 'all') return publish();
+    const requester = tryGetRequester();
+    const everyTenant = requester?.tenantScope === 'all';
+    if (!everyTenant && requester?.tenantId !== undefined) return publish();
     const tenantId = this.repository.tenantOf(row);
-    return tenantId === undefined ? publish() : withTenantScope(tenantId, publish);
+    if (tenantId === undefined) return aboutUntenantedRow(publish);
+    return everyTenant ? withTenantScope(tenantId, publish) : publish();
   }
 
   /** The id an event about `row` carries: the row's own. A junction, whose key is its pair, overrides it. */

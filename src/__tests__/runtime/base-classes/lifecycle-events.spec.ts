@@ -4,6 +4,7 @@
  */
 import { describe, it, expect } from 'bun:test';
 
+import { testAccess } from '../../../../runtime/access/testing';
 import {
   buildLifecycleEvent,
   buildChangeEvents,
@@ -39,7 +40,7 @@ describe('event builders — AUDIT tier stamping', () => {
   // `domain_events_tier_routing_check` refuses a row whose tier and routing disagree, and a refused event now fails the
   // write (LAYER-3). The memory bus mirrors that check.
   it('a bus that enforces the tier-routing invariant takes them', async () => {
-    const bus = new MemoryEventBus();
+    const bus = new MemoryEventBus(testAccess());
     const events = [
       buildLifecycleEvent('widget', 'updated', 'agg-1'),
       ...buildChangeEvents('widget', 'agg-1', [{ field: 'name', oldValue: 'a', newValue: 'b' }]),

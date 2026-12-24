@@ -11,6 +11,9 @@ export type RoleSourceName = (typeof ROLE_SOURCE_NAMES)[number];
 /** `access.role_source` when the config doesn't say: the `access:` block of `codegen.config.yaml`. */
 export const DEFAULT_ROLE_SOURCE: RoleSourceName = 'config';
 
+/** The role the app's own work runs as (ADR-049 §4): granted what it needs in `access.roles`, like any other. */
+export const SYSTEM_ROLE = 'system';
+
 /** The built-in level: every row of the tenant. The only one until an entity can declare its own. */
 export const TENANT_LEVEL = 'tenant';
 

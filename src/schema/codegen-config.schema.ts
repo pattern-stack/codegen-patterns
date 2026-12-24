@@ -918,7 +918,7 @@ const JobsPoolSchema = z
  */
 export const JobsConfigSchema = z
   .object({
-    multi_tenant: removedJobsKey('jobs.multi_tenant', "a run's tenant is what the caller passes to JobStarter.start (the bridge passes the event's; none is SYSTEM_TENANT); delete the key"),
+    multi_tenant: removedJobsKey('jobs.multi_tenant', "a run's tenant is what the caller passes to JobStarter.start (the bridge passes the event's), else the requester's; delete the key"),
     worker_mode: z.enum(['embedded', 'standalone']).default('embedded'),
     pools: z.record(z.string(), JobsPoolSchema).optional(),
     poll_interval_ms: z.number().int().positive().optional(),

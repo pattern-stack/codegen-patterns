@@ -253,6 +253,8 @@ The same `withRequester({ userId, organizationId, tenantId }, fn)` call site tha
 
 *Revision 2026-11-11 (#853):* `userId` and `organizationId` are optional on `RequesterContext`. A boundary that establishes only a tenant (a job, a webhook) writes `withRequester({ tenantId }, fn)`. The user axis is the only reader of `userId`: a `user_tracking` repository in `'user'` scope throws `MissingUserIdError` when a context is active but carries no `userId`, under `strict` **and** `lenient`: the user-axis twin of `MissingTenantIdError`. `lenient` still relaxes only a *missing* context (no context at all reads unscoped, as before); a context that is present but lacks the user axis the entity needs is a programming error, and reading unfiltered would hand a tenant-only caller every user's rows. `'org'` / `'superuser'` scopes do not read `userId` and are unaffected. One owner: `userScopePredicateFor` (`scope-filters.ts`), which root reads, by-id writes and include hops all call.
 
+*Revision 2026-12-23 (ACCESS-2b-1):* **a job, a webhook or a timer no longer writes `withRequester({ tenantId }, fn)`.** That names a tenant and nobody, and work the app does itself has an actor now: write `access.runAs(systemActor(tenantId), fn)` (`access` is `app.system('access')`, or `ACCESS` under Nest). Inside a requester that names nobody, a permission check answers 401 and a job's start, or a sync's, is refused unless it names the tenant itself. `withRequester({ tenantId }, fn)` stays what a request's own tenant step may set, where a stranger may read a tenant's public rows.
+
 Add a `getTenantId()` helper next to the existing scope helpers (`tenant-context.ts:132-175`):
 
 ```ts

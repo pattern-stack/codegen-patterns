@@ -4,9 +4,11 @@
  * `events.multi_tenant` on and off.
  */
 import { describe, expect, it } from 'bun:test';
+import { SYSTEM_TENANT } from '@pattern-stack/jobs';
 
 import { buildLifecycleEvent } from '../../../../runtime/base-classes/lifecycle-events';
-import { withAllTenants, withRequester, type RequesterContext } from '../../../../runtime/base-classes/tenant-context';
+import { testAccess } from '../../../../runtime/access/testing';
+import { NO_TENANT, withAllTenants, withRequester, type RequesterContext } from '../../../../runtime/base-classes/tenant-context';
 import { DrizzleEventBus } from '../../../../runtime/subsystems/events/event-bus.drizzle-backend';
 import { MemoryEventBus } from '../../../../runtime/subsystems/events/event-bus.memory-backend';
 import { RedisEventBus } from '../../../../runtime/subsystems/events/event-bus.redis-backend';
@@ -20,16 +22,16 @@ const BUSES = {
 	drizzle: (multiTenant: boolean) => {
 		const rows: { tenantId?: string | null; metadata?: Record<string, unknown> }[] = [];
 		const db = { insert: () => ({ values: async (v: never) => void rows.push(...[v].flat()) }) };
-		return { bus: new DrizzleEventBus(db as never, { backend: 'drizzle', multiTenant }), stored: () => rows.map((r) => [r.metadata?.tenantId, r.tenantId]) };
+		return { bus: new DrizzleEventBus(db as never, testAccess(), { backend: 'drizzle', multiTenant }), stored: () => rows.map((r) => [r.metadata?.tenantId, r.tenantId]) };
 	},
 	memory: (multiTenant: boolean) => {
-		const bus = new MemoryEventBus({ backend: 'memory', multiTenant });
+		const bus = new MemoryEventBus(testAccess(), { backend: 'memory', multiTenant });
 		return { bus, stored: () => bus.publishedEvents.map((e) => [e.metadata?.tenantId, e.metadata?.tenantId]) };
 	},
 	redis: (multiTenant: boolean) => {
 		const sent: { metadata?: Record<string, unknown> }[] = [];
 		const publish = (_channel: string, message: string) => void sent.push(JSON.parse(message));
-		const bus = new RedisEventBus('redis://unused', { backend: 'redis', multiTenant });
+		const bus = new RedisEventBus('redis://unused', testAccess(), { backend: 'redis', multiTenant });
 		Object.assign(bus, { connected: true, publisher: { publish, pipeline: () => ({ publish, exec: async () => [] }) } });
 		return { bus, stored: () => sent.map((e) => [e.metadata?.tenantId, e.metadata?.tenantId]) };
 	},
@@ -42,6 +44,10 @@ const PUBLISHERS: { who: string; requester: RequesterContext | null; names?: str
 	{ who: 'a requester with a tenant, naming another', requester: { userId: 'u1', tenantId: 't1' }, names: 't2', tenant: 't2' },
 	{ who: 'a requester with a tenant, naming the null one', requester: { userId: 'u1', tenantId: 't1' }, names: null, tenant: null },
 	{ who: 'a job with no tenant (the null-tenant partition)', requester: { userId: '__system__', tenantId: null }, tenant: null },
+	// A step hands its own run's `tenantId` on, which can be a word for having none (ACCESS-2b-1). It has said so: none is
+	// not the requester's.
+	{ who: "a step handing on its run's word for the null one", requester: { userId: 'u1', tenantId: 't1' }, names: SYSTEM_TENANT, tenant: null },
+	{ who: "a step handing on its run's word for none", requester: { userId: 'u1', tenantId: 't1' }, names: NO_TENANT, tenant: undefined },
 	{ who: 'a requester with no tenant at all', requester: { userId: 'u1' }, tenant: undefined },
 	{ who: 'nobody', requester: null, tenant: undefined },
 ];

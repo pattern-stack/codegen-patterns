@@ -25,18 +25,25 @@ import { connections } from './modules/connections/connection.entity';
 import { memberships } from './modules/identity/memberships/membership.entity';
 import { IDENTITY_REQUESTER_CHANNEL, PostgresRequesterCache, requestFacts, type RequesterOutcome } from './shared/subsystems/identity/core';
 import { PgNotifyListener, listenerPoolOf } from './shared/subsystems/events/pg-notify';
-import { SYSTEM_ACTOR_ID, withRequester } from './shared/base-classes/tenant-context';
+import { requireRequester, systemActor, withNoRequester, type RequesterContext } from './shared/base-classes/tenant-context';
+import { Access } from './shared/access/index';
 import { BadRequestError, ConflictError, ForbiddenError, errorBody, isAppError } from './shared/errors';
 import { composeApp } from './compose';
 import { registerOpenApiSchemas } from './generated/openapi';
 import { NotFoundError } from './shared/errors';
 import { invokeCommand } from './shared/commands';
 import { COMMANDS, commandNamed, type App } from './generated/commands';
+import type { Permission } from './generated/permissions';
 import { OpenApiRegistry } from './shared/openapi';
 // test/smoke/_openapi-refs.ts, copied in beside this file: the Nest OpenAPI gate's own `$ref` closure check.
 import { danglingRefs } from './openapi-refs';
 import type { CrmRepositories } from './modules/crm/module';
-import type { SystemApis } from './generated/wiring';
+
+/** Who does the CRUD: a person, in no workspace. Everything runs as somebody, and the tripwire holds that. */
+const PERSON: RequesterContext = { userId: '00000000-0000-4000-8000-0000000000c1', roles: ['member'] };
+const WORKSPACE = '00000000-0000-4000-8000-0000000000d1';
+
+const permissions = new Access<Permission>();
 
 const assert = (ok: unknown, what: string): void => {
   if (!ok) throw new Error(`crud-check: ${what}`);
@@ -80,143 +87,154 @@ export async function crudCheck(url: string): Promise<void> {
   );
   assert(app.order.indexOf('customFields') < app.order.indexOf('crm'), `crm is composed after customFields, whose FieldValueService it takes: ${app.order.join(', ')}`);
   await app.start();
-  const { db } = app.system('database');
   try {
-    const crm = app.module('crm');
-    const billing = app.module('billing');
-
-    const account = await crm.account.useCases.create.execute({ name: 'Acme', status: 'active' });
-    assert(account.id, 'create returns a row with an id');
-    const found = await crm.account.useCases.findById.execute(account.id);
-    assert(found.name === 'Acme', 'findById reads it back');
-
-    // Events (S-1): invoice's create publishes invoice_created in its transaction; the events system's drain delivers it.
-    const delivered: Array<{ invoiceId: string; amountCents: number }> = [];
-    app.system('events').typed.subscribe('invoice_created', async (event) => {
-      delivered.push(event.payload);
-    });
-
-    const contact = await crm.contact.useCases.create.execute({ email: 'a@acme.test', accountId: account.id });
-    const invoice = await billing.invoice.useCases.create.execute({ amountCents: 1200, accountId: account.id });
-    for (let i = 0; i < 100 && delivered.length === 0; i++) await new Promise((r) => setTimeout(r, 50));
-    assert(
-      delivered.some((p) => p.invoiceId === invoice.id && p.amountCents === 1200),
-      `the events system drains invoice_created to its subscriber: ${JSON.stringify(delivered)}`,
-    );
-    assert(contact.accountId === account.id && invoice.accountId === account.id, 'each service writes through its own repository');
-
-    // A joined-table child: its repository writes the base row and its own in one transaction (RFC-0006).
-    const person = await crm.person.useCases.create.execute({ displayName: 'Ada L.', firstName: 'Ada' });
-    const personBack = await crm.person.useCases.findById.execute(person.id);
-    assert(personBack.firstName === 'Ada', 'a child is created through its base and read back');
-    // LAYER-2: a child's search sorts on its own columns; one of its base's, together with a filter, is refused.
-    const people = await crm.person.useCases.search.execute({ firstName: 'Ada', sort_by: 'first_name' });
-    assert(people.items.some((p) => p.id === person.id && p.displayName === 'Ada L.'), 'a child search answers flat rows');
-    let unsortable: unknown;
-    try {
-      await crm.person.useCases.search.execute({ firstName: 'Ada', sort_by: 'display_name' });
-    } catch (err) {
-      unsortable = err;
-    }
-    assert(
-      unsortable instanceof BadRequestError && (errorBody(unsortable) as { code?: string }).code === 'sort_not_combinable',
-      `a filtered child search sorted by a base column is a sort_not_combinable 400: ${String(unsortable)}`,
-    );
-    // The base is no include of a child's page, as of its `get`: its columns are in the row. A compile error, never run.
-    // @ts-expect-error `party` is the base relation
-    void (() => crm.person.service.page({}, { include: { party: true } }));
-
-    assert((await accountNames(crm.repositories)).includes('Acme'), 'a context service reads through the bundle');
-
-    await integrationCheck(app.system('integration'), db);
-    await authCheck(app.system('auth'), app.system('connections'), db);
-    await identityCheck(app, url);
-    await workspaceCommandsCheck(app);
-
-    // A junction inside crm (PW-3c): attached from one parent, listed from the other, read from `crm.junctions`.
-    const tag = await crm.tag.useCases.create.execute({ label: 'priority' });
-    const link = await crm.account.service.attachTag(account.id, tag.id, { note: 'from the smoke' });
-    assert(link.accountId === account.id && link.tagId === tag.id, 'a parent attaches through the junction service');
-    const tagged = await crm.tag.service.accountsList(tag.id);
-    assert(tagged.some((t) => t.entity.id === account.id && t.link.note === 'from the smoke'), 'the other parent lists it');
-    assert((await crm.junctions.accountTag.findByAccountId(account.id)).length === 1, 'the junction service reads the link');
-    await crm.account.service.detachTag(account.id, tag.id);
-    assert((await db.select().from(accountTags).where(eq(accountTags.accountId, account.id))).length === 0, 'a parent detaches it');
-    await crm.tag.useCases.delete.execute(tag.id);
-
-    // LAYER-3: a service records its writes on the events system's bus, which the composition passed it. A link has no
-    // `id`, so its events are known by the pair.
-    const recorded = async (aggregateId: string) =>
-      (await db.execute<{ type: string }>(sql`SELECT type FROM domain_events WHERE aggregate_id = ${aggregateId} ORDER BY type`)).rows.map((r) => r.type);
-    assert((await recorded(account.id)).join() === 'account.created', `account's create is recorded: ${await recorded(account.id)}`);
-    const linkEvents = await recorded(`${account.id}:${tag.id}`);
-    assert(linkEvents.join() === 'account_tag.created,account_tag.deleted', `a link's events, by the pair: ${linkEvents}`);
-
-    // EAV: a lead's custom fields go to custom_fields' field_values in the same transaction as the row, and read back
-    // merged (the composition built FieldValueService in customFields before crm's lead repository and service).
-    const customFields = app.module('customFields');
-    await customFields.fieldDefinition.useCases.create.execute({ entityType: 'lead', key: 'budget' });
-    const userId = '00000000-0000-4000-8000-000000000001';
-    const lead = await crm.lead.useCases.create.execute({ name: 'Ada', userId, fields: { budget: 5000 } });
-    const leadBack = await crm.lead.useCases.findByIdWithFields.execute(lead.id);
-    assert(leadBack?.fields.budget === 5000, `a lead's custom field reads back: ${JSON.stringify(leadBack?.fields)}`);
-    await crm.lead.useCases.update.execute(lead.id, { fields: { budget: 6000 } });
-    const leads = await crm.lead.useCases.listWithFields.execute();
-    assert(leads.some((l) => l.id === lead.id && l.fields.budget === 6000), 'an update rewrites the value, and the list merges it');
-    // LAYER-3: the row, its event and then its custom fields share one transaction. The last is refused; all three go.
-    await db.execute(sql`ALTER TABLE field_values ADD CONSTRAINT no_thirteen CHECK (value::text <> '13')`);
-    const refusedLead = await crm.lead.useCases.create.execute({ name: 'Refused', userId, fields: { budget: 13 } }).then(() => 'stored', () => 'refused');
-    await db.execute(sql`ALTER TABLE field_values DROP CONSTRAINT no_thirteen`);
-    const refusedRows = await db.execute(sql`
-      SELECT 1 FROM leads WHERE name = 'Refused' UNION ALL
-      SELECT 1 FROM domain_events WHERE type = 'lead.created' AND payload->'snapshot'->>'name' = 'Refused'`);
-    assert(refusedLead === 'refused' && refusedRows.rows.length === 0, `a refused custom field leaves no lead and no event: ${refusedLead}, ${refusedRows.rows.length} rows`);
-    assert((await recorded(lead.id)).includes('lead.created'), "a stored lead's create is recorded");
-
-    const page = await crm.account.useCases.list.execute();
-    assert(page.items.some((a) => a.id === account.id), 'list pages it');
-    // LAYER-2: the service's search takes its caller's read, as `page` does.
-    const active = await crm.account.service.search({ status: 'active' }, { read: { columns: { id: true } } });
-    const narrow = active.items.find((a) => a.id === account.id);
-    // @ts-expect-error `name` was not asked for
-    assert(narrow !== undefined && narrow.name === undefined, "a search returns its caller's columns only");
-    const byStatus = await crm.account.useCases.findByStatus.execute('active');
-    assert(byStatus.some((a) => a.id === account.id), 'the declarative query finds it');
-
-    const updated = await crm.account.useCases.update.execute(account.id, { name: 'Acme 2' });
-    assert(updated.name === 'Acme 2', 'update writes');
-    assert((await recorded(account.id)).includes('account.field_changed'), 'an update records what changed');
-
-    // A part (PART-1, ADR-048 §2): the invoice reads its lines in one statement, and deleting it deletes them.
-    const line = await billing.invoiceLine.useCases.create.execute({ invoiceId: invoice.id, description: 'Seats', amountCents: 1200 });
-    const withLines = await billing.repositories.invoice.findById(invoice.id, { with: { lines: true } });
-    assert(withLines?.lines.length === 1 && withLines.lines[0]?.id === line.id, 'an owner reads its parts through the inverse edge');
-    await billing.invoice.useCases.delete.execute(invoice.id);
-    assert((await billing.repositories.invoiceLine.findById(line.id)) === null, "a part is deleted with its owner (ON DELETE CASCADE)");
-    await versionsCheck(app);
-    await crm.contact.useCases.delete.execute(contact.id);
-    await crm.account.useCases.delete.execute(account.id);
-    let notFound: unknown;
-    try {
-      await crm.account.useCases.findById.execute(account.id);
-    } catch (err) {
-      notFound = err;
-    }
-    assert(notFound instanceof NotFoundError && notFound.status === 404, 'a deleted id is a NotFoundError (404)');
-    // LAYER-2: the not-found is the service's API read's (`get`); the plain forwarder beside it stays nullable.
-    assert((await crm.account.service.findById(account.id)) === null, "the service's plain findById still answers null");
-    let fieldsNotFound: unknown;
-    try {
-      await crm.lead.useCases.findByIdWithFields.execute(account.id);
-    } catch (err) {
-      fieldsNotFound = err;
-    }
-    assert(fieldsNotFound instanceof NotFoundError, 'a missing row is a NotFoundError from the custom-field read too');
-
-    await commandsCheck(app);
+    await app.system('access').runAs(PERSON, () => crud(app, url));
   } finally {
     await app.stop();
   }
+}
+
+async function crud(app: App, url: string): Promise<void> {
+  const { db } = app.system('database');
+  const crm = app.module('crm');
+  const billing = app.module('billing');
+
+  const account = await crm.account.useCases.create.execute({ name: 'Acme', status: 'active' });
+  assert(account.id, 'create returns a row with an id');
+  const found = await crm.account.useCases.findById.execute(account.id);
+  assert(found.name === 'Acme', 'findById reads it back');
+
+  // Events (S-1): invoice's create publishes invoice_created in its transaction; the events system's drain delivers it.
+  // The handler runs as the app itself, not as whoever created the invoice (ACCESS-2b-1), with what `system` is granted.
+  const delivered: Array<{ invoiceId: string; amountCents: number; as: string; of: string }> = [];
+  app.system('events').typed.subscribe('invoice_created', async (event) => {
+    const invoice = await billing.invoice.useCases.findById.execute(event.payload.invoiceId);
+    permissions.require('invoice.read');
+    const who = requireRequester();
+    delivered.push({ ...event.payload, as: String(who.kind), of: 'tenantId' in who ? String(who.tenantId) : `none, for ${invoice.id}` });
+  });
+
+  const contact = await crm.contact.useCases.create.execute({ email: 'a@acme.test', accountId: account.id });
+  const invoice = await billing.invoice.useCases.create.execute({ amountCents: 1200, accountId: account.id });
+  for (let i = 0; i < 100 && delivered.length === 0; i++) await new Promise((r) => setTimeout(r, 50));
+  assert(
+    delivered.some((p) => p.invoiceId === invoice.id && p.amountCents === 1200),
+    `the events system drains invoice_created to its subscriber: ${JSON.stringify(delivered)}`,
+  );
+  const mine = delivered.find((p) => p.invoiceId === invoice.id);
+  assert(mine?.as === 'system' && mine.of === `none, for ${invoice.id}`, `a handler runs as the app, in the tenant the event names: ${JSON.stringify(mine)}`);
+  assert(contact.accountId === account.id && invoice.accountId === account.id, 'each service writes through its own repository');
+
+  // A joined-table child: its repository writes the base row and its own in one transaction (RFC-0006).
+  const person = await crm.person.useCases.create.execute({ displayName: 'Ada L.', firstName: 'Ada' });
+  const personBack = await crm.person.useCases.findById.execute(person.id);
+  assert(personBack.firstName === 'Ada', 'a child is created through its base and read back');
+  // LAYER-2: a child's search sorts on its own columns; one of its base's, together with a filter, is refused.
+  const people = await crm.person.useCases.search.execute({ firstName: 'Ada', sort_by: 'first_name' });
+  assert(people.items.some((p) => p.id === person.id && p.displayName === 'Ada L.'), 'a child search answers flat rows');
+  let unsortable: unknown;
+  try {
+    await crm.person.useCases.search.execute({ firstName: 'Ada', sort_by: 'display_name' });
+  } catch (err) {
+    unsortable = err;
+  }
+  assert(
+    unsortable instanceof BadRequestError && (errorBody(unsortable) as { code?: string }).code === 'sort_not_combinable',
+    `a filtered child search sorted by a base column is a sort_not_combinable 400: ${String(unsortable)}`,
+  );
+  // The base is no include of a child's page, as of its `get`: its columns are in the row. A compile error, never run.
+  // @ts-expect-error `party` is the base relation
+  void (() => crm.person.service.page({}, { include: { party: true } }));
+
+  assert((await accountNames(crm.repositories)).includes('Acme'), 'a context service reads through the bundle');
+
+  await integrationCheck(app);
+  // The provider sends the browser back to a route nobody has to be signed in for, so this starts as nobody.
+  await withNoRequester(() => authCheck(app));
+  await identityCheck(app, url);
+  await workspaceCommandsCheck(app);
+
+  // A junction inside crm (PW-3c): attached from one parent, listed from the other, read from `crm.junctions`.
+  const tag = await crm.tag.useCases.create.execute({ label: 'priority' });
+  const link = await crm.account.service.attachTag(account.id, tag.id, { note: 'from the smoke' });
+  assert(link.accountId === account.id && link.tagId === tag.id, 'a parent attaches through the junction service');
+  const tagged = await crm.tag.service.accountsList(tag.id);
+  assert(tagged.some((t) => t.entity.id === account.id && t.link.note === 'from the smoke'), 'the other parent lists it');
+  assert((await crm.junctions.accountTag.findByAccountId(account.id)).length === 1, 'the junction service reads the link');
+  await crm.account.service.detachTag(account.id, tag.id);
+  assert((await db.select().from(accountTags).where(eq(accountTags.accountId, account.id))).length === 0, 'a parent detaches it');
+  await crm.tag.useCases.delete.execute(tag.id);
+
+  // LAYER-3: a service records its writes on the events system's bus, which the composition passed it. A link has no
+  // `id`, so its events are known by the pair.
+  const recorded = async (aggregateId: string) =>
+    (await db.execute<{ type: string }>(sql`SELECT type FROM domain_events WHERE aggregate_id = ${aggregateId} ORDER BY type`)).rows.map((r) => r.type);
+  assert((await recorded(account.id)).join() === 'account.created', `account's create is recorded: ${await recorded(account.id)}`);
+  const linkEvents = await recorded(`${account.id}:${tag.id}`);
+  assert(linkEvents.join() === 'account_tag.created,account_tag.deleted', `a link's events, by the pair: ${linkEvents}`);
+
+  // EAV: a lead's custom fields go to custom_fields' field_values in the same transaction as the row, and read back
+  // merged (the composition built FieldValueService in customFields before crm's lead repository and service).
+  const customFields = app.module('customFields');
+  await customFields.fieldDefinition.useCases.create.execute({ entityType: 'lead', key: 'budget' });
+  const userId = '00000000-0000-4000-8000-000000000001';
+  const lead = await crm.lead.useCases.create.execute({ name: 'Ada', userId, fields: { budget: 5000 } });
+  const leadBack = await crm.lead.useCases.findByIdWithFields.execute(lead.id);
+  assert(leadBack?.fields.budget === 5000, `a lead's custom field reads back: ${JSON.stringify(leadBack?.fields)}`);
+  await crm.lead.useCases.update.execute(lead.id, { fields: { budget: 6000 } });
+  const leads = await crm.lead.useCases.listWithFields.execute();
+  assert(leads.some((l) => l.id === lead.id && l.fields.budget === 6000), 'an update rewrites the value, and the list merges it');
+  // LAYER-3: the row, its event and then its custom fields share one transaction. The last is refused; all three go.
+  await db.execute(sql`ALTER TABLE field_values ADD CONSTRAINT no_thirteen CHECK (value::text <> '13')`);
+  const refusedLead = await crm.lead.useCases.create.execute({ name: 'Refused', userId, fields: { budget: 13 } }).then(() => 'stored', () => 'refused');
+  await db.execute(sql`ALTER TABLE field_values DROP CONSTRAINT no_thirteen`);
+  const refusedRows = await db.execute(sql`
+    SELECT 1 FROM leads WHERE name = 'Refused' UNION ALL
+    SELECT 1 FROM domain_events WHERE type = 'lead.created' AND payload->'snapshot'->>'name' = 'Refused'`);
+  assert(refusedLead === 'refused' && refusedRows.rows.length === 0, `a refused custom field leaves no lead and no event: ${refusedLead}, ${refusedRows.rows.length} rows`);
+  assert((await recorded(lead.id)).includes('lead.created'), "a stored lead's create is recorded");
+
+  const page = await crm.account.useCases.list.execute();
+  assert(page.items.some((a) => a.id === account.id), 'list pages it');
+  // LAYER-2: the service's search takes its caller's read, as `page` does.
+  const active = await crm.account.service.search({ status: 'active' }, { read: { columns: { id: true } } });
+  const narrow = active.items.find((a) => a.id === account.id);
+  // @ts-expect-error `name` was not asked for
+  assert(narrow !== undefined && narrow.name === undefined, "a search returns its caller's columns only");
+  const byStatus = await crm.account.useCases.findByStatus.execute('active');
+  assert(byStatus.some((a) => a.id === account.id), 'the declarative query finds it');
+
+  const updated = await crm.account.useCases.update.execute(account.id, { name: 'Acme 2' });
+  assert(updated.name === 'Acme 2', 'update writes');
+  assert((await recorded(account.id)).includes('account.field_changed'), 'an update records what changed');
+
+  // A part (PART-1, ADR-048 §2): the invoice reads its lines in one statement, and deleting it deletes them.
+  const line = await billing.invoiceLine.useCases.create.execute({ invoiceId: invoice.id, description: 'Seats', amountCents: 1200 });
+  const withLines = await billing.repositories.invoice.findById(invoice.id, { with: { lines: true } });
+  assert(withLines?.lines.length === 1 && withLines.lines[0]?.id === line.id, 'an owner reads its parts through the inverse edge');
+  await billing.invoice.useCases.delete.execute(invoice.id);
+  assert((await billing.repositories.invoiceLine.findById(line.id)) === null, "a part is deleted with its owner (ON DELETE CASCADE)");
+  await versionsCheck(app);
+  await crm.contact.useCases.delete.execute(contact.id);
+  await crm.account.useCases.delete.execute(account.id);
+  let notFound: unknown;
+  try {
+    await crm.account.useCases.findById.execute(account.id);
+  } catch (err) {
+    notFound = err;
+  }
+  assert(notFound instanceof NotFoundError && notFound.status === 404, 'a deleted id is a NotFoundError (404)');
+  // LAYER-2: the not-found is the service's API read's (`get`); the plain forwarder beside it stays nullable.
+  assert((await crm.account.service.findById(account.id)) === null, "the service's plain findById still answers null");
+  let fieldsNotFound: unknown;
+  try {
+    await crm.lead.useCases.findByIdWithFields.execute(account.id);
+  } catch (err) {
+    fieldsNotFound = err;
+  }
+  assert(fieldsNotFound instanceof NotFoundError, 'a missing row is a NotFoundError from the custom-field read too');
+
+  await commandsCheck(app);
 }
 
 /**
@@ -348,12 +366,13 @@ type Row = { externalId: string; name: string };
 
 /**
  * One integration run (S-3) on the \`integration\` system's substrate: the Postgres cursor store and run recorder, the
- * default differ. The change source and the sink are stand-ins (the generated ones come with the adapters).
+ * default differ. The change source and the sink are stand-ins (the generated ones come with the adapters). A person
+ * starts it, and it works as the app itself in the workspace it names (ACCESS-2b-1), so that is where its rows are.
  */
-async function integrationCheck(
-  integration: SystemApis['integration'],
-  db: SystemApis['database']['db'],
-): Promise<void> {
+async function integrationCheck(app: App): Promise<void> {
+  const integration = app.system('integration');
+  const { db } = app.system('database');
+  const reminders = app.module('billing').reminder.useCases;
   const [subscription] = await db
     .insert(integrationSubscriptions)
     .values({ connectionId: 'smoke', adapter: 'smoke', domain: 'account' })
@@ -372,6 +391,8 @@ async function integrationCheck(
   const sink: IIntegrationSink<Row> = {
     findByExternalId: async (_userId, externalId) => saved.get(externalId) ?? null,
     upsertByExternalId: async (_userId, record) => {
+      await reminders.create.execute({ body: `from ${record.externalId}` });
+      permissions.require('reminder.create');
       saved.set(record.externalId, record);
       return { id: record.externalId, saved: record };
     },
@@ -384,9 +405,15 @@ async function integrationCheck(
     provider: 'smoke',
     direction: 'inbound',
     action: 'poll',
+    tenantId: WORKSPACE,
   });
   assert(result.status === 'success' && result.recordsProcessed === 2, `the run processes both changes: ${JSON.stringify(result)}`);
   assert(saved.size === 2, 'the sink receives both records');
+  const written = await app.system('access').runAs({ ...PERSON, tenantId: WORKSPACE }, () => app.module('billing').reminder.service.list());
+  assert(
+    JSON.stringify(written.map((r) => [r.body, r.workspaceId]).sort()) === JSON.stringify([['from x-1', WORKSPACE], ['from x-2', WORKSPACE]]),
+    `the run's rows are in the workspace it names: ${JSON.stringify(written)}`,
+  );
   const [run] = await db.select().from(integrationRuns).where(eq(integrationRuns.id, result.runId));
   assert(run?.status === 'success' && run.recordsProcessed === 2, `the run recorder logs the run: ${JSON.stringify(run)}`);
   assert(
@@ -423,6 +450,7 @@ async function identityCheck(app: App, url: string): Promise<void> {
   const users = app.module('identity').user.useCases;
   const workspaces = app.module('workspaces').service;
   const requester = app.system('requester');
+  const as = app.system('access').runAs;
   const stamp = Date.now();
   const [a, b, c] = await Promise.all(
     ['a', 'b', 'c'].map((n) => users.create.execute({ email: `${n}-${stamp}@smoke.test`, displayName: n })),
@@ -431,7 +459,7 @@ async function identityCheck(app: App, url: string): Promise<void> {
     requestFacts('/anything', { 'X-Smoke-Principal': who, 'X-Workspace': workspace });
 
   assert(refusalOf(await requester.resolve(facts())) === 'unauthenticated', 'no principal is unauthenticated');
-  const { workspace, role } = await withRequester({ userId: a!.id }, () =>
+  const { workspace, role } = await as({ userId: a!.id, roles: [] }, () =>
     workspaces.createWorkspace({ name: 'Smoke', slug: `smoke-${stamp}` }),
   );
   assert(role === 'owner', 'the creator owns the workspace');
@@ -440,30 +468,36 @@ async function identityCheck(app: App, url: string): Promise<void> {
     'requester' in asA && asA.requester.tenantId === workspace.id && rolesOf(asA) === 'owner',
     `the owner resolves in the workspace: ${JSON.stringify(asA)}`,
   );
-  const ownerA = (asA as { requester: Parameters<typeof withRequester>[0] }).requester;
-  const mine = await withRequester({ userId: a!.id }, () => workspaces.listMine());
+  const ownerA = (asA as { requester: RequesterContext }).requester;
+  const mine = await as({ userId: a!.id, roles: [] }, () => workspaces.listMine());
   assert(mine.some((m) => m.workspace.id === workspace.id && m.role === 'owner'), 'listMine has it, as owner');
   assert(refusalOf(await requester.resolve(facts(a!.id, 'not-an-id'))) === 'bad-workspace', 'a malformed workspace is refused');
   assert(refusalOf(await requester.resolve(facts(c!.id, workspace.id))) === 'not-a-member', 'a non-member is refused');
 
-  await withRequester(ownerA, () => workspaces.addMember({ userId: b!.id, role: 'member' }));
+  // Work with no request that acts for a person: the same check, by ids (ACCESS-2b-1).
+  const job = { principalId: a!.id, workspaceId: workspace.id };
+  const acting = await requester.runAs(job, async () => [requireRequester().userId, requireRequester().tenantId, (await workspaces.listMine()).length]);
+  assert(JSON.stringify(acting) === JSON.stringify([a!.id, workspace.id, 1]), `a job's step acts for the owner: ${JSON.stringify(acting)}`);
+  assert(await refusedWith(ForbiddenError, () => requester.runAs({ ...job, principalId: c!.id }, () => workspaces.listMine())), 'and for a stranger it is refused');
+
+  await as(ownerA, () => workspaces.addMember({ userId: b!.id, role: 'member' }));
   assert(rolesOf(await requester.resolve(facts(b!.id, workspace.id))) === 'member', 'an added user resolves as member');
   assert(rolesOf(await requester.resolve(facts(b!.id))) === '', 'in no workspace, a user has no role, and it is said');
   const memberB = { userId: b!.id, tenantId: workspace.id, roles: ['member'] };
   // A role nobody read is a ForbiddenError too (`role_unresolved`), so say which refusal this is.
-  const notAMembersJob = await withRequester(memberB, () => workspaces.addMember({ userId: c!.id, role: 'member' })).catch((err: unknown) => err);
+  const notAMembersJob = await as(memberB, () => workspaces.addMember({ userId: c!.id, role: 'member' })).catch((err: unknown) => err);
   assert(
     notAMembersJob instanceof ForbiddenError && notAMembersJob.code !== 'role_unresolved' && notAMembersJob.message.includes("can't add members"),
     `a member may not add members: ${String(notAMembersJob)}`,
   );
-  await withRequester(ownerA, () => workspaces.changeRole({ userId: b!.id, role: 'admin' }));
+  await as(ownerA, () => workspaces.changeRole({ userId: b!.id, role: 'admin' }));
   assert(rolesOf(await requester.resolve(facts(b!.id, workspace.id))) === 'admin', 'a role change is seen at once by the app that made it');
   assert(
-    await refusedWith(ConflictError, () => withRequester(ownerA, () => workspaces.changeRole({ userId: a!.id, role: 'member' }))),
+    await refusedWith(ConflictError, () => as(ownerA, () => workspaces.changeRole({ userId: a!.id, role: 'member' }))),
     'the last owner may not be demoted',
   );
   assert(
-    await refusedWith(ConflictError, () => withRequester(ownerA, () => workspaces.removeMember({ userId: a!.id }))),
+    await refusedWith(ConflictError, () => as(ownerA, () => workspaces.removeMember({ userId: a!.id }))),
     'the last owner may not leave',
   );
 
@@ -476,7 +510,7 @@ async function identityCheck(app: App, url: string): Promise<void> {
     await until('the second app\'s listener connects', async () => otherCache.caching);
     assert(rolesOf(await otherRequester.resolve(facts(b!.id, workspace.id))) === 'admin', 'the second app sees B as admin');
     assert(otherCache.size > 0, 'the second app cached the membership');
-    await withRequester(ownerA, () => workspaces.removeMember({ userId: b!.id }));
+    await as(ownerA, () => workspaces.removeMember({ userId: b!.id }));
     await until(
       'the second app refuses B after the first removed it',
       async () => refusalOf(await otherRequester.resolve(facts(b!.id, workspace.id))) === 'not-a-member',
@@ -486,7 +520,7 @@ async function identityCheck(app: App, url: string): Promise<void> {
     // window is certain: C is cached; its listener's backend is ended; C's membership is removed with its notification
     // while nobody listens; after the listener is back, C must be refused. Only a drop that clears (or a connect that
     // clears) makes that so.
-    await withRequester(ownerA, () => workspaces.addMember({ userId: c!.id, role: 'member' }));
+    await as(ownerA, () => workspaces.addMember({ userId: c!.id, role: 'member' }));
     const { db } = app.system('database');
     const membershipRows = app.module('identity').repositories.membership;
     const pool = listenerPoolOf(db, 'identity-smoke', 'no pool')!;
@@ -540,7 +574,7 @@ async function workspaceCommandsCheck(app: App): Promise<void> {
   const as = async (who: string, workspace: string | undefined, name: string, input: unknown) => {
     const resolved = await requester.resolve(requestFacts('/anything', { 'X-Smoke-Principal': who, 'X-Workspace': workspace }));
     assert('requester' in resolved, `${who} resolves: ${JSON.stringify(resolved)}`);
-    return withRequester((resolved as { requester: Parameters<typeof withRequester>[0] }).requester, () => run(name, input));
+    return app.system('access').runAs((resolved as { requester: RequesterContext }).requester, () => run(name, input));
   };
   const refused = (out: Awaited<ReturnType<typeof run>>, reason: string, status: number, what: string) => {
     assert(
@@ -562,7 +596,7 @@ async function workspaceCommandsCheck(app: App): Promise<void> {
   const ws = (created as { result: { workspace: { id: string } } }).result.workspace.id;
   refused(await as(d!.id, undefined, 'workspace create', { name: 'Again', slug }), 'unique-violation', 409, 'a taken slug');
   // A boundary that set no user (the port itself refuses an unsigned request before any command runs).
-  const nobody = await withRequester({}, () => run('workspace create', { name: 'Nobody', slug: `none-${stamp}` }));
+  const nobody = await app.system('access').runAs({}, () => run('workspace create', { name: 'Nobody', slug: `none-${stamp}` }));
   refused(nobody, 'unauthenticated', 401, 'nobody signed in');
 
   const added = await as(d!.id, ws, 'membership add', { userId: e!.id, role: 'member' });
@@ -614,11 +648,11 @@ class SmokeOAuthStrategy extends OAuth2RefreshStrategy {
  * rotated tokens; the callback URL is the redirect base's. A connection belongs to a user (USER-1): the store writes it as
  * somebody, another user can't reach it, and the refresh runs as a job does.
  */
-async function authCheck(
-  auth: SystemApis['auth'],
-  store: SystemApis['connections'],
-  db: SystemApis['database']['db'],
-): Promise<void> {
+async function authCheck(app: App): Promise<void> {
+  const auth = app.system('auth');
+  const store = app.system('connections');
+  const { db } = app.system('database');
+  const { runAs } = app.system('access');
   const userId = '00000000-0000-4000-8000-000000000002';
   const smoke = { provider: 'smoke', callbackUrl: auth.callbackUrl('smoke') };
   const connect = async () => {
@@ -642,13 +676,13 @@ async function authCheck(
   const shared = await connect();
   const other = { userId: '00000000-0000-4000-8000-000000000003' };
   assert(
-    (await withRequester(other, () => refusal(shared.state, shared.cookies))) === 'oauth_connect_refused',
+    (await runAs(other, () => refusal(shared.state, shared.cookies))) === 'oauth_connect_refused',
     'somebody else who is signed in to that browser by then is refused',
   );
   for (const tenantId of [undefined, null, 'workspace-1']) {
-    const started = await withRequester({ userId, tenantId }, connect);
+    const started = await runAs({ userId, tenantId }, connect);
     const back = () => finishOAuthConnect(auth.oauthState, { ...smoke, ...started });
-    const { storeAs } = await withRequester({ tenantId: 'workspace-2' }, back);
+    const { storeAs } = await runAs({ tenantId: 'workspace-2' }, back);
     assert(
       storeAs.userId === userId && storeAs.tenantId === tenantId,
       `a connect started in ${tenantId} is saved in it, whatever the callback's request names: ${JSON.stringify(storeAs)}`,
@@ -668,11 +702,11 @@ async function authCheck(
     unscoped = err;
   }
   assert(String(unscoped).includes('No requester context active'), `a grant with no requester is refused: ${unscoped}`);
-  const asOwner = <T>(fn: () => Promise<T>) => withRequester({ userId }, fn);
-  await withRequester(finished.storeAs, grant);
+  const asOwner = <T>(fn: () => Promise<T>) => runAs({ userId }, fn);
+  await runAs(finished.storeAs, grant);
   const row = await asOwner(() => store.connections.findByUserAndProvider(userId, 'smoke'));
   assert(row?.accessToken === 'a1' && row.refreshToken === 'r1', 'the grant reads back decrypted');
-  const [raw] = await db.select().from(connections).where(eq(connections.id, row!.id));
+  const [raw] = await asOwner(async () => db.select().from(connections).where(eq(connections.id, row!.id)));
   assert(raw?.accessTokenEncrypted && raw.accessTokenEncrypted !== 'a1', 'the stored token is ciphertext');
 
   const calls: string[] = [];
@@ -684,20 +718,20 @@ async function authCheck(
       return new Response(JSON.stringify({ access_token: 'a2', refresh_token: 'r2', expires_in: 60 }), { status: 200 });
     },
   });
-  await withRequester(other, async () => {
+  await runAs(other, async () => {
     assert((await store.connections.findByUserAndProvider(userId, 'smoke')) === null, "another user can't read a connection");
     assert((await store.connections.listByUser(userId)).length === 0, "another user can't list a user's connections");
     assert((await store.reader.findByIdDecrypted(row!.id)) === null, "another user can't call out with its tokens");
     await store.connections.disconnect(row!.id);
   });
   assert((await asOwner(() => store.reader.findByIdDecrypted(row!.id)))?.accessToken === 'a1', "nor disconnect it");
-  const asJob = <T>(fn: () => Promise<T>) => withRequester({ userId: SYSTEM_ACTOR_ID, scope: 'superuser' }, fn);
+  const asJob = <T>(fn: () => Promise<T>) => runAs(systemActor(undefined), fn);
   const creds = await asJob(() => strategy.resolve(row!.id));
   assert(creds.accessToken === 'a2' && calls.length === 1 && calls[0]!.includes('refresh_token=r1'), 'an expired grant refreshes');
   const after = await asJob(() => store.reader.findByIdDecrypted(row!.id));
   assert(after?.accessToken === 'a2' && after.refreshToken === 'r2', 'the refreshed and rotated tokens are persisted');
   await asOwner(() => store.connections.disconnect(row!.id));
-  await db.delete(connections).where(eq(connections.id, row!.id));
+  await asOwner(async () => db.delete(connections).where(eq(connections.id, row!.id)));
 }
 
 if (import.meta.main) {

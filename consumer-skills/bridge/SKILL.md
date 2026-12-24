@@ -101,7 +101,14 @@ call sites, Tier 1 from subscribers). An unknown event type warns but exits 0.
 
 With `multi_tenant: true` (and `BridgeModule.forRoot({ multiTenant: true })`), `publishAndStart` and the delivery
 repo throw `MissingTenantIdError` when `tenantId === undefined` (explicit `null` passes, for deliberate cross-tenant
-work). The drain passes the event's `metadata.tenantId` to the start; none is `SYSTEM_TENANT`.
+work).
+
+The run starts in the tenant the event names. An event that names none starts a run that has none: its steps work until
+they read a `tenant_scoped` entity, which throws, as it does in a subscriber of the same event. `publishAndStart` takes
+`tenantId`, else the requester's; with nobody signed in (a public route) it has to be given one, or `null`.
+
+**Every trigger's job runs as the app itself**, the role `system`. If the job's `admit` asks for a permission that role
+doesn't have, that trigger's delivery is marked `failed` with the error, and the event goes on.
 
 ## Renaming or removing a trigger
 

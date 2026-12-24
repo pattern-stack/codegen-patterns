@@ -17,6 +17,7 @@ let getTestDb: any;
 let truncateAll: any;
 let closeDb: any;
 let eq: any;
+let testAccess: typeof import('@shared/access/testing').testAccess;
 let bus: any;
 
 function makeEvent(overrides: Partial<DomainEvent> = {}): DomainEvent {
@@ -43,6 +44,7 @@ beforeAll(async () => {
   ({ DrizzleEventBus } = await import(
     '@shared/subsystems/events/event-bus.drizzle-backend'
   ));
+  ({ testAccess } = await import('@shared/access/testing'));
   ({ domainEvents } = await import(
     '@shared/subsystems/events/domain-events.schema'
   ));
@@ -50,7 +52,7 @@ beforeAll(async () => {
   ({ eq } = await import('drizzle-orm'));
 
   const db = getTestDb();
-  bus = new DrizzleEventBus(db as any);
+  bus = new DrizzleEventBus(db as any, testAccess());
 });
 
 beforeEach(async () => {
@@ -206,7 +208,7 @@ d('pool-filtered drain', () => {
     async () => {
       const db = getTestDb();
       // Build a bus whose drain is scoped to events_change only.
-      const scopedBus = new DrizzleEventBus(db as any, {
+      const scopedBus = new DrizzleEventBus(db as any, testAccess(), {
         backend: 'drizzle',
         pools: ['events_change'],
       });

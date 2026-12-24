@@ -107,12 +107,12 @@ hand-written ones in identity's own list (`workspaceCommandsFor`), next to the g
 
 ### Under pattern-stack
 
-- **`requester` system** (`<generated>/requester-system.ts`), `uses: ['database']`. It builds its own membership
+- **`requester` system** (`<generated>/requester-system.ts`), `uses: ['access', 'database']`. It builds its own membership
   repository, as the `connections` system does (a system can't depend on a module, and a repository is stateless over
   `db`), and picks the cache, the workspace source and the resolver from their registries. Its API is the
-  `RequesterPort` plus `requesterFor({ principalId, workspaceId })` for jobs and agents (whose requester then goes through
-  `withGrants` on the `access` system, ACCESS-2a), and the cache. `start` and
-  `stop` run the cache's listener.
+  `RequesterPort`, the cache, and `runAs({ principalId, workspaceId }, fn)` for a job's step or an agent that acts for a
+  person: the same check by ids, then `fn` as them with what their role grants; a refusal is thrown as `requesterError`
+  (ACCESS-2b-1). The membership lookup runs as the app itself. `start` and `stop` run the cache's listener.
 - **The principal source** is the app's: `<backend_src>/identity/principal-source.ts`, written once and owned by the
   author. As written, it lets nobody in, so every resolve is `unauthenticated`. Its comment shows a dev header to read
   instead. Sign-in replaces it in the next release.

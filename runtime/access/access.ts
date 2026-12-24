@@ -19,7 +19,7 @@ export class MissingGrantsError extends Error implements NonRetryable {
   constructor(readonly permission: string) {
     super(
       `grantedLevels('${permission}'): this requester carries no grants, so nobody has decided what it may do. The way in ` +
-        'that set it skipped a step: run the requester through withGrants(…) before withRequester(…). It is on the ' +
+        'that set it skipped a step: call runAs(requester, fn) instead of withRequester(requester, fn). It is on the ' +
         "`access` system (app.system('access')) or, under Nest, on ACCESS.",
     );
   }

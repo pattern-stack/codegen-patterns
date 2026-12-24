@@ -6,19 +6,36 @@
 
 import path from 'node:path';
 
-import { deriveProjectAccess, formatAccessIssues, issuesOfSeverity, type AccessIssue, type ProjectAccess } from '../../derived/access/index.js';
+import {
+	deriveProjectAccess,
+	formatAccessIssues,
+	issuesOfSeverity,
+	OWN_WORK_SUBSYSTEMS,
+	type AccessIssue,
+	type OwnWorkInput,
+	type ProjectAccess,
+} from '../../derived/access/index.js';
 import { emitAccess, type EmitAccessResult } from '../../emitters/access/index.js';
 import { printInfo, printWarning } from '../ui/output.js';
 import type { Context } from './context.js';
 import { projectLayout } from './project-layout.js';
 import { loadProjectSurface, type ProjectSurfaceDirs } from './project-surface.js';
+import { isSubsystemInstalled } from './subsystem-detect.js';
 
 export type ProjectAccessDirs = ProjectSurfaceDirs;
 
 /** The project's access model, from the surface every whole-set reader loads. */
 export async function projectAccess(ctx: Context, dirs: ProjectAccessDirs = {}): Promise<ProjectAccess> {
 	const { api, surface } = await loadProjectSurface(ctx, dirs);
-	return deriveProjectAccess({ surface, definitions: api.relations.definitions.values(), config: ctx.config });
+	return deriveProjectAccess({ surface, definitions: api.relations.definitions.values(), config: ctx.config, ownWork: ownWorkOf(ctx) });
+}
+
+/** What the project starts by itself (ACCESS-2b-1): the installed subsystems that do, and whether an event names its tenant. */
+function ownWorkOf(ctx: Context): OwnWorkInput {
+	return {
+		installed: new Set(OWN_WORK_SUBSYSTEMS.filter((name) => isSubsystemInstalled(ctx, name))),
+		eventsNameTheirTenant: ctx.config?.events?.multi_tenant === true,
+	};
 }
 
 /** The declarations are wrong: the message lists every issue generation stops on, one per line. */
@@ -62,7 +79,8 @@ export function accessWarningLine(warnings: readonly AccessIssue[]): string {
 	const more = warnings.length > WARNINGS_NAMED ? ` and ${warnings.length - WARNINGS_NAMED} more` : '';
 	return (
 		`access: ${warnings.length} warning${warnings.length === 1 ? '' : 's'} (${named}${more}): a permission no role is ` +
-		'granted, or a declaration that reaches nothing. `codegen project access` names each and says how to fix it; ' +
+		"granted, a declaration that reaches nothing, or something the app's own work lacks. `codegen project access` names each and " +
+		'says how to fix it; ' +
 		'`--check` fails on them.'
 	);
 }

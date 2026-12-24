@@ -15,6 +15,7 @@ import 'reflect-metadata';
 import { describe, expect, it } from 'bun:test';
 import { Test } from '@nestjs/testing';
 import { Inject, Injectable, Module } from '@nestjs/common';
+import { AccessModule } from '../../../../runtime/nest-access.module';
 import { EventsModule } from '../../../../runtime/subsystems/events/events.module';
 import {
   EVENT_BUS,
@@ -28,6 +29,9 @@ import { MemoryEventBus } from '../../../../runtime/subsystems/events/event-bus.
 import { MissingTenantIdError } from '../../../../runtime/subsystems/events/events-errors';
 import { withRequester } from '../../../../runtime/base-classes/tenant-context';
 import type { DomainEvent } from '../../../../runtime/subsystems/events/event-bus.protocol';
+
+/** What the generated modules barrel gives every app: the access step the bus runs its handlers with. */
+const APP_ACCESS = AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: false });
 
 // Any registered event type works; the registry currently ships with
 // `contact_created` — use it so payload validation (default on) is happy.
@@ -53,7 +57,7 @@ class CustomTypedEventBus {
 describe('EventsModule.forRoot — typedBus override (ADR-037 package mode)', () => {
   it('binds the supplied typedBus class to TYPED_EVENT_BUS', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [
+      imports: [APP_ACCESS, 
         EventsModule.forRoot({ backend: 'memory', typedBus: CustomTypedEventBus }),
       ],
     }).compile();
@@ -69,7 +73,7 @@ describe('EventsModule.forRoot — typedBus override (ADR-037 package mode)', ()
 
   it('falls back to the bundled TypedEventBus when typedBus is omitted', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [EventsModule.forRoot({ backend: 'memory' })],
+      imports: [APP_ACCESS, EventsModule.forRoot({ backend: 'memory' })],
     }).compile();
 
     expect(moduleRef.get(TYPED_EVENT_BUS)).toBeInstanceOf(TypedEventBus);
@@ -82,7 +86,7 @@ describe('EventsModule.forRoot — typedBus override (ADR-037 package mode)', ()
 describe('EventsModule.forRoot({ backend: "memory" })', () => {
   it('resolves EVENT_BUS to MemoryEventBus and TYPED_EVENT_BUS to TypedEventBus', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [EventsModule.forRoot({ backend: 'memory' })],
+      imports: [APP_ACCESS, EventsModule.forRoot({ backend: 'memory' })],
     }).compile();
 
     const bus = moduleRef.get(EVENT_BUS);
@@ -96,7 +100,7 @@ describe('EventsModule.forRoot({ backend: "memory" })', () => {
 
   it('binds EVENT_READ_PORT to the same MemoryEventBus instance (OBS-LIST-1)', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [EventsModule.forRoot({ backend: 'memory' })],
+      imports: [APP_ACCESS, EventsModule.forRoot({ backend: 'memory' })],
     }).compile();
 
     const bus = moduleRef.get(EVENT_BUS);
@@ -110,7 +114,7 @@ describe('EventsModule.forRoot({ backend: "memory" })', () => {
 
   it('TYPED_EVENT_BUS and the TypedEventBus class resolve to the same instance', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [EventsModule.forRoot({ backend: 'memory' })],
+      imports: [APP_ACCESS, EventsModule.forRoot({ backend: 'memory' })],
     }).compile();
 
     // Token and class both point at the same provider (useExisting aliasing).
@@ -123,7 +127,7 @@ describe('EventsModule.forRoot({ backend: "memory" })', () => {
 
   it('defaults EVENTS_MULTI_TENANT to false when multiTenant is omitted', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [EventsModule.forRoot({ backend: 'memory' })],
+      imports: [APP_ACCESS, EventsModule.forRoot({ backend: 'memory' })],
     }).compile();
 
     expect(moduleRef.get(EVENTS_MULTI_TENANT)).toBe(false);
@@ -133,7 +137,7 @@ describe('EventsModule.forRoot({ backend: "memory" })', () => {
 
   it('resolves EVENTS_MULTI_TENANT to false when multiTenant: false is explicit', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [EventsModule.forRoot({ backend: 'memory', multiTenant: false })],
+      imports: [APP_ACCESS, EventsModule.forRoot({ backend: 'memory', multiTenant: false })],
     }).compile();
 
     expect(moduleRef.get(EVENTS_MULTI_TENANT)).toBe(false);
@@ -143,7 +147,7 @@ describe('EventsModule.forRoot({ backend: "memory" })', () => {
 
   it('resolves EVENTS_MULTI_TENANT to true when multiTenant: true', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [EventsModule.forRoot({ backend: 'memory', multiTenant: true })],
+      imports: [APP_ACCESS, EventsModule.forRoot({ backend: 'memory', multiTenant: true })],
     }).compile();
 
     expect(moduleRef.get(EVENTS_MULTI_TENANT)).toBe(true);
@@ -156,7 +160,7 @@ describe('EventsModule.forRoot({ backend: "memory" })', () => {
     class ConsumerModule {}
 
     const moduleRef = await Test.createTestingModule({
-      imports: [
+      imports: [APP_ACCESS, 
         EventsModule.forRoot({ backend: 'memory' }),
         ConsumerModule,
       ],
@@ -175,7 +179,7 @@ describe('EventsModule.forRoot({ backend: "memory" })', () => {
 
   it('TypedEventBus.publish() dispatches through the memory bus to subscribers (multiTenant: false)', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [EventsModule.forRoot({ backend: 'memory' })],
+      imports: [APP_ACCESS, EventsModule.forRoot({ backend: 'memory' })],
     }).compile();
 
     const typed = moduleRef.get(TYPED_EVENT_BUS) as TypedEventBus;
@@ -200,7 +204,7 @@ describe('EventsModule.forRoot({ backend: "memory" })', () => {
 
   it('TypedEventBus.publish() throws MissingTenantIdError when multiTenant: true and tenantId is absent', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [EventsModule.forRoot({ backend: 'memory', multiTenant: true })],
+      imports: [APP_ACCESS, EventsModule.forRoot({ backend: 'memory', multiTenant: true })],
     }).compile();
 
     const typed = moduleRef.get(TYPED_EVENT_BUS) as TypedEventBus;
@@ -228,7 +232,7 @@ describe('EventsModule.forRoot({ backend: "memory" })', () => {
 
   it('TypedEventBus.publish() stamps tier=domain on domain events alongside pool/direction', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [EventsModule.forRoot({ backend: 'memory' })],
+      imports: [APP_ACCESS, EventsModule.forRoot({ backend: 'memory' })],
     }).compile();
 
     const typed = moduleRef.get(TYPED_EVENT_BUS) as TypedEventBus;
@@ -249,7 +253,7 @@ describe('EventsModule.forRoot({ backend: "memory" })', () => {
 
   it('TypedEventBus.publish() stamps tier=audit and forces pool/direction null on audit events', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [EventsModule.forRoot({ backend: 'memory' })],
+      imports: [APP_ACCESS, EventsModule.forRoot({ backend: 'memory' })],
     }).compile();
 
     const typed = moduleRef.get(TYPED_EVENT_BUS) as TypedEventBus;
@@ -276,7 +280,7 @@ describe('EventsModule.forRoot({ backend: "memory" })', () => {
 
   it('TypedEventBus.publish() silently overrides caller-supplied pool/direction on audit events', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [EventsModule.forRoot({ backend: 'memory' })],
+      imports: [APP_ACCESS, EventsModule.forRoot({ backend: 'memory' })],
     }).compile();
 
     const typed = moduleRef.get(TYPED_EVENT_BUS) as TypedEventBus;
@@ -310,7 +314,7 @@ describe('EventsModule.forRoot({ backend: "memory" })', () => {
 
   it('TypedEventBus.publish() succeeds and preserves tenantId when multiTenant: true and tenantId is supplied', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [EventsModule.forRoot({ backend: 'memory', multiTenant: true })],
+      imports: [APP_ACCESS, EventsModule.forRoot({ backend: 'memory', multiTenant: true })],
     }).compile();
 
     const typed = moduleRef.get(TYPED_EVENT_BUS) as TypedEventBus;
@@ -371,7 +375,7 @@ describe('EventsModule.forRoot({ backend: "redis" })', () => {
 describe('EventsModule.forRootAsync', () => {
   it('wires EVENT_BUS, TYPED_EVENT_BUS, and EVENTS_MULTI_TENANT from an async factory', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [
+      imports: [APP_ACCESS, 
         EventsModule.forRootAsync({
           useFactory: () => ({ backend: 'memory', multiTenant: true }),
         }),
@@ -434,7 +438,7 @@ describe('EventsModule.forRootAsync — DI for backend constructor args (#108)',
     class FakeDrizzleModule {}
 
     const moduleRef = await Test.createTestingModule({
-      imports: [
+      imports: [APP_ACCESS, 
         FakeDrizzleModule,
         EventsModule.forRootAsync({
           useFactory: () => ({ backend: 'drizzle' }),
@@ -470,7 +474,7 @@ describe('EventsModule.forRootAsync — DI for backend constructor args (#108)',
     // descriptive error rather than silently constructing a broken bus.
     await expect(
       Test.createTestingModule({
-        imports: [
+        imports: [APP_ACCESS, 
           EventsModule.forRootAsync({
             useFactory: () => ({ backend: 'drizzle' }),
           }),
@@ -489,7 +493,7 @@ describe('EventsModule.forRootAsync — DI for backend constructor args (#108)',
     );
 
     const moduleRef = await Test.createTestingModule({
-      imports: [
+      imports: [APP_ACCESS, 
         EventsModule.forRootAsync({
           useFactory: () => ({
             backend: 'redis',
@@ -519,7 +523,7 @@ describe('the redis backend knows `multiTenant`, however the module is configure
     ['forRootAsync', () => EventsModule.forRootAsync({ useFactory: () => options })],
   ] as const) {
     it(`${name}: an event is sent with its requester's tenant`, async () => {
-      const moduleRef = await Test.createTestingModule({ imports: [module()] }).compile();
+      const moduleRef = await Test.createTestingModule({ imports: [APP_ACCESS, module()] }).compile();
       const bus = moduleRef.get<IEventBus>(EVENT_BUS);
       const sent: DomainEvent[] = [];
       Object.assign(bus, { connected: true, publisher: { publish: (_channel: string, message: string) => sent.push(JSON.parse(message)) } });

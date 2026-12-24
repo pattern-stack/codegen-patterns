@@ -41,6 +41,7 @@ import { Wait } from 'testcontainers';
 
 import type { DrizzleClient } from '../../runtime/types/drizzle';
 import { domainEvents } from '../../runtime/subsystems/events/domain-events.schema';
+import { testAccess } from '../../runtime/access/testing';
 import { DrizzleEventBus } from '../../runtime/subsystems/events/event-bus.drizzle-backend';
 import { ObservabilityService } from '../../runtime/subsystems/observability/observability.service';
 import type { EventSummary } from '../../runtime/subsystems/observability/observability.protocol';
@@ -131,7 +132,7 @@ beforeAll(async () => {
   // Apply the schema (domain_events + CHECK).
   await pool.query(OBS_LIST_DDL);
 
-  eventBus = new DrizzleEventBus(db);
+  eventBus = new DrizzleEventBus(db, testAccess());
   // Combiner composing the real events read port.
   // Order matches the constructor: (bridge, integrationRuns, cursors, events)
   obs = new ObservabilityService(undefined, undefined, undefined, eventBus);

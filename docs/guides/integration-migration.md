@@ -189,6 +189,9 @@ const result = await this.executeIntegration.execute({
   provider: 'salesforce-crm',
   direction: 'inbound',
   action: 'poll',
+  // Whose rows it works on; `null` for rows that belong to no tenant. Nobody is signed in where a scheduler
+  // or a CLI calls this, so it has to be said, or the run is refused.
+  tenantId: null,
 });
 
 if (result.status === 'failed') {

@@ -65,6 +65,21 @@ describe('classifyError', () => {
   });
 });
 
+describe('an error that says nonRetryable of itself', () => {
+  const said = (nonRetryable: unknown) => Object.assign(new Error('x'), { nonRetryable });
+
+  test("never retries, whatever the policy: the step's own, unlimited, or one that lists nothing", () => {
+    for (const p of [DEFAULT_RETRY, policy(), policy({ maximumAttempts: 0 }), policy({ nonRetryableErrorTypes: [] })])
+      expect(classifyError(said(true), p, 0)).toBe('fail');
+  });
+
+  test('only true counts', () => {
+    for (const other of [false, 'true', 1, undefined, null, {}])
+      expect(classifyError(said(other), policy(), 0)).toBe('retry');
+    expect(classifyError('a string', policy(), 0)).toBe('retry');
+  });
+});
+
 describe('firstStop', () => {
   const ok = (key: string, result: number): ItemOutcome<number> => ({
     key,

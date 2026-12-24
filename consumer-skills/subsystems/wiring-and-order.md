@@ -142,7 +142,8 @@ names none.
 - **bridge → events + jobs.** The bridge's drain hook runs inside the events
   outbox drain and starts runs with the jobs subsystem's `JobStarter`. Without
   events + jobs registered it has nothing to consume and nothing to start.
-  (A job run's tenant is its start's; jobs has no `multi_tenant` flag.)
+  (A job run's tenant is its start's; jobs has no `multi_tenant` flag. In an app with a `tenant_scoped` entity a start has
+  to name one: `start(key, input, { tenantId })`.)
 - **observability → events/jobs/bridge/integration (optional).** It composes the read
   ports of whatever siblings exist, via optional DI. Register it last so those
   ports are already bound; missing siblings are simply omitted from its output.

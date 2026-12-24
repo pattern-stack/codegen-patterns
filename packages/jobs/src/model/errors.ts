@@ -12,6 +12,15 @@ export class NonRetryableError extends Error {
   }
 }
 
+/**
+ * Whether an error says of itself that nothing would change it: `nonRetryable: true`. A host's own error does, when it is
+ * about who the job runs as (a permission refused) and not about the item: it would be the same on every attempt and for
+ * every item. So the step fails at once, and a batch is not split to look for an item at fault. A property, not a class,
+ * because the host can't import one it may not have. Only `true` counts.
+ */
+export const failsEveryItem = (err: unknown): boolean =>
+  typeof err === 'object' && err !== null && (err as { nonRetryable?: unknown }).nonRetryable === true;
+
 /** A mistake in a job's definition or a request against it (a hydrate that returns the wrong count). Never retried. */
 export class JobDefinitionError extends NonRetryableError {
   constructor(message: string) {

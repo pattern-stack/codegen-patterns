@@ -1,0 +1,16 @@
+# Pattern-stack wiring smoke (ACCESS-2b-1): the one entity here whose rows belong to a tenant. So this app's work has to say
+# whose it is: a job started with no tenant is refused, and a step whose event named none can't read this table.
+entity:
+  name: reminder
+  plural: reminders
+  context: billing
+
+tenant_scoped: true
+
+fields:
+  body:
+    type: string
+    required: true
+
+behaviors:
+  - timestamps

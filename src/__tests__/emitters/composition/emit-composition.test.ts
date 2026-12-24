@@ -134,6 +134,7 @@ describe('the composition (PW-3b)', () => {
 			'  registerPriceListSchemas(openApi);',
 			'  registerPriceListLineSchemas(openApi);',
 			'  registerPriceListVersionSchemas(openApi);',
+			'  registerReminderSchemas(openApi);',
 			'  registerSurveySchemas(openApi);',
 			'  registerSurveyVersionSchemas(openApi);',
 			'  registerTagSchemas(openApi);',
@@ -179,6 +180,7 @@ describe('the composition refuses and warns (PW-3b)', () => {
 			'price_list',
 			'price_list_line',
 			'price_list_version',
+			'reminder',
 			'survey',
 			'survey_version',
 			'tag',
@@ -317,8 +319,9 @@ describe('the events system in the composition (S-1)', () => {
 		const system = get('/generated/events-system.ts');
 		expect(system).toContain("import { DrizzleEventBus } from '@shared/subsystems/events/event-bus.drizzle-backend';");
 		expect(system).toContain("import { TypedEventBus, eventRegistry } from '../shared/subsystems/events/generated';");
-		expect(system).toContain("uses: ['database'],");
-		expect(system).toContain('const bus = new DrizzleEventBus(database.db, options);');
+		expect(system).toContain("uses: ['access', 'database'],");
+		expect(system).toContain('create: ({ access, database }): EventsApi => {');
+		expect(system).toContain('const bus = new DrizzleEventBus(database.db, access, options);');
 		expect(system).toMatch(/start: async \(\{ bus, scheduler \}\) => \{\n {4}await bus\.start\(\);\n {4}try \{\n {6}await scheduler\?\.start\(\);/);
 		// A scheduler that fails to start stops the drain loop the start began (compose won't stop a failed part).
 		expect(system).toMatch(/catch \(err\) \{\n[^\n]*\n {6}await bus\.stop\(\);\n {6}throw err;/);
@@ -360,8 +363,9 @@ describe('the events system in the composition (S-1)', () => {
 			backend: 'memory' as unknown as 'drizzle',
 			backendImport: '@shared/subsystems/events/event-bus.memory-backend',
 		})('/generated/events-system.ts');
-		expect(system).toContain('uses: [],');
-		expect(system).toContain('const bus = new MemoryEventBus(options);');
+		expect(system).toContain("uses: ['access'],");
+		expect(system).toContain('create: ({ access }): EventsApi => {');
+		expect(system).toContain('const bus = new MemoryEventBus(access, options);');
 	});
 });
 
@@ -373,7 +377,8 @@ describe('the integration system in the composition (S-3)', () => {
 			"import { DeepEqualDiffer, type IntegrationSubstrate } from '@shared/subsystems/integration/core';",
 		);
 		expect(system).toContain("import { PostgresCursorStore } from '@shared/subsystems/integration/integration-cursor-store.drizzle-backend';");
-		expect(system).toContain("uses: ['database'],");
+		expect(system).toContain("uses: ['access', 'database'],");
+		expect(system).toContain('create: ({ access, database }): IntegrationApi => ({\n    access,');
 		expect(system).toContain('cursors: new PostgresCursorStore(database.db, false),');
 		expect(system).toContain('recorder: new DrizzleIntegrationRunRecorder(database.db, false),');
 		expect(system).toContain('differ: new DeepEqualDiffer<object>(),');
@@ -388,7 +393,8 @@ describe('the integration system in the composition (S-3)', () => {
 			multiTenant: true,
 			differ: { unignore: ['deletedAt'] },
 		})('/generated/integration-system.ts');
-		expect(system).toContain('uses: [],');
+		expect(system).toContain("uses: ['access'],");
+		expect(system).toContain('create: ({ access }): IntegrationApi => ({\n    access,');
 		expect(system).toContain('cursors: new MemoryCursorStore(),');
 		expect(system).toContain('recorder: new MemoryRunRecorder(),');
 		expect(system).toContain('differ: new DeepEqualDiffer<object>({"unignore":["deletedAt"]}),');
@@ -409,9 +415,15 @@ describe('the access system in the composition (ACCESS-2a)', () => {
 		const system = get('/generated/access-system.ts');
 		expect(system).toContain("import { createGrantResolver, type GrantResolver } from '@shared/access/index';");
 		expect(system).toContain("import { DEFAULT_ROLE, ROLE_GRANTS } from './permissions';");
-		expect(system).toContain("create: (): GrantResolver => createGrantResolver({ source: 'config', grants: ROLE_GRANTS, defaultRole: DEFAULT_ROLE }),");
+		expect(system).toContain("create: (): GrantResolver => createGrantResolver({ source: 'config', grants: ROLE_GRANTS, defaultRole: DEFAULT_ROLE, tenants: true }),");
 		expect(get('/generated/wiring.ts')).toContain("import type { GrantResolver } from '@shared/access/index';");
 		expect(get('/generated/wiring.ts')).toContain('  access: GrantResolver;');
+	});
+
+	it('says the app has no tenants when no entity is tenant-scoped (ACCESS-2b-1); above, one of the fixtures is', () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'access-tenants-'));
+		fs.writeFileSync(path.join(dir, 'pass.yaml'), 'entity:\n  name: pass\n  plural: passes\nfields:\n  label:\n    type: string\n');
+		expect(plan(dir, '/nonexistent/junctions', null)('/generated/access-system.ts')).toContain('tenants: false }),');
 	});
 
 	it("refuses a context named 'access': its module would take the system's name", () => {
