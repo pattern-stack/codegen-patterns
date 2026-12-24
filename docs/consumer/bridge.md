@@ -145,7 +145,7 @@ Decision table:
 
 | Need | Tier | Pattern |
 |---|---|---|
-| Cheap in-process reaction (metrics, cache bust) | 1 | `@OnEvent('x.y')` or `IEventBus.subscribe` |
+| Cheap in-process reaction (metrics, clearing a cache all processes share) | 1 | `@OnEvent('x.y')` or `IEventBus.subscribe` |
 | Request-path durable, caller knows the job | 2 | `eventFlow.publishAndStart(...)` |
 | Async fanout, decoupled authors, multiple handlers per event | 3 | `@JobHandler.triggers[]` (the bridge) |
 

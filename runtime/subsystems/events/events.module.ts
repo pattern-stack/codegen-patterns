@@ -310,7 +310,8 @@ export class EventsModule {
     }
 
     // The backends are plain classes (S-1: the same classes the pattern-stack `events` system constructs), so Nest
-    // builds them through a factory; it still runs their onModuleInit / onModuleDestroy (start / stop).
+    // builds them through a factory; it still runs their lifecycle hooks, which call start / stop (Drizzle starts in
+    // onApplicationBootstrap).
     const provider: Provider =
       options.backend === 'drizzle'
         ? {

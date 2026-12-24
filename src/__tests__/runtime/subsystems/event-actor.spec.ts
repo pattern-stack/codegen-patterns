@@ -63,7 +63,7 @@ const BUSES: Record<string, (event: DomainEvent, handler?: () => unknown) => Pro
 	drizzle: async (e, handler) => {
 		const seen: { trigger?: RequesterContext | undefined } = {};
 		const rows = { from: () => rows, where: () => rows, orderBy: () => rows, limit: () => rows, for: async () => [e] };
-		const update = { set: () => ({ where: async () => [] }) };
+		const update = { set: () => ({ where: () => ({ returning: async () => [{ id: e.id }] }) }) };
 		const tx = { select: () => rows, update: () => update };
 		const db = { ...tx, transaction: async (fn: (t: unknown) => unknown) => fn(tx) };
 		const bridge = { processEvent: async () => void (seen.trigger = tryGetRequester()) };

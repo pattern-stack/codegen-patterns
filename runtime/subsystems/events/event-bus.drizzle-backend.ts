@@ -52,7 +52,7 @@ import { createLogger } from '../../logger';
 import type { GrantResolver } from '../../access/grant-resolver';
 import { eventActor } from './event-actor';
 import { withEventTenant } from './event-tenant';
-import { failureReason } from './failure-reason';
+import { failureReason, storableText } from './failure-reason';
 import {
   EVENTS_WAKE_CHANNEL,
   PgNotifyListener,
@@ -157,7 +157,9 @@ function isUniqueViolation(err: unknown): boolean {
 
 /**
  * A plain class (S-1): `EventsModule` builds it through a factory under Nest, and the pattern-stack `events` system
- * constructs it directly. `start()` / `stop()` run the drain loop; Nest calls them as onModuleInit / onModuleDestroy.
+ * constructs it directly. `start()` / `stop()` run the drain loop; Nest calls them as onApplicationBootstrap /
+ * onModuleDestroy. Not onModuleInit: other modules subscribe in theirs, and an event drained before they have is
+ * stamped with nobody to run it.
  */
 export class DrizzleEventBus implements IEventBus, IEventReadPort {
   private readonly logger = createLogger(DrizzleEventBus.name);
@@ -202,7 +204,7 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
   // ============================================================================
 
   /** Nest's hook: `start()`. */
-  async onModuleInit(): Promise<void> {
+  async onApplicationBootstrap(): Promise<void> {
     await this.start();
   }
 
@@ -560,7 +562,7 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
 
   /**
    * Test-only hook. Runs exactly one drain cycle and returns. Production
-   * code goes through `onModuleInit` → `schedulePoll`, which calls the
+   * code goes through `start` → `schedulePoll`, which calls the
    * same `processBatch` under a timer.
    */
   async drainOnce(): Promise<void> {
@@ -589,13 +591,12 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
    *
    * Two-phase per drained event:
    *
-   *   1. **Per-event transaction** — bridge fanout (`bridgeHook.processEvent`)
-   *      + `processed_at` stamp. Both write through the same `tx`. A throw
-   *      inside the tx (only infra-level failures should reach here, since
-   *      the hook tolerates null direction and registry misses inline)
-   *      rolls back the bridge inserts AND the `processed_at` stamp; the
-   *      event re-claims on the next drain cycle. Bridge `UNIQUE
-   *      (event_id, trigger_id)` makes the retry idempotent.
+   *   1. **Per-event transaction** — the `processed_at` stamp, then bridge
+   *      fanout (`bridgeHook.processEvent`). Both write through the same `tx`.
+   *      A throw inside the tx (only infra-level failures should reach here,
+   *      since the hook tolerates null direction and registry misses inline)
+   *      rolls back the stamp AND the bridge inserts; the event is claimed
+   *      again on the next drain cycle.
    *
    *   2. **After commit** — dispatch in-process subscribers (`IEventBus.subscribe`
    *      handlers). This deliberately runs OUTSIDE the per-event tx (lead
@@ -608,10 +609,12 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
    *      `failed`-stamping path were removed in BRIDGE-4 along with their
    *      coupling.
    *
-   * The `processed_at` UPDATE carries `AND status='pending'` (BRIDGE-4
-   * tightening — without it, a hypothetical double-claim could double-stamp
-   * the timestamp). The per-event tx + `FOR UPDATE SKIP LOCKED` claim
-   * make this defensive belt-and-suspenders.
+   * The stamp decides which drain has the event. The claim's locks end with
+   * the claim's transaction, so two drains on one outbox can claim the same
+   * row. The stamp carries `AND status='pending'`: the second one waits for
+   * the first's transaction and then changes no row, and that drain runs no
+   * bridge hook and no subscriber for the event. So an event's subscribers
+   * run in one process, the one that stamped it.
    */
   private async processBatch(): Promise<void> {
     const pools = this.opts.pools;
@@ -633,12 +636,9 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
       ? (and(eq(domainEvents.status, 'pending'), ready, inArray(domainEvents.pool, pools)) as SQL<unknown>)
       : (and(eq(domainEvents.status, 'pending'), ready) as SQL<unknown>);
 
-    // Claim a batch with FOR UPDATE SKIP LOCKED so multiple pollers don't
-    // double-dispatch. The lock is released when the outer transaction
-    // commits — which is fine because the immediately-following per-event
-    // tx flips status='processed' under its own `AND status='pending'`
-    // guard, so a re-claim of the same row in a subsequent batch is a
-    // no-op UPDATE.
+    // Claim a batch with FOR UPDATE SKIP LOCKED. The locks are released when
+    // this transaction commits, so another drain can claim the same rows; the
+    // stamp below decides which of the two dispatches each one.
     const rows = await this.db.transaction(async (tx) => {
       return tx
         .select()
@@ -663,15 +663,13 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
     }
   }
 
-  /** One event, both phases: the bridge and the stamp in its transaction, then its subscribers. */
+  /** One event, both phases: the stamp and the bridge in its transaction, then its subscribers. */
   private async deliver(event: DomainEvent): Promise<void> {
-    // Phase 1 — per-event tx: bridge fanout + processed_at stamp.
+    // Phase 1 — per-event tx: processed_at stamp, then bridge fanout.
+    let stamped = false;
     try {
       await this.db.transaction(async (tx) => {
-        if (this.bridgeHook) {
-          await this.bridgeHook.processEvent(event, tx);
-        }
-        await tx
+        const changed = await tx
           .update(domainEvents)
           .set({ status: 'processed', processedAt: new Date(), error: null })
           .where(
@@ -679,18 +677,24 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
               eq(domainEvents.id, event.id),
               eq(domainEvents.status, 'pending'),
             ),
-          );
+          )
+          .returning({ id: domainEvents.id });
+        stamped = changed.length > 0;
+        if (stamped && this.bridgeHook) {
+          await this.bridgeHook.processEvent(event, tx);
+        }
       });
     } catch (err) {
-      // Infra-level failure inside the per-event tx — bridge inserts
-      // and processed_at both rolled back. Log and move on; the next
-      // drain cycle re-claims the row. UNIQUE on bridge_delivery makes
-      // the retry idempotent.
+      // Infra-level failure inside the per-event tx — processed_at and
+      // bridge inserts both rolled back. Log and move on; the next drain
+      // cycle claims the row again.
       this.logger.error(
         `Per-event tx failed for event id=${event.id} type=${event.type}: ${failureReason(err)}`,
       );
       return;
     }
+    // Another drain stamped it first: the event is that one's.
+    if (!stamped) return;
 
     // Phase 2 — best-effort subscriber dispatch. processed_at is already
     // committed; subscribers must not gate forward progress.
@@ -703,7 +707,7 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
     try {
       await this.db
         .update(domainEvents)
-        .set({ error: failures.map((failure) => failureReason(failure)).join('\n').slice(0, ERROR_MAX_LENGTH) })
+        .set({ error: storableText(failures.map((failure) => failureReason(failure)).join('\n'), ERROR_MAX_LENGTH) })
         .where(eq(domainEvents.id, event.id));
     } catch (err) {
       this.logger.error(

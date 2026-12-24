@@ -19,7 +19,7 @@ into it with `codegen subsystem install bridge`, which vendors the runtime into
 
 | Tier | Mechanism | Durability | Use for |
 |---|---|---|---|
-| 1. Subscribe | `@OnEvent('x.y')` / `IEventBus.subscribe()` in-process | None (at-most-once) | metrics, cache busts, logs |
+| 1. Subscribe | `@OnEvent('x.y')` / `IEventBus.subscribe()` in-process | None (at-most-once) | metrics, clearing a cache all processes share, logs |
 | 2. Direct invoke | `eventFlow.publishAndStart(event, jobKey, input, opts)` | Yes (one transaction) | request-path work, the caller knows the job |
 | 3. Bridge | `jobTriggers('<job key>', [{ event, map, when? }])` beside the job | Yes (outbox + ledger) | durable async fanout, decoupled authors |
 

@@ -15,7 +15,7 @@ ADR-023 established the **complete** activation model for work: three tiers by w
 
 | Tier | Mechanism | Durability | Use for |
 |---|---|---|---|
-| **1. Subscribe** | `IEventBus.subscribe()` in-process | at-most-once | metrics, cache busts, logs |
+| **1. Subscribe** | `IEventBus.subscribe()` in-process | at-most-once | metrics, clearing a cache all processes share, logs |
 | **2. Direct invoke** | `eventFlow.publishAndStart(...)` | durable, caller-tx | request-path work needing durability |
 | **3. Bridge** | `@JobHandler({ triggers })` | durable, outbox+ledger | declarative async fanout |
 

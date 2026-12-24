@@ -42,7 +42,7 @@ The bridge formalizes three ways to react to a domain event. Your CRM already us
 
 | Tier | Mechanism | Durability | Latency | Use for |
 |---|---|---|---|---|
-| 1. Subscribe | `@OnEvent('X')` in-process | none (at-most-once) | ~ms | metrics, cache busts, logs |
+| 1. Subscribe | `@OnEvent('X')` in-process | none (at-most-once) | ~ms | metrics, clearing a cache all processes share, logs |
 | 2. Direct invoke | `eventFlow.publishAndStart(event, jobType, input)` | yes (caller tx) | ~1 poll cycle | request-path work needing durability |
 | 3. Bridge | `@JobHandler({ triggers: [{ event, map, when }] })` | yes (outbox + ledger) | 2–3 poll cycles | durable async fanout |
 
