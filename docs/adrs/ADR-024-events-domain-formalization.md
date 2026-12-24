@@ -205,6 +205,8 @@ When disabled: column is omitted from schema, no `tenantId` parameter anywhere.
 
 No dedicated sweeper. The polling loop's `FOR UPDATE SKIP LOCKED` within a transaction means: if the poll process crashes between dispatch and `status='processed'` update, the row remains `status='pending'` and is re-polled on the next cycle. The existing `MAX_RETRIES=3 → status='failed'` logic handles permanent handler failures. This is self-healing without a separate sweeper — unlike jobs' `claimed_at` pattern, there is no claimed-but-uncommitted state to recover.
 
+> **Revised 2026-12-23.** The `processed` stamp now commits before subscribers run, and there is no `MAX_RETRIES` or `failed`. A crash after the stamp loses the subscribers' work; one that throws is written to the row's `error` and not retried.
+
 ### Versioning
 
 `version` field exists on event YAML but schema-evolution coexistence (v1/v2 types in the same registry) is deferred. The field costs nothing; when versioning is needed it is the evolution hook.

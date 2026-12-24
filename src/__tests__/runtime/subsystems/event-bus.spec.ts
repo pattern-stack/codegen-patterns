@@ -6,10 +6,14 @@
  * required). Integration round-trip tests live in
  * `test/scaffold/tests/event-bus.test.ts` (SCAFFOLD_INTEGRATION=1).
  */
-import { describe, it, expect, beforeEach, mock } from 'bun:test';
+import { describe, it, expect, beforeEach, mock, spyOn } from 'bun:test';
 import { MemoryEventBus } from '../../../../runtime/subsystems/events/event-bus.memory-backend';
 import { DrizzleEventBus } from '../../../../runtime/subsystems/events/event-bus.drizzle-backend';
 import type { DomainEvent } from '../../../../runtime/subsystems/events/event-bus.protocol';
+import { getLoggerFactory, setLoggerFactory } from '../../../../runtime/logger';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
+import { Logger } from '@nestjs/common';
+import { RedisEventBus } from '../../../../runtime/subsystems/events/event-bus.redis-backend';
 
 // ============================================================================
 // Helpers
@@ -958,6 +962,335 @@ describe('DrizzleEventBus — BRIDGE-4 drain modification', () => {
     // No assertion on hook — there is no hook. The test passes if drain
     // completes cleanly without errors.
     expect(m.updateWhereWasCalled).toBe(true);
+  });
+});
+
+// ============================================================================
+// DrizzleEventBus — a failed subscriber is written on its event
+// ============================================================================
+
+describe('DrizzleEventBus — a failed subscriber is written on its event', () => {
+  function row(id: string) {
+    return {
+      id,
+      type: 'contact_created',
+      aggregateId: 'agg-1',
+      aggregateType: 'contact',
+      payload: {},
+      occurredAt: new Date('2026-04-22T00:00:00Z'),
+      metadata: { direction: 'change' },
+    };
+  }
+
+  /** Claims `ids`; records every `update().set()`. `failErrorWrite` refuses the write of `error`. */
+  function makeDb(ids: string[], opts: { failErrorWrite?: boolean } = {}) {
+    const sets: Array<Record<string, unknown>> = [];
+    const select = {
+      from: () => select,
+      where: () => select,
+      orderBy: () => select,
+      limit: () => select,
+      for: async () => ids.map(row),
+    };
+    const update = () => ({
+      set: (arg: Record<string, unknown>) => ({
+        where: async () => {
+          if (opts.failErrorWrite && arg['error'] != null) throw new Error('connection lost');
+          sets.push(arg);
+        },
+      }),
+    });
+    const db = {
+      select: () => select,
+      update,
+      transaction: async (cb: (tx: unknown) => Promise<unknown>) => cb({ select: () => select, update }),
+    };
+    const errorWrites = () => sets.filter((s) => s['error'] != null);
+    return { db, sets, errorWrites };
+  }
+
+  /** Drains once, returning what was logged at `error`. */
+  async function drain(bus: DrizzleEventBus): Promise<string[]> {
+    const logged: string[] = [];
+    const before = getLoggerFactory();
+    setLoggerFactory(() => ({
+      debug: () => {},
+      log: () => {},
+      warn: () => {},
+      error: (message) => void logged.push(String(message)),
+    }));
+    try {
+      await bus.drainOnce();
+    } finally {
+      setLoggerFactory(before);
+    }
+    return logged;
+  }
+
+  const busOn = (db: unknown) => new DrizzleEventBus(db as never, { backend: 'drizzle' });
+
+  it('writes the name and message of a handler that threw, and leaves the event processed', async () => {
+    const m = makeDb(['evt-1']);
+    const bus = busOn(m.db);
+    bus.subscribe('contact_created', async () => {
+      throw new TypeError('no such contact');
+    });
+
+    await drain(bus);
+
+    expect(m.errorWrites()).toEqual([{ error: 'TypeError: no such contact' }]);
+    expect(m.sets[0]).toMatchObject({ status: 'processed' });
+    expect(m.sets).toHaveLength(2);
+  });
+
+  it('writes every failure, one a line, and still runs the handler after them', async () => {
+    const m = makeDb(['evt-1']);
+    const bus = busOn(m.db);
+    let thirdRan = false;
+    bus.subscribe('contact_created', async () => {
+      throw new Error('first');
+    });
+    bus.subscribe('contact_created', async () => {
+      throw new RangeError('second');
+    });
+    bus.subscribe('contact_created', async () => {
+      thirdRan = true;
+    });
+
+    await drain(bus);
+
+    expect(thirdRan).toBe(true);
+    expect(m.errorWrites()).toEqual([{ error: 'Error: first\nRangeError: second' }]);
+  });
+
+  it('leaves error alone when every handler succeeds', async () => {
+    const m = makeDb(['evt-1']);
+    const bus = busOn(m.db);
+    bus.subscribe('contact_created', async () => {});
+
+    await drain(bus);
+
+    expect(m.errorWrites()).toEqual([]);
+    expect(m.sets).toHaveLength(1);
+  });
+
+  it("keeps a query error's statement and parameters out of the row", async () => {
+    const m = makeDb(['evt-1']);
+    const bus = busOn(m.db);
+    bus.subscribe('contact_created', async () => {
+      const cause = Object.assign(new Error('duplicate key value violates unique constraint "contacts_email"'), {
+        name: 'error',
+      });
+      throw new DrizzleQueryError('insert into "contacts" ("email") values ($1)', ['secret@example.com'], cause);
+    });
+
+    await drain(bus);
+
+    expect(m.errorWrites()).toEqual([
+      { error: 'error: duplicate key value violates unique constraint "contacts_email"' },
+    ]);
+  });
+
+  it('keeps the parameters of a query error with no cause out of the row', async () => {
+    const m = makeDb(['evt-1']);
+    const bus = busOn(m.db);
+    bus.subscribe('contact_created', async () => {
+      throw new DrizzleQueryError('select $1', ['secret@example.com']);
+    });
+
+    await drain(bus);
+
+    expect(m.errorWrites()).toEqual([{ error: 'Error: Failed query' }]);
+  });
+
+  it('cuts what it writes at 2000 characters', async () => {
+    const m = makeDb(['evt-1']);
+    const bus = busOn(m.db);
+    for (let i = 0; i < 2; i++) {
+      bus.subscribe('contact_created', async () => {
+        throw new Error('x'.repeat(1500));
+      });
+    }
+
+    await drain(bus);
+
+    expect((m.errorWrites()[0]!['error'] as string).length).toBe(2000);
+  });
+
+  it('logs a failed handler once, with the event id and type', async () => {
+    const m = makeDb(['evt-1']);
+    const bus = busOn(m.db);
+    bus.subscribe('contact_created', async () => {
+      throw new Error('boom');
+    });
+
+    const logged = await drain(bus);
+
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toContain('evt-1');
+    expect(logged[0]).toContain('contact_created');
+  });
+
+  const unprintable: Array<[string, unknown]> = [
+    ['an object with no prototype', Object.create(null)],
+    ['a symbol', Symbol('boom')],
+    [
+      'an object whose toString throws',
+      {
+        toString: () => {
+          throw new Error('no');
+        },
+      },
+    ],
+  ];
+  for (const [name, thrown] of unprintable) {
+    it(`goes on with the batch when a handler throws ${name}`, async () => {
+      const m = makeDb(['evt-1', 'evt-2']);
+      const bus = busOn(m.db);
+      const seen: string[] = [];
+      bus.subscribe('contact_created', async (e) => {
+        seen.push(e.id);
+        throw thrown;
+      });
+
+      const logged = await drain(bus);
+
+      expect(seen).toEqual(['evt-1', 'evt-2']);
+      expect(m.errorWrites()).toHaveLength(2);
+      expect(logged).toHaveLength(2);
+      expect(logged[0]).toContain('evt-1');
+    });
+  }
+
+  const queryError = () => new DrizzleQueryError('select $1', ['secret@example.com'], new Error('lost'));
+  const copied: Array<[string, () => unknown]> = [
+    ['copied into another message', () => new Error(`Saving failed: ${queryError().message}`)],
+    ['thrown as a string', () => String(queryError())],
+    ['repeated by the cause', () => new DrizzleQueryError('select 1', [], new Error(queryError().message))],
+    [
+      'copied, with a value written into the statement',
+      () => new Error(new DrizzleQueryError("select 'secret@example.com'", []).message),
+    ],
+  ];
+  for (const [how, make] of copied) {
+    it(`keeps parameters out of the row and the log when a query error's message is ${how}`, async () => {
+      const m = makeDb(['evt-1']);
+      const bus = busOn(m.db);
+      bus.subscribe('contact_created', async () => {
+        throw make();
+      });
+
+      const logged = await drain(bus);
+      const written = m.errorWrites()[0]!['error'] as string;
+
+      expect(written).toContain('Failed query');
+      expect(written).not.toContain('select');
+      expect(written).not.toContain('secret');
+      expect(logged.join('\n')).not.toContain('secret');
+    });
+  }
+
+  const shaped: Array<[string, unknown, string]> = [
+    ['an object with a message', { code: 'E1', message: 'refused' }, 'refused'],
+    ['an object with a code alone', { code: 'ECONNREFUSED' }, 'ECONNREFUSED'],
+    [
+      'an AggregateError with no message',
+      new AggregateError([new Error('first address'), queryError()]),
+      'AggregateError: Error: first address; Error: lost',
+    ],
+  ];
+  for (const [what, thrown, expected] of shaped) {
+    it(`writes what ${what} says`, async () => {
+      const m = makeDb(['evt-1']);
+      const bus = busOn(m.db);
+      bus.subscribe('contact_created', async () => {
+        throw thrown;
+      });
+
+      await drain(bus);
+
+      expect(m.errorWrites()).toEqual([{ error: expected }]);
+    });
+  }
+
+  it("keeps parameters out of the log of an event's own transaction, and goes on", async () => {
+    const m = makeDb(['evt-1', 'evt-2']);
+    const hooked: string[] = [];
+    const hook = {
+      processEvent: async (event: DomainEvent) => {
+        hooked.push(event.id);
+        throw queryError();
+      },
+    };
+    const bus = new DrizzleEventBus(m.db as never, { backend: 'drizzle' }, hook as never);
+
+    const logged = await drain(bus);
+
+    expect(hooked).toEqual(['evt-1', 'evt-2']);
+    expect(logged).toHaveLength(2);
+    expect(logged.join('\n')).not.toContain('secret');
+  });
+
+  it("clears an earlier run's error when it stamps the event", async () => {
+    const m = makeDb(['evt-1']);
+    const bus = busOn(m.db);
+    bus.subscribe('contact_created', async () => {});
+
+    await drain(bus);
+
+    expect(m.sets).toEqual([{ status: 'processed', processedAt: expect.any(Date), error: null }]);
+  });
+
+  it('logs a write of error that fails and goes on with the next event', async () => {
+    const m = makeDb(['evt-1', 'evt-2'], { failErrorWrite: true });
+    const bus = busOn(m.db);
+    const seen: string[] = [];
+    bus.subscribe('contact_created', async (e) => {
+      seen.push(e.id);
+      throw new Error('boom');
+    });
+
+    const logged = await drain(bus);
+
+    expect(seen).toEqual(['evt-1', 'evt-2']);
+    expect(logged.filter((l) => l.includes('connection lost'))).toHaveLength(2);
+  });
+});
+
+// ============================================================================
+// RedisEventBus — the log line of a failed subscriber (no server)
+// ============================================================================
+
+describe('RedisEventBus — a failed subscriber', () => {
+  it('is logged without parameters, whatever it threw', async () => {
+    const logged: string[] = [];
+    const spy = spyOn(Logger.prototype, 'error').mockImplementation((message: unknown) => {
+      logged.push(String(message));
+    });
+    try {
+      const bus = new RedisEventBus('redis://unused');
+      let ran = 0;
+      bus.subscribe('test_event', async () => {
+        ran++;
+        throw new DrizzleQueryError('select $1', ['secret@example.com'], new Error('lost'));
+      });
+      bus.subscribe('test_event', async () => {
+        ran++;
+        throw Object.create(null);
+      });
+      bus.subscribe('test_event', async () => {
+        ran++;
+      });
+
+      await (bus as unknown as { dispatch(e: DomainEvent): Promise<void> }).dispatch(makeEvent());
+
+      const handlerLines = logged.filter((line) => line.startsWith('Handler error'));
+      expect(ran).toBe(3);
+      expect(handlerLines).toHaveLength(2);
+      expect(handlerLines.join('\n')).not.toContain('secret');
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 
