@@ -9,10 +9,21 @@
  *   (d) the payload carries the `source: 'integration'` provenance marker +
  *       conditional changedFields;
  *   (e) the TYPED_EVENT_BUS injection + publish call;
- *   (f) package vs vendored import specifiers (ADR-037).
+ *   (f) package vs vendored import specifiers (ADR-037);
+ *   (g) whose event it is when the run names no tenant (ACCESS-2b-1): the
+ *       generated class itself, run against the real memory bus.
  */
 
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { rowsHaveTenant } from "../../cli/shared/adapter-emission-generator";
+import { testAccess } from "../../../runtime/access/testing";
+import { systemActor, tryGetRequester, withRequester } from "../../../runtime/base-classes/tenant-context";
+import { MemoryEventBus } from "../../../runtime/subsystems/events/event-bus.memory-backend";
+import { MissingTenantIdError } from "../../../runtime/subsystems/events/events-errors";
+import { eventTenant } from "../../../runtime/subsystems/events/event-tenant";
 import {
   generateChangeEmitter,
   changeEmitterClass,
@@ -23,6 +34,7 @@ const messageInput: ChangeEmitterEmitInput = {
   entityName: "message",
   entityClass: "Message",
   surface: "messaging",
+  tenantScoped: true,
   sourceDesc: "definitions entity 'message' (integration.sink.emit_changes)",
 };
 
@@ -97,5 +109,62 @@ describe("generateChangeEmitter — vendored mode (ADR-037)", () => {
     expect(out).toContain("from '@shared/subsystems/events'");
     expect(out).toContain("from '@shared/subsystems/integration'");
     expect(out).not.toContain("@pattern-stack/codegen/subsystems");
+  });
+});
+
+describe("whose event it is when a run names no tenant (ACCESS-2b-1)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "change-emitter-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const RUNTIME = join(import.meta.dir, "../../../runtime");
+
+  /** The generated class, loaded: its one runtime import points at this checkout's own runtime. */
+  async function emitterOf(tenantScoped: boolean, bus: unknown) {
+    const text = generateChangeEmitter({ ...messageInput, tenantScoped, mode: "vendored", wiring: "pattern-stack" });
+    // A folder each: Bun lists a folder once, so it wouldn't find a second file written into this one.
+    const file = join(mkdtempSync(join(dir, "of-")), "emitter.ts");
+    writeFileSync(file, text.replaceAll("'@shared/base-classes/", `'${RUNTIME}/base-classes/`));
+    const { MessageChangeEmitter } = await import(file);
+    return new MessageChangeEmitter(bus) as { emitChange(n: object): Promise<void> };
+  }
+
+  /** What the typed bus does with a publish, `events.multi_tenant` on; and what each event was stored under. */
+  async function published(tenantScoped: boolean, runTenant: string | null | undefined) {
+    const stored = new MemoryEventBus(testAccess(), { backend: "memory", multiTenant: true });
+    const publish = async (type: string, aggregateId: string, payload: object, opts?: { metadata?: Record<string, unknown> }) => {
+      if (eventTenant(opts?.metadata) === undefined) throw new MissingTenantIdError(type);
+      await stored.publish({ id: "e1", type, aggregateId, aggregateType: "message", payload, occurredAt: new Date(), ...opts } as never);
+    };
+    const emitter = await emitterOf(tenantScoped, { publish });
+    const change = { entityId: "m1", externalId: "x1", provider: "slack", action: "created", tenantId: runTenant };
+    // As the runner calls it: as the app itself, in the run's tenant.
+    await withRequester(systemActor(runTenant), () => emitter.emitChange(change));
+    return stored.publishedEvents.map((e) => e.metadata?.["tenantId"]);
+  }
+
+  test("an entity with no tenant: the null partition's; a run that names one keeps it", async () => {
+    expect(await published(false, undefined)).toEqual([null]);
+    expect(await published(false, null)).toEqual([null]);
+    expect(await published(false, "t1")).toEqual(["t1"]);
+  });
+
+  test("an entity that has one: still refused, and in its run's tenant otherwise", async () => {
+    expect(await published(true, undefined).catch((err: unknown) => err)).toBeInstanceOf(MissingTenantIdError);
+    expect(await published(true, "t1")).toEqual(["t1"]);
+    expect(tryGetRequester()).toBeUndefined();
+  });
+
+  test("a family child has its base's tenant, though it declares none", () => {
+    const base = { entity: { name: "record" }, tenant_scoped: true };
+    const definitionOf = (name: string) => (name === "record" ? base : null);
+    expect(rowsHaveTenant({ entity: { name: "call" }, inherits: "record" }, "tenant_id", definitionOf)).toBe(true);
+    expect(rowsHaveTenant(base, "tenant_id", definitionOf)).toBe(true);
+    expect(rowsHaveTenant({ entity: { name: "rate" } }, "tenant_id", definitionOf)).toBe(false);
+  });
+
+  test("only that entity's emitter imports the helper, by the project's mode", () => {
+    const text = (tenantScoped: boolean, mode: "package" | "vendored") => generateChangeEmitter({ ...messageInput, tenantScoped, mode });
+    expect(text(true, "vendored")).not.toContain("aboutUntenantedRow");
+    expect(text(false, "vendored")).toContain("import { aboutUntenantedRow } from '@shared/base-classes/tenant-context';");
+    expect(text(false, "package")).toContain("import { aboutUntenantedRow } from '@pattern-stack/codegen/runtime/base-classes/tenant-context';");
   });
 });

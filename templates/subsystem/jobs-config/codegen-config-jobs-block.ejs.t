@@ -9,8 +9,8 @@ jobs:
   # @pattern-stack/jobs, run in process (JOBS-3): jobs are `defineJob` values under src/jobs/, the store is this
   # app's Postgres, and the executor sweeps open runs and leases each one, so replicas never advance a run twice.
 
-  # A run's tenant is the one its start names (JobStarter.start({ tenantId }); the bridge passes the event's);
-  # a start that names none runs as SYSTEM_TENANT, the null tenant partition.
+  # A run's tenant is the one its start names (JobStarter.start({ tenantId }); the bridge passes the event's), else the
+  # requester's. When rows belong to tenants, a start that names none is refused; null is the rows that belong to none.
 
   # ── Worker topology ──
   worker_mode: embedded            # embedded (this process runs the executor) | standalone (bun src/worker.ts does)

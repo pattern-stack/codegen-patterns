@@ -24,6 +24,7 @@ let relations: any;
 let withRequester: any;
 let constraintViolationOf: any;
 let DrizzleEventBus: any;
+let testAccess: typeof import('@shared/access/testing').testAccess;
 let TypedEventBus: any;
 let PAIR_WRITE: any;
 const G: Record<string, any> = {};
@@ -56,6 +57,7 @@ beforeAll(async () => {
   ({ withRequester } = await import('@shared/base-classes/tenant-context'));
   ({ constraintViolationOf } = await import('@shared/db-constraint-errors'));
   ({ DrizzleEventBus } = await import('@shared/subsystems/events/event-bus.drizzle-backend'));
+  ({ testAccess } = await import('@shared/access/testing'));
   ({ TypedEventBus } = await import('@shared/subsystems/events/generated/bus'));
   ({ PAIR_WRITE } = await import('@shared/base-classes/inheritance'));
   for (const [folder, stem] of GENERATED) {
@@ -87,7 +89,7 @@ function clientOf(options: Record<string, unknown>) {
 }
 
 /** The generated services over one client, each recording on `bus` (none: no events). */
-function servicesOn(client: any, bus: any = new DrizzleEventBus(client)) {
+function servicesOn(client: any, bus: any = new DrizzleEventBus(client, testAccess())) {
   const communication = new G.CommunicationRepository(client);
   const part = new G.CommunicationPartRepository(client);
   const on = <T>(service: T): T => Object.assign(service as object, { eventBus: bus }) as T;
@@ -332,7 +334,7 @@ d('a write and its events', () => {
       const seed = await seeded(write);
       const before = await contents(write.tables);
 
-      const good = new DrizzleEventBus(db());
+      const good = new DrizzleEventBus(db(), testAccess());
       const failing = {
         publishMany: async (events: any, tx: any) => {
           await good.publishMany(events, tx);
@@ -656,7 +658,7 @@ d('listen_notify', () => {
     await rows(`CREATE OR REPLACE FUNCTION broken_notify.pg_notify(text, text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no notify here'; END $$`);
     try {
       const client = clientOf({ options: '-c search_path=broken_notify,pg_catalog,public' });
-      const s = servicesOn(client, new DrizzleEventBus(client, { backend: 'drizzle', listenNotify: true }));
+      const s = servicesOn(client, new DrizzleEventBus(client, testAccess(), { backend: 'drizzle', listenNotify: true }));
       const err: any = await as(() => s.account.create({ name: 'Acme' })).catch((e: unknown) => e);
       expect((err?.cause ?? err)?.message).toContain('no notify here');
       expect(await rows('SELECT 1 FROM accounts')).toEqual([]);

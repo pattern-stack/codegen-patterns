@@ -21,16 +21,26 @@
  * `loopback.middleware.spec.ts`. The orchestrator no longer special-cases
  * echoes; tests here stop covering that branch.
  */
+import 'reflect-metadata';
 import { describe, it, expect, beforeEach } from 'bun:test';
+import { Test } from '@nestjs/testing';
 import { MemoryCursorStore } from '../../../../runtime/subsystems/integration/integration-cursor-store.memory-backend';
 import { DeepEqualDiffer } from '../../../../runtime/subsystems/integration/deep-equal.differ';
 import { ForbiddenError } from '../../../../runtime/errors';
+import { testAccess } from '../../../../runtime/access/testing';
+import { SYSTEM_TENANT } from '@pattern-stack/jobs';
+import { NO_TENANT, StartedByNobodyError, systemActor, tryGetRequester, withNoRequester, withRequester, type RequesterContext } from '../../../../runtime/base-classes/tenant-context';
 import { ExecuteIntegrationUseCase } from '../../../../runtime/subsystems/integration/execute-integration.use-case';
+import { IntegrationRunner } from '../../../../runtime/subsystems/integration/integration-runner';
+import { IntegrationModule } from '../../../../runtime/subsystems/integration/integration.module';
+import { INTEGRATION_CHANGE_SOURCE, INTEGRATION_RUN_RECORDER, INTEGRATION_SINK } from '../../../../runtime/subsystems/integration/integration.tokens';
+import { AccessModule } from '../../../../runtime/nest-access.module';
 import type {
   Change,
   IChangeSource,
   IntegrationSubscriptionView,
 } from '../../../../runtime/subsystems/integration/integration-change-source.protocol';
+import type { IIntegrationChangeEmitter } from '../../../../runtime/subsystems/integration/integration-change-emitter.protocol';
 import type { IIntegrationSink } from '../../../../runtime/subsystems/integration/integration-sink.protocol';
 import type {
   IIntegrationRunRecorder,
@@ -171,6 +181,7 @@ function makeOrchestrator(
   sink: IIntegrationSink<CanonicalOpp>,
   recorder: IIntegrationRunRecorder,
   cursors: MemoryCursorStore,
+  emitter: IIntegrationChangeEmitter | null = null,
 ) {
   return new ExecuteIntegrationUseCase<CanonicalOpp>(
     source,
@@ -178,8 +189,16 @@ function makeOrchestrator(
     new DeepEqualDiffer<CanonicalOpp>(),
     sink,
     recorder,
+    testAccess({ tenants: true, grants: { system: { 'task.update': ['tenant'] } } }),
+    false,
+    emitter,
   );
 }
+
+/** `execute`, called as a method. */
+const bound = (runner: Pick<IntegrationRunner<CanonicalOpp>, 'execute'>) => ({
+  execute: (input: Parameters<typeof runner.execute>[0]) => runner.execute(input),
+});
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
 
@@ -631,6 +650,131 @@ describe('ExecuteIntegrationUseCase', () => {
         'tenant-a',
       );
       expect(recorder.items[0].tenantId).toBe('tenant-a');
+    });
+  });
+
+  describe('a run is the app\'s own work (ACCESS-2b-1)', () => {
+    const PERSON = { userId: 'user-9', tenantId: 'tenant-b', roles: ['member'], grants: new Map() };
+    const actorOf = (who: RequesterContext | undefined) =>
+      who && { kind: who.kind, roles: who.roles, tenant: 'tenantId' in who ? who.tenantId : 'none named', may: [...who.grants!.keys()] };
+
+    /** Run one change through a source, a sink and an emitter that write down who they ran as. */
+    async function actorsOf(input: { tenantId?: string | null }, startedBy?: RequesterContext) {
+      const seen = new Map<string, ReturnType<typeof actorOf>>();
+      const witness = (where: string) => void seen.set(where, actorOf(tryGetRequester()));
+      class WitnessSource extends ArrayChangeSource {
+        override async *listChanges(...args: Parameters<ArrayChangeSource['listChanges']>) {
+          witness('source');
+          yield* super.listChanges(...args);
+        }
+      }
+      class WitnessSink extends FakeSink {
+        override async upsertByExternalId(...args: Parameters<FakeSink['upsertByExternalId']>) {
+          witness('sink');
+          return super.upsertByExternalId(...args);
+        }
+      }
+      const source = new WitnessSource([
+        { externalId: 'ext-1', operation: 'created', record: { external_id: 'ext-1', amount: 1 }, cursor: { v: 1 }, source: 'poll' },
+      ]);
+      const orch = makeOrchestrator(source, new WitnessSink(), recorder, cursors, {
+        emitChange: async () => witness('change emitter'),
+      });
+      const { tenantId: _tenantId, ...rest } = makeInput();
+      const run = () => orch.execute({ ...rest, ...input });
+      const result = await (startedBy ? withRequester(startedBy, run) : run());
+      expect(result.status).toBe('success');
+      return seen;
+    }
+
+    it.each([
+      ['a tenant', { tenantId: 'tenant-a' }, undefined, 'tenant-a'],
+      ['null, the rows that belong to none', { tenantId: null }, undefined, null],
+      ['nothing, inside a job\'s run that has none', {}, systemActor(undefined), 'none named'],
+      ['nothing, inside a job\'s run', {}, systemActor('tenant-c'), 'tenant-c'],
+      ['nothing, inside a run for the rows that belong to none', {}, systemActor(null), null],
+      ['nothing, started by a person: their tenant, and still not them', {}, PERSON, 'tenant-b'],
+      ['a tenant other than the one that started it', { tenantId: 'tenant-a' }, PERSON, 'tenant-a'],
+      ["a job's run for the rows that belong to none, as its step hands it on", { tenantId: SYSTEM_TENANT }, undefined, null],
+      ["a job's run that has none, as its step hands it on", { tenantId: NO_TENANT }, undefined, 'none named'],
+    ])('named %s', async (_what, input, startedBy, tenant) => {
+      const actor = { kind: 'system' as const, roles: ['system'], tenant, may: ['task.update'] };
+      expect(Object.fromEntries(await actorsOf(input, startedBy))).toEqual({ source: actor, sink: actor, 'change emitter': actor });
+      // The run's log and its rows say the same tenant.
+      const logged = tenant === 'none named' ? undefined : tenant;
+      expect([(recorder.starts[0]!.input as { tenantId?: string | null }).tenantId, recorder.items[0]!.tenantId]).toEqual([logged, logged]);
+    });
+
+    describe('nobody is signed in: the rule a job\'s start has', () => {
+      const RUNNERS: Record<string, (tenants: boolean) => Promise<Pick<IntegrationRunner<CanonicalOpp>, 'execute'>>> = {
+        'IntegrationRunner (pattern-stack)': async (tenants) =>
+          new IntegrationRunner<CanonicalOpp>({
+            access: testAccess({ tenants }), source: new ArrayChangeSource([]), cursors, differ: new DeepEqualDiffer<CanonicalOpp>(), sink, recorder,
+          }),
+        "ExecuteIntegrationUseCase (Nest's container)": async (tenants) => {
+          const moduleRef = await Test.createTestingModule({
+            imports: [
+              AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants }),
+              IntegrationModule.forRoot({ backend: 'memory' }),
+            ],
+            providers: [
+              { provide: INTEGRATION_CHANGE_SOURCE, useValue: new ArrayChangeSource([]) },
+              { provide: INTEGRATION_SINK, useValue: sink },
+              ExecuteIntegrationUseCase,
+            ],
+          })
+            .overrideProvider(INTEGRATION_RUN_RECORDER)
+            .useValue(recorder)
+            .compile();
+          return moduleRef.get(ExecuteIntegrationUseCase);
+        },
+      };
+      const NOBODY: Array<[string, <T>(fn: () => Promise<T>) => Promise<T>]> = [
+        ['a public route, or a script', (fn) => withNoRequester(fn)],
+        ['a public route behind a step that sets the tenant', (fn) => withRequester({ tenantId: 'tenant-host' }, fn)],
+      ];
+      const { tenantId: _none, ...unnamed } = makeInput();
+
+      for (const [runner, build] of Object.entries(RUNNERS)) {
+        for (const [who, as] of NOBODY) {
+          it(`${runner}, ${who}: refused with no tenant named, and no run is opened`, async () => {
+            for (const tenants of [true, false]) {
+              const { execute } = bound(await build(tenants));
+              const refused = await as(() => execute(unnamed)).then(() => null, (err: unknown) => err);
+              expect(refused).toBeInstanceOf(StartedByNobodyError);
+              const { message } = refused as Error;
+              expect(message).toContain("the integration run of subscription 'sub-1' was started with nobody signed in");
+              expect(message).toContain(tenants ? 'execute({ …, tenantId }), or execute({ …, tenantId: null }) for rows that belong to none' : 'execute({ …, tenantId: null })');
+              expect(recorder.starts).toEqual([]);
+            }
+          });
+
+          it(`${runner}, ${who}: it goes on when the run names the tenant, or null`, async () => {
+            for (const tenants of [true, false]) {
+              const { execute } = bound(await build(tenants));
+              for (const tenantId of ['tenant-a', null]) {
+                expect((await as(() => execute({ ...unnamed, tenantId }))).status).toBe('no_changes');
+                expect((recorder.starts.at(-1)!.input as { tenantId?: string | null }).tenantId).toBe(tenantId);
+              }
+            }
+          });
+        }
+
+        it(`${runner}: somebody signed in, a key with a role, and the app's own work go on`, async () => {
+          const { execute } = bound(await build(false));
+          for (const who of [PERSON, { userId: 'u', roles: [] }, { roles: ['syncer'], tenantId: 'tenant-k' }, systemActor(undefined)]) {
+            expect((await withRequester(who, () => execute(unnamed))).status).toBe('no_changes');
+          }
+        });
+      }
+    });
+
+    it.each([[undefined], [null], [SYSTEM_TENANT], [NO_TENANT]])('with multi_tenant on, %p is no tenant: refused before the run is opened', async (tenantId) => {
+      const orch = new ExecuteIntegrationUseCase<CanonicalOpp>(
+        new ArrayChangeSource([]), cursors, new DeepEqualDiffer<CanonicalOpp>(), sink, recorder, testAccess(), true,
+      );
+      const refused = await withRequester({ userId: 'u' }, () => orch.execute({ ...makeInput(), tenantId })).then(() => null, (err: Error) => err.name);
+      expect([refused, recorder.starts.length]).toEqual(['MissingTenantIdError', 0]);
     });
   });
 

@@ -173,6 +173,7 @@ describe('the adapters', () => {
 			entityName: 'message',
 			entityClass: 'Message',
 			surface: 'crm',
+			tenantScoped: true,
 			sourceDesc: 'x',
 			wiring: 'pattern-stack',
 		});

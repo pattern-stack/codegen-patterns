@@ -35,12 +35,16 @@ import {
   type BridgeDeliveryInsert,
   type BridgeRegistry,
 } from '../../../../runtime/subsystems/bridge';
+import { AccessModule } from '../../../../runtime/nest-access.module';
 import { EventsModule } from '../../../../runtime/subsystems/events/events.module';
 import { JobStarter } from '../../../../runtime/subsystems/jobs/job-starter';
 import { DRIZZLE } from '../../../../runtime/constants/tokens';
 import type { DrizzleClient } from '../../../../runtime/types/drizzle';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
+
+/** What the generated modules barrel gives every app: the access step the bus runs its handlers with. */
+const APP_ACCESS = AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: false });
 
 /**
  * `EventFlowService` injects `DRIZZLE` unconditionally (its
@@ -95,7 +99,7 @@ class FakeJobsModule {}
  * consumer wires per ADR-023.
  */
 function siblingsMemory() {
-  return [FakeDrizzleStubModule, EventsModule.forRoot({ backend: 'memory' }), FakeJobsModule];
+  return [APP_ACCESS, FakeDrizzleStubModule, EventsModule.forRoot({ backend: 'memory' }), FakeJobsModule];
 }
 
 /**
@@ -244,6 +248,7 @@ describe('BridgeModule.forRoot({ backend: "drizzle" })', () => {
 
     const moduleRef = await Test.createTestingModule({
       imports: [
+        APP_ACCESS,
         FakeDrizzleModule,
         EventsModule.forRoot({ backend: 'drizzle' }),
         FakeJobsModule,

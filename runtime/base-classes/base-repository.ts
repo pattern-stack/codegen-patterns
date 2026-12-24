@@ -921,10 +921,16 @@ export abstract class BaseRepository<
     for (const row of named.values()) await this.assertFollowedReadable(row, on as DrizzleTx, { lifecycle: false });
   }
 
-  /** The tenant `row` belongs to: what its events are recorded under (LAYER-3). `undefined` on an entity that has none. */
+  /**
+   * The tenant `row` belongs to: what its events are recorded under (LAYER-3). `undefined` on an entity that has none, and
+   * only there: a scoped entity's row without its tenant column (a hand-written partial read) throws, because taking it
+   * for a row of no tenant would publish it to nobody's (ACCESS-2b-1).
+   */
   tenantOf(row: TEntity): string | null | undefined {
     if (!this.behaviors.tenantScoped) return undefined;
-    return (row as Record<string, unknown>)[this.tenantColumn] as string | null | undefined;
+    const tenantId = (row as Record<string, unknown>)[this.tenantColumn] as string | null | undefined;
+    if (tenantId === undefined) throw new MissingTenantIdError(this.constructor.name);
+    return tenantId;
   }
 
   // ============================================================================

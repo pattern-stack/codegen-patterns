@@ -33,8 +33,11 @@
 import { Injectable, OnModuleInit, OnModuleDestroy, Inject, Logger } from '@nestjs/common';
 import { failureReason } from './failure-reason';
 import type { DomainEvent, DrizzleTransaction, IEventBus } from './event-bus.protocol';
+import type { GrantResolver } from '../../access/grant-resolver';
+import { ACCESS } from '../../constants/tokens';
+import { eventActor } from './event-actor';
 import { withEventTenant } from './event-tenant';
-import type { EventsModuleOptions } from './events-options';
+import type { EventsModuleOptions, RedisEventBusConstructor } from './events-options';
 import { EVENTS_MODULE_OPTIONS, REDIS_URL } from './events.tokens';
 
 /** Redis channel prefix for all domain events. */
@@ -83,6 +86,8 @@ export class RedisEventBus implements IEventBus, OnModuleInit, OnModuleDestroy {
 
   constructor(
     @Inject(REDIS_URL) private readonly redisUrl: string,
+    /** The app's access step: a handler runs as `system`, with what that role grants. */
+    @Inject(ACCESS) private readonly access: GrantResolver,
     @Inject(EVENTS_MODULE_OPTIONS) private readonly opts: EventsModuleOptions,
   ) {}
 
@@ -105,7 +110,9 @@ export class RedisEventBus implements IEventBus, OnModuleInit, OnModuleDestroy {
     // Set up message listener for per-type subscriptions.
     // Subscriptions are created lazily when the first handler is registered for a type.
     this.subscriber.on('message', (channel: string, message: string) => {
-      void this.handleMessage(channel, message);
+      this.handleMessage(channel, message).catch((err: unknown) =>
+        this.logger.error(`Failed to handle a message on channel "${channel}": ${err}`),
+      );
     });
 
     this.connected = true;
@@ -268,15 +275,18 @@ export class RedisEventBus implements IEventBus, OnModuleInit, OnModuleDestroy {
   private async dispatch(event: DomainEvent): Promise<void> {
     const set = this.handlers.get(event.type);
     if (!set) return;
-    for (const handler of set) {
-      try {
-        await handler(event);
-      } catch (err) {
-        this.logger.error(
-          `Handler error for event type "${event.type}" (id: ${event.id}): ${failureReason(err)}`,
-        );
+    // As the app's own actor, in the tenant the event names, wherever it was published.
+    await this.access.runAs(eventActor(event), async () => {
+      for (const handler of set) {
+        try {
+          await handler(event);
+        } catch (err) {
+          this.logger.error(
+            `Handler error for event type "${event.type}" (id: ${event.id}): ${failureReason(err)}`,
+          );
+        }
       }
-    }
+    });
   }
 
   /**
@@ -315,3 +325,6 @@ export class RedisEventBus implements IEventBus, OnModuleInit, OnModuleDestroy {
     }
   }
 }
+
+// `EventsModule` builds this class through that type, so the two can't drift.
+RedisEventBus satisfies RedisEventBusConstructor;

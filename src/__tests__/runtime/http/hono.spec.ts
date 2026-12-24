@@ -252,7 +252,7 @@ describe('the Hono view of the commands', () => {
 	});
 });
 
-const access = createGrantResolver({ source: 'config', grants: { owner: { 'task.read': ['tenant'] } }, defaultRole: null });
+const access = createGrantResolver({ source: 'config', grants: { owner: { 'task.read': ['tenant'] } }, defaultRole: null, tenants: false });
 
 /** A port that reads who and where from two headers, and counts how often it was asked. */
 function headerPort() {

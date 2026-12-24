@@ -100,8 +100,8 @@ What the document does not say: a command describes no result, so these operatio
 What a requester may do is resolved between "resolved" and `withRequester`, in one place: `resolveRequester`'s last line
 awaits `access.withGrants(requester)` (ACCESS-2a), once per request, whichever port the app has, so every way in that has
 a request runs with what it returns. `access` is the app's `access` system, which `createApp` prints beside the port. Work
-with no request (`requesterFor`, for a job or an agent) does not pass through `resolveRequester`, so its caller calls
-`withGrants` itself (ACCESS-2b).
+with no request that acts for a person (a job's step, an agent) calls the `requester` system's `runAs`, which makes the
+same check and ends in the same step (ACCESS-2b-1).
 
 ## Tests
 

@@ -238,8 +238,9 @@ type, key and nullability.
 - **Every read and write needs a requester** (`withRequester`), or throws `No requester context active`, naming the
   repository or the include. `scope: 'user'` (the default) sees its own rows, `'org'` the rows of `orgUserIds` (list
   the requester too, or their own rows aren't theirs to read or write), and
-  `'superuser'` everyone's. The auth middleware sets it for a request; a seed, a script, a timer or a webhook does it itself:
-  `withRequester(systemActor(null), fn)` for the app's own work, `systemActor(tenantId)` for one
+  `'superuser'` everyone's. The auth middleware sets it for a request, and the runtime for a job, an event's handler and a
+  sync; a seed, a script, a timer or a webhook does it itself, on the app's access step:
+  `access.runAs(systemActor(null), fn)` for the app's own work, `systemActor(tenantId)` for one
   tenant's. An unscoped entity that includes a user-tracked one needs a requester for that read too.
 - **A create stamps it** from the requester. It is in the response, and in no create or update body. Code may name it
   (`create({ userId })`) only for a user the requester reads as; anyone else is `CrossUserWriteError`. A job acts for
@@ -915,6 +916,8 @@ contexts:
 - A grant that names an entity, context, action, role or set that does not exist is an error that stops `entity new`.
 - Every permission must be granted to a role or listed under `nobody`. `entity new` warns about each that is not;
   `codegen project access --check` fails on them.
+- Jobs, event handlers and integration runs run as the role `system`. Declare it under `roles:` and grant it what they do;
+  `entity new` warns when one of the three is installed and it is missing. No person may hold it.
 - With no `access:` block, no role is declared and nothing is granted: `--check` fails on it, and `entity new` warns.
 
 `codegen project access` prints the table and where each grant comes from (`member ← do_the_work ← context work`).
@@ -932,11 +935,13 @@ async reassign(id: string, to: string) {
 }
 ```
 
-- It reads the requester; there is nothing to inject. The requester carries its grants because whatever resolved it ran
-  `withGrants` first: the Hono layer does for every request. A job, a script or an event handler does it itself:
-  `withRequester(await app.system('access').withGrants(requester), fn)`.
-- **On Nest, no generated code takes that step yet.** Until yours does (`@Inject(ACCESS)`, where you resolve the
-  requester), every `require` and `allows` is a 500, `MissingGrantsError`.
+- It reads the requester; there is nothing to inject. The Hono layer resolves what it may do for every request. A job's
+  step, an event's handler and an integration run act as the app itself, with what the role `system` grants. A script says
+  who it is: `app.system('access').runAs(systemActor(tenantId), fn)`.
+- Work that acts for one person: `app.system('requester').runAs({ principalId, workspaceId }, fn)` with identity, else
+  `app.system('access').runAs({ userId, tenantId, roles: ['member'] }, fn)`.
+- **On Nest, no generated code resolves a request's grants yet.** Until yours does (`@Inject(ACCESS)`, then `runAs`, where
+  you resolve the requester), every `require` and `allows` in one is a 500, `MissingGrantsError`.
 - `roles` on the requester: `['member']` is a role, `[]` is somebody with none (nothing granted), and leaving it out says
   the way in names no role, which gives `access.default_role`.
 - Never set `grants` yourself, and never check a role by name: name the permission.

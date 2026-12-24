@@ -231,7 +231,9 @@ a message that says what exists. The rules and their severities are one table, `
 
 A grant set no role uses is still checked, and a bad line in a set is reported once, at the set.
 
-`coverage`: a permission no role is granted and `nobody` does not list. "Nothing is open or closed by accident."
+`coverage`: a permission no role is granted and `nobody` does not list. "Nothing is open or closed by accident." Since
+ACCESS-2b-1 also what the app's own work lacks: no `system` role though something runs as it, or events that don't say
+whose they are in an app whose entities have a tenant (`docs/specs/ACCESS-2b-1.md`, "What generation says").
 
 ```
 task.delete: task.delete is granted to no role. Grant it (`{ entity: task, actions: [delete] }` in a role or a grant

@@ -9,6 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createGrantResolver, grantedLevels } from '../../../../runtime/access';
+import { SYSTEM_ROLE } from '../../../../runtime/access/names';
+import { systemActor } from '../../../../runtime/base-classes/tenant-context';
 import type { RoleGrants } from '../../../../runtime/access/role-sources';
 import { loadContext } from '../../../cli/shared/context';
 import { projectAccess } from '../../../cli/shared/project-access';
@@ -31,12 +33,12 @@ describe('the app answers what the access table says', () => {
 		const file = join(dir, 'permissions.ts');
 		writeFileSync(file, renderPermissionsModule(access));
 		const generated = (await import(file)) as { ROLES: string[]; PERMISSIONS: string[]; ROLE_GRANTS: RoleGrants; DEFAULT_ROLE: string | null };
-		const { withGrants } = createGrantResolver({ source: access.table.source, grants: generated.ROLE_GRANTS, defaultRole: generated.DEFAULT_ROLE });
+		const { withGrants } = createGrantResolver({ source: access.table.source, grants: generated.ROLE_GRANTS, defaultRole: generated.DEFAULT_ROLE, tenants: false });
 
 		const cells = (levelsOf: (role: string, permission: string) => Iterable<string>) =>
 			Object.fromEntries(generated.ROLES.flatMap((r) => generated.PERMISSIONS.map((p) => [`${r}: ${p}`, [...levelsOf(r, p)].sort()])));
 		const asked = Object.fromEntries(
-			await Promise.all(generated.ROLES.map(async (role) => [role, await withGrants({ userId: 'u', roles: [role] })] as const)),
+			await Promise.all(generated.ROLES.map(async (role) => [role, await withGrants(role === SYSTEM_ROLE ? systemActor(undefined) : { userId: 'u', roles: [role] })] as const)),
 		);
 		const answered = cells((role, permission) => grantedLevels(asked[role]!, permission));
 		const derived = cells((role, permission) => access.table.ticks.find((t) => t.role === role && t.permission === permission)?.levels ?? []);

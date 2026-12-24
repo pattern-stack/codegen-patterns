@@ -50,7 +50,7 @@ describe('what each requester gets', () => {
 		const missing = new MissingGrantsError('invoice.read');
 		// It names the permission and the step to add; and it is the app's mistake, so no HTTP layer answers it as a refusal.
 		expect(missing.message).toContain("grantedLevels('invoice.read')");
-		expect(missing.message).toContain('withGrants(…) before withRequester(…)');
+		expect(missing.message).toContain('call runAs(requester, fn) instead of withRequester(requester, fn)');
 		expect(knownErrorAnswer(missing)).toBeNull();
 	});
 

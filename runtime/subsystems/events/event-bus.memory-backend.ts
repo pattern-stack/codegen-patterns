@@ -6,6 +6,8 @@
  * publisher's transaction and before it commits. So a subscriber must not read or
  * write the row it hears about: the row is not committed yet, and its lock is held
  * by the write that waits for the subscriber (LAYER-3).
+ * A subscriber runs as the app's own actor, not as whoever published
+ * (`./event-actor`), as it does on Postgres.
  *
  * Use this backend in tests to assert event publication without a database.
  * Swap via EventsModule.forRoot({ backend: 'memory' }).
@@ -41,6 +43,8 @@ import {
 } from './event-keyset-cursor';
 import type { EventsModuleOptions } from './events-options';
 import { createLogger } from '../../logger';
+import type { GrantResolver } from '../../access/grant-resolver';
+import { eventActor } from './event-actor';
 import { withEventTenant } from './event-tenant';
 
 /**
@@ -83,9 +87,13 @@ export class MemoryEventBus implements IEventBus, IEventReadPort {
   private readonly handlers = new Map<string, Set<(event: DomainEvent) => Promise<void>>>();
   private readonly opts: EventsModuleOptions;
 
-  constructor(opts?: EventsModuleOptions) {
-    // Default so direct construction (e.g. `new MemoryEventBus()` from a
-    // unit test outside NestJS DI) keeps working without an explicit
+  constructor(
+    /** The app's access step: a handler runs as `system`, with what that role grants. */
+    private readonly access: GrantResolver,
+    opts?: EventsModuleOptions,
+  ) {
+    // Default so direct construction (e.g. `new MemoryEventBus(testAccess())`
+    // from a unit test outside NestJS DI) keeps working without an explicit
     // options object.
     this.opts = opts ?? { backend: 'memory' };
   }
@@ -333,18 +341,20 @@ export class MemoryEventBus implements IEventBus, IEventReadPort {
     if (!set) return;
 
     let firstError: unknown;
-    for (const handler of set) {
-      try {
-        await handler(event);
-      } catch (err) {
-        this.logger.error(
-          `Handler error for event type "${event.type}" (id: ${event.id}): ${err}`,
-        );
-        if (firstError === undefined) {
-          firstError = err;
+    await this.access.runAs(eventActor(event), async () => {
+      for (const handler of set) {
+        try {
+          await handler(event);
+        } catch (err) {
+          this.logger.error(
+            `Handler error for event type "${event.type}" (id: ${event.id}): ${err}`,
+          );
+          if (firstError === undefined) {
+            firstError = err;
+          }
         }
       }
-    }
+    });
 
     if (firstError !== undefined) {
       throw firstError;

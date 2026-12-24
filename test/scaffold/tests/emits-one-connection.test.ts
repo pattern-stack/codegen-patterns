@@ -87,7 +87,8 @@ beforeAll(async () => {
   one = new Pool({ connectionString: url.toString(), max: 1, connectionTimeoutMillis: 2000 });
   db = scopedClient(drizzle({ client: one, relations }), SCOPES);
 
-  const bus = new DrizzleEventBus(db);
+  const { testAccess } = await load('shared/access/testing');
+  const bus = new DrizzleEventBus(db, testAccess());
   const { ParcelRepository } = await load('modules/parcels/parcel.repository');
   for (const { entity, plural } of WRITES) {
     const { [`${pascal(entity)}Repository`]: Repository } = await load(`modules/${plural}/${entity}.repository`);

@@ -9,6 +9,8 @@ decisions that are non-obvious until you've debugged a run.
 ```
 execute(input)
   ├─ assertTenantId(input.tenantId, …)        ← throws BEFORE startRun when multiTenant
+  ├─ tenantOfStart(input.tenantId, …)         ← with nobody signed in, throws unless the input names the tenant
+  ├─ everything below is inside access.runAs(systemActor(tenant), …) (ACCESS-2b-1)
   ├─ cursorBefore = cursors.get(subId, tenantId)
   ├─ runId = recorder.startRun({subId, direction, action, cursorBefore, tenantId})
   │

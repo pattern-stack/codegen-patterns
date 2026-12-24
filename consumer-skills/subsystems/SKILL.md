@@ -88,6 +88,9 @@ in `wiring-and-order.md`.
 - **Jobs is one module on `@pattern-stack/jobs`.** `JobsEngineModule.forRoot({ definitions, worker, limiters,
   inProcess })`, composed by `SUBSYSTEM_MODULES` from the `jobs:` block; pools are limiters (`jobs.pools`). See the
   `jobs` skill. The bridge needs no pools of its own: its drain starts runs with `JobStarter`.
+- **What a subsystem starts by itself runs as the role `system`**: a job's steps, an event's handlers, an integration
+  run. They take it from the app's access step (`ACCESS`, which `GENERATED_MODULES` provides), so a module graph without
+  `GENERATED_MODULES` needs `AccessModule.forRoot(...)`. `codegen project access` says when the role is missing.
 - **Observability composes optionally.** It reads whatever sibling subsystems
   are present; missing ones are simply absent from its output. That's why it
   must be registered after them.

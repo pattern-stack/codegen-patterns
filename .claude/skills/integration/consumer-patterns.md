@@ -398,10 +398,12 @@ fakes = end-to-end test with no Postgres:
 
 ```ts
 import { Test } from '@nestjs/testing';
+import { AccessModule } from '@shared/nest-access.module';
 import { IntegrationModule, MemoryRunRecorder } from '@shared/subsystems/integration';
 
 const moduleRef = await Test.createTestingModule({
   imports: [
+    AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: false }),
     IntegrationModule.forRoot({ backend: 'memory' }),
     OpportunityIntegrationTestModule,  // same shape as OpportunityIntegrationModule but with fakes
   ],

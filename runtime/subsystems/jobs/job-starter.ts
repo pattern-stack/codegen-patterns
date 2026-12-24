@@ -8,9 +8,9 @@
  *   comes from the transaction, never from the dedupe window). It is not submitted: before the commit no other
  *   connection can see it, and the executor's open-run sweep finds it after (JOBS-3, change 1).
  *
- * The tenant is the run's: the caller's `tenantId`; when it names none (`undefined`), the ambient requester's tenant
- * (a request handler's, ADR-042), so a start inside a tenant's request never lands in another partition; else, or for
- * an explicit `null`, `SYSTEM_TENANT` (single-tenant apps, system work).
+ * The tenant is the run's (`./run-tenant`): the caller's `tenantId`; when it names none (`undefined`), the ambient
+ * requester's tenant (a request handler's, ADR-042), so a start inside a tenant's request never lands in another
+ * partition. With nobody signed in the start is refused, and so it is in an app that has tenants when the requester has none.
  *
  * The Nest host's starter (J-1's `JobRunStarter` is the framework-free one). It is a thin adapter over the package's
  * system start (`JobsService.startSystemRun`, itself `@pattern-stack/jobs/host` `startSystemRun`), which owns the rest: the
@@ -19,12 +19,14 @@
  * submit logged, not thrown (the sweep resubmits it).
  */
 import { Inject, Injectable } from '@nestjs/common';
-import { type Registry, type Run, SYSTEM_TENANT } from '@pattern-stack/jobs';
+import type { Registry, Run } from '@pattern-stack/jobs';
 import { JOBS_REGISTRY, JOBS_TABLES, JobsService } from '@pattern-stack/jobs/nest';
 import { type JobDatabase, type JobTables, PostgresJobStore } from '@pattern-stack/jobs/postgres';
 
-import { tryGetRequester } from '../../base-classes/tenant-context';
+import type { GrantResolver } from '../../access/grant-resolver';
+import { ACCESS } from '../../constants/tokens';
 import type { JobStartOptions } from './job-run-starter';
+import { runTenant } from './run-tenant';
 
 export type { JobStartOptions };
 
@@ -34,6 +36,7 @@ export class JobStarter {
     @Inject(JOBS_REGISTRY) private readonly registry: Registry,
     @Inject(JOBS_TABLES) private readonly tables: JobTables,
     @Inject(JobsService) private readonly jobs: JobsService,
+    @Inject(ACCESS) private readonly access: GrantResolver,
   ) {}
 
   /** Whether this process registers the job: the bridge skips a trigger whose job it doesn't have. */
@@ -48,7 +51,7 @@ export class JobStarter {
     tx?: unknown,
   ): Promise<{ run: Run; created: boolean }> {
     return this.jobs.startSystemRun(
-      { kind: 'system', tenantId: tenantOf(options.tenantId), userId: options.requestedBy ?? null },
+      { kind: 'system', tenantId: runTenant(jobKey, options.tenantId, this.access), userId: options.requestedBy ?? null },
       {
         jobKey,
         input,
@@ -63,10 +66,4 @@ export class JobStarter {
       tx ? { inStore: new PostgresJobStore(tx as JobDatabase, this.tables) } : {},
     );
   }
-}
-
-/** The run's tenant: the caller's; omitted, the ambient requester's; else (or `null`) `SYSTEM_TENANT`. */
-function tenantOf(asked: string | null | undefined): string {
-  if (asked !== undefined) return asked ?? SYSTEM_TENANT;
-  return tryGetRequester()?.tenantId ?? SYSTEM_TENANT;
 }

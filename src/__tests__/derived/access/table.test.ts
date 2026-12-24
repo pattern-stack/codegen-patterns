@@ -313,6 +313,12 @@ describe('a grant names only what exists', () => {
 			"access.default_role: names the role 'visitor', which does not exist. Roles: member.",
 		]);
 	});
+
+	it("a `default_role` that is the app's own work's (ACCESS-2b-1)", () => {
+		expect(refused({ default_role: 'system', roles: { member: { about: 'M.' }, system: { about: 'S.' } }, ...covered })).toEqual([
+			"access.default_role: names 'system', the role the app's own work runs as. It grants nothing to anybody else. Name a role people have, or leave it out.",
+		]);
+	});
 });
 
 describe('nothing is open or closed by accident', () => {

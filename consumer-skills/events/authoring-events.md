@@ -147,6 +147,15 @@ export const reconcilePollTriggers = jobTriggers('reconcile-poll', [
 
 Behavior: the framework emits **exactly one** `domain_events` row per slot (idempotent across instances + restarts), runs **reconcile-on-boot** (one tick on startup — healing any downtime gap), and by default does **not** replay missed slots. **This replaces the old "self-perpetuating job chain"** (a handler enqueuing its own successor with a slot-keyed dedupe) — delete that pattern; declare `schedule:` instead.
 
+**A tick belongs to no tenant**, so what reacts to it has none, and reading a `tenant_scoped` entity there throws. Read across tenants, then act in each; a job it starts names the tenant:
+
+```ts
+const due = await withAllTenants(() => this.invoices.findDue());
+for (const invoice of due) {
+  await withTenantScope(invoice.tenantId, () => this.invoices.sendReminder(invoice.id));
+}
+```
+
 Rules: domain-tier only; a malformed `every` fails `gen-validate`; available on the drizzle/memory backends. See ADR-039.
 
 ## Entity `events:` block is sugar for change events

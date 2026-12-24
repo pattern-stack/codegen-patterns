@@ -109,6 +109,13 @@ describe("the init scaffold's block", () => {
 		for (const r of access.table.roles) expect(r.permissions).toHaveLength(8);
 	});
 
+	it("the `system` role is the block a project without it is told to add, so what init writes is what the fix says", () => {
+		const { system, ...roles } = (scaffold.access as { roles: Record<string, unknown> }).roles;
+		const without = { ...scaffold, access: { ...(scaffold.access as object), roles }, ownWork: { installed: new Set(['jobs'] as const), eventsNameTheirTenant: false } };
+		const [issue] = accessOf([], without).issues;
+		expect(yaml.parse(issue!.message.slice(issue!.message.indexOf('\n')))).toEqual({ system });
+	});
+
 	it('leaves an entity outside that context uncovered, and says so', () => {
 		const access = accessOf([entity('task')], scaffold);
 		expect(access.issues.map((i) => [i.rule, i.at])).toEqual([

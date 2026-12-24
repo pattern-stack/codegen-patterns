@@ -619,17 +619,18 @@ d('tenant + user + soft-delete in one statement', () => {
  * The real `@pattern-stack/jobs` executor, the real Postgres job store over the
  * package's own tables, the generated apps' `tenantRunScope` (JOBS-3), and a
  * step that reads the tenant-scoped repository. This is the only place the
- * whole chain — persisted run tenant → `withRequester` → `scopeAnd` → SQL —
- * runs end to end.
+ * whole chain — persisted run tenant → `runAs` → `scopeAnd` → SQL — runs end
+ * to end.
  */
 d('a job step reads within the run\'s tenant', () => {
   async function runJobFor(
-    tenantId: string | null,
+    tenantId: string | null | undefined,
   ): Promise<{ names: string[]; userScopedNames: string[]; ctx: any; status: string }> {
     const { defineJob, step, runToCompletion, SYSTEM_TENANT } = await import('@pattern-stack/jobs');
     const { PostgresJobStore, jobTables } = await import('@pattern-stack/jobs/postgres');
     const { tenantRunScope } = await import('@gen/runtime/subsystems/jobs/tenant-run-scope');
-    const { tryGetRequester } = await import('@gen/runtime/base-classes/tenant-context');
+    const { NO_TENANT, tryGetRequester } = await import('@gen/runtime/base-classes/tenant-context');
+    const { testAccess } = await import('@gen/runtime/access/testing');
     const { z } = await import('zod');
 
     const observed = { names: [] as string[], userScopedNames: [] as string[], ctx: undefined as any };
@@ -659,12 +660,12 @@ d('a job step reads within the run\'s tenant', () => {
       probe as never,
       {
         input: {},
-        tenantId: tenantId ?? SYSTEM_TENANT,
+        tenantId: tenantId === undefined ? NO_TENANT : (tenantId ?? SYSTEM_TENANT),
         trigger: 'agent',
         requestedBy: null,
         budget: { maxItems: 1 },
       } as never,
-      { store, executor: { pollMs: 5, around: tenantRunScope } } as never,
+      { store, executor: { pollMs: 5, around: tenantRunScope(testAccess({ tenants: true })) } } as never,
     );
     return { ...observed, status: (outcome as any).run.status };
   }
@@ -690,6 +691,14 @@ d('a job step reads within the run\'s tenant', () => {
     expect(observed.names).toEqual(['null-row']);
   });
 
+  test('a run that names no tenant reads nobody\'s rows: the read throws, and the step is not tried again', async () => {
+    await seed();
+    const observed = await runJobFor(undefined);
+    expect(observed.status).toBe('failed');
+    expect('tenantId' in observed.ctx).toBe(false);
+    expect(observed.names).toEqual([]);
+  });
+
   test('a userTracking repo inside a job still returns rows (Found #5)', async () => {
     // The run scope enters with `scope: 'superuser'`. Without it, every
     // userTracking read inside every job would filter `user_id = '__system__'`
@@ -700,8 +709,8 @@ d('a job step reads within the run\'s tenant', () => {
     const observed = await runJobFor(TENANT_A);
     expect(observed.ctx?.userId).toBe(SYSTEM_ACTOR_ID);
     expect(observed.ctx?.scope).toBe('superuser');
-    // The one system actor, with its role (ACCESS-2a); its grants are resolved where a job starts from ACCESS-2b.
-    expect([observed.ctx?.kind, observed.ctx?.roles, observed.ctx?.grants]).toEqual(['system', ['system'], undefined]);
+    // The one system actor, with its role and what that role grants (here, nothing).
+    expect([observed.ctx?.kind, observed.ctx?.roles, observed.ctx?.grants]).toEqual(['system', ['system'], new Map()]);
     expect(observed.userScopedNames).toEqual(['owned-by-a-user']);
   });
 

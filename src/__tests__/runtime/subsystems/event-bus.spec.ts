@@ -7,6 +7,7 @@
  * `test/scaffold/tests/event-bus.test.ts` (SCAFFOLD_INTEGRATION=1).
  */
 import { describe, it, expect, beforeEach, mock, spyOn } from 'bun:test';
+import { testAccess } from '../../../../runtime/access/testing';
 import { MemoryEventBus } from '../../../../runtime/subsystems/events/event-bus.memory-backend';
 import { DrizzleEventBus } from '../../../../runtime/subsystems/events/event-bus.drizzle-backend';
 import type { DomainEvent } from '../../../../runtime/subsystems/events/event-bus.protocol';
@@ -39,7 +40,7 @@ describe('MemoryEventBus', () => {
   let bus: MemoryEventBus;
 
   beforeEach(() => {
-    bus = new MemoryEventBus();
+    bus = new MemoryEventBus(testAccess());
   });
 
   // --------------------------------------------------------------------------
@@ -247,7 +248,7 @@ describe('MemoryEventBus', () => {
 
 describe('MemoryEventBus — tier routing invariant', () => {
   it("throws when publishing a tier='audit' event with a non-null pool", async () => {
-    const bus = new MemoryEventBus();
+    const bus = new MemoryEventBus(testAccess());
     const event = makeEvent({
       type: 'crm_sync_started',
       metadata: { tier: 'audit', pool: 'events_change' },
@@ -260,7 +261,7 @@ describe('MemoryEventBus — tier routing invariant', () => {
   });
 
   it("throws when publishing a tier='audit' event with a non-null direction", async () => {
-    const bus = new MemoryEventBus();
+    const bus = new MemoryEventBus(testAccess());
     const event = makeEvent({
       type: 'crm_sync_started',
       metadata: { tier: 'audit', direction: 'change' },
@@ -272,7 +273,7 @@ describe('MemoryEventBus — tier routing invariant', () => {
   });
 
   it("accepts a tier='audit' event with null/undefined pool and direction", async () => {
-    const bus = new MemoryEventBus();
+    const bus = new MemoryEventBus(testAccess());
     const event = makeEvent({
       type: 'crm_sync_started',
       metadata: { tier: 'audit' },
@@ -282,7 +283,7 @@ describe('MemoryEventBus — tier routing invariant', () => {
   });
 
   it("does not gate non-audit events on the tier invariant", async () => {
-    const bus = new MemoryEventBus();
+    const bus = new MemoryEventBus(testAccess());
     // Domain event with pool — this is the existing happy path.
     const event = makeEvent({ metadata: { tier: 'domain', pool: 'events_change', direction: 'change' } });
     await expect(bus.publish(event)).resolves.toBeUndefined();
@@ -300,7 +301,7 @@ describe('MemoryEventBus — pool awareness', () => {
   // --------------------------------------------------------------------------
   describe('publishedEventsForPool', () => {
     it('returns only events whose metadata.pool matches', async () => {
-      const bus = new MemoryEventBus();
+      const bus = new MemoryEventBus(testAccess());
       await bus.publish(makeEvent({ id: '1', metadata: { pool: 'events_change' } }));
       await bus.publish(makeEvent({ id: '2', metadata: { pool: 'events_inbound' } }));
       await bus.publish(makeEvent({ id: '3', metadata: { pool: 'events_change' } }));
@@ -311,7 +312,7 @@ describe('MemoryEventBus — pool awareness', () => {
     });
 
     it('returns an empty array when no events match the pool', async () => {
-      const bus = new MemoryEventBus();
+      const bus = new MemoryEventBus(testAccess());
       await bus.publish(makeEvent({ metadata: { pool: 'events_inbound' } }));
       expect(bus.publishedEventsForPool('events_change')).toEqual([]);
     });
@@ -319,7 +320,7 @@ describe('MemoryEventBus — pool awareness', () => {
 
   describe('publishedEventsForDirection', () => {
     it('returns only inbound events', async () => {
-      const bus = new MemoryEventBus();
+      const bus = new MemoryEventBus(testAccess());
       await bus.publish(makeEvent({ id: '1', metadata: { direction: 'inbound' } }));
       await bus.publish(makeEvent({ id: '2', metadata: { direction: 'change' } }));
       await bus.publish(makeEvent({ id: '3', metadata: { direction: 'inbound' } }));
@@ -330,7 +331,7 @@ describe('MemoryEventBus — pool awareness', () => {
     });
 
     it('returns only outbound events', async () => {
-      const bus = new MemoryEventBus();
+      const bus = new MemoryEventBus(testAccess());
       await bus.publish(makeEvent({ id: '1', metadata: { direction: 'outbound' } }));
       await bus.publish(makeEvent({ id: '2', metadata: { direction: 'change' } }));
 
@@ -345,7 +346,7 @@ describe('MemoryEventBus — pool awareness', () => {
   // --------------------------------------------------------------------------
   describe('pool-filtered dispatch', () => {
     it('stores events outside the configured pool but does NOT dispatch them', async () => {
-      const bus = new MemoryEventBus({ backend: 'memory', pools: ['events_change'] });
+      const bus = new MemoryEventBus(testAccess(), { backend: 'memory', pools: ['events_change'] });
       const received: DomainEvent[] = [];
       bus.subscribe('test_event', async (e) => { received.push(e); });
 
@@ -359,7 +360,7 @@ describe('MemoryEventBus — pool awareness', () => {
     });
 
     it('dispatches events whose pool is in the configured list', async () => {
-      const bus = new MemoryEventBus({ backend: 'memory', pools: ['events_change'] });
+      const bus = new MemoryEventBus(testAccess(), { backend: 'memory', pools: ['events_change'] });
       const received: DomainEvent[] = [];
       bus.subscribe('test_event', async (e) => { received.push(e); });
 
@@ -371,7 +372,7 @@ describe('MemoryEventBus — pool awareness', () => {
     });
 
     it('dispatches all events when pools is undefined (backwards-compat)', async () => {
-      const bus = new MemoryEventBus(); // no opts
+      const bus = new MemoryEventBus(testAccess()); // no opts
       const received: DomainEvent[] = [];
       bus.subscribe('test_event', async (e) => { received.push(e); });
 
@@ -386,7 +387,7 @@ describe('MemoryEventBus — pool awareness', () => {
       // DrizzleEventBus's WHERE uses `pools && pools.length > 0`, so an
       // empty array drops to the status-only predicate and drains
       // everything. MemoryEventBus mirrors that semantic.
-      const bus = new MemoryEventBus({ backend: 'memory', pools: [] });
+      const bus = new MemoryEventBus(testAccess(), { backend: 'memory', pools: [] });
       const received: DomainEvent[] = [];
       bus.subscribe('test_event', async (e) => { received.push(e); });
 
@@ -397,7 +398,7 @@ describe('MemoryEventBus — pool awareness', () => {
     });
 
     it('does NOT dispatch events without metadata when pools is set', async () => {
-      const bus = new MemoryEventBus({ backend: 'memory', pools: ['events_change'] });
+      const bus = new MemoryEventBus(testAccess(), { backend: 'memory', pools: ['events_change'] });
       const received: DomainEvent[] = [];
       bus.subscribe('test_event', async (e) => { received.push(e); });
 
@@ -408,7 +409,7 @@ describe('MemoryEventBus — pool awareness', () => {
     });
 
     it('publishMany filters per-event: only matching-pool events dispatch', async () => {
-      const bus = new MemoryEventBus({ backend: 'memory', pools: ['events_change'] });
+      const bus = new MemoryEventBus(testAccess(), { backend: 'memory', pools: ['events_change'] });
       const received: string[] = [];
       bus.subscribe('test_event', async (e) => { received.push(e.id); });
 
@@ -425,7 +426,7 @@ describe('MemoryEventBus — pool awareness', () => {
     });
 
     it('clear() resets publishedEvents after pool-filtered publishes', async () => {
-      const bus = new MemoryEventBus({ backend: 'memory', pools: ['events_change'] });
+      const bus = new MemoryEventBus(testAccess(), { backend: 'memory', pools: ['events_change'] });
       await bus.publish(makeEvent({ metadata: { pool: 'events_change' } }));
       await bus.publish(makeEvent({ metadata: { pool: 'events_inbound' } }));
       expect(bus.publishedEvents).toHaveLength(2);
@@ -510,7 +511,7 @@ describe('DrizzleEventBus', () => {
       const { db, insertBuilder } = makeMockDb();
       // tenant_id is a scaffold-time conditional column (EVT-8); the backend
       // only writes it when constructed with multiTenant: true.
-      const bus = new DrizzleEventBus(db as never, { backend: 'drizzle', multiTenant: true });
+      const bus = new DrizzleEventBus(db as never, testAccess(), { backend: 'drizzle', multiTenant: true });
 
       await bus.publish({
         id: 'id-1',
@@ -537,7 +538,7 @@ describe('DrizzleEventBus', () => {
       // Default (multiTenant: false) → the generated schema has NO tenant_id
       // column, so the backend must not write the key at all (EVT-8). tier is
       // always emitted regardless.
-      const bus = new DrizzleEventBus(db as never, { backend: 'drizzle' });
+      const bus = new DrizzleEventBus(db as never, testAccess(), { backend: 'drizzle' });
 
       await bus.publish({
         id: 'id-1b',
@@ -558,7 +559,7 @@ describe('DrizzleEventBus', () => {
 
     it('fills missing direction/tenantId with null when only pool is set (multiTenant)', async () => {
       const { db, insertBuilder } = makeMockDb();
-      const bus = new DrizzleEventBus(db as never, { backend: 'drizzle', multiTenant: true });
+      const bus = new DrizzleEventBus(db as never, testAccess(), { backend: 'drizzle', multiTenant: true });
 
       await bus.publish({
         id: 'id-2',
@@ -579,7 +580,7 @@ describe('DrizzleEventBus', () => {
 
     it('passes routing columns as null and tier as domain when metadata is absent (multiTenant)', async () => {
       const { db, insertBuilder } = makeMockDb();
-      const bus = new DrizzleEventBus(db as never, { backend: 'drizzle', multiTenant: true });
+      const bus = new DrizzleEventBus(db as never, testAccess(), { backend: 'drizzle', multiTenant: true });
 
       await bus.publish({
         id: 'id-3',
@@ -606,7 +607,7 @@ describe('DrizzleEventBus', () => {
     it('preserves each event\'s pool/direction/tenantId independently', async () => {
       const { db, insertBuilder } = makeMockDb();
       // multiTenant: true so the conditional tenant_id key is written (EVT-8).
-      const bus = new DrizzleEventBus(db as never, { backend: 'drizzle', multiTenant: true });
+      const bus = new DrizzleEventBus(db as never, testAccess(), { backend: 'drizzle', multiTenant: true });
 
       await bus.publishMany([
         {
@@ -646,7 +647,7 @@ describe('DrizzleEventBus', () => {
 
     it('no-op on empty array (no insert issued)', async () => {
       const { db, insertBuilder } = makeMockDb();
-      const bus = new DrizzleEventBus(db as never, { backend: 'drizzle' });
+      const bus = new DrizzleEventBus(db as never, testAccess(), { backend: 'drizzle' });
 
       await bus.publishMany([]);
 
@@ -696,7 +697,7 @@ describe('DrizzleEventBus', () => {
 
     it('composes WHERE with inArray when opts.pools is set', async () => {
       const { db, selectBuilder, selectState } = makeMockDb();
-      const bus = new DrizzleEventBus(db as never, {
+      const bus = new DrizzleEventBus(db as never, testAccess(), {
         backend: 'drizzle',
         pools: ['events_change'],
       });
@@ -719,7 +720,7 @@ describe('DrizzleEventBus', () => {
 
     it('omits the inArray clause when opts.pools is undefined', async () => {
       const { db, selectBuilder, selectState } = makeMockDb();
-      const bus = new DrizzleEventBus(db as never, { backend: 'drizzle' });
+      const bus = new DrizzleEventBus(db as never, testAccess(), { backend: 'drizzle' });
 
       await bus.drainOnce();
 
@@ -735,7 +736,7 @@ describe('DrizzleEventBus', () => {
 
     it('omits the inArray clause when opts.pools is an empty array', async () => {
       const { db, selectBuilder, selectState } = makeMockDb();
-      const bus = new DrizzleEventBus(db as never, { backend: 'drizzle', pools: [] });
+      const bus = new DrizzleEventBus(db as never, testAccess(), { backend: 'drizzle', pools: [] });
 
       await bus.drainOnce();
 
@@ -760,7 +761,7 @@ describe('DrizzleEventBus', () => {
       }
 
       const { db, selectState } = makeMockDb();
-      const bus = new DrizzleEventBus(db as never, { backend: 'drizzle' });
+      const bus = new DrizzleEventBus(db as never, testAccess(), { backend: 'drizzle' });
 
       const before = Date.now();
       await bus.drainOnce();
@@ -785,7 +786,7 @@ describe('DrizzleEventBus', () => {
     it('accepts a single-arg form (defaults opts to { backend: "drizzle" })', async () => {
       const { db } = makeMockDb();
       // No second arg — mirrors pre-EVT-4 integration-test construction.
-      const bus = new DrizzleEventBus(db as never);
+      const bus = new DrizzleEventBus(db as never, testAccess());
       await expect(bus.drainOnce()).resolves.toBeUndefined();
     });
   });
@@ -866,7 +867,7 @@ describe('DrizzleEventBus — BRIDGE-4 drain modification', () => {
         metadata: { direction: 'change' },
       },
     ]);
-    const bus = new DrizzleEventBus(m.db as never, { backend: 'drizzle' });
+    const bus = new DrizzleEventBus(m.db as never, testAccess(), { backend: 'drizzle' });
 
     await bus.drainOnce();
 
@@ -898,6 +899,7 @@ describe('DrizzleEventBus — BRIDGE-4 drain modification', () => {
     };
     const bus = new DrizzleEventBus(
       m.db as never,
+      testAccess(),
       { backend: 'drizzle' },
       hook as never,
     );
@@ -926,7 +928,7 @@ describe('DrizzleEventBus — BRIDGE-4 drain modification', () => {
         metadata: { direction: 'change' },
       },
     ]);
-    const bus = new DrizzleEventBus(m.db as never, { backend: 'drizzle' });
+    const bus = new DrizzleEventBus(m.db as never, testAccess(), { backend: 'drizzle' });
 
     let subscriberRan = false;
     bus.subscribe('contact_created', async () => {
@@ -955,7 +957,7 @@ describe('DrizzleEventBus — BRIDGE-4 drain modification', () => {
         metadata: { direction: 'change' },
       },
     ]);
-    const bus = new DrizzleEventBus(m.db as never, { backend: 'drizzle' });
+    const bus = new DrizzleEventBus(m.db as never, testAccess(), { backend: 'drizzle' });
     // No third arg — bridgeHook defaults to null.
     await bus.drainOnce();
     expect(m.txCalls).toBe(2); // claim tx + per-event tx
@@ -1027,7 +1029,7 @@ describe('DrizzleEventBus — a failed subscriber is written on its event', () =
     return logged;
   }
 
-  const busOn = (db: unknown) => new DrizzleEventBus(db as never, { backend: 'drizzle' });
+  const busOn = (db: unknown) => new DrizzleEventBus(db as never, testAccess(), { backend: 'drizzle' });
 
   it('writes the name and message of a handler that threw, and leaves the event processed', async () => {
     const m = makeDb(['evt-1']);
@@ -1222,7 +1224,7 @@ describe('DrizzleEventBus — a failed subscriber is written on its event', () =
         throw queryError();
       },
     };
-    const bus = new DrizzleEventBus(m.db as never, { backend: 'drizzle' }, hook as never);
+    const bus = new DrizzleEventBus(m.db as never, testAccess(), { backend: 'drizzle' }, hook as never);
 
     const logged = await drain(bus);
 
@@ -1268,7 +1270,7 @@ describe('RedisEventBus — a failed subscriber', () => {
       logged.push(String(message));
     });
     try {
-      const bus = new RedisEventBus('redis://unused');
+      const bus = new RedisEventBus('redis://unused', testAccess());
       let ran = 0;
       bus.subscribe('test_event', async () => {
         ran++;
@@ -1374,7 +1376,7 @@ describe('DrizzleEventBus — materializeScheduledEvent ON CONFLICT', () => {
 
   it('inserts the slot row via bare onConflictDoNothing() + returning (no exception path)', async () => {
     const m = makeMaterializeMockDb({ returnedRows: [{ id: 'evt-1' }] });
-    const bus = new DrizzleEventBus(m.db as never, { backend: 'drizzle' });
+    const bus = new DrizzleEventBus(m.db as never, testAccess(), { backend: 'drizzle' });
 
     const r = await bus.materializeScheduledEvent!(spec);
 
@@ -1397,7 +1399,7 @@ describe('DrizzleEventBus — materializeScheduledEvent ON CONFLICT', () => {
     // DO NOTHING fired → no rows back. The old insert-and-catch would have let
     // Postgres raise 23505 (and log an ERROR); the fix never reaches that path.
     const m = makeMaterializeMockDb({ returnedRows: [] });
-    const bus = new DrizzleEventBus(m.db as never, { backend: 'drizzle' });
+    const bus = new DrizzleEventBus(m.db as never, testAccess(), { backend: 'drizzle' });
 
     const r = await bus.materializeScheduledEvent!(spec);
 
@@ -1424,7 +1426,7 @@ describe('DrizzleEventBus — materializeScheduledEvent ON CONFLICT', () => {
         }),
       }),
     }));
-    const bus = new DrizzleEventBus(m.db as never, { backend: 'drizzle' });
+    const bus = new DrizzleEventBus(m.db as never, testAccess(), { backend: 'drizzle' });
 
     const a = await bus.materializeScheduledEvent!(spec);
     const b = await bus.materializeScheduledEvent!(spec);
@@ -1440,7 +1442,7 @@ describe('DrizzleEventBus — materializeScheduledEvent ON CONFLICT', () => {
     const m = makeMaterializeMockDb({
       throwOnReturning: { code: '23505', message: 'duplicate key' },
     });
-    const bus = new DrizzleEventBus(m.db as never, { backend: 'drizzle' });
+    const bus = new DrizzleEventBus(m.db as never, testAccess(), { backend: 'drizzle' });
 
     const r = await bus.materializeScheduledEvent!(spec);
 
@@ -1451,7 +1453,7 @@ describe('DrizzleEventBus — materializeScheduledEvent ON CONFLICT', () => {
     const m = makeMaterializeMockDb({
       throwOnReturning: { code: '23502', message: 'not-null violation' },
     });
-    const bus = new DrizzleEventBus(m.db as never, { backend: 'drizzle' });
+    const bus = new DrizzleEventBus(m.db as never, testAccess(), { backend: 'drizzle' });
 
     await expect(bus.materializeScheduledEvent!(spec)).rejects.toMatchObject({
       code: '23502',

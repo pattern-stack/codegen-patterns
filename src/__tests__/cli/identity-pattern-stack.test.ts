@@ -199,10 +199,11 @@ describe('the requester system and the workspaces module', () => {
 		// The source is built once, exported: the requester resolves through it, the commands table routes under it.
 		expect(r).toContain("export const workspaceSource: WorkspaceSource = WORKSPACE_SOURCES['path']();");
 		expect(r).toContain('const workspaces = workspaceSource;');
-		expect(r).toContain("REQUESTER_RESOLVERS['lookup']({ principals: principalSource, workspaces, cache })");
+		expect(r).toContain("REQUESTER_RESOLVERS['lookup']({ access, principals: principalSource, workspaces, cache })");
 		expect(r).toContain("import { createMembershipRepository } from '../modules/identity/memberships/membership.wiring';");
-		expect(r).toMatch(/name: 'requester',\n  uses: \['database'\],/);
+		expect(r).toMatch(/name: 'requester',\n  uses: \['access', 'database'\],/);
 		expect(r).toContain('start: ({ cache }) => cache.start(),');
+		expect(r).toContain('runAs: (who, fn) => resolver.runAs(who, fn),');
 		// The selection is a lookup, never a branch on the value.
 		expect(r).not.toMatch(/switch|if \(| \? [^:]+ : /);
 	});

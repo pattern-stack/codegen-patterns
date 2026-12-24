@@ -17,6 +17,7 @@ import 'reflect-metadata';
 import { describe, it, expect } from 'bun:test';
 import { Test } from '@nestjs/testing';
 import { Module } from '@nestjs/common';
+import { AccessModule } from '../../../../runtime/nest-access.module';
 import { IntegrationModule } from '../../../../runtime/subsystems/integration/integration.module';
 import {
   INTEGRATION_CHANGE_EMITTER,
@@ -94,6 +95,8 @@ class SpyEmitter implements IIntegrationChangeEmitter {
   }
 }
 
+const APP_ACCESS = AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: false });
+
 function input() {
   return {
     subscription: { id: 'sub-1', domain: 'message' },
@@ -101,6 +104,7 @@ function input() {
     provider: 'slack',
     direction: 'inbound' as const,
     action: 'poll' as const,
+    tenantId: null,
   };
 }
 
@@ -130,7 +134,7 @@ async function runWith(opts: {
   class FeatureModule {}
 
   const moduleRef = await Test.createTestingModule({
-    imports: [IntegrationModule.forRoot({ backend: 'memory' }), FeatureModule],
+    imports: [APP_ACCESS, IntegrationModule.forRoot({ backend: 'memory' }), FeatureModule],
   }).compile();
 
   const orch = moduleRef.get(ExecuteIntegrationUseCase);
@@ -275,6 +279,7 @@ describe('ExecuteIntegrationUseCase — EMIT-CHANGES seam', () => {
 
     const moduleRef = await Test.createTestingModule({
       imports: [
+        APP_ACCESS,
         IntegrationModule.forRoot({ backend: 'memory', multiTenant: true }),
         MtFeatureModule,
       ],

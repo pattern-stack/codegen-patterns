@@ -28,6 +28,7 @@ import {
   SCHEDULE_KEY_PREFIX,
   type ScheduledEvent,
 } from '../../../../runtime/subsystems/events/event-scheduler';
+import { testAccess } from '../../../../runtime/access/testing';
 import { MemoryEventBus } from '../../../../runtime/subsystems/events/event-bus.memory-backend';
 import { ScheduleConfigError } from '../../../../runtime/subsystems/events/events-errors';
 import { EventSchedulerLifecycle } from '../../../../runtime/subsystems/events/events.module';
@@ -119,7 +120,7 @@ describe('slot math — aligned + boot-relative (Group 2)', () => {
 describe('MemoryEventBus.materializeScheduledEvent — slot idempotency (Group 3)', () => {
   let bus: MemoryEventBus;
   beforeEach(() => {
-    bus = new MemoryEventBus();
+    bus = new MemoryEventBus(testAccess());
   });
 
   it('emits one tick per slot and reports created', async () => {
@@ -195,7 +196,7 @@ describe('MemoryEventBus.materializeScheduledEvent — slot idempotency (Group 3
 
 describe('EventScheduler — reconcile-on-boot (Group 4)', () => {
   it('materialises exactly the current slot on boot (catchUp off)', async () => {
-    const bus = new MemoryEventBus();
+    const bus = new MemoryEventBus(testAccess());
     const nowMs = Date.UTC(2026, 5, 5, 15, 37, 0);
     const scheduler = new EventScheduler(bus, [sched()], { now: () => nowMs });
     await scheduler.materializeBoot();
@@ -206,7 +207,7 @@ describe('EventScheduler — reconcile-on-boot (Group 4)', () => {
   });
 
   it('a re-boot in the same slot does not double-emit (slot idempotency)', async () => {
-    const bus = new MemoryEventBus();
+    const bus = new MemoryEventBus(testAccess());
     const nowMs = Date.UTC(2026, 5, 5, 15, 37, 0);
     const a = new EventScheduler(bus, [sched()], { now: () => nowMs });
     const b = new EventScheduler(bus, [sched()], { now: () => nowMs + 60_000 });
@@ -220,7 +221,7 @@ describe('EventScheduler — reconcile-on-boot (Group 4)', () => {
 
 describe('EventScheduler — tick pass (Group 5)', () => {
   it('materialises current + next slot, idempotent across repeated ticks', async () => {
-    const bus = new MemoryEventBus();
+    const bus = new MemoryEventBus(testAccess());
     let nowMs = Date.UTC(2026, 5, 5, 15, 37, 0);
     const scheduler = new EventScheduler(bus, [sched()], { now: () => nowMs });
 
@@ -247,7 +248,7 @@ describe('EventScheduler — tick pass (Group 5)', () => {
 
 describe('EventScheduler — misfire / catch-up (Group 6)', () => {
   it('default (catchUp off) emits ONE run on recovery, not the missed slots', async () => {
-    const bus = new MemoryEventBus();
+    const bus = new MemoryEventBus(testAccess());
     // Seed an old tick 5 hours ago, then boot now — no backfill.
     const oldSlot = new Date(Date.UTC(2026, 5, 5, 10, 0, 0));
     await bus.materializeScheduledEvent!({
@@ -271,7 +272,7 @@ describe('EventScheduler — misfire / catch-up (Group 6)', () => {
   });
 
   it('catchUp:true backfills missed slots from last+1 to current', async () => {
-    const bus = new MemoryEventBus();
+    const bus = new MemoryEventBus(testAccess());
     const lastSlot = new Date(Date.UTC(2026, 5, 5, 12, 0, 0));
     await bus.materializeScheduledEvent!({
       type: 'reconcile_due',
@@ -298,7 +299,7 @@ describe('EventScheduler — misfire / catch-up (Group 6)', () => {
   });
 
   it('catchUp is bounded by maxCatchUpSlots (caps to most-recent N)', async () => {
-    const bus = new MemoryEventBus();
+    const bus = new MemoryEventBus(testAccess());
     // No prior tick; pretend last was a long time ago by seeding one 10 slots back
     const lastSlot = new Date(Date.UTC(2026, 5, 5, 5, 0, 0)); // 10h before 15:00
     await bus.materializeScheduledEvent!({
@@ -386,7 +387,7 @@ describe('EventSchedulerLifecycle — boot-tick ordering (Group 8)', () => {
   };
 
   it('uses onApplicationBootstrap, NOT onModuleInit (the ordering contract)', () => {
-    const lifecycle = new EventSchedulerLifecycle(new MemoryEventBus(), {
+    const lifecycle = new EventSchedulerLifecycle(new MemoryEventBus(testAccess()), {
       backend: 'memory',
       eventRegistry: registry,
     });
@@ -405,7 +406,7 @@ describe('EventSchedulerLifecycle — boot-tick ordering (Group 8)', () => {
     // boot row would already have been emitted+drained before this subscribe;
     // under onApplicationBootstrap the subscribe is in place first, so the boot
     // tick reaches it.
-    const bus = new MemoryEventBus();
+    const bus = new MemoryEventBus(testAccess());
     const lifecycle = new EventSchedulerLifecycle(bus, {
       backend: 'memory',
       eventRegistry: registry,
@@ -427,7 +428,7 @@ describe('EventSchedulerLifecycle — boot-tick ordering (Group 8)', () => {
   });
 
   it('is a no-op when no eventRegistry is threaded (no scheduler spawned)', async () => {
-    const bus = new MemoryEventBus();
+    const bus = new MemoryEventBus(testAccess());
     const lifecycle = new EventSchedulerLifecycle(bus, { backend: 'memory' });
     await lifecycle.onApplicationBootstrap();
     expect(bus.publishedEvents.length).toBe(0);

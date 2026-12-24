@@ -93,7 +93,8 @@ describe('the jobs system (J-1)', () => {
 		expect(system).toContain("import { createJobsEngine, type JobsEngine } from '@shared/subsystems/jobs/core';");
 		expect(system).toContain("import { jobLimiters, jobsInProcessOptions } from './app-config';");
 		expect(system).toContain("import { jobDefinitions } from './jobs';");
-		expect(system).toContain("uses: ['database', 'settings'],");
+		expect(system).toContain("uses: ['access', 'database', 'settings'],");
+		expect(system).toContain('createJobsEngine({\n      access,');
 		expect(system).toContain("worker: settings.jobs.worker === 'true',");
 		expect(system).toContain('start: (jobs) => jobs.start(),');
 		expect(get('/generated/wiring.ts')).toContain('  jobs: JobsApi;');
@@ -171,25 +172,25 @@ describe('the bridge on the events system (J-1)', () => {
 		const events = plan(jobsInput()).get('/generated/events-system.ts');
 		expect(events).toContain("import { BridgeOutboxDrainer, DrizzleBridgeDeliveries } from '@shared/subsystems/bridge/core';");
 		expect(events).toContain("import { bridgeRegistry } from '../shared/subsystems/bridge/generated/registry';");
-		expect(events).toContain("uses: ['database', 'jobs'],");
+		expect(events).toContain("uses: ['access', 'database', 'jobs'],");
 		expect(events).toContain('    const deliveries = new DrizzleBridgeDeliveries(database.db, options.multiTenant ?? false);');
 		expect(events).toContain('    const drainer = new BridgeOutboxDrainer(jobs.starter, deliveries, bridgeRegistry);');
 		expect(events).toContain('    drainer.assertTriggersRegistered();');
-		expect(events).toContain('    const bus = new DrizzleEventBus(database.db, options, drainer);');
+		expect(events).toContain('    const bus = new DrizzleEventBus(database.db, access, options, drainer);');
 	});
 
 	it('jobs without the bridge leave the events system as it is with no jobs: no drain, no jobs use', () => {
 		const withJobsNoBridge = plan(jobsInput({ bridge: null })).get('/generated/events-system.ts');
 		const withoutJobs = plan(null).get('/generated/events-system.ts');
 		expect(withJobsNoBridge).toBe(withoutJobs);
-		expect(withoutJobs).toContain("uses: ['database'],");
-		expect(withoutJobs).toContain('    const bus = new DrizzleEventBus(database.db, options);');
+		expect(withoutJobs).toContain("uses: ['access', 'database'],");
+		expect(withoutJobs).toContain('    const bus = new DrizzleEventBus(database.db, access, options);');
 	});
 
 	it('the memory bus takes no drain', () => {
 		const events = plan(jobsInput(), { ...EVENTS, backend: 'memory' }).get('/generated/events-system.ts');
 		expect(events).not.toContain('BridgeOutboxDrainer');
-		expect(events).toContain('    const bus = new MemoryEventBus(options);');
+		expect(events).toContain('    const bus = new MemoryEventBus(access, options);');
 	});
 });
 
