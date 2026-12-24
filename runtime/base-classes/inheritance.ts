@@ -18,6 +18,7 @@
 import { and, eq, is, isNull, SQL, sql } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import type { DrizzleClient, DrizzleTx } from '../types/drizzle';
+import { refuseOlderGeneratedCode } from './read-surface';
 import { tenantAxisPredicate, type TableScope } from './scope-filters';
 import { column } from './table-columns';
 import { CrossTenantDeleteError } from './tenant-context';
@@ -528,4 +529,12 @@ export function fillDerivedColumns(
     out[column.key] = parts.length === 1 ? parts[0] : sql`coalesce(${sql.join(parts, sql`, `)})`;
   }
   return out;
+}
+
+/**
+ * Gone (UPSERT-1), and it does nothing: repositories generated up to 0.37.1 import the name, and without it the app stops
+ * on a missing export instead of saying what to do.
+ */
+export function upsertSet(): never {
+  return refuseOlderGeneratedCode('upsertSet');
 }

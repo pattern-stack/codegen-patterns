@@ -20,6 +20,19 @@
 /** The base-class read names a generated repository and service define themselves. */
 export const GENERATED_READS = ['findById', 'findByIds', 'list'] as const;
 
+/**
+ * Refuse code an older codegen generated, in one sentence that says what to do. Package and generated code go together:
+ * a new package under old code can't serve, and without this it stops on a missing name or a spread of `undefined`.
+ * `what` is the class or the file that says so.
+ */
+export function refuseOlderGeneratedCode(what: string): never {
+  throw new Error(
+    `${what}: this app's generated code is from an older codegen, and this version can't run it. ` +
+      'Run `codegen entity new --all`, then `codegen junction new --all` if the app has junctions, and start it again. ' +
+      'Install and generate are one step: never deploy between the two.',
+  );
+}
+
 /** Any class, abstract or not. */
 type AnyClass = abstract new (...args: any[]) => unknown;
 

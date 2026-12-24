@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### The new package and `entity new --all` are one step
+
+**Never deploy between the two.** Code that 0.33.0 to 0.37.1 generated doesn't start on this version. It stops at start-up, before it answers anything, and
+now says what to do: "this app's generated code is from an older codegen … Run `codegen entity new --all`, then `codegen junction new --all` if the app has
+junctions". Before, it stopped on `Cannot find module '…/nest-db-constraint-filter'`, `Export named 'upsertSet' not found` (or `'scopedRoot'`) or
+`Spread syntax requires ...iterable`. With `runtime: vendored` the same holds after `codegen project update`.
+
+- **Not stopped:** code from 0.32 or older; and a worker or a script that builds repositories and no service, in an app where no entity has a tenant,
+  an owner or a soft delete. Both may start. Generate again all the same.
+- **`entity new --all` first asks for `scopedClient(…)` in your database file,** and says how.
+
 ### A Hono app on Bun: it stays up, and MCP answers
 
 #### Security
