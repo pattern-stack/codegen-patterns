@@ -602,7 +602,7 @@ describe('BaseRepository — a tenant-only context on a user_tracking repo (#853
       const update = (found: unknown[]) => {
         const db = makeMockDb(found) as DrizzleClient & Record<string, unknown>;
         db.transaction = ((fn: (tx: unknown) => Promise<unknown>) => fn(db)) as never;
-        return new WidgetService(new MockDbScopingRepo(db)).update('w1', { userId: 'u2' });
+        return new WidgetService(new MockDbScopingRepo(db))['updateRow']('w1', { userId: 'u2' });
       };
       await withRequester({ userId: 'u1', organizationId: null, tenantId: null }, async () => {
         await expect(update([])).rejects.toThrow(new NotFoundError('Widget w1 not found'));

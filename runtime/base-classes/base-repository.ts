@@ -381,6 +381,7 @@ export abstract class BaseRepository<
    */
   protected claimGeneratedReads(owner: abstract new (...args: never[]) => unknown): void {
     assertGeneratedReadsOwned(
+      this,
       owner,
       BaseRepository,
       GENERATED_READS,

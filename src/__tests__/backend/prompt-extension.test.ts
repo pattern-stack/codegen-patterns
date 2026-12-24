@@ -607,6 +607,29 @@ describe('buildBackendLocals — PATTERN-5 registry integration', () => {
     );
   });
 
+  // LAYER-3b: on every entity, its writes on or off: the generated service declares its own.
+  it("a pattern's service method named `create` throws, whether or not the entity has writes", () => {
+    registerLibraryPattern({
+      name: 'PeWriter',
+      extends: ['Base'],
+      repositoryClass: 'BaseRepository',
+      serviceClass: 'PeWriterService',
+      repositoryImport: '@shared/base-classes/base-repository',
+      serviceImport: '@shared/custom/pe-writer-service',
+      serviceInheritedMethods: ['count, create'],
+    });
+    for (const writes of [true, false]) {
+      const def = {
+        entity: { name: 'letter', plural: 'letters', patterns: ['PeWriter'] },
+        fields: { title: { type: 'string' } },
+        generate: { writes },
+      };
+      expect(() => buildBackendLocals(def, EMPTY_BASE_LOCALS)).toThrow(
+        /Method 'create' is contributed by the spine 'PeWriter' \(service\) and the generated service's own writes\. Take it off/,
+      );
+    }
+  });
+
   // The spine still resolves when only ONE pattern is inheritable, wherever it
   // sits — `Integrated` is second here, and its implied behavior + integration
   // write surface still land.

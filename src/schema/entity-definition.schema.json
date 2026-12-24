@@ -604,6 +604,7 @@
       "properties": {
         "writes": {
           "default": true,
+          "description": "false: no create, update or delete, as a route, a use case or a method of the service. The repository keeps them",
           "type": "boolean"
         },
         "commands": {

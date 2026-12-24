@@ -30,9 +30,9 @@ export interface ConnectionStore {
 }
 
 /**
- * Builds the store. One construction for both hosts (S-2): `ConnectionsAuthModule` calls it with the generated
- * `ConnectionService` and `ENCRYPTION_KEY`, and the pattern-stack `connections` system with the connection repository
- * and the `auth` system's key.
+ * Builds the store over the generated connection repository. One construction for both hosts (S-2):
+ * `ConnectionsAuthModule` calls it with `ENCRYPTION_KEY`, and the pattern-stack `connections` system with the `auth`
+ * system's key.
  */
 export function createConnectionStore(rows: ConnectionRows, encryption: IEncryptionKey): ConnectionStore {
   const createOrUpdate = new CreateOrUpdateFromOAuthGrantUseCase(rows, encryption);

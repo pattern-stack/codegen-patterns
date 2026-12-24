@@ -86,7 +86,7 @@ export const ACTIONS = {
 		destructive: false,
 		onOwner: 'update',
 		// An upsert may add a row or change one, so it is gated by both `create` and `update` and needs both.
-		gates: { useCases: ['create'], service: ['pair_create', 'upsert_own', 'upsert_through_base', 'eav_write'] },
+		gates: { useCases: ['create'], service: ['create', 'upsert_own', 'upsert_through_base', 'eav_write'] },
 		// A base creates only its base-only kinds (a kind with a child is created through the child), so no kind's row.
 		onKindRows: { useCases: [], service: [] },
 	},
@@ -101,7 +101,7 @@ export const ACTIONS = {
 		gates: {
 			useCases: ['update'],
 			service: [
-				'pair_update',
+				'update',
 				'upsert_own',
 				'upsert_through_base',
 				'eav_write',
@@ -114,7 +114,7 @@ export const ACTIONS = {
 			],
 		},
 		// An update of a base row, or an upsert that matches one, changes a kind's row when the row is of that kind.
-		onKindRows: { useCases: ['update'], service: ['upsert_own'] },
+		onKindRows: { useCases: ['update'], service: ['update', 'upsert_own'] },
 	},
 	delete: {
 		about: 'Remove one.',
@@ -122,9 +122,9 @@ export const ACTIONS = {
 		effect: 'side-effect',
 		destructive: true,
 		onOwner: 'update',
-		gates: { useCases: ['delete'], service: ['pair_delete'] },
+		gates: { useCases: ['delete'], service: ['delete'] },
 		// Deleting a base row deletes its kind's row with it (the child's key cascades).
-		onKindRows: { useCases: ['delete'], service: [] },
+		onKindRows: { useCases: ['delete'], service: ['delete'] },
 	},
 } as const satisfies Record<string, ActionRow>;
 

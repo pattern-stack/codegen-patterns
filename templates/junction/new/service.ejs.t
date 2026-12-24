@@ -111,7 +111,7 @@ export class <%= classNames.service %> extends WithAnalytics(
     link<%= linkInputRequiredKeys ? '' : '?' %>: <%= entityNamePascal %>LinkInput,
     tx?: DrizzleTx,
   ): Promise<<%= classNames.entity %>> {
-    return this.create(
+    return this.createRow(
       {
         <%= leftColumnCamel %>: <%= leftEntityCamel %>Id,
         <%= rightColumnCamel %>: <%= rightEntityCamel %>Id,
@@ -198,5 +198,5 @@ export class <%= classNames.service %> extends WithAnalytics(
 <%_ } _%>
 
   // Inherited from BaseService:
-  //   findById, findByIds, list, count, exists, create, update, delete
+  //   findById, findByIds, list, count, exists
 }

@@ -10,6 +10,8 @@ import type {
   DealNoInclude,
   DealResult,
 } from './deal.repository';
+import type { CreateDealDto } from './dto/create-deal.dto';
+import type { DrizzleTx } from '@shared/types/drizzle';
 import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
 import { buildPage, resolveListQuery, unknownSortColumn, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { deals, type Deal } from './deal.entity';
@@ -73,12 +75,33 @@ export class DealService extends WithAnalytics(
     return this.repository.list<W, C>(listOptions);
   }
 
+  // ═══════════════════════════════════════════════════════════════════════
+  // The entity's writes (LAYER-3b)
+  //
+  // Each records its events in the write's own transaction (`createRow`,
+  // `updateRow`, `deleteRow`, in BaseService). With `generate: { writes: false }`
+  // this service has none of them.
+  // ═══════════════════════════════════════════════════════════════════════
+
+  /** Takes every field a create request must have, and any other column of the row. */
+  create(input: CreateDealDto & globalThis.Partial<Deal>, tx?: DrizzleTx): Promise<Deal> {
+    return this.createRow(input, tx);
+  }
+
+  update(id: string, patch: globalThis.Partial<Deal>, tx?: DrizzleTx): Promise<Deal> {
+    return this.updateRow(id, patch, tx);
+  }
+
+  delete(id: string, tx?: DrizzleTx): Promise<void> {
+    return this.deleteRow(id, tx);
+  }
+
   // BaseService records each write's lifecycle events (created/updated/deleted +
   // per-field changes) in the write's transaction, when the events subsystem is
   // installed.
   //
   // Inherited from IntegratedEntityService:
-  //   findById, findByIds, list, count, exists, create, update, delete
+  //   findById, findByIds, list, count, exists
   //   findByExternalId, findManyByExternalIds
 
   // ═══════════════════════════════════════════════════════════════════════

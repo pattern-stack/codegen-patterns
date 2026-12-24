@@ -33,13 +33,37 @@ describe('which permissions exist', () => {
 			'use_case:find_by_id',
 			'use_case:list',
 		]);
-		expect(access.catalog.permissions[1]!.gates.map((g) => `${g.layer}:${g.kind}`)).toEqual(['use_case:create']);
+		expect(access.catalog.permissions[1]!.gates.map((g) => `${g.layer}:${g.kind}`)).toEqual(['service:create', 'use_case:create']);
 	});
 
 	it('`generate: { writes: false }` gives no write permission', () => {
 		const access = accessOf([entity('audit_entry', { generate: { writes: false } })]);
 		expect(names(access)).toEqual(['audit_entry.read']);
 		expect(access.catalog.requirements.every((r) => perms(r).join() === 'audit_entry.read')).toBe(true);
+	});
+
+	it('nor with a natural key: the upsert goes with the rest (LAYER-3b)', () => {
+		const keyed = {
+			fields: { source: { type: 'string', required: true } },
+			unique_indexes: [{ fields: ['source'], natural_key: true }],
+		};
+		expect(names(accessOf([entity('audit_entry', keyed)]))).toEqual(['audit_entry.read', 'audit_entry.create', 'audit_entry.update', 'audit_entry.delete']);
+		expect(names(accessOf([entity('audit_entry', { ...keyed, generate: { writes: false } })]))).toEqual(['audit_entry.read']);
+	});
+
+	it("a kind with writes off has only `read`, unless its writable base checks its permissions (LAYER-3b)", () => {
+		const set = (grantChildren: boolean) => [
+			entity('asset', {
+				discriminator: 'kind',
+				fields: { kind: { type: 'enum', choices: ['image', 'upload'], required: true } },
+				access: { grant_children_automatically: grantChildren },
+			}),
+			entity('image', { inherits: 'asset', generate: { writes: false } }),
+		];
+		const ofImage = (grantChildren: boolean) => names(accessOf(set(grantChildren))).filter((n) => n.startsWith('image.'));
+		expect(ofImage(true)).toEqual(['image.read']);
+		// The base's own update and delete reach an image's row, and check the image's permission there.
+		expect(ofImage(false)).toEqual(['image.read', 'image.update', 'image.delete']);
 	});
 
 	it('a base whose every kind has a child has no create; its kind has all four', () => {
@@ -95,7 +119,14 @@ describe('parts follow their owner', () => {
 		]);
 		// The owner's permission lists the part's operations among what it gates.
 		const update = access.catalog.permissions.find((p) => p.name === 'invoice.update')!;
-		expect(update.gates.filter((g) => g.entity === 'invoice_line').map((g) => g.kind)).toEqual(['create', 'update', 'delete']);
+		expect(update.gates.filter((g) => g.entity === 'invoice_line').map((g) => `${g.layer}:${g.kind}`)).toEqual([
+			'service:create',
+			'service:update',
+			'service:delete',
+			'use_case:create',
+			'use_case:update',
+			'use_case:delete',
+		]);
 	});
 
 	it('a chain resolves to the top owner', () => {
@@ -185,9 +216,10 @@ describe('families and what the table reads', () => {
 		expect(upsertOf(access, 'visit').requires).toEqual([{ permission: 'visit.create' }]);
 		expect(perms(upsertOf(access, 'tag'))).toEqual(['tag.create', 'tag.update']);
 
-		// With every write use case off the upsert is still on the service, and still only adds.
+		// With its writes off the service has no `create` and so no upsert (LAYER-3b): there is nothing to permit but a read.
 		const quiet = accessOf([entity('visit', { insert_only: true, generate: { writes: false }, ...key })]);
-		expect(names(quiet)).toEqual(['visit.read', 'visit.create']);
+		expect(names(quiet)).toEqual(['visit.read']);
+		expect(quiet.catalog.requirements.filter((r) => r.name === 'upsertByNaturalKey')).toEqual([]);
 
 		// A log that is a part: adding to it changes its owner, as adding any part does.
 		const part = accessOf([entity('task'), partOf('change', 'task', 'changes', { insert_only: true, unique_indexes: [{ fields: ['task_id', 'name'], natural_key: true }] })]);
@@ -236,19 +268,22 @@ describe('a base that does not grant its kinds automatically', () => {
 			['listKind', [{ permission: 'asset.read' }, { permission: 'image.read', onRowKind: onImage('read') }]],
 			['countKind', [{ permission: 'asset.read' }, { permission: 'image.read', onRowKind: onImage('read') }]],
 			['findOrphans', [{ permission: 'asset.read' }]],
+			// A base creates only its base-only kinds.
+			['create', [{ permission: 'asset.create' }]],
+			['update', [{ permission: 'asset.update' }, { permission: 'image.update', onRowKind: onImage('update') }]],
+			['delete', [{ permission: 'asset.delete' }, { permission: 'image.delete', onRowKind: onImage('delete') }]],
 			// The API reads (LAYER-2) read the base's own shape: its columns and references, never a kind's row.
 			['get', [{ permission: 'asset.read' }]],
 			['page', [{ permission: 'asset.read' }]],
 			['FindAssetByIdUseCase', [{ permission: 'asset.read' }]],
 			['ListAssetsUseCase', [{ permission: 'asset.read' }]],
-			// A base creates only its base-only kinds.
 			['CreateAssetUseCase', [{ permission: 'asset.create' }]],
 			['UpdateAssetUseCase', [{ permission: 'asset.update' }, { permission: 'image.update', onRowKind: onImage('update') }]],
 			['DeleteAssetUseCase', [{ permission: 'asset.delete' }, { permission: 'image.delete', onRowKind: onImage('delete') }]],
 		]);
 		// The kind's permission lists the base operation among what it gates.
 		const imageDelete = access.catalog.permissions.find((p) => p.name === 'image.delete')!;
-		expect(imageDelete.gates.map((g) => `${g.entity}.${g.name}`)).toEqual(['asset.DeleteAssetUseCase', 'image.delete', 'image.DeleteImageUseCase']);
+		expect(imageDelete.gates.map((g) => `${g.entity}.${g.name}`)).toEqual(['asset.delete', 'asset.DeleteAssetUseCase', 'image.delete', 'image.DeleteImageUseCase']);
 	});
 
 	it('with the flag on, a grant on the base covers its kinds, so its operations check the base only', () => {
@@ -334,8 +369,8 @@ describe('what is not gated yet', () => {
 	it("the pattern's base-class methods an entity's service has without generating them are listed too", () => {
 		const access = accessOf([entity('audit_entry', { generate: { writes: false } })]);
 		const inherited = access.catalog.ungated.filter((u) => u.kind === 'inherited');
-		// A read-only entity still has BaseService's writes: nothing gates them until the base class checks them.
-		expect(inherited.map((u) => u.name)).toEqual(expect.arrayContaining(['create', 'update', 'delete']));
+		// No write among them: `BaseService` has no public one (LAYER-3b).
+		expect(inherited.map((u) => u.name)).toEqual(['count', 'exists']);
 		expect(inherited.every((u) => u.entity === 'audit_entry' && u.layer === 'service')).toBe(true);
 		expect(inherited[0]!.reason).toContain("inherits from its pattern's base class");
 	});

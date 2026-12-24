@@ -1064,7 +1064,7 @@ The codegen package pre-registers five patterns. Consumers never list these in `
 | `Base` | `BaseRepository` | Identity pattern — base CRUD only |
 | `Integrated` | `IntegratedEntityRepository` | Adds `external_id` / `provider` / `provider_metadata` + integrationUpsert |
 | `Activity` | `ActivityEntityRepository` | Time-bounded interaction entities (notes, calls, meetings) |
-| `Knowledge` | `KnowledgeEntityRepository` | Long-form content with workflow status + semantic search |
+| `Knowledge` | `KnowledgeEntityRepository` | Long-form content. A stub today: semantic search and workflow status wait for pgvector |
 | `Metadata` | `MetadataEntityRepository` | History-tracked auxiliary rows |
 
 Declare one in entity YAML:
@@ -1120,6 +1120,31 @@ entity:
 ```
 
 The generated concrete class emits `protected override readonly patternConfig = { entityType: 'opportunity' } as const;` for the pattern's base class to read. No reflection; identical shape to `behaviors: BehaviorConfig`.
+
+### Wrapping a write in a pattern's service base
+
+A service base has no `create`, `update` or `delete`: the generated service declares those, when its entity has them. Wrap the
+protected body instead, and every generated write of an entity on the pattern goes through it:
+
+```ts
+import { IntegratedEntityService, type IIntegratedEntityRepository } from '@shared/base-classes/integrated-entity-service';
+import type { CreateInput, WrittenRow } from '@shared/base-classes/base-service';
+
+export abstract class CrmEntityService<TRepo extends IIntegratedEntityRepository<TEntity>, TEntity> extends IntegratedEntityService<TRepo, TEntity> {
+  protected override async createRow(input: CreateInput<TRepo>, tx?: unknown): Promise<WrittenRow<TRepo>> {
+    // …your rule, then:
+    return super.createRow(input, tx);
+  }
+}
+```
+
+Keep the word `protected` on `createRow`, `updateRow`, `deleteRow`, `writing` and `repository`. An override without it is public on
+every service of the pattern, `generate: { writes: false }` or not, and TypeScript doesn't report it.
+
+A `create`, `update`, `delete` or `upsertByNaturalKey` of the base's own is refused, as a method or a field: at generation when
+the pattern lists it in `serviceInheritedMethods`, else when the service is constructed. On a version (`version_of`) that goes for
+the names of its operations too (`publish`, `freeze`, …). A write under a name of its own is yours, and an entity with
+`generate: { writes: false }` keeps it.
 
 ### tsconfig alias requirement
 

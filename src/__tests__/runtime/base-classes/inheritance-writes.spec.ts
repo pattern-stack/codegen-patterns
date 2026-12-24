@@ -256,7 +256,7 @@ describe('BaseService — a child announces under both names (A11)', () => {
 
 	it('create: the flat snapshot under the child, the base\'s slice under the base', async () => {
 		const { bus, service } = make();
-		await service.create({ title: 'standup' });
+		await service['createRow']({ title: 'standup' });
 		expect(types(bus)).toEqual(['communication.created', 'meeting.created']);
 		expect(bus.published.find((e) => e.type === 'meeting.created')!.payload.snapshot).toEqual({
 			kind: 'meeting',
@@ -271,14 +271,14 @@ describe('BaseService — a child announces under both names (A11)', () => {
 
 	it('update: diffs against the FLAT row read before the write, so unchanged base fields are not announced', async () => {
 		const { bus, service } = make();
-		await service.update('m1', { title: 'retro' });
+		await service['updateRow']('m1', { title: 'retro' });
 		expect(types(bus)).toEqual(['communication.updated', 'meeting.field_changed', 'meeting.updated']);
 		expect(bus.published.find((e) => e.type === 'meeting.field_changed')!.payload.fieldName).toBe('title');
 	});
 
 	it('delete: both names, no snapshot', async () => {
 		const { bus, service } = make();
-		await service.delete('m1');
+		await service['deleteRow']('m1');
 		expect(types(bus)).toEqual(['communication.deleted', 'meeting.deleted']);
 	});
 
@@ -301,8 +301,8 @@ describe('BaseService — a child announces under both names (A11)', () => {
 		const bus = recordingBus();
 		const service = new PlainService(repo());
 		(service as unknown as { eventBus: unknown }).eventBus = bus;
-		await service.create({});
-		await service.delete('m1');
+		await service['createRow']({});
+		await service['deleteRow']('m1');
 		expect(types(bus)).toEqual(['meeting.created', 'meeting.deleted']);
 	});
 });

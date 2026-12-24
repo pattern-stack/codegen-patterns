@@ -60,7 +60,7 @@ import {
 // `resolvePatternComposition`.
 import { discriminatorKindsOf, inheritanceBaseOf, inheritsOf, naturalKeyIndexOf, withChildrenChoices } from '../../../../src/schema/inheritance.js';
 import { EAV_VALUE_KEY, eavValueTableIssues } from '../../../../src/schema/eav.js';
-import { apiReadVocabulary, detectMethodCollisions } from '../../../../src/patterns/compose.js';
+import { apiReadVocabulary, detectMethodCollisions, versionOperationVocabulary, writeVocabulary } from '../../../../src/patterns/compose.js';
 import { resolvePatternComposition } from '../../../../src/patterns/resolve-composition.js';
 import '../../../../src/patterns/library/index.js';
 import { deriveEntityApiSurface } from '../../../../src/derived/api/entity.js';
@@ -3352,8 +3352,10 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
       capability: false,
       layer: 'service',
     },
-    // LAYER-2: the names the generated service defines itself, whoever else contributes one.
+    // LAYER-2, LAYER-3b: the names the generated service defines itself, whoever else contributes one.
     apiReadVocabulary(!!searchQueryResolved),
+    writeVocabulary(),
+    versionOperationVocabulary(versionRelationship !== null),
   ]);
   if (compositionCollisions.length > 0) {
     throw new Error(

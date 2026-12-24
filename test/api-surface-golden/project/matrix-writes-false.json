@@ -1,6 +1,6 @@
 {
 	"case": "matrix-writes-false",
-	"covers": "`generate.writes: false` — no write use cases or routes; a search beside it",
+	"covers": "`generate.writes: false` — no write use cases, routes or service methods, a natural key included; a search beside it",
 	"relations": [
 		{
 			"id": "project.relationships.account",

@@ -18,7 +18,8 @@
  * `docs/specs/CAP-1.md` §2.
  */
 
-import { API_READ_METHOD } from '../derived/api/names.js';
+import { API_READ_METHOD, FAMILY_METHOD, WRITE_METHOD } from '../derived/api/names.js';
+import { VERSION_OPERATIONS } from '../derived/api/versions.js';
 import {
 	isCapabilityPattern,
 	isDomainPattern,
@@ -169,8 +170,11 @@ export interface MethodVocabulary {
 	 * different classes never clash.
 	 */
 	layer?: 'repository' | 'service';
-	/** Names the generated class defines itself: nobody else may contribute one to that class, capability or not. */
-	owned?: boolean;
+	/**
+	 * Names the generated class defines itself: nobody else may contribute one to that class, capability or not. The value
+	 * is what the author of a clash is told to do.
+	 */
+	owned?: string;
 }
 
 /**
@@ -185,7 +189,42 @@ export function apiReadVocabulary(hasSearch: boolean): MethodVocabulary {
 		methods: hasSearch ? [get, page, search] : [get, page],
 		capability: false,
 		layer: 'service',
-		owned: true,
+		owned: "Rename the pattern's — the generated class defines that name itself, so the pattern's would never run.",
+	};
+}
+
+/**
+ * The generated service's writes (LAYER-3b) as a vocabulary, whether or not the
+ * entity has them: a pattern's own `create` would hide behind the generated one,
+ * and on an entity with writes off it would bring the write back.
+ */
+export function writeVocabulary(): MethodVocabulary {
+	return {
+		source: "the generated service's own writes",
+		methods: [...Object.values(WRITE_METHOD), FAMILY_METHOD.upsertByNaturalKey],
+		capability: false,
+		layer: 'service',
+		owned:
+			"Take it off the pattern's list — a generated service declares its own writes, only when its entity has them. " +
+			"To wrap one, override `createRow`, `updateRow` or `deleteRow` on the pattern's service base; a keyed upsert of " +
+			'your own takes another name.',
+	};
+}
+
+/**
+ * The operations on a version as a vocabulary, for an entity that is one
+ * (`version_of`), whether or not its writes are on. On any other entity the
+ * names are free: an article's own `publish` is the app's.
+ */
+export function versionOperationVocabulary(isVersion: boolean): MethodVocabulary {
+	return {
+		source: "the generated service's operations on a version",
+		methods: isVersion ? VERSION_OPERATIONS.map((o) => o.name) : [],
+		capability: false,
+		layer: 'service',
+		owned:
+			"Rename the pattern's — the generated service of a version declares these itself, unless `generate: { writes: false }` " +
+			"takes them off. One of your own goes over the repository's.",
 	};
 }
 
@@ -196,7 +235,7 @@ export function apiReadVocabulary(hasSearch: boolean): MethodVocabulary {
  * the `TS2393` a consumer would otherwise meet in generated code.
  *
  * Only collisions **involving a capability**, or a name the generated class
- * **owns** (its API reads, LAYER-2), are reported. The `queries:` ×
+ * **owns** (its API reads, its writes, a version's operations), are reported. The `queries:` ×
  * FK-traversal overlap is pre-existing, intentional and already resolved by a
  * documented precedence rule with its own emission logic
  * (`backend/repository.ejs.t`) — it is a resolved overlap, not an
@@ -225,16 +264,14 @@ export function detectMethodCollisions(
 	}
 
 	const errors: CompositionError[] = [];
-	const reported = (o: MethodVocabulary) => o.capability || o.owned === true;
+	const reported = (o: MethodVocabulary) => o.capability || o.owned !== undefined;
 	const sameClass = (a: MethodVocabulary, b: MethodVocabulary) => !a.layer || !b.layer || a.layer === b.layer;
 	for (const [method, contributors] of seen) {
 		const owners = contributors.filter((o) =>
 			contributors.some((other) => other !== o && sameClass(o, other) && (reported(o) || reported(other))),
 		);
 		if (owners.length < 2) continue;
-		const remedy = owners.some((o) => o.owned)
-			? "Rename the pattern's — the generated class defines that name itself, so the pattern's would never run."
-			: 'Rename one of them — the composed class can only declare it once.';
+		const remedy = owners.find((o) => o.owned)?.owned ?? 'Rename one of them — the composed class can only declare it once.';
 		errors.push({
 			code: 'pattern_method_collision',
 			message: `Method '${method}' is contributed by ${owners.map((o) => o.source).join(' and ')}. ${remedy}`,

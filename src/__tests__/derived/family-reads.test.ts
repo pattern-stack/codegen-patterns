@@ -108,12 +108,13 @@ describe('the derived family reads', () => {
 		expect(base.find((m) => m.kind === 'get')!.delegatesTo).toEqual(repo('communication', 'findById'));
 	});
 
-	it('a child\'s delete is the base service\'s, over the repository\'s pair delete, which returns the flat row (LAYER-3)', () => {
+	it('a child\'s delete is the service\'s own, over the repository\'s pair delete, which returns the flat row (LAYER-3)', () => {
 		for (const child of ['email', 'meeting']) {
 			const s = surfaces.get(child)!;
-			expect(s.service.methods.find((m) => m.kind === 'pair_delete')).toMatchObject({
+			expect(s.service.methods.find((m) => m.kind === 'delete')).toMatchObject({
 				name: 'delete',
-				emitted: false,
+				emitted: true,
+				origin: { from: 'yaml', at: { path: ['inherits'] } },
 				delegatesTo: { entity: child, layer: 'repository', method: 'delete' },
 			});
 			const repo = (kind: string) => s.repository.methods.find((m) => m.kind === kind);
@@ -161,21 +162,6 @@ describe('a base with no entity lookup', () => {
     const base = { ...withEntities(), entityLookup: hidden };
     expect(() => buildBackendLocals(raw, base)).toThrow(/a `match:` referrer scan for 'notice' needs an entity lookup/);
   });
-});
-
-describe('a child service\'s delete (Gate 2.5, #875 S4)', () => {
-	const surfaces = deriveSet(baselineSet());
-	const deletes = (name: string) => surfaces.get(name)!.service.methods.filter((m) => m.name === 'delete');
-
-	it('is a pair_delete, which the generated service prints as a pre-read that emits nothing for another kind\'s id', () => {
-		expect(deletes('meeting').map((m) => m.kind)).toEqual(['pair_delete']);
-		expect(deletes('email').map((m) => m.kind)).toEqual(['pair_delete']);
-	});
-
-	it('a base or a plain entity has none (BaseService.delete is right for a row it owns)', () => {
-		expect(deletes('communication').map((m) => m.kind)).toEqual(['inherited']);
-		expect(deletes('catalog_entry').map((m) => m.kind)).toEqual(['inherited']);
-	});
 });
 
 describe('familyConstName (Gate 2.5, #875 S4)', () => {

@@ -14,6 +14,7 @@ import type {
   AirFreightNoInclude,
   AirFreightResult,
 } from './air-freight.repository';
+import type { CreateAirFreightDto } from './dto/create-air-freight.dto';
 import { AIR_FREIGHT_BASE_KEYS } from './air-freight.repository';
 import type { DrizzleTx } from '@shared/types/drizzle';
 import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
@@ -105,27 +106,33 @@ export class AirFreightService extends WithAnalytics(
   }
 
   // ═══════════════════════════════════════════════════════════════════════
-  // The pair write (RFC-0006 §4.1) — BaseService's, over the repository's
+  // The entity's writes (LAYER-3b)
   //
-  // The repository's `create` / `update` take the FLAT input (the base's columns and this table's) and return the
-  // FLAT row; `BaseService`'s are typed on the table row alone, so these narrow them to what actually flows.
+  // Each records its events in the write's own transaction (`createRow`,
+  // `updateRow`, `deleteRow`, in BaseService). With `generate: { writes: false }`
+  // this service has none of them.
+  // A air_freight is written flat (RFC-0006 §4.1): the base's columns and this table's, both rows at once.
   // ═══════════════════════════════════════════════════════════════════════
 
-  override create(input: AirFreightCreate, tx?: DrizzleTx): Promise<AirFreightFlat> {
-    return super.create(input as globalThis.Partial<AirFreight>, tx) as Promise<AirFreightFlat>;
+  /** Takes every field a create request must have, and any other column of the row. */
+  create(input: CreateAirFreightDto & AirFreightCreate, tx?: DrizzleTx): Promise<AirFreightFlat> {
+    return this.createRow(input, tx);
   }
 
-  override update(id: string, patch: AirFreightUpdate, tx?: DrizzleTx): Promise<AirFreightFlat> {
-    return super.update(id, patch as globalThis.Partial<AirFreight>, tx) as Promise<AirFreightFlat>;
+  update(id: string, patch: AirFreightUpdate, tx?: DrizzleTx): Promise<AirFreightFlat> {
+    return this.updateRow(id, patch, tx);
   }
 
+  delete(id: string, tx?: DrizzleTx): Promise<void> {
+    return this.deleteRow(id, tx);
+  }
 
   // BaseService records each write's lifecycle events (created/updated/deleted +
   // per-field changes) in the write's transaction, when the events subsystem is
   // installed.
   //
   // Inherited from BaseService:
-  //   findById, findByIds, list, count, exists, create, update, delete
+  //   findById, findByIds, list, count, exists
 
   // ═══════════════════════════════════════════════════════════════════════
   // The entity's API reads (LAYER-2, ADR-049)

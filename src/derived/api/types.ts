@@ -149,12 +149,14 @@ export interface ServiceMethod {
 		| 'count_kind'
 		/** The repository's `findOrphans`, forwarded. */
 		| 'orphans'
-		/** A child's `create`, narrowed to its flat input and wrapped in `BaseService`'s events. */
-		| 'pair_create'
-		/** A child's `update`, likewise. */
-		| 'pair_update'
-		/** A child's `delete`: `BaseService`'s, over the repository's pair delete. */
-		| 'pair_delete'
+		/**
+		 * The entity's three writes, over `BaseService`'s bodies (LAYER-3b): a child's take its flat input and return its
+		 * flat row. Listed when the entity has the write. `generate: { writes: false }` takes off all three, `insert_only`
+		 * the update and the delete, and a base whose every kind has a child table has no `create`.
+		 */
+		| 'create'
+		| 'update'
+		| 'delete'
 		/** `upsertByNaturalKey` on the entity's own natural key, forwarded; emits the pair's events. */
 		| 'upsert_own'
 		/** `upsertByNaturalKey` through the base's natural key, forwarded; emits the pair's events. */
@@ -281,7 +283,7 @@ export interface EntityApiSurface {
 	commandsConst: string;
 	/**
 	 * The declaration that turned the write side off: no `create` / `update` / `delete` use case, route or
-	 * provider — `generate.writes: false`. Absent when the entity emits writes.
+	 * provider, and no write on the service — `generate.writes: false`. Absent when the entity emits writes.
 	 */
 	writesDisabledBy?: YamlRef;
 	/**

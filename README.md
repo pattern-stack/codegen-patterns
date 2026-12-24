@@ -655,10 +655,10 @@ contexts:
 
 A permission is `<entity>.<action>`. The actions are `read`, `create`, `update`, `delete` for the operations an entity
 generates, plus any the entity declares (`permissions: [reassign]` gives `task.reassign`). A `generate: { writes:
-false }` entity has no write use cases, so it has only `read` unless a generated write on it still exists: the writes
-of a part it owns check its `update`; a junction's attach, detach and set-primary on it check its `update`; a
-natural-key upsert keeps `create` and `update`. (Its service still has the base class's `create` / `update` /
-`delete`; no permission gates those yet, and every printer lists them under "Not gated yet".) A part has no permission
+false }` entity has no write use cases, and its service has no write, so it has only `read` unless a generated write
+still checks it: the writes of a part it owns check its `update`; a junction's attach, detach and set-primary on it
+check its `update`; a writable base that does not grant its kinds checks a kind's `update` and `delete`; the service of
+a custom-field value table (`eav_value_table: true`) keeps the one write that checks its `create` and `update`. A part has no permission
 of its own: reading it checks its owner's `read`, writing it its owner's `update`. A role is granted permissions in
 `access:`; grants only add, and a grant that names something that does not exist is an error. A grant on a context
 covers exactly the entities that say `context: <name>`; a grant on a base covers its kinds unless the base says

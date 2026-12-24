@@ -65,12 +65,13 @@ describe('what insert_only refuses', () => {
 describe('nothing generated changes or deletes a row', () => {
 	const surface = deriveSet(baselineSet()).get('price_change')!;
 
-	it('has a create, and no update or delete, in use cases, routes and commands', () => {
+	it('has a create, and no update or delete, in use cases, routes, commands and on the service', () => {
 		expect(changesDisabledBy({ insert_only: true })).toEqual(['insert_only']);
 		expect(changesDisabledBy({ insert_only: undefined })).toBeNull();
 		expect(surface.useCases.map((u) => u.kind)).toEqual(['find_by_id', 'list', 'create']);
 		expect(surface.http.routes.map((r) => r.verb)).toEqual(['GET', 'GET', 'POST']);
 		expect(surface.commands.map((c) => c.name.split(' ').at(-1))).toEqual(['find', 'list', 'create']);
+		expect(surface.service.methods.map((m) => m.name).filter((name) => ['create', 'update', 'delete'].includes(name))).toEqual(['create']);
 		expect(surface.changesDisabledBy).toMatchObject({ doc: { name: 'price_change' }, path: ['insert_only'] });
 		expect(surface.writesDisabledBy).toBeUndefined();
 	});

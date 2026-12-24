@@ -1,6 +1,6 @@
 {
 	"case": "matrix-writes-false",
-	"covers": "`generate.writes: false` — no write use cases or routes; a search beside it",
+	"covers": "`generate.writes: false` — no write use cases, routes or service methods, a natural key included; a search beside it",
 	"entities": {
 		"task": {
 			"entity": "task",
@@ -75,6 +75,35 @@
 						"readOptions": "none",
 						"origin": {
 							"from": "base"
+						}
+					},
+					{
+						"name": "upsertByNaturalKey",
+						"kind": "upsert_own",
+						"emitted": true,
+						"params": [
+							{
+								"name": "input"
+							},
+							{
+								"name": "tx"
+							}
+						],
+						"returns": "one",
+						"readOptions": "none",
+						"origin": {
+							"from": "yaml",
+							"at": {
+								"doc": {
+									"kind": "entity",
+									"name": "task"
+								},
+								"path": [
+									"unique_indexes",
+									0,
+									"natural_key"
+								]
+							}
 						}
 					},
 					{
@@ -382,39 +411,6 @@
 					},
 					{
 						"name": "exists",
-						"kind": "inherited",
-						"emitted": false,
-						"params": [],
-						"returns": "forwarded",
-						"origin": {
-							"from": "pattern",
-							"pattern": "Base"
-						}
-					},
-					{
-						"name": "create",
-						"kind": "inherited",
-						"emitted": false,
-						"params": [],
-						"returns": "forwarded",
-						"origin": {
-							"from": "pattern",
-							"pattern": "Base"
-						}
-					},
-					{
-						"name": "update",
-						"kind": "inherited",
-						"emitted": false,
-						"params": [],
-						"returns": "forwarded",
-						"origin": {
-							"from": "pattern",
-							"pattern": "Base"
-						}
-					},
-					{
-						"name": "delete",
 						"kind": "inherited",
 						"emitted": false,
 						"params": [],

@@ -91,6 +91,12 @@
 				"gates": [
 					{
 						"entity": "account",
+						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "account",
 						"layer": "use_case",
 						"name": "CreateAccountUseCase",
 						"kind": "create"
@@ -110,6 +116,12 @@
 				"gates": [
 					{
 						"entity": "account",
+						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "account",
 						"layer": "use_case",
 						"name": "UpdateAccountUseCase",
 						"kind": "update"
@@ -127,6 +139,12 @@
 					"action": "delete"
 				},
 				"gates": [
+					{
+						"entity": "account",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
+					},
 					{
 						"entity": "account",
 						"layer": "use_case",
@@ -204,6 +222,12 @@
 					{
 						"entity": "catalog_entry",
 						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "catalog_entry",
+						"layer": "service",
 						"name": "upsertByNaturalKey",
 						"kind": "upsert_own"
 					},
@@ -229,6 +253,12 @@
 					{
 						"entity": "catalog_entry",
 						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "catalog_entry",
+						"layer": "service",
 						"name": "upsertByNaturalKey",
 						"kind": "upsert_own"
 					},
@@ -251,6 +281,12 @@
 					"action": "delete"
 				},
 				"gates": [
+					{
+						"entity": "catalog_entry",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
+					},
 					{
 						"entity": "catalog_entry",
 						"layer": "use_case",
@@ -358,6 +394,12 @@
 					{
 						"entity": "communication",
 						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "communication",
+						"layer": "service",
 						"name": "upsertByNaturalKey",
 						"kind": "upsert_own"
 					},
@@ -383,6 +425,12 @@
 					{
 						"entity": "communication",
 						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "communication",
+						"layer": "service",
 						"name": "upsertByNaturalKey",
 						"kind": "upsert_own"
 					},
@@ -405,6 +453,12 @@
 					"action": "delete"
 				},
 				"gates": [
+					{
+						"entity": "communication",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
+					},
 					{
 						"entity": "communication",
 						"layer": "use_case",
@@ -553,6 +607,12 @@
 				"gates": [
 					{
 						"entity": "contact",
+						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "contact",
 						"layer": "use_case",
 						"name": "CreateContactUseCase",
 						"kind": "create"
@@ -572,6 +632,12 @@
 				"gates": [
 					{
 						"entity": "contact",
+						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "contact",
 						"layer": "use_case",
 						"name": "UpdateContactUseCase",
 						"kind": "update"
@@ -589,6 +655,12 @@
 					"action": "delete"
 				},
 				"gates": [
+					{
+						"entity": "contact",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
+					},
 					{
 						"entity": "contact",
 						"layer": "use_case",
@@ -725,6 +797,12 @@
 				"gates": [
 					{
 						"entity": "deal",
+						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "deal",
 						"layer": "use_case",
 						"name": "CreateDealUseCase",
 						"kind": "create"
@@ -744,6 +822,12 @@
 				"gates": [
 					{
 						"entity": "deal",
+						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "deal",
 						"layer": "use_case",
 						"name": "UpdateDealUseCase",
 						"kind": "update"
@@ -761,6 +845,12 @@
 					"action": "delete"
 				},
 				"gates": [
+					{
+						"entity": "deal",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
+					},
 					{
 						"entity": "deal",
 						"layer": "use_case",
@@ -837,6 +927,12 @@
 				"gates": [
 					{
 						"entity": "deal_state",
+						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "deal_state",
 						"layer": "use_case",
 						"name": "CreateDealStateUseCase",
 						"kind": "create"
@@ -856,6 +952,12 @@
 				"gates": [
 					{
 						"entity": "deal_state",
+						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "deal_state",
 						"layer": "use_case",
 						"name": "UpdateDealStateUseCase",
 						"kind": "update"
@@ -873,6 +975,12 @@
 					"action": "delete"
 				},
 				"gates": [
+					{
+						"entity": "deal_state",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
+					},
 					{
 						"entity": "deal_state",
 						"layer": "use_case",
@@ -975,7 +1083,7 @@
 						"entity": "email",
 						"layer": "service",
 						"name": "create",
-						"kind": "pair_create"
+						"kind": "create"
 					},
 					{
 						"entity": "email",
@@ -1006,7 +1114,7 @@
 						"entity": "email",
 						"layer": "service",
 						"name": "update",
-						"kind": "pair_update"
+						"kind": "update"
 					},
 					{
 						"entity": "email",
@@ -1037,7 +1145,7 @@
 						"entity": "email",
 						"layer": "service",
 						"name": "delete",
-						"kind": "pair_delete"
+						"kind": "delete"
 					},
 					{
 						"entity": "email",
@@ -1115,6 +1223,12 @@
 				"gates": [
 					{
 						"entity": "email_thread",
+						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "email_thread",
 						"layer": "use_case",
 						"name": "CreateEmailThreadUseCase",
 						"kind": "create"
@@ -1134,6 +1248,12 @@
 				"gates": [
 					{
 						"entity": "email_thread",
+						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "email_thread",
 						"layer": "use_case",
 						"name": "UpdateEmailThreadUseCase",
 						"kind": "update"
@@ -1151,6 +1271,12 @@
 					"action": "delete"
 				},
 				"gates": [
+					{
+						"entity": "email_thread",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
+					},
 					{
 						"entity": "email_thread",
 						"layer": "use_case",
@@ -1227,6 +1353,12 @@
 				"gates": [
 					{
 						"entity": "invoice",
+						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "invoice",
 						"layer": "use_case",
 						"name": "CreateInvoiceUseCase",
 						"kind": "create"
@@ -1246,6 +1378,12 @@
 				"gates": [
 					{
 						"entity": "invoice",
+						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "invoice",
 						"layer": "use_case",
 						"name": "UpdateInvoiceUseCase",
 						"kind": "update"
@@ -1263,6 +1401,12 @@
 					"action": "delete"
 				},
 				"gates": [
+					{
+						"entity": "invoice",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
+					},
 					{
 						"entity": "invoice",
 						"layer": "use_case",
@@ -1377,7 +1521,7 @@
 						"entity": "meeting",
 						"layer": "service",
 						"name": "create",
-						"kind": "pair_create"
+						"kind": "create"
 					},
 					{
 						"entity": "meeting",
@@ -1408,7 +1552,7 @@
 						"entity": "meeting",
 						"layer": "service",
 						"name": "update",
-						"kind": "pair_update"
+						"kind": "update"
 					},
 					{
 						"entity": "meeting",
@@ -1439,7 +1583,7 @@
 						"entity": "meeting",
 						"layer": "service",
 						"name": "delete",
-						"kind": "pair_delete"
+						"kind": "delete"
 					},
 					{
 						"entity": "meeting",
@@ -1517,6 +1661,12 @@
 				"gates": [
 					{
 						"entity": "meeting_transcript",
+						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "meeting_transcript",
 						"layer": "use_case",
 						"name": "CreateMeetingTranscriptUseCase",
 						"kind": "create"
@@ -1536,6 +1686,12 @@
 				"gates": [
 					{
 						"entity": "meeting_transcript",
+						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "meeting_transcript",
 						"layer": "use_case",
 						"name": "UpdateMeetingTranscriptUseCase",
 						"kind": "update"
@@ -1553,6 +1709,12 @@
 					"action": "delete"
 				},
 				"gates": [
+					{
+						"entity": "meeting_transcript",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
+					},
 					{
 						"entity": "meeting_transcript",
 						"layer": "use_case",
@@ -1671,6 +1833,12 @@
 				"gates": [
 					{
 						"entity": "opportunity",
+						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "opportunity",
 						"layer": "use_case",
 						"name": "CreateOpportunityUseCase",
 						"kind": "create"
@@ -1690,9 +1858,33 @@
 				"gates": [
 					{
 						"entity": "opportunity",
+						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "opportunity",
 						"layer": "use_case",
 						"name": "UpdateOpportunityUseCase",
 						"kind": "update"
+					},
+					{
+						"entity": "opportunity_line_item",
+						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "opportunity_line_item",
+						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "opportunity_line_item",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
 					},
 					{
 						"entity": "opportunity_line_item",
@@ -1725,6 +1917,12 @@
 					"action": "delete"
 				},
 				"gates": [
+					{
+						"entity": "opportunity",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
+					},
 					{
 						"entity": "opportunity",
 						"layer": "use_case",
@@ -1801,6 +1999,12 @@
 				"gates": [
 					{
 						"entity": "organization",
+						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "organization",
 						"layer": "use_case",
 						"name": "CreateOrganizationUseCase",
 						"kind": "create"
@@ -1820,6 +2024,12 @@
 				"gates": [
 					{
 						"entity": "organization",
+						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "organization",
 						"layer": "use_case",
 						"name": "UpdateOrganizationUseCase",
 						"kind": "update"
@@ -1837,6 +2047,12 @@
 					"action": "delete"
 				},
 				"gates": [
+					{
+						"entity": "organization",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
+					},
 					{
 						"entity": "organization",
 						"layer": "use_case",
@@ -1913,6 +2129,12 @@
 				"gates": [
 					{
 						"entity": "person",
+						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "person",
 						"layer": "use_case",
 						"name": "CreatePersonUseCase",
 						"kind": "create"
@@ -1932,6 +2154,12 @@
 				"gates": [
 					{
 						"entity": "person",
+						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "person",
 						"layer": "use_case",
 						"name": "UpdatePersonUseCase",
 						"kind": "update"
@@ -1949,6 +2177,12 @@
 					"action": "delete"
 				},
 				"gates": [
+					{
+						"entity": "person",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
+					},
 					{
 						"entity": "person",
 						"layer": "use_case",
@@ -2163,6 +2397,12 @@
 				"gates": [
 					{
 						"entity": "price_list",
+						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "price_list",
 						"layer": "use_case",
 						"name": "CreatePriceListUseCase",
 						"kind": "create"
@@ -2183,6 +2423,12 @@
 					{
 						"entity": "price_change",
 						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "price_change",
+						"layer": "service",
 						"name": "upsertByNaturalKey",
 						"kind": "upsert_own"
 					},
@@ -2194,9 +2440,33 @@
 					},
 					{
 						"entity": "price_list",
+						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "price_list",
 						"layer": "use_case",
 						"name": "UpdatePriceListUseCase",
 						"kind": "update"
+					},
+					{
+						"entity": "price_list_line",
+						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "price_list_line",
+						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "price_list_line",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
 					},
 					{
 						"entity": "price_list_line",
@@ -2220,6 +2490,24 @@
 						"entity": "price_list_line",
 						"layer": "use_case",
 						"name": "DeletePriceListLineUseCase",
+						"kind": "delete"
+					},
+					{
+						"entity": "price_list_version",
+						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "price_list_version",
+						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "price_list_version",
+						"layer": "service",
+						"name": "delete",
 						"kind": "delete"
 					},
 					{
@@ -2297,6 +2585,12 @@
 				"gates": [
 					{
 						"entity": "price_list",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
+					},
+					{
+						"entity": "price_list",
 						"layer": "use_case",
 						"name": "DeletePriceListUseCase",
 						"kind": "delete"
@@ -2371,6 +2665,12 @@
 				"gates": [
 					{
 						"entity": "tenant",
+						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "tenant",
 						"layer": "use_case",
 						"name": "CreateTenantUseCase",
 						"kind": "create"
@@ -2390,6 +2690,12 @@
 				"gates": [
 					{
 						"entity": "tenant",
+						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "tenant",
 						"layer": "use_case",
 						"name": "UpdateTenantUseCase",
 						"kind": "update"
@@ -2407,6 +2713,12 @@
 					"action": "delete"
 				},
 				"gates": [
+					{
+						"entity": "tenant",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
+					},
 					{
 						"entity": "tenant",
 						"layer": "use_case",
@@ -2483,6 +2795,12 @@
 				"gates": [
 					{
 						"entity": "user",
+						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "user",
 						"layer": "use_case",
 						"name": "CreateUserUseCase",
 						"kind": "create"
@@ -2502,6 +2820,12 @@
 				"gates": [
 					{
 						"entity": "user",
+						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "user",
 						"layer": "use_case",
 						"name": "UpdateUserUseCase",
 						"kind": "update"
@@ -2519,6 +2843,12 @@
 					"action": "delete"
 				},
 				"gates": [
+					{
+						"entity": "user",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
+					},
 					{
 						"entity": "user",
 						"layer": "use_case",
@@ -2559,6 +2889,39 @@
 				"requires": [
 					{
 						"permission": "account.read"
+					}
+				]
+			},
+			{
+				"entity": "account",
+				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "account.create"
+					}
+				]
+			},
+			{
+				"entity": "account",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "account.update"
+					}
+				]
+			},
+			{
+				"entity": "account",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "account.delete"
 					}
 				]
 			},
@@ -2669,6 +3032,39 @@
 				"requires": [
 					{
 						"permission": "catalog_entry.read"
+					}
+				]
+			},
+			{
+				"entity": "catalog_entry",
+				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "catalog_entry.create"
+					}
+				]
+			},
+			{
+				"entity": "catalog_entry",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "catalog_entry.update"
+					}
+				]
+			},
+			{
+				"entity": "catalog_entry",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "catalog_entry.delete"
 					}
 				]
 			},
@@ -2854,6 +3250,39 @@
 			{
 				"entity": "communication",
 				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "communication.create"
+					}
+				]
+			},
+			{
+				"entity": "communication",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "communication.update"
+					}
+				]
+			},
+			{
+				"entity": "communication",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "communication.delete"
+					}
+				]
+			},
+			{
+				"entity": "communication",
+				"layer": "service",
 				"name": "upsertByNaturalKey",
 				"kind": "upsert_own",
 				"requires": [
@@ -2972,6 +3401,39 @@
 				"requires": [
 					{
 						"permission": "contact.read"
+					}
+				]
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "contact.create"
+					}
+				]
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "contact.update"
+					}
+				]
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "contact.delete"
 					}
 				]
 			},
@@ -3220,6 +3682,39 @@
 			{
 				"entity": "deal",
 				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "deal.create"
+					}
+				]
+			},
+			{
+				"entity": "deal",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "deal.update"
+					}
+				]
+			},
+			{
+				"entity": "deal",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "deal.delete"
+					}
+				]
+			},
+			{
+				"entity": "deal",
+				"layer": "service",
 				"name": "get",
 				"kind": "get",
 				"requires": [
@@ -3440,6 +3935,39 @@
 			{
 				"entity": "deal_state",
 				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "deal_state.create"
+					}
+				]
+			},
+			{
+				"entity": "deal_state",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "deal_state.update"
+					}
+				]
+			},
+			{
+				"entity": "deal_state",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "deal_state.delete"
+					}
+				]
+			},
+			{
+				"entity": "deal_state",
+				"layer": "service",
 				"name": "get",
 				"kind": "get",
 				"requires": [
@@ -3595,7 +4123,7 @@
 				"entity": "email",
 				"layer": "service",
 				"name": "create",
-				"kind": "pair_create",
+				"kind": "create",
 				"requires": [
 					{
 						"permission": "email.create"
@@ -3606,7 +4134,7 @@
 				"entity": "email",
 				"layer": "service",
 				"name": "update",
-				"kind": "pair_update",
+				"kind": "update",
 				"requires": [
 					{
 						"permission": "email.update"
@@ -3617,7 +4145,7 @@
 				"entity": "email",
 				"layer": "service",
 				"name": "delete",
-				"kind": "pair_delete",
+				"kind": "delete",
 				"requires": [
 					{
 						"permission": "email.delete"
@@ -3751,6 +4279,39 @@
 			{
 				"entity": "email_thread",
 				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "email_thread.create"
+					}
+				]
+			},
+			{
+				"entity": "email_thread",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "email_thread.update"
+					}
+				]
+			},
+			{
+				"entity": "email_thread",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "email_thread.delete"
+					}
+				]
+			},
+			{
+				"entity": "email_thread",
+				"layer": "service",
 				"name": "get",
 				"kind": "get",
 				"requires": [
@@ -3855,6 +4416,39 @@
 				"requires": [
 					{
 						"permission": "invoice.read"
+					}
+				]
+			},
+			{
+				"entity": "invoice",
+				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "invoice.create"
+					}
+				]
+			},
+			{
+				"entity": "invoice",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "invoice.update"
+					}
+				]
+			},
+			{
+				"entity": "invoice",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "invoice.delete"
 					}
 				]
 			},
@@ -4016,7 +4610,7 @@
 				"entity": "meeting",
 				"layer": "service",
 				"name": "create",
-				"kind": "pair_create",
+				"kind": "create",
 				"requires": [
 					{
 						"permission": "meeting.create"
@@ -4027,7 +4621,7 @@
 				"entity": "meeting",
 				"layer": "service",
 				"name": "update",
-				"kind": "pair_update",
+				"kind": "update",
 				"requires": [
 					{
 						"permission": "meeting.update"
@@ -4038,7 +4632,7 @@
 				"entity": "meeting",
 				"layer": "service",
 				"name": "delete",
-				"kind": "pair_delete",
+				"kind": "delete",
 				"requires": [
 					{
 						"permission": "meeting.delete"
@@ -4194,6 +4788,39 @@
 			{
 				"entity": "meeting_transcript",
 				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "meeting_transcript.create"
+					}
+				]
+			},
+			{
+				"entity": "meeting_transcript",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "meeting_transcript.update"
+					}
+				]
+			},
+			{
+				"entity": "meeting_transcript",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "meeting_transcript.delete"
+					}
+				]
+			},
+			{
+				"entity": "meeting_transcript",
+				"layer": "service",
 				"name": "get",
 				"kind": "get",
 				"requires": [
@@ -4298,6 +4925,39 @@
 				"requires": [
 					{
 						"permission": "opportunity.read"
+					}
+				]
+			},
+			{
+				"entity": "opportunity",
+				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "opportunity.create"
+					}
+				]
+			},
+			{
+				"entity": "opportunity",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "opportunity.update"
+					}
+				]
+			},
+			{
+				"entity": "opportunity",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "opportunity.delete"
 					}
 				]
 			},
@@ -4416,6 +5076,51 @@
 				"requires": [
 					{
 						"permission": "opportunity.read",
+						"through": [
+							"opportunity_line_item",
+							"opportunity"
+						]
+					}
+				]
+			},
+			{
+				"entity": "opportunity_line_item",
+				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "opportunity.update",
+						"through": [
+							"opportunity_line_item",
+							"opportunity"
+						]
+					}
+				]
+			},
+			{
+				"entity": "opportunity_line_item",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "opportunity.update",
+						"through": [
+							"opportunity_line_item",
+							"opportunity"
+						]
+					}
+				]
+			},
+			{
+				"entity": "opportunity_line_item",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "opportunity.update",
 						"through": [
 							"opportunity_line_item",
 							"opportunity"
@@ -4564,6 +5269,39 @@
 			{
 				"entity": "organization",
 				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "organization.create"
+					}
+				]
+			},
+			{
+				"entity": "organization",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "organization.update"
+					}
+				]
+			},
+			{
+				"entity": "organization",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "organization.delete"
+					}
+				]
+			},
+			{
+				"entity": "organization",
+				"layer": "service",
 				"name": "get",
 				"kind": "get",
 				"requires": [
@@ -4668,6 +5406,39 @@
 				"requires": [
 					{
 						"permission": "person.read"
+					}
+				]
+			},
+			{
+				"entity": "person",
+				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "person.create"
+					}
+				]
+			},
+			{
+				"entity": "person",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "person.update"
+					}
+				]
+			},
+			{
+				"entity": "person",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "person.delete"
 					}
 				]
 			},
@@ -4786,6 +5557,21 @@
 				"requires": [
 					{
 						"permission": "price_list.read",
+						"through": [
+							"price_change",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_change",
+				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "price_list.update",
 						"through": [
 							"price_change",
 							"price_list"
@@ -4919,6 +5705,39 @@
 			{
 				"entity": "price_list",
 				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "price_list.create"
+					}
+				]
+			},
+			{
+				"entity": "price_list",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "price_list.update"
+					}
+				]
+			},
+			{
+				"entity": "price_list",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "price_list.delete"
+					}
+				]
+			},
+			{
+				"entity": "price_list",
+				"layer": "service",
 				"name": "get",
 				"kind": "get",
 				"requires": [
@@ -5033,6 +5852,54 @@
 				"requires": [
 					{
 						"permission": "price_list.read",
+						"through": [
+							"price_list_line",
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_line",
+				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "price_list.update",
+						"through": [
+							"price_list_line",
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_line",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "price_list.update",
+						"through": [
+							"price_list_line",
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_line",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "price_list.update",
 						"through": [
 							"price_list_line",
 							"price_list_version",
@@ -5207,6 +6074,51 @@
 				"requires": [
 					{
 						"permission": "price_list.read",
+						"through": [
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "price_list.update",
+						"through": [
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "price_list.update",
+						"through": [
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_version",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "price_list.update",
 						"through": [
 							"price_list_version",
 							"price_list"
@@ -5490,6 +6402,39 @@
 			{
 				"entity": "tenant",
 				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "tenant.create"
+					}
+				]
+			},
+			{
+				"entity": "tenant",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "tenant.update"
+					}
+				]
+			},
+			{
+				"entity": "tenant",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "tenant.delete"
+					}
+				]
+			},
+			{
+				"entity": "tenant",
+				"layer": "service",
 				"name": "get",
 				"kind": "get",
 				"requires": [
@@ -5600,6 +6545,39 @@
 			{
 				"entity": "user",
 				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "user.create"
+					}
+				]
+			},
+			{
+				"entity": "user",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "user.update"
+					}
+				]
+			},
+			{
+				"entity": "user",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "user.delete"
+					}
+				]
+			},
+			{
+				"entity": "user",
+				"layer": "service",
 				"name": "get",
 				"kind": "get",
 				"requires": [
@@ -5691,27 +6669,6 @@
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
 			},
 			{
-				"entity": "account",
-				"layer": "service",
-				"name": "create",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "account",
-				"layer": "service",
-				"name": "update",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "account",
-				"layer": "service",
-				"name": "delete",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
 				"entity": "catalog_entry",
 				"layer": "service",
 				"name": "count",
@@ -5726,27 +6683,6 @@
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
 			},
 			{
-				"entity": "catalog_entry",
-				"layer": "service",
-				"name": "create",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "catalog_entry",
-				"layer": "service",
-				"name": "update",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "catalog_entry",
-				"layer": "service",
-				"name": "delete",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
 				"entity": "communication",
 				"layer": "service",
 				"name": "count",
@@ -5757,27 +6693,6 @@
 				"entity": "communication",
 				"layer": "service",
 				"name": "exists",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "communication",
-				"layer": "service",
-				"name": "create",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "communication",
-				"layer": "service",
-				"name": "update",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "communication",
-				"layer": "service",
-				"name": "delete",
 				"kind": "inherited",
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
 			},
@@ -5826,27 +6741,6 @@
 			{
 				"entity": "contact",
 				"layer": "service",
-				"name": "create",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "contact",
-				"layer": "service",
-				"name": "update",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "contact",
-				"layer": "service",
-				"name": "delete",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "contact",
-				"layer": "service",
 				"name": "findByExternalId",
 				"kind": "inherited",
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
@@ -5869,27 +6763,6 @@
 				"entity": "deal",
 				"layer": "service",
 				"name": "exists",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "deal",
-				"layer": "service",
-				"name": "create",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "deal",
-				"layer": "service",
-				"name": "update",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "deal",
-				"layer": "service",
-				"name": "delete",
 				"kind": "inherited",
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
 			},
@@ -5922,27 +6795,6 @@
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
 			},
 			{
-				"entity": "deal_state",
-				"layer": "service",
-				"name": "create",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "deal_state",
-				"layer": "service",
-				"name": "update",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "deal_state",
-				"layer": "service",
-				"name": "delete",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
 				"entity": "email",
 				"layer": "service",
 				"name": "count",
@@ -5971,27 +6823,6 @@
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
 			},
 			{
-				"entity": "email_thread",
-				"layer": "service",
-				"name": "create",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "email_thread",
-				"layer": "service",
-				"name": "update",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "email_thread",
-				"layer": "service",
-				"name": "delete",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
 				"entity": "invoice",
 				"layer": "service",
 				"name": "count",
@@ -6002,27 +6833,6 @@
 				"entity": "invoice",
 				"layer": "service",
 				"name": "exists",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "invoice",
-				"layer": "service",
-				"name": "create",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "invoice",
-				"layer": "service",
-				"name": "update",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "invoice",
-				"layer": "service",
-				"name": "delete",
 				"kind": "inherited",
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
 			},
@@ -6055,27 +6865,6 @@
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
 			},
 			{
-				"entity": "meeting_transcript",
-				"layer": "service",
-				"name": "create",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "meeting_transcript",
-				"layer": "service",
-				"name": "update",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "meeting_transcript",
-				"layer": "service",
-				"name": "delete",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
 				"entity": "opportunity",
 				"layer": "service",
 				"name": "count",
@@ -6086,27 +6875,6 @@
 				"entity": "opportunity",
 				"layer": "service",
 				"name": "exists",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "opportunity",
-				"layer": "service",
-				"name": "create",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "opportunity",
-				"layer": "service",
-				"name": "update",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "opportunity",
-				"layer": "service",
-				"name": "delete",
 				"kind": "inherited",
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
 			},
@@ -6125,27 +6893,6 @@
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
 			},
 			{
-				"entity": "opportunity_line_item",
-				"layer": "service",
-				"name": "create",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "opportunity_line_item",
-				"layer": "service",
-				"name": "update",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "opportunity_line_item",
-				"layer": "service",
-				"name": "delete",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
 				"entity": "organization",
 				"layer": "service",
 				"name": "count",
@@ -6156,27 +6903,6 @@
 				"entity": "organization",
 				"layer": "service",
 				"name": "exists",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "organization",
-				"layer": "service",
-				"name": "create",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "organization",
-				"layer": "service",
-				"name": "update",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "organization",
-				"layer": "service",
-				"name": "delete",
 				"kind": "inherited",
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
 			},
@@ -6195,27 +6921,6 @@
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
 			},
 			{
-				"entity": "person",
-				"layer": "service",
-				"name": "create",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "person",
-				"layer": "service",
-				"name": "update",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "person",
-				"layer": "service",
-				"name": "delete",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
 				"entity": "price_change",
 				"layer": "service",
 				"name": "count",
@@ -6226,27 +6931,6 @@
 				"entity": "price_change",
 				"layer": "service",
 				"name": "exists",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "price_change",
-				"layer": "service",
-				"name": "create",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "price_change",
-				"layer": "service",
-				"name": "update",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "price_change",
-				"layer": "service",
-				"name": "delete",
 				"kind": "inherited",
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
 			},
@@ -6265,27 +6949,6 @@
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
 			},
 			{
-				"entity": "price_list",
-				"layer": "service",
-				"name": "create",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "price_list",
-				"layer": "service",
-				"name": "update",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "price_list",
-				"layer": "service",
-				"name": "delete",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
 				"entity": "price_list_line",
 				"layer": "service",
 				"name": "count",
@@ -6296,27 +6959,6 @@
 				"entity": "price_list_line",
 				"layer": "service",
 				"name": "exists",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "price_list_line",
-				"layer": "service",
-				"name": "create",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "price_list_line",
-				"layer": "service",
-				"name": "update",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "price_list_line",
-				"layer": "service",
-				"name": "delete",
 				"kind": "inherited",
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
 			},
@@ -6335,27 +6977,6 @@
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
 			},
 			{
-				"entity": "price_list_version",
-				"layer": "service",
-				"name": "create",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "price_list_version",
-				"layer": "service",
-				"name": "update",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "price_list_version",
-				"layer": "service",
-				"name": "delete",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
 				"entity": "tenant",
 				"layer": "service",
 				"name": "count",
@@ -6370,27 +6991,6 @@
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
 			},
 			{
-				"entity": "tenant",
-				"layer": "service",
-				"name": "create",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "tenant",
-				"layer": "service",
-				"name": "update",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "tenant",
-				"layer": "service",
-				"name": "delete",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
 				"entity": "user",
 				"layer": "service",
 				"name": "count",
@@ -6401,27 +7001,6 @@
 				"entity": "user",
 				"layer": "service",
 				"name": "exists",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "user",
-				"layer": "service",
-				"name": "create",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "user",
-				"layer": "service",
-				"name": "update",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "user",
-				"layer": "service",
-				"name": "delete",
 				"kind": "inherited",
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
 			}

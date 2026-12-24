@@ -66,17 +66,15 @@ const _ACROSS = ['all_kinds', 'kind_by_id', 'list_kind', 'count_kind'];
 const _isAcross = (m) => _ACROSS.includes(m.kind);
 const _child = apiSurface.service.methods.some((m) => m.kind === 'with_base') ? familyChild : null;
 const _base = apiSurface.service.methods.some(_isAcross) ? familyBase : null;
-// RFC-0006 (#875) S4 — the write half, likewise the derivation's call (`pair_create` / `pair_update` / `pair_delete` / `upsert_own` / `upsert_through_base`): a
-// child writes both rows (its flat input types, the pair events); a base refuses a kind that has a child table; an
-// entity with a natural key forwards its upsert and emits its events.
+// LAYER-3b — which writes the service has is the derivation's call too: `create`, `update` and `delete`, over
+// `BaseService`'s bodies (a child's take and return its flat row), and a natural key's upsert, with its events.
 const _C = familyConstName;
-const _isWrite = (m) => m.kind === 'pair_create' || m.kind === 'pair_update' || m.kind === 'pair_delete' || m.kind === 'upsert_own' || m.kind === 'upsert_through_base' || m.kind === 'version_operation';
+const _isBodyWrite = (m) => m !== undefined && (m.kind === 'create' || m.kind === 'update' || m.kind === 'delete');
+const _isWrite = (m) => _isBodyWrite(m) || m.kind === 'upsert_own' || m.kind === 'upsert_through_base' || m.kind === 'version_operation';
 // VERSION-1 — the operations on a version, forwarded; none when `generate: { writes: false }` closes them.
 const _versionOps = apiSurface.service.methods.filter((m) => m.kind === 'version_operation');
-const _pairWrite = apiSurface.service.methods.some((m) => m.kind === 'pair_create' || m.kind === 'pair_update' || m.kind === 'pair_delete');
-const _upsert = apiSurface.service.methods.some((m) => m.kind === 'upsert_own');
-const _childUpsert = apiSurface.service.methods.some((m) => m.kind === 'upsert_through_base');
-const _writes = _pairWrite || _upsert || _childUpsert || _versionOps.length > 0;
+const _has = (...kinds) => apiSurface.service.methods.some((m) => kinds.includes(m.kind));
+const _writes = apiSurface.service.methods.some(_isWrite);
 const _readGenerics = _typedInclude
   ? `<W extends ${E}Include = ${E}NoInclude, C extends ${E}Columns | undefined = undefined>`
   : `<C extends ${E}Columns | undefined = undefined>`;
@@ -87,9 +85,13 @@ _%>
 import type {
   <%= E %>Columns,
 <% if (_child) { -%>
+<% if (_has('create', 'upsert_through_base')) { -%>
   <%= E %>Create,
+<% } -%>
   <%= E %>Flat,
+<% if (_has('update')) { -%>
   <%= E %>Update,
+<% } -%>
 <% } -%>
 <% if (_base) { -%>
   <%= E %>FlatByKind,
@@ -102,6 +104,9 @@ import type {
   <%= E %>NoInclude,
   <%= E %>Result,
 } from './<%= entityFileStem %>.repository';
+<% if (_has('create')) { -%>
+import type { <%= classNames.createDto %> } from './dto/create-<%= entityFileStem %>.dto';
+<% } -%>
 <% if (_child) { -%>
 import { <%= _C('BASE_KEYS') %> } from './<%= entityFileStem %>.repository';
 <% } -%>
@@ -215,6 +220,12 @@ export class <%= classNames.service %> extends WithAnalytics(
     // there — a method of that name (or `count`) on a pattern's service base would
     // never run, so construction throws, naming it.
     this.claimGeneratedReads(<%= classNames.service %>, [<%- _apiReads.map((m) => `'${m.name}'`).join(', ') %>]);
+<%_ /* VERSION-1 — the repository's list, not this service's: with writes off this service has none, and the names are held all the same */ _%>
+<%_ const _operations = apiSurface.repository.methods.filter((m) => m.kind === 'version_operation'); _%>
+<%_ if (_operations.length > 0) { _%>
+    // Nor may that base have an operation on a version of its own: this service <%= _versionOps.length > 0 ? 'declares them' : 'has none, because its writes are off' %>.
+    this.claimVersionOperations(<%= classNames.service %>, [<%- _operations.map((m) => `'${m.name}'`).join(', ') %>]);
+<%_ } _%>
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -351,28 +362,56 @@ _%>
   }
 <%_ } _%>
 <%_ } _%>
-<%_ } else if (m.kind === 'pair_create') { _%>
+<%_ } else if (_isBodyWrite(m)) { _%>
 <%_ const _p = m.params.map((x) => x.name); _%>
+<%_ const _row = _child ? `${E}Flat` : E; _%>
+<%_ if (!_isBodyWrite(_methods[i - 1])) { _%>
 
   // ═══════════════════════════════════════════════════════════════════════
-  // The pair write (RFC-0006 §4.1) — BaseService's, over the repository's
+  // The entity's writes (LAYER-3b)
   //
-  // The repository's `create` / `update` take the FLAT input (the base's columns and this table's) and return the
-  // FLAT row; `BaseService`'s are typed on the table row alone, so these narrow them to what actually flows.
+<%_ if (_has('create') && _has('update')) { _%>
+  // Each records its events in the write's own transaction (`createRow`,
+  // `updateRow`, `deleteRow`, in BaseService). With `generate: { writes: false }`
+  // this service has none of them.
+<%_ } else if (_has('create')) { _%>
+  // It records its events in the write's own transaction (`createRow`, in
+  // BaseService). There is no update or delete: rows are only ever added
+  // (`insert_only`). With `generate: { writes: false }` there is no create either.
+<%_ } else { _%>
+  // Each records its events in the write's own transaction (`updateRow`,
+  // `deleteRow`, in BaseService). There is no create: every kind has a child
+  // table, so a row is created through its child. With
+  // `generate: { writes: false }` this service has none of them.
+<%_ } _%>
+<%_ if (_child) { _%>
+  // A <%= entityName %> is written flat (RFC-0006 §4.1): the base's columns and this table's, both rows at once.
+<%_ } _%>
   // ═══════════════════════════════════════════════════════════════════════
+<%_ } _%>
+<%_ if (m.kind === 'create') { _%>
 
-  override <%= m.name %>(<%= _p[0] %>: <%= E %>Create, <%= _p[1] %>?: DrizzleTx): Promise<<%= E %>Flat> {
-    return super.create(<%= _p[0] %> as globalThis.Partial<<%= E %>>, <%= _p[1] %>) as Promise<<%= E %>Flat>;
+  /** Takes every field a create request must have, and any other column of the row. */
+  <%= m.name %>(<%= _p[0] %>: <%= classNames.createDto %> & <%- _child ? `${E}Create` : `globalThis.Partial<${E}>` %>, <%= _p[1] %>?: DrizzleTx): Promise<<%= _row %>> {
+    return this.createRow(<%= _p[0] %>, <%= _p[1] %>);
   }
+<%_ } else if (m.kind === 'update') { _%>
 
-<%_ } else if (m.kind === 'pair_update') { _%>
-<%_ const _p = m.params.map((x) => x.name); _%>
-  override <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>: <%= E %>Update, <%= _p[2] %>?: DrizzleTx): Promise<<%= E %>Flat> {
-    return super.update(<%= _p[0] %>, <%= _p[1] %> as globalThis.Partial<<%= E %>>, <%= _p[2] %>) as Promise<<%= E %>Flat>;
+<%_ if (_p[3]) { _%>
+  /** `savedBeside`: custom fields are saved with it, so it is an update even when `<%= _p[1] %>` names no column. */
+<%_ } _%>
+  <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>: <%- _child ? `${E}Update` : `globalThis.Partial<${E}>` %>, <%= _p[2] %>?: DrizzleTx<% if (_p[3]) { %>, <%= _p[3] %>?: { savedBeside?: boolean }<% } %>): Promise<<%= _row %>> {
+    return this.updateRow(<%= _p.join(', ') %>);
   }
+<%_ } else { _%>
 
+  <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>?: DrizzleTx): Promise<void> {
+    return this.deleteRow(<%= _p[0] %>, <%= _p[1] %>);
+  }
+<%_ } _%>
 <%_ } else if (m.kind === 'upsert_through_base') { _%>
 <%_ const _p = m.params.map((x) => x.name); _%>
+
   /** Base on its natural key, then this table on `id`, one transaction; records `created` / `updated` under both names in it. */
   <%= m.name %>(
     <%= _p[0] %>: <%= E %>Create,

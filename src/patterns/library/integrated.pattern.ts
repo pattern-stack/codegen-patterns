@@ -27,7 +27,7 @@ export const IntegratedPattern = definePattern({
 		'integrationUpsertOne, findByExternalIdProjected, softDeleteByExternalId, integrationUpsert',
 	],
 	serviceInheritedMethods: [
-		'findById, findByIds, list, count, exists, create, update, delete',
+		'findById, findByIds, list, count, exists',
 		'findByExternalId, findManyByExternalIds',
 	],
 	impliedBehaviors: ['external_id_tracking'],

@@ -43,6 +43,7 @@ const USAGE_FILE = path.join(import.meta.dirname, 'fixtures-pattern-stack-usage'
 /** J-1: the jobs check (the bridge, the kill and restart) and the jobs it runs, copied into `src/` and `src/jobs/`. */
 const JOBS_USAGE_FILE = path.join(import.meta.dirname, 'fixtures-pattern-stack-usage', 'jobs-check.ts');
 const ACCESS_USAGE_FILE = path.join(import.meta.dirname, 'fixtures-pattern-stack-usage', 'access-check.ts');
+const WRITES_USAGE_FILE = path.join(import.meta.dirname, 'fixtures-pattern-stack-usage', 'writes-off-check.ts');
 const JOBS_FIXTURES_DIR = path.join(import.meta.dirname, 'fixtures-pattern-stack-jobs');
 // `--postgres <url>` (the integration job): after the compile gate, push the schema into a fresh database on that
 // server and run CRUD through the composed use cases (`fixtures-pattern-stack-usage/crud-check.ts`).
@@ -321,6 +322,8 @@ async function main(): Promise<number> {
 		// ACCESS-1: the permission catalog and the resolved grants, as a consumer reads them (its `@ts-expect-error`s
 		// hold "an unknown permission is a compile error").
 		fs.copyFileSync(ACCESS_USAGE_FILE, path.join(tmpDir, 'src', 'access-check.ts'));
+		// LAYER-3b: which writes a service has, to the compiler and when the app runs.
+		fs.copyFileSync(WRITES_USAGE_FILE, path.join(tmpDir, 'src', 'writes-off-check.ts'));
 		for (const f of ['src/generated/permissions.ts', 'src/generated/ACCESS.md']) {
 			if (!fs.existsSync(path.join(tmpDir, f))) fail(`entity new should write ${f}`);
 		}
@@ -406,6 +409,10 @@ async function main(): Promise<number> {
 		// 5c''. Access (ACCESS-2a): the composed app's `access` system, and code that asks for a permission. No database either.
 		run('JOBS_WORKER=false bun src/access-check.ts', tmpDir);
 		log('access: a member may do what the config grants and is refused the rest, asked by a service with no constructor of its own');
+
+		// 5c'''. LAYER-3b: a service whose entity has its writes off has no such method.
+		run('JOBS_WORKER=false bun src/writes-off-check.ts', tmpDir);
+		log("writes off: membership's service has no create, update or delete; account's has all three");
 
 		// 5d. The OpenAPI document needs no database: every schema registers, every $ref resolves, every prefill parses.
 		run('bun src/crud-check.ts --openapi', tmpDir);

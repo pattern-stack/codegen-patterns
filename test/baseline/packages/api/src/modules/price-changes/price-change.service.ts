@@ -10,6 +10,7 @@ import type {
   PriceChangeNoInclude,
   PriceChangeResult,
 } from './price-change.repository';
+import type { CreatePriceChangeDto } from './dto/create-price-change.dto';
 import type { DrizzleTx } from '@shared/types/drizzle';
 import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
 import { buildPage, resolveListQuery, unknownSortColumn, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
@@ -66,6 +67,19 @@ export class PriceChangeService extends WithAnalytics(
     return this.repository.list<W, C>(listOptions);
   }
 
+  // ═══════════════════════════════════════════════════════════════════════
+  // The entity's writes (LAYER-3b)
+  //
+  // It records its events in the write's own transaction (`createRow`, in
+  // BaseService). There is no update or delete: rows are only ever added
+  // (`insert_only`). With `generate: { writes: false }` there is no create either.
+  // ═══════════════════════════════════════════════════════════════════════
+
+  /** Takes every field a create request must have, and any other column of the row. */
+  create(input: CreatePriceChangeDto & globalThis.Partial<PriceChange>, tx?: DrizzleTx): Promise<PriceChange> {
+    return this.createRow(input, tx);
+  }
+
   // `natural_key: true` on rows that are only ever added: a row that is there is returned as it is, and records nothing.
   upsertByNaturalKey(
     input: globalThis.Partial<PriceChange>,
@@ -83,7 +97,7 @@ export class PriceChangeService extends WithAnalytics(
   // installed.
   //
   // Inherited from BaseService:
-  //   findById, findByIds, list, count, exists, create, update, delete
+  //   findById, findByIds, list, count, exists
 
   // ═══════════════════════════════════════════════════════════════════════
   // The entity's API reads (LAYER-2, ADR-049)

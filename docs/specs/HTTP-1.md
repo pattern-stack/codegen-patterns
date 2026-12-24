@@ -86,7 +86,7 @@ The baseline and the junction snapshots of 1 to 4 are a commit of their own befo
   checked, which is the order Nest's pipes run in: a request with both wrong gets the same words. Hono checks with the command's
   input less its path fields, then binds what was sent. On a find it binds the whole query, not `c.req.query('include')`. Commit 5 needs
   no change here: the same check reads a body, whose schema then refuses.
-- **The empty update** is one condition in `BaseService.update`: no value given, so it returns the row `findForWrite` finds, or not-found.
+- **The empty update** is one condition in `BaseService.updateRow` (which each generated `update` calls, LAYER-3b): no value given, so it returns the row `findForWrite` finds, or not-found.
 - **A body that isn't JSON:** `Send the body as JSON, with the header content-type: application/json.` A guard, because Nest's parser has turned the text into `{}`
   before any pipe sees it (run). It sits on the generated handlers only, so an app's own upload route keeps its body. No body at all is `{}`, as today.
 - **The answer's columns.** `<Entity>Shapes.http` names them, and so does an allowlisted include of such an entity, so the database isn't asked
@@ -110,7 +110,8 @@ The baseline and the junction snapshots of 1 to 4 are a commit of their own befo
 
 On this base no generated body has `fields`, so custom fields sent over HTTP are an unknown key: refused by name with commit 5, and without it an
 empty update. From an app's own code the update use case takes them already, and there `fields` alone still counts as an update:
-its event is recorded, and its `updated_at` moves where it has one (`savedBeside` on `BaseService.update`). The step that opens them (LAYER-4) keeps to two things:
+its event is recorded, and its `updated_at` moves where it has one (`savedBeside`, which the generated `update` of an entity with custom fields takes and hands to
+`BaseService.updateRow`). The step that opens them (LAYER-4) keeps to two things:
 
 - **Custom fields sent alone are not an empty update.** They are saved, and the update counts as one.
 - **An unknown key inside them is that step's own 400**, beside this step's for a key of the body.

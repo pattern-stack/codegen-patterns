@@ -466,8 +466,8 @@ unique_indexes:
   - { fields: [price_list_id, entry], natural_key: true }   # add an entry once, however often it arrives
 ```
 
-- **No update or delete is generated:** no use case, route, command or frontend mutation. The repository's and service's
-  own `update` and `delete` answer 409, `insert_only`, and so does `upsertMany`, which couldn't say which rows were there.
+- **No update or delete is generated:** no use case, route, command, frontend mutation or method of the service. The
+  repository's `update` and `delete` answer 409, `insert_only`, and so does `upsertMany`, which couldn't say which rows were there.
 - **`upsertByNaturalKey` adds the row, or returns the one that is there as it is,** with `created: false` and no event.
 - **The owner's default read leaves these rows out,** because a log only grows. Ask for them: `with: { changes: true }`, or
   `changes` in the owner's `api.includes`. They come as bare rows: what a row refers to needs a path of its own
@@ -622,6 +622,7 @@ are one row. It adds
 soft-deleted row is updated and **stays deleted**; under `tenant_scoped` the tenant is part of the key; a key that
 already exists under another kind throws `KindMismatchError` and writes nothing. So does one on a row the caller may not
 change (another user's, or a part of one): `OutOfScopeWriteError`. An input key that is no column is refused by name.
+With `generate: { writes: false }` only the repository has it.
 
 ## `expose:` — which ways in the entity has
 
@@ -833,12 +834,41 @@ tenant column is prefixed onto the columns; the one `tenant_scoped` adds itself 
 
 ```yaml
 generate:
-  writes: true             # default true — emit POST/PATCH/DELETE + create/update/delete use cases
+  writes: true             # default true — POST/PATCH/DELETE, the use cases, and the service's create / update / delete
   lifecycle_events: true   # default true — a write records `<entity>.created`, `.field_changed`, … (the `events` skill)
 ```
 
-Set `writes: false` for a read-only resource (only GET routes + read use cases). On a version (`version_of`) it also takes
-the operations (`publish`, `retire`, …) off the service; they stay on the repository.
+**`writes: false`** is for an entity nothing writes in the ordinary way: a sync writes it, or one method of yours. It has GET routes
+and read use cases only, and its service has no `create`, `update`, `delete` or `upsertByNaturalKey`: calling one doesn't
+compile. The repository keeps every write, and a sync uses that. Your own write goes on a subclass of the service, under
+a name that says what it does:
+
+```ts
+export class AuditTrail extends AuditEntryService {
+  /** One transaction: the row, its lifecycle event, and `audit_entry_created` when the YAML's `emits:` names it. */
+  record(input: CreateInput<AuditEntryRepository>, tx?: DrizzleTx): Promise<AuditEntry> {
+    return this.createRow(input, tx);
+  }
+}
+```
+
+`createRow` checks no permission, and nor will a coming release that checks the generated methods. Declare one for yours
+(`permissions: [record]`), and require it as the method's first line once every way into it resolves grants: until then a
+`require` answers 500 (see `access:` below).
+
+`createRow`, `updateRow` and `deleteRow` are what the generated `create`, `update` and `delete` call, on every service. They are
+`protected`, and `CreateInput` / `UpdateInput` / `WrittenRow` (from `base-service`) are the types your repository gives them. For
+a keyed upsert with its events:
+
+```ts
+return this.writing(tx, async (handle) => {
+  const result = await this.repository.upsertByNaturalKey(input, handle);
+  await this.emitUpserted(result.row, result.created, result.created, handle);
+  return result;
+});
+```
+
+On a version (`version_of`) it also takes the operations (`publish`, `retire`, …) off the service; they stay on the repository.
 
 A column whose name ends in `_encrypted` is in no such event. Set `lifecycle_events: false` when the row holds a secret under any other
 name (`api_key`, `token`): an event's payload is the rest of the row, old and new values both. A kind of a base (`inherits:`) follows its base. `emits:` is not affected.
@@ -848,16 +878,17 @@ name (`api_key`, `token`): an event's payload is the rest of the row, old and ne
 Every entity has a permission per built-in action it has an operation for: `<entity>.read`, `.create`, `.update`,
 `.delete`. You write nothing to get these.
 
-A `writes: false` entity has no write use cases, so it has only `read`, unless a generated write on it still exists.
-There are three, and each keeps the permission that gates it:
+A `writes: false` entity has only `read`, unless a generated write still checks a permission of its own. There are four:
 
 - **It owns a part that can be written.** The part's create, update and delete check the owner's `update`.
 - **It is a parent in a junction.** The junction's attach, detach and set-primary on it check its `update`.
-- **It has a natural-key upsert** (`natural_key: true`). The upsert is a public service method and checks `create`
-  and `update`.
+- **It is a kind of a writable base with `grant_children_automatically: false`.** The base's update and delete check the
+  kind's `update` and `delete`, on a row of that kind.
+- **It is a custom-field value table** (`eav_value_table: true`). Its service keeps `upsertFieldsTransactional`, which checks
+  `create` and `update`. A coming release takes it off.
 
-Its service also keeps the base class's `create` / `update` / `delete`. No permission gates those yet: `codegen project
-access` and `ACCESS.md` list them under "Not gated yet".
+Turning an entity's writes off takes its other write permissions away, so take them out of `access:` too: a grant that names
+one stops `entity new`, with `grants audit_entry.update, which does not exist. audit_entry has: audit_entry.read.`
 
 ```yaml
 permissions: [reassign]            # adds task.reassign, for a hand-written method to check

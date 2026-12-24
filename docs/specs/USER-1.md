@@ -212,8 +212,8 @@ a `memo`. `connection` is the starter's own YAML, through a symlink. All but U-2
 - **U-8** as A, a `checklist_item` created in B's checklist, or moved there: the 422 an id that names no row gets. Under A's own soft-deleted checklist a
   create is refused, and an update that names the checklist it has is not found until the checklist is restored (LAYER-3).
 - **U-9** as A, `scans.upsertByNaturalKey` with the key of B's scan and A's memo is refused, and neither row changes, in a transaction that goes on too.
-- **U-10** the starter's store over the repository, and over the service with an event bus: as B, `disconnect` and `markRequiresReauth` answer A's id as
-  one that names no row, nothing is written and nothing is published. As B, a grant that names A is refused.
+- **U-10** the starter's store over the repository, on both wirings (LAYER-3b): as B, `disconnect` and `markRequiresReauth` answer A's id as
+  one that names no row, and nothing is written. As A, a refreshed token is saved. As B, a grant that names A is refused.
 - **U-11** a `shift` synced before its `crew_member`: nobody's, then that member's on the next run, and theirs through a record that names another member or
   none. Another member's own sync is refused, before and after.
 

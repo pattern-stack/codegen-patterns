@@ -289,7 +289,7 @@ behaviors: [timestamps, soft_delete, user_tracking]
 
 api: true                       # false → no HTTP surface (REST/Electric/tRPC); service + use cases still generated (ADR-043 §6)
 generate:
-  writes: true                  # false → no create/update/delete use cases or routes
+  writes: true                  # false → no create/update/delete routes or use cases, and none on the service (LAYER-3b)
 
 queries:
   - by: [email]

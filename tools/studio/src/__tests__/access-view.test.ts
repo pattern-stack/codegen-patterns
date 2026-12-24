@@ -77,6 +77,8 @@ describe('the table', () => {
       'asset.findKindById',
       'asset.listKind',
       'asset.countKind',
+      'asset.update',
+      'asset.delete',
       'asset.UpdateAssetUseCase',
       'asset.DeleteAssetUseCase',
     ]);

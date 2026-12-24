@@ -31,9 +31,9 @@ which of a base's operations among those reach a kind's row (`onKindRows`).
 | Action | About | Writes | Command effect | On a part's owner | Gates: use cases | Gates: service methods |
 |---|---|---|---|---|---|---|
 | `read` | See it. | no | `read` | `read` | `find_by_id`, `list`, `find_by_id_with_fields`, `list_with_fields`, `query`, `search` | `read`, `get`, `page`, `search`, `finder`, `junction_list`, `eav_read`, `with_base`, `list_flat`, `count_flat`, `all_kinds`, `kind_by_id`, `list_kind`, `count_kind`, `orphans` |
-| `create` | Add one. | yes | `side-effect` | `update` | `create` | `pair_create`, `upsert_own`, `upsert_through_base`, `eav_write` |
-| `update` | Change one. | yes | `idempotent` | `update` | `update` | `pair_update`, `upsert_own`, `upsert_through_base`, `eav_write`, `junction_attach`, `junction_detach`, `junction_set_primary` |
-| `delete` | Remove one. | yes | `side-effect` | `update` | `delete` | `pair_delete` |
+| `create` | Add one. | yes | `side-effect` | `update` | `create` | `create`, `upsert_own`, `upsert_through_base`, `eav_write` |
+| `update` | Change one. | yes | `idempotent` | `update` | `update` | `update`, `upsert_own`, `upsert_through_base`, `eav_write`, `junction_attach`, `junction_detach`, `junction_set_primary`, `version_operation` |
+| `delete` | Remove one. | yes | `side-effect` | `update` | `delete` | `delete` |
 
 - An upsert may add a row or change one, so two rows gate it and it requires both permissions. Where rows are only ever
   added (`insert_only`) it changes none, and requires `create` alone.
@@ -70,17 +70,20 @@ A permission exists for one of two reasons, and its `origin` says which:
    method on the surface is looked up in `ACTIONS` by kind. The permission's `gates` lists those operations.
 2. **The entity's YAML declares it** (`origin: { from: 'yaml', at }`), for a hand-written method to check.
 
-So `generate: { writes: false }` removes the write use cases, and with them the write permissions, unless a generated
-write on the entity still exists. Something has to gate a method that can be called, so there are three exceptions:
+So `generate: { writes: false }` removes the write use cases and the service's writes, and with them the write
+permissions, unless a generated write still checks one. There are four exceptions:
 
 1. **It owns a part that can be written.** The part's create, update and delete check the owner's `update`.
 2. **It is a parent in a junction.** The junction's attach, detach and set-primary on its service check its `update`.
-3. **It has a natural-key upsert.** `upsertByNaturalKey` is a public service method and checks `create` and `update` (`create` alone
-   under `insert_only`).
+3. **It is a kind of a writable base that does not grant its kinds** (below). The base's update and delete check the
+   kind's own `update` and `delete`, on a row of that kind.
+4. **It is a custom-field value table**, until LAYER-4. Its service keeps `upsertFieldsTransactional`, which checks `create` and `update`.
 
-Its service also keeps the base class's `create` / `update` / `delete` (`inherited`): those are listed as not gated
-yet, never as a permission. A base whose every kind has a child has no `create`, for the same reason
-(`createDisabledBy`).
+A base whose every kind has a child has no `create`, for the same reason (`createDisabledBy`).
+
+*(2026-12-23, LAYER-3b: the service kept the base class's `create` / `update` / `delete`, listed as not gated yet, and a
+natural-key upsert, which was the third exception. A generated service now declares its own writes, so they are gated
+like any other method, and an entity with writes off has none.)*
 
 The catalog also carries `requirements`, `ungated`, and `entities` (context, owner, base, kinds in kind-value order
 from `inheritanceChildrenOf`, the base's flag). A requirement is every gated operation with what it checks, one entry

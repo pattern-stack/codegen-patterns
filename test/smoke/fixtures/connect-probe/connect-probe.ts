@@ -3,7 +3,7 @@
  *
  * `run-smoke-subsystems.ts`' package leg copies this into the project's `src/`, type-checks it there and runs it. So its
  * imports resolve as the app's own do. It runs the project's AppModule, with what every app brings itself: who is
- * signed in, and a provider. The smoke has no Postgres, so the rows are a stand-in for the generated service's.
+ * signed in, and a provider. The smoke has no Postgres, so the rows are a stand-in for the generated repository's.
  */
 import 'reflect-metadata';
 import { Global, Module } from '@nestjs/common';
@@ -19,7 +19,7 @@ import {
 } from '@pattern-stack/codegen/subsystems';
 import { AppModule } from './app.module';
 import type { Connection } from './modules/connections/connection.entity';
-import { ConnectionService } from './modules/connections/connection.service';
+import { ConnectionRepository } from './modules/connections/connection.repository';
 
 /** Whoever sends an Authorization header is signed in. */
 const userContext: IUserContext = {
@@ -50,7 +50,7 @@ const app = await NestFactory.create(ProbeModule, { logger: ['error'], abortOnEr
 installRequesterContext(app);
 
 const saved: Partial<Connection>[] = [];
-const rows = app.get(ConnectionService, { strict: false });
+const rows = app.get(ConnectionRepository, { strict: false });
 rows.findByUserIdAndProvider = async () => null;
 rows.create = async (row) => {
   saved.push(row as Partial<Connection>);
