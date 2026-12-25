@@ -2,7 +2,7 @@
  * `<generated>/mcp.ts` (MCP-1): data only. Each entity exposed to MCP with what it holds and its commands by kind, and the
  * hand-written commands that name a tool. What a tool is, and how it calls a command, is `runtime/mcp.ts`'s alone.
  */
-import type { McpCommandKind, McpField, McpToolName, NOT_OFFERED } from '../../../runtime/mcp.js';
+import type { McpCommandKind, McpField, McpRelated, McpToolName, NOT_OFFERED } from '../../../runtime/mcp.js';
 import type { EntityCommand } from '../../derived/api/types.js';
 import type { WayInEntity, WayInInput, WayInRenderer } from './index.js';
 
@@ -39,12 +39,29 @@ function field(f: McpField): string {
 	].join(', ')} }`;
 }
 
+function related(r: McpRelated): string {
+	return `{ ${[
+		`name: ${quoted(r.name)}`,
+		`entity: ${quoted(r.entity)}`,
+		`fields: ${r.fields === 'all' ? quoted(r.fields) : strings(r.fields)}`,
+		...(r.may_be_empty ? ['may_be_empty: true'] : []),
+		...(r.list ? ['list: true'] : []),
+		...(r.comes_with === undefined ? [] : [`comes_with: [${r.comes_with.map(related).join(', ')}]`]),
+	].join(', ')} }`;
+}
+
 function entity(e: WayInEntity): string {
-	const { about, partOf, kindOf, kinds, fields, foundFields, baseFields, queryField, includes } = e.description;
+	const { about, partOf, kindOf, kinds, fields, foundFields, baseFields, queryField, comesWith, includes } = e.description;
 	const included = e.commands.flatMap((c) => {
 		const paths = c.includeRoute === undefined ? [] : (includes[c.includeRoute] ?? []);
 		return paths.length === 0 ? [] : [`${c.kind}: ${strings(paths)}`];
 	});
+	const has = (...kinds: McpCommandKind[]) => e.commands.some((c) => (kinds as string[]).includes(c.kind));
+	// `list` stands for a page however it is found: a search reads the same shape.
+	const unasked = [
+		{ kind: 'find_by_id', hops: has('find_by_id') ? comesWith.one : [] },
+		{ kind: 'list', hops: has('list', 'search') ? comesWith.page : [] },
+	].flatMap(({ kind, hops }) => (hops.length === 0 ? [] : [`      ${kind}: [\n${hops.map((r) => `        ${related(r)},`).join('\n')}\n      ],`]));
 	return `  ${e.entity}: {
 ${[
 	...(about === null ? [] : [`about: ${quoted(about)},`]),
@@ -55,6 +72,7 @@ ${[
 	...(foundFields === null ? [] : [`found_fields: ${strings(foundFields)},`]),
 	...(baseFields.length === 0 ? [] : [`base_fields: ${strings(baseFields)},`]),
 	...(queryField === null ? [] : [`query_field: ${quoted(queryField)},`]),
+	...(unasked.length === 0 ? [] : [`comes_with: {\n${unasked.join('\n')}\n    },`]),
 	`includes: {${included.length > 0 ? ` ${included.join(', ')} ` : ''}},`,
 	`table: ${quoted(e.plural)},`,
 	`operations: {\n${e.commands.map((c, index) => `      ${c.kind}: expectCommand('${c.name}', ${e.commandsConst}[${index}]),`).join('\n')}\n    },`,

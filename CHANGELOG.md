@@ -180,6 +180,9 @@ Generated code reads the same rows as before, and nothing needs regenerating for
 - `codegen dev up` and Studio's push say when the migrations folder is an older drizzle-kit's, and what to run. The push itself goes on, because it doesn't read the
   folder.
 - `codegen dev up` also names an installed `drizzle-orm` or `drizzle-kit` that isn't codegen's, and what to write in `package.json`. Under `--json` both are in `warnings`.
+### MCP says which related records come with a record
+
+- `describe_entities` lists them under `comes_with` for `find_records` and `get_record`, so an AI client takes an id from the record it has instead of reading rows one by one. No row that is returned changed. **In an app:** run `codegen entity new --all`; with `runtime: vendored`, run `codegen project update` too.
 
 ### A Hono app on Bun: it stays up, and MCP answers
 

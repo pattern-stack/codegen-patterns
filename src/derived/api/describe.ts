@@ -1,15 +1,17 @@
 /**
  * What each entity holds, for a way in that describes the data to its caller (MCP's `describe_entities`, MCP-1): the
  * fields a read returns, what each key points at, what the entity is a part or a kind of, and what a read may include.
- * Nothing is re-read from the YAML that something else derives: the columns are `entityTableColumns`', the includes the
- * compiled allowlist's. An entity the way in does not have is never named, whatever points at it.
+ * Nothing is re-read from the YAML that something else derives: the columns are what `outputColumns` leaves of
+ * `entityTableColumns`', the includes the compiled allowlist's. An entity the way in does not have is never named, whatever
+ * points at it.
  *
  * CLI-only, like `project.ts`: not in `package.json` `files`.
  */
-import type { McpField, McpFieldType } from '../../../runtime/mcp.js';
+import type { McpField, McpFieldType, McpRelated } from '../../../runtime/mcp.js';
 import { camelCase } from '../../config/file-naming.js';
 import { buildRelationGraph } from '../../emitters/relations/build-graph.js';
 import { buildIncludeAllowlists } from '../../emitters/relations/build-includes.js';
+import { belongsToOptional, scopeOfEntity } from '../../emitters/relations/scope.js';
 import type { RelationsEmitContext } from '../../emitters/relations/types.js';
 import { descriptionOf } from '../../schema/description.js';
 import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
@@ -21,7 +23,7 @@ import { wayInRow } from '../../targets/ways-in.js';
 import { answerColumns, outputColumns } from '../tables/columns.js';
 import { entityTableColumns, relationshipsOf, type DefinitionOf } from '../tables/entity.js';
 import type { ColumnFact, ColumnKind } from '../tables/types.js';
-import { deriveEntityShapes } from '../shapes/index.js';
+import { deriveEntityShapes, type EntityShapes, type ShapeHop } from '../shapes/index.js';
 import { exposure } from './exposure.js';
 
 export interface EntityDescription {
@@ -38,6 +40,8 @@ export interface EntityDescription {
 	readonly baseFields: readonly string[];
 	/** The one field a search's text is looked for in (`queries: - name: search`, `search:`), or null. */
 	readonly queryField: string | null;
+	/** The related records a read of one row, and of a page, returns unasked (the shapes' hops). */
+	readonly comesWith: { readonly one: readonly McpRelated[]; readonly page: readonly McpRelated[] };
 	/** The include paths each read allows, by the allowlist's own route names. */
 	readonly includes: Readonly<Record<string, readonly string[]>>;
 }
@@ -88,20 +92,56 @@ export function describeEntities(relations: RelationsEmitContext, exposed: (defi
 		const base = definition.discriminator === column ? definition.entity.name : isDiscriminator(owner, field) ? owner : copied?.target;
 		return all.flatMap((d) => (base !== undefined && inheritsOf(d)?.base === base && !exposed(d) ? [inheritsOf(d)!.as] : []));
 	};
-	/** What a page of the entity's rows has: its summary's columns, by the function its shapes are printed from. Null: every one. */
-	const foundFields = (definition: EntityDefinition): readonly string[] | null => {
-		const columns = entityTableColumns({ definition, definitionOf, tenancyColumn, behaviorsTimezone: true });
+	const columnsOf = (definition: EntityDefinition): ColumnFact[] =>
+		// The zone a moment is stored with is not said here, so either answer gives the same columns.
+		entityTableColumns({ definition, definitionOf, tenancyColumn, behaviorsTimezone: true });
+	/** Only what an answer holds, and a caller can sort by, is a field to them (HTTP-1). */
+	const shownColumns = (definition: EntityDefinition): ColumnFact[] => outputColumns(columnsOf(definition));
+
+	const scopes = { definitions: () => all, definitionOf: (name: string) => definitions.get(name), pluralOf: (name: string) => definitions.get(name)?.entity.plural, tenancyColumn };
+	/** An entity's shapes, from the function its reads are printed from. */
+	const shapesOf = (definition: EntityDefinition): EntityShapes => {
+		const columns = columnsOf(definition);
 		return deriveEntityShapes({
 			definition,
 			parts: partsOf(definition.entity.name, all),
 			lookup: (name) => definitions.get(name) ?? null,
-			// Only the columns are read here, and this decides nothing about them.
-			referenceOptional: () => true,
+			// The rule the generated shapes are printed with.
+			referenceOptional: (_relationship, rel) =>
+				belongsToOptional(
+					{ fields: definition.fields ?? {} },
+					{ ...rel, foreign_key: rel.foreign_key! },
+					scopeOfEntity(definition.entity.name, scopes),
+					scopeOfEntity(rel.target, scopes),
+				),
 			columns: columns.map((c) => ({ column: c.name, prop: c.prop })),
 			answerColumns: answerColumns(columns),
 			pagingColumn: columns.some((c) => c.origin === 'behavior:timestamps' && c.name === 'created_at') ? 'created_at' : null,
-		}).summary.columns;
+		});
 	};
+
+	/**
+	 * What each hop puts in a record: an entity referred to, in its reference's columns, or the parts in full with what
+	 * comes inside each. A hop to an entity this way in does not have is not in what it reads.
+	 */
+	const related = (hops: readonly ShapeHop[]): McpRelated[] =>
+		hops
+			.filter((hop) => hop.exposed && named(hop.target) !== null)
+			.map((hop): McpRelated => {
+				const target = definitions.get(hop.target)!;
+				const shapes = shapesOf(target);
+				const empty = hop.nullable ? { may_be_empty: true as const } : {};
+				if (hop.kind === 'reference') return { name: hop.key, entity: hop.target, fields: shapes.reference.columns, ...empty };
+				const inside = related(shapes.asPart!.hops);
+				return {
+					name: hop.key,
+					entity: hop.target,
+					// A part that is a kind is read from its own table alone, so its base's fields are not there.
+					fields: inheritsOf(target) === null ? 'all' : shownColumns(target).map((c) => c.prop),
+					list: true,
+					...(inside.length > 0 ? { comes_with: inside } : {}),
+				};
+			});
 
 	/** The search's text field, by the name its row has. A family child searches its own table, so `own` is every field there is. */
 	const queryField = (definition: EntityDefinition, own: readonly McpField[]): string | null => {
@@ -119,9 +159,7 @@ export function describeEntities(relations: RelationsEmitContext, exposed: (defi
 				.filter((rel) => holdsKey(rel))
 				.map((rel) => [rel.foreign_key, rel.target]),
 		);
-		// The zone a moment is stored with is not said here, so either answer gives the same columns. Only what an answer holds,
-		// and a caller can sort by, is a field to them (HTTP-1).
-		return outputColumns(entityTableColumns({ definition, definitionOf, tenancyColumn, behaviorsTimezone: true })).map((column: ColumnFact): McpField => {
+		return shownColumns(definition).map((column): McpField => {
 			const target = named(keys.get(column.name) ?? '');
 			const about = descriptionOf(definition.fields?.[column.name]);
 			const hidden = hiddenKinds(definition, column.name);
@@ -149,6 +187,9 @@ export function describeEntities(relations: RelationsEmitContext, exposed: (defi
 				return about === undefined ? f : { ...f, about };
 			});
 			const carried = ofBase.filter((f) => !own.some((o) => o.name === f.name));
+			const shapes = shapesOf(definition);
+			// A kind is read flat, from its own table and its base's, with no related record.
+			const hops = shapes.readSurface === 'flat' ? { one: [], page: [] } : { one: shapes.detailed.hops, page: shapes.summary.hops };
 			const owner = Object.values(definition.relationships ?? {}).find((rel) => ownsTarget(rel))?.target;
 			return [
 				name,
@@ -158,9 +199,10 @@ export function describeEntities(relations: RelationsEmitContext, exposed: (defi
 					kindOf: base === null ? null : named(base),
 					kinds: all.filter((d) => inheritsOf(d)?.base === name).flatMap((d) => named(d.entity.name) ?? []).sort(),
 					fields: [...worded, ...carried],
-					foundFields: foundFields(definition),
+					foundFields: shapes.summary.columns,
 					baseFields: carried.map((f) => f.name),
 					queryField: queryField(definition, own),
+					comesWith: { one: related(hops.one), page: related(hops.page) },
 					includes: includes.get(name) ?? {},
 				},
 			];
