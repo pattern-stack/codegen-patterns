@@ -21,8 +21,12 @@ import { renderSqliteDdl, type SqliteTableFacts } from '../../targets/sqlite/ddl
 
 const GOLDEN = join(REPO_ROOT, 'test/sqlite-ddl-golden/baseline.sql');
 
+/** Custom fields need Postgres, so a SQLite project can't have these (`custom-field-tables-refusal.test.ts`). */
+const NEEDS_POSTGRES = ['customer', 'field_definition', 'field_option'];
+
 export function baselineTables(): SqliteTableFacts[] {
-	const set = baselineSet();
+	const all = baselineSet();
+	const set = { ...all, entities: all.entities.filter((d) => !NEEDS_POSTGRES.includes(d.entity.name)) };
 	return set.entities.map((d) => backendLocalsFor(set, d.entity.name).tableFacts as SqliteTableFacts);
 }
 

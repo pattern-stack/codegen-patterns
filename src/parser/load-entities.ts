@@ -42,6 +42,8 @@ import {
 import type { FieldDefinition } from '../schema/entity-definition.schema';
 import { deriveRoleRelationships, roleForeignKey } from '../roles/derive';
 import { choicesWithChildren, inheritsOf, matchPairsOf } from '../schema/inheritance';
+import { referencesOf, withCustomFieldColumns } from '../schema/custom-fields';
+import { customFieldIndexNames, customFieldTableNames } from '../derived/tables/custom-fields.js';
 import { fieldColumnNullable, foreignKeyColumnNullable } from '../schema/field-nullability';
 import { holdsKey, keyIsIndexed, onDeleteOf } from '../schema/relationship-kinds.js';
 
@@ -147,6 +149,16 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 	if (inherits !== null) entity.inherits = inherits;
 	if (definition.discriminator !== undefined) entity.discriminator = definition.discriminator;
 	if (definition.eav_value_table) entity.eavValueTable = true;
+	if (definition.custom_fields !== undefined) {
+		const references = referencesOf(definition.custom_fields);
+		const names = customFieldTableNames(definition.entity, tablePrefix);
+		entity.customFields = {
+			references,
+			tables: [names.values.name, names.choices.name],
+			indexes: customFieldIndexNames(definition.entity, references, tablePrefix),
+		};
+	}
+	if (definition.defines_custom_fields !== undefined) entity.definesCustomFields = definition.defines_custom_fields;
 	if (definition.eav || definition.eav_value_table) entity.eav = true;
 
 	// Parse fields
@@ -399,14 +411,20 @@ export function loadEntities(
 	}
 
 	// Load each file
+	const loaded = [];
 	for (const filePath of files) {
 		const result = loadEntityFromYaml(filePath);
 
 		if (result.success) {
-			entities.push(transformToEntity(result, opts.tablePrefix));
+			loaded.push(result);
 		} else {
 			issues.push(...loadErrorToIssue(result));
 		}
+	}
+	// FIELDS-1: a definition is completed from the set before it is parsed.
+	const definitions = loaded.map((l) => l.definition);
+	for (const result of loaded) {
+		entities.push(transformToEntity({ ...result, definition: withCustomFieldColumns(result.definition, definitions) }, opts.tablePrefix));
 	}
 	addChildrenChoices(entities);
 

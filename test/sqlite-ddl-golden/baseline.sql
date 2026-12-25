@@ -277,3 +277,9 @@ CREATE TABLE IF NOT EXISTS "price_list_lines" (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "price_list_lines_price_list_version_id_code_uniq" ON "price_list_lines" ("price_list_version_id", "code");
 CREATE INDEX IF NOT EXISTS "price_list_lines_price_list_version_id_idx" ON "price_list_lines" ("price_list_version_id");
+CREATE TABLE IF NOT EXISTS "warehouses" (
+  "id" TEXT PRIMARY KEY NOT NULL,
+  "tenant_id" TEXT NOT NULL,
+  "name" TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "warehouses_tenant_id_idx" ON "warehouses" ("tenant_id");

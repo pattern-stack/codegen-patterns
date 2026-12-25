@@ -279,6 +279,10 @@ export interface ParsedEntity {
 	inherits?: { base: string; as: string };
 	/** `discriminator:` (RFC-0006): the base's kind enum field. */
 	discriminator?: string;
+	/** `custom_fields:` (FIELDS-1): what its fields may point at, and the names its two tables and their indexes take. */
+	customFields?: { references: string[]; tables: string[]; indexes: string[] };
+	/** `defines_custom_fields:` (FIELDS-1): the entity holding the options. */
+	definesCustomFields?: { options: string };
 	/** Custom fields: `eav: true`, or the value table itself (`eav_value_table: true`). Absent when neither. */
 	eav?: true;
 	queries?: ParsedQuery[];

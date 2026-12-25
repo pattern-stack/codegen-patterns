@@ -1,0 +1,7 @@
+# FIELDS-1: what a custom field of `customer` may point at. It has custom fields too, so a definition can be of another entity.
+entity: { name: warehouse, plural: warehouses }
+tenant_scoped: true
+fields:
+  tenant_id: { type: uuid, required: true }
+  name: { type: string, required: true }
+custom_fields: true

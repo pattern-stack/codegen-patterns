@@ -306,6 +306,39 @@
 			]
 		},
 		{
+			"id": "field_option.relationships.field",
+			"from": "field_option",
+			"to": "field_definition",
+			"kind": "part_of",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "field_option"
+				},
+				"path": [
+					"relationships",
+					"field"
+				]
+			},
+			"generates": [
+				{
+					"entity": "field_option",
+					"layer": "repository",
+					"method": "findByFieldId"
+				}
+			],
+			"includeKeys": [
+				{
+					"table": "field_definitions",
+					"key": "options"
+				},
+				{
+					"table": "field_options",
+					"key": "field"
+				}
+			]
+		},
+		{
 			"id": "invoice.relationships.customer",
 			"from": "invoice",
 			"to": "account",

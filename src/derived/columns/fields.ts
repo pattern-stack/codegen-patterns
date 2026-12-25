@@ -12,6 +12,7 @@ import { stringLengthBounds } from '../../schema/field-length.js';
 import { fieldColumnNullable, hasColumnDefault } from '../../schema/field-nullability.js';
 import { numericRange } from '../../schema/field-range.js';
 import { fieldWithTimezone } from '../../schema/field-timestamp.js';
+import { ownChoicesAreText } from '../../schema/inheritance.js';
 import { enumTypeNames } from '../api/names.js';
 import type { EnumResolver, FieldFacts } from './types.js';
 
@@ -44,6 +45,7 @@ type DeclaredField = Readonly<Record<string, unknown>> & {
 	choices?: readonly string[];
 	choices_of?: string;
 	children_add_choices?: boolean;
+	stored_as_text?: boolean;
 	timezone?: boolean;
 	min_length?: unknown;
 	max_length?: unknown;
@@ -74,8 +76,8 @@ export function deriveFieldFacts(
 		const imported = field.choices_of !== undefined && enumResolver ? enumResolver(fieldName, field) : null;
 		const choices = imported ? imported.choices : field.choices;
 		const hasChoices = Array.isArray(choices) && choices.length > 0;
-		// Choices that grow with the children are text, with no database enum to name (`choicesAreText`).
-		const own = hasChoices && !imported && !field.children_add_choices ? enumTypeNames(entityName, fieldName) : null;
+		// Choices kept as text have no database enum to name (`choicesAreText`).
+		const own = hasChoices && !imported && !ownChoicesAreText(field) ? enumTypeNames(entityName, fieldName) : null;
 		const { minLength, maxLength } = stringLengthBounds(field, type, hasChoices);
 		const { min, max } = numericRange(field, type, hasChoices);
 
