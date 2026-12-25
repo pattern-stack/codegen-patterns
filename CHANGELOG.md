@@ -30,6 +30,13 @@ All notable changes to this project will be documented in this file.
   go on without the check.
 
 On the first run after you upgrade there is no record yet, so output you haven't committed counts as before: commit it.
+### The API document's tags are grouped by context
+
+The served OpenAPI document now lists its tags (with each entity's `description:`) and groups them in `x-tagGroups`, one
+group per `context:`, on Nest and Hono. `entity new` writes the facts to `<generated>/openapi-groups.ts`. An existing Nest
+app adds the call to its own `main.ts`, after `entity new`:
+`SwaggerModule.setup(path, app, withTagGroups(document, OPENAPI_GROUPS))`.
+A vendored app runs `codegen project update` for the new runtime file before `entity new`.
 
 ### Every generated route needs somebody signed in (Nest)
 

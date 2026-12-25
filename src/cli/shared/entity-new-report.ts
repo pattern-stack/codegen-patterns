@@ -40,8 +40,9 @@ const shown = (ctx: Context, file: string) => path.relative(ctx.cwd, file);
 const arrow = (file: string) => console.log(`  ${theme.muted(icons.arrow)} ${file}`);
 
 /** The steps every target but a storage-only one has, as their payload keys. */
-const accessAndSync = (r: Pick<ResultsOf<'nest'>, 'access' | 'sync'>): Payload => ({
+const accessAndSync = (r: Pick<ResultsOf<'nest'>, 'access' | 'openapiGroups' | 'sync'>): Payload => ({
 	access: accessStepReport(r.access),
+	openapiGroups: r.openapiGroups.file,
 	sync: r.sync.report,
 });
 

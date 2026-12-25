@@ -121,13 +121,14 @@ const hono: HttpRenderers = {
  * (WAYS-1, ACCESS-2a). Unknown routes and crashes answer as the Nest target does. Runs on Bun and Node.
  */
 import { Hono } from 'hono';
-import { OpenApiRegistry } from '${input.openApiImport}';
+import { OpenApiRegistry, withTagGroups } from '${input.openApiImport}';
 import {
 ${runtimeNames.map((n) => `  ${n},`).join('\n')}
 } from '${input.runtimeImport}';
 ${requester.imports}import { COMMANDS, type App } from './commands';
 import { openapiConfig } from './app-config';
 import { registerOpenApiSchemas } from './openapi';
+import { OPENAPI_GROUPS } from './openapi-groups';
 ${sync ? `import { feedRoutes } from '${sync.routesImport}';\nimport { FEEDS } from '${sync.feedsImport}';\n` : ''}${[
 	...input.waysIn.map((w) => `import { ${w.handlerFunction} } from '${w.handlerImport}';`),
 	...input.entities.map((e) => `import { ${e.registerPathsFunction}, ${e.routesFunction} } from '${e.routesImport}';`),
@@ -166,12 +167,15 @@ ${mounts ? '    const paths = pathsUnder(prefix, openApi);\n' : ''}${input.entit
     http.get(\`\${docs.path}-json\`, async (c) =>
       nestJson(
         c,
-        nestOpenApiDocument(
-          await openApi.build({
-            title: docs.title,
-            version: docs.version,
-            ...(docs.description ? { description: docs.description } : {}),
-          }),
+        withTagGroups(
+          nestOpenApiDocument(
+            await openApi.build({
+              title: docs.title,
+              version: docs.version,
+              ...(docs.description ? { description: docs.description } : {}),
+            }),
+          ),
+          OPENAPI_GROUPS,
         ),
         200,
       ),

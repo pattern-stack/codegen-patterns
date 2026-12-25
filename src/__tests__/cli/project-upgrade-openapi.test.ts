@@ -92,6 +92,9 @@ describe('runUpgradeOpenapi', () => {
 		expect(mainText).toContain("from './shared/openapi'");
 		// CFG-1: the block reads the generated module, never the YAML.
 		expect(mainText).toContain("import { openapiConfig } from './generated/app-config';");
+		expect(mainText).toContain('withTagGroups(nestDocument, OPENAPI_GROUPS)');
+		expect(mainText).toContain("import { withTagGroups } from './shared/openapi/tag-groups';");
+		expect(fs.existsSync(path.join(cwd, 'src', 'generated', 'openapi-groups.ts'))).toBe(true);
 		expect(mainText).toContain("import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';");
 		expect(mainText).not.toContain("'codegen.config.yaml'");
 		expect(mainText).not.toContain('parseYaml');
@@ -189,6 +192,11 @@ describe('runUpgradeOpenapi', () => {
 			const cwd = mkTempDir(prefix, 'vendored');
 			seedPre041(cwd);
 			await upgrade(cwd);
+			// That command's block didn't group the document's tags yet.
+			const main = read(cwd)[1]!
+				.replace(/^import \{ (withTagGroups|OPENAPI_GROUPS) \}.*\n/gm, '')
+				.replace('withTagGroups(nestDocument, OPENAPI_GROUPS)', 'nestDocument');
+			write(cwd, 'main.ts', main);
 			for (const text of read(cwd)) expect(text).toContain(OLD_LINE);
 			fs.writeFileSync(path.join(cwd, 'codegen.config.yaml'), 'runtime: package\n');
 			return cwd;
@@ -262,7 +270,9 @@ describe('runUpgradeOpenapi', () => {
 			const before = read(cwd);
 			fs.writeFileSync(path.join(cwd, 'codegen.config.yaml'), 'runtime: vendored\n');
 			expect((await upgrade(cwd)).bail).toBeUndefined();
-			expect(read(cwd)).toEqual(before.map((text) => text.replace(NEW_LINE, OLD_LINE)));
+			expect(read(cwd)).toEqual(
+				before.map((text) => text.replace(NEW_LINE, OLD_LINE).replace(`${PACKAGE}/tag-groups`, './shared/openapi/tag-groups')),
+			);
 			expect(fs.existsSync(path.join(cwd, 'src/shared/openapi/index.ts'))).toBe(true);
 		});
 

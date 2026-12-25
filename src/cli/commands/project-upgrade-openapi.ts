@@ -62,6 +62,7 @@ import { openApiImport, resolveRuntimeMode, type RuntimeMode } from '../shared/r
 import { rowFor } from '../../utils/keyed-row.js';
 import { importSpecifier, projectLayout, type ProjectLayout } from '../shared/project-layout.js';
 import { APP_CONFIG_FILE, syncAppConfig } from '../shared/app-config-generator.js';
+import { emitOpenApiGroups, OPENAPI_GROUPS_FILE } from '../../emitters/openapi-groups.js';
 import { loadProjectConfig } from '../../config/project-config.js';
 
 // ---------------------------------------------------------------------------
@@ -122,7 +123,7 @@ const MAIN_SWAGGER_BLOCK = `  // OPENAPI-4: build the document in two passes —
         ...registryDocument.components.schemas,
       } as NonNullable<typeof nestDocument.components>['schemas'],
     };
-    SwaggerModule.setup(openapiConfig.path, app, nestDocument);
+    SwaggerModule.setup(openapiConfig.path, app, withTagGroups(nestDocument, OPENAPI_GROUPS));
   }
 `;
 
@@ -149,10 +150,13 @@ function openApiPlaces(mode: RuntimeMode, layout: ProjectLayout, file: string): 
 }
 
 /** The other imports the Swagger block needs, `main.ts`-relative where local. */
-function mainSwaggerImports(layout: ProjectLayout): string[] {
+function mainSwaggerImports(layout: ProjectLayout, openApiFrom: string): string[] {
 	return [
 		"import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';",
 		`import { openapiConfig } from '${importSpecifier(layout.mainTs, path.join(layout.generated, 'app-config'))}';`,
+		// Its own line, from its own file: the registry's import line stays as it was.
+		`import { withTagGroups } from '${openApiFrom}/tag-groups';`,
+		`import { OPENAPI_GROUPS } from '${importSpecifier(layout.mainTs, path.join(layout.generated, 'openapi-groups'))}';`,
 	];
 }
 
@@ -341,12 +345,18 @@ export async function runUpgradeOpenapi(opts: UpgradeOptions): Promise<UpgradeRe
 		if (mainUnsure) return bailed(mainRel, mainUnsure, importToWrite(mainRel, mainPlaces));
 		const repointed = repointImports(mainSource, mainPlaces, REGISTRY_NAMES);
 		const block = ensureMainSwaggerBlock(mainSource, {
-			swaggerImports: mainSwaggerImports(layout),
+			swaggerImports: mainSwaggerImports(layout, mainPlaces.specifier),
 			swaggerBlock: MAIN_SWAGGER_BLOCK,
 		});
 		const names: PatchResult = block.changed ? ensureModuleNames(mainSource, mainPlaces, REGISTRY_NAMES) : { changed: false };
 		const uncertain = repointed.bail ?? names.bail;
 		if (uncertain) return bailed(mainRel, uncertain, importToWrite(mainRel, mainPlaces));
+		// The block imports the groups' file: written over no entity when `entity new` has not written it yet.
+		const groupsPath = path.join(layout.generated, OPENAPI_GROUPS_FILE);
+		if (block.changed && !fs.existsSync(groupsPath)) {
+			writes.push(() => void emitOpenApiGroups({ tags: [], groups: [] }, layout.generated, openApiImport(mode)));
+			changes.push({ path: relToRoot(groupsPath), action: 'created' });
+		}
 
 		const mainAfter = mainSource.getFullText();
 		const blockNote = block.bail ? `${block.bail} — see CONSUMER-SETUP §OpenAPI` : block.note;

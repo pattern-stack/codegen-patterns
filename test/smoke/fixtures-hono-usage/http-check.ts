@@ -35,6 +35,17 @@ export async function httpCheck(url: string): Promise<void> {
     const docs = await call('GET', '/docs-json');
     assert(docs.status === 200, `GET /docs-json is 200: ${docs.status}`);
     assert('CreateAccountDto' in ((docs.body!.components as { schemas: object }).schemas), 'the document registers the DTOs');
+    // OPENAPI-GROUPS: every operation has a tag, every tag is in exactly one group, a group per context.
+    const served = docs.body as unknown as { paths: Record<string, Record<string, { tags?: string[] }>>; 'x-tagGroups': Array<{ name: string; tags: string[] }> };
+    const carried = Object.values(served.paths).flatMap((item) => Object.values(item).map((op) => op.tags ?? []));
+    assert(carried.every((tags) => tags.length > 0), 'every operation has a tag');
+    const grouped = served['x-tagGroups'].flatMap((g) => g.tags);
+    same([...grouped].sort(), [...new Set(carried.flat())].sort(), 'every tag is in exactly one group, and no other');
+    same(
+      served['x-tagGroups'],
+      [{ name: 'Crm', tags: ['accounts', 'contacts', 'letters', 'messages'] }, { name: 'Other', tags: ['pages'] }],
+      'the groups',
+    );
     // H-1b2: the operations the Nest target documents, at the same paths, methods and operationIds.
     const paths = docs.body!.paths as Record<string, Record<string, { operationId?: string; parameters?: Array<{ name: string }> }>>;
     const ops = Object.entries(paths).flatMap(([p, methods]) => Object.entries(methods).map(([m, op]) => `${m.toUpperCase()} ${p} ${op.operationId}`));
