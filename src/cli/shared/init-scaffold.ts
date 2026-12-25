@@ -1336,7 +1336,7 @@ export function initWiringRefusal(ctx: Context, cwd: string, options: InitOption
 	if (options.wiring && configExists && !options.force && options.wiring !== configWiring) {
 		return (
 			`--wiring ${options.wiring}, but codegen.config.yaml says target.wiring ${configWiring}. Set ` +
-			`target.wiring in codegen.config.yaml and re-run init without --wiring, or pass --force to rewrite the config.`
+			`target.wiring in codegen.config.yaml and re-run init without --wiring, or pass --force, which writes a new codegen.config.yaml over yours (commit first).`
 		);
 	}
 	// H-1b: an existing config is kept (init skips it), so an `--http` it doesn't say would write files for a layer the
@@ -1345,7 +1345,7 @@ export function initWiringRefusal(ctx: Context, cwd: string, options: InitOption
 	if (options.http && configExists && !options.force && options.http !== configHttp) {
 		return (
 			`--http ${options.http}, but codegen.config.yaml says target.http ${configHttp}${configWiring === 'nest' ? ' (wiring nest)' : ''}. Set ` +
-			`target.wiring: pattern-stack and target.http in codegen.config.yaml and re-run init without --http, or pass --force to rewrite the config.`
+			`target.wiring: pattern-stack and target.http in codegen.config.yaml and re-run init without --http, or pass --force, which writes a new codegen.config.yaml over yours (commit first).`
 		);
 	}
 	return null;

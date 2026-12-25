@@ -186,7 +186,7 @@ and a `cardinality: one` role is the actor's reference in the shapes.
 
 ```bash
 codegen subsystem                          # installed vs available
-codegen subsystem install <name> [--backend <b>] [--target <dir>] [--force] [--force-config] [--dry-run]
+codegen subsystem install <name> [--backend <b>] [--target <dir>] [--force] [--force-config] [--yes] [--dry-run]
 codegen subsystem list
 codegen subsystem remove <name>
 ```
@@ -227,7 +227,7 @@ the runtime closure into `src/shared/**`.
 installed package version. It overwrites divergent package-owned files (git-clean
 gate; `--force` overrides) and never touches `codegen.config.yaml`, `app.module.ts`,
 or barrels. Subsystem schema shapes that changed need
-`subsystem install <name> --force --force-config`.
+`subsystem install <name> --force`.
 
 ### Other nouns
 

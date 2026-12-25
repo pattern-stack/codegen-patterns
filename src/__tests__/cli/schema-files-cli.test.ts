@@ -204,7 +204,9 @@ describe("an install into a project that already declares the subsystem's table"
 	test('a memory install that brings no table is not refused', () => {
 		const dir = project('runtime: vendored\n', { 'entities/note.yaml': own.replace('domain_events', 'cache_entries') });
 		expect(codegen(dir, 'subsystem', 'install', 'cache', '--backend', 'memory').code).toBe(0);
-		expect(codegen(dir, 'subsystem', 'install', 'cache', '--force').code).toBe(1);
+		// A reinstall keeps the memory backend; asking for the one with a table is refused.
+		expect(codegen(dir, 'subsystem', 'install', 'cache', '--force').code).toBe(0);
+		expect(codegen(dir, 'subsystem', 'install', 'cache', '--backend', 'drizzle', '--force').code).toBe(1);
 	}, 60_000);
 });
 

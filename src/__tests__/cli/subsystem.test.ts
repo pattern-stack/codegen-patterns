@@ -887,6 +887,8 @@ describe('subsystem — install F13 (config-block preservation)', () => {
 				'events',
 				'--force',
 				'--force-config',
+				// The sentinel is a comment in the block, which stops the flag without this.
+				'--yes',
 				'--cwd',
 				root,
 			]),
