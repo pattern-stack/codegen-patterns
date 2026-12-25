@@ -13,7 +13,8 @@ export type SubsetKey = (typeof SUBSET_KEYS)[number];
 
 /** A subset, printed: the body Electric is asked with. */
 export interface Subset {
-  readonly where?: string;
+  /** Always there: Electric answers a subset that asks for nothing as a plain request of the feed, which has no rows. */
+  readonly where: string;
   readonly params?: Readonly<Record<string, string>>;
   readonly order_by?: string;
   readonly limit?: number;
@@ -61,18 +62,17 @@ function count(key: SubsetKey, value: unknown): number {
 function parseFilter(where: unknown, params: unknown, columns: readonly string[]): Pick<Subset, 'where' | 'params'> {
   const values = paramsOf(params);
   const used = new Map<string, number>();
-  const printed =
-    where === undefined
-      ? undefined
-      : printFilter(new Reader('where', text('where', where), columns).filter(), (n) => {
-          if (!values.has(n)) throw subsetRefused('params', `there is no value for $${n}`);
-          if (!used.has(n)) used.set(n, used.size + 1);
-          return `$${used.get(n)}`;
-        });
+  // No filter is every row of the feed, said as the client says it.
+  const asked = where === undefined ? 'true = true' : text('where', where);
+  const printed = printFilter(new Reader('where', asked, columns).filter(), (n) => {
+    if (!values.has(n)) throw subsetRefused('params', `there is no value for $${n}`);
+    if (!used.has(n)) used.set(n, used.size + 1);
+    return `$${used.get(n)}`;
+  });
   for (const n of values.keys()) if (!used.has(n)) throw subsetRefused('params', `where doesn't use $${n}`);
   return {
     // In parentheses, always: it narrows the feed whatever joins it to the feed's own rule, an "or" at its top included.
-    ...(printed === undefined ? {} : { where: `(${printed})` }),
+    where: `(${printed})`,
     ...(used.size === 0 ? {} : { params: Object.fromEntries([...used].map(([n, at]) => [String(at), values.get(n)!])) }),
   };
 }

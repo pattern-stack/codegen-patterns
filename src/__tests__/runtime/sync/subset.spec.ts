@@ -146,7 +146,7 @@ describe('a sort', () => {
 		['"created_at" asc nulls last', '"created_at" ASC NULLS LAST'],
 		['"created_at" DESC NULLS FIRST,"id" NULLS LAST', '"created_at" DESC NULLS FIRST, "id" NULLS LAST'],
 	])('%j', (given, printed) => {
-		expect(parse({ order_by: given })).toEqual({ order_by: printed });
+		expect(parse({ order_by: given })).toEqual({ where: '(true = true)', order_by: printed });
 	});
 
 	it.each(['', 'id', '1', '"id",', ',"id"', '"secret"', '"id" "stage"', '"id" DESC ASC', '"id" NULLS', '"id" NULLS FIRST DESC', '$1', '"id" = $1', '("id")', 'LOWER("stage")', '"id" DESC; "stage"', '"id" COLLATE "C"', '"id" USING >'])(
@@ -165,8 +165,12 @@ describe('the keys', () => {
 		expect(refused(JSON.parse('{"__proto__": {"where": "true = true"}}'))).toEqual(no('__proto__'));
 	});
 
+	it('may all be left out: that is every row of the feed', () => {
+		expect(parse({})).toEqual({ where: '(true = true)' });
+	});
+
 	it('hold what they say: whole numbers, and text', () => {
-		expect(parse({ limit: 0, offset: 20 })).toEqual({ limit: 0, offset: 20 });
+		expect(parse({ limit: 0, offset: 20 })).toEqual({ where: '(true = true)', limit: 0, offset: 20 });
 		for (const value of [-1, 1.5, '10', null, Number.NaN, 2 ** 53, [1]]) {
 			expect(refused({ limit: value })).toEqual(no('limit'));
 			expect(refused({ offset: value })).toEqual(no('offset'));

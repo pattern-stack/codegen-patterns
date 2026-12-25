@@ -99,6 +99,7 @@ const CENSUS: Readonly<Record<string, Acts | TouchesNoEntity>> = {
   },
   'runtime/nest-access.module.ts': { starts: 'close', because: 'says in the log that the sign-in failed for a request that has ended' },
   'runtime/sync/feed-server.ts': { starts: 'close', because: "tells a feed's request that its caller hung up" },
+  'runtime/sync/gateway.ts': { starts: 'setTimeout', because: "ends a caller's own request that Electric leaves without an answer" },
   'runtime/sync/nest.ts': { starts: 'close, drain', because: "goes on writing a feed's answer to its caller, or stops: what it writes was asked of Electric by the caller's own request" },
   'templates/broadcast/new/bridge-listener.ejs.t': { starts: 'OnEvent', because: "sends the event's fields to a channel" },
   'templates/broadcast/new/channel.ejs.t': { starts: 'subscribe', because: "registers a channel's handler" },
