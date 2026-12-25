@@ -19,6 +19,11 @@ export interface ShapeGatewayOptions {
   /** Electric's own secret, when it has one. It is added here, and never leaves the server. */
   readonly electricSecret?: string | undefined;
   readonly fetch?: (url: URL, init: RequestInit) => Promise<Response>;
+  /**
+   * Aborts when the app is stopping. A request that still waits for Electric then gets `feed_unavailable`, and its client asks
+   * again from the same place. An answer Electric has begun goes on to its end, like any other request's.
+   */
+  readonly stopping?: AbortSignal | undefined;
 }
 
 /**
@@ -101,7 +106,7 @@ const ANSWERS: Readonly<Record<number, Answer>> = {
 
 /** Makes the gateway. Throws when Electric's address is no URL, so an app that could not serve a feed doesn't start. */
 export function createShapeGateway(options: ShapeGatewayOptions): ShapeGateway {
-  const { electricUrl, electricSecret, fetch: ask = (url, init) => fetch(url, init) } = options;
+  const { electricUrl, electricSecret, fetch: ask = (url, init) => fetch(url, init), stopping } = options;
   const problem = serverAddressProblem(electricUrl);
   // Not quoted: it may hold a password.
   if (problem !== null) throw new Error(`Electric's address: ${problem}.`);
@@ -133,6 +138,8 @@ export function createShapeGateway(options: ShapeGatewayOptions): ShapeGateway {
     return url;
   };
 
+  const untilStopped = endedByStop(stopping);
+
   return async (request, feed, gone) => {
     try {
       const wrong = wrongMethod(request.method);
@@ -140,11 +147,36 @@ export function createShapeGateway(options: ShapeGatewayOptions): ShapeGateway {
       const query = new URL(request.url).searchParams;
       const subset = await subsetOf(request, query, feed);
       const url = upstreamUrl(feed, query);
-      return await relay({ feed: feed.id, callers: gone === undefined ? [request.signal] : [request.signal, gone], ask, url, subset });
+      return await relay({ feed: feed.id, callers: gone === undefined ? [request.signal] : [request.signal, gone], untilStopped, ask, url, subset });
     } catch (error) {
       if (error instanceof BodyRefused) return error.response;
       throw error;
     }
+  };
+}
+
+/** Has `leave` run if the app stops, until what it answers is called. */
+type UntilStopped = (leave: () => void) => () => void;
+
+/**
+ * One listener on `stopping` for every request that waits, and none when none does: a listener each would have Node 20 warn of
+ * a leak at the eleventh feed held open.
+ */
+function endedByStop(stopping: AbortSignal | undefined): UntilStopped {
+  if (stopping === undefined) return () => () => {};
+  const waiting = new Set<() => void>();
+  const stop = (): void => {
+    for (const leave of waiting) leave();
+  };
+  return (leave) => {
+    if (stopping.aborted) leave();
+    else {
+      if (waiting.size === 0) stopping.addEventListener('abort', stop, { once: true });
+      waiting.add(leave);
+    }
+    return () => {
+      if (waiting.delete(leave) && waiting.size === 0) stopping.removeEventListener('abort', stop);
+    };
   };
 }
 
@@ -226,26 +258,30 @@ function codeOf(error: unknown): string {
   return typeof found === 'string' ? found : error instanceof Error ? error.name : 'unknown';
 }
 
-/** Asks Electric, and streams its answer until it ends or the client leaves. */
+/** Asks Electric, and streams its answer until it ends or the client leaves. A stop ends it only until Electric has answered. */
 async function relay(input: {
   /** The feed's name, for the log. */
   feed: string;
   /** Each aborts when the caller leaves. */
   callers: readonly AbortSignal[];
+  /** A stop ends the request only while it waits for Electric. */
+  untilStopped: UntilStopped;
   ask: NonNullable<ShapeGatewayOptions['fetch']>;
   url: URL;
   subset: Subset | null;
 }): Promise<Response> {
-  const { feed, callers, ask, url, subset } = input;
+  const { feed, callers, untilStopped, ask, url, subset } = input;
   const upstream = new AbortController();
   const leave = (): void => upstream.abort();
+  if (callers.some((caller) => caller.aborted)) leave();
+  else for (const caller of callers) caller.addEventListener('abort', leave, { once: true });
+  const answered = untilStopped(leave);
   const finish = (): void => {
     for (const caller of callers) caller.removeEventListener('abort', leave);
+    answered();
   };
-  if (callers.some((caller) => caller.aborted)) leave();
-  for (const caller of callers) caller.addEventListener('abort', leave, { once: true });
   if (upstream.signal.aborted) {
-    // Nobody is there to read it, so Electric isn't asked.
+    // Nobody is there to read it, or the app is stopping, so Electric isn't asked.
     finish();
     return unavailable();
   }
@@ -273,6 +309,13 @@ async function relay(input: {
     // It can quote the rule: a workspace's id, or a value somebody filtered by. So it isn't left to the logger that is bound.
     if (logLevelEnabled('debug')) logger.debug(`the feed ${feed}: ${said.slice(0, 500)}`);
     return instead;
+  }
+
+  answered();
+  // Let go of while Electric was answering: what would be left of the body must not go out as a whole one.
+  if (upstream.signal.aborted) {
+    finish();
+    return unavailable();
   }
 
   const type = answer.headers.get('content-type');

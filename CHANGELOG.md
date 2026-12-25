@@ -38,6 +38,16 @@ app adds the call to its own `main.ts`, after `entity new`:
 `SwaggerModule.setup(path, app, withTagGroups(document, OPENAPI_GROUPS))`.
 A vendored app runs `codegen project update` for the new runtime file before `entity new`.
 
+### A Hono app has the API document's page
+
+With `openapi.enabled`, a Hono app serves Swagger UI at `openapi.path`, as a Nest app does. Add the optional package `swagger-ui-dist` (`5.17.14` or `5.18.2`);
+without it the path says so. `openapi.path` may no longer be `/` or end in `/`.
+
+### A stop no longer waits out held live feeds (Hono)
+
+`createApp` takes `stopping`, an `AbortSignal`, and the scaffolded `main.ts` passes one and aborts it before it closes the server. In a `main.ts` from before,
+do the same. A feed's request that still waits for Electric is then answered at once; an answer under way finishes.
+
 ### Every generated route needs somebody signed in (Nest)
 
 Each generated controller now carries its own guard. A request from nobody is a 401, `{ "message": "Unauthorized", "statusCode": 401 }`, whichever sign-in the

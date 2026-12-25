@@ -197,7 +197,8 @@
     "ioredis": ">=5",
     "pg": "^8.0.0",
     "reflect-metadata": "^0.2.0",
-    "rxjs": "^7.0.0"
+    "rxjs": "^7.0.0",
+    "swagger-ui-dist": "5.17.14 || 5.18.2"
   },
   "peerDependenciesMeta": {
     "@modelcontextprotocol/server": {
@@ -234,6 +235,9 @@
       "optional": true
     },
     "pg": {
+      "optional": true
+    },
+    "swagger-ui-dist": {
       "optional": true
     }
   },

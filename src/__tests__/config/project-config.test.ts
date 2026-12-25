@@ -113,6 +113,15 @@ describe('unknown and removed keys are errors naming the key and the file (issue
 		);
 	});
 
+	it('openapi.path: `/` or a slash at its end is refused, with what to write', () => {
+		for (const path of ['/', '/docs/']) {
+			expect(errorOf(() => parseCodegenConfig({ openapi: { path } }, 'x.yaml')).issues).toEqual([
+				'openapi.path: openapi.path must not be `/` or end in `/`: write it as `/docs`',
+			]);
+		}
+		expect(parseCodegenConfig({ openapi: { path: '/api/docs' } }, 'x.yaml').openapi!.path).toBe('/api/docs');
+	});
+
 	it('every issue is reported, not just the first', () => {
 		const err = errorOf(() =>
 			parseCodegenConfig({ paths: { entitis: 'a' }, generate: { architecture: 'mvc' } }, 'x.yaml'),

@@ -32,6 +32,9 @@ export async function httpCheck(url: string): Promise<void> {
     };
     const missing = '00000000-0000-4000-8000-000000000000';
 
+    // HONO-2: this project has no `swagger-ui-dist`, so the document's page says which package to add.
+    const page = await http.request('/docs', { headers: { host: 'localhost' } });
+    assert(page.status === 200 && (await page.text()).includes('swagger-ui-dist'), `GET /docs says which package to add: ${page.status}`);
     const docs = await call('GET', '/docs-json');
     assert(docs.status === 200, `GET /docs-json is 200: ${docs.status}`);
     assert('CreateAccountDto' in ((docs.body!.components as { schemas: object }).schemas), 'the document registers the DTOs');

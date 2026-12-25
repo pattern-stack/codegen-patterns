@@ -890,7 +890,8 @@
         },
         "path": {
           "default": "/docs",
-          "type": "string"
+          "type": "string",
+          "pattern": "[^/]$"
         },
         "title": {
           "default": "API",

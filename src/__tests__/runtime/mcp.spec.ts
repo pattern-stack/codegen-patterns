@@ -607,6 +607,27 @@ describe('a hand-written command as a tool', () => {
   });
 });
 
+/** A stop has nothing of MCP's to end (HONO-2): there is no session, and no answer stays open. */
+describe('a request held open', () => {
+  it('is none: no stream to read, and a subscription ends as soon as it is acknowledged', async () => {
+    const handler = mcpWayIn(APP, {}, somebody, access);
+    const asked = (init: RequestInit) => handler(new Request('http://app.test/mcp', init), '/mcp');
+    expect((await asked({ method: 'GET', headers: { accept: 'text/event-stream' } })).status).toBe(405);
+    const meta = {
+      'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+      'io.modelcontextprotocol/clientInfo': { name: 'test', version: '0' },
+      'io.modelcontextprotocol/clientCapabilities': {},
+    };
+    const listening = await asked({
+      method: 'POST',
+      headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json', 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'subscriptions/listen' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'subscriptions/listen', params: { _meta: meta, notifications: { toolsListChanged: true, resourcesListChanged: true } } }),
+    });
+    const said = await Promise.race([listening.text(), Bun.sleep(2000).then(() => 'still open')]);
+    expect(said).toContain('"resultType":"complete"');
+  });
+});
+
 describe('who is asking', () => {
   it('runs each request as the one who sent it, at once', async () => {
     await Promise.all(
