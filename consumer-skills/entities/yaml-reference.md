@@ -16,14 +16,15 @@ entity:
                            #   Exclusive with table.
   pattern: Synced          # the family — Base | Synced | Activity | Metadata | Knowledge
                            #   (or an app-defined pattern). See families-and-queries.md.
-  context: sales           # optional. the model it belongs to (lowercase snake_case); nests its module folder
+  context: sales           # optional. the model it belongs to (lowercase snake_case); nests its module folder, names its API group
   surface: crm             # optional. the integration surface it belongs to (calendar, mail, crm, …)
   sync: electric           # optional. how its rows reach the browser (below)
 ```
 
 **`context:` and `surface:`** are orthogonal: `context` is which model the entity belongs to, `surface` which
 integration feeds it. The backend nests the module under `<modules>/<context>/` and groups a surface's entities into its
-adapters. The frontend prints both into `<camel>Metadata` (`fields/<entity>.ts`) as `context: string | null` and
+adapters. The API document groups its tags by context (`x-tagGroups`): `sales_entities` is the group `Sales entities`, an
+entity with no `context:` is in `Other`. The frontend prints both into `<camel>Metadata` (`fields/<entity>.ts`) as `context: string | null` and
 `surface: string | null`, `null` when the key is absent, so an admin UI can group its navigation by them.
 
 **`description:`** says what the entity is, in a sentence or two (300 characters at most). A field takes one too. The API

@@ -799,8 +799,9 @@ block into your own bootstrap:
 ```ts
 // src/main.ts (excerpt — paste into your existing bootstrap)
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import { OPENAPI_REGISTRY, OpenApiRegistry } from '@pattern-stack/codegen/runtime/shared/openapi'; // vendored: './shared/openapi'
+import { OPENAPI_REGISTRY, OpenApiRegistry, withTagGroups } from '@pattern-stack/codegen/runtime/shared/openapi'; // vendored: './shared/openapi'
 import { openapiConfig } from './generated/app-config';
+import { OPENAPI_GROUPS } from './generated/openapi-groups';
 
 // inside async function bootstrap(), after `await NestFactory.create(AppModule)`:
 if (openapiConfig.enabled) {
@@ -820,9 +821,12 @@ if (openapiConfig.enabled) {
     ...document.components,
     schemas: { ...(document.components?.schemas ?? {}), ...registryDocument.components.schemas },
   };
-  SwaggerModule.setup(openapiConfig.path, app, document);
+  SwaggerModule.setup(openapiConfig.path, app, withTagGroups(document, OPENAPI_GROUPS));
 }
 ```
+
+`withTagGroups` lists the document's tags and groups them (`x-tagGroups`), one group per `context:` of your entities.
+A route you wrote yourself lands in the `Other` group.
 
 ## Application logger
 

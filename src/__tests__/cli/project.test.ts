@@ -489,6 +489,21 @@ describe('buildInitPlan', () => {
 		expect(mainTs!.content).toContain('installRequesterContext(app)');
 	});
 
+	test("generated main.ts serves the document with its tag groups, over the generator's facts", async () => {
+		const cwd = mkTempDir('maints-groups');
+		const ctx = await loadContext({ cwd, skipDetection: true });
+		for (const runtimeMode of ['package', 'vendored'] as const) {
+			const plan = await buildInitPlan(ctx, { cwd, skipScan: true, runtimeMode });
+			const mainTs = plan.entries.find((e) => e.relPath === 'src/main.ts')!.content!;
+			expect(mainTs).toContain('const document = withTagGroups(nestDocument, OPENAPI_GROUPS);');
+			expect(mainTs).toContain('SwaggerModule.setup(openapiConfig.path, app, document, {');
+			expect(mainTs).toContain("import { OPENAPI_GROUPS } from './generated/openapi-groups';");
+			// Before the first `entity new`, the file main.ts imports is there, with no group yet.
+			const facts = plan.entries.find((e) => e.relPath === 'src/generated/openapi-groups.ts')!.content!;
+			expect(facts).toContain('"groups": []');
+		}
+	});
+
 	test('vendored mode: plans the ZodValidationPipe scaffold under src/shared/pipes (task #23)', async () => {
 		const cwd = mkTempDir('zodpipe');
 		const ctx = await loadContext({ cwd, skipDetection: true });
@@ -798,6 +813,7 @@ describe('project init, wiring: pattern-stack (PW-4)', () => {
 			'src/generated/wiring.ts',
 			'src/generated/composition.ts',
 			'src/generated/openapi.ts',
+			'src/generated/openapi-groups.ts',
 			'src/generated/schema.ts',
 			'src/generated/relations.ts',
 			'src/generated/permissions.ts',
