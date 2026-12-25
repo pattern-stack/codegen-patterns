@@ -570,7 +570,8 @@ shapes:
   the server (below). `detailed:` is refused, and so is `shapes:` on a family child (`inherits:`) for now.
 - **What never leaves the server:** the `provider` and `provider_metadata` that `external_id_tracking` (so `pattern:
   Integrated`) adds, a tenant column codegen added, and a `match:` copy of a parent's column. No route, command, include or
-  live feed carries one, none can be sorted on, and declaring the field yourself doesn't change it. Your code reads them:
+  live feed carries one, none can be sorted on or searched by (a `queries:` search that names one is refused when you generate),
+  and declaring the field yourself doesn't change it. Your code reads them:
   `service.get(id)` has the whole row, so a "Synced from …" on a screen is a small route of yours over it.
 - **Emitted** per entity: `<entity>.reference.ts` (`<Entity>Reference`, a leaf) and `<entity>.shapes.ts`
   (`<Entity>Shapes` with `reference`, `summary`, `detailed`, a part's `asPart`, and `http`; the result types
@@ -828,7 +829,7 @@ tenant column is prefixed onto the columns; the one `tenant_scoped` adds itself 
   `upsertMany` upserts on. Under a `version_of`, neither can a unique that doesn't name what the row is under: a part's
   key to its owner, or, for a version itself, the key to the entity it is a version of and `number`.
 - **A family child's uniques are per tenant too**, by its copy of its base's tenant column.
-- A taken value is a 409 `unique_violation` whose `fields` name the columns. An expression names one only when it is a
+- A taken value is a 409 `unique_violation` whose `fields` name the columns; it repeats no value. An expression names one only when it is a
   function of a plain column, `lower(number)`. With any other in the rule, such as `lower(trim(email))`, `fields` is empty.
 - `where`, or an expression, and `nulls_not_distinct: true` are mutually exclusive: drizzle-orm 1.0.0-rc.5 has no NULLS
   option on such an index.
@@ -1287,7 +1288,9 @@ With `generate.semantic: true`, `codegen entity new` writes
 
 - `model.ts` — `buildAggregateModel()`, returning the registry (tables, keys,
   columns, relationships, searchable columns), the per-field analytics tags, the
-  Drizzle table + column references, and the composite catalog.
+  Drizzle table + column references, and the composite catalog. It doesn't
+  list `provider`, `provider_metadata`, a `match:` copy or an encrypted column;
+  a measure declared on one is left out with a warning.
 - `index.ts` — the barrel; it also re-exports the model's types.
 
 Both files import their types from `@pattern-stack/query-surface`, so a project

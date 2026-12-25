@@ -15,7 +15,7 @@
  * message }`, Nest's key order (PW-0's `errorBody`) — with two details: `fields`, the request's property names (the
  * columns camelCased, as the generated DTOs name them; several are comma-separated; for a unique over an expression, the
  * column inside `lower(email)`, and no field at all when any part is another expression), and `constraint`, the
- * constraint's name. A `check_violation` has no `fields`: Postgres names no column for a CHECK, and its detail is the
+ * constraint's name. No text here repeats a value the database names: the caller knows what it sent. A `check_violation` has no `fields`: Postgres names no column for a CHECK, and its detail is the
  * whole row, which is never repeated to the caller. Nor has a `still_referenced`: Postgres lists the whole key and never
  * says which part moved.
  *
@@ -143,15 +143,14 @@ function columnOf(part: string): string | null {
 }
 
 /**
- * `Key (tenant_id, lower(name::text))=(t1, apollo) …` → columns and the value text. All or nothing: with one part that names
- * no column, naming the rest would blame them, and for a unique per tenant the rest is the tenant.
+ * `Key (tenant_id, lower(name::text))=(t1, apollo) …` → its columns, or null when the detail names no key. All or nothing: with
+ * one part that names no column, naming the rest would blame them, and for a unique per tenant the rest is the tenant.
  */
-function parseKey(detail: string | undefined): { columns: string[]; values: string } | null {
-  if (!detail) return null;
-  const m = /^Key \((.+?)\)=\((.*)\) /.exec(detail);
+function parseKey(detail: string | undefined): string[] | null {
+  const m = /^Key \((.+?)\)=\(.*\) /.exec(detail ?? '');
   if (!m) return null;
   const columns = keyParts(m[1]!).map(columnOf);
-  return { columns: columns.every((column) => column !== null) ? columns : [], values: m[2]! };
+  return columns.every((column) => column !== null) ? columns : [];
 }
 
 /** The referenced table a 23503 detail names: `… is not present in table "projects".` / `… from table "tasks".` */
@@ -183,7 +182,7 @@ export function constraintViolationOf(err: unknown): ConstraintViolation | null 
   if (pg === null) return null;
   const constraint = pg.constraint ?? pg.constraint_name ?? null;
   const key = parseKey(pg.detail);
-  const fields = key ? key.columns.map(camelCase) : [];
+  const fields = (key ?? []).map(camelCase);
   const named = fields.length > 0 ? fields.join(', ') : 'a field';
   const suffix = constraint ? ` (constraint ${constraint})` : '';
 
@@ -209,7 +208,7 @@ export function constraintViolationOf(err: unknown): ConstraintViolation | null 
       fields,
       constraint,
       message: key
-        ? `${named} ${fields.length > 1 ? 'are' : 'is'} already taken: (${key.values}) already exists${suffix}.`
+        ? `${named} ${fields.length > 1 ? 'are' : 'is'} already taken${suffix}.`
         : `A unique value is already taken${suffix}.`,
       detail: fields.length > 0 ? `${named} ${fields.length > 1 ? 'are' : 'is'} already taken.` : 'A value that must be unique is already taken.',
     };
@@ -236,7 +235,7 @@ export function constraintViolationOf(err: unknown): ConstraintViolation | null 
     fields,
     constraint,
     message: key
-      ? `${named} ${key.values} does not name an existing ${otherTable ?? 'row'} row${suffix}.`
+      ? `${named} does not name an existing ${otherTable ?? 'row'} row${suffix}.`
       : `A foreign key names no existing row${suffix}.`,
     detail: key ? `${named} ${fields.length > 1 ? 'name' : 'names'} no record that exists.` : 'A key names no record that exists.',
   };

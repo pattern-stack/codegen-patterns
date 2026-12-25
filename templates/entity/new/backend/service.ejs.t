@@ -147,7 +147,7 @@ import type { <%= fan.counterpartyPascal %> } from '<%= fan.counterpartyEntityIm
 /** The list query (paging + sort) plus the filters declared in <%= entityName %>.yaml's `queries: - name: search`. */
 export interface <%= searchQuery.inputTypeName %> extends RuntimeListQuery {
 <% searchQuery.filters.forEach((f) => { -%>
-  <%= f.camelName %>?: <%- f.hasChoices ? f.choices.map((c) => `'${c}'`).join(' | ') : f.tsType %>;
+  <%= f.camelName %>?: <%- f.tsType %>;
 <% }) -%>
 <% if (searchQuery.searchField) { -%>
   search?: string;

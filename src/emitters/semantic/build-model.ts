@@ -18,6 +18,9 @@ import { getBehavior } from '../../behaviors/index';
 import type { ParsedEntity, ParsedField } from '../../analyzer/types';
 import { tenantColumnName } from '../../schema/tenancy';
 import type { JunctionDefinition } from '../../schema/junction-definition.schema';
+import { encryptedFields, encryptedOf } from '../../derived/api/encrypted.js';
+import { outputColumns } from '../../derived/tables/columns.js';
+import type { ColumnFact } from '../../derived/tables/types.js';
 import { junctionTable, type JunctionColumn } from '../../derived/tables/junction.js';
 import { rowFor } from '../../utils/keyed-row.js';
 import type {
@@ -235,6 +238,21 @@ function buildBehaviorFields(
 	return out;
 }
 
+/**
+ * The columns the model leaves out: `fields`, by name, what no answer holds (`outputColumns`) and what never leaves the
+ * app (`encryptedOf`), in a closed entity too; its column lists, by property, the same. The tenant column codegen adds
+ * leaves `fields` only: the tenant filter reads it from the column lists.
+ */
+function leftOut(columns: readonly ColumnFact[]): { names: ReadonlySet<string>; withheld: string[] } {
+	const encrypted = new Set(encryptedOf(columns));
+	const shown = new Set(outputColumns(columns).map((c) => c.name).filter((name) => !encrypted.has(name)));
+	const out = columns.filter((c) => !shown.has(c.name));
+	return {
+		names: new Set(out.map((c) => c.name)),
+		withheld: [...new Set(out.filter((c) => c.origin !== 'tenant').map((c) => c.prop))].sort(),
+	};
+}
+
 /** Is this field's column a `belongs_to` foreign key on its own entity? */
 function foreignKeyColumns(entity: ParsedEntity): Set<string> {
 	const fks = new Set<string>();
@@ -404,10 +422,19 @@ export function buildSemanticModel(context: SemanticEmitContext): SemanticModel 
 
 		// Behavior columns first so an explicitly declared field always wins.
 		const scope = scopeColumns(parsed, context.tenancyColumn);
+		const columns = context.columns.get(entry.name);
+		if (!columns) throw new Error(`[codegen] semantic model: '${entry.name}' has no column facts.`);
+		const hidden = leftOut(columns);
 		const fields: Record<string, SemanticField> = buildBehaviorFields(parsed, scope);
 		for (const [name, field] of parsed.fields) {
 			const built = buildField(name, field, scope);
 			if (built) fields[name] = built;
+		}
+		for (const name of hidden.names) {
+			if (fields[name]?.role === 'measure') {
+				warnings.push(`${entry.name}.${name}: no answer holds this column, so the model leaves out the measure declared on it`);
+			}
+			delete fields[name];
 		}
 
 		entities.push({
@@ -417,7 +444,8 @@ export function buildSemanticModel(context: SemanticEmitContext): SemanticModel 
 			primaryKey: 'id',
 			relationships: buildRelationships(parsed, known, warnings),
 			fields: sortedRecord(fields),
-			searchableColumns: deriveSearchableColumns(parsed),
+			searchableColumns: deriveSearchableColumns(parsed).filter((name) => !hidden.names.has(name)),
+			withheldColumns: hidden.withheld,
 			kind: 'entity',
 		});
 	}
@@ -446,6 +474,9 @@ export function buildSemanticModel(context: SemanticEmitContext): SemanticModel 
 		};
 
 		const { fields, compositeKey } = buildJunctionFields(def);
+		// A link has no tenant column, no behavior's and no `match:` copy (`junctionTable`), so only an encrypted one stays out.
+		const encrypted = encryptedFields(def.fields ?? {}, identity.name);
+		for (const name of encrypted) delete fields[name];
 
 		entities.push({
 			name: identity.name,
@@ -455,6 +486,7 @@ export function buildSemanticModel(context: SemanticEmitContext): SemanticModel 
 			relationships: sortedRecord(relationships),
 			fields: sortedRecord(fields),
 			searchableColumns: [],
+			withheldColumns: encrypted.map(camelCase).sort(),
 			kind: 'junction',
 			compositeKey,
 		});

@@ -15,6 +15,7 @@ import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 import type { ParsedEntity } from '../../analyzer/types';
+import { entityTableColumns } from '../../derived/tables/entity.js';
 import { loadEntityRegistry, type EntityRegistryEntry } from '../../parser/entity-registry';
 import { loadEntities } from '../../parser/load-entities';
 import type { JunctionDefinition } from '../../schema/junction-definition.schema';
@@ -23,6 +24,7 @@ import { projectLayout } from '../../cli/shared/project-layout';
 import { assertNoInvalidDefinitions, invalidDefinitionError } from '../../utils/definition-invariant';
 import { detectYamlType, loadJunctionFromYaml } from '../../utils/yaml-loader';
 import { junctionName } from '../../config/junction-naming.js';
+import { loadEntityDefinitions } from '../relations/load-context';
 import { sortEntities, type SemanticEmitContext } from './types';
 import { TablesConfigSchema, TenancyConfigSchema } from '../../schema/codegen-config.schema';
 
@@ -109,6 +111,21 @@ export function loadSemanticEmitContext(
 		loadedEntities.entities.map((entity) => [entity.name, entity]),
 	);
 
+	const tenancyColumn = TenancyConfigSchema.parse(config?.tenancy ?? {}).column;
+	const definitions = loadEntityDefinitions(entitiesDir, nonEntityDirs);
+	const definitionOf = (name: string, why: string) => {
+		const found = definitions.get(name);
+		if (!found) throw new Error(`[codegen] semantic model: ${why}, which is no entity here.`);
+		return found;
+	};
+	// The zone a moment is stored with is not said in the model, so either answer gives the same columns.
+	const columns = new Map(
+		[...definitions].map(([name, definition]) => [
+			name,
+			entityTableColumns({ definition, definitionOf, tenancyColumn, behaviorsTimezone: true }),
+		]),
+	);
+
 	const outDir = path.resolve(
 		cwd,
 		config?.paths?.generated ?? GENERATED_DIRNAME,
@@ -120,8 +137,9 @@ export function loadSemanticEmitContext(
 		ctx: {
 			entities,
 			parsed,
+			columns,
 			junctions: loadJunctionDefinitions(junctionsDir),
-			tenancyColumn: TenancyConfigSchema.parse(config?.tenancy ?? {}).column,
+			tenancyColumn,
 			tablePrefix,
 		},
 		outDir,
