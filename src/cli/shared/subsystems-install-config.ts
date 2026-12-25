@@ -14,6 +14,7 @@
  *   - `parse-error`   — the YAML didn't parse; caller must bail.
  */
 
+import { writeRecorded } from '../../utils/written-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import yaml from 'yaml';
@@ -58,7 +59,7 @@ export function ensureSubsystemInstalled(
 ): EnsureInstalledResult {
 	if (!fs.existsSync(configPath)) {
 		fs.mkdirSync(path.dirname(configPath), { recursive: true });
-		fs.writeFileSync(
+		writeRecorded(
 			configPath,
 			`subsystems:\n  install:\n    - ${name}\n`,
 			'utf-8',
@@ -116,7 +117,7 @@ export function ensureSubsystemInstalled(
 			const before = source.slice(0, insertAt);
 			const after = source.slice(insertAt);
 			const next = `${before}\n${indent}- ${name}${after}`;
-			fs.writeFileSync(configPath, next, 'utf-8');
+			writeRecorded(configPath, next, 'utf-8');
 			return { outcome: 'added', install: [...current, name] };
 		}
 	}
@@ -125,6 +126,6 @@ export function ensureSubsystemInstalled(
 	// a re-serialize of just the subsystems mapping. setIn creates intermediate
 	// nodes as needed.
 	doc.setIn(['subsystems', 'install'], [...current, name]);
-	fs.writeFileSync(configPath, String(doc), 'utf-8');
+	writeRecorded(configPath, String(doc), 'utf-8');
 	return { outcome: 'added', install: [...current, name] };
 }

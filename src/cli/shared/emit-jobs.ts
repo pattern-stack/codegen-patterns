@@ -16,8 +16,9 @@
  * scan never double-registers them.
  */
 
+import { writeRecorded } from '../../utils/written-files.js';
 import type { TargetWiring } from '../../targets/apps.js';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 import { generating } from "../../utils/generated-file";
 import type { AnalysisIssue } from "../../analyzer/types";
@@ -68,7 +69,7 @@ function writeIfChanged(outPath: string, content: string): void {
 function writeFresh(outPath: string, content: string): void {
 	generating(outPath, () => {
 		mkdirSync(dirname(outPath), { recursive: true });
-		writeFileSync(outPath, content);
+		writeRecorded(outPath, content);
 	});
 }
 

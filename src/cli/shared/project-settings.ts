@@ -3,6 +3,7 @@
  * subsystems, the `.env.example` it writes, and each setting's status for `codegen project settings`.
  */
 
+import { writeRecorded } from '../../utils/written-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -88,7 +89,7 @@ export function writeEnvExample(
 		}
 		return null;
 	}
-	if (!dryRun && text !== content) generating(file, () => fs.writeFileSync(file, content));
+	if (!dryRun && text !== content) generating(file, () => writeRecorded(file, content));
 	return file;
 }
 

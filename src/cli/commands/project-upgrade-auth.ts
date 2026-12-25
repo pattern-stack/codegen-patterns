@@ -29,11 +29,14 @@
  * `--dry-run` prints the diff but writes nothing.
  */
 
+import { writeRecorded } from '../../utils/written-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Command, Option } from 'clipanion';
 import { Project, IndentationText, QuoteKind, NewLineKind } from 'ts-morph';
 
+import { loadContext } from '../shared/context.js';
+import { trackWrites, type OutputGuard } from '../shared/output-guard.js';
 import { printError, printInfo, printSuccess, printWarning } from '../ui/output.js';
 import { isJsonMode, printJson, setJsonMode } from '../ui/json.js';
 import { theme } from '../ui/theme.js';
@@ -191,7 +194,7 @@ export async function runUpgradeAuth(opts: UpgradeAuthOptions): Promise<UpgradeR
 
 	const appAfter = appSource.getFullText();
 	if (appAfter !== appBefore) {
-		if (!dryRun) appSource.saveSync();
+		if (!dryRun) writeRecorded(appSource.getFilePath(), appSource.getFullText());
 		changes.push({
 			path: appModuleRel,
 			action: 'updated',
@@ -231,7 +234,7 @@ export async function runUpgradeAuth(opts: UpgradeAuthOptions): Promise<UpgradeR
 			);
 			const mainAfter = mainSource.getFullText();
 			if (mainAfter !== mainBefore) {
-				if (!dryRun) mainSource.saveSync();
+				if (!dryRun) writeRecorded(mainSource.getFilePath(), mainSource.getFullText());
 				const note = [result.changed ? result.note : undefined, importPatch.changed ? importPatch.note : undefined]
 					.filter(Boolean)
 					.join('; ');
@@ -285,13 +288,18 @@ export class ProjectUpgradeAuthCommand extends Command {
 		const projectRoot = resolveProjectRoot(startDir);
 
 		let report: UpgradeReport;
+		let written: OutputGuard | null = null;
 		try {
+			// GIT-1: what a codemod writes is codegen's to the next `entity new`.
+			if (!this.dryRun) written = trackWrites(await loadContext({ cwd: projectRoot, json: this.json, skipDetection: true }));
 			report = await runUpgradeAuth({ projectRoot, dryRun: this.dryRun });
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : String(err);
 			printError(`upgrade-auth failed: ${msg}`);
 			process.stderr.write(`\n${CONSUMER_SETUP_POINTER}\n`);
 			return 1;
+		} finally {
+			written?.remember();
 		}
 
 		if (isJsonMode()) {

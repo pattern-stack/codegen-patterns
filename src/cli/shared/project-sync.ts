@@ -4,6 +4,7 @@
  * one, and write or remove `<generated>/sync/electric.sql` as an `entity new` / `junction new` post-step.
  */
 
+import { removeRecorded } from '../../utils/written-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -132,7 +133,7 @@ function emitFeedRoutes(
 	const stale = SYNC_ROUTE_FILES.map(at).filter(
 		(f) => !files.includes(f) && fs.existsSync(f) && isCodegenBanner(fs.readFileSync(f, 'utf8').split('\n', 1)[0] ?? ''),
 	);
-	if (!dryRun) for (const f of stale) generating(f, () => fs.rmSync(f));
+	if (!dryRun) for (const f of stale) generating(f, () => removeRecorded(f));
 	const vendored = http !== null && mode === 'vendored' ? vendorSyncRuntime(ctx, SYNC_LAYERS[http], dryRun) : [];
 	return { files: [...files, ...vendored], removed: stale };
 }

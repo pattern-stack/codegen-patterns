@@ -29,6 +29,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { CONFIG_PATH_ENV } from '../../config/project-config.js';
 import { isJsonMode } from '../ui/json.js';
+import { ledgerOpen, noteWritten } from '../../utils/written-files.js';
 
 export interface HygenInvocation {
 	/** e.g. 'entity' */
@@ -65,6 +66,16 @@ export interface HygenResult {
 /** Hygen's own error in what it printed, or undefined. It is the last thing hygen prints, and can run over several lines. */
 function hygenError(stdout: string | undefined): string | undefined {
 	return /^\w*Error: [\s\S]*/m.exec(stdout ?? '')?.[0].replace(/^Error: /, '').trim();
+}
+
+/** The files hygen's log says it wrote (under `--dry`, would write). */
+export function hygenWrites(stdout: string, cwd: string): string[] {
+	// eslint-disable-next-line no-control-regex
+	const lines = stdout.replace(/\u001b\[[0-9;]*m/g, '').split('\n');
+	return lines.flatMap((line) => {
+		const written = /^\s*(?:FORCED|added|inject): (.+)$/.exec(line.trimEnd());
+		return written ? [resolve(cwd, written[1]!)] : [];
+	});
 }
 
 /** The templates this installation renders with. */
@@ -149,17 +160,26 @@ export function invokeHygen(opts: HygenInvocation): HygenResult {
 	const extra = (opts.args ?? []).map(quoteArg).join(' ');
 	const command = `bunx --bun hygen ${opts.generator} ${opts.action}${extra ? ' ' + extra : ''}`;
 
+	// GIT-1: while the ledger is open, hygen's output is read for the files it wrote, and then passed on.
+	const read = ledgerOpen();
+	const shown = opts.inherit !== false;
 	const { status, signal, error, stdout, stderr } = spawnSync(command, {
 		shell: true,
 		encoding: 'utf8',
 		maxBuffer: 64 * 1024 * 1024,
 		cwd: opts.cwd ?? process.cwd(),
 		env: {
+			...(read && shown && process.stdout.isTTY ? { FORCE_COLOR: '1' } : {}),
 			...hygenChildEnv(templates, opts.env),
 			...(opts.configPath ? { [CONFIG_PATH_ENV]: opts.configPath } : {}),
 		},
-		stdio: opts.inherit === false ? 'pipe' : 'inherit',
+		// Read output is piped and passed on; a template's prompt still reads the terminal.
+		stdio: shown && !read ? 'inherit' : [shown ? 'inherit' : 'pipe', 'pipe', 'pipe'],
 	});
+	if (read) {
+		if (shown && stdout) process.stdout.write(stdout);
+		for (const file of hygenWrites(stdout ?? '', opts.cwd ?? process.cwd())) noteWritten(file);
+	}
 	if (stderr) process.stderr.write(stderr);
 	if (status === 0) return { ok: true, command, stdout: stdout ?? undefined };
 
