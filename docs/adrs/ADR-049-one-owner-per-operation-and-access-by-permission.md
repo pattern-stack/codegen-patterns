@@ -233,6 +233,14 @@ into the config, and `codegen project access` says when an app that needs it lac
 - **A refusal is not a failure to retry.** An error can say that trying again won't help (`nonRetryable`); a job, the
   event bridge and an integration run read it.
 
+*Revision 2026-12-23 (ACCESS-2b-2, `docs/specs/ACCESS-2b-2.md`). Settled while building; the owner to confirm:*
+
+- **Every request is somebody or nobody**, on both wirings, before any route. Nobody is a requester that names nobody and holds nothing.
+- **The code that finds out who is asking runs as the app itself**, and what it returns never is the app.
+- **An anonymous request is refused where the rows depend on who is asking** (401). On an entity nobody owns it is answered until the check
+  (ACCESS-2c).
+- **`auth.devAllowAnonymous` goes.** Nothing replaces it: a development sign-in is a few lines in the app's own code.
+
 **Roles are data.** They are declared in `codegen.config.yaml`. This example is for an app with identity installed and
 a `work` context:
 
@@ -293,8 +301,8 @@ actions they check, and ACCESS-3 names them and grants them to `visitor`.
 
 **Every way in carries a requester from ACCESS-2.** An anonymous request is then refused on both wirings, including on
 an app with no auth subsystem, which answers anonymous requests today. That is the one behaviour this ADR changes for
-an app that works today, and it is deliberate. The dev switch `auth.devAllowAnonymous` becomes a named dev actor with
-a role, or it goes (ACCESS-2). With init's block, a signed-in member may then do everything in the `work` context.
+an app that works today, and it is deliberate. The dev switch `auth.devAllowAnonymous` is gone
+(ACCESS-2b-2). With init's block, a signed-in member may then do everything in the `work` context.
 
 **Children.** A grant on a parent can cover its children:
 
@@ -371,7 +379,7 @@ Each step ships with its spec, `docs/specs/<KEY>.md`.
 
 - ACCESS-2: what an app with services and no `access:` block does once the check is on (at ACCESS-1 it gets the
   catalog only, with no coverage check); whether init's default context covers an entity with no `context:`, and the
-  exact YAML the coverage error prints to paste; `auth.devAllowAnonymous`.
+  exact YAML the coverage error prints to paste.
 - ACCESS-3: the names of identity's two `visitor` actions, and which permission leaving a workspace requires.
 - After these steps: integration sinks onto the service.
 

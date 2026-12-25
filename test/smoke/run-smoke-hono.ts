@@ -13,7 +13,8 @@
  *    - `tsc` over the project, scoped by location only (`_consumer-errors.ts`), like every smoke;
  *    - `bun src/main.ts` serves on the `http.port` setting (an unknown route answers Nest's 404) and stops on SIGTERM (no database).
  * 5. `--postgres <url>` (the integration job): push the schema into a fresh database and run the request script
- *    (`fixtures-hono-usage/http-check.ts`): each status and body as the Nest target sends it.
+ *    (`fixtures-hono-usage/http-check.ts`): each status and body as the Nest target sends it. Every script that reaches
+ *    an entity on Postgres has the actor tripwire in it: a sign-in's look-up and a request nobody signed included (ACCESS-2b-2).
  *    Then, with or without it, the project adds `swagger-ui-dist` and serves the document's page and its files
  *    (`fixtures-hono-usage/page-check.ts`, HONO-2).
  * 6. A tenant-scoped entity (`fixtures-hono-requester/`) and still no requester port (WAYS-1): `main.ts` refuses to
@@ -34,6 +35,7 @@ import { execSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { addTripwire, runWatched } from './_actor-report';
 import { tscGateErrors } from './_consumer-errors';
 import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../src/config/drizzle-version';
 
@@ -159,8 +161,11 @@ function refusesToStart(tmpDir: string): void {
 	log('a tenant-scoped entity and no requester port: main.ts refuses to start, naming it and both ways to fix it');
 }
 
-/** Push the project's schema into a fresh database on `--postgres`'s server, run a check on it, and drop it. */
-function onPostgres(tmpDir: string, name: string, check: string): void {
+/**
+ * Push the project's schema into a fresh database on `--postgres`'s server, run a check on it, and drop it. Who each of the
+ * check's statements on an entity ran as is held too (ACCESS-2b-1's tripwire), unless its requests are all refused before any (`allRefused`).
+ */
+function onPostgres(tmpDir: string, name: string, check: string, allRefused = false): void {
 	const dbName = `${name}_${process.pid}`;
 	const admin = (sql: string) =>
 		run(`bun -e "const { Client } = require('pg'); const c = new Client({ connectionString: process.argv[1] }); await c.connect(); await c.query(process.argv[2]); await c.end();" '${POSTGRES_URL}' '${sql}'`, tmpDir);
@@ -169,7 +174,9 @@ function onPostgres(tmpDir: string, name: string, check: string): void {
 	try {
 		execSync('bunx drizzle-kit push --force', { cwd: tmpDir, stdio: 'inherit', env: { ...process.env, DATABASE_URL: dbUrl } });
 		// The identity project has a feed (its scoped entity syncs), so its app doesn't start without Electric's address. No check asks this one.
-		run(`ELECTRIC_URL=http://127.0.0.1:1 ELECTRIC_INSECURE=true bun ${check} '${dbUrl}'`, tmpDir);
+		const electric = { ELECTRIC_URL: 'http://127.0.0.1:1', ELECTRIC_INSECURE: 'true' };
+		if (allRefused) execSync(`bun ${check} '${dbUrl}'`, { cwd: tmpDir, stdio: 'inherit', env: { ...process.env, ...electric } });
+		else runWatched(tmpDir, name, 'resolved', [check, dbUrl], electric);
 	} finally {
 		admin(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
 	}
@@ -191,6 +198,7 @@ function withEntities(tmpDir: string, yamls: readonly string[]): void {
 	fs.mkdirSync(entitiesDir, { recursive: true });
 	for (const f of yamls) fs.copyFileSync(f, path.join(entitiesDir, path.basename(f)));
 	run(`${CLI} entity new --all`, tmpDir);
+	addTripwire(tmpDir);
 }
 
 /** The first project: nothing says who is asking, and no row depends on it (until the last step). */
@@ -341,7 +349,7 @@ function withMcp(tmpDir: string): void {
 	if (POSTGRES_URL) {
 		onPostgres(tmpDir, 'hono_mcp', 'src/mcp-check.ts');
 		log("MCP on Postgres: its own client reads and changes the data, and two workspaces never see each other's");
-		onPostgres(tmpDir, 'hono_addresses', 'src/addresses-check.ts');
+		onPostgres(tmpDir, 'hono_addresses', 'src/addresses-check.ts', true);
 		log("which addresses it answers at: its own names and pages alone, on every way in, as main.ts serves it and under Bun.serve");
 	}
 }

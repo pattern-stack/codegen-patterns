@@ -12,9 +12,9 @@ import { MissingGrantsError } from '../../../runtime/access';
 import {
 	CrossTenantDeleteError,
 	CrossTenantWriteError,
+	enterRequest,
 	MissingTenantIdError,
 	withAllTenants,
-	withRequester,
 	type RequesterContext,
 } from '../../../runtime/base-classes/tenant-context';
 import { refusalOf } from '../../../runtime/commands';
@@ -40,11 +40,12 @@ const KNOWN: Record<KnownErrorKey, { error: Error; status: number }> = {
 	409: { error: new ConflictError('twice'), status: 409 },
 };
 
-const thrown = new Map<string, Error>([
+/** What each route throws: an error, or what makes one there, since a missing tenant keeps who was asking where it was thrown. */
+const thrown = new Map<string, Error | (() => Error | Promise<Error>)>([
 	...Object.entries(KNOWN).map(([key, { error }]): [string, Error] => [key, error]),
-	['missing-tenant', new MissingTenantIdError('TaskRepository')],
+	['missing-tenant', () => new MissingTenantIdError('TaskRepository')],
 	// A write across every tenant that named no owner: the code's mistake, whoever is asking.
-	['missing-owner', await withRequester(IN_NO_WORKSPACE, () => withAllTenants(() => new MissingTenantIdError('TaskRepository')))],
+	['missing-owner', () => withAllTenants(() => new MissingTenantIdError('TaskRepository'))],
 	[
 		'rows-out-of-reach',
 		new CrossTenantDeleteError('FilmStockRepository', "delete() would cascade to 2 'photo_items' row(s) of another tenant", {
@@ -62,8 +63,9 @@ const thrown = new Map<string, Error>([
 @Controller()
 class ThrowsController {
 	@Get('throws/:what')
-	throws(@Param('what') what: string): never {
-		throw thrown.get(what)!;
+	async throws(@Param('what') what: string): Promise<never> {
+		const it = thrown.get(what)!;
+		throw typeof it === 'function' ? await it() : it;
 	}
 }
 
@@ -79,7 +81,7 @@ beforeAll(async () => {
 	app = await NestFactory.create(AppModule, { logger: false });
 	app.use((_req: unknown, _res: unknown, next: () => void) => {
 		if (requester === undefined) next();
-		else void withRequester(requester, async () => next());
+		else void enterRequest(requester, async () => next());
 	});
 	await app.listen(0, '127.0.0.1');
 	base = await app.getUrl();
@@ -113,7 +115,7 @@ describe('an error the runtime knows', () => {
 	});
 
 	it('an operation in a workspace, for a requester that named none, is 400 workspace_required, as its refusal', async () => {
-		const refusal = await withRequester(IN_NO_WORKSPACE, () => refusalOf(thrown.get('missing-tenant')));
+		const refusal = await enterRequest(IN_NO_WORKSPACE, () => refusalOf(new MissingTenantIdError('TaskRepository')));
 		expect(refusal!.data!['code']).toBe('workspace_required');
 		expect(await ask('missing-tenant', IN_NO_WORKSPACE)).toEqual({ status: 400, body: refusal!.data as Record<string, unknown> });
 	});
@@ -147,11 +149,11 @@ describe('an app that never sets a tenant (ACCESS-2a review)', () => {
 		const silent = () => {};
 		setLoggerFactory(() => ({ debug: silent, log: silent, error: silent, warn: (message) => void warnings.push(String(message)) }));
 		try {
-			thrown.set('forgotten', new MissingTenantIdError('InvoiceRepository'));
+			thrown.set('forgotten', () => new MissingTenantIdError('InvoiceRepository'));
 			// What the auth middleware sets for an IUserContext that says only who the user is.
 			const boundary = { userId: 'u', organizationId: null };
 			for (let i = 0; i < 3; i++) expect((await ask('forgotten', boundary)).status).toBe(400);
-			thrown.set('forgotten', new MissingTenantIdError('PaymentRepository'));
+			thrown.set('forgotten', () => new MissingTenantIdError('PaymentRepository'));
 			expect((await ask('forgotten', boundary)).status).toBe(400);
 			expect(warnings).toEqual([new MissingTenantIdError('InvoiceRepository').message, new MissingTenantIdError('PaymentRepository').message]);
 			expect(warnings[0]).toContain('runAs({ userId, tenantId, … }, fn)');

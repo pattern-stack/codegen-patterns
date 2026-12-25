@@ -123,7 +123,7 @@ describe('the generated MCP server', () => {
 		expect(off.get('http.ts')).not.toContain('mcp');
 		const on = generated(SET).get('http.ts')!;
 		expect(on).toContain("import { mcpHandler } from './mcp';");
-		expect(on).toContain("mountWayIn(http, { path: '/mcp', prefix, handler: mcpHandler(app, options.requester ?? null) });");
+		expect(on).toContain("mountWayIn(http, { path: '/mcp', prefix, handler: mcpHandler(app) });");
 	});
 
 	it('names an entity exposed to MCP alone among those that need to know who is asking', () => {

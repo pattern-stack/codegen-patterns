@@ -8,16 +8,11 @@
  *
  * ## How it knows
  *
- * It does NOT re-resolve the principal. The single source of truth is the
- * ambient `RequesterContext` that the boundary middleware
- * (`installRequesterContext`, see `../middleware/requester-context`) already
- * established: that middleware runs `withRequester(ctx, ...)` for the rest of
- * the request *iff* the consumer-bound `IUserContext` resolved a verified
- * principal. So inside a handler, `tryGetRequester()` returning a context means
- * "authenticated"; returning `undefined` means "no verified principal".
- *
- * This relies on middleware-runs-before-guard ordering, which holds in NestJS:
- * Express/Fastify middleware executes before route guards.
+ * It asks nobody again. Every request is entered as somebody or as `NOBODY` before
+ * any guard runs, by the boundary the generated `AccessModule` installs
+ * (`nest-access.module.ts`), so the guard reads the ambient requester. One that
+ * names a role and no person (an API key) is signed in. One that carries only a
+ * tenant is not.
  *
  * ## The escape hatch
  *
@@ -33,7 +28,9 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { namesUser, tryGetRequester } from '../../../base-classes/tenant-context';
+import { namesNobody, tryGetRequester } from '../../../base-classes/tenant-context';
+import { errorBody } from '../../../errors';
+import { nobodySignedIn } from '../../../requester';
 import { IS_PUBLIC_KEY } from '../../../nest-signed-in.guard';
 
 @Injectable()
@@ -46,11 +43,9 @@ export class AuthenticatedGuard implements CanActivate {
       context.getClass(),
     ]);
     if (isPublic) return true;
-    // The boundary middleware ran withRequester(...) iff IUserContext resolved
-    // a verified principal, and it never establishes one without a userId. A
-    // context with no userId is a tenant-only boundary (#853), not a caller:
-    // it does not authenticate the route.
-    if (namesUser(tryGetRequester())) return true;
-    throw new UnauthorizedException();
+    const requester = tryGetRequester();
+    if (requester !== undefined && !namesNobody(requester)) return true;
+    // Nest's own exception with the runtime's body, so an app without `KnownErrorsModule` answers it too.
+    throw new UnauthorizedException(errorBody(nobodySignedIn()));
   }
 }

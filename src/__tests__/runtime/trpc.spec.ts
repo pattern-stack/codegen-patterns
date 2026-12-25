@@ -8,7 +8,7 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import { createGrantResolver } from '../../../runtime/access/grant-resolver';
-import { tryGetRequester, withRequester } from '../../../runtime/base-classes/tenant-context';
+import { isTheAppItself, requireRequester, tryGetRequester, withRequester } from '../../../runtime/base-classes/tenant-context';
 import { attempt } from '../../../runtime/commands';
 import { pageWithDays, withDays, type DayMap } from '../../../runtime/days';
 import {
@@ -23,6 +23,7 @@ import {
 	type AppErrorStatus,
 } from '../../../runtime/errors';
 import type { RequesterPort } from '../../../runtime/requester';
+import { servedWayIn } from './_way-in';
 import { mutation, query, router, TRPC_CODES, trpcWayIn, type TrpcRefusal } from '../../../runtime/trpc';
 
 interface App {
@@ -62,7 +63,7 @@ async function ask(app: App, path: string, { body, sent, port = signedIn }: { bo
 	ran = 0;
 	const url = `http://app.test/trpc/${path}${sent === undefined ? '' : `${path.includes('?') ? '&' : '?'}input=${encodeURIComponent(JSON.stringify(sent))}`}`;
 	const request = body === undefined ? new Request(url) : new Request(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-	const response = await trpcWayIn(appRouter, app, port, access)(request, '/trpc');
+	const response = await servedWayIn(trpcWayIn(appRouter, app), { path: '/trpc', requester: port, access })(request);
 	return { status: response.status, answer: (await response.json()) as Answered, ran };
 }
 const throwing = (error: Error) => apis(() => Promise.reject(error));
@@ -166,11 +167,11 @@ describe('who is asking', () => {
 		}
 	});
 
-	it("is looked up as nobody, whoever's context the request started in", async () => {
+	it("is looked up as the app itself, whoever's context the request started in", async () => {
 		const as: unknown[] = [];
-		const port: RequesterPort = { resolve: async () => (as.push(tryGetRequester()?.userId ?? 'nobody'), { requester: { userId: 'ada' } }) };
+		const port: RequesterPort = { resolve: async () => (as.push(isTheAppItself(requireRequester())), { requester: { userId: 'ada' } }) };
 		const { status } = await withRequester({ userId: 'somebody' }, () => ask(apis(() => 1), 'things.open', { sent: { name: 'a' }, port }));
-		expect([status, as]).toEqual([200, ['nobody']]);
+		expect([status, as]).toEqual([200, [true]]);
 	});
 
 	it("is never whoever's context the request started in: its own requester, or a refusal", async () => {

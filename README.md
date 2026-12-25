@@ -678,16 +678,13 @@ access.require('task.reassign');           // 401 when nobody is signed in, 403 
 if (access.allows('task.delete')) { … }
 ```
 
-What an actor may do is resolved once, where the request finds out who is asking, and travels with the request. Under
-`wiring: pattern-stack` with `http: hono` that happens for you: the requester port says who and with which `roles`, and
-the app's `access` system turns the roles into grants. With no port, or one that names nobody, every generated way in
-answers 401. `roles: []` is somebody with no role, who holds nothing; leaving
-`roles` out says the way in names none, and gives `default_role`. A job, an event handler and an integration run act as the
-app itself, with what the role `system` grants. In your own script or test harness, call `app.system('access').runAs(…)`
-([who runs what](docs/CONSUMER-SETUP.md#who-your-code-runs-as)).
-**On Nest no generated code takes that step for a request yet**, so it carries no grants and every `require` or `allows`
-answers 500 (`MissingGrantsError`) until you take it: inject `ACCESS` (a `GrantResolver`) and call `runAs` where you resolve
-the requester.
+What an actor may do is resolved once, where the request finds out who is asking, and travels with the request. That happens
+for you, before any route: on Hono the requester port says who and with which `roles`, on Nest your `IUserContext` does, and the
+app's access step turns the roles into grants. With nobody signed in every generated way in answers 401, and so it does in an
+app that binds neither. A route of your own still runs, as nobody, who holds nothing. `roles: []` on a user is somebody with no
+role, who holds nothing; leaving `roles` out says the way in names none, and gives `default_role`. A job, an event handler and an integration run act as the
+app itself, with what the role `system` grants. In your own script or test harness, call `app.system('access').runAs(…)`, or
+inject `ACCESS` under Nest ([who runs what](docs/CONSUMER-SETUP.md#who-your-code-runs-as)).
 
 The `frontend:` block (auth, parsers, sync) is documented under
 [Frontend generation](#frontend-generation). Auto-detect your project's

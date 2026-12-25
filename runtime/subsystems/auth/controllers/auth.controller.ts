@@ -17,12 +17,15 @@
  *   - `STRATEGY_REGISTRY` (ReadonlyMap<slug, IProviderStrategy>) — dispatch.
  *     Concrete per-provider strategies live consumer-side and contribute
  *     entries via a `useFactory` in the consumer's app module.
- *   - `AUTH_USER_CONTEXT` (IUserContext) — resolves "who is this request"
- *     from the consumer's session/JWT/etc.
  *   - `OAUTH_STATE_STORE` (IOAuthStateStore) — the state between the two routes.
  *   - `AUTH_CONNECTION_GRANT_SINK` (IConnectionGrantSink) — persists the
  *     freshly-minted grant. Adapter lives consumer-side (e.g. the
  *     auth-integrations starter from #285).
+ *   - `ACCESS` (GrantResolver) — runs the save as the person who started the
+ *     connect. The generated `AccessModule` provides it to every module.
+ *
+ * Who is asking is the request's requester, which the boundary has looked up already
+ * (`nest-access.module.ts`), so the app's sign-in is not a port of this file.
  *
  * The controller never imports `ConnectionsService` or any other concrete
  * consumer type — it goes through ports only.
@@ -38,18 +41,19 @@ import {
   HttpException,
   HttpStatus,
 } from '@nestjs/common';
-import { withRequester } from '../../../base-classes/tenant-context';
+import type { GrantResolver } from '../../../access/grant-resolver';
+import { namesNobody, namesUser, requireRequester } from '../../../base-classes/tenant-context';
+import { ACCESS } from '../../../constants/tokens';
 import { errorBody, isAppError } from '../../../errors';
+import { nobodySignedIn, personRequired } from '../../../requester';
 import {
   AUTH_CONNECTION_GRANT_SINK,
   AUTH_OPTIONS,
-  AUTH_USER_CONTEXT,
   OAUTH_STATE_STORE,
   STRATEGY_REGISTRY,
 } from '../auth.tokens';
 import type { AuthModuleOptions } from '../auth.module';
 import type { IOAuthStateStore } from '../protocols/oauth-state-store';
-import type { IUserContext } from '../protocols/user-context';
 import type {
   IProviderStrategy,
   ProviderStrategyRegistry,
@@ -100,30 +104,31 @@ export class AuthController {
   constructor(
     @Inject(STRATEGY_REGISTRY)
     private readonly registry: ProviderStrategyRegistry,
-    @Inject(AUTH_USER_CONTEXT)
-    private readonly userContext: IUserContext,
     @Inject(OAUTH_STATE_STORE)
     private readonly stateStore: IOAuthStateStore,
     @Inject(AUTH_CONNECTION_GRANT_SINK)
     private readonly grantSink: IConnectionGrantSink,
     @Inject(AUTH_OPTIONS)
     private readonly options: AuthModuleOptions,
+    @Inject(ACCESS)
+    private readonly access: GrantResolver,
   ) {}
 
   @Get(':provider/connect')
   async connect(
     @Param('provider') slug: string,
     @Query('redirect') redirect: unknown,
-    @Req() req: unknown,
     @Res() res: BrowserResponse,
   ): Promise<unknown> {
     const strategy = this.requireStrategy(slug);
     const callbackUrl = this.redirectUriFor(slug);
-    const userId = await this.userContext.getCurrentUserId(req);
+    // Never asked of the sign-in again: here it would run as the person, and one that looks a key up needs the app's reach.
+    const requester = requireRequester('AuthController');
+    if (!namesUser(requester)) return asHttpException(namesNobody(requester) ? nobodySignedIn() : personRequired());
     const { state, setCookie } = await startOAuthConnect(this.stateStore, {
       provider: slug,
       callbackUrl,
-      userId,
+      userId: requester.userId,
       redirect,
     }).catch(asHttpException);
     addCookie(res, setCookie);
@@ -138,7 +143,7 @@ export class AuthController {
   // self-lockout ship-blocker). It is not open: `state` says whose connect this
   // is, and the browser must hold the key `connect` gave it (AUTH-1).
   // `connect` deliberately stays guarded: starting a connect flow requires an
-  // already-authenticated user (see `getCurrentUserId` above).
+  // already-authenticated user.
   @Public()
   @Get(':provider/callback')
   async callback(
@@ -175,8 +180,9 @@ export class AuthController {
       code,
       redirectUri: callbackUrl,
     });
-    // A connection is written as somebody (USER-1): whoever started the connect, signed in when they come back or not.
-    await withRequester(storeAs, () =>
+    // A connection is written as somebody (USER-1): whoever started the connect, with what their roles grant, signed in when
+    // they come back or not.
+    await this.access.runAs(storeAs, () =>
       this.grantSink.createOrUpdateFromOAuthGrant({
         userId,
         provider: slug,

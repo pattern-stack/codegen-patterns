@@ -19,15 +19,17 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { INestApplication, Provider } from '@nestjs/common';
+import { ForbiddenException, type INestApplication, type Provider } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
 import { io, type Socket } from 'socket.io-client';
 import { Access } from '../../../runtime/access/access';
-import { createGrantResolver } from '../../../runtime/access/grant-resolver';
 import { TENANT_LEVEL } from '../../../runtime/access/names';
 import { tryGetRequester, type RequesterContext } from '../../../runtime/base-classes/tenant-context';
-import { AUTH_USER_CONTEXT, type IUserContext } from '../../../runtime/subsystems/auth';
+import { AUTH_USER_CONTEXT } from '../../../runtime/constants/tokens';
+import { UnauthorizedError } from '../../../runtime/errors';
+import { AccessModule } from '../../../runtime/nest-access.module';
+import type { IUserContext } from '../../../runtime/user-context';
 import { tscGateErrors } from '../../../test/smoke/_consumer-errors';
 import { runPinned } from '../_pinned-tools';
 import { invokeHygen } from '../../cli/shared/hygen.js';
@@ -50,9 +52,19 @@ const userContext: IUserContext = {
 		const header = (req as { headers: Record<string, string | undefined> }).headers.authorization;
 		if (!header) throw new Error('no credentials');
 		const [tenantId, userId] = header.replace('Bearer ', '').split(':');
-		return { tenantId, userId };
+		return ROLES[userId!] ? { tenantId, userId, roles: ROLES[userId!] } : { tenantId, userId };
 	},
 };
+/** What each may do: a role that reads orders, none, and one copied from a token. */
+const ROLES: Readonly<Record<string, string[]>> = { ann: ['reader'], bob: [], mal: ['system'] };
+
+/** What the app's generated modules bring: the access step, and who a request is from. */
+const ACCESS_MODULE = AccessModule.forRoot({
+	source: 'config',
+	grants: { reader: { 'order.read': [TENANT_LEVEL] }, system: { 'order.read': [TENANT_LEVEL] } },
+	defaultRole: null,
+	tenants: true,
+});
 
 /** The app's own file in the guide's example. */
 const APP_USER_CONTEXT = `export class AppUserContext {
@@ -116,8 +128,7 @@ describe.each(['package', 'vendored'] as const)('generated broadcast, runtime: %
 			runtime === 'package'
 				? code
 				: code
-						.replace('@pattern-stack/codegen/subsystems', '@shared/subsystems/auth')
-						.replace('@pattern-stack/codegen/runtime/', '@shared/'),
+						.replaceAll('@pattern-stack/codegen/runtime/', '@shared/'),
 		);
 		writeFileSync(path.join(dir, 'src/app.module.ts'), server!);
 		writeFileSync(path.join(dir, 'src/watch-orders.ts'), client!);
@@ -166,7 +177,7 @@ describe.each(['package', 'vendored'] as const)('generated broadcast, runtime: %
 	afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 	async function start(providers: Provider[], imports = [generated.BroadcastModule]): Promise<void> {
-		const module = await Test.createTestingModule({ imports, providers }).compile();
+		const module = await Test.createTestingModule({ imports: [ACCESS_MODULE, ...imports], providers }).compile();
 		app = module.createNestApplication({ logger: false, forceCloseConnections: true });
 		await app.listen(0, '127.0.0.1');
 	}
@@ -255,34 +266,45 @@ describe.each(['package', 'vendored'] as const)('generated broadcast, runtime: %
 		});
 		const { socket } = await connect('acme:ann');
 		await subscribe(socket, ['orders:acme']);
-		const ann = { tenantId: 'acme', userId: 'ann' };
+		const ann = { tenantId: 'acme', userId: 'ann', roles: ['reader'], grants: new Map([['order.read', new Set([TENANT_LEVEL])]]) };
 		expect(seen).toEqual([[ann, ann]]);
 	});
 
-	test('mayJoin can ask for a permission once the IUserContext resolves the grants (ACCESS-2a)', async () => {
-		const readers = createGrantResolver({
-			source: 'config',
-			grants: { reader: { 'order.read': [TENANT_LEVEL] } },
-			defaultRole: null,
-		});
-		const grants = {
-			...userContext,
-			resolveRequester: async (req: unknown) => {
-				const requester = await userContext.resolveRequester!(req);
-				const roles = requester.userId === 'ann' ? ['reader'] : [];
-				return requester.userId === 'raw' ? { ...requester, roles } : readers.withGrants({ ...requester, roles });
-			},
-		};
+	test.each([
+		['allows', (permissions: Access<'order.read'>) => permissions.allows('order.read')],
+		['require', (permissions: Access<'order.read'>) => (permissions.require('order.read'), true)],
+	] as const)('mayJoin can ask for a permission, with `%s`: whoever holds it joins, and nobody is refused unasked (ACCESS-2b-2)', async (_how, asks) => {
 		const permissions = new Access<'order.read'>();
-		await start([
-			{ provide: AUTH_USER_CONTEXT, useValue: grants },
-			{ provide: generated.BROADCAST_ACCESS, useValue: { mayJoin: async () => permissions.allows('order.read') } },
-		]);
-		const join = async (caller: string) => subscribe((await connect(caller)).socket, ['orders:acme']);
+		const asked: unknown[] = [];
+		await startWith(async (requester) => {
+			asked.push(requester.userId);
+			return asks(permissions);
+		});
+		const join = async (caller?: string) => subscribe((await connect(caller)).socket, ['orders:acme']);
 		expect(await join('acme:ann')).toEqual({ subscribed: ['orders:acme'] });
 		expect(await join('acme:bob')).toEqual(refusal('orders:acme'));
-		// Nobody resolved what this one may do: MissingGrantsError, never a yes.
-		expect(await join('acme:raw')).toEqual({ refused: 'Internal server error' });
+		// A sign-in that copies the role `system` from a token holds nothing from it.
+		expect(await join('acme:mal')).toEqual(refusal('orders:acme'));
+		expect(await join()).toEqual(refusal('orders:acme'));
+		expect(asked).toStrictEqual(['ann', 'bob', 'mal']);
+	});
+
+	test('a key with a role and no person is asked about, as on an HTTP route', async () => {
+		const permissions = new Access<'order.read'>();
+		await start([
+			{ provide: AUTH_USER_CONTEXT, useValue: { ...userContext, resolveRequester: async () => ({ roles: ['reader'] }) } },
+			{ provide: generated.BROADCAST_ACCESS, useValue: { mayJoin: async () => permissions.allows('order.read') } },
+		]);
+		expect(await subscribe((await connect()).socket, ['orders:acme'])).toEqual({ subscribed: ['orders:acme'] });
+	});
+
+	test("a 401 or a 403 mayJoin throws itself is a refusal too; anything else is not", async () => {
+		await startWith(async (_requester, channel) => {
+			throw channel === 'a' ? new UnauthorizedError('no') : new ForbiddenException();
+		});
+		const { socket } = await connect('acme:ann');
+		expect(await subscribe(socket, ['a'])).toEqual(refusal('a'));
+		expect(await subscribe(socket, ['b'])).toEqual(refusal('b'));
 	});
 
 	test('a mayJoin that throws joins nothing', async () => {

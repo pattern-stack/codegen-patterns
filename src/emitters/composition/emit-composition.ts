@@ -1018,7 +1018,7 @@ interface HandWrittenCommands {
  */
 function identityCommands(plan: IdentityPlan, identity: CompositionIdentityInput): HandWrittenCommands {
 	return {
-		doc: 'With identity, the workspace operations too, on the `workspaces` module; a way in runs them inside `withRequester(…)`.',
+		doc: 'With identity, the workspace operations too, on the `workspaces` module; a way in runs them inside `enterRequest(…)`.',
 		imports: [
 			`import { workspaceCommandsFor } from '${identity.coreImport}';`,
 			`import { workspaceSource } from './${REQUESTER_SYSTEM_FILE.replace(/\.ts$/, '')}';`,
@@ -1307,8 +1307,8 @@ function authSystemContent(auth: CompositionAuthInput, banner: string): string {
  *   connection store encrypts every stored token with it;
  * - \`oauthState\`: the single-use state of a connect → callback dance, in \`auth_oauth_state\`. A route goes through
  *   \`startOAuthConnect\` and \`finishOAuthConnect\` (AUTH-1), so only the browser that started a connect finishes it. It
- *   calls the first inside the requester, where the tenant is read, and saves the account inside
- *   \`withRequester(storeAs, …)\`, with the \`storeAs\` that \`finishOAuthConnect\` returns;
+ *   calls the first inside the requester, where the tenant and the roles are read, and saves the account inside
+ *   \`access.runAs(storeAs, …)\`, with the \`storeAs\` that \`finishOAuthConnect\` returns;
  * - \`callbackUrl(provider)\`: where the provider redirects back, \`<settings.auth.redirectUriBase>/auth/<provider>/callback\`.
  * The OAuth routes themselves are the HTTP layer's.
  */

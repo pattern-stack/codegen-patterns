@@ -40,6 +40,7 @@ import {
   CLI_PATH,
   CUSTOM_LAYOUT_APP_PATTERN,
   CUSTOM_LAYOUT_BOOT_CONFIG,
+  SMOKE_SIGN_IN,
   CUSTOM_LAYOUT_EMITS_ENTITY,
   LAYOUT_PATHS,
   SCENARIO_META,
@@ -744,31 +745,38 @@ async function main(): Promise<number> {
     }
 
     // 11. CFG-1 (#643) — run the generated main.ts and assert the non-default
-    // `openapi.*` / `auth.devAllowAnonymous` reached the running app. The app
-    // never reads codegen.config.yaml; these arrive through the generated
-    // `<generated>/app-config.ts`. main.ts wires the auth boot-fail check only
-    // in package mode (vendored defers it to `project upgrade-auth`).
+    // `openapi.*` reached the running app. The app never reads
+    // codegen.config.yaml; these arrive through the generated
+    // `<generated>/app-config.ts`. Then, in package mode, the same app without
+    // its sign-in: main.ts refuses to serve it (ADR-043 §4; a vendored one gets
+    // the check with `project upgrade-auth`).
     if (exitCode === 0 && layoutArg === 'custom') {
       log('running main.ts (CFG-1: boot config reaches the app)');
       const { openapi } = CUSTOM_LAYOUT_BOOT_CONFIG;
-      const run = runArgv(
-        [
-          'bun',
-          path.join(import.meta.dir, 'verify-main.ts'),
+      const verifyMain = (...flags: string[]) =>
+        runArgv(
+          ['bun', path.join(import.meta.dir, 'verify-main.ts'), result.projectDir, `${P.backendSrc}/main.ts`, JSON.stringify(openapi), ...flags],
           result.projectDir,
-          `${P.backendSrc}/main.ts`,
-          JSON.stringify(openapi),
-          ...(runtimeArg === 'package' ? ['--expect-anonymous-warning'] : []),
-        ],
-        result.projectDir,
-      );
-      if (run.code !== 0) {
-        console.error(run.out);
-        console.error(run.err);
-        logError('main.ts did not serve the configured boot values');
-        exitCode = 1;
-      } else {
-        log(run.out.trim());
+        );
+      const runs = [verifyMain()];
+      if (runtimeArg === 'package') {
+        const appModule = path.join(result.projectDir, P.backendSrc, 'app.module.ts');
+        const signedIn = fs.readFileSync(appModule, 'utf8');
+        const without = signedIn.replace(SMOKE_SIGN_IN, '');
+        if (without === signedIn) throw new Error(`no sign-in to take out of ${appModule}`);
+        fs.writeFileSync(appModule, without);
+        runs.push(verifyMain('--expect-refusal'));
+        fs.writeFileSync(appModule, signedIn);
+      }
+      for (const run of runs) {
+        if (run.code !== 0) {
+          console.error(run.out);
+          console.error(run.err);
+          logError('main.ts did not serve the configured boot values, or served with no sign-in');
+          exitCode = 1;
+        } else {
+          log(run.out.trim());
+        }
       }
     }
 

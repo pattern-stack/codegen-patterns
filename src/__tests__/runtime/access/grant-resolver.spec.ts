@@ -98,6 +98,9 @@ describe('withGrants', () => {
 		expect(warnings).toHaveLength(3);
 		await createGrantResolver({ source: 'config', grants: {}, defaultRole: null, tenants: false }).withGrants({ userId: 'u', roles: ['member'] });
 		expect(warnings.at(-1)).toContain('Declared roles: none.');
+		// The app itself, in an app that declares no `system`: every sign-in is looked up as it, so the log would say it always.
+		expect(seen(await withGrants(systemActor(null))).grants).toEqual({});
+		expect(warnings).toHaveLength(4);
 	});
 
 	it("asks for the requester's own tenant, each time: two at once, in two tenants, each get theirs", async () => {

@@ -8,8 +8,10 @@
  * (`.on(CHANNEL, …)`) and `@OnWorkerEvent` are not among them, and are not seen.
  *
  * It holds that a row was written, not that the call is in the right place: that is each boundary's own spec, and the
- * tripwire's (`test/smoke/_actor-tripwire.ts`), which sees the statements. Requests (controllers, middleware, socket
- * handlers that act) join it in ACCESS-2b-2.
+ * tripwire's (`test/smoke/_actor-tripwire.ts`), which sees the statements.
+ *
+ * Requests have a census of their own below (ACCESS-2b-2): each file that answers one or runs before one does, and what says
+ * who it is from; and the files that enter a requester themselves, which are the boundaries and nobody else.
  */
 import { describe, expect, it } from 'bun:test';
 import { Glob } from 'bun';
@@ -48,8 +50,7 @@ const STARTS = new RegExp(
 );
 
 function startsIn(source: string): string[] {
-  const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*(\/\/|\*).*$/gm, '');
-  return [...code.matchAll(STARTS)].map((m) => m.slice(1).find((group) => group !== undefined)!);
+  return [...without(source).matchAll(STARTS)].map((m) => m.slice(1).find((group) => group !== undefined)!);
 }
 
 /** Where the actor of a file's work is set: the call, in this file or in the one it hands the work to. */
@@ -96,14 +97,15 @@ const CENSUS: Readonly<Record<string, Acts | TouchesNoEntity>> = {
     starts: 'onModuleInit, setInterval',
     because: "counts rows of the bridge's own table",
   },
+  'runtime/nest-access.module.ts': { starts: 'close', because: 'says in the log that the sign-in failed for a request that has ended' },
   'runtime/sync/feed-server.ts': { starts: 'close', because: "tells a feed's request that its caller hung up" },
   'runtime/sync/nest.ts': { starts: 'close, drain', because: "goes on writing a feed's answer to its caller, or stops: what it writes was asked of Electric by the caller's own request" },
   'templates/broadcast/new/bridge-listener.ejs.t': { starts: 'OnEvent', because: "sends the event's fields to a channel" },
   'templates/broadcast/new/channel.ejs.t': { starts: 'subscribe', because: "registers a channel's handler" },
   'templates/broadcast/new/websocket-backend.ejs.t': {
     starts: 'WebSocketGateway, onModuleInit, SubscribeMessage, SubscribeMessage',
-    // Whoever the socket's handshake is from (BCAST-1). With their grants from ACCESS-2b-2.
-    sets: 'withRequester(requester, () => this.access.mayJoin(requester, channel))',
+    // Whoever the socket's handshake is from (BCAST-1), with their grants (ACCESS-2b-2).
+    sets: 'this.access.runAs(requester, () => this.channelAccess.mayJoin(requester, channel))',
   },
   'templates/subsystem/jobs/worker.ejs.t': { starts: 'setTimeout, SIGTERM, SIGINT', because: 'stops the process' },
   'src/emitters/http/index.ts': { starts: 'setTimeout, SIGINT, SIGTERM, error', because: 'stops the process' },
@@ -125,14 +127,66 @@ const CENSUS: Readonly<Record<string, Acts | TouchesNoEntity>> = {
   'packages/jobs/src/redis/redis-limiters.ts': { starts: 'setTimeout', because: 'waits' },
 };
 
+/** What answers a request, or runs before what does. */
+const ANSWERS = /@(Controller)\b|\b(?:app|adapter|http|httpAdapter\??)\.(use)(?=\()/g;
+
+/** What says who the request is from, for each file that answers one. On Nest it is always the one boundary. */
+const REQUESTS: Readonly<Record<string, Acts | { answers: string; because: string }>> = {
+  'runtime/nest-access.module.ts': { starts: 'use', sets: 'enterRequest(requester, () => next())' },
+  'src/emitters/http/index.ts': { starts: 'use', sets: "whoIsAsking(app.system('requester'), app.system('access'))" },
+  'runtime/http/hono.ts': { answers: 'use, use', because: 'refuses by address and caps the body: both only turn away, and `createApp` mounts them' },
+  'runtime/sync/nest.ts': { answers: 'Controller, use', because: 'comes after the boundary; its middleware leaves a body unread, and the gateway asks its token' },
+  'runtime/subsystems/auth/controllers/auth.controller.ts': { starts: 'Controller', sets: 'this.access.runAs(storeAs' },
+  'templates/entity/new/backend/controller.ejs.t': { answers: 'Controller', because: 'comes after the boundary' },
+  'templates/entity/new/backend/search-controller.ejs.t': { answers: 'Controller', because: 'comes after the boundary' },
+  'templates/relationship/new/controller.ejs.t': { answers: 'Controller', because: 'comes after the boundary' },
+  'src/cli/shared/open-controller-check.ts': { answers: 'Controller, Controller', because: 'looks for the words in generated files, and answers nothing' },
+};
+
+/** The files that call `withRequester`. Anything else that runs work as somebody goes through `runAs` or `enterRequest`. */
+const ENTERS_A_REQUESTER: Readonly<Record<string, string>> = {
+  'runtime/base-classes/tenant-context.ts': '`enterRequest` and the scope helpers',
+  'runtime/access/grant-resolver.ts': '`runAs`',
+  'runtime/access/testing.ts': "`asActor`, for an app's tests",
+  'runtime/access/access.ts': 'names it in an error',
+};
+
+const without = (source: string): string => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*(\/\/|\*).*$/gm, '');
+const matched = (source: string, what: RegExp): string => [...without(source).matchAll(what)].map((m) => m.slice(1).find((group) => group !== undefined)!).join(', ');
+
 const found = new Map<string, string>();
+const answering = new Map<string, string>();
+const entering: string[] = [];
 for (const pattern of SHIPPED) {
   for (const file of new Glob(pattern).scanSync({ cwd: ROOT })) {
     if (NOT_SHIPPED.test(file)) continue;
-    const starts = startsIn(readFileSync(join(ROOT, file), 'utf8'));
+    const source = readFileSync(join(ROOT, file), 'utf8');
+    const starts = startsIn(source);
     if (starts.length > 0) found.set(file, starts.join(', '));
+    const answers = matched(source, ANSWERS);
+    if (answers !== '') answering.set(file, answers);
+    if (/\bwithRequester\(/.test(without(source))) entering.push(file);
   }
 }
+
+describe('who a request is from (ACCESS-2b-2)', () => {
+  it.each([...answering].sort())('%s', (file, answers) => {
+    const row = REQUESTS[file];
+    if (!row) {
+      throw new Error(`${file} answers a request, or runs before one is answered (${answers}), and no row says what says who it is from. Add one.`);
+    }
+    expect(answers).toBe('answers' in row ? row.answers : row.starts);
+    if ('sets' in row) expect(startsWithActor(row, file)).toBe(true);
+  });
+
+  it('every row is of a file that answers one', () => {
+    expect(Object.keys(REQUESTS).filter((file) => !answering.has(file))).toEqual([]);
+  });
+
+  it('nothing else enters a requester by hand: it would carry no grants, and a permission asked for in it would throw', () => {
+    expect(entering.sort()).toEqual(Object.keys(ENTERS_A_REQUESTER).sort());
+  });
+});
 
 describe('who starts work with nobody asking', () => {
   it.each([...found].sort())('%s', (file, starts) => {

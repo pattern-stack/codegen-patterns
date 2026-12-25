@@ -1,0 +1,22 @@
+# Hono parity (ACCESS-2b-2): the app's sign-in. A key belongs to whoever made it (user_tracking), so the look-up itself
+# reads rows that are one person's, as the app itself. `acts_in` and `role` may be missing, and `for_its_maker: false` is a
+# key with no person: each is a kind of requester the script sends.
+entity:
+  name: api_key
+  plural: api_keys
+  context: crm
+
+api: false
+
+fields:
+  token: { type: string, required: true, unique: true }
+  acts_in: { type: uuid }
+  role: { type: string }
+  for_its_maker: { type: boolean, nullable: false, default: true }
+
+behaviors:
+  - user_tracking
+
+queries:
+  - by: [token]
+    unique: true

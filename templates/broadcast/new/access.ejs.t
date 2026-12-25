@@ -9,7 +9,8 @@ import type { RequesterContext } from '<%= tenantContextImport %>'
  * May this caller join this channel? The app answers; there is no default (BCAST-1).
  *
  * `requester` is what the app's `IUserContext` made of the socket's handshake, the same as on an HTTP request. A caller
- * nobody can identify is refused before this is asked. It runs as that caller, so a repository it reads is scoped.
+ * nobody can identify is refused before this is asked. It runs as that caller, with what their roles grant: a repository it
+ * reads is scoped, and `new Access<Permission>().allows('order.read')` answers.
  *
  * The generated channels (`Channels`: <%= channelNames.join(', ') %>) carry every tenant's events, so in an app with tenants answer no for
  * them, as this example does, and publish on channels that name the tenant.

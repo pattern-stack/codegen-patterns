@@ -8,12 +8,12 @@
  * has copied `auth-probe.module.ts` into `src/`.
  *
  * Boots a real HTTP app from the AuthProbeModule (which imports AuthModule —
- * binding the global AuthenticatedGuard — and a dev IUserContext), wires the
- * RequesterContext boundary, and asserts BOTH directions:
+ * binding the global AuthenticatedGuard — a dev IUserContext, and the AccessModule
+ * that installs the boundary), and asserts BOTH directions:
  *
  *   - negative: GET /probe/guarded with NO Authorization → 401 (the #557 guard).
  *   - positive: GET /probe/guarded WITH Authorization → 200 AND the body carries
- *     the ambient userId — proving the verified principal propagated THROUGH the
+ *     the ambient userId and what the default role holds (ACCESS-2b-2) — proving the verified principal propagated THROUGH the
  *     guard into handler-scope ALS context (what BaseRepository scopes off).
  *   - public:   GET /probe/public with no auth → 200 (the @Public escape hatch).
  *
@@ -24,7 +24,7 @@
  * With `feeds` as argv[3], the app also serves the project's live feed (`feed-probe.module.ts`), over a made-up Electric
  * on a port of its own:
  *
- *   - /sync/shape with nobody signed in → 401 in the feeds' own words, and Electric isn't asked.
+ *   - /sync/shape with nobody signed in → 401 `unauthenticated`, and Electric isn't asked.
  *   - /sync/shape signed in, for a feed there is none of → 404 from the feeds' own route, whose body carries a code.
  *   - /sync/shape signed in → 200 and Electric's answer, for this app's own table.
  *
@@ -124,15 +124,9 @@ async function main(): Promise<void> {
   const feedProbeUrl = pathToFileURL(
     path.join(tmpDir, 'src', 'feed-probe.module.ts'),
   ).href;
-  const authUrl = pathToFileURL(
-    path.join(tmpDir, 'src', 'shared', 'subsystems', 'auth', 'index.ts'),
-  ).href;
   const { AuthProbeModule, savedGrants } = (await import(probeUrl)) as {
     AuthProbeModule: unknown;
     savedGrants: { userId: string; accessToken: string }[];
-  };
-  const { installRequesterContext } = (await import(authUrl)) as {
-    installRequesterContext: (app: unknown) => void;
   };
 
   const AppModule =
@@ -149,7 +143,6 @@ async function main(): Promise<void> {
     getUrl: () => Promise<string>;
     close: () => Promise<void>;
   };
-  installRequesterContext(app);
   // On 127.0.0.1 alone, where the check calls it. A port that is free on every address (`listen(0)`) can still be another
   // process's on 127.0.0.1, whose server then answers: a 404 for the guarded route, about once in 300 on a busy machine.
   await app.listen(0, '127.0.0.1');
@@ -169,11 +162,11 @@ async function main(): Promise<void> {
     if (authed.status !== 200) {
       fail(`guarded route with auth: expected 200, got ${await answerOf(authed)}`);
     }
-    const body = (await authed.json()) as { userId?: string | null };
-    if (body.userId !== 'probe-user') {
+    const body = (await authed.json()) as { userId?: string | null; holds?: string[] };
+    if (body.userId !== 'probe-user' || body.holds?.join() !== 'probe.read') {
       fail(
         `guarded route with auth: principal did not propagate through the guard ` +
-          `into ALS (expected userId 'probe-user', got ${JSON.stringify(body.userId)})`,
+          `into ALS (expected userId 'probe-user' holding 'probe.read', got ${JSON.stringify(body)})`,
       );
     }
 

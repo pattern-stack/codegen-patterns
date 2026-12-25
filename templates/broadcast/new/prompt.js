@@ -9,7 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import yaml from 'yaml'
-import { loadRuntimeMode, runtimeImport, subsystemsImport } from '../../../src/config/runtime-mode.mjs'
+import { loadRuntimeMode, runtimeImport } from '../../../src/config/runtime-mode.mjs'
 import { renderGeneratedBanner } from '../../_shared/generated-banner.mjs'
 
 // ============================================================================
@@ -260,8 +260,12 @@ export default {
       // @generated DO-NOT-EDIT banner (see renderGeneratedBanner)
       generatedBanner,
 
-      // Who is connecting (BCAST-1): the app's IUserContext, read as the HTTP boundary reads it
-      authImport: subsystemsImport(runtimeMode, 'auth'),
+      // Who is connecting (BCAST-1): `REQUESTER_OF`, which reads the app's IUserContext as the HTTP boundary does, and
+      // the access step `mayJoin` runs through (ACCESS-2b-2)
+      accessImport: runtimeImport(runtimeMode, 'access/index'),
+      errorsImport: runtimeImport(runtimeMode, 'errors'),
+      nestAccessImport: runtimeImport(runtimeMode, 'nest-access.module'),
+      tokensImport: runtimeImport(runtimeMode, 'constants/tokens'),
       tenantContextImport: runtimeImport(runtimeMode, 'base-classes/tenant-context'),
 
       // Basic config

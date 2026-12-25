@@ -1,6 +1,6 @@
 # CFG-1 — the consumer app never parses `codegen.config.yaml`: boot-time config is a generated module
 
-**Status:** Implemented
+**Status:** Implemented. Since ACCESS-2b-2 there is no `auth.devAllowAnonymous` and no `authConfig`: what this spec says of them is history
 **Date:** 2026-09-18 · **Implemented:** 2026-09-18
 **Issue:** #643 (with #647, the EAV import-path fix, as its first commit, and #651, found by this spec's gate)
 **Project:** #578

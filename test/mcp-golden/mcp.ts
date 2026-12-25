@@ -8,7 +8,7 @@ import { expectCommand } from '@shared/commands';
 import type { DayMap } from '@shared/days';
 import { inputJsonSchema } from '@shared/openapi';
 import { MAX_PAGE_SIZE, MCP_DEFAULT_PAGE_SIZE } from '@shared/http/pagination';
-import type { RequesterPort, WayInHandler } from '@shared/requester';
+import type { WayInHandler } from '@shared/requester';
 import { openapiConfig } from './app-config';
 import type { App } from './commands';
 import { documentCommands } from '../modules/documents/document.commands';
@@ -203,8 +203,8 @@ const DAYS: DayMap = {
   tasks: { days: [], relations: { project: 'projects' } },
 };
 
-/** The server as `createApp` mounts it. `requester` says who each request is from; null where nothing depends on it. */
-export function mcpHandler(app: App, requester: RequesterPort | null): WayInHandler {
+/** The server as `createApp` mounts it, which says who each request is from. */
+export function mcpHandler(app: App): WayInHandler {
   return mcpWayIn(
     {
       entities: MCP_ENTITIES,
@@ -215,7 +215,5 @@ export function mcpHandler(app: App, requester: RequesterPort | null): WayInHand
       jsonSchema: (schema) => inputJsonSchema(schema, 'draft-2020-12'),
     },
     app,
-    requester,
-    app.system('access'),
   );
 }

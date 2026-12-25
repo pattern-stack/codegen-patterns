@@ -10,8 +10,6 @@ bun add @nestjs/websockets@^10 @nestjs/platform-socket.io@^10 socket.io@^4 @nest
 HYGEN_TMPLS=node_modules/@pattern-stack/codegen/templates bunx --bun hygen broadcast new --yaml broadcast.yaml
 ```
 
-With `runtime: vendored`, run `codegen subsystem install auth` first.
-
 **`entity new` stops with "anybody can join any channel with this broadcast gateway"?** The app's gateway is from an older version, which
 asked nobody. If somebody wrote or changed that file by hand, move their version to another file name first. Then run the command above again, with the same `--yaml`: it writes over the old files. Then do the next section. Never add
 `broadcast-access.interface.ts` by hand to get past it: the gateway beside it still lets everybody in. A gateway under another file name isn't looked at.
@@ -28,7 +26,7 @@ A socket joins nothing until your app says it may. The app does not start until 
 ```ts
 import { Inject, Injectable, Module } from '@nestjs/common';
 import { EventEmitterModule, OnEvent } from '@nestjs/event-emitter';
-import { AUTH_USER_CONTEXT } from '@pattern-stack/codegen/subsystems'; // vendored: @shared/subsystems/auth
+import { AUTH_USER_CONTEXT } from '@pattern-stack/codegen/runtime/constants/tokens'; // vendored: @shared/constants/tokens
 import type { RequesterContext } from '@pattern-stack/codegen/runtime/base-classes/tenant-context'; // vendored: @shared/base-classes/tenant-context
 import { AppUserContext } from './auth/app-user-context'; // yours: the IUserContext your HTTP routes use
 import {
@@ -60,7 +58,8 @@ export class OrderBroadcast {
 }
 
 @Module({
-  imports: [EventEmitterModule.forRoot(), BroadcastModule], // without EventEmitterModule no listener hears an event
+  // Beside your DatabaseModule and ...GENERATED_MODULES, which the gateway needs. Without EventEmitterModule no listener hears an event.
+  imports: [EventEmitterModule.forRoot(), BroadcastModule],
   providers: [
     { provide: AUTH_USER_CONTEXT, useClass: AppUserContext },
     { provide: BROADCAST_ACCESS, useClass: TenantChannels },
@@ -73,9 +72,10 @@ export class AppModule {}
 - `mayJoin` runs as the caller, so a repository it reads is scoped as on an HTTP request. To gate a channel on one row,
   read the row and answer whether it was found.
 - It is asked once for each name in a `subscribe`. Only `true` lets the caller in.
-- To ask for a permission in it (`new Access<Permission>().allows('order.read')`), have your `IUserContext` return
-  `withGrants(requester)` from `@Inject(ACCESS)`. Nothing does that for you on Nest yet, and without it the check throws
-  and nothing is joined.
+- It can ask for a permission: `new Access<Permission>().allows('order.read')`. The caller has what their roles grant, as on
+  an HTTP request. With `require`, whoever doesn't hold it is refused like anybody else.
+- Nobody signed in is refused before it is asked. An API key that names a role and no person is asked about: check
+  `requester.userId` if a channel is for people.
 
 ## Connect a client
 

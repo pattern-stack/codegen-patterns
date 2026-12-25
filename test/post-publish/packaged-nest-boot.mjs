@@ -9,7 +9,7 @@ import 'reflect-metadata';
 import { Controller, Get, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AUTH_USER_CONTEXT, AuthModule, Public } from '@pattern-stack/codegen/runtime/subsystems/auth/index';
-import { installRequesterContext } from '@pattern-stack/codegen/runtime/subsystems/auth/index';
+import { AccessModule, assertSignIn } from '@pattern-stack/codegen/runtime/nest-access.module';
 import { BRIDGE_OUTBOX_DRAIN_HOOK, BridgeModule, EVENT_FLOW } from '@pattern-stack/codegen/runtime/subsystems/bridge/index';
 import { EVENT_BUS } from '@pattern-stack/codegen/runtime/subsystems/events/index';
 import { JobStarter } from '@pattern-stack/codegen/runtime/subsystems/jobs/index';
@@ -57,12 +57,12 @@ const around = { module: Around, global: true };
 
 class App {}
 Module({
-	imports: [around, AuthModule.forRoot({ encryptionKey: 'env', oauthStateStore: 'memory' }), BridgeModule.forRoot({ backend: 'memory', registry })],
+	imports: [AccessModule.forRoot({ source: 'config', grants: {}, defaultRole: null, tenants: false }), around, AuthModule.forRoot({ encryptionKey: 'env', oauthStateStore: 'memory' }), BridgeModule.forRoot({ backend: 'memory', registry })],
 	controllers: [ProbeController],
 })(App);
 
 const app = await NestFactory.create(App, { logger: ['error'] });
-installRequesterContext(app);
+assertSignIn(app);
 await app.listen(0, '127.0.0.1');
 const base = `http://127.0.0.1:${app.getHttpServer().address().port}/probe`;
 const status = async (path, headers) => (await fetch(`${base}/${path}`, { headers })).status;

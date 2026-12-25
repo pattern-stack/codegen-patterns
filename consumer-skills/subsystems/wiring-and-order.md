@@ -79,7 +79,8 @@ With `enableController: true`, `AuthController` serves two routes:
 
 **Only the browser that started a connect can finish it.** `connect` sets a cookie, and `callback` answers 403
 (`oauth_connect_refused`) to a browser without it, and to somebody else who is signed in to that browser by then. That stops
-one person's account from being saved as another's. The account is saved in the tenant the connect was started in. So:
+one person's account from being saved as another's. The account is saved as the person who started the connect, in the tenant and
+with the roles they had there. So:
 
 - **Send the browser itself to `/auth/:provider/connect`**: a link, a button, or a popup. Never fetch it and open the
   provider's link somewhere else (a native app, an email): that is refused.
@@ -90,13 +91,14 @@ one person's account from being saved as another's. The account is saved in the 
   with its own origin, redirect to a route of yours that sends people there.
 - **Your app's own session cookie is `SameSite=Lax`.** A browser leaves a `Strict` one out of the provider's redirect, so
   `callback` can't see that somebody else is signed in, and saves their account as the starter's.
-- **Your own `IOAuthStateStore`** keeps every field of the record, `browserKeyHash` and `tenantId` included (`null` and
-  `undefined` are two answers), and says its `ttlMs`.
+- **Your own `IOAuthStateStore`** keeps every field of the record, `browserKeyHash`, `tenantId` and `roles` included (`null`
+  and `undefined` are two answers, and so are `[]` and none), and says its `ttlMs`.
 - **Your own connect routes** call `startOAuthConnect` / `finishOAuthConnect` / `forgetOAuthConnect` from the auth
-  subsystem, not the state store. Call `startOAuthConnect` inside the requester, because the tenant is read there, and save the
-  account inside `withRequester(storeAs, …)`, which `finishOAuthConnect` returns.
-- **`getCurrentUserId` and `resolveRequester` of your `IUserContext` name the same user.** If they differ, `connect`
-  answers 500, and the log names both.
+  subsystem, not the state store. Call `startOAuthConnect` inside the requester, because the tenant and the roles are read there, and
+  save the account inside `access.runAs(storeAs, …)`, which `finishOAuthConnect` returns.
+- **A connect is for the request's requester.** With `resolveRequester` in your `IUserContext`, that is the user it names;
+  `getCurrentUserId` is asked only where the first isn't there. **If an admin can act as one of your users, set `actedBy`** to the
+  admin's id there: `connect` then answers 403 `acting_as_another`. Without it the admin's own account is saved as that user's.
 
 **The state table.** `oauthStateStore: 'drizzle'` keeps its states in `auth_oauth_state`. Once auth is installed, in either
 runtime mode, the table is in `src/generated/schema.ts`, which `drizzle.config.ts` reads. Don't list a file for it there
@@ -104,8 +106,8 @@ too: drizzle-kit stops on a table it reads twice.
 
 **Upgrading an app that already has the table:** run `codegen subsystem install auth --force` (vendored runtime), then
 `bunx drizzle-kit generate` (if it asks for `drizzle-kit up`, an older drizzle-kit made the migrations folder: run `bunx drizzle-kit up`, commit
-the snapshots, and generate again), and apply the migration before the new release starts. It adds `browser_key_hash` and `tenant_id`,
-or the second alone when the app has the first. When it adds the first, connects under way are started again.
+the snapshots, and generate again), and apply the migration before the new release starts. It adds `browser_key_hash`, `tenant_id` and `roles`,
+or those of them the app doesn't have. When it adds the first, connects under way are started again.
 
 ## Pool configuration (jobs)
 
