@@ -137,52 +137,7 @@ decorator flags in `tsconfig.json`. In their place:
 
 Read a module with `app.module('<context>')` (one module per entity `context:`) and call its use cases.
 
-**An HTTP server** comes with `--http hono`, which writes `target: { wiring: pattern-stack, http: hono }`:
-
-```bash
-bunx codegen project init --yes --with-tsconfig --wiring pattern-stack --http hono
-bun add hono@4 @hono/node-server@1      # beside the packages above
-```
-
-- `src/generated/http.ts` has `createApp(app, { listenOn })`: every entity's REST routes, and once `openapi.enabled` is true the API document at
-  `<openapi.path>-json`. `entity new` rewrites it.
-- `src/main.ts` then composes, starts and serves it on the port in `PORT` (3000), and stops on SIGINT / SIGTERM.
-  It is yours after init.
-- **It listens for this machine alone** (`HTTP_LISTEN_ON`, `127.0.0.1`), and says so when it starts. **In a container, or for other
-  machines, set `HTTP_LISTEN_ON=0.0.0.0`** (every IPv4 address; `::` is every address where the system allows it, for a private network on IPv6).
-  `createApp` is told the same address `serve` is, because it decides which names the app answers. In a `main.ts` of your own, with `const { listenOn, port } = app.system('settings').http;`:
-  `serve({ fetch: createApp(app, { listenOn }).fetch, hostname: listenOn, port: Number(port) })`, with your `requester` beside `listenOn` if you pass one.
-- **`HTTP_HOSTS` holds the names requests arrive with:** what people type (`app.example.com`), or what a proxy in front puts in `Host` (`api`; nginx puts the
-  upstream's name there unless told not to), and what other services call the app by. A request sent to any other name is a 403 on `127.0.0.1`, and on any address once `HTTP_HOSTS` is set.
-  `localhost` and an address in digits always pass, as a health check asks. One that sends no `Host` at all is refused where names are checked.
-- **Behind a proxy on the same machine, set `HTTP_HOSTS` before anything else:** the app is on `127.0.0.1` there, and a proxy that keeps `Host` (Caddy does) sends it the name people type.
-- **Another site's page gets a 403** until `HTTP_ORIGINS` names it: `https://app.example.com`, a front end on another port of your machine too (`http://localhost:5173`), and the page in an app
-  shell, as its browser sends it (`capacitor://localhost`, `chrome-extension://<id>`). A server or a command line sends no page, and passes. A sign-in that answers with a form post from its own site (SAML, `form_post`) is such a page: name its origin.
-- **Name the app's own page in `HTTP_ORIGINS` too** when a proxy changes `Host` and the app is served over plain http, or to browsers that don't say whether a page is the app's own (Safari before 16.4).
-- Each 403 says which setting to change, and the server's log has the first of each kind.
-- **A page on another origin needs CORS as well.** `HTTP_ORIGINS` lets the page in, and CORS lets its browser ask and read. `createApp` answers no CORS itself, so put an app of yours in front, in `main.ts`:
-
-  ```ts
-  import { Hono } from 'hono';
-  import { cors } from 'hono/cors';
-
-  const api = createApp(app, { listenOn }); // and your `requester`, if you pass one
-  const outer = new Hono();
-  outer.use('*', cors({ origin: ['https://app.example.com'], credentials: true })); // the pages HTTP_ORIGINS names
-  outer.all('*', (c) => api.fetch(c.req.raw, c.env));
-  // and serve `outer.fetch` where `createApp(…).fetch` was
-  ```
-
-  `cors()` on what `createApp` returns comes too late: it has to be in front. **Routes you add to `outer` are not behind the address check;** those you add to `api` are.
-  Live feeds need some headers exposed too: [sync-gateway.md](consumer/sync-gateway.md#in-production).
-- **Who is asking is yours to say, and until you do every generated route answers 401.** Pass `createApp(app, { listenOn, requester })`, a
-  `RequesterPort` that reads your sign-in, or run `codegen subsystem install identity`. [One for development](#who-may-call-a-generated-route)
-  is a few lines. With neither, an app whose rows depend on who is asking doesn't start.
-- `createApp` mounts the other ways in too: tRPC and MCP with `generate: { trpc: true, mcp: true }` in `codegen.config.yaml`
-  ([mcp.md](consumer/mcp.md)), and a live feed for each entity whose YAML says `sync: electric` ([sync.md](consumer/sync.md)).
-
-A project that has a `codegen.config.yaml` already sets `target.http: hono` there; init then writes only what is missing, so a
-`src/main.ts` from before stays as it is and doesn't serve.
+**An HTTP server** comes with `--http hono`: see [An HTTP server on Hono](#an-http-server-on-hono).
 
 **Events.** `bunx codegen subsystem install events` (drizzle or memory backend) vendors the Nest-free events runtime.
 The next `entity new` writes the typed bus and an `events` system, `<generated>/events-system.ts`. That system is
@@ -191,6 +146,193 @@ entity with `emits:` publishes in its write's transaction. The drain loop starts
 `app.system('events').typed.subscribe('<event>', handler)` before then. Do it in `composeApp` (`compose.ts`), so that
 every entry has the subscribers, and not in a module's own `start`, which runs after the events system's. The other subsystems are refused under
 pattern-stack wiring until their own step.
+
+## An HTTP server on Hono
+
+From entities to an app that answers over HTTP, without NestJS (`--wiring pattern-stack --http hono`).
+
+### Make it and serve it
+
+```bash
+bun init -y
+bun add @pattern-stack/codegen
+bunx codegen project init --yes --with-tsconfig --wiring pattern-stack --http hono
+bun add @pattern-stack/wiring drizzle-orm@1.0.0-rc.5 pg@8 zod@4 hono@4 @hono/node-server@1
+bun add -D drizzle-kit@1.0.0-rc.5 typescript@5 @types/pg@8
+# write entities/<name>.yaml, then:
+bunx codegen entity new --all
+bunx tsc --noEmit
+DATABASE_URL=postgres://… bunx drizzle-kit push
+DATABASE_URL=postgres://… bun src/main.ts
+```
+
+The app starts, and every generated route answers 401 until you say [who is asking](#who-is-asking). An app with a live feed, or with a
+`tenant_scoped` or `user_tracking` entity, doesn't start before you do.
+
+- `src/generated/http.ts` has `createApp(app, { listenOn })`: every entity's REST routes, and the [API document](#the-api-document-and-its-page)
+  once it is on. `entity new` rewrites it.
+- `src/main.ts` serves it. It is yours after init.
+- `createApp` mounts the other ways in too: tRPC and MCP with `generate: { trpc: true, mcp: true }` in `codegen.config.yaml`
+  ([mcp.md](consumer/mcp.md)), and a live feed for each entity whose YAML says `sync: electric` ([sync.md](consumer/sync.md)).
+
+A project that has a `codegen.config.yaml` already sets `target.http: hono` there; init then writes only what is missing, so a
+`src/main.ts` from before stays as it is (see [below](#a-maints-from-before)).
+
+### What `main.ts` does
+
+It composes the app, starts it, serves `createApp`, and stops on a signal. Cut to its bones:
+
+```ts
+import { serve } from '@hono/node-server';
+import { composeApp } from './compose';
+import { createApp } from './generated/http';
+
+const app = composeApp();
+await app.start();
+const { listenOn, port } = app.system('settings').http;
+const stopping = new AbortController();
+// `createApp` is told the address `serve` is told: it decides which names the app answers by it.
+const server = serve({ fetch: createApp(app, { listenOn, stopping: stopping.signal }).fetch, hostname: listenOn, port: Number(port) });
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(signal, () => {
+    stopping.abort(); // first: a live feed's held request is answered now, so close() doesn't wait for it
+    setTimeout(() => process.exit(1), 10_000).unref();
+    server.close(() => void app.stop().then(() => process.exit(0)));
+  });
+}
+```
+
+The scaffolded file also covers a signal during the start, a port that is taken and a stop that fails, so keep it and change it. A stop lets
+ordinary requests finish, for up to ten seconds.
+
+### Settings
+
+The app reads them from the environment and from `.env`. `.env.example` lists them.
+
+```bash
+# .env
+DATABASE_URL=postgres://…
+PORT=3000
+HTTP_LISTEN_ON=127.0.0.1
+# HTTP_HOSTS=app.example.com
+# HTTP_ORIGINS=https://app.example.com,http://localhost:5173
+```
+
+- **It listens for this machine alone** (`HTTP_LISTEN_ON`, `127.0.0.1`), and says so when it starts. **In a container, or for other
+  machines, set `HTTP_LISTEN_ON=0.0.0.0`** (every IPv4 address; `::` is every address where the system allows it, for a private network on IPv6).
+- **`HTTP_HOSTS` holds the names requests arrive with:** what people type (`app.example.com`), or what a proxy in front puts in `Host` (`api`; nginx puts the
+  upstream's name there unless told not to), and what other services call the app by. A request sent to any other name is a 403 on `127.0.0.1`, and on any address once `HTTP_HOSTS` is set.
+  `localhost` and an address in digits always pass, as a health check asks. One that sends no `Host` at all is refused where names are checked.
+- **Behind a proxy on the same machine, set `HTTP_HOSTS` before anything else:** the app is on `127.0.0.1` there, and a proxy that keeps `Host` (Caddy does) sends it the name people type.
+- **Another site's page gets a 403** until `HTTP_ORIGINS` names it: `https://app.example.com`, a front end on another port of your machine too (`http://localhost:5173`), and the page in an app
+  shell, as its browser sends it (`capacitor://localhost`, `chrome-extension://<id>`). A server or a command line sends no page, and passes. A sign-in that answers with a form post from its own site (SAML, `form_post`) is such a page: name its origin.
+- **Name the app's own page in `HTTP_ORIGINS` too** when a proxy changes `Host` and the app is served over plain http, or to browsers that don't say whether a page is the app's own (Safari before 16.4).
+- Each 403 says which setting to change, and the server's log has the first of each kind.
+
+### A page on another origin
+
+`HTTP_ORIGINS` lets the page in, and CORS lets its browser ask and read. `createApp` answers no CORS itself, so put an app of yours in front,
+in `main.ts`:
+
+```ts
+import { Hono } from 'hono';
+import { cors } from 'hono/cors';
+
+const api = createApp(app, { listenOn, stopping: stopping.signal }); // and your `requester`, if you pass one
+const outer = new Hono();
+outer.use('*', cors({ origin: ['https://app.example.com'], credentials: true })); // the pages HTTP_ORIGINS names
+outer.all('*', (c) => api.fetch(c.req.raw, c.env));
+// and give `serve` `outer.fetch` where it had `createApp(…).fetch`
+```
+
+`cors()` on what `createApp` returns comes too late: it has to be in front. **Routes you add to `outer` are not behind the address check;** those you add
+to `api` are. Live feeds need some headers exposed too: [sync-gateway.md](consumer/sync-gateway.md#in-production).
+
+### Who is asking
+
+REST, tRPC, MCP and the live feeds ask one `RequesterPort` who is asking. A request it refuses is a 401, and so is one it names nobody for (a tenant
+alone, or a blank user id or role). An app without a port has nobody signed in, so all of them answer 401, and the log says so when it starts. With a live
+feed, or an entity with `tenant_scoped` or `user_tracking`, it doesn't start without one, and the error names them. The API document, an unknown path and the routes you mount yourself on what `createApp` returns need nobody.
+
+A role with no `userId` is somebody, an API key say, everywhere but on a live feed: a feed is one person's own, so there it is a 401.
+
+Say it in one of two ways: a port of your own, or identity. Both examples here are **for development**: one secret from the environment stands
+for your sign-in. Put your sign-in in its place before anybody else reaches the app.
+
+**A port of your own:**
+
+```ts
+// src/requester.ts
+import type { RequesterPort } from '@pattern-stack/codegen/runtime/requester'; // runtime: vendored: '@shared/requester'
+
+/** Whoever sends the key in DEV_KEY is signed in, as an owner. With no DEV_KEY set, nobody is. */
+export const requester: RequesterPort = {
+  resolve: async (request) => {
+    const key = process.env.DEV_KEY;
+    if (!key || request.header('x-dev-key') !== key) {
+      return { refusal: { reason: 'unauthenticated', detail: 'nobody is signed in', instead: 'send the key in x-dev-key' } };
+    }
+    return { requester: { userId: '00000000-0000-4000-8000-000000000001', roles: ['owner'] } };
+  },
+};
+```
+
+An entity with `tenant_scoped` also needs a `tenantId` here, beside `userId`: without one it answers 400, `workspace_required`.
+
+In `src/main.ts`, import it and pass it: `createApp(app, { listenOn, requester })`. Then:
+
+```bash
+DEV_KEY=something-long bun src/main.ts
+curl -i http://localhost:3000/<plural>                                  # 401
+curl -i -H 'x-dev-key: something-long' http://localhost:3000/<plural>   # 200
+```
+
+**With identity.** `bunx codegen subsystem install identity` gives the app a port over a users table, with workspaces and memberships. Run
+`codegen entity new --all` and `drizzle-kit push` again. `createApp(app, { listenOn })` then uses it, and has no `requester` option. You say who is signed in, in
+`<backend_src>/identity/principal-source.ts`. As written it answers nobody, so everybody gets a 401:
+
+```ts
+// src/identity/principal-source.ts
+import type { PrincipalSource } from '@pattern-stack/codegen/runtime/subsystems/identity/core';
+
+/** For development: whoever sends the key in DEV_KEY is the user DEV_USER_ID. With either unset, nobody is. */
+export const principalSource: PrincipalSource = {
+  principalOf: async (request) => {
+    const key = process.env.DEV_KEY;
+    const userId = process.env.DEV_USER_ID;
+    if (!key || !userId || request.header('x-dev-key') !== key) return null;
+    return userId; // the id of a row in your users table
+  },
+};
+```
+
+Put your own row in `users`, and make a workspace with `POST /workspaces`: whoever makes it is its owner. A request names its workspace in the
+`X-Workspace` header (`identity.workspace_from`), and the user's membership there decides their role.
+
+### The API document and its page
+
+```yaml
+# codegen.config.yaml
+openapi:
+  enabled: true
+```
+
+```bash
+bun add swagger-ui-dist@5.18.2   # or 5.17.14
+bunx codegen entity new --all
+```
+
+The document is at `/docs-json` and its page at `/docs` (`openapi.path`). Without the package the page says which one to add. The page draws a
+heading for each group of routes, one group per entity `context:`. A token pasted into the page stays in the browser's `localStorage`, readable
+by any script on that address, until somebody logs out in the page's dialog. The other `openapi:` keys are in [openapi.md](consumer/openapi.md).
+
+### A `main.ts` from before
+
+`project init` never replaces one. Change yours to match [the example above](#what-maints-does): **`createApp` needs `listenOn`** and the app
+doesn't start without it; `serve` needs `hostname: listenOn`; `createApp` takes `stopping`, aborted before `server.close()`; and an app with no
+identity passes its `requester`. In a container, set `HTTP_LISTEN_ON=0.0.0.0`. With a vendored runtime, run `codegen project update` before
+`entity new`. [CHANGELOG.md](../CHANGELOG.md) has the whole upgrade.
 
 ## A SQLite project (`target: { database: sqlite, orm: drizzle }`)
 
@@ -893,7 +1035,7 @@ const logger = createAppLogger('warn'); // ignores LOG_LEVEL
 ## Who may call a generated route
 
 Every generated route needs somebody signed in, on Nest and on Hono, whichever sign-in the app uses. A request from nobody is a 401, and nothing
-reaches the database. No option turns this off. [On Hono](#on-hono-the-requester-port) it is the requester port that says who is asking. On Nest:
+reaches the database. No option turns this off. [On Hono](#who-is-asking) it is the requester port that says who is asking. On Nest:
 
 - **Who is signed in** is what your `IUserContext` answers. Bind it under `AUTH_USER_CONTEXT`, and call `installRequesterContext(app)` in
   `main.ts` after `NestFactory.create`; the `main.ts` that `project init` writes does. A sign-in of your own that is only a guard, one that sets
@@ -929,40 +1071,7 @@ guard sets: done that way, everybody gets 401.
 
 ### On Hono: the requester port
 
-REST, tRPC, MCP and the live feeds ask one `RequesterPort` who is asking. A request it refuses is a 401, and so is one it names nobody for (a tenant
-alone, or a blank user id or role). An app without a port has nobody signed in, so all of them answer 401, and the log says so when it starts. With a live
-feed, or an entity with `tenant_scoped` or `user_tracking`, it doesn't start without one, and the error names them. The API document, an unknown path and the routes you mount yourself on what `createApp` returns need nobody.
-
-A role with no `userId` is somebody, an API key say, everywhere but on a live feed: a feed is one person's own, so there it is a 401.
-
-`codegen subsystem install identity` gives the app a port over a users table. Then say who is signed in, in `<backend_src>/identity/principal-source.ts`: as
-written it answers nobody, so everybody gets a 401. Or pass a port of your own. This one is for development:
-
-```ts
-// src/requester.ts
-import type { RequesterPort } from '@shared/requester'; // runtime: package: '@pattern-stack/codegen/runtime/requester'
-
-/** Whoever sends the key in DEV_KEY is signed in, as an owner. With no DEV_KEY set, nobody is. */
-export const requester: RequesterPort = {
-  resolve: async (request) => {
-    const key = process.env.DEV_KEY;
-    if (!key || request.header('x-dev-key') !== key) {
-      return { refusal: { reason: 'unauthenticated', detail: 'nobody is signed in', instead: 'send the key in x-dev-key' } };
-    }
-    return { requester: { userId: '00000000-0000-4000-8000-000000000001', roles: ['owner'] } };
-  },
-};
-```
-
-An entity with `tenant_scoped` also needs a `tenantId` here, beside `userId`: without one it answers 400, `workspace_required`.
-
-In `src/main.ts`, import it and pass it: `createApp(app, { listenOn, requester })`. Then:
-
-```bash
-DEV_KEY=something-long bun src/main.ts
-curl -i http://localhost:3000/<plural>                                  # 401
-curl -i -H 'x-dev-key: something-long' http://localhost:3000/<plural>   # 200
-```
+The port, its rules and an example for development are in [Who is asking](#who-is-asking).
 
 ## `codegen.config.yaml`
 

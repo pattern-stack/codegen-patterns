@@ -140,8 +140,8 @@ addresses it answers at", below).
 
 1. Take the package, run `codegen project update` if your runtime is vendored, then `codegen entity new --all`.
 2. Say who is asking, one of two ways:
-   - **Pass a port:** `createApp(app, { listenOn, requester })` in `main.ts` (`listenOn` is new too: "A Hono app says which addresses it answers at", below). The port gets the request's headers and path. `docs/CONSUMER-SETUP.md`, "On Hono: the
-     requester port", has one for development.
+   - **Pass a port:** `createApp(app, { listenOn, requester })` in `main.ts` (`listenOn` is new too: "A Hono app says which addresses it answers at", below). The port gets the request's headers and path. `docs/CONSUMER-SETUP.md`, "An HTTP server
+     on Hono" ("Who is asking"), has one for development.
    - **Install identity:** `codegen subsystem install identity`, then say who is signed in, in `<backend_src>/identity/principal-source.ts`: as written it
      answers nobody, so everybody gets a 401. `createApp(app, { listenOn })` then uses it, and has no `requester` option.
 3. If a middleware in front of the app calls `withRequester`, move its look-up into the port: what it sets no longer says who is asking.
