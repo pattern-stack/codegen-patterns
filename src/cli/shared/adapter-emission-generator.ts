@@ -66,7 +66,7 @@ import {
 } from "./assembly-emission-generator";
 import { integrationImportFor, subsystemCoreImport, subsystemsImport, type RuntimeMode } from "./runtime-import";
 import type { TargetWiring } from "../../targets/apps.js";
-import { emittedStem } from '../../config/file-naming.js';
+import { camelCase, emittedStem, pascalCase } from '../../config/file-naming.js';
 import { inheritsOf } from "../../schema/inheritance.js";
 import { memberTenantColumn, resolveTenancy, type TenantScopedDeclaration } from '../../schema/tenancy.js';
 import { fieldsWithUserColumn, userColumnOf } from '../../schema/user-column.js';
@@ -338,15 +338,6 @@ function names(providerSlug: string, surface: string): Names {
 // Pure emitters
 // ============================================================================
 
-/** PascalCase an entity name, splitting on `-`/`_` (`calendar_event` → `CalendarEvent`). */
-function entityPascalCase(name: string): string {
-  return name
-    .split(/[-_]/)
-    .filter(Boolean)
-    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
-    .join("");
-}
-
 /** CONSTANT_CASE an entity name (`calendar-event` → `CALENDAR_EVENT`). */
 function entityConstCase(name: string): string {
   return name.replace(/-/g, "_").toUpperCase();
@@ -395,7 +386,7 @@ function buildReadPrimitiveEmission(
   const entries: string[] = [];
 
   for (const entity of entities) {
-    const pascal = entityPascalCase(entity);
+    const pascal = pascalCase(entity);
     const canonical = `Canonical${pascal}`;
     const className = `${providerPascal}${pascal}IncrementalRead`;
     const constName = `${entityConstCase(entity)}_DETECTION_FILTERS`;
@@ -1405,7 +1396,7 @@ export function buildSinkInput(
   const viewCopyThroughFields = Object.entries(fields)
     .filter(isCopyThrough)
     .map(([name, f]) => ({
-      camelName: snakeToCamel(name),
+      camelName: camelCase(name),
       tsType: tsTypeFor(f.type, fieldColumnNullable(f)),
     }));
 
@@ -1418,7 +1409,7 @@ export function buildSinkInput(
         isCopyThrough(entry) && !excludeSet.has(entry[0]) && entry[0] !== adoptedTenantColumn,
     )
     .map(([name, f]) => ({
-      camelName: snakeToCamel(name),
+      camelName: camelCase(name),
       tsType: tsTypeFor(f.type, fieldColumnNullable(f)),
     }));
 
@@ -1449,7 +1440,7 @@ export function buildSinkInput(
   // Local FK columns the write carries as given — `homeId: record.homeId` (docs/specs/integration-local-parent-keys.md).
   const localFkWrites = writtenParents
     .filter(({ key }) => key.lookup === null)
-    .map(({ relName, rel }) => ({ camelName: snakeToCamel(rel.foreign_key ?? `${relName}_id`) }));
+    .map(({ relName, rel }) => ({ camelName: camelCase(rel.foreign_key ?? `${relName}_id`) }));
 
   // USER-1: a user-tracked entity's write names the owner as `userId`, unless a belongs_to onto a synced user names it by
   // that user's external id. The sink fills it from the run when the record leaves it out.
@@ -1468,7 +1459,7 @@ export function buildSinkInput(
     .map(([relName, rel]) => {
       const foreignKey = rel.foreign_key ?? `${relName}_id`;
       return {
-        camelName: snakeToCamel(foreignKey),
+        camelName: camelCase(foreignKey),
         tsType: foreignKeyColumnNullable(rel.nullable, fields[foreignKey])
           ? "string | null"
           : "string",
@@ -1494,7 +1485,7 @@ export function buildSinkInput(
 
   return {
     entityName: def.entity.name,
-    entityClass: pascalFromSnake(def.entity.name),
+    entityClass: pascalCase(def.entity.name),
     surface,
     pattern: "Integrated",
     provider,
@@ -1529,12 +1520,4 @@ function tsTypeFor(type: string | undefined, nullable: boolean | undefined): str
   return nullable ? `${base} | null` : base;
 }
 
-function snakeToCamel(s: string): string {
-  return s.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
-}
-
-function pascalFromSnake(s: string): string {
-  const camel = snakeToCamel(s);
-  return camel.charAt(0).toUpperCase() + camel.slice(1);
-}
 

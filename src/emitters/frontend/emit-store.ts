@@ -25,6 +25,7 @@
  */
 
 import { join } from 'node:path';
+import { camelCase } from '../../config/file-naming.js';
 import type { ParsedRelationship } from '../../analyzer/types';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { sortEntities } from './types';
@@ -46,9 +47,6 @@ interface ResolvableRel {
 	target: EntityRegistryEntry;
 }
 
-const CAMEL = (s: string): string =>
-	s.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
-
 /**
  * Resolve an entity's belongs_to relationships to {@link ResolvableRel}s,
  * dropping any whose target is not in the registry (old `existingBelongsTo`).
@@ -69,8 +67,8 @@ export function resolvableRels(
 		const target = registryByName.get(rel.target);
 		if (!target) continue; // target not in the set — skip (existingBelongsTo)
 		out.push({
-			propertyName: CAMEL(rel.name),
-			fieldNameCamel: CAMEL(fkField(rel)),
+			propertyName: camelCase(rel.name),
+			fieldNameCamel: camelCase(fkField(rel)),
 			target,
 		});
 	}

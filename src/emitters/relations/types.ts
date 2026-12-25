@@ -120,7 +120,7 @@ export function sortEntities(entities: EntityRegistryEntry[]): EntityRegistryEnt
 	return [...entities].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export { camelCase } from './relation-key';
+export { camelCase } from '../../config/file-naming.js';
 
 /**
  * Raised when two relations would claim the same key on the same table.

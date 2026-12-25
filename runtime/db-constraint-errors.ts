@@ -27,6 +27,7 @@
  * whose `code` is one of these.
  */
 
+import { camelCase } from './camel-case';
 import { codedErrorBody, type ErrorBodyStatus } from './errors';
 
 export type ConstraintViolationStatus = Extract<ErrorBodyStatus, 409 | 422>;
@@ -121,11 +122,6 @@ export function driverErrorOf(err: unknown, codes: readonly string[]): PgErrorSh
   return null;
 }
 
-/** `project_id` → `projectId`: the generated DTOs' property for a column. */
-function propertyOf(column: string): string {
-  return column.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase());
-}
-
 /** The parts of a key's list, cut at its top-level commas: `tenant_id, COALESCE(a, 'x, y'::text)` has two. */
 function keyParts(list: string): string[] {
   const parts = [''];
@@ -170,7 +166,7 @@ function tableIn(detail: string | undefined): string | null {
  * a composite foreign key with a NULL in it, so the CHECK refuses the row instead. Answered as the 23503 it stands for.
  */
 function referenceViolation(constraint: string, table: string): ConstraintViolation {
-  const field = propertyOf(constraint.slice(table.length + 1, -MATCH_CHECK_SUFFIX.length));
+  const field = camelCase(constraint.slice(table.length + 1, -MATCH_CHECK_SUFFIX.length));
   return {
     status: 422,
     code: 'foreign_key_violation',
@@ -187,7 +183,7 @@ export function constraintViolationOf(err: unknown): ConstraintViolation | null 
   if (pg === null) return null;
   const constraint = pg.constraint ?? pg.constraint_name ?? null;
   const key = parseKey(pg.detail);
-  const fields = key ? key.columns.map(propertyOf) : [];
+  const fields = key ? key.columns.map(camelCase) : [];
   const named = fields.length > 0 ? fields.join(', ') : 'a field';
   const suffix = constraint ? ` (constraint ${constraint})` : '';
 

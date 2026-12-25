@@ -9,13 +9,9 @@
  * ship in the package's `files`. The case primitive is `src/config/file-naming.ts`'s — never a local copy.
  */
 
-import { camelCase, emittedStem, kebab } from '../../config/file-naming.js';
+import { camelCase, emittedStem, kebab, pascalCase } from '../../config/file-naming.js';
 
-/** `deal_state` → `DealState`. */
-export function pascalCase(name: string): string {
-	const camel = camelCase(name);
-	return camel.charAt(0).toUpperCase() + camel.slice(1);
-}
+export { pascalCase };
 
 /** A YAML column as a TypeScript parameter / property name: `account_id` → `accountId`. */
 export function paramName(field: string): string {

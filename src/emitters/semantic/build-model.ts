@@ -32,6 +32,7 @@ import type {
 } from './types';
 import { holdsKey, relationshipKind, isVersionOf } from '../../schema/relationship-kinds.js';
 import { versionFields } from '../../schema/versions.js';
+import { camelCase } from '../../config/file-naming.js';
 
 /**
  * YAML field type → the consuming package's `AggColType`.
@@ -159,11 +160,6 @@ const BEHAVIOR_DIMENSION_COLUMNS = new Set([
 	'live_from',
 	'live_until',
 ]);
-
-/** snake_case → camelCase, matching the template helpers. */
-function camelCase(value: string): string {
-	return value.replace(/_([a-z])/g, (_m, c: string) => c.toUpperCase());
-}
 
 /**
  * Junction identity: the pairing is the only source (`JunctionDefinitionSchema`
