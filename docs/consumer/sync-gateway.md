@@ -63,6 +63,9 @@ new ShapeStream({ url: `${api}/sync/shape`, params: { feed: 'tasks' }, headers: 
 
 **When your database is down,** the answer is what your other routes give. On Hono a sign-in look-up that fails is a 500. On Nest it means nobody is signed in, so it is a 401, and your server's log says what failed: **a page must not take one 401 for being signed out or taken out** before it has asked again.
 
+**What a page sees, in the generated frontend.** A live entity's `use<Entity>List` and `use<Entity>` say that its feed is refused or can't be reached (`isError`, `error`), the graph's accessors say it in `problem`, and `useFeedProblem('tasks')` says it beside a query you write yourself.
+A feed that can't be reached is asked for again until it comes back, and the problem then goes; a refused one isn't asked for again by itself: once somebody has signed in again, load the page anew. An answer that ends half way counts as none and is asked for again from the same place, so no row is lost.
+
 **What can still be read back** of what was deleted is in [Streaming rows to the browser](sync.md).
 
 ## What a row carries

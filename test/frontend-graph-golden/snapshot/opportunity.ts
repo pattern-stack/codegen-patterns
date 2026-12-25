@@ -9,6 +9,7 @@ import { noteCollection } from '../collections/note';
 import { opportunityCollection } from '../collections/opportunity';
 import { opportunityContactCollection } from '../collections/opportunity-contact';
 
+import { type FeedProblem, useFeedProblem } from '../sync/live';
 import type { Account } from '@repo/db/entities/account';
 import type { Contact } from '@repo/db/entities/contact';
 import type { Note } from '@repo/db/entities/note';
@@ -74,7 +75,10 @@ export type OpportunityGraph<I extends OpportunityInclude> = Opportunity &
 export interface OpportunityGraphResult<I extends OpportunityInclude> {
 	data: OpportunityGraph<I> | undefined;
 	isLoading: boolean;
+	/** True while there is a `problem`, too. */
 	isError: boolean;
+	/** What is wrong with a feed this reads, so that rows are missing or may be old. */
+	problem: FeedProblem | null;
 }
 
 /** The `with` object of a branch's include value, or `{}` for a bare `true`. */
@@ -155,11 +159,23 @@ export function useOpportunityGraph<const I extends OpportunityInclude>(
 		[id, globalThis.Boolean(inc.opportunityContacts)],
 	);
 
-	const isLoading = root.isLoading || contactsBranch.isLoading || opportunityContactsBranch.isLoading;
-	const isError = root.isError || contactsBranch.isError || opportunityContactsBranch.isError;
+	// What is wrong with a feed these queries read. A hop nobody asked for counts until it has loaded: the query waits for it.
+	const problem = useFeedProblem(
+		...(id === null || id === undefined
+			? []
+			: ([
+					'opportunities',
+					(inc.account || !accountCollection.isReady() || inc.contacts && (withOf(inc.contacts).account === true || !accountCollection.isReady())) && 'accounts',
+					(inc.contacts || inc.opportunityContacts) && 'opportunity_contacts',
+					inc.contacts && 'contacts',
+					(inc.primaryNote || !noteCollection.isReady()) && 'notes',
+				] as const)),
+	);
+	const isLoading = problem === null && (root.isLoading || contactsBranch.isLoading || opportunityContactsBranch.isLoading);
+	const isError = problem !== null || root.isError || contactsBranch.isError || opportunityContactsBranch.isError;
 
 	const rootRow = root.data?.[0];
-	if (!rootRow) return { data: undefined, isLoading, isError };
+	if (!rootRow) return { data: undefined, isLoading, isError, problem };
 
 	const out: globalThis.Record<string, unknown> = { ...rootRow.row };
 	if (inc.account) out.account = rootRow.account;
@@ -178,5 +194,5 @@ export function useOpportunityGraph<const I extends OpportunityInclude>(
 	// from the include at runtime, and `OpportunityGraph<I>` is the same
 	// shape derived from it at compile time. Every property put on `out` above is
 	// guarded by the same `inc.<rel>` check the type branches on.
-	return { data: out as OpportunityGraph<I>, isLoading, isError };
+	return { data: out as OpportunityGraph<I>, isLoading, isError, problem };
 }

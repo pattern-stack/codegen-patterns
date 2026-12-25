@@ -22,6 +22,7 @@ import { timestampBehaviorNames } from '../../behaviors/index.js';
 import { isVersionOf } from '../../schema/relationship-kinds.js';
 import { resolvedBehaviorNames } from '../../patterns/implied-behaviors.js';
 import { withBanner, writeFile, type WriteFile } from './emit-utils';
+import { LIVE_MODULE } from './emit-live';
 import type { ClientGraph, JunctionCollectionEntry } from './graph-model';
 
 const SOURCE_DESC_SET = 'the entity set';
@@ -37,6 +38,9 @@ function baseUrlExpr(base: string, plural: string, apiBaseUrlImport: string | nu
 
 /** SSR-safe origin: `''` on the server, `window.location.origin` in the browser. */
 const SSR_ORIGIN_EXPR = "typeof window !== 'undefined' ? window.location.origin : ''";
+
+/** How a live collection's feed is asked for, and what is told when it can't be read. */
+const LIVE_IMPORT = `import { feedOptions } from '../${LIVE_MODULE}';`;
 
 /** The Electric column types whose parser builds a `Date`. */
 const DATE_PARSER_TYPES: ReadonlySet<string> = new Set(['timestamptz', 'timestamp', 'date']);
@@ -86,6 +90,7 @@ function buildElectricCollection(
 	if (config.apiBaseUrlImport) {
 		imports.push(`import { API_BASE_URL } from '${config.apiBaseUrlImport}';`);
 	}
+	imports.push(LIVE_IMPORT);
 	imports.push(`import { ${camelName}Schema } from '${config.dbEntitiesImport}/${name}';`);
 
 	// shapeOptions.url — SSR-guarded URL construction, two forms.
@@ -137,6 +142,7 @@ export const ${camelName}Collection = createCollection(
 \t\tid: '${plural}',
 \t\tshapeOptions: {
 ${urlBlock}${headersBlock}${parserBlock}${columnMapperBlock}
+\t\t\t...feedOptions('${plural}'),
 \t\t},
 \t\tschema: ${camelName}Schema,
 \t\tgetKey: (item) => item.id,
@@ -226,6 +232,7 @@ export function buildJunctionCollectionFile(
 	if (config.apiBaseUrlImport) {
 		imports.push(`import { API_BASE_URL } from '${config.apiBaseUrlImport}';`);
 	}
+	imports.push(LIVE_IMPORT);
 	imports.push(`import { ${camelName}Schema } from '${config.dbEntitiesImport}/${name}';`);
 
 	let urlBlock: string;
@@ -276,6 +283,7 @@ export const ${camelName}Collection = createCollection(
 \t\tid: '${plural}',
 \t\tshapeOptions: {
 ${urlBlock}${headersBlock}${parserBlock}${columnMapperBlock}
+\t\t\t...feedOptions('${plural}'),
 \t\t},
 \t\tschema: ${camelName}Schema,
 \t\t// Composite primary key — a junction table carries no surrogate \`id\`.

@@ -7,6 +7,7 @@ import { accountCollection } from '../collections/account';
 import { contactCollection } from '../collections/contact';
 import { personCollection } from '../collections/person';
 
+import { type FeedProblem, useFeedProblem } from '../sync/live';
 import type { Account } from '@repo/db/entities/account';
 import type { Contact } from '@repo/db/entities/contact';
 import type { Person } from '@repo/db/entities/person';
@@ -51,7 +52,10 @@ export type PersonGraph<I extends PersonInclude> = Person &
 export interface PersonGraphResult<I extends PersonInclude> {
 	data: PersonGraph<I> | undefined;
 	isLoading: boolean;
+	/** True while there is a `problem`, too. */
 	isError: boolean;
+	/** What is wrong with a feed this reads, so that rows are missing or may be old. */
+	problem: FeedProblem | null;
 }
 
 /**
@@ -94,11 +98,20 @@ export function usePersonGraph<const I extends PersonInclude>(
 
 
 
-	const isLoading = root.isLoading;
-	const isError = root.isError;
+	// What is wrong with a feed these queries read. A hop nobody asked for counts until it has loaded: the query waits for it.
+	const problem = useFeedProblem(
+		...(id === null || id === undefined
+			? []
+			: ([
+					'persons',
+					(inc.contact || !contactCollection.isReady()) && 'contacts',
+				] as const)),
+	);
+	const isLoading = problem === null && root.isLoading;
+	const isError = problem !== null || root.isError;
 
 	const rootRow = root.data?.[0];
-	if (!rootRow) return { data: undefined, isLoading, isError };
+	if (!rootRow) return { data: undefined, isLoading, isError, problem };
 
 	const out: globalThis.Record<string, unknown> = { ...rootRow.row };
 	if (inc.contact) out.contact = rootRow.contact;
@@ -108,5 +121,5 @@ export function usePersonGraph<const I extends PersonInclude>(
 	// from the include at runtime, and `PersonGraph<I>` is the same
 	// shape derived from it at compile time. Every property put on `out` above is
 	// guarded by the same `inc.<rel>` check the type branches on.
-	return { data: out as PersonGraph<I>, isLoading, isError };
+	return { data: out as PersonGraph<I>, isLoading, isError, problem };
 }
