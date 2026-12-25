@@ -24,8 +24,8 @@ Either way, a junction is a feed when both the entities it joins are.
    | `HTTP_ORIGINS` | optional: the pages on another origin that may read the feeds (on Hono, that may send the app anything), `https://app.example.com`, separated by commas. See [In production](#in-production) |
 
 2. Say who is asking.
-   - **Nest:** as for your other routes: whatever puts the request inside `withRequester({ userId, tenantId }, …)`. With no
-     `userId` in it nobody is signed in, and the answer is 401. `SyncModule` is in `GENERATED_MODULES`, so there is nothing to import. The Express server is the one it runs on.
+   - **Nest:** as for your other routes: your `IUserContext`, bound under `AUTH_USER_CONTEXT`. With nobody signed in the answer is 401, and so it is for an API key that
+     names a role and no person. `SyncModule` is in `GENERATED_MODULES`, so there is nothing to import. The Express server is the one it runs on.
    - **Hono:** install identity, or pass your own requester port to `createApp`. An app with a feed and neither doesn't
      start.
 
@@ -61,7 +61,7 @@ new ShapeStream({ url: `${api}/sync/shape`, params: { feed: 'tasks' }, headers: 
 | `foreign_host` | 403 | on Hono: the request was sent to a name that isn't the app's. `HTTP_HOSTS` holds the names requests arrive with |
 | `feed_unavailable` | 502 | your app can't reach Electric, or Electric refused it. The server's log says which feed, and which status or error. What Electric said is logged only with `LOG_LEVEL=debug` in the environment, whatever logger the app has, because it can quote the rule: a workspace's id, or a value somebody filtered by |
 
-**When your database is down,** the answer is what your other routes give. On Nest, `installRequesterContext(app)` takes a sign-in look-up that fails for nobody signed in, so it is a 401: **a page must not take one 401 for being signed out or taken out** before it has asked again. `installRequesterContext(app, { onUnresolved: 'reject' })` makes it a 500.
+**When your database is down,** the answer is what your other routes give. On Hono a sign-in look-up that fails is a 500. On Nest it means nobody is signed in, so it is a 401, and your server's log says what failed: **a page must not take one 401 for being signed out or taken out** before it has asked again.
 
 **What can still be read back** of what was deleted is in [Streaming rows to the browser](sync.md).
 

@@ -7,6 +7,7 @@ import { serve, type ServerType } from '@hono/node-server';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { composeApp } from './compose';
 import { createApp } from './generated/http';
+import { systemActor } from './shared/base-classes/tenant-context';
 
 const assert = (ok: unknown, what: string): void => {
   if (!ok) throw new Error(`mcp-check: ${what}`);
@@ -147,7 +148,8 @@ export async function mcpCheck(url: string): Promise<void> {
     const rest = async (path: string, who: string, workspace?: string) => (await (await fetch(`${base}${path}`, { headers: headersOf(who, workspace) })).json()) as unknown;
 
     const users = app.module('identity').user.useCases;
-    const person = async (name: string) => (await users.create.execute({ email: `${name}@mcp.test`, displayName: name })).id;
+    const asTheApp = <T>(fn: () => Promise<T>) => app.system('access').runAs(systemActor(null), fn);
+    const person = async (name: string) => (await asTheApp(() => users.create.execute({ email: `${name}@mcp.test`, displayName: name }))).id;
     const [ada, ben] = [await person('ada'), await person('ben')];
     const nothing = '00000000-0000-4000-8000-000000000000';
 
@@ -263,7 +265,7 @@ export async function mcpCheck(url: string): Promise<void> {
     // What refuses may be hidden: the refusal names no table and no constraint, and REST's body is as it was.
     const secret = await asAda.refused('foreign-key-violation', 'create_record', { entity: 'widget', values: { title: 'x', size: 1, active: true, vaultId: nothing } });
     same(secret.detail, 'vaultId names no record that exists.', 'a key to a hidden entity');
-    await app.module('entities').receipt.useCases.create.execute({ title: 'kept', widgetId: some.id });
+    await asTheApp(() => app.module('entities').receipt.useCases.create.execute({ title: 'kept', widgetId: some.id }));
     const held = await asAda.refused('still-referenced', 'delete_record', { entity: 'widget', id: some.id });
     assert(!/receipt|constraint|_fk/.test(JSON.stringify(held)), `what holds a record is not named: ${JSON.stringify(held)}`);
     const overRest = (await (await fetch(`${base}/widgets/${some.id}`, { method: 'DELETE', headers: headersOf(ada) })).json()) as { message: string };
@@ -271,7 +273,7 @@ export async function mcpCheck(url: string): Promise<void> {
 
     // A base names the kinds this client has. A hidden one's rows are still the base's.
     const memo = (await asAda.call('create_record', { entity: 'memo', values: { title: 'plan', signedOn: '2027-03-12' } })).record;
-    await app.module('entities').letter.useCases.create.execute({ address: 'far' });
+    await asTheApp(() => app.module('entities').letter.useCases.create.execute({ address: 'far' }));
     same((await asAda.call('describe_entities', { entity: 'document' })).fields.find((f) => f.name === 'kind')?.one_of, ['memo', 'appendix'], "a base's kinds");
     same((await asAda.call('find_records', { entity: 'document' })).total, 2, "a base's rows");
     same((await asAda.call('find_records', { entity: 'memo', query: 'pla' })).records.map((r) => [r.id, r['signedOn']]), [[memo.id, '2027-03-12']], 'a kind, by its own words');

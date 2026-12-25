@@ -3,7 +3,7 @@
  *
  * Uses the REAL `Reflector` against a `@Public()`-decorated fake controller so
  * the metadata key + getAllAndOverride wiring is exercised end-to-end, and the
- * real `withRequester` ALS to stand in for the boundary middleware.
+ * real `withRequester` ALS to stand in for the boundary.
  *
  * Asserts:
  *   - no ambient context + guarded route → throws UnauthorizedException (401).
@@ -22,7 +22,9 @@ import {
   IS_PUBLIC_KEY,
 } from '../../../../../runtime/nest-signed-in.guard';
 import { AuthController } from '../../../../../runtime/subsystems/auth/controllers/auth.controller';
-import { withRequester } from '../../../../../runtime/base-classes/tenant-context';
+import { NOBODY, withRequester } from '../../../../../runtime/base-classes/tenant-context';
+import { errorBody } from '../../../../../runtime/errors';
+import { nobodySignedIn } from '../../../../../runtime/requester';
 
 class FakeController {
   @Public()
@@ -75,13 +77,31 @@ describe('AuthenticatedGuard', () => {
     }
   });
 
-  it('rejects a role with no person: unlike the generated routes, this guard needs a user', async () => {
+  it('rejects a blank role with no person, or a blank one', async () => {
     const guard = makeGuard();
     for (const userId of [undefined, ' ']) {
-      await withRequester({ userId, roles: ['robot'] }, async () => {
+      await withRequester({ userId, roles: ['', ' '] }, async () => {
         expect(() => guard.canActivate(guardedCtx)).toThrow(UnauthorizedException);
       });
     }
+  });
+
+  it('rejects a request from nobody with the body Hono sends (ACCESS-2b-2)', async () => {
+    const guard = makeGuard();
+    const refusal = await withRequester(NOBODY, () => {
+      try {
+        return guard.canActivate(guardedCtx);
+      } catch (err) {
+        return err;
+      }
+    });
+    expect(refusal).toBeInstanceOf(UnauthorizedException);
+    expect((refusal as UnauthorizedException).getResponse()).toEqual(errorBody(nobodySignedIn()));
+  });
+
+  it('passes a guarded route for a key with a role and no person, as `require` does', async () => {
+    const guard = makeGuard();
+    expect(await withRequester({ roles: ['reader'] }, () => guard.canActivate(guardedCtx))).toBe(true);
   });
 
   it('passes a @Public() route with no ambient requester (the escape hatch)', () => {
@@ -99,15 +119,10 @@ describe('AuthenticatedGuard', () => {
 });
 
 describe('curated /subsystems barrel re-exports the auth wiring (ADR-043 §7)', () => {
-  // The generated main.ts (package mode) imports installRequesterContext +
-  // AUTH_USER_CONTEXT from '@pattern-stack/codegen/subsystems'. project
-  // upgrade-auth imports AuthModule from the same barrel. These MUST resolve
-  // from the curated combined barrel, not only the auth sub-barrel.
-  it('exports the boundary, guard, decorator, and tokens', async () => {
+  // project upgrade-auth imports AuthModule from '@pattern-stack/codegen/subsystems'. These MUST resolve from the curated
+  // combined barrel, not only the auth sub-barrel.
+  it('exports the guard, decorator, and tokens', async () => {
     const barrel = await import('../../../../../runtime/subsystems/index');
-    expect(typeof barrel.installRequesterContext).toBe('function');
-    expect(typeof barrel.makeRequesterContextMiddleware).toBe('function');
-    expect(typeof barrel.resolveRequesterContext).toBe('function');
     expect(typeof barrel.AuthenticatedGuard).toBe('function');
     expect(typeof barrel.Public).toBe('function');
     expect(barrel.IS_PUBLIC_KEY).toBe('auth:isPublic');

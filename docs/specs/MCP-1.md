@@ -20,7 +20,7 @@ export const MCP_ENTITIES = {
   },
 };
 export const MCP_COMMANDS = [{ tool: 'create_workspace', command: expectCommand('workspace create', workspaceOperations[0]), apis: (app) => app.module('workspaces') }];
-export function mcpHandler(app: App, requester: RequesterPort | null): WayInHandler;
+export function mcpHandler(app: App): WayInHandler;
 ```
 
 - **Under Nest it is a generation error** that says where it is generated: commands exist only under `wiring: pattern-stack` so far. (`WAYS_IN.mcp`'s row says which targets.)

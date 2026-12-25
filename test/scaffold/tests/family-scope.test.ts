@@ -20,6 +20,7 @@ import { Module } from '@nestjs/common';
 import { test, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
 import { sql } from 'drizzle-orm';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
+import { as as signedInAs, signIn } from './sign-in';
 
 import type { getTestDb as GetTestDb, truncateAll as TruncateAll, closeDb as CloseDb } from './setup';
 
@@ -246,12 +247,11 @@ d('FAM-2 — over HTTP', () => {
 		const { AppModule } = await import('../src/app.module');
 		const { ClipItemsModule } = await import('@gen/modules/clip-items/clip-items.module');
 		const { ClipReelsModule } = await import('@gen/modules/clip-reels/clip-reels.module');
-		@Module({ imports: [AppModule, ClipItemsModule, ClipReelsModule] })
+		@Module({ imports: [AppModule, await signIn(), ClipItemsModule, ClipReelsModule] })
 		class ClipsApp {}
 		app = (await Test.createTestingModule({ imports: [ClipsApp] }).compile()).createNestApplication();
-		app.use((_req: unknown, _res: unknown, next: () => void) => withRequester({ userId: USER, tenantId: TENANT }, () => next()));
 		await app.init();
-		request = supertest(app.getHttpServer());
+		request = signedInAs(supertest, app, { userId: USER, tenantId: TENANT });
 	});
 
 	afterAll(async () => {

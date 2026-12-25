@@ -72,7 +72,7 @@ describe('a broadcast gateway from before BCAST-1', () => {
 
 		expect(fs.readdirSync(path.join(root, TREE)).sort()).toEqual([...OLD_FILES, 'broadcast-access.interface.ts'].sort());
 		for (const f of fs.readdirSync(path.join(root, TREE))) expect(fs.readFileSync(path.join(root, TREE, f), 'utf8')).not.toContain('OLD_GATEWAY');
-		expect(fs.readFileSync(path.join(root, GATEWAY), 'utf8')).toContain('this.access.mayJoin(');
+		expect(fs.readFileSync(path.join(root, GATEWAY), 'utf8')).toContain('this.channelAccess.mayJoin(');
 		expect(codegen(root, 'entity', 'validate').json).toMatchObject({ valid: true, errors: [] });
 		expect(codegen(root, 'entity', 'new', '--all', '--dry-run').code).toBe(0);
 	}, 60_000);
@@ -90,10 +90,9 @@ describe('a broadcast gateway from before BCAST-1', () => {
 		expect(codegen(root, 'entity', 'validate').json).toMatchObject({ valid: true });
 	}, 60_000);
 
-	it('says to install auth first where the new one would import a runtime that is not there', () => {
+	it('asks for no subsystem in a vendored project: what the new gateway imports is there since `project init`', () => {
 		const vendored = refusal(project(oldTree(), 'runtime: vendored\n'));
-		expect(vendored.details[0]).toStartWith("run 'codegen subsystem install auth'");
-		expect(vendored.details).toHaveLength(5);
+		expect(vendored.details).toEqual(refusal(project(oldTree())).details);
 	}, 60_000);
 
 	it("asks for the same '--yaml' when the file doesn't name one", () => {

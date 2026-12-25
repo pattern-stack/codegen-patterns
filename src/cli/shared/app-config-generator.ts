@@ -3,8 +3,7 @@
  * consumer's app reads at boot, written by the generator (CFG-1, #643).
  *
  * The app never parses `codegen.config.yaml`. Every key it needs at boot is a
- * generation-time fact: `openapi.*` (document metadata + mount point),
- * `auth.devAllowAnonymous` (the ADR-043 localhost escape hatch), and the jobs engine's
+ * generation-time fact: `openapi.*` (document metadata + mount point) and the jobs engine's
  * options (`jobs.pools` as limiters, the in-process executor's knobs; JOBS-3). The parsed, validated config (CFG-0) is emitted here; the
  * generated `main.ts`, the `project upgrade-*` blocks, `<generated>/subsystems.ts` and the
  * standalone `worker.ts` import it. Editing the YAML changes the app on the
@@ -40,7 +39,6 @@ export function buildAppConfigContent(config: CodegenConfig | null): string {
 	// `as const` type carries it whether or not the YAML set it.
 	const { description, ...openapiRest } = OpenApiConfigSchema.parse(config?.openapi ?? {});
 	const openapi = { ...openapiRest, description: description ?? UNDEFINED };
-	const auth = { devAllowAnonymous: config?.auth.devAllowAnonymous ?? false };
 	// JOBS-3: each pool is a limiter of its name; its concurrency is the limiter's in-flight cap.
 	// The two pools every app has (ADR-022's framework pools, kept as defaults), under the app's own.
 	const jobLimiters = Object.fromEntries(
@@ -64,13 +62,6 @@ export function buildAppConfigContent(config: CodegenConfig | null): string {
 
 /** \`openapi:\` — Swagger UI + the \`<path>-json\` document (OPENAPI-4). */
 export const openapiConfig = ${literal(openapi)} as const;
-
-/**
- * \`auth:\` — \`devAllowAnonymous\` lets an app with no IUserContext bound start
- * instead of refusing to (ADR-043 §4). Its generated routes still answer 401.
- * LOCALHOST DEV ONLY.
- */
-export const authConfig = ${literal(auth)} as const;
 
 /**
  * \`jobs.pools\` — each pool is a limiter of its name, \`concurrency\` its in-flight cap

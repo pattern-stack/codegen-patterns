@@ -3,9 +3,9 @@
  * (`src/targets/ways-in.ts`). One renderer per way in with a supported target, typed so that one without does not
  * compile; no reader branches on the value.
  *
- * What every one keeps to: its file exports the row's `handlerFunction`, `(app, requester) => WayInHandler`
+ * What every one keeps to: its file exports the row's `handlerFunction`, `(app) => WayInHandler`
  * (`runtime/requester.ts`), which answers a web `Request`. The HTTP layer mounts it under the workspace's prefix and at
- * the root, and hands it the requester port; the handler asks it who is calling, before it runs anything.
+ * the root, and hands it who is asking, looked up once for the request; the handler answers a refusal in its own words.
  */
 import type { DayMap } from '../../../runtime/days.js';
 import type { EntityDescription } from '../../derived/api/describe.js';
@@ -40,7 +40,7 @@ export interface WayInHandWritten {
 
 export interface WayInInput {
 	readonly banner: string;
-	/** The import specifier of its runtime module, of the commands' runtime (`runtime/commands.ts`), of `<generated>/commands` and of `RequesterPort`. */
+	/** The import specifier of its runtime module, of the commands' runtime (`runtime/commands.ts`), of `<generated>/commands` and of `WayInHandler`. */
 	readonly runtimeImport: string;
 	readonly commandRuntimeImport: string;
 	/** The import specifier of `runtime/days.ts`, and where results hold a day with no time (`deriveDays`). */

@@ -42,9 +42,8 @@ beforeAll(async () => {
 	({ truncateAll, closeDb, getTestDb } = await import('./setup'));
 	({ accounts, contacts } = await import('../schema'));
 
-	const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+	const moduleRef = await Test.createTestingModule({ imports: [AppModule, await signIn()] }).compile();
 	app = moduleRef.createNestApplication();
-	await signIn(app);
 	await app.init();
 	request = as(supertest, app);
 });

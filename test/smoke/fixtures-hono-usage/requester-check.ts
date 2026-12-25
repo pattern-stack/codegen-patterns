@@ -9,7 +9,7 @@ import { composeApp } from './compose';
 import { createApp } from './generated/http';
 import type { Permission } from './generated/permissions';
 import { Access } from './shared/access/index';
-import { requireRequester } from './shared/base-classes/tenant-context';
+import { requireRequester, systemActor } from './shared/base-classes/tenant-context';
 
 const assert = (ok: unknown, what: string): void => {
   if (!ok) throw new Error(`requester-check: ${what}`);
@@ -32,8 +32,16 @@ interface Asking {
 export async function requesterCheck(url: string): Promise<void> {
   const app = composeApp({ databaseUrl: url });
   await app.start();
+  const http = createApp(app, { listenOn: '127.0.0.1', openApi: { enabled: true } });
+  // Routes of the app's own (ACCESS-2b-2): each runs as whoever signed in, or as nobody.
+  http.get('/public/:what', async (c) => {
+    const { userId, tenantId } = requireRequester();
+    const asking = { userId: userId ?? null, tenantId: tenantId ?? null };
+    if (c.req.param('what') === 'me') return c.json(asking);
+    return c.json({ ...asking, total: (await app.module('work').project.service.page()).total });
+  });
   const server = await new Promise<ServerType>((resolve) => {
-    const s: ServerType = serve({ fetch: createApp(app, { listenOn: '127.0.0.1', openApi: { enabled: true } }).fetch, hostname: '127.0.0.1', port: 0 }, () => resolve(s));
+    const s: ServerType = serve({ fetch: http.fetch, port: 0, hostname: '127.0.0.1' }, () => resolve(s));
   });
   try {
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -61,7 +69,8 @@ export async function requesterCheck(url: string): Promise<void> {
     };
 
     const users = app.module('identity').user.useCases;
-    const person = async (name: string) => (await users.create.execute({ email: `${name}@requester.test`, displayName: name })).id;
+    const asTheApp = <T>(fn: () => Promise<T>) => app.system('access').runAs(systemActor(null), fn);
+    const person = async (name: string) => (await asTheApp(() => users.create.execute({ email: `${name}@requester.test`, displayName: name }))).id;
     const [ada, ben, cleo] = [await person('ada'), await person('ben'), await person('cleo')];
 
     // A workspace, over HTTP: created, listed, and a member added.
@@ -143,6 +152,15 @@ export async function requesterCheck(url: string): Promise<void> {
     same(await requester.runAs({ principalId: cleo, workspaceId: north }, holds), [['member'], true], "a person's work, in their workspace");
     const stranger = await requester.runAs({ principalId: ben, workspaceId: north }, holds).then(() => null, (err: Error) => err.name);
     same(stranger, 'ForbiddenError', 'a stranger to the workspace is refused');
+
+    // A route of the app's own: whoever a command's route would refuse is nobody there.
+    same((await call('GET', '/public/me', { who: ada, workspace: north })).body, { userId: ada, tenantId: north }, 'who a mounted route runs as');
+    for (const asking of [{}, { workspace: north }, { who: ben, workspace: north }]) {
+      same((await call('GET', '/public/me', asking)).body, { userId: null, tenantId: null }, `a mounted route for ${JSON.stringify(asking)}`);
+      refused(await call('GET', '/public/projects', asking), 401, 'unauthenticated', `a mounted route that reads a workspace's rows, for ${JSON.stringify(asking)}`);
+    }
+    refused(await call('GET', '/public/projects', { who: ada }), 400, 'workspace_required', 'the same, signed in and in no workspace');
+    same((await call('GET', '/public/projects', { who: ada, workspace: north })).body, { userId: ada, tenantId: north, total: 2 }, "the same, in Ada's");
 
     // At once, one per workspace, over and over: no request sees another's requester.
     const interleaved = await Promise.all(

@@ -263,7 +263,7 @@ async function main(): Promise<number> {
 		// builds a single program out of two trees, and each half resolved
 		// `@nestjs/common` from its own `node_modules` — so the tmp project's
 		// `INestApplication` was not assignable to the repo's, and
-		// `installRequesterContext(app)` in the emitted `main.ts` failed TS2345.
+		// `assertSignIn(app)` in the emitted `main.ts` failed TS2345.
 		// Same failure mode GATE-1 (#599) fixed for `test/scaffold`: two physical
 		// copies of one package break type identity (and, at runtime, `instanceof`).
 		// `paths` are consulted for every non-relative specifier in the program,

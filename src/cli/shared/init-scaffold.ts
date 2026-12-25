@@ -16,7 +16,7 @@ import { stringify as stringifyYaml } from 'yaml';
 import { APP_CONFIG_FILE, buildAppConfigContent } from './app-config-generator.js';
 import type { Context } from './context.js';
 import { scanProject, generateConfig } from '../../scanner/index.js';
-import { openApiImport, runtimeImport, subsystemsImport, type RuntimeMode } from './runtime-import.js';
+import { openApiImport, runtimeImport, type RuntimeMode } from './runtime-import.js';
 import { scopedClientImport, settingsLoaderImport } from './database-file.js';
 import {
 	FRONTEND_DEP_OVERRIDES,
@@ -38,12 +38,12 @@ import { allWayInRuntimeFiles, projectWaysIn, wayInRow } from '../../targets/way
 import type { WayIn } from '../../schema/expose.js';
 import { HTTP_APP_FILE, HTTP_RENDERERS } from '../../emitters/http/index.js';
 import { configOrDefaults } from '../../config/project-config.js';
-import { buildEntitiesSchemaBarrel, SCHEMA_BARREL_CONTENT } from './barrel-generator.js';
+import { buildEntitiesSchemaBarrel, buildModulesBarrel, SCHEMA_BARREL_CONTENT } from './barrel-generator.js';
 import { buildSubsystemSchemaBarrel } from './subsystem-schema-generator.js';
 import { ENTITIES_SCHEMA_MODULE, SCHEMA_MODULE, SUBSYSTEMS_SCHEMA_MODULE } from '../../config/schema-modules.js';
 import { emptyPatternStackComposition } from './pattern-stack-composition.js';
 import { DATABASE_SYSTEM } from '../../emitters/composition/emit-composition.js';
-import { SCAFFOLD_GRANT_SET, systemRoleYaml } from '../../derived/access/index.js';
+import { roleSourceOf, SCAFFOLD_GRANT_SET, systemRoleYaml } from '../../derived/access/index.js';
 import { DATABASE_URL_ENV, deriveProjectSettings } from '../../derived/settings/index.js';
 import { databaseUrlExpression, envExampleContent } from '../../emitters/settings/emit-settings.js';
 import {
@@ -279,6 +279,8 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	{ runtime: 'access/index.ts', target: 'access/index.ts' },
 	// What an app's own tests build a bus or a runner with. No app code imports it.
 	{ runtime: 'access/testing.ts', target: 'access/testing.ts' },
+	// ACCESS-2b-2: the port an app's own sign-in is written against, whether or not the auth subsystem is installed.
+	{ runtime: 'user-context.ts', target: 'user-context.ts' },
 	{ runtime: 'nest-access.module.ts', target: 'nest-access.module.ts', wirings: ['nest'] },
 	// On every generated controller: its routes need somebody signed in, auth subsystem or not.
 	{ runtime: 'nest-signed-in.guard.ts', target: 'nest-signed-in.guard.ts', wirings: ['nest'] },
@@ -561,89 +563,45 @@ export class AppModule {}
  * bootstrap file. Consumers with a pre-authored main.ts should copy the
  * Swagger block verbatim (see CONSUMER-SETUP §OpenAPI).
  */
-/**
- * The package-mode RequesterContext boundary + closed-by-default boot-fail
- * (ADR-043 §4). Inserted before `app.listen()` in the generated `main.ts`.
- */
-function authBoundaryBlock(): string {
-	return `  // Ambient requester boundary (ADR-043 / ADR-0002): bridge the verified
-  // principal into AsyncLocalStorage so every downstream repository read/write
-  // is scoped with no threaded userId. With no AUTH_USER_CONTEXT it
-  // warns and every request is from nobody — the check below decides whether that is allowed.
-  installRequesterContext(app);
-
-  // Closed-by-default data plane (ADR-043 §4). A generated route answers 401
-  // unless somebody is signed in, so with no IUserContext bound every one of them
-  // would. Refuse to serve then, unless the localhost-only switch is set, which
-  // starts the app and opens nothing. This check lives ONLY in the HTTP
-  // bootstrap — a worker process that imports AppModule but never listens must
-  // not trip it.
-  const userContext = resolveUserContext(app);
-  const allowAnonymous = authConfig.devAllowAnonymous;
-  if (!userContext && !allowAnonymous) {
-    throw new Error(
-      '[auth] FATAL: nobody could sign in to this app: no IUserContext is bound ' +
-        'under AUTH_USER_CONTEXT, so every generated route would answer 401. ' +
-        'Bind an IUserContext (install the auth subsystem, or provide your ' +
-        'own), or set auth.devAllowAnonymous=true in codegen.config.yaml and ' +
-        'regenerate to start without one, for LOCALHOST DEV ONLY.',
-    );
-  }
-  if (!userContext && allowAnonymous) {
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[auth] auth.devAllowAnonymous=true — nobody can sign in, so every generated ' +
-        'route answers 401. Your own routes answer everybody. Never set this in a ' +
-        'non-localhost deployment.',
-    );
-  }
+/** What `project upgrade-auth` and the package-mode scaffold both write into `main.ts`: the check, and why it is there. */
+export const SIGN_IN_CHECK = `  // Refuses to serve when no IUserContext is bound, so nobody could ever sign in (ADR-043 §4). Here and not in a module:
+  // a worker, which serves nothing, runs without one.
+  assertSignIn(app);
 `;
-}
 
 /**
- * The vendored-mode hint (the auth subsystem files aren't vendored on a bare
- * scaffold, so we can't statically import them yet). `subsystem install auth`
- * vendors them; `project upgrade-auth` then wires this block in via AST patch.
+ * The vendored-mode hint: a bare vendored scaffold has no sign-in to check for, so its generated routes answer 401 and its
+ * own answer everybody, which is stated here. `project upgrade-auth` writes `SIGN_IN_CHECK` in its place.
  */
-function authBoundaryHint(): string {
-	return `  // Closed-by-default data plane (ADR-043): every generated route answers 401
-  // until somebody can sign in. Your own routes answer everybody. The auth
-  // subsystem is not yet vendored on a fresh project, so wiring is deferred:
-  //   1. codegen subsystem install auth     # vendors the auth runtime
-  //   2. codegen project upgrade-auth        # AST-wires the boundary + boot-fail
-  //                                           # here and AuthModule.forRoot in app.module.ts
+export const SIGN_IN_HINT = `  // Nobody can sign in to this app yet (ADR-043): its generated routes answer 401, and its own answer everybody.
+  //   1. bind your IUserContext under AUTH_USER_CONTEXT in app.module.ts, and whoever it names is let in
+  //   2. codegen subsystem install auth     # vendors the guard for every route, the app's own too, and the OAuth runtime
+  //   3. codegen project upgrade-auth       # adds AuthModule.forRoot to app.module.ts, and assertSignIn(app) here
 `;
-}
 
 export function mainTsContent(mode: RuntimeMode, layout: ProjectLayout): string {
 	const openApiFrom = openApiImportFrom(mode, layout, layout.mainTs);
-	// Closed-by-default data plane (ADR-043). We wire the boundary + boot-fail
-	// directly into the scaffold ONLY in package mode, where the auth barrel
-	// always resolves from the published package. In vendored mode a bare
-	// scaffold has no `./shared/subsystems/auth` until `subsystem install auth`
-	// vendors it, so we emit a hint instead and let `project upgrade-auth` do
-	// the AST wiring after install (avoids a dangling import on a fresh project).
-	const wireAuth = mode === 'package';
-	const authImportLine = wireAuth
-		? `import { installRequesterContext, resolveUserContext } from '${subsystemsImport(mode, 'auth')}';\n`
-		: '';
+	// Closed-by-default data plane (ADR-043): in package mode the app refuses to serve until a sign-in is bound. A vendored
+	// scaffold gets the hint, and the line with `project upgrade-auth`.
+	const checksSignIn = mode === 'package';
 	return `import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
-import { ${wireAuth ? 'authConfig, ' : ''}openapiConfig } from '${importSpecifier(layout.mainTs, path.join(layout.generated, 'app-config'))}';
+import { openapiConfig } from '${importSpecifier(layout.mainTs, path.join(layout.generated, 'app-config'))}';
 import { OPENAPI_REGISTRY, OpenApiRegistry, withTagGroups } from '${openApiFrom}';
 import { OPENAPI_GROUPS } from '${importSpecifier(layout.mainTs, path.join(layout.generated, 'openapi-groups'))}';
 import { NEST_SWAGGER_PLUGINS } from '${tagGroupHeadingsImportFrom(mode, layout, layout.mainTs)}';
-${authImportLine}
+${checksSignIn ? `import { assertSignIn } from '${runtimeImport(mode, 'nest-access.module')}';\n` : ''}
 async function bootstrap(): Promise<void> {
   // \`abortOnError: false\`: a failure surfaces as a thrown error (logged by
-  // the catch below) instead of Nest's own process.exit(1) — which would also
-  // pre-empt the "is AUTH_USER_CONTEXT bound?" probe (#651).
+  // the catch below) instead of Nest's own process.exit(1). Who each request is
+  // from is set inside it, by the generated AccessModule: a handler or a step you
+  // add below (\`app.use\`) runs as whoever signed in, or as nobody.
   const app = await NestFactory.create(AppModule, { abortOnError: false });
   app.enableShutdownHooks();
 
-  // \`openapiConfig\` / \`authConfig\` are codegen.config.yaml, validated and
+  // \`openapiConfig\` is the \`openapi:\` block of codegen.config.yaml, validated and
   // written into <generated>/app-config.ts by the generator (CFG-1).
   if (openapiConfig.enabled) {
     // OPENAPI-4: build the document in two passes.
@@ -697,15 +655,14 @@ async function bootstrap(): Promise<void> {
 
     // \`persistAuthorization\` keeps the "Authorize" bearer token across page
     // reloads, so the token pasted in Swagger UI keeps flowing as the
-    // \`Authorization\` header — which the RequesterContext boundary (below)
-    // turns into ambient tenant scope on every request. The plugins draw a
-    // heading above each group of tags.
+    // \`Authorization\` header, which your IUserContext reads on every request.
+    // The plugins draw a heading above each group of tags.
     SwaggerModule.setup(openapiConfig.path, app, document, {
       swaggerOptions: { persistAuthorization: true, plugins: NEST_SWAGGER_PLUGINS },
     });
   }
 
-${wireAuth ? authBoundaryBlock() : authBoundaryHint()}
+${checksSignIn ? SIGN_IN_CHECK : SIGN_IN_HINT}
   const port = Number(process.env.PORT ?? 3000);
   await app.listen(port);
   // eslint-disable-next-line no-console
@@ -863,17 +820,6 @@ function rootSchemaContent(layout: ProjectLayout): string {
  * ${path.relative(layout.root, barrel).split(path.sep).join('/')}.ts, and drizzle.config.ts reads it directly.
  */
 export * from '${importSpecifier(layout.rootSchema, barrel)}';
-`;
-}
-
-function emptyModulesBarrel(): string {
-	return `// AUTO-GENERATED — DO NOT EDIT.
-// Regenerated on every \`codegen entity new\` / \`codegen entity new --all\`.
-// See ADR-017.
-import type { DynamicModule, ForwardReference, Type } from '@nestjs/common';
-export const GENERATED_MODULES: Array<
-	Type | DynamicModule | Promise<DynamicModule> | ForwardReference
-> = [];
 `;
 }
 
@@ -1555,7 +1501,8 @@ export async function buildInitPlan(
 		}
 	}
 
-	// 7. <generated>/modules.ts and the schema barrels — empty. No Nest modules barrel under pattern-stack: its composition
+	// 7. <generated>/modules.ts and the schema barrels, over no entity. The first still lists the runtime's own modules, so an
+	// app with no entity yet knows who is asking (`assertSignIn`). No Nest modules barrel under pattern-stack: its composition
 	// (`wiring.ts`, `composition.ts`, `openapi.ts`), over no entity yet, so `compose.ts` compiles before the first
 	// `entity new` rewrites it (PW-4).
 	if (patternStack) {
@@ -1570,7 +1517,9 @@ export async function buildInitPlan(
 			}),
 		);
 	} else {
-		entries.push(fileEntry(cwd, path.join(layout.generated, 'modules.ts'), emptyModulesBarrel(), { force }));
+		const barrel = path.join(layout.generated, 'modules.ts');
+		const content = buildModulesBarrel([], relOf(cwd, barrel), configOrDefaults(configInEffect).paths, runtimeMode, roleSourceOf(configInEffect?.access));
+		entries.push(fileEntry(cwd, barrel, content, { force }));
 	}
 	// The schema barrels, over no entity and no subsystem yet, from the builders that keep them current. The subsystems'
 	// one is never forced: over a project with subsystems it would drop their tables until the next command.

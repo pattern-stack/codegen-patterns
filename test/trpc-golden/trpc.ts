@@ -4,7 +4,7 @@
  * writes. A client imports the type alone: `createTRPCClient<AppRouter>(…)`.
  */
 import { mutation, query, router, trpcWayIn } from '@shared/trpc';
-import type { RequesterPort, WayInHandler } from '@shared/requester';
+import type { WayInHandler } from '@shared/requester';
 import type { App } from './commands';
 import { pageWithDays, withDays, type DayMap } from '@shared/days';
 import { callCommands } from '../modules/calls/call.commands';
@@ -49,7 +49,7 @@ export const appRouter = router({
 
 export type AppRouter = typeof appRouter;
 
-/** The router as `createApp` mounts it. `requester` says who each request is from; null where nothing depends on it. */
-export function trpcHandler(app: App, requester: RequesterPort | null): WayInHandler {
-  return trpcWayIn(appRouter, app, requester, app.system('access'));
+/** The router as `createApp` mounts it, which says who each request is from. */
+export function trpcHandler(app: App): WayInHandler {
+  return trpcWayIn(appRouter, app);
 }

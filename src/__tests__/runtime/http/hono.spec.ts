@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'bun:test';
 import { createMcpHandler, Server } from '@modelcontextprotocol/server';
 import { defineCommand } from '@pattern-stack/wiring/commands';
-import { Hono } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { z } from 'zod';
 import {
 	answer,
@@ -24,15 +24,17 @@ import {
 	runRouted,
 	useNestBodyLimit,
 	useNestFallbacks,
+	whoIsAsking,
 } from '../../../../runtime/http/hono';
-import { createGrantResolver } from '../../../../runtime/access';
-import { requireRequester, tryGetRequester, withRequester } from '../../../../runtime/base-classes/tenant-context';
+import { Access, createGrantResolver } from '../../../../runtime/access';
+import { enterRequest, getTenantId, isTheAppItself, namesNobody, requireRequester, tryGetRequester, withRequester, type RequesterContext } from '../../../../runtime/base-classes/tenant-context';
 import { refusalOf } from '../../../../runtime/commands';
-import { NotFoundError } from '../../../../runtime/errors';
+import { NotFoundError, UnauthorizedError } from '../../../../runtime/errors';
 import { requestSchema } from '../../../../runtime/http/request';
-import { factsOf, type RequesterPort } from '../../../../runtime/requester';
-import { OpenApiRegistry } from '../../../../runtime/shared/openapi';
 import { getLoggerFactory, setLoggerFactory } from '../../../../runtime/logger';
+import { factsOf, type RequesterPort, type WayInHandler } from '../../../../runtime/requester';
+import { OpenApiRegistry } from '../../../../runtime/shared/openapi';
+import { MemoryOAuthStateStore, startOAuthConnect } from '../../../../runtime/subsystems/auth/core';
 import { WORKSPACE_SOURCES, workspaceCommandsFor } from '../../../../runtime/subsystems/identity/core';
 import { A, B, W, fakeWorkspaces } from '../subsystems/identity/fake-workspaces';
 
@@ -49,6 +51,7 @@ const appWith = (handler: Parameters<Hono['post']>[1]) => {
 describe('a way in that answers whole requests (tRPC, MCP)', () => {
 	const mounted = (prefix: string) => {
 		const app = new Hono();
+		app.use('*', whoIsAsking(null, access));
 		mountWayIn(app, { path: '/way', prefix, handler: async (request, endpoint) => Response.json({ endpoint, method: request.method }) });
 		useNestFallbacks(app);
 		return app;
@@ -71,9 +74,26 @@ describe('a way in that answers whole requests (tRPC, MCP)', () => {
 
 	it("reads a workspace's path as the workspace's, however its characters were sent", async () => {
 		const app = new Hono();
+		app.use('*', whoIsAsking(null, access));
 		mountWayIn(app, { path: '/way', prefix: '/w/:workspaceId', handler: async (request) => new Response(factsOf(request).path) });
 		// The router takes this to the workspace's mount, so who is asking must be asked about that workspace too.
 		expect(await (await app.request('/%77/one%FF/way/contacts.find')).text()).toBe('/w/one%FF/way/contacts.find');
+	});
+
+	it('is handed who is asking as it was looked up, once for the request; and stops where nothing looked', async () => {
+		const { port, asked } = headerPort();
+		const app = new Hono();
+		app.use('*', whoIsAsking(port, access));
+		const handler: WayInHandler = async (_request, _endpoint, who) =>
+			Response.json(await who().then(({ userId }) => userId, (refused: Error) => refused.message));
+		mountWayIn(app, { path: '/way', prefix: '', handler });
+		expect(await (await app.request('/way', { headers: { 'X-User': 'ada' } })).json()).toBe('ada');
+		expect(await (await app.request('/way')).json()).toBe('nobody is signed in: sign in');
+		expect(asked).toEqual(['/way', '/way']);
+		const unasked = new Hono();
+		mountWayIn(unasked, { path: '/way', prefix: '', handler });
+		unasked.onError((err, c) => c.text(err.message, 500));
+		expect(await (await unasked.request('/way')).text()).toContain('whoIsAsking');
 	});
 
 	it("reaches MCP's own handler with its body whole, on Bun's server, after a wait for who is asking", async () => {
@@ -84,22 +104,28 @@ describe('a way in that answers whole requests (tRPC, MCP)', () => {
 		});
 		const app = new Hono();
 		useNestBodyLimit(app);
+		// As `createApp` has it: who is asking is looked up before any route, and that waits for a database.
+		app.use('*', whoIsAsking({ resolve: async (request) => (await Bun.sleep(5), headerPort().port.resolve(request)) }, access));
 		mountWayIn(app, {
 			path: '/mcp',
 			prefix: '',
-			handler: async (request) => {
+			handler: async (request, _endpoint, who) => {
+				await who();
 				await Bun.sleep(5);
 				return mcp.fetch(request);
 			},
 		});
+		app.post('/own', async (c) => c.text(await c.req.text()));
 		const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: app.fetch });
 		try {
 			const answer = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
 				method: 'POST',
-				headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+				headers: { 'x-user': 'ada', 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
 				body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
 			});
 			expect([answer.status, await answer.text()]).toEqual([200, expect.stringContaining('"tools":[]')]);
+			// And a route of the app's own reads its body after that wait.
+			expect(await (await fetch(`http://127.0.0.1:${server.port}/own`, { method: 'POST', body: 'mine' })).text()).toBe('mine');
 		} finally {
 			await server.stop(true);
 		}
@@ -108,6 +134,7 @@ describe('a way in that answers whole requests (tRPC, MCP)', () => {
 	it('still refuses a body over the limit, and hands on what else the request had', async () => {
 		const app = new Hono();
 		useNestBodyLimit(app);
+		app.use('*', whoIsAsking(headerPort().port, access));
 		mountWayIn(app, { path: '/way', prefix: '', handler: async (request) => Response.json([request.method, request.headers.get('x-who'), new URL(request.url).search, await request.text()]) });
 		const send = (body: string) => app.request('/way?a=1', { method: 'POST', headers: { 'x-who': 'me', 'content-length': String(body.length) }, body });
 		expect(await (await send('hello')).json()).toEqual(['POST', 'me', '?a=1', 'hello']);
@@ -466,14 +493,14 @@ describe('the step before every route that runs a command (WAYS-1)', () => {
 		expect(ran).toBe(0);
 	});
 
-	it("looks up who is asking as nobody, whoever's context the request started in", async () => {
+	it("looks up who is asking as the app itself, whoever's context the request started in", async () => {
 		const as: unknown[] = [];
-		const seen = () => void as.push(tryGetRequester()?.userId ?? 'nobody');
+		const seen = () => void as.push(isTheAppItself(requireRequester()) ? 'the app itself' : requireRequester().userId);
 		const port: RequesterPort = { resolve: async () => (seen(), { requester: { userId: 'u' } }) };
 		const app = new Hono();
 		app.get('/me', requesterStep(port, { ...access, withGrants: async (r) => (seen(), access.withGrants(r)) }), (c) => c.json({}));
 		expect((await withRequester({ userId: 'somebody' }, async () => await app.request('/me'))).status).toBe(200);
-		expect(as).toEqual(['nobody', 'nobody']);
+		expect(as).toEqual(['the app itself', 'the app itself']);
 	});
 
 	it("a request that starts inside somebody else's context: refused, or its own requester; never them", async () => {
@@ -484,11 +511,174 @@ describe('the step before every route that runs a command (WAYS-1)', () => {
 			await new Promise((r) => setTimeout(r, 1));
 			return c.json([tryGetRequester()?.userId, tryGetRequester()?.tenantId ?? null]);
 		});
+		app.get('/open', whoIsAsking(null, access), async (c) => {
+			await new Promise((r) => setTimeout(r, 1));
+			return c.json({ nobody: namesNobody(requireRequester()), tenantId: requireRequester().tenantId ?? null });
+		});
 		const inside = (path: string, headers = {}) =>
 			withRequester({ userId: 'somebody', tenantId: 'theirs' }, async () => await app.request(path, { headers }));
 		expect((await inside('/me')).status).toBe(401);
 		expect(ran).toBe(0);
 		expect(await (await inside('/me', { 'X-User': 'u' })).json()).toEqual(['u', null]);
+		expect(await (await inside('/open')).json()).toEqual({ nobody: true, tenantId: null });
+	});
+});
+
+describe('who is asking, on every request (ACCESS-2b-2)', () => {
+	/** As `createApp` mounts them: the question, then a command's route; the author's own routes come after. */
+	const served = (port: RequesterPort | null, grantsBy = access) => {
+		const app = new Hono();
+		app.use('*', whoIsAsking(port, grantsBy));
+		app.get('/tasks', port ? requesterStep(port, grantsBy) : noRequesterStep([]), (c) => c.json([requireRequester().userId]));
+		useNestFallbacks(app);
+		app.get('/mine', (c) => c.json([requireRequester().userId ?? 'nobody', new Access<'task.read'>().allows('task.read')]));
+		app.get('/needs', (c) => {
+			new Access<'task.read'>().require('task.read');
+			return c.json({});
+		});
+		app.get('/refuses', () => {
+			throw new UnauthorizedError('sign in', { code: 'unauthenticated' });
+		});
+		app.get('/crashes', () => {
+			throw new Error('boom');
+		});
+		return app;
+	};
+	const ada = { headers: { 'X-User': 'ada', 'X-Workspace': 'w' } };
+
+	it("somebody the sign-in says has no roles gets none, never the app's default role: `[]` on a copy, and an untyped `null`; a blank tenant is a 400 that asks for one", async () => {
+		const withDefault = createGrantResolver({ source: 'config', grants: { member: { 'task.read': ['tenant'] } }, defaultRole: 'member', tenants: true });
+		const as = (requester: () => object) => {
+			const app = served({ resolve: async () => ({ requester: requester() as RequesterContext }) }, withDefault);
+			app.get('/tenant', (c) => c.json(getTenantId('TaskRepository')));
+			return app;
+		};
+		const none = [() => ({ ...requireRequester(), userId: 'ada', roles: [] }), () => ({ ...requireRequester(), userId: 'ada', roles: null }), () => ({ userId: 'ada', roles: null })];
+		for (const [i, requester] of none.entries()) expect([i, await (await as(requester).request('/mine')).json()]).toEqual([i, ['ada', false]]);
+		const blank = as(() => ({ userId: 'ada', tenantId: ' ' }));
+		expect(await (await blank.request('/mine')).json()).toEqual(['ada', true]);
+		const refused = await blank.request('/tenant');
+		expect([refused.status, await refused.json()]).toMatchObject([400, { code: 'workspace_required' }]);
+	});
+
+	it('a route the author mounts runs as whoever signed in, with their grants, or as nobody', async () => {
+		const app = served(headerPort().port);
+		expect(await (await app.request('/mine', ada)).json()).toEqual(['ada', true]);
+		expect(await (await app.request('/mine')).json()).toEqual(['nobody', false]);
+		expect((await app.request('/needs', ada)).status).toBe(200);
+		expect((await app.request('/needs')).status).toBe(401);
+	});
+
+	it('with no port everybody is nobody: a 401 where a command runs or a way in answers, whatever they send, and a route the author mounts still runs', async () => {
+		const app = served(null);
+		mountWayIn(app, { path: '/way', prefix: '', handler: async (_request, _endpoint, who) => Response.json(await who()) });
+		for (const path of ['/tasks', '/way']) {
+			const refused = await app.request(path, ada);
+			expect([path, refused.status, await refused.json()]).toEqual([path, 401, NOBODY_SIGNED_IN]);
+		}
+		expect(await (await app.request('/mine', ada)).json()).toEqual(['nobody', false]);
+		expect((await app.request('/nope', ada)).status).toBe(404);
+	});
+
+	it("an error the runtime knows is its own status there, as on Nest; a crash is a 500", async () => {
+		const app = served(headerPort().port);
+		const refused = await app.request('/refuses');
+		expect([refused.status, await refused.json()]).toEqual([401, { statusCode: 401, error: 'Unauthorized', code: 'unauthenticated', message: 'sign in' }]);
+		const crashed = await app.request('/crashes');
+		expect([crashed.status, await crashed.json()]).toEqual([500, { statusCode: 500, message: 'Internal server error' }]);
+	});
+
+	it('the port is asked once per request, its refusal answered on the routes that run a command alone', async () => {
+		const { port, asked } = headerPort();
+		const app = served(port);
+		expect((await app.request('/tasks', ada)).status).toBe(200);
+		expect((await app.request('/tasks')).status).toBe(401);
+		expect((await app.request('/mine')).status).toBe(200);
+		expect((await app.request('/nope')).status).toBe(404);
+		expect(asked).toEqual(['/tasks', '/tasks', '/mine', '/nope']);
+	});
+
+	it("a requester that names nobody is nobody where a command runs, as it is to Nest's guard; a route of the app's own has what it says", async () => {
+		const app = served({ resolve: async () => ({ requester: { tenantId: 'of-the-host', roles: [] } }) });
+		app.get('/tenant', (c) => c.json(requireRequester().tenantId));
+		expect(await (await app.request('/tenant')).json()).toBe('of-the-host');
+		const refused = await app.request('/tasks');
+		expect([refused.status, ((await refused.json()) as { code: string }).code]).toEqual([401, 'unauthenticated']);
+	});
+
+	it("a connect route of the app's own refuses an admin who acts as somebody, said by the port or by a step after `requesterStep`", async () => {
+		const made: unknown[] = [];
+		const store = new MemoryOAuthStateStore();
+		const counted = { ttlMs: store.ttlMs, generate: (record: Parameters<typeof store.generate>[0]) => (made.push(record), store.generate(record)), consume: (state: string) => store.consume(state) };
+		const connect = async (c: Context) => {
+			const { userId } = requireRequester();
+			const { setCookie } = await startOAuthConnect(counted, { provider: 'crm', callbackUrl: 'https://app.example.test/auth/crm/callback', userId: userId! });
+			return c.body(null, 302, { 'Set-Cookie': setCookie, Location: 'https://crm.example.test/authorize' });
+		};
+		const fromParts: MiddlewareHandler = (_c, next) => enterRequest({ userId: requireRequester().userId, tenantId: 'w' }, next);
+		const asked = async (port: RequesterPort, actedBy?: string) => {
+			const app = served(port);
+			// What an app with identity writes, whose port is told a user's id alone.
+			const says: MiddlewareHandler = (_c, next) => enterRequest({ ...requireRequester(), ...(actedBy ? { actedBy } : {}) }, next);
+			app.get('/connect', requesterStep(port, access), says, fromParts, connect);
+			const res = await app.request('/connect');
+			return [res.status, res.headers.has('Set-Cookie'), res.status === 403 ? ((await res.json()) as { code: string }).code : null, made.length];
+		};
+		const as = (actedBy?: string): RequesterPort => ({ resolve: async () => ({ requester: { userId: 'ann', roles: ['member'], actedBy } }) });
+		expect(await asked(as('admin'))).toEqual([403, false, 'acting_as_another', 0]);
+		expect(await asked(as(), 'admin')).toEqual([403, false, 'acting_as_another', 0]);
+		expect(await asked(as('ann'))).toEqual([302, true, null, 1]);
+	});
+
+	it('who is really there, once said, stays behind `requesterStep`; a request that arrives inside another one starts without it', async () => {
+		const { port } = headerPort();
+		const acts: MiddlewareHandler = (_c, next) => enterRequest({ ...requireRequester(), actedBy: 'an-admin' }, next);
+		const says = (c: Context) => c.json([requireRequester().userId ?? 'nobody', requireRequester().actedBy ?? 'themselves']);
+		const app = new Hono();
+		app.use('*', whoIsAsking(port, access));
+		app.get('/plain', says);
+		app.get('/acts', acts, requesterStep(port, access), says);
+		// The app calls itself in the middle of a request, once behind each step a request can arrive at.
+		const alone = new Hono();
+		alone.get('/step', requesterStep(port, access), says);
+		alone.get('/none', whoIsAsking(null, access), says);
+		app.get('/calls', acts, async (c) =>
+			c.json(await Promise.all([app.request('/plain', ada), alone.request('/step', ada), alone.request('/none')].map(async (res) => (await res).json()))),
+		);
+		expect(await (await app.request('/acts', ada)).json()).toEqual(['ada', 'an-admin']);
+		expect(await (await app.request('/calls', ada)).json()).toEqual([['ada', 'themselves'], ['ada', 'themselves'], ['nobody', 'themselves']]);
+	});
+
+	it('a step with a port of its own asks that one: what another port answered is not its answer', async () => {
+		const app = served({ resolve: async () => ({ requester: { userId: 'ada' } }) });
+		const refuses: RequesterPort = { resolve: async () => ({ refusal: { reason: 'unauthenticated', detail: 'no', instead: 'use a key' } }) };
+		app.get('/keys', requesterStep(refuses, access), (c) => c.json({}));
+		expect((await app.request('/keys')).status).toBe(401);
+	});
+
+	it('a step runs its route as who it says, whatever a step before it entered', async () => {
+		const { port } = headerPort();
+		const app = new Hono();
+		app.use('*', whoIsAsking(port, access));
+		app.use('*', (_c, next) => withRequester({ userId: 'somebody', scope: 'superuser' }, next));
+		app.get('/tasks', requesterStep(port, access), (c) => c.json([requireRequester().userId, requireRequester().scope ?? 'user']));
+		expect(await (await app.request('/tasks', ada)).json()).toEqual(['ada', 'user']);
+	});
+
+	it("a port that throws is a 500 where a command runs; elsewhere it is nobody. Logged, once, either way", async () => {
+		const errors: unknown[] = [];
+		const original = getLoggerFactory();
+		const silent = () => {};
+		setLoggerFactory(() => ({ debug: silent, log: silent, warn: silent, error: (message, cause) => void errors.push([message, (cause as Error).message]) }));
+		try {
+			const app = served({ resolve: async () => Promise.reject(new Error('the database is down')) });
+			expect((await app.request('/tasks')).status).toBe(500);
+			expect(errors.splice(0)).toEqual([['GET /tasks crashed', 'the database is down']]);
+			expect(await (await app.request('/mine')).json()).toEqual(['nobody', false]);
+			expect(errors).toEqual([[expect.stringContaining('GET /mine'), 'the database is down']]);
+		} finally {
+			setLoggerFactory(original);
+		}
 	});
 });
 

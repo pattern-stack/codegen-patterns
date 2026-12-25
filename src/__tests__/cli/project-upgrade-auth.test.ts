@@ -1,12 +1,14 @@
 /**
- * `project upgrade-auth` (ADR-043) — CFG-1: the patched boot-fail block reads
- * `authConfig` from the generated `<generated>/app-config.ts`, never the YAML,
- * and every target resolves from `paths.*` (it used to hard-code `src/`).
+ * `project upgrade-auth` (ADR-043, ACCESS-2b-2): `AuthModule` in `app.module.ts` and `assertSignIn(app)` in `main.ts`, each
+ * where `paths.*` puts it. Who a request is from needs no line: the generated `AccessModule` installs it.
  */
 import { afterEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { mainTsContent } from '../../cli/shared/init-scaffold.js';
+import { projectLayout } from '../../cli/shared/project-layout.js';
+import { loadProjectConfig } from '../../config/project-config.js';
 import { runUpgradeAuth } from '../../cli/commands/project-upgrade-auth.js';
 
 const roots: string[] = [];
@@ -21,7 +23,7 @@ function seed(): string {
 	fs.mkdirSync(src, { recursive: true });
 	fs.writeFileSync(
 		path.join(root, 'codegen.config.yaml'),
-		'runtime: vendored\npaths:\n  backend_src: apps/api/src\nauth:\n  devAllowAnonymous: true\n',
+		'runtime: vendored\npaths:\n  backend_src: apps/api/src\n',
 	);
 	fs.writeFileSync(
 		path.join(src, 'app.module.ts'),
@@ -34,71 +36,53 @@ function seed(): string {
 	return root;
 }
 
-describe('runUpgradeAuth (CFG-1)', () => {
-	test('patches <backend_src>/main.ts to read the generated authConfig', async () => {
+const MAIN = 'apps/api/src/main.ts';
+const read = (root: string, file: string) => fs.readFileSync(path.join(root, file), 'utf-8');
+
+describe('runUpgradeAuth', () => {
+	test('writes AuthModule and the sign-in check, and nothing else', async () => {
 		const root = seed();
 		const report = await runUpgradeAuth({ projectRoot: root, dryRun: false });
 		expect(report.bail).toBeUndefined();
-
-		const main = fs.readFileSync(path.join(root, 'apps/api/src/main.ts'), 'utf-8');
-		expect(main).toContain('installRequesterContext(app)');
-		expect(main).toContain('authConfig.devAllowAnonymous');
-		// #651: the probe is resolveUserContext, on an app that throws (not exits).
-		expect(main).toContain('const userContext = resolveUserContext(app);');
-		expect(main).toContain('NestFactory.create(AppModule, { abortOnError: false })');
-		expect(main).toContain("import { authConfig } from './generated/app-config';");
-		expect(main).toContain("from './shared/subsystems/auth';");
-		expect(main).not.toContain("'codegen.config.yaml'");
-		expect(main).not.toContain('parseYaml');
-
-		const appConfig = fs.readFileSync(path.join(root, 'apps/api/src/generated/app-config.ts'), 'utf-8');
-		expect(appConfig).toContain('"devAllowAnonymous": true');
-
 		expect(report.changes.map((c) => [c.path, c.action])).toEqual([
 			['apps/api/src/app.module.ts', 'updated'],
-			['apps/api/src/generated/app-config.ts', 'created'],
-			['apps/api/src/main.ts', 'updated'],
+			[MAIN, 'updated'],
 		]);
+		expect(read(root, 'apps/api/src/app.module.ts')).toContain('AuthModule.forRoot({');
+		const main = read(root, MAIN);
+		expect(main).toContain("import { assertSignIn } from './shared/nest-access.module';");
+		const [created, checked, listens] = ['NestFactory.create(AppModule);', '  assertSignIn(app);', 'app.listen(3000)'].map((line) => main.indexOf(line));
+		expect(created).toBeGreaterThan(0);
+		expect(checked).toBeGreaterThan(created!);
+		expect(listens).toBeGreaterThan(checked!);
 	});
 
-	test('adds abortOnError to inline create options; bails on abortOnError: true (#651)', async () => {
+	test("takes the place of the vendored scaffold's hint, which it would make untrue", async () => {
 		const root = seed();
-		const mainPath = path.join(root, 'apps/api/src/main.ts');
-		const withOpts = (opts: string) =>
-			fs.writeFileSync(
-				mainPath,
-				fs.readFileSync(mainPath, 'utf-8').replace(/NestFactory\.create\(AppModule[^)]*\)/, `NestFactory.create(AppModule, ${opts})`),
-			);
-		withOpts('{ bufferLogs: true }');
+		const config = loadProjectConfig(root);
+		const mainTs = mainTsContent('vendored', projectLayout(root, config));
+		expect(mainTs).toContain('its own answer everybody');
+		fs.writeFileSync(path.join(root, MAIN), mainTs);
 		await runUpgradeAuth({ projectRoot: root, dryRun: false });
-		expect(fs.readFileSync(mainPath, 'utf-8')).toMatch(/NestFactory\.create\(AppModule, \{\s*bufferLogs: true,\s*abortOnError: false\s*\}\)/);
-
-		const other = seed();
-		const otherMain = path.join(other, 'apps/api/src/main.ts');
-		fs.writeFileSync(
-			otherMain,
-			fs.readFileSync(otherMain, 'utf-8').replace('NestFactory.create(AppModule)', 'NestFactory.create(AppModule, { abortOnError: true })'),
-		);
-		const report = await runUpgradeAuth({ projectRoot: other, dryRun: false });
-		const mainChange = report.changes.find((c) => c.path === 'apps/api/src/main.ts');
-		expect(mainChange?.action).toBe('skipped');
-		expect(mainChange?.note).toContain('abortOnError');
+		const main = read(root, MAIN);
+		expect(main).not.toContain('its own answer everybody');
+		expect(main.match(/^  assertSignIn\(app\);$/gm)).toHaveLength(1);
+		const again = await runUpgradeAuth({ projectRoot: root, dryRun: false });
+		expect(again.changes.every((c) => c.action === 'unchanged')).toBe(true);
 	});
 
-	test('adds a missing authConfig import to a main.ts that already has the block', async () => {
+	test('in package mode, from the package', async () => {
 		const root = seed();
+		fs.writeFileSync(path.join(root, 'codegen.config.yaml'), 'paths:\n  backend_src: apps/api/src\n');
 		await runUpgradeAuth({ projectRoot: root, dryRun: false });
-		const mainPath = path.join(root, 'apps/api/src/main.ts');
-		const withBlock = fs.readFileSync(mainPath, 'utf-8');
-		const stripped = withBlock.replace("import { authConfig } from './generated/app-config';\n", '');
-		expect(stripped).not.toContain("from './generated/app-config'");
-		fs.writeFileSync(mainPath, stripped);
+		expect(read(root, MAIN)).toContain("import { assertSignIn } from '@pattern-stack/codegen/runtime/nest-access.module';");
+	});
 
-		const report = await runUpgradeAuth({ projectRoot: root, dryRun: false });
-		const main = fs.readFileSync(mainPath, 'utf-8');
-		expect(main).toContain("import { authConfig } from './generated/app-config';");
-		expect(main.match(/installRequesterContext\(app\)/g)).toHaveLength(1);
-		expect(report.changes.find((c) => c.path === 'apps/api/src/main.ts')?.action).toBe('updated');
+	test("writes it whatever an older version's comments say", async () => {
+		const root = seed();
+		fs.writeFileSync(path.join(root, MAIN), '// `openapiConfig` / `authConfig` are codegen.config.yaml, validated.\n' + read(root, MAIN));
+		await runUpgradeAuth({ projectRoot: root, dryRun: false });
+		expect(read(root, MAIN)).toMatch(/^  assertSignIn\(app\);$/m);
 	});
 
 	test('is idempotent', async () => {

@@ -7,14 +7,13 @@ skip_if: "AuthModule"
 
 // TODO: Wire AuthModule (auth subsystem) — closed-by-default data plane (ADR-043).
 //
-// The auth runtime is now vendored. To wire the global AuthenticatedGuard +
-// the RequesterContext boundary + the boot-fail check into app.module.ts and
-// main.ts automatically, run:
+// The auth runtime is now vendored. To put the global AuthenticatedGuard in
+// app.module.ts and the check that somebody can sign in in main.ts, run:
 //
 //   codegen project upgrade-auth
 //
-// That inserts `AuthModule.forRoot({...})` here and `installRequesterContext(app)`
-// + the boot-fail block in main.ts (idempotent AST patch). You still must:
+// That inserts `AuthModule.forRoot({...})` here and `assertSignIn(app)` in
+// main.ts (idempotent AST patch). You still must:
 //   1. Set INTEGRATION_TOKEN_ENCRYPTION_KEY in your environment (see .env.config).
 //   2. Bind an IUserContext (your app's session/JWT scheme) under
 //      AUTH_USER_CONTEXT — until you do, the data plane refuses to serve.

@@ -39,3 +39,22 @@ export const EVENT_BUS = 'EVENT_BUS' as const;
  * ```
  */
 export const ACCESS = 'ACCESS' as const;
+
+/**
+ * Injection token for the app's sign-in (`IUserContext`, `runtime/user-context.ts`). The app binds it in its AppModule:
+ * ```typescript
+ * { provide: AUTH_USER_CONTEXT, useClass: SessionUserContext }
+ * ```
+ * The same symbol from any copy of this file (ADR-037).
+ */
+export const AUTH_USER_CONTEXT = Symbol.for('@pattern-stack/codegen.auth.user-context');
+
+/**
+ * Injection token for who a request is from (`RequesterOf`, `runtime/nest-access.module.ts`), for code with a request the
+ * HTTP boundary never saw, such as a socket's handshake. With their grants, or `NOBODY`:
+ * ```typescript
+ * constructor(@Inject(REQUESTER_OF) private readonly requesterOf: RequesterOf, @Inject(ACCESS) private readonly access: GrantResolver) {}
+ * async onMessage(client: Socket) { return this.access.runAs(await this.requesterOf(client.request), () => this.orders.list()); }
+ * ```
+ */
+export const REQUESTER_OF = 'REQUESTER_OF' as const;

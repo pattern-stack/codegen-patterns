@@ -33,9 +33,10 @@ describe('what each requester gets', () => {
 		const refusal = thrownBy(() => access.require('invoice.read'));
 		expect(refusal).toBeInstanceOf(UnauthorizedError);
 		expect(errorBody(refusal as UnauthorizedError)).toEqual({
-			message: 'nobody is signed in, and this needs the permission invoice.read: sign in, then try again',
-			error: 'Unauthorized',
 			statusCode: 401,
+			error: 'Unauthorized',
+			code: 'unauthenticated',
+			message: 'nobody is signed in, and this needs the permission invoice.read: sign in, then try again',
 		});
 	});
 

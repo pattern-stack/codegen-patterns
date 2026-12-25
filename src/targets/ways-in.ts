@@ -20,7 +20,7 @@ export interface WayInRow {
 	readonly unsupported: string;
 	/** Its file under `<generated>`, or null when it has none of its own. */
 	readonly file: string | null;
-	/** The function that file exports, `(app, requester) => WayInHandler`: what the HTTP layer mounts. Null with no file. */
+	/** The function that file exports, `(app) => WayInHandler`: what the HTTP layer mounts. Null with no file. */
 	readonly handlerFunction: string | null;
 	/** The runtime module that file imports (`runtimeImport(mode, runtimeModule)`), or null. */
 	readonly runtimeModule: string | null;

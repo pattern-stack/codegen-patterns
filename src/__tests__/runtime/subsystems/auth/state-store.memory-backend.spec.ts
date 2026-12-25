@@ -8,16 +8,16 @@ import { OAuthStateError } from '../../../../../runtime/subsystems/auth/protocol
 describe('MemoryOAuthStateStore', () => {
   it('generate → consume round-trips the record', async () => {
     const store = new MemoryOAuthStateStore();
-    const state = await store.generate({ userId: 'u-1', tenantId: 't-1', redirect: '/done', browserKeyHash: 'h' });
+    const state = await store.generate({ userId: 'u-1', tenantId: 't-1', roles: ['member'], redirect: '/done', browserKeyHash: 'h' });
     expect(typeof state).toBe('string');
     expect(state.length).toBeGreaterThan(20);
     const record = await store.consume(state);
-    expect(record).toEqual({ userId: 'u-1', tenantId: 't-1', redirect: '/done', browserKeyHash: 'h' });
+    expect(record).toEqual({ userId: 'u-1', tenantId: 't-1', roles: ['member'], redirect: '/done', browserKeyHash: 'h' });
   });
 
   it('preserves an absent redirect', async () => {
     const store = new MemoryOAuthStateStore();
-    const state = await store.generate({ userId: 'u-2', tenantId: undefined, browserKeyHash: 'h' });
+    const state = await store.generate({ userId: 'u-2', tenantId: undefined, roles: undefined, browserKeyHash: 'h' });
     const record = await store.consume(state);
     expect(record.userId).toBe('u-2');
     expect(record.redirect).toBeUndefined();
@@ -25,7 +25,7 @@ describe('MemoryOAuthStateStore', () => {
 
   it('throws OAuthStateError on replay', async () => {
     const store = new MemoryOAuthStateStore();
-    const state = await store.generate({ userId: 'u-3', tenantId: undefined, browserKeyHash: 'h' });
+    const state = await store.generate({ userId: 'u-3', tenantId: undefined, roles: undefined, browserKeyHash: 'h' });
     await store.consume(state);
     await expect(store.consume(state)).rejects.toBeInstanceOf(OAuthStateError);
   });
@@ -45,7 +45,7 @@ describe('MemoryOAuthStateStore', () => {
   it('throws OAuthStateError on expiry', async () => {
     let now = 1_000;
     const store = new MemoryOAuthStateStore({ ttlMs: 500, now: () => now });
-    const state = await store.generate({ userId: 'u-4', tenantId: undefined, browserKeyHash: 'h' });
+    const state = await store.generate({ userId: 'u-4', tenantId: undefined, roles: undefined, browserKeyHash: 'h' });
     now += 1_000; // advance past TTL
     let caught: unknown;
     try {
@@ -64,8 +64,8 @@ describe('MemoryOAuthStateStore', () => {
 
   it('issues distinct tokens for distinct generate calls', async () => {
     const store = new MemoryOAuthStateStore();
-    const a = await store.generate({ userId: 'u', tenantId: undefined, browserKeyHash: 'h' });
-    const b = await store.generate({ userId: 'u', tenantId: undefined, browserKeyHash: 'h' });
+    const a = await store.generate({ userId: 'u', tenantId: undefined, roles: undefined, browserKeyHash: 'h' });
+    const b = await store.generate({ userId: 'u', tenantId: undefined, roles: undefined, browserKeyHash: 'h' });
     expect(a).not.toBe(b);
   });
 });

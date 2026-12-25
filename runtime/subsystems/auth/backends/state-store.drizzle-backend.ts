@@ -61,6 +61,7 @@ export class DrizzleOAuthStateStore implements IOAuthStateStore {
       state,
       userId: record.userId,
       tenantId: record.tenantId === null ? NO_TENANT_PARTITION : record.tenantId,
+      roles: record.roles === undefined ? null : [...record.roles],
       redirect: record.redirect ?? null,
       browserKeyHash: record.browserKeyHash,
       expiresAt,
@@ -86,6 +87,7 @@ export class DrizzleOAuthStateStore implements IOAuthStateStore {
     return {
       userId: row.userId,
       tenantId: row.tenantId === NO_TENANT_PARTITION ? null : (row.tenantId ?? undefined),
+      roles: row.roles ?? undefined,
       redirect: row.redirect ?? undefined,
       browserKeyHash: row.browserKeyHash,
     };

@@ -17,7 +17,8 @@
  *
  * Call `runAs(requester, fn)` on the app's access step (`access/`): it resolves
  * what the requester may do, then enters it here. `withRequester` enters it as
- * it is, so a permission asked for inside throws. The context propagates
+ * it is, so a permission asked for inside throws; an HTTP layer enters each
+ * request through `enterRequest`. The context propagates
  * through every `await` to all downstream repo/service calls without being
  * passed explicitly.
  *
@@ -95,6 +96,14 @@ export interface RequesterContext {
    * throws `MissingUserIdError` without it.
    */
   readonly userId?: string;
+  /**
+   * Who is really there, when they act as `userId`: an admin who looks at the app as one of its users. Set by the sign-in that
+   * lets them; absent, nobody acts for anybody. It grants nothing and filters nothing: every row and permission is `userId`'s.
+   * What asks is what would tie the person at the browser to `userId`, an OAuth connect, and it refuses. Said once, it holds for
+   * the whole request: whatever is entered inside it and doesn't say it gets it too, the app's own actor included. To stop
+   * acting inside one, say that who is really there is `userId` itself.
+   */
+  readonly actedBy?: string;
   /**
    * The organization the requester belongs to. Meaningful for `scope === 'org'`;
    * may be null or absent for `'user'` (users with no org), `'superuser'`
@@ -174,7 +183,23 @@ export function namesNobody(requester: RequesterContext): boolean {
   return !namesUser(requester) && !requester.roles?.some(isNamed);
 }
 
+/**
+ * Nobody is signed in: somebody looked (ACCESS-2b-2). It names nobody and holds nothing, so asking it for a permission is a
+ * 401. Not the same as no requester, which says that nobody has looked, and which every scoped read refuses as a mistake.
+ */
+export const NOBODY: RequesterContext = Object.freeze({ roles: [], grants: new Map() });
+
 const als = new AsyncLocalStorage<RequesterContext | undefined>();
+
+/**
+ * The requester as the context will hold it: with who is really there (`actedBy`) from the one it is entered inside, when it
+ * doesn't say. Code inside a request builds requesters that don't (a scope helper, `runAs`), and is still in that request.
+ */
+function insideThisOne(ctx: RequesterContext): RequesterContext {
+  const requester = withTenantRead(ctx);
+  const actedBy = als.getStore()?.actedBy;
+  return actedBy && !requester.actedBy ? { ...requester, actedBy } : requester;
+}
 
 /**
  * Set the ambient requester context for the duration of `fn`. The context
@@ -197,17 +222,59 @@ export function withRequester<T>(
   ctx: RequesterContext,
   fn: () => PromiseLike<T> | T,
 ): Promise<T> {
-  return als.run(withTenantRead(ctx), async () => await fn());
+  return als.run(insideThisOne(ctx), async () => await fn());
+}
+
+/** The requesters an HTTP layer entered, as the objects the context held. See {@link callerNow}. */
+const ENTERED = new WeakSet<RequesterContext>();
+
+/**
+ * Run the rest of a request as whoever it is from, or as `NOBODY` (ACCESS-2b-2). For an HTTP layer, and for a step of the
+ * app's own that says more about who a request is from, like the tenant its host names. Nothing of the requester before it
+ * stays but who is really there (`actedBy`), which a step that builds its requester from parts would lose without a word.
+ *
+ * Where a request arrives, call it inside `withNoRequester`: the context it started in may be another request's.
+ *
+ * What it adds to `withRequester`: something this requester lacks is the caller's to fix, so a missing tenant or user is a
+ * 4xx that says so. Anything entered inside (a scope, the app's own work) is the app's choice, and there the same error
+ * is a crash.
+ */
+export function enterRequest<T>(requester: RequesterContext, fn: () => PromiseLike<T> | T): Promise<T> {
+  // A copy, so the object is this request's alone, and what it holds is too: `NOBODY`'s grants and a role's are one map for
+  // the whole process. `NOBODY` entered with `withRequester` is not a request.
+  const entered = { ...insideThisOne(requester), ...(requester.grants ? { grants: new Map(requester.grants) } : {}) };
+  ENTERED.add(entered);
+  return als.run(entered, async () => await fn());
+}
+
+/** Who sent the request, as far as they said: nobody, a role with no person (an API key), or a person. */
+export type Caller = 'nobody' | 'role' | 'person';
+
+/**
+ * Who sent the request that is running, when the requester is the one the HTTP layer entered: the same object. Null when
+ * something has been entered since, or nothing has: what is missing then is not the caller's mistake.
+ */
+export function callerNow(): Caller | null {
+  const requester = tryGetRequester();
+  if (requester === undefined || !ENTERED.has(requester)) return null;
+  if (namesUser(requester)) return 'person';
+  return namesNobody(requester) ? 'nobody' : 'role';
+}
+
+/** {@link callerNow}, for an operation that needs a tenant and got none: null too when the request named one. */
+export function callerWithNoTenant(): Caller | null {
+  const requester = tryGetRequester();
+  return requester?.tenantId === undefined && requester?.tenantScope !== 'all' ? callerNow() : null;
 }
 
 /**
  * Run `fn` with no requester, whatever context it is called in: what `withRequester` is for a caller nobody has resolved.
  * `fn`'s value is awaited inside, as there.
  *
- * **Only for an entry point**: the code a request, a message or a connection arrives at, before it knows who is asking. A
- * request that starts inside another's context would otherwise run as that person. It is no way out of a scope for an
- * app's own code: with no requester a scoped table throws, on a read and on a write. For the app's own work use
- * `systemActor`; to cross tenants, `withTenantScope` / `withAllTenants`.
+ * **Only for an entry point**: the code a message or a connection arrives at, before it knows who is asking. What starts
+ * inside another's context would otherwise run as that person. A request goes on inside it, as somebody or as `NOBODY`
+ * (`enterRequest`). It is no way out of a scope for an app's own code: with no requester a scoped table throws, on a read
+ * and on a write. For the app's own work use `systemActor`; to cross tenants, `withTenantScope` / `withAllTenants`.
  */
 export function withNoRequester<T>(fn: () => PromiseLike<T> | T): Promise<T> {
   return als.run(undefined, async () => await fn());
@@ -220,7 +287,7 @@ export function withNoRequester<T>(fn: () => PromiseLike<T> | T): Promise<T> {
  * client), so the throw points at it.
  */
 export function requireRequester(owner?: string): RequesterContext {
-  const ctx = als.getStore();
+  const ctx = tryGetRequester();
   if (!ctx) {
     throw new Error(
       `${owner === undefined ? '' : `${owner}: `}No requester context active. Wrap the entry point in ` +
@@ -359,6 +426,58 @@ export function isTheAppItself(requester: RequesterContext): boolean {
 }
 
 /**
+ * How an answer is a copy of the app's own actor: it has its mark, or only its `kind`, as one kept as JSON has, or one that
+ * copied a token's claims. Null: it is no copy.
+ */
+type Copy = 'marked' | 'by its kind' | null;
+type Said = { readonly [K in keyof RequesterContext]-?: RequesterContext[K] };
+
+/**
+ * What of a requester a sign-in may say, field by field (ACCESS-2b-2): each row gives what goes through, or `undefined` for
+ * nothing. A new field of `RequesterContext` doesn't compile until it has a row, because one that slips through can be a
+ * reach nobody granted. What a copy of the app's own actor has is not the sign-in's word.
+ */
+const A_SIGN_IN_MAY_SAY: { readonly [K in keyof Said]: (said: Said[K], copy: Copy) => Said[K] | undefined } = {
+  // A blank id, or one that names the app, names nobody.
+  userId: (userId) => (isNamed(userId) ? personOf(userId) : undefined),
+  // As said, whoever it names: one left out would let through what refuses somebody who acts as another. Empty says nobody does.
+  actedBy: (actedBy) => actedBy || undefined,
+  organizationId: (organizationId) => organizationId,
+  // The app's own reach over every user, unless the sign-in says it of somebody itself.
+  scope: (scope, copy) => (copy !== null && scope === 'superuser' ? undefined : scope),
+  orgUserIds: (orgUserIds) => orgUserIds,
+  // A blank one names no tenant, so it is left out and the caller is asked for a workspace. `null` is a tenant somebody named.
+  tenantId: (tenantId) => (tenantId === null || isNamed(tenantId) ? tenantId : undefined),
+  // Every tenant's rows is never a request's reach: a sign-in that looks a key up across tenants reads inside it.
+  tenantScope: () => undefined,
+  // `system` is the app's own. The actor's copy that has it and no other has said nothing of roles, so the app's default one
+  // applies. Any other list left with none says none, and so does an untyped `null`: a column with nothing in it.
+  roles: (roles, copy) => {
+    if (roles === undefined) return undefined;
+    const theirs = (roles ?? []).filter((role) => role !== SYSTEM_ROLE);
+    return copy === 'marked' && theirs.length === 0 && roles?.includes(SYSTEM_ROLE) ? undefined : theirs;
+  },
+  kind: (kind) => (kind === 'system' ? undefined : kind),
+  // Resolved from the roles, after this (`withGrants`).
+  grants: () => undefined,
+};
+
+/**
+ * The requester a sign-in's answer makes: a person, a key, or nobody, and never the app itself (ACCESS-2b-2). The code that
+ * finds out who is asking runs as the app's own actor, so an answer built from the one it runs as (`{ ...requireRequester(),
+ * userId }`) is a copy of it, which would hold what `system` holds and read every user's rows, or every tenant's. So nothing
+ * is taken off: only what a sign-in may say is copied, from every answer.
+ */
+export function fromSignIn(answer: RequesterContext): RequesterContext {
+  const copy: Copy = isTheAppItself(answer) ? 'marked' : answer.kind === 'system' ? 'by its kind' : null;
+  const said = Object.entries(A_SIGN_IN_MAY_SAY).map(([field, says]) => [
+    field,
+    (says as (said: unknown, copy: Copy) => unknown)(answer[field as keyof RequesterContext], copy),
+  ]);
+  return Object.fromEntries(said.filter(([, value]) => value !== undefined)) as RequesterContext;
+}
+
+/**
  * The actor of work no person started: a job run, an integration run, an event handler. The one construction of it. Run
  * it with `runAs` on the app's access step (`GrantResolver`), which resolves what the role `system` holds.
  *
@@ -437,10 +556,10 @@ export class MissingTenantIdError extends Error implements NonRetryable {
   readonly nonRetryable = true as const;
 
   /**
-   * The tenant axis where this was thrown: `'all'` for a write inside `withAllTenants(…)` that named no owner, which is
-   * the code's mistake, never the caller's. Kept here because whoever catches it is outside that call.
+   * Whose request this was thrown in, when they named no tenant and can; null when the mistake is the app's (`callerNow`).
+   * Kept here because whoever catches it is outside the call that threw it.
    */
-  readonly tenantScope: 'tenant' | 'all' = tryGetRequester()?.tenantScope ?? 'tenant';
+  readonly caller: Caller | null = callerWithNoTenant();
 
   constructor(public readonly owner: string) {
     super(
@@ -449,7 +568,8 @@ export class MissingTenantIdError extends Error implements NonRetryable {
         'runAs({ userId, tenantId, … }, fn) for a person, ' +
         'runAs(systemActor(tenantId), fn) for the app itself — or, for ' +
         'deliberate cross-tenant work, withAllTenants(fn) / ' +
-        'withTenantScope(tenantId, fn). See tenant-context.ts.',
+        'withTenantScope(tenantId, fn). A sign-in that looks somebody up across tenants reads inside withAllTenants, and ' +
+        'says who signed in after it. See tenant-context.ts.',
     );
   }
 }
@@ -529,6 +649,9 @@ export function personOf(id: string | undefined): string | undefined {
  */
 export class MissingUserIdError extends Error {
   override readonly name = 'MissingUserIdError';
+
+  /** Whose request this was thrown in, or null when the mistake is the app's: as `MissingTenantIdError` keeps it. */
+  readonly caller: Caller | null = callerNow();
 
   constructor(
     public readonly owner: string,

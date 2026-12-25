@@ -26,7 +26,7 @@ import { execSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { actorProblem, readActorReport, type ActorLine } from './_actor-report';
+import { actorProblem, addTripwire, holdActors, readActorReport, runWatched, watched } from './_actor-report';
 import { tscGateErrors } from './_consumer-errors';
 import { addJobsPackage } from './_package-runtime';
 import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../src/config/drizzle-version';
@@ -84,33 +84,6 @@ function sourceFiles(tmpDir: string): string[] {
 	return walk(tmpDir, (p) => p.includes(`${path.sep}node_modules`) || p.includes(`${path.sep}.git`)).filter((f) =>
 		/\.(ts|tsx|mts|cts)$/.test(f),
 	);
-}
-
-/** Preloads the tripwire into a process of the app's (ACCESS-2b-1): its flag, its environment, and what it reports to. */
-function watched(tmpDir: string, what: string, rule: 'resolved' | 'own-work'): { flag: string[]; env: NodeJS.ProcessEnv; report: string } {
-	const report = path.join(tmpDir, `actors-${what}.jsonl`);
-	fs.rmSync(report, { force: true });
-	return { flag: ['--preload', './src/actor-tripwire.ts'], env: { ...process.env, FORCE_COLOR: '0', ACTOR_TRIPWIRE_RULE: rule, ACTOR_TRIPWIRE_REPORT: report }, report };
-}
-
-/** Fails when a statement on an entity ran as somebody it should not have, or when none ran at all. */
-function holdActors(what: string, report: string): ActorLine[] {
-	const lines = readActorReport(report);
-	const problem = actorProblem(what, lines);
-	if (problem) fail(problem);
-	return lines;
-}
-
-/** Run one of the app's scripts to its end with the tripwire in it, and hold who its work ran as. Returns what it printed. */
-function runWatched(tmpDir: string, what: string, rule: 'resolved' | 'own-work', args: string[]): string {
-	const { flag, env, report } = watched(tmpDir, what, rule);
-	log(`$ bun ${[...flag, ...args].join(' ')}`);
-	const ran = spawnSync('bun', [...flag, ...args], { cwd: tmpDir, encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'inherit'] });
-	process.stdout.write(ran.stdout);
-	// The actors first: work that ran as nobody is why a check then fails, and says so better.
-	holdActors(what, report);
-	if (ran.status !== 0) fail(`${what} exited ${ran.status}`);
-	return ran.stdout;
 }
 
 /**
@@ -262,13 +235,13 @@ async function main(): Promise<number> {
 		for (const f of fs.readdirSync(JOBS_FIXTURES_DIR).filter((n) => n.endsWith('.ts'))) fs.copyFileSync(path.join(JOBS_FIXTURES_DIR, f), path.join(jobsDir, f));
 		log('jobs and bridge installed: the Nest-free closure, no Nest module, barrel or worker.ts; the smoke jobs in src/jobs/');
 
-		// 3d. Auth (S-2): drizzle, vendored Nest-free (no module, barrel, controller, guard or middleware), then the
+		// 3d. Auth (S-2): drizzle, vendored Nest-free (no module, barrel, controller or guard), then the
 		// connections starter without its Nest module. The key lands in .env.config, which the settings system reads.
 		run(`${CLI} subsystem install auth --yes`, tmpDir);
 		for (const f of ['core.ts', 'auth-oauth-state.schema.ts', 'backends/state-store.drizzle-backend.ts', 'runtime/oauth-callback-url.ts']) {
 			if (!fs.existsSync(path.join(tmpDir, 'src/shared/subsystems/auth', f))) fail(`subsystem install auth should vendor ${f}`);
 		}
-		for (const f of ['auth.module.ts', 'index.ts', 'controllers/auth.controller.ts', 'guards/authenticated.guard.ts', 'middleware/requester-context.ts']) {
+		for (const f of ['auth.module.ts', 'index.ts', 'controllers/auth.controller.ts', 'guards/authenticated.guard.ts']) {
 			if (fs.existsSync(path.join(tmpDir, 'src/shared/subsystems/auth', f))) fail(`subsystem install auth should not write ${f} under pattern-stack wiring`);
 		}
 		if (!/INTEGRATION_TOKEN_ENCRYPTION_KEY=/.test(fs.readFileSync(path.join(tmpDir, '.env.config'), 'utf8'))) {
@@ -330,7 +303,7 @@ async function main(): Promise<number> {
 		}
 		fs.copyFileSync(path.join(import.meta.dirname, '_openapi-refs.ts'), path.join(tmpDir, 'src', 'openapi-refs.ts'));
 		// ACCESS-2b-1: compiled with the project, preloaded into the Postgres leg's processes.
-		fs.copyFileSync(path.join(import.meta.dirname, '_actor-tripwire.ts'), path.join(tmpDir, 'src', 'actor-tripwire.ts'));
+		addTripwire(tmpDir);
 
 		// 5a. Nest-free: no import of it anywhere, and none installed.
 		const leaks = sourceFiles(tmpDir).filter((f) => NEST_IMPORT.test(fs.readFileSync(f, 'utf8')));

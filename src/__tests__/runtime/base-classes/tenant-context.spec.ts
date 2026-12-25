@@ -291,6 +291,9 @@ describe('isTheAppItself (ACCESS-2b-1)', () => {
     expect(isTheAppItself(actor)).toBe(true);
     expect(isTheAppItself({ ...actor, tenantId: 'other' })).toBe(true);
     expect(await withRequester(actor, () => withTenantScope('other', () => isTheAppItself(requireRequester())))).toBe(true);
+    // And entered where an admin acts as somebody, which adds who is really there and changes nothing else.
+    const entered = await withRequester({ userId: 'ben', actedBy: 'admin' }, () => withRequester(actor, () => requireRequester()));
+    expect([isTheAppItself(entered), entered]).toEqual([true, { ...actor, actedBy: 'admin' }]);
   });
 
   it('nothing a sign-in can build: not a copy of every field it shows, nor the actor itself sent and read back', () => {

@@ -12,6 +12,7 @@ import { join, resolve } from 'node:path';
 import type { PgTable } from 'drizzle-orm/pg-core';
 
 import type { Feeds } from '../../runtime/sync/open-feed';
+import type { IUserContext } from '../../runtime/user-context';
 import { tscGateErrors } from '../smoke/_consumer-errors';
 import type { ElectricDatabase } from './_electric';
 
@@ -21,6 +22,8 @@ const SCRATCH = join(REPO, 'test/tmp');
 /** Who asks, as both apps read it: `Authorization` holds the user's id, as a real app's would hold what says so. */
 export const USER = 'authorization';
 export const WORKSPACE = 'x-workspace';
+
+type Asked = { readonly headers: Readonly<Record<string, string | undefined>> };
 
 export interface FeedApp {
 	readonly url: string;
@@ -70,21 +73,26 @@ const project = (dir: string, serve: FeedProject['serve']): FeedProject => ({
 	remove: () => rmSync(dir, { recursive: true, force: true }),
 });
 
-/** Nest: the `AppModule` that `project init` writes, and a middleware that says who is asking, as an app's sign-in does. */
+/** Nest: the `AppModule` that `project init` writes, and the app's own sign-in beside it. */
 function nest(): FeedProject {
 	const dir = generate(null);
 	return project(dir, async (url) => {
 		const { NestFactory } = await import('@nestjs/core');
 		process.env.DATABASE_URL = url;
 		const { AppModule } = (await import(join(dir, 'src/app.module.ts'))) as { AppModule: new () => unknown };
-		const { withRequester } = (await import(join(dir, 'src/shared/base-classes/tenant-context.ts'))) as typeof import('../../runtime/base-classes/tenant-context');
-		const app = await NestFactory.create(AppModule, { logger: ['error', 'warn'] });
-		app.use((req: { headers: Record<string, string | undefined> }, _res: unknown, next: () => void) => {
-			const userId = req.headers[USER];
-			if (userId === undefined) return next();
-			const tenantId = req.headers[WORKSPACE];
-			return void withRequester({ userId, ...(tenantId === undefined ? {} : { tenantId }) }, next);
-		});
+		const { AUTH_USER_CONTEXT } = (await import(join(dir, 'src/shared/constants/tokens.ts'))) as typeof import('../../runtime/constants/tokens');
+		const signIn: IUserContext = {
+			getCurrentUserId: async (req) => (req as Asked).headers[USER] ?? '',
+			resolveRequester: async (req) => {
+				const { [USER]: userId, [WORKSPACE]: tenantId } = (req as Asked).headers;
+				return { userId, ...(tenantId === undefined ? {} : { tenantId }) };
+			},
+		};
+		class SignedInApp {}
+		const app = await NestFactory.create(
+			{ module: SignedInApp, imports: [AppModule], providers: [{ provide: AUTH_USER_CONTEXT, useValue: signIn }] },
+			{ logger: ['error', 'warn'] },
+		);
 		await app.listen(0, '127.0.0.1');
 		return { url: `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`, stop: () => app.close() };
 	});

@@ -11,12 +11,12 @@ import { NestFactory } from '@nestjs/core';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
 import { assertUserInScope } from '../../../../../runtime/base-classes/scope-filters';
-import { getTenantId, requireRequester, tryGetRequester, withRequester, type RequesterContext } from '../../../../../runtime/base-classes/tenant-context';
+import { enterRequest, getTenantId, namesNobody, requireRequester, type RequesterContext } from '../../../../../runtime/base-classes/tenant-context';
+import { AccessModule } from '../../../../../runtime/nest-access.module';
 import {
   AUTH_CONNECTION_GRANT_SINK,
   AUTH_USER_CONTEXT,
   AuthModule,
-  installRequesterContext,
   MemoryOAuthStateStore,
   STRATEGY_REGISTRY,
   type ConnectionGrantInput,
@@ -150,6 +150,10 @@ export interface OAuthAppOptions {
   guards?: CanActivate[];
   /** What a signed-in person may see. By default, their own rows. */
   requesterOf?: (user: string) => RequesterContext;
+  /** Runs before either method of the app's sign-in answers: what it looks the user up in. */
+  lookUp?: (user: string) => void;
+  /** The sign-in has `getCurrentUserId` alone. */
+  onlyNamesUsers?: boolean;
   /** What the app's own step gives a request nobody is signed in for: a tenant, from the host say. */
   boundary?: RequesterContext;
   /** The app made its connections `tenant_scoped`, so one can't be saved without a tenant. */
@@ -168,8 +172,8 @@ export async function startOAuthApp(adapter: AdapterName, options: OAuthAppOptio
     {
       provide: AUTH_USER_CONTEXT,
       useValue: {
-        getCurrentUserId: async (req: never) => userOf(req),
-        resolveRequester: async (req: never) => requesterOf(userOf(req)),
+        getCurrentUserId: async (req: never) => (options.lookUp?.(userOf(req)), userOf(req)),
+        ...(options.onlyNamesUsers ? {} : { resolveRequester: async (req: never) => (options.lookUp?.(userOf(req)), requesterOf(userOf(req))) }),
       },
     },
     { provide: STRATEGY_REGISTRY, useValue: new Map([crm, mail].map((p) => [p.slug, p.strategy])) },
@@ -181,7 +185,10 @@ export async function startOAuthApp(adapter: AdapterName, options: OAuthAppOptio
           assertUserInScope(grant.userId, 'ConnectionRepository');
           if (options.tenantScoped) getTenantId('ConnectionRepository');
           saved.push(grant);
-          savedAs.push(requireRequester());
+          const { grants, ...requester } = requireRequester();
+          // Saved through the access step: what their roles hold is there to ask for.
+          if (grants === undefined) throw new Error('the account was saved by somebody whose grants were never resolved');
+          savedAs.push(requester);
         },
       },
     },
@@ -191,6 +198,7 @@ export async function startOAuthApp(adapter: AdapterName, options: OAuthAppOptio
   class PortsModule {}
   @Module({
     imports: [
+      AccessModule.forRoot({ source: 'config', grants: { member: { 'task.read': ['tenant'] }, system: {} }, defaultRole: 'member', tenants: false }),
       PortsModule,
       AuthModule.forRoot({
         encryptionKey: { useValue: {} } as never,
@@ -209,10 +217,11 @@ export async function startOAuthApp(adapter: AdapterName, options: OAuthAppOptio
   if (options.prefix) nest.setGlobalPrefix(options.prefix);
   nest.useGlobalGuards(...(options.guards ?? []));
   const { boundary } = options;
-  installRequesterContext(nest);
-  // After it: a request starts there with no requester, and somebody signed in keeps their own tenant.
+  // After the boundary `AccessModule` installs: somebody signed in keeps their own tenant.
   if (boundary) {
-    nest.use((_req: unknown, _res: unknown, next: () => void) => (tryGetRequester() ? next() : void withRequester(boundary, next)));
+    nest.use((_req: unknown, _res: unknown, next: () => void) =>
+      namesNobody(requireRequester()) ? void enterRequest({ ...requireRequester(), ...boundary }, next) : next(),
+    );
   }
   await nest.listen(0, '127.0.0.1');
   const port = (nest.getHttpServer().address() as { port: number }).port;

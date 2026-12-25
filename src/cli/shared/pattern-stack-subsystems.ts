@@ -115,8 +115,7 @@ export const PATTERN_STACK_SUBSYSTEMS: Readonly<Record<SubsystemName, PatternSta
 	},
 	// Config-only: the `openapi:` block, which pattern-stack's `<generated>/openapi.ts` reads too.
 	'openapi-config': { backends: 'any', skipped: new Set(), entryFile: null, nextStep: null },
-	// S-2: the module, the barrel and the HTTP half (the controller, the guard and `@Public`, the requester-context
-	// middleware, typed against `INestApplication`; H-2 is its Hono twin) are skipped: what is left is `core.ts`'s closure.
+	// S-2: the module, the barrel and the HTTP half (the controller, the guard and `@Public`) are skipped: what is left is `core.ts`'s closure.
 	auth: {
 		backends: ['drizzle'],
 		why: 'the OAuth state must outlive the process that minted it',
@@ -125,7 +124,6 @@ export const PATTERN_STACK_SUBSYSTEMS: Readonly<Record<SubsystemName, PatternSta
 			'index.ts',
 			'controllers/auth.controller.ts',
 			'guards/authenticated.guard.ts',
-			'middleware/requester-context.ts',
 		]),
 		entryFile: 'core.ts',
 		nextStep:
