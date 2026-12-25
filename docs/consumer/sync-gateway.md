@@ -41,7 +41,7 @@ new ShapeStream({ url: `${api}/sync/shape`, params: { feed: 'tasks' }, headers: 
 - **Every request asks again who is calling and what they may read,** a waiting one too, **by your sign-in.** So somebody taken out of the workspace is refused as soon as your sign-in says so: at once when it looks
   the membership up on each request, and not before their session ends when it reads the workspace out of a signed session. Look the membership up, or end the session with it. With identity installed and its `memory`
   cache in more than one process it can take 30 seconds; its `postgres` cache tells every process. A request that was already waiting can
-  still bring them one change, within some 20 seconds. It costs what your sign-in's look-up costs, and nothing more.
+  still bring them one change, within some 20 seconds, and never after 30: the app ends a wait that Electric doesn't. (A proxy between your app and Electric must not begin an answer before Electric does.) It costs what your sign-in's look-up costs, and nothing more.
 - **A person's feed is their own, and starts anew every four hours.** The client then gets Electric's own "start over" and loads the rows again. Nothing to do.
 - `table`, `where`, `columns` and `params` in the request do nothing.
 - **How the feed is loaded decides how it is read.** One with `load: on_demand` is for the client's on-demand mode, any other for its eager one. The wrong one is a 400 (`wrong_log`) that names the right one. A client you write by hand for a
@@ -59,7 +59,7 @@ new ShapeStream({ url: `${api}/sync/shape`, params: { feed: 'tasks' }, headers: 
 | `not_available` | 404 | the feed can't be opened: the generated files are out of step. Your server's log says why; run `entity new --all` |
 | `foreign_page` | 403 | the request comes from another site's page |
 | `foreign_host` | 403 | on Hono: the request was sent to a name that isn't the app's. `HTTP_HOSTS` holds the names requests arrive with |
-| `feed_unavailable` | 502 | your app can't reach Electric, or Electric refused it. The server's log says which feed, and which status or error. What Electric said is logged only with `LOG_LEVEL=debug` in the environment, whatever logger the app has, because it can quote the rule: a workspace's id, or a value somebody filtered by |
+| `feed_unavailable` | 502 | your app can't reach Electric, Electric refused it, or it left a waiting request without an answer for 30 seconds. The server's log says which feed, and which status or error. What Electric said is logged only with `LOG_LEVEL=debug` in the environment, whatever logger the app has, because it can quote the rule: a workspace's id, or a value somebody filtered by |
 
 **When your database is down,** the answer is what your other routes give. On Hono a sign-in look-up that fails is a 500. On Nest it means nobody is signed in, so it is a 401, and your server's log says what failed: **a page must not take one 401 for being signed out or taken out** before it has asked again.
 
@@ -90,7 +90,7 @@ sort, a page. The client library writes it, as `subset__…` parameters or as a 
 A subset only ever narrows the feed. It is parsed, checked and written again before Electric sees it, so it can say only
 this; anything else is a 400 with the code `subset_refused` that names the key:
 
-- **`where`**: a column the feed carries compared with a parameter (`=`, `<`, `<=`, `>`, `>=`, `LIKE`, `ILIKE`, `= ANY($1)`),
+- **`where`** (left out, it is every row of the feed): a column the feed carries compared with a parameter (`=`, `<`, `<=`, `>`, `>=`, `LIKE`, `ILIKE`, `= ANY($1)`),
   `IS NULL`, `IS NOT NULL`, joined by `AND`, `OR`, `NOT (…)` and parentheses. Column names are quoted, and every value is a
   parameter.
 - **`order_by`**: a list of columns, each with an optional `ASC` or `DESC` and an optional `NULLS FIRST` or `NULLS LAST`.

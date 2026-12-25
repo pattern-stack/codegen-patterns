@@ -7,7 +7,7 @@ import { ConsoleLogger } from '@nestjs/common';
 
 import { consoleLoggerFactory, setLoggerFactory } from '../../../../runtime/logger';
 import { AppError, errorBody } from '../../../../runtime/errors';
-import { createShapeGateway, MAX_SUBSET_BYTES, type ShapeGatewayOptions } from '../../../../runtime/sync/gateway';
+import { createShapeGateway, LONGEST_WAIT_MS, MAX_SUBSET_BYTES, type ShapeGatewayOptions } from '../../../../runtime/sync/gateway';
 import type { OpenFeed } from '../../../../runtime/sync/open-feed';
 
 const ELECTRIC = 'http://electric.internal:3000';
@@ -352,6 +352,40 @@ describe('how long it stays open', () => {
 		const body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('[')); }, cancel() { seen.cancelled = true; } });
 		return { seen, answer: answers(200, {}, body) };
 	};
+	describe('how long a request may wait for the next change', () => {
+		/** An Electric that never answers by itself, and stops when it is told to. */
+		const silent = (over: Partial<ShapeGatewayOptions> = {}) =>
+			gateway(() => new Promise((_, reject) => asked.at(-1)!.init.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))), { longestWaitMs: 20, ...over });
+		const first = <T>(answer: Promise<T>, ms: number) => Promise.race([answer, new Promise<'waiting'>((resolve) => setTimeout(() => resolve('waiting'), ms))]);
+
+		it('ends one that Electric leaves without an answer, and says so in the log', async () => {
+			const answer = await first(silent()(request(WHOLE, '&live=true')), 2000);
+			if (answer === 'waiting') throw new Error('it still waits');
+			expect(answer.status).toBe(502);
+			expect(((await answer.json()) as { code: string }).code).toBe('feed_unavailable');
+			expect(asked[0]!.init.signal!.aborted).toBe(true);
+			expect(logged).toEqual(['the feed tasks: Electric did not answer within 20 ms']);
+		});
+
+		it('is longer than Electric waits by itself, and is no limit for a first load', async () => {
+			expect(LONGEST_WAIT_MS).toBeGreaterThan(20_000);
+			const caller = new AbortController();
+			const load = silent()(request(WHOLE, '', { signal: caller.signal }));
+			expect(await first(load, 100)).toBe('waiting');
+			caller.abort();
+			await load;
+		});
+
+		it('is over once Electric has begun to answer: the rest of the answer arrives whole', async () => {
+			let end = (): void => {};
+			const body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('[')); end = () => { c.enqueue(new TextEncoder().encode(']')); c.close(); }; } });
+			const answer = await gateway(answers(200, {}, body), { longestWaitMs: 20 })(request(WHOLE, '&live=true'));
+			setTimeout(end, 100);
+			expect(await answer.text()).toBe('[]');
+			expect(logged).toEqual([]);
+		});
+	});
+
 	it('a caller who leaves closes Electric too, waiting or reading, and one who has left already never opens it', async () => {
 		const { seen, answer } = endless();
 		const response = await gateway(answer)(request(WHOLE, '&live=true'));

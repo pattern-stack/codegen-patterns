@@ -30,6 +30,16 @@ All notable changes to this project will be documented in this file.
   go on without the check.
 
 On the first run after you upgrade there is no record yet, so output you haven't committed counts as before: commit it.
+### A subset with no filter is every row of the feed
+
+A request for a subset of an on-demand feed that named no filter, `POST {}` among them, could come back with no rows and no
+error. It now means every row the feed has for the caller.
+
+### A live feed's waiting request has a limit of its own
+
+A request that waits for the next change is ended after 30 seconds if Electric hasn't answered it by then. The caller gets
+`feed_unavailable` and asks again, so who may read is asked again too. Electric answers after some 20 seconds by itself.
+
 ### A generated frontend says when a live feed can't be read
 
 A refused feed looked like an empty list, and one that couldn't be reached loaded for ever. The list and single-row hooks of a live entity now carry the problem, the graph's accessors gain `problem`, and `useFeedProblem(feed)` says it for a query written by hand.
