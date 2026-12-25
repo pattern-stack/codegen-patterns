@@ -718,6 +718,42 @@
       "default": false,
       "type": "boolean"
     },
+    "custom_fields": {
+      "description": "Typed custom fields: true, or { references: [<entity>] }",
+      "anyOf": [
+        {
+          "type": "boolean",
+          "const": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "references": {
+              "description": "Entities a custom field may point at",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "defines_custom_fields": {
+      "description": "This entity defines the project's custom fields",
+      "type": "object",
+      "properties": {
+        "options": {
+          "type": "string",
+          "description": "The entity holding the options, a part of this one"
+        }
+      },
+      "required": [
+        "options"
+      ],
+      "additionalProperties": false
+    },
     "insert_only": {
       "type": "boolean"
     },

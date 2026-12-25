@@ -379,3 +379,11 @@ export const crmOwnedLinks = pgTable(
   },
   (t) => [primaryKey({ columns: [t.crmEntityId, t.ownedEntityId] })],
 );
+// FIELDS-1: two entities with custom fields, one of which the other's may point at, their definitions and options, and
+// the tables of values.
+export * from '@gen/modules/customers/customer.entity';
+export * from '@gen/modules/customers/customer.custom-fields';
+export * from '@gen/modules/warehouses/warehouse.entity';
+export * from '@gen/modules/warehouses/warehouse.custom-fields';
+export * from '@gen/modules/field-definitions/field-definition.entity';
+export * from '@gen/modules/field-options/field-option.entity';

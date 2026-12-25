@@ -8,10 +8,13 @@ import { AccountsModule } from '../modules/accounts/accounts.module';
 import { CatalogEntriesModule } from '../modules/catalog-entries/catalog-entries.module';
 import { CommunicationsModule } from '../modules/communications/communications.module';
 import { ContactsModule } from '../modules/contacts/contacts.module';
+import { CustomersModule } from '../modules/customers/customers.module';
 import { DealsModule } from '../modules/deals/deals.module';
 import { DealStatesModule } from '../modules/deal-states/deal-states.module';
 import { EmailsModule } from '../modules/emails/emails.module';
 import { EmailThreadsModule } from '../modules/email-threads/email-threads.module';
+import { FieldDefinitionsModule } from '../modules/field-definitions/field-definitions.module';
+import { FieldOptionsModule } from '../modules/field-options/field-options.module';
 import { InvoicesModule } from '../modules/invoices/invoices.module';
 import { MeetingsModule } from '../modules/meetings/meetings.module';
 import { MeetingTranscriptsModule } from '../modules/meeting-transcripts/meeting-transcripts.module';
@@ -25,6 +28,7 @@ import { PriceListLinesModule } from '../modules/price-list-lines/price-list-lin
 import { PriceListVersionsModule } from '../modules/price-list-versions/price-list-versions.module';
 import { TenantsModule } from '../modules/tenants/tenants.module';
 import { UsersModule } from '../modules/users/users.module';
+import { WarehousesModule } from '../modules/warehouses/warehouses.module';
 
 export const GENERATED_MODULES = [
 	KnownErrorsModule,
@@ -33,10 +37,13 @@ export const GENERATED_MODULES = [
 	CatalogEntriesModule,
 	CommunicationsModule,
 	ContactsModule,
+	CustomersModule,
 	DealsModule,
 	DealStatesModule,
 	EmailsModule,
 	EmailThreadsModule,
+	FieldDefinitionsModule,
+	FieldOptionsModule,
 	InvoicesModule,
 	MeetingsModule,
 	MeetingTranscriptsModule,
@@ -50,4 +57,5 @@ export const GENERATED_MODULES = [
 	PriceListVersionsModule,
 	TenantsModule,
 	UsersModule,
+	WarehousesModule,
 ] as const;

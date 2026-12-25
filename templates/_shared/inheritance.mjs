@@ -24,6 +24,7 @@ import { holdsKey } from '../../src/schema/relationship-kinds.js';
 import { keyPairsOf } from '../../src/schema/parts.js';
 import { resolveTenancy } from '../../src/schema/tenancy.js';
 import { inheritedColumns, matchedColumns, ownTenantColumn } from '../../src/derived/tables/entity.js';
+import { customFieldKeyTargets } from '../../src/derived/tables/custom-fields.js';
 import { writesDisabledBy } from '../../src/derived/api/entity.js';
 import { dtoFileStem, dtoSchemaNames, entityClassName, enumTypeNames, FAMILY_METHOD, repositoryClassName, serviceClassName } from '../../src/derived/api/names.js';
 import { baseOnlyKinds, choicesAreText, enumChoices, familyRelationKey, inheritanceChildrenOf, inheritsOf } from '../../src/schema/inheritance.js';
@@ -178,6 +179,7 @@ export function inheritanceFor({
   ownNaming,
   modulesDir,
   tenancyColumn,
+  tablePrefix,
 }) {
   const declaration = inheritsOf(definition);
   let child = null;
@@ -234,6 +236,9 @@ export function inheritanceFor({
     if (tenancy !== null) addSet([tenancy.column]);
   }
   for (const { pairs } of matchReferrers(lookup, entityName, tenancyColumn)) addSet(pairs.map(([, target]) => target));
+  // FIELDS-1: and every column set a key of a custom-field value table points at.
+  const definitions = lookup?.definitions ? lookup.definitions() : [];
+  for (const columns of customFieldKeyTargets(entityName, { definitions, tenancyColumn, tablePrefix })) addSet(columns);
   const uniqueTargets = [...sets.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, v]) => v);
 
   return { child, uniqueTargets };

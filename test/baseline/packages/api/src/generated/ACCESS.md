@@ -11,7 +11,7 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 | --- | --- | --- |
 | viewer (default) | Signed in, with no role of their own. Reads, and changes nothing. |  |
 | member | Does the selling. Cannot remove a customer record or change how the app is set up. | viewer |
-| admin | Runs the app. Removes records, and manages the catalog, the price lists, the deal states, people and organizations. | member |
+| admin | Runs the app. Removes records, and manages the catalog, the price lists, the deal states, the custom fields, the warehouses, people and organizations. | member |
 
 ## Grant sets
 
@@ -40,6 +40,10 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 | contact.create |  | yes | yes |  |
 | contact.update |  | yes | yes |  |
 | contact.delete |  |  | yes |  |
+| customer.read | yes | yes | yes |  |
+| customer.create |  | yes | yes |  |
+| customer.update |  | yes | yes |  |
+| customer.delete |  |  | yes |  |
 | deal.read | yes | yes | yes |  |
 | deal.create |  | yes | yes |  |
 | deal.update |  | yes | yes |  |
@@ -56,6 +60,10 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 | email_thread.create |  | yes | yes |  |
 | email_thread.update |  | yes | yes |  |
 | email_thread.delete |  | yes | yes |  |
+| field_definition.read | yes | yes | yes |  |
+| field_definition.create |  |  | yes |  |
+| field_definition.update |  |  | yes |  |
+| field_definition.delete |  |  | yes |  |
 | invoice.read | yes | yes | yes |  |
 | invoice.create |  | yes | yes |  |
 | invoice.update |  | yes | yes |  |
@@ -92,26 +100,30 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 | user.create |  |  | yes |  |
 | user.update |  |  | yes |  |
 | user.delete |  |  | yes |  |
+| warehouse.read | yes | yes | yes |  |
+| warehouse.create |  |  | yes |  |
+| warehouse.update |  |  | yes |  |
+| warehouse.delete |  |  | yes |  |
 
 ## Where each grant comes from
 
 ### viewer
 
-- `viewer ← see_everything`: account.read, catalog_entry.read, communication.read, contact.read, deal.read, deal_state.read, email_thread.read, invoice.read, meeting_transcript.read, opportunity.read, organization.read, person.read, price_list.read, tenant.read, user.read
+- `viewer ← see_everything`: account.read, catalog_entry.read, communication.read, contact.read, customer.read, deal.read, deal_state.read, email_thread.read, field_definition.read, invoice.read, meeting_transcript.read, opportunity.read, organization.read, person.read, price_list.read, tenant.read, user.read, warehouse.read
 - `viewer ← see_everything ← base communication`: email.read, meeting.read
 
 ### member
 
-- `member ← viewer ← see_everything`: account.read, catalog_entry.read, communication.read, contact.read, deal.read, deal_state.read, email_thread.read, invoice.read, meeting_transcript.read, opportunity.read, organization.read, person.read, price_list.read, tenant.read, user.read
-- `member ← work_the_pipeline`: account.create, account.update, communication.create, communication.update, communication.delete, contact.create, contact.update, deal.create, deal.update, email_thread.create, email_thread.update, email_thread.delete, invoice.create, invoice.update, meeting_transcript.create, meeting_transcript.update, meeting_transcript.delete, opportunity.create, opportunity.update, person.create, person.update
+- `member ← viewer ← see_everything`: account.read, catalog_entry.read, communication.read, contact.read, customer.read, deal.read, deal_state.read, email_thread.read, field_definition.read, invoice.read, meeting_transcript.read, opportunity.read, organization.read, person.read, price_list.read, tenant.read, user.read, warehouse.read
+- `member ← work_the_pipeline`: account.create, account.update, communication.create, communication.update, communication.delete, contact.create, contact.update, customer.create, customer.update, deal.create, deal.update, email_thread.create, email_thread.update, email_thread.delete, invoice.create, invoice.update, meeting_transcript.create, meeting_transcript.update, meeting_transcript.delete, opportunity.create, opportunity.update, person.create, person.update
 - `member ← viewer ← see_everything ← base communication`: email.read, meeting.read
 - `member ← work_the_pipeline ← base communication`: email.create, email.update, email.delete, meeting.create, meeting.update, meeting.delete
 
 ### admin
 
-- `admin ← member ← viewer ← see_everything`: account.read, catalog_entry.read, communication.read, contact.read, deal.read, deal_state.read, email_thread.read, invoice.read, meeting_transcript.read, opportunity.read, organization.read, person.read, price_list.read, tenant.read, user.read
-- `admin ← member ← work_the_pipeline`: account.create, account.update, communication.create, communication.update, communication.delete, contact.create, contact.update, deal.create, deal.update, email_thread.create, email_thread.update, email_thread.delete, invoice.create, invoice.update, meeting_transcript.create, meeting_transcript.update, meeting_transcript.delete, opportunity.create, opportunity.update, person.create, person.update
-- `admin`: account.delete, catalog_entry.create, catalog_entry.update, catalog_entry.delete, contact.delete, deal.delete, deal_state.create, deal_state.update, deal_state.delete, invoice.delete, opportunity.delete, organization.create, organization.update, organization.delete, person.delete, price_list.create, price_list.update, price_list.delete, user.create, user.update, user.delete
+- `admin ← member ← viewer ← see_everything`: account.read, catalog_entry.read, communication.read, contact.read, customer.read, deal.read, deal_state.read, email_thread.read, field_definition.read, invoice.read, meeting_transcript.read, opportunity.read, organization.read, person.read, price_list.read, tenant.read, user.read, warehouse.read
+- `admin ← member ← work_the_pipeline`: account.create, account.update, communication.create, communication.update, communication.delete, contact.create, contact.update, customer.create, customer.update, deal.create, deal.update, email_thread.create, email_thread.update, email_thread.delete, invoice.create, invoice.update, meeting_transcript.create, meeting_transcript.update, meeting_transcript.delete, opportunity.create, opportunity.update, person.create, person.update
+- `admin`: account.delete, catalog_entry.create, catalog_entry.update, catalog_entry.delete, contact.delete, customer.delete, deal.delete, deal_state.create, deal_state.update, deal_state.delete, field_definition.create, field_definition.update, field_definition.delete, invoice.delete, opportunity.delete, organization.create, organization.update, organization.delete, person.delete, price_list.create, price_list.update, price_list.delete, user.create, user.update, user.delete, warehouse.create, warehouse.update, warehouse.delete
 - `admin ← member ← viewer ← see_everything ← base communication`: email.read, meeting.read
 - `admin ← member ← work_the_pipeline ← base communication`: email.create, email.update, email.delete, meeting.create, meeting.update, meeting.delete
 
@@ -135,6 +147,10 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 | contact.create | Add one. | built-in action `create` | 2 generated operations |
 | contact.update | Change one. | built-in action `update` | 2 generated operations |
 | contact.delete | Remove one. | built-in action `delete` | 2 generated operations |
+| customer.read | See it. | built-in action `read` | 7 generated operations |
+| customer.create | Add one. | built-in action `create` | 2 generated operations |
+| customer.update | Change one. | built-in action `update` | 2 generated operations |
+| customer.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | deal.read | See it. | built-in action `read` | 17 generated operations |
 | deal.create | Add one. | built-in action `create` | 2 generated operations |
 | deal.update | Change one. | built-in action `update` | 2 generated operations |
@@ -151,6 +167,10 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 | email_thread.create | Add one. | built-in action `create` | 2 generated operations |
 | email_thread.update | Change one. | built-in action `update` | 2 generated operations |
 | email_thread.delete | Remove one. | built-in action `delete` | 2 generated operations |
+| field_definition.read | See it. | built-in action `read` | 14 generated operations |
+| field_definition.create | Add one. | built-in action `create` | 2 generated operations |
+| field_definition.update | Change one. | built-in action `update` | 8 generated operations |
+| field_definition.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | invoice.read | See it. | built-in action `read` | 7 generated operations |
 | invoice.create | Add one. | built-in action `create` | 2 generated operations |
 | invoice.update | Change one. | built-in action `update` | 2 generated operations |
@@ -187,6 +207,10 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 | user.create | Add one. | built-in action `create` | 2 generated operations |
 | user.update | Change one. | built-in action `update` | 2 generated operations |
 | user.delete | Remove one. | built-in action `delete` | 2 generated operations |
+| warehouse.read | See it. | built-in action `read` | 7 generated operations |
+| warehouse.create | Add one. | built-in action `create` | 2 generated operations |
+| warehouse.update | Change one. | built-in action `update` | 2 generated operations |
+| warehouse.delete | Remove one. | built-in action `delete` | 2 generated operations |
 
 ## Actions
 
@@ -206,10 +230,13 @@ Service methods no permission gates yet, by why:
   - `catalog_entry`: `count`, `exists`
   - `communication`: `count`, `exists`, `findByDateRange`, `findByUser`, `findBySubject`, `findRecent`
   - `contact`: `count`, `exists`, `findByExternalId`, `findManyByExternalIds`
+  - `customer`: `count`, `exists`
   - `deal`: `count`, `exists`, `findByExternalId`, `findManyByExternalIds`
   - `deal_state`: `count`, `exists`
   - `email`: `count`, `exists`
   - `email_thread`: `count`, `exists`
+  - `field_definition`: `count`, `exists`
+  - `field_option`: `count`, `exists`
   - `invoice`: `count`, `exists`
   - `meeting`: `count`, `exists`
   - `meeting_transcript`: `count`, `exists`
@@ -223,3 +250,4 @@ Service methods no permission gates yet, by why:
   - `price_list_version`: `count`, `exists`
   - `tenant`: `count`, `exists`
   - `user`: `count`, `exists`
+  - `warehouse`: `count`, `exists`

@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import { plainIndexesOf, uniqueIndexesOf, validateIndexNames } from '../../parser/validate-index-names';
+import { customFieldIndexesOf, plainIndexesOf, uniqueIndexesOf, validateIndexNames } from '../../parser/validate-index-names';
 import { findYamlFiles } from '../../utils/find-yaml-files';
 import { baselineSet, type DefinitionSet, REPO_ROOT } from '../derived/_inputs';
 import { RENDER_MATRIX } from '../derived/_render-matrix';
@@ -122,7 +122,9 @@ describe('the names it checks are the ones the tables print', () => {
 		for (const [name, entity] of parsed) {
 			const base = entity.inherits ? parsed.get(entity.inherits.base) : undefined;
 			const options = { tenancyColumn: 'tenant_id' };
-			checked[name] = [...plainIndexesOf(entity, base, options), ...uniqueIndexesOf(entity, base, options)].map((i) => i.name).sort();
+			// The value tables' own indexes are printed in another file: `custom-field-tables.test.ts` holds those names.
+			const custom = customFieldIndexesOf(entity, [...parsed.values()]).filter((i) => !entity.customFields?.indexes.includes(i.name));
+			checked[name] = [...plainIndexesOf(entity, base, options), ...uniqueIndexesOf(entity, base, options), ...custom].map((i) => i.name).sort();
 			const locals = backendLocalsFor(set, name, { ownedTableNames: [...parsed.values()].map((e) => e.table) }) as unknown as {
 				tableConstraints: { builder: string; name: string; source: string }[];
 			};

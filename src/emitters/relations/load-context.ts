@@ -16,6 +16,7 @@ import path from 'node:path';
 
 import { loadEntityRegistry } from '../../parser/entity-registry';
 import type { EntityDefinition } from '../../schema/entity-definition.schema';
+import { withCustomFieldColumns } from '../../schema/custom-fields';
 import { withChildrenChoices } from '../../schema/inheritance';
 import type { JunctionDefinition } from '../../schema/junction-definition.schema';
 import { findYamlFiles, listEntityYamls } from '../../utils/find-yaml-files';
@@ -90,7 +91,7 @@ export function loadEntityDefinitions(
 		defs.set(result.definition.entity.name, result.definition);
 	}
 	const all = [...defs.values()];
-	for (const def of all) defs.set(def.entity.name, withChildrenChoices(def, all));
+	for (const def of all) defs.set(def.entity.name, withCustomFieldColumns(withChildrenChoices(def, all), all));
 	return defs;
 }
 

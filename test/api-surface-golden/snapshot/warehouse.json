@@ -1,0 +1,612 @@
+{
+	"entity": "warehouse",
+	"plural": "warehouses",
+	"className": "Warehouse",
+	"repository": {
+		"className": "WarehouseRepository",
+		"baseClass": "BaseRepository",
+		"typedInclude": false,
+		"methods": [
+			{
+				"name": "findById",
+				"kind": "find_by_id",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "opts"
+					}
+				],
+				"returns": "one",
+				"readOptions": "columns",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "findByIds",
+				"kind": "find_by_ids",
+				"emitted": true,
+				"params": [
+					{
+						"name": "ids"
+					},
+					{
+						"name": "opts"
+					}
+				],
+				"returns": "many",
+				"readOptions": "columns",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "list",
+				"kind": "list",
+				"emitted": true,
+				"params": [
+					{
+						"name": "query"
+					}
+				],
+				"returns": "many",
+				"readOptions": "columns",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "count",
+				"kind": "count",
+				"emitted": true,
+				"params": [
+					{
+						"name": "where"
+					}
+				],
+				"returns": "count",
+				"readOptions": "none",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "exists",
+				"kind": "inherited",
+				"emitted": false,
+				"params": [],
+				"returns": "forwarded",
+				"readOptions": "none",
+				"origin": {
+					"from": "pattern",
+					"pattern": "Base"
+				}
+			},
+			{
+				"name": "create",
+				"kind": "inherited",
+				"emitted": false,
+				"params": [],
+				"returns": "forwarded",
+				"readOptions": "none",
+				"origin": {
+					"from": "pattern",
+					"pattern": "Base"
+				}
+			},
+			{
+				"name": "update",
+				"kind": "inherited",
+				"emitted": false,
+				"params": [],
+				"returns": "forwarded",
+				"readOptions": "none",
+				"origin": {
+					"from": "pattern",
+					"pattern": "Base"
+				}
+			},
+			{
+				"name": "delete",
+				"kind": "inherited",
+				"emitted": false,
+				"params": [],
+				"returns": "forwarded",
+				"readOptions": "none",
+				"origin": {
+					"from": "pattern",
+					"pattern": "Base"
+				}
+			}
+		]
+	},
+	"service": {
+		"className": "WarehouseService",
+		"baseClass": "BaseService",
+		"methods": [
+			{
+				"name": "findById",
+				"kind": "read",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "opts"
+					}
+				],
+				"returns": "one",
+				"delegatesTo": {
+					"entity": "warehouse",
+					"layer": "repository",
+					"method": "findById"
+				},
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "findByIds",
+				"kind": "read",
+				"emitted": true,
+				"params": [
+					{
+						"name": "ids"
+					},
+					{
+						"name": "opts"
+					}
+				],
+				"returns": "many",
+				"delegatesTo": {
+					"entity": "warehouse",
+					"layer": "repository",
+					"method": "findByIds"
+				},
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "list",
+				"kind": "read",
+				"emitted": true,
+				"params": [
+					{
+						"name": "listOptions"
+					}
+				],
+				"returns": "many",
+				"delegatesTo": {
+					"entity": "warehouse",
+					"layer": "repository",
+					"method": "list"
+				},
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "create",
+				"kind": "create",
+				"emitted": true,
+				"params": [
+					{
+						"name": "input"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
+				"delegatesTo": {
+					"entity": "warehouse",
+					"layer": "repository",
+					"method": "create"
+				},
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "update",
+				"kind": "update",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "patch"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
+				"delegatesTo": {
+					"entity": "warehouse",
+					"layer": "repository",
+					"method": "update"
+				},
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "delete",
+				"kind": "delete",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "none",
+				"delegatesTo": {
+					"entity": "warehouse",
+					"layer": "repository",
+					"method": "delete"
+				},
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "get",
+				"kind": "get",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "read"
+					}
+				],
+				"returns": "one",
+				"delegatesTo": {
+					"entity": "warehouse",
+					"layer": "repository",
+					"method": "findById"
+				},
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "page",
+				"kind": "page",
+				"emitted": true,
+				"params": [
+					{
+						"name": "listQuery"
+					},
+					{
+						"name": "listOptions"
+					}
+				],
+				"returns": "many",
+				"delegatesTo": {
+					"entity": "warehouse",
+					"layer": "repository",
+					"method": "list"
+				},
+				"alsoCalls": [
+					{
+						"entity": "warehouse",
+						"layer": "repository",
+						"method": "count"
+					}
+				],
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "count",
+				"kind": "inherited",
+				"emitted": false,
+				"params": [],
+				"returns": "forwarded",
+				"origin": {
+					"from": "pattern",
+					"pattern": "Base"
+				}
+			},
+			{
+				"name": "exists",
+				"kind": "inherited",
+				"emitted": false,
+				"params": [],
+				"returns": "forwarded",
+				"origin": {
+					"from": "pattern",
+					"pattern": "Base"
+				}
+			}
+		],
+		"publishes": []
+	},
+	"useCases": [
+		{
+			"className": "FindWarehouseByIdUseCase",
+			"kind": "find_by_id",
+			"calls": {
+				"entity": "warehouse",
+				"layer": "service",
+				"method": "get"
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"className": "ListWarehousesUseCase",
+			"kind": "list",
+			"calls": {
+				"entity": "warehouse",
+				"layer": "service",
+				"method": "page"
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"className": "CreateWarehouseUseCase",
+			"kind": "create",
+			"calls": {
+				"entity": "warehouse",
+				"layer": "service",
+				"method": "create"
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"className": "UpdateWarehouseUseCase",
+			"kind": "update",
+			"calls": {
+				"entity": "warehouse",
+				"layer": "service",
+				"method": "update"
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"className": "DeleteWarehouseUseCase",
+			"kind": "delete",
+			"calls": {
+				"entity": "warehouse",
+				"layer": "service",
+				"method": "delete"
+			},
+			"origin": {
+				"from": "base"
+			}
+		}
+	],
+	"commands": [
+		{
+			"name": "warehouse find",
+			"procedure": "find",
+			"summary": "Find warehouse by id",
+			"useCase": "FindWarehouseByIdUseCase",
+			"kind": "find_by_id",
+			"useCaseKey": "findById",
+			"effect": "read",
+			"input": {
+				"id": true,
+				"include": true
+			},
+			"http": {
+				"tag": "warehouses",
+				"verb": "GET",
+				"path": "/warehouses/:id",
+				"binding": {
+					"path": [
+						"id"
+					],
+					"query": "all",
+					"body": false
+				},
+				"success": 200
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"name": "warehouse list",
+			"procedure": "list",
+			"summary": "List warehouses",
+			"useCase": "ListWarehousesUseCase",
+			"kind": "list",
+			"useCaseKey": "list",
+			"effect": "read",
+			"input": {
+				"id": false,
+				"include": true,
+				"query": "list"
+			},
+			"http": {
+				"tag": "warehouses",
+				"verb": "GET",
+				"path": "/warehouses",
+				"binding": {
+					"path": [],
+					"query": "all",
+					"body": false
+				},
+				"success": 200
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"name": "warehouse create",
+			"procedure": "create",
+			"summary": "Create warehouse",
+			"useCase": "CreateWarehouseUseCase",
+			"kind": "create",
+			"useCaseKey": "create",
+			"effect": "side-effect",
+			"input": {
+				"id": false,
+				"include": false,
+				"dto": "create"
+			},
+			"http": {
+				"tag": "warehouses",
+				"verb": "POST",
+				"path": "/warehouses",
+				"binding": {
+					"path": [],
+					"query": [],
+					"body": true
+				},
+				"success": 201
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"name": "warehouse update",
+			"procedure": "update",
+			"summary": "Update warehouse",
+			"useCase": "UpdateWarehouseUseCase",
+			"kind": "update",
+			"useCaseKey": "update",
+			"effect": "idempotent",
+			"input": {
+				"id": true,
+				"include": false,
+				"dto": "update"
+			},
+			"http": {
+				"tag": "warehouses",
+				"verb": "PATCH",
+				"path": "/warehouses/:id",
+				"binding": {
+					"path": [
+						"id"
+					],
+					"query": [],
+					"body": true
+				},
+				"success": 200
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"name": "warehouse delete",
+			"procedure": "delete",
+			"summary": "Delete warehouse",
+			"useCase": "DeleteWarehouseUseCase",
+			"kind": "delete",
+			"useCaseKey": "delete",
+			"effect": "side-effect",
+			"input": {
+				"id": true,
+				"include": false
+			},
+			"http": {
+				"tag": "warehouses",
+				"verb": "DELETE",
+				"path": "/warehouses/:id",
+				"binding": {
+					"path": [
+						"id"
+					],
+					"query": [],
+					"body": false
+				},
+				"success": 204
+			},
+			"origin": {
+				"from": "base"
+			}
+		}
+	],
+	"commandsConst": "warehouseCommands",
+	"http": {
+		"enabled": true,
+		"routes": [
+			{
+				"verb": "GET",
+				"path": "/warehouses",
+				"controller": "WarehouseController",
+				"handler": "getAll",
+				"operationId": "listWarehouses",
+				"useCase": "ListWarehousesUseCase",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"verb": "GET",
+				"path": "/warehouses/:id",
+				"controller": "WarehouseController",
+				"handler": "getById",
+				"operationId": "findWarehouseById",
+				"useCase": "FindWarehouseByIdUseCase",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"verb": "POST",
+				"path": "/warehouses",
+				"controller": "WarehouseController",
+				"handler": "create",
+				"operationId": "createWarehouse",
+				"useCase": "CreateWarehouseUseCase",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"verb": "PATCH",
+				"path": "/warehouses/:id",
+				"controller": "WarehouseController",
+				"handler": "update",
+				"operationId": "updateWarehouse",
+				"useCase": "UpdateWarehouseUseCase",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"verb": "DELETE",
+				"path": "/warehouses/:id",
+				"controller": "WarehouseController",
+				"handler": "remove",
+				"operationId": "deleteWarehouse",
+				"useCase": "DeleteWarehouseUseCase",
+				"origin": {
+					"from": "base"
+				}
+			}
+		],
+		"includeRoutes": [],
+		"includesConst": "WAREHOUSES_API_INCLUDES",
+		"tag": "warehouses",
+		"routesFunction": "warehouseRoutes",
+		"registerPathsFunction": "registerWarehousePaths"
+	}
+}

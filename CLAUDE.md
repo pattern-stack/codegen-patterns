@@ -205,6 +205,13 @@ versions. The states are `VERSION_STATES` (`runtime/base-classes/version-states.
 - **`insert_only: true`** (rows only ever added): `changesDisabledBy` removes update and delete from every generated way in, and
   the repository refuses them by `behaviors.insertOnly`, before it reads anything (`refuseInsertOnly`). `partsOf` leaves such a part, and a version, out of the owner's `detailed`.
 
+### Typed custom fields (`custom_fields:`, `docs/specs/FIELDS-1.md`)
+
+An entity with `custom_fields:` has two tables of values, `<entity>_field_values` and `_field_choices`, written to
+`<module>/<entity>.custom-fields.ts`. They are **facts** (`src/derived/tables/custom-fields.ts`), never entities of the set, so
+no way in, feed or manifest has them. The one entity with `defines_custom_fields:` and its options entity get columns added in
+every loader of a set (`withCustomFieldColumns`). The four are rendered together. Nothing reads or writes a value yet.
+
 ### Shapes (`shapes:`, ADR-048 §3, `docs/specs/SHAPES-1.md`)
 
 `shapes: { reference, summary }` lists columns; `detailed` is derived (every column, each `belongs_to` target as its

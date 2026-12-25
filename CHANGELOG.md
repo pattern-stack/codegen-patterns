@@ -150,6 +150,13 @@ addresses it answers at", below).
 5. Tests that call a generated route sign in first.
 
 **Nobody has to be signed in** for the API document, an unknown path (still a 404) and the routes you mount yourself on what `createApp` returns.
+### Typed custom fields: the tables
+
+`custom_fields:` on an entity, and `defines_custom_fields:` on the one that defines them, generate two tables of values per
+entity, every id a key and Postgres refusing a value that doesn't fit its field. **Nothing reads or writes a value yet.**
+An app that doesn't write the keys gets no new table or column, but some generated DTOs change: a field's `example:` now
+reaches its create, update and output DTO, so those files change for any entity with one, and every version's output DTO
+shows a `liveUntil` later than its `liveFrom`. Spec: `docs/specs/FIELDS-1.md`.
 
 ### The new package and `entity new --all` are one step
 

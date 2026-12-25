@@ -26,6 +26,7 @@ export type ColumnOrigin =
 	| 'behavior:external_id_tracking'
 	| 'behavior:timestamps'
 	| 'behavior:soft_delete'
+	| 'custom_fields' // the two value tables of `custom_fields:` (FIELDS-1)
 	| 'version' // `version_of`: number, label, frozen_at, live_from, live_until (VERSION-1)
 	| 'tenant';
 

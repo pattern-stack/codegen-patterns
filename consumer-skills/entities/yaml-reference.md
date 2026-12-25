@@ -1049,6 +1049,35 @@ To adopt an existing link table that lacks some base columns, turn them off: `te
 `sourced: false`, `is_primary: false`, `timestamps: false`. With `timestamps: false` you may
 declare `created_at` / `updated_at` yourself as fields (for example, when the table has only one of them).
 
+## `custom_fields:` — fields a tenant adds, typed
+
+The entity keeps its columns under `fields:`; a custom field is one added while the app runs. Each entity with
+`custom_fields:` gets two tables, one row per value in a column of the value's type and one per chosen option, every id a key.
+**Nothing reads or writes a value yet**: this is the tables only. An app on `eav:` stays on it.
+
+```yaml
+# customer.yaml
+custom_fields:
+  references: [warehouse]          # what a field may point at; `custom_fields: true` when nothing
+# field_definition.yaml, one in the project (soft_delete required)
+behaviors: [timestamps, soft_delete]
+defines_custom_fields: { options: field_option }
+# field_option.yaml
+relationships:
+  field: { type: part_of, target: field_definition, foreign_key: field_id, inverse: options, match: [type] }
+```
+
+- Codegen adds `entity_type`, `key`, `type` to the definitions and `key`, `position` to the options: don't declare them.
+- Every tenant entity involved declares its tenant column, `required: true`. A shared entity can't have a tenant's definitions
+  or point at a tenant's entity.
+- The value tables are `<entity>_field_values` and `<entity>_field_choices` under `tables.prefix`, **whatever the entity's
+  `table:` says**. They are in the schema barrel and nowhere else.
+- Types: `text`, `number`, `boolean`, `date`, `moment`, `option`, `options`, and the name of each entity in `references:`.
+- Postgres only. Not with `eav: true`, `insert_only`, a family or a version.
+- A new entity with custom fields, or a new reference, changes a check on the definitions. `drizzle-kit generate` writes it;
+  on a database kept by `push`, drop `field_definitions_entity_type_check` and `field_definitions_type_check` by hand first.
+  After a bulk load, run `ANALYZE`.
+
 ## EAV (custom fields)
 
 Two independent flags:
