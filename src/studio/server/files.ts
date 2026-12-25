@@ -19,11 +19,11 @@ import { codegenMessages, type z } from '../../schema/zod.js';
 
 import { findYamlFiles, listEntityYamls } from '../../utils/find-yaml-files.js';
 import { projectLayout } from '../../cli/shared/project-layout.js';
-import { junctionsDirFor, relationshipsDirFor } from '../../config/junctions-dir.js';
+import { junctionName } from '../../config/junction-naming.js';
+import { junctionsDirFor } from '../../config/junctions-dir.js';
 import { loadProjectConfig } from '../../config/project-config.js';
 import { EntityDefinitionSchema } from '../../schema/entity-definition.schema.js';
 import { JunctionDefinitionSchema } from '../../schema/junction-definition.schema.js';
-import { RelationshipDefinitionSchema } from '../../schema/relationship-definition.schema.js';
 import { CodegenConfigSchema } from '../../schema/codegen-config.schema.js';
 import type { StudioFile, StudioFileKind, ZodIssueLike } from '../shared/api.js';
 import { realProjectDir, resolveProjectPath, toProjectRelative } from './paths.js';
@@ -43,7 +43,6 @@ export interface DefinitionDirs {
 	nonEntityDirs: string[];
 	providers: string;
 	junctions: string;
-	relationships: string;
 }
 
 export function definitionDirs(projectDir: string): DefinitionDirs {
@@ -55,7 +54,6 @@ export function definitionDirs(projectDir: string): DefinitionDirs {
 		nonEntityDirs: layout.nonEntityDirs,
 		providers: layout.providers,
 		junctions: junctionsDirFor(root),
-		relationships: relationshipsDirFor(root),
 	};
 }
 
@@ -75,14 +73,14 @@ function displayName(file: string, kind: StudioFileKind): string {
 	try {
 		const parsed = parseYaml(fs.readFileSync(file, 'utf-8')) as Record<string, unknown>;
 		if (!parsed || typeof parsed !== 'object') return stem;
-		if (kind === 'entity' || kind === 'junction') {
-			const entity = parsed.entity as Record<string, unknown> | undefined;
-			const name = entity?.name ?? parsed.name;
+		if (kind === 'entity') {
+			const name = (parsed.entity as Record<string, unknown> | undefined)?.name;
 			if (typeof name === 'string' && name.length > 0) return name;
 		}
-		if (kind === 'relationship') {
-			const rel = parsed.relationship as Record<string, unknown> | undefined;
-			if (typeof rel?.name === 'string' && rel.name.length > 0) return rel.name;
+		if (kind === 'junction') {
+			// A junction's name is its endpoints' (`junctionName`); its YAML declares none.
+			const between = parsed.between;
+			if (Array.isArray(between) && between.length === 2) return junctionName(between as [string, string]);
 		}
 	} catch {
 		// Unparseable file still gets listed — Studio is how you go fix it.
@@ -99,13 +97,12 @@ export function listFiles(projectDir: string): StudioFile[] {
 		out.push({ kind, path: toProjectRelative(projectDir, file), name: displayName(file, kind) });
 	};
 
-	// Providers, jobs, events, junctions and relationships may be nested under the
-	// entities root; the one entity-listing rule keeps each file in one bucket (#915).
+	// Providers, jobs, events and junctions may be nested under the entities root;
+	// the one entity-listing rule keeps each file in one bucket (#915).
 	for (const f of listEntityYamls(dirs.entities, dirs.nonEntityDirs)) {
 		add(f, 'entity');
 	}
 	for (const f of yamlsIn(dirs.junctions)) add(f, 'junction');
-	for (const f of yamlsIn(dirs.relationships)) add(f, 'relationship');
 
 	const configPath = path.join(realProjectDir(projectDir), CONFIG_FILENAME);
 	if (fs.existsSync(configPath)) add(configPath, 'config');
@@ -113,8 +110,7 @@ export function listFiles(projectDir: string): StudioFile[] {
 	const order: Record<StudioFileKind, number> = {
 		entity: 0,
 		junction: 1,
-		relationship: 2,
-		config: 3,
+		config: 2,
 	};
 	return out.sort((a, b) => order[a.kind] - order[b.kind] || a.path.localeCompare(b.path));
 }
@@ -134,7 +130,6 @@ export function kindForPath(projectDir: string, relPath: string): StudioFileKind
 
 	if (abs === path.join(realProjectDir(projectDir), CONFIG_FILENAME)) return 'config';
 	if (under(dirs.junctions)) return 'junction';
-	if (under(dirs.relationships)) return 'relationship';
 	// Provider / job / event YAML is not a Studio surface — never an entity (#915).
 	if (dirs.nonEntityDirs.some(under)) return null;
 	if (under(dirs.entities)) return 'entity';
@@ -144,7 +139,6 @@ export function kindForPath(projectDir: string, relPath: string): StudioFileKind
 const SCHEMAS: Record<StudioFileKind, z.ZodTypeAny> = {
 	entity: EntityDefinitionSchema,
 	junction: JunctionDefinitionSchema,
-	relationship: RelationshipDefinitionSchema,
 	config: CodegenConfigSchema,
 };
 
@@ -207,7 +201,7 @@ export class FileNotFoundError extends Error {
 export class UnknownFileKindError extends Error {
 	constructor(relPath: string) {
 		super(
-			`${relPath} is not an entity, junction, relationship or config file — Studio will not write it.`,
+			`${relPath} is not an entity, junction or config file — Studio will not write it.`,
 		);
 		this.name = 'UnknownFileKindError';
 	}

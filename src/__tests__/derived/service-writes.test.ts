@@ -29,6 +29,14 @@ const freights = [matrix('matrix-family-every-kind-has-child', 'air_freight'), m
 const keyedAccount = keyed(account, 'name');
 const keyedParcel = keyed(parcel, 'weight');
 
+/** A link is an entity (PART-3): two `belongs_to`, and the pair as its natural key. */
+const link = {
+	entity: { name: 'contact_account', plural: 'contact_accounts' },
+	fields: {},
+	relationships: { contact: { type: 'belongs_to', target: 'contact', foreign_key: 'contact_id' }, account: { type: 'belongs_to', target: 'account', foreign_key: 'account_id' } },
+	unique_indexes: [{ fields: ['contact_id', 'account_id'], natural_key: true }],
+} as unknown as Definition;
+
 const THREE = ['create', 'update', 'delete'];
 const UPSERT = 'upsertByNaturalKey';
 const WRITES = [...THREE, UPSERT];
@@ -38,6 +46,8 @@ const CASES: { title: string; set: Definition[]; entity: string; has: string[] }
 	{ title: 'a plain entity, writes off', set: [off(contact)], entity: 'contact', has: [] },
 	{ title: 'a natural key', set: [keyedAccount], entity: 'account', has: WRITES },
 	{ title: 'a natural key, writes off', set: [off(keyedAccount)], entity: 'account', has: [] },
+	{ title: 'a link', set: [contact, account, link], entity: 'contact_account', has: WRITES },
+	{ title: 'a link, writes off', set: [contact, account, off(link)], entity: 'contact_account', has: [] },
 	{ title: 'rows that are only ever added', set: [onlyAdded(contact)], entity: 'contact', has: ['create'] },
 	{ title: 'the same with a natural key', set: [onlyAdded(keyedAccount)], entity: 'account', has: ['create', UPSERT] },
 	{ title: 'the same, writes off', set: [off(onlyAdded(keyedAccount))], entity: 'account', has: [] },

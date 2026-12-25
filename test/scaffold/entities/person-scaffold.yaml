@@ -1,0 +1,17 @@
+# One end of `person_organization` (PART-3): tenant-scoped, and each row is one user's own.
+#
+# Copied to test/scaffold/entities/ for Postgres; inheritance-fixtures-agree.test.ts holds the two equal.
+entity:
+  name: person
+  plural: persons
+
+tenant_scoped: true
+
+fields:
+  name:
+    type: string
+    required: true
+
+behaviors:
+  - timestamps
+  - user_tracking

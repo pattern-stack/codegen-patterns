@@ -24,22 +24,6 @@ const entityNode: GraphNodeData = {
   queryCount: 2,
 };
 
-const relationshipNode: GraphNodeData = {
-  id: 'employment',
-  label: 'Employment',
-  kind: 'relationship',
-  from: 'person',
-  to: 'organization',
-  selfReferential: false,
-  types: [
-    { name: 'employed_by', direction: 'directed' },
-    { name: 'manages', direction: 'inverse', inverseName: 'managed_by' },
-  ],
-  flags: ['temporal'],
-  fieldCount: 3,
-  queryCount: 1,
-};
-
 const recordNode: GraphNodeData = {
   id: 'rec-123',
   label: 'Alice Smith',
@@ -58,13 +42,6 @@ describe('GraphNode', () => {
     const el = createElement(GraphNode, { data: entityNode });
     expect(el.props.data.kind).toBe('entity');
     expect(el.props.data.fields).toHaveLength(5);
-  });
-
-  it('should render relationship node', () => {
-    const el = createElement(GraphNode, { data: relationshipNode });
-    expect(el.props.data.kind).toBe('relationship');
-    expect(el.props.data.from).toBe('person');
-    expect(el.props.data.to).toBe('organization');
   });
 
   it('should render record node', () => {
@@ -103,11 +80,6 @@ describe('DetailPanel', () => {
     expect(el.props.node?.label).toBe('Person');
   });
 
-  it('should render relationship detail', () => {
-    const el = createElement(DetailPanel, { node: relationshipNode, onClose: () => {} });
-    expect(el.props.node?.kind).toBe('relationship');
-  });
-
   it('should accept custom width', () => {
     const el = createElement(DetailPanel, { node: entityNode, onClose: () => {}, width: 400 });
     expect(el.props.width).toBe(400);
@@ -118,7 +90,7 @@ describe('GraphLegend', () => {
   it('should render legend items', () => {
     const items = [
       { icon: 'entity' as const, label: 'Entity', color: '#3b82f6' },
-      { icon: 'relationship' as const, label: 'Relationship', color: '#10b981' },
+      { icon: 'link' as const, label: 'Link', color: '#10b981' },
     ];
     const el = createElement(GraphLegend, { items });
     expect(el.props.items).toHaveLength(2);

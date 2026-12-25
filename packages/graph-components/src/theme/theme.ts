@@ -3,7 +3,6 @@ import type { BadgeProps } from '../types/component-props.js';
 export interface GraphTheme {
   // Node colors by kind
   entityColor: string;
-  relationshipColor: string;
   recordColor: string;
 
   // Group colors (mapped to family/entity type)

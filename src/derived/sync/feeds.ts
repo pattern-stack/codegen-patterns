@@ -42,8 +42,6 @@ export interface ProjectFeedsInput {
 	/** `tables.prefix` and `behaviors.timezone`, resolved. */
 	tablePrefix: string;
 	behaviorsTimezone: boolean;
-	/** The SQL tables of the project's `relationship:` definitions, which have no feed. */
-	relationshipTables: readonly string[];
 	/** The access catalog: the one place a permission's name comes from. */
 	catalog: PermissionCatalog;
 }
@@ -173,7 +171,6 @@ export function deriveProjectFeeds(input: ProjectFeedsInput): ProjectSync {
 	const own = [
 		...all.map(({ entity }) => sqlTableName(entity, tablePrefix)),
 		...junctions.map((j) => junctionTableName(j, tablePrefix)),
-		...input.relationshipTables,
 	];
 	return {
 		projectMode,

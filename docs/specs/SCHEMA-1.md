@@ -58,7 +58,7 @@ tables on its next `entity new`, with nothing to edit. Two simpler shapes lose:
   backend isn't a rule: a memory install of events, integration or auth has the file anyway (their templates write it),
   and package mode records no backend for cache, auth or the bridge. One is left out only when a vendored memory install
   has no leaf file: cache's and the bridge's. A storage-only target lists none.
-- **Who writes them.** `regenerateBarrels` writes all three, so `entity new`, `junction new` and `relationship new` can't
+- **Who writes them.** `regenerateBarrels` writes all three, so `entity new` and `junction new` can't
   leave one behind, and a dry run names all three. `subsystem install` rewrites `subsystems-schema.ts` in both runtime modes
   and under both wirings. `subsystem remove` does too, but takes vendored installs only: in package mode, take the name out
   of `subsystems.install` and run `entity new --all`. Init uses the same builders, and never overwrites a

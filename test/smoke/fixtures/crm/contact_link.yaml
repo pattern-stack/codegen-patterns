@@ -1,0 +1,61 @@
+# A self-link (PART-3, consumer-skills/entities/links.md): one contact and another.
+#
+# Both ends are one entity, so neither owns it: two `belongs_to`, named by direction. "Reports to" and "introduced" are
+# values of one enum column, and a `has_many` on each side of `contact` reads each way. It holds two more keys
+# (`introducer`, `account`): they are not its ends.
+#
+# Copied to test/scaffold/entities/ for Postgres; inheritance-fixtures-agree.test.ts holds the two equal.
+entity:
+  name: contact_link
+  plural: contact_links
+
+fields:
+  type:
+    type: enum
+    choices: [reports_to, introduced, worked_with]
+    required: true
+
+  status:
+    type: enum
+    choices: [active, ended]
+    nullable: false
+    default: active
+
+  introduced_on:
+    type: date
+    nullable: true
+
+  strength:
+    type: decimal
+    nullable: true
+
+  shared_interests:
+    type: string_array
+    nullable: true
+
+behaviors:
+  - timestamps
+
+relationships:
+  from_contact:
+    type: belongs_to
+    target: contact
+    foreign_key: from_contact_id
+  to_contact:
+    type: belongs_to
+    target: contact
+    foreign_key: to_contact_id
+  introducer:
+    type: belongs_to
+    target: contact
+    foreign_key: introducer_id
+    nullable: true
+  account:
+    type: belongs_to
+    target: account
+    foreign_key: account_id
+    nullable: true
+
+unique_indexes:
+  - fields: [from_contact_id, to_contact_id, type]
+    natural_key: true

@@ -50,7 +50,7 @@ export function mcpHandler(app: App): WayInHandler;
 - **What an entity or a field means** comes from the YAML: an optional `description:` on both, one or two sentences, 300 characters at most (`src/schema/description.ts`, whose `descriptionOf` is its one reader). Every
   request and response body's schema carries it, so the OpenAPI document prints it on both targets; `describe_entities` gives it once, as `about`. A missing one is left out, never made up. A kind's copy of its base's column
   takes the base's words. `entity new` prints one warning, not an error, naming the entities a way in would tell a client about that have none (`undescribed` in `--json`; `WAYS_IN`'s `describes` says which ways in tell). A junction's
-  payload field and a first-class relationship's field refuse the key: neither has a body in the API docs, so nothing would print it.
+  payload field refuses the key: it has no body in the API docs, so nothing would print it.
 - **What comes with a record is said** (`comes_with`, per tool): each entity it refers to, with the fields of that entity's reference, and for `get_record`
   the parts in full (`fields: all`, and what comes inside each). Each entry is its name in the record, the entity, the fields, `may_be_empty` (the rule the
   generated shapes are printed with) and `list`. It is the hops of `deriveEntityShapes`, never listed again; a hop to an entity MCP does not have is left out,

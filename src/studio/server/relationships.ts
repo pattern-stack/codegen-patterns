@@ -12,8 +12,7 @@
  *   belongs_to / has_one  → the FROM entity YAML (+ the TO entity YAML when
  *                           `options.inverse` asks for the reverse accessor)
  *   has_many              → the FROM entity YAML
- *   many_to_many          → a new first-class relationship definition at
- *                           `relationships/<from>_<to>.yaml`
+ *   many_to_many          → a new link entity, `entities/<from>_<to>.yaml`
  *   inherits              → the FROM (child) entity YAML's top-level `inherits:`
  *
  * Existing files are edited through `yaml`'s Document API, not re-serialized
@@ -24,8 +23,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import pluralize from 'pluralize';
+import { configOrDefaults, loadProjectConfig } from '../../config/project-config.js';
+import { sqlTableName } from '../../config/table-naming.js';
+import { exposure, waysInOf } from '../../derived/api/exposure.js';
+import { whoseRows, type WhoseRows } from '../../derived/links.js';
+import { linkFeed } from '../../derived/sync/link.js';
+import { asksForFeed, projectSyncMode } from '../../derived/sync/mode.js';
+import { getPattern } from '../../patterns/registry.js';
+import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
 import { discriminatorKindsOf } from '../../schema/inheritance.js';
 import { RELATIONSHIP_KINDS } from '../../schema/relationship-kinds.js';
+import { USER_COLUMN } from '../../schema/user-column.js';
+import { projectWaysIn } from '../../targets/ways-in.js';
 import { Document, parseDocument, stringify as stringifyYaml } from 'yaml';
 
 import type {
@@ -35,7 +44,7 @@ import type {
 	RelationshipRequest,
 } from '../shared/api.js';
 import { definitionDirs, listFiles, validateContent } from './files.js';
-import { resolveProjectPath, toProjectRelative } from './paths.js';
+import { realProjectDir, resolveProjectPath, toProjectRelative } from './paths.js';
 
 export class RelationshipRequestError extends Error {
 	constructor(message: string) {
@@ -239,53 +248,130 @@ function inheritsEdit(
 	return { path: toProjectRelative(projectDir, file), content };
 }
 
-/** The first-class relationship definition file for a `many_to_many`. */
-function relationshipDefinitionFile(
-	projectDir: string,
-	req: RelationshipRequest,
-): RelationshipPreviewFile {
-	const name = req.options?.through ?? `${req.from}_${req.to}`;
-	const dir = definitionDirs(projectDir).relationships;
-	const file = path.join(dir, `${name}.yaml`);
-	if (fs.existsSync(file)) {
+/**
+ * The project's entities as written, by name, for the readers that take a definition's raw YAML. A pattern Studio hasn't
+ * loaded (an app's own) is left out: the scope refuses one it doesn't know, and generation, which loads them, warns when the
+ * link should have followed it.
+ */
+function readEntities(projectDir: string): Map<string, EntityDefinition> {
+	const files = listFiles(projectDir).filter((f) => f.kind === 'entity');
+	return new Map(
+		files.flatMap((f) => {
+			const def = parseDocument(fs.readFileSync(resolveProjectPath(projectDir, f.path), 'utf-8')).toJSON() as EntityDefinition | null;
+			return def?.entity?.name === f.name ? [[f.name, withKnownPatterns(def)] as const] : [];
+		}),
+	);
+}
+
+function withKnownPatterns(def: EntityDefinition): EntityDefinition {
+	const { pattern, patterns, ...entity } = def.entity;
+	const known = [pattern, ...(patterns ?? [])].filter((p): p is string => p !== undefined && getPattern(p) !== undefined);
+	return { ...def, entity: { ...entity, ...(known.length > 0 ? { patterns: known } : {}) } as EntityDefinition['entity'] };
+}
+
+/** What Postgres keeps of a name, and so the most the schema takes for `unique_indexes: [{ name }]`. */
+const INDEX_NAME_MAX_BYTES = 63;
+
+/**
+ * The link entity for a `many_to_many` (PART-3, ADR-048 §5): two `belongs_to`, and the pair as its natural key. Making
+ * one side the owner (`part_of`) is the author's edit: the form does not ask which side manages the link.
+ *
+ * A link says which rows of its ends belong together, so it is never read by more people than they are, nor by another
+ * way: it is tenant-scoped when either end is, one user's when either end is, no live feed unless both ends are one, and
+ * hidden from a way in when an end is (its reads carry their references, so generation would refuse it).
+ *
+ * One user's link fills `user_id` with whoever makes it. So a user the row is linked to can't be on that column: that end is
+ * `with_user`, or the request could not say whom.
+ *
+ * The natural key always carries a `name:`. Its index can hold four columns, and the derived name then passes Postgres's
+ * 63 bytes on ordinary entity names, which only `entity new` would report.
+ */
+function linkEntityFile(projectDir: string, req: RelationshipRequest): RelationshipPreviewFile {
+	const self = req.from === req.to;
+	const name = req.options?.through ?? (self ? `${req.from}_link` : `${req.from}_${req.to}`);
+	// Entities and junctions share one namespace, and a file can sit in any subfolder: look the name up, not the path.
+	const holder = listFiles(projectDir).find((f) => (f.kind === 'entity' || f.kind === 'junction') && f.name === name);
+	if (holder) {
+		throw new RelationshipRequestError(`'${name}' is taken by ${holder.path} — edit that file, or name the link with \`through\``);
+	}
+
+	const config = configOrDefaults(loadProjectConfig(realProjectDir(projectDir)));
+	const projectColumn = config.tenancy.column;
+	for (const end of [req.from, req.to]) requireEntityFile(projectDir, end);
+	const definitions = readEntities(projectDir);
+	const [fromRows, toRows] = [req.from, req.to].map((end) => {
+		try {
+			return whoseRows(end, { definitions, tenancyColumn: projectColumn });
+		} catch (err) {
+			// The end's own YAML is at fault (an owner that isn't there, a tenant column of another type): say which.
+			throw new RelationshipRequestError(`'${end}' can't be linked yet: ${err instanceof Error ? err.message : String(err)}`);
+		}
+	}) as [WhoseRows, WhoseRows];
+	const tenantColumn = fromRows.tenantColumn ?? toRows.tenantColumn;
+	const oneUsers = fromRows.oneUsers || toRows.oneUsers;
+
+	const taken = (target: string) => oneUsers && foreignKeyFor(target) === USER_COLUMN;
+	const ends = self
+		? [`from_${req.from}`, `to_${req.to}`].map((relation) => ({ relation, target: req.from }))
+		: [req.from, req.to].map((target) => ({ relation: taken(target) ? `with_${target}` : target, target }));
+	const keys = ends.map((end) => foreignKeyFor(end.relation));
+	const types = req.options?.types ?? [];
+	const plural = pluralize(name);
+
+	// Under `frontend.sync.mode: electric` a new entity syncs unless it says otherwise, and generation refuses one that
+	// syncs beside an end that doesn't. The rule is the junction's: live exactly when both ends are.
+	const mode = projectSyncMode(config);
+	const { live } = linkFeed([req.from, req.to], (end) => asksForFeed(definitions.get(end)!, mode));
+	// An end with no way in at all (`api: false`) is left out of every read, so it closes nothing.
+	const read = [req.from, req.to].map((end) => definitions.get(end)!).filter((end) => waysInOf(end).length > 0);
+	const generated = projectWaysIn(config);
+	const open = generated.filter((way) => read.every((end) => exposure(end, way).exposed));
+
+	const index = `${sqlTableName({ name, plural }, config.tables.prefix)}_pair_uniq`;
+	if (Buffer.byteLength(index) > INDEX_NAME_MAX_BYTES) {
 		throw new RelationshipRequestError(
-			`${toProjectRelative(projectDir, file)} already exists — edit it instead`,
+			`'${name}' is too long a name for a link: its index, '${index}', passes the ${INDEX_NAME_MAX_BYTES} bytes Postgres keeps of a name. Name the link with \`through\``,
 		);
 	}
-	// Both endpoints must be real entities, or the definition is dead on arrival.
-	requireEntityFile(projectDir, req.from);
-	requireEntityFile(projectDir, req.to);
 
-	const relationship: Record<string, unknown> = {
-		name,
-		// `table:` is written explicitly, never left to the schema default.
-		// That default is `${name}s`, which for `contact_opportunity` yields
-		// `contact_opportunitys` — and the table name drives the emitted module
-		// folder, so the default would put a misspelled directory in the diff.
-		// Every checked-in relationship fixture in this repo writes `table:` for
-		// the same reason (#698). The default itself is tracked in #700.
-		table: pluralize(name),
-		from: req.from,
-		to: req.to,
+	const link = {
+		entity: {
+			name,
+			plural,
+			...(mode === 'electric' && !live ? { sync: 'api' } : {}),
+			...(open.length > 0 && open.length < generated.length ? { expose: open } : {}),
+		},
+		// `expose:` with nothing in it is refused: this is how an entity says it has no way in.
+		...(generated.length > 0 && open.length === 0 ? { api: false } : {}),
+		...(tenantColumn === null ? {} : { tenant_scoped: tenantColumn === projectColumn ? true : { column: tenantColumn } }),
+		behaviors: ['timestamps', ...(oneUsers ? ['user_tracking'] : [])],
+		// Required by the schema, so written even when the link has nothing of its own.
+		fields: {
+			// An end that IS the tenant already holds the tenant column, as its key.
+			...(tenantColumn !== null && !keys.includes(tenantColumn) ? { [tenantColumn]: { type: 'uuid', required: true } } : {}),
+			...(types.length > 0 ? { type: { type: 'enum', choices: types, required: true } } : {}),
+		},
+		relationships: Object.fromEntries(
+			ends.map((end, i) => [end.relation, { type: 'belongs_to', target: end.target, foreign_key: keys[i] }]),
+		),
+		unique_indexes: [
+			{
+				// The tenant column is never listed: a tenant-scoped entity's unique index puts it first by itself.
+				fields: [...keys.filter((key) => key !== tenantColumn), ...(types.length > 0 ? ['type'] : [])],
+				natural_key: true,
+				name: index,
+			},
+		],
 	};
-	// `types`, `temporal` and `sourced` are omitted when unset so the schema's
-	// own defaults apply, rather than baking today's defaults into the file.
-	if (req.options?.types && req.options.types.length > 0) {
-		relationship.types = req.options.types;
-	}
-	if (req.options?.temporal !== undefined) relationship.temporal = req.options.temporal;
-	if (req.options?.sourced !== undefined) relationship.sourced = req.options.sourced;
-
-	const content =
-		`# Generated by codegen studio.\n` +
-		stringifyYaml({ relationship }, { lineWidth: 0 });
-	const outcome = validateContent('relationship', content);
+	const why = ends
+		.filter((end) => !self && end.relation !== end.target)
+		.map((end) => `# \`${end.relation}\`, not \`${end.target}\`: \`${USER_COLUMN}\` says whose link this is, and is filled in with whoever makes it.\n`);
+	const content = `# Written by codegen studio: a link is an entity.\n${why.join('')}${stringifyYaml(link, { lineWidth: 0 })}`;
+	const outcome = validateContent('entity', content);
 	if (!outcome.ok) {
-		throw new RelationshipRequestError(
-			`the resulting relationship YAML would be invalid: ${outcome.issues[0].message}`,
-		);
+		throw new RelationshipRequestError(`the resulting ${name} YAML would be invalid: ${outcome.issues[0].message}`);
 	}
-	return { path: toProjectRelative(projectDir, file), content };
+	return { path: toProjectRelative(projectDir, path.join(definitionDirs(projectDir).entities, `${name}.yaml`)), content };
 }
 
 /**
@@ -299,7 +385,7 @@ export function previewRelationship(
 	const opts = req.options ?? {};
 
 	if (req.kind === 'many_to_many') {
-		return [relationshipDefinitionFile(projectDir, req)];
+		return [linkEntityFile(projectDir, req)];
 	}
 
 	if (req.kind === 'inherits') {

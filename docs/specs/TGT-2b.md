@@ -101,5 +101,5 @@ kept:
 - **Tenant scoping on SQLite**: the tables render (the `ifnull` emulation), but nothing scopes reads by tenant until
   G7 builds a repository.
 - **One `.sql` per entity.** G8's module grouping gathers a module's tables into `<module>.sql`.
-- **The junction and relationship pipelines are Postgres-only.** `junction new` / `relationship new` on a SQLite
-  target still emit pg-core text. This is named for G8 / #679.
+- **The junction pipeline is Postgres-only.** `junction new` on a SQLite target still emits pg-core text. This is named for
+  G8 / #679. (So was `relationship new`, which is gone: PART-3.)

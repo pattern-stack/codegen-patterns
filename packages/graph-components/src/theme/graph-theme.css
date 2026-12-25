@@ -16,11 +16,9 @@
 }
 
 :root {
-  /* Node colors by kind. Entity and relationship are also text (a junction's
-     `from ↔ to` line), so their light values are the 600/700 steps that hold
-     4.5:1 on a white card. */
+  /* Node colors by kind. The entity colour is also text, so its light value is
+     the 600 step that holds 4.5:1 on a white card. */
   --graph-entity-color: light-dark(#2563eb, #60a5fa);
-  --graph-relationship-color: light-dark(#047857, #34d399);
   --graph-record-color: light-dark(#8b5cf6, #a78bfa);
 
   /* Group colors */

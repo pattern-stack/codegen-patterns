@@ -242,7 +242,7 @@ it (`declared.ts`, `uniques.ts`), and a test holds its lists to the names the ta
 
 - `NOT VALID`, `CONCURRENTLY`: one-time steps, written in the migration. Other index methods, `INCLUDE`, storage parameters,
   exclusion constraints: no model needs one yet. Turning a `checks:` text into Zod: raw SQL can't be translated.
-- Junctions keep refusing `min` / `max`, now because "a junction prints no CHECK". Nothing is built for `relationship:` files.
+- Junctions keep refusing `min` / `max`, now because "a junction prints no CHECK".
 - A decimal or integer with no range still takes any string, or a number past int4, as today. Worth its own issue.
 
 **Docs to update:** `yaml-reference.md`, the entity JSON schema, `CHANGELOG.md`, `CLAUDE.md`'s constraint, inheritance and 4xx

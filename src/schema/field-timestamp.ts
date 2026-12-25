@@ -20,16 +20,15 @@
  * declared naive; declared `withTimezone` it parses the offset-less string in
  * the PROCESS zone (a 4 h skew measured in America/New_York).
  *
- * The time columns a junction or relationship template emits on its own
- * (`created_at` / `updated_at`; a junction's `started_at` / `ended_at` /
- * `matched_at`) follow the same rule with no `behaviors:` list — i.e. the
+ * The time columns a junction's template emits on its own (`created_at` /
+ * `updated_at`, `started_at` / `ended_at` / `matched_at`) follow the same rule with no `behaviors:` list — i.e. the
  * project's `behaviors.timezone`. The setting means "this host's generated
  * timestamps are naive UTC", so it holds for every time column codegen emits
  * that the author did not declare as a field (a declared `datetime` field keeps
  * its own `timezone:`).
  *
- * Readers: the entity schema (option validation), and the entity, junction and
- * relationship hygen prompts (imported as `src/schema/field-timestamp.js`). The
+ * Readers: the entity schema (option validation), and the entity and junction
+ * hygen prompts (imported as `src/schema/field-timestamp.js`). The
  * column text itself is the target's (`timestampColumn`, the drizzle/postgres
  * column renderer, TGT-1).
  *
@@ -53,14 +52,9 @@ export function timezoneOnNonDatetime(field: FieldTimestampDeclaration): boolean
 	return field.timezone !== undefined && field.timezone !== null && field.type !== 'datetime';
 }
 
-/** `timezone:` declared as anything but a boolean (`"no"`, `0`). Junction / relationship fields are not Zod-parsed. */
-export function timezoneNotBoolean(field: { timezone?: unknown }): boolean {
-	return field.timezone !== undefined && field.timezone !== null && typeof field.timezone !== 'boolean';
-}
-
 export const TIMEZONE_NOT_BOOLEAN_MESSAGE = "'timezone' must be true or false.";
 
-/** Shared by the schema refine and the junction / relationship prompt throws. */
+/** Shared by the schema refine and the junction prompt's throw. */
 export const TIMEZONE_ON_NON_DATETIME_MESSAGE =
 	"'timezone' can only be used with type 'datetime'. A datetime column is timestamp with time zone; " +
 	"'timezone: false' makes it a wall-clock timestamp without time zone.";

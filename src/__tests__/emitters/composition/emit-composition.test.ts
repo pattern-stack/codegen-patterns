@@ -18,7 +18,6 @@ function relationsOf(entitiesDir: string, junctionsDir = JUNCTIONS) {
 	return loadProjectApiContext(ROOT, null, {
 		entitiesDir,
 		junctionsDir,
-		relationshipsDir: '/nonexistent/relationships',
 	}).relations;
 }
 
@@ -138,6 +137,7 @@ describe('the composition (PW-3b)', () => {
 			'  registerSurveySchemas(openApi);',
 			'  registerSurveyVersionSchemas(openApi);',
 			'  registerTagSchemas(openApi);',
+			'  registerTagLinkSchemas(openApi);',
 		]);
 	});
 });
@@ -184,6 +184,7 @@ describe('the composition refuses and warns (PW-3b)', () => {
 			'survey',
 			'survey_version',
 			'tag',
+			'tag_link',
 		]);
 		// A PW-3a-era file: the factories, but no port and no schema registration.
 		fs.mkdirSync(path.join(modulesDir, 'notes'), { recursive: true });

@@ -3,7 +3,6 @@ import { EntityDefinitionSchema } from '../../schema/entity-definition.schema';
 import {
 	TIMEZONE_ON_NON_DATETIME_MESSAGE,
 	fieldWithTimezone,
-	timezoneNotBoolean,
 	timezoneOnNonDatetime,
 } from '../../schema/field-timestamp';
 import { timestampColumn } from '../../targets/drizzle/postgres/columns';
@@ -48,12 +47,5 @@ describe('field-timestamp rule (#796)', () => {
 			expect(issue).toBeDefined();
 			expect(issue!.path.slice(-1)).toEqual(['timezone']);
 		}
-	});
-
-	it('timezoneNotBoolean', () => {
-		expect(timezoneNotBoolean({ timezone: 'no' })).toBe(true);
-		expect(timezoneNotBoolean({ timezone: 0 })).toBe(true);
-		expect(timezoneNotBoolean({ timezone: false })).toBe(false);
-		expect(timezoneNotBoolean({})).toBe(false);
 	});
 });

@@ -27,7 +27,6 @@ function issuesOf(set: Doc[], project: Pick<SearchInput, 'ways' | 'commands'> = 
 	const { relations } = loadProjectApiContext('/app/src', null, {
 		entitiesDir: root,
 		junctionsDir: path.join(root, 'none'),
-		relationshipsDir: path.join(root, 'none'),
 	});
 	return searchIssues({ ...project, relations });
 }

@@ -1,5 +1,7 @@
 # REL-2 — Typed `with` includes on generated repositories, scoped at every hop
 
+> The `relationship:` kind and its `relationship new`, named below, are gone: a link is an entity (PART-3).
+
 **Status:** Implemented
 **Date:** 2026-09-17 · **Implemented:** 2026-09-20
 **Issue:** #587 · **Epic:** #580 · **Project:** #578

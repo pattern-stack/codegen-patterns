@@ -11,10 +11,6 @@ import {
 	EventDefinitionSchema,
 } from '../schema/event-definition.schema';
 import {
-	type RelationshipDefinition,
-	RelationshipDefinitionSchema,
-} from '../schema/relationship-definition.schema';
-import {
 	type JunctionDefinition,
 	JunctionDefinitionSchema,
 } from '../schema/junction-definition.schema';
@@ -146,104 +142,6 @@ export function loadEntitiesFromYaml(filePaths: string[]): {
 	// FIELDS-1: the columns a set's custom fields add to their definitions and options.
 	const all = successes.map((s) => s.definition);
 	return { successes: successes.map((s) => ({ ...s, definition: withCustomFieldColumns(s.definition, all) })), failures };
-}
-
-// ============================================================================
-// Relationship YAML Loading
-// ============================================================================
-
-export interface RelationshipLoadResult {
-	success: true;
-	definition: RelationshipDefinition;
-	filePath: string;
-}
-
-export interface RelationshipLoadError {
-	success: false;
-	error: string;
-	details?: string[];
-	filePath: string;
-}
-
-export type LoadRelationshipResult =
-	| RelationshipLoadResult
-	| RelationshipLoadError;
-
-/**
- * Load and validate a relationship definition from a YAML file
- */
-export function loadRelationshipFromYaml(
-	filePath: string,
-): LoadRelationshipResult {
-	if (!existsSync(filePath)) {
-		return {
-			success: false,
-			error: `File not found: ${filePath}`,
-			filePath,
-		};
-	}
-
-	let content: string;
-	try {
-		content = readFileSync(filePath, 'utf-8');
-	} catch (err) {
-		return {
-			success: false,
-			error: `Failed to read file: ${filePath}`,
-			details: [err instanceof Error ? err.message : String(err)],
-			filePath,
-		};
-	}
-
-	let parsed: unknown;
-	try {
-		parsed = parseYaml(content);
-	} catch (err) {
-		return {
-			success: false,
-			error: `Invalid YAML syntax in ${filePath}`,
-			details: [err instanceof Error ? err.message : String(err)],
-			filePath,
-		};
-	}
-
-	const result = RelationshipDefinitionSchema.safeParse(parsed, { error: codegenMessages });
-	if (!result.success) {
-		return {
-			success: false,
-			error: `Validation failed for ${filePath}`,
-			details: formatZodErrors(result.error),
-			filePath,
-		};
-	}
-
-	return {
-		success: true,
-		definition: result.data,
-		filePath,
-	};
-}
-
-/**
- * Load multiple relationship files
- */
-export function loadRelationshipsFromYaml(filePaths: string[]): {
-	successes: RelationshipLoadResult[];
-	failures: RelationshipLoadError[];
-} {
-	const successes: RelationshipLoadResult[] = [];
-	const failures: RelationshipLoadError[] = [];
-
-	for (const filePath of filePaths) {
-		const result = loadRelationshipFromYaml(filePath);
-		if (result.success) {
-			successes.push(result);
-		} else {
-			failures.push(result);
-		}
-	}
-
-	return { successes, failures };
 }
 
 // ============================================================================
@@ -421,7 +319,7 @@ export type LoadJunctionResult = JunctionLoadResult | JunctionLoadError;
 /**
  * Load and validate a junction definition from a YAML file.
  *
- * Mirrors {@link loadRelationshipFromYaml}: existence check → readFileSync →
+ * Mirrors {@link loadEntityFromYaml}: existence check → readFileSync →
  * parseYaml → `JunctionDefinitionSchema.safeParse`. Returns a discriminated
  * result; callers are expected to aggregate into `AnalysisIssue`s rather
  * than throw.
@@ -599,7 +497,7 @@ export function loadProvidersFromYaml(filePaths: string[]): {
 }
 
 /**
- * Detect whether a YAML file is an entity, relationship, or junction definition.
+ * Detect whether a YAML file is an entity or a junction definition.
  * Checks for the top-level discriminator key.
  *
  * Junctions are discriminated by `pattern: Junction` (a literal value, not
@@ -608,7 +506,7 @@ export function loadProvidersFromYaml(filePaths: string[]): {
  */
 export function detectYamlType(
 	filePath: string,
-): 'entity' | 'relationship' | 'junction' | 'unknown' {
+): 'entity' | 'junction' | 'unknown' {
 	if (!existsSync(filePath)) return 'unknown';
 
 	try {
@@ -621,7 +519,6 @@ export function detectYamlType(
 			// schemas could in principle nest a `pattern:` key.
 			if (parsed.pattern === 'Junction') return 'junction';
 			if ('entity' in parsed) return 'entity';
-			if ('relationship' in parsed) return 'relationship';
 		}
 	} catch {
 		// Fall through

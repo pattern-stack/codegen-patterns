@@ -18,12 +18,9 @@
  * in its step.
  */
 
-import fs from 'node:fs';
-import path from 'node:path';
 
 import { loadEntityFromYaml, loadEntitiesFromYaml } from '../../utils/yaml-loader.js';
-import { relationshipFileFailure } from '../../utils/definition-invariant.js';
-import { junctionsDirFor, relationshipsDirFor } from '../../config/junctions-dir.js';
+import { junctionsDirFor } from '../../config/junctions-dir.js';
 import { junctionSetIssues, loadJunctionSet } from '../../parser/load-junctions.js';
 import { validateRolesForGeneration } from '../../roles/validate-roles.js';
 import { loadAppPatternsForCli, patternLoadRejections } from './pattern-globs.js';
@@ -34,6 +31,7 @@ import { validateEntityEmits } from '../../parser/validate-emits.js';
 import { validateCustomFields } from '../../parser/validate-custom-fields.js';
 import { inheritanceCounterparts, validateInheritance } from '../../parser/validate-inheritance.js';
 import { validateIndexNames } from '../../parser/validate-index-names.js';
+import { validateLinks } from '../../parser/validate-links.js';
 import { validateParts } from '../../parser/validate-parts.js';
 import { validateVersions } from '../../parser/validate-versions.js';
 import { TenancyConfigSchema } from '../../schema/codegen-config.schema.js';
@@ -52,7 +50,7 @@ import { isPatternStackWiring } from '../../targets/apps.js';
 import { GeneratedFileError, isForeignError } from '../../utils/generated-file.js';
 import { subsystemsWithTables } from './subsystem-schema-generator.js';
 import { SUBSYSTEM_TABLES, subsystemTableOwners } from './subsystem-tables.js';
-import { findYamlFiles, listEntityYamls } from '../../utils/find-yaml-files.js';
+import { listEntityYamls } from '../../utils/find-yaml-files.js';
 import type { AnalysisIssue, ParsedEntity } from '../../analyzer/types.js';
 import { targetPairRow } from '../../targets/pairs.js';
 import { projectLayout } from './project-layout.js';
@@ -64,7 +62,7 @@ import { broadcastGatewayRejections } from './broadcast-check.js';
 import { openControllerRejections } from './open-controller-check.js';
 import { scopedClientRejections } from './database-file.js';
 import { bridgePrerequisite } from './pattern-stack-subsystems.js';
-import { patternStackRelationshipYamlsRefusal } from './storage-only.js';
+import { relationshipFileRejections } from './removed-relationship-kind.js';
 import { renderInputRejections } from './render-inputs.js';
 import { planWholeSet, wholeSetInput, type WholeSetInput, type WholeSetResults } from './whole-set-steps.js';
 import { classGraphRejections } from './class-graph-check.js';
@@ -88,6 +86,8 @@ export interface EntityPreflight {
 	runRejections: RunRejection[];
 	emitsErrors: AnalysisIssue[];
 	emitsWarnings: AnalysisIssue[];
+	/** Links whose scope is not their ends' (PART-3): warnings, for the command to print. */
+	linkWarnings: AnalysisIssue[];
 	/** What the whole-set steps read, loaded once here. */
 	input: WholeSetInput;
 	/** What each whole-set step would do: a dry run's report. Null when the run was refused. */
@@ -131,20 +131,20 @@ export function subsystemTableRefusal(ctx: Context, name: SubsystemName): string
 }
 
 /**
- * Every definition file a whole-set step reads — entity YAMLs, relationship
- * YAMLs, junction YAMLs — that fails validation, as a run-level rejection
- * carrying the file and each issue's path and message (#915). One rule: the
+ * Every definition file a whole-set step reads — entity YAMLs, junction YAMLs —
+ * that fails validation, as a run-level rejection carrying the file and each
+ * issue's path and message (#915). One rule: the
  * barrels, relations manifest, scope union and event codegen read these
  * directories whole, and a step that silently skipped a definition would write
  * its output over a set missing it and fail far away, in `tsc`. Shared by
- * `entity new`, `junction new` (through the pre-flight) and `relationship new`.
+ * `entity new`, `junction new` (through the pre-flight) and `project surface`.
  *
  * `extra` names target files that may sit outside their directory; they are
  * validated too. `entitiesDir` reads another entities root than the project's.
  */
 export function definitionSetRejections(
 	ctx: Context,
-	extra: { entities?: string[]; relationships?: string[]; entitiesDir?: string } = {},
+	extra: { entities?: string[]; entitiesDir?: string } = {},
 ): RunRejection[] {
 	const layout = projectLayout(ctx.cwd, ctx.config);
 	const rejections: RunRejection[] = [];
@@ -159,21 +159,10 @@ export function definitionSetRejections(
 		rejections.push({ file, message: result.error, details: result.details });
 	}
 
-	// A relationship file is one the barrels would read (`relationship:` key) or
-	// one that does not even parse; a file of another kind is not its business.
-	const relationshipsDir = relationshipsDirFor(ctx.cwd);
-	const relationshipFiles = new Set([
-		...(fs.existsSync(relationshipsDir) ? findYamlFiles(relationshipsDir) : []),
-		...(extra.relationships ?? []),
-	]);
-	for (const file of [...relationshipFiles].sort()) {
-		const failure = relationshipFileFailure(file, (extra.relationships ?? []).includes(file));
-		if (failure) rejections.push({ file, message: failure.error, details: failure.details });
-	}
-
 	for (const issue of loadJunctionSet(junctionsDirFor(ctx.cwd)).issues) {
 		rejections.push({ file: issue.file, message: issue.message, details: issue.details });
 	}
+	rejections.push(...relationshipFileRejections(ctx.cwd));
 	return rejections;
 }
 
@@ -367,7 +356,10 @@ export async function preflightEntityTargets(
 	}
 	// VERSION-1: a version's tree is in the relations manifest and in every repository under it, so a violation in any
 	// entity is a run-level rejection too.
-	for (const issue of validateVersions(allEntitiesForEmits, { junctions: junctionSet.junctions })) {
+	for (const issue of validateVersions(allEntitiesForEmits, {
+		junctions: junctionSet.junctions,
+		tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
+	})) {
 		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: issue.message });
 	}
 	// EAV-1: a custom-field value table left open gives away what the owners' and the definitions' YAMLs say is somebody's.
@@ -403,9 +395,7 @@ export async function preflightEntityTargets(
 		});
 	}
 
-	// PW-3a, J-1: what pattern-stack wiring has no output for yet, and a bridge whose triggers would never start a run.
-	const relationshipRefusal = patternStackRelationshipYamlsRefusal(ctx);
-	if (relationshipRefusal) runRejections.push({ file: null, message: relationshipRefusal });
+	// J-1: under pattern-stack wiring, a bridge whose triggers would never start a run.
 	if (isPatternStackWiring(configOrDefaults(ctx.config).target) && isSubsystemInstalled(ctx, 'bridge')) {
 		const problem = bridgePrerequisite(ctx);
 		if (problem) {
@@ -413,9 +403,16 @@ export async function preflightEntityTargets(
 		}
 	}
 
+	// PART-3: a link against its two ends, whose scopes it reads, so this needs a set that passed every check above.
+	const linkWarnings: AnalysisIssue[] = [];
+	if (runRejections.length === 0) {
+		const issues = validateLinks(allEntitiesForEmits, { tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column });
+		runRejections.push(...issueRejections(issues));
+		linkWarnings.push(...issues.filter((issue) => issue.severity === 'warning'));
+	}
 	// SYNC-1: an entity that syncs and cannot have a feed (`user_tracking`, `api: false`, a database Electric cannot
 	// follow) would leave a browser collection that never loads, so the run stops before anything is written. Its feed
-	// follows its base's or owner's scope, so this needs a set that passed every check above.
+	// follows its base's or owner's scope, so this needs a set that passed every check above too.
 	if (runRejections.length === 0) {
 		const sourceOf = new Map(allEntitiesForEmits.map((e) => [e.name, e.sourcePath]));
 		runRejections.push(...(await syncRejections(ctx, (entity) => sourceOf.get(entity) ?? null)));
@@ -495,9 +492,15 @@ export async function preflightEntityTargets(
 	// BCAST-1: the app's own broadcast gateway must ask who may join.
 	runRejections.push(...broadcastGatewayRejections(ctx));
 	// And no generated controller this run leaves alone may answer without a sign-in. A target with an error of its own is reported already.
-	runRejections.push(...openControllerRejections(ctx, [...validated.map((v) => v.name), ...invalid.map((i) => path.parse(i.file).name)]));
+	runRejections.push(
+		...openControllerRejections(ctx, {
+			entities: allEntitiesForEmits,
+			written: new Set(validated.map((v) => v.name)),
+			refused: invalid.map((i) => i.file),
+		}),
+	);
 
-	return { validated, invalid, runRejections, emitsErrors, emitsWarnings, input, plan: runRejections.length === 0 ? plan : null };
+	return { validated, invalid, runRejections, emitsErrors, emitsWarnings, linkWarnings, input, plan: runRejections.length === 0 ? plan : null };
 }
 
 /**

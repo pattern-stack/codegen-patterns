@@ -60,7 +60,7 @@ describe('every reader of a set sees the whole list', () => {
 		expect(kind?.choices).toEqual(ALL);
 		expect(deriveFieldMeta(kind!).choices).toEqual(ALL);
 		const graph = buildDomainGraph(entities);
-		expect(serializeDomainGraph(graph).entities.rule?.fields.kind?.choices).toEqual(ALL);
+		expect(serializeDomainGraph(graph, { tenancyColumn: 'tenant_id' }).entities.rule?.fields.kind?.choices).toEqual(ALL);
 		const manifest = await buildManifest({ entities, graph, statistics: {} } as never, [], dir, null);
 		expect(manifest.entities.rule?.fields.kind?.choices).toEqual(ALL);
 	});

@@ -241,8 +241,6 @@ function getCardinalitySymbol(cardinality: string): string {
 			return '}o--||';
 		case '1:1':
 			return '||--||';
-		case 'N:M':
-			return '}o--o{';
 		default:
 			return '||--o{';
 	}

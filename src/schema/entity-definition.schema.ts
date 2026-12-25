@@ -320,7 +320,7 @@ export const FieldDefinitionSchema = BaseFieldSchema.merge(UiMetadataSchema)
     path: ["timezone"],
   })
   // `min_length` / `max_length`: string only, never on an enum, min ≤ max —
-  // the one rule in `field-length.ts`, which the relationship prompt reads too.
+  // the one rule in `field-length.ts`.
   // The issue path names the field (`fields.<name>.max_length`).
   .superRefine((data, ctx) => {
     for (const { key, message } of fieldLengthIssues(data)) {
@@ -795,7 +795,7 @@ const EntityConfigSchema = z
         if (reserved) {
           ctx.addIssue({
             code: "custom",
-            message: reservedNameMessage("Entity", name, reserved),
+            message: reservedNameMessage(name, reserved),
           });
         }
       }).describe("Entity name in snake_case (e.g., 'opportunity')"),
@@ -1347,6 +1347,17 @@ const ApiConfigSchema = z
 
 export type ApiConfig = z.infer<typeof ApiConfigSchema>;
 
+/**
+ * What a project that still has the `relationship:` kind is told (PART-3), whether the leftover is a file under
+ * `relationships/` (`src/cli/shared/removed-relationship-kind.ts`) or the root key in an entity file, below.
+ */
+export const RELATIONSHIP_KIND_REMOVED =
+  "The `relationship:` kind is gone: a link is an entity. Write it under `entities/`, with a `part_of` the side that " +
+  "owns it and a `belongs_to` the other, or two `belongs_to` where neither does. `types:` is an enum field, `temporal:` " +
+  "and `sourced:` are fields you declare, and the pair is a `unique_indexes:` entry with `natural_key: true`. Say " +
+  "whose its rows are: write `tenant_scoped` and `user_tracking` as its ends have them. Before and after, and what the " +
+  "table needs first: node_modules/@pattern-stack/codegen/consumer-skills/entities/links.md";
+
 // ============================================================================
 // Indexes and checks (DDL-1)
 // ============================================================================
@@ -1463,6 +1474,8 @@ const CheckEntrySchema = z
 
 export const EntityDefinitionSchema = z
   .object({
+    // Not a key. Declared, and first, so a relationship file moved here is told what to write before anything else.
+    relationship: z.never({ error: RELATIONSHIP_KIND_REMOVED }).optional(),
     entity: EntityConfigSchema.describe("Entity configuration"),
     fields: z.record(z.string(), FieldDefinitionSchema).describe("Field definitions"),
     relationships: RelationshipsSchema.optional().describe("Entity relationships"),

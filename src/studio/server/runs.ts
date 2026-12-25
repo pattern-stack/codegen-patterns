@@ -19,7 +19,6 @@ import type {
 } from '../shared/api.js';
 import { streamCli, streamCommand } from './cli-runner.js';
 import { getDiff } from './diff.js';
-import { hasRelationshipYamls } from './graph.js';
 import { drizzlePushPlan } from '../../cli/commands/dev.js';
 import { migrationsCheck, oldMigrationsFolder } from '../../cli/shared/migrations-folder.js';
 
@@ -172,20 +171,7 @@ async function runStep(
 				log(entities.error);
 				return false;
 			}
-			if (entities.exitCode !== 0) return false;
-
-			if (!hasRelationshipYamls(projectDir)) return true;
-			log('$ codegen relationship new --all --force');
-			const rels = await streamCli(
-				['relationship', 'new', '--all', '--force'],
-				{ cwd: projectDir },
-				log,
-			);
-			if (rels.error) {
-				log(rels.error);
-				return false;
-			}
-			return rels.exitCode === 0;
+			return entities.exitCode === 0;
 		}
 
 		case 'dbPush': {

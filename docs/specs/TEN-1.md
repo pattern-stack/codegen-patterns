@@ -1,5 +1,7 @@
 # TEN-1 — ADR-042: ALS-fed repository tenant scoping
 
+> The `relationship:` kind and its `relationship new`, named below, are gone: a link is an entity (PART-3).
+
 **Status:** **Shipped** — implemented 2026-09-20, PR against `dugshub/616-scope-guards`. Corrected below to
 post-implementation truth: the gate's four decisions are recorded in §Decisions, and every §Open question is closed.
 **Date:** 2026-09-17

@@ -38,7 +38,7 @@ describe('resolveProjectPath — accepts paths inside the project', () => {
 	});
 
 	it('resolves a path to a file that does not exist yet (a create)', () => {
-		const abs = resolveProjectPath(projectDir, 'relationships/contact_opportunity.yaml');
+		const abs = resolveProjectPath(projectDir, 'entities/crm/contact_opportunity.yaml');
 		expect(abs.startsWith(fs.realpathSync(projectDir))).toBe(true);
 	});
 

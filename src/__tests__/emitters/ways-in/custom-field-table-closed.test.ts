@@ -42,7 +42,7 @@ function generated(yamls: readonly string[]) {
 	const entitiesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'closed-'));
 	dirs.push(entitiesDir);
 	for (const yaml of yamls) fs.writeFileSync(path.join(entitiesDir, `${/name: (\w+)/.exec(yaml)![1]}.yaml`), yaml);
-	const ctx = loadProjectApiContext(ROOT, null, { entitiesDir, junctionsDir: '/nonexistent/junctions', relationshipsDir: '/nonexistent/relationships' });
+	const ctx = loadProjectApiContext(ROOT, null, { entitiesDir, junctionsDir: '/nonexistent/junctions' });
 	const files = new Map(
 		planComposition({
 			relations: ctx.relations,

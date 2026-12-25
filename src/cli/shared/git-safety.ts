@@ -1,7 +1,7 @@
 /**
  * What git says is uncommitted: the check the commands that write over files make first.
  *
- * `entity new`, `junction new` and `relationship new` also leave out what codegen itself wrote (`output-guard.ts`).
+ * `entity new` and `junction new` also leave out what codegen itself wrote (`output-guard.ts`).
  * A project in no repository has nothing uncommitted. A repository git cannot read stops the command.
  */
 

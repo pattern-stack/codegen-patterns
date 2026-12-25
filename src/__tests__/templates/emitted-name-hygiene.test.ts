@@ -5,12 +5,10 @@
  *      (except the reserved Promise / Array / Date);
  *   2. no plural-shaped binding in a function that reads a table export by name.
  */
-import { afterEach, describe, expect, it } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import ejs from 'ejs';
-import promptModule from '../../../templates/relationship/new/prompt.js';
 import { buildBackendLocals } from '../../../templates/entity/new/backend/entity-locals.js';
 import { emittedNameViolations, libGlobalTypeNames } from '../../../test/_emitted-name-hygiene';
 import { emitFixture, emitFixturePatternStack } from '../../../test/integration-emit/_emit';
@@ -257,72 +255,5 @@ describe('the capability-forwarder case renders its forwarders', () => {
 		expect(service?.text).toContain('/** Contributed by the `Communication` capability. */');
 		expect(service?.text).toContain('  findByRole(\n');
 		expect(service?.text).toContain('  participants(\n');
-	});
-});
-
-describe('relationship templates obey the rule', () => {
-	it('every rendered relationship template is clean', async () => {
-		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rel-hygiene-all-'));
-		try {
-			fs.mkdirSync(path.join(dir, 'entities'));
-			fs.writeFileSync(path.join(dir, 'entities/person.yaml'), 'entity:\n  name: person\n  plural: persons\n');
-			fs.writeFileSync(path.join(dir, 'entities/crew.yaml'), 'entity:\n  name: crew\n  plural: crews\n');
-			const file = path.join(dir, 'relationship.yaml');
-			fs.writeFileSync(
-				file,
-				'relationship:\n  name: person_crew\n  from: person\n  to: crew\n' +
-					'fields:\n  role:\n    type: string\n  rank:\n    type: string\n' +
-					'queries:\n  - by: [person_id]\n    select: [role, rank]\n  - by: [crew_id]\n',
-			);
-			const cwd = process.cwd();
-			process.chdir(dir);
-			let locals: Record<string, unknown>;
-			try {
-				locals = (await promptModule.prompt({ args: { yaml: file } })) as Record<string, unknown>;
-			} finally {
-				process.chdir(cwd);
-			}
-			const relRoot = path.join(ROOT, 'templates/relationship/new');
-			const files = walkTemplates(relRoot).map((t) => ({
-				path: 'person-crews/' + path.relative(relRoot, t).replace(/\.ejs\.t$/, '.ts').replace(/\//g, '__'),
-				text: ejs.render(body(t), locals),
-			}));
-			expect(files.length).toBeGreaterThan(8);
-			expect(fmt(emittedNameViolations(files))).toEqual([]);
-		} finally {
-			fs.rmSync(dir, { recursive: true, force: true });
-		}
-	});
-});
-
-describe('relationship prompt select: return type', () => {
-	const dirs: string[] = [];
-	afterEach(() => {
-		for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
-	});
-
-	it('is globalThis.Pick<…>[] for a two-field select', async () => {
-		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rel-hygiene-'));
-		dirs.push(dir);
-		fs.mkdirSync(path.join(dir, 'entities'));
-		fs.writeFileSync(path.join(dir, 'entities/person.yaml'), 'entity:\n  name: person\n  plural: persons\n');
-		fs.writeFileSync(path.join(dir, 'entities/crew.yaml'), 'entity:\n  name: crew\n  plural: crews\n');
-		const file = path.join(dir, 'relationship.yaml');
-		fs.writeFileSync(
-			file,
-			'relationship:\n  name: person_crew\n  from: person\n  to: crew\n' +
-				'fields:\n  role:\n    type: string\n  rank:\n    type: string\n' +
-				'queries:\n  - by: [person_id]\n    select: [role, rank]\n',
-		);
-		const cwd = process.cwd();
-		process.chdir(dir);
-		try {
-			const locals = (await promptModule.prompt({ args: { yaml: file } })) as Record<string, any>;
-			const types = JSON.stringify(locals.processedQueries.map((q: any) => q.returnType));
-			expect(types).toContain('globalThis.Pick<');
-			expect(types).not.toMatch(/[^.]Pick</);
-		} finally {
-			process.chdir(cwd);
-		}
 	});
 });

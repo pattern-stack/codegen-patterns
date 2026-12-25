@@ -29,7 +29,6 @@ function inputsOf(entities: string, junctions: string) {
 	const relations = loadProjectApiContext(ROOT, null, {
 		entitiesDir: path.join(ROOT, entities),
 		junctionsDir: path.join(ROOT, junctions),
-		relationshipsDir: path.join(ROOT, `${entities}/__none__`),
 	}).relations;
 	return projectEntityApiInputs(relations);
 }

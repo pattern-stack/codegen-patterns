@@ -39,7 +39,6 @@ function load(set: (typeof SETS)[number]) {
 	return loadProjectApiContext(ROOT, null, {
 		entitiesDir: path.join(ROOT, set.entities),
 		junctionsDir: path.join(ROOT, set.junctions ?? `${set.entities}/__none__`),
-		relationshipsDir: path.join(ROOT, `${set.entities}/__none__`),
 	}).relations;
 }
 

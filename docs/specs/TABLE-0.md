@@ -96,8 +96,8 @@ error names #800.
 ## Not changed
 
 - `pgEnum` type names do not take the prefix (#346 / #479 own enum naming).
-- First-class `relationship:` YAMLs keep their own `table:` key (default `${name}s`, #700); #679 folds them into
-  junctions, which already follow this rule.
+- First-class `relationship:` YAMLs kept their own `table:` key (default `${name}s`, #700). They are gone (PART-3): a link is an
+  entity, whose table follows this rule.
 - Junction exports stay camelCase (`ticketTags`) while entity exports are snake (`ticket_revisions`) — the relations
   manifest therefore mixes the two. Fixing that renames every junction export, so it is a separate, breaking change
   (#849).

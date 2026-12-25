@@ -8,11 +8,10 @@ import { FieldDefinitionSchema } from './entity-definition.schema.js';
  * Junction Definition Schema
  *
  * Top-level YAML contract for explicit many-to-many junctions between two
- * entities. Sibling to `relationship-definition.schema.ts`: same authoring
- * model (typed, temporal, sourced association), different topology.
+ * entities. ADR-048 step 5 deletes it: a link is an entity (PART-3).
  *
  * A junction file's top-level discriminator is `pattern: Junction` (not
- * `entity:` or `relationship:`). The pairing endpoints live in
+ * `entity:`). The pairing endpoints live in
  * `between: [<entity>, <entity>]` — both intra-domain (e.g.
  * `[opportunity, contact]`) and cross-domain (e.g. `[opportunity, activity]`)
  * are accepted; existence of the named entities is verified by the

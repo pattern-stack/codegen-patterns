@@ -259,7 +259,7 @@ hand-composed `listAssoc` with a `.through()` read without touching where the fa
 
 ## Out of scope
 
-- The junction/relationship model (#679); `relationship new` (it emits a standalone entity and injects nothing into
+- The junction/relationship model (#679); `relationship new`, since deleted by PART-3 (it emits a standalone entity and injects nothing into
   parents).
 - Orphaned generated folders after a YAML is deleted (general, all kinds).
 - Frontend junction accessors (FE-REL).

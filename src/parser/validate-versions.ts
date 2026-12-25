@@ -3,8 +3,8 @@
  * version is a part, so the part rules hold for it too). What it refuses is of three sorts:
  *
  *   - a name or a behavior a version can't have (its own columns, `live_version`, soft delete, a family);
- *   - a row that could be written past the freeze, or that the copy of a version could not make (a sync, a link, a
- *     unique the copied row would break, a circle);
+ *   - a row that could be written past the freeze, or that the copy of a version could not make (a sync, a link that is part
+ *     of nothing, a unique the copied row would break, a circle);
  *   - a key that would leave a draft, or its owner, impossible to delete, or change a frozen row in place.
  *
  * Pure: it never throws and returns issues; the CLI surfaces them. Each message names the entity, the key, what was
@@ -17,6 +17,7 @@ import { cascadeSteps, takenWith } from '../derived/cascades/index.js';
 import { uniqueFactsOf } from '../derived/constraints/uniques.js';
 import { resolvedBehaviorNames } from '../patterns/implied-behaviors.js';
 import { familyRelationKey } from '../schema/inheritance.js';
+import { linkEndsOf } from '../schema/links.js';
 import { holdsKey, isVersionOf, ownsTarget } from '../schema/relationship-kinds.js';
 import { isTenantScoped } from '../schema/tenancy.js';
 import {
@@ -28,8 +29,10 @@ import {
 } from '../schema/versions.js';
 
 export interface ValidateVersionsOptions {
-	/** Every junction of the project, by name and ends: a link to a row under a version is refused. */
+	/** Every junction of the project, by name and ends: a link to a row under a version that is part of nothing is refused, a junction or an entity (PART-3). */
 	junctions: ReadonlyArray<{ name: string; between: readonly string[] }>;
+	/** The project's `tenancy.column`, resolved by the caller through `TenancyConfigSchema`: which entities are links depends on it. */
+	tenancyColumn: string;
 }
 
 /** A parsed entity as the version facts read it (`src/schema/versions.ts` takes the YAML's shape). */
@@ -71,6 +74,17 @@ export function validateVersions(entities: ParsedEntity[], options: ValidateVers
 	};
 	const versionRel = (e: ParsedEntity): ParsedRelationship => [...e.relationships.values()].find((r) => isVersionOf(r))!;
 	const behaviorsOf = (e: ParsedEntity): string[] => resolvedBehaviorNames(e.behaviors, { pattern: e.pattern, patterns: e.patterns });
+
+	// The project's links that no side owns: its junctions, and the entities whose natural key is a pair (`linkEndsOf`) and that
+	// are part of nothing. One that is part of something goes with that, in a version's tree or outside one: an answer that is
+	// part of a submission and refers to a question is not the version's to copy.
+	const links: ReadonlyArray<{ ends: readonly string[]; junction: string } | { ends: readonly string[]; entity: ParsedEntity }> = [
+		...options.junctions.map((j) => ({ ends: j.between, junction: j.name })),
+		...entities.flatMap((entity) => {
+			const ends = [...entity.relationships.values()].some((rel) => ownsTarget(rel)) ? null : linkEndsOf(entity, options.tenancyColumn);
+			return ends === null ? [] : [{ ends, entity }];
+		}),
+	];
 
 	const versionOfOwner = new Map<string, string>();
 	// A cascade on an entity above two trees is said once.
@@ -163,15 +177,17 @@ export function validateVersions(entities: ParsedEntity[], options: ValidateVers
 		refuseOwnerCascades(tree, above, asBase);
 		const inside = insideColumns(tree, members);
 
-		for (const junction of options.junctions) {
-			const end = junction.between.find((name) => members.has(name));
+		for (const link of links) {
+			const end = link.ends.find((name) => members.has(name));
 			if (end === undefined) continue;
-			const far = junction.between.find((name) => name !== end) ?? end;
+			const far = link.ends.find((name) => name !== end) ?? end;
+			const [on, what, how] = 'entity' in link ? [link.entity, 'this link', ''] : [byName.get(end)!, `junction '${link.junction}'`, 'Write it as an entity. '];
 			error(
-				byName.get(end)!,
-				'version_junction',
-				`junction '${junction.name}' is not built: '${end}' ${underWords(tree, end)}, and a link would neither freeze nor be copied with it. ` +
-					`Make it an entity that is 'part_of' '${end}' and refers to '${far}'.`,
+				on,
+				'version_link',
+				`${what} is not built: '${end}' ${underWords(tree, end)}, and a link that is part of nothing would neither freeze nor be copied with it. ` +
+					`${how}If it is content of the version, make it 'part_of' '${end}', referring to '${far}'. ` +
+					`If it is said from outside (who reviews this '${end}'), leave 'natural_key' off the pair.`,
 			);
 		}
 

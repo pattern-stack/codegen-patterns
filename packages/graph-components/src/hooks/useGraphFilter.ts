@@ -15,12 +15,11 @@ export interface UseGraphFilterResult<T> {
 /** The parts of a node the text query reads. `GraphNodeData` satisfies it. */
 export type GraphQueryTarget = Pick<GraphNodeData, 'label' | 'subtitle' | 'group'> & {
   fields?: readonly { name: string }[];
-  types?: readonly { name: string }[];
 };
 
 /**
  * The text query's match: `query` is a case-insensitive substring of the
- * node's label, subtitle, group, or one of its field or type names. The one
+ * node's label, subtitle, group, or one of its field names. The one
  * owner of this rule — `useGraphFilter` applies it, and so does any caller that
  * matches text outside the hook (Studio's selector, once per text token).
  */
@@ -30,7 +29,6 @@ export function matchesGraphQuery(node: GraphQueryTarget, query: string): boolea
   if (node.subtitle?.toLowerCase().includes(q)) return true;
   if (node.group?.toLowerCase().includes(q)) return true;
   if (node.fields?.some((f) => f.name.toLowerCase().includes(q))) return true;
-  if (node.types?.some((t) => t.name.toLowerCase().includes(q))) return true;
   return false;
 }
 
@@ -42,7 +40,7 @@ export function useGraphFilter<T>(
   const filteredNodes = useMemo(() => {
     let result = nodes;
 
-    // Text search: label, subtitle, group, field and type names
+    // Text search: label, subtitle, group and field names
     if (options.query) {
       result = result.filter((node) => matchesGraphQuery(node, options.query));
     }

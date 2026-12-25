@@ -11,7 +11,7 @@ const VISIBLE_FIELDS = 7;
 const ROLE_GLYPH: Record<string, string> = { pk: '◆', fk: '→' };
 
 /**
- * A schema entity or junction, as a card on the canvas.
+ * A schema entity, as a card on the canvas.
  *
  * Card height is derived from the same field cap the layout uses
  * (`../layout/tree-layout`), so the layout reserves the space the card actually takes
@@ -19,8 +19,7 @@ const ROLE_GLYPH: Record<string, string> = { pk: '◆', fk: '→' };
  */
 export const SchemaNode = memo(function SchemaNode({ data, selected }: NodeProps) {
   const node = data as unknown as GraphNodeData & { dimmed?: boolean; floatBase?: FloatedBase };
-  const isJunction = node.kind === 'relationship';
-  const accent = isJunction ? 'var(--graph-relationship-color)' : 'var(--graph-entity-color)';
+  const accent = 'var(--graph-entity-color)';
   const hidden = node.fields ? node.fields.length - VISIBLE_FIELDS : 0;
 
   return (
@@ -67,7 +66,7 @@ export const SchemaNode = memo(function SchemaNode({ data, selected }: NodeProps
             borderBottom: '1px solid var(--s-line)',
           }}
         >
-          <span style={{ flex: 'none', color: accent, fontSize: 11 }}>{isJunction ? '◇' : '▣'}</span>
+          <span style={{ flex: 'none', color: accent, fontSize: 11 }}>▣</span>
           {/* A long name truncates; the pattern badge beside it never clips. */}
           <span
             title={node.label}
@@ -100,20 +99,6 @@ export const SchemaNode = memo(function SchemaNode({ data, selected }: NodeProps
           )}
         </div>
 
-        {isJunction && node.from != null && node.to != null && (
-          <div
-            style={{
-              padding: '3px var(--sp-3)',
-              fontSize: 10.5,
-              color: 'var(--graph-relationship-color)',
-              fontFamily: 'var(--font-mono)',
-              borderBottom: '1px solid var(--s-line)',
-            }}
-          >
-            {node.from} ↔ {node.to}
-          </div>
-        )}
-
         {node.fields != null && node.fields.length > 0 && (
           <div style={{ padding: 'var(--sp-1) var(--sp-3)' }}>
             {node.fields.slice(0, VISIBLE_FIELDS).map((f) => (
@@ -143,7 +128,7 @@ export const SchemaNode = memo(function SchemaNode({ data, selected }: NodeProps
           </div>
         )}
 
-        {((node.behaviors?.length ?? 0) > 0 || (node.flags?.length ?? 0) > 0) && (
+        {node.behaviors != null && node.behaviors.length > 0 && (
           <div
             style={{
               display: 'flex',
@@ -152,7 +137,7 @@ export const SchemaNode = memo(function SchemaNode({ data, selected }: NodeProps
               padding: 'var(--sp-1) var(--sp-3) var(--sp-2)',
             }}
           >
-            {[...(node.flags ?? []), ...(node.behaviors ?? [])].map((b) => (
+            {node.behaviors.map((b) => (
               <span
                 key={b}
                 style={{

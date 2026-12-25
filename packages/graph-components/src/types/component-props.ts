@@ -18,22 +18,12 @@ export interface FieldRowProps {
   muted?: boolean;
 }
 
-export interface TypePillProps {
-  label: string;
-  direction?: 'directed' | 'bidirectional' | 'inverse';
-  active?: boolean;
-  onClick?: () => void;
-}
-
 export interface IconProps {
   name:
     | 'entity'
-    | 'relationship'
     | 'field'
     | 'key'
     | 'link'
-    | 'temporal'
-    | 'sourced'
     | 'behavior'
     | 'query'
     | 'person'
@@ -41,12 +31,6 @@ export interface IconProps {
     | 'opportunity'
     | 'engagement';
   size?: 'sm' | 'md' | 'lg';
-}
-
-export interface DirectionIndicatorProps {
-  from: string;
-  to: string;
-  selfReferential?: boolean;
 }
 
 export interface TooltipProps {
@@ -70,11 +54,6 @@ export interface FieldListProps {
   groups?: { label: string; filter: (f: FieldRowProps) => boolean }[];
   maxVisible?: number;
   compact?: boolean;
-}
-
-export interface TypeBadgeRowProps {
-  types: TypePillProps[];
-  maxVisible?: number;
 }
 
 export interface BehaviorBadgeRowProps {
