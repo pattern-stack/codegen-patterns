@@ -496,6 +496,7 @@ describe('buildInitPlan', () => {
 			const plan = await buildInitPlan(ctx, { cwd, skipScan: true, runtimeMode });
 			const mainTs = plan.entries.find((e) => e.relPath === 'src/main.ts')!.content!;
 			expect(mainTs).toContain('const document = withTagGroups(nestDocument, OPENAPI_GROUPS);');
+			expect(mainTs).toContain('plugins: NEST_SWAGGER_PLUGINS');
 			expect(mainTs).toContain('SwaggerModule.setup(openapiConfig.path, app, document, {');
 			expect(mainTs).toContain("import { OPENAPI_GROUPS } from './generated/openapi-groups';");
 			// Before the first `entity new`, the file main.ts imports is there, with no group yet.

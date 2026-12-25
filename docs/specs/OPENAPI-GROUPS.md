@@ -36,4 +36,5 @@ Hono's `createApp` calls it on the document it serves; Nest's scaffolded `main.t
 Junctions have no routes. A `relationship:` module's Nest controller has no tag of the generator's own (Swagger
 derives one from its class name), so its operations land in `Other`.
 
-No page is concerned: no HTML, no Swagger UI plug-in, no option.
+Swagger UI knows nothing of `x-tagGroups`, so the page of the API document draws them with a plugin (HONO-2 §4), on Hono
+and on Nest. No option, and nothing more in the generated files.

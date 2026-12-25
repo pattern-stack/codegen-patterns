@@ -57,7 +57,7 @@ import {
 	type ModulePlaces,
 	type PatchResult,
 } from '../shared/ast-patch.js';
-import { loadRuntimeFile, openApiImportFrom, VENDORED_RUNTIME_FILES, type VendoredRuntimeFile } from '../shared/init-scaffold.js';
+import { loadRuntimeFile, openApiImportFrom, tagGroupHeadingsImportFrom, VENDORED_RUNTIME_FILES, type VendoredRuntimeFile } from '../shared/init-scaffold.js';
 import { openApiImport, resolveRuntimeMode, type RuntimeMode } from '../shared/runtime-import.js';
 import { rowFor } from '../../utils/keyed-row.js';
 import { importSpecifier, projectLayout, type ProjectLayout } from '../shared/project-layout.js';
@@ -73,10 +73,13 @@ const CONSUMER_SETUP_POINTER =
 	'For manual wiring, see docs/CONSUMER-SETUP.md §OpenAPI or ' +
 	'https://github.com/pattern-stack/codegen-patterns/blob/main/docs/CONSUMER-SETUP.md';
 
-/** The OpenAPI files each runtime mode copies into the app: the slice of VENDORED_RUNTIME_FILES under `<shared>/openapi/`, or none. */
+/**
+ * The OpenAPI files each runtime mode copies into the app: the slice of VENDORED_RUNTIME_FILES under `<shared>/openapi/`,
+ * and the page's plugin, which the inserted block imports; or none.
+ */
 const OPENAPI_FILES: Readonly<Record<RuntimeMode, readonly VendoredRuntimeFile[]>> = {
 	package: [],
-	vendored: VENDORED_RUNTIME_FILES.filter((v) => v.target.startsWith('openapi/')),
+	vendored: VENDORED_RUNTIME_FILES.filter((v) => v.target.startsWith('openapi/') || v.target === 'http/tag-group-headings.ts'),
 };
 
 const OPEN_API_MODULE_SNIPPET = `/**
@@ -123,7 +126,9 @@ const MAIN_SWAGGER_BLOCK = `  // OPENAPI-4: build the document in two passes —
         ...registryDocument.components.schemas,
       } as NonNullable<typeof nestDocument.components>['schemas'],
     };
-    SwaggerModule.setup(openapiConfig.path, app, withTagGroups(nestDocument, OPENAPI_GROUPS));
+    SwaggerModule.setup(openapiConfig.path, app, withTagGroups(nestDocument, OPENAPI_GROUPS), {
+      swaggerOptions: { persistAuthorization: true, plugins: NEST_SWAGGER_PLUGINS },
+    });
   }
 `;
 
@@ -132,7 +137,7 @@ const REGISTRY_NAMES = ['OPENAPI_REGISTRY', 'OpenApiRegistry'];
 
 /** The OpenAPI runtime as one file of the app imports it: the package's, or the vendored copy by path or by alias. */
 function openApiPlaces(mode: RuntimeMode, layout: ProjectLayout, file: string): ModulePlaces {
-	const files = ['', ...OPENAPI_FILES.vendored.map((v) => v.target.replace(/^openapi|\.ts$/g, ''))];
+	const files = ['', ...OPENAPI_FILES.vendored.filter((v) => v.target.startsWith('openapi/')).map((v) => v.target.replace(/^openapi|\.ts$/g, ''))];
 	const below = (root: string, target: string): string | undefined =>
 		files.find((f) => `${root}${f}` === target.replace(/\.[jt]s$/, ''));
 	const vendored = path.join(layout.shared, 'openapi');
@@ -150,13 +155,14 @@ function openApiPlaces(mode: RuntimeMode, layout: ProjectLayout, file: string): 
 }
 
 /** The other imports the Swagger block needs, `main.ts`-relative where local. */
-function mainSwaggerImports(layout: ProjectLayout, openApiFrom: string): string[] {
+function mainSwaggerImports(mode: RuntimeMode, layout: ProjectLayout, openApiFrom: string): string[] {
 	return [
 		"import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';",
 		`import { openapiConfig } from '${importSpecifier(layout.mainTs, path.join(layout.generated, 'app-config'))}';`,
 		// Its own line, from its own file: the registry's import line stays as it was.
 		`import { withTagGroups } from '${openApiFrom}/tag-groups';`,
 		`import { OPENAPI_GROUPS } from '${importSpecifier(layout.mainTs, path.join(layout.generated, 'openapi-groups'))}';`,
+		`import { NEST_SWAGGER_PLUGINS } from '${tagGroupHeadingsImportFrom(mode, layout, layout.mainTs)}';`,
 	];
 }
 
@@ -345,7 +351,7 @@ export async function runUpgradeOpenapi(opts: UpgradeOptions): Promise<UpgradeRe
 		if (mainUnsure) return bailed(mainRel, mainUnsure, importToWrite(mainRel, mainPlaces));
 		const repointed = repointImports(mainSource, mainPlaces, REGISTRY_NAMES);
 		const block = ensureMainSwaggerBlock(mainSource, {
-			swaggerImports: mainSwaggerImports(layout, mainPlaces.specifier),
+			swaggerImports: mainSwaggerImports(mode, layout, mainPlaces.specifier),
 			swaggerBlock: MAIN_SWAGGER_BLOCK,
 		});
 		const names: PatchResult = block.changed ? ensureModuleNames(mainSource, mainPlaces, REGISTRY_NAMES) : { changed: false };
