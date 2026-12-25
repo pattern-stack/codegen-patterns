@@ -32,7 +32,7 @@ const [OURS, THEIRS, ASKING, ROWS_USER, ROW, DEFINITION] = [1, 2, 3, 4, 5, 6].ma
 const field = (name: string, type: string) => `  ${name}: { type: ${type}, required: true }\n`;
 const ENTITIES: Record<string, string> = {
 	opportunity: `entity: { name: opportunity, plural: opportunities, pattern: Integrated }\ntenant_scoped: true\neav: true\nfields:\n${field('name', 'string')}${field('user_id', 'uuid')}`,
-	field_definition: `entity: { name: field_definition, plural: field_definitions }\nfields:\n${field('entity_type', 'string')}${field('key', 'string')}`,
+	field_definition: `entity: { name: field_definition, plural: field_definitions }\ntenant_scoped: true\nfields:\n${field('entity_type', 'string')}${field('key', 'string')}`,
 	field_value:
 		`entity: { name: field_value, plural: field_values, pattern: Metadata }\neav_value_table: true\neav_definition_table: field_definition\napi: false\ngenerate: { commands: false }\nfields:\n` +
 		field('entity_type', 'string') + field('entity_id', 'uuid') + field('field_definition_id', 'uuid') + field('user_id', 'uuid') + field('value', 'json'),

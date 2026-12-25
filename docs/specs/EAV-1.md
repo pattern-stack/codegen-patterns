@@ -2,6 +2,7 @@
 
 **Status:** built (this file is what was built)
 **Builds on:** UPSERT-1 (a value table may have a tenant, and never a user), ADR-051 (`exposure`), SYNC-1 (feeds), PART-2 and FAM-2 (scopes)
+**Then:** EAV-2 asks the same of the definitions (`docs/specs/EAV-2.md`)
 **Later:** LAYER-4 adds its other rules on custom fields to the same file
 
 ## What was wrong
@@ -41,6 +42,11 @@ Or close it: add 'api: false' and 'generate: { commands: false }'. Whatever call
 
 It names what the YAML leaves open (`exposure` and `waysInOf`), whether or not this project generates each, and only the line that is missing. It doesn't say how the
 values are written afterwards, because nothing generated takes them over the network (below).
+
+**The entities beside a value table are asked too** (added with EAV-2's second round). Closing the table closes its own ways in, and not those of its kinds (a
+kind's row is its row, read flat), its parts, or what it is a part of (deleting that deletes the values). While its custom fields are somebody's, an open one of these is a second issue on the
+value entity, with the line each needs: both lines for a kind or a part, `generate: { writes: false }` for what it is a part of. A tenant on all of them
+is enough for a tenant's. What it is a part of passes when every row there is one person's.
 
 The rule is `src/parser/validate-custom-fields.ts`, over raw definitions, beside `validate-parts.ts`.
 
