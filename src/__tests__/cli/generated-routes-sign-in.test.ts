@@ -42,9 +42,10 @@ const YAML: Record<string, string> = {
 	'entities/report.yaml': `entity: { name: report, plural: reports }\ninherits: document\nfields:\n${field('quarter')}`,
 	'entities/secret.yaml': `entity: { name: secret, plural: secrets }\napi: false\nfields:\n${field('value')}`,
 	'junctions/note_person.yaml': 'pattern: Junction\nbetween: [note, person]\n',
-	'relationships/person_note.yaml': 'relationship:\n  name: person_note\n  table: person_notes\n  from: person\n  to: note\n  types: [wrote, reviewed]\n',
+	// A link is an entity (PART-3), so its controller is one of an entity's.
+	'entities/person_note.yaml': `entity: { name: person_note, plural: person_notes }\nfields:\n  type: { type: enum, choices: [wrote, reviewed], required: true }\nrelationships:\n  person: { type: belongs_to, target: person, foreign_key: person_id }\n  note: { type: belongs_to, target: note, foreign_key: note_id }\nunique_indexes:\n  - { fields: [person_id, note_id, type], natural_key: true }\n`,
 };
-/** Every controller those files print: `entity`, its search, and `relationship`. */
+/** Every controller those files print: each entity's, a link's among them, and a search. */
 const CONTROLLERS = [
 	'DocumentController', 'FieldDefinitionController', 'FieldValueController', 'LeadController', 'NoteController', 'NoteSearchController',
 	'PersonController', 'PersonNoteController', 'ReportController',
@@ -69,7 +70,7 @@ beforeAll(async () => {
 	write('tsconfig.json', JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler', experimentalDecorators: true, emitDecoratorMetadata: true, paths } }));
 	write('database/database.module.ts', "import { Module } from '@nestjs/common';\n@Module({})\nexport class DatabaseModule {}\n");
 	fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(root, 'node_modules'));
-	for (const noun of ['entity', 'junction', 'relationship']) {
+	for (const noun of ['entity', 'junction']) {
 		const run = spawnSync('bun', [path.join(REPO, 'src/cli/index.ts'), noun, 'new', '--all', '--force', '--cwd', root], { cwd: REPO, encoding: 'utf8' });
 		if (run.status !== 0) throw new Error(`${noun} new failed:\n${run.stdout}${run.stderr}`);
 	}
@@ -198,7 +199,7 @@ describe('every generated controller', () => {
 				.map((f) => path.join(dir, f))
 				.filter((f) => /\.(t|ts|js|mjs)$/.test(f) && /^@Controller\(/m.test(fs.readFileSync(path.join(REPO, f), 'utf8'))),
 		);
-		expect(printing.sort()).toEqual(['templates/entity/new/backend/controller.ejs.t', 'templates/entity/new/backend/search-controller.ejs.t', 'templates/relationship/new/controller.ejs.t']);
+		expect(printing.sort()).toEqual(['templates/entity/new/backend/controller.ejs.t', 'templates/entity/new/backend/search-controller.ejs.t']);
 		for (const f of printing) expect([f, /^@UseGuards\(SignedInGuard\)\n@Controller\(/m.test(fs.readFileSync(path.join(REPO, f), 'utf8'))]).toEqual([f, true]);
 	});
 });

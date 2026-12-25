@@ -110,7 +110,6 @@ function compose(opts: { entitiesDir: string; auth?: boolean; connections?: bool
 		relations: loadProjectApiContext(ROOT, null, {
 			entitiesDir: opts.entitiesDir,
 			junctionsDir: '/nonexistent/junctions',
-			relationshipsDir: '/nonexistent/relationships',
 		}).relations,
 		modulesDir: `${ROOT}/modules`,
 		generatedDir: `${ROOT}/generated`,

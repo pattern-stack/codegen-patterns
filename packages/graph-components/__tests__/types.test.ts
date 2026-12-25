@@ -7,9 +7,7 @@ import type {
   GraphTheme,
   BadgeProps,
   FieldRowProps,
-  TypePillProps,
   IconProps,
-  DirectionIndicatorProps,
   GraphNodeProps,
   DetailPanelProps,
   GraphLegendProps,
@@ -40,7 +38,6 @@ describe('GraphNodeData', () => {
         { name: 'created_at', type: 'timestamp', system: true },
       ],
       behaviors: ['timestamps', 'soft_delete'],
-      flags: [],
       fieldCount: 3,
       queryCount: 2,
       metadata: { source: 'yaml' },
@@ -49,21 +46,14 @@ describe('GraphNodeData', () => {
     expect(node.behaviors).toContain('timestamps');
   });
 
-  it('should accept a relationship node', () => {
+  it('should accept a link: an entity with its two ends', () => {
     const node: GraphNodeData = {
       id: 'employment',
       label: 'Employment',
-      kind: 'relationship',
-      from: 'person',
-      to: 'organization',
-      selfReferential: false,
-      types: [
-        { name: 'employed_by', direction: 'directed' },
-        { name: 'manages', direction: 'inverse', inverseName: 'managed_by' },
-      ],
+      kind: 'entity',
+      linkEnds: ['person', 'organization'],
     };
-    expect(node.from).toBe('person');
-    expect(node.types).toHaveLength(2);
+    expect(node.linkEnds).toEqual(['person', 'organization']);
   });
 
   it('should accept a generic type parameter', () => {

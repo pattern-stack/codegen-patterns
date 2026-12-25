@@ -83,8 +83,8 @@ login use the schema the tables are in. Then, for every table a feed reads, it:
 - grants `SELECT` on that table;
 - adds the table to the publication.
 
-**It ends by taking back what no feed reads any more,** of this project's own tables: the ones of your entities, junctions and `relationship:`
-files, listed in it by name. The login loses the `SELECT` it was given on such a table, and the table leaves the publication. The output has a line for each.
+**It ends by taking back what no feed reads any more,** of this project's own tables: the ones of your entities and junctions,
+listed in it by name. The login loses the `SELECT` it was given on such a table, and the table leaves the publication. The output has a line for each.
 
 - **When an entity stops being a feed, apply the file again.** Until then its rows are still published, and the login may still read them.
 - **Screens of the version before lose that feed within about a minute.** To avoid it in such a release, apply the file after the old version is gone, and not with the migrations:

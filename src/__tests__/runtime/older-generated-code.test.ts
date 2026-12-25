@@ -15,7 +15,7 @@ import { VENDORED_RUNTIME_FILES } from '../../cli/shared/init-scaffold';
 
 const REPO = resolve(import.meta.dir, '../../..');
 const SENTENCE =
-	/generated code is from an older codegen.*`codegen relationship new --all` if the app has relationship files, then `codegen entity new --all`, then `codegen junction new --all`/;
+	/generated code is from an older codegen.*Run `codegen entity new --all`, then `codegen junction new --all`/;
 
 describe('generated code from an older codegen', () => {
 	it('the modules barrel stops at its first import', async () => {

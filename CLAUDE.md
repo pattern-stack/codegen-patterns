@@ -188,6 +188,15 @@ names no row (`MissingReferenceError`). A write of a link with a tenant-scoped e
 A sync looks its ends up by tenant alone, so it needs no user. A many-role's `via.scope` is the same constant. ADR-048
 step 5 replaces the junction, and `ends` with it.
 
+### Links (ADR-048 §5, `docs/specs/PART-3.md`)
+
+A many-to-many link is an ordinary entity: a `part_of` the side that owns it and a `belongs_to` the other, or two
+`belongs_to` where neither side does (a self-link included), with the pair as its natural key. There is no kind for it:
+the `relationship:` one was deleted by PART-3, and a leftover `relationships/*.yaml` stops every command by file
+(`refuseRelationshipFiles`, run in `loadContext`). `linkEndsOf` (`src/schema/links.ts`) is the one statement of which
+entities are links. `consumer-skills/entities/links.md` is the author's page. `pattern: Junction` stays until ADR-048
+step 5 deletes it: don't build on it.
+
 ### Versions (`version_of`, `docs/specs/VERSION-1.md`)
 
 `version_of` is a row of `RELATIONSHIP_KINDS`: a part whose owner has one draft, one waiting, one live and any number of past
@@ -435,19 +444,16 @@ shape from `@studio-shared` (the `src/studio/shared/api.ts` alias) rather than
 mirroring it — the viewer's hand-copied `SerializedDomainGraph` is exactly the
 drift the contract exists to stop.
 
-The canvas counts differently from `/api/graph`, deliberately, in three ways. A
-first-class relationship is one `N:M` entry in `graph.edges` but a **node plus
-two edges** on screen, because it carries its own fields, types and
-temporal/sourced flags and a line has nowhere to put them. And a `belongs_to`
+The canvas counts differently from `/api/graph`, deliberately, in two ways. A `belongs_to`
 with its inverse `has_many` / `has_one` is two entries in `graph.edges` but
 **one line** on screen (#778): `buildEdges` pairs them on the foreign key
 (holder + column + referenced entity, never the entity pair, so `billing_address` /
 `shipping_address` stay two lines) and the line carries both ids, `relationId` and
-`inverseRelationId`. Three entities and five API edges draw as four nodes and
-four edges. `buildEdges` says so — the difference is not drift, and neither half
-is wrong. And an `inherits:` has **no** `graph.edges` entry (a child names its base on the entity itself) but
+`inverseRelationId`. The demo's three entities and four API edges draw as three cards and
+two lines. And an `inherits:` has **no** `graph.edges` entry (a child names its base on the entity itself) but
 draws **one** line, child → base, carrying `relationId` `<child>.inherits` — a real relation in the derived surface, so the edge panel
-lists its methods (`findWithBase`, `listFlat`, …) with provenance.
+lists its methods (`findWithBase`, `listFlat`, …) with provenance. `buildEdges` says so — the difference is not drift. A link
+(PART-3) is an entity, so it is a card like any other.
 
 The canvas is a tree (STUDIO-3). Every node has at most one **spine** parent,
 chosen by `chooseSpines` (`tools/studio/src/graph/spine.ts`) from the
@@ -464,7 +470,7 @@ table (`SPINE_ORDERS`); the choice is remembered per browser (`studio.spineOrder
 `tools/studio/src/spine-order.ts`). A *prototype* rides on ownership first
 (`graph/FloatingBase.tsx`, flag `FLOAT_INHERITANCE`): a non-spine `inherits` line is
 hidden at rest and the child carries an `is a <Base>` chip that selects and reveals
-the base card (STUDIO-0 § The spine order says how to delete it). A junction row hangs under its `from` end. Every other line is
+the base card (STUDIO-0 § The spine order says how to delete it). Every other line is
 **secondary** — drawn lighter (`TREE_ROLE_STYLES` in `graph/edge-kinds.ts`) and
 never read by the layout. The reason rides on the line (`treeReason`) and is
 printed by the edge panel and the line's tooltip. `layout/tree-layout.ts` places
@@ -510,23 +516,22 @@ comma is never a text token); `name+` is the entity and what depends on it (chil
 token without `+` is the text filter — `matchesGraphQuery` from `packages/graph-components`, the one predicate its
 `useGraphFilter` also applies (never restate it). A line's child end depends on its parent end (the adapter's `parent` / `child`, as the layout reads
 them) — a role's holder depends on the actor, an `inherits` child on its base — and hops follow every line, spine or
-secondary. A junction node is one hop between its ends, either way (the owner's call, 2026-11-15), and is shown. An unknown name or a malformed token
+secondary. A link is one hop between its ends, either way (the owner's call, 2026-11-15), and is shown: the selector reads the graph's
+`linkEnds` (`linkEndsOf`, `src/schema/links.ts`: an entity whose natural key holds two of its key-holding edges). An unknown name or a malformed token
 selects nothing and prints a message by the box, never a silent empty canvas. Double-clicking a card sets the box to
 `1+<name>+1`; Esc or clearing restores all. The subset is laid out as its own tree (hidden cards leave the layout) and
 refit through `fitAvoidingCorner` (`subsetKey`). Grammar and hop rules: `docs/specs/STUDIO-0.md` § Selecting a subset.
 
-The header names every count's unit: entities, junction **files**, relationship
-**files** (first-class relationship YAMLs — a model of plain foreign keys has
-none), and the canvas's **lines**, split spine / secondary.
+The header names every count's unit: entities, junction **files**, and the
+canvas's **lines**, split spine / secondary.
 
 Three vocabularies are single tables, and every surface renders *from* them rather
 than branching on a literal:
 
 - `src/inspector/relationship-kinds.ts` — the `RelationshipKind` descriptors
   (label, cardinality, which `RelationshipOptions` apply, where the YAML lands).
-  The form, the option panel and the preview header all read it. **#679 collapses
-  `pattern: Junction` and `relationship:` into one concept; when it lands, that
-  is an edit to these descriptors, not a four-way conditional in ten files.**
+  The form, the option panel and the preview header all read it, so changing
+  what a kind writes is one edit (`many_to_many` writes a link entity since PART-3).
 - `src/graph/edge-kinds.ts` — colour, dash, width, arrowhead and legend copy per
   edge kind. The legend is generated from it, so it cannot drift from what the
   canvas draws.
@@ -988,7 +993,7 @@ queries:
 - Entity names in YAML: singular snake_case (`opportunity`)
 - **Emitted TypeScript names lib globals as `globalThis.<Name>` — types AND values, backend AND frontend**
   (`globalThis.Record<…>`, `new globalThis.Map()`, `globalThis.Object.keys(…)`, `throw new globalThis.Error(…)`,
-  `.some(globalThis.Boolean)`), except `Promise`, `Array` and `Date`; validation rejects those three as entity/relationship names
+  `.some(globalThis.Boolean)`), except `Promise`, `Array` and `Date`; validation rejects those three as entity names
   (`src/schema/reserved-entity-names.ts`). A function that reads a table export by name declares only camelCase
   locals, which no plural can match. `test/_emitted-name-hygiene.ts` enforces both rules (#813), the value-position one over the whole emitted
   backend (baseline, render goldens, integration-emit, junction snapshots, every branch-matrix render) and frontend, with no
@@ -1108,7 +1113,7 @@ onto its parents is rendered by the parents' own service + module templates from
 Entry point: `templates/entity/new/prompt.js`. The backend locals come from `templates/entity/new/backend/entity-locals.js` (`buildBackendLocals`).
 
 Cross-entity names in the hygen prompts (a `belongs_to` / `has_many` / field `foreign_key:` target, an EAV
-definition entity, a junction or `relationship new` endpoint, a group Actor's members) come from `templates/_shared/entity-naming.mjs`:
+definition entity, a junction endpoint, a group Actor's members) come from `templates/_shared/entity-naming.mjs`:
 `projectEntityLookup(cwd)` reads the target's own YAML (the entities-dir rule is the CLI's, `src/config/entities-dir.ts`), `entityModuleNaming` turns it into the
 table export + module folder (`plural:`, `context:`), `relativeModuleDir` into the import path. Never
 `pluralize(target)` or a hand-built `'../<plural>/'` (NAME-0, `docs/specs/NAME-0.md`).
@@ -1128,5 +1133,5 @@ equal by the parity gate until #894 moves them; and the `// Inherited from <Base
 pattern's lines (named expectation `inherited-comment-expectation.test.ts`, #893). **What each generated class's constructor takes** is the class graph (`src/derived/wiring/`, PW-1,
 `docs/specs/PW-1.md`), built from the surface: `module.ejs.t` prints its module imports, providers and controllers from
 it, and `entity new` refuses a class cycle by name (pattern-stack wiring constructs classes in dependency order). The derivations left elsewhere
-(the junction and relationship pipelines under #679, the broadcast bridge listener under #884) are each named,
+(the junction pipeline under #679, the broadcast bridge listener under #884) are each named,
 counted, in `no-name-derivation.allowlist.ts`, and that list only shrinks.

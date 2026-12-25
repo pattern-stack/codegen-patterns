@@ -220,7 +220,6 @@ Tests: `derived/searches.test.ts` (each kind of column), `cli/search-columns.tes
 - What a search filter does with `0`, empty text or `false` (`da19a072`, its own fix). `cursor`, accepted and ignored as documented. Paging `with-fields`.
 - A stray key in the **query** of a write, `@ApiBearerAuth()` whatever `openapi.auth` says, the auth controller's tag.
 - `dealHooks.useList` keeps `where` in its type: it is the package's. Only the named hook is narrowed.
-- The `relationship:` controller, whose kind is deleted in its own step.
 
 **Calls to flip.** **Strict bodies: they come out whole.** They have their own tests, changelog entry and upgrade items, and nothing else changes (a patch for it is kept with the pull request, since a revert meets the merge with LAYER-3): a
 misspelt key in a body is dropped as today, and a `PATCH` that knows none of its keys is a 200. The answer's columns: revert its commit, by hand in two

@@ -113,7 +113,7 @@ stops compiling after regeneration. Both fixes are the table above.
   entity's service its definition entity's repository. LAYER-4 removes both. An EAV definition entity that a
   `belongs_to` also reaches used to share that relationship's constructor parameter (`criterionRepo`); it is now always
   the EAV block's own (`definitionRepo`).
-- **`relationship:`** definitions are untouched (ADR-048 step 2 is separate work).
+- **`relationship:`** definitions are untouched (PART-3 has since deleted them).
 
 ## What follows from it
 

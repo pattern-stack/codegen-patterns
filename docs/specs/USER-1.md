@@ -188,7 +188,6 @@ comes out of the entity that has it. With all of it written the same project gen
 Not covered:
 
 - **a secret under another name.** The rule reads one ending, in any spelling. It does not look for `secret`, `api_key`, `token` or `password`: nobody should trust it for those;
-- a `relationship:` file's own routes: it has no `api:`, and the kind is about to be deleted;
 - the semantic model (`generate.semantic: true`): it lists every entity's columns, closed or not, and an encrypted string as searchable, for whatever the app builds on it.
 
 **Events leave it out too** (LAYER-3, "An encrypted column is in no event"), closed or not: it is in no lifecycle or change event, and a declared event that lists it is refused.

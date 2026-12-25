@@ -6,17 +6,16 @@
  */
 import { holdsKey, ownsTarget, type RelationshipType } from '../schema/relationship-kinds';
 import { inheritsRelationId } from '../schema/inheritance.js';
+import { linkEndsOf, type LinkEnds } from '../schema/links.js';
 import type {
   DomainGraph,
   ParsedEntity,
   ParsedField,
   ParsedRelationship,
-  ParsedRelationshipDefinition,
 } from './types';
 
 export interface SerializedDomainGraph {
   entities: Record<string, SerializedEntity>;
-  relationshipDefinitions: Record<string, SerializedRelationshipDefinition>;
   edges: SerializedEdge[];
 }
 
@@ -32,6 +31,8 @@ export interface SerializedEntity {
   behaviors: string[];
   /** `inherits:` (RFC-0006): this entity is a child of `base`, as the kind value `as`. Absent on a base or a plain entity. */
   inherits?: { base: string; as: string; /** The derived surface's id for this relation (`inheritsRelationId`). */ relationId: string };
+  /** This entity is a link (`linkEndsOf`): the two entities it joins, the same one twice for a self-link. Absent otherwise. */
+  linkEnds?: LinkEnds;
   queries?: Array<{ by: string[]; unique?: boolean; order?: string }>;
   sourcePath: string;
 }
@@ -57,7 +58,7 @@ export interface SerializedRelationship {
   resolved: boolean;
   /** CAP-2 — set when this relationship was derived from a `roles:` entry. */
   role?: string;
-  /** The parsed `on_delete:` (ADR-021); `restrict` by default. Absent on a junction's synthesized edge. */
+  /** The parsed `on_delete:` (ADR-021); `restrict` by default. */
   onDelete?: 'restrict' | 'cascade' | 'set_null' | 'no_action';
   /**
    * The relationship-kinds table's facts (ADR-048 §2), so a reader of the payload never compares a type literal:
@@ -67,31 +68,11 @@ export interface SerializedRelationship {
   owns: boolean;
 }
 
-export interface SerializedRelationshipDefinition {
-  name: string;
-  table: string;
-  from: string;
-  to: string;
-  selfReferential: boolean;
-  fromColumn: string;
-  toColumn: string;
-  types: Array<{ name: string; inverse?: string; bidirectional: boolean; directed: boolean }>;
-  hasTypes: boolean;
-  temporal: boolean;
-  sourced: boolean;
-  onDeleteFrom: string;
-  onDeleteTo: string;
-  uniqueOn: string[];
-  fields: Record<string, SerializedField>;
-  queries?: Array<{ by: string[]; unique?: boolean; order?: string }>;
-  sourcePath: string;
-}
-
 export interface SerializedEdge {
   from: string;
   to: string;
   relationship: SerializedRelationship;
-  cardinality: '1:1' | '1:N' | 'N:1' | 'N:M';
+  cardinality: '1:1' | '1:N' | 'N:1';
   bidirectional: boolean;
 }
 
@@ -142,11 +123,13 @@ function serializeRelationships(entity: ParsedEntity): Record<string, Serialized
 }
 
 /**
- * Convert a DomainGraph (with Maps) to a plain JSON-serializable object.
+ * Convert a DomainGraph (with Maps) to a plain JSON-serializable object. `tenancyColumn` is the project's resolved
+ * `tenancy.column`, which decides a link's ends.
  */
-export function serializeDomainGraph(graph: DomainGraph): SerializedDomainGraph {
+export function serializeDomainGraph(graph: DomainGraph, options: { tenancyColumn: string }): SerializedDomainGraph {
   const entities: Record<string, SerializedEntity> = {};
   for (const [key, entity] of graph.entities) {
+    const linkEnds = linkEndsOf(entity, options.tenancyColumn);
     entities[key] = {
       name: entity.name,
       plural: entity.plural,
@@ -158,6 +141,7 @@ export function serializeDomainGraph(graph: DomainGraph): SerializedDomainGraph 
       relationships: serializeRelationships(entity),
       behaviors: entity.behaviors,
       ...(entity.inherits ? { inherits: { ...entity.inherits, relationId: inheritsRelationId(entity.name) } } : {}),
+      ...(linkEnds ? { linkEnds } : {}),
       queries: entity.queries?.map((q) => ({
         by: q.by,
         unique: q.unique,
@@ -167,36 +151,8 @@ export function serializeDomainGraph(graph: DomainGraph): SerializedDomainGraph 
     };
   }
 
-  const relationshipDefinitions: Record<string, SerializedRelationshipDefinition> = {};
-  for (const [key, relDef] of graph.relationshipDefinitions) {
-    relationshipDefinitions[key] = {
-      name: relDef.name,
-      table: relDef.table,
-      from: relDef.from,
-      to: relDef.to,
-      selfReferential: relDef.selfReferential,
-      fromColumn: relDef.fromColumn,
-      toColumn: relDef.toColumn,
-      types: relDef.types,
-      hasTypes: relDef.hasTypes,
-      temporal: relDef.temporal,
-      sourced: relDef.sourced,
-      onDeleteFrom: relDef.onDeleteFrom,
-      onDeleteTo: relDef.onDeleteTo,
-      uniqueOn: relDef.uniqueOn,
-      fields: serializeFields(relDef.fields),
-      queries: relDef.queries?.map((q) => ({
-        by: q.by,
-        unique: q.unique,
-        order: q.order,
-      })),
-      sourcePath: relDef.sourcePath,
-    };
-  }
-
   return {
     entities,
-    relationshipDefinitions,
     edges: graph.edges.map((e) => ({
       from: e.from,
       to: e.to,

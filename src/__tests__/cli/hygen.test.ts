@@ -23,7 +23,7 @@ import {
 	hygenChildEnv,
 	invokeHygen,
 	invokeEntityNew,
-	invokeRelationshipNew,
+	invokeJunctionNew,
 } from '../../cli/shared/hygen.js';
 
 function captureCommand(fn: () => { command: string }): string {
@@ -85,11 +85,11 @@ describe('invokeHygen command composition', () => {
 		expect(entityNewArgs('/x/a.yaml')).toEqual(['--yaml', '/x/a.yaml']);
 	});
 
-	test('appends --yaml arg via invokeRelationshipNew', () => {
+	test('appends --yaml arg via invokeJunctionNew', () => {
 		const command = captureCommand(() =>
-			invokeRelationshipNew('/tmp/does-not-exist.yaml'),
+			invokeJunctionNew('/tmp/does-not-exist.yaml'),
 		);
-		expect(command).toContain('bunx --bun hygen relationship new');
+		expect(command).toContain('bunx --bun hygen junction new');
 		expect(command).toContain('--yaml');
 	});
 });

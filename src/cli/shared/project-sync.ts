@@ -44,7 +44,6 @@ export async function projectSync(ctx: Context, dirs: ProjectSurfaceDirs = {}): 
 		target: config.target,
 		tablePrefix: config.tables.prefix,
 		behaviorsTimezone: config.behaviors.timezone,
-		relationshipTables: api.relationships.map((r) => r.table),
 		catalog: derivePermissionCatalog(surface, api.relations.definitions.values()).catalog,
 	});
 }

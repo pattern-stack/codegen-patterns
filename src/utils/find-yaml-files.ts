@@ -1,6 +1,6 @@
 /**
  * Recursive YAML discovery — the single source of truth for finding entity,
- * relationship, junction, and event definition files on disk.
+ * junction, and event definition files on disk.
  *
  * Domain-folder layouts are first-class: `entities/crm/account.yaml`,
  * `entities/billing/invoice.yaml`, and a flat `entities/account.yaml` are all
@@ -31,7 +31,7 @@ function isYaml(name: string): boolean {
  * THE rule for "which files are entities" (#915): every `.yaml`/`.yml` under
  * `dir` except the subtrees of `nonEntityDirs` — the other definition kinds a
  * project may keep under its entities root (`ProjectLayout.nonEntityDirs`:
- * providers, jobs, events, junctions, relationships). The pre-flight and every
+ * providers, jobs, events, junctions). The pre-flight and every
  * whole-set loader list entity files through this and nothing else, so they
  * cannot disagree about the set. A missing `dir` is the empty set; a directory
  * that exists but cannot be read throws.

@@ -26,10 +26,9 @@ const NOTE: GraphResponse['graph'] = {
       sourcePath: 'entities/note.yaml',
     },
   },
-  relationshipDefinitions: {},
   edges: [],
 };
-const EMPTY: GraphResponse['graph'] = { entities: {}, relationshipDefinitions: {}, edges: [] };
+const EMPTY: GraphResponse['graph'] = { entities: {}, edges: [] };
 
 const TAG: UnreadFile = { file: 'entities/tag.yaml', reason: "expected string, received number at 'entity.plural'" };
 const BOOM: UnreadFile = { file: 'src/patterns/boom.pattern.ts', reason: 'exploded at import' };

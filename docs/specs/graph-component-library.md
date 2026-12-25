@@ -1,5 +1,7 @@
 # Graph Component Library Spec
 
+> The `relationship:` kind and its `relationship new`, named below, are gone: a link is an entity (PART-3).
+
 > **Status:** Draft
 > **Date:** 2026-04-15
 > **Owner:** Doug
@@ -391,7 +393,7 @@ First consumer. Visualizes codegen YAML definitions.
 ### Data flow
 ```
 CLI: codegen project graph
-  → analyzeDomain(entitiesDir, relationshipsDir)
+  → analyzeDomain(entitiesDir)
   → serialize DomainGraph to JSON
   → write to temp file or serve via tiny HTTP server
   → open browser to schema-graph-viewer

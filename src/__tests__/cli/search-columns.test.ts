@@ -25,14 +25,14 @@ const TARGETS: Readonly<Record<string, string>> = {
 	'pattern-stack, no HTTP': app('none'),
 };
 
-function project(config: string, doc: Doc) {
+function project(config: string, doc: Doc, ...beside: Doc[]) {
 	const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'search-columns-'));
 	dirs.push(root);
 	fs.mkdirSync(path.join(root, 'entities'));
 	fs.writeFileSync(path.join(root, 'codegen.config.yaml'), `runtime: package\n${config}`);
-	const file = path.join(root, 'entities', `${(doc.entity as { name: string }).name}.yaml`);
-	fs.writeFileSync(file, yaml.stringify(doc));
-	return { root, file };
+	const at = ({ entity }: Doc) => path.join(root, 'entities', `${(entity as { name: string }).name}.yaml`);
+	for (const each of [doc, ...beside]) fs.writeFileSync(at(each), yaml.stringify(each));
+	return { root, file: at(doc) };
 }
 const filesIn = (root: string) => (fs.readdirSync(root, { recursive: true }) as string[]).sort();
 function codegen(cwd: string, ...args: string[]) {
@@ -89,6 +89,26 @@ describe('a search that names a column no answer holds', () => {
 	it("pattern-stack: 'api: false' alone still leaves the command, so it stops", () => {
 		const { root } = project(TARGETS['Hono, REST only']!, contact({ filters: ['provider'] }, { api: false }));
 		expect(codegen(root, 'entity', 'validate').code).toBe(1);
+	}, 60_000);
+
+	it('a link between two entities is one like any other: refused open, by its synced and by its encrypted column', () => {
+		const end = (name: string): Doc => ({ entity: { name, plural: `${name}s` }, fields: { title: { type: 'string' } } });
+		const link = (fields: Doc, search: Doc): Doc => ({
+			entity: { name: 'note_tag', plural: 'note_tags' },
+			behaviors: ['external_id_tracking'],
+			fields,
+			relationships: Object.fromEntries(['note', 'tag'].map((target) => [target, { type: 'belongs_to', target, foreign_key: `${target}_id` }])),
+			unique_indexes: [{ fields: ['note_id', 'tag_id'], natural_key: true }],
+			queries: [{ name: 'search', ...search }],
+		});
+		const refused = (fields: Doc, search: Doc) =>
+			(codegen(project(TARGETS['Hono, MCP']!, link(fields, search), end('note'), end('tag')).root, 'entity', 'validate').json.errors as { message: string }[]).map((e) => e.message);
+		expect(refused({}, { filters: ['provider'], search: 'provider' })).toEqual([
+			expect.stringContaining("'note_tag': its search filters by 'provider'"),
+			expect.stringContaining("'note_tag': its search looks for text in 'provider'"),
+		]);
+		expect(refused({ seal_encrypted: { type: 'string' } }, { filters: ['external_id'] })).toEqual([expect.stringContaining("'note_tag' would give out seal_encrypted")]);
+		expect(refused({}, { filters: ['external_id'] })).toEqual([]);
 	}, 60_000);
 
 	it("a family child: its base's column is refused as a base's (R7), whichever it is", () => {

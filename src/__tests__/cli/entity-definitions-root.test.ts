@@ -18,7 +18,6 @@ import junctionNoun from '../../cli/commands/junction.js';
 import projectNoun from '../../cli/commands/project.js';
 import { loadFrontendEmitContext } from '../../emitters/frontend/load-context.js';
 import { loadSemanticEmitContext } from '../../emitters/semantic/load-context.js';
-import relationshipNoun from '../../cli/commands/relationship.js';
 import { loadContext } from '../../cli/shared/context.js';
 import { buildInitPlan, writePlan } from '../../cli/shared/init-scaffold.js';
 import { setJsonMode } from '../../cli/ui/json.js';
@@ -37,7 +36,7 @@ const BAD = 'entity:\n  name: bad\n  plural: bads\nconfig:\n  x: 1\nfields:\n  t
 
 async function run(argv: string[]): Promise<{ code: number; out: string }> {
 	const cli = new Cli({ binaryName: 'codegen', binaryVersion: '0.0.0' });
-	for (const noun of [entityNoun, junctionNoun, relationshipNoun, projectNoun]) {
+	for (const noun of [entityNoun, junctionNoun, projectNoun]) {
 		for (const Cls of noun.commandClasses) cli.register(Cls);
 	}
 	const chunks: string[] = [];
@@ -177,36 +176,6 @@ describe('every reader of the entity set uses the one rule (#915 review F1, F4)'
 		expect(fe.skip).toBeUndefined();
 		expect(fe.ctx).toBeDefined();
 		expect(() => loadSemanticEmitContext(root, config as never, { entitiesDir })).not.toThrow();
-	});
-});
-
-describe('one relationships directory (#915 review F5)', () => {
-	function mkProject(relDir: string): string {
-		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rel-dir-'));
-		tempDirs.push(root);
-		fs.writeFileSync(path.join(root, 'codegen.config.yaml'), 'paths:\n  entities: src/defs\n');
-		fs.mkdirSync(path.join(root, 'src', 'defs'), { recursive: true });
-		fs.writeFileSync(path.join(root, 'src', 'defs', 'note.yaml'), NOTE);
-		fs.writeFileSync(path.join(root, 'src', 'defs', 'user.yaml'), USER);
-		fs.mkdirSync(path.join(root, relDir), { recursive: true });
-		fs.writeFileSync(
-			path.join(root, relDir, 'note_user.yaml'),
-			'relationship:\n  name: note_user\n  table: note_users\n  from: note\n  to: user\n  types: [related_to]\n',
-		);
-		return root;
-	}
-	const draws = async (root: string) => {
-		const { code, out } = await run(['project', 'graph', '--json', '--cwd', root]);
-		expect(code).toBe(0);
-		return (JSON.parse(out) as { relationshipDefinitions: number }).relationshipDefinitions;
-	};
-
-	test('a relationship beside the entities root (not at <cwd>/relationships) is not drawn', async () => {
-		expect(await draws(mkProject('src/relationships'))).toBe(0);
-	});
-
-	test('a relationship at relationshipsDirFor(cwd) is drawn', async () => {
-		expect(await draws(mkProject('relationships'))).toBe(1);
 	});
 });
 

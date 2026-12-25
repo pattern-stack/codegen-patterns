@@ -2,10 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Ref } from 'react';
 import { EDGE_KIND_ORDER, EDGE_KIND_STYLES, TREE_ROLE_ORDER, TREE_ROLE_STYLES, edgeColor } from './edge-kinds';
 
-const NODE_KINDS = [
-  { glyph: '▣', label: 'entity', color: 'var(--graph-entity-color)' },
-  { glyph: '◇', label: 'junction', color: 'var(--graph-relationship-color)' },
-];
+const NODE_KINDS = [{ glyph: '▣', label: 'entity', color: 'var(--graph-entity-color)' }];
 
 /**
  * The graph legend, generated from `edge-kinds` rather than written beside it.
@@ -20,8 +17,7 @@ const NODE_KINDS = [
  * swatches stay visible while collapsed, so the chip is still a key.
  *
  * `roomy` decides the default. On a laptop canvas the expanded panel took a
- * third of the height and sat on top of the junction card, which is the node a
- * relations demo exists to show — so there it starts collapsed. Once the reader
+ * third of the height and sat on top of a card, so there it starts collapsed. Once the reader
  * has toggled it themselves that choice sticks, including across resizes:
  * a panel that re-opened every time the window changed would be worse than one
  * that opened in the wrong place once.

@@ -61,7 +61,7 @@ One walk, `waysTo`, from the definitions to every entity through which one is ch
 | the same with `restrict`, `no_action`, or a field's `foreign_key:` | nothing: the delete is refused | no |
 | what points at them (`belongs_to`, `has_many`, `has_one` are its two ends) | nothing | no |
 | a junction, and a many-role, which names one | nothing. A link is a row of its own, and no route, tool or command is generated for it | no |
-| a first-class relationship (`relationship new`) | nothing. Its row is its own, and its generated routes only read | no |
+| a link written as an entity (PART-3) | what its own edges say: the rows above | as they say |
 | an entity with custom fields, a value table | nothing: saving a value never adds a definition | no |
 
 An open entity whose every row is one person's is not asked for: a write there reaches only what is that person's.

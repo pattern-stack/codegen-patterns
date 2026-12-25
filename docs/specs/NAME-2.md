@@ -1,5 +1,7 @@
 # NAME-2 — one emitted-file naming rule; the `clean-lite-ps` name retires
 
+> The `relationship:` kind and its `relationship new`, named below, are gone: a link is an entity (PART-3).
+
 **Status:** Implemented
 **Date:** 2026-09-20 · **Implemented:** 2026-09-20
 **Issues:** #695 (retire the name + settle the rule) · #684 (mixed snake/kebab stems) · **Project:** #578

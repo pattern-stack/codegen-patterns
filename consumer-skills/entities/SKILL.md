@@ -44,6 +44,7 @@ module — plus an entry in the `GENERATED_MODULES` and schema barrels.
 |---|---|
 | The full YAML block reference — fields, types, behaviors, relationships, EAV flags (and when a value table has to be closed or have a tenant), `generate:`, `api:` (HTTP surface, include allowlist) | `yaml-reference.md` |
 | Choosing a family, the methods each family adds, and the `queries:` block shapes | `families-and-queries.md` |
+| Two entities many to many, or an entity linked to itself; moving a `relationship:` file | `links.md` |
 | One entity that IS a kind of another (`inherits:` / `discriminator:`), `choices_of:`, `match:`, `natural_key:` | `yaml-reference.md` → "`inherits:` + `discriminator:`" |
 | How rows reach the browser (`sync:`), what cannot be streamed, `electric.sql` | `yaml-reference.md` → "`sync:`" |
 | Permissions (`permissions:`), who is granted them (`access:` / `contexts:` in `codegen.config.yaml`), `codegen project access` | `yaml-reference.md` → "`permissions:` and `access:`" |

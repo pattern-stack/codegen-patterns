@@ -255,13 +255,13 @@ export class EntityNewCommand extends Command {
 		}
 
 		// Everything that can refuse this run, before anything is written (CLI-2 §2): the call `entity validate` makes too.
-		const { validated, invalid, runRejections, emitsErrors, emitsWarnings, input, plan } = await preflightEntityTargets(ctx, targets);
+		const { validated, invalid, runRejections, emitsErrors, emitsWarnings, linkWarnings, input, plan } = await preflightEntityTargets(ctx, targets);
 		printEmitsWarnings(emitsWarnings);
 		printRejections([...invalid, ...runRejections]);
 		if (plan === null || (invalid.length > 0 && !this.continueOnError)) {
 			return reportPreflightStop('entity new', [...invalid, ...runRejections]);
 		}
-		const warnings = scopedClientWarnings(ctx);
+		const warnings = [...linkWarnings.map((w) => w.message), ...scopedClientWarnings(ctx)];
 		for (const warning of warnings) printWarning(warning);
 
 		this.guard = guardOutput(ctx, 'entity new', {

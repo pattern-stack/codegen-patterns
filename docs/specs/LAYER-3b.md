@@ -248,10 +248,8 @@ writes off still inherits the old public `create`.
 3. **Take a permission that is gone out of `access:`**, in grants and in `nobody`. `entity new` stops and names it.
 4. **A class of your own that extends a library service base** calls and wraps `createRow`, `updateRow` and `deleteRow`. If your pattern copied the
    library's `serviceInheritedMethods` line, take the three names out. A keyed upsert of its own takes another name than `upsertByNaturalKey`.
-5. **A `relationship:` service has no `create`, `update` or `delete`.** A hand-written use case writes through its repository, which records
-   no event. To keep the lifecycle events, it calls a method of your own on a subclass of the service, over `this.createRow(…)`.
-6. **A junction's service** has `attach`, `detach` and `setPrimary` only.
-7. **A base whose every kind has a child** has no `create` or `upsertByNaturalKey` on its service, and no `create` permission.
+5. **A junction's service** has `attach`, `detach` and `setPrimary` only.
+6. **A base whose every kind has a child** has no `create` or `upsertByNaturalKey` on its service, and no `create` permission.
 8. **`MetadataEntityService.upsertValues`** is gone: call `upsertMany(rows, ['key'], tx)` on the repository, on Metadata entities only.
 9. **The sign-in starter on Nest** (`auth-integrations`, your own copy, with `writes: false` in its `connection.yaml`): take its
    `connections-auth.module.ts` again before you deploy. The old one hands the store `ConnectionService`, which has no `create` or `update` now, so
@@ -277,8 +275,6 @@ fixtures are regenerated.
 
 ## Left
 
-- **The `relationship:` template** doesn't print the three methods, because that kind is being deleted. Only the comment that lists what its service
-  inherits is corrected.
 - **A `default:` on a discriminator** lets a base's `repository.create`, called with no kind, insert a base row with no child row. It is older than this
   step and needs its own fix.
 - **Turning off one write** (`writes: [create]`, for an entity that is only ever added to).

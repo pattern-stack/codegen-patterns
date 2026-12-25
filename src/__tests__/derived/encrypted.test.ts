@@ -38,7 +38,6 @@ function load(set: Doc[], links: Doc[] = []) {
 	return loadProjectApiContext(root, null, {
 		entitiesDir: path.join(root, 'entities'),
 		junctionsDir: path.join(root, 'junctions'),
-		relationshipsDir: path.join(root, 'none'),
 	});
 }
 const issuesOf = (project: Partial<EncryptedInput>, set: Doc[], links: Doc[] = []): EncryptedIssue[] =>
@@ -151,7 +150,7 @@ describe('through a neighbour', () => {
 			return deriveEntityShapes({ definition, parts, lookup: (n) => relations.definitions.get(n)!, referenceOptional: () => true, columns: [], pagingColumn: null }).detailed.hops;
 		};
 		expect([...hops('safe'), ...hops('box')].map((h) => [h.target, h.exposed])).toEqual([['slip', false], ['vault', false]]);
-		const surface = deriveProjectApiSurface({ relations, relationships: [] });
+		const surface = deriveProjectApiSurface({ relations });
 		expect(['slip', 'vault'].flatMap((n) => [...surface.entities[n]!.http.routes, ...surface.entities[n]!.commands])).toEqual([]);
 	});
 
@@ -192,6 +191,40 @@ describe('a link', () => {
 		expect(issue!.message).toContain("through an include of 'note'");
 		expect(issue!.edits).toEqual(["take 'noteTags', and every path through it, out of 'api.includes.find_by_id' of 'note'"]);
 		expect(issuesOf(NEST, applyEdits(set, issue!), [link])).toEqual([]);
+	});
+});
+
+/** A link is an entity (PART-3), so nothing here is a rule of its own: it has an `api:` to close, which a junction has not. */
+describe('a link that is an entity', () => {
+	const noteTag = (over: Doc = {}) =>
+		entity('note_tag', {}, {
+			...secret('seal_encrypted'),
+			relationships: {
+				note: { type: 'belongs_to', target: 'note', foreign_key: 'note_id' },
+				tag: { type: 'belongs_to', target: 'tag', foreign_key: 'tag_id' },
+			},
+			unique_indexes: [{ fields: ['note_id', 'tag_id'], natural_key: true }],
+			...over,
+		});
+
+	it('is refused as any entity is, by its own ways in and its own feed, and generates once closed', () => {
+		for (const [project, through] of [[HONO, 'REST, tRPC, MCP and the commands table'], [ELECTRIC, 'REST and a live feed']] as const) {
+			const set = [entity('note'), entity('tag'), noteTag()];
+			const [issue, ...more] = issuesOf(project, set);
+			expect(more).toEqual([]);
+			expect(issue).toMatchObject({ on: 'entity', name: 'note_tag', message: expect.stringContaining(`give out seal_encrypted through ${through}. `) });
+			expect(issuesOf(project, applyEdits(set, issue!))).toEqual([]);
+		}
+	});
+
+	it('is refused as a part of one end too, which would read it in full', () => {
+		const part = noteTag({
+			relationships: {
+				note: { type: 'part_of', target: 'note', foreign_key: 'note_id', inverse: 'tags' },
+				tag: { type: 'belongs_to', target: 'tag', foreign_key: 'tag_id' },
+			},
+		});
+		expect(issuesOf(NEST, [entity('note'), entity('tag'), part]).map((i) => [i.on, i.name])).toEqual([['entity', 'note_tag']]);
 	});
 });
 

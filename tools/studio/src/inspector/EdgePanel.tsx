@@ -20,13 +20,13 @@ export interface EdgePanelProps extends LinkProps {
  * `relationId`, never its id.
  *
  * A relation chip takes its edge kind's colour, so the heading matches the
- * line that was clicked. A junction half, or a relation the surface does not
- * list, reads as such — never as an empty list.
+ * line that was clicked. A relation the surface does not list reads as such —
+ * never as an empty list.
  */
 export function EdgePanel({ edge, surface, ...link }: EdgePanelProps) {
   const view = useMemo(() => edgePanelView(surface, edge), [surface, edge]);
 
-  if (view.state === 'noRelation' || view.state === 'undescribed') {
+  if (view.state === 'undescribed') {
     return (
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         <div style={{ padding: 'var(--sp-3) var(--sp-3) 0' }}>

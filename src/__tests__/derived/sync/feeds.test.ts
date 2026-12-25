@@ -89,15 +89,19 @@ describe('the project’s own tables that no feed reads', () => {
 		expect(await own(set, { tables: { prefix: 'app_' } })).toEqual({ tables: ['app_as', 'app_images'], unreadTables: ['old_notes', 'tags'] });
 	});
 
-	it('are its junctions’, and its `relationship:` definitions’ as their template names them, with no prefix', async () => {
-		const set = [entity('note', E), entity('tag')];
-		const relationships = [
-			{ name: 'note_history', from: 'note', to: 'note' },
-			{ name: 'tag_parent', table: 'tag_tree', from: 'tag', to: 'tag' },
-		];
-		expect(await own(set, { tables: { prefix: 'app_' } }, [['note', 'tag']], relationships)).toEqual({
+	it('are its junctions’, and a link’s that has taken over a table with another name (PART-3)', async () => {
+		const parent = entity('tag_parent', { table: 'tag_tree' }, {
+			fields: {},
+			relationships: {
+				from_tag: { type: 'belongs_to', target: 'tag', foreign_key: 'from_tag_id' },
+				to_tag: { type: 'belongs_to', target: 'tag', foreign_key: 'to_tag_id' },
+			},
+			unique_indexes: [{ fields: ['from_tag_id', 'to_tag_id'], natural_key: true }],
+		});
+		const set = [entity('note', E), entity('tag'), parent];
+		expect(await own(set, { tables: { prefix: 'app_' } }, [['note', 'tag']])).toEqual({
 			tables: ['app_notes'],
-			unreadTables: ['app_note_tags', 'app_tags', 'note_histories', 'tag_tree'],
+			unreadTables: ['app_note_tags', 'app_tags', 'tag_tree'],
 		});
 		// The junction is a feed once both its ends are.
 		expect((await own([entity('note', E), entity('tag', E)], {}, [['note', 'tag']])).unreadTables).toEqual([]);
@@ -164,6 +168,11 @@ describe('an entity that cannot have a feed', () => {
 		expect(owner.messages[0]).toContain('it is seen by whoever sees its a');
 		const version = entity('v', E, { relationships: { a: { type: 'version_of', target: 'a', foreign_key: 'a_id', inverse: 'versions' } } });
 		expect((await refused([entity('a', { sync: 'api' }, MINE), version])).issues).toEqual([['user_rows', 'error', 'v']]);
+		// A link is an entity (PART-3): one user's own is no feed, though both its ends are.
+		const ends = { note: { type: 'belongs_to', target: 'note', foreign_key: 'note_id' }, tag: { type: 'belongs_to', target: 'tag', foreign_key: 'tag_id' } };
+		const link = entity('note_tag', E, { ...MINE, relationships: ends, unique_indexes: [{ fields: ['note_id', 'tag_id'], natural_key: true }] });
+		const linked = await refused([entity('note', E), entity('tag', E), link]);
+		expect([linked.feeds, linked.issues]).toEqual([['notes', 'tags'], [['user_rows', 'error', 'note_tag']]]);
 		const family = await refused([baseOf('file', ['image'], E, MINE), kindOf('image', 'file', E)]);
 		expect(family.issues).toEqual([
 			['user_rows', 'error', 'file'],

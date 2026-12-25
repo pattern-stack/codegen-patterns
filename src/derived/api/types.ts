@@ -346,6 +346,6 @@ export interface RelationApiSurface {
 export interface ProjectApiSurface {
 	entities: Record<string, EntityApiSurface>;
 	relations: RelationApiSurface[];
-	unmodelled: { name: string; kind: 'junction' | 'relationship'; reason: string }[];
+	unmodelled: { name: string; kind: 'junction'; reason: string }[];
 	warnings: string[];
 }

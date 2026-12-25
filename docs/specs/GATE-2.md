@@ -1,5 +1,7 @@
 # GATE-2 — Default list sort without `timestamps`, and an honest `test-smoke-integration`
 
+> The `relationship:` kind and its `relationship new`, named below, are gone: a link is an entity (PART-3).
+
 **Status:** Implemented
 **Date:** 2026-09-17 · **Implemented:** 2026-09-17
 **Issue:** #604 · **Epic:** #579 · **Project:** #578

@@ -1,0 +1,17 @@
+# The other end of `person_organization` (PART-3): tenant-scoped, and its rows are the whole tenant's.
+#
+# Copied to test/scaffold/entities/ for Postgres; inheritance-fixtures-agree.test.ts holds the two equal.
+entity:
+  name: organization
+  plural: organizations
+
+tenant_scoped: true
+
+fields:
+  name:
+    type: string
+    required: true
+
+behaviors:
+  - timestamps
+  - soft_delete

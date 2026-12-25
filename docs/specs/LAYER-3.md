@@ -379,9 +379,7 @@ Those two run through `writing`, so the link and its events share a transaction,
 `deleteLink` returns the rows it removed, as `updateLink` does. The three service methods, and a parent's fan-out onto them,
 take the caller's `tx` last.
 
-The `relationship:` templates are not edited; that kind is deleted in its own work (ADR-048 step 2). Until then its
-service inherits the new path. Its rows have an `id`, its repository extends `BaseRepository`, and neither names anything
-this step deletes. `test-smoke-capability` is the smoke that generates and compiles one.
+A link written as an entity (PART-3) takes the entity's path, events included.
 
 ## The buses: which are transactional
 
@@ -572,8 +570,7 @@ Each new gate is broken once in the build, and what it named is recorded here.
 **Smokes.** `test-smoke-pattern-stack` on Postgres asserts `account.created`, `account.field_changed` and a link's `created`
 and `deleted`, keyed by the pair, and creates an EAV row whose custom field the database refuses after the event was
 written: no row, no event. `test-smoke-junction`'s #814 check follows the bus import into the service. `test-smoke` compiles
-and boots a Nest project whose family child emits its delete (`crate`), and `test-smoke-capability` is the one that compiles a
-`relationship:` service.
+and boots a Nest project whose family child emits its delete (`crate`).
 
 **What is not covered.** The table of writes in `service-events.test.ts` has no EAV entity: its create and update still read the
 field definitions on a second connection (before and after this step), so they can't finish on a pool of one. LAYER-4 moves that

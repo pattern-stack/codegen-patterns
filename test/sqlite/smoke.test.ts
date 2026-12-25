@@ -63,13 +63,13 @@ describe('a SQLite project, generated', () => {
 		expect(dry.stdout).toContain('[dry run] target sqlite: storage layer only');
 	});
 
-	it.each(['junction', 'relationship'])('%s new refuses a storage-only target by name', (noun) => {
-		const r = spawnSync('bun', [join(REPO, 'src/cli/index.ts'), noun, 'new', '--all', '--cwd', PROJECT], {
+	it('junction new refuses a storage-only target by name', () => {
+		const r = spawnSync('bun', [join(REPO, 'src/cli/index.ts'), 'junction', 'new', '--all', '--cwd', PROJECT], {
 			cwd: REPO,
 			encoding: 'utf-8',
 		});
 		expect(r.status).toBe(1);
-		expect(`${r.stdout}${r.stderr}`).toContain(`${noun} new: target sqlite emits the storage layer only`);
+		expect(`${r.stdout}${r.stderr}`).toContain('junction new: target sqlite emits the storage layer only');
 		expect(existsSync(join(PROJECT, 'src/generated/modules.ts'))).toBe(false);
 	});
 

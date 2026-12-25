@@ -30,7 +30,7 @@ export interface HealthResponse {
 // ---------------------------------------------------------------------------
 
 /**
- * `codegen project graph --json`'s `graph` payload, plus the three counts the
+ * `codegen project graph --json`'s `graph` payload, plus the two counts the
  * UI puts in its header. The counts are siblings of `graph` rather than spread
  * into it because `SerializedDomainGraph.entities` is already the entity map.
  */
@@ -38,7 +38,6 @@ export interface GraphResponse {
 	graph: SerializedDomainGraph;
 	entities: number;
 	junctions: number;
-	relationships: number;
 	/** The files the graph lacks something of (CLI-2 §4). Empty when every definition is in it. */
 	unread: UnreadFile[];
 }
@@ -106,13 +105,13 @@ export interface AccessResponse {
 // GET /api/files, GET|PUT /api/files/:path
 // ---------------------------------------------------------------------------
 
-export type StudioFileKind = 'entity' | 'junction' | 'relationship' | 'config';
+export type StudioFileKind = 'entity' | 'junction' | 'config';
 
 export interface StudioFile {
 	kind: StudioFileKind;
 	/** Path relative to the project dir, POSIX separators. URL-encode before use. */
 	path: string;
-	/** Display name — the entity/junction/relationship name, or the file stem. */
+	/** Display name — the entity/junction name, or the file stem. */
 	name: string;
 }
 
@@ -244,7 +243,7 @@ export interface RelationshipOptions {
 	name?: string;
 	/** Inverse accessor name on the target entity. Required on `part_of` and `version_of`: the owner's name for its parts, or its versions. */
 	inverse?: string;
-	/** Junction / relationship definition name for `many_to_many`. */
+	/** `many_to_many` only — the link entity's name. Absent: `<from>_<to>`, or `<entity>_link` for a self-link. */
 	through?: string;
 	/** Whether the foreign key is NOT NULL (`false` writes `nullable: true`; absent: NOT NULL, #850). `belongs_to` only. */
 	required?: boolean;
@@ -252,12 +251,8 @@ export interface RelationshipOptions {
 	onDelete?: 'restrict' | 'cascade' | 'set_null' | 'no_action';
 	/** `inherits` only — the base's discriminator value this child is (`inherits: { base, as }`). Absent: the child's own name. */
 	as?: string;
-	/** `many_to_many` only — relationship subtypes (`types:` in the YAML). */
+	/** `many_to_many` only — the values of the link's `type` enum, which joins its natural key. Absent: no such field. */
 	types?: string[];
-	/** `many_to_many` only — emit temporal columns. Schema default true. */
-	temporal?: boolean;
-	/** `many_to_many` only — emit sourcing columns. Schema default true. */
-	sourced?: boolean;
 }
 
 export interface RelationshipPreviewFile {

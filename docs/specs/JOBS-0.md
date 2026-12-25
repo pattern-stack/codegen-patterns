@@ -1,5 +1,7 @@
 # JOBS-0 — `jobs.backend: memory` reaches the worker (#656); generated files the app imports are never optional output (#655)
 
+> The `relationship:` kind and its `relationship new`, named below, are gone: a link is an entity (PART-3).
+
 **Status:** Implemented
 **Date:** 2026-09-18 · **Implemented:** 2026-09-18
 **Issues:** #656 (first commit), #655

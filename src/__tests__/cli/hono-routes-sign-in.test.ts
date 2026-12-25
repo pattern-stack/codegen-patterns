@@ -29,6 +29,12 @@ const ENTITIES: Record<string, string> = {
 		field('entity_type') + field('entity_id', 'uuid') + field('field_definition_id', 'uuid') + field('user_id', 'uuid') + field('value', 'json'),
 	document: 'entity: { name: document, plural: documents }\ndiscriminator: kind\nfields:\n  kind: { type: enum, choices: [memo, report], required: true }\n' + field('title'),
 	report: `entity: { name: report, plural: reports }\ninherits: document\nfields:\n${field('quarter')}`,
+	person: `entity: { name: person, plural: persons }\nfields:\n${field('name')}`,
+	// A link is an entity (PART-3), so its ways in are an entity's. This one keeps what a vendor sent on the server.
+	person_note:
+		'entity: { name: person_note, plural: person_notes }\nbehaviors: [external_id_tracking]\nfields:\n  type: { type: enum, choices: [wrote, reviewed], required: true }\n' +
+		'relationships:\n  person: { type: belongs_to, target: person, foreign_key: person_id }\n  note: { type: belongs_to, target: note, foreign_key: note_id }\n' +
+		'unique_indexes:\n  - { fields: [person_id, note_id, type], natural_key: true }\nqueries:\n  - { name: search, filters: [type] }\n',
 };
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hono-routes-sign-in-'));
@@ -43,7 +49,7 @@ function printedPort(): string {
 	return blocks[0]!;
 }
 
-/** What reached the database. It answers one note to anything about notes, and nothing else. */
+/** What reached the database. It answers one note to anything about notes alone, and nothing else. */
 const statements: string[] = [];
 const ID = '00000000-0000-4000-8000-000000000001';
 let start: (options?: { requester?: RequesterPort; listenOn?: string }) => Hono;
@@ -79,7 +85,7 @@ beforeAll(async () => {
 		query: async ({ text }: { text: string }) => {
 			statements.push(text);
 			if (text.includes('count(')) return { rows: [[1]] };
-			return { rows: text.includes('"notes"') ? [Object.keys(getColumns(notes)).map((key) => note[key] ?? null)] : [] };
+			return { rows: text.includes('"notes"') && !text.includes('"person_notes"') ? [Object.keys(getColumns(notes)).map((key) => note[key] ?? null)] : [] };
 		},
 	};
 	const db = scopedClient(drizzle({ client: client as never, relations }), SCOPES);
@@ -108,12 +114,14 @@ const TRPC = [
 	['GET', `/trpc/notes.find?input=${encodeURIComponent(JSON.stringify({ id: ID }))}`],
 	['POST', '/trpc/notes.create'],
 	['GET', '/trpc/notes.list,leads.list?batch=1&input=%7B%7D'],
+	['GET', '/trpc/personNotes.list'],
 ] as const;
 const tool = (name: string, args: object) => ({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
 const MCP = [
 	{ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
 	tool('find_records', { entity: 'note' }),
 	tool('create_record', { entity: 'note', values: { title: 'written' } }),
+	tool('find_records', { entity: 'person_note' }),
 ];
 
 const NOBODY = { statusCode: 401, error: 'Unauthorized', code: 'unauthenticated', message: 'nobody is signed in, and this needs somebody who is: sign in, then try again' };
@@ -130,7 +138,7 @@ describe.each(Object.entries(STRANGERS))('a stranger, in an app with %s', (_name
 	it('is a 401 on every REST route, and nothing reaches the database', async () => {
 		const routes = restRoutes(http());
 		for (const [method, url] of NOTE_ROUTES) expect(routes).toContainEqual([method, url]);
-		for (const prefix of ['documents', 'field_definitions', 'leads', 'reports']) expect([prefix, routes.some(([, url]) => url.startsWith(`/${prefix}`))]).toEqual([prefix, true]);
+		for (const prefix of ['documents', 'field_definitions', 'leads', 'person_notes', 'persons', 'reports']) expect([prefix, routes.some(([, url]) => url.startsWith(`/${prefix}`))]).toEqual([prefix, true]);
 		for (const [method, url] of routes) {
 			const { status, text, reached } = await ask(http(), method, url);
 			expect([method, url, status, JSON.parse(text), reached]).toEqual([method, url, 401, NOBODY, 0]);
@@ -195,6 +203,21 @@ describe("the guide's port for development", () => {
 		}
 		for (const [method, url] of TRPC) expect([url, (await ask(http, method, url, { headers })).status]).toEqual([url, 200]);
 		for (const body of MCP) expect([body.method, (await ask(http, 'POST', '/mcp', { headers, body })).status]).toEqual([body.method, 200]);
+	});
+
+	it("on a link too, a column no answer holds is in none, and is refused as a sort and as a filter", async () => {
+		process.env.DEV_KEY = 'something-long';
+		const http = start({ requester: guides });
+		const headers = { 'x-dev-key': 'something-long' };
+		for (const url of ['/person_notes', '/person_notes?sort_by=external_id', '/person_notes/search?type=wrote']) {
+			expect([url, (await ask(http, 'GET', url, { headers })).status, statements.length > 0]).toEqual([url, 200, true]);
+			expect(statements.join('\n')).toContain('"external_id"');
+			expect(statements.join('\n')).not.toContain('provider');
+		}
+		for (const url of ['/person_notes?sort_by=provider', '/person_notes/search?type=wrote&sort_by=provider_metadata', '/person_notes/search?provider=crm']) {
+			const { status, reached } = await ask(http, 'GET', url, { headers });
+			expect([url, status, reached]).toEqual([url, 400, 0]);
+		}
 	});
 
 	it('signs nobody in while no key is set', async () => {

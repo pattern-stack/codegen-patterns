@@ -1,6 +1,6 @@
 ---
 name: codegen
-description: Load when working on the @pattern-stack/codegen CLI or its consumer contract — the `codegen` / `cdp` noun-verb commands (entity, relationship, junction, subsystem, project, events, orchestration, skills, dev), entity YAML shape, `codegen.config.yaml` keys, runtime mode (package vs vendored), what `init` / `entity new` / `project update` / `project upgrade-auth` emit into a consumer project, and the generated controller/auth behavior. Routes to the domain skills (jobs, events, bridge, integration, observability, openapi) for subsystem internals.
+description: Load when working on the @pattern-stack/codegen CLI or its consumer contract — the `codegen` / `cdp` noun-verb commands (entity, junction, subsystem, project, events, orchestration, skills, dev), entity YAML shape, `codegen.config.yaml` keys, runtime mode (package vs vendored), what `init` / `entity new` / `project update` / `project upgrade-auth` emit into a consumer project, and the generated controller/auth behavior. Routes to the domain skills (jobs, events, bridge, integration, observability, openapi) for subsystem internals.
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash
 user-invocable: false
 ---
@@ -35,7 +35,7 @@ If this file disagrees with those, they win — fix this file.
 
 ## CLI reference
 
-### Entities, relationships, junctions
+### Entities, junctions
 
 ```bash
 codegen entity new <yaml>                 # one entity
@@ -45,9 +45,7 @@ codegen entity new --all --dry-run | --force | --no-continue-on-error
 codegen entity list [--pattern <P>] [--format json]
 codegen entity validate [--strict]        # all entity new refuses + its own analysis, writes nothing; --strict fails on warnings
 
-codegen relationship new <yaml> | --all   # relationships/ — junction tables between entities
-codegen relationship list
-codegen junction new <yaml> | --all       # junctions/ — first-class M:N with role/temporal/sourcing metadata
+codegen junction new <yaml> | --all       # junctions/ — the older M:N kind; a new link is an entity (PART-3)
 codegen junction list
 ```
 
@@ -66,8 +64,9 @@ run would delete too (`removed`).
 `entity new` pre-flights each target (schema, `emits:`, `roles:`) and prints every rejection with its reasons in every
 mode; `--json` carries them in `failed[].details`. Continue-on-error is the default for `emits:` / `roles:` rejections:
 those entities are skipped and the run exits 1; with `--no-continue-on-error` a pre-flight rejection stops the run before
-anything is generated (#627). A definition file that fails its schema — entity, relationship or junction, anywhere in
-those directories, not only the target — is **run-level** (#915): the run stops, naming each file, and writes nothing.
+anything is generated (#627). A definition file that fails its schema — entity or junction, anywhere in those directories, not only the target — is
+**run-level** (#915): the run stops, naming each file, and writes nothing. So is a leftover `relationships/*.yaml` (PART-3,
+`src/cli/shared/removed-relationship-kind.ts`), one of the same checks (`definitionSetRejections`).
 Providers, jobs and events directories under `paths.entities` are not entity files.
 Besides that, three pre-flight rejections are **run-level** and stop the run before hygen whatever the flag says: an invalid
 `<paths.jobs_dir>/*.yaml` (JOBS-2, #664 — its handler, scheduled events and bridge triggers feed registries every
@@ -90,7 +89,7 @@ an exit code, in both modes; when it exits non-zero without a payload of its own
 `{ command, status: 'error', error }` from those messages (or a bad config's, or an unknown command's), and beside a payload
 they go to stderr. So never write that
 envelope in a command, never print JSON past `printJson`, and never let a stop depend on the mode: uncommitted changes
-stop `entity` / `junction` / `relationship new`, `subsystem install` / `remove` and `skills install` in both. A test that
+stop `entity` / `junction new`, `subsystem install` / `remove` and `skills install` in both. A test that
 wants the envelope runs `runCli(cli, argv)`, not `cli.run`. Studio reads every answer through `cliAnswer`
 (`src/studio/server/cli-answer.ts`), where `error` becomes the 502's detail.
 
@@ -122,7 +121,7 @@ writes nothing, and says "up to date" of nothing, while a definition doesn't loa
 nothing in a manifest comes from one.
 
 **Cross-entity names come from the target's YAML** (NAME-0). A `belongs_to`, a field `foreign_key: <table>.<col>`, an
-`eav_definition_table`, each junction endpoint and each `relationship new` endpoint are addressed by the target entity's own `plural:` (table export +
+`eav_definition_table` and each junction endpoint are addressed by the target entity's own `plural:` (table export +
 folder) and `context:` (folder nesting), read from `paths.entities` / `entities/` (the first that exists — the CLI's rule,
 `src/config/entities-dir.ts`). A target with no YAML there is a **generation error** naming the directory searched;
 for a field `foreign_key:` to a host-owned table (e.g. `tenants.id`, no entity YAML) see #636. A `has_many` onto a target with no YAML gets no manifest edge, and that is not an error. No render depends on which
@@ -163,7 +162,7 @@ integration sink's strict FK resolution, REL-1's `optional` (and the frontend gr
 `ParsedField.nullable` (semantic model). Never re-derive it.
 
 **Every generated FK callback is `.references((): AnyPgColumn => <table>.id)`** (NAME-1, #631) — backend
-belongs_to + field `foreign_key:`, junction and relationship endpoints. Two tables with FKs to each other (or any
+belongs_to + field `foreign_key:`, and junction endpoints. Two tables with FKs to each other (or any
 longer FK cycle) therefore compile; the annotation is type-only. A generated service takes only its own
 repository (LAYER-1, `docs/specs/LAYER-1.md`): a relationship adds no method, import or constructor argument to it;
 related rows are read through the repository's typed `with` and the shapes. A role (CAP-2 `roles:`) is an edge of
@@ -250,9 +249,9 @@ codegen dev up [--no-app] | status | logs [--docker] | restart | down [--volumes
 
 Changes to emitted imports must work in both modes. A template never hardcodes a
 package-owned `@shared/*` specifier: its prompt resolves it with `runtimeImport(loadRuntimeMode(cwd), '<relpath>')`
-from `src/config/runtime-mode.mjs` (entity, junction and relationship prompts all do; #624). Consumer-local files
+from `src/config/runtime-mode.mjs` (the entity and junction prompts both do; #624). Consumer-local files
 (`@shared/database/*`, …) stay `@shared/*` in both modes. Gates that compile
-both modes: `just test-smoke-capability` (entity + junction + relationship) and `just test-smoke-junction`. The
+both modes: `just test-smoke-capability` (entity + junction) and `just test-smoke-junction`. The
 tarball smoke (`just test-post-publish`) covers package mode from the packed artifact.
 
 ## Entity YAML
@@ -361,7 +360,7 @@ into that module (`src/cli/shared/app-config-generator.ts`), never a runtime YAM
 `generating(file, step)` (`src/utils/generated-file.ts` — sync or async; a nested `GeneratedFileError` passes
 through, so the innermost file is named), which rethrows any failure as a `GeneratedFileError`
 naming the file (`writeAppConfig` / `syncAppConfig` wrap themselves); every command that regenerates them
-(`entity new`, `relationship new`, `junction new`, `subsystem install` / `remove`, `subsystem install openapi-config`)
+(`entity new`, `junction new`, `subsystem install` / `remove`, `subsystem install openapi-config`)
 returns `reportRegenerationFailure(...)` — exit 1, never a warning; `project upgrade-openapi` / `upgrade-auth` exit 1
 through their own catch. No rollback: a failed `entity new` post-step exits 1 with hygen's entity tree already written
 and the barrels stale — fix the cause and re-run (idempotent). JOBS-1 (#660): so does every other whole-set step. Each
@@ -410,7 +409,7 @@ Every `paths.*` key has ONE default, declared in `PathsConfigSchema` (PATH-0):
 transform). There is no `paths.subsystems` — the runtime root is
 `<backend_src>/shared/subsystems` (`projectLayout(...).subsystems`). `modules_dir`
 places every backend module: `entityModuleNaming(block, modulesDir)`
-(`templates/_shared/entity-naming.mjs`), the junction / relationship prompts,
+(`templates/_shared/entity-naming.mjs`), the junction prompt,
 `barrel-generator.ts`, the integration assemblies (PATH-1). No file ⇒ `DEFAULT_CODEGEN_CONFIG`.
 CLI code resolves directories through `projectLayout(cwd, config)`
 (`src/cli/shared/project-layout.ts`) and emitted relative imports through
@@ -440,7 +439,7 @@ per-call generics `<W, C>` (include first, mask second — the order `<Entity>Re
 them off the base). ONE execution path for that read surface: each of those reads runs on
 RQBv2 with `where: { RAW: this.rootFilter(pred) }` — the caller's predicate AND the scope,
 both rendered on the alias. NOT on it, still on the core builder via `scopeAnd`: `count`,
-`via:` / `select:` finders, junction and `relationship new` repositories, and the base /
+`via:` / `select:` finders, junction repositories, and the base /
 family bases' own reads (READ-1 §3.1). `rootFilter` and `scopeAnd` share one assembly,
 `scopeAndOn(table, extra, opts)`. `ListOptions<TTable>.where` / `count(where)` are a
 `RowFilter<TTable>` (`(t) => SQL`); a pre-rendered `SQL` and `orderBy` do not exist
@@ -589,8 +588,7 @@ Rules when you touch emission:
 - **`EntityModuleNaming.plural` is not a filesystem name.** It is the `pgTable` argument and the exported
   table identifier. Do not kebab it; that renames the SQL table.
 - **Do not add a fifth kebab.** `file-naming.ts` is the only one. `case-converters.mjs` was deleted when it
-  went to zero importers; the dead `s.replace(/_/g,'-')` copies in the junction and relationship prompts went
-  with it.
+  went to zero importers; the dead `s.replace(/_/g,'-')` copy in the junction prompt went with it.
 - **Test harnesses import the rule, they do not restate it.** `test/smoke/run-smoke-junction.ts` derives its
   expected paths with `emittedDir` / `emittedStem` so the harness and the generator cannot disagree.
 - **The pin is a property, not a list.** `src/__tests__/config/file-naming.test.ts` asserts that for a

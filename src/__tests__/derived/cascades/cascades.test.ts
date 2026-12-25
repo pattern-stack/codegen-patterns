@@ -49,6 +49,22 @@ describe('deriveCascades', () => {
 		});
 	});
 
+	it('a link one side owns is a step as any other part is; one neither side owns is none (PART-3)', () => {
+		const links = (owner: Rel) =>
+			cascades(
+				ITEM,
+				entity('roll'),
+				entity('person'),
+				entity('credit', { roll: owner, person: belongsTo('person') }, {
+					unique_indexes: [{ fields: ['roll_id', 'person_id'], natural_key: true, nulls_not_distinct: true }],
+				}),
+				child('photo', 'item', { credit: partOf('credit', 'photos') }),
+			);
+		const below = { credit: [{ to: 'photo', key: 'credit_id', base: 'item' }] };
+		expect(links(partOf('roll', 'credits'))).toEqual({ ...below, roll: [{ to: 'credit', key: 'roll_id' }] });
+		expect(links(belongsTo('roll'))).toEqual(below);
+	});
+
 	it('follows a chain of owners, each level its own step', () => {
 		expect(
 			cascades(

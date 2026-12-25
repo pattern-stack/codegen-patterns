@@ -6,8 +6,8 @@
  * the entity barrels — generating one entity re-reads every YAML, so deleting a
  * YAML drops its edges from the graph (the ADR-017 contract).
  *
- * Runs wherever `regenerateBarrels` runs: `entity new`, `junction new`,
- * `relationship new`. `project init` writes the empty shape for the same path
+ * Runs wherever `regenerateBarrels` runs: `entity new` and `junction new`.
+ * `project init` writes the empty shape for the same path
  * (`init-scaffold.ts`) so the emitted `database.module.ts` import resolves on a
  * project with no entities yet.
  */
@@ -43,8 +43,7 @@ export interface RelationsGeneratorOptions {
  * on any loader error. The manifest's per-hop and root scope fold in the
  * behaviors an entity's patterns imply (`requireImpliedBehaviors`), so a manifest
  * built against a registry without the app patterns would carry a narrower scope
- * than the repositories apply — and would depend on which command ran last
- * (`relationship new` did not load them; `entity new` / `junction new` did).
+ * than the repositories apply — and would depend on which command ran last.
  * Owning the load here makes every caller derive the same manifest.
  *
  * Propagates `RelationKeyCollisionError` — the caller must surface it as an

@@ -1,5 +1,7 @@
 # TGT-1 — Constraint facts apart from constraint text
 
+> The `relationship:` kind and its `relationship new`, named below, are gone: a link is an entity (PART-3).
+
 **Status:** implemented · **Decision:** ADR-047 · **Issue:** none · **Follows:** TGT-0, TGT-0b
 
 ## Problem

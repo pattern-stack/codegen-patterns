@@ -1,5 +1,7 @@
 # NAME-0 — cross-entity names resolve from the target's YAML, never re-pluralized at emit time
 
+> The `relationship:` kind and its `relationship new`, named below, are gone: a link is an entity (PART-3).
+
 **Status:** Implemented
 **Date:** 2026-09-17 · **Implemented:** 2026-09-17
 **Issues:** #630 (clean-lite-ps `belongs_to` / `has_many`) · #611 (junction endpoints) · **Project:** #578

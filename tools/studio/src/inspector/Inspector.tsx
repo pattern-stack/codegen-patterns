@@ -57,9 +57,7 @@ interface FileState {
 /** The file that backs a graph node, matched on the node's own name. */
 function fileForNode(files: StudioFile[], node: GraphNodeData | null): StudioFile | undefined {
   if (!node) return undefined;
-  return files.find(
-    (f) => (f.kind === 'entity' || f.kind === 'junction' || f.kind === 'relationship') && f.name === node.id,
-  );
+  return files.find((f) => (f.kind === 'entity' || f.kind === 'junction') && f.name === node.id);
 }
 
 export function Inspector({
@@ -238,7 +236,7 @@ export function Inspector({
           ) : (
             <EmptyState
               title="Nothing selected"
-              body="Click an entity or junction in the graph to inspect it."
+              body="Click an entity in the graph to inspect it."
             />
           ))}
 

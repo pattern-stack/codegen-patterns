@@ -1,5 +1,7 @@
 # PART-1 — `part_of`: the owns edge
 
+> The `relationship:` kind and its `relationship new`, named below, are gone: a link is an entity (PART-3).
+
 **Status:** Implemented (branch `dugshub/part-of`)
 **Date:** 2026-11-28
 **Decision:** ADR-048 §2 (two kinds of edge), build step 1

@@ -1,5 +1,7 @@
 # CREATE-DTO-1 — create DTO: nullable fields must be `.optional()`
 
+> The `relationship:` kind and its `relationship new`, named below, are gone: a link is an entity (PART-3).
+
 **Status:** Draft — ready to build (small, bounded)
 **Date:** 2026-05-25
 **Origin:** crm-integrations — `POST /accounts` rejected a payload omitting nullable fields (`domain`, `industry`, …) with "Required", because the generated create schema marks them `.nullable()` but not `.optional()`.

@@ -1,5 +1,7 @@
 # STUDIO-2 — the API view: what each entity and each relationship generates
 
+> The `relationship:` kind and its `relationship new`, named below, are gone: a link is an entity (PART-3).
+
 **Status:** Built (Phase A) — the server route and contract (A3), the API tab (A4) and the edge view (A5)
 **Date:** 2026-11-14
 **Depends on:** STUDIO-0 (#698), ADR-046 (`docs/adrs/ADR-046-derived-once-templates-print.md`)
