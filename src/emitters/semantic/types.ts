@@ -21,6 +21,7 @@
 import type { ParsedEntity } from '../../analyzer/types';
 import type { EntityRegistryEntry } from '../../parser/entity-registry';
 import type { JunctionDefinition } from '../../schema/junction-definition.schema';
+import type { ColumnFact } from '../../derived/tables/types.js';
 
 export type { EntityRegistryEntry } from '../../parser/entity-registry';
 
@@ -30,6 +31,8 @@ export interface SemanticEmitContext {
 	entities: EntityRegistryEntry[];
 	/** Parsed entities keyed by entity name — fields, tags, relationships. */
 	parsed: Map<string, ParsedEntity>;
+	/** Every column of each entity's table, by entity name (`entityTableColumns`): which of them an answer holds. */
+	columns: ReadonlyMap<string, readonly ColumnFact[]>;
 	/** Junction definitions, sorted by derived junction name. */
 	junctions: JunctionDefinition[];
 	/**
@@ -102,6 +105,8 @@ export interface SemanticEntity {
 	fields: Record<string, SemanticField>;
 	/** db names of the text columns worth full-text matching. */
 	searchableColumns: string[];
+	/** The table's columns, by property, that the model's column lists leave out. */
+	withheldColumns: string[];
 	/** `'junction'` for a junction table; `'entity'` otherwise. */
 	kind: 'entity' | 'junction';
 	/**

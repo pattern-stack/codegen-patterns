@@ -199,11 +199,11 @@ export function deriveTableColumns(input: TableColumnsInput): ColumnFact[] {
 	return cols;
 }
 
-const shown = () => true;
-const hidden = () => false;
+const shown = () => null;
+const stays = (why: string) => () => why;
 
-/** Whether a column leaves the server, by what made it: one row per origin, so a new kind of column doesn't compile until it says. */
-const IN_OUTPUT: Readonly<Record<ColumnOrigin, (name: string) => boolean>> = {
+/** `null` where a column leaves the server, else why it stays, by what made it: one row per origin, so a new kind of column doesn't compile until it says. */
+const IN_OUTPUT: Readonly<Record<ColumnOrigin, (name: string) => string | null>> = {
 	id: shown,
 	// A child's kind and tenant: its base's own fields, which the flat output takes from the base's.
 	inherited: shown,
@@ -214,13 +214,13 @@ const IN_OUTPUT: Readonly<Record<ColumnOrigin, (name: string) => boolean>> = {
 	// A version's number, label and times: what a reader tells versions apart by.
 	version: shown,
 	// A copy of the parent's column, there for the database to check. It is read on the parent.
-	match: hidden,
+	match: stays("it is a copy of a parent's column, there for the database to check"),
 	// `external_id` is what other systems join on. Which provider a row came from, and what it sent, stay inside.
-	'behavior:external_id_tracking': (name) => name === 'external_id',
+	'behavior:external_id_tracking': (name) => (name === 'external_id' ? null : "'external_id_tracking' keeps it on the server"),
 	'behavior:timestamps': shown,
 	'behavior:soft_delete': shown,
 	// The tenant column codegen adds. One the YAML declares is a field, and shown.
-	tenant: hidden,
+	tenant: stays('it is the tenant column codegen adds'),
 };
 
 /**
@@ -229,7 +229,7 @@ const IN_OUTPUT: Readonly<Record<ColumnOrigin, (name: string) => boolean>> = {
  */
 export function outputColumns(columns: readonly ColumnFact[]): ColumnFact[] {
 	// By name: a declared field a behavior also adds (`provider`) is the behavior's column, and hidden with it.
-	const inside = new Set(columns.filter((c) => !IN_OUTPUT[c.origin](c.name)).map((c) => c.name));
+	const inside = new Set(columns.filter((c) => IN_OUTPUT[c.origin](c.name) !== null).map((c) => c.name));
 	return columns.filter((c) => !inside.has(c.name));
 }
 
@@ -242,20 +242,23 @@ export function answerColumns(columns: readonly ColumnFact[]): readonly string[]
 	return shown.length === columns.length ? null : shown.map((c) => c.prop);
 }
 
+const settable = () => true;
+const kept = () => false;
+
 /** Whether a request may set a column, by what made it: a declared one, a reference, a version's label. The rest are the server's. */
 const IN_INPUT: Readonly<Record<ColumnOrigin, (name: string) => boolean>> = {
-	id: hidden,
-	inherited: hidden,
-	custom_fields: hidden,
-	belongs_to: shown,
-	field: shown,
-	match: hidden,
-	'behavior:external_id_tracking': hidden,
-	'behavior:timestamps': hidden,
-	'behavior:soft_delete': hidden,
+	id: kept,
+	inherited: kept,
+	custom_fields: kept,
+	belongs_to: settable,
+	field: settable,
+	match: kept,
+	'behavior:external_id_tracking': kept,
+	'behavior:timestamps': kept,
+	'behavior:soft_delete': kept,
 	// A version's `label` is a person's; its number and its three times are the operations' (VERSION-1).
 	version: (name) => VERSION_COLUMNS.some((c) => c.name === name && c.writable),
-	tenant: hidden,
+	tenant: kept,
 };
 
 /**
@@ -266,8 +269,8 @@ const IN_INPUT: Readonly<Record<ColumnOrigin, (name: string) => boolean>> = {
 export function inputColumns(columns: readonly ColumnFact[], stamped: readonly (string | null | undefined)[]): ColumnFact[] {
 	// By name, as `outputColumns`: a declared field a behavior also adds is the behavior's. One no behavior adds is the
 	// author's, whatever it is called (`is_active`, `created_at` without `timestamps`).
-	const kept = new Set([...stamped, ...columns.filter((c) => !IN_INPUT[c.origin](c.name)).map((c) => c.name)]);
-	return columns.filter((c) => !kept.has(c.name));
+	const serverOwn = new Set([...stamped, ...columns.filter((c) => !IN_INPUT[c.origin](c.name)).map((c) => c.name)]);
+	return columns.filter((c) => !serverOwn.has(c.name));
 }
 
 /** The declared fields with the name of a time column a behavior would make, where none does, by prop (`createdAt` without `timestamps`). */
@@ -280,4 +283,9 @@ export function declaredTimes(columns: readonly ColumnFact[]): string[] {
 export function hiddenColumns(columns: readonly ColumnFact[]): string[] {
 	const shown = new Set(outputColumns(columns).map((c) => c.prop));
 	return columns.map((c) => c.prop).filter((prop) => !shown.has(prop));
+}
+
+/** Why a column `outputColumns` leaves out stays inside. By name, as there: a declared `provider` is the behavior's. */
+export function whyHidden(columns: readonly ColumnFact[], prop: string): string | null {
+	return columns.filter((c) => c.prop === prop).reduce<string | null>((why, c) => why ?? IN_OUTPUT[c.origin](c.name), null);
 }

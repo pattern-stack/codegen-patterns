@@ -17,3 +17,21 @@ export function levenshtein(a: string, b: string): number {
 	}
 	return dp[n];
 }
+
+/**
+ * The candidate a misspelt name most likely means, or undefined when none is close: case aside, at most
+ * max(2, a third of the longer name) edits away, ties to the earlier candidate.
+ */
+export function nearestName(name: string, candidates: readonly string[]): string | undefined {
+	let best: string | undefined;
+	let bestDistance = Infinity;
+	for (const candidate of candidates) {
+		const distance = levenshtein(name.toLowerCase(), candidate.toLowerCase());
+		const limit = Math.max(2, Math.floor(Math.max(name.length, candidate.length) / 3));
+		if (distance <= limit && distance < bestDistance) {
+			best = candidate;
+			bestDistance = distance;
+		}
+	}
+	return best;
+}

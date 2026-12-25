@@ -629,6 +629,34 @@ that are new (`http/request`, `http/output`, `http/json-body.guard`).
     ```
 11. In your own controllers `ListQuerySchema.extend({ … })` becomes `listQuerySchema({ … })`.
 
+### Searches, refused writes and the semantic model (HIDDEN-1)
+
+**Breaking.** `entity validate` and `entity new` refuse, before anything is written, a `queries: - name: search`:
+
+- that a caller can reach and that names `provider`, `provider_metadata`, a tenant column codegen added or a `match:` copy: no answer
+  holds them;
+- whose `search:` is not a text column, or whose `filters:` name a `json` column or a list. That generated code that failed;
+- that names a column the table doesn't have;
+- that is the entity's second one. It was dropped without a word.
+
+**A filter on a column codegen adds has that column's type.** `filters: [created_at]` compiles, and takes a date or a moment. `id` takes an
+id, and anything else is a 400 where it was a 500.
+
+**The message of a refused write no longer repeats values.** A 409 `unique_violation` and a 422 `foreign_key_violation` name the fields
+and the constraint: "handle is already taken (constraint contacts_handle_unique)."
+
+**The generated semantic model no longer lists some columns no answer holds**: `provider`, `provider_metadata`, the copies a `match:` makes, and
+encrypted columns. A tenant column codegen added is no longer in its `fields`. A measure declared on one of them is left out with a warning.
+
+**What to do:**
+
+1. Generate. Each refusal names the entity, the line of its YAML, the column, and the columns that line can take.
+2. A search that has to use a hidden column: write a route of your own over the service, which says who may ask. If only your own code
+   searches, `generate: { commands: false }` is enough on both wirings, and `api: false` is needed only to end the entity's live feed too.
+3. An entity with two searches: put the filters of both in the first.
+4. Code or a test that reads a value out of the `message` of a 409 or a 422: read `code`, `fields` and `constraint`.
+5. A query over the semantic model that names one of those columns: drop it, or read a copied column on its parent (`account.region`).
+
 ### A body refuses a key it doesn't take (HTTP-1, its last step)
 
 With this, what a client sends is read or refused, never dropped in silence.

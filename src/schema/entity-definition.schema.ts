@@ -950,8 +950,11 @@ export type QueryDeclaration = z.infer<typeof QueryDeclarationSchema>;
  *
  * Example:
  *   - name: search
- *     filters: [user_id, provider, is_visible, canonical_state, is_closed]
+ *     filters: [user_id, is_visible, canonical_state, is_closed]
  *     search: name              # optional ilike on a single text column
+ *
+ * Each names a column an answer holds: a search over one that stays on the server (`provider`), or that is not there, is
+ * refused, and so is one its key can't take, and a second search on the entity (`searchIssues`, HIDDEN-1).
  *
  * `.strict()`: search pages and sorts the way the list does — by the request's
  * `page` / `pageSize` / `sort_by` / `sort_order` — so there is no `paginate:` or
@@ -960,8 +963,16 @@ export type QueryDeclaration = z.infer<typeof QueryDeclarationSchema>;
 const SearchQueryDeclarationSchema = z
   .object({
     name: z.literal('search'),
-    filters: z.array(z.string()).min(1),
-    search: z.string().optional(),
+    filters: z
+      .array(z.string())
+      .min(1)
+      .describe(
+        "The columns a caller may filter by, each an optional parameter. Only columns an answer holds: one that stays on the server ('provider', a tenant column codegen adds, a 'match:' copy) is refused, because whoever can search by a value finds it out. Not JSON and not a list: a filter compares one value. An entity has one search.",
+      ),
+    search: z
+      .string()
+      .optional()
+      .describe("The one text column the free-text 'search' parameter looks in: a 'string' column, not an id, an enum or a time. A column an answer holds, as in 'filters'."),
   })
   .strict();
 
