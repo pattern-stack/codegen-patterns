@@ -56,7 +56,7 @@ export const HTTP_LAYERS = {
 	none: null,
 	hono: {
 		routesFileSuffix: '.routes.ts',
-		runtimeFiles: ['http/hono.ts'],
+		runtimeFiles: ['http/hono.ts', 'http/api-page.ts'],
 		runtimeModule: 'http/hono',
 		packages: ['hono@4', '@hono/node-server@1'],
 		signInStep: 'every generated route answers 401 until createApp knows who is asking: pass it your sign-in, createApp(app, { listenOn, requester }), or run `codegen subsystem install identity` (docs/CONSUMER-SETUP.md has one for development)',

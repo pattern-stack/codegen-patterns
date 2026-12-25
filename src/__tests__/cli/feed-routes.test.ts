@@ -92,7 +92,7 @@ describe('what a project that syncs is generated', () => {
 			expect(http).toContain(text);
 			return http.indexOf(text);
 		};
-		const order = ['const step =', "http.route(prefix, feedRoutes({ feeds: FEEDS, settings: app.system('settings').sync }, step));", 'useNestBodyLimit(http);', 'useNestFallbacks(http);'].map(at);
+		const order = ['const step =', "http.route(prefix, feedRoutes({ feeds: FEEDS, settings: app.system('settings').sync, stopping: options.stopping }, step));", 'useNestBodyLimit(http);', 'useNestFallbacks(http);'].map(at);
 		expect(order).toEqual([...order].sort((a, b) => a - b));
 		// An open entity asks nothing of the requester; its feed does.
 		expect(http).toContain('noRequesterStep([], globalThis.Object.keys(FEEDS))');

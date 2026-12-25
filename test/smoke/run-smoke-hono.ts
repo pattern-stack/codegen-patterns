@@ -18,7 +18,8 @@
  *    start, naming it.
  * 7. A second fresh project, with `subsystem install identity`: `createApp` asks its requester system who is asking and
  *    takes no port, and it compiles. On Postgres, the people of two workspaces send requests over a real port
- *    (`fixtures-hono-usage/requester-check.ts`).
+ *    (`fixtures-hono-usage/requester-check.ts`). One of its entities syncs, and `main.ts` stops at once with that feed held
+ *    open (HONO-2, `fixtures-hono-usage/stop-check.ts`).
  * 8. The same project with `generate.trpc: true` (TRPC-1): `entity new` says what is still missing, `project update`
  *    vendors the runtime, and it compiles with a client typed by `AppRouter` alone (`fixtures-hono-usage/trpc-check.ts`),
  *    which on Postgres makes every call beside the same one over REST.
@@ -58,6 +59,7 @@ const TRPC_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'trpc-c
 const MCP_FIXTURES = ['vault', 'receipt', 'widget', 'document', 'memo', 'letter', 'section', 'footnote', 'appendix'].map((f) => path.join(import.meta.dirname, 'fixtures-hono-requester', `${f}.yaml`));
 const MCP_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'mcp-check.ts');
 const ADDRESSES_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'addresses-check.ts');
+const STOP_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'stop-check.ts');
 const PRINCIPAL_SOURCE = path.join(import.meta.dirname, 'fixtures-pattern-stack-usage', 'principal-source.ts');
 const POSTGRES_URL = (() => {
 	const i = process.argv.indexOf('--postgres');
@@ -163,7 +165,8 @@ function onPostgres(tmpDir: string, name: string, check: string): void {
 	const dbUrl = POSTGRES_URL!.replace(/\/[^/?]*(\?|$)/, `/${dbName}$1`);
 	try {
 		execSync('bunx drizzle-kit push --force', { cwd: tmpDir, stdio: 'inherit', env: { ...process.env, DATABASE_URL: dbUrl } });
-		run(`bun ${check} '${dbUrl}'`, tmpDir);
+		// The identity project has a feed (its scoped entity syncs), so its app doesn't start without Electric's address. No check asks this one.
+		run(`ELECTRIC_URL=http://127.0.0.1:1 ELECTRIC_INSECURE=true bun ${check} '${dbUrl}'`, tmpDir);
 	} finally {
 		admin(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
 	}
@@ -195,7 +198,7 @@ async function noRequester(tmpDir: string): Promise<void> {
 	const config = fs.readFileSync(path.join(tmpDir, 'codegen.config.yaml'), 'utf8');
 	if (!/^[ \t]+http: hono$/m.test(config)) fail(`init should write target.http: hono:\n${config}`);
 	const mainTs = fs.readFileSync(path.join(tmpDir, 'src/main.ts'), 'utf8');
-	if (!mainTs.includes('createApp(app, { listenOn })') || !mainTs.includes("from '@hono/node-server'")) fail(`main.ts should serve createApp:\n${mainTs}`);
+	if (!mainTs.includes('createApp(app, { listenOn, stopping: stopping.signal })') || !mainTs.includes("from '@hono/node-server'")) fail(`main.ts should serve createApp:\n${mainTs}`);
 	for (const f of ['src/generated/http.ts', 'src/shared/http/hono.ts', 'src/shared/commands.ts']) {
 		if (!fs.existsSync(path.join(tmpDir, f))) fail(`init should write ${f}`);
 	}
@@ -252,7 +255,15 @@ async function withIdentity(tmpDir: string): Promise<void> {
 	run(`${CLI} subsystem install identity --yes`, tmpDir);
 	fs.copyFileSync(PRINCIPAL_SOURCE, path.join(tmpDir, 'src/identity/principal-source.ts'));
 	fs.copyFileSync(REQUESTER_CHECK, path.join(tmpDir, 'src', 'requester-check.ts'));
-	withEntities(tmpDir, [...FIXTURES, SCOPED_FIXTURE]);
+	fs.copyFileSync(STOP_CHECK, path.join(tmpDir, 'src', 'stop-check.ts'));
+	const entitiesDir = path.join(tmpDir, 'entities');
+	fs.mkdirSync(entitiesDir, { recursive: true });
+	// The scoped entity is a feed here, so that a stop has one to end.
+	const scoped = fs.readFileSync(SCOPED_FIXTURE, 'utf8').replace(/^  context: work$/m, '  context: work\n  sync: electric');
+	if (!scoped.includes('sync: electric')) fail('the scoped fixture should become a feed');
+	withEntities(tmpDir, FIXTURES);
+	fs.writeFileSync(path.join(entitiesDir, path.basename(SCOPED_FIXTURE)), scoped);
+	run(`${CLI} entity new --all`, tmpDir);
 	const httpTs = fs.readFileSync(path.join(tmpDir, 'src/generated/http.ts'), 'utf8');
 	if (!httpTs.includes("requesterStep(app.system('requester'), app.system('access'))")) fail(`http.ts should ask identity's requester system who is asking, and the access system what they hold:\n${httpTs}`);
 	typecheck(tmpDir, 'the Hono project with identity');
@@ -260,6 +271,8 @@ async function withIdentity(tmpDir: string): Promise<void> {
 	if (POSTGRES_URL) {
 		onPostgres(tmpDir, 'hono_requester', 'src/requester-check.ts');
 		log('who is asking, on Postgres: every refusal, and two workspaces that never see each other');
+		onPostgres(tmpDir, 'hono_stop', 'src/stop-check.ts');
+		log('a stop with a live feed open: main.ts exits 0 at once, and the feed is told to ask again');
 	}
 }
 

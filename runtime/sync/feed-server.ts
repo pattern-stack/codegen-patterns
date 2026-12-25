@@ -18,6 +18,8 @@ export interface FeedSettings {
 export interface FeedServerOptions {
   readonly feeds: Feeds;
   readonly settings: FeedSettings;
+  /** Aborts when the app is stopping: what still waits for Electric ends (`ShapeGatewayOptions.stopping`). */
+  readonly stopping?: AbortSignal | undefined;
   readonly now?: () => Date;
 }
 
@@ -58,10 +60,10 @@ function named(request: Request): string {
 }
 
 /** Throws when a setting could not serve a feed, so the app doesn't start. */
-export function createFeedServer({ feeds, settings, now = () => new Date() }: FeedServerOptions): FeedServer {
+export function createFeedServer({ feeds, settings, stopping, now = () => new Date() }: FeedServerOptions): FeedServer {
   const problem = electricSecretProblem(settings);
   if (problem !== null) throw new Error(`ELECTRIC_SECRET: ${problem}.`);
-  const gateway = createShapeGateway(settings);
+  const gateway = createShapeGateway({ ...settings, stopping });
   return async (request, requester, gone) => {
     try {
       const person = signedIn(requester);

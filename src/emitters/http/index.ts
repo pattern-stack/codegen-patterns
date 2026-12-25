@@ -108,7 +108,7 @@ const hono: HttpRenderers = {
 		const mounts = input.entities.length > 0;
 		const waysIn = input.waysIn.length > 0;
 		const runtimeNames = [
-			...['commandRoutes', 'nestJson', 'nestOpenApiDocument', 'registerCommandPaths', 'useAddressCheck', 'useNestBodyLimit', 'useNestFallbacks'],
+			...['commandRoutes', 'nestJson', 'nestOpenApiDocument', 'registerCommandPaths', 'useAddressCheck', 'useApiPage', 'useNestBodyLimit', 'useNestFallbacks'],
 			...requester.runtimeNames,
 			...(mounts ? ['pathsUnder'] : []),
 			...(waysIn ? ['mountWayIn'] : []),
@@ -140,6 +140,11 @@ ${requester.option}  /**
    * request was sent to only when it knows that this machine alone reaches it, or when HTTP_HOSTS names its hosts.
    */
   listenOn: string;
+  /**
+   * Abort it when the app stops, before the server is closed: a live feed's request, which is held open, is then answered at once
+   * and its client asks again. Without it such a request is waited for.
+   */
+  stopping?: AbortSignal;
   /** Overrides of \`openapi:\` (codegen.config.yaml, emitted as \`openapiConfig\`): the document is served when enabled. */
   openApi?: { enabled?: boolean; path?: string; title?: string; version?: string; description?: string; auth?: 'bearer' | 'none' };
 }
@@ -151,7 +156,7 @@ export function createApp(app: App, options: CreateAppOptions): Hono {
   useAddressCheck(http, { settings: app.system('settings').http, listenOn: options?.listenOn });
   // Who is asking, and what they may do, before every route that runs a command${sync ? ' or gives a live feed' : ''}.
   const step = ${requester.step};
-${mounts || waysIn || sync ? `  // Where the entities' routes sit: under the workspace, when a request names it in the path.\n  const prefix = ${requester.prefix};\n` : ''}${sync ? `  // The live feeds (SYNC-2), before the body limit, because they have their own.\n  http.route(prefix, feedRoutes({ feeds: FEEDS, settings: app.system('settings').sync }, step));\n` : ''}  useNestBodyLimit(http);
+${mounts || waysIn || sync ? `  // Where the entities' routes sit: under the workspace, when a request names it in the path.\n  const prefix = ${requester.prefix};\n` : ''}${sync ? `  // The live feeds (SYNC-2), before the body limit, because they have their own.\n  http.route(prefix, feedRoutes({ feeds: FEEDS, settings: app.system('settings').sync, stopping: options.stopping }, step));\n` : ''}  useNestBodyLimit(http);
   // The document, as the Nest target's main.ts serves it: at \`<path>-json\` when \`openapi.enabled\`, with the bearer
   // scheme \`DocumentBuilder.addBearerAuth()\` adds when \`openapi.auth\` is bearer.
   const docs: { enabled: boolean; path: string; title: string; version: string; description?: string; auth: string } = {
@@ -183,6 +188,8 @@ ${mounts ? '    const paths = pathsUnder(prefix, openApi);\n' : ''}${input.entit
   }
 ${input.entities.map((e) => `  http.route(prefix, ${e.routesFunction}(app.module('${e.module}').${e.key}.useCases, step));`).join('\n')}
 ${input.waysIn.map((w) => `  mountWayIn(http, { path: '${w.mountPath}', prefix, handler: ${w.handlerFunction}(app, ${requester.port}) });\n`).join('')}  http.route('/', commandRoutes(COMMANDS, app, step));
+  // The document's page, at \`openapi.path\` as Nest has one. After the routes: one of an entity's at that address wins, as on Nest.
+  if (docs.enabled) useApiPage(http, { path: docs.path, title: docs.title });
   useNestFallbacks(http);
   return http;
 }
@@ -204,10 +211,11 @@ const SHUTDOWN_DEADLINE_MS = 10_000;
 async function main(): Promise<void> {
   const app = composeApp();
   let server: ServerType | undefined;
-  let stopping = false;
+  const stopping = new AbortController();
   const stop = (signal: string, code = 0) => {
-    if (stopping) return;
-    stopping = true;
+    if (stopping.signal.aborted) return;
+    // First, what is held open ends (a live feed's request), so that closing the server below doesn't wait for it.
+    stopping.abort();
     // eslint-disable-next-line no-console
     console.log(\`\${signal}: stopping\`);
     globalThis.setTimeout(() => process.exit(1), SHUTDOWN_DEADLINE_MS).unref();
@@ -228,7 +236,7 @@ async function main(): Promise<void> {
 
   await app.start();
   // A signal during start stops what started; don't serve a stopped app.
-  if (stopping) return;
+  if (stopping.signal.aborted) return;
   // Their formats checked both when the app composed.
   const { listenOn, port } = app.system('settings').http;
   const address = \`\${listenOn.includes(':') ? \`[\${listenOn}]\` : listenOn}:\${port}\`;
@@ -236,7 +244,7 @@ async function main(): Promise<void> {
   // Every generated route needs somebody signed in, and answers 401 until the app can say who is asking. Pass a port that reads
   // your sign-in, \`createApp(app, { listenOn, requester })\`, or run \`codegen subsystem install identity\`. One for development is in
   // CONSUMER-SETUP.md, "Who may call a generated route".
-  server = serve({ fetch: createApp(app, { listenOn }).fetch, hostname: listenOn, port: globalThis.Number(port) }, () => {
+  server = serve({ fetch: createApp(app, { listenOn, stopping: stopping.signal }).fetch, hostname: listenOn, port: globalThis.Number(port) }, () => {
     // eslint-disable-next-line no-console
     console.log(\`listening on http://\${address}. HTTP_LISTEN_ON and PORT change it: 127.0.0.1 is this machine alone (behind a proxy on it, set HTTP_HOSTS to the names requests arrive with), 0.0.0.0 every IPv4 address (an app in a container needs that), :: every address where the system allows it\`);
   });
