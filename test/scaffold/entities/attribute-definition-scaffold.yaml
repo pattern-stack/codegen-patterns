@@ -4,6 +4,9 @@ entity:
   name: attribute_definition
   plural: attribute_definitions
 
+# Shared by a tenant's value table and by one that has none, so only the app's own code writes them (EAV-2).
+generate: { writes: false }
+
 fields:
   entity_type:
     type: string

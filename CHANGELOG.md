@@ -999,7 +999,23 @@ network once the value table is closed.** The app's own route is the way until c
   - **A script or a sync then has to run in a tenant.** With nobody set, a save is refused. With the tenant set to `null` it isn't: it
     saves values that no tenant reads. Where custom fields are synced onto an entity every tenant shares, close the table instead.
 - They belong to nobody: nothing changes.
-- The `examples/eav` starter ships closed.
+- **A closed value table that is a family base, has parts or is itself a part is still reached through those** (EAV-2). `entity new` names them: close a kind
+  or a part with the same two lines, and what the table is a part of with `generate: { writes: false }`.
+- The value table of the `examples/eav` starter ships closed.
+
+### Definitions of custom fields that somebody else can change are refused (EAV-2)
+
+**Security.** The entity that defines the custom fields (`field_definition`) could be left open in an app with tenants, so every tenant read, changed and
+deleted everybody's definitions. The `examples/eav` starter shipped it that way. Spec: `docs/specs/EAV-2.md`.
+
+`entity new` and `entity validate` now stop while a way in changes a tenant's definitions (or a user's, in an app with tenants), or deletes a row that a
+tenant's or a person's definitions are a part of. The message names each entity and the line it needs, one of:
+
+- `tenant_scoped: true`, when each tenant has its own definitions. Declare the tenant column as `required: true`, and give every row its tenant before the
+  new code runs. An app without tenants that copies the starter deletes this line.
+- `generate: { writes: false }`, when one set is shared, or on the row they are a part of. Your own code still changes them.
+
+An `on_delete: cascade` or `set_null` its author wrote on a reference is not refused.
 
 ### An upsert writes each row its own values, in its own tenant (UPSERT-1: #687, #871, #703)
 
