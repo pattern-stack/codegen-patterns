@@ -46,7 +46,7 @@ function printedPort(): string {
 /** What reached the database. It answers one note to anything about notes, and nothing else. */
 const statements: string[] = [];
 const ID = '00000000-0000-4000-8000-000000000001';
-let start: (options?: { requester?: RequesterPort }) => Hono;
+let start: (options?: { requester?: RequesterPort; listenOn?: string }) => Hono;
 let guides: RequesterPort;
 
 beforeAll(async () => {
@@ -83,8 +83,10 @@ beforeAll(async () => {
 		},
 	};
 	const db = scopedClient(drizzle({ client: client as never, relations }), SCOPES);
-	const app = compose({ systems: [defineSystem({ name: 'database', uses: [], create: () => ({ db }) }), accessSystem], modules: MODULES });
-	start = (options) => createApp(app, options);
+	// The one setting group the app reads: the HTTP layer's, with nothing set.
+	const settings = defineSystem({ name: 'settings', uses: [], create: () => ({ http: {} }) });
+	const app = compose({ systems: [settings, defineSystem({ name: 'database', uses: [], create: () => ({ db }) }), accessSystem], modules: MODULES });
+	start = (options) => createApp(app, { listenOn: '0.0.0.0', ...options });
 });
 
 async function ask(http: Hono, method: string, url: string, { headers = {}, body }: { headers?: Record<string, string>; body?: unknown } = {}) {
@@ -153,6 +155,18 @@ describe.each(Object.entries(STRANGERS))('a stranger, in an app with %s', (_name
 		for (const body of MCP) {
 			const { status, text, reached } = await ask(http(), 'POST', '/mcp', { body });
 			expect([body.method, status, JSON.parse(text), reached]).toEqual([body.method, 401, NOBODY, 0]);
+		}
+	});
+
+	it("is a 403 before that, at a name that isn't the app's or from another site's page, and nothing reaches the database", async () => {
+		const app = start({ requester, listenOn: '127.0.0.1' });
+		const foreign = [['foreign_host', { host: 'some-site.example' }], ['foreign_page', { host: 'localhost', origin: 'https://some-site.example' }]] as const;
+		for (const [method, url, body] of [...restRoutes(app), ...TRPC, ...MCP.map((sent) => ['POST', '/mcp', sent] as const)] as [string, string, unknown?][]) {
+			for (const [code, headers] of foreign) {
+				const { status, text, reached } = await ask(app, method, url, { headers, body });
+				expect([method, url, status, JSON.parse(text).code, reached]).toEqual([method, url, 403, code, 0]);
+			}
+			expect([method, url, (await ask(app, method, url, { headers: { host: 'localhost' }, body })).status]).toEqual([method, url, 401]);
 		}
 	});
 

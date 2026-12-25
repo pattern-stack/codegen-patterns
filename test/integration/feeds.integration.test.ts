@@ -392,7 +392,7 @@ describe("a feed is one person's own, for a while", () => {
 		const electric = stack!.shapeUrl();
 		const serveFeed = createFeedServer({
 			feeds: FEEDS,
-			settings: { electricUrl: electric.origin, electricSecret: electric.searchParams.get('secret')!, electricInsecure: undefined, origins: undefined },
+			settings: { electricUrl: electric.origin, electricSecret: electric.searchParams.get('secret')!, electricInsecure: undefined },
 			now: () => clock.now,
 		});
 		// As the generated Hono app is served: its server's own `Request` and `Response` are this process's by now.

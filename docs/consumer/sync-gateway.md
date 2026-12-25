@@ -21,7 +21,7 @@ Either way, a junction is a feed when both the entities it joins are.
    | `ELECTRIC_URL` | Electric's address, `http://localhost:3000`, with no user or password in it. Only your app needs to reach it: keep it off the internet |
    | `ELECTRIC_SECRET` | Electric's own secret, the same one Electric is run with: `openssl rand -base64 32` |
    | `ELECTRIC_INSECURE` | `true` in place of `ELECTRIC_SECRET`, for an Electric that runs with no secret. **It then answers any web page open in a browser on its machine**, with the rows of every table the feeds read. Only on a machine nobody else reaches. Electric takes the same line. The app refuses to start with neither or with both, and takes an empty `ELECTRIC_SECRET` for none; Electric starts with an empty one |
-   | `HTTP_ORIGINS` | optional: the pages on another origin that may read the feeds, `https://app.example.com`, separated by commas. See [In production](#in-production) |
+   | `HTTP_ORIGINS` | optional: the pages on another origin that may read the feeds (on Hono, that may send the app anything), `https://app.example.com`, separated by commas. See [In production](#in-production) |
 
 2. Say who is asking.
    - **Nest:** as for your other routes: whatever puts the request inside `withRequester({ userId, tenantId }, …)`. With no
@@ -58,6 +58,7 @@ new ShapeStream({ url: `${api}/sync/shape`, params: { feed: 'tasks' }, headers: 
 | `workspace_required` | 400 | the rows belong to workspaces, and the request doesn't act in one |
 | `not_available` | 404 | the feed can't be opened: the generated files are out of step. Your server's log says why; run `entity new --all` |
 | `foreign_page` | 403 | the request comes from another site's page |
+| `foreign_host` | 403 | on Hono: the request was sent to a name that isn't the app's. `HTTP_HOSTS` holds the names requests arrive with |
 | `feed_unavailable` | 502 | your app can't reach Electric, or Electric refused it. The server's log says which feed, and which status or error. What Electric said is logged only with `LOG_LEVEL=debug` in the environment, whatever logger the app has, because it can quote the rule: a workspace's id, or a value somebody filtered by |
 
 **When your database is down,** the answer is what your other routes give. On Nest, `installRequesterContext(app)` takes a sign-in look-up that fails for nobody signed in, so it is a 401: **a page must not take one 401 for being signed out or taken out** before it has asked again. `installRequesterContext(app, { onUnresolved: 'reject' })` makes it a 500.
@@ -112,9 +113,9 @@ One case is caught for you: the repository class of an entity or a junction that
 
 ## In production
 
-- **From another origin** (the page on one host, the API on another), name the page in `HTTP_ORIGINS`, or it gets a 403. In your CORS settings allow the headers it sends (`Authorization`, and the workspace's when it goes in
+- **From another origin** (the page on one host, the API on another), name the page in `HTTP_ORIGINS`, or it gets a 403, and answer CORS (on Hono from an app in front: [CONSUMER-SETUP.md](../CONSUMER-SETUP.md)). In your CORS settings allow the headers it sends (`Authorization`, and the workspace's when it goes in
   one), and expose the ones the client reads: `SHAPE_RESPONSE_HEADERS`, from `runtime/sync/gateway`.
-- **Behind a proxy that changes `Host`:** over https and on localhost a browser says itself that a page is the app's own, so the feeds work. Over plain http to any other address it doesn't: there a subset sent as a `POST` is a 403 until the
+- **Behind a proxy that changes `Host`:** over https and on localhost a browser says itself that a page is the app's own, so the feeds work. Over plain http to any other address it doesn't, nor does Safari before 16.4: there a subset sent as a `POST` is a 403 until the
   page is in `HTTP_ORIGINS`.
 - **Nothing keeps an answer.** They all say `no-store`. Don't let a cache in front of your API overrule that: who may read is asked on every request, which a cache doesn't do.
 - **Limit how many feed requests one person may have open,** in what stands in front of your app. On Bun, a caller who doesn't read an answer makes the app hold it in memory, because Bun's `fetch` reads ahead; on Node it

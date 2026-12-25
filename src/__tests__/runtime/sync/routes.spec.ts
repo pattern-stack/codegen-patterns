@@ -19,7 +19,7 @@ import { Hono } from 'hono';
 import { tableScope, UNSCOPED, type ScopeConfig } from '../../../../runtime/base-classes/scope-filters';
 import type { RequesterContext } from '../../../../runtime/base-classes/tenant-context';
 import { createGrantResolver } from '../../../../runtime/access/grant-resolver';
-import { requesterStep, useNestBodyLimit, useNestFallbacks } from '../../../../runtime/http/hono';
+import { requesterStep, useAddressCheck, useNestBodyLimit, useNestFallbacks } from '../../../../runtime/http/hono';
 import { consoleLoggerFactory, setLoggerFactory } from '../../../../runtime/logger';
 import { feedRoutes } from '../../../../runtime/sync/hono';
 import { KnownErrorsModule } from '../../../../runtime/nest-error-filter';
@@ -93,7 +93,8 @@ const electric = Bun.serve({
 		return new Response(body, { headers: { 'content-type': 'application/json' } });
 	},
 });
-const settings = { electricUrl: `http://127.0.0.1:${electric.port}`, electricSecret: undefined, electricInsecure: 'true', origins: 'https://pages.example.com' };
+const settings = { electricUrl: `http://127.0.0.1:${electric.port}`, electricSecret: undefined, electricInsecure: 'true' };
+const PAGES = 'https://pages.example.com';
 
 const access = createGrantResolver({ source: 'config', grants: {}, defaultRole: null, tenants: true });
 
@@ -111,7 +112,7 @@ const at = (server: unknown) => `http://127.0.0.1:${((server as { address(): Add
 /** As `GENERATED_MODULES` lists them: the filter that answers the runtime's own errors, and the feeds. */
 const module = (...more: DynamicModule[]) => {
 	class AppModule {}
-	Module({ imports: [...more, KnownErrorsModule, FeedsModule.forRoot({ feeds, settings: () => settings })] })(AppModule);
+	Module({ imports: [...more, KnownErrorsModule, FeedsModule.forRoot({ feeds, settings: () => ({ sync: settings, http: { origins: PAGES } }) })] })(AppModule);
 	return AppModule;
 };
 const auth = () => AuthModule.forRoot({ encryptionKey: { useValue: {} } as never });
@@ -137,6 +138,7 @@ const TARGETS: Record<string, () => Promise<Served>> = {
 	'nest, in a testing module': async () => listening((await Test.createTestingModule({ imports: [module()] }).compile()).createNestApplication({ logger: false })),
 	hono: async () => {
 		const app = new Hono({ strict: false });
+		useAddressCheck(app, { settings: { origins: PAGES, hosts: undefined }, listenOn: '127.0.0.1' });
 		// A step of the app's own, around the generated ones.
 		app.use(async (c, next) => {
 			await Bun.sleep(Number(c.req.header('x-slow') ?? 0));
@@ -303,16 +305,17 @@ describe.each(Object.keys(TARGETS))('%s', (target) => {
 		expect(asked.length).toBe(before);
 	});
 
-	it("nobody is refused in one way: a stranger, one on another site's page, and somebody who is no person", async () => {
+	it("nobody is refused in one way: a stranger, one on another site's page (on Hono, a 403 before that), and somebody who is no person", async () => {
 		const refusal = async (headers: Record<string, string>) => (await fetch(feed().url, { headers })).json();
 		const words = { statusCode: 401, error: 'Unauthorized', code: 'unauthenticated', message: 'sign in to open a feed' };
 		// The app's own id is a sign-in to every guard, and nobody to a feed.
 		expect(await refusal(signIn('__system__'))).toEqual(words);
-		for (const more of [{}, { origin: 'https://some-site.example' }] as Record<string, string>[]) {
-			expect(await read(feed().url, more)).toEqual(NOBODY);
-			// Hono's step has words of its own, the same on every route.
-			if (target !== 'hono') expect(await refusal(more)).toEqual(words);
-		}
+		const elsewhere = { origin: 'https://some-site.example' };
+		expect(await read(feed().url, {})).toEqual(NOBODY);
+		// Hono asks which page it is before anybody is asked who they are; on Nest the guard is first.
+		expect(await read(feed().url, elsewhere)).toEqual(target === 'hono' ? [403, 'foreign_page'] : NOBODY);
+		// Hono's step has words of its own, the same on every route.
+		if (target !== 'hono') for (const more of [{}, elsewhere] as Record<string, string>[]) expect(await refusal(more)).toEqual(words);
 	});
 
 	it.each(['GET', 'POST'] as const)("%s: what Electric is asked for is worked out from who asks, and a colleague's feed is another one", async (method) => {
@@ -488,7 +491,6 @@ describe('the answer, written by hand, in a process of its own', () => {
 
 it('an app whose settings could not serve a feed does not start', async () => {
 	for (const [wrong, says] of [
-		[{ origins: '*' }, 'HTTP_ORIGINS: expected origins like https://app.example.com'],
 		[{ electricInsecure: undefined }, 'ELECTRIC_SECRET: not set, and an Electric with no secret answers any web page'],
 		// A blank one is none, whoever hands it over: the settings loader takes only the empty one for unset.
 		[{ electricSecret: '', electricInsecure: undefined }, 'ELECTRIC_SECRET: not set'],
@@ -497,6 +499,6 @@ it('an app whose settings could not serve a feed does not start', async () => {
 	] as const) {
 		const refused = { ...settings, ...wrong };
 		expect(() => feedRoutes({ feeds, settings: refused }, async (_c, next) => next())).toThrow(says);
-		await expect(NestFactory.create(FeedsModule.forRoot({ feeds, settings: () => refused }), { logger: false, abortOnError: false })).rejects.toThrow(says);
+		await expect(NestFactory.create(FeedsModule.forRoot({ feeds, settings: () => ({ sync: refused, http: { origins: undefined } }) }), { logger: false, abortOnError: false })).rejects.toThrow(says);
 	}
 });

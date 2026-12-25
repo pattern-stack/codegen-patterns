@@ -76,7 +76,8 @@ The generated data plane is **closed by default**:
   `installRequesterContext(app)`). Never give a stranger a role: a requester with
   a role is somebody.
 - On Hono (`target.http: hono`) every generated way in asks one requester port:
-  401 with no port, or when it names nobody. Pass `createApp(app, { requester })`
+  401 with no port, or when it names nobody. Pass `createApp(app, { listenOn, requester })`
+  (`listenOn` is `app.system('settings').http.listenOn`, the address `serve` is given)
   or install identity and say who is signed in, in its `principal-source.ts`
   (as written, nobody). A blank user id or role is nobody, on Nest too.
 - `AuthModule.forRoot` binds `AuthenticatedGuard` globally, for the app's own
@@ -233,7 +234,8 @@ point a browser at Electric, and never write a route that proxies it.
 - Set `ELECTRIC_URL` (no user or password in it) and `ELECTRIC_SECRET`;
   `codegen project settings --check` names what is missing. The app doesn't start without them. `ELECTRIC_INSECURE=true` in place of the
   secret is for an Electric on a machine nobody else reaches: it answers any web page open in a browser there. Never set it for a user
-  who didn't ask. `HTTP_ORIGINS` names the pages on another origin that may read the feeds.
+  who didn't ask. `HTTP_ORIGINS` names the pages on another origin that may read the feeds; on Hono,
+  that may send the app anything.
 - On Nest, `SyncModule` is in `GENERATED_MODULES`, and the app's guards are on the route as on any other: leave them there. On Hono the app needs identity, or its own requester port.
 - A client sends each feed request what it sends to every other route: the sign-in, and the workspace. It leaves `liveSse` off: event streams are refused.
 - Each person has a feed of their own, so what was deleted before they opened it isn't in it. They can read back four hours of their own. **Give each person a `userId` of their own.**

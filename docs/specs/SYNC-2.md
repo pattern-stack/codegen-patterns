@@ -184,15 +184,16 @@ signed in, so a 401; with `onUnresolved: 'reject'` it is a 500.
 **Another site's page reads nothing** (`runtime/http/origin.ts`, `foreignPage`). A browser sends the sign-in it holds with any page's request, and says in `Origin` which page asks. A request passes when it names none, when the page is in `HTTP_ORIGINS`, or when
 the browser says `Sec-Fetch-Site: same-origin`, which no page can forge. When it says anything else there, that holds, though the page's host is the request's own `Host`: a proxy that drops the port makes another app on the same machine look like this one. Only
 without that header (plain http to anywhere but localhost) is the page's host compared with `Host`. Any other is a 403 (`foreign_page`).
-On both targets who is asking is settled first, by the guard or the step, so another site's page is a 401 when nobody is signed in and a 403 when somebody is. The answer names nobody and carries no `access-control-*` of ours, so that page can't read which it
-was, unless the app's own CORS settings let it.
-It is asked here for the feeds alone. The same function is for every way in; HONO-2 mounts it there and takes this call away. It says nothing of the `Host` itself.
+
+- **On Hono** it is asked in front of everything `createApp` serves, and the `Host` with it, before anybody is asked who they are (HONO-2). Another site's page is a 403, whoever is signed in.
+- **On Nest** it is asked for the feeds alone, in `sync/nest.ts`, after the guard: another site's page is a 401 when nobody is signed in and a 403 when somebody is. The answer names nobody and carries no `access-control-*` of ours, so that page can't read
+  which it was, unless the app's own CORS settings let it.
 
 Local development uses the same path. There is no shortcut to Electric, or the gateway would never run where the code is written.
 
 **Settings** (SET-1's table, present when an entity syncs): `sync.electricUrl` (`ELECTRIC_URL`, required; http or https, and with a user or a password in it the app does not start, because Node's `fetch` refuses such
 an address in an error that quotes it whole; the refusal doesn't), `sync.electricSecret` (`ELECTRIC_SECRET`, secret), `sync.electricInsecure`
-(`ELECTRIC_INSECURE`, `true` or `false`), `sync.origins` (`HTTP_ORIGINS`, origins separated by commas; `*` is refused). `optional: true` is new in SET-1's table: unset, the setting loads as `undefined`
+(`ELECTRIC_INSECURE`, `true` or `false`), `http.origins` (`HTTP_ORIGINS`, origins separated by commas; `*` is refused: the HTTP layer's own on Hono, and beside the feeds' on Nest, `SYNC_LAYERS`). `optional: true` is new in SET-1's table: unset, the setting loads as `undefined`
 and is never a guess.
 
 **An app goes without Electric's secret only when it says so.** An Electric with none answers whoever reaches it, any web page open in a browser on its machine included. So exactly one of `ELECTRIC_SECRET` and
@@ -263,7 +264,7 @@ feeds: `entity new` writes them with the first entity that syncs, `project updat
   The guide and the skill say so, and to write `sync: api` on such an entity. **With it, the membership goes into the mark** (its id and when it last changed), so that somebody taken out and added again starts anew.
 - **A request that is waiting when somebody is taken out** can still bring them the next change, within some 20 seconds. The next one is refused.
 - **Electric tidies up nothing by itself.** What was deleted stays on its disk until it is started with an empty one. The guide says how to run it.
-- **The `Host` a request was sent to is not checked** (HONO-2).
+- **On Nest the `Host` a request was sent to is not checked.** On Hono it is (HONO-2).
 - **The guard misses `behaviors` in two rare forms:** set on an app's own base class when the entity's YAML declares no behavior and no tenant (the generated class then sets
   none of its own, and the base's is taken for the generated one); and changed in place in a constructor (`this.behaviors.userTracking = true`), since the guard closes the
   property and not the object. In both the repository reads less than the feed gives. The guide says so.

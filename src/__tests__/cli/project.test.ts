@@ -696,13 +696,16 @@ describe('project init, wiring: pattern-stack, http: hono (H-1b)', () => {
 		const config = (await import('yaml')).parse(content('codegen.config.yaml'));
 		expect(config.target).toEqual({ database: 'postgres', orm: 'drizzle', wiring: 'pattern-stack', http: 'hono' });
 		expect(content('src/main.ts')).toContain("import { serve, type ServerType } from '@hono/node-server';");
-		expect(content('src/main.ts')).toContain("app.system('settings').http.port");
+		expect(content('src/main.ts')).toContain("const { listenOn, port } = app.system('settings').http;");
+		expect(content('src/main.ts')).toContain('serve({ fetch: createApp(app, { listenOn }).fetch, hostname: listenOn, port: globalThis.Number(port) }');
+		// What the start prints: how to let others in, and what a proxy on this machine needs first.
+		expect(content('src/main.ts')).toContain('127.0.0.1 is this machine alone (behind a proxy on it, set HTTP_HOSTS to the names requests arrive with), 0.0.0.0 every IPv4 address');
 		expect(content('src/generated/settings.ts')).toContain("env: 'PORT'");
 		expect(content('.env.example')).toContain('# PORT=3000');
 		expect(plan.summary.httpPackages).toEqual(['hono@4', '@hono/node-server@1']);
 		// A new app has no sign-in, so its first request is a 401: `main.ts` and init's next steps say what to pass.
 		for (const says of [content('src/main.ts'), plan.summary.httpSignInStep!]) {
-			for (const words of ['401', 'createApp(app, { requester })', 'codegen subsystem install identity', 'CONSUMER-SETUP.md']) expect(says).toContain(words);
+			for (const words of ['401', 'createApp(app, { listenOn, requester })', 'codegen subsystem install identity', 'CONSUMER-SETUP.md']) expect(says).toContain(words);
 		}
 	});
 

@@ -78,8 +78,9 @@ runs after your global guards. With `AuthModule`, its guard stays on every route
 A Hono app that can't say who is asking answers 401 on every generated way in: REST routes, tRPC, MCP and the live feeds. No command runs and
 nothing reaches the database. No option opens it.
 
-The app still starts, and says so in its log, unless it has a live feed, or an entity with `tenant_scoped` or `user_tracking`: that app doesn't start until it
-can say who is asking, and the error names them.
+Without anybody to ask, the app starts and says so in its log, unless it has a live feed, or an entity with `tenant_scoped` or `user_tracking`: that app doesn't
+start until it can say who is asking, and the error names them. **No app from before starts until its `main.ts` passes `listenOn`** ("A Hono app says which
+addresses it answers at", below).
 
 #### Security
 
@@ -93,16 +94,16 @@ can say who is asking, and the error names them.
 
 1. Take the package, run `codegen project update` if your runtime is vendored, then `codegen entity new --all`.
 2. Say who is asking, one of two ways:
-   - **Pass a port:** `createApp(app, { requester })` in `main.ts`. The port gets the request's headers and path. `docs/CONSUMER-SETUP.md`, "On Hono: the
+   - **Pass a port:** `createApp(app, { listenOn, requester })` in `main.ts` (`listenOn` is new too: "A Hono app says which addresses it answers at", below). The port gets the request's headers and path. `docs/CONSUMER-SETUP.md`, "On Hono: the
      requester port", has one for development.
    - **Install identity:** `codegen subsystem install identity`, then say who is signed in, in `<backend_src>/identity/principal-source.ts`: as written it
-     answers nobody, so everybody gets a 401. `createApp(app)` then uses it, and has no `requester` option.
+     answers nobody, so everybody gets a 401. `createApp(app, { listenOn })` then uses it, and has no `requester` option.
 3. If a middleware in front of the app calls `withRequester`, move its look-up into the port: what it sets no longer says who is asking.
 4. A requester names a user or a role. One with only a tenant, or with a blank user id or role, is nobody. Never give a stranger a role: a requester with a
    role is somebody, except on a live feed, which is one person's own and needs a user.
 5. Tests that call a generated route sign in first.
 
-**Nothing changes** for the API document, an unknown path (still a 404) and the routes you mount yourself on what `createApp` returns: they need nobody.
+**Nobody has to be signed in** for the API document, an unknown path (still a 404) and the routes you mount yourself on what `createApp` returns.
 
 ### The new package and `entity new --all` are one step
 
@@ -190,7 +191,7 @@ Generated code reads the same rows as before, and nothing needs regenerating for
   with `@hono/node-server`.
   - **Who is affected:** an app made with 0.36.0 or later, `target.http: hono`, that runs on Bun with `@hono/node-server` 1.19.12 or a later 1.x,
     or with 2.0.x. Not one on Node, and not one served with `Bun.serve`.
-  - **Take this version now.** With `runtime: vendored`, run `codegen project update`. Your `main.ts` stays as it is.
+  - **Take this version now.** With `runtime: vendored`, run `codegen project update`. This fix needs nothing in `main.ts`.
   - **If you can't upgrade today,** run the app on Node, or use `@hono/node-server` 2.1 or later, or add `autoCleanupIncoming: false` to `serve({ … })` in `main.ts`.
 
 #### Fixed
@@ -227,6 +228,15 @@ Generated code reads the same rows as before, and nothing needs regenerating for
   before: it writes that backend's files and keeps your block, which is what the app composes.
 - **If you followed the old advice,** compare your block in `codegen.config.yaml` with git, restore it, and run
   `subsystem install <name> --force` before your next migration.
+### A Hono app says which addresses it answers at
+
+With `target.http: hono`, on every way in. Another site's page gets a 403 (`foreign_page`), and so does a request sent to a name that isn't the app's (`foreign_host`), where the app listens for its machine alone or `HTTP_HOSTS` is set.
+
+- **`createApp` needs the address it listens on, and the app doesn't start without it:** in `main.ts`, with `const { listenOn, port } = app.system('settings').http;`, write `serve({ fetch: createApp(app, { listenOn }).fetch, hostname: listenOn, port: Number(port) })`, with your `requester` beside `listenOn` if you pass one. With `runtime: vendored`, run `codegen project update` first, then `codegen entity new --all`.
+- **It then listens on `127.0.0.1`.** In a container set `HTTP_LISTEN_ON=0.0.0.0` (every IPv4 address).
+- **Set `HTTP_HOSTS` to the names requests arrive with:** what people type, or what a proxy in front puts in `Host`. Behind a proxy on the same machine that comes first, or what comes through it is a 403.
+- **Name each page on another origin or port in `HTTP_ORIGINS`,** an app shell's too (`capacitor://localhost`). It needs CORS as before. Name the app's own page as well if a proxy changes `Host` and the app is served over plain http, or to Safari before 16.4.
+- **On Nest** one thing changes: a live feed's `POST` that names no page, and that the browser says comes from another site, is a 403.
 
 ### `codegen update` writes no runtime into a package-mode app
 
@@ -604,7 +614,7 @@ app.use((req: unknown, _res: unknown, next: () => void) =>
 ```
 
 **On Hono, tRPC and MCP,** a context your app wraps around the generated routes is dropped as well, with no warning. Say who is asking
-with a port of your own, `createApp(app, { requester })`: without one, every request is refused.
+with a port of your own, `createApp(app, { listenOn, requester })`: without one, every request is refused.
 
 An `IUserContext`, or a requester port, that reads a scoped table while it looks somebody up enters the context it needs itself, with
 `withRequester`.
@@ -1037,7 +1047,7 @@ A read of a tenant's entity was a 500, and the workspace and member routes were 
 | `POST /workspaces` and the member routes, with identity installed | mounted, and in the OpenAPI document |
 
 **Breaking: an app that can't say who is asking doesn't start** when it has a live feed, or an entity requests can reach whose rows belong to a tenant or a user,
-its own or its base's or owner's. Install identity, or without it pass your own port: `createApp(app, { requester })`. The error names them.
+its own or its base's or owner's. Install identity, or without it pass your own port: `createApp(app, { listenOn, requester })`. The error names them.
 
 ### An MCP server over the commands (MCP-1)
 

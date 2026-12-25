@@ -3,7 +3,6 @@
  */
 import type { RequesterContext } from '../base-classes/tenant-context';
 import { AppError, BadRequestError, errorBody } from '../errors';
-import { allowedOrigins, foreignPage } from '../http/origin';
 import { createShapeGateway, json } from './gateway';
 import { openFeed, signedIn, type Feeds } from './open-feed';
 import { electricSecretProblem } from './setting-checks';
@@ -14,8 +13,6 @@ export interface FeedSettings {
   readonly electricSecret: string | undefined;
   /** `true` says that Electric runs with no secret. */
   readonly electricInsecure: string | undefined;
-  /** The pages on other origins that may read the feeds. None: only the app's own. */
-  readonly origins: string | undefined;
 }
 
 export interface FeedServerOptions {
@@ -65,11 +62,8 @@ export function createFeedServer({ feeds, settings, now = () => new Date() }: Fe
   const problem = electricSecretProblem(settings);
   if (problem !== null) throw new Error(`ELECTRIC_SECRET: ${problem}.`);
   const gateway = createShapeGateway(settings);
-  const origins = allowedOrigins(settings.origins);
   return async (request, requester, gone) => {
     try {
-      const foreign = foreignPage(request.headers, origins);
-      if (foreign !== null) throw foreign;
       const person = signedIn(requester);
       return await gateway(request, openFeed({ feeds, id: named(request), requester: person, now: now() }), gone);
     } catch (error) {
