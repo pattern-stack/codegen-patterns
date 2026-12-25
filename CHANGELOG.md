@@ -30,6 +30,11 @@ All notable changes to this project will be documented in this file.
   go on without the check.
 
 On the first run after you upgrade there is no record yet, so output you haven't committed counts as before: commit it.
+### A generated frontend says when a live feed can't be read
+
+A refused feed looked like an empty list, and one that couldn't be reached loaded for ever. The list and single-row hooks of a live entity now carry the problem, the graph's accessors gain `problem`, and `useFeedProblem(feed)` says it for a query written by hand.
+`entity new` adds `<frontend>/sync/live.ts` when a collection is live.
+
 ### The API document's tags are grouped by context
 
 The served OpenAPI document now lists its tags (with each entity's `description:`) and groups them in `x-tagGroups`, one

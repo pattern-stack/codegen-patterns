@@ -8,6 +8,7 @@ import { emailCollection } from '../collections/email';
 import { meetingCollection } from '../collections/meeting';
 import { meetingTranscriptCollection } from '../collections/meeting-transcript';
 
+import { type FeedProblem, useFeedProblem } from '../sync/live';
 import type { Communication } from '@repo/db/entities/communication';
 import type { Email } from '@repo/db/entities/email';
 import type { Meeting } from '@repo/db/entities/meeting';
@@ -62,7 +63,10 @@ export type MeetingGraph<I extends MeetingInclude> = Meeting &
 export interface MeetingGraphResult<I extends MeetingInclude> {
 	data: MeetingGraph<I> | undefined;
 	isLoading: boolean;
+	/** True while there is a `problem`, too. */
 	isError: boolean;
+	/** What is wrong with a feed this reads, so that rows are missing or may be old. */
+	problem: FeedProblem | null;
 }
 
 /** The `with` object of a branch's include value, or `{}` for a bare `true`. */
@@ -95,14 +99,17 @@ export function useMeetingsWithBase(): {
 	data: MeetingWithBase[];
 	isLoading: boolean;
 	isError: boolean;
+	problem: FeedProblem | null;
 } {
 	const result = useLiveQuery((q) =>
 		meetingsWithBase(q).select(({ row, base }) => ({ row, base })),
 	);
+	const problem = useFeedProblem('meetings', 'communications');
 	return {
 		data: (result.data ?? []).map((r): MeetingWithBase => ({ ...r.base, ...r.row })),
-		isLoading: result.isLoading,
-		isError: result.isError,
+		isLoading: problem === null && result.isLoading,
+		isError: problem !== null || result.isError,
+		problem,
 	};
 }
 
@@ -111,6 +118,7 @@ export function useMeetingWithBase(id: string | null | undefined): {
 	data: MeetingWithBase | undefined;
 	isLoading: boolean;
 	isError: boolean;
+	problem: FeedProblem | null;
 } {
 	const result = useLiveQuery(
 		(q) =>
@@ -121,11 +129,13 @@ export function useMeetingWithBase(id: string | null | undefined): {
 				: undefined,
 		[id],
 	);
+	const problem = useFeedProblem(...(id === null || id === undefined ? [] : (['meetings', 'communications'] as const)));
 	const first = result.data?.[0];
 	return {
 		data: first ? ((r): MeetingWithBase => ({ ...r.base, ...r.row }))(first) : undefined,
-		isLoading: result.isLoading,
-		isError: result.isError,
+		isLoading: problem === null && result.isLoading,
+		isError: problem !== null || result.isError,
+		problem,
 	};
 }
 
@@ -182,11 +192,21 @@ export function useMeetingGraph<const I extends MeetingInclude>(
 		[id, globalThis.Boolean(inc.transcripts)],
 	);
 
-	const isLoading = root.isLoading || transcriptsBranch.isLoading;
-	const isError = root.isError || transcriptsBranch.isError;
+	// What is wrong with a feed these queries read. A hop nobody asked for counts until it has loaded: the query waits for it.
+	const problem = useFeedProblem(
+		...(id === null || id === undefined
+			? []
+			: ([
+					'meetings',
+					'communications',
+					inc.transcripts && 'meeting_transcripts',
+				] as const)),
+	);
+	const isLoading = problem === null && (root.isLoading || transcriptsBranch.isLoading);
+	const isError = problem !== null || root.isError || transcriptsBranch.isError;
 
 	const rootRow = root.data?.[0];
-	if (!rootRow) return { data: undefined, isLoading, isError };
+	if (!rootRow) return { data: undefined, isLoading, isError, problem };
 
 	const out: globalThis.Record<string, unknown> = { ...rootRow.row };
 	if (inc.communication) out.communication = rootRow.communication;
@@ -201,5 +221,5 @@ export function useMeetingGraph<const I extends MeetingInclude>(
 	// from the include at runtime, and `MeetingGraph<I>` is the same
 	// shape derived from it at compile time. Every property put on `out` above is
 	// guarded by the same `inc.<rel>` check the type branches on.
-	return { data: out as MeetingGraph<I>, isLoading, isError };
+	return { data: out as MeetingGraph<I>, isLoading, isError, problem };
 }
