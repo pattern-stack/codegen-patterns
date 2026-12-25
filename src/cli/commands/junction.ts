@@ -26,8 +26,8 @@ import { loadEntityFromYaml, loadJunctionFromYaml } from '../../utils/yaml-loade
 import { deriveJunctionName, hasIdentityRole } from '../../schema/junction-definition.schema.js';
 
 import { loadContext, type Context } from '../shared/context.js';
-import { invokeJunctionNew } from '../shared/hygen.js';
-import { checkGitSafety } from '../shared/git-safety.js';
+import { entityNewArgs, invokeJunctionNew } from '../shared/hygen.js';
+import { guardOutput, type OutputGuard } from '../shared/output-guard.js';
 import { listJunctionYamls } from '../shared/barrel-generator.js';
 import { projectLayout } from '../shared/project-layout.js';
 
@@ -37,7 +37,7 @@ import { printError, printInfo, printSuccess, printWarning } from '../ui/output.
 import { accessStepReport, printAccessStep } from '../shared/project-access.js';
 import { scopedClientWarnings } from '../shared/database-file.js';
 import { printSyncStep } from '../shared/project-sync.js';
-import { JUNCTION_STEPS, runSteps, type StepResults } from '../shared/whole-set-steps.js';
+import { JUNCTION_STEPS, plannedFiles, runSteps, type StepResults } from '../shared/whole-set-steps.js';
 import { isJsonMode, printJson, setJsonMode } from '../ui/json.js';
 import { reportRegenerationFailure } from '../shared/generated-file.js';
 import type { PaneOutput } from '../ui/pane.js';
@@ -169,7 +169,18 @@ export class JunctionNewCommand extends Command {
 	cwd = Option.String('--cwd', { required: false });
 	configPath = Option.String('--config', { required: false });
 
+	private guard: OutputGuard | null = null;
+
 	async execute(): Promise<number> {
+		try {
+			return await this.generate();
+		} finally {
+			// GIT-1: however the run ended, what it wrote is codegen's.
+			if (!this.dryRun) this.guard?.remember();
+		}
+	}
+
+	private async generate(): Promise<number> {
 		if (this.json) setJsonMode(true);
 		const ctx = await loadContext({
 			cwd: this.cwd,
@@ -229,16 +240,6 @@ export class JunctionNewCommand extends Command {
 			}
 		}
 
-		// Git safety
-		if (!this.force) {
-			const outputRoots = projectLayout(ctx.cwd, ctx.config);
-			const gitCheck = checkGitSafety([outputRoots.backendSrc, outputRoots.modules, outputRoots.generated], ctx.cwd);
-			if (gitCheck.inRepo && !gitCheck.clean) {
-				printError(`Uncommitted changes in ${gitCheck.dirty.length} generated-output files. Pass --force to overwrite.`);
-				return 1;
-			}
-		}
-
 		// The parents (JUNC-0, #678). Each junction is mirrored onto both of its
 		// endpoints' service + module, which their OWN templates render from the
 		// junction YAMLs — so a junction is wired by re-rendering both endpoints
@@ -274,15 +275,27 @@ export class JunctionNewCommand extends Command {
 		printEmitsWarnings(parents.emitsWarnings);
 		const warnings = scopedClientWarnings(ctx);
 		for (const warning of warnings) printWarning(warning);
+		if (parents.plan === null || parents.plan.target === 'storage') throw new Error('junction new: no plan to report');
+		const steps = rowFor('target.wiring', JUNCTION_STEPS, targetWiring(configOrDefaults(ctx.config).target));
+		const render = { action: 'new', cwd: ctx.cwd, configPath: ctx.configPath };
+		this.guard = guardOutput(ctx, 'junction new', {
+			force: this.force,
+			planned: {
+				files: plannedFiles(steps, parents.plan.results),
+				renders: [
+					...validated.map((v) => ({ ...render, generator: 'junction', args: ['--yaml', v.file] })),
+					...parents.validated.map((v) => ({ ...render, generator: 'entity', args: entityNewArgs(v.file) })),
+				],
+			},
+		});
+		if (this.guard === null) return 1;
 		const shared = (stepWarnings: readonly string[] = []) => {
 			const all = [...warnings, ...stepWarnings];
 			return all.length > 0 ? { warnings: all } : {};
 		};
 
 		if (this.dryRun) {
-			// The pre-flight's own plan of the steps the real run ends with. (No rejection, so there is one, and a
-			// storage-only target was refused above.)
-			if (parents.plan === null || parents.plan.target === 'storage') throw new Error('junction new: no plan to report');
+			// The pre-flight's own plan of the steps the real run ends with.
 			const { results } = parents.plan;
 			const composed = 'composition' in results ? results.composition : null;
 			const planned = composed?.files.map((f) => f.path);

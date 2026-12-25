@@ -8,6 +8,7 @@
  * runtime so consumers in sibling/workspace/installed layouts all work.
  */
 
+import { writeRecorded } from '../../utils/written-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { stringify as stringifyYaml } from 'yaml';
@@ -1802,7 +1803,7 @@ export function writePlan(plan: InitPlan): WriteResult {
 			continue;
 		}
 		fs.mkdirSync(path.dirname(e.path), { recursive: true });
-		fs.writeFileSync(e.path, e.content, 'utf-8');
+		writeRecorded(e.path, e.content, 'utf-8');
 		if (e.action === 'create') created.push(e);
 		else if (e.action === 'merge') merged.push(e);
 		else if (e.action === 'overwrite') overwritten.push(e);

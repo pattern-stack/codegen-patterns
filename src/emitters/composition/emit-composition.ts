@@ -21,6 +21,7 @@
  * between modules (the root module's included) is refused, naming it.
  */
 
+import { writeRecorded } from '../../utils/written-files.js';
 import { TOKEN_ENCRYPTION_KEY_ENV } from '../../../runtime/subsystems/auth/backends/encryption-key/env.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -1897,7 +1898,7 @@ export function emitComposition(input: CompositionInput): CompositionFile[] {
 	if (!input.dryRun) {
 		for (const f of files) {
 			fs.mkdirSync(path.dirname(f.path), { recursive: true });
-			generating(f.path, () => fs.writeFileSync(f.path, f.content));
+			generating(f.path, () => writeRecorded(f.path, f.content));
 		}
 	}
 	return files;

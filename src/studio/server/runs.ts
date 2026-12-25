@@ -161,9 +161,7 @@ async function runStep(
 ): Promise<boolean | 'skipped'> {
 	switch (name) {
 		case 'generate': {
-			// `--force` is required, not optional: the demo project is git-backed,
-			// so after the first run the generated tree is dirty and the CLI's
-			// uncommitted-changes guard would refuse every subsequent Generate.
+			// `--force`: the demo project is git-backed, and Generate writes over a generated file that was edited in it.
 			log('$ codegen entity new --all --force');
 			const entities = await streamCli(
 				['entity', 'new', '--all', '--force'],

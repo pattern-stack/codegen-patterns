@@ -18,6 +18,7 @@
  */
 
 import { camelCase, pascalCase } from '../../config/file-naming.js';
+import { writeRecorded } from '../../utils/written-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { TargetWiring } from '../../targets/apps.js';
@@ -953,7 +954,7 @@ export async function generateEventCodegen(
 	if (!dryRun && !hasError) {
 		fs.mkdirSync(outputDir, { recursive: true });
 		for (const file of files) {
-			generating(file.outputPath, () => fs.writeFileSync(file.outputPath, file.content));
+			generating(file.outputPath, () => writeRecorded(file.outputPath, file.content));
 		}
 		written = true;
 	}

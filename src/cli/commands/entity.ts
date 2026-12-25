@@ -24,7 +24,7 @@ import { scopedClientWarnings } from '../shared/database-file.js';
 import { wholeSetReport } from '../shared/entity-new-report.js';
 import { preflightEntityTargets, printEmitsWarnings, renderEntityTargets } from '../shared/entity-render.js';
 import { reportRegenerationFailure } from '../shared/generated-file.js';
-import { checkGitSafety } from '../shared/git-safety.js';
+import { guardOutput, type OutputGuard } from '../shared/output-guard.js';
 import { projectLayout } from '../shared/project-layout.js';
 import {
 	printRejections,
@@ -33,7 +33,8 @@ import {
 	reportPreflightStop,
 	type RejectionEntry,
 } from '../shared/run-rejections.js';
-import { runWholeSet, type WholeSetResults } from '../shared/whole-set-steps.js';
+import { plannedFiles, runWholeSet, WHOLE_SET_STEPS, type WholeSetResults } from '../shared/whole-set-steps.js';
+import { entityNewArgs } from '../shared/hygen.js';
 
 import { theme } from '../ui/theme.js';
 import { icons } from '../ui/icons.js';
@@ -213,7 +214,18 @@ export class EntityNewCommand extends Command {
 	cwd = Option.String('--cwd', { required: false });
 	configPath = Option.String('--config', { required: false });
 
+	private guard: OutputGuard | null = null;
+
 	async execute(): Promise<number> {
+		try {
+			return await this.generate();
+		} finally {
+			// GIT-1: however the run ended, what it wrote is codegen's.
+			if (!this.dryRun) this.guard?.remember();
+		}
+	}
+
+	private async generate(): Promise<number> {
 		if (this.json) setJsonMode(true);
 		const ctx = await loadContext({
 			cwd: this.cwd,
@@ -252,16 +264,14 @@ export class EntityNewCommand extends Command {
 		const warnings = scopedClientWarnings(ctx);
 		for (const warning of warnings) printWarning(warning);
 
-		// Git safety — we don't know specific output paths without running Hygen,
-		// so scope the check to the cwd's generated source roots if we can.
-		if (!this.force) {
-			const outputRoots = projectLayout(ctx.cwd, ctx.config);
-			const gitCheck = checkGitSafety([outputRoots.backendSrc, outputRoots.modules, outputRoots.generated], ctx.cwd);
-			if (gitCheck.inRepo && !gitCheck.clean) {
-				printError(`Uncommitted changes in ${gitCheck.dirty.length} generated-output files. Pass --force to overwrite.`);
-				return 1;
-			}
-		}
+		this.guard = guardOutput(ctx, 'entity new', {
+			force: this.force,
+			planned: {
+				files: plannedFiles(WHOLE_SET_STEPS[plan.target], plan.results),
+				renders: validated.map((v) => ({ generator: 'entity', action: 'new', args: entityNewArgs(v.file), cwd: ctx.cwd, configPath: ctx.configPath })),
+			},
+		});
+		if (this.guard === null) return 1;
 
 		// The part of every payload that isn't the target's (`entity-new-report.ts`).
 		const issue = (i: AnalysisIssue) => ({ entity: i.entity ?? null, type: i.type, message: i.message });

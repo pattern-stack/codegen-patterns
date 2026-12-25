@@ -103,6 +103,8 @@ export interface BarrelResult {
 	modulesBarrelWritten: boolean;
 	/** `schema.ts`: every table the app has, the entities' and the subsystems'. */
 	schemaBarrel: string;
+	/** Every file a run writes: the modules barrel, when the target has one, and the schema files. */
+	files: readonly string[];
 	/** The three schema files: `schema.ts` and the two it exports. */
 	schemaFiles: readonly string[];
 	entityCount: number;
@@ -417,6 +419,7 @@ export async function regenerateBarrels(
 		modulesBarrelWritten: modulesBarrel && !dryRun,
 		schemaBarrel: schemaAbs,
 		schemaFiles: [schemaAbs, entitiesSchemaAbs, subsystemsSchemaAbs],
+		files: [...(modulesBarrel ? [modulesAbs] : []), schemaAbs, entitiesSchemaAbs, subsystemsSchemaAbs],
 		entityCount: entities.length,
 		modulesContent,
 		schemaContent: SCHEMA_BARREL_CONTENT,

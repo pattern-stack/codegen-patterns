@@ -12,6 +12,7 @@
  * which is load-bearing for compilation.
  */
 
+import { writeRecorded } from '../../utils/written-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -84,7 +85,7 @@ export function emitSemanticModel(
 
 	fs.mkdirSync(outDir, { recursive: true });
 	for (const file of written) {
-		fs.writeFileSync(path.join(outDir, file), contents[file]!);
+		writeRecorded(path.join(outDir, file), contents[file]!);
 	}
 	return { outDir, written, contents, warnings: model.warnings };
 }

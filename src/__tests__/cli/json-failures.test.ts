@@ -288,7 +288,9 @@ describe('uncommitted changes stop a command in JSON mode as in text mode', () =
 
 			const json = codegen(dir, ...args, '--json');
 			expect(json.code).toBe(1);
-			expect(only(json.stdout)).toEqual({ command: name, status: 'error', error: expect.stringContaining('--force') });
+			// A render's stop lists every file (GIT-1); the other commands name them in the message only.
+			const listed = name === 'junction new' || name === 'relationship new' ? { files: [file] } : {};
+			expect(only(json.stdout)).toEqual({ command: name, status: 'error', error: expect.stringContaining('--force'), ...listed });
 			expect(fs.readFileSync(path.join(dir, file), 'utf8')).toEndWith(EDIT);
 		}, 120_000);
 	}

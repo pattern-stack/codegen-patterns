@@ -8,6 +8,7 @@
  * The `runtime/` directory is shipped-read-only; this command only reads it.
  */
 
+import { copyRecorded, removeRecorded, writeRecorded } from '../../utils/written-files.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -27,6 +28,7 @@ import {
 import { loadContext, type Context } from '../shared/context.js';
 import { TEMPLATED_SCHEMAS, writtenByTemplate } from '../shared/templated-schemas.js';
 import { checkGitSafety } from '../shared/git-safety.js';
+import { trackWrites, type OutputGuard } from '../shared/output-guard.js';
 import { invokeHygen } from '../shared/hygen.js';
 import {
 	localsToHygenArgs as eventsLocalsToHygenArgs,
@@ -335,6 +337,8 @@ export class SubsystemInstallCommand extends Command {
 		});
 	}
 
+	private written: OutputGuard | null = null;
+
 	/** What `--force-config --yes` replaces, for `--json`. */
 	private replaced: LostSetting[] = [];
 	private commentsReplaced = false;
@@ -368,7 +372,7 @@ export class SubsystemInstallCommand extends Command {
 		let comments: boolean;
 		try {
 			const fresh = path.join(dir, 'codegen.config.yaml');
-			fs.writeFileSync(fresh, '# default\n');
+			writeRecorded(fresh, '# default\n');
 			const rendered = invokeConfigBlockHygen({
 				cwd: ctx.cwd,
 				actionFolder: block.actionFolder,
@@ -386,7 +390,7 @@ export class SubsystemInstallCommand extends Command {
 			comments = commentsLost(current, source, block.detector);
 			next = blockOf(source, block.detector);
 		} finally {
-			fs.rmSync(dir, { recursive: true, force: true });
+			removeRecorded(dir, { recursive: true, force: true });
 		}
 		if (lost.length === 0 && !comments) return next;
 
@@ -411,8 +415,18 @@ export class SubsystemInstallCommand extends Command {
 	}
 
 	async execute(): Promise<number> {
+		try {
+			return await this.run();
+		} finally {
+			// GIT-1: what this writes is codegen's to the next `entity new`, however the run ended.
+			if (!this.dryRun) this.written?.remember();
+		}
+	}
+
+	private async run(): Promise<number> {
 		if (this.json) setJsonMode(true);
 		const ctx = await this.loadInstallContext();
+		this.written = trackWrites(ctx);
 
 		const desc = describeSubsystem(this.name);
 		if (!desc) {
@@ -545,6 +559,10 @@ export class SubsystemInstallCommand extends Command {
 
 		if (!this.force) {
 			const gitCheck = checkGitSafety([path.relative(ctx.cwd, subsystemTarget) || subsystemTarget], ctx.cwd);
+			if (gitCheck.problem) {
+				printError(gitCheck.problem, { whole: true });
+				return 1;
+			}
 			if (gitCheck.inRepo && !gitCheck.clean) {
 				// The usual cause is no edit at all: a vendored install brings the files it shares with another subsystem, which
 				// stops that one's install until they are committed (events brings three of the bridge's).
@@ -1268,7 +1286,7 @@ function runConfigBlockAction(
 			try {
 				const source = fs.readFileSync(input.configPath, 'utf-8');
 				const stripped = stripConfigBlock(source, input.subsystem);
-				fs.writeFileSync(input.configPath, stripped, 'utf-8');
+				writeRecorded(input.configPath, stripped, 'utf-8');
 			} catch (err) {
 				const message = err instanceof Error ? err.message : String(err);
 				return { ok: false, error: `strip failed: ${message}` };
@@ -1377,9 +1395,9 @@ function snapshot(files: readonly string[]): () => void {
 		for (const [file, content] of before) {
 			const now = isFile(file) ? fs.readFileSync(file) : null;
 			if (content === null) {
-				if (now !== null) fs.rmSync(file);
+				if (now !== null) removeRecorded(file);
 				// One the run never changed is left alone: it may be the very file that couldn't be written.
-			} else if (now === null || !now.equals(content)) fs.writeFileSync(file, content);
+			} else if (now === null || !now.equals(content)) writeRecorded(file, content);
 		}
 	};
 }
@@ -1888,7 +1906,7 @@ function runAuthScaffold(
 	// land via `project init`, but `.env.config` is auth-subsystem-specific.)
 	if (!fs.existsSync(locals.envConfigPath)) {
 		fs.mkdirSync(path.dirname(locals.envConfigPath), { recursive: true });
-		fs.writeFileSync(locals.envConfigPath, '', 'utf-8');
+		writeRecorded(locals.envConfigPath, '', 'utf-8');
 	}
 
 	const result = invokeHygen({
@@ -2024,9 +2042,9 @@ function copyTreeIdempotent(
 				transform && (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx'));
 			if (isTextSource && transform) {
 				const raw = fs.readFileSync(srcPath, 'utf-8');
-				fs.writeFileSync(destPath, transform(raw, destPath), 'utf-8');
+				writeRecorded(destPath, transform(raw, destPath), 'utf-8');
 			} else {
-				fs.copyFileSync(srcPath, destPath);
+				copyRecorded(srcPath, destPath);
 			}
 			written.push(destPath);
 		}
@@ -2163,7 +2181,7 @@ function runAuthIntegrationsScaffold(
 			yamlSkipped = true;
 		} else if (fs.existsSync(connectionYamlSrc)) {
 			fs.mkdirSync(path.dirname(connectionYamlDest), { recursive: true });
-			fs.copyFileSync(connectionYamlSrc, connectionYamlDest);
+			copyRecorded(connectionYamlSrc, connectionYamlDest);
 			yamlWritten = true;
 		}
 	} catch (err) {
@@ -2450,6 +2468,10 @@ export class SubsystemRemoveCommand extends Command {
 		if (!this.force) {
 			const rel = path.relative(ctx.cwd, subsystemDir) || subsystemDir;
 			const gitCheck = checkGitSafety([rel], ctx.cwd);
+			if (gitCheck.problem) {
+				printError(gitCheck.problem, { whole: true });
+				return 1;
+			}
 			if (gitCheck.inRepo && !gitCheck.clean) {
 				printError(`Uncommitted changes under ${subsystemDir}. Pass --force to delete anyway.`);
 				return 1;
@@ -2458,7 +2480,7 @@ export class SubsystemRemoveCommand extends Command {
 
 		// Delete the vendored directory.
 		try {
-			fs.rmSync(subsystemDir, { recursive: true, force: true });
+			removeRecorded(subsystemDir, { recursive: true, force: true });
 		} catch (err) {
 			const message = err instanceof Error ? err.message : String(err);
 			printError(`Failed to remove ${subsystemDir}: ${message}`);

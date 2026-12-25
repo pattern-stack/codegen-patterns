@@ -16,6 +16,7 @@
  * the noun surface tidy while preserving behavior.
  */
 
+import { copyRecorded, writeRecorded } from '../../utils/written-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -53,6 +54,7 @@ import { definitionSetRejections } from '../shared/entity-render.js';
 import { printRejections, reportPreflightStop, type RunRejection } from '../shared/run-rejections.js';
 
 import { loadContext, type Context } from '../shared/context.js';
+import { trackWrites, type OutputGuard } from '../shared/output-guard.js';
 import {
 	buildInitPlan,
 	INSTALL_LINES,
@@ -182,7 +184,18 @@ export class ProjectInitCommand extends Command {
 	json = Option.Boolean('--json', false);
 	cwd = Option.String('--cwd', { required: false });
 
+	private written: OutputGuard | null = null;
+
 	async execute(): Promise<number> {
+		try {
+			return await this.run();
+		} finally {
+			// GIT-1: what init writes is codegen's to the first `entity new`, however the run ended.
+			this.written?.remember();
+		}
+	}
+
+	private async run(): Promise<number> {
 		if (this.json) setJsonMode(true);
 		const ctx = await loadContext({
 			cwd: this.cwd,
@@ -243,6 +256,7 @@ export class ProjectInitCommand extends Command {
 			console.log('');
 		}
 
+		this.written = trackWrites(ctx);
 		const result = writePlan(plan);
 
 		// Vendor consumer skills into .claude/skills (opt out with --no-skills).
@@ -489,7 +503,7 @@ export class ProjectScanCommand extends Command {
 				printWarning(`${outPath} already exists — pass --force via edit; skipping.`);
 				return 0;
 			}
-			fs.writeFileSync(outPath, yamlText);
+			writeRecorded(outPath, yamlText);
 			printSuccess(`wrote ${outPath}`);
 			return 0;
 		}
@@ -674,7 +688,7 @@ export class ProjectInspectCommand extends Command {
 			const document = kind === 'doc' ? null : kind === 'stats' ? statsPayload(filtered) : analysisPayload(filtered);
 			const text = document === null ? formatMarkdown(filtered) : JSON.stringify(document, null, 2);
 			if (this.output) {
-				fs.writeFileSync(this.output, text);
+				writeRecorded(this.output, text);
 				printJson({ ...about, output: path.resolve(this.output) });
 			} else {
 				printJson(document ?? { ...about, markdown: text });
@@ -687,7 +701,7 @@ export class ProjectInspectCommand extends Command {
 						? formatMarkdown(filtered)
 						: formatConsole(filtered);
 			if (this.output) {
-				fs.writeFileSync(this.output, text);
+				writeRecorded(this.output, text);
 				printSuccess(`wrote ${this.output}`);
 			} else {
 				console.log(text);
@@ -950,7 +964,7 @@ export class ProjectGraphCommand extends Command {
 
 		if (this.output) {
 			const outPath = path.resolve(ctx.cwd, this.output);
-			fs.writeFileSync(outPath, JSON.stringify(serialized, null, 2));
+			writeRecorded(outPath, JSON.stringify(serialized, null, 2));
 			printSuccess(`Graph written to ${outPath}`);
 			printInfo(`${result.entities.length} entities, ${result.relationshipDefinitions.length} relationships, ${result.graph.edges.length} edges`);
 			return code;
@@ -960,13 +974,13 @@ export class ProjectGraphCommand extends Command {
 		const os = await import('node:os');
 		const tmpDir = fs.mkdtempSync(path.join(os.default.tmpdir(), 'codegen-graph-'));
 		const graphPath = path.join(tmpDir, 'graph.json');
-		fs.writeFileSync(graphPath, JSON.stringify(serialized, null, 2));
+		writeRecorded(graphPath, JSON.stringify(serialized, null, 2));
 
 		const viewerDir = path.resolve(import.meta.dirname, '..', '..', '..', 'tools', 'schema-graph-viewer');
 		const viewerDist = path.join(viewerDir, 'dist', 'index.html');
 
 		if (fs.existsSync(viewerDist)) {
-			fs.copyFileSync(graphPath, path.join(viewerDir, 'dist', 'graph.json'));
+			copyRecorded(graphPath, path.join(viewerDir, 'dist', 'graph.json'));
 			printSuccess('Graph exported');
 			printInfo(`${result.entities.length} entities, ${result.relationshipDefinitions.length} relationships, ${result.graph.edges.length} edges`);
 			printInfo(`Graph JSON: ${graphPath}`);

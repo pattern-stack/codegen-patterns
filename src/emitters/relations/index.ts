@@ -11,6 +11,7 @@
  * `emptyRelationsManifest` for the same file before any entity exists.
  */
 
+import { writeRecorded } from '../../utils/written-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -109,8 +110,8 @@ export function emitRelationsManifest(
 	}
 
 	fs.mkdirSync(outDir, { recursive: true });
-	fs.writeFileSync(file, content);
-	fs.writeFileSync(includesFile, includesContent);
+	writeRecorded(file, content);
+	writeRecorded(includesFile, includesContent);
 	return {
 		file,
 		content,

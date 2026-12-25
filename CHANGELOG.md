@@ -4,6 +4,33 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### The git check knows the files codegen wrote
+
+#### Fixed
+
+- **In a git repository, `entity new`, `junction new` and `relationship new` can run one after another**, and twice. Each
+  stopped on what the one before had just written. Codegen now remembers what it wrote, inside the git directory
+  (`codegen/written.json`, one per worktree, nothing to ignore or commit). A generated backend file you edited still stops
+  the run, unless git ignores it. You can drop `--force` from a script that had it only for this.
+- **`entity new` follows `project init`, `project update`, `project upgrade-auth`, `project upgrade-openapi` and
+  `subsystem install`**, without a commit between.
+- **Don't save into generated files while a run is going.** Codegen looks for uncommitted work once, when the run starts:
+  what you save later into a file the run has still to write is written over. What you save after its write stays yours,
+  but for the moment until that one render ends (for one entity, measured at 4 to 82 ms on a busy machine).
+- **A file you deleted and haven't committed no longer stops a run**, unless the run would write it again.
+- The stop names the files and says to commit them. `--json` lists them in `files`.
+- **An edited file of the generated frontend now stops the run too**, as does any uncommitted file the run would write
+  outside the backend folders. `--force` writes over the generated ones. It used to be overwritten without a word.
+- **`--force` no longer writes over your own uncommitted file.** A file a run would write, that is uncommitted and that
+  codegen didn't make, stops the run, with or without `--force`. Commit it or move it.
+- Two edits git doesn't show the app are still written over without a word: in a generated file that git ignores, and in a
+  frontend folder that lies in another repository beside the app.
+- When `git status` fails, these commands and `subsystem install` / `remove`, `project update` and `skills install` stop.
+  They used to carry on as if nothing was uncommitted. With a `.git` folder and no git installed, pass `--force` to
+  go on without the check.
+
+On the first run after you upgrade there is no record yet, so output you haven't committed counts as before: commit it.
+
 ### Every generated route needs somebody signed in (Nest)
 
 Each generated controller now carries its own guard. A request from nobody is a 401, `{ "message": "Unauthorized", "statusCode": 401 }`, whichever sign-in the

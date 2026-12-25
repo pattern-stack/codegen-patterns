@@ -310,7 +310,7 @@ Both were found by probing the real CLI during this build, and both would have s
 - **`--force` is mandatory on the generate legs.** `checkGitSafety` fails `entity new` / `relationship new` with exit
   1 when any file under the generated-output roots is dirty. The demo project is git-backed (it has to be — `/api/diff`
   reports the working tree against `HEAD`), so the *first* Generate leaves the tree dirty and the *second* would be
-  refused with `Uncommitted changes in N generated-output files. Pass --force to overwrite.` The run step therefore
+  refused with `Uncommitted changes in N file(s) where codegen writes. …` The run step therefore
   invokes `entity new --all --force --json`, and `relationship new --all --force --json` when the project has
   relationship YAMLs.
 - **`/api/diff` must enumerate untracked files with `-uall`.** `git status --porcelain` collapses an untracked
