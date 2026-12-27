@@ -32,7 +32,11 @@ const REPO = resolve(import.meta.dir, '../..');
 const WORK = join(REPO, 'node_modules/.cache', `sqlite-parity-${process.pid}`);
 afterAll(() => rmSync(WORK, { recursive: true, force: true }));
 
-const set = baselineSet();
+/** Custom fields need Postgres, so a SQLite project can't have these (`custom-field-tables-refusal.test.ts`). */
+const NEEDS_POSTGRES = ['customer', 'field_definition', 'field_option'];
+
+const all = baselineSet();
+const set = { ...all, entities: all.entities.filter((d) => !NEEDS_POSTGRES.includes(d.entity.name)) };
 const tables: SqliteTableFacts[] = set.entities.map((d) => backendLocalsFor(set, d.entity.name).tableFacts as SqliteTableFacts);
 
 /** One table as a `sqlite-core` declaration: `renderSqliteTable`, the function the sqlite entity template prints. */

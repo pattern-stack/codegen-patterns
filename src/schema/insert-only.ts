@@ -17,6 +17,7 @@ interface InsertOnlyInput {
 	readonly discriminator?: string;
 	readonly eav?: boolean;
 	readonly eav_value_table?: boolean;
+	readonly custom_fields?: unknown;
 	readonly emits?: readonly string[] | null;
 }
 
@@ -44,8 +45,13 @@ export function insertOnlyIssues(def: InsertOnlyInput): InsertOnlyIssue[] {
 	if (def.inherits !== undefined || def.discriminator !== undefined) {
 		refuse([def.inherits !== undefined ? 'inherits' : 'discriminator'], 'a family is not built: its rows are written through two repositories. Use one entity with an enum field for the kind.');
 	}
-	if (def.eav || def.eav_value_table) {
-		refuse([def.eav ? 'eav' : 'eav_value_table'], 'custom fields are refused: their values change after the row is added. Declare what the row holds as fields.');
+	const customFields = [
+		['eav', def.eav],
+		['eav_value_table', def.eav_value_table],
+		['custom_fields', def.custom_fields],
+	].find(([, declared]) => declared);
+	if (customFields) {
+		refuse([customFields[0] as string], 'custom fields are refused: their values change after the row is added. Declare what the row holds as fields.');
 	}
 	for (const [what, write] of [['updates', 'updated'], ['deletes', 'deleted']] as const) {
 		const event = writeEventType(name, write);

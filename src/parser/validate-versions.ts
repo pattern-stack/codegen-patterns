@@ -192,7 +192,10 @@ export function validateVersions(entities: ParsedEntity[], options: ValidateVers
 			if (behaviors.includes('external_id_tracking')) {
 				error(e, 'version_synced', `external ids (Integrated, external_id_tracking) are not built ${inWords(tree, name)}: a sync would write past the freeze.`);
 			}
-			if (e.eav) error(e, 'version_eav', `custom fields (eav) are not built ${inWords(tree, name)}: they are written past the freeze.`);
+			if (e.eav || e.customFields) {
+				const which = e.eav ? ' (eav)' : '';
+				error(e, 'version_eav', `custom fields${which} are not built ${inWords(tree, name)}: they are written past the freeze.`);
+			}
 
 			// A child is under its version through its base's row, so an owner of its own would be a second way up (or, with
 			// a base outside, half a row for a draft to copy).

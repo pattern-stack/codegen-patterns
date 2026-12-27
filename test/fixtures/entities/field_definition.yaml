@@ -1,0 +1,8 @@
+# FIELDS-1: the fields tenants add while the app runs. Codegen adds `entity_type`, `key` and `type`.
+entity: { name: field_definition, plural: field_definitions }
+tenant_scoped: true
+behaviors: [timestamps, soft_delete]
+defines_custom_fields: { options: field_option }
+fields:
+  tenant_id: { type: uuid, required: true }
+  label: { type: string, required: true }

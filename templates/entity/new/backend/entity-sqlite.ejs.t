@@ -29,7 +29,7 @@ export const <%= entityNamePlural %> = sqliteTable(
   (<%= tableCallbackParam %>) => [
 <%_ sqliteTable.extra.forEach(c => { _%>
 <%_ if (c.comment) { _%>
-    // <%= c.comment %>
+    // <%- c.comment %>
 <%_ } _%>
     <%- c.expr %>,
 <%_ }) _%>

@@ -32,6 +32,7 @@ describe('entityModuleNaming (src/config/module-tree.ts)', () => {
 			repositoryFile: `${MODULES_DIR}/accounts/account.repository.ts`,
 			wiringFile: `${MODULES_DIR}/accounts/account.wiring.ts`,
 			commandsFile: `${MODULES_DIR}/accounts/account.commands.ts`,
+			customFieldsFile: `${MODULES_DIR}/accounts/account.custom-fields`,
 		});
 	});
 

@@ -572,11 +572,20 @@ export function validateInheritance(
  * VERSION-1: everything under an entity that is, or is under, a version. Whether a repository refuses a write to a
  * frozen version is printed in it, and follows from the YAML of the entities above it: making an entity a version must
  * not leave the repository of a part three levels down without the guard.
+ *
+ * FIELDS-1: the entities with custom fields, the definitions, the option and what a custom field may point at, all
+ * together: each prints keys, uniques or checks read from the others.
  */
 export function inheritanceCounterparts(entities: ParsedEntity[], rendered: ReadonlySet<string>): string[] {
 	const byName = new Map(entities.map((e) => [e.name, e]));
 	const followersOf = scopeFollowers(entities);
 	const trees = versionTreesOf(entities.map(versionDefinitionOf));
+	const customFields = new Set(
+		entities.flatMap((e) => [
+			...(e.customFields ? [e.name, ...e.customFields.references] : []),
+			...(e.definesCustomFields ? [e.name, e.definesCustomFields.options] : []),
+		]),
+	);
 	const out: string[] = [];
 	for (const name of rendered) {
 		const e = byName.get(name);
@@ -592,7 +601,8 @@ export function inheritanceCounterparts(entities: ParsedEntity[], rendered: Read
 		const referrers = entities
 			.filter((other) => [...other.relationships.values()].some((r) => holdsKey(r) && followed.has(r.target)))
 			.map((other) => other.name);
-		for (const c of [...counterparts, ...followers, ...referrers, ...below]) {
+		const together = customFields.has(name) ? customFields : [];
+		for (const c of [...counterparts, ...followers, ...referrers, ...below, ...together]) {
 			if (c === name || rendered.has(c) || out.includes(c) || !byName.has(c)) continue;
 			out.push(c);
 		}

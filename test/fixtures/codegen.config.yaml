@@ -29,9 +29,11 @@ access:
         - { entity: catalog_entry, actions: [read] }
         - { entity: communication, actions: [read] }
         - { entity: contact, actions: [read] }
+        - { entity: customer, actions: [read] }
         - { entity: deal, actions: [read] }
         - { entity: deal_state, actions: [read] }
         - { entity: email_thread, actions: [read] }
+        - { entity: field_definition, actions: [read] }
         - { entity: invoice, actions: [read] }
         - { entity: meeting_transcript, actions: [read] }
         - { entity: opportunity, actions: [read] }
@@ -40,11 +42,13 @@ access:
         - { entity: price_list, actions: [read] }
         - { entity: tenant, actions: [read] }
         - { entity: user, actions: [read] }
+        - { entity: warehouse, actions: [read] }
     work_the_pipeline:
       about: Add and change accounts, contacts, deals and what was said to them.
       grants:
         - { entity: account, actions: [create, update] }
         - { entity: contact, actions: [create, update] }
+        - { entity: customer, actions: [create, update] }
         - { entity: person, actions: [create, update] }
         - { entity: deal, actions: [create, update] }
         - { entity: opportunity, actions: [create, update] }
@@ -61,11 +65,12 @@ access:
       includes: [viewer]
       grants: [work_the_pipeline]
     admin:
-      about: Runs the app. Removes records, and manages the catalog, the price lists, the deal states, people and organizations.
+      about: Runs the app. Removes records, and manages the catalog, the price lists, the deal states, the custom fields, the warehouses, people and organizations.
       includes: [member]
       grants:
         - { entity: account, actions: [delete] }
         - { entity: contact, actions: [delete] }
+        - { entity: customer, actions: [delete] }
         - { entity: person, actions: [delete] }
         - { entity: price_list, actions: [create, update, delete] }
         - { entity: deal, actions: [delete] }
@@ -73,7 +78,9 @@ access:
         - { entity: opportunity, actions: [delete] }
         - { entity: catalog_entry, actions: [create, update, delete] }
         - { entity: deal_state, actions: [create, update, delete] }
+        - { entity: field_definition, actions: [create, update, delete] }
         - { entity: organization, actions: [create, update, delete] }
         - { entity: user, actions: [create, update, delete] }
+        - { entity: warehouse, actions: [create, update, delete] }
   # Tenants are made by a deploy step, never through the app.
   nobody: [tenant.create, tenant.update, tenant.delete]

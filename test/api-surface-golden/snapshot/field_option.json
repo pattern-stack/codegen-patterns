@@ -1,0 +1,642 @@
+{
+	"entity": "field_option",
+	"plural": "field_options",
+	"className": "FieldOption",
+	"repository": {
+		"className": "FieldOptionRepository",
+		"baseClass": "BaseRepository",
+		"typedInclude": true,
+		"methods": [
+			{
+				"name": "findById",
+				"kind": "find_by_id",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "opts"
+					}
+				],
+				"returns": "one",
+				"readOptions": "columns+with",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "findByIds",
+				"kind": "find_by_ids",
+				"emitted": true,
+				"params": [
+					{
+						"name": "ids"
+					},
+					{
+						"name": "opts"
+					}
+				],
+				"returns": "many",
+				"readOptions": "columns+with",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "list",
+				"kind": "list",
+				"emitted": true,
+				"params": [
+					{
+						"name": "query"
+					}
+				],
+				"returns": "many",
+				"readOptions": "columns+with",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "count",
+				"kind": "count",
+				"emitted": true,
+				"params": [
+					{
+						"name": "where"
+					}
+				],
+				"returns": "count",
+				"readOptions": "none",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "findByFieldId",
+				"kind": "fk_finder",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id",
+						"field": "field_id"
+					},
+					{
+						"name": "opts"
+					}
+				],
+				"returns": "many",
+				"readOptions": "columns+with",
+				"limit": true,
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "field_option"
+						},
+						"path": [
+							"relationships",
+							"field"
+						]
+					}
+				}
+			},
+			{
+				"name": "exists",
+				"kind": "inherited",
+				"emitted": false,
+				"params": [],
+				"returns": "forwarded",
+				"readOptions": "none",
+				"origin": {
+					"from": "pattern",
+					"pattern": "Base"
+				}
+			},
+			{
+				"name": "create",
+				"kind": "inherited",
+				"emitted": false,
+				"params": [],
+				"returns": "forwarded",
+				"readOptions": "none",
+				"origin": {
+					"from": "pattern",
+					"pattern": "Base"
+				}
+			},
+			{
+				"name": "update",
+				"kind": "inherited",
+				"emitted": false,
+				"params": [],
+				"returns": "forwarded",
+				"readOptions": "none",
+				"origin": {
+					"from": "pattern",
+					"pattern": "Base"
+				}
+			},
+			{
+				"name": "delete",
+				"kind": "inherited",
+				"emitted": false,
+				"params": [],
+				"returns": "forwarded",
+				"readOptions": "none",
+				"origin": {
+					"from": "pattern",
+					"pattern": "Base"
+				}
+			}
+		]
+	},
+	"service": {
+		"className": "FieldOptionService",
+		"baseClass": "BaseService",
+		"methods": [
+			{
+				"name": "findById",
+				"kind": "read",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "opts"
+					}
+				],
+				"returns": "one",
+				"delegatesTo": {
+					"entity": "field_option",
+					"layer": "repository",
+					"method": "findById"
+				},
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "findByIds",
+				"kind": "read",
+				"emitted": true,
+				"params": [
+					{
+						"name": "ids"
+					},
+					{
+						"name": "opts"
+					}
+				],
+				"returns": "many",
+				"delegatesTo": {
+					"entity": "field_option",
+					"layer": "repository",
+					"method": "findByIds"
+				},
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "list",
+				"kind": "read",
+				"emitted": true,
+				"params": [
+					{
+						"name": "listOptions"
+					}
+				],
+				"returns": "many",
+				"delegatesTo": {
+					"entity": "field_option",
+					"layer": "repository",
+					"method": "list"
+				},
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "create",
+				"kind": "create",
+				"emitted": true,
+				"params": [
+					{
+						"name": "input"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
+				"delegatesTo": {
+					"entity": "field_option",
+					"layer": "repository",
+					"method": "create"
+				},
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "update",
+				"kind": "update",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "patch"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
+				"delegatesTo": {
+					"entity": "field_option",
+					"layer": "repository",
+					"method": "update"
+				},
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "delete",
+				"kind": "delete",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "none",
+				"delegatesTo": {
+					"entity": "field_option",
+					"layer": "repository",
+					"method": "delete"
+				},
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "get",
+				"kind": "get",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "read"
+					}
+				],
+				"returns": "one",
+				"delegatesTo": {
+					"entity": "field_option",
+					"layer": "repository",
+					"method": "findById"
+				},
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "page",
+				"kind": "page",
+				"emitted": true,
+				"params": [
+					{
+						"name": "listQuery"
+					},
+					{
+						"name": "listOptions"
+					}
+				],
+				"returns": "many",
+				"delegatesTo": {
+					"entity": "field_option",
+					"layer": "repository",
+					"method": "list"
+				},
+				"alsoCalls": [
+					{
+						"entity": "field_option",
+						"layer": "repository",
+						"method": "count"
+					}
+				],
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "count",
+				"kind": "inherited",
+				"emitted": false,
+				"params": [],
+				"returns": "forwarded",
+				"origin": {
+					"from": "pattern",
+					"pattern": "Base"
+				}
+			},
+			{
+				"name": "exists",
+				"kind": "inherited",
+				"emitted": false,
+				"params": [],
+				"returns": "forwarded",
+				"origin": {
+					"from": "pattern",
+					"pattern": "Base"
+				}
+			}
+		],
+		"publishes": []
+	},
+	"useCases": [
+		{
+			"className": "FindFieldOptionByIdUseCase",
+			"kind": "find_by_id",
+			"calls": {
+				"entity": "field_option",
+				"layer": "service",
+				"method": "get"
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"className": "ListFieldOptionsUseCase",
+			"kind": "list",
+			"calls": {
+				"entity": "field_option",
+				"layer": "service",
+				"method": "page"
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"className": "CreateFieldOptionUseCase",
+			"kind": "create",
+			"calls": {
+				"entity": "field_option",
+				"layer": "service",
+				"method": "create"
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"className": "UpdateFieldOptionUseCase",
+			"kind": "update",
+			"calls": {
+				"entity": "field_option",
+				"layer": "service",
+				"method": "update"
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"className": "DeleteFieldOptionUseCase",
+			"kind": "delete",
+			"calls": {
+				"entity": "field_option",
+				"layer": "service",
+				"method": "delete"
+			},
+			"origin": {
+				"from": "base"
+			}
+		}
+	],
+	"commands": [
+		{
+			"name": "field-option find",
+			"procedure": "find",
+			"summary": "Find field_option by id",
+			"useCase": "FindFieldOptionByIdUseCase",
+			"kind": "find_by_id",
+			"useCaseKey": "findById",
+			"effect": "read",
+			"input": {
+				"id": true,
+				"include": true
+			},
+			"http": {
+				"tag": "field_options",
+				"verb": "GET",
+				"path": "/field_options/:id",
+				"binding": {
+					"path": [
+						"id"
+					],
+					"query": "all",
+					"body": false
+				},
+				"success": 200
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"name": "field-option list",
+			"procedure": "list",
+			"summary": "List field_options",
+			"useCase": "ListFieldOptionsUseCase",
+			"kind": "list",
+			"useCaseKey": "list",
+			"effect": "read",
+			"input": {
+				"id": false,
+				"include": true,
+				"query": "list"
+			},
+			"http": {
+				"tag": "field_options",
+				"verb": "GET",
+				"path": "/field_options",
+				"binding": {
+					"path": [],
+					"query": "all",
+					"body": false
+				},
+				"success": 200
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"name": "field-option create",
+			"procedure": "create",
+			"summary": "Create field_option",
+			"useCase": "CreateFieldOptionUseCase",
+			"kind": "create",
+			"useCaseKey": "create",
+			"effect": "side-effect",
+			"input": {
+				"id": false,
+				"include": false,
+				"dto": "create"
+			},
+			"http": {
+				"tag": "field_options",
+				"verb": "POST",
+				"path": "/field_options",
+				"binding": {
+					"path": [],
+					"query": [],
+					"body": true
+				},
+				"success": 201
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"name": "field-option update",
+			"procedure": "update",
+			"summary": "Update field_option",
+			"useCase": "UpdateFieldOptionUseCase",
+			"kind": "update",
+			"useCaseKey": "update",
+			"effect": "idempotent",
+			"input": {
+				"id": true,
+				"include": false,
+				"dto": "update"
+			},
+			"http": {
+				"tag": "field_options",
+				"verb": "PATCH",
+				"path": "/field_options/:id",
+				"binding": {
+					"path": [
+						"id"
+					],
+					"query": [],
+					"body": true
+				},
+				"success": 200
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"name": "field-option delete",
+			"procedure": "delete",
+			"summary": "Delete field_option",
+			"useCase": "DeleteFieldOptionUseCase",
+			"kind": "delete",
+			"useCaseKey": "delete",
+			"effect": "side-effect",
+			"input": {
+				"id": true,
+				"include": false
+			},
+			"http": {
+				"tag": "field_options",
+				"verb": "DELETE",
+				"path": "/field_options/:id",
+				"binding": {
+					"path": [
+						"id"
+					],
+					"query": [],
+					"body": false
+				},
+				"success": 204
+			},
+			"origin": {
+				"from": "base"
+			}
+		}
+	],
+	"commandsConst": "fieldOptionCommands",
+	"http": {
+		"enabled": true,
+		"routes": [
+			{
+				"verb": "GET",
+				"path": "/field_options",
+				"controller": "FieldOptionController",
+				"handler": "getAll",
+				"operationId": "listFieldOptions",
+				"useCase": "ListFieldOptionsUseCase",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"verb": "GET",
+				"path": "/field_options/:id",
+				"controller": "FieldOptionController",
+				"handler": "getById",
+				"operationId": "findFieldOptionById",
+				"useCase": "FindFieldOptionByIdUseCase",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"verb": "POST",
+				"path": "/field_options",
+				"controller": "FieldOptionController",
+				"handler": "create",
+				"operationId": "createFieldOption",
+				"useCase": "CreateFieldOptionUseCase",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"verb": "PATCH",
+				"path": "/field_options/:id",
+				"controller": "FieldOptionController",
+				"handler": "update",
+				"operationId": "updateFieldOption",
+				"useCase": "UpdateFieldOptionUseCase",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"verb": "DELETE",
+				"path": "/field_options/:id",
+				"controller": "FieldOptionController",
+				"handler": "remove",
+				"operationId": "deleteFieldOption",
+				"useCase": "DeleteFieldOptionUseCase",
+				"origin": {
+					"from": "base"
+				}
+			}
+		],
+		"includeRoutes": [],
+		"includesConst": "FIELD_OPTIONS_API_INCLUDES",
+		"tag": "field_options",
+		"routesFunction": "fieldOptionRoutes",
+		"registerPathsFunction": "registerFieldOptionPaths"
+	}
+}

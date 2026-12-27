@@ -26,7 +26,11 @@ const PROJECT = join(REPO, 'node_modules/.cache', `sqlite-smoke-${process.pid}`)
 afterAll(() => rmSync(PROJECT, { recursive: true, force: true }));
 
 mkdirSync(PROJECT, { recursive: true });
+// Custom fields need Postgres, so a SQLite project can't have these (FIELDS-1; `custom-field-tables-refusal.test.ts`
+// holds the refusal).
+const NEEDS_POSTGRES = ['customer.yaml', 'field_definition.yaml', 'field_option.yaml'];
 cpSync(join(REPO, 'test/fixtures/entities'), join(PROJECT, 'entities'), { recursive: true });
+for (const file of NEEDS_POSTGRES) rmSync(join(PROJECT, 'entities', file));
 writeFileSync(
 	join(PROJECT, 'codegen.config.yaml'),
 	'runtime: vendored\ntarget:\n  database: sqlite\n  orm: drizzle\npaths:\n  backend_src: src\n  entities: entities\n',

@@ -14,6 +14,6 @@ export const PriceListVersionOutputSchema = z.object({
   updatedAt: z.coerce.date(),
 })
   // The response sample in the API docs (src/derived/examples/).
-  .meta({ example: { id: '00000000-0000-4000-8000-000000000001', priceListId: '00000000-0000-4000-8000-000000000001', currency: 'Exa', number: 1, label: 'Example label', frozenAt: '2026-01-15T09:30:00.000Z', liveFrom: '2026-01-15T09:30:00.000Z', liveUntil: '2026-01-15T09:30:00.000Z', createdAt: '2026-01-15T09:30:00.000Z', updatedAt: '2026-01-15T09:30:00.000Z' } });
+  .meta({ example: { id: '00000000-0000-4000-8000-000000000001', priceListId: '00000000-0000-4000-8000-000000000001', currency: 'Exa', number: 1, label: 'Example label', frozenAt: '2026-01-15T09:30:00.000Z', liveFrom: '2026-01-15T09:30:00.000Z', liveUntil: '2026-02-15T09:30:00.000Z', createdAt: '2026-01-15T09:30:00.000Z', updatedAt: '2026-01-15T09:30:00.000Z' } });
 
 export type PriceListVersionOutputDto = z.infer<typeof PriceListVersionOutputSchema>;

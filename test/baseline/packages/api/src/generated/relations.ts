@@ -16,10 +16,14 @@ import * as schema from './entities-schema';
 export const CATALOG_ENTRIES_SCOPE = tableScope(schema.catalog_entries, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: true });
 export const COMMUNICATIONS_SCOPE = tableScope(schema.communications, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });
 export const CONTACTS_SCOPE = tableScope(schema.contacts, { tenantScoped: false, softDelete: true, userTracking: false });
+export const CUSTOMERS_SCOPE = tableScope(schema.customers, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });
 export const DEALS_SCOPE = tableScope(schema.deals, { tenantScoped: false, softDelete: true, userTracking: false });
 export const EMAILS_SCOPE = tableScope(schema.emails, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });
+export const FIELD_DEFINITIONS_SCOPE = tableScope(schema.field_definitions, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: false });
+export const FIELD_OPTIONS_SCOPE = tableScope(schema.field_options, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false, ownerScope: { table: schema.field_definitions, key: 'fieldId', scope: { tenantScoped: false, softDelete: true, userTracking: false } } });
 export const INVOICES_SCOPE = tableScope(schema.invoices, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: false });
 export const MEETINGS_SCOPE = tableScope(schema.meetings, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });
+export const WAREHOUSES_SCOPE = tableScope(schema.warehouses, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });
 
 /** price_list_version is a version of price_list: what freezes with it, and what a new draft copies. */
 export const PRICE_LIST_VERSIONS_TREE: VersionTree = {
@@ -42,10 +46,13 @@ export const SCOPES = {
 	catalog_entries: CATALOG_ENTRIES_SCOPE,
 	communications: COMMUNICATIONS_SCOPE,
 	contacts: CONTACTS_SCOPE,
+	customers: CUSTOMERS_SCOPE,
 	deal_states: tableScope(schema.deal_states, UNSCOPED),
 	deals: DEALS_SCOPE,
 	email_threads: tableScope(schema.email_threads, UNSCOPED),
 	emails: EMAILS_SCOPE,
+	field_definitions: FIELD_DEFINITIONS_SCOPE,
+	field_options: FIELD_OPTIONS_SCOPE,
 	invoices: INVOICES_SCOPE,
 	meeting_transcripts: tableScope(schema.meeting_transcripts, UNSCOPED),
 	meetings: MEETINGS_SCOPE,
@@ -59,6 +66,7 @@ export const SCOPES = {
 	price_lists: tableScope(schema.price_lists, UNSCOPED),
 	tenants: tableScope(schema.tenants, UNSCOPED),
 	users: tableScope(schema.users, UNSCOPED),
+	warehouses: WAREHOUSES_SCOPE,
 } as const satisfies Partial<Record<keyof typeof schema, ScopeConfig>>;
 
 /**
@@ -71,10 +79,13 @@ export const inScope = {
 	catalog_entries: scopeSql(SCOPES.catalog_entries),
 	communications: scopeSql(SCOPES.communications),
 	contacts: scopeSql(SCOPES.contacts),
+	customers: scopeSql(SCOPES.customers),
 	deal_states: scopeSql(SCOPES.deal_states),
 	deals: scopeSql(SCOPES.deals),
 	email_threads: scopeSql(SCOPES.email_threads),
 	emails: scopeSql(SCOPES.emails),
+	field_definitions: scopeSql(SCOPES.field_definitions),
+	field_options: scopeSql(SCOPES.field_options),
 	invoices: scopeSql(SCOPES.invoices),
 	meeting_transcripts: scopeSql(SCOPES.meeting_transcripts),
 	meetings: scopeSql(SCOPES.meetings),
@@ -88,6 +99,7 @@ export const inScope = {
 	price_lists: scopeSql(SCOPES.price_lists),
 	tenants: scopeSql(SCOPES.tenants),
 	users: scopeSql(SCOPES.users),
+	warehouses: scopeSql(SCOPES.warehouses),
 };
 
 /**
@@ -117,6 +129,12 @@ export const relations = defineRelations(schema, (r) => ({
 	emails: {
 		communication: r.one.communications({ from: r.emails.id, to: r.communications.id, optional: false, where: { RAW: (t) => hopScope(t, COMMUNICATIONS_SCOPE, 'emails.communication') } }),
 		thread: r.one.email_threads({ from: r.emails.threadId, to: r.email_threads.id, optional: true }),
+	},
+	field_definitions: {
+		options: r.many.field_options({ from: r.field_definitions.id, to: r.field_options.fieldId, where: { RAW: (t) => hopScope(t, FIELD_OPTIONS_SCOPE, 'field_definitions.options') } }),
+	},
+	field_options: {
+		field: r.one.field_definitions({ from: r.field_options.fieldId, to: r.field_definitions.id, optional: false, where: { RAW: (t) => hopScope(t, FIELD_DEFINITIONS_SCOPE, 'field_options.field') } }),
 	},
 	invoices: {
 		customer: r.one.accounts({ from: r.invoices.customerId, to: r.accounts.id, optional: false }),

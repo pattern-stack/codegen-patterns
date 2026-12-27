@@ -129,6 +129,8 @@ export interface EntityInfo {
 	context?: string;
 	/** Whether the YAML says `tenant_scoped:`: `AccessModule` is told whether any entity is. */
 	tenantScoped?: boolean;
+	/** Whether the YAML says `custom_fields:`: its value tables are in the schema barrel too (FIELDS-1). */
+	customFields?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -148,6 +150,7 @@ function collectEntities(entitiesDir: string, nonEntityDirs: readonly string[]):
 			// #403: `entity.context:` nests the module folder; undefined → flat.
 			context: def.entity.context,
 			tenantScoped: isTenantScoped(def.tenant_scoped),
+			customFields: def.custom_fields !== undefined,
 		});
 	}
 	// Deterministic: sort by singular name.
@@ -233,6 +236,8 @@ export function entityFilePaths(
 	moduleFile: string;
 	moduleClass: string;
 	schemaFile: string;
+	/** The value tables, a file only an entity with `custom_fields:` has. */
+	customFieldsFile: string;
 } {
 	const naming = entityModuleNaming(info, paths.modules_dir);
 	return {
@@ -240,6 +245,7 @@ export function entityFilePaths(
 		moduleClass: `${pascalCase(info.plural)}Module`,
 		// The Drizzle table lives in the entity file.
 		schemaFile: `${naming.entityFile}.ts`,
+		customFieldsFile: `${naming.customFieldsFile}.ts`,
 	};
 }
 
@@ -330,9 +336,10 @@ export function buildEntitiesSchemaBarrel(
 		return `${HEADER}export {};\n`;
 	}
 
-	const lines = entities.map((ent) => {
-		const { schemaFile } = entityFilePaths(ent, paths);
-		return `export * from '${relativeImport(barrelFile, schemaFile)}';`;
+	const lines = entities.flatMap((ent) => {
+		const { schemaFile, customFieldsFile } = entityFilePaths(ent, paths);
+		const files = ent.customFields ? [schemaFile, customFieldsFile] : [schemaFile];
+		return files.map((file) => `export * from '${relativeImport(barrelFile, file)}';`);
 	});
 
 	return HEADER + lines.join('\n') + '\n';

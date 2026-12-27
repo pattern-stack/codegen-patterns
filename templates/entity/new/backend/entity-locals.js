@@ -59,6 +59,8 @@ import {
 // globs before this helper runs — we only read the registry here, through
 // `resolvePatternComposition`.
 import { discriminatorKindsOf, inheritanceBaseOf, inheritsOf, naturalKeyIndexOf, withChildrenChoices } from '../../../../src/schema/inheritance.js';
+import { withCustomFieldColumns } from '../../../../src/schema/custom-fields.js';
+import { customFieldRules, customFieldTablesOf } from '../../../../src/derived/tables/custom-fields.js';
 import { EAV_VALUE_KEY, eavValueTableIssues } from '../../../../src/schema/eav.js';
 import { apiReadVocabulary, detectMethodCollisions, versionOperationVocabulary, writeVocabulary } from '../../../../src/patterns/compose.js';
 import { resolvePatternComposition } from '../../../../src/patterns/resolve-composition.js';
@@ -85,6 +87,7 @@ import { arrayElementType, deriveFieldFacts, isArrayType } from '../../../../src
 import { descriptionOf } from '../../../../src/schema/description.js';
 import { columnRendererFor } from '../../../../src/targets/columns.js';
 import { constraintRendererFor, recordingConstraints } from '../../../../src/targets/constraints.js';
+import { renderersFor } from '../../../../src/targets/renderers.js';
 import { targetPairRow } from '../../../../src/targets/pairs.js';
 import {
   columnIndex,
@@ -493,6 +496,8 @@ export function processFields(fields, { entityName, enumResolver, columns }) {
       hasDefault: f.hasDefault,
       // The declared `default:` value: the create DTO's `.default(…)` prints it (it printed `false` without it).
       default: f.default,
+      // The declared `example:`, which the DTOs' prefill shows (src/derived/examples/).
+      example: f.example,
       isPrimaryKey: false,
       drizzleChain,
       choices: f.choices,
@@ -1631,8 +1636,9 @@ export function resolveServiceConstructorParams(graph, ctx) {
 }
 
 export function buildBackendLocals(ownDefinition, baseLocals) {
-  // LADDER-1: this entity's own document, as the set's loader completes every other one.
-  const definition = withChildrenChoices(ownDefinition, baseLocals.entityLookup?.definitions ? baseLocals.entityLookup.definitions() : []);
+  // LADDER-1 / FIELDS-1: this entity's own document, as the set's loader completes every other one.
+  const entitySet = baseLocals.entityLookup?.definitions ? [...baseLocals.entityLookup.definitions()] : [];
+  const definition = withCustomFieldColumns(withChildrenChoices(ownDefinition, entitySet), entitySet);
   const entity = definition.entity;
   // USER-1: `user_tracking`'s `user_id` is a field like any other from here on, declared or not; what must not write it
   // asks `userColumn`.
@@ -1645,6 +1651,14 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // (`src/targets/columns.ts`). Required: prompt.js reads `target` from the
   // parsed config, whose schema owns the default (ADR-047).
   const columns = columnRendererFor(baseLocals.target, `buildBackendLocals(${entity.name})`);
+  // FIELDS-1: refused before anything renders for a pair with no value tables.
+  const customFieldRenderer = renderersFor(baseLocals.target, `buildBackendLocals(${entity.name})`).customFields;
+  if (customFieldRenderer === null && (definition.custom_fields || definition.defines_custom_fields)) {
+    throw new Error(
+      `[codegen] '${entity.name}': custom fields need Postgres (its checks and partial indexes hold the rules); ` +
+        `this project's database is SQLite.`,
+    );
+  }
   // TGT-1: and its constraints (`src/targets/constraints.ts`). TGT-2a: every constraint this table renders is also
   // recorded as a fact (`recordedConstraints`), so the table's constraint facts are exactly what it renders — the
   // SQLite DDL reads them (`tableFacts`).
@@ -2138,6 +2152,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     ownNaming,
     modulesDir,
     tenancyColumn: projectTenancyColumn,
+    tablePrefix: projectTablePrefix,
   });
   const inheritedChild = inheritance.child;
   const isChild = inheritedChild !== null;
@@ -2461,6 +2476,16 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     }
   }
 
+  // FIELDS-1: what the entity that defines custom fields, and the one holding their options, must keep true.
+  const fieldRules = customFieldRules(entityName, { definitions: entitySet, tenancyColumn: projectTenancyColumn, tablePrefix: projectTablePrefix });
+  for (const { fact, columns: covered, comment } of fieldRules.uniques) {
+    const { expr, builder } = constraints.unique(fact, T);
+    tableConstraints.push({ comment, expr, builder, name: fact.name, partial: fact.where !== null, columns: covered, source: 'defines_custom_fields' });
+  }
+  for (const { fact, comment } of fieldRules.checks) {
+    tableConstraints.push({ comment, expr: constraints.check(fact, T), name: fact.name, builder: 'check', source: 'defines_custom_fields' });
+  }
+
   // RFC-0006 constraints (§2.1, §2.2, §2.4), appended after every other entry. Facts here; text from the target's
   // constraint renderer (TGT-1).
   const propOf = (column) => camelCase(column);
@@ -2760,8 +2785,19 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // H-1b: the pattern-stack target's HTTP layer (`HTTP_LAYERS`, src/targets/http.ts), or null for none.
   const httpLayer = patternStackHttpLayer(baseLocals.target);
   const httpRuntimeImport = httpLayer ? runtimeImport(runtimeMode, httpLayer.runtimeModule) : null;
+  // FIELDS-1: the value tables of an entity with `custom_fields:`, written whole by the pair's renderer.
+  const customFieldTables = customFieldTablesOf(entityName, { definitions: entitySet, tenancyColumn: projectTenancyColumn, tablePrefix: projectTablePrefix });
+  const customFieldFile =
+    customFieldTables.length === 0
+      ? null
+      : customFieldRenderer.file(customFieldTables, (target) => {
+          const { importDir } = resolveTargetNaming(target, { entityName, ownNaming, modulesDir, entityLookup });
+          return `${importDir}/${emittedStem(target)}.entity`;
+        });
+
   const outputPaths = {
     entity: `${ownNaming.entityFile}.ts`,
+    customFields: customFieldFile === null ? null : `${ownNaming.customFieldsFile}.ts`,
     repository: ownNaming.repositoryFile,
     service: `${moduleDir}/${emittedStem(entityName)}.service.ts`,
     controller: `${moduleDir}/${emittedStem(entityName)}.controller.ts`,
@@ -3463,6 +3499,9 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     searchQuery: searchQueryResolved,
     hasSearchQuery: !!searchQueryResolved,
 
+
+    // FIELDS-1: the whole text of the entity's value tables, or null.
+    customFieldFile,
 
     // #403: bounded-context segment (null when untagged). Drives the
     // module-folder nesting reflected in outputPaths above.

@@ -53,10 +53,13 @@ describe('api-surface parity — Subject A: the checked-in baseline', () => {
 			'catalog_entry',
 			'communication',
 			'contact',
+			'customer',
 			'deal',
 			'deal_state',
 			'email',
 			'email_thread',
+			'field_definition',
+			'field_option',
 			'invoice',
 			'meeting',
 			'meeting_transcript',
@@ -70,6 +73,7 @@ describe('api-surface parity — Subject A: the checked-in baseline', () => {
 			'price_list_version',
 			'tenant',
 			'user',
+			'warehouse',
 		]);
 	});
 

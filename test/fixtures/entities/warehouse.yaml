@@ -1,0 +1,6 @@
+# FIELDS-1: what a custom field of `customer` may point at.
+entity: { name: warehouse, plural: warehouses }
+tenant_scoped: true
+fields:
+  tenant_id: { type: uuid, required: true }
+  name: { type: string, required: true }

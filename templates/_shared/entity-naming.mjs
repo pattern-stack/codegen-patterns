@@ -29,6 +29,7 @@ import { configOrDefaults, loadProjectConfig } from '../../src/config/project-co
 import { findYamlFiles } from '../../src/utils/find-yaml-files.js';
 import { entityModuleNaming, entityRoutesFile } from '../../src/config/module-tree.js';
 import { sqlTableName } from '../../src/config/table-naming.js';
+import { withCustomFieldColumns } from '../../src/schema/custom-fields.js';
 import { withChildrenChoices } from '../../src/schema/inheritance.js';
 
 /**
@@ -124,7 +125,7 @@ function indexBlocks(entries, tablePrefix) {
     byTable.set(table, block);
   }
   const docs = [...defs.values()];
-  for (const doc of docs) defs.set(doc.entity.name, withChildrenChoices(doc, docs));
+  for (const doc of docs) defs.set(doc.entity.name, withCustomFieldColumns(withChildrenChoices(doc, docs), docs));
   return { byName, byTable, defs };
 }
 

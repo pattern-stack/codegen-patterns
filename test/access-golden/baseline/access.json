@@ -670,6 +670,136 @@
 				]
 			},
 			{
+				"name": "customer.read",
+				"entity": "customer",
+				"action": "read",
+				"builtIn": true,
+				"about": "See it.",
+				"origin": {
+					"from": "action",
+					"action": "read"
+				},
+				"gates": [
+					{
+						"entity": "customer",
+						"layer": "service",
+						"name": "findById",
+						"kind": "read"
+					},
+					{
+						"entity": "customer",
+						"layer": "service",
+						"name": "findByIds",
+						"kind": "read"
+					},
+					{
+						"entity": "customer",
+						"layer": "service",
+						"name": "list",
+						"kind": "read"
+					},
+					{
+						"entity": "customer",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "customer",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "customer",
+						"layer": "use_case",
+						"name": "FindCustomerByIdUseCase",
+						"kind": "find_by_id"
+					},
+					{
+						"entity": "customer",
+						"layer": "use_case",
+						"name": "ListCustomersUseCase",
+						"kind": "list"
+					}
+				]
+			},
+			{
+				"name": "customer.create",
+				"entity": "customer",
+				"action": "create",
+				"builtIn": true,
+				"about": "Add one.",
+				"origin": {
+					"from": "action",
+					"action": "create"
+				},
+				"gates": [
+					{
+						"entity": "customer",
+						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "customer",
+						"layer": "use_case",
+						"name": "CreateCustomerUseCase",
+						"kind": "create"
+					}
+				]
+			},
+			{
+				"name": "customer.update",
+				"entity": "customer",
+				"action": "update",
+				"builtIn": true,
+				"about": "Change one.",
+				"origin": {
+					"from": "action",
+					"action": "update"
+				},
+				"gates": [
+					{
+						"entity": "customer",
+						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "customer",
+						"layer": "use_case",
+						"name": "UpdateCustomerUseCase",
+						"kind": "update"
+					}
+				]
+			},
+			{
+				"name": "customer.delete",
+				"entity": "customer",
+				"action": "delete",
+				"builtIn": true,
+				"about": "Remove one.",
+				"origin": {
+					"from": "action",
+					"action": "delete"
+				},
+				"gates": [
+					{
+						"entity": "customer",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
+					},
+					{
+						"entity": "customer",
+						"layer": "use_case",
+						"name": "DeleteCustomerUseCase",
+						"kind": "delete"
+					}
+				]
+			},
+			{
 				"name": "deal.read",
 				"entity": "deal",
 				"action": "read",
@@ -1281,6 +1411,214 @@
 						"entity": "email_thread",
 						"layer": "use_case",
 						"name": "DeleteEmailThreadUseCase",
+						"kind": "delete"
+					}
+				]
+			},
+			{
+				"name": "field_definition.read",
+				"entity": "field_definition",
+				"action": "read",
+				"builtIn": true,
+				"about": "See it.",
+				"origin": {
+					"from": "action",
+					"action": "read"
+				},
+				"gates": [
+					{
+						"entity": "field_definition",
+						"layer": "service",
+						"name": "findById",
+						"kind": "read"
+					},
+					{
+						"entity": "field_definition",
+						"layer": "service",
+						"name": "findByIds",
+						"kind": "read"
+					},
+					{
+						"entity": "field_definition",
+						"layer": "service",
+						"name": "list",
+						"kind": "read"
+					},
+					{
+						"entity": "field_definition",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "field_definition",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "field_definition",
+						"layer": "use_case",
+						"name": "FindFieldDefinitionByIdUseCase",
+						"kind": "find_by_id"
+					},
+					{
+						"entity": "field_definition",
+						"layer": "use_case",
+						"name": "ListFieldDefinitionsUseCase",
+						"kind": "list"
+					},
+					{
+						"entity": "field_option",
+						"layer": "service",
+						"name": "findById",
+						"kind": "read"
+					},
+					{
+						"entity": "field_option",
+						"layer": "service",
+						"name": "findByIds",
+						"kind": "read"
+					},
+					{
+						"entity": "field_option",
+						"layer": "service",
+						"name": "list",
+						"kind": "read"
+					},
+					{
+						"entity": "field_option",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "field_option",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "field_option",
+						"layer": "use_case",
+						"name": "FindFieldOptionByIdUseCase",
+						"kind": "find_by_id"
+					},
+					{
+						"entity": "field_option",
+						"layer": "use_case",
+						"name": "ListFieldOptionsUseCase",
+						"kind": "list"
+					}
+				]
+			},
+			{
+				"name": "field_definition.create",
+				"entity": "field_definition",
+				"action": "create",
+				"builtIn": true,
+				"about": "Add one.",
+				"origin": {
+					"from": "action",
+					"action": "create"
+				},
+				"gates": [
+					{
+						"entity": "field_definition",
+						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "field_definition",
+						"layer": "use_case",
+						"name": "CreateFieldDefinitionUseCase",
+						"kind": "create"
+					}
+				]
+			},
+			{
+				"name": "field_definition.update",
+				"entity": "field_definition",
+				"action": "update",
+				"builtIn": true,
+				"about": "Change one.",
+				"origin": {
+					"from": "action",
+					"action": "update"
+				},
+				"gates": [
+					{
+						"entity": "field_definition",
+						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "field_definition",
+						"layer": "use_case",
+						"name": "UpdateFieldDefinitionUseCase",
+						"kind": "update"
+					},
+					{
+						"entity": "field_option",
+						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "field_option",
+						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "field_option",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
+					},
+					{
+						"entity": "field_option",
+						"layer": "use_case",
+						"name": "CreateFieldOptionUseCase",
+						"kind": "create"
+					},
+					{
+						"entity": "field_option",
+						"layer": "use_case",
+						"name": "UpdateFieldOptionUseCase",
+						"kind": "update"
+					},
+					{
+						"entity": "field_option",
+						"layer": "use_case",
+						"name": "DeleteFieldOptionUseCase",
+						"kind": "delete"
+					}
+				]
+			},
+			{
+				"name": "field_definition.delete",
+				"entity": "field_definition",
+				"action": "delete",
+				"builtIn": true,
+				"about": "Remove one.",
+				"origin": {
+					"from": "action",
+					"action": "delete"
+				},
+				"gates": [
+					{
+						"entity": "field_definition",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
+					},
+					{
+						"entity": "field_definition",
+						"layer": "use_case",
+						"name": "DeleteFieldDefinitionUseCase",
 						"kind": "delete"
 					}
 				]
@@ -2856,6 +3194,136 @@
 						"kind": "delete"
 					}
 				]
+			},
+			{
+				"name": "warehouse.read",
+				"entity": "warehouse",
+				"action": "read",
+				"builtIn": true,
+				"about": "See it.",
+				"origin": {
+					"from": "action",
+					"action": "read"
+				},
+				"gates": [
+					{
+						"entity": "warehouse",
+						"layer": "service",
+						"name": "findById",
+						"kind": "read"
+					},
+					{
+						"entity": "warehouse",
+						"layer": "service",
+						"name": "findByIds",
+						"kind": "read"
+					},
+					{
+						"entity": "warehouse",
+						"layer": "service",
+						"name": "list",
+						"kind": "read"
+					},
+					{
+						"entity": "warehouse",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "warehouse",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "warehouse",
+						"layer": "use_case",
+						"name": "FindWarehouseByIdUseCase",
+						"kind": "find_by_id"
+					},
+					{
+						"entity": "warehouse",
+						"layer": "use_case",
+						"name": "ListWarehousesUseCase",
+						"kind": "list"
+					}
+				]
+			},
+			{
+				"name": "warehouse.create",
+				"entity": "warehouse",
+				"action": "create",
+				"builtIn": true,
+				"about": "Add one.",
+				"origin": {
+					"from": "action",
+					"action": "create"
+				},
+				"gates": [
+					{
+						"entity": "warehouse",
+						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "warehouse",
+						"layer": "use_case",
+						"name": "CreateWarehouseUseCase",
+						"kind": "create"
+					}
+				]
+			},
+			{
+				"name": "warehouse.update",
+				"entity": "warehouse",
+				"action": "update",
+				"builtIn": true,
+				"about": "Change one.",
+				"origin": {
+					"from": "action",
+					"action": "update"
+				},
+				"gates": [
+					{
+						"entity": "warehouse",
+						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "warehouse",
+						"layer": "use_case",
+						"name": "UpdateWarehouseUseCase",
+						"kind": "update"
+					}
+				]
+			},
+			{
+				"name": "warehouse.delete",
+				"entity": "warehouse",
+				"action": "delete",
+				"builtIn": true,
+				"about": "Remove one.",
+				"origin": {
+					"from": "action",
+					"action": "delete"
+				},
+				"gates": [
+					{
+						"entity": "warehouse",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
+					},
+					{
+						"entity": "warehouse",
+						"layer": "use_case",
+						"name": "DeleteWarehouseUseCase",
+						"kind": "delete"
+					}
+				]
 			}
 		],
 		"requirements": [
@@ -3647,6 +4115,149 @@
 				]
 			},
 			{
+				"entity": "customer",
+				"layer": "service",
+				"name": "findById",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "customer.read"
+					}
+				]
+			},
+			{
+				"entity": "customer",
+				"layer": "service",
+				"name": "findByIds",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "customer.read"
+					}
+				]
+			},
+			{
+				"entity": "customer",
+				"layer": "service",
+				"name": "list",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "customer.read"
+					}
+				]
+			},
+			{
+				"entity": "customer",
+				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "customer.create"
+					}
+				]
+			},
+			{
+				"entity": "customer",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "customer.update"
+					}
+				]
+			},
+			{
+				"entity": "customer",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "customer.delete"
+					}
+				]
+			},
+			{
+				"entity": "customer",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "customer.read"
+					}
+				]
+			},
+			{
+				"entity": "customer",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "customer.read"
+					}
+				]
+			},
+			{
+				"entity": "customer",
+				"layer": "use_case",
+				"name": "FindCustomerByIdUseCase",
+				"kind": "find_by_id",
+				"requires": [
+					{
+						"permission": "customer.read"
+					}
+				]
+			},
+			{
+				"entity": "customer",
+				"layer": "use_case",
+				"name": "ListCustomersUseCase",
+				"kind": "list",
+				"requires": [
+					{
+						"permission": "customer.read"
+					}
+				]
+			},
+			{
+				"entity": "customer",
+				"layer": "use_case",
+				"name": "CreateCustomerUseCase",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "customer.create"
+					}
+				]
+			},
+			{
+				"entity": "customer",
+				"layer": "use_case",
+				"name": "UpdateCustomerUseCase",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "customer.update"
+					}
+				]
+			},
+			{
+				"entity": "customer",
+				"layer": "use_case",
+				"name": "DeleteCustomerUseCase",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "customer.delete"
+					}
+				]
+			},
+			{
 				"entity": "deal",
 				"layer": "service",
 				"name": "findById",
@@ -4383,6 +4994,344 @@
 				"requires": [
 					{
 						"permission": "email_thread.delete"
+					}
+				]
+			},
+			{
+				"entity": "field_definition",
+				"layer": "service",
+				"name": "findById",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "field_definition.read"
+					}
+				]
+			},
+			{
+				"entity": "field_definition",
+				"layer": "service",
+				"name": "findByIds",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "field_definition.read"
+					}
+				]
+			},
+			{
+				"entity": "field_definition",
+				"layer": "service",
+				"name": "list",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "field_definition.read"
+					}
+				]
+			},
+			{
+				"entity": "field_definition",
+				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "field_definition.create"
+					}
+				]
+			},
+			{
+				"entity": "field_definition",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "field_definition.update"
+					}
+				]
+			},
+			{
+				"entity": "field_definition",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "field_definition.delete"
+					}
+				]
+			},
+			{
+				"entity": "field_definition",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "field_definition.read"
+					}
+				]
+			},
+			{
+				"entity": "field_definition",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "field_definition.read"
+					}
+				]
+			},
+			{
+				"entity": "field_definition",
+				"layer": "use_case",
+				"name": "FindFieldDefinitionByIdUseCase",
+				"kind": "find_by_id",
+				"requires": [
+					{
+						"permission": "field_definition.read"
+					}
+				]
+			},
+			{
+				"entity": "field_definition",
+				"layer": "use_case",
+				"name": "ListFieldDefinitionsUseCase",
+				"kind": "list",
+				"requires": [
+					{
+						"permission": "field_definition.read"
+					}
+				]
+			},
+			{
+				"entity": "field_definition",
+				"layer": "use_case",
+				"name": "CreateFieldDefinitionUseCase",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "field_definition.create"
+					}
+				]
+			},
+			{
+				"entity": "field_definition",
+				"layer": "use_case",
+				"name": "UpdateFieldDefinitionUseCase",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "field_definition.update"
+					}
+				]
+			},
+			{
+				"entity": "field_definition",
+				"layer": "use_case",
+				"name": "DeleteFieldDefinitionUseCase",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "field_definition.delete"
+					}
+				]
+			},
+			{
+				"entity": "field_option",
+				"layer": "service",
+				"name": "findById",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "field_definition.read",
+						"through": [
+							"field_option",
+							"field_definition"
+						]
+					}
+				]
+			},
+			{
+				"entity": "field_option",
+				"layer": "service",
+				"name": "findByIds",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "field_definition.read",
+						"through": [
+							"field_option",
+							"field_definition"
+						]
+					}
+				]
+			},
+			{
+				"entity": "field_option",
+				"layer": "service",
+				"name": "list",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "field_definition.read",
+						"through": [
+							"field_option",
+							"field_definition"
+						]
+					}
+				]
+			},
+			{
+				"entity": "field_option",
+				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "field_definition.update",
+						"through": [
+							"field_option",
+							"field_definition"
+						]
+					}
+				]
+			},
+			{
+				"entity": "field_option",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "field_definition.update",
+						"through": [
+							"field_option",
+							"field_definition"
+						]
+					}
+				]
+			},
+			{
+				"entity": "field_option",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "field_definition.update",
+						"through": [
+							"field_option",
+							"field_definition"
+						]
+					}
+				]
+			},
+			{
+				"entity": "field_option",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "field_definition.read",
+						"through": [
+							"field_option",
+							"field_definition"
+						]
+					}
+				]
+			},
+			{
+				"entity": "field_option",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "field_definition.read",
+						"through": [
+							"field_option",
+							"field_definition"
+						]
+					}
+				]
+			},
+			{
+				"entity": "field_option",
+				"layer": "use_case",
+				"name": "FindFieldOptionByIdUseCase",
+				"kind": "find_by_id",
+				"requires": [
+					{
+						"permission": "field_definition.read",
+						"through": [
+							"field_option",
+							"field_definition"
+						]
+					}
+				]
+			},
+			{
+				"entity": "field_option",
+				"layer": "use_case",
+				"name": "ListFieldOptionsUseCase",
+				"kind": "list",
+				"requires": [
+					{
+						"permission": "field_definition.read",
+						"through": [
+							"field_option",
+							"field_definition"
+						]
+					}
+				]
+			},
+			{
+				"entity": "field_option",
+				"layer": "use_case",
+				"name": "CreateFieldOptionUseCase",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "field_definition.update",
+						"through": [
+							"field_option",
+							"field_definition"
+						]
+					}
+				]
+			},
+			{
+				"entity": "field_option",
+				"layer": "use_case",
+				"name": "UpdateFieldOptionUseCase",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "field_definition.update",
+						"through": [
+							"field_option",
+							"field_definition"
+						]
+					}
+				]
+			},
+			{
+				"entity": "field_option",
+				"layer": "use_case",
+				"name": "DeleteFieldOptionUseCase",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "field_definition.update",
+						"through": [
+							"field_option",
+							"field_definition"
+						]
 					}
 				]
 			},
@@ -6651,6 +7600,149 @@
 						"permission": "user.delete"
 					}
 				]
+			},
+			{
+				"entity": "warehouse",
+				"layer": "service",
+				"name": "findById",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "warehouse.read"
+					}
+				]
+			},
+			{
+				"entity": "warehouse",
+				"layer": "service",
+				"name": "findByIds",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "warehouse.read"
+					}
+				]
+			},
+			{
+				"entity": "warehouse",
+				"layer": "service",
+				"name": "list",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "warehouse.read"
+					}
+				]
+			},
+			{
+				"entity": "warehouse",
+				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "warehouse.create"
+					}
+				]
+			},
+			{
+				"entity": "warehouse",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "warehouse.update"
+					}
+				]
+			},
+			{
+				"entity": "warehouse",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "warehouse.delete"
+					}
+				]
+			},
+			{
+				"entity": "warehouse",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "warehouse.read"
+					}
+				]
+			},
+			{
+				"entity": "warehouse",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "warehouse.read"
+					}
+				]
+			},
+			{
+				"entity": "warehouse",
+				"layer": "use_case",
+				"name": "FindWarehouseByIdUseCase",
+				"kind": "find_by_id",
+				"requires": [
+					{
+						"permission": "warehouse.read"
+					}
+				]
+			},
+			{
+				"entity": "warehouse",
+				"layer": "use_case",
+				"name": "ListWarehousesUseCase",
+				"kind": "list",
+				"requires": [
+					{
+						"permission": "warehouse.read"
+					}
+				]
+			},
+			{
+				"entity": "warehouse",
+				"layer": "use_case",
+				"name": "CreateWarehouseUseCase",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "warehouse.create"
+					}
+				]
+			},
+			{
+				"entity": "warehouse",
+				"layer": "use_case",
+				"name": "UpdateWarehouseUseCase",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "warehouse.update"
+					}
+				]
+			},
+			{
+				"entity": "warehouse",
+				"layer": "use_case",
+				"name": "DeleteWarehouseUseCase",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "warehouse.delete"
+					}
+				]
 			}
 		],
 		"ungated": [
@@ -6753,6 +7845,20 @@
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
 			},
 			{
+				"entity": "customer",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "customer",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
 				"entity": "deal",
 				"layer": "service",
 				"name": "count",
@@ -6823,6 +7929,34 @@
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
 			},
 			{
+				"entity": "field_definition",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "field_definition",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "field_option",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "field_option",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
 				"entity": "invoice",
 				"layer": "service",
 				"name": "count",
@@ -6999,6 +8133,20 @@
 			},
 			{
 				"entity": "user",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "warehouse",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "warehouse",
 				"layer": "service",
 				"name": "exists",
 				"kind": "inherited",
@@ -7051,6 +8199,16 @@
 				]
 			},
 			{
+				"name": "customer",
+				"children": [],
+				"actions": [
+					"read",
+					"create",
+					"update",
+					"delete"
+				]
+			},
+			{
 				"name": "deal",
 				"children": [],
 				"actions": [
@@ -7090,6 +8248,22 @@
 					"update",
 					"delete"
 				]
+			},
+			{
+				"name": "field_definition",
+				"children": [],
+				"actions": [
+					"read",
+					"create",
+					"update",
+					"delete"
+				]
+			},
+			{
+				"name": "field_option",
+				"owner": "field_definition",
+				"children": [],
+				"actions": []
 			},
 			{
 				"name": "invoice",
@@ -7205,6 +8379,16 @@
 					"update",
 					"delete"
 				]
+			},
+			{
+				"name": "warehouse",
+				"children": [],
+				"actions": [
+					"read",
+					"create",
+					"update",
+					"delete"
+				]
 			}
 		]
 	},
@@ -7222,10 +8406,12 @@
 					"catalog_entry.read",
 					"communication.read",
 					"contact.read",
+					"customer.read",
 					"deal.read",
 					"deal_state.read",
 					"email.read",
 					"email_thread.read",
+					"field_definition.read",
 					"invoice.read",
 					"meeting.read",
 					"meeting_transcript.read",
@@ -7234,7 +8420,8 @@
 					"person.read",
 					"price_list.read",
 					"tenant.read",
-					"user.read"
+					"user.read",
+					"warehouse.read"
 				]
 			},
 			{
@@ -7256,6 +8443,9 @@
 					"contact.read",
 					"contact.create",
 					"contact.update",
+					"customer.read",
+					"customer.create",
+					"customer.update",
 					"deal.read",
 					"deal.create",
 					"deal.update",
@@ -7268,6 +8458,7 @@
 					"email_thread.create",
 					"email_thread.update",
 					"email_thread.delete",
+					"field_definition.read",
 					"invoice.read",
 					"invoice.create",
 					"invoice.update",
@@ -7288,12 +8479,13 @@
 					"person.update",
 					"price_list.read",
 					"tenant.read",
-					"user.read"
+					"user.read",
+					"warehouse.read"
 				]
 			},
 			{
 				"name": "admin",
-				"about": "Runs the app. Removes records, and manages the catalog, the price lists, the deal states, people and organizations.",
+				"about": "Runs the app. Removes records, and manages the catalog, the price lists, the deal states, the custom fields, the warehouses, people and organizations.",
 				"includes": [
 					"member"
 				],
@@ -7315,6 +8507,10 @@
 					"contact.create",
 					"contact.update",
 					"contact.delete",
+					"customer.read",
+					"customer.create",
+					"customer.update",
+					"customer.delete",
 					"deal.read",
 					"deal.create",
 					"deal.update",
@@ -7331,6 +8527,10 @@
 					"email_thread.create",
 					"email_thread.update",
 					"email_thread.delete",
+					"field_definition.read",
+					"field_definition.create",
+					"field_definition.update",
+					"field_definition.delete",
 					"invoice.read",
 					"invoice.create",
 					"invoice.update",
@@ -7363,7 +8563,11 @@
 					"user.read",
 					"user.create",
 					"user.update",
-					"user.delete"
+					"user.delete",
+					"warehouse.read",
+					"warehouse.create",
+					"warehouse.update",
+					"warehouse.delete"
 				]
 			}
 		],
@@ -7475,6 +8679,28 @@
 			},
 			{
 				"role": "viewer",
+				"permission": "customer.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "viewer ← see_everything"
+					}
+				]
+			},
+			{
+				"role": "viewer",
 				"permission": "deal.read",
 				"levels": [
 					"tenant"
@@ -7546,6 +8772,28 @@
 			{
 				"role": "viewer",
 				"permission": "email_thread.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "viewer ← see_everything"
+					}
+				]
+			},
+			{
+				"role": "viewer",
+				"permission": "field_definition.read",
 				"levels": [
 					"tenant"
 				],
@@ -7748,6 +8996,28 @@
 			{
 				"role": "viewer",
 				"permission": "user.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "viewer ← see_everything"
+					}
+				]
+			},
+			{
+				"role": "viewer",
+				"permission": "warehouse.read",
 				"levels": [
 					"tenant"
 				],
@@ -8006,6 +9276,76 @@
 			{
 				"role": "member",
 				"permission": "contact.update",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
+				]
+			},
+			{
+				"role": "member",
+				"permission": "customer.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "member ← viewer ← see_everything"
+					}
+				]
+			},
+			{
+				"role": "member",
+				"permission": "customer.create",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
+				]
+			},
+			{
+				"role": "member",
+				"permission": "customer.update",
 				"levels": [
 					"tenant"
 				],
@@ -8318,6 +9658,32 @@
 							}
 						],
 						"label": "member ← work_the_pipeline"
+					}
+				]
+			},
+			{
+				"role": "member",
+				"permission": "field_definition.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "member ← viewer ← see_everything"
 					}
 				]
 			},
@@ -8836,6 +10202,32 @@
 				]
 			},
 			{
+				"role": "member",
+				"permission": "warehouse.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "member ← viewer ← see_everything"
+					}
+				]
+			},
+			{
 				"role": "admin",
 				"permission": "account.read",
 				"levels": [
@@ -9212,6 +10604,106 @@
 			{
 				"role": "admin",
 				"permission": "contact.delete",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "customer.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "admin ← member ← viewer ← see_everything"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "customer.create",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "customer.update",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "customer.delete",
 				"levels": [
 					"tenant"
 				],
@@ -9640,6 +11132,90 @@
 							}
 						],
 						"label": "admin ← member ← work_the_pipeline"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "field_definition.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "admin ← member ← viewer ← see_everything"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "field_definition.create",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "field_definition.update",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "field_definition.delete",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
 					}
 				]
 			},
@@ -10456,6 +12032,90 @@
 						"label": "admin"
 					}
 				]
+			},
+			{
+				"role": "admin",
+				"permission": "warehouse.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "admin ← member ← viewer ← see_everything"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "warehouse.create",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "warehouse.update",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "warehouse.delete",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
+				]
 			}
 		],
 		"coverage": [
@@ -10524,6 +12184,22 @@
 				"state": "granted"
 			},
 			{
+				"permission": "customer.read",
+				"state": "granted"
+			},
+			{
+				"permission": "customer.create",
+				"state": "granted"
+			},
+			{
+				"permission": "customer.update",
+				"state": "granted"
+			},
+			{
+				"permission": "customer.delete",
+				"state": "granted"
+			},
+			{
 				"permission": "deal.read",
 				"state": "granted"
 			},
@@ -10585,6 +12261,22 @@
 			},
 			{
 				"permission": "email_thread.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "field_definition.read",
+				"state": "granted"
+			},
+			{
+				"permission": "field_definition.create",
+				"state": "granted"
+			},
+			{
+				"permission": "field_definition.update",
+				"state": "granted"
+			},
+			{
+				"permission": "field_definition.delete",
 				"state": "granted"
 			},
 			{
@@ -10729,6 +12421,22 @@
 			},
 			{
 				"permission": "user.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "warehouse.read",
+				"state": "granted"
+			},
+			{
+				"permission": "warehouse.create",
+				"state": "granted"
+			},
+			{
+				"permission": "warehouse.update",
+				"state": "granted"
+			},
+			{
+				"permission": "warehouse.delete",
 				"state": "granted"
 			}
 		]

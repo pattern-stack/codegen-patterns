@@ -45,7 +45,7 @@ import {
 } from './provider-module-generator.js';
 import { loadEntities } from '../../parser/load-entities.js';
 import { TablesConfigSchema } from '../../schema/codegen-config.schema.js';
-import { sqlTableCollisionMessage, sqlTableCollisions, type SqlTableOwner } from '../../config/table-naming.js';
+import { entityTableOwners, sqlTableCollisionMessage, sqlTableCollisions, type SqlTableOwner } from '../../config/table-naming.js';
 import { junctionTableName } from '../../config/junction-naming.js';
 import { configOrDefaults } from '../../config/project-config.js';
 import { isPatternStackWiring } from '../../targets/apps.js';
@@ -101,7 +101,7 @@ function definedTableOwners(
 	tablePrefix: string,
 ): SqlTableOwner[] {
 	return [
-		...entities.map((e) => ({ table: e.table, owner: `entity '${e.name}'`, file: e.sourcePath })),
+		...entities.flatMap(entityTableOwners),
 		...junctions.map((j) => ({
 			table: junctionTableName(j.tableSource, tablePrefix),
 			owner: `junction '${j.name}'`,

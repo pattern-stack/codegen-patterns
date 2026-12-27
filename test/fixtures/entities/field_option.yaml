@@ -1,0 +1,8 @@
+# FIELDS-1: the options of a custom field. Codegen adds `key` and `position`; `type` comes from `match:`.
+entity: { name: field_option, plural: field_options }
+tenant_scoped: true
+relationships:
+  field: { type: part_of, target: field_definition, foreign_key: field_id, inverse: options, match: [type] }
+fields:
+  tenant_id: { type: uuid, required: true }
+  label: { type: string, required: true }

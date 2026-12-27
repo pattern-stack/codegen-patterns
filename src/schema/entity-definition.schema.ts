@@ -3,6 +3,7 @@ import { TENANT_COLUMN_PATTERN } from "./tenancy.js";
 import { RELATIONSHIP_TYPES, holdsKey, relationshipKind } from "./relationship-kinds.js";
 import { inheritanceIssues } from "./inheritance.js";
 import { insertOnlyIssues } from "./insert-only.js";
+import { customFieldIssues } from "./custom-fields.js";
 import { eavValueTableIssues } from "./eav.js";
 import { encryptedPayloadIssue } from "./encrypted-payload.js";
 import { ShapesSchema, shapesIssues } from "./shapes.js";
@@ -1560,6 +1561,30 @@ export const EntityDefinitionSchema = z
     // Defaults to `false` — opt in per entity that needs dynamic/custom fields.
     eav: z.boolean().optional().default(false),
 
+    // FIELDS-1: the typed custom fields a tenant adds while the app runs. Their values have two tables of this
+    // entity's own (`src/derived/tables/custom-fields.ts`), one row per value in a column of the value's type.
+    custom_fields: z
+      .union([
+        z.literal(true),
+        z
+          .object({
+            references: z.array(z.string()).optional().describe("Entities a custom field may point at"),
+          })
+          .strict(),
+      ])
+      .optional()
+      .describe("Typed custom fields: true, or { references: [<entity>] }"),
+
+    // FIELDS-1: this entity defines the project's custom fields; `options:` names the part that holds a choice's
+    // options. Codegen adds `entity_type`, `key` and `type` here, and `key` and `position` to the option.
+    defines_custom_fields: z
+      .object({
+        options: z.string().describe("The entity holding the options, a part of this one"),
+      })
+      .strict()
+      .optional()
+      .describe("This entity defines the project's custom fields"),
+
     // Rows are only ever added (VERSION-1, part 2): no update or delete use case, route, command or mutation, and the
     // repository refuses both. A row still goes with its owner, or by a cascade.
     insert_only: z.boolean().optional(),
@@ -1915,6 +1940,11 @@ export const EntityDefinitionSchema = z
   })
   .superRefine((entity, ctx) => {
     for (const issue of insertOnlyIssues(entity)) {
+      ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
+    }
+  })
+  .superRefine((entity, ctx) => {
+    for (const issue of customFieldIssues(entity)) {
       ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
     }
   })

@@ -207,6 +207,8 @@ const IN_OUTPUT: Readonly<Record<ColumnOrigin, (name: string) => boolean>> = {
 	id: shown,
 	// A child's kind and tenant: its base's own fields, which the flat output takes from the base's.
 	inherited: shown,
+	// The value tables are not an entity's: no answer and no request is made from their columns.
+	custom_fields: shown,
 	belongs_to: shown,
 	field: shown,
 	// A version's number, label and times: what a reader tells versions apart by.
@@ -244,6 +246,7 @@ export function answerColumns(columns: readonly ColumnFact[]): readonly string[]
 const IN_INPUT: Readonly<Record<ColumnOrigin, (name: string) => boolean>> = {
 	id: hidden,
 	inherited: hidden,
+	custom_fields: hidden,
 	belongs_to: shown,
 	field: shown,
 	match: hidden,

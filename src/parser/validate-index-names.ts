@@ -138,9 +138,21 @@ export function uniqueIndexesOf(entity: ParsedEntity, base: ParsedEntity | undef
 	];
 }
 
+/**
+ * The names custom fields take (FIELDS-1): the indexes of an entity's two value tables, and the unique a key of the
+ * definitions and of the options.
+ */
+export function customFieldIndexesOf(entity: ParsedEntity, entities: readonly ParsedEntity[]): NamedIndex[] {
+	const holdsOptions = entities.some((e) => e.definesCustomFields?.options === entity.name);
+	return [
+		...(entity.customFields?.indexes ?? []).map((name) => ({ name, source: 'custom_fields' })),
+		...(entity.definesCustomFields || holdsOptions ? [{ name: `${entity.table}_key_uniq`, source: "a custom field's key" }] : []),
+	];
+}
+
 export function validateIndexNames(entities: readonly ParsedEntity[], options: ValidateIndexNamesOptions): AnalysisIssue[] {
 	const byName = new Map(entities.map((e) => [e.name, e]));
-	const tables = new Map(entities.map((e) => [e.table, e]));
+	const tables = new Map(entities.flatMap((e) => [e.table, ...(e.customFields?.tables ?? [])].map((table) => [table, e] as const)));
 	const seen = new Map<string, NamedIndex & { entity: ParsedEntity }>();
 	const issues: AnalysisIssue[] = [];
 	const refuse = (entity: ParsedEntity, message: string) =>
@@ -148,7 +160,7 @@ export function validateIndexNames(entities: readonly ParsedEntity[], options: V
 
 	for (const entity of entities) {
 		const base = entity.inherits ? byName.get(entity.inherits.base) : undefined;
-		for (const index of [...plainIndexesOf(entity, base, options), ...uniqueIndexesOf(entity, base, options)]) {
+		for (const index of [...plainIndexesOf(entity, base, options), ...uniqueIndexesOf(entity, base, options), ...customFieldIndexesOf(entity, entities)]) {
 			const table = tables.get(index.name);
 			if (table) {
 				refuse(

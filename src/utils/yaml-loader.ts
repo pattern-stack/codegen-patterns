@@ -1,6 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { parse as parseYaml } from 'yaml';
 import { codegenMessages, z } from '../schema/zod';
+import { withCustomFieldColumns } from '../schema/custom-fields';
 import {
 	type EntityDefinition,
 	EntityDefinitionSchema,
@@ -142,7 +143,9 @@ export function loadEntitiesFromYaml(filePaths: string[]): {
 		}
 	}
 
-	return { successes, failures };
+	// FIELDS-1: the columns a set's custom fields add to their definitions and options.
+	const all = successes.map((s) => s.definition);
+	return { successes: successes.map((s) => ({ ...s, definition: withCustomFieldColumns(s.definition, all) })), failures };
 }
 
 // ============================================================================

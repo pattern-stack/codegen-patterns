@@ -91,6 +91,19 @@ export interface SqlTableOwner {
 	file: string | null;
 }
 
+/** The tables one entity's YAML declares: its own, and the two of `custom_fields:` (FIELDS-1). */
+export function entityTableOwners(entity: {
+	readonly name: string;
+	readonly table: string;
+	readonly sourcePath: string;
+	readonly customFields?: { readonly tables: readonly string[] };
+}): SqlTableOwner[] {
+	return [
+		{ table: entity.table, owner: `entity '${entity.name}'`, file: entity.sourcePath },
+		...(entity.customFields?.tables ?? []).map((table) => ({ table, owner: `custom fields of '${entity.name}'`, file: entity.sourcePath })),
+	];
+}
+
 /** A SQL table two or more definitions resolve to. */
 export interface SqlTableCollision {
 	table: string;

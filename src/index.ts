@@ -27,7 +27,7 @@ import type { AnalysisIssue, AnalysisResult, OutputFormat } from './analyzer/typ
 import { projectSyncMode } from './derived/sync/mode.js';
 import { TablesConfigSchema, TenancyConfigSchema } from './schema/codegen-config.schema.js';
 import type { SyncMode } from './schema/sync.js';
-import { sqlTableCollisionMessage, sqlTableCollisions } from './config/table-naming.js';
+import { entityTableOwners, sqlTableCollisionMessage, sqlTableCollisions } from './config/table-naming.js';
 
 /**
  * Options for `analyzeDomain`. All fields are optional and additive — omitting
@@ -146,7 +146,7 @@ export async function analyzeDomain(
 	// TABLE-0 — two entities resolving to one SQL table (`entity new`'s
 	// pre-flight also checks junctions against them).
 	const tableCollisionIssues: AnalysisIssue[] = sqlTableCollisions(
-		entities.map((e) => ({ table: e.table, owner: `entity '${e.name}'`, file: e.sourcePath })),
+		entities.flatMap(entityTableOwners),
 	).map((c) => ({
 		severity: 'error',
 		type: 'sql_table_collision',

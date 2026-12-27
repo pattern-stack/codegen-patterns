@@ -1,0 +1,9 @@
+# FIELDS-1: core columns, and custom fields beside them. A field a tenant adds may point at a warehouse.
+entity: { name: customer, plural: customers }
+tenant_scoped: true
+fields:
+  tenant_id: { type: uuid, required: true }
+  name: { type: string, required: true }
+  status: { type: enum, choices: [open, won, lost], required: true, index: true }
+custom_fields:
+  references: [warehouse]

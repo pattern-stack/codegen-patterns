@@ -21,6 +21,7 @@ import {
 	type JunctionInput,
 } from '../../derived/api/entity';
 import type { EntityApiSurface } from '../../derived/api/types';
+import { withCustomFieldColumns } from '../../schema/custom-fields';
 import { discriminatorKindsOf, inheritanceBaseOf, inheritanceChildrenOf } from '../../schema/inheritance';
 import { validateEntityDefinition } from '../../schema/entity-definition.schema';
 import { validateJunctionDefinition } from '../../schema/junction-definition.schema';
@@ -57,10 +58,11 @@ export function deriveSet(set: DefinitionSet): Map<string, EntityApiSurface> {
 	return out;
 }
 
-/** The same set run through the schema — what the CLI hands the derivation. */
+/** The same set run through the schema and completed as every loader completes it — what the CLI hands the derivation. */
 export function parsedSet(set: DefinitionSet): DefinitionSet {
+	const entities = set.entities.map((d) => validateEntityDefinition(structuredClone(d)));
 	return {
-		entities: set.entities.map((d) => validateEntityDefinition(structuredClone(d)) as EntityDefinitionInput),
+		entities: entities.map((d) => withCustomFieldColumns(d, entities) as EntityDefinitionInput),
 		junctions: set.junctions.map((j) => validateJunctionDefinition(structuredClone(j)) as JunctionInput),
 	};
 }
