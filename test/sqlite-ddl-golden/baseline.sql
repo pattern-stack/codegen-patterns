@@ -148,6 +148,7 @@ CREATE TABLE IF NOT EXISTS "invoices" (
   "id" TEXT PRIMARY KEY NOT NULL,
   "customer_id" TEXT NOT NULL REFERENCES "accounts"("id") ON DELETE RESTRICT,
   "number" TEXT(32) NOT NULL,
+  "share_slug" TEXT,
   "contact_email" TEXT,
   "status" TEXT NOT NULL,
   "line_count" INTEGER NOT NULL,
@@ -166,6 +167,9 @@ CREATE TABLE IF NOT EXISTS "invoices" (
   CONSTRAINT "invoices_number_len" CHECK (length("number") <= 32),
   CONSTRAINT "invoices_status_in" CHECK ("status" IN ('open', 'paid'))
 );
+CREATE UNIQUE INDEX IF NOT EXISTS "invoices_number_lower_uniq" ON "invoices" ("tenant_id", (lower("number")));
+CREATE UNIQUE INDEX IF NOT EXISTS "invoices_number_lower_uniq_no_tenant" ON "invoices" ((lower("number"))) WHERE "tenant_id" IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS "invoices_share_slug_uniq" ON "invoices" ("share_slug");
 CREATE INDEX IF NOT EXISTS "invoices_tenant_id_customer_id_issued_at_idx" ON "invoices" ("tenant_id", "customer_id", "issued_at" DESC);
 CREATE INDEX IF NOT EXISTS "invoices_customer_id_issued_at_idx" ON "invoices" ("customer_id", "issued_at");
 CREATE INDEX IF NOT EXISTS "invoices_unpaid_due_idx" ON "invoices" ("tenant_id", "due_at") WHERE "paid_at" IS NULL AND "deleted_at" IS NULL;

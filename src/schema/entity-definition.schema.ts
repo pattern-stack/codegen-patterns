@@ -1325,6 +1325,34 @@ const IndexEntrySchema = z
     });
   });
 
+/**
+ * One key of a `unique_indexes:` entry: a column name or `{ expression }`, the form `indexes:` has. The options that only
+ * order an index are refused by name, since they change nothing about what is unique.
+ */
+const UniqueKeySchema = z.union([
+  z.string(),
+  z
+    .object({ expression: z.string().trim().min(1, "expression must not be blank") })
+    .catchall(z.unknown())
+    .superRefine((key, ctx) => {
+      for (const option of Object.keys(key).filter((k) => k !== "expression")) {
+        ctx.addIssue({
+          code: "custom",
+          path: [option],
+          message: `a unique key is a column name or { expression }: '${option}' says nothing about what is unique. For an ordered read add an 'indexes:' entry`,
+        });
+      }
+    })
+    .register(editorHints, {
+      jsonSchema: {
+        type: "object",
+        properties: { expression: { type: "string", minLength: 1, description: "One SQL expression over this table's columns, e.g. lower(email); the entry then needs `name`" } },
+        required: ["expression"],
+        additionalProperties: false,
+      },
+    }),
+]);
+
 const CheckEntrySchema = z
   .object({
     name: ruleName("checks")
@@ -1593,8 +1621,8 @@ export const EntityDefinitionSchema = z
         z
           .object({
             fields: z
-              .array(z.string())
-              .min(1, 'unique_indexes entries need at least one field').describe("Columns the unique constraint spans (1+)"),
+              .array(UniqueKeySchema)
+              .min(1, 'unique_indexes entries need at least one field').describe("What must be unique together (1+): column names, or { expression }"),
             name: z
               .string()
               .regex(
@@ -1602,11 +1630,15 @@ export const EntityDefinitionSchema = z
                 'unique_indexes name must be a lowercase snake_case identifier',
               )
               .max(63, 'unique_indexes name is at most 63 characters (Postgres truncates longer names)')
-              .optional().describe("Constraint name, lowercase snake_case, max 63 (default <table>_<col1>_<col2>_uniq); required with `where`. At most 53 where the rule needs a second index for the rows with no tenant, named <name>_no_tenant"),
+              .optional().describe("Constraint name, lowercase snake_case, max 63 (default <table>_<col1>_<col2>_uniq); required with `where` or an expression. At most 53 where the rule needs a second index for the rows with no tenant, named <name>_no_tenant"),
             where: z.string().trim().min(1, 'unique_indexes where must not be blank').optional().describe("Raw SQL predicate making this a partial unique index; needs `name`, exclusive with nulls_not_distinct: true"),
             nulls_not_distinct: z.boolean().optional().describe("Two empty values never collide, except that rows with no tenant count as one tenant. true: every empty value is equal (UNIQUE NULLS NOT DISTINCT, PostgreSQL 15+); false: none is, the tenant's included"),
             // RFC-0006 §4.2, R11: this entry is the `ON CONFLICT` target of the
             // pair upsert. At most one per entity; checked in the entity superRefine.
+            tenant: z
+              .literal(false, { error: "unique_indexes tenant takes only 'false' (one value across every tenant); leave it out otherwise" })
+              .optional()
+              .describe("false: unique across every tenant of a tenant_scoped entity, not per tenant. A value another tenant holds is then refused, which tells the caller it exists"),
             natural_key: z.boolean().optional().describe("The ON CONFLICT target of the pair upsert. At most one per entity; every column NOT NULL, unless nulls_not_distinct: true makes an empty value a value; a child declares none (RFC-0006 R11)"),
           })
           .strict()
@@ -1619,11 +1651,26 @@ export const EntityDefinitionSchema = z
                   '`where` and `nulls_not_distinct: true` cannot be combined: drizzle-orm 1.0.0-rc.4 has no NULLS NOT DISTINCT option on a partial index',
               });
             }
+            const expression = entry.fields.some((key) => typeof key !== 'string');
+            if (expression && entry.nulls_not_distinct === true) {
+              ctx.addIssue({
+                code: 'custom',
+                path: ['nulls_not_distinct'],
+                message:
+                  "an expression and 'nulls_not_distinct: true' cannot be combined: drizzle-orm 1.0.0-rc.4 has no NULLS NOT DISTINCT option on an index over one",
+              });
+            }
             if (entry.where !== undefined && entry.name === undefined) {
               ctx.addIssue({
                 code: 'custom',
                 path: ['name'],
                 message: '`name` is required when `where` is set (a partial index needs a stable, explicit name)',
+              });
+            } else if (expression && entry.name === undefined) {
+              ctx.addIssue({
+                code: 'custom',
+                path: ['name'],
+                message: "'name' is required with an expression: write one that says what is unique",
               });
             }
           }),

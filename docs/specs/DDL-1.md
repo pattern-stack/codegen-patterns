@@ -1,15 +1,15 @@
 # DDL-1: indexes, checks and ranges the YAML can say
 
-**Status:** part 1 built, as below; part 2 waits for IDENT-1. **Issues:** #819 (indexes), #820 (a global unique), #786 (checks, `min` / `max`).
+**Status:** built, as below. **Issues:** #819 (indexes), #820 (a global unique), #786 (checks, `min` / `max`).
 **Decisions:** ADR-047 (facts apart from text), ADR-042 §5(c). **Sits on:** IDENT-1 (branch `dugshub/fix-integration-identity`).
 
-**Part 1:** `indexes:`, `checks:`, ranges, and the answer to a refused CHECK. It prints no unique differently and needs nothing
-from IDENT-1. **Part 2, after IDENT-1's code lands:** everything that changes a unique, which is the global unique
-(`tenant: false`, #820), a unique over an expression, and a child's uniques per tenant.
+Built in two branches. **Part 1:** `indexes:`, `checks:`, ranges, and the answer to a refused CHECK. **Part 2:** everything that
+changes a unique, which is a child's uniques per tenant, the global unique (`tenant: false`, #820) and a unique over an
+expression.
 
 **IDENT-1 owns what a NULL means in a unique on a tenant-scoped table** (`src/derived/constraints/uniques.ts`); this spec neither
 restates nor changes it. Part 2 works from there: an expression counts as a key that can be NULL, and a global unique is one
-more value, `global`, of IDENT-1's `tenant` fact.
+more value, `global`, of IDENT-1's `tenant` fact. All three go in as `uniqueFactsOf`'s input.
 
 ## Problem
 
@@ -105,7 +105,7 @@ DTO text under Ranges was run through Zod.
 | What an index method can do: keeps an order, gets the tenant column in front | `INDEX_METHODS`, one row per method (`src/derived/constraints/index-methods.ts`), read with `rowFor`; `using:`'s enum is its keys |
 | Which methods a database has, its default NULLS order, whether it has operator classes | the pair's row in `TARGET_PAIRS`, `indexes:` |
 | An `indexes:` entry's keys, tenant prefix, default name, predicate; a `checks:` entry | `deriveIndexes`, `deriveChecks` (`src/derived/constraints/declared.ts`) |
-| What one key is (a column of the table, or an expression) | `keyTarget`, same file; part 2 calls it for uniques |
+| What one key is (a column of the table, or an expression) | `keyTarget`, same file, for indexes and uniques |
 | Every constraint fact a table renders | `recordingConstraints`, moved to `src/targets/constraints.ts` as a typed record over the renderer's methods |
 | A field's bounds, when they are allowed, whether a value fits | `src/schema/field-range.ts` (the sibling of `field-length.ts`); `FieldFacts` gains `min` / `max` |
 | Which words of an SQL text are columns, and which are mistakes | `tokenizePredicate` |
@@ -120,7 +120,7 @@ interface IndexFact { name; method: IndexMethod; keys: readonly IndexKey[]; wher
 interface RangeFact { name; column; prop; type: 'integer' | 'decimal'; min: number | null; max: number | null }
 ```
 
-- `keys` replaces `props` in `IndexFact`, and in part 2 in `UniqueFact`. `nulls: null` is the database's own default for that
+- `keys` replaces `props` in `IndexFact` and `UniqueFact`. `nulls: null` is the database's own default for that
   order, so the index matches a plain `ORDER BY`; Postgres's renderer writes it out (probe 1), SQLite's prints nothing.
 - Written defaults are dropped, so two spellings of one index compare equal: `{ field: x }` is `x`, `order: asc` and `using:
   btree` are unset, and on Postgres `desc` with `nulls: first` is `desc`.
@@ -130,7 +130,7 @@ interface RangeFact { name; column; prop; type: 'integer' | 'decimal'; min: numb
 - `indexes:` print after the `index: true` ones, which stay what they are: one column, never tenant-prefixed. Ranges in field
   order, then `checks:`, print last.
 - **A child and its base each see their own table.** A child's rule can name its own columns, its copied kind and its copied
-  tenant column. Its btree indexes take that tenant column in front, and in part 2 so do its uniques.
+  tenant column. Its btree indexes and its uniques take that tenant column in front.
 
 ## What is refused (the rows about uniques and `natural_key`: part 2)
 
@@ -144,7 +144,7 @@ Each message starts with the entity and the entry (`[codegen] 'invoice' indexes[
 | `order` / `nulls` on gin | a gin index keeps no order: remove 'order', or remove 'using: gin' |
 | a method or option the database lacks | SQLite has no 'gin' index (it has btree): remove 'using: gin' |
 | an unknown column | 'labls' is not a column of 'invoices'. Columns: … (today's text) |
-| the tenant column in a prefixed entry | it is put in front automatically: remove it (today's text). With `tenant: false` an index may list it; a unique may not: it is then per tenant, so remove both |
+| the tenant column in a prefixed entry | it is put in front automatically: remove it. With `tenant: false` an index may list it; a unique may not: the rule is per tenant again |
 | `tenant: false` with nothing to opt out of | 'invoice' is not tenant_scoped: remove 'tenant: false' (on gin: a gin index never carries the tenant column) |
 | `natural_key` with `tenant: false`, or with an expression | the upsert matches on the natural key, so a global one would update another tenant's row: remove one of the two; it matches on columns: list columns |
 | `nulls_not_distinct: true` with an expression | cannot be combined: drizzle-orm 1.0.0-rc.4 can't print it on an expression |
@@ -169,8 +169,8 @@ and `checks:`. It accepts, each with a test: `CURRENT_DATE`, `x::my_type`, `CAST
 `"ucs_basic"`, `now()`. A child's message adds that a rule over the base's columns goes on the base.
 
 **Index names** are checked over the whole set, in `src/parser/validate-index-names.ts` beside `validate-parts.ts`: Postgres
-stops on the second (42P07), and SQLite's `IF NOT EXISTS` skips it without a word. It reads every plain index's name and
-every name written on a unique; a unique's default name, which IDENT-1 changes, joins in part 2.
+stops on the second (42P07), and SQLite's `IF NOT EXISTS` skips it without a word. It asks each name's owner for
+it (`declared.ts`, `uniques.ts`), and a test holds its lists to the names the tables print, over every fixture set.
 
 ## A refused CHECK is a 422
 
@@ -191,9 +191,9 @@ every name written on a unique; a unique's default name, which IDENT-1 changes, 
 - **A delete can break a rule too**, by clearing a referring row's key (`on_delete: set_null`), so the message doesn't blame
   the values sent, and every delete's API docs list the 422. Create and update name `check_violation` only on an entity
   that has a range or a check, or whose family base has one.
-- **Part 2:** a unique over an expression makes Postgres send `Key (tenant_id, lower(number::text))=…`. Today's reader would
-  call the field `lower(number::text)`; it will name the column for `fn(col)` or `fn(col::type)` and leave any other out.
-  The refusal's "or update the row that has it" goes for a global unique: another tenant may hold that row.
+- **Part 2:** a unique over an expression makes Postgres send `Key (tenant_id, lower(number::text))=…`. The reader
+  names the column inside `fn(col)` or `fn(col::type)`, and leaves any other expression out. The refusal no longer says "or
+  update the row that has it": under a global unique that row may be another tenant's.
 
 ## Ranges
 

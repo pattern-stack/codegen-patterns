@@ -9,7 +9,7 @@ import { fieldColumn } from '../../derived/tables/columns';
 import { drizzleSqliteConstraints as sqlite } from '../../targets/drizzle/sqlite/constraints';
 import { sqliteStorageChecks } from '../../targets/sqlite/checks';
 
-const base = { name: 'n', props: ['a', 'b'], where: null, nullsNotDistinct: false, referenced: false, tenant: null };
+const base = { name: 'n', keys: [{ column: 'a', prop: 'a' }, { column: 'b', prop: 'b' }], where: null, nullsNotDistinct: false, referenced: false, tenant: null };
 
 describe('drizzle/sqlite constraints', () => {
 	it('a column reference is annotated AnySQLiteColumn, with the referential action', () => {

@@ -18,7 +18,7 @@
 import type { ColumnReferenceFact, IndexFact, IndexKey, RangeFact, UniqueFact } from '../../../derived/constraints/types.js';
 import type { ConstraintRenderer, RenderedConstraint } from '../../constraints.js';
 import { sqliteRangeCheck } from '../../sqlite/checks.js';
-import { check, foreignKey, on, parenthesised, partial, predicate, sqlKey, tenantNote } from '../shared.js';
+import { check, foreignKey, parenthesised, partial, predicate, sqlKey, tenantNote, uniqueColumns, uniqueKeys } from '../shared.js';
 
 function columnReference(reference: ColumnReferenceFact): string {
 	const action = reference.onDelete === undefined ? '' : `, { onDelete: '${reference.onDelete}' }`;
@@ -46,16 +46,17 @@ function unique(fact: UniqueFact, tableParam: string): RenderedConstraint {
 		if (fact.referenced) {
 			throw new Error(`unique '${fact.name}': NULLS NOT DISTINCT is an expression index, which a foreign key cannot target.`);
 		}
-		const cols = fact.props.map((p) => `sql\`ifnull(\${${tableParam}.${p}}, ${NULL_SENTINEL})\``).join(', ');
+		const cols = uniqueColumns(fact).map((c) => `sql\`ifnull(\${${tableParam}.${c.prop}}, ${NULL_SENTINEL})\``).join(', ');
 		return {
 			builder: 'uniqueIndex',
 			expr: `uniqueIndex('${fact.name}').on(${cols})`,
-			comment: fact.tenant !== null
+			comment: fact.tenant === 'each'
 				? "tenant_scoped — unique per tenant; NULLS NOT DISTINCT as ifnull(…, X'00'), so the NULL tenant is one partition"
-				: "NULLS NOT DISTINCT as ifnull(…, X'00')",
+				: [tenantNote(fact), "NULLS NOT DISTINCT as ifnull(…, X'00')"].filter((note) => note !== null).join('; '),
 		};
 	}
-	const cols = on(fact.props, tableParam);
+	const cols = uniqueKeys(fact, tableParam);
+	if (fact.referenced) uniqueColumns(fact);
 	if (fact.where !== null) {
 		if (fact.referenced) throw new Error(`unique '${fact.name}': a foreign key's target cannot be partial.`);
 		return {

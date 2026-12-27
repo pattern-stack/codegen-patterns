@@ -109,6 +109,13 @@ What changes for hand-written `db.query` reads that already run, with no compile
   `loadSettings({ database: { url: { env: 'DATABASE_URL', secret: true, format: 'string' } } }).database.url`, from
   `@pattern-stack/codegen/runtime/settings` or `../settings`. A pattern-stack app refuses once `entity new` has rewritten
   `<generated>/settings.ts`, a `composeApp({ databaseUrl })` in a test included: set the variable there too.
+### A family child's uniques are per tenant
+
+A child of a tenant-scoped base printed its `unique: true` fields and `unique_indexes:` over all tenants, so two tenants
+could not store the same value. They now start with the child's copy of its base's tenant column, as every other
+tenant-scoped entity's do. The next migration replaces each such constraint (`<table>_<columns>_uniq` becomes
+`<table>_<tenant column>_<columns>_uniq`; one with a `name:` keeps it). It can't fail on existing rows: the new rule is weaker.
+
 ### Indexes, checks and ranges in the entity YAML (DDL-1)
 
 Spec: `docs/specs/DDL-1.md`; the author's view is `indexes:`, `checks:` and "Raw SQL" in
@@ -120,6 +127,10 @@ Spec: `docs/specs/DDL-1.md`; the author's view is `indexes:`, `checks:` and "Raw
   an operator class, and `using: gin`. On a tenant-scoped entity a btree index starts with the tenant column unless the entry
   says `tenant: false`. Two entities that name an index alike are refused: a database has one list of index names.
 - **`checks:`** (#786): `{ name, sql }`, one CHECK constraint each.
+- **A unique over an expression**: `unique_indexes: [{ fields: [{ expression: "lower(number)" }], name: … }]`, per tenant like
+  any other. A 409 on it names the column inside.
+- **A global unique** (#820): `tenant: false` on a `unique_indexes:` entry of a tenant-scoped entity. A value another tenant
+  holds is then refused, which tells the caller that it exists.
 - **A refused CHECK is a 422** `check_violation` naming the rule, from Nest, Hono and commands alike. It was a 500.
 - **`match:` on an optional reference**: an id that names no row is now a 422 `foreign_key_violation` with its field. It was
   a 500.
@@ -129,6 +140,7 @@ Spec: `docs/specs/DDL-1.md`; the author's view is `indexes:`, `checks:` and "Raw
 - **`min` / `max` on an integer or decimal are enforced** (#786). They were accepted and ignored. Each is now a CHECK
   (`<table>_<column>_range_check`) and a bound on the create and update DTOs, where a decimal must also read as a number.
 - **A mistyped column in a `where:` is a generation error**: a word with an underscore that is no column of the table.
+- A refused unique value's hint is "use a value no other row has"; it no longer suggests updating the row that has it.
 
 #### Upgrading
 

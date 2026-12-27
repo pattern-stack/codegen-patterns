@@ -8,7 +8,11 @@
  * On a `tenant_scoped` entity the tenant column comes first, and it can be NULL. NULLS NOT DISTINCT makes the rows with
  * no tenant one partition, but it covers every column of the rule, so it is right only when no other column can be NULL.
  * When one can (or the rule is partial, which no renderer can write NULLS NOT DISTINCT), the rule is a plain index per
- * tenant plus, if the tenant column can be NULL, the same index over the rows with no tenant.
+ * tenant plus, if the tenant column can be NULL, the same index over the rows with no tenant. An expression counts as a
+ * key that can be NULL (DDL-1): whether it is can't be read from the YAML, and no renderer can write one NULLS NOT
+ * DISTINCT.
+ *
+ * A rule the author made global (`tenant: false`) is the same rule on an entity with no tenant, and its fact says so.
  *
  * Facts, never a target's text (ADR-047): a renderer writes each. Hygen-safe: reached from `entity-locals.js`; its
  * imports are types.
@@ -16,9 +20,11 @@
 
 import type { ColumnFact } from '../tables/types.js';
 import type { PredicateSegment } from './predicate.js';
-import type { UniqueFact } from './types.js';
+import type { KeyTarget, UniqueFact } from './types.js';
 
 type UniqueColumn = Pick<ColumnFact, 'name' | 'prop' | 'nullable'>;
+/** One thing a rule lists: a column of the table, or an expression over its columns. */
+type UniqueKey = UniqueColumn | { readonly expression: readonly PredicateSegment[] };
 
 /** The names of the one or two constraints a rule becomes. */
 export interface UniqueNames {
@@ -28,10 +34,10 @@ export interface UniqueNames {
 }
 
 export interface UniqueRule {
-	/** The columns the rule lists, in order; never the tenant column, which a `tenant_scoped` entity adds. */
-	readonly columns: readonly UniqueColumn[];
-	/** The tenant column of a `tenant_scoped` entity; `null` on any other. */
-	readonly tenant: UniqueColumn | null;
+	/** What the rule lists, in order; never the tenant column, which a `tenant_scoped` entity adds. */
+	readonly keys: readonly UniqueKey[];
+	/** The column that carries the row's tenant; `'global'` when the author left it out (`tenant: false`); `null` with no tenant. */
+	readonly tenant: UniqueColumn | 'global' | null;
 	/** The `where:` of a partial rule, tokenized; `null` when it covers every row. */
 	readonly where: readonly PredicateSegment[] | null;
 	/** `nulls_not_distinct:` as the author wrote it; `undefined` when they did not. */
@@ -70,19 +76,21 @@ function amongRowsWithNoTenant(where: UniqueRule['where'], tenant: UniqueColumn)
 }
 
 export function uniqueFactsOf(rule: UniqueRule): readonly UniqueFact[] {
-	const { columns, tenant, where, nullsNotDistinct, names } = rule;
-	const props = columns.map((c) => c.prop);
+	const { tenant, where, nullsNotDistinct, names } = rule;
+	const target = (key: UniqueKey): KeyTarget => ('expression' in key ? { expression: key.expression } : { column: key.name, prop: key.prop });
+	const keys = rule.keys.map(target);
+	const perTenant = tenant === null || tenant === 'global' ? null : tenant;
 	const own: UniqueFact = {
 		name: names.name,
-		props: tenant === null ? props : [tenant.prop, ...props],
+		keys: perTenant === null ? keys : [target(perTenant), ...keys],
 		where,
 		nullsNotDistinct: nullsNotDistinct === true,
 		referenced: false,
-		tenant: tenant === null ? null : 'each',
+		tenant: perTenant === null ? (tenant as 'global' | null) : 'each',
 	};
 	// The author's word is final; and with no tenant column, Postgres's own rule (NULLs are distinct) is the right one.
-	if (nullsNotDistinct !== undefined || tenant === null) return [own];
-	if (where === null && columns.every((c) => !c.nullable)) return [{ ...own, nullsNotDistinct: true }];
-	if (!tenant.nullable) return [own];
-	return [own, { ...own, name: names.noTenantName, props, where: amongRowsWithNoTenant(where, tenant), tenant: 'none' }];
+	if (nullsNotDistinct !== undefined || perTenant === null) return [own];
+	if (where === null && rule.keys.every((key) => !('expression' in key) && !key.nullable)) return [{ ...own, nullsNotDistinct: true }];
+	if (!perTenant.nullable) return [own];
+	return [own, { ...own, name: names.noTenantName, keys, where: amongRowsWithNoTenant(where, perTenant), tenant: 'none' }];
 }

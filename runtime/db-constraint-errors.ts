@@ -13,7 +13,8 @@
  *
  * The body has the shape of every error body the generated code sends — `{ statusCode, error, code, ...details,
  * message }`, Nest's key order (PW-0's `errorBody`) — with two details: `fields`, the request's property names (the
- * columns camelCased, as the generated DTOs name them; several are comma-separated), and `constraint`, the
+ * columns camelCased, as the generated DTOs name them; several are comma-separated; for a unique over an expression, the
+ * column inside `lower(email)`, and nothing for one that isn't a function of one column), and `constraint`, the
  * constraint's name. A `check_violation` has no `fields`: Postgres names no column for a CHECK, and its detail is the
  * whole row, which is never repeated to the caller.
  *
@@ -116,12 +117,32 @@ function propertyOf(column: string): string {
   return column.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase());
 }
 
-/** `Key (tenant_id, name)=(t1, Apollo) …` → columns and the value text. */
+/** The parts of a key's list, cut at its top-level commas: `tenant_id, COALESCE(a, 'x, y'::text)` has two. */
+function keyParts(list: string): string[] {
+  const parts = [''];
+  let depth = 0;
+  let quoted = false;
+  for (const ch of list) {
+    if (ch === "'") quoted = !quoted;
+    else if (!quoted && ch === '(') depth += 1;
+    else if (!quoted && ch === ')') depth -= 1;
+    if (ch === ',' && depth === 0 && !quoted) parts.push('');
+    else parts[parts.length - 1] += ch;
+  }
+  return parts.map((part) => part.trim());
+}
+
+/** A part's column: its own name, or the one column in `fn(col)` / `fn(col::type)`. Any other expression names none. */
+function columnOf(part: string): string | null {
+  return /^"?(\w+)"?$/.exec(part)?.[1] ?? /^\w+\("?(\w+)"?(?:::[\w ]+(?:\(\d+\))?)?\)$/.exec(part)?.[1] ?? null;
+}
+
+/** `Key (tenant_id, lower(name::text))=(t1, apollo) …` → columns and the value text. */
 function parseKey(detail: string | undefined): { columns: string[]; values: string } | null {
   if (!detail) return null;
   const m = /^Key \((.+?)\)=\((.*)\) /.exec(detail);
   if (!m) return null;
-  return { columns: m[1]!.split(',').map((c) => c.trim().replace(/^"|"$/g, '')), values: m[2]! };
+  return { columns: keyParts(m[1]!).flatMap((part) => columnOf(part) ?? []), values: m[2]! };
 }
 
 /** The referenced table a 23503 detail names: `… is not present in table "projects".` / `… from table "tasks".` */

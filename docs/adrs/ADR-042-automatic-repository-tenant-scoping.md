@@ -102,6 +102,19 @@
 >
 > One owner decides it, `src/derived/constraints/uniques.ts`. Spec: `docs/specs/IDENT-1.md`.
 
+> **Revision note — 2026-12-23 (DDL-1, #820): a unique can be global, when its entry says so.** §5(c) puts the tenant
+> column in front of every unique, so two tenants never learn about each other through one. Some values are shared on
+> purpose: the slug of a public link names one thing for everyone. A `unique_indexes:` entry may now say `tenant: false`,
+> and then has no tenant column.
+>
+> - **It is a deliberate hole in this ADR's rule.** A value another tenant holds is refused, which tells the caller that it
+>   exists. The generated table says so beside the constraint, and so does the author guide. The refusal no longer
+>   suggests updating the row that has the value: it may be another tenant's.
+> - It is written per entry and never inherited: a field's `unique: true` stays per tenant. It is refused on an entity with
+>   no tenant, with the tenant column listed, and on the natural key, whose upsert would then update another tenant's row.
+> - **A family child's uniques were global by accident**, because the child declares no `tenant_scoped`. They are per
+>   tenant now, by the child's copy of its base's tenant column.
+
 > **Revision note — 2026-11-11 (#791): the tenant column is configurable, and a declared one is adopted.**
 > §5 hard-coded `tenant_id` / `tenantId` in the template, the emitters and four runtime sites, so `tenant_scoped`
 > could not describe a host whose tables are already keyed by `organization_id`, `workspace_id` or `team_id` — the

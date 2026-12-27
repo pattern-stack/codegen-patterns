@@ -4,8 +4,11 @@
  * `IF NOT EXISTS` is worse, and skips the second without a word. Names within one table are checked where they are made
  * (`assertDistinctConstraints`); this runs over the whole parsed set, beside `validate-parts.ts`.
  *
- * It reads every plain index a table prints (`plainIndexesOf`, held to the printed ones by its test) and every name written
- * on a `unique_indexes:` entry. A unique's default name starts with its table and ends in `_uniq`, and is not read here.
+ * It reads every plain index a table prints (`plainIndexesOf`) and every unique (`uniqueIndexesOf`: a field's
+ * `unique: true`, a `unique_indexes:` entry and the identity, with the second index each may need for the rows with no
+ * tenant). The names, and whether there are one or two, are asked of their owners (`declared.ts`, `uniques.ts`), and a test
+ * holds both lists to the printed ones. The `unique(id, …)` another table's composite key points at is not read: its name
+ * starts with this table's and `_id_`.
  *
  * Pure: it never throws and returns issues; the CLI surfaces them.
  */
@@ -13,7 +16,10 @@
 import type { AnalysisIssue, ParsedEntity } from '../analyzer/types.js';
 import { defaultIndexName, servedByAnotherIndex } from '../derived/constraints/declared.js';
 import { DEFAULT_INDEX_METHOD, INDEX_METHODS } from '../derived/constraints/index-methods.js';
-import { memberTenantColumn, tenantColumnName } from '../schema/tenancy.js';
+import { identityNames, uniqueFactsOf, type UniqueNames, uniqueNames, type UniqueRule } from '../derived/constraints/uniques.js';
+import { getBehavior } from '../behaviors/index.js';
+import { resolvedBehaviorNames } from '../patterns/implied-behaviors.js';
+import { memberTenantColumn } from '../schema/tenancy.js';
 import { userColumnOf } from '../schema/user-column.js';
 
 export interface ValidateIndexNamesOptions {
@@ -33,7 +39,7 @@ export function plainIndexesOf(entity: ParsedEntity, base: ParsedEntity | undefi
 	// `user_tracking` indexes the user column, whether the behavior added it or the YAML declares it (USER-1).
 	const user = userColumnOf({ entity: { pattern: entity.pattern, patterns: entity.patterns }, behaviors: entity.behaviors });
 	const fields = new Map([...entity.fields].map(([name, f]) => [name, name === user?.column ? { ...f, index: true } : f]));
-	const served = servedByAnotherIndex(fields, tenantColumnName(entity.tenantScoped, options.tenancyColumn));
+	const served = servedByAnotherIndex(fields, tenantColumn);
 	const ofColumn = (column: string, source: string): NamedIndex => ({ name: defaultIndexName(entity.table, [column]), source });
 	const keys = new Map([...entity.relationships.values()].filter((r) => r.keyIsIndexed !== undefined).map((r) => [r.foreignKey, r]));
 
@@ -53,6 +59,68 @@ export function plainIndexesOf(entity: ParsedEntity, base: ParsedEntity | undefi
 	];
 }
 
+const behaviorsOf = (entity: ParsedEntity) => resolvedBehaviorNames(entity.behaviors, { pattern: entity.pattern, patterns: entity.patterns });
+
+/** Whether a column of the entity's own table can be empty, whatever made it. */
+function columnNullable(entity: ParsedEntity, column: string): boolean {
+	if (column === 'id') return false;
+	const relationships = [...entity.relationships.values()];
+	// A key's field carries the relationship's own `nullable:` already (the loader's precedence).
+	const field = entity.fields.get(column);
+	if (field) return field.nullable;
+	const key = relationships.find((r) => r.keyIsIndexed !== undefined && r.foreignKey === column);
+	if (key) return key.nullable === true;
+	const matching = relationships.filter((r) => r.match !== undefined && column in r.match);
+	if (matching.length > 0) return matching.every((r) => r.nullable === true);
+	const behaviors = behaviorsOf(entity);
+	const made = behaviors.flatMap((b) => getBehavior(b)?.fields ?? []).find((f) => f.name === column);
+	return made?.nullable ?? true;
+}
+
+/** The uniques an entity's table prints, one or two indexes each. `base` as in {@link plainIndexesOf}. */
+export function uniqueIndexesOf(entity: ParsedEntity, base: ParsedEntity | undefined, options: ValidateIndexNamesOptions): NamedIndex[] {
+	const tenantColumn = memberTenantColumn(entity.tenantScoped, base?.tenantScoped, options.tenancyColumn);
+	const column = (name: string) => ({ name, prop: name, nullable: columnNullable(entity, name) });
+	// A child's copy of its base's tenant column is NOT NULL; a column the behavior emits (no declaration) is nullable.
+	const tenant = tenantColumn === null ? null : { ...column(tenantColumn), ...(base ? { nullable: false } : {}) };
+	const named = (source: string, rule: Omit<UniqueRule, 'names'>, names: UniqueNames): NamedIndex[] =>
+		uniqueFactsOf({ ...rule, names }).map((fact) => ({ name: fact.name, source }));
+
+	const fields = [...entity.fields.values()].filter((f) => f.unique && f.name !== 'id');
+	const behaviors = behaviorsOf(entity);
+	return [
+		...fields.flatMap((f) => {
+			const columns = f.name === tenantColumn ? [] : [f.name];
+			return named(
+				`field '${f.name}' (unique: true)`,
+				{ keys: columns.map(column), tenant, where: null, nullsNotDistinct: undefined },
+				uniqueNames(entity.table, columns, tenantColumn, undefined),
+			);
+		}),
+		...entity.uniqueIndexes.flatMap((entry, i) => {
+			const isGlobal = entry.tenant === false;
+			const columns = entry.fields.filter((key) => typeof key === 'string');
+			return named(
+				`unique_indexes[${i}]`,
+				{
+					keys: entry.fields.map((key) => (typeof key === 'string' ? column(key) : { expression: [] })),
+					tenant: isGlobal ? 'global' : tenant,
+					where: entry.where === undefined ? null : [],
+					nullsNotDistinct: entry.nulls_not_distinct,
+				},
+				uniqueNames(entity.table, columns, isGlobal ? null : tenantColumn, entry.name),
+			);
+		}),
+		...(behaviors.includes('external_id_tracking')
+			? named(
+					'its external id',
+					{ keys: ['provider', 'external_id'].map((name) => ({ name, prop: name, nullable: true })), tenant, where: null, nullsNotDistinct: undefined },
+					identityNames(entity.table, tenantColumn !== null),
+				)
+			: []),
+	];
+}
+
 export function validateIndexNames(entities: readonly ParsedEntity[], options: ValidateIndexNamesOptions): AnalysisIssue[] {
 	const byName = new Map(entities.map((e) => [e.name, e]));
 	const tables = new Map(entities.map((e) => [e.table, e]));
@@ -62,9 +130,8 @@ export function validateIndexNames(entities: readonly ParsedEntity[], options: V
 		issues.push({ severity: 'error', type: 'index_name_collision', entity: entity.name, message, path: entity.sourcePath });
 
 	for (const entity of entities) {
-		const written = entity.uniqueIndexes.flatMap((u, i) => (u.name === undefined ? [] : [{ name: u.name, source: `unique_indexes[${i}]` }]));
 		const base = entity.inherits ? byName.get(entity.inherits.base) : undefined;
-		for (const index of [...plainIndexesOf(entity, base, options), ...written]) {
+		for (const index of [...plainIndexesOf(entity, base, options), ...uniqueIndexesOf(entity, base, options)]) {
 			const table = tables.get(index.name);
 			if (table) {
 				refuse(

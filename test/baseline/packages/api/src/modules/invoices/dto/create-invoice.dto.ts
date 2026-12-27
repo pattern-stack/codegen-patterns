@@ -4,6 +4,7 @@ import { z } from 'zod';
 export const CreateInvoiceSchema = z.object({
   customerId: z.guid().meta({ description: 'The id of an existing account (GET /accounts lists them). The example is a placeholder: replace it with a real id before sending.' }),
   number: z.string().max(32),
+  shareSlug: z.string().nullable().optional(),
   contactEmail: z.string().nullable().optional(),
   status: z.enum(['open', 'paid']),
   lineCount: z.number().int().min(1).max(2147483647),

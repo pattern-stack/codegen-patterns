@@ -1,5 +1,5 @@
 /**
- * DDL-1 — `indexes:`, `checks:` and `min` / `max` against the database `drizzle-kit push` built from the generated
+ * DDL-1 — `indexes:`, `checks:`, `min` / `max`, and a unique over an expression or over every tenant, against the database `drizzle-kit push` built from the generated
  * entity files (test/scaffold/entities/invoice-scaffold.yaml).
  *
  * - The definitions are read back from Postgres. That a second push changes nothing is checked too, but it proves
@@ -108,7 +108,7 @@ const definitions = async () => ({
   indexes: Object.fromEntries(
     (await rows(sql`SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'invoices' AND indexname <> 'invoices_pkey'`)).map((r) => [
       r.indexname,
-      r.indexdef.replace(/^CREATE INDEX \S+ ON public\.invoices USING /, ''),
+      r.indexdef.replace(/^CREATE (UNIQUE )?INDEX \S+ ON public\.invoices USING /, (_: string, unique?: string) => (unique ? 'unique ' : '')),
     ]),
   ),
   checks: Object.fromEntries(
@@ -128,6 +128,9 @@ const DEFINITIONS = {
     invoices_labels_idx: 'gin (labels)',
     invoices_number_prefix_idx: 'btree (number text_pattern_ops)',
     invoices_tenant_id_paid_at_idx: 'btree (tenant_id, paid_at DESC NULLS LAST)',
+    invoices_number_lower_uniq: 'unique btree (tenant_id, lower((number)::text))',
+    invoices_number_lower_uniq_no_tenant: 'unique btree (lower((number)::text)) WHERE (tenant_id IS NULL)',
+    invoices_share_slug_uniq: 'unique btree (share_slug)',
   },
   checks: {
     invoices_line_count_range_check: 'CHECK ((line_count >= 1))',
@@ -204,16 +207,38 @@ d('a rule refuses the row that breaks it', () => {
 
   test('and no other: the bounds are inside the range, and a NULL breaks nothing', async () => {
     const id = await customer();
-    for (const over of [
+    for (const [i, over] of [
       { discountPercent: '0' },
       { discountPercent: '100' },
       { discountPercent: null, dueAt: null },
       { status: 'paid', paidAt: new Date() },
       { dueAt: new Date('2026-01-02T00:00:00Z') },
       { tenantId: TENANT_B },
-    ]) {
-      expect(await violation(() => getTestDb().insert(invoices).values(invoice(id, over)))).toBeNull();
+    ].entries()) {
+      expect(await violation(() => getTestDb().insert(invoices).values(invoice(id, { number: `A-${i}`, ...over })))).toBeNull();
     }
+  });
+});
+
+d('a unique over an expression, and one over every tenant', () => {
+  const taken = async (over: Record<string, unknown>) => (await violation(async () => getTestDb().insert(invoices).values(invoice(await customer(), over))))?.constraint;
+
+  test('lower(number): one tenant holds a number once, however it is spelled; two tenants may each hold it', async () => {
+    expect(await taken({ number: 'A1' })).toBeUndefined();
+    expect(await taken({ number: 'a1' })).toBe('invoices_number_lower_uniq');
+    expect(await taken({ number: 'a1', tenantId: TENANT_B })).toBeUndefined();
+  });
+
+  test('the rows with no tenant are one tenant', async () => {
+    expect(await taken({ number: 'A1', tenantId: null })).toBeUndefined();
+    expect(await taken({ number: 'a1', tenantId: null })).toBe('invoices_number_lower_uniq_no_tenant');
+  });
+
+  test('share_slug (tenant: false): one value across every tenant, and any number of rows without one', async () => {
+    expect(await taken({ number: '1', shareSlug: 's' })).toBeUndefined();
+    expect(await taken({ number: '2', shareSlug: 's', tenantId: TENANT_B })).toBe('invoices_share_slug_uniq');
+    expect(await taken({ number: '2', shareSlug: null, tenantId: TENANT_B })).toBeUndefined();
+    expect(await taken({ number: '3', shareSlug: null, tenantId: TENANT_B })).toBeUndefined();
   });
 });
 
@@ -240,7 +265,13 @@ d('over HTTP', () => {
     expect(JSON.stringify(res.body)).not.toContain('ada@example.com');
   });
 
-  test('so is a PATCH that would leave the row broken', async () => {
+  test('a taken unique over an expression is a 409 naming the column inside it', async () => {
+    await request.post('/invoices').send(await body({ number: 'A1' })).expect(201);
+    const res = await request.post('/invoices').send(await body({ number: 'a1' })).expect(409);
+    expect(res.body).toMatchObject({ code: 'unique_violation', fields: 'tenantId,number', constraint: 'invoices_number_lower_uniq' });
+  });
+
+  test('a PATCH that would leave the row breaking a rule is a 422 too', async () => {
     const created = await request.post('/invoices').send(await body()).expect(201);
     const res = await request.patch(`/invoices/${created.body.id}`).send({ dueAt: '2026-01-01T00:00:00.000Z' }).expect(422);
     expect(res.body.constraint).toBe('invoices_due_not_before_issued');

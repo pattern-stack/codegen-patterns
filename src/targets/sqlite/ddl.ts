@@ -20,8 +20,9 @@
  */
 
 import type { PredicateSegment } from '../../derived/constraints/predicate.js';
-import type { ConstraintFact, IndexKey } from '../../derived/constraints/types.js';
+import type { ConstraintFact, IndexKey, KeyTarget } from '../../derived/constraints/types.js';
 import type { ColumnFact } from '../../derived/tables/types.js';
+import { uniqueColumns } from '../drizzle/shared.js';
 import { sqliteNow } from '../drizzle/sqlite/columns.js';
 import { NULL_SENTINEL } from '../drizzle/sqlite/constraints.js';
 import { unknownConstraint } from '../constraints.js';
@@ -48,11 +49,11 @@ function sqlExpression(segments: readonly PredicateSegment[]): string {
 	return segments.map((s) => ('text' in s ? s.text : `"${s.column}"`)).join('');
 }
 
-/** An index key: a quoted column or an expression in its own parentheses, and its order when it isn't ascending. */
-function indexKey(key: IndexKey): string {
-	const on = 'expression' in key.on ? `(${sqlExpression(key.on.expression)})` : `"${key.on.column}"`;
-	return key.order === 'asc' ? on : `${on} DESC`;
-}
+/** What a key covers: a quoted column, or an expression in its own parentheses. */
+const keyTarget = (on: KeyTarget) => ('expression' in on ? `(${sqlExpression(on.expression)})` : `"${on.column}"`);
+
+/** An index key: what it covers, and its order when it isn't ascending. */
+const indexKey = (key: IndexKey) => (key.order === 'asc' ? keyTarget(key.on) : `${keyTarget(key.on)} DESC`);
 
 /** The declared type. A `max_length` string says its length (`TEXT(n)`, as Drizzle declares it); SQLite does not enforce
  *  it, the length CHECK does. */
@@ -69,16 +70,6 @@ function defaultSql(c: ColumnFact): string {
 	if (c.kind !== 'decimal' && typeof v === 'boolean') return ` DEFAULT ${v ? 1 : 0}`;
 	if (c.kind !== 'decimal' && typeof v === 'number') return ` DEFAULT ${v}`;
 	return ` DEFAULT ${quoteSql(String(v))}`;
-}
-
-/**
- * A column of `table` by its property. A field `foreign_key:`'s target is the column as the YAML writes it (a known
- * TGT-1 gap: `targetProp` holds it), so a column name is accepted too.
- */
-function columnOf(table: SqliteTableFacts, prop: string): string {
-	const col = table.columns.find((c) => c.prop === prop) ?? table.columns.find((c) => c.name === prop);
-	if (!col) throw new Error(`sqlite ddl: table '${table.name}' has no column with property '${prop}'.`);
-	return col.name;
 }
 
 /**
@@ -147,9 +138,10 @@ export function renderSqliteDdl(tables: readonly SqliteTableFacts[]): string {
 					if (u.referenced && u.where !== null) {
 						throw new Error(`sqlite ddl: '${table.name}' unique '${u.name}': a foreign key's target cannot be partial.`);
 					}
-					const cols = u.props
-						.map((p) => (u.nullsNotDistinct ? `ifnull("${columnOf(table, p)}", ${NULL_SENTINEL})` : `"${columnOf(table, p)}"`))
-						.join(', ');
+					const cols =
+						u.nullsNotDistinct || u.referenced
+							? uniqueColumns(u).map((c) => (u.nullsNotDistinct ? `ifnull("${c.column}", ${NULL_SENTINEL})` : `"${c.column}"`)).join(', ')
+							: u.keys.map(keyTarget).join(', ');
 					if (u.referenced) tableConstraints.push(`CONSTRAINT "${u.name}" UNIQUE (${cols})`);
 					else {
 						const where = u.where === null ? '' : ` WHERE ${sqlExpression(u.where)}`;

@@ -1370,12 +1370,30 @@
             "minItems": 1,
             "type": "array",
             "items": {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "expression": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "One SQL expression over this table's columns, e.g. lower(email); the entry then needs `name`"
+                    }
+                  },
+                  "required": [
+                    "expression"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
             },
-            "description": "Columns the unique constraint spans (1+)"
+            "description": "What must be unique together (1+): column names, or { expression }"
           },
           "name": {
-            "description": "Constraint name, lowercase snake_case, max 63 (default <table>_<col1>_<col2>_uniq); required with `where`. At most 53 where the rule needs a second index for the rows with no tenant, named <name>_no_tenant",
+            "description": "Constraint name, lowercase snake_case, max 63 (default <table>_<col1>_<col2>_uniq); required with `where` or an expression. At most 53 where the rule needs a second index for the rows with no tenant, named <name>_no_tenant",
             "type": "string",
             "maxLength": 63,
             "pattern": "^[a-z_][a-z0-9_]*$"
@@ -1388,6 +1406,11 @@
           "nulls_not_distinct": {
             "description": "Two empty values never collide, except that rows with no tenant count as one tenant. true: every empty value is equal (UNIQUE NULLS NOT DISTINCT, PostgreSQL 15+); false: none is, the tenant's included",
             "type": "boolean"
+          },
+          "tenant": {
+            "description": "false: unique across every tenant of a tenant_scoped entity, not per tenant. A value another tenant holds is then refused, which tells the caller it exists",
+            "type": "boolean",
+            "const": false
           },
           "natural_key": {
             "description": "The ON CONFLICT target of the pair upsert. At most one per entity; every column NOT NULL, unless nulls_not_distinct: true makes an empty value a value; a child declares none (RFC-0006 R11)",

@@ -88,6 +88,24 @@ describe('constraintViolationOf', () => {
 		expect(v.message).toContain('tenantId, code are already taken');
 	});
 
+	it.each([
+		// What Postgres 16 sends for a unique over an expression: the column inside a function of one column, or nothing.
+		['tenant_id, lower(number::text)', '(t-1, a7)', ['tenantId', 'number']],
+		['lower(contact_email)', '(a@x.test)', ['contactEmail']],
+		["COALESCE(share_slug, 'none, x'::text), code", '(none, A7)', ['code']],
+		["((COALESCE(a, ''::character varying)::text || ' '::text) || lower(b::text))", '( x)', []],
+	])('a taken unique over %s names the request fields it can', (key, values, fields) => {
+		const err = Object.assign(new Error('duplicate key value'), { code: '23505', detail: `Key (${key})=${values} already exists.`, constraint: 'u', table: 't' });
+		const v = constraintViolationOf(drizzle(err))!;
+		expect(v.fields).toEqual(fields);
+		expect(v.message).toContain(`${values} already exists`);
+	});
+
+	it("a taken unique does not tell a caller to update the row that has the value: it may be another tenant's", () => {
+		const err = Object.assign(new Error('duplicate'), { code: '23505', detail: 'Key (share_slug)=(s) already exists.', constraint: 'u', table: 't' });
+		expect(refusalOf(drizzle(err))!.instead).toBe('use a value no other row has');
+	});
+
 	describe('a CHECK (23514, DDL-1)', () => {
 		/** Postgres names the constraint and the table, no column, and puts the whole row in the detail. */
 		const check = (constraint: string | undefined, table: string) =>

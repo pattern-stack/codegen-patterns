@@ -571,6 +571,10 @@ unique_indexes:
     nulls_not_distinct: true                # every empty value is equal: at most one row per customer with no source_event_id
   - fields: [external_code]
     nulls_not_distinct: false               # none is, the tenant's included
+  - fields: [{ expression: "lower(number)" }]   # `A1` and `a1` are one number; needs name:
+    name: invoices_number_lower_uniq
+  - fields: [share_slug]
+    tenant: false                           # one value across every tenant
 ```
 
 **Two empty values never collide, except that rows with no tenant count as one tenant; write `nulls_not_distinct: true`
@@ -595,12 +599,19 @@ tenant column is prefixed onto the columns; the one `tenant_scoped` adds itself 
   identifier of at most 63 characters, and required with `where:`. Index names are schema-wide in Postgres, so prefix
   them with the table name. The second index (`n2`) is named as the rule would be on an entity with no tenant,
   `<table>_<cols>_uniq`, or `<name>_no_tenant` when you wrote `name:`, which then has at most 53 characters.
-- `where:` is raw SQL over this table's columns (see "Raw SQL" above).
-- `where` and `nulls_not_distinct: true` are mutually exclusive: drizzle-orm 1.0.0-rc.4 has no NULLS option on a
-  partial index.
+- `where:` and an `expression:` are raw SQL over this table's columns (see "Raw SQL" above). An expression counts as one of
+  the optional columns of the table above, and takes no `order`, `nulls` or `opclass`: those say nothing about what is unique.
+- **`tenant: false` makes the rule global**, for a value everyone shares, such as a public link. Know what it gives away: a
+  value another tenant holds is refused, so a caller learns that it exists. Don't use it on something private, such as an
+  email. It is the table's first column (no tenant column, no second index), and can't be the `natural_key`.
+- **A family child's uniques are per tenant too**, by its copy of its base's tenant column.
+- A taken value is a 409 `unique_violation` whose `fields` name the columns. For an expression that is the column inside
+  `lower(number)`; one that isn't a function of one column names none.
+- `where`, or an expression, and `nulls_not_distinct: true` are mutually exclusive: drizzle-orm 1.0.0-rc.4 has no NULLS
+  option on such an index.
 - NULLS NOT DISTINCT needs PostgreSQL 15+.
 - Generation errors: a `fields:` name that is not a column of the table, the tenant column listed on a tenant-scoped
-  entity, a field repeated within an entry, two constraints with one name, and two non-partial uniques over the
+  entity (with `tenant: false` too: the rule would be per tenant again), a key repeated within an entry, two constraints with one name, and two non-partial uniques over the
   same columns (including a field `unique: true` repeated here).
 
 ## `generate:` — output toggles

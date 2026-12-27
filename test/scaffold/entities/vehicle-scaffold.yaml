@@ -1,4 +1,4 @@
-# A child of `asset` (IDENT-1).
+# A child of `asset` (IDENT-1). Its `plate` is unique per tenant, by its copy of the base's tenant column (DDL-1).
 entity:
   name: vehicle
   plural: vehicles
@@ -10,3 +10,4 @@ fields:
     type: string
     required: true
     max_length: 32
+    unique: true

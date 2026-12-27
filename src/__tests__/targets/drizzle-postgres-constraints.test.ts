@@ -28,6 +28,32 @@ describe('drizzle/postgres constraints', () => {
 
 });
 
+describe('drizzle/postgres uniques over an expression, and global ones (DDL-1)', () => {
+	const lower = { expression: [{ text: 'lower(' }, { column: 'email', prop: 'email' }, { text: ')' }] };
+	const tenant = { column: 'tenant_id', prop: 'tenantId' };
+	const rule = { name: 'n', where: null, nullsNotDistinct: false, referenced: false, tenant: null } as const;
+
+	it('an expression is SQL text in parentheses of its own', () => {
+		expect(pg.unique({ ...rule, keys: [tenant, lower], tenant: 'each' }, 'tCols').expr).toBe(
+			"uniqueIndex('n').on(tCols.tenantId, sql`(lower(${tCols.email}))`)",
+		);
+	});
+
+	it('a global rule says what it gives away', () => {
+		expect(pg.unique({ ...rule, keys: [{ column: 'slug', prop: 'slug' }], tenant: 'global' }, 'tCols')).toEqual({
+			builder: 'uniqueIndex',
+			expr: "uniqueIndex('n').on(tCols.slug)",
+			comment: 'tenant: false — unique across every tenant: a value another tenant holds is refused, which tells the caller it exists (ADR-042)',
+		});
+	});
+
+	it('a table constraint covers columns only: an expression in one is refused, never dropped', () => {
+		for (const over of [{ referenced: true }, { nullsNotDistinct: true }]) {
+			expect(() => pg.unique({ ...rule, ...over, keys: [lower] }, 'tCols')).toThrow("unique 'n': a UNIQUE constraint, or one where NULLs are equal, covers columns only.");
+		}
+	});
+});
+
 describe('drizzle/postgres indexes (DDL-1)', () => {
 	const col = (column: string, over: Partial<IndexKey> = {}): IndexKey => ({
 		on: { column, prop: column },
@@ -89,7 +115,7 @@ describe('recordingConstraints', () => {
 		const facts: Record<string, unknown> = {
 			columnReference: { column: 'a', targetExport: 'x', targetTable: 'x', targetColumn: 'id', targetProp: 'id' },
 			index: { name: 'i', method: 'btree', keys: [{ on: { column: 'a', prop: 'a' }, order: 'asc', nulls: null, opclass: null }], where: null },
-			unique: { name: 'u', props: ['a'], where: null, nullsNotDistinct: false, referenced: false, tenant: null },
+			unique: { name: 'u', keys: [{ column: 'a', prop: 'a' }], where: null, nullsNotDistinct: false, referenced: false, tenant: null },
 			foreignKey: { name: 'f', props: ['a'], columns: ['a'], targetExport: 'x', targetTable: 'x', targetProps: ['id'], targetColumns: ['id'], onDelete: 'cascade' },
 			check: { name: 'c', expression: [{ column: 'a', prop: 'a' }] },
 			range: { name: 'r', column: 'a', prop: 'a', type: 'integer', min: 0, max: null },
@@ -106,7 +132,7 @@ describe('recordingConstraints', () => {
 });
 
 describe('drizzle/postgres uniques, foreign keys and checks', () => {
-	const base = { name: 'n', props: ['tenantId', 'title'], where: null, nullsNotDistinct: false, referenced: false, tenant: null };
+	const base = { name: 'n', keys: [{ column: 'tenant_id', prop: 'tenantId' }, { column: 'title', prop: 'title' }], where: null, nullsNotDistinct: false, referenced: false, tenant: null };
 
 	it('plain → uniqueIndex', () => {
 		expect(pg.unique(base, 't')).toEqual({ builder: 'uniqueIndex', expr: "uniqueIndex('n').on(t.tenantId, t.title)", comment: null });
@@ -127,7 +153,7 @@ describe('drizzle/postgres uniques, foreign keys and checks', () => {
 	});
 
 	it('a referenced unique (a composite FK target) → unique(…) without NULLS NOT DISTINCT', () => {
-		expect(pg.unique({ ...base, props: ['id', 'kind'], referenced: true }, 't')).toEqual({
+		expect(pg.unique({ ...base, keys: [{ column: 'id', prop: 'id' }, { column: 'kind', prop: 'kind' }], referenced: true }, 't')).toEqual({
 			builder: 'unique',
 			expr: "unique('n').on(t.id, t.kind)",
 			comment: null,
@@ -143,7 +169,7 @@ describe('drizzle/postgres uniques, foreign keys and checks', () => {
 		expect(pg.unique({ ...base, tenant: 'each' }, 't').comment).toBe(
 			'tenant_scoped — unique per tenant; this index does not cover rows with no tenant',
 		);
-		expect(pg.unique({ ...base, props: ['title'], tenant: 'none', where }, 't')).toEqual({
+		expect(pg.unique({ ...base, keys: [{ column: 'title', prop: 'title' }], tenant: 'none', where }, 't')).toEqual({
 			builder: 'uniqueIndex',
 			expr: "uniqueIndex('n').on(t.title).where(sql`${t.tenantId} IS NULL`)",
 			comment: 'tenant_scoped — the same rule for the rows with no tenant',

@@ -355,6 +355,20 @@ export function inheritanceIssues(def: EntityDefinition): InheritanceIssue[] {
 			);
 			continue;
 		}
+		if (entry.tenant === false) {
+			add(
+				['unique_indexes', i, 'tenant'],
+				`'${name}': the upsert matches a row by its natural key, so with 'tenant: false' it would update another tenant's row. ` +
+					`Remove 'tenant: false', or 'natural_key: true'.`,
+			);
+		}
+		if (entry.fields.some((key) => typeof key !== 'string')) {
+			add(
+				['unique_indexes', i, 'fields'],
+				`'${name}': the upsert matches a row by the columns of its natural key, so an expression can't be one. List columns.`,
+			);
+			continue;
+		}
 		if (entry.where !== undefined) {
 			add(
 				['unique_indexes', i, 'natural_key'],
@@ -362,7 +376,7 @@ export function inheritanceIssues(def: EntityDefinition): InheritanceIssue[] {
 					`A partial index cannot be an ON CONFLICT target without its predicate; drop 'where'.`,
 			);
 		}
-		for (const column of entry.fields) {
+		for (const column of entry.fields as readonly string[]) {
 			const notNull = columnNotNull(def, column);
 			if (notNull === undefined) {
 				add(

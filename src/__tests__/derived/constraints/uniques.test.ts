@@ -17,16 +17,16 @@ const live: PredicateSegment[] = [{ column: 'deleted_at', prop: 'deletedAt' }, {
 
 const facts = (over: Partial<Parameters<typeof uniqueFactsOf>[0]>) =>
 	uniqueFactsOf({
-		columns: [email],
+		keys: [email],
 		tenant: optionalTenant,
 		where: null,
 		nullsNotDistinct: undefined,
 		names: { name: 'one', noTenantName: 'two' },
 		...over,
 	});
-/** What each fact covers, in a line: `<name>: <props> [NND] [tenant]`. */
+/** What each fact covers, in a line: `<name>: <keys> [NND] [tenant]`. */
 const brief = (over: Parameters<typeof facts>[0]) =>
-	facts(over).map((f) => `${f.name}: ${f.props.join(', ')}${f.nullsNotDistinct ? ' NND' : ''} [${f.tenant}]`);
+	facts(over).map((f) => `${f.name}: ${f.keys.map((k) => ('prop' in k ? k.prop : '(expr)')).join(', ')}${f.nullsNotDistinct ? ' NND' : ''} [${f.tenant}]`);
 
 describe('uniqueFactsOf: the author wrote no nulls_not_distinct', () => {
 	it('a column can be empty, and so can the tenant: one index per tenant, one for the rows with no tenant', () => {
@@ -35,7 +35,7 @@ describe('uniqueFactsOf: the author wrote no nulls_not_distinct', () => {
 	});
 
 	it('a composite rule counts as optional when ANY column can be empty', () => {
-		expect(brief({ columns: [code, email] })).toEqual(['one: tenantId, code, email [each]', 'two: code, email [none]']);
+		expect(brief({ keys: [code, email] })).toEqual(['one: tenantId, code, email [each]', 'two: code, email [none]']);
 	});
 
 	it('the tenant column is NOT NULL: no second index', () => {
@@ -43,17 +43,17 @@ describe('uniqueFactsOf: the author wrote no nulls_not_distinct', () => {
 	});
 
 	it('every column is NOT NULL: one NULLS NOT DISTINCT constraint, whatever the tenant column', () => {
-		expect(brief({ columns: [code] })).toEqual(['one: tenantId, code NND [each]']);
-		expect(brief({ columns: [code], tenant: requiredTenant })).toEqual(['one: tenantId, code NND [each]']);
+		expect(brief({ keys: [code] })).toEqual(['one: tenantId, code NND [each]']);
+		expect(brief({ keys: [code], tenant: requiredTenant })).toEqual(['one: tenantId, code NND [each]']);
 	});
 
 	it('a unique tenant column (no column of its own) is one NULLS NOT DISTINCT constraint', () => {
-		expect(brief({ columns: [] })).toEqual(['one: tenantId NND [each]']);
+		expect(brief({ keys: [] })).toEqual(['one: tenantId NND [each]']);
 	});
 
 	it('a partial entry is two partial indexes, the second one ANDing the rows with no tenant', () => {
-		expect(brief({ columns: [code], where: live })).toEqual(['one: tenantId, code [each]', 'two: code [none]']);
-		const [each, none] = facts({ columns: [code], where: live });
+		expect(brief({ keys: [code], where: live })).toEqual(['one: tenantId, code [each]', 'two: code [none]']);
+		const [each, none] = facts({ keys: [code], where: live });
 		expect(each!.where).toEqual(live);
 		expect(none!.where).toEqual([
 			{ text: '(' },
@@ -62,12 +62,28 @@ describe('uniqueFactsOf: the author wrote no nulls_not_distinct', () => {
 			{ column: 'tenant_id', prop: 'tenantId' },
 			{ text: ' IS NULL' },
 		]);
-		expect(brief({ columns: [code], where: live, tenant: requiredTenant })).toEqual(['one: tenantId, code [each]']);
+		expect(brief({ keys: [code], where: live, tenant: requiredTenant })).toEqual(['one: tenantId, code [each]']);
 	});
 
 	it('not tenant-scoped: one index, as Postgres compares NULLs', () => {
 		expect(brief({ tenant: null })).toEqual(['one: email [null]']);
-		expect(brief({ tenant: null, columns: [code], where: live })).toEqual(['one: code [null]']);
+		expect(brief({ tenant: null, keys: [code], where: live })).toEqual(['one: code [null]']);
+	});
+});
+
+describe('uniqueFactsOf: an expression, and a global rule (DDL-1)', () => {
+	const lower = { expression: [{ text: 'lower(' }, { column: 'code', prop: 'code' }, { text: ')' }] };
+
+	it('an expression counts as a key that can be empty, even over a column that cannot', () => {
+		expect(brief({ keys: [lower] })).toEqual(['one: tenantId, (expr) [each]', 'two: (expr) [none]']);
+		expect(brief({ keys: [code, lower], tenant: requiredTenant })).toEqual(['one: tenantId, code, (expr) [each]']);
+	});
+
+	it('a global rule is the same rule with no tenant, and says it is global', () => {
+		expect(brief({ keys: [code], tenant: 'global' })).toEqual(['one: code [global]']);
+		expect(brief({ keys: [email], tenant: 'global', where: live })).toEqual(['one: email [global]']);
+		expect(brief({ keys: [lower], tenant: 'global' })).toEqual(['one: (expr) [global]']);
+		expect(brief({ keys: [email], tenant: 'global', nullsNotDistinct: true })).toEqual(['one: email NND [global]']);
 	});
 });
 
@@ -79,8 +95,8 @@ describe('uniqueFactsOf: the author wrote it', () => {
 
 	it('false: none is, the tenant`s included', () => {
 		expect(brief({ nullsNotDistinct: false })).toEqual(['one: tenantId, email [each]']);
-		expect(brief({ nullsNotDistinct: false, columns: [code] })).toEqual(['one: tenantId, code [each]']);
-		expect(brief({ nullsNotDistinct: false, columns: [code], where: live })).toEqual(['one: tenantId, code [each]']);
+		expect(brief({ nullsNotDistinct: false, keys: [code] })).toEqual(['one: tenantId, code [each]']);
+		expect(brief({ nullsNotDistinct: false, keys: [code], where: live })).toEqual(['one: tenantId, code [each]']);
 	});
 });
 
