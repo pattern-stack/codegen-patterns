@@ -29,7 +29,8 @@
  * as a pure function.
  */
 
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { writeRecorded } from '../../utils/written-files.js';
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { generating } from "../../utils/generated-file";
 import type { AnalysisIssue } from "../../analyzer/types";
@@ -418,7 +419,7 @@ function writeIfChanged(outPath: string, content: string): void {
   generating(outPath, () => {
     if (existsSync(outPath) && readFileSync(outPath, "utf-8") === content) return;
     mkdirSync(dirname(outPath), { recursive: true });
-    writeFileSync(outPath, content);
+    writeRecorded(outPath, content);
   });
 }
 

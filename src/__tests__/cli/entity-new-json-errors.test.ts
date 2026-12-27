@@ -116,6 +116,9 @@ describe('entity new --json — early returns carry a payload (#669)', () => {
 });
 
 describe('entity new — a dirty generated-output tree without --force (#670 review)', () => {
+	const UNCOMMITTED =
+		'Uncommitted changes in 1 file(s) where codegen writes. Commit them, then run this again (--force writes over generated files that were edited):';
+
 	/** The project as a git repo with a committed, then edited, generated barrel. */
 	function dirtyRepo(): { root: string; barrel: string } {
 		const root = mkProject(true);
@@ -139,7 +142,8 @@ describe('entity new — a dirty generated-output tree without --force (#670 rev
 		expect(JSON.parse(out)).toEqual({
 			command: 'entity new',
 			status: 'error',
-			error: 'Uncommitted changes in 1 generated-output files. Pass --force to overwrite.',
+			error: `${UNCOMMITTED}\n  src/generated/modules.ts`,
+			files: ['src/generated/modules.ts'],
 		});
 		expect(fs.readFileSync(barrel, 'utf-8')).toBe('// hand edit\n');
 		expect(fs.existsSync(path.join(root, 'src/domain/note/note.entity.ts'))).toBe(false);
@@ -149,7 +153,8 @@ describe('entity new — a dirty generated-output tree without --force (#670 rev
 		const { root, barrel } = dirtyRepo();
 		const { code, out } = await run(['entity', 'new', '--all', '--cwd', root]);
 		expect(code).toBe(1);
-		expect(out).toContain('Uncommitted changes in 1 generated-output files. Pass --force to overwrite.');
+		expect(out).toContain(UNCOMMITTED);
+		expect(out).toContain('src/generated/modules.ts');
 		expect(fs.readFileSync(barrel, 'utf-8')).toBe('// hand edit\n');
 	});
 });

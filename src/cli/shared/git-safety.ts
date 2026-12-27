@@ -1,68 +1,149 @@
 /**
- * Git safety check — warn before overwriting files with uncommitted changes.
+ * What git says is uncommitted: the check the commands that write over files make first.
  *
- * Used by `entity new` and `subsystem install` to prevent silent clobbering.
- * Non-git projects return { clean: true, dirty: [] }.
+ * `entity new`, `junction new` and `relationship new` also leave out what codegen itself wrote (`output-guard.ts`).
+ * A project in no repository has nothing uncommitted. A repository git cannot read stops the command.
  */
 
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 
 export interface GitSafetyResult {
 	clean: boolean;
 	dirty: string[];
 	inRepo: boolean;
+	/** Git could not say: what to tell the user. Never clean. */
+	problem?: string;
 }
 
-function isInsideGitRepo(cwd: string): boolean {
+/** Paths one `git status` is given at a time, so a long list stays under the argument limit. */
+const PATHS_PER_CALL = 200;
+
+/** There is no git to ask. */
+export class GitUnavailableError extends Error {}
+
+function git(cwd: string, args: string[]): string {
 	try {
-		execSync('git rev-parse --is-inside-work-tree', {
-			cwd,
-			stdio: ['ignore', 'pipe', 'ignore'],
-		});
-		return true;
-	} catch {
-		return false;
+		return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
+	} catch (err: unknown) {
+		if ((err as NodeJS.ErrnoException).code === 'ENOENT' && fs.existsSync(cwd)) {
+			throw new GitUnavailableError('git could not be run (is it installed?)');
+		}
+		const said = (err as { stderr?: string }).stderr?.trim() || (err instanceof Error ? err.message : String(err));
+		const command = args.find((a) => !a.startsWith('-'));
+		throw new Error(`git ${command} failed, so what is uncommitted is not known: ${said}`);
 	}
+}
+
+/** The repository's root (its real path), or null when `cwd` is in none. */
+export function repositoryRoot(cwd: string): string | null {
+	try {
+		return git(cwd, ['rev-parse', '--show-toplevel']).trim() || null;
+	} catch (err: unknown) {
+		// With a `.git` above, this is a repository git refuses to read, not a folder that is in none.
+		for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
+			if (fs.existsSync(path.join(dir, '.git'))) throw err;
+			if (dir === path.dirname(dir)) return null;
+		}
+	}
+}
+
+/** The real path of `file`, of which only a parent may exist yet. */
+export function realPath(file: string): string {
+	try {
+		return fs.realpathSync(file);
+	} catch {
+		const parent = path.dirname(file);
+		return parent === file ? file : path.join(realPath(parent), path.basename(file));
+	}
+}
+
+/** Where `git rev-parse --git-path` puts `name`: per worktree, inside the git directory. */
+export function gitPath(root: string, name: string): string {
+	return path.resolve(root, git(root, ['rev-parse', '--git-path', name]).trim());
+}
+
+/** The repository that holds `file`: `root`, or one inside it (a submodule, a nested clone). */
+function holder(root: string, file: string): string {
+	for (let dir = file; dir.startsWith(`${root}${path.sep}`); dir = path.dirname(dir)) {
+		if (fs.existsSync(path.join(dir, '.git'))) return dir;
+	}
+	return root;
+}
+
+/** One repository's answer for `specs`, each from that repository's root. */
+function status(repository: string, specs: readonly string[], ignored: boolean): string[] {
+	const found: string[] = [];
+	for (let i = 0; i < specs.length; i += PATHS_PER_CALL) {
+		const output = git(repository, [
+			'--literal-pathspecs',
+			'status',
+			'--porcelain',
+			'-z',
+			'--untracked-files=all',
+			...(ignored ? ['--ignored'] : []),
+			'--',
+			...specs.slice(i, i + PATHS_PER_CALL),
+		]);
+		const fields = output.split('\0');
+		for (let f = 0; f < fields.length; f++) {
+			const entry = fields[f]!;
+			if (entry === '') continue;
+			found.push(entry.slice(3));
+			// A rename or a copy is two fields: the new name, then the old one.
+			if (/[RC]/.test(entry.slice(0, 2))) f++;
+		}
+	}
+	return found;
 }
 
 /**
- * Run `git status --porcelain` against the given paths. Returns the subset
- * of paths that have modifications. An empty `paths` array returns a clean
- * result.
+ * The uncommitted files at or under `paths`, each from the repository's root. Every file of a new folder is one entry, a
+ * renamed file is its new name, a deleted one is listed, and a path outside the repository is nobody's to list. A
+ * repository inside this one is asked about its own files.
  */
+export function uncommittedFiles(
+	root: string,
+	cwd: string,
+	paths: readonly string[],
+	{ ignored = false }: { ignored?: boolean } = {},
+): string[] {
+	const found = new Set<string>();
+	const ask = (files: readonly string[]) => {
+		const groups = new Map<string, string[]>();
+		for (const file of files) {
+			const repository = holder(root, file);
+			const spec = path.relative(repository, file).split(path.sep).join('/') || '.';
+			groups.set(repository, [...(groups.get(repository) ?? []), spec]);
+		}
+		for (const [repository, specs] of groups) {
+			for (const entry of status(repository, specs, ignored)) {
+				const file = path.join(repository, entry);
+				// A repository inside shows as one entry, its folder.
+				if (file !== repository && fs.existsSync(path.join(file, '.git'))) ask([path.resolve(file)]);
+				else found.add(path.relative(root, file).split(path.sep).join('/') + (entry.endsWith('/') ? '/' : ''));
+			}
+		}
+	};
+	ask(
+		paths
+			.map((p) => realPath(path.resolve(cwd, p)))
+			.filter((p) => p === root || p.startsWith(`${root}${path.sep}`)),
+	);
+	return [...found].sort();
+}
+
+/** What is uncommitted at or under `paths`. An empty `paths` is clean. */
 export function checkGitSafety(paths: string[], cwd: string = process.cwd()): GitSafetyResult {
-	if (paths.length === 0) return { clean: true, dirty: [], inRepo: isInsideGitRepo(cwd) };
-
-	if (!isInsideGitRepo(cwd)) {
-		return { clean: true, dirty: [], inRepo: false };
-	}
-
-	// Normalize paths to relative POSIX paths — git status prefers them.
-	const rels = paths.map((p) => {
-		const abs = path.isAbsolute(p) ? p : path.resolve(cwd, p);
-		return path.relative(cwd, abs).replace(/\\/g, '/');
-	});
-
-	// Build safe argument list; execFile-style via execSync with `--` separator.
-	const argStr = rels.map((r) => `"${r.replace(/"/g, '\\"')}"`).join(' ');
-	let output = '';
 	try {
-		output = execSync(`git status --porcelain -- ${argStr}`, {
-			cwd,
-			stdio: ['ignore', 'pipe', 'ignore'],
-		}).toString();
-	} catch {
-		return { clean: true, dirty: [], inRepo: true };
+		const root = repositoryRoot(cwd);
+		if (root === null) return { clean: true, dirty: [], inRepo: false };
+		const dirty = uncommittedFiles(root, cwd, paths);
+		return { clean: dirty.length === 0, dirty, inRepo: true };
+	} catch (err: unknown) {
+		const way = err instanceof GitUnavailableError ? ' Install git, or pass --force to go on without the check.' : '';
+		const said = err instanceof Error ? err.message : String(err);
+		return { clean: false, dirty: [], inRepo: true, problem: `${said}. Nothing was written.${way}` };
 	}
-
-	const dirty: string[] = [];
-	for (const line of output.split('\n')) {
-		if (!line.trim()) continue;
-		// porcelain lines: "XY path" (X+Y = 2 status chars, then space, then path)
-		const match = line.match(/^..\s(.+)$/);
-		if (match) dirty.push(match[1].trim());
-	}
-
-	return { clean: dirty.length === 0, dirty, inRepo: true };
 }

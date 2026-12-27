@@ -69,6 +69,8 @@ export interface SubsystemBarrelResult {
 	skipped: SubsystemName[];
 	content: string;
 	written: boolean;
+	/** Every file a run writes: the barrel, and what it imports that is generated with it. */
+	files: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -515,13 +517,14 @@ export async function regenerateSubsystemBarrel(
 	// S-1: under pattern-stack wiring there is no Nest subsystem barrel: the `events` system is the composition's
 	// (`<generated>/events-system.ts`, written by `entity new`). Only `app-config.ts` is refreshed.
 	if (isPatternStackWiring(configOrDefaults(ctx.config).target)) {
-		writeAppConfig(generatedDir, ctx.config, { dryRun });
+		const appConfigFile = writeAppConfig(generatedDir, ctx.config, { dryRun });
 		return {
 			subsystemBarrel: path.resolve(generatedDir, 'subsystems.ts'),
 			emitted: [],
 			skipped: [],
 			content: '',
 			written: false,
+			files: [appConfigFile],
 		};
 	}
 
@@ -563,13 +566,15 @@ export async function regenerateSubsystemBarrel(
 	);
 
 	if (!dryRun) writeGeneratedFile(barrelAbs, content);
+	const files = [barrelAbs];
 
 	// CFG-1: the jobs composer imports `jobLimiters` / `jobsInProcessOptions` from `./app-config`, and
 	// main.ts imports the rest of it — regenerated from the same config.
-	writeAppConfig(generatedDir, ctx.config, { dryRun });
+	files.push(writeAppConfig(generatedDir, ctx.config, { dryRun }));
 	// JOBS-3: the barrel's jobs line imports the job registry next to it; write it with the barrel, so it is
 	// there from the install on (every `entity new` regenerates it too).
 	if (emitted.includes('jobs')) {
+		files.push(path.resolve(generatedDir, JOB_REGISTRY_FILE));
 		generating(path.resolve(generatedDir, JOB_REGISTRY_FILE), () =>
 			generateJobRegistry({
 				jobsDir: projectLayout(ctx.cwd, ctx.config).jobHandlers,
@@ -585,7 +590,9 @@ export async function regenerateSubsystemBarrel(
 	// scan, which would dangle the import until the next `entity new`. Byte-identical to the generator's own
 	// empty-case output, so no churn.
 	if (mode === 'package' && emitted.includes('bridge')) {
-		writeStub(path.resolve(generatedDir, 'bridge-registry.ts'), buildBridgeRegistryContent([], PACKAGE_BRIDGE_TYPE_IMPORT), dryRun);
+		const stub = path.resolve(generatedDir, 'bridge-registry.ts');
+		if (!fs.existsSync(stub)) files.push(stub);
+		writeStub(stub, buildBridgeRegistryContent([], PACKAGE_BRIDGE_TYPE_IMPORT), dryRun);
 	}
 	// The same for the event set the events composer imports: `./events/…` in package mode (`subsystem install
 	// events` runs no scan of events/*.yaml), and the vendored runtime's own `generated/`, where that install drops
@@ -594,6 +601,7 @@ export async function regenerateSubsystemBarrel(
 		const { dir, present } = rowFor('runtime mode', EVENT_SET_STUBS, mode)({ generatedDir, subsystemsAbs });
 		if (!fs.existsSync(path.resolve(dir, present))) {
 			for (const { name, content: stub } of buildEventCodegenContents([], mode)) {
+				files.push(path.resolve(dir, name));
 				if (!dryRun) writeGeneratedFile(path.resolve(dir, name), stub);
 			}
 		}
@@ -605,6 +613,7 @@ export async function regenerateSubsystemBarrel(
 		skipped,
 		content,
 		written: !dryRun,
+		files,
 	};
 }
 

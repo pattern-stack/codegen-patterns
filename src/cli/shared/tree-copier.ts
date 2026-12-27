@@ -18,6 +18,7 @@
  * previews the full report without touching disk).
  */
 
+import { writeRecorded } from '../../utils/written-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -111,7 +112,7 @@ export function copyTreeWithReport(opts: TreeCopyOptions): TreeCopyReport {
 
 			if (!dryRun && action !== 'unchanged') {
 				fs.mkdirSync(path.dirname(dest), { recursive: true });
-				fs.writeFileSync(dest, content, 'utf-8');
+				writeRecorded(dest, content, 'utf-8');
 			}
 
 			const record: TreeCopyEntry = { relPath, dest, action };

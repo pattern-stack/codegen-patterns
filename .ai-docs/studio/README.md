@@ -223,7 +223,7 @@ is refused. Restart it with `--allow-origin http://box.tailnet.ts.net:5178`. The
 **The graph is empty.** The server is pointed somewhere without an `entities/` directory. Check the path it printed at
 startup, and that `just studio-demo` finished.
 
-**Generate fails with `Uncommitted changes in N generated-output files`.** It should not — the Studio passes `--force`
+**Generate fails with `Uncommitted changes in N file(s) where codegen writes`.** It should not — the Studio passes `--force`
 on both generate legs precisely so a dirty tree is fine. If you see this, the run is shelling the CLI without
 `--force`; that is a bug, not a state you need to clean up.
 

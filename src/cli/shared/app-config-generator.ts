@@ -15,6 +15,7 @@
  * `remove`), by `subsystem install openapi-config`, and by both codemods.
  */
 
+import { writeRecorded } from '../../utils/written-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -114,7 +115,7 @@ export function syncAppConfig(
 		if (existing === content) return 'unchanged';
 		if (!dryRun) {
 			fs.mkdirSync(generatedDir, { recursive: true });
-			fs.writeFileSync(target, content);
+			writeRecorded(target, content);
 		}
 		return existing === null ? 'created' : 'updated';
 	});

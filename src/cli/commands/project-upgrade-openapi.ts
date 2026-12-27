@@ -34,11 +34,14 @@
  * `--dry-run` prints the diff but writes nothing.
  */
 
+import { writeRecorded } from '../../utils/written-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Command, Option } from 'clipanion';
 import { Project, IndentationText, QuoteKind, NewLineKind, type SourceFile } from 'ts-morph';
 
+import { loadContext } from '../shared/context.js';
+import { trackWrites, type OutputGuard } from '../shared/output-guard.js';
 import { printError, printInfo, printSuccess, printWarning } from '../ui/output.js';
 import { isJsonMode, printJson, setJsonMode } from '../ui/json.js';
 import { theme } from '../ui/theme.js';
@@ -238,7 +241,7 @@ export async function runUpgradeOpenapi(opts: UpgradeOptions): Promise<UpgradeRe
 		} else {
 			writes.push(() => {
 				fs.mkdirSync(path.dirname(target), { recursive: true });
-				fs.writeFileSync(target, newContent);
+				writeRecorded(target, newContent);
 			});
 			changes.push({
 				path: targetRel,
@@ -304,7 +307,7 @@ export async function runUpgradeOpenapi(opts: UpgradeOptions): Promise<UpgradeRe
 	const appAfter = appSource.getFullText();
 	const appChanged = appAfter !== appBefore;
 	if (appChanged) {
-		writes.push(() => appSource.saveSync());
+		writes.push(() => writeRecorded(appSource.getFilePath(), appSource.getFullText()));
 		const notes = patches
 			.filter((p) => p.changed)
 			.map((p) => p.note)
@@ -348,7 +351,7 @@ export async function runUpgradeOpenapi(opts: UpgradeOptions): Promise<UpgradeRe
 		const mainAfter = mainSource.getFullText();
 		const blockNote = block.bail ? `${block.bail} — see CONSUMER-SETUP §OpenAPI` : block.note;
 		if (mainAfter !== mainBefore) {
-			writes.push(() => mainSource.saveSync());
+			writes.push(() => writeRecorded(mainSource.getFilePath(), mainSource.getFullText()));
 			changes.push({
 				path: mainRel,
 				action: 'updated',
@@ -451,7 +454,10 @@ export class ProjectUpgradeOpenapiCommand extends Command {
 		const projectRoot = resolveProjectRoot(startDir);
 
 		let report: UpgradeReport;
+		let written: OutputGuard | null = null;
 		try {
+			// GIT-1: what a codemod writes is codegen's to the next `entity new`.
+			if (!this.dryRun) written = trackWrites(await loadContext({ cwd: projectRoot, json: this.json, skipDetection: true }));
 			report = await runUpgradeOpenapi({
 				projectRoot,
 				dryRun: this.dryRun,
@@ -462,6 +468,8 @@ export class ProjectUpgradeOpenapiCommand extends Command {
 			printError(`upgrade-openapi failed: ${msg}`);
 			process.stderr.write(`\n${CONSUMER_SETUP_POINTER}\n`);
 			return 1;
+		} finally {
+			written?.remember();
 		}
 
 		if (isJsonMode()) {

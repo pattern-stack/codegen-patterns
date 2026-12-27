@@ -7,7 +7,8 @@
  * from the CLI layer).
  */
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { writeRecorded } from '../../utils/written-files.js';
+import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 import { entityInputColumns } from '../../derived/tables/entity.js';
@@ -131,7 +132,7 @@ export type WriteFile = (outPath: string, content: string) => void;
 export function writeFile(outPath: string, content: string): void {
 	generating(outPath, () => {
 		mkdirSync(dirname(outPath), { recursive: true });
-		writeFileSync(outPath, content);
+		writeRecorded(outPath, content);
 	});
 }
 

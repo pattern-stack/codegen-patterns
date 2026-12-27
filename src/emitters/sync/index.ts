@@ -4,6 +4,7 @@
  * (`src/derived/sync/`); neither works out which entity syncs or which table a rule reads.
  */
 
+import { removeRecorded } from '../../utils/written-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -79,7 +80,7 @@ export function emitElectricSql(sync: ProjectSync, generatedDir: string, opts: {
 		return { file, removed: null };
 	}
 	if (!ours) return { file: null, removed: null };
-	if (!opts.dryRun) generating(file, () => fs.rmSync(file));
+	if (!opts.dryRun) generating(file, () => removeRecorded(file));
 	return { file: null, removed: file };
 }
 

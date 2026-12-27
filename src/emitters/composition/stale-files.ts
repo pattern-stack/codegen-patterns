@@ -16,6 +16,7 @@
  *   `integrations` module). The author-owned scaffolds of the other wiring stay: `otherWiringScaffolds` names them.
  */
 
+import { removeRecorded } from '../../utils/written-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { allRoutesSuffixes, type PatternStackHttpLayer } from '../../targets/http.js';
@@ -109,7 +110,7 @@ export function removeOtherWiringFiles(input: {
 					...underModules.filter((f) => otherRoutesSuffixes(null).some((s) => f.endsWith(s))),
 				];
 	const stale = [...candidates, ...integrationCandidates].filter((f) => !keep.has(f) && fs.existsSync(f) && isGenerated(f));
-	if (!input.dryRun) for (const f of stale) fs.rmSync(f);
+	if (!input.dryRun) for (const f of stale) removeRecorded(f);
 	return stale;
 }
 

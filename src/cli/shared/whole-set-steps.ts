@@ -127,9 +127,15 @@ export interface WholeSetStep<T> {
 	/** The file or folder the step writes: what a failure is about when no write inside it named its own. */
 	output(input: WholeSetInput): string;
 	run(input: WholeSetInput, opts: StepOptions): T | Promise<T>;
+	/** Every file a run of the step writes, read from what it returned (GIT-1: the git check protects them). */
+	files(result: T): readonly string[];
 }
 
-const step = <T>(output: WholeSetStep<T>['output'], run: WholeSetStep<T>['run']): WholeSetStep<T> => ({ output, run });
+const step = <T>(
+	output: WholeSetStep<T>['output'],
+	run: WholeSetStep<T>['run'],
+	files: WholeSetStep<T>['files'],
+): WholeSetStep<T> => ({ output, run, files });
 const generated = ({ layout }: WholeSetInput) => layout.generated;
 
 /** The barrels (ADR-017, SCHEMA-1): total, so deleting a YAML and running again removes its lines. */
@@ -148,21 +154,24 @@ const barrels = (kind: { modulesBarrel: boolean; junctions: boolean }) =>
 		// this is the moment it can be taken out without a migration that drops them (SCHEMA-1).
 		const configWarning = dryRun ? null : drizzleConfigWarning(ctx);
 		return { ...written, warnings: configWarning === null ? [] : [configWarning] };
-	});
+	}, (r) => r.files);
 
 /**
  * `<generated>/sync/electric.sql` and the feeds' routes (SYNC-1, SYNC-2), under every target: it is read by a database,
  * and a project that moves to one Electric cannot follow loses the file an earlier run wrote.
  */
-const sync = step(generated, ({ ctx }, { dryRun }) => regenerateSync({ ctx, dryRun }));
+const sync = step(generated, ({ ctx }, { dryRun }) => regenerateSync({ ctx, dryRun }), (r) => r.report.files);
 
 /** The relations manifest and the include allowlist (REL-1, REL-2): one `defineRelations()` over the whole set. */
-const relations = step(generated, ({ ctx, layout }, { dryRun }) =>
-	regenerateRelationsManifest({ ctx, entitiesDir: layout.entities, generatedDir: layout.generated, dryRun }),
+const relations = step(
+	generated,
+	({ ctx, layout }, { dryRun }) =>
+		regenerateRelationsManifest({ ctx, entitiesDir: layout.entities, generatedDir: layout.generated, dryRun }),
+	(r) => [r.file, r.includesFile],
 );
 
 /** `<generated>/permissions.ts` and `ACCESS.md` (ACCESS-1). */
-const access = step(generated, ({ ctx }, { dryRun }) => regenerateAccess({ ctx, dryRun }));
+const access = step(generated, ({ ctx }, { dryRun }) => regenerateAccess({ ctx, dryRun }), (r) => [r.permissionsFile, r.docFile]);
 
 /** The event set (EVT-3, S-1): the event types, their schemas, the registry and the typed bus. */
 const events = (wiring: TargetWiring, wanted: (ctx: Context) => boolean) =>
@@ -182,6 +191,7 @@ const events = (wiring: TargetWiring, wanted: (ctx: Context) => boolean) =>
 			if (errors.length > 0) throw new Error(errors.map((i) => i.message).join('\n'));
 			return result;
 		},
+		(r) => r?.files.map((f) => f.outputPath) ?? [],
 	);
 
 /** Where the Nest bridge registry goes, per runtime mode (ADR-037), and whether the config installs the bridge. */
@@ -202,12 +212,14 @@ const bridge = (wiring: TargetWiring, wanted: (ctx: Context) => boolean) =>
 						dryRun,
 					})
 				: null,
+		(r) => r?.files.map((f) => f.outputPath) ?? [],
 	);
 
 /** The YAML jobs' files (RFC-0005): each job's generated base, and the author's file when there is none yet. */
 const jobs = step(
 	({ layout }) => layout.jobHandlers,
 	(input, { dryRun }) => jobHandlers(input, dryRun),
+	(r) => [...(r?.files.keys() ?? [])],
 );
 
 /** Going Nest: what an earlier pattern-stack run left (PW-3a). The author's own scaffolds stay, and are named. */
@@ -217,11 +229,13 @@ const otherWiring = step(generated, ({ layout }, { dryRun }) => {
 		removed: removeOtherWiringFiles({ wiring: 'nest', modulesDir: layout.modules, generatedDir: layout.generated, integrationsDir, dryRun }),
 		scaffolds: otherWiringScaffolds('nest', integrationsDir),
 	};
-});
+}, () => []);
 
 /** `<generated>/subsystems.ts`, `app-config.ts` and the job registry: from the installed subsystems and their config. */
-const subsystems = step(generated, ({ ctx, layout, plannedJobs }, { dryRun }) =>
-	regenerateSubsystemBarrel({ ctx, generatedDir: layout.generated, plannedJobs, dryRun }),
+const subsystems = step(
+	generated,
+	({ ctx, layout, plannedJobs }, { dryRun }) => regenerateSubsystemBarrel({ ctx, generatedDir: layout.generated, plannedJobs, dryRun }),
+	(r) => r.files,
 );
 
 /** The orchestration patterns' modules (ADR-032). The registry is reloaded, so a removed pattern file is gone from it. */
@@ -232,6 +246,8 @@ const orchestration = step(
 		await loadAppPatternsForCli(ctx);
 		return generateOrchestrationModules({ patterns: getAllOrchestrationPatterns(), outputRoot: layout.orchestration, dryRun });
 	},
+	// With no pattern nothing is written, the root barrel in the plan included.
+	(r) => (r.patterns.length > 0 ? r.files.map((f) => f.outputPath) : []),
 );
 
 /** The frontend tree (ADR-038), when the project has one: complete files, from the whole set. */
@@ -243,6 +259,7 @@ const frontend = step(
 		if (loaded.skip !== undefined) return { skip: loaded.skip };
 		return { outDir: loaded.outDir, ...emitFrontendSetWithGraph(loaded.ctx, loaded.outDir, { dryRun }) };
 	},
+	(r) => (r === null || r.skip !== undefined ? [] : r.written),
 );
 
 /**
@@ -256,6 +273,10 @@ const semantic = step(generated, ({ ctx, layout }, { dryRun }): SemanticGenerato
 	} catch (err: unknown) {
 		return { failed: err instanceof Error ? err.message : String(err) };
 	}
+}, (r) => {
+	if (r === null || 'failed' in r || r.result === undefined) return [];
+	const { outDir, contents } = r.result;
+	return Object.keys(contents).map((f) => path.join(outDir, f));
 });
 
 const providersRoot = ({ layout }: WholeSetInput) => path.join(layout.backendSrc, 'integrations/providers');
@@ -263,6 +284,7 @@ const providersRoot = ({ layout }: WholeSetInput) => path.join(layout.backendSrc
 /** One Nest module per provider YAML (RFC-0001). */
 const providers = step(providersRoot, (input, { dryRun }) =>
 	emitProviderModules(input.providers, { outputRoot: providersRoot(input), mode: input.mode, dryRun }),
+	(r) => r.written,
 );
 
 /** The adapters, sinks and assembly modules per (surface, provider, entity) (RFC-0001/2/3), when there are providers. */
@@ -284,20 +306,41 @@ const adapters = step(
 			dryRun,
 		});
 	},
+	// Not the scaffolds it skips: an author's file is written once.
+	(r) =>
+		r === null
+			? []
+			: [
+					...r.written,
+					...r.scaffoldsWritten,
+					...r.assembliesWritten,
+					...r.changeEmittersWritten,
+					...r.tokensWritten,
+					...r.integrationAggregatorsWritten,
+				],
 );
 
 /** Pattern-stack's `app-config.ts` (CFG-1), which Nest's subsystem barrel writes with itself. */
-const appConfig = step(generated, ({ ctx, layout }, { dryRun }) => writeAppConfig(layout.generated, ctx.config, { dryRun }));
+const appConfig = step(
+	generated,
+	({ ctx, layout }, { dryRun }) => writeAppConfig(layout.generated, ctx.config, { dryRun }),
+	(file) => [file],
+);
 
 /** The providers' and surfaces' systems, the adapters and the sinks (S-3); the composition lists the systems. */
 const integrations = step(
 	({ layout }) => integrationsRoot(layout),
 	({ ctx, layout, aliases }, { dryRun }) =>
 		writePatternStackIntegrations(ctx, { entitiesDir: layout.entities, generatedDir: layout.generated, aliases, dryRun }),
+	(r) => (r === null ? [] : [...r.written, ...r.scaffoldsWritten]),
 );
 
 /** The composition (PW-3): a module per context, the systems, the settings, the commands, the HTTP app. */
-const composition = step(generated, ({ ctx, plannedJobs }, { dryRun }) => writePatternStackComposition(ctx, { plannedJobs, dryRun }));
+const composition = step(
+	generated,
+	({ ctx, plannedJobs }, { dryRun }) => writePatternStackComposition(ctx, { plannedJobs, dryRun }),
+	(r) => [...r.files.map((f) => f.path), ...(r.envExample === null ? [] : [r.envExample])],
+);
 
 const always = () => true;
 
@@ -349,6 +392,12 @@ export const JUNCTION_STEPS = {
 
 function pick<T extends object, K extends keyof T>(from: T, ...keys: K[]): Pick<T, K> {
 	return Object.fromEntries(keys.map((k) => [k, from[k]])) as Pick<T, K>;
+}
+
+/** Every file the steps would write, from the results of their dry run. A step the results don't hold wrote nothing. */
+export function plannedFiles(steps: Steps, results: object): string[] {
+	const of = results as Record<string, unknown>;
+	return Object.entries(steps).flatMap(([name, s]) => (name in of ? [...s.files(of[name])] : []));
 }
 
 /** The project's list: by its database's layers, then its wiring. */

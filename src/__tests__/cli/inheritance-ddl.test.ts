@@ -317,7 +317,7 @@ describe('the family generates (S2: the DDL)', () => {
 		expect(run(root, ['entity', 'new', '--all', '--force']).status).toBe(0);
 		const baseFile = path.join(root, 'src/modules/communications/communication.entity.ts');
 		const fresh = fs.readFileSync(baseFile, 'utf8');
-		fs.writeFileSync(baseFile, '// stale\n');
+		fs.writeFileSync(baseFile, `${fresh}// stale\n`); // with its banner: without one it is the owner's, and --force keeps it (GIT-1)
 		expect(run(root, ['entity', 'new', 'entities/meeting.yaml', '--force']).status).toBe(0);
 		expect(fs.readFileSync(baseFile, 'utf8')).toBe(fresh);
 	});
@@ -327,7 +327,7 @@ describe('the family generates (S2: the DDL)', () => {
 		expect(run(root, ['entity', 'new', '--all', '--force']).status).toBe(0);
 		const roleFile = path.join(root, 'src/modules/communication-participant-roles/communication-participant-role.entity.ts');
 		const fresh = fs.readFileSync(roleFile, 'utf8');
-		fs.writeFileSync(roleFile, '// stale\n');
+		fs.writeFileSync(roleFile, `${fresh}// stale\n`); // with its banner: without one it is the owner's, and --force keeps it (GIT-1)
 		expect(run(root, ['entity', 'new', 'entities/communication_participant.yaml', '--force']).status).toBe(0);
 		expect(fs.readFileSync(roleFile, 'utf8')).toBe(fresh);
 	});

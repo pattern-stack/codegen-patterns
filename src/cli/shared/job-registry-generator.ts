@@ -8,6 +8,7 @@
  * services: `JobsEngineModule` builds it with its dependencies resolved), in path order, then declaration order. A job is code, registered once: two exports with one name are a generation error naming both
  * files. The file is regenerated on every `entity new`, so a new job file joins the registry on the next run.
  */
+import { writeRecorded } from '../../utils/written-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
@@ -170,7 +171,7 @@ export function generateJobRegistry(opts: {
   const changed = existing !== content;
   if (changed && !opts.dryRun) {
     fs.mkdirSync(opts.outputDir, { recursive: true });
-    fs.writeFileSync(target, content);
+    writeRecorded(target, content);
   }
   return { path: target, jobs, changed };
 }

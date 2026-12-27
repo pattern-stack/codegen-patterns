@@ -8,6 +8,7 @@
  *
  * Imports only types and the event set's builder, so the detection (`subsystem-detect.ts`) can read it.
  */
+import { writeRecorded } from '../../utils/written-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -63,7 +64,7 @@ function writeEmptyPatternStackEvents(ctx: Context, generatedDir: string): void 
 	fs.mkdirSync(dir, { recursive: true });
 	for (const { name, content } of buildEventCodegenContents([], resolveRuntimeMode(ctx.config), 'pattern-stack')) {
 		const file = path.join(dir, name);
-		generating(file, () => fs.writeFileSync(file, content));
+		generating(file, () => writeRecorded(file, content));
 	}
 }
 
@@ -91,7 +92,7 @@ function writeEmptyBridgeRegistry(ctx: Context, generatedDir: string): void {
 	if (fs.existsSync(registry)) return;
 	generating(registry, () => {
 		fs.mkdirSync(path.dirname(registry), { recursive: true });
-		fs.writeFileSync(registry, buildBridgeRegistryContent([], bridgeRegistryTypeImport(resolveRuntimeMode(ctx.config), 'pattern-stack')));
+		writeRecorded(registry, buildBridgeRegistryContent([], bridgeRegistryTypeImport(resolveRuntimeMode(ctx.config), 'pattern-stack')));
 	});
 }
 

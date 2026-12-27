@@ -71,8 +71,8 @@ and generated anyway — the check it exists for skipped, and no payload.
 - Each early return goes through one local `reportEntityNewError(error, code)`: `printError` in text mode (byte-identical),
   `{ command: 'entity new', status: 'error', error }` in JSON mode, the same exit code as before.
 - The dirty-tree check returns 1 in both modes: text mode unchanged (the warning, exit 1); JSON mode prints
-  `{ command: 'entity new', status: 'error', error: 'Uncommitted changes in N generated-output files. Pass --force to
-  overwrite.' }` and writes nothing.
+  `{ command: 'entity new', status: 'error', error: 'Uncommitted changes in N file(s) where codegen writes. …', files }`
+  (the text since GIT-1, which also lists the files) and writes nothing.
 
 ### Tests
 

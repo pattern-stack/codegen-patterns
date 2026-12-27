@@ -10,6 +10,7 @@
  * reads from it and writes into the user's target.
  */
 
+import { writeRecorded } from '../../utils/written-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -171,7 +172,7 @@ export async function copyRuntime(opts: RuntimeCopyOptions): Promise<RuntimeCopy
 
 		if (!dryRun && status !== 'unchanged') {
 			fs.mkdirSync(path.dirname(next.dest), { recursive: true });
-			fs.writeFileSync(next.dest, content);
+			writeRecorded(next.dest, content);
 		}
 
 		if (resolveDeps) {

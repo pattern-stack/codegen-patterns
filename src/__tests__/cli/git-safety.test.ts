@@ -77,3 +77,44 @@ describe('checkGitSafety — the three generated-output roots', () => {
 		expect(checkGitSafety(roots(dir), dir)).toEqual({ clean: true, dirty: [], inRepo: true });
 	});
 });
+
+describe('checkGitSafety — what git says, read as it is', () => {
+	const src = (dir: string) => [path.join(dir, 'src')];
+
+	it('names each file of a new folder, an odd name as it is, and a rename by its new name', () => {
+		const dir = repo(['src/old.ts']);
+		execSync('git mv src/old.ts "src/new name.ts"', { cwd: dir });
+		fs.mkdirSync(path.join(dir, 'src/made'));
+		for (const f of ['src/made/a "b".ts', 'src/made/é.ts']) fs.writeFileSync(path.join(dir, f), 'v1\n');
+		expect(checkGitSafety(src(dir), dir).dirty).toEqual(['src/made/a "b".ts', 'src/made/é.ts', 'src/new name.ts']);
+	});
+
+	it('takes a path with a pathspec character as a path', () => {
+		const dir = repo(['src/[id].ts', 'src/i.ts']);
+		edit(dir, 'src/i.ts');
+		expect(checkGitSafety([path.join(dir, 'src/[id].ts')], dir).clean).toBe(true);
+	});
+
+	it('looks at every path of a long list', () => {
+		const files = Array.from({ length: 450 }, (_, i) => `src/f${String(i).padStart(3, '0')}.ts`);
+		const dir = repo(files);
+		edit(dir, files[449]!);
+		expect(checkGitSafety(files.map((f) => path.join(dir, f)), dir).dirty).toEqual([files[449]!]);
+	});
+
+	it('reads a project reached through a symlink', () => {
+		const dir = repo(['src/a.ts']);
+		const link = `${dir}-link`;
+		fs.symlinkSync(dir, link);
+		tmpDirs.push(link);
+		edit(dir, 'src/a.ts');
+		expect(checkGitSafety([path.join(link, 'src')], link).dirty).toEqual(['src/a.ts']);
+	});
+
+	it('leaves a path outside the repository alone', () => {
+		const dir = repo(['src/a.ts']);
+		edit(dir, 'src/a.ts');
+		expect(checkGitSafety([path.join(dir, '..', 'elsewhere'), path.join(dir, 'src')], dir).dirty).toEqual(['src/a.ts']);
+		expect(checkGitSafety([path.join(dir, '..', 'elsewhere')], dir).clean).toBe(true);
+	});
+});

@@ -290,13 +290,15 @@ codegen skills list
 themselves (entity, repository, service, module; `between: [deal, contact]` lands in
 `<modules_dir>/deal-contacts/`). Run `codegen junction new --all` as well, in either order. It
 writes the junction modules, re-renders both parents and regenerates the barrels and relations
-manifest, so the two commands together are idempotent. Each refuses to run over uncommitted
-generated output without `--force`, and the first command's output is exactly that, so a
-regenerate script passes `--force` to both:
+manifest, so the two commands together are idempotent:
 
 ```bash
-codegen entity new --all --force && codegen junction new --all --force
+codegen entity new --all && codegen junction new --all
 ```
+
+In a git repository each stops on uncommitted changes where it writes, except files codegen wrote itself and nobody has
+touched since. It names them: commit them. `--force` writes over generated files that were edited, never over an
+uncommitted file codegen didn't make.
 
 ## Non-obvious rules
 

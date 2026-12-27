@@ -31,6 +31,7 @@
  *         (NOT `private`) so subclasses can reach them per Decision 5.
  */
 
+import { writeRecorded } from '../../utils/written-files.js';
 import fs from 'node:fs';
 import { kebab } from '../../config/file-naming.js';
 import path from 'node:path';
@@ -702,10 +703,10 @@ export function generateOrchestrationModules(
 		for (const r of perPattern) {
 			fs.mkdirSync(r.outputDir, { recursive: true });
 			for (const f of r.files) {
-				generating(f.outputPath, () => fs.writeFileSync(f.outputPath, f.content));
+				generating(f.outputPath, () => writeRecorded(f.outputPath, f.content));
 			}
 		}
-		generating(rootBarrel.outputPath, () => fs.writeFileSync(rootBarrel.outputPath, rootBarrel.content));
+		generating(rootBarrel.outputPath, () => writeRecorded(rootBarrel.outputPath, rootBarrel.content));
 		written = true;
 	}
 

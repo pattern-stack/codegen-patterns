@@ -18,7 +18,7 @@ import { relationshipsDirFor } from '../../config/junctions-dir.js';
 
 import { loadContext, type Context } from '../shared/context.js';
 import { invokeRelationshipNew } from '../shared/hygen.js';
-import { checkGitSafety } from '../shared/git-safety.js';
+import { guardOutput, type OutputGuard } from '../shared/output-guard.js';
 import {
 	regenerateBarrels,
 } from '../shared/barrel-generator.js';
@@ -161,7 +161,18 @@ export class RelationshipNewCommand extends Command {
 	cwd = Option.String('--cwd', { required: false });
 	configPath = Option.String('--config', { required: false });
 
+	private guard: OutputGuard | null = null;
+
 	async execute(): Promise<number> {
+		try {
+			return await this.generate();
+		} finally {
+			// GIT-1: however the run ended, what it wrote is codegen's.
+			if (!this.dryRun) this.guard?.remember();
+		}
+	}
+
+	private async generate(): Promise<number> {
 		if (this.json) setJsonMode(true);
 		const ctx = await loadContext({
 			cwd: this.cwd,
@@ -215,15 +226,25 @@ export class RelationshipNewCommand extends Command {
 		for (const warning of warnings) printWarning(warning);
 		const clientCheck = warnings.length > 0 ? { warnings } : {};
 
-		// Git safety
-		if (!this.force) {
-			const outputRoots = projectLayout(ctx.cwd, ctx.config);
-			const gitCheck = checkGitSafety([outputRoots.backendSrc, outputRoots.modules, outputRoots.generated], ctx.cwd);
-			if (gitCheck.inRepo && !gitCheck.clean) {
-				printError(`Uncommitted changes in ${gitCheck.dirty.length} generated-output files. Pass --force to overwrite.`);
-				return 1;
-			}
+		// What the steps after hygen write, planned: each of the two builds its files and writes none.
+		const at = projectLayout(ctx.cwd, ctx.config);
+		let planned: string[];
+		try {
+			const where = { ctx, entitiesDir: at.entities, generatedDir: at.generated, dryRun: true };
+			const barrels = await regenerateBarrels({ ...where, nonEntityDirs: at.nonEntityDirs, relationshipsDir: relationshipsDirFor(ctx.cwd) });
+			const relations = await regenerateRelationsManifest(where);
+			planned = [...barrels.files, relations.file, relations.includesFile];
+		} catch (err: unknown) {
+			return reportRegenerationFailure('relationship new', err);
 		}
+		this.guard = guardOutput(ctx, 'relationship new', {
+			force: this.force,
+			planned: {
+				files: planned,
+				renders: validated.map((v) => ({ generator: 'relationship', action: 'new', args: ['--yaml', v.file], cwd: ctx.cwd, configPath: ctx.configPath })),
+			},
+		});
+		if (this.guard === null) return 1;
 
 		if (this.dryRun) {
 			if (isJsonMode()) {

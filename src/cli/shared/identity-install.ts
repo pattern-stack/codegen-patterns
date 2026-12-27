@@ -10,6 +10,7 @@
  * The composition (`entity new`) writes the `requester` system and the `workspaces` module from them.
  */
 
+import { noteWritten, writeRecorded } from '../../utils/written-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -141,7 +142,7 @@ export async function installIdentity(
 		}
 		if (!opts.dryRun) {
 			fs.mkdirSync(path.dirname(file), { recursive: true });
-			generating(file, () => fs.writeFileSync(file, content));
+			generating(file, () => writeRecorded(file, content));
 		}
 		result.written.push(file);
 	};
@@ -169,7 +170,10 @@ export async function installIdentity(
 		);
 	}
 	if (appended.length > 0) {
-		if (!opts.dryRun) fs.appendFileSync(opts.configPath, appended.join(''));
+		if (!opts.dryRun) {
+			fs.appendFileSync(opts.configPath, appended.join(''));
+			noteWritten(opts.configPath);
+		}
 		result.written.push(opts.configPath);
 	}
 
@@ -180,7 +184,7 @@ export async function installIdentity(
 	} else {
 		if (!opts.dryRun) {
 			fs.mkdirSync(path.dirname(principal), { recursive: true });
-			fs.writeFileSync(principal, principalSourceScaffold(subsystemCoreImport(mode, 'identity')));
+			writeRecorded(principal, principalSourceScaffold(subsystemCoreImport(mode, 'identity')));
 		}
 		result.written.push(principal);
 	}

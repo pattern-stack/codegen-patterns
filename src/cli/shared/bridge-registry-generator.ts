@@ -31,6 +31,7 @@
  * unit-tested in isolation; one orchestrating entrypoint that handles
  * disk I/O with `dryRun` semantics.
  */
+import { removeRecorded, writeRecorded } from '../../utils/written-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
@@ -602,7 +603,7 @@ export async function generateBridgeRegistry(
       : fs.existsSync(path.resolve(outputDir, '..', 'bridge.protocol.ts'));
   if (!installed) {
     const removed = [path.join(outputDir, outputFileName)].filter((f) => fs.existsSync(f));
-    if (!dryRun) for (const f of removed) fs.rmSync(f);
+    if (!dryRun) for (const f of removed) removeRecorded(f);
     return {
       outputDir,
       triggerCount: 0,
@@ -649,7 +650,7 @@ export async function generateBridgeRegistry(
   if (!dryRun) {
     generating(file.outputPath, () => {
       fs.mkdirSync(outputDir, { recursive: true });
-      fs.writeFileSync(file.outputPath, file.content);
+      writeRecorded(file.outputPath, file.content);
     });
     written = true;
   }

@@ -28,6 +28,7 @@
  * for that subsystem: it writes the schema from your config.
  */
 
+import { removeRecorded, writeRecorded } from '../../utils/written-files.js';
 import { allLayerRuntimeFiles, patternStackHttpLayer } from '../../targets/http.js';
 import { projectWaysIn } from '../../targets/ways-in.js';
 import fs from 'node:fs';
@@ -36,6 +37,7 @@ import { Command, Option } from 'clipanion';
 
 import { loadContext, type Context } from '../shared/context.js';
 import { checkGitSafety } from '../shared/git-safety.js';
+import { trackWrites, type OutputGuard } from '../shared/output-guard.js';
 import {
 	vendoredRuntimeFiles,
 	type OptionalRuntime,
@@ -111,7 +113,7 @@ export function syncVendoredRuntime(ctx: Context, write: boolean): FileChange[] 
 
 		if (write && action !== 'unchanged') {
 			fs.mkdirSync(path.dirname(dest), { recursive: true });
-			fs.writeFileSync(dest, content, 'utf-8');
+			writeRecorded(dest, content, 'utf-8');
 		}
 		changes.push({ path: rel(ctx.cwd, dest), action });
 	}
@@ -121,7 +123,7 @@ export function syncVendoredRuntime(ctx: Context, write: boolean): FileChange[] 
 	for (const v of otherWiringVendoredFiles(wiring, httpLayer, layers)) {
 		const dest = path.join(shared, v.target);
 		if (!fs.existsSync(dest)) continue;
-		if (write) fs.rmSync(dest);
+		if (write) removeRecorded(dest);
 		changes.push({ path: rel(ctx.cwd, dest), action: 'removed' });
 	}
 	return changes;
@@ -350,7 +352,18 @@ export class ProjectUpdateCommand extends Command {
 	cwd = Option.String('--cwd', { required: false });
 	configPath = Option.String('--config', { required: false });
 
+	private written: OutputGuard | null = null;
+
 	async execute(): Promise<number> {
+		try {
+			return await this.run();
+		} finally {
+			// GIT-1: what this writes is codegen's to the next `entity new`, however the run ended.
+			if (!this.dryRun) this.written?.remember();
+		}
+	}
+
+	private async run(): Promise<number> {
 		if (this.json) setJsonMode(true);
 		const ctx = await loadContext({
 			cwd: this.cwd,
@@ -358,6 +371,8 @@ export class ProjectUpdateCommand extends Command {
 			json: this.json,
 			skipDetection: true,
 		});
+
+		this.written = trackWrites(ctx);
 
 		if (!ctx.isInitialized) {
 			if (isJsonMode()) {
@@ -394,6 +409,11 @@ export class ProjectUpdateCommand extends Command {
 				[...vendoredDirtyCandidates, ...skillDirtyCandidates, ...subsystemDirs],
 				ctx.cwd,
 			);
+			if (gate.problem) {
+				if (isJsonMode()) printJson({ command: 'project update', status: 'error', error: gate.problem });
+				else printError(gate.problem, { whole: true });
+				return 1;
+			}
 			if (gate.inRepo && !gate.clean) {
 				if (isJsonMode()) {
 					printJson({

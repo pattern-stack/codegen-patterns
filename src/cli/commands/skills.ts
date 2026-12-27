@@ -222,6 +222,10 @@ export class SkillsInstallCommand extends Command {
 		if (!this.dryRun && !this.force) {
 			const updatedPaths = preview.report!.updated.map((e) => e.dest);
 			const gate = checkGitSafety(updatedPaths, ctx.cwd);
+			if (gate.problem) {
+				printError(gate.problem, { whole: true });
+				return 1;
+			}
 			if (gate.inRepo && !gate.clean) {
 				printError(`Uncommitted changes in ${gate.dirty.length} skill file(s). Commit them or pass --force to overwrite.`);
 				return 1;
