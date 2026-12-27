@@ -1,6 +1,6 @@
 # HONO-2: a Hono app that is served safely without code written by hand
 
-**Status:** step 1 (which addresses the app answers at) is built; steps 3, 4 and 6 come after it. Step 2 was built with the live feeds (SYNC-2), and step 5 on its own.
+**Status:** steps 1 (which addresses the app answers at), 3 (a stop) and 4 (a page for the API document) are built; step 6 comes after them. Step 2 was built with the live feeds (SYNC-2), and step 5 on its own.
 
 ## What was there before
 
@@ -16,7 +16,7 @@
 |---|---|---|
 | 1 | **Which addresses the app answers at** | runtime, in front of everything `createApp` serves |
 | 2 | A feed only for somebody who is still a member | built (SYNC-2): every feed request asks who is calling |
-| 3 | `main.ts` closes held-open requests when it stops | scaffolded once, the app's own |
+| 3 | A stop ends what is held open | `createApp`'s `stopping`, which the scaffolded `main.ts` aborts |
 | 4 | A page for the API document at `openapi.path`, as Nest has one | runtime |
 | 5 | MCP under `Bun.serve` | built |
 | 6 | The guides: the set-up page. Who is asking is there, and in `main.ts`'s comment (built with the Hono sign-in, WAYS-1) | docs, scaffold |
@@ -88,7 +88,41 @@ A match of `Origin` with `X-Forwarded-Host` could have passed where `Host` doesn
 the check refuses can't send the header. But an app may put a CORS step of its own in front of `createApp`, and Hono's `cors()`, as it comes, answers every page's preflight and allows whatever header it asks for. A foreign page
 then sent `X-Forwarded-Host` with its own name, the write ran, and the page could read the answer. Without the rule the same request is a 403. So `HTTP_ORIGINS` it is.
 
+## 3. A stop
+
+A live feed's request is held open for up to some 20 seconds, so `server.close()` waited for it, the ten-second deadline ran out, and the stop ended as a failure.
+
+`createApp(app, { stopping })` takes an `AbortSignal`. The scaffolded `main.ts` makes one, passes it, and aborts it first thing in `stop()`, before `server.close()`. On the feed's route, and nowhere else (`ShapeGatewayOptions.stopping`):
+
+- **A request still waiting on Electric:** the request to Electric is ended, and the caller gets `feed_unavailable` (502), the answer a feed gives when it can't be read just now. No refusal of `FEED_REFUSALS` was added: each of those is about the request itself, and none asks to be tried again. Electric's client asks again after any 5xx, from the same place, so nothing is lost.
+- **An answer under way finishes.** Once Electric has answered with a status that passes, a stop no longer touches the request: it goes on to its end, like any other. Breaking it off would leave the reader's list dead, because Electric's client doesn't ask again after a broken body.
+- **A request that comes after the signal** gets `feed_unavailable`, and Electric isn't asked.
+- Its answer says `connection: close` (HTTP/1 only). On Node a server that is closing otherwise waits some seconds for the idle connection.
+
+**Ordinary requests are left to finish,** up to the ten seconds. Nothing that writes is cut. The signal lives as long as the app, so each request takes its listener off when it ends.
+
+**MCP holds nothing open,** so the signal does nothing there: it has no session, a `GET` for a stream is a 405, and `subscriptions/listen`, which this server has nothing to say on, is acknowledged and ended in one answer. **tRPC** has queries and mutations only.
+
+**Nest** isn't part of this step.
+
+An app with a `main.ts` from before passes no `stopping`, and stops as it did.
+
+## 4. A page for the API document
+
+With `openapi.enabled`, `createApp` puts Swagger UI at `openapi.path`, as Nest has one, beside the document at `<path>-json` (`useApiPage`, `runtime/http/api-page.ts`). Off with `openapi.enabled`.
+
+- **`swagger-ui-dist` is an optional package** (`5.17.14` or `5.18.2`, the two it was run with; `@nestjs/swagger` pins one of them). Without it the path answers a short page that says which package to add, and the start says nothing.
+- **Nothing is loaded from another site.** The app serves the package's files itself (`<path>/swagger-ui.css`, `…/swagger-ui-bundle.js`, `…/favicon-32x32.png`: a fixed list, never a name from the request), the page asks no validator, and its `content-security-policy` holds a browser to the app's own.
+- The page is behind the address check like everything else, and shows only what the document holds.
+- It comes after the entities' routes, so an entity's route at the same address wins, as on Nest. Its addresses are read from the request, so it works where the app is mounted under a prefix.
+- The parity gate's list of known differences had no entry for the page, so none went.
+
 ## Tests
+
+The page: `runtime/http/api-page.spec.ts` on a real port, with the package `@nestjs/swagger` brings; rendered once in a headless Chrome with each version.
+
+A stop: `runtime/sync/stopping.spec.ts`, over a made-up Electric on a real port under `@hono/node-server` on Bun: a waiting request is answered, one under way arrives whole, 12 waiting requests share one listener on the signal, and none is left after 100 requests. The Hono smoke sends SIGTERM to the `main.ts` that `init` writes with a feed
+open (`fixtures-hono-usage/stop-check.ts`): exit 0 in under three seconds. `runtime/mcp.spec.ts` holds that MCP keeps nothing open.
 
 On a real port, under Node's server and under `Bun.serve`:
 
@@ -99,6 +133,6 @@ On a real port, under Node's server and under `Bun.serve`:
 
 Where: `src/__tests__/targets/http.test.ts` runs the generated `createApp` with every way in, a feed and a route of the app's own, under `Bun.serve` and under `@hono/node-server` on Bun; `address-check.spec.ts` runs the check on Node
 itself, which hands on two `Host`s differently, and over HTTP/2 on Node and Bun; `origin.spec.ts` has the spellings, and what is logged. The Hono smoke runs the `main.ts` that `init` writes (`fixtures-hono-usage/addresses-check.ts`), alone, deployed, and with every setting set. The feeds' route is
-in the first and in the suite that runs with Electric; the smoke's project has none.
+in the first and in the suite that runs with Electric.
 
 `@hono/node-server` answers some hosts with a 400 of its own before the app sees them: one that isn't spelled as an address spells it (`127.1`, `[0:0:0:0:0:0:0:1]`), and none at all.

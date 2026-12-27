@@ -97,10 +97,10 @@ async function ask(http: Hono, method: string, url: string, { headers = {}, body
 	return { status: res.status, text, reached: statements.length };
 }
 const NOTE_ROUTES = [['GET', '/notes', 200], ['GET', `/notes/${ID}`, 200], ['GET', '/notes/search', 200], ['POST', '/notes', 201], ['PATCH', `/notes/${ID}`, 200], ['DELETE', `/notes/${ID}`, 204]] as const;
-/** Every REST route the app has but the API document, as a request that names a row. */
+/** Every REST route the app has but the API document and its page, as a request that names a row. */
 const restRoutes = (http: Hono) =>
 	http.routes
-		.filter(({ method, path: at }) => method !== 'ALL' && !at.endsWith('-json'))
+		.filter(({ method, path: at }) => method !== 'ALL' && !at.endsWith('-json') && at !== '/docs' && !at.startsWith('/docs/'))
 		.map(({ method, path: at }): [string, string] => [method, at.replace(':id', ID)])
 		.filter(([method, url], i, all) => all.findIndex(([m, u]) => m === method && u === url) === i);
 const TRPC = [
@@ -161,19 +161,19 @@ describe.each(Object.entries(STRANGERS))('a stranger, in an app with %s', (_name
 	it("is a 403 before that, at a name that isn't the app's or from another site's page, and nothing reaches the database", async () => {
 		const app = start({ requester, listenOn: '127.0.0.1' });
 		const foreign = [['foreign_host', { host: 'some-site.example' }], ['foreign_page', { host: 'localhost', origin: 'https://some-site.example' }]] as const;
-		for (const [method, url, body] of [...restRoutes(app), ...TRPC, ...MCP.map((sent) => ['POST', '/mcp', sent] as const)] as [string, string, unknown?][]) {
+		for (const [method, url, body] of [...restRoutes(app), ['GET', '/docs'], ['GET', '/docs-json'], ...TRPC, ...MCP.map((sent) => ['POST', '/mcp', sent] as const)] as [string, string, unknown?][]) {
 			for (const [code, headers] of foreign) {
 				const { status, text, reached } = await ask(app, method, url, { headers, body });
 				expect([method, url, status, JSON.parse(text).code, reached]).toEqual([method, url, 403, code, 0]);
 			}
-			expect([method, url, (await ask(app, method, url, { headers: { host: 'localhost' }, body })).status]).toEqual([method, url, 401]);
+			expect([method, url, (await ask(app, method, url, { headers: { host: 'localhost' }, body })).status]).toEqual([method, url, url.startsWith('/docs') ? 200 : 401]);
 		}
 	});
 
-	it('still gets the API document, a 404 for an unknown path, and the routes the app mounts itself', async () => {
+	it('still gets the API document and its page, a 404 for an unknown path, and the routes the app mounts itself', async () => {
 		const app = http();
 		app.get('/health', (c) => c.json({ up: true }));
-		for (const [url, status] of [['/docs-json', 200], ['/nope', 404], ['/health', 200]] as const) expect([url, (await ask(app, 'GET', url)).status]).toEqual([url, status]);
+		for (const [url, status] of [['/docs-json', 200], ['/docs', 200], ['/nope', 404], ['/health', 200]] as const) expect([url, (await ask(app, 'GET', url)).status]).toEqual([url, status]);
 	});
 });
 

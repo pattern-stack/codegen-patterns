@@ -21,6 +21,7 @@ import { attempt, invalidInput, invokeCommand, type CommandHttp } from '../comma
 import { BadRequestError, errorBody } from '../errors';
 import { createLogger } from '../logger';
 import { addressCheck, type AddressCheckOptions } from './origin';
+export { useApiPage, type ApiPageOptions } from './api-page';
 import { isJsonBody, NOT_JSON } from './request';
 import type { GrantResolver } from '../access/grant-resolver';
 import { factsOf, nobodySignedIn, resolveRequester, type RequesterPort, type WayInHandler } from '../requester';

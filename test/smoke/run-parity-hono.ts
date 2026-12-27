@@ -86,7 +86,7 @@ const SIDES: Record<Side, { deps: string[]; devDeps: string[]; init: string; com
 		init: '--runtime vendored --wiring pattern-stack --http hono',
 		composeSubsystems: () => {},
 		signIn: (dir) => {
-			edit(path.join(dir, 'src/main.ts'), 'createApp(app, { listenOn }).fetch', `createApp(app, { listenOn, requester: { resolve: async () => ({ requester: { userId: '${ANN}' } }) } }).fetch`);
+			edit(path.join(dir, 'src/main.ts'), 'createApp(app, { listenOn, stopping: stopping.signal }).fetch', `createApp(app, { listenOn, stopping: stopping.signal, requester: { resolve: async () => ({ requester: { userId: '${ANN}' } }) } }).fetch`);
 		},
 	},
 };

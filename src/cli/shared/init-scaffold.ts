@@ -287,6 +287,8 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	{ runtime: 'validation-error.ts', target: 'validation-error.ts' },
 	// H-1b: the Hono view of the commands; vendored only with `http: hono` (its HTTP_LAYERS row).
 	{ runtime: 'http/hono.ts', target: 'http/hono.ts', wirings: ['pattern-stack'] },
+	// HONO-2: and the API document's page, which `http/hono.ts` hands on.
+	{ runtime: 'http/api-page.ts', target: 'http/api-page.ts', wirings: ['pattern-stack'] },
 	// TRPC-1: the tRPC view of the commands; vendored only with `generate.trpc` (its WAYS_IN row).
 	{ runtime: 'trpc.ts', target: 'trpc.ts', wirings: ['pattern-stack'] },
 	{ runtime: 'days.ts', target: 'days.ts', wirings: ['pattern-stack'] },

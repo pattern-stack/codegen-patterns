@@ -712,7 +712,9 @@ describe('project init, wiring: pattern-stack, http: hono (H-1b)', () => {
 		expect(config.target).toEqual({ database: 'postgres', orm: 'drizzle', wiring: 'pattern-stack', http: 'hono' });
 		expect(content('src/main.ts')).toContain("import { serve, type ServerType } from '@hono/node-server';");
 		expect(content('src/main.ts')).toContain("const { listenOn, port } = app.system('settings').http;");
-		expect(content('src/main.ts')).toContain('serve({ fetch: createApp(app, { listenOn }).fetch, hostname: listenOn, port: globalThis.Number(port) }');
+		expect(content('src/main.ts')).toContain('serve({ fetch: createApp(app, { listenOn, stopping: stopping.signal }).fetch, hostname: listenOn, port: globalThis.Number(port) }');
+		// A stop ends what is held open before it waits for the server to close.
+		expect(content('src/main.ts').indexOf('stopping.abort()')).toBeLessThan(content('src/main.ts').indexOf('server.close('));
 		// What the start prints: how to let others in, and what a proxy on this machine needs first.
 		expect(content('src/main.ts')).toContain('127.0.0.1 is this machine alone (behind a proxy on it, set HTTP_HOSTS to the names requests arrive with), 0.0.0.0 every IPv4 address');
 		expect(content('src/generated/settings.ts')).toContain("env: 'PORT'");
@@ -976,7 +978,7 @@ describe('vendoredRuntimeFiles', () => {
 	test('pattern-stack drops the Nest files; nest keeps the whole closure', () => {
 		// SET-1: the settings loader is every project's: the database file and drizzle.config.ts read the URL through it.
 		expect(vendoredRuntimeFiles('nest').map((v) => v.runtime)).toContain('settings.ts');
-		expect(otherWiringVendoredFiles('nest').map((v) => v.runtime)).toEqual(['commands.ts', 'http/hono.ts', 'trpc.ts', 'days.ts', 'mcp.ts', ...SYNC_LAYERS.hono.runtimeFiles, 'sync/nest.ts']);
+		expect(otherWiringVendoredFiles('nest').map((v) => v.runtime)).toEqual(['commands.ts', 'http/hono.ts', 'http/api-page.ts', 'trpc.ts', 'days.ts', 'mcp.ts', ...SYNC_LAYERS.hono.runtimeFiles, 'sync/nest.ts']);
 		expect(vendoredRuntimeFiles('pattern-stack').map((v) => v.runtime)).toContain('settings.ts');
 		const plain = vendoredRuntimeFiles('pattern-stack').map((v) => v.runtime);
 		expect(plain).not.toContain('nest-logger.ts');
@@ -992,7 +994,7 @@ describe('vendoredRuntimeFiles', () => {
 		expect(plain).not.toContain('http/hono.ts');
 		// TRPC-1: and the tRPC view, only with `generate.trpc`.
 		expect(plain).not.toContain('trpc.ts');
-		expect(plain.length).toBe(VENDORED_RUNTIME_FILES.length - 10 - SYNC_LAYERS.hono.runtimeFiles.length - 1);
+		expect(plain.length).toBe(VENDORED_RUNTIME_FILES.length - 11 - SYNC_LAYERS.hono.runtimeFiles.length - 1);
 		// SYNC-2: the feeds' files come only with feeds, each target's with its own routes.
 		expect(plain.filter((f) => f.startsWith('sync/'))).toEqual(['sync/setting-checks.ts', 'sync/feed-rule.ts']);
 		expect(vendoredRuntimeFiles('nest').map((v) => v.runtime).filter((f) => f.startsWith('sync/'))).toEqual(['sync/setting-checks.ts', 'sync/feed-rule.ts']);
@@ -1002,7 +1004,8 @@ describe('vendoredRuntimeFiles', () => {
 		const hono = vendoredRuntimeFiles('pattern-stack', HTTP_LAYERS.hono).map((v) => v.runtime);
 		expect(added(hono, vendoredRuntimeFiles('pattern-stack', HTTP_LAYERS.hono, { sync: SYNC_LAYERS.hono }).map((v) => v.runtime))).toEqual([...SYNC_LAYERS.hono.runtimeFiles]);
 		expect(hono).toContain('http/hono.ts');
-		expect(hono.length).toBe(plain.length + 1);
+		expect(hono).toContain('http/api-page.ts');
+		expect(hono.length).toBe(plain.length + 2);
 		const trpc = vendoredRuntimeFiles('pattern-stack', HTTP_LAYERS.hono, { waysIn: ['rest', 'trpc'] }).map((v) => v.runtime);
 		expect(trpc.filter((f) => !hono.includes(f))).toEqual(['trpc.ts', 'days.ts']);
 		// MCP-1: and the MCP view with `generate.mcp`; the days file comes with either.

@@ -1001,7 +1001,11 @@ export const OpenApiConfigSchema = z
     /** Master switch: `false` ⇒ no `/docs`, no `<path>-json`. */
     enabled: z.boolean().default(false),
     /** Swagger UI mount point; the JSON document is served at `<path>-json`. */
-    path: z.string().default('/docs'),
+    // The page's files and the document (`<path>-json`) are addressed from it, so a slash at its end leads nowhere.
+    path: z
+      .string()
+      .regex(/[^/]$/, { error: 'openapi.path must not be `/` or end in `/`: write it as `/docs`' })
+      .default('/docs'),
     title: z.string().default('API'),
     version: z.string().default('0.0.0'),
     description: z.string().optional(),
