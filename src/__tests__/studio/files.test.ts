@@ -39,7 +39,6 @@ function makeProject(): string {
 	roots.push(root);
 	fs.mkdirSync(path.join(root, 'entities'), { recursive: true });
 	fs.mkdirSync(path.join(root, 'junctions'), { recursive: true });
-	fs.mkdirSync(path.join(root, 'relationships'), { recursive: true });
 	fs.writeFileSync(path.join(root, 'entities', 'contact.yaml'), VALID_ENTITY);
 	fs.writeFileSync(path.join(root, 'codegen.config.yaml'), 'generate:\n  frontend: false\n');
 	return root;
@@ -74,7 +73,8 @@ describe('kindForPath — location decides the schema, not content', () => {
 	it('classifies by directory', () => {
 		expect(kindForPath(projectDir, 'entities/contact.yaml')).toBe('entity');
 		expect(kindForPath(projectDir, 'junctions/x.yaml')).toBe('junction');
-		expect(kindForPath(projectDir, 'relationships/x.yaml')).toBe('relationship');
+		// Not a definition directory any more (PART-3): Studio neither reads it nor writes to it.
+		expect(kindForPath(projectDir, 'relationships/x.yaml')).toBeNull();
 		expect(kindForPath(projectDir, 'codegen.config.yaml')).toBe('config');
 	});
 
@@ -133,16 +133,11 @@ describe('validateContent — reserved names (#813)', () => {
 		expect(outcome.issues[0].message).toContain('Date');
 	});
 
-	it('rejects a relationship named promise', () => {
-		const outcome = validateContent(
-			'relationship',
-			'relationship:\n  name: promise\n  from: person\n  to: organization\n',
-		);
-		expect(outcome.ok).toBe(false);
+	it('a `relationship:` file moved into entities/ says what to write instead (PART-3)', () => {
+		const outcome = validateContent('entity', 'relationship:\n  name: note_user\n  from: note\n  to: user\n');
 		if (outcome.ok) throw new Error('unreachable');
-		expect(outcome.issues).toHaveLength(1);
-		expect(outcome.issues[0].path).toEqual(['relationship', 'name']);
-		expect(outcome.issues[0].message).toContain('Promise');
+		expect(outcome.issues[0].path).toEqual(['relationship']);
+		expect(outcome.issues[0].message).toContain('a link is an entity');
 	});
 });
 

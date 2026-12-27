@@ -12,9 +12,8 @@
  *   - either key on any other type than `string` → refused;
  *   - `min_length` greater than `max_length` → refused: nothing satisfies both.
  *
- * Readers: `FieldDefinitionSchema` (entity fields and junction payload fields)
- * and the relationship hygen prompt, whose `fields:` the relationship schema
- * does not parse. Each reports an issue against the field it is validating.
+ * Reader: `FieldDefinitionSchema` (entity fields and junction payload fields),
+ * which reports an issue against the field it is validating.
  *
  * Kept dependency-free: the hygen prompts import it straight from the shipped
  * `src/` tree (listed in `package.json` `files`).
@@ -76,7 +75,7 @@ export interface StringLengthBounds {
 /**
  * A `string` field's length bounds (#772) — the one rule every pipeline that
  * renders a field column reads (the entity and junction payload fields through
- * `deriveFieldFacts`, and the relationship prompt's `fields:`). Whether the keys
+ * `deriveFieldFacts`). Whether the keys
  * are valid is {@link fieldLengthIssues}: `type: string` only, never with
  * `choices:` — refused before this runs, so the guard below is not a silent drop.
  */

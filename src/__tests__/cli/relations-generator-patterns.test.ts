@@ -3,11 +3,11 @@
  * which command wrote it.
  *
  * The manifest folds the behaviors an entity's patterns imply into every hop,
- * `SCOPES` and `inScope`. `relationship new` used to regenerate it without
- * loading the project's app patterns, so a pattern-implied `soft_delete` dropped
- * out of the scope whenever that command ran last. `regenerateRelationsManifest`
- * now owns the load, so every caller derives the same manifest, and the graph
- * builder refuses a pattern that is not registered rather than skipping it.
+ * `SCOPES` and `inScope`. A command that regenerated it without loading the
+ * project's app patterns would drop a pattern-implied `soft_delete` out of the
+ * scope whenever it ran last. `regenerateRelationsManifest` owns the load, so
+ * every caller derives the same manifest, and the graph builder refuses a
+ * pattern that is not registered rather than skipping it.
  */
 
 import { afterEach, describe, expect, test } from 'bun:test';

@@ -48,7 +48,7 @@ const EMPTY_GRAPH: AdaptedGraph = { nodes: [], edges: [] };
 interface GraphState {
   /** The server's graph as it came; adapted for the canvas under the reader's spine order. */
   raw: SerializedDomainGraph | null;
-  counts: { entities: number; junctions: number; relationships: number } | null;
+  counts: { entities: number; junctions: number } | null;
   /** The definition files the graph lacks something of, each with its reason. */
   unread: readonly UnreadFile[];
   loading: boolean;
@@ -133,7 +133,7 @@ export function App() {
       .then((res) => {
         setGraph({
           raw: res.graph,
-          counts: { entities: res.entities, junctions: res.junctions, relationships: res.relationships },
+          counts: { entities: res.entities, junctions: res.junctions },
           unread: res.unread,
           loading: false,
         });
@@ -301,8 +301,7 @@ export function App() {
   const inFlight = isRunInFlight(run);
 
   const selectionName =
-    selectedNode?.label ??
-    (selectedEdge != null ? (selectedEdge.relationId ?? `${selectedEdge.source} → ${selectedEdge.target}`) : null);
+    selectedNode?.label ?? selectedEdge?.relationId ?? null;
   const hideInspectorLabel = `Hide the inspector (${INSPECTOR_SHORTCUT})`;
   const showInspectorLabel = `Show the inspector (${INSPECTOR_SHORTCUT})`;
   const fullscreenLabel = fullscreen
@@ -378,12 +377,9 @@ export function App() {
               whiteSpace: 'nowrap',
             }}
           >
-            {/* Each count names its unit: junction and relationship counts are
-                YAML files, not lines — a model with foreign keys and no
-                relationship file draws lines and still has 0 relationship files. */}
+            {/* Each count names its unit: junctions are YAML files, not lines. */}
             <span>{count(graph.counts.entities, 'entity', 'entities')}</span>
             <span>{count(graph.counts.junctions, 'junction file')}</span>
-            <span>{count(graph.counts.relationships, 'relationship file')}</span>
             <span title="Lines on the canvas: spine lines shape the tree, secondary lines are every other foreign key">
               {count(lines.spine + lines.secondary, 'line')} ({lines.spine} spine, {lines.secondary} secondary)
             </span>
@@ -512,7 +508,7 @@ export function App() {
   );
 }
 
-/** `1 relationship`, `2 relationships` — the header reads as prose, not a table. */
+/** `1 junction file`, `2 junction files` — the header reads as prose, not a table. */
 function count(n: number, singular: string, plural = `${singular}s`): string {
   return `${n} ${n === 1 ? singular : plural}`;
 }

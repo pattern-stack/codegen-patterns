@@ -12,7 +12,7 @@ function estimateNodeSize(node: GraphNodeData): { width: number; height: number 
   const badgeRowHeight = node.behaviors?.length ? 32 : 0;
   const padding = 24;
 
-  const width = node.kind === 'relationship' ? 220 : 260;
+  const width = 260;
   const height = headerHeight + Math.min(fieldCount, 8) * fieldRowHeight + badgeRowHeight + padding;
 
   return { width, height: Math.max(height, 100) };
@@ -86,7 +86,6 @@ export async function elkLayout(
     type: 'schemaEdge',
     label: e.label,
     data: e as unknown as Record<string, unknown>,
-    animated: e.type === 'junction',
   }));
 
   return { nodes, edges };

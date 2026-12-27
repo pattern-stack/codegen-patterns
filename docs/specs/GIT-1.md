@@ -1,6 +1,6 @@
 # GIT-1: the git check knows the files codegen wrote
 
-`entity new`, `junction new` and `relationship new` stop when git shows uncommitted work where they write. That included
+`entity new` and `junction new` stop when git shows uncommitted work where they write. That included
 their own last output, so one command after another could not pass in a repository, the message named no file, and
 `--force` wrote over anything.
 
@@ -16,8 +16,8 @@ record that can't be read counts as empty and is said; one that can't be written
 target's render ends. No folder is listed to find out what codegen wrote. What somebody saves into a file
 after the run wrote it is theirs.
 
-`entity new`, `junction new`, `relationship new`, `subsystem install`, `project init`, `project update`,
-`project upgrade-auth` and `project upgrade-openapi` record. In all but the first three, a file that was already
+`entity new`, `junction new`, `subsystem install`, `project init`, `project update`,
+`project upgrade-auth` and `project upgrade-openapi` record. In all but the first two, a file that was already
 uncommitted and not codegen's when the command started is not recorded, unless the command changed it into a file with a
 codegen banner: a block added to a file the owner had edited does not make the edit codegen's, and nor does putting it
 back.

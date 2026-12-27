@@ -76,7 +76,6 @@ export function SchemaCanvas({ nodes: graphNodes, edges: graphEdges }: SchemaCan
   // MiniMap node color by kind
   const miniMapNodeColor = useCallback((node: Node) => {
     const data = node.data as unknown as GraphNodeData;
-    if (data?.kind === 'relationship') return '#f59e0b';
     if (data?.kind === 'record') return '#10b981';
     return '#6366f1';
   }, []);

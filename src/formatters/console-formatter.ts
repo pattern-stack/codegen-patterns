@@ -191,8 +191,6 @@ function getCardinalityArrow(cardinality: string): string {
 			return color('>--', colors.magenta);
 		case '1:1':
 			return color('---', colors.magenta);
-		case 'N:M':
-			return color('>-<', colors.magenta);
 		default:
 			return color('-->', colors.magenta);
 	}

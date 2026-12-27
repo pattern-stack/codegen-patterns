@@ -5,13 +5,10 @@ export type { GraphAdapter } from './types/graph-adapter.js';
 export type {
   BadgeProps,
   FieldRowProps,
-  TypePillProps,
   IconProps,
-  DirectionIndicatorProps,
   TooltipProps,
   NodeHeaderProps,
   FieldListProps,
-  TypeBadgeRowProps,
   BehaviorBadgeRowProps,
   SearchFilterBarProps,
   GraphNodeProps,
@@ -27,15 +24,12 @@ export { lightTheme, darkTheme } from './theme/presets.js';
 // Atoms
 export { Badge } from './atoms/Badge.js';
 export { FieldRow } from './atoms/FieldRow.js';
-export { TypePill } from './atoms/TypePill.js';
 export { Icon } from './atoms/Icon.js';
-export { DirectionIndicator } from './atoms/DirectionIndicator.js';
 export { Tooltip } from './atoms/Tooltip.js';
 
 // Molecules
 export { NodeHeader } from './molecules/NodeHeader.js';
 export { FieldList } from './molecules/FieldList.js';
-export { TypeBadgeRow } from './molecules/TypeBadgeRow.js';
 export { BehaviorBadgeRow } from './molecules/BehaviorBadgeRow.js';
 export { SearchFilterBar } from './molecules/SearchFilterBar.js';
 

@@ -14,14 +14,12 @@ import type { ProjectSync } from '../../../derived/sync';
 
 export type Doc = Record<string, unknown>;
 
-export async function syncOf(entities: Doc[], config: Doc = {}, junctions: [string, string][] = [], relationships: Doc[] = []): Promise<ProjectSync> {
+export async function syncOf(entities: Doc[], config: Doc = {}, junctions: [string, string][] = []): Promise<ProjectSync> {
 	const dir = mkdtempSync(join(tmpdir(), 'sync-set-'));
 	try {
 		mkdirSync(join(dir, 'entities'));
 		mkdirSync(join(dir, 'junctions'));
 		for (const between of junctions) writeFileSync(join(dir, 'junctions', `${between.join('_')}.yaml`), yaml.stringify({ pattern: 'Junction', between }));
-		mkdirSync(join(dir, 'relationships'));
-		for (const relationship of relationships) writeFileSync(join(dir, 'relationships', `${relationship.name}.yaml`), yaml.stringify({ relationship }));
 		writeFileSync(join(dir, 'codegen.config.yaml'), yaml.stringify({ paths: { entities: 'entities' }, ...config }));
 		for (const doc of entities) writeFileSync(join(dir, 'entities', `${(doc.entity as { name: string }).name}.yaml`), yaml.stringify(doc));
 		return await projectSync(await loadContext({ cwd: dir, skipDetection: true }));

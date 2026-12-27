@@ -1,5 +1,7 @@
 # REL-0 — `BaseRepository` generic over its concrete table
 
+> The `relationship:` kind and its `relationship new`, named below, are gone: a link is an entity (PART-3).
+
 **Status:** Implemented
 **Date:** 2026-09-17 · **Implemented:** 2026-09-17
 **Issue:** #603 · **Epic:** #580 · **Project:** #578

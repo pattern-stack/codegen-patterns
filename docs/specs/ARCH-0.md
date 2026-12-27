@@ -1,5 +1,7 @@
 # ARCH-0 — delete the `clean` backend architecture (#677)
 
+> The `relationship:` kind and its `relationship new`, named below, are gone: a link is an entity (PART-3).
+
 **Status:** Implemented
 **Date:** 2026-09-19 · **Implemented:** 2026-09-19
 **Issue:** #677 (closes charter Q5; closes #602 as obsolete; resolves the rest of #638)

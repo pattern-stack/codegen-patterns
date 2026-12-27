@@ -22,9 +22,8 @@ export interface StudioEdgeData extends GraphEdgeData {
    * The relation this line draws, as REL-1 spells its origin and the derived
    * surface keys it — `contact.relationships.account`. Set where the edge is
    * built (`adapters/schema-adapter.ts`), never parsed back out of `id`.
-   * Absent on a junction's two halves: neither is a declared relation.
    */
-  relationId?: string;
+  relationId: string;
   /**
    * The inverse `has_many` / `has_one` this line also draws (#778). A
    * `belongs_to` and its inverse are one foreign key, so the canvas draws them
@@ -207,14 +206,17 @@ export const EDGE_KIND_STYLES: Record<StudioEdgeKind, EdgeKindStyle> = {
   },
 };
 
-/** Legend order — densest first, so the eye reads structure before decoration. */
+/**
+ * The kinds the canvas draws, in legend order — densest first, so the eye reads
+ * structure before decoration. `junction` is not one: a `pattern: Junction` has
+ * no line, and its row above only colours the API tab's chips.
+ */
 export const EDGE_KIND_ORDER: StudioEdgeKind[] = [
   'belongs_to',
   'part_of',
   'version_of',
   'has_many',
   'has_one',
-  'junction',
   'role',
   'inherits',
 ];

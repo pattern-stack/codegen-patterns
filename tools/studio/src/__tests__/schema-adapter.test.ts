@@ -10,16 +10,14 @@ import {
   classifyEdge,
   entityToNode,
   pascalCase,
-  relationshipToNode,
   sourcePathOf,
 } from '../adapters/schema-adapter';
 
-import demoSurface from './fixtures/demo-surface-with-relationship.json';
+import demoSurface from './fixtures/demo-surface.json';
 import familyGraph from './fixtures/family-graph.json';
 import familySurface from './fixtures/family-surface.json';
 
 type Entity = SerializedDomainGraph['entities'][string];
-type RelDef = SerializedDomainGraph['relationshipDefinitions'][string];
 type Edge = SerializedDomainGraph['edges'][number];
 type Field = Entity['fields'][string];
 
@@ -66,30 +64,8 @@ function relationship(over: Partial<Edge['relationship']> = {}): Edge['relations
   };
 }
 
-function relDef(name: string, from: string, to: string, over: Partial<RelDef> = {}): RelDef {
-  return {
-    name,
-    table: name,
-    from,
-    to,
-    selfReferential: from === to,
-    fromColumn: `${from}_id`,
-    toColumn: `${to}_id`,
-    types: [],
-    hasTypes: false,
-    temporal: true,
-    sourced: false,
-    onDeleteFrom: 'cascade',
-    onDeleteTo: 'cascade',
-    uniqueOn: [],
-    fields: {},
-    sourcePath: `relationships/${name}.yaml`,
-    ...over,
-  };
-}
-
 function graph(over: Partial<SerializedDomainGraph> = {}): SerializedDomainGraph {
-  return { entities: {}, relationshipDefinitions: {}, edges: [], ...over };
+  return { entities: {}, edges: [], ...over };
 }
 
 describe('pascalCase', () => {
@@ -142,37 +118,6 @@ describe('entityToNode', () => {
 
   test('records the YAML the entity came from', () => {
     expect(sourcePathOf(entityToNode(entity('contact')))).toBe('entities/contact.yaml');
-  });
-});
-
-describe('relationshipToNode', () => {
-  test('derives flags from the definition', () => {
-    const node = relationshipToNode(
-      relDef('person_person', 'person', 'person', { temporal: true, sourced: true }),
-    );
-    expect(node.kind).toBe('relationship');
-    expect(node.flags).toEqual(['temporal', 'sourced', 'self-referential']);
-    expect(node.from).toBe('person');
-    expect(node.to).toBe('person');
-  });
-
-  test('maps type direction metadata', () => {
-    const node = relationshipToNode(
-      relDef('person_org', 'person', 'organization', {
-        hasTypes: true,
-        types: [
-          { name: 'employed_by', bidirectional: false, directed: true },
-          { name: 'advisor', bidirectional: true, directed: false, inverse: 'advises' },
-          { name: 'plain', bidirectional: false, directed: false },
-        ],
-      }),
-    );
-
-    expect(node.types).toEqual([
-      { name: 'employed_by', direction: 'directed', inverseName: undefined },
-      { name: 'advisor', direction: 'bidirectional', inverseName: 'advises' },
-      { name: 'plain', direction: undefined, inverseName: undefined },
-    ]);
   });
 });
 
@@ -293,58 +238,6 @@ describe('buildEdges', () => {
     const other = edges.find((e) => e.studioKind === 'belongs_to');
     expect(other?.treeRole).toBe('secondary');
     expect(edges).toHaveLength(2);
-  });
-
-  test('a junction becomes a node with an edge in and an edge out', () => {
-    const edges = buildEdges(
-      graph({
-        relationshipDefinitions: { person_org: relDef('person_org', 'person', 'organization') },
-      }),
-    );
-
-    expect(edges.map((e) => [e.source, e.target, e.studioKind, e.cardinality])).toEqual([
-      ['person', 'person_org', 'junction', '1:N'],
-      ['person_org', 'organization', 'junction', 'N:1'],
-    ]);
-  });
-
-  test('an N:M edge through a known junction is not drawn twice', () => {
-    const edges = buildEdges(
-      graph({
-        relationshipDefinitions: { person_org: relDef('person_org', 'person', 'organization') },
-        edges: [
-          {
-            from: 'person',
-            to: 'organization',
-            relationship: relationship({ name: 'person_org', type: 'has_many' }),
-            cardinality: 'N:M',
-            bidirectional: true,
-          },
-        ],
-      }),
-    );
-
-    // Only the junction pair; the N:M edge it duplicates is dropped.
-    expect(edges).toHaveLength(2);
-    expect(edges.every((e) => e.studioKind === 'junction')).toBe(true);
-  });
-
-  test('an N:M edge with no matching junction is kept', () => {
-    const edges = buildEdges(
-      graph({
-        edges: [
-          {
-            from: 'person',
-            to: 'organization',
-            relationship: relationship({ name: 'orphan', type: 'has_many' }),
-            cardinality: 'N:M',
-            bidirectional: true,
-          },
-        ],
-      }),
-    );
-    expect(edges).toHaveLength(1);
-    expect(edges[0]!.studioKind).toBe('has_many');
   });
 
   test('identical edges declared from both sides collapse to one stroke', () => {
@@ -514,31 +407,25 @@ describe('one line per foreign key (#778)', () => {
     expect(edges.length, 'expected 1 edge').toBe(1);
     expect(edges[0]).toMatchObject({ source: 'category', target: 'category', label: 'parent ⇄ children' });
   });
-
-  test('junction halves rank the junction below both of its ends', () => {
-    const edges = buildEdges(
-      graph({ relationshipDefinitions: { person_org: relDef('person_org', 'person', 'organization') } }),
-    );
-    expect(edges.map((e) => [e.parent, e.child])).toEqual([
-      ['person', 'person_org'],
-      ['organization', 'person_org'],
-    ]);
-  });
 });
 
 describe('adaptDomainGraph', () => {
-  test('produces one node per entity and per junction', () => {
+  test('produces one node per entity, and a link carries its two ends', () => {
     const result = adaptDomainGraph(
       graph({
-        entities: { person: entity('person'), organization: entity('organization') },
-        relationshipDefinitions: { person_org: relDef('person_org', 'person', 'organization') },
-        edges: [],
+        entities: {
+          person: entity('person'),
+          organization: entity('organization'),
+          employment: entity('employment', { linkEnds: ['person', 'organization'] }),
+        },
       }),
     );
 
-    expect(result.nodes.map((n) => n.id)).toEqual(['person', 'organization', 'person_org']);
-    expect(result.nodes.filter((n) => n.kind === 'relationship')).toHaveLength(1);
-    expect(result.edges).toHaveLength(2);
+    expect(result.nodes.map((n) => [n.id, n.kind, n.linkEnds])).toEqual([
+      ['person', 'entity', undefined],
+      ['organization', 'entity', undefined],
+      ['employment', 'entity', ['person', 'organization']],
+    ]);
   });
 
   test('an empty graph adapts to an empty canvas rather than throwing', () => {
@@ -547,10 +434,7 @@ describe('adaptDomainGraph', () => {
 });
 
 describe('the canvas counts differently from the API, on purpose', () => {
-  // A first-class relationship is ONE `N:M` entry in `graph.edges`, but a node
-  // plus two edges on the canvas — it carries its own fields, types and
-  // temporal/sourced flags, and a line has nowhere to put them. And a
-  // `belongs_to` with its inverse `has_many` is TWO entries in `graph.edges`
+  // A `belongs_to` with its inverse `has_many` is TWO entries in `graph.edges`
   // but one line on the canvas (#778). Comparing the two numbers and "fixing"
   // the difference would break the canvas, so the exact counts are pinned here
   // rather than left to be rediscovered.
@@ -559,9 +443,6 @@ describe('the canvas counts differently from the API, on purpose', () => {
       account: entity('account'),
       contact: entity('contact'),
       opportunity: entity('opportunity'),
-    },
-    relationshipDefinitions: {
-      contact_opportunity: relDef('contact_opportunity', 'contact', 'opportunity'),
     },
     edges: [
       {
@@ -592,56 +473,23 @@ describe('the canvas counts differently from the API, on purpose', () => {
         cardinality: '1:N',
         bidirectional: false,
       },
-      // The API's single entry for the junction.
-      {
-        from: 'contact',
-        to: 'opportunity',
-        relationship: relationship({ name: 'contact_opportunity', type: 'has_many' }),
-        cardinality: 'N:M',
-        bidirectional: true,
-      },
     ],
   });
 
-  test('3 entities and 5 API edges draw as 4 nodes and 4 edges', () => {
-    // Was 6 edges until #778: each `belongs_to` and its inverse `has_many` drew
-    // as two lines. They are one foreign key, so they now draw as one — the two
-    // inline pairs are 2 lines, plus the junction's 2 halves.
+  test('3 entities and 4 API edges draw as 3 nodes and 2 edges', () => {
     const { nodes, edges } = adaptDomainGraph(SHAPE);
     expect(Object.keys(SHAPE.entities)).toHaveLength(3);
-    expect(SHAPE.edges).toHaveLength(5);
-    expect(nodes).toHaveLength(4);
-    expect(edges).toHaveLength(4);
+    expect(SHAPE.edges).toHaveLength(4);
+    expect(nodes).toHaveLength(3);
+    expect(edges).toHaveLength(2);
   });
 
-  test('the extra node is the relationship, and it is not an entity', () => {
-    const { nodes } = adaptDomainGraph(SHAPE);
-    const junction = nodes.find((n) => n.kind === 'relationship');
-    expect(junction?.id).toBe('contact_opportunity');
-    expect(nodes.filter((n) => n.kind === 'entity')).toHaveLength(3);
-  });
-
-  test('the junction is reached by two edges, not one', () => {
-    const { edges } = adaptDomainGraph(SHAPE);
-    const touching = edges.filter(
-      (e) => e.source === 'contact_opportunity' || e.target === 'contact_opportunity',
-    );
-    expect(touching).toHaveLength(2);
-    expect(touching.every((e) => e.studioKind === 'junction')).toBe(true);
-    // …and the API's own N:M entry is not additionally drawn between the two
-    // endpoints, which would show the same association twice.
-    expect(edges.some((e) => e.source === 'contact' && e.target === 'opportunity')).toBe(false);
-  });
-
-  test('each inline edge carries its relation id; a junction half carries none', () => {
-    // Since #778 a paired line carries its `belongs_to`'s id and its inverse's
-    // as `inverseRelationId` — every relation is still on exactly one line.
+  test("a line carries its `belongs_to`'s relation id and its inverse's", () => {
+    // Since #778 every relation is on exactly one line.
     const { edges } = adaptDomainGraph(SHAPE);
     expect(edges.map((e) => [e.source, e.target, e.relationId, e.inverseRelationId])).toEqual([
       ['contact', 'account', 'contact.relationships.account', 'account.relationships.contacts'],
       ['opportunity', 'account', 'opportunity.relationships.account', 'account.relationships.opportunities'],
-      ['contact', 'contact_opportunity', undefined, undefined],
-      ['contact_opportunity', 'opportunity', undefined, undefined],
     ]);
   });
 
@@ -665,13 +513,13 @@ describe('the inherits line against a real derived surface (one owner of `<child
     expect(inherits.length).toBeGreaterThan(0);
     const listed = new Map(surface.relations.map((r) => [r.id, r]));
     for (const e of inherits) {
-      const relation = listed.get(e.relationId ?? '');
+      const relation = listed.get(e.relationId);
       expect(relation, `${e.source} → ${e.target}`).toBeDefined();
       expect(relation).toMatchObject({ kind: 'inherits', from: e.source, to: e.target });
     }
     // and the other way: the surface lists no inherits relation the canvas does not draw
     expect(surface.relations.filter((r) => r.kind === 'inherits').map((r) => r.id).sort()).toEqual(
-      inherits.map((e) => e.relationId ?? "").sort(),
+      inherits.map((e) => e.relationId).sort(),
     );
   });
 });
@@ -706,19 +554,6 @@ describe('buildEdges — spine and secondary lines (STUDIO-3)', () => {
     expect(edges.map((e) => [e.target, e.treeRole, e.treeReason])).toEqual([
       ['parent_b', 'secondary', "secondary: child's spine is parent_a (on_delete: cascade)"],
       ['parent_a', 'spine', 'spine: on_delete: cascade'],
-    ]);
-  });
-
-  test('a junction hangs under its `from` end; its `to` half is secondary', () => {
-    const edges = buildEdges(
-      graph({
-        entities: { member: entity('member'), skill: entity('skill') },
-        relationshipDefinitions: { member_skill: relDef('member_skill', 'member', 'skill') },
-      }),
-    );
-    expect(edges.map((e) => [e.source, e.target, e.treeRole, e.treeReason])).toEqual([
-      ['member', 'member_skill', 'spine', 'spine: first declared'],
-      ['member_skill', 'skill', 'secondary', "secondary: member_skill's spine is member (first declared)"],
     ]);
   });
 

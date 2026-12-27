@@ -19,7 +19,7 @@ const NODES: GraphNodeData[] = [
   { id: 'shelf', label: 'Shelf', kind: 'entity', subtitle: 'shelves', group: 'catalog', fields: [{ name: 'aisle' }] },
   { id: 'book', label: 'Book', kind: 'entity', subtitle: 'books', group: 'catalog', fields: [{ name: 'isbn' }] },
   { id: 'reader', label: 'Reader', kind: 'entity', subtitle: 'readers', group: 'people', fields: [{ name: 'card_no' }] },
-  { id: 'book_tag', label: 'BookTag', kind: 'relationship', types: [{ name: 'primary' }] },
+  { id: 'copy_7', label: 'Copy 7', kind: 'record' },
 ];
 
 describe('matchesGraphQuery — the text filter', () => {
@@ -28,7 +28,6 @@ describe('matchesGraphQuery — the text filter', () => {
     ['the subtitle (the table)', 'readers', true],
     ['the group', 'catalog', true],
     ['a field name', 'isbn', true],
-    ['a type name', 'prim', true],
   ])('matches %s', (_what, query, want) => {
     expect(NODES.some((n) => matchesGraphQuery(n, query))).toBe(want);
   });
@@ -41,7 +40,7 @@ describe('matchesGraphQuery — the text filter', () => {
   test('a query that is in no searched part matches nothing', () => {
     expect(NODES.filter((n) => matchesGraphQuery(n, 'zzz'))).toEqual([]);
     // `id` and `kind` are not searched.
-    expect(matchesGraphQuery(NODES[3]!, 'relationship')).toBe(false);
+    expect(matchesGraphQuery(NODES[3]!, 'record')).toBe(false);
   });
 });
 
@@ -56,7 +55,7 @@ function hookIds(query: string): string[] {
   return ids.sort();
 }
 
-const QUERIES = ['shel', 'readers', 'catalog', 'isbn', 'prim', 'Book', 'zzz'];
+const QUERIES = ['shel', 'readers', 'catalog', 'isbn', 'Book', 'zzz'];
 
 describe('one owner: the hook and the selector both apply matchesGraphQuery', () => {
   test.each(QUERIES)('useGraphFilter, query %p', (query) => {

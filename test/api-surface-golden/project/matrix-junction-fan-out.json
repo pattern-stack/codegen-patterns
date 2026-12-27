@@ -130,12 +130,12 @@
 		{
 			"name": "member_skill",
 			"kind": "junction",
-			"reason": "a junction's own module (repository, service, use cases) is not derived yet — #679 folds `pattern: Junction` and `relationship:` into one concept first; its fan-out onto each parent is derived"
+			"reason": "a junction's own module (repository, service, use cases) is not derived — #679 turns `pattern: Junction` into a link entity, which is; its fan-out onto each parent is derived"
 		},
 		{
 			"name": "workspace_member",
 			"kind": "junction",
-			"reason": "a junction's own module (repository, service, use cases) is not derived yet — #679 folds `pattern: Junction` and `relationship:` into one concept first; its fan-out onto each parent is derived"
+			"reason": "a junction's own module (repository, service, use cases) is not derived — #679 turns `pattern: Junction` into a link entity, which is; its fan-out onto each parent is derived"
 		}
 	],
 	"warnings": [],

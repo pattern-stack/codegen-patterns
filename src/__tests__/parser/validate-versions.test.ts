@@ -66,9 +66,21 @@ function set(changes: Record<string, Change> = {}, extra: RawYaml[] = []) {
 }
 
 function errors(changes: Record<string, Change> = {}, extra: RawYaml[] = [], junctions: Array<{ name: string; between: string[] }> = []): string[] {
-	return validateVersions(set(changes, extra), { junctions }).map((i) => i.message);
+	return validateVersions(set(changes, extra), { junctions, tenancyColumn: 'tenant_id' }).map((i) => i.message);
 }
 const relationship = (name: string, rel: RawYaml): Change => (raw) => (raw.relationships = { ...raw.relationships, [name]: rel });
+
+/** A link as an entity: a `belongs_to` to each end, and the pair as its natural key. */
+const link = (name: string, a: string, b: string, relationships: RawYaml = {}, key: RawYaml = { natural_key: true }): RawYaml =>
+	entity(name, `${name}s`, {
+		relationships: { [a]: belongsTo(a), [b]: belongsTo(b), ...relationships },
+		unique_indexes: [{ fields: [`${a}_id`, `${b}_id`], ...key }],
+	});
+/** What a link onto a question is told, a junction or an entity: content of the version, or said from outside. */
+const LINK_WAYS_OUT = [
+	"If it is content of the version, make it 'part_of' 'question', referring to 'author'.",
+	"If it is said from outside (who reviews this 'question'), leave 'natural_key' off the pair.",
+];
 
 describe('version_of is a row of the relationship kinds', () => {
 	it('is a part in every respect but three: it versions its owner, is left out of its whole read, and its key needs no index', () => {
@@ -181,7 +193,27 @@ describe('rendering one entity renders what its tree makes stale', () => {
 describe('what is refused', () => {
 	it('a clean set, and a set with no versions at all, is accepted', () => {
 		expect(errors()).toEqual([]);
-		expect(validateVersions(set({ form_version: relationship('form', { type: 'part_of', target: 'form', foreign_key: 'form_id', inverse: 'versions' }) }), { junctions: [] })).toEqual([]);
+		expect(validateVersions(set({ form_version: relationship('form', { type: 'part_of', target: 'form', foreign_key: 'form_id', inverse: 'versions' }) }), { junctions: [], tenancyColumn: 'tenant_id' })).toEqual([]);
+	});
+
+	it('each way out of a link onto a row under a version is accepted, and so is a link to the owner', () => {
+		const owned = { question: { ...belongsTo('question'), type: 'part_of', inverse: 'authors' } };
+		expect(errors({}, [link('question_author', 'question', 'author', owned)])).toEqual([]);
+		// Who reviews a question: unique if the author likes, but no natural key, so it is no link.
+		expect(errors({}, [link('question_review', 'question', 'author', {}, {})])).toEqual([]);
+		expect(errors({}, [link('form_author', 'form', 'author')])).toEqual([]);
+	});
+	it('a link that is part of something goes with that, whichever version’s row it refers to', () => {
+		const owned = (target: string, inverse: string) => ({ [target]: { ...belongsTo(target), type: 'part_of', inverse } });
+		// An answer is its submission's: it must not be copied with the form's next version.
+		expect(errors({}, [entity('submission', 'submissions', {}), link('answer', 'submission', 'question', owned('submission', 'answers'))])).toEqual([]);
+		// A row of one version that names a row of another freezes and is copied with its own.
+		const tariffs = [
+			entity('tariff', 'tariffs', {}),
+			entity('tariff_version', 'tariff_versions', { relationships: { tariff: { type: 'version_of', target: 'tariff', foreign_key: 'tariff_id', inverse: 'versions' } } }),
+			entity('rate', 'rates', { relationships: owned('tariff_version', 'rates') }),
+		];
+		expect(errors({}, [...tariffs, link('question_rate', 'question', 'rate', owned('question', 'rates'))])).toEqual([]);
 	});
 
 	// [what is changed, the set, words every author needs from the message]
@@ -233,8 +265,15 @@ describe('what is refused', () => {
 		[
 			'a link to a row under a version',
 			() => errors({}, [], [{ name: 'question_author', between: ['question', 'author'] }]),
-			["'question'", "junction 'question_author' is not built", "'part_of' 'question' and refers to 'author'"],
+			["'question'", "junction 'question_author' is not built", 'Write it as an entity.', ...LINK_WAYS_OUT],
 		],
+		['the same as an entity (PART-3)', () => errors({}, [link('question_author', 'question', 'author')]), ["'question_author': this link is not built", "'question' is under the version 'form_version'", ...LINK_WAYS_OUT]],
+		[
+			'one row under a version to another, from outside',
+			() => errors({}, [link('question_pair', 'question', 'section')]),
+			["'question_pair': this link is not built", "make it 'part_of' 'question', referring to 'section'"],
+		],
+		['an entity that links to the version itself', () => errors({}, [link('author_form_version', 'author', 'form_version')]), ["'author_form_version': this link is not built: 'form_version' is a version"]],
 		['a link to the version itself', () => errors({}, [], [{ name: 'author_form_version', between: ['author', 'form_version'] }]), ["'form_version'", "junction 'author_form_version' is not built"]],
 		[
 			'a unique a copied part would break',

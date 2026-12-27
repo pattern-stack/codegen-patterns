@@ -1,5 +1,7 @@
 # ZOD-0 — Codegen's own code on Zod 4; the generated code unchanged
 
+> The `relationship:` kind and its `relationship new`, named below, are gone: a link is an entity (PART-3).
+
 **Status:** implemented · **Issue:** closes #696 · **Step 1 of 2** (step 2, the generated code on Zod 4, is a major
 release that follows this directly: in a full codegen project codegen owns the app's dependencies)
 

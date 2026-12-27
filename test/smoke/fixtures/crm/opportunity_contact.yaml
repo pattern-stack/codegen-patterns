@@ -1,0 +1,47 @@
+# A link one side owns (PART-3, consumer-skills/entities/links.md): who a contact is on an opportunity.
+#
+# You manage it from the opportunity, so it is a part of the opportunity and refers to the contact. It comes back with
+# the opportunity and is deleted with it; the pair is its natural key.
+entity:
+  name: opportunity_contact
+  plural: opportunity_contacts
+
+fields:
+  role:
+    type: enum
+    choices: [champion, decision_maker, influencer, blocker, end_user]
+    required: true
+
+  influence_score:
+    type: decimal
+    nullable: true
+
+  last_interaction:
+    type: datetime
+    nullable: true
+
+  interaction_count:
+    type: integer
+    nullable: false
+    default: 0
+
+behaviors:
+  - timestamps
+
+relationships:
+  opportunity:
+    type: part_of
+    target: opportunity
+    foreign_key: opportunity_id
+    inverse: contacts
+  contact:
+    type: belongs_to
+    target: contact
+    foreign_key: contact_id
+
+unique_indexes:
+  - fields: [opportunity_id, contact_id]
+    natural_key: true
+
+queries:
+  - by: [opportunity_id, role]

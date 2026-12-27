@@ -1,5 +1,5 @@
 /**
- * The git check of `entity new`, `junction new` and `relationship new` (GIT-1, `docs/specs/GIT-1.md`).
+ * The git check of `entity new` and `junction new` (GIT-1, `docs/specs/GIT-1.md`).
  *
  * Codegen remembers what it wrote: path from the repository's root → sha256, in `codegen/written.json` inside the git
  * directory, so per worktree and never committed. An uncommitted file that still has the remembered content is

@@ -16,7 +16,6 @@ function surfaceOf(yaml: string) {
 	const ctx = loadProjectApiContext('/app/src', null, {
 		entitiesDir: dir,
 		junctionsDir: '/nonexistent/junctions',
-		relationshipsDir: '/nonexistent/relationships',
 	});
 	return deriveProjectApiSurface(ctx).entities.thing!;
 }

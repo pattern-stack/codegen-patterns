@@ -9,7 +9,6 @@ import { relationshipKind } from '../schema/relationship-kinds';
 import type {
 	ParsedEntity,
 	ParsedRelationship,
-	ParsedRelationshipDefinition,
 	DomainGraph,
 	RelationshipEdge,
 	EntityNode,
@@ -18,7 +17,7 @@ import type {
 /**
  * Infer cardinality from relationship type
  */
-function inferCardinality(type: string): '1:1' | '1:N' | 'N:1' | 'N:M' {
+function inferCardinality(type: string): '1:1' | '1:N' | 'N:1' {
 	// The relationship-kinds row (ADR-048 §2): a key holder is many-to-one, its reverse is one-to-many or one-to-one.
 	const kind = relationshipKind(type);
 	if (kind.holdsKey) return 'N:1';
@@ -39,12 +38,8 @@ function hasReverseEdge(
 /**
  * Build a domain graph from parsed entities
  */
-export function buildDomainGraph(
-	entities: ParsedEntity[],
-	relationshipDefinitions: ParsedRelationshipDefinition[] = [],
-): DomainGraph {
+export function buildDomainGraph(entities: ParsedEntity[]): DomainGraph {
 	const entityMap = new Map<string, ParsedEntity>();
-	const relDefMap = new Map<string, ParsedRelationshipDefinition>();
 	const edges: RelationshipEdge[] = [];
 
 	// Build entity map
@@ -52,12 +47,7 @@ export function buildDomainGraph(
 		entityMap.set(entity.name, entity);
 	}
 
-	// Build relationship definition map
-	for (const relDef of relationshipDefinitions) {
-		relDefMap.set(relDef.name, relDef);
-	}
-
-	// Build edges from inline entity relationships (belongs_to, has_many, has_one)
+	// Build edges from the entities' relationships
 	for (const entity of entities) {
 		for (const [relName, rel] of entity.relationships) {
 			if (!rel.resolved) continue;
@@ -82,32 +72,7 @@ export function buildDomainGraph(
 		}
 	}
 
-	// Build edges from first-class relationship definitions (junction entities)
-	for (const relDef of relationshipDefinitions) {
-		const fromExists = entityMap.has(relDef.from);
-		const toExists = entityMap.has(relDef.to);
-
-		if (fromExists && toExists) {
-			// Create an N:M edge — junction tables are always many-to-many
-			const edge: RelationshipEdge = {
-				from: relDef.from,
-				to: relDef.to,
-				relationship: {
-					name: relDef.name,
-					type: 'has_many',
-					target: relDef.to,
-					foreignKey: relDef.fromColumn,
-					resolved: true,
-				},
-				cardinality: 'N:M',
-				bidirectional: relDef.types.some((t) => t.bidirectional),
-			};
-
-			edges.push(edge);
-		}
-	}
-
-	return { entities: entityMap, relationshipDefinitions: relDefMap, edges };
+	return { entities: entityMap, edges };
 }
 
 /**

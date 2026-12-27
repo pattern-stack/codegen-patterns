@@ -27,7 +27,6 @@ function plan(files: Record<string, string>, junctions: Record<string, string> =
 	const relations = loadProjectApiContext(root, null, {
 		entitiesDir: path.join(root, 'entities'),
 		junctionsDir: path.join(root, 'junctions'),
-		relationshipsDir: path.join(root, 'relationships'),
 	}).relations;
 	return () =>
 		planComposition({

@@ -7,7 +7,6 @@ export default {
       colors: {
         graph: {
           entity: 'var(--graph-entity-color)',
-          relationship: 'var(--graph-relationship-color)',
           record: 'var(--graph-record-color)',
           'group-base': 'var(--graph-group-base)',
           'group-synced': 'var(--graph-group-synced)',

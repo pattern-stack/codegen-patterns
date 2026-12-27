@@ -33,7 +33,6 @@ function project(over: Partial<typeof FILES> = {}) {
 	return loadProjectApiContext('/app/src', null, {
 		entitiesDir: dir,
 		junctionsDir: '/nonexistent/junctions',
-		relationshipsDir: '/nonexistent/relationships',
 	});
 }
 

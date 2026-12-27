@@ -49,8 +49,8 @@ function defaultsFor(kind: RelationshipKind): Draft {
  *
  * Every kind-dependent decision — which options exist, what they are called,
  * what cardinality is drawn, where the YAML lands — is read from
- * `relationship-kinds`. Nothing here branches on a kind literal, so #679's
- * collapse of junction and relationship is an edit to that registry.
+ * `relationship-kinds`. Nothing here branches on a kind literal, so changing
+ * what a kind writes is an edit to that registry.
  */
 export function RelationshipForm({ entities, initialFrom, onWritten }: RelationshipFormProps) {
   const [from, setFrom] = useState(initialFrom ?? entities[0] ?? '');
@@ -102,7 +102,7 @@ export function RelationshipForm({ entities, initialFrom, onWritten }: Relations
   const selectKind = (next: RelationshipKind) => {
     setKind(next);
     // Options do not carry across kinds: `onDelete` means nothing on a
-    // junction, and a stale value would be sent silently.
+    // link, and a stale value would be sent silently.
     setDraft(defaultsFor(next));
     setPreview(null);
     setWritten(null);

@@ -1,5 +1,5 @@
 /**
- * Entity and relationship names that cannot be generated (#813).
+ * Entity names that cannot be generated (#813).
  *
  * An entity's PascalCase name is emitted as a *type* (`export type Date = …`) in
  * every file that reads the entity. That binding shadows the lib global of the
@@ -42,14 +42,10 @@ export function reservedGlobalFor(snakeName: string): ReservedTypeName | null {
   return RESERVED_ENTITY_TYPE_NAMES.find((r) => r.global === type) ?? null;
 }
 
-export function reservedNameMessage(
-  kind: 'Entity' | 'Relationship',
-  name: string,
-  reserved: ReservedTypeName,
-): string {
+export function reservedNameMessage(name: string, reserved: ReservedTypeName): string {
   return (
-    `${kind} name '${name}' is reserved: its generated type '${reserved.global}' would shadow ` +
+    `Entity name '${name}' is reserved: its generated type '${reserved.global}' would shadow ` +
     `the TypeScript global '${reserved.global}', which generated code ${reserved.usedFor}. ` +
-    `Rename the ${kind.toLowerCase()}.`
+    `Rename the entity.`
   );
 }

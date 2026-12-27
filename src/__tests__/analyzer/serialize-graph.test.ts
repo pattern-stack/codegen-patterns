@@ -26,7 +26,7 @@ function serialize(definitions: Record<string, unknown>[]): SerializedDomainGrap
     const { entities, issues } = loadEntities(dir, { tablePrefix: '', nonEntityDirs: [] });
     expect(issues.filter((i) => i.severity === 'error')).toEqual([]);
     resolveReferences(entities);
-    return serializeDomainGraph(buildDomainGraph(entities));
+    return serializeDomainGraph(buildDomainGraph(entities), { tenancyColumn: 'tenant_id' });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

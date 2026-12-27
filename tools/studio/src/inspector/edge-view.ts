@@ -42,7 +42,6 @@ export interface EdgeGroup {
 
 export type EdgePanelView =
   | { state: 'relation'; relation: OriginChip; from: string; to: string; groups: EdgeGroup[] }
-  | { state: 'noRelation'; title: string; body: string }
   | { state: 'undescribed'; relationId: string; title: string; body: string };
 
 /** The panel's edge — only what it reads off a drawn edge. */
@@ -117,13 +116,10 @@ function group(id: EdgeGroupId, subject: string, rows: SurfaceRow[], extra: Part
 /**
  * What the panel shows for a drawn edge.
  *
- * A junction half carries no `relationId` and reads as such. An inline edge
- * whose relation the surface does not list is `undescribed` — never an empty
- * method list, which would read as "this relation generates nothing".
+ * An edge whose relation the surface does not list is `undescribed` — never an
+ * empty method list, which would read as "this relation generates nothing".
  */
 export function edgePanelView(surface: ProjectApiSurface, edge: PanelEdge): EdgePanelView {
-  if (edge.relationId == null) return { state: 'noRelation', ...EDGE_PANEL_STATES.noRelation };
-
   const relation = surface.relations.find((r) => r.id === edge.relationId);
   if (!relation) {
     const d = EDGE_PANEL_STATES.undescribed;

@@ -52,7 +52,6 @@ function plan(jobs: CompositionJobsInput | null, events: typeof EVENTS | { backe
 		relations: loadProjectApiContext(ROOT, null, {
 			entitiesDir: FIXTURES,
 			junctionsDir: JUNCTIONS,
-			relationshipsDir: '/nonexistent/relationships',
 		}).relations,
 		modulesDir: `${ROOT}/modules`,
 		generatedDir: `${ROOT}/generated`,

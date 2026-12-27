@@ -2,11 +2,10 @@
  * The relationship vocabulary — one registry, read by the form, the option
  * panel, the preview header and the legend.
  *
- * #679 collapses `pattern: Junction` and `relationship:` into one concept.
- * When it lands, the split below stops being true, and the cost of that has to
- * be editing these descriptors — not chasing a four-way conditional through
- * every component that shows a kind. So nothing outside this file branches on
- * a kind literal: consumers iterate `RELATIONSHIP_KINDS` and read the fields.
+ * A kind here is what the author asks for, not a file format: `many_to_many`
+ * wrote a relationship definition once and writes a link entity now (PART-3),
+ * and that was an edit to its descriptor. So nothing outside this file branches
+ * on a kind literal: consumers iterate `RELATIONSHIP_KINDS` and read the fields.
  *
  * Adding a kind means one entry here. Merging two means deleting one.
  */
@@ -50,7 +49,7 @@ export const RELATIONSHIP_OPTIONS: Record<OptionId, OptionDescriptor> = {
   through: {
     id: 'through',
     label: 'Through',
-    hint: 'The junction that carries the association.',
+    hint: "The link entity's name.",
     spec: { control: 'text', placeholder: 'derived from both entity names' },
   },
   required: {
@@ -74,7 +73,7 @@ export const RELATIONSHIP_OPTIONS: Record<OptionId, OptionDescriptor> = {
   types: {
     id: 'types',
     label: 'Types',
-    hint: 'Relationship subtypes — one enum value per association row.',
+    hint: "The values of the link's `type`. One pair can then be linked once per type.",
     spec: { control: 'list', placeholder: 'employed_by, advises, board_member' },
   },
   as: {
@@ -82,18 +81,6 @@ export const RELATIONSHIP_OPTIONS: Record<OptionId, OptionDescriptor> = {
     label: 'As',
     hint: "The base's discriminator value this child is. Leave empty to use this entity's own name.",
     spec: { control: 'text', placeholder: 'the entity name' },
-  },
-  temporal: {
-    id: 'temporal',
-    label: 'Temporal',
-    hint: 'Emits validity columns so an association can start and end.',
-    spec: { control: 'boolean', default: true },
-  },
-  sourced: {
-    id: 'sourced',
-    label: 'Sourced',
-    hint: 'Emits provenance columns — where the association came from.',
-    spec: { control: 'boolean', default: true },
   },
 };
 
@@ -108,7 +95,7 @@ export interface RelationshipKindDescriptor {
    * The edge kind the graph draws for it. Ties the form to
    * `../graph/edge-kinds` without either importing the other's literals.
    */
-  edgeKind: 'belongs_to' | 'part_of' | 'version_of' | 'has_many' | 'has_one' | 'junction' | 'inherits';
+  edgeKind: 'belongs_to' | 'part_of' | 'version_of' | 'has_many' | 'has_one' | 'inherits';
   /** Which options apply, in the order the form shows them. */
   options: OptionId[];
   /** Where the YAML lands — shown before the preview arrives. */
@@ -164,11 +151,11 @@ export const RELATIONSHIP_KINDS: readonly RelationshipKindDescriptor[] = [
   {
     id: 'many_to_many',
     label: 'many-to-many',
-    description: 'Association through a junction, which can carry its own facts.',
+    description: 'A link: an entity of its own that refers to both, with room for its own facts.',
     cardinality: 'N:M',
-    edgeKind: 'junction',
-    options: ['through', 'name', 'types', 'temporal', 'sourced'],
-    writes: 'a junction definition',
+    edgeKind: 'belongs_to',
+    options: ['through', 'types'],
+    writes: 'a new entity YAML — two `belongs_to`, and the pair as its natural key',
   },
   {
     id: 'inherits',

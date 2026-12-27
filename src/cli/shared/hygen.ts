@@ -220,24 +220,6 @@ export function invokeEntityNew(
 }
 
 /**
- * Convenience wrapper for generating one relationship from a YAML path.
- */
-export function invokeRelationshipNew(
-	absoluteYamlPath: string,
-	cwd?: string,
-	configPath?: string | null,
-): HygenResult {
-	return invokeHygen({
-		generator: 'relationship',
-		action: 'new',
-		args: ['--yaml', absoluteYamlPath],
-		cwd,
-		configPath,
-		inherit: !isJsonMode(),
-	});
-}
-
-/**
  * Convenience wrapper for generating one junction from a YAML path.
  *
  * The `--bun` flag in invokeHygen is preserved — junction's prompt.js

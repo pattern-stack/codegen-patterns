@@ -140,8 +140,7 @@ const REQUESTS: Readonly<Record<string, Acts | { answers: string; because: strin
   'runtime/subsystems/auth/controllers/auth.controller.ts': { starts: 'Controller', sets: 'this.access.runAs(storeAs' },
   'templates/entity/new/backend/controller.ejs.t': { answers: 'Controller', because: 'comes after the boundary' },
   'templates/entity/new/backend/search-controller.ejs.t': { answers: 'Controller', because: 'comes after the boundary' },
-  'templates/relationship/new/controller.ejs.t': { answers: 'Controller', because: 'comes after the boundary' },
-  'src/cli/shared/open-controller-check.ts': { answers: 'Controller, Controller', because: 'looks for the words in generated files, and answers nothing' },
+  'src/cli/shared/open-controller-check.ts': { answers: 'Controller', because: 'looks for the words in generated files, and answers nothing' },
 };
 
 /** The files that call `withRequester`. Anything else that runs work as somebody goes through `runAs` or `enterRequest`. */

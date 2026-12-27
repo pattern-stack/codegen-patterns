@@ -9,7 +9,7 @@
 
 import fs from 'node:fs';
 
-import { junctionsDirFor, relationshipsDirFor } from '../../config/junctions-dir.js';
+import { junctionsDirFor } from '../../config/junctions-dir.js';
 import { deriveProjectApiSurface, loadProjectApiContext, type ProjectApiContext } from '../../derived/api/project.js';
 import type { ProjectApiSurface } from '../../derived/api/types.js';
 import type { RelationsConfigInput } from '../../emitters/relations/load-context.js';
@@ -75,8 +75,6 @@ export async function loadProjectSurface(
 	const api = loadProjectApiContext(ctx.cwd, ctx.config as RelationsConfigInput | null | undefined, {
 		entitiesDir: dirs.entitiesDir ?? projectLayout(ctx.cwd, ctx.config).entities,
 		junctionsDir: dirs.junctionsDir ?? junctionsDirFor(ctx.cwd),
-		// Where `relationship new` writes and `entity new` reads them.
-		relationshipsDir: relationshipsDirFor(ctx.cwd),
 	});
 	return { api, surface: deriveProjectApiSurface(api) };
 }

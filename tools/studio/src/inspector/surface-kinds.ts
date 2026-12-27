@@ -229,7 +229,6 @@ export interface UnmodelledDescriptor {
 }
 
 export const UNMODELLED_KINDS: Record<UnmodelledKind, UnmodelledDescriptor> = {
-  relationship: { label: 'relationship', headline: 'not modelled yet (#679)' },
   junction: { label: 'junction', headline: 'not modelled yet (#679)' },
 };
 
@@ -286,14 +285,7 @@ export const EDGE_METHOD_MISSING = 'not on the entity surface';
 
 /** What the panel says instead of a method list, per state. Never an empty list. */
 export const EDGE_PANEL_STATES = {
-  /** A junction half: half of a pairing, not a declared relation. */
-  noRelation: {
-    title: 'No relation surface for this edge',
-    body:
-      'This line is one half of a junction pairing, not a declared relation, so the derivation lists nothing for it. ' +
-      "The junction's methods are on both parents' API tabs.",
-  },
-  /** An inline edge whose `relationId` the surface does not list. */
+  /** An edge whose `relationId` the surface does not list. */
   undescribed: {
     title: 'is not in the derived surface',
     body: 'The surface does not describe this relation. That is a gap in the derivation, not a relation that generates nothing.',

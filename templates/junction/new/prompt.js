@@ -3,9 +3,8 @@
  *
  * Usage: bunx hygen junction new --yaml junctions/opportunity_contact.yaml
  *
- * Mirrors templates/relationship/new/prompt.js but adapted for junction
- * definitions (two endpoints, role enum, BaseJunctionFields, composite PK,
- * no controller/DTOs/use-cases). The parents' fan-out onto this junction is
+ * A junction has two endpoints, a role enum, BaseJunctionFields and a composite
+ * PK, and no controller/DTOs/use-cases. The parents' fan-out onto this junction is
  * rendered by their own templates (templates/_shared/junction-fan-out.mjs,
  * JUNC-0 #678) — this generator writes only the junction's own files.
  *
@@ -215,8 +214,8 @@ export default {
     const leftEntityPascal = pascalCase(leftEntity);
     const rightEntityPascal = pascalCase(rightEntity);
 
-    // FK column names (same derivation as relationship — no self-referential
-    // prefix needed since between[] endpoints must be distinct per schema)
+    // FK column names (no direction prefix: between[] endpoints must be distinct
+    // per schema, so a self-link is a link entity)
     const leftColumn = `${leftEntity}_id`;
     const rightColumn = `${rightEntity}_id`;
     const leftColumnCamel = camelCase(leftColumn);

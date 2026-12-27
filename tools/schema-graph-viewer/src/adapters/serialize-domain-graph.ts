@@ -8,11 +8,10 @@
  * It's co-located here because it produces the SerializedDomainGraph type
  * that the SchemaAdapter consumes.
  */
-import type { SerializedDomainGraph, SerializedEntity, SerializedRelationshipDefinition, SerializedField } from './schema-adapter';
+import type { SerializedDomainGraph, SerializedEntity, SerializedField } from './schema-adapter';
 
 interface DomainGraphLike {
   entities: Map<string, EntityLike>;
-  relationshipDefinitions: Map<string, RelDefLike>;
   edges: EdgeLike[];
 }
 
@@ -51,26 +50,6 @@ interface RelLike {
   resolved: boolean;
 }
 
-interface RelDefLike {
-  name: string;
-  table: string;
-  from: string;
-  to: string;
-  selfReferential: boolean;
-  fromColumn: string;
-  toColumn: string;
-  types: { name: string; inverse?: string; bidirectional: boolean; directed: boolean }[];
-  hasTypes: boolean;
-  temporal: boolean;
-  sourced: boolean;
-  onDeleteFrom: string;
-  onDeleteTo: string;
-  uniqueOn: string[];
-  fields: Map<string, FieldLike>;
-  queries?: QueryLike[];
-  sourcePath: string;
-}
-
 interface QueryLike {
   by: string[];
   unique?: boolean;
@@ -84,7 +63,7 @@ interface EdgeLike {
   from: string;
   to: string;
   relationship: RelLike;
-  cardinality: '1:1' | '1:N' | 'N:1' | 'N:M';
+  cardinality: '1:1' | '1:N' | 'N:1';
   bidirectional: boolean;
 }
 
@@ -127,32 +106,8 @@ export function serializeDomainGraph(graph: DomainGraphLike): SerializedDomainGr
     };
   }
 
-  const relationshipDefinitions: Record<string, SerializedRelationshipDefinition> = {};
-  for (const [key, relDef] of graph.relationshipDefinitions) {
-    relationshipDefinitions[key] = {
-      name: relDef.name,
-      table: relDef.table,
-      from: relDef.from,
-      to: relDef.to,
-      selfReferential: relDef.selfReferential,
-      fromColumn: relDef.fromColumn,
-      toColumn: relDef.toColumn,
-      types: relDef.types,
-      hasTypes: relDef.hasTypes,
-      temporal: relDef.temporal,
-      sourced: relDef.sourced,
-      onDeleteFrom: relDef.onDeleteFrom,
-      onDeleteTo: relDef.onDeleteTo,
-      uniqueOn: relDef.uniqueOn,
-      fields: serializeFields(relDef.fields),
-      queries: relDef.queries,
-      sourcePath: relDef.sourcePath,
-    };
-  }
-
   return {
     entities,
-    relationshipDefinitions,
     edges: graph.edges.map((e) => ({
       from: e.from,
       to: e.to,

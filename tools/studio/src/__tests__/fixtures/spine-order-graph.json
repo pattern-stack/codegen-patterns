@@ -138,7 +138,6 @@
     "sourcePath": "entities/text_part.yaml"
    }
   },
-  "relationshipDefinitions": {},
   "edges": [
    {
     "from": "audio_part",

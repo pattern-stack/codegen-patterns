@@ -1,6 +1,6 @@
 /**
  * `checkGitSafety` — the generator commands' uncommitted-changes gate. `entity
- * new`, `junction new` and `relationship new` pass the three generated-output
+ * new` and `junction new` pass the three generated-output
  * roots from `projectLayout`: `backendSrc`, `modules` (PATH-1: it may lie
  * outside `backend_src`) and `generated`.
  */

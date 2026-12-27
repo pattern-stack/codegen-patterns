@@ -53,12 +53,11 @@ function behaviorOptOutColumns(doc: any, projectBehaviorsTimezone: boolean): str
 }
 
 /**
- * The time columns a junction / relationship template emits on its own, which
+ * The time columns a junction template emits on its own, which
  * follow the project `behaviors.timezone` (#845) — opt-outs when it is false.
  */
 function templateTimeOptOutColumns(doc: any, projectBehaviorsTimezone: boolean): string[] {
 	if (doc.entity || behaviorWithTimezone([], 'timestamps', projectBehaviorsTimezone)) return [];
-	if (doc.relationship) return ['created_at', 'updated_at'];
 	if (doc.pattern === 'Junction') {
 		return [
 			...(doc.temporal === false ? [] : ['started_at', 'ended_at']),

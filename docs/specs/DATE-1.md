@@ -74,7 +74,7 @@ export const TIME_VALUES = {
 branch, so a moment would offer two texts and a `Date` nobody can send in JSON. The OpenAPI registry prints the one form each request schema names, wherever it is nullable, optional or
 described (run), and MCP's tool schemas go through the same conversion. The `Date` stays in the type, so tRPC's input is `string | Date` and not `unknown`.
 
-Outside the `relationship:` kind, eight tables each say what a date is. Two of them (`fieldTypeToTypeScript`, `fieldTypeToZod`) are read by nothing
+Eight tables each say what a date is. Two of them (`fieldTypeToTypeScript`, `fieldTypeToZod`) are read by nothing
 but a test: those go, and the other six read this one. The column's text stays the target's: `date('due_on', { mode: 'string' })`.
 
 ## Every place a date passes through

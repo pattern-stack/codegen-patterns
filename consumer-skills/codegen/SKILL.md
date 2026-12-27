@@ -128,7 +128,7 @@ JWT scheme.
 | Task | Read |
 |---|---|
 | Model a new app, feature or concept before any YAML: entities, parts, references, contexts | the `modelling` skill |
-| Author / change an entity YAML (fields, families, queries, EAV, relationships) | the `entities` skill |
+| Author / change an entity YAML (fields, families, queries, EAV, relationships, links) | the `entities` skill |
 | Install or wire an infrastructure subsystem; get the `forRoot` registration order right | the `subsystems` skill |
 | Write a background job (`defineJob` / `jobFactory`), configure pools, ordering | the `jobs` skill |
 | Author a domain event, publish via the outbox, use the typed event bus | the `events` skill |
@@ -288,8 +288,7 @@ codegen entity new --all                  # regenerate every entity in entities/
 codegen entity new --all --dry-run        # preview
 codegen entity list                       # tabular list
 codegen entity validate --strict          # the check for CI: all `entity new` refuses, and more; writes nothing (warnings fail)
-codegen relationship new --all            # relationships/*.yaml — junction tables
-codegen junction new --all                # junctions/*.yaml — first-class M:N with role/temporal metadata
+codegen junction new --all                # junctions/*.yaml — the old way to write a link; see the `entities` skill's links.md
 
 # Subsystems (see the `subsystems` skill for wiring + order)
 codegen subsystem                  # summary: installed vs available

@@ -1,5 +1,7 @@
 # CLI-0 — three generator-hygiene defects
 
+> The `relationship:` kind and its `relationship new`, named below, are gone: a link is an entity (PART-3).
+
 **Status:** Implemented
 **Date:** 2026-09-17 · **Implemented:** 2026-09-18
 **Issues:** #627 (`entity new` hides why a YAML failed) · #634 (two keys for the entities directory) · #638

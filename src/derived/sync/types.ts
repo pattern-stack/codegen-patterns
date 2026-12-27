@@ -95,7 +95,7 @@ export interface ProjectSync {
 	/** Every table some feed reads, sorted: what `electric.sql` publishes. */
 	tables: string[];
 	/**
-	 * The project's other tables, sorted: its entities', junctions' and `relationship:` definitions' that no feed reads. What
+	 * The project's other tables, sorted: its entities' and junctions' that no feed reads. What
 	 * `electric.sql` takes back, and all it may: any other table in the database is somebody else's.
 	 */
 	unreadTables: string[];

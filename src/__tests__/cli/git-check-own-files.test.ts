@@ -1,5 +1,5 @@
 /**
- * GIT-1 (`docs/specs/GIT-1.md`): the git check of `entity new`, `junction new` and `relationship new` knows the files
+ * GIT-1 (`docs/specs/GIT-1.md`): the git check of `entity new` and `junction new` knows the files
  * codegen itself wrote. Every case runs the real CLI in a temporary repository of its own.
  */
 
@@ -25,8 +25,11 @@ const PROJECT: Record<string, string> = {
 	'codegen.config.yaml': 'paths:\n  entities: entities\n',
 	'entities/note.yaml': 'entity:\n  name: note\n  plural: notes\nfields:\n  body:\n    type: string\n',
 	'entities/user.yaml': 'entity:\n  name: user\n  plural: users\nfields:\n  email:\n    type: string\n',
+	// A link is an entity (PART-3): what it writes is codegen's as any entity's is.
+	'entities/authorship.yaml':
+		'entity:\n  name: authorship\n  plural: authorships\nfields: {}\nrelationships:\n  note: { type: belongs_to, target: note, foreign_key: note_id }\n  user: { type: belongs_to, target: user, foreign_key: user_id }\n' +
+		'unique_indexes:\n  - { fields: [note_id, user_id], natural_key: true }\n',
 	'junctions/note_user.yaml': 'pattern: Junction\nbetween: [note, user]\n',
-	'relationships/authorship.yaml': 'relationship:\n  name: authorship\n  from: note\n  to: user\n',
 };
 const SERVICE = 'src/modules/notes/note.service.ts';
 const OWN = '// mine\nexport const mine = 1;\n';
@@ -72,17 +75,13 @@ function codegen(app: string, ...args: string[]): { code: number; out: string; s
 }
 const entities = (app: string, ...flags: string[]) => codegen(app, 'entity', 'new', '--all', ...flags);
 const junctions = (app: string, ...flags: string[]) => codegen(app, 'junction', 'new', '--all', ...flags);
-const relationships = (app: string, ...flags: string[]) => codegen(app, 'relationship', 'new', '--all', ...flags);
 const passes = (res: { code: number; out: string }) => expect({ code: res.code, out: res.code ? res.out : '' }).toEqual({ code: 0, out: '' });
 
 describe('runs one after another, nothing committed', () => {
-	test('entity new, junction new, entity new again, relationship new', () => {
+	test('entity new, junction new, entity new again', () => {
 		const { app } = project();
 		passes(entities(app));
 		passes(junctions(app));
-		passes(entities(app));
-		passes(relationships(app));
-		passes(relationships(app));
 		passes(entities(app));
 	});
 
@@ -157,10 +156,10 @@ describe('a file that is not as codegen left it', () => {
 		expect(read(app, SERVICE)).not.toBe(OWN);
 	});
 
-	test('nor at a path a whole-set step writes, in all three commands', () => {
+	test('nor at a path a whole-set step writes, in both commands', () => {
 		const { app } = project();
 		write(app, 'src/generated/relations.ts', OWN);
-		for (const run of [entities, junctions, relationships]) {
+		for (const run of [entities, junctions]) {
 			const res = run(app, '--force');
 			expect(res.code).toBe(1);
 			expect(res.out).toContain('src/generated/relations.ts');
@@ -209,7 +208,6 @@ describe('a file that is not as codegen left it', () => {
 		const record = path.join(repo, '.git/codegen/written.json');
 		passes(entities(app, '--dry-run'));
 		passes(junctions(app, '--dry-run'));
-		passes(relationships(app, '--dry-run'));
 		expect(fs.existsSync(record)).toBe(false);
 		passes(entities(app));
 		expect(Object.keys(JSON.parse(fs.readFileSync(record, 'utf8')))).toContain(SERVICE);
@@ -360,7 +358,6 @@ describe('what somebody saves while a run is going stays theirs', () => {
 	/** The command, its first new file, and what has run and been committed before it. */
 	const COMMANDS: [string[], string, boolean][] = [
 		[['junction', 'new', '--all'], 'src/modules/note-users', true],
-		[['relationship', 'new', '--all'], 'src/modules/authorships', true],
 		[['subsystem', 'install', 'events'], 'src/shared/subsystems/events', false],
 	];
 	for (const [args, first, generated] of COMMANDS) {

@@ -2,13 +2,9 @@ import type { DetailPanelProps } from '../types/component-props.js';
 import { NodeHeader } from '../molecules/NodeHeader.js';
 import { FieldList } from '../molecules/FieldList.js';
 import { BehaviorBadgeRow } from '../molecules/BehaviorBadgeRow.js';
-import { TypeBadgeRow } from '../molecules/TypeBadgeRow.js';
-import { DirectionIndicator } from '../atoms/DirectionIndicator.js';
-import { Badge } from '../atoms/Badge.js';
 
 const kindIcon = {
   entity: 'entity',
-  relationship: 'relationship',
   record: 'person',
 } as const;
 
@@ -51,35 +47,6 @@ export function DetailPanel<T = unknown>({
 
       {/* Content */}
       <div className="flex-1 overflow-y-auto">
-        {/* Direction (relationships) */}
-        {node.from && node.to && (
-          <div className="border-b border-[var(--graph-node-border)] px-3 py-2">
-            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--graph-badge-muted-text)]">
-              Direction
-            </div>
-            <DirectionIndicator
-              from={node.from}
-              to={node.to}
-              selfReferential={node.selfReferential}
-            />
-          </div>
-        )}
-
-        {/* Types (relationships) */}
-        {node.types && node.types.length > 0 && (
-          <div className="border-b border-[var(--graph-node-border)] px-3 py-2">
-            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--graph-badge-muted-text)]">
-              Types
-            </div>
-            <TypeBadgeRow
-              types={node.types.map((t) => ({
-                label: t.name,
-                direction: t.direction,
-              }))}
-            />
-          </div>
-        )}
-
         {/* Fields */}
         {node.fields && node.fields.length > 0 && (
           <div className="border-b border-[var(--graph-node-border)] px-3 py-2">
@@ -105,20 +72,6 @@ export function DetailPanel<T = unknown>({
               Behaviors
             </div>
             <BehaviorBadgeRow behaviors={node.behaviors} />
-          </div>
-        )}
-
-        {/* Flags */}
-        {node.flags && node.flags.length > 0 && (
-          <div className="border-b border-[var(--graph-node-border)] px-3 py-2">
-            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--graph-badge-muted-text)]">
-              Flags
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {node.flags.map((flag) => (
-                <Badge key={flag} label={flag} variant="info" size="sm" />
-              ))}
-            </div>
           </div>
         )}
 

@@ -14,13 +14,17 @@ setDefaultTimeout(60_000);
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
 
+/** A link is an entity (PART-3): the one a `relationship:` file was moved to, whose old module is where that file's went. */
+const LINK_YAML =
+	'entity: { name: person_note, plural: person_notes }\nfields: {}\nrelationships:\n  person: { type: belongs_to, target: person, foreign_key: person_id }\n' +
+	'  note: { type: belongs_to, target: note, foreign_key: note_id }\nunique_indexes:\n  - { fields: [person_id, note_id], natural_key: true }\n';
 const FILES: Record<string, string> = {
 	'codegen.config.yaml': 'runtime: package\npaths:\n  entities: entities\n  backend_src: src\n',
 	'entities/note.yaml': 'entity: { name: note, plural: notes }\nfields:\n  title: { type: string }\n',
 	'entities/person.yaml': 'entity: { name: person, plural: persons }\nfields:\n  name: { type: string }\n',
 	'entities/label.yaml': 'entity: { name: label, plural: labels }\nfields:\n  title: { type: string }\n',
 	'junctions/note_label.yaml': 'pattern: Junction\nbetween: [note, label]\n',
-	'relationships/person_note.yaml': 'relationship:\n  name: person_note\n  table: person_notes\n  from: person\n  to: note\n  types: [wrote]\n',
+	'entities/person_note.yaml': LINK_YAML,
 };
 let root: string;
 const at = (rel: string) => path.join(root, rel);
@@ -42,25 +46,59 @@ beforeEach(() => {
 		fs.writeFileSync(at(rel), text);
 	}
 	expect(codegen('entity', 'new', '--all', '--force').code).toBe(0);
-	expect(codegen('relationship', 'new', '--all', '--force').code).toBe(0);
 	expect([guarded(NOTE), guarded(LINK)]).toEqual([true, true]);
 });
 
 describe('a generated controller from before every generated route needed a sign-in', () => {
-	it("a relationship's stops `entity new --all`, which would leave it; the command it names writes it again", () => {
+	it("no entity's stops `entity new --all`, a link's neither: this run writes each again", () => {
 		older(NOTE);
 		older(LINK);
-		const { code, json } = codegen('entity', 'new', '--all', '--force');
-		expect([code, json.stopped, json.failed.length]).toEqual([1, 'pre-flight', 1]);
-		const [{ file, message, details }] = json.failed;
-		expect(file).toBe(at(LINK));
-		expect(message).toStartWith(`the routes of this generated controller answer without a sign-in (${LINK})`);
-		expect(details[0]).toBe("run 'codegen relationship new --all'");
-		expect(codegen('relationship', 'new', '--all', '--force').code).toBe(0);
-		expect(guarded(LINK)).toBe(true);
-		// The entity's own is no reason to stop: this run writes it.
 		expect(codegen('entity', 'new', '--all', '--force').code).toBe(0);
-		expect(guarded(NOTE)).toBe(true);
+		expect([guarded(NOTE), guarded(LINK)]).toEqual([true, true]);
+	});
+
+	/** The controller a `relationship:` file printed: its banner names that file. */
+	const olderKinds = () => {
+		older(LINK);
+		fs.writeFileSync(at(LINK), fs.readFileSync(at(LINK), 'utf8').replace('entities/person_note.yaml', 'relationships/person_note.yaml'));
+	};
+	const failed = (...args: string[]) => {
+		const { code, json } = codegen('entity', 'new', ...args);
+		return { code, failed: (json.failed ?? []) as { file: string; message: string; details: string[] }[] };
+	};
+
+	it("a `relationship:` file's, whose link writes the same files, is written over", () => {
+		olderKinds();
+		// A run for another entity leaves it alone, and says which one writes it.
+		expect(failed('entities/label.yaml', '--force')).toMatchObject({ code: 1, failed: [{ file: at(LINK), details: ["run 'codegen entity new --all'"] }] });
+		expect(codegen('entity', 'new', '--all', '--force').code).toBe(0);
+		expect(guarded(LINK)).toBe(true);
+	});
+
+	for (const [how, link] of Object.entries({
+		'a `context:` of its own': LINK_YAML.replace('plural: person_notes', 'plural: person_notes, context: crm'),
+		'another `plural:`': LINK_YAML.replace('plural: person_notes', 'plural: authorships, table: person_notes'),
+		'no routes': `${LINK_YAML}api: false\n`,
+	})) {
+		it(`a \`relationship:\` file's stops every run when its link has ${how}: nothing writes it again`, () => {
+			olderKinds();
+			fs.writeFileSync(at('entities/person_note.yaml'), link);
+			const stopped = failed('--all', '--force');
+			expect(stopped).toMatchObject({ code: 1, failed: [{ file: at(LINK) }] });
+			expect(stopped.failed[0]!.message).toStartWith(`the routes of this generated controller answer without a sign-in (${LINK})`);
+			expect(stopped.failed[0]!.details[0]).toEndWith('that kind is gone: a link is an entity, with files of its own. Delete the file and its module');
+			fs.rmSync(path.dirname(at(LINK)), { recursive: true });
+			expect(codegen('entity', 'new', '--all', '--force').code).toBe(0);
+		});
+	}
+
+	it("an entity's own, left behind in the folder it had before, stops the run that writes the new one", () => {
+		older(NOTE);
+		fs.writeFileSync(at('entities/note.yaml'), FILES['entities/note.yaml']!.replace('plural: notes', 'plural: notes, context: crm'));
+		expect(failed('--all', '--force')).toMatchObject({
+			code: 1,
+			failed: [{ file: at(NOTE), details: ["'note' writes no controller here any more (entities/note.yaml): delete the file, and its module if the entity's files go to another folder now"] }],
+		});
 	});
 
 	it('an app that takes the new package does what its stop at start names, in that order, and every controller has the guard', () => {
@@ -71,7 +109,7 @@ describe('a generated controller from before every generated route needed a sign
 			said = (err as Error).message;
 		}
 		const commands = [...said.matchAll(/`codegen ([a-z]+ new --all)`/g)].map(([, command]) => command!.split(' '));
-		expect(commands.map(([noun]) => noun)).toEqual(['relationship', 'entity', 'junction']);
+		expect(commands.map(([noun]) => noun)).toEqual(['entity', 'junction']);
 		older(NOTE);
 		older('src/modules/persons/person.controller.ts');
 		older(LINK);
@@ -80,7 +118,8 @@ describe('a generated controller from before every generated route needed a sign
 	});
 
 	it('one with lines above its banner is still a generated one', () => {
-		older(LINK);
+		olderKinds();
+		fs.rmSync(at('entities/person_note.yaml'));
 		fs.writeFileSync(at(LINK), `/* eslint-disable */\n// Copyright (c) the app's authors. A licence header.\n\n${fs.readFileSync(at(LINK), 'utf8')}`);
 		const { code, json } = codegen('entity', 'new', '--all', '--dry-run');
 		expect([code, json.failed.map((f: { file: string }) => f.file)]).toEqual([1, [at(LINK)]]);
@@ -93,7 +132,8 @@ describe('a generated controller from before every generated route needed a sign
 	});
 
 	it('one whose author wrote the guard in by hand passes', () => {
-		older(LINK);
+		olderKinds();
+		fs.rmSync(at('entities/person_note.yaml'));
 		fs.writeFileSync(at(LINK), fs.readFileSync(at(LINK), 'utf8').replace("@Controller('", "@UseGuards(OurOwn, SignedInGuard)\n@Controller('"));
 		expect(codegen('entity', 'new', '--all', '--dry-run').code).toBe(0);
 	});
@@ -105,12 +145,20 @@ describe('a generated controller from before every generated route needed a sign
 		expect(codegen('entity', 'new', 'entities/note.yaml', '--force').code).toBe(0);
 	});
 
+	it("one whose YAML can't be read is no file to delete", () => {
+		older(NOTE);
+		fs.writeFileSync(at('entities/note.yaml'), 'entity: { name: note\nfields: [');
+		const { code, json } = codegen('entity', 'new', 'entities/person.yaml', '--force');
+		const said = json.failed.find((f: { file: string }) => f.file === at(NOTE));
+		expect([code, said?.details]).toEqual([1, ["run 'codegen entity new --all'"]]);
+	});
+
 	it('one whose YAML is gone says so; a controller of the app\'s own is its own', () => {
 		older(LINK);
-		fs.rmSync(at('relationships/person_note.yaml'));
+		fs.rmSync(at('entities/person_note.yaml'));
 		fs.writeFileSync(at('src/modules/health.controller.ts'), "@Controller('health')\nexport class HealthController {}\n");
 		const { code, json } = codegen('entity', 'new', '--all', '--dry-run');
 		expect([code, json.failed.map((f: { file: string }) => f.file)]).toEqual([1, [at(LINK)]]);
-		expect(json.failed[0].details[0]).toStartWith('its YAML is gone (relationships/person_note.yaml): delete the file and its module');
+		expect(json.failed[0].details[0]).toStartWith('its YAML is gone (entities/person_note.yaml): delete the file and its module');
 	});
 });

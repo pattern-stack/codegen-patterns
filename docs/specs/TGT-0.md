@@ -1,5 +1,7 @@
 # TGT-0 — Field facts apart from column text, and the `target: { database, orm }` key
 
+> The `relationship:` kind and its `relationship new`, named below, are gone: a link is an entity (PART-3).
+
 **Status:** implemented · **Decision:** ADR-047 · **Issue:** none
 
 ## Problem

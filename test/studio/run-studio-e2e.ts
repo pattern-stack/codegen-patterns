@@ -6,7 +6,7 @@
  * owner's loop over HTTP — no mocks, no fixtures of the server's own output:
  *
  *   1. GET  /api/health                     server is up, pointed at the demo
- *   2. GET  /api/graph                      3 entities, 4 edges, no relationships
+ *   2. GET  /api/graph                      3 entities, 4 edges
  *  2b. GET  /api/surface                    contact's generated API, by exact value
  *  2c. GET  /api/access                     the demo's permissions and the scaffold's roles, by exact value
  *   3. GET  /api/files                      the demo's YAML is listed
@@ -18,11 +18,11 @@
  *           relation → GET /api/surface is 502 with the CLI's own message as
  *           its detail, the graph still loads; restored → the surface is back
  *   8. POST /api/relationships                 → preview only, nothing written
- *   9. PUT  /api/relationships                 → relationships/contact_opportunity.yaml
- *  9b. GET  /api/surface                      → the relationship is listed as unmodelled
+ *   9. PUT  /api/relationships                 → entities/contact_opportunity.yaml, a link entity
+ *  9b. GET  /api/surface                      → the link is on it, with its two key finders
  *  10. POST /api/generate + GET /api/runs/:id/stream, consumed to `done`
  *  11.      the run's diff carries the new module
- *  12. GET  /api/graph                        → 5 edges, the N:M edge is there
+ *  12. GET  /api/graph                        → 4 entities, 6 edges: the link and its two ends
  *
  * Every expectation is named and exact — an entity count, a Zod issue path, a
  * file path, an edge's cardinality. Nothing here filters or pattern-matches
@@ -80,7 +80,8 @@ import type {
 
 const DEMO_ENTITY_NAMES = ['account', 'contact', 'opportunity'];
 const EXPECTED_EDGES_BEFORE = 4;
-const EXPECTED_EDGES_AFTER = 5;
+/** The link is an entity with two `belongs_to`: one card and two edges more. */
+const EXPECTED_EDGES_AFTER = 6;
 
 // These two move in lockstep with the demo entity set. #709 (adding a fourth
 // entity so the demo can show a `role` edge — the one edge kind no real graph
@@ -90,21 +91,14 @@ const EXPECTED_EDGES_AFTER = 5;
 // runtime mode does not provide.
 
 const CONTACT_YAML_PATH = 'entities/contact.yaml';
-const RELATIONSHIP_YAML_PATH = 'relationships/contact_opportunity.yaml';
-const RELATIONSHIP_NAME = 'contact_opportunity';
+const LINK_YAML_PATH = 'entities/contact_opportunity.yaml';
+const LINK_NAME = 'contact_opportunity';
 /**
- * One of the 11 files `relationship new` emits — the Drizzle table is the
- * load-bearing one.
- *
- * Kebab-case in both halves since #710: the filesystem is kebab, the database
- * is snake. `contact_opportunity` is multi-word, so the folder and the stem
- * both moved when #710 landed beneath this branch — note that the relationship
- * YAML above is still `contact_opportunity.yaml` and the junction table is
- * still `contact_opportunities`, because neither is a filename. If this
- * assertion goes red, update the value; an exact path is the point of it.
+ * One of the files `entity new` emits for the link: the Drizzle table is the load-bearing one. Kebab-case in both
+ * halves (NAME-2); the YAML above and the table (`contact_opportunities`) are snake, because neither is an emitted
+ * file. If this assertion goes red, update the value: an exact path is the point of it.
  */
-const RELATIONSHIP_MODULE_FILE =
-	'src/modules/contact-opportunities/contact-opportunity.entity.ts';
+const LINK_MODULE_FILE = 'src/modules/contact-opportunities/contact-opportunity.entity.ts';
 
 /** The deliberate error: `contact.title.type` is a string; `strng` is not a field type. */
 const BAD_FIELD = 'title';
@@ -112,11 +106,10 @@ const BAD_TYPE = 'strng';
 const EXPECTED_ISSUE_PATH = ['fields', BAD_FIELD, 'type'];
 const EXPECTED_ISSUE_CODE = 'invalid_value';
 
-const RELATIONSHIP_REQUEST: RelationshipRequest = {
+const LINK_REQUEST: RelationshipRequest = {
 	from: 'contact',
 	to: 'opportunity',
 	kind: 'many_to_many',
-	options: { name: RELATIONSHIP_NAME },
 };
 
 /**
@@ -385,7 +378,6 @@ async function main(): Promise<number> {
 			[...DEMO_ENTITY_NAMES].sort(),
 			'graph entities are exactly account, contact, opportunity',
 		);
-		assertEqual(before.relationships, 0, 'graph reports 0 relationships');
 		assertEqual(
 			before.graph.edges.length,
 			EXPECTED_EDGES_BEFORE,
@@ -645,31 +637,37 @@ async function main(): Promise<number> {
 			'the surface is back: exactly account, contact, opportunity',
 		);
 
-		// ── 8. preview the relationship ──────────────────────────────────────
+		// ── 8. preview the link ─────────────────────────────────────────────
 		step('POST /api/relationships — preview, writes nothing');
 		const preview = await expectApi<RelationshipPreviewResponse>(
 			'POST',
 			'/api/relationships',
 			200,
-			RELATIONSHIP_REQUEST,
+			LINK_REQUEST,
 		);
 		assertDeepEqual(
 			preview.preview.map((f) => f.path),
-			[RELATIONSHIP_YAML_PATH],
-			'preview is exactly one file, the relationship YAML',
+			[LINK_YAML_PATH],
+			'preview is exactly one file, the link entity',
 		);
 		const previewed = parseYaml(preview.preview[0].content) as {
-			relationship?: { name?: string; from?: string; to?: string };
+			entity?: { name?: string };
+			relationships?: Record<string, { type?: string; target?: string }>;
+			unique_indexes?: { fields?: string[]; natural_key?: boolean }[];
 		};
-		assertEqual(
-			previewed.relationship?.name,
-			RELATIONSHIP_NAME,
-			'previewed YAML declares relationship.name',
+		assertEqual(previewed.entity?.name, LINK_NAME, 'previewed YAML declares entity.name');
+		assertDeepEqual(
+			Object.values(previewed.relationships ?? {}).map((r) => `${r.type} ${r.target}`),
+			['belongs_to contact', 'belongs_to opportunity'],
+			'previewed YAML refers to both ends',
 		);
-		assertEqual(previewed.relationship?.from, 'contact', 'previewed YAML is from contact');
-		assertEqual(previewed.relationship?.to, 'opportunity', 'previewed YAML is to opportunity');
+		assertDeepEqual(
+			previewed.unique_indexes?.map((u) => [u.fields, u.natural_key]),
+			[[['contact_id', 'opportunity_id'], true]],
+			'the pair is its natural key',
+		);
 		assertEqual(
-			fs.existsSync(path.join(projectDir, RELATIONSHIP_YAML_PATH)),
+			fs.existsSync(path.join(projectDir, LINK_YAML_PATH)),
 			false,
 			'the preview wrote nothing to disk',
 		);
@@ -680,27 +678,36 @@ async function main(): Promise<number> {
 			'PUT',
 			'/api/relationships',
 			200,
-			RELATIONSHIP_REQUEST,
+			LINK_REQUEST,
 		);
 		assertDeepEqual(
 			written.written,
-			[RELATIONSHIP_YAML_PATH],
-			'the write reports exactly the relationship YAML',
+			[LINK_YAML_PATH],
+			'the write reports exactly the link entity',
 		);
 		assertEqual(
-			fs.existsSync(path.join(projectDir, RELATIONSHIP_YAML_PATH)),
+			fs.existsSync(path.join(projectDir, LINK_YAML_PATH)),
 			true,
-			'the relationship YAML is on disk',
+			'the link entity is on disk',
 		);
 
-		// ── 9b. the API surface names the relationship as unmodelled ─────────
-		step('GET /api/surface — the relationship is unmodelled');
-		const surfaceAfter = (await expectApi<SurfaceResponse>('GET', '/api/surface', 200))
-			.surface;
+		// ── 9b. the API surface carries the link ─────────────────────────────
+		// Its repository finders and its relations only: LAYER-1 takes the services' relation accessors away.
+		step('GET /api/surface — the link is an entity on it');
+		const surfaceAfter = (await expectApi<SurfaceResponse>('GET', '/api/surface', 200)).surface;
+		assertDeepEqual(surfaceAfter.unmodelled, [], 'the surface has nothing unmodelled');
 		assertDeepEqual(
-			surfaceAfter.unmodelled.map(({ name, kind }) => ({ name, kind })),
-			[{ name: RELATIONSHIP_NAME, kind: 'relationship' }],
-			`unmodelled is exactly { name: '${RELATIONSHIP_NAME}', kind: 'relationship' }`,
+			surfaceAfter.entities[LINK_NAME]?.repository.methods
+				.map((m) => m.name)
+				.filter((name) => name === 'findByContactId' || name === 'findByOpportunityId' || name === 'upsertByNaturalKey')
+				.sort(),
+			['findByContactId', 'findByOpportunityId', 'upsertByNaturalKey'],
+			'the link has a finder per key and an upsert on its natural key',
+		);
+		assertDeepEqual(
+			surfaceAfter.relations.map((r) => r.id).filter((id) => id.startsWith(`${LINK_NAME}.`)).sort(),
+			[`${LINK_NAME}.relationships.contact`, `${LINK_NAME}.relationships.opportunity`],
+			'and one relation per end',
 		);
 
 		// ── 10. generate ─────────────────────────────────────────────────────
@@ -741,44 +748,26 @@ async function main(): Promise<number> {
 
 		// ── 11. the diff carries the new module ──────────────────────────────
 		step('the run diff');
-		assertDiffContains(doneEvent.diff, RELATIONSHIP_YAML_PATH, 'the relationship YAML');
-		assertDiffContains(doneEvent.diff, RELATIONSHIP_MODULE_FILE, 'the generated Drizzle table');
+		assertDiffContains(doneEvent.diff, LINK_YAML_PATH, 'the link entity');
+		assertDiffContains(doneEvent.diff, LINK_MODULE_FILE, 'the generated Drizzle table');
 
 		// ── 12. the graph after ──────────────────────────────────────────────
-		step('GET /api/graph — the new edge');
+		step('GET /api/graph — the link and its two edges');
 		const after = await expectApi<GraphResponse>('GET', '/api/graph', 200);
-		assertEqual(after.entities, DEMO_ENTITY_NAMES.length, 'still 3 entities');
-		assertEqual(after.relationships, 1, 'graph reports 1 relationship');
+		assertEqual(after.entities, DEMO_ENTITY_NAMES.length + 1, '4 entities: the demo and the link');
 		assertEqual(
 			after.graph.edges.length,
 			EXPECTED_EDGES_AFTER,
-			'graph has 5 edges — the four from before plus one',
+			'graph has 6 edges — the four from before plus one per end',
 		);
-
-		const newEdge = after.graph.edges.find(
-			(e) => e.from === 'contact' && e.to === 'opportunity',
+		assertDeepEqual(
+			after.graph.edges
+				.filter((e) => e.from === LINK_NAME)
+				.map((e) => `${e.relationship.type} ${e.to} ${e.relationship.foreignKey} ${e.cardinality}`),
+			['belongs_to contact contact_id N:1', 'belongs_to opportunity opportunity_id N:1'],
+			'the link refers to each end by its own key',
 		);
-		assert(
-			newEdge !== undefined,
-			'there is a contact → opportunity edge',
-			`edges: ${JSON.stringify(after.graph.edges.map((e) => `${e.from}->${e.to}`))}`,
-		);
-		assertEqual(newEdge?.cardinality, 'N:M', 'the new edge is N:M');
-		assertEqual(
-			newEdge?.relationship.name,
-			RELATIONSHIP_NAME,
-			'the new edge names the relationship',
-		);
-
-		const definition = after.graph.relationshipDefinitions[RELATIONSHIP_NAME];
-		assert(
-			definition !== undefined,
-			`graph.relationshipDefinitions carries ${RELATIONSHIP_NAME}`,
-			`keys: ${JSON.stringify(Object.keys(after.graph.relationshipDefinitions))}`,
-		);
-		assertEqual(definition?.table, 'contact_opportunities', 'the junction table is named');
-		assertEqual(definition?.fromColumn, 'contact_id', 'the from column is contact_id');
-		assertEqual(definition?.toColumn, 'opportunity_id', 'the to column is opportunity_id');
+		assertEqual(after.graph.entities[LINK_NAME]?.table, 'contact_opportunities', 'its table is named');
 
 		console.log('');
 		log(`PASS — ${checks} expectations held`);

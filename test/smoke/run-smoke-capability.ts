@@ -23,11 +23,11 @@
  *      which is reserved for the package runtime and gets rewritten in package
  *      mode).
  *   4. `codegen entity new --all --force` over the CAP-1 fixtures, then
- *      `junction new --all` and `relationship new --all`.
+ *      `junction new --all`.
  *   5. Assert the three emission shapes ADR-041 §6 specifies, and (NAME-0 /
  *      NAME-1) that every edge onto an irregular-`plural:` entity (`person`)
  *      and a `context:`-nested one (`crew`) — belongs_to, has_many, junction
- *      endpoint, relationship endpoint — addresses it by its own YAML's
+ *      endpoint, a link's two ends — addresses it by its own YAML's
  *      naming; that `person`, which both belongs_to and has_many `crew`,
  *      takes no `CrewRepository` (LAYER-1: a service takes only its own repository); and that the `crew` ↔ `person`
  *      FK cycle compiles (#631).
@@ -513,7 +513,7 @@ function assertTargetNaming(tmpDir: string): void {
 		throw new Error(`crew.service.ts: expected one Person type import, found ${personTypeImports.length}`);
 	}
 
-	// relationship (NAME-1, #633) — both endpoints from their own YAML
+	// a link entity (NAME-1, #633) — both ends from their own YAML
 	expectImport('crew-assignments/crew-assignment.entity.ts', "import { persons } from '../persons/person.entity';");
 	expectImport('crew-assignments/crew-assignment.entity.ts', "import { crews } from '../org/crews/crew.entity';");
 
@@ -665,24 +665,12 @@ async function leg(mode: Mode): Promise<number> {
 			fs.copyFileSync(path.join(FIXTURES, 'junctions', f), path.join(junctionsDir, f));
 		}
 
-		// NAME-1 (#633): a first-class relationship over the irregular-plural
-		// `person` and the `context:`-nested `crew`.
-		const relationshipsDir = path.join(tmpDir, 'relationships');
-		fs.mkdirSync(relationshipsDir, { recursive: true });
-		for (const f of fs.readdirSync(path.join(FIXTURES, 'relationships'))) {
-			fs.copyFileSync(path.join(FIXTURES, 'relationships', f), path.join(relationshipsDir, f));
-		}
-
 		run(`bun ${CLI_PATH} entity new --all --force`, tmpDir);
 		run(`bun ${CLI_PATH} junction new --all --force`, tmpDir);
-		run(`bun ${CLI_PATH} relationship new --all --force`, tmpDir);
 
-		// #796: every emitted time column, the relationship table's included, is timestamptz.
+		// #796: every emitted time column is timestamptz.
 		{
-			const yamls = ['entities', 'relationships']
-				.map((d) => path.join(tmpDir, d))
-				.filter((d) => fs.existsSync(d))
-				.flatMap((d) => fs.readdirSync(d).filter((f) => f.endsWith('.yaml')).map((f) => path.join(d, f)));
+			const yamls = fs.readdirSync(entitiesDir).filter((f) => f.endsWith('.yaml')).map((f) => path.join(entitiesDir, f));
 			const scan = assertTimestampColumns(
 				path.join(tmpDir, 'src/modules'),
 				collectTimezoneOptOuts(yamls, '', projectBehaviorsTimezone(tmpDir)),
@@ -706,8 +694,8 @@ async function leg(mode: Mode): Promise<number> {
 			{ code: tsc.status, output: `${tsc.stdout ?? ''}${tsc.stderr ?? ''}` },
 			tmpDir,
 		);
-		// Both legs, zero expectations: the junction and the relationship resolve
-		// their package-owned runtime imports by mode (#624).
+		// Both legs, zero expectations: the junction resolves its package-owned
+		// runtime imports by mode (#624).
 		const errors = scoped;
 		if (errors.length > 0) {
 			for (const line of errors) console.error(line);

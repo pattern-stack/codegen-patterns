@@ -8,3 +8,14 @@ fields:
   label:
     type: string
     required: true
+
+# PART-3: a self-link reads each way through the key it names.
+relationships:
+  links_from:
+    type: has_many
+    target: tag_link
+    foreign_key: from_tag_id
+  links_to:
+    type: has_many
+    target: tag_link
+    foreign_key: to_tag_id

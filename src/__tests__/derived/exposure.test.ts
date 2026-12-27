@@ -32,7 +32,7 @@ function project(...yamls: string[]) {
 	const entitiesDir = path.join(root, 'entities');
 	fs.mkdirSync(entitiesDir);
 	for (const yaml of yamls) fs.writeFileSync(path.join(entitiesDir, `${/name: (\w+)/.exec(yaml)![1]}.yaml`), yaml);
-	const load = () => loadProjectApiContext(root, null, { entitiesDir, junctionsDir: path.join(root, 'none'), relationshipsDir: path.join(root, 'none') });
+	const load = () => loadProjectApiContext(root, null, { entitiesDir, junctionsDir: path.join(root, 'none') });
 	return { root, entitiesDir, load };
 }
 

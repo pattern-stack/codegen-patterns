@@ -1,0 +1,31 @@
+# NAME-1 smoke fixture (#633): a link (PART-3) whose two ends are the irregular-plural `person` (`plural: persons`, not
+# `people`) and the `context:`-nested `crew` (`src/modules/org/crews/`). It must read both from their YAMLs, table
+# exports and folders, and never re-pluralize.
+entity:
+  name: crew_assignment
+  plural: crew_assignments
+
+fields:
+  type:
+    type: enum
+    choices: [member, reserve]
+    required: true
+  assigned_at:
+    type: datetime
+
+behaviors:
+  - timestamps
+
+relationships:
+  person:
+    type: belongs_to
+    target: person
+    foreign_key: person_id
+  crew:
+    type: belongs_to
+    target: crew
+    foreign_key: crew_id
+
+unique_indexes:
+  - fields: [person_id, crew_id, type]
+    natural_key: true

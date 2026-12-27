@@ -40,7 +40,6 @@ export function projectSurface(ctx: FrontendEmitContext): ProjectApiSurface | nu
 					junctions: ctx.junctions ?? [],
 					tenancyColumn: ctx.config.tenancyColumn,
 				},
-				relationships: [],
 			})
 		: null;
 	surfaceCache.set(ctx, surface);

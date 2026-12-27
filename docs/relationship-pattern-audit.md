@@ -108,6 +108,10 @@ The four cited commits ship two distinct things sharing the name "relationship".
 
 ### (A) First-class relationship definitions — wave-1 does NOT use
 
+> **Revision — 2026-12-23 (PART-3):** deleted, with everything this section names: the schema, `templates/relationship/`,
+> `relationship new`, the loader and `collectRelationships()`. A link is an ordinary entity (`docs/specs/PART-3.md`).
+> Section (B), an entity's own `relationships:` block, is unaffected.
+
 Top-level `definitions/relationships/<name>.yaml` parsed by `loadRelationshipFromYaml()` (`src/utils/yaml-loader.ts`). Produces its own junction entity via the `templates/relationship/new/` Hygen pipeline (entity + repo + service + DTOs + controller + module + use-cases). Shipped by `8a5bc13` (schema/parser/analyzer) and `ef5e898` (templates + CLI). Discovery + barrel inclusion via `collectRelationships()` in `src/cli/shared/barrel-generator.ts:156`.
 
 ### (B) Per-entity `relationships:` block — wave-1 USES this

@@ -4,11 +4,98 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### A link is an entity: the `relationship:` kind is deleted (PART-3)
+
+`relationships/*.yaml` was a second way to write an entity, with its own schema, prompt and templates, and the copies
+had drifted from the entity pipeline. It is gone, with no alias and no converter. A many-to-many link is an ordinary
+entity: a `part_of` the side that owns it and a `belongs_to` the other, or two `belongs_to` where neither side does (one
+entity linked to itself included), with the pair as its natural key. Spec: `docs/specs/PART-3.md`. How to write one,
+and how to move a file: the `entities` skill's new `links.md`.
+
+#### Removed
+
+- `codegen relationship new` / `list`, and the package's exports that named the kind (`loadRelationships`,
+  `loadRelationshipFromYaml`, the `ParsedRelationshipDefinition` types, `analyzeDomain`'s `relationshipsDir`).
+- `project graph --json` loses `relationshipDefinitions` and the `N:M` cardinality; `project surface --json` lists only
+  junctions as `unmodelled`; Studio's `GET /api/graph` loses `relationships`.
+- `pattern: Junction` stays for now.
+
+#### Added
+
+- **A leftover is refused by file.** Every command that generates from your entities or checks them stops while `relationships/`
+  still holds one, naming each and saying what to write. So does a `relationship:` root key in an entity file. (`entity
+  validate` used to pass without reading the directory.) `project graph` still prints the rest, and Studio names the file above
+  its canvas.
+- **`linkEnds`** on an entity in `project graph --json`: the two entities a link joins. Studio's filter still crosses a
+  link in one hop, by this fact.
+- **A link is checked against its ends,** by `entity validate` and `entity new`. They warn, and refuse nothing: "Upgrading"
+  below has the three warnings and what to do about each. Only an entity whose natural key is a pair is looked at: exactly two
+  references, and beside them only the tenant column, `date`s and fields with `choices:`. A message keyed by its `external_id` is none.
+- **A link that neither side owns, onto a version or a row under one, is refused,** as a junction is: it would neither freeze
+  nor be copied. The message has both ways out. A link that is `part_of` anything passes.
+
+#### Changed
+
+- Studio's many-to-many form writes a link entity. The file it previews generates: it is tenant-scoped when either end
+  is, one user's when either end's rows are, `sync: api` where the project would make it a live feed beside an end that is
+  none, and `expose:` only what both ends expose. Its index name fits Postgres's 63 bytes, and a name already taken by an entity or a junction is refused.
+
+#### Fixed
+
+- **A declared `valid_from`, `valid_to` or `is_active` is in the create and update DTOs** (part of #958). They were
+  dropped, so an entity with a required `valid_from` could not be created over HTTP.
+- By deletion: #700, #771, #867, #942, #943, #944, and the relationship half of #832.
+
+#### Upgrading
+
+1. Rewrite each `relationships/*.yaml` as an entity and delete it; those commands stop until you do. `links.md` has one file
+   before and after, and a table from each old key to its new one. With `tables.prefix`, also write the old `table:`.
+   Delete the module folder the old file generated when the entity's files go to another one (`plural:`, `context:`). `entity new`
+   stops on a controller left there that answers without a sign-in, and names it.
+2. **Say who may read it.** Write `tenant_scoped: true` when either
+   end is, and `user_tracking` when either end's rows are one user's.
+3. **Prepare the table before you push.** It can stay, but its rows need their tenant and user filled from an end, the
+   NULLs in `valid_from` and in enum fields filled, and `valid_to` set on every ended link that has none or one still to come,
+   or it reads as current. A current link that already has a `valid_to`, a planned end, would read as ended: decide about
+   those. Where one end is a user and the other is one user's own row, rename the old `user_id` to `with_user_id` first, or the
+   SQL would write the row's owner over the user it was shared with. `links.md` has the SQL, and three queries for rows only
+   you can decide about. Unprepared, `drizzle-kit push` drops the old unique index and then stops. Look also for orphans
+   under a `foreign_key:` field, duplicates under `unique: true`, and values outside `min:` / `max:`, which the old kind didn't
+   enforce.
+4. Grant the link's permissions to your roles. An owned link has its owner's.
+5. **Read the new warnings.** `entity validate` and `entity new` can now print these three, about entities you already had
+   too. **They stop nothing,** unless you run `entity validate --strict`, which fails on every warning.
+
+   > 'memo_user' links 'memo', a row of one user's own, to 'user' by 'user_id', which its 'user_tracking' fills with whoever
+   > makes the link: a request can't name another 'user'. If it is for another 'user', give that end a key of its own:
+   > relationship 'with_user' with 'foreign_key: with_user_id', and 'with_user_id' in the natural key. If it is its maker's
+   > own, take 'user_id' out of the natural key.
+
+   Two ways out, and the entity says which. A memo shared with someone names another user: key that end `with_user_id`. A mark of
+   how far you have read your own mailbox is its maker's: key it by `mailbox_id` alone.
+
+   > 'company_topic' links 'company', whose rows are a tenant's, and its own rows are not: every tenant that can list it sees
+   > which rows belong together. Write 'tenant_scoped: true' on 'company_topic'.
+
+   > 'memo_topic' links 'memo', whose rows are each one user's, and its own rows are not: every user that can list it sees
+   > which rows belong together. Write 'behaviors: [user_tracking]' on 'memo_topic'.
+
+   Write the line it names, and fill the new column from that end where there are rows. Leave it when you mean everyone to
+   know which rows belong together.
+
+- A rewritten link's reads change too: its list is a page, not an array; an unknown id is a 404, not `null`; a date is a
+  `Date`; a finder by one end's key has no order, whatever `order:` its old entry had (`links.md` says what to call). Its
+  table export is its `plural:` as written, and its enums carry its name.
+- **Any entity that declares `valid_from`, `valid_to` or `is_active`** now takes it in its create and update bodies. One
+  that is `required: true` must be sent, even with a `default:`; write `nullable: false` with the `default:` to let the
+  database fill it. Anyone who may update the entity can now set it: a client that sends the whole row back used to have
+  it ignored.
+
 ### The git check knows the files codegen wrote
 
 #### Fixed
 
-- **In a git repository, `entity new`, `junction new` and `relationship new` can run one after another**, and twice. Each
+- **In a git repository, `entity new` and `junction new` can run one after another**, and twice. Each
   stopped on what the one before had just written. Codegen now remembers what it wrote, inside the git directory
   (`codegen/written.json`, one per worktree, nothing to ignore or commit). A generated backend file you edited still stops
   the run, unless git ignores it. You can drop `--force` from a script that had it only for this.
@@ -90,17 +177,17 @@ This change is for Nest.
 and 0.37.1 generated was tried on this version, and it doesn't start: it says which commands to run. (One exception, from 0.32: an app where every entity is
 `api: false` and only relationships have routes.) The versions between, and older ones, weren't tried.
 
-**How to know:** after generating, ask one list route of an entity and one of a relationship without signing in, with your app's global prefix if it has one. Each must be a 401:
+**How to know:** after generating, ask one list route without signing in, with your app's global prefix if it has one. It must be a 401:
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' https://<your app>/<an entity's plural>
-curl -s -o /dev/null -w '%{http_code}\n' https://<your app>/<a relationship's plural>
 ```
 
-1. Take the package, run `codegen project update` if your runtime is vendored, then `codegen relationship new --all` if you use relationships, and
-   `codegen entity new --all`. Under git, commit after each command, or pass `--force`: each one refuses to run over uncommitted generated files. `relationship new` writes over the relationship's controller: if you added routes to it, move them to a controller of your own first.
+1. Take the package, run `codegen project update` if your runtime is vendored, then
+   `codegen entity new --all`. Under git, commit after each command, or pass `--force`: each one refuses to run over uncommitted generated files.
    The guard is in the generated files. `entity new` stops on a generated controller
-   that has no guard and that it wouldn't write, and names the command that does.
+   that has no guard and that it wouldn't write, and says what to do. That includes one a `relationship:` file left in a folder its
+   link's entity doesn't write to: delete it with its module, and move routes you added to a controller of your own first.
 2. **Who gets a 401 they didn't get before:** an app with no sign-in, and one whose sign-in is a guard of its own that sets `req.user`, or says who it is in an
    interceptor, which runs after every guard.
 3. **What each of them writes:** an `IUserContext` that reads the same session or token, bound under `AUTH_USER_CONTEXT` in `AppModule`. Your own guards stay as they
@@ -230,8 +317,7 @@ shows a `liveUntil` later than its `liveFrom`. Spec: `docs/specs/FIELDS-1.md`.
 ### The new package and `entity new --all` are one step
 
 **Never deploy between the two.** Code that 0.33.0 to 0.37.1 generated doesn't start on this version. It stops at start-up, before it answers anything, and
-now says what to do: "this app's generated code is from an older codegen … Run `codegen relationship new --all` if the app has relationship files, then
-`codegen entity new --all`, then `codegen junction new --all` if it has junctions". Before, it stopped on `Cannot find module '…/nest-db-constraint-filter'`, `Export named 'upsertSet' not found` (or `'scopedRoot'`) or
+now says what to do: "this app's generated code is from an older codegen … Run `codegen entity new --all`, then `codegen junction new --all` if it has junctions". Before, it stopped on `Cannot find module '…/nest-db-constraint-filter'`, `Export named 'upsertSet' not found` (or `'scopedRoot'`) or
 `Spread syntax requires ...iterable`. With `runtime: vendored` the same holds after `codegen project update`.
 
 - **Stopped too:** an app whose code is from 0.32 and that has one entity with routes.
@@ -806,7 +892,7 @@ An app with `runtime: vendored` never had this.
   relationship's key: `- fields: [project_id]` under `indexes:`. It said `index: true` on a field, and such a key is no field.
 - **`electric.sql` takes back what no feed reads any more, of your own entities' tables.** An entity that stopped being a feed stayed published, and Electric's login could still
   read its table. The file now ends by taking the login's own `SELECT` on such a table, and the table out of `electric_publication_default`, and says each one in its output. The tables
-  are listed by name: your entities', junctions' and `relationship:` files'. Any other, another app's in the same database for one, stays as it is.
+  are listed by name: your entities' and junctions'. Any other, another app's in the same database for one, stays as it is.
   **A table that both apps have as an entity isn't another's:** the file of the app that doesn't stream it closes the other's feed. Write `sync: electric` on it in both, or keep it out of the
   other's YAML.
 - **`codegen project sync --check` fails on a published table that no feed reads** (`published_unread`): its changes leave the database.
@@ -853,7 +939,7 @@ Spec: `docs/specs/CLI-2.md`.
 
 - **Under `--json`, a command that fails prints `{ command, status: 'error', error }`** (#889). Most printed nothing. An error
   a payload leaves out is on stderr, and a render that fails has its reason in `failed[]`, with no output before the payload.
-- **Uncommitted changes stop a command under `--json` too.** `junction new`, `relationship new`, `skills install`, `subsystem
+- **Uncommitted changes stop a command under `--json` too.** `junction new`, `skills install`, `subsystem
   install` and `subsystem remove` went on, and overwrote or deleted the edited file. Pass `--force` where a script relied on it:
   in a vendored project, one that installs `events` and then `bridge` with no commit between stops on files `events` wrote.
 - `project graph` and `orchestration list` name what didn't load, and exit 1; `project inspect --kind manifest` refuses (#671).
@@ -914,7 +1000,7 @@ HYGEN_TMPLS=node_modules/@pattern-stack/codegen/templates bunx --bun hygen broad
   - A link (`pattern: Junction`) with such a column stops when it is a live feed or an `api.includes` names its rows.
   - The ending is all it looks for, in any spelling (`tokenEncrypted` too), on a column that can hold a ciphertext (not a boolean, a number or a date).
     **It does not look for `secret`, `api_key`, `token` or `password`: don't trust it for those.**
-  - Not covered: a `relationship:` file's own routes; the semantic model (`generate.semantic: true`), which still lists such a column. A write's
+  - Not covered: the semantic model (`generate.semantic: true`), which still lists such a column. A write's
     events leave it out (LAYER-3, below).
 - **A `websocket-broadcast.backend.ts` that doesn't import `broadcast-access.interface.ts`,** as the generated one does now: with it, anybody can join any channel. The message prints the command
   for your project.
@@ -1240,7 +1326,7 @@ and changes the app's data through six tools that take the entity as a parameter
 same input, rows and grants. Nest can't have it yet. The guide is `docs/consumer/mcp.md`; the spec `docs/specs/MCP-1.md`.
 
 - **`description:` on an entity and on a field** (optional, a sentence or two): printed in the API docs on both targets, and told to MCP
-  clients. A junction's and a relationship's fields refuse it.
+  clients. A junction's fields refuse it.
 - **A refused constraint's `detail` names no other table,** over tRPC and MCP. REST's body is unchanged.
 
 **In an app:** `bun add @modelcontextprotocol/server@2` when you turn it on. An app that doesn't changes nothing. `@pattern-stack/wiring` has to
@@ -1429,13 +1515,11 @@ For apps that mount the auth subsystem's OAuth routes (`AuthModule.forRoot({ ena
 
 #### Changed
 
-- **`entity new`, `junction new` and `relationship new` fail while the app's database file builds an unwrapped client**
+- **`entity new` and `junction new` fail while the app's database file builds an unwrapped client**
   (`<backend_src>/shared/database/database.module.ts`, or `<backend_src>/database.ts` under `wiring: pattern-stack`).
 - On the scoped client, reading a table with no entry in `SCOPES` is refused (one the app added to `relations` itself),
   and so is `prepare()`, which would keep the tenant it was prepared under.
 - A read refused for want of a requester names the table or repository it was for.
-- Not covered: a table from a `relationships/` file. It has no scope entry, so a read of it by hand is refused, and its own
-  repository still reads every tenant's rows. That kind of file is being removed.
 
 #### Removed
 
@@ -1581,8 +1665,6 @@ Spec: `docs/specs/LAYER-3b.md`.
 
 - `MetadataEntityService.upsertValues`. Call `upsertMany(rows, ['key'], tx)` on the repository, on Metadata entities only.
 - A junction's service no longer inherits `create`, `update` and `delete`. It has `attach`, `detach` and `setPrimary`.
-- Nor does a `relationship:` service. A hand-written use case writes through its repository, or, to keep the lifecycle
-  events, through a method on a subclass of the service, over `this.createRow(…)`.
 
 #### Upgrading
 

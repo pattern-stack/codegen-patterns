@@ -4,7 +4,7 @@ import type { NodeProps } from '@xyflow/react';
 import type { GraphNodeData } from '@pattern-stack/graph-components';
 
 /**
- * Custom ReactFlow node that renders schema entities and relationships.
+ * Custom ReactFlow node that renders schema entities.
  *
  * This is the ReactFlow integration layer. It wraps GraphNode from the
  * component library (when available) and adds ReactFlow-specific handles.
@@ -12,26 +12,19 @@ import type { GraphNodeData } from '@pattern-stack/graph-components';
  */
 export const SchemaNode = memo(function SchemaNode({ data, selected }: NodeProps) {
   const nodeData = data as unknown as GraphNodeData;
-  const isRelationship = nodeData.kind === 'relationship';
 
-  const borderColor = selected
-    ? '#3b82f6'
-    : isRelationship
-      ? '#f59e0b'
-      : '#6366f1';
-
-  const bgColor = isRelationship ? '#fffbeb' : '#f0f0ff';
+  const borderColor = selected ? '#3b82f6' : '#6366f1';
 
   return (
     <>
       <Handle type="target" position={Position.Left} />
       <div
         style={{
-          background: bgColor,
+          background: '#f0f0ff',
           border: `2px solid ${borderColor}`,
           borderRadius: 8,
           padding: '8px 12px',
-          minWidth: isRelationship ? 200 : 240,
+          minWidth: 240,
           fontSize: 13,
           fontFamily: 'ui-sans-serif, system-ui, sans-serif',
           boxShadow: selected ? `0 0 0 2px ${borderColor}40` : '0 1px 3px rgba(0,0,0,0.08)',
@@ -40,7 +33,7 @@ export const SchemaNode = memo(function SchemaNode({ data, selected }: NodeProps
         {/* Header */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
           <span style={{ fontSize: 14 }}>
-            {isRelationship ? '◇' : '■'}
+            ■
           </span>
           <span style={{ fontWeight: 600, fontSize: 13 }}>{nodeData.label}</span>
           {nodeData.group && (
@@ -58,13 +51,6 @@ export const SchemaNode = memo(function SchemaNode({ data, selected }: NodeProps
             </span>
           )}
         </div>
-
-        {/* Relationship: from → to */}
-        {isRelationship && nodeData.from && nodeData.to && (
-          <div style={{ fontSize: 11, color: '#92400e', marginBottom: 4 }}>
-            {nodeData.from} → {nodeData.to}
-          </div>
-        )}
 
         {/* Fields (collapsed) */}
         {nodeData.fields && nodeData.fields.length > 0 && (
@@ -110,47 +96,6 @@ export const SchemaNode = memo(function SchemaNode({ data, selected }: NodeProps
                 }}
               >
                 {b}
-              </span>
-            ))}
-          </div>
-        )}
-
-        {/* Types (for relationships) */}
-        {nodeData.types && nodeData.types.length > 0 && (
-          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
-            {nodeData.types.map((t) => (
-              <span
-                key={t.name}
-                style={{
-                  fontSize: 9,
-                  padding: '1px 5px',
-                  borderRadius: 4,
-                  background: '#fef3c7',
-                  color: '#92400e',
-                }}
-              >
-                {t.name}
-                {t.direction === 'bidirectional' ? ' ↔' : t.direction === 'directed' ? ' →' : ''}
-              </span>
-            ))}
-          </div>
-        )}
-
-        {/* Flags */}
-        {nodeData.flags && nodeData.flags.length > 0 && (
-          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
-            {nodeData.flags.map((f) => (
-              <span
-                key={f}
-                style={{
-                  fontSize: 9,
-                  padding: '1px 5px',
-                  borderRadius: 4,
-                  background: '#fce7f3',
-                  color: '#9d174d',
-                }}
-              >
-                {f}
               </span>
             ))}
           </div>

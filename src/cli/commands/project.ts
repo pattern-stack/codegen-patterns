@@ -25,7 +25,7 @@ import type { CommandClass } from 'clipanion';
 import { stringify as stringifyYaml } from 'yaml';
 
 import { analyzeDomain } from '../../index.js';
-import { junctionsDirFor, relationshipsDirFor } from '../../config/junctions-dir.js';
+import { junctionsDirFor } from '../../config/junctions-dir.js';
 import { loadAppPatternsForCli, patternLoadIssues } from '../shared/pattern-globs.js';
 import { serializeDomainGraph } from '../../analyzer/serialize-graph.js';
 import {
@@ -51,6 +51,7 @@ import {
 import { projectLayout } from '../shared/project-layout.js';
 import { loadProjectSurface, reportSurfaceRejections, surfacePreflight } from '../shared/project-surface.js';
 import { definitionSetRejections } from '../shared/entity-render.js';
+import { relationshipFileIssues } from '../shared/removed-relationship-kind.js';
 import { printRejections, reportPreflightStop, type RunRejection } from '../shared/run-rejections.js';
 
 import { loadContext, type Context } from '../shared/context.js';
@@ -654,7 +655,7 @@ export class ProjectInspectCommand extends Command {
 		// and every role targeting it is reported as a non-actor. A file the
 		// loader could not register is an error-severity issue: the registry is
 		// partial, so the analysis is not valid (#667).
-		const loaderIssues = patternLoadIssues(await loadAppPatternsForCli(ctx), ctx.cwd);
+		const loaderIssues = [...relationshipFileIssues(ctx.cwd), ...patternLoadIssues(await loadAppPatternsForCli(ctx), ctx.cwd)];
 		const analyzed = await analyzeDomain(entitiesDir, {
 			nonEntityDirs: projectLayout(ctx.cwd, ctx.config).nonEntityDirs,
 			junctionsDir: junctionsDirFor(ctx.cwd),
@@ -925,25 +926,19 @@ export class ProjectGraphCommand extends Command {
 			return 1;
 		}
 
-		// The one relationships directory — the same one `entity new`, the pre-flight,
-		// the barrels and `project surface` read (#915 F5). An explicit <dir> changes
-		// the entities root only, never where relationships are looked up.
-		const relCandidate = relationshipsDirFor(ctx.cwd);
-		const relationshipsDir = fs.existsSync(relCandidate) ? relCandidate : undefined;
-
 		// App patterns resolve by name in the validators analyzeDomain runs —
 		// load them first, or an app-declared `Actor` capability is invisible
 		// and every role targeting it is reported as a non-actor.
-		const loaderIssues = patternLoadIssues(await loadAppPatternsForCli(ctx), ctx.cwd);
+		const loaderIssues = [...relationshipFileIssues(ctx.cwd), ...patternLoadIssues(await loadAppPatternsForCli(ctx), ctx.cwd)];
+		const tenancyColumn = TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column;
 		const result = await analyzeDomain(entitiesDir, {
 			nonEntityDirs: projectLayout(ctx.cwd, ctx.config).nonEntityDirs,
-			relationshipsDir,
 			junctionsDir: junctionsDirFor(ctx.cwd),
-			tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
+			tenancyColumn,
 			tablePrefix: TablesConfigSchema.parse(ctx.config?.tables ?? {}).prefix,
 			syncMode: projectSyncMode(ctx.config),
 		});
-		const serialized = serializeDomainGraph(result.graph);
+		const serialized = serializeDomainGraph(result.graph, { tenancyColumn });
 		// A definition that doesn't load is missing from the graph. The rest is still drawn, so one bad file doesn't blank
 		// the canvas, and the answer says what is wrong with it: every error, and exit 1, as `project inspect` does (#671).
 		const errors = [...loaderIssues, ...result.issues.filter((i) => i.severity === 'error')];
@@ -953,7 +948,6 @@ export class ProjectGraphCommand extends Command {
 			printJson({
 				command: 'project graph',
 				entities: result.entities.length,
-				relationshipDefinitions: result.relationshipDefinitions.length,
 				edges: result.graph.edges.length,
 				graph: serialized,
 				errors: errors.map((e) => ({ type: e.type, entity: e.entity, path: e.path, message: e.message })),
@@ -966,7 +960,7 @@ export class ProjectGraphCommand extends Command {
 			const outPath = path.resolve(ctx.cwd, this.output);
 			writeRecorded(outPath, JSON.stringify(serialized, null, 2));
 			printSuccess(`Graph written to ${outPath}`);
-			printInfo(`${result.entities.length} entities, ${result.relationshipDefinitions.length} relationships, ${result.graph.edges.length} edges`);
+			printInfo(`${result.entities.length} entities, ${result.graph.edges.length} edges`);
 			return code;
 		}
 
@@ -982,12 +976,12 @@ export class ProjectGraphCommand extends Command {
 		if (fs.existsSync(viewerDist)) {
 			copyRecorded(graphPath, path.join(viewerDir, 'dist', 'graph.json'));
 			printSuccess('Graph exported');
-			printInfo(`${result.entities.length} entities, ${result.relationshipDefinitions.length} relationships, ${result.graph.edges.length} edges`);
+			printInfo(`${result.entities.length} entities, ${result.graph.edges.length} edges`);
 			printInfo(`Graph JSON: ${graphPath}`);
 			printInfo(`Open the viewer: cd ${viewerDir} && npx vite preview`);
 		} else {
 			printSuccess('Graph exported');
-			printInfo(`${result.entities.length} entities, ${result.relationshipDefinitions.length} relationships, ${result.graph.edges.length} edges`);
+			printInfo(`${result.entities.length} entities, ${result.graph.edges.length} edges`);
 			printInfo(`Graph JSON: ${graphPath}`);
 			printInfo(`To view: cd ${viewerDir} && bun install && bun run dev`);
 		}

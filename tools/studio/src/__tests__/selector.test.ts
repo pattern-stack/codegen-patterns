@@ -1,6 +1,6 @@
 /**
  * The canvas filter's dbt-style selectors (STUDIO-5, `../graph/selector.ts`):
- * the grammar, direction, depth, union, the junction and inherits hops, a role,
+ * the grammar, direction, depth, union, the link and inherits hops, a role,
  * and an unknown name — on edges built by the real adapter, so the parent /
  * child ends under test are the ones the canvas draws.
  *
@@ -11,7 +11,7 @@
  *          ebook ──────┘ └────── review ──(role: critic)──→ reader
  *        (inherits)          (belongs_to)
  *
- *   book ⟷ book_tag ⟷ tag     (a first-class relationship: a junction node)
+ *   book ⟷ book_tag ⟷ tag     (a link: an entity whose natural key holds both keys)
  */
 import { describe, expect, test } from 'bun:test';
 import type { SerializedDomainGraph } from '@studio-shared';
@@ -21,7 +21,6 @@ import { UNLIMITED, applySelector, focusSelector, parseSelector, parseToken } fr
 
 type Entity = SerializedDomainGraph['entities'][string];
 type Edge = SerializedDomainGraph['edges'][number];
-type RelDef = SerializedDomainGraph['relationshipDefinitions'][string];
 
 function entity(name: string, over: Partial<Entity> = {}): Entity {
   return {
@@ -64,34 +63,13 @@ function fk(child: string, parent: string, role?: string): Edge[] {
   ];
 }
 
-function relDef(name: string, from: string, to: string): RelDef {
-  return {
-    name,
-    table: name,
-    from,
-    to,
-    selfReferential: false,
-    fromColumn: `${from}_id`,
-    toColumn: `${to}_id`,
-    types: [],
-    hasTypes: false,
-    temporal: false,
-    sourced: false,
-    onDeleteFrom: 'cascade',
-    onDeleteTo: 'cascade',
-    uniqueOn: [],
-    fields: {},
-    sourcePath: `relationships/${name}.yaml`,
-  };
-}
-
 const NAMES = ['library', 'shelf', 'book', 'page', 'note', 'review', 'reader', 'tag'];
 const GRAPH: SerializedDomainGraph = {
   entities: {
     ...Object.fromEntries(NAMES.map((n) => [n, entity(n)])),
     ebook: entity('ebook', { inherits: { base: 'book', as: 'ebook', relationId: 'ebook.inherits' } }),
+    book_tag: entity('book_tag', { linkEnds: ['book', 'tag'] }),
   },
-  relationshipDefinitions: { book_tag: relDef('book_tag', 'book', 'tag') },
   edges: [
     ...fk('shelf', 'library'),
     ...fk('book', 'shelf'),
@@ -99,6 +77,8 @@ const GRAPH: SerializedDomainGraph = {
     ...fk('note', 'page'),
     ...fk('review', 'book'),
     ...fk('review', 'reader', 'critic'),
+    ...fk('book_tag', 'book'),
+    ...fk('book_tag', 'tag'),
   ],
 };
 const { nodes, edges } = adaptDomainGraph(GRAPH);
@@ -173,7 +153,7 @@ describe('applySelector — direction', () => {
 
   test('+name is the entity and what it depends on (its parents)', () => {
     expect(shown('+shelf')).toEqual(['library', 'shelf']);
-    // book's many-to-many partner is a hop from book, either way (the junction rule below).
+    // book's many-to-many partner is a hop from book, either way (the link rule below).
     expect(shown('+page')).toEqual(['book', 'book_tag', 'library', 'page', 'shelf', 'tag']);
     expect(shown('2+page')).toEqual(['book', 'book_tag', 'page', 'shelf', 'tag']);
   });
@@ -233,8 +213,8 @@ describe('applySelector — union', () => {
   });
 });
 
-describe('applySelector — the junction hop', () => {
-  test('crossing a junction node is one hop between its ends, and the junction is shown', () => {
+describe('applySelector — the link hop', () => {
+  test('crossing a link is one hop between its ends, and the link is shown', () => {
     expect(shown('tag+1')).toEqual(['book', 'book_tag', 'tag']);
     expect(shown('1+tag')).toEqual(['book', 'book_tag', 'tag']);
   });
@@ -243,9 +223,50 @@ describe('applySelector — the junction hop', () => {
     expect(shown('tag+2')).toEqual(['book', 'book_tag', 'ebook', 'page', 'review', 'tag']);
   });
 
-  test('a junction named in a selector walks its own lines: +link is it and both ends', () => {
+  test('a link named in a selector walks its own lines: +link is it and both ends', () => {
     expect(shown('1+book_tag')).toEqual(['book', 'book_tag', 'tag']);
     expect(shown('book_tag+')).toEqual(['book_tag']);
+  });
+
+  /**
+   * A link is an entity, so it can hold more than its two ends: here a third key (`curator`, a reader) and a row
+   * that depends on it (`vote`). `member ⟷ friendship ⟷ member` is a self-link.
+   */
+  describe('a link with lines of its own', () => {
+    const names = ['book', 'tag', 'page', 'reader', 'vote', 'member'];
+    const adapted = adaptDomainGraph({
+      entities: {
+        ...Object.fromEntries(names.map((n) => [n, entity(n)])),
+        book_tag: entity('book_tag', { linkEnds: ['book', 'tag'] }),
+        friendship: entity('friendship', { linkEnds: ['member', 'member'] }),
+      },
+      edges: [
+        ...fk('page', 'book'),
+        ...fk('book_tag', 'book'),
+        ...fk('book_tag', 'tag'),
+        ...fk('book_tag', 'reader', 'curator'),
+        ...fk('vote', 'book_tag'),
+        ...fk('friendship', 'member', 'from'),
+        ...fk('friendship', 'member', 'to'),
+      ],
+    });
+    const seen = (input: string) => [...applySelector(input, adapted.nodes, adapted.edges).ids!].sort();
+
+    test('its third key is not an end: it is never crossed', () => {
+      expect(seen('1+tag+1')).toEqual(['book', 'book_tag', 'tag']);
+      expect(seen('reader+1')).toEqual(['book_tag', 'reader']);
+    });
+
+    test('a walk down goes on from the link to what depends on it, a hop further', () => {
+      expect(seen('tag+1')).not.toContain('vote');
+      expect(seen('tag+2')).toEqual(['book', 'book_tag', 'page', 'tag', 'vote']);
+      expect(seen('+tag')).toEqual(['book', 'book_tag', 'tag']);
+    });
+
+    test('a self-link is one hop from its one end, once', () => {
+      expect(seen('member+')).toEqual(['friendship', 'member']);
+      expect(seen('1+member+1')).toEqual(['friendship', 'member']);
+    });
   });
 });
 

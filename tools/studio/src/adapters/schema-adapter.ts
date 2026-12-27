@@ -8,11 +8,9 @@
  *
  * Mappings:
  *  - SerializedEntity                 → GraphNodeData (kind: 'entity')
- *  - SerializedRelationshipDefinition → GraphNodeData (kind: 'relationship')
  *  - graph.edges                      → StudioEdgeData, classified by kind,
  *                                       one line per foreign key
- *  - each relationship definition      → a pair of junction edges through it
- *  - every line                        → spine or secondary (`../graph/spine`)
+ *  - every line                       → spine or secondary (`../graph/spine`)
  */
 import type { GraphNodeData } from '@pattern-stack/graph-components';
 import type { SerializedDomainGraph } from '@studio-shared';
@@ -23,9 +21,7 @@ import type { SpineCandidate, SpineOrder, SpineSignals } from '../graph/spine';
 import { RELATIONSHIPS_KEY, ROLES_KEY } from '../inspector/surface-kinds';
 
 type Entities = SerializedDomainGraph['entities'];
-type RelDefs = SerializedDomainGraph['relationshipDefinitions'];
 export type SerializedEntity = Entities[string];
-export type SerializedRelationshipDefinition = RelDefs[string];
 type SerializedField = SerializedEntity['fields'][string];
 type SerializedEdge = SerializedDomainGraph['edges'][number];
 
@@ -90,39 +86,9 @@ export function entityToNode(entity: SerializedEntity): GraphNodeData<Serialized
     behaviors: entity.behaviors,
     fieldCount: fields.length,
     queryCount: entity.queries?.length ?? 0,
+    ...(entity.linkEnds ? { linkEnds: entity.linkEnds } : {}),
     metadata: { source: entity.sourcePath },
     source: entity,
-  };
-}
-
-export function relationshipToNode(
-  rel: SerializedRelationshipDefinition,
-): GraphNodeData<SerializedRelationshipDefinition> {
-  const fields = toFields(rel.fields);
-  const flags: string[] = [];
-  if (rel.temporal) flags.push('temporal');
-  if (rel.sourced) flags.push('sourced');
-  if (rel.selfReferential) flags.push('self-referential');
-
-  return {
-    id: rel.name,
-    label: pascalCase(rel.name),
-    subtitle: rel.table,
-    kind: 'relationship',
-    from: rel.from,
-    to: rel.to,
-    selfReferential: rel.selfReferential,
-    types: rel.types.map((t) => ({
-      name: t.name,
-      direction: t.bidirectional ? 'bidirectional' : t.directed ? 'directed' : undefined,
-      inverseName: t.inverse,
-    })),
-    flags,
-    fields,
-    fieldCount: fields.length,
-    queryCount: rel.queries?.length ?? 0,
-    metadata: { source: rel.sourcePath },
-    source: rel,
   };
 }
 
@@ -178,12 +144,8 @@ function foreignKeyOf(edge: SerializedEdge): string | undefined {
 }
 
 /**
- * Build edges from a serialized graph.
- *
- * Two families:
- * 1. Inline edges from `graph.edges` — belongs_to / has_many / has_one / role.
- * 2. Junction edges — each relationship definition becomes a node with an
- *    edge in from its `from` entity and an edge out to its `to` entity.
+ * Build edges from a serialized graph: `graph.edges` (belongs_to / part_of /
+ * has_many / has_one / role), and one per `inherits:`.
  *
  * **One line per foreign key (#778).** A `belongs_to` and the `has_many` /
  * `has_one` that inverts it are one relationship, so they draw as one line:
@@ -192,35 +154,25 @@ function foreignKeyOf(edge: SerializedEdge): string | undefined {
  * foreign key (`foreignKeyOf`), never on the entity pair. A `has_many` with no
  * matching `belongs_to` still draws on its own.
  *
- * An `N:M` edge whose relationship names a junction is skipped: the junction
- * node pair already expresses it, and keeping both draws the edge twice.
- *
- * **The canvas therefore counts differently from the API, on purpose.** One
- * first-class relationship is a single `N:M` entry in `graph.edges`, but a node
- * plus two edges here — because the relationship carries its own fields, types
- * and temporal/sourced flags, and a line has nowhere to put them — an
+ * **The canvas therefore counts differently from the API, on purpose.** An
  * inverse pair is two entries in `graph.edges` but one line here, and an
  * `inherits:` has no `graph.edges` entry at all (a child names its base on the
  * entity itself) yet draws one line, child → base, which is a real relation
- * (`<child>.inherits`) in the derived surface. A graph the
- * API reports as 3 entities and 5 edges (two `belongs_to`, their two inverse
- * `has_many`, one junction) draws as 4 nodes and 4 edges. That is not drift
- * between the two; do not "fix" it by keeping the skipped edge, by dropping the
- * junction node, or by drawing each inverse again.
+ * (`<child>.inherits`) in the derived surface. A link (PART-3) is an entity, so
+ * it is a card like any other with a line to each end. Do not "fix" the
+ * difference by drawing each inverse again.
  *
  * **Every line is spine or secondary (STUDIO-3).** Each node hangs under at
  * most one parent — its spine, chosen by `chooseSpines` from the `belongs_to`s
- * it declares (a junction row: its two halves, `from` first) — and every other
- * line is secondary: drawn lighter and never read by the layout. The reason
- * rides on the line as `treeReason`, so the panel and the tooltip print it
- * rather than re-deriving it. Which tier wins is the reader's `order` (STUDIO-6,
- * `SpineOrder`): inheritance first by default, ownership first on request.
+ * it declares — and every other line is secondary: drawn lighter and never read
+ * by the layout. The reason rides on the line as `treeReason`, so the panel and
+ * the tooltip print it rather than re-deriving it. Which tier wins is the
+ * reader's `order` (STUDIO-6, `SpineOrder`): inheritance first by default,
+ * ownership first on request.
  *
- * An inline edge carries `relationId`, the key the edge panel looks its
- * methods up by — for a paired line, the `belongs_to`'s, whose `inverseOf` the
- * panel follows to show the other side. A junction half carries none — it is
- * half of a pairing, not a declared relation — and the panel says so rather
- * than showing nothing.
+ * Every edge carries `relationId`, the key the edge panel looks its methods up
+ * by — for a paired line, the `belongs_to`'s, whose `inverseOf` the panel
+ * follows to show the other side.
  */
 export function buildEdges(graph: SerializedDomainGraph, order: SpineOrder = DEFAULT_SPINE_ORDER): StudioEdgeData[] {
   const edges: UntreedEdge[] = [];
@@ -232,7 +184,6 @@ export function buildEdges(graph: SerializedDomainGraph, order: SpineOrder = DEF
     declared.set(child, order + 1);
     candidates.push({ edgeId, child, parent, order, signals });
   };
-  const junctionNames = new Set(Object.keys(graph.relationshipDefinitions));
   const seen = new Set<string>();
 
   const push = (edge: UntreedEdge): boolean => {
@@ -244,19 +195,15 @@ export function buildEdges(graph: SerializedDomainGraph, order: SpineOrder = DEF
     return true;
   };
 
-  const inline = graph.edges.filter(
-    (e) => !(e.cardinality === 'N:M' && junctionNames.has(e.relationship.name)),
-  );
-
   // The inverse each `belongs_to` absorbs, found before anything is drawn so
   // the order the two halves arrive in does not matter.
   const owners = new Map<string, SerializedEdge>();
-  for (const e of inline) {
+  for (const e of graph.edges) {
     const fk = foreignKeyOf(e);
     if (e.relationship.holdsKey && fk != null && !owners.has(fk)) owners.set(fk, e);
   }
   const inverses = new Map<SerializedEdge, SerializedEdge>();
-  for (const e of inline) {
+  for (const e of graph.edges) {
     if (e.relationship.holdsKey) continue;
     const fk = foreignKeyOf(e);
     const owner = fk != null ? owners.get(fk) : undefined;
@@ -264,7 +211,7 @@ export function buildEdges(graph: SerializedDomainGraph, order: SpineOrder = DEF
   }
   const absorbed = new Set(inverses.values());
 
-  for (const e of inline) {
+  for (const e of graph.edges) {
     if (absorbed.has(e)) continue;
 
     const kind = classifyEdge(e);
@@ -322,33 +269,6 @@ export function buildEdges(graph: SerializedDomainGraph, order: SpineOrder = DEF
     })) candidate(id, entity.name, entity.inherits.base, { ...NO_SIGNALS, inherits: true });
   }
 
-  for (const relDef of Object.values(graph.relationshipDefinitions)) {
-    // The junction row holds both foreign keys, so it hangs under one end —
-    // `from`, its first declared — and reaches the other by a secondary line.
-    const fromId = `junction-${relDef.from}-${relDef.name}`;
-    const toId = `junction-${relDef.name}-${relDef.to}`;
-    if (push({
-      id: fromId,
-      source: relDef.from,
-      target: relDef.name,
-      parent: relDef.from,
-      child: relDef.name,
-      cardinality: '1:N',
-      type: 'junction',
-      studioKind: 'junction',
-    })) candidate(fromId, relDef.name, relDef.from, NO_SIGNALS);
-    if (push({
-      id: toId,
-      source: relDef.name,
-      target: relDef.to,
-      parent: relDef.to,
-      child: relDef.name,
-      cardinality: 'N:1',
-      type: 'junction',
-      studioKind: 'junction',
-    })) candidate(toId, relDef.name, relDef.to, NO_SIGNALS);
-  }
-
   const spines = chooseSpines(candidates, order);
   const spineIds = new Set([...spines.values()].map((s) => s.edgeId));
   return edges.map((e): StudioEdgeData => {
@@ -381,12 +301,7 @@ export interface AdaptedGraph {
 
 /** Convert a serialized graph to the nodes and edges the canvas renders. */
 export function adaptDomainGraph(graph: SerializedDomainGraph, order: SpineOrder = DEFAULT_SPINE_ORDER): AdaptedGraph {
-  const nodes: GraphNodeData[] = [
-    ...Object.values(graph.entities).map(entityToNode),
-    ...Object.values(graph.relationshipDefinitions).map(relationshipToNode),
-  ];
-
-  return { nodes, edges: buildEdges(graph, order) };
+  return { nodes: Object.values(graph.entities).map(entityToNode), edges: buildEdges(graph, order) };
 }
 
 /**

@@ -1,5 +1,7 @@
 # NAME-1 — the three template defects NAME-0 surfaced
 
+> The `relationship:` kind and its `relationship new`, named below, are gone: a link is an entity (PART-3).
+
 **Status:** Implemented
 **Date:** 2026-09-17 · **Implemented:** 2026-09-17
 **Issues:** #633 (`relationship new` re-pluralizes) · #632 (duplicate repository import) · #631 (FK cycles) ·

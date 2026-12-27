@@ -6,9 +6,7 @@
  *
  * Mappings:
  *  - ParsedEntity          → GraphNodeData (kind: 'entity')
- *  - ParsedRelationshipDef → GraphNodeData (kind: 'relationship')
  *  - Inline belongs_to/has_many → GraphEdgeData (type: 'inline')
- *  - Junction from/to      → GraphEdgeData (type: 'junction')
  */
 import type { GraphNodeData, GraphEdgeData } from '@pattern-stack/graph-components';
 
@@ -60,44 +58,16 @@ export interface SerializedEntity {
   sourcePath: string;
 }
 
-export interface SerializedTypeDirection {
-  name: string;
-  inverse?: string;
-  bidirectional: boolean;
-  directed: boolean;
-}
-
-export interface SerializedRelationshipDefinition {
-  name: string;
-  table: string;
-  from: string;
-  to: string;
-  selfReferential: boolean;
-  fromColumn: string;
-  toColumn: string;
-  types: SerializedTypeDirection[];
-  hasTypes: boolean;
-  temporal: boolean;
-  sourced: boolean;
-  onDeleteFrom: string;
-  onDeleteTo: string;
-  uniqueOn: string[];
-  fields: Record<string, SerializedField> | [string, SerializedField][];
-  queries?: SerializedQuery[];
-  sourcePath: string;
-}
-
 export interface SerializedRelationshipEdge {
   from: string;
   to: string;
   relationship: SerializedRelationship;
-  cardinality: '1:1' | '1:N' | 'N:1' | 'N:M';
+  cardinality: '1:1' | '1:N' | 'N:1';
   bidirectional: boolean;
 }
 
 export interface SerializedDomainGraph {
   entities: Record<string, SerializedEntity> | [string, SerializedEntity][];
-  relationshipDefinitions: Record<string, SerializedRelationshipDefinition> | [string, SerializedRelationshipDefinition][];
   edges: SerializedRelationshipEdge[];
 }
 
@@ -157,100 +127,19 @@ export function entityToNode(entity: SerializedEntity): GraphNodeData<Serialized
   };
 }
 
-export function relationshipToNode(
-  rel: SerializedRelationshipDefinition,
-): GraphNodeData<SerializedRelationshipDefinition> {
-  const fieldEntries = toFieldEntries(rel.fields);
-  const flags: string[] = [];
-  if (rel.temporal) flags.push('temporal');
-  if (rel.sourced) flags.push('sourced');
-  if (rel.selfReferential) flags.push('self-referential');
-
-  return {
-    id: rel.name,
-    label: pascalCase(rel.name),
-    subtitle: rel.table,
-    kind: 'relationship',
-    from: rel.from,
-    to: rel.to,
-    selfReferential: rel.selfReferential,
-    types: rel.types.map((t) => ({
-      name: t.name,
-      direction: t.bidirectional ? 'bidirectional' : t.directed ? 'directed' : undefined,
-      inverseName: t.inverse,
-    })),
-    flags,
-    fields: fieldEntries.map(([, f]) => ({
-      name: f.name,
-      type: f.type,
-      role: fieldRole(f),
-      system: isSystemField(f.name),
-    })),
-    fieldCount: fieldEntries.length,
-    queryCount: rel.queries?.length ?? 0,
-    source: rel,
-  };
-}
-
-/**
- * Build edges from a serialized DomainGraph.
- *
- * Two kinds of edges:
- * 1. Inline edges (from DomainGraph.edges) — direct belongs_to/has_many/has_one
- * 2. Junction edges — for each relationship definition, create entity→junction and junction→entity
- */
+/** Build edges from a serialized DomainGraph: one per relationship the entities declare. */
 export function buildEdges(
   graph: SerializedDomainGraph,
 ): GraphEdgeData[] {
-  const edges: GraphEdgeData[] = [];
-
-  const relDefs = Array.isArray(graph.relationshipDefinitions)
-    ? new Map(graph.relationshipDefinitions)
-    : new Map(Object.entries(graph.relationshipDefinitions));
-
-  // Collect relationship def names to avoid duplicating them as inline edges
-  const junctionNames = new Set(relDefs.keys());
-
-  // 1. Inline edges from the graph's edge list
-  for (const e of graph.edges) {
-    // Skip edges that correspond to junction relationships — we model those differently
-    if (e.cardinality === 'N:M' && junctionNames.has(e.relationship.name)) {
-      continue;
-    }
-
-    edges.push({
-      id: `inline-${e.from}-${e.relationship.name}-${e.to}`,
-      source: e.from,
-      target: e.to,
-      cardinality: e.cardinality,
-      label: e.relationship.name,
-      type: 'inline',
-      bidirectional: e.bidirectional,
-    });
-  }
-
-  // 2. Junction edges: entity ← junction → entity
-  for (const [, relDef] of relDefs) {
-    // From-entity → junction node
-    edges.push({
-      id: `junction-${relDef.from}-${relDef.name}`,
-      source: relDef.from,
-      target: relDef.name,
-      cardinality: '1:N',
-      type: 'junction',
-    });
-
-    // Junction node → to-entity
-    edges.push({
-      id: `junction-${relDef.name}-${relDef.to}`,
-      source: relDef.name,
-      target: relDef.to,
-      cardinality: 'N:1',
-      type: 'junction',
-    });
-  }
-
-  return edges;
+  return graph.edges.map((e) => ({
+    id: `inline-${e.from}-${e.relationship.name}-${e.to}`,
+    source: e.from,
+    target: e.to,
+    cardinality: e.cardinality,
+    label: e.relationship.name,
+    type: 'inline',
+    bidirectional: e.bidirectional,
+  }));
 }
 
 /**
@@ -265,14 +154,7 @@ export function adaptDomainGraph(graph: SerializedDomainGraph): {
     ? graph.entities
     : Object.entries(graph.entities);
 
-  const relDefs = Array.isArray(graph.relationshipDefinitions)
-    ? graph.relationshipDefinitions
-    : Object.entries(graph.relationshipDefinitions);
-
-  const nodes: GraphNodeData[] = [
-    ...entities.map(([, entity]) => entityToNode(entity)),
-    ...relDefs.map(([, relDef]) => relationshipToNode(relDef)),
-  ];
+  const nodes: GraphNodeData[] = entities.map(([, entity]) => entityToNode(entity));
 
   const edges = buildEdges(graph);
 

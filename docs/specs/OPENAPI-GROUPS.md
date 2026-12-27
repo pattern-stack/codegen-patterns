@@ -33,8 +33,7 @@ An `x-tagGroups` the document already has is replaced by the generated groups.
 Hono's `createApp` calls it on the document it serves; Nest's scaffolded `main.ts` calls it before
 `SwaggerModule.setup`, so `/docs-json` and Swagger's page both have it. An existing Nest app adds the call itself.
 
-Junctions have no routes. A `relationship:` module's Nest controller has no tag of the generator's own (Swagger
-derives one from its class name), so its operations land in `Other`.
+Junctions have no routes. A link written as an entity (PART-3) has its tag, in its own `context:`'s group.
 
 Swagger UI knows nothing of `x-tagGroups`, so the page of the API document draws them with a plugin (HONO-2 §4), on Hono
 and on Nest. No option, and nothing more in the generated files.

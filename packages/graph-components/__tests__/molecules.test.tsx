@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { createElement } from 'react';
 import { NodeHeader } from '../src/molecules/NodeHeader.js';
 import { FieldList } from '../src/molecules/FieldList.js';
-import { TypeBadgeRow } from '../src/molecules/TypeBadgeRow.js';
 import { BehaviorBadgeRow } from '../src/molecules/BehaviorBadgeRow.js';
 import { SearchFilterBar } from '../src/molecules/SearchFilterBar.js';
 
@@ -61,27 +60,6 @@ describe('FieldList', () => {
     ];
     const el = createElement(FieldList, { fields, groups });
     expect(el.props.groups).toHaveLength(2);
-  });
-});
-
-describe('TypeBadgeRow', () => {
-  it('should render types', () => {
-    const types = [
-      { label: 'employed_by', direction: 'directed' as const },
-      { label: 'manages', direction: 'inverse' as const },
-    ];
-    const el = createElement(TypeBadgeRow, { types });
-    expect(el.props.types).toHaveLength(2);
-  });
-
-  it('should accept maxVisible', () => {
-    const types = [
-      { label: 'a' },
-      { label: 'b' },
-      { label: 'c' },
-    ];
-    const el = createElement(TypeBadgeRow, { types, maxVisible: 2 });
-    expect(el.props.maxVisible).toBe(2);
   });
 });
 

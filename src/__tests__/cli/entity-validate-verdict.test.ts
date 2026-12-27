@@ -107,10 +107,36 @@ const FAULTS: Record<string, Fault> = {
 		names: 'hub.yaml',
 		why: "expected string, received undefined at 'slug'",
 	},
-	'a bad relationship YAML': {
-		project: { files: { ...NOTE, 'relationships/link.yaml': 'relationship:\n  name: 3\n' } },
-		names: 'link.yaml',
-		why: "expected string, received number at 'relationship.name'",
+	'a leftover `relationship:` file': {
+		project: { files: { ...NOTE, 'relationships/note_link.yaml': 'relationship:\n  name: note_link\n  from: note\n  to: note\n' } },
+		names: 'relationships/note_link.yaml',
+		why: 'a link is an entity',
+	},
+	'a leftover that does not parse, beside another fault': {
+		project: {
+			files: {
+				'entities/note.yaml': entity('note', 'notes', 'fields:\n  title: { type: nonsense }\n'),
+				'relationships/note_link.yaml': '{ relationship: { name: note_link, from: note, to: note }\n',
+			},
+		},
+		names: 'relationships/note_link.yaml',
+		why: 'a link is an entity',
+	},
+	'a link to an end whose tenant column is no uuid': {
+		project: {
+			files: {
+				'entities/depot.yaml': entity('depot', 'depots', 'tenant_scoped: true\nfields:\n  tenant_id: { type: integer, required: true }\n'),
+				'entities/topic.yaml': entity('topic', 'topics', TITLE),
+				'entities/depot_topic.yaml': entity(
+					'depot_topic',
+					'depot_topics',
+					'fields: {}\nrelationships:\n  depot: { type: belongs_to, target: depot, foreign_key: depot_id }\n  topic: { type: belongs_to, target: topic, foreign_key: topic_id }\n' +
+						'unique_indexes:\n  - { fields: [depot_id, topic_id], natural_key: true }\n',
+				),
+			},
+		},
+		names: "'depot'",
+		why: 'The tenant column must be a uuid',
 	},
 	'one relation key declared twice': {
 		project: {
@@ -139,14 +165,6 @@ const FAULTS: Record<string, Fault> = {
 		project: { config: `${PATTERN_STACK}subsystems: { install: [bridge] }\n`, files: NOTE },
 		names: 'bridge',
 		why: 'codegen subsystem install events',
-	},
-	'a relationship file, under pattern-stack': {
-		project: {
-			config: PATTERN_STACK,
-			files: { ...NOTE, 'relationships/note_link.yaml': 'relationship:\n  name: note_link\n  from: note\n  to: note\n  types:\n    next: { inverse: previous }\n' },
-		},
-		names: 'relationships/note_link.yaml',
-		why: 'no pattern-stack pipeline yet',
 	},
 	'a 94-byte index name': {
 		project: {
@@ -224,6 +242,24 @@ const FAULTS: Record<string, Fault> = {
 		},
 		names: "'form_version'",
 		why: "deleting a 'form' also deletes 'topic' rows",
+	},
+	'a link onto a row under a version, as an entity': {
+		project: {
+			files: {
+				'entities/form.yaml': entity('form', 'forms', TITLE),
+				'entities/form_version.yaml': entity('form_version', 'form_versions', `${TITLE}relationships:\n  form: { type: version_of, target: form, foreign_key: form_id, inverse: versions }\n`),
+				'entities/question.yaml': entity('question', 'questions', `${TITLE}relationships:\n  form_version: { type: part_of, target: form_version, foreign_key: form_version_id, inverse: questions }\n`),
+				'entities/tag.yaml': entity('tag', 'tags', TITLE),
+				'entities/question_tag.yaml': entity(
+					'question_tag',
+					'question_tags',
+					'fields: {}\nrelationships:\n  question: { type: belongs_to, target: question, foreign_key: question_id }\n  tag: { type: belongs_to, target: tag, foreign_key: tag_id }\n' +
+						'unique_indexes:\n  - { fields: [question_id, tag_id], natural_key: true }\n',
+				),
+			},
+		},
+		names: "'question_tag'",
+		why: "make it 'part_of' 'question', referring to 'tag'",
 	},
 	"a cascade that would delete a version's owner when a draft is edited": {
 		project: {
@@ -436,6 +472,39 @@ describe('entity validate refuses what entity new refuses', () => {
 			else expect(written(dir, project)).toEqual([]);
 		}, 60_000);
 	}
+
+	test('a link on the maker’s column is a warning: it stops nothing but `validate --strict`', async () => {
+		const project = {
+			files: {
+				'entities/user.yaml': entity('user', 'users', TITLE),
+				'entities/memo.yaml': entity('memo', 'memos', `behaviors: [user_tracking]\n${TITLE}`),
+				'entities/memo_user.yaml': entity(
+					'memo_user',
+					'memo_users',
+					'behaviors: [user_tracking]\nfields: {}\nrelationships:\n  memo: { type: belongs_to, target: memo, foreign_key: memo_id }\n' +
+						'  user: { type: belongs_to, target: user, foreign_key: user_id }\nunique_indexes:\n  - { fields: [memo_id, user_id], natural_key: true }\n',
+				),
+			},
+		};
+		const dir = make(project);
+		const why = "a request can't name another 'user'";
+		const [text, json, strict, dry, dryJson] = await Promise.all([
+			codegen(dir, 'entity', 'validate'),
+			codegen(dir, 'entity', 'validate', '--json'),
+			codegen(dir, 'entity', 'validate', '--strict'),
+			codegen(dir, 'entity', 'new', '--all', '--dry-run'),
+			codegen(dir, 'entity', 'new', '--all', '--dry-run', '--json'),
+		]);
+		expect([text.code, json.code, strict.code, dry.code, dryJson.code]).toEqual([0, 0, 1, 0, 0]);
+		for (const { out } of [text, strict, dry]) expect(out.split(why)).toHaveLength(2);
+		expect(JSON.parse(json.stdout)).toMatchObject({ valid: true, errors: [], warnings: [{ entity: 'memo_user', message: expect.stringContaining(why) }] });
+		expect(JSON.parse(dryJson.stdout).warnings).toContainEqual(expect.stringContaining(why));
+		expect(written(dir, project)).toEqual([]);
+
+		const real = await codegen(dir, 'entity', 'new', '--all', '--json');
+		expect(real.code).toBe(0);
+		expect(JSON.parse(real.stdout).warnings).toContainEqual(expect.stringContaining(why));
+	}, 60_000);
 
 	test('a sound project: every command exits 0', async () => {
 		const project = { files: NOTE };

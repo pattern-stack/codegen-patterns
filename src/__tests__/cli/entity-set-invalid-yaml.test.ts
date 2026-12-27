@@ -1,5 +1,5 @@
 /**
- * #915 — an entity, relationship or junction YAML that fails validation is a run-level rejection, named,
+ * #915 — an entity or junction YAML that fails validation is a run-level rejection, named,
  * whichever command runs and whichever target it names. The whole-set
  * post-steps (barrels, relations manifest, scope union, events) read the
  * entity directory and used to skip an invalid entity without a word, writing a
@@ -15,7 +15,6 @@ import { Cli } from 'clipanion';
 
 import entityNoun from '../../cli/commands/entity.js';
 import junctionNoun from '../../cli/commands/junction.js';
-import relationshipNoun from '../../cli/commands/relationship.js';
 import { setJsonMode } from '../../cli/ui/json.js';
 
 const tempDirs: string[] = [];
@@ -30,7 +29,7 @@ const USER = 'entity:\n  name: user\n  plural: users\nfields:\n  email:\n    typ
 // `config:` at the YAML root instead of inside `entity:` — fails the schema.
 const BAD = 'entity:\n  name: bad\n  plural: bads\nconfig:\n  x: 1\nfields:\n  title:\n    type: string\n';
 
-type Broken = 'entity' | 'junction' | 'relationship';
+type Broken = 'entity' | 'junction';
 
 function mkProject(broken: Broken = 'entity'): string {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'set-invalid-'));
@@ -45,24 +44,16 @@ function mkProject(broken: Broken = 'entity'): string {
 		path.join(root, 'junctions', 'note_user.yaml'),
 		'pattern: Junction\nbetween: [note, user]\n',
 	);
-	fs.mkdirSync(path.join(root, 'relationships'));
-	fs.writeFileSync(
-		path.join(root, 'relationships', 'note_user_rel.yaml'),
-		'relationship:\n  name: note_user_rel\n  from: note\n  to: user\n',
-	);
 	// A definition that fails its own schema, beside the valid ones.
 	if (broken === 'junction') {
 		fs.writeFileSync(path.join(root, 'junctions', 'broken_junction.yaml'), 'pattern: Junction\nbetween: [note]\n');
-	}
-	if (broken === 'relationship') {
-		fs.writeFileSync(path.join(root, 'relationships', 'broken_rel.yaml'), 'relationship:\n  name: broken_rel\n  from: note\n');
 	}
 	return root;
 }
 
 async function run(argv: string[]): Promise<{ code: number; out: string }> {
 	const cli = new Cli({ binaryName: 'codegen', binaryVersion: '0.0.0' });
-	for (const noun of [entityNoun, junctionNoun, relationshipNoun]) {
+	for (const noun of [entityNoun, junctionNoun]) {
 		for (const Cls of noun.commandClasses) cli.register(Cls);
 	}
 	const chunks: string[] = [];
@@ -104,7 +95,7 @@ function expectNamesBad(out: string): void {
 	expect(out).toContain('Unrecognized key: "config"');
 }
 
-describe('an invalid definition YAML (entity, relationship, junction) is a named run-level rejection (#915)', () => {
+describe('an invalid definition YAML (entity, junction) is a named run-level rejection (#915)', () => {
 	test('entity new --all', async () => {
 		const root = mkProject();
 		const { code, out } = await run(['entity', 'new', '--all', '--force', '--cwd', root]);
@@ -158,25 +149,11 @@ describe('an invalid definition YAML (entity, relationship, junction) is a named
 		expectNothingWritten(root);
 	});
 
-	test('relationship new stops on it too', async () => {
-		const root = mkProject();
-		const file = path.join(root, 'relationships', 'note_user_rel.yaml');
-		const { code, out } = await run(['relationship', 'new', file, '--force', '--cwd', root]);
-		expect(code).toBe(1);
-		expectNamesBad(out);
-		expectNothingWritten(root);
-	});
-
-	const brokenCases: Array<[Broken, string, string]> = [
-		['junction', 'broken_junction.yaml', 'junctions'],
-		['relationship', 'broken_rel.yaml', 'relationships'],
-	];
-	for (const [broken, name, dir] of brokenCases) {
+	for (const [broken, name, dir] of [['junction', 'broken_junction.yaml', 'junctions']] as const) {
 		const targets: Array<[string, string]> = [
 			['entity new --all', ''],
 			['entity new <valid entity>', path.join('entities', 'note.yaml')],
 			['junction new <valid junction>', path.join('junctions', 'note_user.yaml')],
-			['relationship new <valid relationship>', path.join('relationships', 'note_user_rel.yaml')],
 		];
 		for (const [label, rel] of targets) {
 			test(`an invalid ${broken} YAML beside valid ones stops \`${label}\`, named`, async () => {
@@ -194,17 +171,8 @@ describe('an invalid definition YAML (entity, relationship, junction) is a named
 		}
 	}
 
-	test('relationship new --json stops on its own invalid target (no fall-through)', async () => {
-		const root = mkProject('relationship');
-		const file = path.join(root, 'relationships', 'broken_rel.yaml');
-		const { code, out } = await run(['relationship', 'new', file, '--force', '--json', '--cwd', root]);
-		expect(code).toBe(1);
-		expect(JSON.parse(out).stopped).toBe('pre-flight');
-		expectNothingWritten(root);
-	});
-
 	test('an invalid target OUTSIDE the entities directory is named too (`extra.entities`)', async () => {
-		const root = mkProject('relationship');
+		const root = mkProject('junction');
 		const outside = path.join(root, 'staging', 'bad.yaml');
 		fs.mkdirSync(path.dirname(outside));
 		fs.writeFileSync(outside, BAD);

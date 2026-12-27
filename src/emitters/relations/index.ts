@@ -6,8 +6,8 @@
  * junction set in one pass. It is a CROSS-ENTITY file, so it is a whole-set TS
  * emitter (the ADR-038 precedent), never a hygen inject.
  *
- * The CLI calls it from the `entity new` / `junction new` / `relationship new`
- * post-steps, wherever `regenerateBarrels` runs. `project init` calls
+ * The CLI calls it from the `entity new` / `junction new` post-steps, wherever
+ * `regenerateBarrels` runs. `project init` calls
  * `emptyRelationsManifest` for the same file before any entity exists.
  */
 

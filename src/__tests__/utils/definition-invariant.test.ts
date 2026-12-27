@@ -76,20 +76,11 @@ describe('whole-set loaders throw on an invalid definition (#915)', () => {
 	});
 
 
-	test('barrels: an entity, a junction and a relationship each throw, naming its own file', async () => {
+	test('barrels: an entity and a junction each throw, naming its own file', async () => {
 		const ctx = { cwd: '/', config: null } as never;
 		const cases: Array<[string, () => string]> = [
 			['bad.yaml', withBadEntity],
 			['broken.yaml', withBadJunction],
-			[
-				'broken_rel.yaml',
-				() => {
-					const root = mkRoot();
-					fs.mkdirSync(path.join(root, 'relationships'));
-					fs.writeFileSync(path.join(root, 'relationships', 'broken_rel.yaml'), 'relationship:\n  name: broken_rel\n  from: note\n');
-					return root;
-				},
-			],
 		];
 		for (const [file, make] of cases) {
 			const root = make();
@@ -98,7 +89,6 @@ describe('whole-set loaders throw on an invalid definition (#915)', () => {
 				await regenerateBarrels({
 					ctx,
 					entitiesDir: path.join(root, 'entities'), nonEntityDirs: [],
-					relationshipsDir: path.join(root, 'relationships'),
 					junctionsDir: path.join(root, 'junctions'),
 					generatedDir: path.join(root, 'generated'),
 					dryRun: true,

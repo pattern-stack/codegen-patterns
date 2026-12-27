@@ -2,7 +2,6 @@ import type { GraphTheme } from './theme.js';
 
 export const lightTheme: GraphTheme = {
   entityColor: '#2563eb',
-  relationshipColor: '#047857',
   recordColor: '#8b5cf6',
 
   groupColors: {
@@ -38,7 +37,6 @@ export const lightTheme: GraphTheme = {
 
 export const darkTheme: GraphTheme = {
   entityColor: '#60a5fa',
-  relationshipColor: '#34d399',
   recordColor: '#a78bfa',
 
   groupColors: {

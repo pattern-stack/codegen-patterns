@@ -14,7 +14,6 @@ import type { StudioEdgeData } from '../graph/edge-kinds';
  * line's channel (below) always sits below the card it leaves.
  */
 const HEADER = 38;
-const JUNCTION_BAR = 24;
 const FIELD_ROW = 18;
 const BADGE_ROW = 30;
 const FIELD_PAD = 12;
@@ -24,18 +23,16 @@ const VISIBLE_FIELDS = 7;
 const CHANNEL_STEP = 22;
 
 export function estimateNodeSize(node: GraphNodeData): { width: number; height: number } {
-  const isJunction = node.kind === 'relationship';
   const shown = Math.min(node.fields?.length ?? 0, VISIBLE_FIELDS);
   const overflow = (node.fields?.length ?? 0) > VISIBLE_FIELDS ? 1 : 0;
-  const badges = (node.behaviors?.length ?? 0) + (node.flags?.length ?? 0) > 0 ? BADGE_ROW : 0;
+  const badges = (node.behaviors?.length ?? 0) > 0 ? BADGE_ROW : 0;
 
   const height =
     HEADER +
-    (isJunction ? JUNCTION_BAR : 0) +
     (shown > 0 ? FIELD_PAD + (shown + overflow) * FIELD_ROW : 0) +
     badges;
 
-  return { width: isJunction ? 230 : 250, height: Math.max(height, 56) };
+  return { width: 250, height: Math.max(height, 56) };
 }
 
 /** The aspect a layout is packed for when the canvas has not been measured: 16:10. */

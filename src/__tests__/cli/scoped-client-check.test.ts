@@ -14,7 +14,6 @@ import { Cli } from 'clipanion';
 
 import entityNoun from '../../cli/commands/entity.js';
 import junctionNoun from '../../cli/commands/junction.js';
-import relationshipNoun from '../../cli/commands/relationship.js';
 import { loadContext } from '../../cli/shared/context.js';
 import { callsScopedClient } from '../../cli/shared/database-file.js';
 import { buildInitPlan, writePlan } from '../../cli/shared/init-scaffold.js';
@@ -143,29 +142,17 @@ describe('entity new, on a client that is not wrapped', () => {
 	});
 
 	// `junction new` re-renders both its entities and rewrites the manifest, as `entity new` does.
-	for (const [name, noun] of [
-		['junction', junctionNoun],
-		['relationship', relationshipNoun],
-	] as const) {
-		test(`${name} new refuses too, before it writes anything`, async () => {
-			const cwd = await project('nest', 'package');
-			if (name === 'relationship') {
-				fs.mkdirSync(path.join(cwd, 'relationships'), { recursive: true });
-				fs.writeFileSync(
-					path.join(cwd, 'relationships', 'note_link.yaml'),
-					'relationship:\n  name: note_link\n  from: note\n  to: topic\n',
-				);
-			}
-			unwrap(cwd, 'nest');
-			const manifest = fs.readFileSync(path.join(cwd, 'src/generated/relations.ts'), 'utf8');
-			const { code, out } = await generate(noun, name, cwd, '--json');
-			expect(code).toBe(1);
-			expect(JSON.parse(out)).toMatchObject({ command: `${name} new`, stopped: 'pre-flight' });
-			expect(JSON.parse(out).failed[0].message).toStartWith(`${FILES.nest} builds a client with no scope`);
-			expect(fs.existsSync(path.join(cwd, 'src/modules'))).toBe(false);
-			expect(fs.readFileSync(path.join(cwd, 'src/generated/relations.ts'), 'utf8')).toBe(manifest);
-		});
-	}
+	test('junction new refuses too, before it writes anything', async () => {
+		const cwd = await project('nest', 'package');
+		unwrap(cwd, 'nest');
+		const manifest = fs.readFileSync(path.join(cwd, 'src/generated/relations.ts'), 'utf8');
+		const { code, out } = await generate(junctionNoun, 'junction', cwd, '--json');
+		expect(code).toBe(1);
+		expect(JSON.parse(out)).toMatchObject({ command: 'junction new', stopped: 'pre-flight' });
+		expect(JSON.parse(out).failed[0].message).toStartWith(`${FILES.nest} builds a client with no scope`);
+		expect(fs.existsSync(path.join(cwd, 'src/modules'))).toBe(false);
+		expect(fs.readFileSync(path.join(cwd, 'src/generated/relations.ts'), 'utf8')).toBe(manifest);
+	});
 
 	test('a vendored project without the runtime file is told to update first', async () => {
 		const cwd = await project('nest', 'vendored');

@@ -39,7 +39,7 @@ const MINIMAP_THRESHOLD = 12;
  *
  * The panel is roughly 355×180 CSS px in the bottom-right. Below these bounds it
  * takes a third of the canvas and lands on the node area — at 1280×720 it half
- * covered the junction card, which is the one node a relations demo is about.
+ * covered a card.
  */
 const LEGEND_MIN_WIDTH = 760;
 const LEGEND_MIN_HEIGHT = 520;
@@ -334,14 +334,6 @@ export function SchemaCanvas({
     [onSelect, selection],
   );
 
-  const miniMapColor = useCallback(
-    (node: Node) =>
-      (node.data as unknown as GraphNodeData).kind === 'relationship'
-        ? 'var(--graph-relationship-color)'
-        : 'var(--graph-entity-color)',
-    [],
-  );
-
   return (
     <div
       ref={host}
@@ -406,7 +398,7 @@ export function SchemaCanvas({
             minimap is an overlay sitting on top of a card it duplicates. */}
         {graphNodes.length > MINIMAP_THRESHOLD && (
           <MiniMap
-            nodeColor={miniMapColor}
+            nodeColor="var(--graph-entity-color)"
             maskColor="var(--s-mask)"
             nodeStrokeWidth={0}
             // Top-right: the legend holds the bottom-right corner (STUDIO-4).

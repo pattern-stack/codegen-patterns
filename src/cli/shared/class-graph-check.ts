@@ -8,7 +8,7 @@ import { DuplicateClassError } from '../../derived/wiring/classes.js';
 import { ClassCycleError } from '../../derived/wiring/order.js';
 import { deriveProjectClassGraph } from '../../derived/wiring/project.js';
 import type { RelationsConfigInput } from '../../emitters/relations/load-context.js';
-import { junctionsDirFor, relationshipsDirFor } from '../../config/junctions-dir.js';
+import { junctionsDirFor } from '../../config/junctions-dir.js';
 import type { RunRejection } from './run-rejections.js';
 
 export function classGraphRejections(
@@ -23,7 +23,6 @@ export function classGraphRejections(
 		relations = loadProjectApiContext(cwd, config, {
 			entitiesDir,
 			junctionsDir: junctionsDirFor(cwd),
-			relationshipsDir: relationshipsDirFor(cwd),
 		}).relations;
 	} catch {
 		return [];

@@ -56,7 +56,6 @@ function belongsTo(child: string, parent: string): SerializedDomainGraph['edges'
 // grove ← tree ← leaf ← vein, and a lone stone.
 const { nodes, edges } = adaptDomainGraph({
   entities: Object.fromEntries(['grove', 'tree', 'leaf', 'vein', 'stone'].map((n) => [n, entity(n)])),
-  relationshipDefinitions: {},
   edges: [belongsTo('tree', 'grove'), belongsTo('leaf', 'tree'), belongsTo('vein', 'leaf')],
 });
 

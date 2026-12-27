@@ -6,8 +6,8 @@
  *
  * The baseline fixture `test/fixtures/entities/person.yaml` carries both
  * shapes, so the baseline typecheck compiles them against Drizzle 1.0; this
- * file pins the locals that produce them — and the same rule in the
- * relationship and junction pipelines' extra fields.
+ * file pins the locals that produce them — and the same rule in the junction
+ * pipeline's extra fields.
  */
 
 import { afterEach, describe, expect, it } from 'bun:test';
@@ -17,7 +17,6 @@ import path from 'node:path';
 import ejs from 'ejs';
 import { buildBackendLocals } from '../../../templates/entity/new/backend/entity-locals.js';
 import junctionPrompt from '../../../templates/junction/new/prompt.js';
-import relationshipPrompt from '../../../templates/relationship/new/prompt.js';
 import { buildSinkInput } from '../../cli/shared/adapter-emission-generator';
 import { withEntities } from './_entity-lookup';
 
@@ -89,7 +88,7 @@ describe('string_array (#281)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// The same rule in the relationship and junction pipelines' extra fields.
+// The same rule in the junction pipeline's extra fields.
 // ---------------------------------------------------------------------------
 
 const TEMPLATES = path.resolve(import.meta.dir, '../../../templates');
@@ -136,26 +135,7 @@ async function promptIn(
 	}
 }
 
-describe('string_array in relationship and junction extra fields (#281)', () => {
-	it('relationship: text[] / enum[] columns, array DTO schemas', async () => {
-		const l = await promptIn(
-			relationshipPrompt,
-			`relationship:\n  name: player_team\n  from: player\n  to: team\n${EXTRA_FIELDS}`,
-		);
-		const entity = render('relationship/new/entity.ejs.t', l);
-		expect(entity).toContain("tags: text('tags').array(),");
-		expect(entity).toMatch(/slots: \w+Enum\('slots'\)\.array\(\),/);
-		const tags = l.processedFields.find((f: { name: string }) => f.name === 'tags');
-		expect(tags.tsType).toBe('string[]');
-		expect(tags.zodType).toBe('z.array(z.string())');
-		const dto = render('relationship/new/dto/create.ejs.t', l);
-		expect(dto).toContain('tags: z.array(z.string()).nullable().optional(),');
-		// `slots` declares no nullability, so its column is nullable — and the
-		// DTO says so (#613: one rule for the column and the read/write types).
-		expect(dto).toContain("slots: z.array(z.enum(['pg', 'sg'])).nullable().optional(),");
-		expect(dto).not.toContain('z.unknown()');
-	});
-
+describe('string_array in junction extra fields (#281)', () => {
 	it('junction: text[] / enum[] columns', async () => {
 		const l = await promptIn(junctionPrompt, `pattern: Junction\nbetween: [player, team]\n${EXTRA_FIELDS}`);
 		const entity = render('junction/new/entity.ejs.t', l);

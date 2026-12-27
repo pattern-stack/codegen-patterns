@@ -21,7 +21,6 @@ function httpFile(yamls: Record<string, string>, waysIn: WayIn[]): string {
 		relations: loadProjectApiContext(ROOT, null, {
 			entitiesDir,
 			junctionsDir: '/nonexistent/junctions',
-			relationshipsDir: '/nonexistent/relationships',
 		}).relations,
 		modulesDir: `${ROOT}/modules`,
 		generatedDir: `${ROOT}/generated`,

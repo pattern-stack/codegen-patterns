@@ -247,6 +247,8 @@ Written into the emitter as comments and into this spec, so the next agent does 
   **absent** from the manifest object — the emitter only writes a key for a table that has at least one edge — and
   `defineRelations` treats an absent table as one with no relations. *(Corrected in review follow-up: this line
   previously said they "carry `{}`".)*
+  **Revision 2026-12-23 (PART-3):** that kind is deleted. A link is an entity, so its edges are in the graph like any
+  other's: one graph edge per key, and the type is a column the reader filters on.
 
 ## Out of scope
 

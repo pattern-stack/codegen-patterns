@@ -150,7 +150,7 @@ or a junction the YAML answers; what is about the role or a table, only a databa
 | `foreign_key_index`: an on-demand feed with a foreign key that no index starts with. One that starts with the feed's tenant column and has the key second counts, because every read of the feed filters on both | warning | a table |
 
 **What no feed reads is taken back, of this project's own tables.** An entity that stopped being a feed stayed published, and readable for Electric's login. So the
-file ends with two statements over a printed list, `unreadTables`: the SQL tables of the project's entities, junctions and `relationship:` definitions that no feed
+file ends with two statements over a printed list, `unreadTables`: the SQL tables of the project's entities and junctions that no feed
 reads, neither as its own nor as one it follows. With none, neither statement is printed.
 
 - **Never "everything but".** Another app may be in the same database, and its feeds share the role and the publication, whose names are constants. A list by name can't reach its

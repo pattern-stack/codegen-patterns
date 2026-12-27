@@ -10,7 +10,7 @@ import { serializeDomainGraph } from '../../analyzer/serialize-graph';
 import { loadFamily } from '../parser/inheritance-family';
 
 describe('serializeDomainGraph — inherits', () => {
-	const graph = serializeDomainGraph(buildDomainGraph(loadFamily(), []));
+	const graph = serializeDomainGraph(buildDomainGraph(loadFamily()), { tenancyColumn: 'tenant_id' });
 
 	it('carries the base and the kind value on a child, long form and short', () => {
 		expect(graph.entities.meeting?.inherits).toEqual({ base: 'communication', as: 'meeting', relationId: 'meeting.inherits' });

@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import type { SerializedDomainGraph } from '../../analyzer/serialize-graph.js';
+import { REMOVED_RELATIONSHIP_FILE } from '../../cli/shared/removed-relationship-kind.js';
 import type { GraphResponse, UnreadFile, ValidateResponse } from '../shared/api.js';
 import { cliAnswer } from './cli-answer.js';
 import { definitionDirs } from './files.js';
@@ -18,7 +19,6 @@ import { definitionDirs } from './files.js';
 interface GraphCliPayload {
 	command: string;
 	entities: number;
-	relationshipDefinitions: number;
 	edges: number;
 	graph: SerializedDomainGraph;
 	errors: GraphCliError[];
@@ -34,9 +34,10 @@ interface GraphCliError {
 /**
  * The errors that mean a card is missing, by their types. A `parse_error` is a file's first ("Validation failed for
  * <path>") and each `schema_error` after it a reason; a pattern file has one error, its reason. Two files that declare one
- * entity both load, and the graph has one card for them: the error is on one file and names the other.
+ * entity both load, and the graph has one card for them: the error is on one file and names the other. A leftover
+ * `relationship:` file has no card at all, and its error says what to write instead (PART-3).
  */
-const UNREAD_TYPES: readonly string[] = ['parse_error', 'schema_error', 'app_pattern_load_failed', 'duplicate_entity'];
+const UNREAD_TYPES: readonly string[] = ['parse_error', 'schema_error', 'app_pattern_load_failed', 'duplicate_entity', REMOVED_RELATIONSHIP_FILE];
 
 /** One entry per file the graph lacks something of, with its reasons: the detailed ones when there are any. */
 function unreadFiles(errors: readonly GraphCliError[], projectDir: string): UnreadFile[] {
@@ -82,7 +83,6 @@ export async function getGraph(projectDir: string): Promise<GraphResponse> {
 		graph: payload.graph,
 		entities: payload.entities,
 		junctions: countJunctions(projectDir),
-		relationships: payload.relationshipDefinitions,
 		unread: unreadFiles(payload.errors, projectDir),
 	};
 }
@@ -90,17 +90,4 @@ export async function getGraph(projectDir: string): Promise<GraphResponse> {
 export async function validateProject(projectDir: string): Promise<ValidateResponse> {
 	const { valid, errors, warnings } = await cliAnswer<ValidateCliPayload>(['entity', 'validate'], projectDir, 'valid');
 	return { valid, errors, warnings };
-}
-
-/** True when the project has any relationship YAML to regenerate. */
-export function hasRelationshipYamls(projectDir: string): boolean {
-	const dir = definitionDirs(projectDir).relationships;
-	if (!fs.existsSync(dir)) return false;
-	try {
-		return fs
-			.readdirSync(dir, { recursive: true, withFileTypes: true })
-			.some((e) => e.isFile() && /\.ya?ml$/.test(e.name));
-	} catch {
-		return false;
-	}
 }

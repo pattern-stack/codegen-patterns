@@ -218,7 +218,7 @@ Each starts with the entity and the key. `version_of` with `nullable`, `on_delet
 | `inherits:` or `discriminator:` on a version; a version inside a version | not built: put the kinds on a part of it; 'form_section' already freezes with 'form_version' |
 | a family child in a tree with a `part_of` of its own, or whose base is not in it | put the part_of on its base, 'line_rule' |
 | `Integrated`, `external_id_tracking` or `eav` in a tree | not built: a sync (custom fields) would write past the freeze |
-| a junction with an end in a tree | not built: its links would neither freeze nor be copied. Make it a part of 'price_list_line' that refers to 'tag' |
+| a link with an end in a tree that is part of nothing: a junction, or an entity with no `part_of` whose natural key is the pair (PART-3) | not built: it would neither freeze nor be copied. Content of the version: make it `part_of` 'price_list_line', referring to 'tag'. Said from outside (who reviews a line): leave `natural_key` off the pair. A link that is part of something, in this tree or not (an order's line onto a priced line), goes with that, and is accepted |
 | a unique that `draftFrom` would break: on a part, one that names no key into the version; on the version, one without `number` | a new draft copies this row, and 'code' would then be there twice: add 'price_list_version_id'. A `where:` is no way out on a part (the copy matches it too); on the version it is one if it says `frozen_at`, `live_from` or `live_until` `IS NOT NULL` |
 | a part's `natural_key` without its `part_of` key | an upsert could then find a row of another version: add 'price_list_version_id' |
 | a reference between two entities of one tree that is not `cascade` | 'restrict' could make the draft, or 'price_list', impossible to delete, and 'set_null' would change a frozen row: write `on_delete: cascade`. Nothing can delete a frozen part |
@@ -305,7 +305,6 @@ refused as `insert_only` in every state, and once the version is frozen so is an
 
 - **An `emits:` entry for a write no way in has** (`generate: { writes: false }`) is accepted without a word. The service still publishes it for whoever calls the
   write there (LAYER-3). `insert_only` refuses its own two, because that write is refused itself.
-- **A relationship file (`relationships/*.yaml`) with an end under a version is not refused yet,** as a junction is: its links neither freeze nor get copied.
 - **One route to a shared owner is not checked:** a field's own `foreign_key:` to something that goes with the owner is not asked for an `on_delete`.
 - **The same-version rule in the database.** A composite key, `(section_id, version_id)` to the section's own pair, would hold it against hand-written SQL too.
   It needs `match:` on a column the row already has (KEY-1), so until then the repository holds it.

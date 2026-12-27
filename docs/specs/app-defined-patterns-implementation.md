@@ -1,5 +1,7 @@
 # App-Defined Patterns — Implementation Spec
 
+> The `relationship:` kind and its `relationship new`, named below, are gone: a link is an entity (PART-3).
+
 **RFC:** `docs/RFC-app-defined-patterns.md`
 **ADR:** `docs/adrs/ADR-031-app-defined-patterns.md` (the binding decisions)
 **Status:** Accepted (ADR-locked)

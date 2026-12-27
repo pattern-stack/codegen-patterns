@@ -25,7 +25,7 @@ export interface AllowlistEntry {
 }
 
 export const NO_NAME_DERIVATION_ALLOWLIST: readonly AllowlistEntry[] = [
-	// ── Junction and relationship pipelines — converge under #679 ──────────
+	// ── Junction pipeline — a junction becomes a link entity under #679 ────
 	{ file: 'templates/junction/new/repository.ejs.t', pattern: 'string-built-finder', count: 2, issue: '#679' },
 	{ file: 'templates/junction/new/service.ejs.t', pattern: 'string-built-finder', count: 7, issue: '#679' },
 

@@ -4,13 +4,10 @@ export type { GraphAdapter } from './graph-adapter.js';
 export type {
   BadgeProps,
   FieldRowProps,
-  TypePillProps,
   IconProps,
-  DirectionIndicatorProps,
   TooltipProps,
   NodeHeaderProps,
   FieldListProps,
-  TypeBadgeRowProps,
   BehaviorBadgeRowProps,
   SearchFilterBarProps,
   GraphNodeProps,

@@ -1,5 +1,7 @@
 # READ-1 — The generated read API: one options shape, one execution path, scoped everywhere
 
+> The `relationship:` kind and its `relationship new`, named below, are gone: a link is an entity (PART-3).
+
 **Status:** Implemented (2026-11-11) — this document is the post-implementation truth; §10 records what building it changed
 **Date:** 2026-11-11
 **Issues:** #840 (caller `where` on the include path) · #841 (`columns` + `findByIds`) · #842 (`withRequester`) · #843 (exported scope) · follow-up #844 · **Project:** #578 · **Epic:** #580

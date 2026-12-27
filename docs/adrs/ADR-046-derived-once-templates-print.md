@@ -1,5 +1,7 @@
 # ADR-046 — Generated API names are derived once; templates print them
 
+> The `relationship:` kind and its `relationship new`, named below, are gone: a link is an entity (PART-3).
+
 **Status:** Accepted (2026-11-14, at sign-off S1 of the plan)
 **Date:** 2026-11-13
 **Owner:** Doug

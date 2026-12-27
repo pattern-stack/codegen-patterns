@@ -22,7 +22,6 @@ import subsystemNoun from './commands/subsystem.js';
 import projectNoun from './commands/project.js';
 import skillsNoun from './commands/skills.js';
 import devNoun from './commands/dev.js';
-import relationshipNoun from './commands/relationship.js';
 import junctionNoun from './commands/junction.js';
 import eventsNoun from './commands/events.js';
 import orchestrationNoun from './commands/orchestration.js';
@@ -105,7 +104,6 @@ const nouns: NounModule[] = [
 	projectNoun,
 	skillsNoun,
 	devNoun,
-	relationshipNoun,
 	junctionNoun,
 	eventsNoun,
 	orchestrationNoun,

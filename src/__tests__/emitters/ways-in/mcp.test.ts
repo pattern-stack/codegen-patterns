@@ -29,7 +29,7 @@ function relationsOf(yamls: readonly string[]) {
 	const entitiesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-'));
 	dirs.push(entitiesDir);
 	for (const yaml of yamls) fs.writeFileSync(path.join(entitiesDir, `${/name: (\w+)/.exec(yaml)![1]}.yaml`), yaml);
-	return loadProjectApiContext(ROOT, null, { entitiesDir, junctionsDir: '/nonexistent/junctions', relationshipsDir: '/nonexistent/relationships' }).relations;
+	return loadProjectApiContext(ROOT, null, { entitiesDir, junctionsDir: '/nonexistent/junctions' }).relations;
 }
 
 function generated(yamls: readonly string[], waysIn: readonly WayIn[] = ['rest', 'mcp']): Map<string, string> {

@@ -1,5 +1,7 @@
 # DRZ-1 — Drop v1 `relations()` const emission
 
+> The `relationship:` kind and its `relationship new`, named below, are gone: a link is an entity (PART-3).
+
 **Status:** Implemented
 **Date:** 2026-09-17 · **Implemented:** 2026-09-17
 **Issue:** #583 · **Epic:** #579 · **Project:** #578

@@ -11,6 +11,7 @@
  *   test/scaffold/entities/*-scaffold.yaml  the integration set (the whole family)
  *   test/smoke/fixtures/                  the smoke set (the whole family)
  *   test/smoke/fixtures-frontend/entities/ the frontend-smoke set (the whole family, every entity `sync: electric`)
+ *   test/smoke/fixtures/crm/              the relationship smoke's set (no family; the links of PART-3)
  *
  * The one allowed difference is in HOW tenancy is spelled, never in WHETHER the
  * entity is tenant-scoped: the smoke sets `tenancy.column: organization_id` for
@@ -40,6 +41,7 @@ const LOCATIONS: Record<string, string> = {
 	scaffold: 'test/scaffold/entities',
 	smoke: 'test/smoke/fixtures',
 	frontend: 'test/smoke/fixtures-frontend/entities',
+	crm: 'test/smoke/fixtures/crm',
 };
 
 /** The `tenancy.column` each location's project resolves an unnamed `tenant_scoped: true` to. */
@@ -49,6 +51,7 @@ const PROJECT_TENANCY_COLUMN: Record<string, string> = {
 	scaffold: 'tenant_id',
 	smoke: 'organization_id', // run-smoke.ts sets it for the default scenario
 	frontend: 'tenant_id', // run-smoke-frontend.ts changes only `generate.frontend` after `project init`
+	crm: 'tenant_id',
 };
 
 /** The frontend-smoke entities that declared `sync: electric` (stripped before comparing). */
@@ -109,11 +112,21 @@ describe('the RFC-0006 fixture family agrees across harness directories', () => 
 
 	// Entities that are not in the family but are shared by two harnesses, by name (an explicit list: unrelated baseline
 	// and scaffold entities differ legitimately, so this is not a sweep over every name found in two places).
-	for (const name of ['catalog_entry']) {
-		it(`${name} is identical in the baseline and the scaffold`, () => {
+	const SHARED: [name: string, locations: [string, string]][] = [
+		['catalog_entry', ['baseline', 'scaffold']],
+		// PART-3's links: `tsc` holds their types in the relationship smoke, Postgres their values in the scaffold.
+		['employment', ['crm', 'scaffold']],
+		['contact_link', ['crm', 'scaffold']],
+		['person', ['crm', 'scaffold']],
+		['organization', ['crm', 'scaffold']],
+		['person_organization', ['crm', 'scaffold']],
+	];
+	for (const [name, [a, b]] of SHARED) {
+		it(`${name} is identical in the ${a} set and the ${b}`, () => {
 			const copies = byEntity.get(name)!;
-			expect([...copies.keys()].sort()).toEqual(['baseline', 'scaffold']);
-			expect(copies.get('scaffold')).toEqual(copies.get('baseline'));
+			// Another set may hold an entity of the same name for a purpose of its own (`person`): only these two are copies.
+			expect([...copies.keys()]).toEqual(expect.arrayContaining([a, b]));
+			expect(copies.get(b)).toEqual(copies.get(a));
 		});
 	}
 });

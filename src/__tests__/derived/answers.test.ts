@@ -62,6 +62,17 @@ const SYNCED_FAMILY = {
 			queries: [{ name: 'search', filters: ['title'] }],
 		},
 		{ entity: { name: 'person', plural: 'people', pattern: 'Integrated' }, fields: { name: { type: 'string', required: true } }, behaviors: ['timestamps'] },
+		// A link between the two, which is an entity as they are (PART-3).
+		{
+			entity: { name: 'reader', plural: 'readers', pattern: 'Integrated' },
+			fields: { name: { type: 'string', required: true } },
+			behaviors: ['timestamps'],
+			relationships: {
+				message: { type: 'belongs_to', target: 'message', foreign_key: 'message_id' },
+				person: { type: 'belongs_to', target: 'person', foreign_key: 'person_id' },
+			},
+			unique_indexes: [{ fields: ['message_id', 'person_id'], natural_key: true }],
+		},
 	],
 	junctions: [],
 } as unknown as DefinitionSet;
@@ -150,8 +161,8 @@ describe('the commands of a synced entity, which tRPC and MCP answer with', () =
 		files.set('src/generated/api-includes.ts', 'export const LETTERS_API_INCLUDES = { find_by_id: {} };');
 		return (await evaluate(files, `src/modules/${plural}/${name}.commands.ts`))[`${name}Commands`] as readonly Command<unknown, unknown, unknown>[];
 	};
-	const run = async (command: Command<unknown, unknown, unknown>, drop: string[] = []) => {
-		const input = Object.fromEntries(Object.entries(INPUT[command.name.split(' ')[1]!]!).filter(([key]) => !drop.includes(key)));
+	const run = async (command: Command<unknown, unknown, unknown>, drop: string[] = [], more: object = {}) => {
+		const input = { ...Object.fromEntries(Object.entries(INPUT[command.name.split(' ')[1]!]!).filter(([key]) => !drop.includes(key))), ...more };
 		const outcome = await invokeCommand(command, useCases, input, {});
 		if (!outcome.ok) throw new Error(JSON.stringify(outcome.refusal));
 		return outcome.result as { items?: object[] } & object;
@@ -167,13 +178,13 @@ describe('the commands of a synced entity, which tRPC and MCP answer with', () =
 		}
 	});
 
-	it('any other: a write picks, and a read asks for no hidden column', async () => {
-		for (const command of await commandsOf('people', 'person')) {
+	it.each([['person', 'people', {}], ['a link', 'readers', { messageId: ID, personId: ID }]] as const)('any other, %s: a write picks, and a read asks for no hidden column', async (_, plural, keys) => {
+		for (const command of await commandsOf(plural, plural === 'people' ? 'person' : 'reader')) {
 			const verb = command.name.split(' ')[1]!;
-			const result = await run(command, ['title', 'sentAt']);
+			const result = await run(command, ['title', 'sentAt'], verb === 'create' ? keys : {});
 			if (verb === 'create' || verb === 'update') expect([verb, Object.keys(result).filter((key) => key.startsWith('provider'))]).toEqual([verb, []]);
 			const read = verb === 'find' ? given.findById![1] : verb === 'list' ? (given.list![1] as { read: object }).read : undefined;
-			if (read) expect(Object.keys((read as { columns: object }).columns)).toEqual(['id', 'name', 'externalId', 'createdAt', 'updatedAt']);
+			if (read) expect(Object.keys((read as { columns: object }).columns)).toEqual(['id', ...Object.keys(keys), 'name', 'externalId', 'createdAt', 'updatedAt']);
 		}
 	});
 });

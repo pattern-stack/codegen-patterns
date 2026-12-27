@@ -86,12 +86,15 @@ describe('every endpoint that shells the CLI', () => {
 		write('entities/tag.yaml', 'entity:\n  name: tag\n  plural: 3\nfields:\n  title: { type: nonsense }\n');
 		write('entities/cut.yaml', 'entity: [\n');
 		write('src/patterns/broken.pattern.ts', "throw new Error('exploded at import');\nexport {};\n");
+		// A leftover of the deleted kind (PART-3): the link it means is on no card, and its reason says what to write.
+		write('relationships/note_tag.yaml', 'relationship:\n  name: note_tag\n  from: note\n  to: tag\n');
 		const { graph, entities, unread } = await getGraph(dir);
 		expect(entities).toBe(2);
 		expect(Object.keys(graph.entities).sort()).toEqual(['note', 'visit']);
 		expect(Object.fromEntries(unread.map((u) => [u.file, u.reason]))).toEqual({
 			'src/patterns/broken.pattern.ts': expect.stringContaining('exploded at import'),
 			'entities/cut.yaml': expect.stringContaining('at line 2'),
+			'relationships/note_tag.yaml': expect.stringContaining('a link is an entity. Write it under `entities/`'),
 			'entities/tag.yaml': expect.stringMatching(/^(?!Validation failed).*at 'entity\.plural'; .*at 'fields\.title\.type'$/),
 		});
 	}, 30_000);

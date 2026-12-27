@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 
 import type { AnalysisIssue } from '../analyzer/types.js';
-import { detectYamlType, loadRelationshipFromYaml, type LoadError } from './yaml-loader.js';
+import type { LoadError } from './yaml-loader.js';
 
 export class InvalidDefinitionError extends Error {
 	constructor(
@@ -49,24 +49,4 @@ export function assertNoInvalidDefinitions(issues: readonly AnalysisIssue[]): vo
 			throw new Error(`${i.message} — a definitions directory that exists but cannot be read is not an empty set`);
 		}
 	}
-}
-
-/**
- * A file under `relationships/` the whole-set steps must treat as a relationship
- * definition and that fails to load: one declaring `relationship:` that fails the
- * schema, or one that does not parse at all. Any other kind of file is not a
- * relationship and is not read. Shared by the pre-flight and the loaders so the
- * two cannot disagree about which files count.
- */
-export function relationshipFileFailure(
-	file: string,
-	explicit = false,
-	loaded: ReturnType<typeof loadRelationshipFromYaml> = loadRelationshipFromYaml(file),
-): LoadError | null {
-	const result = loaded;
-	if (result.success) return null;
-	if (explicit || detectYamlType(file) === 'relationship' || result.error.startsWith('Invalid YAML')) {
-		return result;
-	}
-	return null;
 }

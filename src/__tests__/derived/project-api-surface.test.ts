@@ -144,18 +144,16 @@ describe('project surface — relations', () => {
 	});
 });
 
-describe('project surface — junctions and relationship definitions', () => {
+describe('project surface — junctions', () => {
 	const member = def({ entity: { name: 'member', plural: 'members' }, fields: { name: { type: 'string', required: true } } });
 	const skill = def({ entity: { name: 'skill', plural: 'skills' }, fields: { name: { type: 'string', required: true } } });
 	const project = deriveProjectFromSet({
 		entities: [member, skill],
 		junctions: [junction({ pattern: 'Junction', between: ['member', 'skill'] })],
-		relationships: [{ relationship: { name: 'member_endorsement', from: 'member', to: 'skill' } }],
 	});
 
-	it('lists the junction and the relationship definition as unmodelled, naming #679', () => {
+	it('lists the junction as unmodelled, naming #679', () => {
 		expect(project.unmodelled.map((u) => ({ name: u.name, kind: u.kind }))).toEqual([
-			{ name: 'member_endorsement', kind: 'relationship' },
 			{ name: 'member_skill', kind: 'junction' },
 		]);
 		for (const u of project.unmodelled) expect(u.reason).toContain('#679');

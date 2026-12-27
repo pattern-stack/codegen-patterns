@@ -12,10 +12,7 @@
 
 import { afterAll, describe, expect, it } from 'bun:test';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { z } from 'zod';
-import relationshipPrompt from '../../../templates/relationship/new/prompt.js';
 import { renderAllBackendFiles } from '../derived/_render';
 import { RENDER_MATRIX } from '../derived/_render-matrix';
 
@@ -79,58 +76,3 @@ for (const zod of ZODS) {
 		});
 	});
 }
-
-describe('relationship update DTOs leave omitted fields alone', () => {
-	const tmp: string[] = [];
-	afterAll(() => {
-		for (const d of tmp) fs.rmSync(d, { recursive: true, force: true });
-	});
-
-	async function locals(): Promise<Record<string, any>> {
-		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rel-update-defaults-'));
-		tmp.push(dir);
-		fs.mkdirSync(path.join(dir, 'entities'));
-		fs.writeFileSync(path.join(dir, 'entities', 'player.yaml'), 'entity:\n  name: player\n  plural: players\n');
-		fs.writeFileSync(path.join(dir, 'entities', 'team.yaml'), 'entity:\n  name: team\n  plural: teams\n');
-		fs.writeFileSync(path.join(dir, 'codegen.config.yaml'), '');
-		const file = path.join(dir, 'def.yaml');
-		fs.writeFileSync(
-			file,
-			'relationship:\n  name: player_team\n  from: player\n  to: team\nfields:\n  captain:\n    type: boolean\n    default: true\n  notes:\n    type: string\n',
-		);
-		const cwd = process.cwd();
-		process.chdir(dir);
-		try {
-			return (await relationshipPrompt.prompt({ args: { yaml: file } })) as Record<string, any>;
-		} finally {
-			process.chdir(cwd);
-		}
-	}
-
-	it('restates only the defaulted field, without the default', async () => {
-		const l = await locals();
-		expect(l.updateDefaultOverrides.map((f: { name: string }) => f.name)).toEqual(['captain']);
-		expect(l.updateDefaultOverrides[0].zodChainUpdate).toBe('z.boolean().optional()');
-		// The create applies the YAML's own default value.
-		expect(l.createDtoFields.find((f: { name: string }) => f.name === 'captain').zodChainCreate).toBe(
-			'z.boolean().default(true)',
-		);
-	});
-
-	{
-		it('the update the template prints parses {} to {}', async () => {
-			const l = await locals();
-			// As update.ejs.t prints it: `Create.partial().extend({ <overrides> })`.
-			const chain = (src: string) => new Function('z', `return ${src};`)(z);
-			const create = z.object(
-				Object.fromEntries(l.createDtoFields.map((f: any) => [f.camelName, chain(f.zodChainCreate)])),
-			);
-			const update = create
-				.partial()
-				.extend(
-					Object.fromEntries(l.updateDefaultOverrides.map((f: any) => [f.camelName, chain(f.zodChainUpdate)])),
-				);
-			expect(update.parse({})).toEqual({});
-		});
-	}
-});

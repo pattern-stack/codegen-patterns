@@ -29,7 +29,7 @@ export function accessOf(entities: Doc[], config: AccessSetConfig = {}, junction
 		mkdirSync(join(dir, 'junctions'));
 		for (const doc of entities) writeFileSync(join(dir, 'entities', `${(doc.entity as { name: string }).name}.yaml`), yaml.stringify(doc));
 		for (const doc of junctions) writeFileSync(join(dir, 'junctions', `${(doc.between as string[]).join('_')}.yaml`), yaml.stringify(doc));
-		const api = loadProjectApiContext(dir, null, { junctionsDir: join(dir, 'junctions'), relationshipsDir: join(dir, 'relationships') });
+		const api = loadProjectApiContext(dir, null, { junctionsDir: join(dir, 'junctions') });
 		return deriveProjectAccess({
 			surface: deriveProjectApiSurface(api),
 			definitions: api.relations.definitions.values(),

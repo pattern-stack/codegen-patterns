@@ -22,13 +22,18 @@ import type { TenancyEntityInput } from './tenancy.js';
 /** The types a declared `user_id` may have: sign-in providers use both. */
 const USER_ID_TYPES: ReadonlySet<string> = new Set(['uuid', 'string']);
 
+/** The behavior's own field. */
+const USER_FIELD = getBehavior('user_tracking')!.fields[0]!;
+
+/** The column `user_tracking` fills with whoever makes the row. */
+export const USER_COLUMN: string = USER_FIELD.name;
+
 /** The user column's name and property key, or `null` when the entity's rows belong to no user. */
 export function userColumnOf(
 	def: Pick<TenancyEntityInput, 'entity' | 'behaviors'>,
 ): { readonly column: string; readonly prop: string } | null {
 	if (!resolvedBehaviorNames(def.behaviors ?? [], def.entity ?? {}).includes('user_tracking')) return null;
-	const { name, camelName } = getBehavior('user_tracking')!.fields[0]!;
-	return { column: name, prop: camelName };
+	return { column: USER_COLUMN, prop: USER_FIELD.camelName };
 }
 
 /** An entity's fields, its user column among them. Throws, naming the entity, for a declared one that can't hold a user id. */

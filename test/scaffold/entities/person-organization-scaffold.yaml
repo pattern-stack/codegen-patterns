@@ -1,0 +1,19 @@
+# entities/person_organization.yaml — after
+entity: { name: person_organization, plural: person_organizations }
+tenant_scoped: true                        # when either end is
+behaviors: [timestamps, user_tracking]     # user_tracking when either end's rows are one user's
+fields:
+  type: { type: enum, choices: [employed_by, advises], required: true }
+  valid_from: { type: date, required: true }
+  valid_to: { type: date, nullable: true }
+  source: { type: enum, choices: [manual, system, import, integration, ai], nullable: true }
+  confidence: { type: decimal, min: 0, max: 1, nullable: true }
+  title: { type: string }
+  is_active: { type: boolean, nullable: false, default: true }
+relationships:
+  person: { type: belongs_to, target: person, foreign_key: person_id }
+  organization: { type: belongs_to, target: organization, foreign_key: organization_id }
+unique_indexes:
+  - { fields: [person_id, organization_id, type, valid_from], natural_key: true, name: person_organizations_unique_idx }
+indexes:
+  - { fields: [organization_id] }          # for reading from the other end

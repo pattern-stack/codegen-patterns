@@ -4,6 +4,10 @@ One browser window with the model graph, the YAML and generation in it. Local on
 
 Spec: `docs/specs/STUDIO-0.md`. Issue: #698.
 
+> **Since PART-3 (2026-12-23)** the many-to-many form writes a link **entity**, `entities/contact_opportunity.yaml`,
+> which draws as a card like any other. Steps 4 to 7 below and their screenshots show the `relationships/` file and the
+> ◇ node it had before.
+
 ---
 
 ## Two commands

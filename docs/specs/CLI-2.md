@@ -17,7 +17,7 @@ one had written by then:
 | Fault | Before | Now |
 |---|---|---|
 | unknown `emits:` | 0 / 1 / 1, the entity skipped | 1 / 1 / 1, the same |
-| a junction to a missing entity, or over an entity's table; an entity over an installed subsystem's; a bad job, provider or relationship YAML; a live feed of one person's rows; a database client with no scope; under pattern-stack a relationship YAML, or the bridge without events and jobs | 0 / 1 / 1, nothing | 1 / 1 / 1, nothing |
+| a junction to a missing entity, or over an entity's table; an entity over an installed subsystem's; a bad job or provider YAML; a leftover `relationship:` file (PART-3); a live feed of one person's rows; a database client with no scope; under pattern-stack the bridge without events and jobs | 0 / 1 / 1, nothing | 1 / 1 / 1, nothing |
 | one relation key declared twice; a grant on an entity that isn't there; a file codegen didn't write where `electric.sql` goes; under pattern-stack a junction across two contexts, whose modules then need each other | 0 / 1 / 1, 30 to 45 files | 1 / 1 / 1, nothing |
 | a 94-byte index name; an index, a unique or a check on an unknown column; one unique twice; a bad event YAML; an `electric` hop to an `api` entity; a relation keyed `link` on an `electric` entity; two jobs exported under one name | 0 / 0 / 1, 15 to 53 files | 1 / 1 / 1, nothing |
 | a trigger on an event nobody declares, in a project that declares none | 0 / 0 / 0, all of it | 1 / 1 / 1, nothing |
@@ -101,18 +101,18 @@ cache` kept an edited file; `subsystem remove cache --json` deleted it and exite
 mode `printError` keeps its message, and `printJson`, the one way a payload is printed, notes that there was one. A
 run that exits non-zero without a payload then prints #669's `{ command, status: 'error', error }`, from those messages or
 from what stopped the command (a config that doesn't parse, an unknown command), without its stack. Beside a
-payload, kept messages go to stderr, so a payload that leaves a reason out can't lose it: `relationship new` printed
-`failed: []` over a manifest it could not write (it reports that failure now, like the others). `entity new`'s own
+payload, kept messages go to stderr, so a payload that leaves a reason out can't lose it, as `relationship new` lost it: it
+printed `failed: []` over a manifest it could not write (that command went with its kind, PART-3). `entity new`'s own
 copy of the envelope is gone, `skills install`'s too, and `project settings`' `{ ok: false, error }` is the same envelope
-now. The five stops (`junction new`, `relationship new`, `skills install`, `subsystem install`, `subsystem remove`) are
+now. The stops (`junction new`, `skills install`, `subsystem install`, `subsystem remove`, and `relationship new` until PART-3) are
 `printError` and exit 1 in both modes.
 
 `project inspect` printed its JSON past `printJson`, so it would have got a second document. `analyze` and `stats` go
 through it now; `doc` under `--json` prints its markdown in a payload (it printed bare markdown), and `--output` says which
 file it wrote.
 
-Hygen's output is captured under `--json`: its lines no longer come before the payload of `entity`, `junction` and
-`relationship new`, and an entry in `failed[]` has Hygen's reason, or, when it gave none, what was on stderr and how it ended
+Hygen's output is captured under `--json`: its lines no longer come before the payload of `entity new` and `junction
+new`, and an entry in `failed[]` has Hygen's reason, or, when it gave none, what was on stderr and how it ended
 (Linux's `sh` writes "Killed" there by itself, and that alone says too little). What the
 templates warn of goes to stderr, as in text mode.
 
@@ -226,7 +226,7 @@ stack.
   isn't there (the repository then reads `t.ghost`), a `has_many` or `has_one` to an entity that isn't there, a metric over
   no measure, and an app pattern's column that is also a field. They are `analyzeDomain`'s. Moving them into the pre-flight
   is another change; until then CI should run `entity validate`.
-- `relationship:` files get no new check (ADR-048 step 2 deletes the kind). A failed semantic model stays a warning.
+- A failed semantic model stays a warning.
 - `junction new` runs the pre-flight over its two parents; its own prompt's refusals still come from Hygen.
 - Found, for their own issues: `subsystem list` shows a package project's installed subsystems as `available`, and jobs'
   backend as `unknown`; `subsystem remove` finds nothing to remove in package mode; `subsystem install` doesn't refuse a

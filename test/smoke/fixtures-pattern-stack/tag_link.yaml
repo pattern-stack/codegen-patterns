@@ -1,0 +1,32 @@
+# PART-3: a self-link under pattern-stack wiring, one tag and another (consumer-skills/entities/links.md). The
+# `relationship:` kind it replaces was refused under this wiring.
+entity:
+  name: tag_link
+  plural: tag_links
+  context: crm
+
+fields:
+  type:
+    type: enum
+    choices: [narrower_than, same_as]
+    required: true
+  note:
+    type: string
+    nullable: true
+
+behaviors:
+  - timestamps
+
+relationships:
+  from_tag:
+    type: belongs_to
+    target: tag
+    foreign_key: from_tag_id
+  to_tag:
+    type: belongs_to
+    target: tag
+    foreign_key: to_tag_id
+
+unique_indexes:
+  - fields: [from_tag_id, to_tag_id, type]
+    natural_key: true

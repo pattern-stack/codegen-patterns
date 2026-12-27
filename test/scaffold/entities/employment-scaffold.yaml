@@ -1,0 +1,66 @@
+# A link both sides have a claim to (PART-3, consumer-skills/entities/links.md): a contact at an account, over time.
+#
+# A thing has one owner (P1), so neither side owns this one: two `belongs_to`. A contact can hold the same job twice, so
+# `valid_from` is in the natural key and a second period is a second row.
+#
+# Copied to test/scaffold/entities/ for Postgres; inheritance-fixtures-agree.test.ts holds the two equal.
+entity:
+  name: employment
+  plural: employments
+
+fields:
+  type:
+    type: enum
+    choices: [employed_by, advises, board_member, founded]
+    required: true
+
+  # `contact_link` has a `status` too: each enum carries its entity's name, so the schema barrel compiles (#944).
+  # NOT NULL with a default: an insert that omits it stores `active` (#943).
+  status:
+    type: enum
+    choices: [active, ended]
+    nullable: false
+    default: active
+
+  valid_from:
+    type: date
+    required: true
+
+  valid_to:
+    type: date
+    nullable: true
+
+  title:
+    type: string
+    nullable: true
+    max_length: 200
+
+  source:
+    type: enum
+    choices: [manual, system, import, integration, ai]
+    nullable: true
+
+  confidence:
+    type: decimal
+    nullable: true
+
+behaviors:
+  - timestamps
+
+relationships:
+  contact:
+    type: belongs_to
+    target: contact
+    foreign_key: contact_id
+  account:
+    type: belongs_to
+    target: account
+    foreign_key: account_id
+
+unique_indexes:
+  - fields: [contact_id, account_id, type, valid_from]
+    natural_key: true
+
+queries:
+  - by: [contact_id, type]
+    order: valid_from desc

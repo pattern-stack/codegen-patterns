@@ -27,8 +27,7 @@ import { hopScope, isUnscoped, whileScopeApplies, type TableScope } from './scop
  * The scopes a client is wrapped with, each bound to its own table: the manifest's
  * `SCOPES`. An app that adds a table to `relations` itself adds its entry here,
  * `{ ...SCOPES, auditNotes: tableScope(auditNotes, UNSCOPED) }`. A table with no
- * entry is refused when it is read. Every entity and junction table has one; a table
- * from a `relationships/` file does not.
+ * entry is refused when it is read. Every entity and junction table has one.
  */
 export type TableScopes<TRelations extends AnyRelations> = {
   readonly [K in keyof TRelations]?: TRelations[K]['table'] extends PgTable

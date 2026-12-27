@@ -1,13 +1,13 @@
 /**
  * `max_length` / `min_length` on a `string` field (#772): one rule
- * (`stringLengthBounds` in src/schema/field-length.ts) read by the entity, junction and
- * relationship pipelines. `max_length` → `varchar(n)` column; both bounds →
+ * (`stringLengthBounds` in src/schema/field-length.ts) read by the entity and junction
+ * pipelines. `max_length` → `varchar(n)` column; both bounds →
  * `.min(n)` / `.max(n)` on the create DTO (the update DTO is its `.partial()`).
  * A junction has no DTOs, so its `max_length` is the column's alone.
  *
  * Whether the keys are accepted is `fieldLengthIssues` (src/schema/field-length.ts):
  * string only, never next to `choices:`, min ≤ max — read by the entity /
- * junction schema and by the relationship prompt.
+ * junction schema.
  */
 
 import { afterEach, describe, expect, it } from 'bun:test';
@@ -18,7 +18,6 @@ import { readFileSync } from 'node:fs';
 import ejs from 'ejs';
 import { buildBackendLocals } from '../../../templates/entity/new/backend/entity-locals.js';
 import junctionPrompt from '../../../templates/junction/new/prompt.js';
-import relationshipPrompt from '../../../templates/relationship/new/prompt.js';
 import { EntityDefinitionSchema, FieldDefinitionSchema } from '../../schema/entity-definition.schema';
 import { withEntities } from './_entity-lookup';
 
@@ -114,57 +113,6 @@ describe('schema — a length key on an enum field is refused (#772)', () => {
 	});
 	it('entity: a string without choices keeps both keys', () => {
 		expect(entity({ type: 'string', min_length: 1, max_length: 3 }).success).toBe(true);
-	});
-});
-
-describe('relationship pipeline — the same rule', () => {
-	const tmpDirs: string[] = [];
-	afterEach(() => {
-		for (const d of tmpDirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
-	});
-	async function localsFor(fieldsYaml: string): Promise<Record<string, any>> {
-		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rel-length-'));
-		tmpDirs.push(dir);
-		fs.mkdirSync(path.join(dir, 'entities'));
-		fs.writeFileSync(path.join(dir, 'entities', 'player.yaml'), 'entity:\n  name: player\n  plural: players\n');
-		fs.writeFileSync(path.join(dir, 'entities', 'team.yaml'), 'entity:\n  name: team\n  plural: teams\n');
-		fs.writeFileSync(path.join(dir, 'codegen.config.yaml'), '');
-		const file = path.join(dir, 'def.yaml');
-		fs.writeFileSync(file, `relationship:\n  name: player_team\n  from: player\n  to: team\nfields:\n${fieldsYaml}`);
-		const cwd = process.cwd();
-		process.chdir(dir);
-		try {
-			return (await relationshipPrompt.prompt({ args: { yaml: file } })) as Record<string, any>;
-		} finally {
-			process.chdir(cwd);
-		}
-	}
-
-	it('max_length → varchar(n) + .max(n); the import is emitted', async () => {
-		const l = await localsFor('  jersey:\n    type: string\n    min_length: 1\n    max_length: 3\n');
-		expect(byName(l.processedFields, 'jersey').drizzleChain).toBe("varchar('jersey', { length: 3 })");
-		expect(byName(l.createDtoFields, 'jersey').zodChainCreate).toBe('z.string().min(1).max(3).nullable().optional()');
-		expect(l.drizzleImports).toContain('varchar');
-	});
-
-	it('refuses a length key on a non-string field', async () => {
-		await expect(localsFor('  minutes:\n    type: integer\n    max_length: 3\n')).rejects.toThrow(
-			"'max_length' can only be used with type 'string'",
-		);
-	});
-
-	it('refuses a length key on an enum field, naming the field', async () => {
-		for (const key of ['max_length', 'min_length']) {
-			await expect(
-				localsFor(`  tier:\n    type: string\n    choices: [a, b]\n    ${key}: 1\n`),
-			).rejects.toThrow(`relationship field 'tier': '${key}' does not apply to an enum field ('choices:')`);
-		}
-	});
-
-	it('refuses min_length > max_length', async () => {
-		await expect(localsFor('  code:\n    type: string\n    min_length: 5\n    max_length: 3\n')).rejects.toThrow(
-			"relationship field 'code': 'min_length' cannot exceed 'max_length'",
-		);
 	});
 });
 

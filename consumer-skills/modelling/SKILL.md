@@ -75,7 +75,8 @@ Confirm each candidate part with three tests. A part answers no, only the owner,
 - The side that holds the id is the side that refers.
 - The reverse of a reference (an account's opportunities) is a read someone asks for. It is not part of the entity.
 - Many-to-many means there is a link row. Ask "from which side do you manage it?" That side owns the link, and the
-  link refers to the other side. If neither side is primary (person knows person), say so and leave it flagged.
+  link refers to the other side. If neither side is primary (person knows person), the link is its own entity and
+  refers to both.
 
 ## Step 4. Draw the contexts
 
@@ -145,5 +146,5 @@ Keep this table true to the generator. It is the part of this guide that changes
 | `reference` | `shapes: { reference: [...] }` on the entity referred to; `{ id }` when none is declared | the slug id joins it |
 | List row | `shapes: { summary: [...] }`; every column when none is declared, plus each referred entity as its reference | the same |
 | `detailed` | derived, never written: every column, each referred entity as its reference, the parts in full (not versions or `insert_only` parts: an include asks for those by name). Find-by-id returns it, list returns `summary` | `roles:` as references, and shapes on an `inherits:` child (it reads flat today) |
-| Link | a `pattern: Junction` entity, or a `relationship:` file | an ordinary entity that is a `part_of` the side that manages it and a `belongs_to` the other side, with the optional link columns (primary flag, start and end) |
+| Link | an ordinary entity: a `part_of` the side that manages it and a `belongs_to` the other, or two `belongs_to` where neither side does; the pair is its natural key (the `entities` skill's `links.md`) | shared link columns (primary flag, start and end) and the writes on the owner's service |
 | Kinds | the capabilities `patterns: [Actor]` and `patterns: [Communication]`, and `pattern: Activity` for point-in-time facts | lifecycle facts |

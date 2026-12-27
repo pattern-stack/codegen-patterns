@@ -1,5 +1,7 @@
 # PW-3c: junctions under `wiring: pattern-stack`
 
+> The `relationship:` kind and its `relationship new`, named below, are gone: a link is an entity (PART-3).
+
 **Status:** implemented · **Follows:** PW-3b · **Next:** PW-4 (`project init` for pattern-stack)
 
 ## Problem

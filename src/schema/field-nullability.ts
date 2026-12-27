@@ -21,7 +21,7 @@
  * there made the two indistinguishable to every reader of the parsed model.
  *
  * Readers — every place that derives a column's nullability or a read type's
- * `| null` from a field declaration: the entity and relationship hygen prompts
+ * `| null` from a field declaration: the entity and junction hygen prompts
  * (raw YAML, imported as `src/schema/field-nullability.js`), the parser
  * (`ParsedField.nullable`), REL-1's `belongsToOptional` and the integration
  * sink input. A reader that re-derives the rule inline is a second rule.
