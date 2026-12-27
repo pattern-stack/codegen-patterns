@@ -427,7 +427,8 @@ A version is a part of its owner (everything under `part_of` holds), and also ge
 - **A cascade still works.** "Frozen" is about edits. When a row outside is deleted for good, a part that refers to it
   with `on_delete: cascade` goes too, out of frozen versions as well, and the version stays. Choose per reference:
   `cascade` (someone's data can be erased), or `restrict`, the default (the version stays whole, and the outside row can't
-  be deleted).
+  be deleted). A cascade, or a `set_null`, is refused where an edit of a draft could set it off: a question that cascades from a flag, which
+  cascades from a question, would let one document's draft take a row out of another's live version. Write `restrict`.
 - **Reading.** `with: { versions: true }`, `with: { liveVersion: { with: { lines: true } } }`, and `api.includes` paths
   `versions` and `live_version.lines`. The owner's default read carries neither.
 - **References inside a version are `on_delete: cascade`.** Two rows that go in one delete can't restrict each other. A

@@ -62,16 +62,57 @@ export function isCascadeTarget(name: string, definitions: Iterable<CascadeInput
 	return false;
 }
 
+/** Every step out of each entity, keyed by its name: what goes with one of its rows when that is deleted for good. */
+export function cascadeSteps(definitions: Iterable<CascadeInput>): Map<string, CascadeStep[]> {
+	const steps = new Map<string, CascadeStep[]>();
+	for (const def of definitions) {
+		for (const { target, step } of cascadingKeysOf(def)) steps.set(target, [...(steps.get(target) ?? []), step]);
+	}
+	return steps;
+}
+
+/** A row a delete starts from. `asBase`: it is the base row of one kind, so no other kind of it goes. */
+export interface DeletedRow {
+	readonly name: string;
+	readonly asBase?: boolean;
+}
+
+/**
+ * The entities a delete takes rows of, the ones it starts from included, each with a way there: from the start to itself.
+ * The base row of a kind goes with the kind, and with it what hangs on that base, but none of its other kinds.
+ */
+export function takenWith(starts: Iterable<DeletedRow>, steps: ReadonlyMap<string, readonly CascadeStep[]>): Map<string, readonly string[]> {
+	const taken = new Map<string, readonly string[]>();
+	const whole = new Set<string>();
+	// Each carries the way it came by itself, so a base reached as one kind and later whole gives its other kinds the later one.
+	const queue: Array<{ name: string; asBase: boolean; way: readonly string[] }> = [];
+	const take = (name: string, asBase: boolean, from: readonly string[]): readonly string[] => {
+		const way = [...from, name];
+		if (whole.has(name) || (asBase && taken.has(name))) return way;
+		if (!asBase) whole.add(name);
+		if (!taken.has(name)) taken.set(name, way);
+		queue.push({ name, asBase, way });
+		return way;
+	};
+	for (const { name, asBase } of starts) take(name, asBase === true, []);
+	for (const { name, asBase, way } of queue) {
+		for (const step of steps.get(name) ?? []) {
+			// `id` is the key of a kind to its base, and of nothing else.
+			if (asBase && step.key === 'id') continue;
+			const there = take(step.to, false, way);
+			if (step.base !== undefined) take(step.base, true, there);
+		}
+	}
+	return taken;
+}
+
 /**
  * The steps out of each entity, keyed by its name: only those that take a `base`, or lead to one that does. An entity a
  * delete can't reach a family child from is absent, and its delete stays one statement. Sorted, so the order the
  * definitions come in changes nothing.
  */
 export function deriveCascades(definitions: Iterable<CascadeInput>): Map<string, CascadeStep[]> {
-	const steps = new Map<string, CascadeStep[]>();
-	for (const def of definitions) {
-		for (const { target, step } of cascadingKeysOf(def)) steps.set(target, [...(steps.get(target) ?? []), step]);
-	}
+	const steps = cascadeSteps(definitions);
 
 	// The entities something under them takes a base from. A step that takes one counts by itself, so only the steps
 	// that don't are followed; a pass that adds none ends it, whatever the cycles.

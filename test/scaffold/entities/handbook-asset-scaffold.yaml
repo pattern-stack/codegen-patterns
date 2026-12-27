@@ -1,0 +1,13 @@
+# VERSION-1 with FAM-1: the base of a family whose kinds hang on a handbook and on a page of its versions. Deleting the
+# handbook reaches both kinds by their own keys, and the repository takes their base rows with them.
+entity:
+  name: handbook_asset
+  plural: handbook_assets
+
+tenant_scoped: true
+discriminator: kind
+
+fields:
+  tenant_id: { type: uuid, required: true }
+  kind: { type: enum, choices: [cover, drawing], required: true }
+  title: { type: string, required: true, max_length: 255 }

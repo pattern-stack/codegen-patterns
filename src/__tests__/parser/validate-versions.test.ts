@@ -281,17 +281,17 @@ describe('what is refused', () => {
 		[
 			"a reference to another part of the owner that doesn't say",
 			() => errors({ question: relationship('topic', belongsTo('topic')) }),
-			["'question'", "'topic' is under 'form' too", "'on_delete: cascade': the rows that refer to it go, out of old versions too", "'form' may be impossible to delete while a version refers to one"],
+			["'question'", "deleting a 'form' also deletes 'topic' rows, so say what deleting one does", "'on_delete: cascade': the rows that refer to it go, out of old versions too", "'form' may be impossible to delete while a version refers to one"],
 		],
 		[
 			"a cascade on a family child's own reference",
 			() => errors({ range_rule: relationship('author', belongsTo('author', { on_delete: 'cascade' })) }),
-			["'range_rule'", 'is not built here', "removes this row but not its base, 'rule'", "Use 'on_delete: restrict', or declare the reference on 'rule'"],
+			["'range_rule'", "'on_delete: cascade' is not built on a child of 'rule' under a version", "Use 'on_delete: restrict', or declare the reference on 'rule'"],
 		],
 		[
 			'a family child that refers to a row of its version',
 			() => errors({ range_rule: relationship('section', belongsTo('section', { on_delete: 'cascade' })) }),
-			["'range_rule'", "Declare the reference on 'rule', with 'on_delete: cascade'"],
+			["'range_rule'", "is not built on a child of 'rule'", "Declare it on 'rule', with 'on_delete: cascade'"],
 		],
 		[
 			"a cascade on a version's own reference",
@@ -306,7 +306,7 @@ describe('what is refused', () => {
 		[
 			"a version's reference to another part of its owner that doesn't say",
 			() => errors({ form_version: relationship('topic', belongsTo('topic')) }),
-			["'form_version'", "'topic' is under 'form' too", "'form' may be impossible to delete while a version refers to one", "Write 'on_delete: restrict' to say so"],
+			["'form_version'", "deleting a 'form' also deletes 'topic' rows", "'form' may be impossible to delete while a version refers to one", "Write 'on_delete: restrict' to say so"],
 		],
 		...(['restrict', 'cascade'] as const).flatMap((on_delete): Array<[string, () => string[], string[]]> => [
 			[
@@ -396,12 +396,14 @@ describe('what is refused', () => {
 		for (const holder of ['form_version', 'question']) {
 			const said = errors({ form, [holder]: priced({}) }, shop());
 			expect(said).toHaveLength(1);
-			expect(said[0]).toContain(`'${holder}': relationships.priced_with: 'tax_table_version' is under 'shop' too`);
-			expect(said[0]).toContain("'shop' may be impossible to delete while a version refers to one");
+			expect(said[0]).toContain(`'${holder}': relationships.priced_with: deleting a 'shop' also deletes 'tax_table_version' rows`);
+			expect(said[0]).toMatch(/'shop' may (then )?be impossible to delete while a version refers to one/);
+			// The other table's draft is deleted by an edit, so a cascade to it is not offered.
+			expect(said[0]).not.toContain("'on_delete: cascade'");
 			expect(errors({ form, [holder]: priced({ on_delete: 'restrict' }) }, shop())).toEqual([]);
 		}
 		// The nearest owner they share is the one named, and one they don't share asks nothing.
-		expect(errors({ form, question: relationship('topic', belongsTo('topic')) }, shop()).join()).toContain("'topic' is under 'form' too");
+		expect(errors({ form, question: relationship('topic', belongsTo('topic')) }, shop()).join()).toContain("deleting a 'form' also deletes 'topic' rows");
 		expect(errors({ form_version: priced({}) }, shop())).toEqual([]);
 	});
 
@@ -426,7 +428,7 @@ describe('what is refused', () => {
 					relationships: { tax_table: { type: 'version_of', target: 'tax_table', foreign_key: 'tax_table_id', inverse: 'versions' } },
 				}),
 			];
-			expect(errors({ form, form_version: to('tax_table_version') }, extra).join('\n')).toContain("'tax_table_version' is under 'shop' too");
+			expect(errors({ form, form_version: to('tax_table_version') }, extra).join('\n')).toContain("deleting a 'shop' also deletes 'tax_table_version' rows");
 			expect(errors({ form, form_version: to('tax_table_version', { on_delete: 'restrict' }) }, extra)).toEqual([]);
 		});
 
@@ -438,8 +440,170 @@ describe('what is refused', () => {
 		});
 
 		it('goes with the base’s parts, and not with its other kinds', () => {
-			expect(errors({ form, question: to('attachment') }, documents()).join('\n')).toContain("'attachment' is under 'document' too");
+			expect(errors({ form, question: to('attachment') }, documents()).join('\n')).toContain("deleting a 'document' also deletes 'attachment' rows");
 			expect(errors({ form, question: to('contract') }, documents())).toEqual([]);
+		});
+	});
+
+	describe('what a delete takes with it (FAM-1): the base row of a kind it reaches', () => {
+		const text = { fields: { name: { type: 'string', required: true } } };
+		const partOf = (target: string, inverse: string) => ({ [target]: { type: 'part_of', target, foreign_key: `${target}_id`, inverse } });
+		const asset = entity('asset', 'assets', { discriminator: 'kind', fields: { kind: { type: 'enum', choices: ['photo', 'snap'], required: true } } });
+		const cover = (over: RawYaml = {}) => ({ question: relationship('cover', belongsTo('asset', { nullable: true, ...over })) });
+
+		it('a kind that is part of the owner: a reference to its base says its on_delete, and names the owner', () => {
+			const extra = [asset, entity('photo', 'photos', { ...text, inherits: 'asset', relationships: partOf('form', 'photos') })];
+			const said = errors(cover(), extra);
+			expect(said).toHaveLength(1);
+			expect(said[0]).toContain("'question': relationships.cover: deleting a 'form' also deletes 'asset' rows, so say what deleting one does. 'on_delete: cascade': the rows that refer to it go");
+			for (const on_delete of ['restrict', 'cascade']) expect(errors(cover({ on_delete }), extra)).toEqual([]);
+		});
+
+		it('a kind that hangs on a part of the version, by a cascade: the same, and a cascade is not offered, because a draft’s edit takes it', () => {
+			const extra = [asset, entity('snap', 'snaps', { ...text, inherits: 'asset', relationships: { question: belongsTo('question', { on_delete: 'cascade' }) } })];
+			const [said, ...more] = errors(cover(), extra);
+			expect(more).toEqual([]);
+			expect(said).toContain("deleting a 'form' also deletes 'asset' rows, so say what deleting one does. Write 'on_delete: restrict': 'form' may then be impossible to delete while a version refers to one. Or make what it says a part of 'form_version'.");
+			expect(said).not.toContain("'on_delete: cascade'");
+			expect(errors(cover({ on_delete: 'restrict' }), extra)).toEqual([]);
+			expect(errors(cover({ on_delete: 'cascade' }), extra).join()).toContain("deleting a 'question' of a draft deletes its 'snap', and with it its 'asset', and that would take this row out of a frozen version");
+		});
+
+		it('a kind of the owner that is part of something else: a reference to that names it, on a part and on the version', () => {
+			const form: Change = (raw) => Object.assign(raw, { discriminator: 'kind', fields: { ...raw.fields, kind: { type: 'enum', choices: ['promo'], required: true } } });
+			const extra = [entity('binder', 'binders', text), entity('promo_form', 'promo_forms', { ...text, inherits: { base: 'form', as: 'promo' }, relationships: partOf('binder', 'forms') })];
+			for (const holder of ['question', 'form_version']) {
+				const said = errors({ form, [holder]: relationship('kept_in', belongsTo('binder')) }, extra);
+				expect(said).toHaveLength(1);
+				expect(said[0]).toContain(`'${holder}': relationships.kept_in: deleting a 'binder' also deletes 'form' rows`);
+				expect(said[0]).toContain("'binder' may");
+				expect(errors({ form, [holder]: relationship('kept_in', belongsTo('binder', { on_delete: 'restrict' })) }, extra)).toEqual([]);
+			}
+		});
+
+		it('and nothing about a base, or anything else, that no delete here takes', () => {
+			const extra = [asset, entity('photo', 'photos', { ...text, inherits: 'asset' }), entity('snap', 'snaps', { ...text, inherits: 'asset' })];
+			expect(errors(cover(), extra)).toEqual([]);
+			expect(errors(cover({ on_delete: 'cascade' }), extra)).toEqual([]);
+		});
+
+		it('a plain cascade counts as the ownership does: deleting a shop takes both ends of the reference', () => {
+			const extra = [entity('shop', 'shops', text), entity('tax_table', 'tax_tables', { ...text, relationships: { shop: belongsTo('shop', { on_delete: 'cascade' }) } })];
+			const form = relationship('shop', belongsTo('shop', { on_delete: 'cascade' }));
+			expect(errors({ form, question: relationship('taxed_by', belongsTo('tax_table')) }, extra).join()).toContain("deleting a 'shop' also deletes 'tax_table' rows");
+			expect(errors({ form, question: relationship('taxed_by', belongsTo('tax_table', { on_delete: 'restrict' })) }, extra)).toEqual([]);
+			expect(errors({ question: relationship('taxed_by', belongsTo('tax_table')) }, extra)).toEqual([]);
+		});
+	});
+
+	describe('a cascade by which an edit of one draft takes rows out of a frozen version elsewhere', () => {
+		const text = { fields: { name: { type: 'string', required: true } } };
+		const cascade = (target: string, over: RawYaml = {}) => belongsTo(target, { on_delete: 'cascade', ...over });
+		const flag = entity('flag', 'flags', { ...text, relationships: { question: cascade('question') } });
+		const sheet = (cell: RawYaml, over: RawYaml = {}) => [
+			entity('sheet', 'sheets', { ...text, ...over }),
+			entity('sheet_version', 'sheet_versions', { relationships: { sheet: { type: 'version_of', target: 'sheet', foreign_key: 'sheet_id', inverse: 'versions' } } }),
+			entity('cell', 'cells', { ...text, relationships: { sheet_version: { type: 'part_of', target: 'sheet_version', foreign_key: 'sheet_version_id', inverse: 'cells' }, ...cell } }),
+		];
+
+		it('through something that hangs on a part: refused, with the path, though both rows are questions', () => {
+			const said = errors({ question: relationship('flag', cascade('flag', { nullable: true })) }, [flag]);
+			expect(said).toEqual([
+				"'question': relationships.flag: deleting a 'question' of a draft deletes its 'flag', and that would take this row out of a frozen version. " +
+					"Write 'on_delete: restrict': a 'flag' then can't be deleted while a version refers to one, and 'form' may be impossible to delete too. Or make what it says a part of 'form_version', without its reference to 'question'.",
+			]);
+			expect(errors({ question: relationship('flag', belongsTo('flag', { nullable: true, on_delete: 'restrict' })) }, [flag])).toEqual([]);
+			// The third way out as the message says it, and what it leaves out: with that reference the two would be a circle.
+			const part = (over: RawYaml = {}) => entity('flag', 'flags', { ...text, relationships: { form_version: { type: 'part_of', target: 'form_version', foreign_key: 'form_version_id', inverse: 'flags' }, ...over } });
+			const toFlag = { question: relationship('flag', cascade('flag', { nullable: true })) };
+			expect(errors(toFlag, [part()])).toEqual([]);
+			expect(errors(toFlag, [part({ question: cascade('question') })]).join()).toContain('refer to each other in a circle');
+			// Unwritten, only what is accepted is offered.
+			expect(errors({ question: relationship('flag', belongsTo('flag', { nullable: true })) }, [flag]).join()).not.toContain("'on_delete: cascade'");
+		});
+
+		it('a set_null on the same edge would change the frozen row: refused on a part, on a family child and on the version itself, not on the owner', () => {
+			const nulled = (target: string) => belongsTo(target, { on_delete: 'set_null', nullable: true });
+			expect(errors({ question: relationship('flag', nulled('flag')) }, [flag])).toEqual([
+				"'question': relationships.flag: deleting a 'question' of a draft deletes its 'flag', and that would change this row in a frozen version. " +
+					"Write 'on_delete: restrict': a 'flag' then can't be deleted while a version refers to one, and 'form' may be impossible to delete too. Or make what it says a part of 'form_version', without its reference to 'question'.",
+			]);
+			expect(errors({ range_rule: relationship('flag', nulled('flag')) }, [flag]).join()).toContain("'range_rule': relationships.flag: deleting a 'question' of a draft deletes its 'flag', and that would change this row in a frozen version");
+			expect(errors({ form_version: relationship('flag', nulled('flag')) }, [flag])).toEqual([
+				"'form_version': relationships.flag: deleting a 'question' of a draft deletes its 'flag', and that would change this row when it is frozen. Write 'on_delete: restrict': a 'flag' then can't be deleted while a version refers to one.",
+			]);
+			expect(errors({ form: relationship('flag', nulled('flag')) }, [flag])).toEqual([]);
+			// From something no version's edit can delete, it is the author's choice, as a cascade is.
+			for (const holder of ['question', 'range_rule', 'form_version']) expect(errors({ [holder]: relationship('author', nulled('author')) })).toEqual([]);
+		});
+
+		it('a frozen row that refers to the owner’s base: a draft’s edit deletes one of another kind, and neither a restrict nor the version helps', () => {
+			const form: Change = (raw) => (raw.inherits = 'document');
+			const about = (target: string, over: RawYaml = { on_delete: 'cascade' }) => ({ form, question: relationship('about', belongsTo(target, over)) });
+			const document = entity('document', 'documents', { discriminator: 'kind', fields: { kind: { type: 'enum', choices: ['form', 'memo'], required: true } } });
+			const extra = (over: RawYaml) => [document, flag, entity('memo', 'memos', { ...text, inherits: 'document', relationships: { flag: belongsTo('flag', over) } })];
+			expect(errors(about('document'), extra({ on_delete: 'cascade' }))).toEqual([
+				"'question': relationships.about: deleting a 'question' of a draft deletes its 'flag', and with it its 'memo', and with it its 'document', and that would take this row out of a frozen version. " +
+					"Refer to 'form' itself, or write 'on_delete: restrict' on 'memo.flag'.",
+			]);
+			// Both ways out, and the same reference where no draft reaches the base.
+			expect(errors(about('form'), extra({ on_delete: 'cascade' }))).toEqual([]);
+			expect(errors(about('document'), extra({ on_delete: 'restrict' }))).toEqual([]);
+			expect(errors(about('document'), [document])).toEqual([]);
+			// Not a restrict: it is refused there, so the message doesn't offer it.
+			expect(errors(about('document', { on_delete: 'restrict' }), [document]).join()).toContain("'on_delete: restrict' to 'document' could make a draft, or its 'form', impossible to delete");
+		});
+
+		it('the base of what a kind of the owner is part of: its cascade would delete the owner, that of its other kinds would not', () => {
+			const form: Change = (raw) => Object.assign(raw, { discriminator: 'kind', fields: { ...raw.fields, kind: { type: 'enum', choices: ['promo'], required: true } } });
+			const promo = entity('promo', 'promos', { ...text, inherits: 'form', relationships: { binder: { type: 'part_of', target: 'binder', foreign_key: 'binder_id', inverse: 'promos' } } });
+			const box = (over: RawYaml) => entity('box', 'boxs', { discriminator: 'kind', fields: { kind: { type: 'enum', choices: ['binder', 'tin'], required: true } }, ...over });
+			const extra = (boxOver: RawYaml, tinOver: RawYaml = {}) => [promo, entity('binder', 'binders', { ...text, inherits: 'box' }), box(boxOver), entity('tin', 'tins', { ...text, inherits: 'box', ...tinOver }), flag];
+			const toFlag = { relationships: { flag: cascade('flag') } };
+			expect(errors({ form }, extra(toFlag))).toEqual([
+				"'box': relationships.flag: deleting a 'question' of a draft deletes its 'flag', and that would delete this row, and the 'form' that goes with it with every version it has, frozen ones too. " +
+					"Write 'on_delete: restrict': a 'flag' then can't be deleted while a 'box' refers to one. Or 'set_null', on an optional key.",
+			]);
+			expect(errors({ form }, extra({ relationships: { flag: belongsTo('flag') } }))).toEqual([]);
+			expect(errors({ form }, extra({}, toFlag))).toEqual([]);
+		});
+
+		it('names a draft itself when the path starts there', () => {
+			const stamp = entity('stamp', 'stamps', { ...text, relationships: { form_version: cascade('form_version') } });
+			expect(errors({ question: relationship('stamp', cascade('stamp', { nullable: true })) }, [stamp]).join()).toContain("deleting a draft 'form_version' deletes its 'stamp', and that would take this row out of a frozen version");
+		});
+
+		it('straight into another tree: refused; a restrict there, and a cascade inside one tree, are not', () => {
+			const said = errors({}, sheet({ question: cascade('question') }));
+			expect(said).toHaveLength(1);
+			expect(said[0]).toContain("'cell': relationships.question: deleting a 'question' of a draft would take this row out of a frozen version.");
+			expect(said[0]).toEndWith("Or make what it says a part of 'sheet_version'.");
+			expect(said[0]).not.toContain('may be impossible to delete too');
+			expect(errors({}, sheet({ question: belongsTo('question') }))).toEqual([]);
+			expect(errors({}, sheet({ after: cascade('cell', { foreign_key: 'after_id', nullable: true }) }))).toEqual([]);
+		});
+
+		it('on the owner, on what it is part of, and on a kind of it: the owner would go whole', () => {
+			const owner = errors({}, sheet({}, { relationships: { question: cascade('question') } }));
+			expect(owner).toEqual([
+				"'sheet': relationships.question: deleting a 'question' of a draft would delete this 'sheet' with every version it has, frozen ones too. " +
+					"Write 'on_delete: restrict': a 'question' then can't be deleted while a 'sheet' refers to one. Or 'set_null', on an optional key.",
+			]);
+			const above = [entity('binder', 'binders', { ...text, relationships: { question: cascade('question') } })];
+			const inBinder = { relationships: { binder: { type: 'part_of', target: 'binder', foreign_key: 'binder_id', inverse: 'sheets' } } };
+			expect(errors({}, [...sheet({}, inBinder), ...above])).toHaveLength(1);
+			expect(errors({}, [...sheet({}, inBinder), ...above])[0]).toContain("'binder': relationships.question: deleting a 'question' of a draft would delete this row, and the 'sheet' that goes with it");
+			const base = { discriminator: 'kind', fields: { kind: { type: 'enum', choices: ['chart'], required: true } } };
+			const kind = [entity('chart', 'charts', { ...text, inherits: 'sheet', relationships: { question: cascade('question') } })];
+			expect(errors({}, [...sheet({}, base), ...kind])[0]).toContain("'chart': relationships.question: deleting a 'question' of a draft would delete this row, and the 'sheet' that goes with it");
+			for (const on_delete of ['restrict', 'set_null']) {
+				expect(errors({}, sheet({}, { relationships: { question: belongsTo('question', { on_delete, nullable: true }) } }))).toEqual([]);
+			}
+		});
+
+		it('not from what no version’s edit can delete, nor on something under no version', () => {
+			expect(errors({ question: relationship('author', cascade('author')), form: relationship('author', cascade('author')) })).toEqual([]);
+			expect(errors({}, [flag, entity('note', 'notes', { ...text, relationships: { flag: cascade('flag'), question: cascade('question') } })])).toEqual([]);
 		});
 	});
 

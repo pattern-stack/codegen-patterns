@@ -1,0 +1,12 @@
+# VERSION-1 with FAM-1: a kind that is part of the handbook itself, outside its versions.
+entity:
+  name: handbook_cover
+  plural: handbook_covers
+
+inherits: { base: handbook_asset, as: cover }
+
+fields:
+  colour: { type: string, required: true, max_length: 32 }
+
+relationships:
+  handbook: { type: part_of, target: handbook, foreign_key: handbook_id, inverse: covers }

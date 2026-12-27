@@ -13,6 +13,7 @@
 
 import type { AnalysisIssue, ParsedEntity, ParsedRelationship } from '../analyzer/types.js';
 import { camelCase } from '../config/file-naming.js';
+import { cascadeSteps, takenWith } from '../derived/cascades/index.js';
 import { uniqueFactsOf } from '../derived/constraints/uniques.js';
 import { resolvedBehaviorNames } from '../patterns/implied-behaviors.js';
 import { familyRelationKey } from '../schema/inheritance.js';
@@ -47,6 +48,16 @@ export function validateVersions(entities: ParsedEntity[], options: ValidateVers
 	const byName = new Map(entities.map((e) => [e.name, e]));
 	const trees = versionTreesOf(entities.map(versionDefinitionOf));
 	if (trees.length === 0) return issues;
+	const steps = cascadeSteps(
+		entities.map((e) => ({
+			entity: { name: e.name },
+			...(e.inherits ? { inherits: e.inherits } : {}),
+			relationships: Object.fromEntries([...e.relationships].map(([name, r]) => [name, { type: r.type, target: r.target, foreign_key: r.foreignKey, on_delete: r.onDelete }])),
+		})),
+	);
+	const membersOf = (tree: VersionTreeFacts): string[] => [tree.version, ...tree.parts.map((p) => p.entity)];
+	// What an edit of a draft can delete: a row of any version's tree, and everything that goes with it.
+	const goesWithADraft = takenWith(trees.flatMap(membersOf).map((name) => ({ name })), steps);
 
 	const error = (entity: ParsedEntity, type: string, message: string, field?: string): void => {
 		issues.push({
@@ -62,6 +73,8 @@ export function validateVersions(entities: ParsedEntity[], options: ValidateVers
 	const behaviorsOf = (e: ParsedEntity): string[] => resolvedBehaviorNames(e.behaviors, { pattern: e.pattern, patterns: e.patterns });
 
 	const versionOfOwner = new Map<string, string>();
+	// A cascade on an entity above two trees is said once.
+	const said = new Set<string>();
 	for (const tree of trees) {
 		const version = byName.get(tree.version)!;
 		const rel = versionRel(version);
@@ -122,7 +135,7 @@ export function validateVersions(entities: ParsedEntity[], options: ValidateVers
 
 	/** The rules on every entity of a tree, the version included. */
 	function validateTree(tree: VersionTreeFacts): void {
-		const members = new Set([tree.version, ...tree.parts.map((p) => p.entity)]);
+		const members = new Set(membersOf(tree));
 		// The owner, and in turn what each of those is part of and the base it is a kind of: deleting any of them deletes the
 		// version. Nearest first. `asBase`: the ones reached from a kind of theirs.
 		const above = new Set<string>([tree.owner]);
@@ -135,12 +148,19 @@ export function validateVersions(entities: ParsedEntity[], options: ValidateVers
 				asBase.add(at.inherits.base);
 			}
 		}
-		// What else goes when one of those does, by the nearest it goes with: another part of the owner, or something under
-		// an owner further up. Both deletes reach the version, so a reference to one says what it does.
+		// What else goes in a delete that takes the owner, and so the version, by the nearest it goes with: another part of the
+		// owner, something under an owner further up, or the base row of a kind among those. A reference to one says what it
+		// does. Such a delete starts from any of those above, or from anything else that takes the owner's row, such as what a
+		// kind of the owner is part of.
 		const siblings = new Map<string, string>();
-		for (const shared of above) {
-			for (const name of ownedBy(shared, members, !asBase.has(shared))) if (!above.has(name) && !siblings.has(name)) siblings.set(name, shared);
+		const goesWith = (shared: string, startsAsBase: boolean): Map<string, readonly string[]> => takenWith([{ name: shared, asBase: startsAsBase }], steps);
+		const takers = entities.filter((e) => !above.has(e.name) && !members.has(e.name) && goesWith(e.name, false).has(tree.owner)).map((e) => e.name);
+		for (const shared of [...above, ...takers]) {
+			for (const name of goesWith(shared, asBase.has(shared)).keys()) {
+				if (!above.has(name) && !members.has(name) && !siblings.has(name)) siblings.set(name, takers.includes(name) ? name : shared);
+			}
 		}
+		refuseOwnerCascades(tree, above, asBase);
 		const inside = insideColumns(tree, members);
 
 		for (const junction of options.junctions) {
@@ -251,13 +271,24 @@ export function validateVersions(entities: ParsedEntity[], options: ValidateVers
 						error(
 							e,
 							'version_sibling_reference',
-							`${at}: '${r.target}' is under '${shared}' too, and '${shared}' may be impossible to delete while a version refers to one. ` +
+							`${at}: ${togetherWords(tree, r.target, shared)}, and '${shared}' may be impossible to delete while a version refers to one. ` +
 								"Write 'on_delete: restrict' to say so, or declare the reference on a part of the version.",
 							r.name,
 						);
 					}
 				} else if (together && isChild) {
-					error(e, 'version_child_reference', `${at}: '${r.target}' goes in one delete with this row, and this row is a child of '${base}', whose row the delete would leave behind. Declare the reference on '${base}', with 'on_delete: cascade'.`, r.name);
+					error(e, 'version_child_reference', `${at}: '${r.target}' goes in one delete with this row, and a reference to one is not built on a child of '${base}'. Declare it on '${base}', with 'on_delete: cascade'.`, r.name);
+				} else if (asBase.has(r.target) && r.onDelete === 'cascade' && goesWithADraft.has(r.target)) {
+					// The row it names is some kind's base, and a draft's edit deletes one of another kind. A `restrict` is refused below.
+					const own = [...above].find((name) => byName.get(name)?.inherits?.base === r.target);
+					const step = lastCascade(r.target);
+					error(
+						e,
+						'version_draft_cascade',
+						`${at}: ${draftPath(r.target)} would take this row out of a frozen version. ` +
+							`Refer to '${own}' itself${step === null ? '' : `, or write 'on_delete: restrict' on '${step}'`}.`,
+						r.name,
+					);
 				} else if (together && r.onDelete !== 'cascade') {
 					error(
 						e,
@@ -274,19 +305,31 @@ export function validateVersions(entities: ParsedEntity[], options: ValidateVers
 					error(
 						e,
 						'version_child_cascade',
-						`${at}: 'on_delete: cascade' is not built here: deleting a '${r.target}' removes this row but not its base, '${base}'. ` +
-							`Use 'on_delete: restrict', or declare the reference on '${base}'.`,
+						`${at}: 'on_delete: cascade' is not built on a child of '${base}' under a version. ` +
+							`Use 'on_delete: restrict'${goesWithADraft.has(r.target) ? '' : `, or declare the reference on '${base}'`}.`,
 						r.name,
 					);
-				} else if (siblings.has(r.target) && r.onDeleteWritten !== true) {
+				} else if (!together && (r.onDelete === 'cascade' || r.onDelete === 'set_null') && goesWithADraft.has(r.target)) {
 					const shared = siblings.get(r.target);
 					error(
 						e,
+						'version_draft_cascade',
+						`${at}: ${draftPath(r.target)} would ${r.onDelete === 'cascade' ? 'take this row out of' : 'change this row in'} a frozen version. ` +
+							`Write 'on_delete: restrict': a '${r.target}' then can't be deleted while a version refers to one` +
+							`${shared === undefined || shared === r.target ? '' : `, and '${shared}' may be impossible to delete too`}. ${orAPart(tree, members, r.target)}`,
+						r.name,
+					);
+				} else if (siblings.has(r.target) && r.onDeleteWritten !== true) {
+					const shared = siblings.get(r.target)!;
+					// Where a cascade is refused it is not offered: on a family child, and to what a draft's edit can delete.
+					const byDraft = goesWithADraft.has(r.target);
+					error(
+						e,
 						'version_sibling_reference',
-						`${at}: '${r.target}' is under '${shared}' too, so say what deleting one does. ` +
-							// A family child's own reference can't cascade (`version_child_cascade`), so it is not offered.
-							(isChild
-								? `Write 'on_delete: restrict': '${shared}' may then be impossible to delete while a version refers to one. Or declare the reference on '${base}', where it can cascade.`
+						`${at}: ${togetherWords(tree, r.target, shared)}, so say what deleting one does. ` +
+							(isChild || byDraft
+								? `Write 'on_delete: restrict': '${shared}' may then be impossible to delete while a version refers to one. ` +
+									(byDraft ? orAPart(tree, members, r.target) : `Or declare the reference on '${base}', where it can cascade.`)
 								: `'on_delete: cascade': the rows that refer to it go, out of old versions too. ` +
 									`'on_delete: restrict': '${shared}' may be impossible to delete while a version refers to one.`),
 						r.name,
@@ -346,28 +389,83 @@ export function validateVersions(entities: ParsedEntity[], options: ValidateVers
 				e,
 				'version_own_cascade',
 				`${at}: with 'on_delete: cascade', deleting a '${r.target}' deletes every version that refers to it whole, the live one too. ` +
-					"Use 'on_delete: restrict', or declare the reference on a part of the version: then only that part goes.",
+					`Use 'on_delete: restrict'${goesWithADraft.has(r.target) ? '' : ', or declare the reference on a part of the version: then only that part goes'}.`,
+				r.name,
+			);
+		} else if (r.onDelete === 'set_null' && goesWithADraft.has(r.target)) {
+			error(
+				e,
+				'version_draft_cascade',
+				`${at}: ${draftPath(r.target)} would change this row when it is frozen. Write 'on_delete: restrict': a '${r.target}' then can't be deleted while a version refers to one.`,
 				r.name,
 			);
 		}
 	}
 
+	/** Why a reference must say its `on_delete`: the two rows go in one delete, which starts at `shared`. */
+	function togetherWords(tree: VersionTreeFacts, target: string, shared: string): string {
+		return `deleting a '${shared}' also deletes '${target === shared ? tree.owner : target}' rows`;
+	}
+
+	/** `deleting a 'question' of a draft deletes its 'flag', and that`: how an edit of a draft reaches a row of `name`. */
+	function draftPath(name: string): string {
+		const [first, ...then] = goesWithADraft.get(name)!;
+		const start = trees.some((tree) => tree.version === first) ? `deleting a draft '${first}'` : `deleting a '${first}' of a draft`;
+		return then.length === 0 ? start : `${start} deletes its ${then.map((n) => `'${n}'`).join(', and with it its ')}, and that`;
+	}
+
+	/** The last cascade the author wrote on that way, as `memo.flag`: with a `restrict` there, the edit goes no further. */
+	function lastCascade(name: string): string | null {
+		const way = goesWithADraft.get(name)!;
+		for (let i = way.length - 1; i > 0; i--) {
+			const written = [...(byName.get(way[i]!)?.relationships.values() ?? [])].find((r) => holdsKey(r) && !ownsTarget(r) && r.target === way[i - 1] && r.onDelete === 'cascade');
+			if (written) return `${way[i]}.${written.name}`;
+		}
+		return null;
+	}
+
+	/** The third way out. A part that refers to a part that refers to it is a circle, so its references into the tree must go. */
+	function orAPart(tree: VersionTreeFacts, members: ReadonlySet<string>, target: string): string {
+		const into = [...new Set([...(byName.get(target)?.relationships.values() ?? [])].filter((r) => holdsKey(r) && members.has(r.target)).map((r) => r.target))];
+		return `Or make what it says a part of '${tree.version}'${into.length === 0 ? '' : `, without its reference to ${into.map((n) => `'${n}'`).join(' and ')}`}.`;
+	}
+
 	/**
-	 * The entities under an owner that are not under its version: its other parts, theirs, and their family children.
-	 * `withKinds` is false for a base reached from one of its kinds: one row of it is one kind, so the others are not under it.
+	 * A cascade to what a draft's edit can delete, on the version's owner or on what takes the owner's row with its own: what
+	 * the owner is part of or a kind of, a kind of the owner, and what that is part of. The edit would delete the owner whole,
+	 * with every version it has. A cascade from anything else (a person whose data is erased) is the author's choice.
 	 */
-	function ownedBy(owner: string, members: ReadonlySet<string>, withKinds: boolean): Set<string> {
-		const found = new Set<string>();
-		const walk = (of: string): void => {
-			for (const e of entities) {
-				const under = (e.inherits?.base === of && (withKinds || of !== owner)) || [...e.relationships.values()].some((r) => ownsTarget(r) && r.target === of);
-				if (!under || members.has(e.name) || found.has(e.name)) continue;
-				found.add(e.name);
-				walk(e.name);
-			}
+	function refuseOwnerCascades(tree: VersionTreeFacts, above: ReadonlySet<string>, asBase: ReadonlySet<string>): void {
+		// Each with whether only its base row is taken, by one of its kinds: its other kinds are then not in the line. One that is
+		// reached as a base first and whole later is asked again.
+		const line = new Map([...above].map((name): [string, boolean] => [name, asBase.has(name)]));
+		const queue = [...line];
+		const add = (name: string, base: boolean): void => {
+			if (line.has(name) && (base || line.get(name) === false)) return;
+			line.set(name, base);
+			queue.push([name, base]);
 		};
-		walk(owner);
-		return found;
+		for (const [name, base] of queue) {
+			const e = byName.get(name);
+			for (const r of e?.relationships.values() ?? []) if (ownsTarget(r)) add(r.target, false);
+			if (e?.inherits) add(e.inherits.base, true);
+			if (!base) for (const kind of entities) if (kind.inherits?.base === name) add(kind.name, false);
+		}
+		for (const name of line.keys()) {
+			const e = byName.get(name);
+			for (const r of e?.relationships.values() ?? []) {
+				if (!holdsKey(r) || ownsTarget(r) || r.onDelete !== 'cascade' || !goesWithADraft.has(r.target) || said.has(`${name}.${r.name}`)) continue;
+				said.add(`${name}.${r.name}`);
+				error(
+					e!,
+					'version_owner_cascade',
+					`${r.role !== undefined ? `roles.${r.role}` : `relationships.${r.name}`}: ${draftPath(r.target)} would delete ` +
+						`${name === tree.owner ? `this '${name}'` : `this row, and the '${tree.owner}' that goes with it`} with every version it has, frozen ones too. ` +
+						`Write 'on_delete: restrict': a '${r.target}' then can't be deleted while a '${name}' refers to one. Or 'set_null', on an optional key.`,
+					r.name,
+				);
+			}
+		}
 	}
 
 	/**

@@ -1,0 +1,11 @@
+# VERSION-1: refers to a version from outside its tree and copies the version's key to its survey. That gives a versions'
+# table with no tenant a unique over (id, survey_id), which a hand-written upsert could name and which finds a frozen version.
+entity:
+  name: survey_reply
+  plural: survey_replies
+
+fields:
+  text: { type: string, required: true, max_length: 255 }
+
+relationships:
+  survey_version: { type: belongs_to, target: survey_version, foreign_key: survey_version_id, match: { survey_id: survey_id } }

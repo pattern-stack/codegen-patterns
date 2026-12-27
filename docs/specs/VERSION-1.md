@@ -147,6 +147,13 @@ still live and still refusing edits. So the guard sits on the repository's own w
 `cascade` for this; `restrict`, the default, where the version must stay whole, and then the outside row can't be deleted; `set_null`, where the part stays and
 loses the reference. A copy keeps its references, so one erasure reaches every version. A hand-written `db.insert` can write past the guard.
 
+**What a delete may still take from a frozen version** is therefore two things: the owner's own deletion, which takes every version whole, and a cascade (or a
+`set_null`, which empties a key) that the author wrote from something outside every version. An edit of a draft is neither. Deleting a draft's question also deletes
+what hangs on it by a cascade, and by another reference that could reach a question of some other document's live version, or that document itself. Those are refused
+when generating (`version_draft_cascade`, `version_owner_cascade`). The rule works on entities and not on rows, so `question` → `flag` → `question` is refused though
+the two questions are two rows. `cascadeSteps` (`src/derived/cascades`) gives what goes with what, base rows of families included, as it does for the repository's
+own delete (FAM-1).
+
 ## The operations
 
 Methods on the version's repository, offered by its service. Each takes the version's id and an optional `tx`.
@@ -211,8 +218,11 @@ Each starts with the entity and the key. `version_of` with `nullable`, `on_delet
 | a unique that `draftFrom` would break: on a part, one that names no key into the version; on the version, one without `number` | a new draft copies this row, and 'code' would then be there twice: add 'price_list_version_id'. A `where:` is no way out on a part (the copy matches it too); on the version it is one if it says `frozen_at`, `live_from` or `live_until` `IS NOT NULL` |
 | a part's `natural_key` without its `part_of` key | an upsert could then find a row of another version: add 'price_list_version_id' |
 | a reference between two entities of one tree that is not `cascade` | 'restrict' could make the draft, or 'price_list', impossible to delete, and 'set_null' would change a frozen row: write `on_delete: cascade`. Nothing can delete a frozen part |
-| a reference from a tree to another part of the owner, or to anything under an owner further up (a kind's base counts as one), with no `on_delete` written | say which: `cascade`, and deleting that row empties old versions; or `restrict`, and the owner they share, 'shop', may be impossible to delete while a version points at it (it depends on which key Postgres reaches first) |
-| `cascade` on a family child's own reference | not built: deleting a 'supplier' removes this row but not its base, 'line_rule'. Use `restrict`, or declare the reference on 'line_rule' |
+| a reference from a tree to anything that goes in one delete with the owner, with no `on_delete` written: another part of it, something under an owner further up, the base row of a kind among those, or what takes the owner's row with its own | say which: `cascade`, and deleting that row empties old versions; or `restrict`, and the owner they share, 'shop', may be impossible to delete while a version points at it (it depends on which key Postgres reaches first) |
+| `cascade` on a family child's own reference | not built: use `restrict`, or declare the reference on 'line_rule' |
+| `cascade` or `set_null` from a tree to what an edit of a draft can delete, outside that tree | deleting a 'question' of a draft deletes its 'flag', and that would take this row out of a frozen version, or change it there: use `restrict`, and a 'flag' then can't be deleted while a version refers to one, or make what it says a part of the version, without its reference into the tree |
+| the same `cascade` to the base the owner is a kind of, when a draft's edit can delete one of another kind | `restrict` is no way out there (that row goes in one delete with the version): refer to the owner itself, or write `restrict` on the step the message names |
+| the same on the owner, on what takes its row (what it is part of or a kind of, a kind of it) | that would delete the owner with every version it has: use `restrict`, or `set_null` on an optional key |
 | `cascade` on a version's own reference, also to another part of the owner | deleting an 'author' deletes every version that refers to it whole, the live one too: use `restrict`, or declare the reference on a part of the version, and only that part goes |
 | a version that refers to a row under it | a new draft could copy neither first, and inserting the version and filling the key afterwards is not built. Mark the row instead: a boolean field on 'page', with a partial unique over its key |
 | a version that refers to another version of the same price_list, or to a price_list a second time | not built: `cascade` would delete a frozen version whole, and `restrict` could make 'price_list' impossible to delete. Keep what it says in a field without a key |
@@ -292,8 +302,7 @@ refused as `insert_only` in every state, and once the version is frozen so is an
 - **An `emits:` entry for a write the entity doesn't have** is silent under `generate: { writes: false }`: nothing publishes it, and nothing says so. `insert_only`
   refuses its own two. One rule for both, in one place, is a follow-up; the silence for `_created` and `_updated` is older than this.
 - **A relationship file (`relationships/*.yaml`) with an end under a version is not refused yet,** as a junction is: its links neither freeze nor get copied.
-- **Two routes to a shared owner are not checked.** Only ownership is followed (`part_of`, `version_of`, and a kind to its base): a tax table that merely
-  `belongs_to` the shop with `cascade` is not seen as under it. And a field's own `foreign_key:` to something under a shared owner is not asked for an `on_delete`.
+- **One route to a shared owner is not checked:** a field's own `foreign_key:` to something that goes with the owner is not asked for an `on_delete`.
 - **The same-version rule in the database.** A composite key, `(section_id, version_id)` to the section's own pair, would hold it against hand-written SQL too.
   It needs `match:` on a column the row already has (KEY-1), so until then the repository holds it.
 
