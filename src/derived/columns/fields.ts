@@ -6,6 +6,7 @@
  * the package's `files` (ADR-046 § Consequences).
  */
 
+import { descriptionOf } from '../../schema/description.js';
 import { camelCase } from '../../config/file-naming.js';
 import { stringLengthBounds } from '../../schema/field-length.js';
 import { fieldColumnNullable, hasColumnDefault } from '../../schema/field-nullability.js';
@@ -39,6 +40,7 @@ type DeclaredField = Readonly<Record<string, unknown>> & {
 	required?: boolean;
 	default?: unknown;
 	example?: unknown;
+	description?: unknown;
 	choices?: readonly string[];
 	choices_of?: string;
 	children_add_choices?: boolean;
@@ -88,6 +90,7 @@ export function deriveFieldFacts(
 			hasDefault: hasColumnDefault(field),
 			default: field.default,
 			example: field.example,
+			description: descriptionOf(field),
 			withTimezone: field.type === 'datetime' ? fieldWithTimezone(field) : null,
 			choices,
 			hasChoices,

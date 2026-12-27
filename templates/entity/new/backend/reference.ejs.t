@@ -17,5 +17,5 @@ export const <%= shapes.referenceConst %> = <%- shapes.referenceLiteral %> as co
 
 /** The reference's HTTP body: the output schema, picked to the same columns. */
 export const <%= shapes.referenceSchema %> = <%= classNames.outputSchema %>.pick(<%- shapes.referenceColumnsLiteral %>).meta({
-  example: examplePick(<%= classNames.outputSchema %>, [<%- shapes.referenceColumns.map((c) => `'${c}'`).join(', ') %>]),
+  example: examplePick(<%= classNames.outputSchema %>, [<%- shapes.referenceColumns.map((c) => `'${c}'`).join(', ') %>])<%- descriptionMeta %>,
 });

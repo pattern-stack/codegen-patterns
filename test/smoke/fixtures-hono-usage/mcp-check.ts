@@ -1,0 +1,261 @@
+/**
+ * The MCP server (MCP-1), as an AI client sees it: MCP's own client over a real port and Postgres, beside the same rows
+ * over REST. Copied into the smoke project's `src/`; the compile half type-checks it, `--postgres <url>` runs it.
+ */
+import type { AddressInfo } from 'node:net';
+import { serve, type ServerType } from '@hono/node-server';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { composeApp } from './compose';
+import { createApp } from './generated/http';
+
+const assert = (ok: unknown, what: string): void => {
+  if (!ok) throw new Error(`mcp-check: ${what}`);
+};
+const same = (actual: unknown, expected: unknown, what: string): void =>
+  assert(JSON.stringify(actual) === JSON.stringify(expected), `${what}: got ${JSON.stringify(actual)}, not ${JSON.stringify(expected)}`);
+
+type Row = Record<string, unknown> & { id: string };
+interface Answer {
+  readonly record: Row;
+  readonly records: readonly Row[];
+  readonly total: number;
+  readonly next_page: number | null;
+  readonly result: unknown;
+  readonly entities: readonly { entity: string; about?: string; tools: string[] }[];
+  readonly fields: readonly { name: string; type: string; about?: string; points_at?: string; one_of?: string[] }[];
+  readonly tools: Record<string, { filters: object; query_field?: string; returns: unknown; values: { properties: Record<string, unknown>; required: string[] } }>;
+  readonly reason: string;
+  readonly detail: string;
+  readonly instead: string;
+  readonly issues: readonly { path: string }[];
+}
+
+export async function mcpCheck(url: string): Promise<void> {
+  const app = composeApp({ databaseUrl: url });
+  await app.start();
+  const server = await new Promise<ServerType>((resolve) => {
+    const s: ServerType = serve({ fetch: createApp(app, { openApi: { enabled: true } }).fetch, port: 0 }, () => resolve(s));
+  });
+  const clients: Client[] = [];
+  try {
+    const base = `http://localhost:${(server.address() as AddressInfo).port}`;
+    const headersOf = (who?: string, workspace?: string): Record<string, string> => ({
+      ...(who === undefined ? {} : { 'X-Smoke-Principal': who }),
+      ...(workspace === undefined ? {} : { 'X-Workspace': workspace }),
+    });
+    const as = async (who?: string, workspace?: string) => {
+      const client = new Client({ name: 'mcp-check', version: '0' });
+      await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: headersOf(who, workspace) } }));
+      clients.push(client);
+      const ask = async (name: string, args: Record<string, unknown>) => {
+        const answer = await client.callTool({ name, arguments: args });
+        return { refused: answer.isError === true, said: answer.structuredContent as unknown as Answer };
+      };
+      return {
+        tools: async () => (await client.listTools()).tools,
+        call: async (name: string, args: Record<string, unknown> = {}): Promise<Answer> => {
+          const { refused, said } = await ask(name, args);
+          assert(!refused, `${name} ${JSON.stringify(args)} should answer: ${JSON.stringify(said)}`);
+          return said;
+        },
+        refused: async (reason: string, name: string, args: Record<string, unknown>): Promise<Answer> => {
+          const { refused, said } = await ask(name, args);
+          assert(refused && said.reason === reason, `${name} ${JSON.stringify(args)} should be refused as ${reason}: ${JSON.stringify(said)}`);
+          assert(said.detail !== '' && said.instead !== '', `${name} says why and what to do instead: ${JSON.stringify(said)}`);
+          return said;
+        },
+      };
+    };
+    const rest = async (path: string, who: string, workspace?: string) => (await (await fetch(`${base}${path}`, { headers: headersOf(who, workspace) })).json()) as unknown;
+
+    const users = app.module('identity').user.useCases;
+    const person = async (name: string) => (await users.create.execute({ email: `${name}@mcp.test`, displayName: name })).id;
+    const [ada, ben] = [await person('ada'), await person('ben')];
+    const nothing = '00000000-0000-4000-8000-000000000000';
+
+    // The workspace operations are tools of their own; the ones that change who is a member are not offered.
+    const newcomer = await as(ada);
+    const tools = await newcomer.tools();
+    same(
+      tools.map((t) => t.name),
+      ['describe_entities', 'get_record', 'find_records', 'create_record', 'update_record', 'delete_record', 'create_workspace', 'list_my_workspaces'],
+      'the tools',
+    );
+    same(tools.filter((t) => t.annotations?.destructiveHint).map((t) => t.name), ['update_record', 'delete_record'], 'the tools that destroy');
+    same(tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name), ['describe_entities', 'get_record', 'find_records', 'list_my_workspaces'], 'the tools that only read');
+    const workspace = async (who: string, slug: string) =>
+      ((await (await as(who)).call('create_workspace', { name: slug, slug })).result as { workspace: { id: string } }).workspace.id;
+    const north = await workspace(ada, 'mcp-north');
+    const south = await workspace(ben, 'mcp-south');
+    same(((await newcomer.call('list_my_workspaces')).result as { workspace: { id: string } }[]).map((m) => m.workspace.id), [north], "Ada's workspaces");
+
+    // What there is: an entity with REST alone, and identity's own (no way in), are nowhere, in the enum or the words.
+    const asAda = await as(ada, north);
+    const asBen = await as(ben, south);
+    const exposed = ['account', 'contact', 'document', 'draft', 'memo', 'page', 'project', 'widget'];
+    same((await asAda.call('describe_entities')).entities.map((e) => e.entity).sort(), exposed, 'the entities');
+    for (const tool of tools.slice(0, 6)) {
+      same([...((tool.inputSchema.properties?.['entity'] as { enum: string[] }).enum)].sort(), exposed, `${tool.name}'s entities`);
+    }
+    const everything = JSON.stringify([tools.slice(0, 6), await asAda.call('describe_entities'), ...(await Promise.all(exposed.map((entity) => asAda.call('describe_entities', { entity }))))]);
+    for (const hidden of ['ledger', 'membership', 'workspace"', 'user"', 'vault ', 'vaults', '"vault"', 'receipt', 'letter', 'GET /']) assert(!everything.includes(hidden), `${hidden} is in none of it`);
+    for (const entity of ['ledger', 'user', 'workspace', 'membership', 'vault', 'receipt', 'letter']) {
+      await asAda.refused('unknown-entity', 'describe_entities', { entity });
+      await asAda.refused('unknown-entity', 'find_records', { entity });
+    }
+
+    // What an entity and a field mean, where the YAML says.
+    const told = (await asAda.call('describe_entities')).entities.filter((e) => e.about !== undefined);
+    // `widget`'s would end a string, a template or a comment if it were printed carelessly: it arrives as it was written, on one line.
+    const hostile = { widget: `It's a "thing", \`\${1}\` of <%= 1 %> */ kinds, ended by \\`, title: `Not '\${1}' /* nor \`\\\` */ but <% throw 1 %> its name: "\\` };
+    same(told.map((e) => [e.entity, e.about]), [['draft', 'Something one person is still writing. Nobody else sees it.'], ['widget', hostile.widget]], 'what an entity is');
+    same((await asAda.call('describe_entities', { entity: 'widget' })).fields.find((f) => f.name === 'title')?.about, hostile.title, 'what a field means, whatever is in it');
+    const docs = (await rest('/docs-json', ada)) as { components: { schemas: Record<string, { description?: string; properties?: { title?: { description?: string } } }> } };
+    for (const body of ['CreateWidgetDto', 'UpdateWidgetDto', 'WidgetOutputDto']) {
+      const { description, properties } = docs.components.schemas[body]!;
+      same([description, properties?.title?.description], [hostile.widget, hostile.title], `the same words in the OpenAPI document's ${body}`);
+    }
+    same((await asAda.call('describe_entities', { entity: 'draft' })).fields.find((f) => f.name === 'dueOn')?.about, 'The day it should be finished.', 'what a field means');
+
+    // What the description says is what a call takes.
+    const about = await asAda.call('describe_entities', { entity: 'account' });
+    same([Object.keys(about.tools['find_records']!.filters), about.tools['find_records']!.query_field], [['status'], 'name'], "an account's filters, and where its text is looked for");
+    same(about.tools['create_record']!.values.required, ['name', 'status'], 'what an account needs');
+    same((await asAda.call('describe_entities', { entity: 'contact' })).fields.find((f) => f.name === 'accountId')?.points_at, 'account', 'whose id it is');
+    assert(JSON.stringify((await asAda.call('describe_entities', { entity: 'draft' })).tools['create_record']!.values.properties['dueOn']).includes('"date"'), 'a day is described as one');
+
+    // Every operation, and the row it left is the one REST reads.
+    const account = (await asAda.call('create_record', { entity: 'account', values: { name: 'acme', status: 'active' } })).record;
+    const contact = (await asAda.call('create_record', { entity: 'contact', values: { email: 'one@acme.test', accountId: account.id } })).record;
+    same((await asAda.call('get_record', { entity: 'contact', id: contact.id })).record, await rest(`/contacts/${contact.id}`, ada), 'get_record, beside REST');
+    same((await asAda.call('update_record', { entity: 'account', id: account.id, values: { status: 'inactive' } })).record['status'], 'inactive', 'update_record');
+    for (let i = 0; i < 24; i++) await asAda.call('create_record', { entity: 'account', values: { name: `filler ${i}`, status: 'active' } });
+    const found = await asAda.call('find_records', { entity: 'account', filters: { status: 'inactive' } });
+    same([found.total, found.next_page, found.records.map((r) => r.id)], [1, null, [account.id]], 'a filter');
+    same((await asAda.call('find_records', { entity: 'account', query: 'acm' })).records.map((r) => r['name']), ['acme'], 'words');
+    const first = await asAda.call('find_records', { entity: 'account', sort_by: 'name', sort_order: 'asc' });
+    const second = await asAda.call('find_records', { entity: 'account', sort_by: 'name', sort_order: 'asc', page: first.next_page! });
+    same([first.total, first.records.length, first.next_page, second.records.length, second.next_page], [25, 20, 2, 5, null], 'two pages');
+    same(new Set([...first.records, ...second.records].map((r) => r.id)).size, 25, 'no row twice');
+    same(first.records[0]!['name'], 'acme', 'sorted by name');
+
+    // Each refusal: what the tool itself does not take, then what the command refuses. Nothing ran.
+    assert((await asAda.refused('unknown-filter', 'find_records', { entity: 'account', filters: { statsu: 'active' } })).instead.includes('status'), 'the filters there are');
+    await asAda.refused('unknown-field', 'find_records', { entity: 'account', sort_by: 'nmae' });
+    await asAda.refused('unknown-include', 'find_records', { entity: 'account', include: ['contacts'] });
+    await asAda.refused('include-with-search', 'find_records', { entity: 'account', query: 'acme', include: ['contacts'] });
+    await asAda.refused('no-search', 'find_records', { entity: 'contact', filters: { email: 'one@acme.test' } });
+    await asAda.refused('unknown-value', 'create_record', { entity: 'account', values: { name: 'b', status: 'active', colour: 'red' } });
+    same((await asAda.refused('invalid-input', 'find_records', { entity: 'account', page_size: 201 })).issues[0]?.path, 'page_size', 'a page size over the limit');
+    same((await asAda.refused('invalid-input', 'create_record', { entity: 'account', values: { status: 'active' } })).issues[0]?.path, 'name', 'a value left out');
+    await asAda.refused('not-found', 'get_record', { entity: 'account', id: nothing });
+    await asAda.refused('not-found', 'update_record', { entity: 'account', id: nothing, values: { name: 'x' } });
+    await asAda.refused('foreign-key-violation', 'create_record', { entity: 'contact', values: { email: 'x', accountId: nothing } });
+    await asAda.refused('still-referenced', 'delete_record', { entity: 'account', id: account.id });
+    await newcomer.refused('bad-request', 'find_records', { entity: 'project' });
+    same((await asAda.call('find_records', { entity: 'account' })).total, 25, 'what was refused changed nothing');
+
+    // A filter whose value counts as false is a filter. One of the wrong kind is refused, never read as something else.
+    const widget = async (title: string, size: number, active: boolean, more: Record<string, unknown> = {}) =>
+      (await asAda.call('create_record', { entity: 'widget', values: { title, size, active, ...more } })).record;
+    const [none, some] = [await widget('none', 0, false), await widget('some', 3, true, { openedAt: '2027-03-12T09:30:00Z', madeOn: '2027-03-12', price: '10.50' })];
+    const titles = async (filters: Record<string, unknown>) => (await asAda.call('find_records', { entity: 'widget', filters, sort_by: 'title' })).records.map((r) => r['title']);
+    same([await titles({ size: 0 }), await titles({ active: false }), await titles({ size: 3, active: true }), await titles({ size: 0, active: true }), await titles({ active: 'false' })], [['none'], ['none'], ['some'], [], ['none']], 'filters whose value counts as false');
+    same([await titles({ openedAt: '2027-03-12T11:30:00+02:00' }), await titles({ madeOn: '2027-03-12' }), await titles({ price: '10.5' }), await titles({ madeOn: '2027-03-11' })], [['some'], ['some'], ['some'], []], 'a moment, a day and a decimal');
+    for (const filters of [{ madeOn: 'tomorrow' }, { openedAt: '12:30' }, { price: 'cheap' }, { size: 5.5 }, { size: 99999999999 }, { active: 'no' }]) {
+      const { issues } = await asAda.refused('invalid-input', 'find_records', { entity: 'widget', filters });
+      same(issues.map((i) => i.path), Object.keys(filters), 'which filter it was');
+    }
+    for (const filters of [{ size: null }, { size: '' }, { active: null }, { title: '' }, { title: null }]) await asAda.refused('empty-filter', 'find_records', { entity: 'widget', filters });
+    await asAda.refused('sort-order-alone', 'find_records', { entity: 'widget', sort_order: 'asc' });
+    await asAda.refused('nothing-to-change', 'update_record', { entity: 'widget', id: some.id, values: {} });
+
+    // A date in a write is written as one, never guessed at.
+    for (const more of [{ madeOn: '03/04/2027' }, { madeOn: '2027-03-12T00:00:00Z' }, { openedAt: '2027-03-12' }]) {
+      await asAda.refused('wrong-date', 'create_record', { entity: 'widget', values: { title: 'x', size: 1, active: true, ...more } });
+      await asAda.refused('wrong-date', 'update_record', { entity: 'widget', id: some.id, values: more });
+    }
+
+    // A page has fewer fields than a record, and the description says which.
+    const page = await asAda.call('find_records', { entity: 'widget' });
+    same((await asAda.call('describe_entities', { entity: 'widget' })).tools['find_records']!.returns, ['id', 'title'], 'what a page of widgets has, as described');
+    same(Object.keys(page.records[0]!).sort(), ['id', 'title'], 'and as found');
+    assert('size' in (await asAda.call('get_record', { entity: 'widget', id: none.id })).record, 'get_record has them all');
+
+    // What refuses may be hidden: the refusal names no table and no constraint, and REST's body is as it was.
+    const secret = await asAda.refused('foreign-key-violation', 'create_record', { entity: 'widget', values: { title: 'x', size: 1, active: true, vaultId: nothing } });
+    same(secret.detail, 'vaultId names no record that exists.', 'a key to a hidden entity');
+    await app.module('entities').receipt.useCases.create.execute({ title: 'kept', widgetId: some.id });
+    const held = await asAda.refused('still-referenced', 'delete_record', { entity: 'widget', id: some.id });
+    assert(!/receipt|constraint|_fk/.test(JSON.stringify(held)), `what holds a record is not named: ${JSON.stringify(held)}`);
+    const overRest = (await (await fetch(`${base}/widgets/${some.id}`, { method: 'DELETE', headers: headersOf(ada) })).json()) as { message: string };
+    assert(overRest.message.startsWith('This row is still referenced from receipts (constraint '), `REST says what it said: ${overRest.message}`);
+
+    // A base names the kinds this client has. A hidden one's rows are still the base's.
+    const memo = (await asAda.call('create_record', { entity: 'memo', values: { title: 'plan', signedOn: '2027-03-12' } })).record;
+    await app.module('entities').letter.useCases.create.execute({ address: 'far' });
+    same((await asAda.call('describe_entities', { entity: 'document' })).fields.find((f) => f.name === 'kind')?.one_of, ['memo'], "a base's kinds");
+    same((await asAda.call('find_records', { entity: 'document' })).total, 2, "a base's rows");
+    same((await asAda.call('find_records', { entity: 'memo', query: 'pla' })).records.map((r) => [r.id, r['signedOn']]), [[memo.id, '2027-03-12']], 'a kind, by its own words');
+    const sorted = await asAda.refused('sort-with-search', 'find_records', { entity: 'memo', query: 'pla', sort_by: 'signedOn' });
+    assert(!sorted.detail.includes('document'), `the base is not named: ${sorted.detail}`);
+
+    // Two workspaces see only their own rows, asked for at the same time.
+    const roof = (await asAda.call('create_record', { entity: 'project', values: { title: 'roof' } })).record;
+    const garden = (await asBen.call('create_record', { entity: 'project', values: { title: 'garden' } })).record;
+    await Promise.all(
+      Array.from({ length: 40 }, async (_, i) => {
+        const [who, own] = i % 2 === 0 ? [asAda, 'roof'] : [asBen, 'garden'];
+        same((await who!.call('find_records', { entity: 'project' })).records.map((r) => r['title']), [own], `request ${i} of 40 at once`);
+        same((await who!.call('find_records', { entity: 'project', query: 'r' })).records.map((r) => r['title']), [own], `search ${i} of 40 at once`);
+      }),
+    );
+    await asAda.refused('not-found', 'get_record', { entity: 'project', id: garden.id });
+    await asAda.refused('not-found', 'update_record', { entity: 'project', id: garden.id, values: { title: 'mine' } });
+    await asAda.call('delete_record', { entity: 'project', id: garden.id });
+    same((await asBen.call('get_record', { entity: 'project', id: garden.id })).record['title'], 'garden', "the other workspace's project is still there");
+
+    // One person's rows, and a day is a day.
+    const mine = await as(ada);
+    const draft = (await mine.call('create_record', { entity: 'draft', values: { title: 'mine', dueOn: '2027-03-12', opensAt: '2027-03-12T09:30:00.000Z' } })).record;
+    same([draft['priority'], draft['dueOn'], draft['opensAt']], ['low', '2027-03-12', '2027-03-12T09:30:00.000Z'], 'a default, a day and a moment');
+    same(draft['userId'], ada, 'whose it is comes from who is asking');
+    await mine.refused('unknown-value', 'create_record', { entity: 'draft', values: { title: 'x', userId: ben } });
+    same((await mine.call('find_records', { entity: 'draft' })).records.map((d) => [d.id, d['dueOn']]), [[draft.id, '2027-03-12']], 'a day, in a page');
+    same((await (await as(ben)).call('find_records', { entity: 'draft' })).records, [], "Ben's drafts are not Ada's");
+
+    // Nobody signed in gets 401 and no row, whatever they ask; another's workspace is 403.
+    const raw = async (method: string, params: object, headers: Record<string, string>) => {
+      const res = await fetch(`${base}/mcp`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      });
+      return { status: res.status, body: await res.text() };
+    };
+    for (const entity of ['draft', 'project', 'account']) {
+      const { status, body } = await raw('tools/call', { name: 'find_records', arguments: { entity } }, {});
+      assert(status === 401 && !body.includes('mine') && !body.includes('roof') && !body.includes('acme'), `${entity}, with nobody signed in: ${status} ${body}`);
+    }
+    same((await raw('tools/list', {}, {})).status, 401, 'the tools, with nobody signed in');
+    same((await raw('tools/call', { name: 'find_records', arguments: { entity: 'project' } }, headersOf(ben, north))).status, 403, "another's workspace");
+    await as().then(
+      () => assert(false, 'a client that is nobody should not connect'),
+      () => undefined,
+    );
+
+    await asAda.call('delete_record', { entity: 'project', id: roof.id });
+    await asAda.refused('not-found', 'get_record', { entity: 'project', id: roof.id });
+  } finally {
+    for (const client of clients) await client.close();
+    await new Promise((resolve) => server.close(resolve));
+    await app.stop();
+  }
+}
+
+if (import.meta.main) {
+  const url = process.argv[2];
+  if (!url) throw new Error('usage: bun src/mcp-check.ts <postgres url>');
+  await mcpCheck(url);
+  console.log('mcp-check: OK');
+}

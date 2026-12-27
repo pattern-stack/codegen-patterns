@@ -59,7 +59,7 @@ export interface EntityTableInput {
 }
 
 /** The relationships with the `cardinality: one` roles merged in, each a `belongs_to` (CAP-2). Merging twice changes nothing. */
-function relationshipsOf(def: EntityTableDefinition): Record<string, KeyRelationship> {
+export function relationshipsOf(def: EntityTableDefinition): Record<string, KeyRelationship> {
 	return { ...(def.relationships ?? {}), ...deriveRoleRelationships(def.roles) };
 }
 

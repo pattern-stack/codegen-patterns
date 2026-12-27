@@ -34,6 +34,6 @@ export const <%= classNames.createSchema %> = z.object({
 })
 <% } -%>
   // What Swagger's "Try it out" prefills (src/derived/examples/).
-  .meta({ example: <%- dtoExamples.create %> });
+  .meta({ example: <%- dtoExamples.create %><%- descriptionMeta %> });
 
 export type <%= classNames.createDto %> = z.infer<typeof <%= classNames.createSchema %>>;

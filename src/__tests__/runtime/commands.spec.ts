@@ -45,6 +45,9 @@ describe('refusalOf', () => {
 		const r = refusalOf(fk);
 		expect(r?.reason).toBe('foreign-key-violation');
 		expect(r?.data).toMatchObject({ statusCode: 422, code: 'foreign_key_violation', fields: 'projectId' });
+		// The words name no table and no constraint: the entity there may be hidden from this caller. REST's body is as it was.
+		expect(r?.detail).toBe('projectId names no record that exists.');
+		expect(r?.data?.['message']).toBe('projectId 00000000-0000-4000-8000-000000000001 does not name an existing projects row (constraint tasks_project_id_projects_id_fkey).');
 	});
 
 	it('a requester that named no workspace, asking for what is in one, is 400 workspace_required (WAYS-1)', async () => {

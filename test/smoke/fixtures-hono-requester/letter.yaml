@@ -1,0 +1,13 @@
+# Hono smoke (MCP-1): a kind with no way in of its own. Its rows are still its base's.
+entity:
+  name: letter
+  plural: letters
+
+inherits: document
+
+api: false
+
+fields:
+  address:
+    type: string
+    required: true

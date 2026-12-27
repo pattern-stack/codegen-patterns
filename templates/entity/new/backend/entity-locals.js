@@ -70,6 +70,7 @@ import {
 import { isPatternStackWiring } from '../../../../src/targets/apps.js';
 import { patternStackHttpLayer } from '../../../../src/targets/http.js';
 import { arrayElementType, deriveFieldFacts, isArrayType } from '../../../../src/derived/columns/fields.js';
+import { descriptionOf } from '../../../../src/schema/description.js';
 import { columnRendererFor } from '../../../../src/targets/columns.js';
 import { constraintRendererFor, recordingConstraints } from '../../../../src/targets/constraints.js';
 import { targetPairRow } from '../../../../src/targets/pairs.js';
@@ -493,6 +494,8 @@ export function processFields(fields, { entityName, enumResolver, columns }) {
       maxLength: f.maxLength,
       min: f.min,
       max: f.max,
+      // What the field means, on one line, or null (MCP-1): the DTOs end its chain with it.
+      description: f.description,
     };
   });
 }
@@ -3000,19 +3003,26 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   );
 
   // FK fields from belongs_to for the entity's output DTO (every belongs_to)
-  // A request's FK carries a description: its OpenAPI example is a placeholder id, which no example can avoid.
+  // A `description:` as the end of a field's chain (MCP-1), or nothing: OpenAPI and MCP read it from the schema.
+  const describedAs = (text) => (text === null ? '' : `.describe(${exampleLiteral(text)})`);
+  const fkDescription = (rel) => descriptionOf((definition.fields ?? {})[rel.field]);
+  // A request's FK carries a description: its OpenAPI example is a placeholder id, which no example can avoid. What the
+  // author wrote on its `fields:` entry comes first.
   // It names the route that lists the target, when this project has REST and the target is exposed to it (ADR-051).
   const hasRest = projectWaysIn({ target: baseLocals.target, generate: {} }).includes('rest');
   const listPathOf = (rel) => {
     const target = rel.relatedEntity === entityName ? definition : (entityLookup?.definition?.(rel.relatedEntity) ?? null);
     return hasRest && target !== null && exposure(target, 'rest').exposed ? routePath(rel.relatedPlural) : null;
   };
-  const fkMeta = (rel) => `.meta({ description: ${exampleLiteral(foreignKeyDescription(rel.relatedEntity, listPathOf(rel)))} })`;
+  const fkMeta = (rel) => {
+    const said = [fkDescription(rel), foreignKeyDescription(rel.relatedEntity, listPathOf(rel))].filter((t) => t !== null);
+    return `.meta({ description: ${exampleLiteral(said.join(' '))} })`;
+  };
   const belongsToFkFields = belongsTo.map((rel) => ({
     camelName: rel.camelField,
     zodChainCreate: (rel.nullable ? 'z.guid().nullable().optional()' : 'z.guid()') + fkMeta(rel),
     zodChainUpdate: (rel.nullable ? 'z.guid().nullable().optional()' : 'z.guid().optional()') + fkMeta(rel),
-    zodChainOutput: rel.nullable ? 'z.guid().nullable()' : 'z.guid()',
+    zodChainOutput: (rel.nullable ? 'z.guid().nullable()' : 'z.guid()') + describedAs(fkDescription(rel)),
     nullable: rel.nullable,
   }));
 
@@ -3030,12 +3040,12 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   const createDtoFieldsWithZod = createDtoFields.map((f) => ({
     ...f,
     zodChainCreate:
-      family.base !== null && f.name === family.base.discriminator
+      (family.base !== null && f.name === family.base.discriminator
         ? baseOnlyKinds.length === 0
           ? 'z.never()'
           : `z.enum([${baseOnlyKinds.map((k) => `'${k}'`).join(', ')}])`
-        : zodChainForCreate(f),
-    zodChainUpdate: zodChainForUpdate(f),
+        : zodChainForCreate(f)) + describedAs(f.description),
+    zodChainUpdate: zodChainForUpdate(f) + describedAs(f.description),
     createAppliesDefault: createChainAppliesDefault(f),
   }));
 
@@ -3051,7 +3061,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   const declaredOutput = new Set(outputFacts.filter((c) => c.origin === 'field').map((c) => c.name));
   const outputDtoFields = nonFkFields
     .filter((f) => declaredOutput.has(f.name) && !(hasExternalIdTracking && EXTERNAL_ID_TRACKING_FIELDS.has(f.name)))
-    .map((f) => ({ ...f, zodChainOutput: zodChainForOutput(f) }));
+    .map((f) => ({ ...f, zodChainOutput: zodChainForOutput(f) + describedAs(f.description) }));
 
   // OpenAPI examples (src/derived/examples/): what Swagger's "Try it out" prefills. Each is a JS expression the
   // DTO templates print into `.meta({ example })`. A child's composes its base's (`exampleOf`, the runtime's
@@ -3105,6 +3115,9 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     pageSize: 50,
     include: { list: firstIncludePath('list'), find_by_id: firstIncludePath('find_by_id') },
   };
+  // The entity's own `description:`, beside the example in each body's `.meta({ … })`.
+  const entityDescription = descriptionOf(definition.entity);
+  const descriptionMeta = entityDescription === null ? '' : `, description: ${exampleLiteral(entityDescription)}`;
   // Which DTO files read a base's example (and so import `exampleOf`).
   dtoExamples.importsExampleOf = {
     create: dtoExamples.create.includes('exampleOf('),
@@ -3383,6 +3396,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     processedFields: nonFkFields,
     createDtoFields: createDtoFieldsWithZod,
     dtoExamples,
+    descriptionMeta,
     paramExamples,
     // H-1b2: every routed command's OpenAPI operation (`templates/_shared/openapi-operations.mjs`): the Nest
     // controller's decorators and the Hono app's `registerPath` calls both print from it.

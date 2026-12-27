@@ -25,7 +25,7 @@ export const <%= classNames.updateSchema %> = <%= familyChild.baseUpdateSchema %
 <%_ }) _%>
 })
   // A minimal PATCH is what Swagger's "Try it out" prefills (src/derived/examples/).
-  .meta({ example: <%- dtoExamples.update %> });
+  .meta({ example: <%- dtoExamples.update %><%- descriptionMeta %> });
 <% } else { -%>
 <% if (familyBase) { -%>
 // RFC-0006 §4.1: a row does not change kind, so the update takes no `<%= familyBase.discriminatorProp %>`; one in a body is stripped.
@@ -38,7 +38,7 @@ export const <%= classNames.updateSchema %> = <%= classNames.createSchema %><% i
 <%_ }) _%>
 })<% } %>
   // A minimal PATCH is what Swagger's "Try it out" prefills (src/derived/examples/).
-  .meta({ example: <%- dtoExamples.update %> });
+  .meta({ example: <%- dtoExamples.update %><%- descriptionMeta %> });
 <% } -%>
 
 export type <%= classNames.updateDto %> = z.infer<typeof <%= classNames.updateSchema %>>;

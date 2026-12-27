@@ -10,6 +10,7 @@ Every block of an `entities/<name>.yaml` file and what it generates.
 entity:
   name: contact            # REQUIRED. singular snake_case. Drives class names.
   plural: contacts         # REQUIRED. snake_case; the Drizzle table export, db.query key, module folder
+  description: A person at an account.   # optional. what it is, in a sentence or two (below)
   table: crm_contacts      # optional. the literal SQL table name, used verbatim (no prefix)
   table_prefix: crm__      # optional. overrides codegen.config.yaml `tables.prefix`; '' opts out.
                            #   Exclusive with table.
@@ -24,6 +25,12 @@ entity:
 integration feeds it. The backend nests the module under `<modules>/<context>/` and groups a surface's entities into its
 adapters. The frontend prints both into `<camel>Metadata` (`fields/<entity>.ts`) as `context: string | null` and
 `surface: string | null`, `null` when the key is absent, so an admin UI can group its navigation by them.
+
+**`description:`** says what the entity is, in a sentence or two (300 characters at most). A field takes one too. The API
+docs print both, and MCP's `describe_entities` tells them to an AI client, which has nothing else to go by but the names. With
+`generate: { mcp: true }`, `entity new` prints one warning naming the entities that don't have one. Say what a reader could not
+guess (`amount`: "Before tax, in the account's currency."), not the name again. A junction's
+field and a first-class relationship's refuse the key: nothing would print it.
 
 **The SQL table name** (TABLE-0) is `table:` if set, else `<table_prefix ?? tables.prefix><plural>`. With neither
 key and no project prefix it is `plural`. Only SQL-facing names follow it: `pgTable('…')`, index / constraint names
@@ -109,6 +116,7 @@ fields:
     type: string           # string | integer | decimal | boolean | uuid | date | datetime | json | enum | string_array
     required: true         # NOT NULL + required in Create DTO
     max_length: 255        # varchar(255) column + z.string().max(255) on create/update
+    description: Where we write to them.  # optional: what it means, for the API docs and MCP clients
     example: ada@example.com  # optional: the API docs' "Try it out" prefill (must be a value the field accepts)
     index: true            # single-column index (several columns, an order, live rows only: `indexes:` below)
     unique: true           # unique index; per tenant under tenant_scoped

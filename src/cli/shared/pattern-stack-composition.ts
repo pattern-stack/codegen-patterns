@@ -38,6 +38,7 @@ import { isSubsystemInstalled } from './subsystem-detect.js';
 import { CONNECTION_STORE_FILE, eventsGeneratedDir } from './pattern-stack-subsystems.js';
 import { removeOtherWiringFiles } from '../../emitters/composition/stale-files.js';
 import { projectWaysIn, wayInRow } from '../../targets/ways-in.js';
+import { undescribedEntities } from '../../derived/api/describe.js';
 import type { WayIn } from '../../schema/expose.js';
 import { HTTP_LAYERS, patternStackHttpLayer, patternStackHttpName, type PatternStackHttp } from '../../targets/http.js';
 
@@ -349,6 +350,8 @@ export interface PatternStackCompositionResult {
 	behind: string[];
 	/** What a way in this project turned on still needs before the app compiles (`waysInNeeds`), a sentence each. */
 	needs: string[];
+	/** The entities a way in tells its callers about whose YAML doesn't say what they are (`undescribedEntities`). */
+	undescribed: string[];
 }
 
 /**
@@ -392,7 +395,7 @@ export function writePatternStackComposition(ctx: Context): PatternStackComposit
 	const behind = wiringFilesBehind(input);
 	// SET-1: `.env.example` from the same settings as `<generated>/settings.ts`.
 	writeEnvExample(ctx, projectSettings(ctx));
-	return { files, removed, behind, needs: waysInNeeds(ctx, input.waysIn) };
+	return { files, removed, behind, needs: waysInNeeds(ctx, input.waysIn), undescribed: undescribedEntities(input.relations, input.waysIn) };
 }
 
 export function printPatternStackComposition(ctx: Context, result: PatternStackCompositionResult): void {
@@ -401,6 +404,12 @@ export function printPatternStackComposition(ctx: Context, result: PatternStackC
 		printInfo(`removed (wiring: nest output, or a context no longer composed): ${path.relative(ctx.cwd, f)}`);
 	}
 	for (const need of result.needs) printWarning(need);
+	if (result.undescribed.length > 0) {
+		printWarning(
+			`MCP tells a client what each entity is, and these don't say: ${result.undescribed.join(', ')}. ` +
+				`Add \`description:\` under \`entity:\`, a sentence or two each.`,
+		);
+	}
 	if (result.behind.length > 0) {
 		printWarning(
 			`the composition imports from every entity's and junction's .wiring.ts, and these are missing, or were written ` +

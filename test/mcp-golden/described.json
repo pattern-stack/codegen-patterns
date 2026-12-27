@@ -1,0 +1,368 @@
+[
+  {
+    "entities": [
+      {
+        "entity": "project",
+        "tools": [
+          "get_record",
+          "find_records",
+          "create_record",
+          "update_record",
+          "delete_record"
+        ]
+      },
+      {
+        "entity": "note",
+        "part_of": "project",
+        "tools": [
+          "get_record",
+          "find_records",
+          "create_record"
+        ]
+      },
+      {
+        "entity": "label",
+        "tools": [
+          "get_record",
+          "find_records"
+        ]
+      },
+      {
+        "entity": "message",
+        "kinds": [
+          "email",
+          "sms"
+        ],
+        "note": "Ask for the kind itself to get all of its fields.",
+        "tools": [
+          "get_record",
+          "find_records"
+        ]
+      }
+    ]
+  },
+  {
+    "entity": "project",
+    "fields": [
+      {
+        "name": "id",
+        "type": "id"
+      },
+      {
+        "name": "title",
+        "type": "text"
+      },
+      {
+        "name": "dueOn",
+        "type": "date",
+        "may_be_empty": true
+      },
+      {
+        "name": "opensAt",
+        "type": "datetime",
+        "may_be_empty": true
+      },
+      {
+        "name": "priority",
+        "type": "choice",
+        "one_of": [
+          "low",
+          "high"
+        ]
+      },
+      {
+        "name": "createdAt",
+        "type": "datetime"
+      }
+    ],
+    "tools": {
+      "get_record": {
+        "include": [
+          "notes",
+          "notes.author"
+        ]
+      },
+      "find_records": {
+        "returns": "every field listed above",
+        "filters": {
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "high"
+            ]
+          },
+          "dueOn": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "string",
+                "format": "date-time"
+              }
+            ]
+          }
+        },
+        "query_field": "title",
+        "include": [
+          "notes"
+        ]
+      },
+      "create_record": {
+        "values": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "dueOn": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "priority": {
+              "default": "low",
+              "type": "string",
+              "enum": [
+                "low",
+                "high"
+              ]
+            }
+          },
+          "required": [
+            "title"
+          ]
+        }
+      },
+      "update_record": {
+        "values": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "dueOn": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "priority": {
+              "type": "string",
+              "enum": [
+                "low",
+                "high"
+              ]
+            }
+          }
+        }
+      },
+      "delete_record": {}
+    }
+  },
+  {
+    "entity": "note",
+    "part_of": "project",
+    "fields": [
+      {
+        "name": "id",
+        "type": "id"
+      },
+      {
+        "name": "title",
+        "type": "text"
+      },
+      {
+        "name": "dueOn",
+        "type": "date",
+        "may_be_empty": true
+      },
+      {
+        "name": "opensAt",
+        "type": "datetime",
+        "may_be_empty": true
+      },
+      {
+        "name": "priority",
+        "type": "choice",
+        "one_of": [
+          "low",
+          "high"
+        ]
+      },
+      {
+        "name": "createdAt",
+        "type": "datetime"
+      },
+      {
+        "name": "projectId",
+        "type": "id",
+        "points_at": "project"
+      }
+    ],
+    "tools": {
+      "get_record": {
+        "include": []
+      },
+      "find_records": {
+        "returns": "every field listed above",
+        "without": "its custom fields: get_record has them, under fields",
+        "filters": {},
+        "include": [
+          "project"
+        ]
+      },
+      "create_record": {
+        "values": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "dueOn": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "priority": {
+              "default": "low",
+              "type": "string",
+              "enum": [
+                "low",
+                "high"
+              ]
+            }
+          },
+          "required": [
+            "title"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "entity": "label",
+    "fields": [
+      {
+        "name": "id",
+        "type": "id"
+      },
+      {
+        "name": "title",
+        "type": "text"
+      },
+      {
+        "name": "dueOn",
+        "type": "date",
+        "may_be_empty": true
+      },
+      {
+        "name": "opensAt",
+        "type": "datetime",
+        "may_be_empty": true
+      },
+      {
+        "name": "priority",
+        "type": "choice",
+        "one_of": [
+          "low",
+          "high"
+        ]
+      },
+      {
+        "name": "createdAt",
+        "type": "datetime"
+      }
+    ],
+    "tools": {
+      "get_record": {
+        "include": []
+      },
+      "find_records": {
+        "returns": "every field listed above",
+        "filters": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "include": []
+      }
+    }
+  },
+  {
+    "entity": "message",
+    "kinds": [
+      "email",
+      "sms"
+    ],
+    "note": "Ask for the kind itself to get all of its fields.",
+    "fields": [
+      {
+        "name": "id",
+        "type": "id"
+      },
+      {
+        "name": "title",
+        "type": "text"
+      },
+      {
+        "name": "dueOn",
+        "type": "date",
+        "may_be_empty": true
+      },
+      {
+        "name": "opensAt",
+        "type": "datetime",
+        "may_be_empty": true
+      },
+      {
+        "name": "priority",
+        "type": "choice",
+        "one_of": [
+          "low",
+          "high"
+        ]
+      },
+      {
+        "name": "createdAt",
+        "type": "datetime"
+      }
+    ],
+    "tools": {
+      "get_record": {
+        "include": []
+      },
+      "find_records": {
+        "returns": "every field listed above",
+        "filters": {},
+        "include": []
+      }
+    }
+  }
+]

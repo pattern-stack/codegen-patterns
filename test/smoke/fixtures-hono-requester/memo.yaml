@@ -1,0 +1,16 @@
+# Hono smoke (MCP-1): a kind of `document`, searched by its own field.
+entity:
+  name: memo
+  plural: memos
+
+inherits: document
+
+fields:
+  title:
+    type: string
+    required: true
+
+queries:
+  - name: search
+    filters: [title]
+    search: title

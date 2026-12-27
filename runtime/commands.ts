@@ -94,7 +94,7 @@ function refusal(reason: RefusalReason, detail: string, data: object): Refusal {
 /** The refusal a thrown error is, or null when it is a crash. Call it inside the request's requester, as `attempt` does. */
 export function refusalOf(err: unknown): Refusal | null {
   const answer = knownErrorAnswer(err);
-  return answer && refusal(REASONS[answer.key], answer.message, answer.body);
+  return answer && refusal(REASONS[answer.key], answer.detail, answer.body);
 }
 
 /** Runs `fn`: its result, or the refusal what it threw is. A crash rethrows. */

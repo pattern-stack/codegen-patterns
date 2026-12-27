@@ -76,6 +76,11 @@ export interface Command<Apis, I = unknown, T = unknown, Ctx extends CommandCont
   /** One line: what it does. */
   readonly summary: string;
   readonly effect: Effect;
+  /**
+   * Whether it removes or overwrites something that can't be had back: an update does, a create doesn't. A write that doesn't say is not known to be safe, so
+   * a way in that tells its caller (an MCP tool's hints) says that it may.
+   */
+  readonly destructive?: boolean;
   /** The input's keys that may also come as positional arguments, in order. */
   readonly args?: readonly string[];
   /** The input, as one object. */

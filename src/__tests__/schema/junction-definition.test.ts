@@ -251,6 +251,7 @@ describe('junction payload fields parse against the entity field schema', () => 
 		for (const [key, value] of [
 			['unique', true],
 			['min_length', 1],
+			['description', 'What the link is for.'],
 			['min', 0],
 			['max', 9],
 			['role', 'measure'],

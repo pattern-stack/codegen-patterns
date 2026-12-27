@@ -4,7 +4,7 @@
  * Consumed by generated DTO providers (OPENAPI-2), controller decorators
  * (OPENAPI-3), and the Swagger UI bootstrap (OPENAPI-4).
  */
-export { OpenApiRegistry } from './registry';
+export { inputJsonSchema, OpenApiRegistry } from './registry';
 export type {
   HttpMethod,
   PathSpec,

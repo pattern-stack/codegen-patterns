@@ -1,0 +1,17 @@
+# Hono smoke (MCP-1): a base with one kind an AI client has (`memo`) and one with no way in of its own (`letter`).
+entity:
+  name: document
+  plural: documents
+
+discriminator: kind
+
+fields:
+  kind:
+    type: enum
+    required: true
+    choices: [memo, letter]
+  signed_on:
+    type: date
+
+behaviors:
+  - timestamps

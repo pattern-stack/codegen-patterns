@@ -1,0 +1,656 @@
+/**
+ * The MCP view of the commands (MCP-1, ADR-051): the only code that knows MCP. Six tools read and change every entity
+ * exposed to MCP, with the entity as a parameter, and each call runs one command. A hand-written command that names an MCP
+ * tool is a tool of its own. A tool checks no permission and filters no row: the service and the repository do. What a
+ * command refuses is answered with that refusal; the only refusals worded here are about a tool's own parameters.
+ *
+ * - **Nothing is dropped in silence.** A filter, a sort, an include or a value the entity does not have is refused, naming
+ *   what it has: a client that sent a misspelt filter and got every row would believe them.
+ * - **The detail is asked for.** `describe_entities` says what each entity holds, from the generated tables and each
+ *   command's own input schema, so what it says is what a call accepts.
+ * - **Who is asking** is resolved once per request, before anything runs, by the step every way in shares (WAYS-1). A
+ *   request it refuses is answered as REST answers it, status and body.
+ * - **The words here are read by a model,** so they are part of the product: a golden holds them.
+ */
+import { createMcpHandler, ProtocolError, ProtocolErrorCode, Server, type CallToolResult, type Tool } from '@modelcontextprotocol/server';
+import { z } from 'zod';
+import { done, refuse, type Command, type Outcome, type Refusal } from '@pattern-stack/wiring/commands';
+import { withRequester } from './base-classes/tenant-context';
+import { attempt, invalidInput, invokeCommand } from './commands';
+import { pageWithDays, withDays, type DayMap } from './days';
+import { createLogger } from './logger';
+import { factsOf, resolveRequester, type RequesterPort, type WayInHandler } from './requester';
+import type { GrantResolver } from './access/grant-resolver';
+
+const logger = createLogger('mcp');
+
+// ── What a generated app hands over ──────────────────────────────────────────
+
+/** The kinds of command a tool runs, as the derivation names them. */
+export type McpCommandKind = 'find_by_id' | 'find_by_id_with_fields' | 'list' | 'search' | 'create' | 'update' | 'delete';
+
+/**
+ * The kinds no tool runs, each with the reason. A kind in neither this nor `McpCommandKind` does not compile
+ * (`src/emitters/ways-in/mcp.ts`).
+ */
+export const NOT_OFFERED = {
+  list_with_fields: 'it takes no input and has no pages, so it would answer with the whole table',
+} as const;
+
+/** A command with its types erased, and its schema's kept: what a tool needs of one. */
+type AnyCommand = Command<unknown, unknown, unknown> & { readonly input: z.ZodType };
+
+/** What a field holds, in the words `describe_entities` uses. */
+export type McpFieldType = 'id' | 'text' | 'integer' | 'decimal' | 'boolean' | 'date' | 'datetime' | 'json' | 'choice';
+
+export interface McpField {
+  readonly name: string;
+  readonly type: McpFieldType;
+  /** What it means, when the YAML says (`description:`). */
+  readonly about?: string;
+  readonly one_of?: readonly string[];
+  /** It holds a list of them. */
+  readonly list?: true;
+  readonly may_be_empty?: true;
+  /** The entity whose id it holds. */
+  readonly points_at?: string;
+}
+
+/** One entity exposed to MCP: what it is, and its commands by kind. */
+export interface McpEntity<App> {
+  /** What it is, when the YAML says (`description:`). */
+  readonly about?: string;
+  /** The entity it is a part of, the one it is a kind of, and its own kinds: exposed ones only. */
+  readonly part_of?: string;
+  readonly kind_of?: string;
+  readonly kinds?: readonly string[];
+  /** What it holds: every field `get_record` returns. */
+  readonly fields: readonly McpField[];
+  /** The ones `find_records` returns, where that isn't all of them (its summary shape). */
+  readonly found_fields?: readonly string[];
+  /** A kind's fields that are its base's: a search of the kind can't be sorted by one. */
+  readonly base_fields?: readonly string[];
+  /** The one field `query` looks in, where the entity can be searched by text. */
+  readonly query_field?: string;
+  /** What each read may include, from the compiled allowlist. */
+  readonly includes: Readonly<Partial<Record<McpCommandKind, readonly string[]>>>;
+  /** Its table, as the days map names it. */
+  readonly table: string;
+  readonly operations: Readonly<Partial<Record<McpCommandKind | keyof typeof NOT_OFFERED, AnyCommand>>>;
+  /** What its commands run on, in the composed app. */
+  readonly apis: (app: App) => unknown;
+}
+
+/** A hand-written command offered as a tool of its own, under the name its `expose.mcp` gives. */
+export interface McpHandWritten<App> {
+  readonly tool: string;
+  readonly command: AnyCommand;
+  readonly apis: (app: App) => unknown;
+}
+
+export interface McpApp<App> {
+  readonly entities: Readonly<Record<string, McpEntity<App>>>;
+  readonly handWritten: readonly McpHandWritten<App>[];
+  /** Where a result holds a day with no time (`runtime/days.ts`). */
+  readonly days: DayMap;
+  /** How many records a page holds when a client does not say, and at most: the app's own (`runtime/http/pagination.ts`). */
+  readonly pageSize: { readonly default: number; readonly max: number };
+  /** What the server calls itself: the project's `openapi.title` and `openapi.version`. */
+  readonly server: { readonly name: string; readonly version: string };
+  /** A command's input as JSON Schema: the OpenAPI registry's own conversion, so both documents say the same. */
+  readonly jsonSchema: (schema: z.ZodType) => Readonly<Record<string, unknown>>;
+}
+
+// ── An entity, ready to be called ────────────────────────────────────────────
+
+type Json = Readonly<Record<string, unknown>>;
+type Properties = Readonly<Record<string, Json>>;
+
+const properties = (schema: Json): Properties => (schema['properties'] ?? {}) as Properties;
+const list = (names: readonly string[]): string => (names.length > 0 ? names.join(', ') : 'none');
+
+/** What the app's list and search answer with, of what a tool reads (`Page`, `runtime/http/pagination.ts`). */
+interface FoundPage {
+  readonly items: readonly unknown[];
+  readonly total: number;
+  readonly page: number;
+  readonly pageCount: number;
+}
+
+/** Every string a schema takes, rewritten: the ones inside its `anyOf` (a field that may be null) and its items too. */
+function eachString(schema: Json, write: (string: Json) => Json): Json {
+  const inside = (value: unknown): unknown =>
+    Array.isArray(value) ? value.map(inside) : value !== null && typeof value === 'object' ? eachString(value as Json, write) : value;
+  const read: Json = { ...schema, ...(schema['anyOf'] ? { anyOf: inside(schema['anyOf']) } : {}), ...(schema['items'] ? { items: inside(schema['items']) } : {}) };
+  return read['type'] === 'string' ? write(read) : read;
+}
+
+/**
+ * An input's property as an MCP client is told it: the command's own schema, less what is said elsewhere or can't be said
+ * here. What the field means is in `fields`. A key says whose id it is, never the REST route its OpenAPI description names,
+ * and nothing when that entity is not one this client has; a choice that names such a kind is left out. A format says what its
+ * long pattern does.
+ */
+function told(property: Json, field: McpField): Json {
+  const { description: _said, ...own } = property;
+  const written = eachString(own, ({ pattern, ...string }) => ({
+    ...string,
+    ...(pattern === undefined || string['format'] !== undefined ? {} : { pattern }),
+    ...(Array.isArray(string['enum']) && field.one_of ? { enum: string['enum'].filter((value) => field.one_of!.includes(value as string)) } : {}),
+  }));
+  return field.points_at === undefined ? written : { description: `The id of one ${field.points_at}. find_records lists them.`, ...written };
+}
+
+/** A day with no time is written as a day: a body's schema reads one into a moment, and is converted to say so. */
+const asDay = (property: Json): Json => eachString(property, (string) => ({ ...string, format: 'date' }));
+
+/** The choices a property takes, one or a list of them, and whether it may be empty; null for one that is no choice. */
+function choicesOf(property: Json): { readonly values: readonly string[]; readonly orNull: boolean } | null {
+  const shapes = (property['anyOf'] as readonly Json[] | undefined) ?? [property];
+  const values = shapes.map((shape) => shape['enum'] ?? (shape['items'] as Json | undefined)?.['enum']).find(Array.isArray) as readonly string[] | undefined;
+  return values === undefined ? null : { values, orNull: shapes.some((shape) => shape['type'] === 'null') };
+}
+
+/** The commands whose input is a body: its fields are the record's own. */
+const WRITES: readonly McpCommandKind[] = ['create', 'update'];
+
+/**
+ * How a date is written in a create or an update. A body's schema guesses at any other text (`03/04/2027` by the server's
+ * clock, `1` as a day in 2001) and reads `null` as 1970. This table goes when the body's schema refuses those itself.
+ */
+const WRITTEN: Readonly<Partial<Record<McpFieldType, { readonly as: string; readonly accepts: (value: unknown) => boolean }>>> = {
+  date: { as: 'a day, as 2027-03-12', accepts: (value) => z.iso.date().safeParse(value).success },
+  datetime: { as: 'a moment with its offset, as 2027-03-12T09:30:00Z', accepts: (value) => z.iso.datetime({ offset: true }).safeParse(value).success },
+};
+
+/** One entity as the tools call it. */
+class Target {
+  /** The tools that work on it, in the tools' order. */
+  readonly tools: readonly string[];
+  readonly filters: Properties;
+  private readonly inputs: ReadonlyMap<McpCommandKind, Json>;
+
+  constructor(
+    readonly name: string,
+    readonly entity: McpEntity<unknown>,
+    private readonly app: unknown,
+    private readonly mcp: McpApp<unknown>,
+  ) {
+    const fieldNamed = new Map(entity.fields.map((field) => [field.name, field]));
+    const kinds = Object.values(MCP_TOOLS).flatMap((tool) => tool.runs);
+    this.inputs = new Map(
+      kinds.flatMap((kind) => {
+        const command = entity.operations[kind];
+        if (command === undefined) return [];
+        const schema = mcp.jsonSchema(command.input);
+        const fields = Object.fromEntries(
+          Object.entries(properties(schema)).map(([key, property]) => {
+            const field = fieldNamed.get(key);
+            if (field === undefined) return [key, property];
+            return [key, told(WRITES.includes(kind) && field.type === 'date' ? asDay(property) : property, field)];
+          }),
+        );
+        return [[kind, { ...schema, properties: fields }] as const];
+      }),
+    );
+    this.tools = Object.entries(MCP_TOOLS).flatMap(([name, tool]) => (tool.runs.some((kind) => this.has(kind)) ? [name] : []));
+    // A search takes what the list takes (paging, sort), the text to find, and its filters.
+    const paging = Object.keys(properties(this.inputs.get('list') ?? {}));
+    this.filters = Object.fromEntries(
+      Object.entries(properties(this.inputs.get('search') ?? {}))
+        .filter(([filter]) => filter !== 'search' && !paging.includes(filter))
+        // Empty text is refused, below.
+        .map(([filter, schema]) => [filter, fieldNamed.get(filter)?.type === 'text' ? { ...schema, minLength: 1 } : schema]),
+    );
+  }
+
+  has(kind: McpCommandKind): boolean {
+    return this.inputs.has(kind);
+  }
+
+  /**
+   * The refusal for an empty filter, or null: a client that sends one means there is no filter, and the command would look for
+   * records whose text is empty.
+   */
+  emptyFilter(filters: Json): Refusal | null {
+    const empty = Object.keys(filters).find((name) => filters[name] === '' || filters[name] === null);
+    if (empty === undefined) return null;
+    return refuse('empty-filter', `the filter '${empty}' of ${this.name} is empty`, 'give it a value, or leave the filter out').refusal;
+  }
+
+  /**
+   * The refusal for a value that is none of its field's choices, or a required choice left out, or null. The command refuses
+   * both too, but its words list every choice, and one of them may name a kind this client does not have. The choices are the
+   * ones this client is told of.
+   */
+  noSuchChoice(kind: McpCommandKind, given: Json): Refusal | null {
+    const input = this.inputs.get(kind)!;
+    for (const [name, property] of Object.entries(properties(input))) {
+      const choices = choicesOf(property);
+      if (choices === null) continue;
+      const use = `use one of: ${list(choices.values)}`;
+      if (!Object.hasOwn(given, name)) {
+        if ((input['required'] as readonly string[] | undefined)?.includes(name)) return refuse('missing-choice', `${this.name} needs '${name}'`, use).refusal;
+        continue;
+      }
+      const values = Array.isArray(given[name]) ? given[name] : [given[name]];
+      const strange = values.find((value) => !choices.values.includes(value as string) && !(value === null && choices.orNull));
+      if (strange !== undefined) return refuse('no-such-choice', `'${name}' of ${this.name} can't be ${JSON.stringify(strange).slice(0, 80)}`, use).refusal;
+    }
+    return null;
+  }
+
+  /** The refusal for a date in `values` that is not written as one, or null. `null` is one only where the field may be empty. */
+  misreadDate(values: Json): Refusal | null {
+    for (const { name, type, may_be_empty } of this.entity.fields) {
+      const written = WRITTEN[type];
+      if (written === undefined || !Object.hasOwn(values, name)) continue;
+      const value = values[name];
+      if ((value === null && may_be_empty) || written.accepts(value)) continue;
+      return refuse('wrong-date', `'${name}' of ${this.name} can't be ${JSON.stringify(value).slice(0, 80)}`, `write ${written.as}${may_be_empty ? ', or null to leave it empty' : ''}`).refusal;
+    }
+    return null;
+  }
+
+  /** What `values` takes: the command's own input, without what the tool passes itself. */
+  values(kind: 'create' | 'update'): Json {
+    // The schema's own description is the entity's, which `about` has already said.
+    const { properties: fields, required, description: _about, example, ...rest } = this.inputs.get(kind) as { properties: Properties; required?: readonly string[]; description?: string; example?: Json };
+    const { id: _id, ...own } = fields;
+    const needed = (required ?? []).filter((name) => name !== 'id');
+    // The example's ids are placeholders, which the OpenAPI document says beside them and nothing says here.
+    const keys = this.entity.fields.filter((field) => field.type === 'id').map((field) => field.name);
+    const shown = Object.entries(example ?? {}).filter(([name]) => !keys.includes(name));
+    return {
+      ...rest,
+      properties: kind === 'update' ? own : fields,
+      ...(needed.length > 0 ? { required: needed } : {}),
+      ...(shown.length > 0 ? { example: Object.fromEntries(shown) } : {}),
+    };
+  }
+
+  /** The refusal for a name the entity does not have, or null when it has them all. */
+  unknown(what: string, given: readonly string[], known: readonly string[]): Refusal | null {
+    const strange = given.filter((name) => !known.includes(name));
+    if (strange.length === 0) return null;
+    return refuse(`unknown-${what}`, `${this.name} has no ${what} '${strange.join("', '")}'`, `use only these: ${list(known)}`).refusal;
+  }
+
+  /** The refusal for a tool this entity has nothing for, or null. */
+  missing(tool: McpToolName): Refusal | null {
+    if (MCP_TOOLS[tool].runs.some((kind) => this.has(kind))) return null;
+    return refuse('no-such-operation', `${tool} does not work on ${this.name}`, `${this.name} takes: ${list(this.tools)}`).refusal;
+  }
+
+  /** Runs one of its commands, as every way in does. */
+  async run(kind: McpCommandKind, input: Json): Promise<Outcome<unknown>> {
+    return invokeCommand(this.entity.operations[kind]!, this.entity.apis(this.app), input, {});
+  }
+
+  /** A record as it is sent: a day with no time as `2027-03-12`. */
+  record(row: unknown): Json {
+    return { record: withDays(this.mcp.days, this.entity.table, row) };
+  }
+
+  records(page: unknown): Json {
+    const { items, total, page: at, pageCount } = pageWithDays(this.mcp.days, this.entity.table, page) as FoundPage;
+    return { records: items, total, page: at, pages: pageCount, next_page: at < pageCount ? at + 1 : null };
+  }
+}
+
+// ── The tools ────────────────────────────────────────────────────────────────
+
+/** What a client is told about a tool, so it knows when to ask its user first. */
+interface Hints {
+  readonly readOnlyHint: boolean;
+  readonly destructiveHint: boolean;
+  readonly idempotentHint: boolean;
+  /** Whether it reaches beyond the app's own data. Left out where it isn't known (a hand-written command). */
+  readonly openWorldHint?: boolean;
+}
+
+const READS: Hints = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+
+export interface McpTool {
+  readonly title: string;
+  readonly description: string;
+  readonly hints: Hints;
+  /** The kinds of command it may run, the one it prefers first. Empty: it reads the tables above and runs nothing. */
+  readonly runs: readonly McpCommandKind[];
+  /** Its parameters, over the names of the exposed entities. */
+  readonly input: (entity: z.ZodType<string>, pageSize: McpApp<unknown>['pageSize']) => z.ZodObject;
+  readonly call: (args: never, targets: ReadonlyMap<string, Target>) => Promise<Outcome<Json>>;
+}
+
+/** A tool, its `call` typed by its own parameters. */
+const tool = <S extends z.ZodRawShape>(
+  row: Omit<McpTool, 'input' | 'call'> & {
+    readonly input: (entity: z.ZodType<string>, pageSize: McpApp<unknown>['pageSize']) => z.ZodObject<S>;
+    readonly call: (args: z.output<z.ZodObject<S>>, targets: ReadonlyMap<string, Target>) => Promise<Outcome<Json>>;
+  },
+): McpTool => row as unknown as McpTool;
+
+const refused = (refusal: Refusal): Outcome<never> => ({ ok: false, refusal });
+
+/** An outcome with its result put as the tool answers it. */
+const answered = (outcome: Outcome<unknown>, as: (result: unknown) => Json): Outcome<Json> => (outcome.ok ? done(as(outcome.result)) : outcome);
+
+const ID = z.string().describe("The record's id.");
+const VALUES = z.record(z.string(), z.unknown());
+const INCLUDE = z.array(z.string()).optional();
+
+export type McpToolName = 'describe_entities' | 'get_record' | 'find_records' | 'create_record' | 'update_record' | 'delete_record';
+
+/** What reads one record: with its custom fields where the entity has them. */
+const READS_ONE: readonly McpCommandKind[] = ['find_by_id_with_fields', 'find_by_id'];
+const readsOne = (at: Target): McpCommandKind => READS_ONE.find((kind) => at.has(kind))!;
+
+/** The tools, one row each, in the order a client lists them. */
+export const MCP_TOOLS: Readonly<Record<McpToolName, McpTool>> = {
+  describe_entities: tool({
+    title: 'Describe the data',
+    description:
+      'What this app holds. With no entity: every entity you can use, and the tools that work on each. With one: its fields, its filters, what a read can include, and what values takes to create or update it. Call it before you write, and whenever you are not sure of a name.',
+    hints: READS,
+    runs: [],
+    input: (entity) => z.strictObject({ entity: entity.optional().describe('One entity, for its details. Leave it out to list them all.') }),
+    call: async ({ entity }, targets) => done(entity === undefined ? { entities: [...targets.values()].map(overview) } : details(targets.get(entity)!)),
+  }),
+  get_record: tool({
+    title: 'Get a record',
+    description: 'One record by its id, with all of its fields.',
+    hints: READS,
+    runs: READS_ONE,
+    input: (entity) =>
+      z.strictObject({ entity, id: ID, include: INCLUDE.describe('Related records to add, by the names describe_entities lists for get_record.') }),
+    call: async ({ entity, id, include = [] }, targets) => {
+      const at = targets.get(entity)!;
+      const kind = readsOne(at);
+      const strange = at.unknown('include', include, at.entity.includes[kind] ?? []);
+      if (strange) return refused(strange);
+      return answered(await at.run(kind, { id, ...(include.length > 0 ? { include: include.join(',') } : {}) }), (row) => at.record(row));
+    },
+  }),
+  find_records: tool({
+    title: 'Find records',
+    description:
+      'A page of records: the ones that match filters and query, or all of them when you give neither. total is how many there are, and next_page is the page to ask for next, or null when this is the last. A record here may have only some of its fields: describe_entities says which, and get_record returns them all.',
+    hints: READS,
+    runs: ['list', 'search'],
+    input: (entity, pageSize) =>
+      z.strictObject({
+        entity,
+        filters: VALUES.optional().describe('Exact values to match, by the names describe_entities lists as filters. Every one must match.'),
+        query: z.string().min(1).optional().describe("Text to find in the one field describe_entities gives as query_field. It is matched as one piece; capitals don't matter; % stands for any text and _ for any one character. Leave it out where there is no query_field."),
+        sort_by: z.string().optional().describe('A field to sort by, by the name describe_entities lists. Records where that field is empty come first in desc order and last in asc.'),
+        sort_order: z.enum(['asc', 'desc']).optional().describe('Which way sort_by goes: desc when you leave it out.'),
+        page: z.number().int().min(1).optional().describe('The page to get, from 1.'),
+        page_size: z.number().int().min(1).max(pageSize.max).default(pageSize.default).describe('How many records in a page.'),
+        include: INCLUDE.describe('Related records to add, by the names describe_entities lists for find_records. Not together with filters or query.'),
+      }),
+    call: async ({ entity, filters = {}, query, sort_by, sort_order, page, page_size, include = [] }, targets) => {
+      const at = targets.get(entity)!;
+      if (sort_order !== undefined && sort_by === undefined) {
+        return refused(refuse('sort-order-alone', 'sort_order says which way sort_by goes, and there is no sort_by', 'give sort_by too, or leave sort_order out').refusal);
+      }
+      const names = at.entity.fields.map((field) => field.name);
+      const sort = at.unknown('field', sort_by === undefined ? [] : [sort_by], names);
+      if (sort) return refused(sort);
+      const given = Object.keys(filters);
+      const paging = { page, pageSize: page_size, sort_by, sort_order };
+      if (given.length === 0 && query === undefined) {
+        if (!at.has('list')) return refused(refuse('no-such-operation', `${at.name} can't be listed`, 'give filters or a query').refusal);
+        const strange = at.unknown('include', include, at.entity.includes.list ?? []);
+        if (strange) return refused(strange);
+        const rows = await at.run('list', { ...paging, ...(include.length > 0 ? { include: include.join(',') } : {}) });
+        return answered(rows, (found) => at.records(found));
+      }
+      if (!at.has('search')) return refused(refuse('no-search', `${at.name} takes no filters and no query`, 'leave both out to page through all of its records').refusal);
+      if (query !== undefined && at.entity.query_field === undefined) {
+        return refused(refuse('no-search', `${at.name} can't be searched by text`, `leave query out and use its filters: ${list(Object.keys(at.filters))}`).refusal);
+      }
+      const strange = at.unknown('filter', given, Object.keys(at.filters));
+      if (strange) return refused(strange);
+      const wrong = at.emptyFilter(filters) ?? at.noSuchChoice('search', filters);
+      if (wrong) return refused(wrong);
+      const ofBase = at.entity.base_fields ?? [];
+      if (sort_by !== undefined && ofBase.includes(sort_by)) {
+        const own = names.filter((name) => !ofBase.includes(name));
+        return refused(refuse('sort-with-search', `${at.name} can't be sorted by '${sort_by}' together with filters or query`, `sort by one of these, or leave filters and query out: ${list(own)}`).refusal);
+      }
+      if (include.length > 0) {
+        return refused(refuse('include-with-search', 'include does not work together with filters or query', 'leave include out, then get_record the ones you need with it').refusal);
+      }
+      const rows = await at.run('search', { ...filters, ...paging, ...(query === undefined ? {} : { search: query }) });
+      return answered(rows, (found) => at.records(found));
+    },
+  }),
+  create_record: tool({
+    title: 'Create a record',
+    description: 'Add one record. Calling it twice adds two.',
+    hints: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    runs: ['create'],
+    input: (entity) => z.strictObject({ entity, values: VALUES.describe('Its fields, as describe_entities lists them for create_record.') }),
+    call: async ({ entity, values }, targets) => {
+      const at = targets.get(entity)!;
+      const strange = at.unknown('value', Object.keys(values), Object.keys(properties(at.values('create')))) ?? at.noSuchChoice('create', values) ?? at.misreadDate(values);
+      if (strange) return refused(strange);
+      return answered(await at.run('create', values), (row) => at.record(row));
+    },
+  }),
+  update_record: tool({
+    title: 'Update a record',
+    description: 'Change one record. The fields you leave out stay as they are; the old values of the ones you give are gone.',
+    hints: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    runs: ['update'],
+    input: (entity) =>
+      z.strictObject({ entity, id: ID, values: VALUES.describe('Only the fields to change, as describe_entities lists them for update_record.') }),
+    call: async ({ entity, id, values }, targets) => {
+      const at = targets.get(entity)!;
+      if (Object.keys(values).length === 0) return refused(refuse('nothing-to-change', 'values is empty', 'give the fields to change').refusal);
+      const strange = at.unknown('value', Object.keys(values), Object.keys(properties(at.values('update')))) ?? at.noSuchChoice('update', values) ?? at.misreadDate(values);
+      if (strange) return refused(strange);
+      return answered(await at.run('update', { ...values, id }), (row) => at.record(row));
+    },
+  }),
+  delete_record: tool({
+    title: 'Delete a record',
+    description: 'Remove one record. No tool here brings it back.',
+    hints: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    runs: ['delete'],
+    input: (entity) => z.strictObject({ entity, id: ID }),
+    // A delete does not say whether there was a row (H-1), so neither does this.
+    call: async ({ entity, id }, targets) =>
+      answered(await targets.get(entity)!.run('delete', { id }), () => ({ id, now: `there is no ${entity} with this id that you can see` })),
+  }),
+};
+
+/** An entity in the list of them. */
+function overview({ name, entity: { about, part_of, kind_of, kinds }, tools }: Target): Json {
+  return {
+    entity: name,
+    ...(about === undefined ? {} : { about }),
+    ...(part_of === undefined ? {} : { part_of }),
+    ...(kind_of === undefined ? {} : { kind_of }),
+    ...(kinds === undefined ? {} : { kinds, note: 'Ask for the kind itself to get all of its fields.' }),
+    tools,
+  };
+}
+
+/** What a page never has, for an entity whose people add fields of their own to it. */
+const CUSTOM_FIELDS = 'its custom fields: get_record has them, under fields';
+
+/** What each tool takes, for one entity. */
+const TAKES: { readonly [T in Exclude<McpToolName, 'describe_entities'>]: (at: Target) => Json } = {
+  get_record: (at) => ({ include: at.entity.includes[readsOne(at)] ?? [] }),
+  find_records: (at) => ({ returns: at.entity.found_fields ?? 'every field listed above', ...(at.has('find_by_id_with_fields') ? { without: CUSTOM_FIELDS } : {}), filters: at.filters, ...(at.entity.query_field === undefined ? {} : { query_field: at.entity.query_field }), include: at.entity.includes.list ?? [] }),
+  create_record: (at) => ({ values: at.values('create') }),
+  update_record: (at) => ({ values: at.values('update') }),
+  delete_record: () => ({}),
+};
+
+/** One entity in full. */
+function details(at: Target): Json {
+  const { tools, ...what } = overview(at) as Json & { tools: readonly (keyof typeof TAKES)[] };
+  return { ...what, fields: at.entity.fields, tools: Object.fromEntries(tools.map((name) => [name, TAKES[name](at)])) };
+}
+
+// ── The server ───────────────────────────────────────────────────────────────
+
+const INSTRUCTIONS =
+  "This app's data is a set of entities. Each tool takes the entity as a parameter. describe_entities says what they are, what fields they have and what each tool takes for them.";
+
+/** An answer as MCP carries it: the data, and the same as text for a client that reads only that. */
+const result = (data: Json, isError = false): CallToolResult => {
+  const text = JSON.stringify(data);
+  return { content: [{ type: 'text', text }], structuredContent: JSON.parse(text) as Record<string, unknown>, ...(isError ? { isError } : {}) };
+};
+
+/** A refusal as an answer: why, what to do instead, and the fields at fault. */
+function refusalResult({ reason, detail, instead, data }: Refusal): CallToolResult {
+  return result({ reason, detail, instead, ...(data?.['issues'] ? { issues: data['issues'] } : {}), ...(data?.['fields'] ? { fields: data['fields'] } : {}) }, true);
+}
+
+/** One tool as it is listed and called. */
+export interface ListedTool {
+  readonly listed: Tool;
+  readonly call: (args: unknown) => Promise<Outcome<Json>>;
+}
+
+/** A tool's parameters, checked: a name it does not have is refused by its own strict schema. */
+function parsed<T>(schema: z.ZodType<T>, args: unknown): Outcome<T> {
+  const read = schema.safeParse(args);
+  return read.success ? done(read.data) : refused(invalidInput(read.error.issues));
+}
+
+function entityTools(mcp: McpApp<unknown>, app: unknown): (readonly [string, ListedTool])[] {
+  const targets = new Map(Object.entries(mcp.entities).map(([name, entity]) => [name, new Target(name, entity, app, mcp)]));
+  const names = [...targets.keys()];
+  if (names.length === 0) return [];
+  const anEntity = z.enum(names).describe('Which entity. describe_entities lists them.');
+  return (Object.entries(MCP_TOOLS) as [McpToolName, McpTool][])
+    // A tool nothing exposed has an operation for is not listed.
+    .filter(([, { runs }]) => runs.length === 0 || [...targets.values()].some((at) => runs.some((kind) => at.has(kind))))
+    .map(([name, { title, description, hints, input, call }]) => {
+      const schema = input(anEntity, mcp.pageSize);
+      return [
+        name,
+        {
+          listed: { name, title, description, inputSchema: mcp.jsonSchema(schema) as Tool['inputSchema'], annotations: { ...hints } },
+          call: async (args: unknown) => {
+            const entity = (args as { entity?: unknown } | null)?.entity;
+            if (typeof entity === 'string') {
+              const at = targets.get(entity);
+              if (at === undefined) return refused(refuse('unknown-entity', `there is no entity '${entity}'`, `use one of: ${list(names)}`).refusal);
+              const missing = name === 'describe_entities' ? null : at.missing(name);
+              if (missing) return refused(missing);
+            }
+            const checked = parsed(schema, args);
+            return checked.ok ? call(checked.result as never, targets) : checked;
+          },
+        },
+      ] as const;
+    });
+}
+
+/**
+ * The keys of a value that its schema would drop in silence, each by its path (`owner.nmae`). A schema that takes any key has
+ * none; of several shapes a value may have, the one that knows the most of it counts.
+ */
+function strangers(schema: Json, value: unknown, root: Json, at = ''): string[] {
+  const ref = schema['$ref'];
+  if (typeof ref === 'string') {
+    const target = ref === '#' ? root : ((root['$defs'] ?? {}) as Properties)[ref.replace('#/$defs/', '')];
+    return target === undefined ? [] : strangers(target, value, root, at);
+  }
+  const shapes = (schema['anyOf'] ?? schema['oneOf']) as readonly Json[] | undefined;
+  if (shapes) return shapes.map((shape) => strangers(shape, value, root, at)).sort((a, b) => a.length - b.length)[0] ?? [];
+  if (Array.isArray(value)) {
+    const items = schema['items'] as Json | undefined;
+    return items === undefined ? [] : value.flatMap((item, index) => strangers(items, item, root, `${at}[${index}]`));
+  }
+  if (value === null || typeof value !== 'object' || schema['properties'] === undefined) return [];
+  const known = properties(schema);
+  const open = schema['additionalProperties'] !== undefined && schema['additionalProperties'] !== false;
+  return Object.entries(value).flatMap(([key, inner]) => {
+    const path = at === '' ? key : `${at}.${key}`;
+    if (Object.hasOwn(known, key)) return strangers(known[key]!, inner, root, path);
+    return open ? [] : [path];
+  });
+}
+
+/** A hand-written command as a tool: its name, its words and its input are its own. */
+function handWrittenTool(mcp: McpApp<unknown>, app: unknown, { tool: name, command, apis }: McpHandWritten<unknown>): readonly [string, ListedTool] {
+  const inputSchema = mcp.jsonSchema(command.input);
+  // MCP's own client refuses the whole list of tools over one whose parameters are not an object.
+  if (inputSchema['type'] !== 'object') throw new Error(`mcp: the tool '${name}' is the command '${command.name}', whose input is not one object with named fields`);
+  return [
+    name,
+    {
+      listed: {
+        name,
+        description: `${command.summary}.`,
+        inputSchema: inputSchema as Tool['inputSchema'],
+        annotations: {
+          readOnlyHint: command.effect === 'read',
+          idempotentHint: command.effect !== 'side-effect',
+          // A write that does not say is taken to destroy something, so a client asks its user first.
+          destructiveHint: command.effect !== 'read' && command.destructive !== false,
+        },
+      },
+      call: async (args) => {
+        const strange = strangers(inputSchema, args, inputSchema);
+        if (strange.length > 0) {
+          return refused(refuse('unknown-parameter', `${name} takes no '${strange.join("', '")}'`, `use only what its input schema lists: ${list(Object.keys(properties(inputSchema)))}`).refusal);
+        }
+        return answered(await invokeCommand(command, apis(app), args, {}), (value) => ({ result: value ?? null }));
+      },
+    },
+  ];
+}
+
+/** Every tool of an app, by name: the entities' that something exposed has a use for, then the hand-written ones. */
+export function mcpTools<App>(mcp: McpApp<App>, app: App): ReadonlyMap<string, ListedTool> {
+  const erased = mcp as unknown as McpApp<unknown>;
+  return new Map([...entityTools(erased, app), ...erased.handWritten.map((command) => handWrittenTool(erased, app, command))]);
+}
+
+/** Calls a tool. A refusal is an error the agent can act on; a crash is logged, and says only that it failed. */
+export async function callTool(tools: ReadonlyMap<string, ListedTool>, name: string, args: unknown): Promise<CallToolResult> {
+  const called = tools.get(name);
+  if (called === undefined) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `There is no tool '${name}'. The tools are: ${list([...tools.keys()])}.`);
+  try {
+    const outcome = await called.call(args ?? {});
+    return outcome.ok ? result(outcome.result) : refusalResult(outcome.refusal);
+  } catch (crash: unknown) {
+    logger.error(`${name} crashed`, crash);
+    const reads = called.listed.annotations?.readOnlyHint === true;
+    const instead = reads ? 'try once more; if it fails again, whoever runs the app can see why in its log' : 'read the data again before you try again: part of the change may have been made';
+    return result({ reason: 'failed', detail: 'the app failed while it ran this', instead }, true);
+  }
+}
+
+/**
+ * The app's MCP server as a way in the HTTP layer mounts: no session, and each request answered by itself. `requester` is
+ * the app's port, or null for an app where who is asking decides nothing (`createApp` refuses to start one where it does).
+ * A port that crashes throws, and the HTTP layer answers it as it answers any crash.
+ */
+export function mcpWayIn<App>(mcp: McpApp<App>, app: App, requester: RequesterPort | null, access: GrantResolver): WayInHandler {
+  const tools = mcpTools(mcp, app);
+  const listed = [...tools.values()].map((t) => t.listed);
+  const handler = createMcpHandler(
+    () => {
+      const server = new Server(mcp.server, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
+      server.setRequestHandler('tools/list', async () => ({ tools: listed }));
+      server.setRequestHandler('tools/call', async ({ params }) => callTool(tools, params.name, params.arguments));
+      return server;
+    },
+    { onerror: (err) => logger.warn(`a request was refused: ${err.message}`) },
+  );
+  return async (request) => {
+    if (requester === null) return handler.fetch(request);
+    const asking = await attempt(() => resolveRequester(requester, access, factsOf(request)));
+    if (!asking.ok) return Response.json(asking.refusal.data, { status: asking.refusal.data!['statusCode'] as number });
+    return withRequester(asking.result, () => handler.fetch(request));
+  };
+}

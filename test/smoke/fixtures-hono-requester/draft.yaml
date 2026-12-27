@@ -3,6 +3,7 @@
 entity:
   name: draft
   plural: drafts
+  description: Something one person is still writing. Nobody else sees it.
 
 fields:
   title:
@@ -20,6 +21,7 @@ fields:
     default: false
   due_on:
     type: date
+    description: The day it should be finished.
   opens_at:
     type: datetime
 

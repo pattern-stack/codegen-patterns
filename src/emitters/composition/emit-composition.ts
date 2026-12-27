@@ -66,6 +66,7 @@ import { HTTP_LAYERS, type PatternStackHttp } from '../../targets/http.js';
 import { WAY_IN_RENDERERS, type WayInEntity, type WayInHandWritten, type WayInRenderer } from '../ways-in/index.js';
 import { wayInRow } from '../../targets/ways-in.js';
 import { deriveDays } from '../../derived/api/days.js';
+import { describeEntities } from '../../derived/api/describe.js';
 import { customFieldEntities, exposureIssues } from '../../derived/api/neighbours.js';
 import { deriveEntityApiSurface } from '../../derived/api/entity.js';
 import { projectEntityApiInputs } from '../../derived/api/project.js';
@@ -778,6 +779,7 @@ export function commandNamed(name: string): AppCommand | undefined {
 		if (sitting) {
 			throw new Error(`[codegen] ${row.label}: it is mounted at '${row.mountPath}', where entity '${sitting.entity.name}' has its routes; give the entity another plural`);
 		}
+		const descriptions = describeEntities(relations, (d) => exposure(d, way).exposed);
 		const entities = definitions
 			.filter((d) => exposure(d, way).exposed)
 			.map(({ entity: { name } }): WayInEntity => {
@@ -790,6 +792,7 @@ export function commandNamed(name: string): AppCommand | undefined {
 					commandsConst: surface.commandsConst,
 					commandsImport: relativeImport(file, commandsOf(name)),
 					commands: surface.commands,
+					description: descriptions.get(name)!,
 				};
 			});
 		files.push({
@@ -797,10 +800,13 @@ export function commandNamed(name: string): AppCommand | undefined {
 			content: rowFor<string, WayInRenderer>('generate', WAY_IN_RENDERERS, way).file({
 				banner: input.banner,
 				runtimeImport: input.runtimeImport(row.runtimeModule!),
+				commandRuntimeImport: input.runtimeImport('commands'),
 				daysImport: input.runtimeImport('days'),
 				days: deriveDays(relations),
 				commandsImport: `./${COMPOSITION_GENERATED_FILES.commands.replace(/\.ts$/, '')}`,
 				requesterImport: input.runtimeImport('requester'),
+				openApiImport: input.openApiImport,
+				paginationImport: input.runtimeImport('http/pagination'),
 				entities,
 				handWritten: handWritten.map((h) => ({ listConst: h.listConst, apis: h.apis, offered: h.offeredTo(way) })).filter((h) => h.offered.length > 0),
 			}),

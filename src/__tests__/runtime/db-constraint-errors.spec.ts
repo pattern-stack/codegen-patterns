@@ -106,6 +106,21 @@ describe('constraintViolationOf', () => {
 		expect(v.message).toContain('tenantId, code are already taken');
 	});
 
+	it('says it a second time with no table and no constraint, for a caller who may not know there is one', () => {
+		const taken = Object.assign(new Error('x'), { code: '23505', detail: 'Key (tenant_id, code)=(t, c) already exists.', constraint: 'tags_tenant_id_code_uniq' });
+		const held = Object.assign(new Error('x'), { code: '23503', detail: 'Key (id)=(1) is still referenced from table "secrets".', constraint: 'secrets_project_id_projects_id_fk' });
+		const missing = Object.assign(new Error('x'), { code: '23503', detail: 'Key (vault_id)=(1) is not present in table "secrets".', constraint: 'projects_vault_id_secrets_id_fk' });
+		const bare = [Object.assign(new Error('x'), { code: '23505', constraint: 'secrets_uniq' }), Object.assign(new Error('x'), { code: '23503', constraint: 'secrets_fk' })];
+		const said = [taken, held, missing, ...bare].map((err) => constraintViolationOf(err)!.detail);
+		expect(said).toEqual([
+			'tenantId, code are already taken.',
+			'Other records still refer to this one.',
+			'vaultId names no record that exists.',
+			'A value that must be unique is already taken.',
+			'A key names no record that exists.',
+		]);
+	});
+
 	it.each([
 		// What Postgres 16 sends for a unique over an expression: the column inside a function of one column. Any other
 		// expression names none, and then neither do its neighbours: `tenantId is already taken` would blame the tenant.
@@ -157,6 +172,7 @@ describe('constraintViolationOf', () => {
 			const v = constraintViolationOf(check('notes_communication_id_match_check', 'notes'))!;
 			expect(v).toMatchObject({ status: 422, code: 'foreign_key_violation', fields: ['communicationId'] });
 			expect(v.message).toBe('communicationId does not name an existing row (constraint notes_communication_id_match_check).');
+			expect(v.detail).toBe('communicationId names no record that exists.');
 		});
 
 		it('is a crash when no constraint is named, or the table is one the runtime writes', () => {
@@ -178,7 +194,8 @@ describe('constraintViolationOf', () => {
 		it('a command refuses it with what to do instead', () => {
 			expect(refusalOf(check('invoices_paid_has_a_date', 'invoices'))).toMatchObject({
 				reason: 'check-violation',
-				detail: 'The change would leave a row in invoices that breaks the rule invoices_paid_has_a_date.',
+				// The rule, and not the table: the row may be an entity's this caller does not know.
+				detail: 'The change would leave a record that breaks the rule paid_has_a_date.',
 				instead: 'change the request so that no row breaks the rule it names',
 				data: { statusCode: 422, code: 'check_violation' },
 			});

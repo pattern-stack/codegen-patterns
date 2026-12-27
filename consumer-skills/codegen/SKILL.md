@@ -137,8 +137,8 @@ Non-obvious bits:
 ## Ways in: REST, tRPC, MCP (`expose:`)
 
 An entity has every way in its project generates. `expose: [rest]` under `entity:` narrows that. REST comes with the
-HTTP layer; `generate: { trpc: true }` in `codegen.config.yaml` adds a tRPC router. It needs
-`target: { wiring: pattern-stack, http: hono }` (Nest has no commands to view yet, and says so).
+HTTP layer; `generate: { trpc: true }` in `codegen.config.yaml` adds a tRPC router, and `generate: { mcp: true }` an MCP
+server. Both need `target: { wiring: pattern-stack, http: hono }` (Nest has no commands to view yet, and says so).
 
 **To turn tRPC on:** set the key, `bun add @trpc/server@11`, `codegen project update` (vendored runtime only), then
 `codegen entity new --all`, which names whatever is still missing. `createApp` mounts it at `/trpc`.
@@ -156,6 +156,10 @@ await trpc.workOrders.create.mutate({ title: 'fix the roof' });   // the router 
 - With `workspace_from: path`, the client's url is `/w/<workspace id>/trpc`. At the root, only what needs no workspace answers.
 - A refusal: `error.data.refusal` is `{ reason, detail, instead, body }`, `body` being what REST sends.
 - Dates arrive as strings: a `datetime` as an ISO moment, a `date` as `2027-03-12`.
+- **MCP** is turned on the same way, with `bun add @modelcontextprotocol/server@2`, and mounts at `/mcp`. It has six tools
+  (`describe_entities`, `get_record`, `find_records`, `create_record`, `update_record`, `delete_record`) with the entity as
+  a parameter, each running one command, so never write a tool per entity. Identity adds `create_workspace` and
+  `list_my_workspaces`. An app's own hand-written commands can't be added yet. See `docs/consumer/mcp.md`.
 - **An entity hidden from a way in can't be read there through a neighbour.** If `contact` refers to an `account` that
   says `expose: [rest]` and is itself in tRPC, `entity new` stops, naming both. Expose the account too, or hide it
   everywhere with `api: false`, which every read leaves out.

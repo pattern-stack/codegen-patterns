@@ -960,6 +960,7 @@ export class EntityNewCommand extends Command {
 					removed: patternStackResult.removed,
 					behind: patternStackResult.behind,
 					needs: patternStackResult.needs,
+					undescribed: patternStackResult.undescribed,
 					access: accessStep.report,
 					sync: syncStep.report,
 				});
