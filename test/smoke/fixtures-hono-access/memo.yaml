@@ -1,0 +1,12 @@
+# A kind of document in a context of its own: a grant on the context `work` doesn't reach it, through its base neither.
+entity:
+  name: memo
+  plural: memos
+  context: hr
+
+inherits: document
+
+fields:
+  body:
+    type: string
+    required: true

@@ -1,0 +1,14 @@
+entity:
+  name: caption
+  plural: captions
+  context: hr
+
+api: false
+generate: { commands: false }
+
+inherits: page
+
+fields:
+  words:
+    type: string
+    required: true

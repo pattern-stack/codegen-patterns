@@ -430,6 +430,25 @@
 						}
 					},
 					{
+						"name": "requireFieldsWrite",
+						"kind": "eav_ask",
+						"emitted": true,
+						"params": [],
+						"returns": "none",
+						"origin": {
+							"from": "yaml",
+							"at": {
+								"doc": {
+									"kind": "entity",
+									"name": "field_value"
+								},
+								"path": [
+									"eav_value_table"
+								]
+							}
+						}
+					},
+					{
 						"name": "findMergedByEntity",
 						"kind": "eav_read",
 						"emitted": true,
@@ -463,6 +482,7 @@
 					{
 						"name": "count",
 						"kind": "inherited",
+						"action": "read",
 						"emitted": false,
 						"params": [],
 						"returns": "forwarded",
@@ -474,6 +494,7 @@
 					{
 						"name": "exists",
 						"kind": "inherited",
+						"action": "read",
 						"emitted": false,
 						"params": [],
 						"returns": "forwarded",
@@ -485,6 +506,7 @@
 					{
 						"name": "findByEntityIdAndType",
 						"kind": "inherited",
+						"action": "read",
 						"emitted": false,
 						"params": [],
 						"returns": "forwarded",
@@ -496,6 +518,7 @@
 					{
 						"name": "listByEntity",
 						"kind": "inherited",
+						"action": "read",
 						"emitted": false,
 						"params": [],
 						"returns": "forwarded",
@@ -507,6 +530,7 @@
 					{
 						"name": "listHistory",
 						"kind": "inherited",
+						"action": "read",
 						"emitted": false,
 						"params": [],
 						"returns": "forwarded",

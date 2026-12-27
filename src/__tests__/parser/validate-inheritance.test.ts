@@ -31,6 +31,24 @@ function errorMessages(mutations: Mutations): string {
 	return errors.map((e) => e.message).join('\n');
 }
 
+describe('a default on the kind column (ACCESS-2c-1)', () => {
+	const kindDefault = (value: string) => ({
+		communication: (raw: { fields: Record<string, Record<string, unknown>> }) => {
+			raw.fields.kind!.default = value;
+		},
+	});
+
+	it('is refused when it names a kind with a table: a create that names no kind would leave a row with no child', () => {
+		expect(errorMessages(kindDefault('meeting') as Mutations)).toContain(
+			"communication: kind has the default 'meeting', a kind with a table of its own (meeting). Leave the default out, or name a kind that has none.",
+		);
+	});
+
+	it('is fine when it names one that has none', () => {
+		expect(errorsFor(kindDefault('message') as Mutations)).toEqual([]);
+	});
+});
+
 describe('the fixture family', () => {
 	it('validates clean through the real loader', () => {
 		expect(validateInheritance(loadFamily(), OPTS)).toEqual([]);

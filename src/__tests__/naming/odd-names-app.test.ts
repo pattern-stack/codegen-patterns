@@ -11,6 +11,7 @@ import yaml from 'yaml';
 
 import { syncVendoredRuntime } from '../../cli/commands/project-update.js';
 import { loadContext } from '../../cli/shared/context.js';
+import { grantEverything } from '../../../test/_grant-everything';
 
 const REPO = path.resolve(import.meta.dir, '../../..');
 setDefaultTimeout(180_000);
@@ -58,6 +59,7 @@ beforeAll(async () => {
 	for (const doc of ENTITIES) fs.writeFileSync(path.join(root, `entities/${doc.entity.name}.yaml`), yaml.stringify(doc));
 	fs.mkdirSync(path.join(root, 'junctions'));
 	fs.writeFileSync(path.join(root, 'junctions/account_site_2.yaml'), yaml.stringify({ pattern: 'Junction', between: ['account', 'site_2'] }));
+	grantEverything(root);
 	for (const noun of ['entity', 'junction']) {
 		const run = spawnSync('bun', [path.join(REPO, 'src/cli/index.ts'), noun, 'new', '--all', '--cwd', root], { cwd: REPO, encoding: 'utf8' });
 		if (run.status !== 0) throw new Error(`${noun} new failed:\n${run.stdout}${run.stderr}`);

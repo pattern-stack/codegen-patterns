@@ -11,6 +11,7 @@
 import 'reflect-metadata';
 import { test, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
+import { as, signIn } from './sign-in';
 
 let Test: any;
 let AppModule: any;
@@ -29,12 +30,12 @@ beforeAll(async () => {
   ({ truncateAll, closeDb } = await import('./setup'));
 
   const moduleRef = await Test.createTestingModule({
-    imports: [AppModule],
+    imports: [AppModule, await signIn()],
   }).compile();
 
   app = moduleRef.createNestApplication();
   await app.init();
-  request = supertest(app.getHttpServer());
+  request = as(supertest, app);
 });
 
 beforeEach(async () => {

@@ -64,14 +64,18 @@ The `auth-integrations` install:
   directory (`paths.entities`, default `entities/`).
 - copies `runtime/connections/**` to `<backend_src>/modules/connections/`
   (override via `paths.modules_dir`), in both runtime modes: these files are
-  yours to change. Their imports of the auth subsystem are pointed at the one
-  your app uses:
+  yours to change. Their imports of the auth subsystem, and of `Access`, are
+  pointed at the ones your app uses:
 
   | | Nest | `wiring: pattern-stack` |
   |---|---|---|
   | `runtime: package` (the default) | `@pattern-stack/codegen/subsystems` | `@pattern-stack/codegen/runtime/subsystems/auth/core` |
   | `runtime: vendored` | `<backend_src>/shared/subsystems/auth`, by relative path | `…/shared/subsystems/auth/core`, by relative path |
 
+- lists `connection.read` and `connection.disconnect` under `access.nobody` in `codegen.config.yaml`: the store doesn't need
+  them. A page that lists somebody's accounts asks for the first (`listByUser`), and one that ends them for the second
+  (`disconnect`): take them out of `nobody`, and grant them to whoever uses that page. Each reaches the accounts the
+  requester's scope does: their own, unless your app gave them `'org'` or `'superuser'` scope.
 - appends a TODO to `<backend_src>/app.module.ts` reminding you to register
   `ConnectionsAuthModule` AFTER `AuthModule.forRoot(...)` (Nest only).
 - under pattern-stack wiring: needs `auth` installed first, and skips
@@ -149,6 +153,11 @@ consumer-shaped methods like `findByUserAndProvider`, `listByUser`,
 
 Same precedent as EAV: `FieldValueService.upsertFieldsTransactional` is
 wider than `IFieldValueRepository.upsertCurrentValues`.
+
+## No generated routes
+
+`connection.yaml` says `api: false` and `generate: { commands: false }`. A generated `GET /connections` would answer with
+every user's rows, the token ciphertexts among the columns. `ConnectionsService` is the way in, and `listByUser` strips them.
 
 ## `scopes` is `json`, not `string_array`
 

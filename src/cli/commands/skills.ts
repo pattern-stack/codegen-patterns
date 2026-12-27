@@ -223,7 +223,7 @@ export class SkillsInstallCommand extends Command {
 			const updatedPaths = preview.report!.updated.map((e) => e.dest);
 			const gate = checkGitSafety(updatedPaths, ctx.cwd);
 			if (gate.problem) {
-				printError(gate.problem, { whole: true });
+				printError(gate.problem);
 				return 1;
 			}
 			if (gate.inRepo && !gate.clean) {

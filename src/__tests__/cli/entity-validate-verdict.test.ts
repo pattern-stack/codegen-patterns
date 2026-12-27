@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { grantEverything } from '../../../test/_grant-everything';
 
 const CLI = path.resolve(import.meta.dir, '../../cli/index.ts');
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'verdict-'));
@@ -40,6 +41,7 @@ function make({ config = '', files }: Project): string {
 		fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
 		fs.writeFileSync(path.join(dir, rel), content);
 	}
+	grantEverything(dir);
 	return dir;
 }
 
@@ -534,7 +536,10 @@ function tree(dir: string): Record<string, string> {
 describe('a project that was already generated, and moved on', () => {
 	const NEST = 'target: { database: postgres, orm: drizzle }\n';
 	const files = { ...NOTE, 'events/note_made.yaml': 'type: note_made\ndirection: change\naggregate: note\npayload:\n  note_id: { type: uuid }\n' };
-	const reconfigure = (dir: string, config: string) => fs.writeFileSync(path.join(dir, 'codegen.config.yaml'), `runtime: package\n${config}`);
+	const reconfigure = (dir: string, config: string) => {
+		fs.writeFileSync(path.join(dir, 'codegen.config.yaml'), `runtime: package\n${config}`);
+		grantEverything(dir);
+	};
 	const MOVES: Record<string, { from: string; to: string; gone: string }> = {
 		'pattern-stack to Nest': { from: PATTERN_STACK, to: NEST, gone: 'src/generated/composition.ts' },
 		'Nest to pattern-stack': { from: NEST, to: PATTERN_STACK, gone: 'src/modules/notes/notes.module.ts' },

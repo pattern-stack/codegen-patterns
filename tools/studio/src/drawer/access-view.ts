@@ -54,6 +54,16 @@ export interface AccessTabView {
   summary: string;
   /** Said above the table when the project declares no `access:` block. */
   notice?: string;
+  /** What a read shows of other entities, and which roles see more that way than they may read. */
+  alsoShown: { permission: string; shows: string[]; beyond: string[] }[];
+  /** The roles that see a row only by writing it: `invoice: clerk has no invoice.read, and …`. */
+  shownByWriting: string[];
+  /** The live feeds, each with what opens it: `contacts: contact.read`. */
+  feeds: string[];
+  /** What has no permission, and what decides instead. */
+  outside: string[];
+  /** What to paste into the config for the permissions no role is granted: the CLI's message, as it prints it. */
+  fix?: string;
   roles: AccessRoleColumn[];
   groups: AccessGroup[];
   issues: AccessIssueRow[];
@@ -118,6 +128,15 @@ export function accessTabView(access: ProjectAccess): AccessTabView {
       issues.length === 0 ? 'no problems' : count(issues.length, 'problem'),
     ].join(' · '),
     ...(access.notices.length > 0 ? { notice: access.notices.join(' ') } : {}),
+    ...(access.fix ? { fix: access.fix.text } : {}),
+    alsoShown: access.alsoShown.map((s) => ({
+      permission: s.permission,
+      shows: s.shows.map((e) => `${e.entity}: ${e.ways.join('; ')}`),
+      beyond: s.beyond.map((b) => `${b.role} can't read ${b.entities.join(', ')}, and sees it here`),
+    })),
+    shownByWriting: access.shownByWriting.map((w) => `${w.entity}: ${w.label}`),
+    outside: access.outside.map((o) => `${o.operations.join(', ')}: ${o.decides}`),
+    feeds: access.feeds.map((f) => `${f.id}: ${f.read.map((way) => way.join(' and ')).join(' or ')}`),
     roles: table.roles.map((r) => ({
       name: r.name,
       label: r.default ? `${r.name} · default` : r.name,

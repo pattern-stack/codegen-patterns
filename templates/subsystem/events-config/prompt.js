@@ -8,7 +8,7 @@
  * to regenerating it.
  *
  * Invoked via:
- *   bunx hygen subsystem events-config --configPath <abs>
+ *   bunx hygen subsystem events-config --configPath <abs> --backend <name> --multiTenant <'true'|'false'>
  */
 
 export default {
@@ -17,6 +17,8 @@ export default {
       configPath: args.configPath ?? "codegen.config.yaml",
       // The installed backend (S-1): the block's `backend:` is what the module / system builds.
       backend: args.backend ?? "drizzle",
+      // Whether an event names its tenant: true in a project that has tenants.
+      multiTenant: String(args.multiTenant) === "true",
     };
   },
 };

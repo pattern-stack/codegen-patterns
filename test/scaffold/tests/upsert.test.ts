@@ -359,14 +359,13 @@ d('a batch lands whole or not at all', () => {
     expect(await rows('SELECT kind, name FROM gadgets ORDER BY kind DESC')).toEqual([{ kind: 'part', name: 'changed' }, { kind: 'tool', name: 'second' }]);
   });
 
-  test('U-8: a kind with a table of its own is never written through the base alone, named or left to the default', async () => {
+  test('U-8: a kind with a table of its own is never written through the base alone', async () => {
     // An upsert is sent to the child's upsert, a create to its create: an upsert would change a row that exists.
     const refused = (method: string) => ({ name: 'KindRequiresChildError', kind: 'flyer', createPath: `FlyerService.${method}` });
-    for (const flyer of [{ kind: 'flyer', code: 'b' }, { code: 'b' }]) {
-      expect(await thrown(() => labels().upsertMany([{ kind: 'memo', code: 'a' }, flyer], ['code']))).toMatchObject(refused('upsertByNaturalKey'));
-      expect(await thrown(() => labels().upsertByNaturalKey(flyer))).toMatchObject(refused('upsertByNaturalKey'));
-      expect(await thrown(() => labels().create(flyer))).toMatchObject(refused('create'));
-    }
+    const flyer = { kind: 'flyer', code: 'b' };
+    expect(await thrown(() => labels().upsertMany([{ kind: 'memo', code: 'a' }, flyer], ['code']))).toMatchObject(refused('upsertByNaturalKey'));
+    expect(await thrown(() => labels().upsertByNaturalKey(flyer))).toMatchObject(refused('upsertByNaturalKey'));
+    expect(await thrown(() => labels().create(flyer))).toMatchObject(refused('create'));
     expect(await keys('label_templates', 'code')).toEqual([]);
   });
 

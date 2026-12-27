@@ -22,6 +22,8 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { grantEverything } from '../../../test/_grant-everything';
+
 const REPO = path.resolve(import.meta.dir, '../../..');
 const CLI = path.join(REPO, 'src/cli/index.ts');
 const FAMILY = path.join(REPO, 'test/fixtures/inheritance/entities');
@@ -47,6 +49,7 @@ function familyProject(prefix: string, edit?: (files: Record<string, string>) =>
 }
 
 const run = (root: string, args: string[]) => {
+	grantEverything(root);
 	const r = spawnSync('bun', [CLI, ...args], { cwd: root, encoding: 'utf8' });
 	return { status: r.status, out: `${r.stdout}\n${r.stderr}` };
 };

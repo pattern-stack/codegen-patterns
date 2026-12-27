@@ -221,6 +221,9 @@ describe('BaseService — a child announces under both names (A11)', () => {
 	}
 
 	class ChildService extends BaseService<IBaseRepository<Meeting>, Meeting> {
+		protected override requireRead(): void {
+			this.access.require('meeting.read');
+		}
 		protected override entityName = 'meeting';
 		protected override baseEntityName = 'communication';
 		protected override baseSliceKeys: ReadonlySet<string> = new Set(['id', 'kind', 'occurredAt']);
@@ -296,6 +299,9 @@ describe('BaseService — a child announces under both names (A11)', () => {
 
 	it('a service with no base announces under its own name only', async () => {
 		class PlainService extends BaseService<IBaseRepository<Meeting>, Meeting> {
+			protected override requireRead(): void {
+				this.access.require('meeting.read');
+			}
 			protected override entityName = 'meeting';
 		}
 		const bus = recordingBus();

@@ -155,7 +155,7 @@ do the same. A feed's request that still waits for Electric is then answered at 
 ### Every generated route needs somebody signed in (Nest)
 
 Each generated controller now carries its own guard. A request from nobody is a 401, whichever sign-in the
-app uses: `AuthModule`, an `IUserContext` of your own, or none. No option turns it off. Its body is the one Hono sends, with `code: 'unauthenticated'`;
+app uses: `AuthModule` or an `IUserContext` of your own. No option turns it off. Its body is the one Hono sends, with `code: 'unauthenticated'`;
 `AuthModule`'s guard sends the same.
 
 This change is for Nest.
@@ -171,7 +171,7 @@ This change is for Nest.
 
 #### Upgrading
 
-**An app with no sign-in at all answers 401 on its generated routes until it binds one.**
+**An app with no sign-in at all doesn't start until it binds one** ("An app nobody can sign in to doesn't start", below).
 
 **Generate before you deploy: installing the package alone closes nothing.** A vendored app runs as before until it has. In package mode, code that 0.32.0, 0.33.0
 and 0.37.1 generated was tried on this version, and it doesn't start: it says which commands to run. (One exception, from 0.32: an app where every entity is
@@ -184,12 +184,12 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<your app>/<an entity's plural>
 ```
 
 1. Take the package, run `codegen project update` if your runtime is vendored, then
-   `codegen entity new --all`. Under git, commit after each command, or pass `--force`: each one refuses to run over uncommitted generated files.
+   `codegen entity new --all`. Under git, commit your own changes first: each one refuses to run over a generated file you edited and didn't commit.
    The guard is in the generated files. `entity new` stops on a generated controller
    that has no guard and that it wouldn't write, and says what to do. That includes one a `relationship:` file left in a folder its
    link's entity doesn't write to: delete it with its module, and move routes you added to a controller of your own first.
-2. **Who gets a 401 they didn't get before:** an app with no sign-in, and one whose sign-in is a guard of its own that sets `req.user`, or says who it is in an
-   interceptor, which runs after every guard.
+2. **Who has to write a sign-in:** an app with none, and one whose sign-in is a guard of its own that sets `req.user`, or says who it is in an
+   interceptor, which runs after every guard. Neither binds an `IUserContext`, so neither starts.
 3. **What each of them writes:** an `IUserContext` that reads the same session or token, bound under `AUTH_USER_CONTEXT` in `AppModule`. Your own guards stay as they
    are. The lines are in `docs/CONSUMER-SETUP.md`, "Who may call a generated route".
 
@@ -202,12 +202,11 @@ runs after your global guards. With `AuthModule`, its guard stays on every route
 
 ### Every generated route needs somebody signed in (Hono)
 
-A Hono app that can't say who is asking answers 401 on every generated way in: REST routes, tRPC, MCP and the live feeds. No command runs and
+A request a Hono app can't name anybody for is a 401 on every generated way in: REST routes, tRPC, MCP and the live feeds. No command runs and
 nothing reaches the database. No option opens it.
 
-Without anybody to ask, the app starts and says so in its log, unless it has a live feed, or an entity with `tenant_scoped` or `user_tracking`: that app doesn't
-start until it can say who is asking, and the error names them. **No app from before starts until its `main.ts` passes `listenOn`** ("A Hono app says which
-addresses it answers at", below).
+An app with a generated way in or a live feed, and no requester port, doesn't start ("An app nobody can sign in to doesn't start", below).
+**No app from before starts until its `main.ts` passes `listenOn`** ("A Hono app says which addresses it answers at", below).
 
 #### Security
 
@@ -226,8 +225,8 @@ addresses it answers at", below).
    - **Install identity:** `codegen subsystem install identity`, then say who is signed in, in `<backend_src>/identity/principal-source.ts`: as written it
      answers nobody, so everybody gets a 401. `createApp(app, { listenOn })` then uses it, and has no `requester` option.
 3. If a middleware in front of the app calls `withRequester`, move its look-up into the port: what it sets no longer says who is asking.
-4. A requester names a user or a role: one with only a tenant is nobody. Never give a stranger a role: a requester with a
-   role is somebody, except on a live feed, which is one person's own and needs a user.
+4. A requester names a user or a role: one with only a tenant is nobody. Never give a stranger a role, but for `public` in an app
+   that is for everybody: a requester with a role is somebody, except on a live feed, which is one person's own and needs a user.
 5. Tests that call a generated route sign in first.
 
 **Nobody has to be signed in** for the API document and its page, an unknown path (still a 404) and the routes you mount yourself on what `createApp` returns. Who such a route runs as is the next entry.
@@ -276,7 +275,8 @@ Spec: `docs/specs/ACCESS-2b-2.md`. What a request runs as, for an app's author: 
    auth. Of `src/shared/subsystems/auth/`, delete `middleware/`, `protocols/user-context.ts` and, once nothing of yours imports it, `guards/public.decorator.ts`.
 2. Delete `auth: { devAllowAnonymous: … }` from `codegen.config.yaml`, and generate, as "Every generated route needs somebody signed in (Nest)" says.
 3. In `main.ts`, delete `installRequesterContext(app)`, the check of `userContext` and `allowAnonymous` after it, and their imports. It
-   doesn't compile until you do. Then run `codegen project upgrade-auth`, which writes `assertSignIn(app)`.
+   doesn't compile until you do. No line takes their place: the generated `AccessModule`
+   asks for a sign-in. `codegen project upgrade-auth` writes `AuthModule` into `app.module.ts`.
    - Your sign-in reads a session or cookies? Leave `app.use(session(…))` in `main.ts`, or in `AppModule`'s own `configure()`; move it there from any other module, where it comes too late.
      A sign-in that names somebody from a header and reads the rest (who is really there, `actedBy`, too) from the session or a cookie must throw while that isn't there yet
      (`if (req.session === undefined) throw …`): it is then asked again. Or put the session on the adapter first. If a handler mounted in `main.ts` needs to know who is asking, move it onto the adapter:
@@ -305,6 +305,26 @@ Spec: `docs/specs/ACCESS-2b-2.md`. What a request runs as, for an app's author: 
 
 **On Hono:** `entity new --all`. If you call the generated `trpcHandler` or `mcpHandler` yourself, they take the app alone; `createApp`
 hands them who is asking.
+
+### Every generated service asks for a permission
+
+**Every public method of a generated service starts by asking for its permission.** With nobody signed in the answer is a 401. When their roles don't
+grant it, it is a 403 that names the permission. Roles and grants are the `access:` block of `codegen.config.yaml`.
+
+- **An app without an `access:` block gets one printed to paste** at the next `entity new`, which writes nothing until it is there. It lets everybody who
+  is signed in do what they could do before: take away what they shouldn't have.
+- **Your own methods ask when you write it:** `this.access.require('task.reassign')` on the first line, or `this.requireRead()` for a read.
+  `assertEveryMethodAsks` finds the ones that don't.
+- **A capability of your own whose method updates or deletes stops `entity new` on a base whose kinds are asked for separately:** it can't ask for the kind
+  of a row it changes. Write that method on a subclass of the service; the message has the lines.
+
+### An app nobody can sign in to doesn't start
+
+**Breaking.** An app that serves an entity's routes, or a live feed, and has no sign-in stops at start-up, on Nest and on Hono, and names what would be closed. Bind your sign-in, or, for an app that is for everybody, a role `public`: `docs/CONSUMER-SETUP.md`, "An app nobody can sign in to". A worker or a script starts as before. Your own HTTP tests need a sign-in too. On Nest, an `IUserContext` that is request-scoped or transient, or that injects something request-scoped, stops any app at start-up, whatever it serves: bind it as an ordinary singleton. Nest's `assertSignIn(app)` and Hono's `noRequesterStep` are gone: `main.ts` needs no line for it.
+
+### A live feed asks for a permission
+
+**Breaking.** Opening a feed asks for what the entity's service asks for. Without it the answer is a 403 `not_granted` that names the permission. A part's feed opens on its owner's `read`, or, for a version or a log (`insert_only`) that names a `read` of its own, on that. A link's opens on either end's. A base's asks for its own `read` and that of each kind a grant on the base doesn't reach. `codegen project sync` prints it for each feed.
 
 ### Typed custom fields: the tables
 
@@ -464,6 +484,7 @@ Generated code reads the same rows as before, and nothing needs regenerating for
   before: it writes that backend's files and keeps your block, which is what the app composes.
 - **If you followed the old advice,** compare your block in `codegen.config.yaml` with git, restore it, and run
   `subsystem install <name> --force` before your next migration.
+
 ### A Hono app says which addresses it answers at
 
 With `target.http: hono`, on every way in. Another site's page gets a 403 (`foreign_page`), and so does a request sent to a name that isn't the app's (`foreign_host`), where the app listens for its machine alone or `HTTP_HOSTS` is set.
@@ -869,7 +890,7 @@ context, a tenant read from the host for example, goes in `main.ts` after `NestF
 above has the step. Set before that, the context is dropped, and the warning in the log is what tells you.
 
 **On Hono, tRPC and MCP,** a context your app wraps around the generated routes is dropped as well, with no warning. Say who is asking
-with a port of your own, `createApp(app, { listenOn, requester })`: without one, every generated route answers 401.
+with a port of your own, `createApp(app, { listenOn, requester })`: without one, an app with a generated way in doesn't start.
 
 An `IUserContext`, or a requester port, that reads a tenant-scoped table while it looks somebody up enters the tenant itself, with
 `withTenantScope`.
@@ -1153,8 +1174,8 @@ network once the value table is closed.** The app's own route is the way until c
   one alone leaves a way open. (On Nest `api: false` alone closes everything generated today. Add the second all the same: Nest gets a commands
   table next.) What called `/field_values`, or read its feed, stops working.
   - **Reads** go through the entity that has the fields: `GET /<entity>/:id/with-fields`.
-  - **Writes need a route of your own.** A generated create or update body has no `fields`: one sent there is dropped, and the request still
-    succeeds. Read the entity through its own service, then save. `docs/CONSUMER-SETUP.md` has the route for Nest and for Hono:
+  - **Writes need a route of your own.** A generated create or update body has no `fields`: a request that sends one is refused with a 400
+    that names it. Read the entity through its own service, then save. `docs/CONSUMER-SETUP.md` has the route for Nest and for Hono:
 
     ```ts
     const row = await this.opportunities.get(id); // read as whoever is asking: a row they can't see is a 404
@@ -1277,8 +1298,8 @@ address for a whole table. Don't answer that with a plain route to Electric: it 
 - **Breaking: `integration:` refuses a key it doesn't know.** It used to ignore one.
 - **If you ran live feeds from an earlier build of this version:** start Electric once with an empty disk, or the old words stay on it; in a client of your own ask for `/sync/shape?feed=<name>` with your sign-in, and take out `POST /sync/tokens`,
   `SYNC_TOKEN_SECRET`, `jose` and `liveSse`.
-- **A feed runs none of your use cases, controllers or guards. Every signed-in member of the workspace can read all of it.** If one of those decides who
-  may see an entity, write `sync: api` on it.
+- **A feed runs none of your services, use cases or controllers. Everybody in the workspace who holds the entity's `read` can read all of it** ("A live feed asks
+  for a permission", above). If your own code narrows who may see an entity further, write `sync: api` on it.
 - **Breaking: an app with HTTP routes and an entity that syncs needs `ELECTRIC_URL` and `ELECTRIC_SECRET` to start.**
   `codegen project settings --check` names a missing variable. `ELECTRIC_SECRET` is the one
   your Electric runs with. **An Electric with no secret answers any web page open in a browser on its machine.** Where nobody else reaches the machine, `ELECTRIC_INSECURE=true` for both in
@@ -1316,8 +1337,7 @@ A read of a tenant's entity was a 500, and the workspace and member routes were 
 | No workspace, for something that lives in one | 400 `workspace_required` |
 | `POST /workspaces` and the member routes, with identity installed | mounted, and in the OpenAPI document |
 
-**Breaking: an app that can't say who is asking doesn't start** when it has a live feed, or an entity requests can reach whose rows belong to a tenant or a user,
-its own or its base's or owner's. Install identity, or without it pass your own port: `createApp(app, { listenOn, requester })`. The error names them.
+**Breaking: an app that can't say who is asking doesn't start** when it has a generated way in or a live feed ("An app nobody can sign in to doesn't start", above). Install identity, or without it pass your own port: `createApp(app, { listenOn, requester })`. The error names what would be closed.
 
 ### An MCP server over the commands (MCP-1)
 

@@ -1,8 +1,10 @@
 
 import { Injectable, Inject, Optional } from '@nestjs/common';
+import type { Access as RuntimeAccess } from '@shared/access/index';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { BaseService } from '@shared/base-classes/base-service';
+import type { Permission as AppPermission } from '../../generated/permissions';
 import { ContactRepository } from './contact.repository';
 import type {
   ContactColumns,
@@ -22,6 +24,8 @@ export class ContactService extends WithAnalytics(
 ) {
   protected override readonly entityName = 'contact';
   protected override readonly entityLabel = 'Contact';
+  /** Over this app's own permissions: one it doesn't have is a compile error. */
+  declare protected readonly access: RuntimeAccess<AppPermission>;
 
   /** Injected by NestJS when EventsModule is registered. */
   @Optional() @Inject(EVENT_BUS)
@@ -34,7 +38,12 @@ export class ContactService extends WithAnalytics(
     // findById / findByIds / list are forwarded below and the API reads are defined
     // there — a method of that name (or `count`) on a pattern's service base would
     // never run, so construction throws, naming it.
-    this.claimGeneratedReads(ContactService, ['get', 'page']);
+    this.claimGeneratedReads(ContactService, ['get', 'page'], 'contact.read');
+  }
+
+  /** What every read of a contact asks for, those inherited from BaseService among them. */
+  protected override requireRead(): void {
+    this.access.require('contact.read');
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -46,23 +55,26 @@ export class ContactService extends WithAnalytics(
   // calls, no navigator — the navigator is REL-3's (#588).
   // ═══════════════════════════════════════════════════════════════════════
 
-  override findById<C extends ContactColumns | undefined = undefined>(
+  override async findById<C extends ContactColumns | undefined = undefined>(
     id: string,
     opts?: ReadOptions<never, C>,
   ): Promise<ContactResult<ContactNoInclude, C> | null> {
+    this.access.require('contact.read');
     return this.repository.findById<C>(id, opts);
   }
 
-  override findByIds<C extends ContactColumns | undefined = undefined>(
+  override async findByIds<C extends ContactColumns | undefined = undefined>(
     ids: readonly string[],
     opts?: ReadOptions<never, C>,
   ): Promise<Array<ContactResult<ContactNoInclude, C>>> {
+    this.access.require('contact.read');
     return this.repository.findByIds<C>(ids, opts);
   }
 
-  override list<C extends ContactColumns | undefined = undefined>(
+  override async list<C extends ContactColumns | undefined = undefined>(
     listOptions?: ListOptions<typeof contacts> & ReadOptions<never, C>,
   ): Promise<Array<ContactResult<ContactNoInclude, C>>> {
+    this.access.require('contact.read');
     return this.repository.list<C>(listOptions);
   }
 
@@ -75,15 +87,18 @@ export class ContactService extends WithAnalytics(
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Takes every field a create request must have, and any other column of the row. */
-  create(input: CreateContactDto & globalThis.Partial<Contact>, tx?: DrizzleTx): Promise<Contact> {
+  async create(input: CreateContactDto & globalThis.Partial<Contact>, tx?: DrizzleTx): Promise<Contact> {
+    this.access.require('contact.create');
     return this.createRow(input, tx);
   }
 
-  update(id: string, patch: globalThis.Partial<Contact>, tx?: DrizzleTx): Promise<Contact> {
+  async update(id: string, patch: globalThis.Partial<Contact>, tx?: DrizzleTx): Promise<Contact> {
+    this.access.require('contact.update');
     return this.updateRow(id, patch, tx);
   }
 
-  delete(id: string, tx?: DrizzleTx): Promise<void> {
+  async delete(id: string, tx?: DrizzleTx): Promise<void> {
+    this.access.require('contact.delete');
     return this.deleteRow(id, tx);
   }
 
@@ -112,6 +127,7 @@ export class ContactService extends WithAnalytics(
     id: string,
     read?: R,
   ): Promise<ContactResultOfRead<R>> {
+    this.access.require('contact.read');
     // The repository's result type is `ResultOf` over the same options; its generic parameters cannot be inferred
     // through `R`, so the row is typed by the read that produced it.
     const entity = (await this.repository.findById(id, (read ?? ContactShapes.detailed) as never)) as unknown as
@@ -151,6 +167,7 @@ export class ContactService extends WithAnalytics(
     listQuery?: RuntimeListQuery,
     listOptions: { read?: R; where?: RuntimeRowFilter<typeof contacts> } = {},
   ): Promise<RuntimePage<ContactResultOfRead<R>>> {
+    this.access.require('contact.read');
     const { read: readShape = ContactShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 

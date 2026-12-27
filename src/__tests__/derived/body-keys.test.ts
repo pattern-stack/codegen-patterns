@@ -111,13 +111,17 @@ describe('a key the server owns, or a misspelt one, in a body', () => {
 		expect(ran).toEqual([[ID, {}]]);
 	});
 
-	it('is refused by the generated create and update of a base, a child, a match: copy and a synced entity', async () => {
-		const files = new Map([...renderAllBackendFiles(FAMILY, every(FAMILY)), ...renderAllBackendFiles(baselineSet(), ['contact'])]);
+	it('is refused by the generated create and update of a base, a child, a match: copy, a synced entity and one with custom fields', async () => {
+		const eav = RENDER_MATRIX.find((m) => m.id === 'matrix-eav')!;
+		const files = new Map([...renderAllBackendFiles(FAMILY, every(FAMILY)), ...renderAllBackendFiles(baselineSet(), ['contact']), ...renderAllBackendFiles(eav, every(eav))]);
 		const refusal = async (verb: 'create' | 'update', name: string, schema: string, body: object) =>
 			((await evaluate(files, dto(files, verb, name)!))[schema] as z.ZodType).safeParse(body).error?.issues.find((i) => i.code === 'unrecognized_keys')?.message.split('.')[0];
 		expect(await refusal('update', 'communication', 'UpdateCommunicationSchema', { kind: 'meeting', source: 'x' })).toBe("Unknown 'kind'");
 		expect(await refusal('create', 'meeting', 'CreateMeetingSchema', { title: 'x', kind: 'email', tenantId: ID })).toBe("Unknown 'kind', 'tenantId'");
 		expect(await refusal('create', 'communication_note', 'CreateCommunicationNoteSchema', { body: 'x', communicationKind: 'email' })).toBe("Unknown 'communicationKind'");
 		expect(await refusal('update', 'contact', 'UpdateContactSchema', { id: ID, provider: 'crm' })).toBe("Unknown 'id', 'provider'");
+		// Custom fields: no generated body takes them, and the guide says so (`docs/CONSUMER-SETUP.md`).
+		expect(await refusal('create', 'lead', 'CreateLeadSchema', { fields: { tier: 'gold' } })).toBe("Unknown 'fields'");
+		expect(await refusal('update', 'lead', 'UpdateLeadSchema', { fields: { tier: 'gold' } })).toBe("Unknown 'fields'");
 	});
 });

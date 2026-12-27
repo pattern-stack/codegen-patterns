@@ -1,0 +1,10 @@
+# The other end of the smoke's link. In `project`'s context, as a composition's modules depend on each other one way.
+entity:
+  name: tag
+  plural: tags
+  context: work
+
+fields:
+  label:
+    type: string
+    required: true

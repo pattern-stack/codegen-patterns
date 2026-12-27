@@ -198,7 +198,7 @@ export async function startOAuthApp(adapter: AdapterName, options: OAuthAppOptio
   class PortsModule {}
   @Module({
     imports: [
-      AccessModule.forRoot({ source: 'config', grants: { member: { 'task.read': ['tenant'] }, system: {} }, defaultRole: 'member', tenants: false }),
+      AccessModule.forRoot({ source: 'config', grants: { member: { 'task.read': ['tenant'] }, system: {} }, defaultRole: 'member', tenants: false, routed: [] }),
       PortsModule,
       AuthModule.forRoot({
         encryptionKey: { useValue: {} } as never,

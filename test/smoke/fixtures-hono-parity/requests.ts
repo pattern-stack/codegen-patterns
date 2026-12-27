@@ -29,7 +29,18 @@ const PEOPLE = {
 	'a key with no person': { maker: ANN, actsIn: A, role: 'member', forItsMaker: false },
 	'a key with no person and no workspace': { maker: ANN, actsIn: null, role: 'member', forItsMaker: false },
 	"a role of the app's own": { maker: BOB, actsIn: B, role: 'system', forItsMaker: true },
+	// Ann again, holding nothing (`refusals.ts`).
+	'a role that grants nothing': { maker: ANN, actsIn: A, role: 'visitor', forItsMaker: true },
+	'no role at all': { maker: ANN, actsIn: A, role: null, forItsMaker: true },
 } as const;
+
+/** The sign-in's own rows, which no route writes: a statement for each of these people. */
+export const keysFor = (people: readonly (keyof typeof PEOPLE)[]): string[] =>
+	people.map((token) => {
+		const { maker, actsIn, role, forItsMaker } = PEOPLE[token];
+		const text = (value: string | null) => (value === null ? 'NULL' : `'${value}'`);
+		return `INSERT INTO api_keys (user_id, token, acts_in, role, for_its_maker) VALUES ('${maker}', '${token.replaceAll("'", "''")}', ${text(actsIn)}, ${text(role)}, ${forItsMaker})`;
+	});
 
 /** What the script can do to one app beside sending it a request. */
 export interface AppDatabase {
@@ -87,10 +98,10 @@ async function whoIsAsking(send: Send, { sql }: AppDatabase): Promise<void> {
 		await held(`tickets for Bob${where}`, `${prefix}/tickets`, 'bob', 200, 'in B');
 		await held(`memos for Ann${where}`, `${prefix}/memos`, 'ann', 200, 'of Ann');
 		await held(`memos for Bob${where}`, `${prefix}/memos`, 'bob', 200, 'of Bob');
-		// The role `system` in a sign-in is nobody's: whoever claims it reads their own rows and no more.
-		await held(`memos for somebody who claims the app's own role${where}`, `${prefix}/memos`, "a role of the app's own", 200, 'of Bob');
+		// The role `system` in a sign-in is nobody's: whoever claims it holds nothing (ACCESS-2c-2).
+		await held(`memos for somebody who claims the app's own role${where}`, `${prefix}/memos`, "a role of the app's own", 403, 'not_granted');
 		await held(`tickets in no workspace${where}`, `${prefix}/tickets`, 'ann in no workspace', 400, 'workspace_required');
-		await held(`memos in no workspace${where}`, `${prefix}/memos`, 'ann in no workspace', 200, 'of Ann');
+		await held(`memos in no workspace${where}`, `${prefix}/memos`, 'ann in no workspace', 400, 'workspace_required');
 		await held(`tickets for a key with no person${where}`, `${prefix}/tickets`, 'a key with no person', 200, 'in A');
 		await held(`memos for a key with no person${where}`, `${prefix}/memos`, 'a key with no person', 403, 'person_required');
 		await held(`tickets for a key with no person and no workspace${where}`, `${prefix}/tickets`, 'a key with no person and no workspace', 400, 'workspace_required');
@@ -116,11 +127,8 @@ async function whoIsAsking(send: Send, { sql }: AppDatabase): Promise<void> {
 }
 
 export async function requests(send: Send, { recorded, sql }: AppDatabase): Promise<void> {
-	// Its sign-in's own rows, which no route writes. Every request below is Ann's unless it says whose.
-	for (const [token, { maker, actsIn, role, forItsMaker }] of Object.entries(PEOPLE)) {
-		const text = (value: string | null) => (value === null ? 'NULL' : `'${value}'`);
-		await sql(`INSERT INTO api_keys (user_id, token, acts_in, role, for_its_maker) VALUES ('${maker}', '${token.replaceAll("'", "''")}', ${text(actsIn)}, ${text(role)}, ${forItsMaker})`);
-	}
+	// Every request below is Ann's unless it says whose.
+	for (const insert of keysFor(Object.keys(PEOPLE) as (keyof typeof PEOPLE)[])) await sql(insert);
 
 	/** A request held to its status, whatever the other app answers. */
 	const stated = async (status: number, ...request: Parameters<Send>): Promise<Answer> => {

@@ -45,12 +45,12 @@ export interface HttpAppWayIn {
 
 /**
  * Who each request is from (WAYS-1): with identity installed, the composition's `requester` system; without, the port the
- * app passes to `createApp`. With no port every generated way in answers 401. `scoped` names the entities with a way in whose
- * rows depend on who is asking: with one of them and no port, `createApp` refuses to start.
+ * app passes to `createApp`. `routed` names the entities with a way in: with one of them, or a live feed, and no port,
+ * `createApp` refuses to start (ACCESS-2c-2).
  */
 export type HttpAppRequester =
 	| { from: 'system' }
-	| { from: 'option'; /** The import specifier of `RequesterPort`. */ portImport: string; scoped: readonly string[] };
+	| { from: 'option'; /** The import specifier of `RequesterPort`. */ portImport: string; routed: readonly string[] };
 
 export interface HttpMainInput {
 	/** The import specifiers of the app's `compose.ts` and `<generated>/http.ts`, from `main.ts`. */
@@ -68,6 +68,8 @@ export interface HttpRenderers {
 /** The parts of the Hono app that follow from where the requester comes from (WAYS-1). */
 function honoRequester(requester: HttpAppRequester, sync: HttpAppSync | null): {
 	runtimeNames: string[];
+	/** `createApp`'s first line. */
+	check: string;
 	imports: string;
 	option: string;
 	/** The expressions `createApp` reads these from: the question on every request, the step before a command, the entity routes' prefix. */
@@ -78,6 +80,7 @@ function honoRequester(requester: HttpAppRequester, sync: HttpAppSync | null): {
 	if (requester.from === 'system') {
 		return {
 			runtimeNames: ['requesterStep', 'whoIsAsking'],
+			check: '',
 			imports: '',
 			option: '',
 			everyRequest: "whoIsAsking(app.system('requester'), app.system('access'))",
@@ -86,16 +89,19 @@ function honoRequester(requester: HttpAppRequester, sync: HttpAppSync | null): {
 		};
 	}
 	return {
-		runtimeNames: ['noRequesterStep', 'requesterStep', 'whoIsAsking'],
+		runtimeNames: ['assertSignIn', 'requesterStep', 'whoIsAsking'],
+		check: `  // Without a sign-in every one of these would answer 401, so the app doesn't start.
+  assertSignIn(options?.requester, { routed: [${requester.routed.map((e) => `'${e}'`).join(', ')}]${sync ? ', feeds: globalThis.Object.keys(FEEDS)' : ''} });
+`,
 		imports: `import type { RequesterPort } from '${requester.portImport}';\n`,
 		option: `  /**
-   * Who each request is from, and in which workspace: your sign-in. Without one every request is from nobody:
-   * every generated route answers 401, and an app whose rows depend on who is asking doesn't start. (\`codegen subsystem install identity\` composes one.)
+   * Who each request is from, and in which workspace: your sign-in. Without one every request is from nobody, so an app
+   * with a generated route${sync ? ' or a live feed' : ''} doesn't start. (\`codegen subsystem install identity\` composes one.)
    */
   requester?: RequesterPort;
 `,
 		everyRequest: "whoIsAsking(options.requester ?? null, app.system('access'))",
-		step: `options.requester ? requesterStep(options.requester, app.system('access')) : noRequesterStep([${requester.scoped.map((e) => `'${e}'`).join(', ')}]${sync ? ', globalThis.Object.keys(FEEDS)' : ''})`,
+		step: `requesterStep(options.requester ?? null, app.system('access'))`,
 		prefix: "''",
 	};
 }
@@ -150,7 +156,7 @@ ${requester.option}  /**
 }
 
 export function createApp(app: App, options: CreateAppOptions): Hono {
-  // Express's router (under Nest) ignores a trailing slash; Hono's must be told (case still matters: a known difference).
+${requester.check}  // Express's router (under Nest) ignores a trailing slash; Hono's must be told (case still matters: a known difference).
   const http = new Hono({ strict: false });
   // Which names it answers, and which pages may ask, before anything else.
   useAddressCheck(http, { settings: app.system('settings').http, listenOn: options?.listenOn });
@@ -243,8 +249,8 @@ async function main(): Promise<void> {
   const { listenOn, port } = app.system('settings').http;
   const address = \`\${listenOn.includes(':') ? \`[\${listenOn}]\` : listenOn}:\${port}\`;
   // \`createApp\` is told where the server listens: it decides which names it answers by it.
-  // Every generated route needs somebody signed in, and answers 401 until the app can say who is asking. Pass a port that reads
-  // your sign-in, \`createApp(app, { listenOn, requester })\`, or run \`codegen subsystem install identity\`. One for development is in
+  // Every generated route needs somebody signed in, so once an entity has one this stops until the app can say who is asking. Pass a
+  // port that reads your sign-in, \`createApp(app, { listenOn, requester })\`, or run \`codegen subsystem install identity\`. One for development is in
   // CONSUMER-SETUP.md, "Who may call a generated route".
   server = serve({ fetch: createApp(app, { listenOn, stopping: stopping.signal }).fetch, hostname: listenOn, port: globalThis.Number(port) }, () => {
     // eslint-disable-next-line no-console

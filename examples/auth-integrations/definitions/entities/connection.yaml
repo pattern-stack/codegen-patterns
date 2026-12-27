@@ -90,6 +90,12 @@ behaviors:
   - timestamps
   - user_tracking
 
+# Ending a connection is an action of its own: the generated service has no `update` for a permission to stand on, and whoever
+# may look at a list of accounts may not therefore end one. `ConnectionsService.disconnect` asks for it.
+permissions:
+  - name: disconnect
+    about: End a connected account, and forget its tokens.
+
 queries:
   # Primary lookup: "does this user already have a connection to this
   # provider?" — used by createOrUpdateFromOAuthGrant + every consumer

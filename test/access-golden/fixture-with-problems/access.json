@@ -97,6 +97,18 @@
 					},
 					{
 						"entity": "asset",
+						"layer": "service",
+						"name": "count",
+						"kind": "inherited"
+					},
+					{
+						"entity": "asset",
+						"layer": "service",
+						"name": "exists",
+						"kind": "inherited"
+					},
+					{
+						"entity": "asset",
 						"layer": "use_case",
 						"name": "FindAssetByIdUseCase",
 						"kind": "find_by_id"
@@ -230,6 +242,18 @@
 					},
 					{
 						"entity": "audit_entry",
+						"layer": "service",
+						"name": "count",
+						"kind": "inherited"
+					},
+					{
+						"entity": "audit_entry",
+						"layer": "service",
+						"name": "exists",
+						"kind": "inherited"
+					},
+					{
+						"entity": "audit_entry",
 						"layer": "use_case",
 						"name": "FindAuditEntryByIdUseCase",
 						"kind": "find_by_id"
@@ -283,6 +307,18 @@
 						"layer": "service",
 						"name": "page",
 						"kind": "page"
+					},
+					{
+						"entity": "contact",
+						"layer": "service",
+						"name": "count",
+						"kind": "inherited"
+					},
+					{
+						"entity": "contact",
+						"layer": "service",
+						"name": "exists",
+						"kind": "inherited"
 					},
 					{
 						"entity": "contact",
@@ -450,6 +486,18 @@
 					},
 					{
 						"entity": "document",
+						"layer": "service",
+						"name": "count",
+						"kind": "inherited"
+					},
+					{
+						"entity": "document",
+						"layer": "service",
+						"name": "exists",
+						"kind": "inherited"
+					},
+					{
+						"entity": "document",
 						"layer": "use_case",
 						"name": "FindDocumentByIdUseCase",
 						"kind": "find_by_id"
@@ -603,6 +651,18 @@
 						"layer": "service",
 						"name": "page",
 						"kind": "page"
+					},
+					{
+						"entity": "image",
+						"layer": "service",
+						"name": "count",
+						"kind": "inherited"
+					},
+					{
+						"entity": "image",
+						"layer": "service",
+						"name": "exists",
+						"kind": "inherited"
 					},
 					{
 						"entity": "image",
@@ -764,6 +824,18 @@
 					},
 					{
 						"entity": "invoice",
+						"layer": "service",
+						"name": "count",
+						"kind": "inherited"
+					},
+					{
+						"entity": "invoice",
+						"layer": "service",
+						"name": "exists",
+						"kind": "inherited"
+					},
+					{
+						"entity": "invoice",
 						"layer": "use_case",
 						"name": "FindInvoiceByIdUseCase",
 						"kind": "find_by_id"
@@ -806,6 +878,18 @@
 					},
 					{
 						"entity": "invoice_line",
+						"layer": "service",
+						"name": "count",
+						"kind": "inherited"
+					},
+					{
+						"entity": "invoice_line",
+						"layer": "service",
+						"name": "exists",
+						"kind": "inherited"
+					},
+					{
+						"entity": "invoice_line",
 						"layer": "use_case",
 						"name": "FindInvoiceLineByIdUseCase",
 						"kind": "find_by_id"
@@ -845,6 +929,18 @@
 						"layer": "service",
 						"name": "page",
 						"kind": "page"
+					},
+					{
+						"entity": "invoice_note",
+						"layer": "service",
+						"name": "count",
+						"kind": "inherited"
+					},
+					{
+						"entity": "invoice_note",
+						"layer": "service",
+						"name": "exists",
+						"kind": "inherited"
 					},
 					{
 						"entity": "invoice_note",
@@ -1004,6 +1100,7 @@
 				"action": "delete",
 				"builtIn": true,
 				"about": "Remove one.",
+				"note": "Deleting the invoice takes it too, and asks for invoice.delete alone.",
 				"context": "billing",
 				"origin": {
 					"from": "yaml",
@@ -1074,6 +1171,54 @@
 						"layer": "service",
 						"name": "page",
 						"kind": "page"
+					},
+					{
+						"entity": "meeting",
+						"layer": "service",
+						"name": "findByRole",
+						"kind": "capability_forwarder"
+					},
+					{
+						"entity": "meeting",
+						"layer": "service",
+						"name": "participants",
+						"kind": "capability_forwarder"
+					},
+					{
+						"entity": "meeting",
+						"layer": "service",
+						"name": "count",
+						"kind": "inherited"
+					},
+					{
+						"entity": "meeting",
+						"layer": "service",
+						"name": "exists",
+						"kind": "inherited"
+					},
+					{
+						"entity": "meeting",
+						"layer": "service",
+						"name": "findByDateRange",
+						"kind": "inherited"
+					},
+					{
+						"entity": "meeting",
+						"layer": "service",
+						"name": "findByUser",
+						"kind": "inherited"
+					},
+					{
+						"entity": "meeting",
+						"layer": "service",
+						"name": "findBySubject",
+						"kind": "inherited"
+					},
+					{
+						"entity": "meeting",
+						"layer": "service",
+						"name": "findRecent",
+						"kind": "inherited"
 					},
 					{
 						"entity": "meeting",
@@ -1235,6 +1380,18 @@
 					},
 					{
 						"entity": "memo",
+						"layer": "service",
+						"name": "count",
+						"kind": "inherited"
+					},
+					{
+						"entity": "memo",
+						"layer": "service",
+						"name": "exists",
+						"kind": "inherited"
+					},
+					{
+						"entity": "memo",
 						"layer": "use_case",
 						"name": "FindMemoByIdUseCase",
 						"kind": "find_by_id"
@@ -1366,6 +1523,18 @@
 						"layer": "service",
 						"name": "page",
 						"kind": "page"
+					},
+					{
+						"entity": "project",
+						"layer": "service",
+						"name": "count",
+						"kind": "inherited"
+					},
+					{
+						"entity": "project",
+						"layer": "service",
+						"name": "exists",
+						"kind": "inherited"
 					},
 					{
 						"entity": "project",
@@ -1549,6 +1718,18 @@
 					},
 					{
 						"entity": "report",
+						"layer": "service",
+						"name": "count",
+						"kind": "inherited"
+					},
+					{
+						"entity": "report",
+						"layer": "service",
+						"name": "exists",
+						"kind": "inherited"
+					},
+					{
+						"entity": "report",
 						"layer": "use_case",
 						"name": "FindReportByIdUseCase",
 						"kind": "find_by_id"
@@ -1680,6 +1861,18 @@
 						"layer": "service",
 						"name": "page",
 						"kind": "page"
+					},
+					{
+						"entity": "task",
+						"layer": "service",
+						"name": "count",
+						"kind": "inherited"
+					},
+					{
+						"entity": "task",
+						"layer": "service",
+						"name": "exists",
+						"kind": "inherited"
 					},
 					{
 						"entity": "task",
@@ -1996,6 +2189,28 @@
 			},
 			{
 				"entity": "asset",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "asset.read"
+					}
+				]
+			},
+			{
+				"entity": "asset",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "asset.read"
+					}
+				]
+			},
+			{
+				"entity": "asset",
 				"layer": "use_case",
 				"name": "FindAssetByIdUseCase",
 				"kind": "find_by_id",
@@ -2124,6 +2339,28 @@
 			},
 			{
 				"entity": "audit_entry",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "audit_entry.read"
+					}
+				]
+			},
+			{
+				"entity": "audit_entry",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "audit_entry.read"
+					}
+				]
+			},
+			{
+				"entity": "audit_entry",
 				"layer": "use_case",
 				"name": "FindAuditEntryByIdUseCase",
 				"kind": "find_by_id",
@@ -2226,6 +2463,28 @@
 				"layer": "service",
 				"name": "page",
 				"kind": "page",
+				"requires": [
+					{
+						"permission": "contact.read"
+					}
+				]
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "contact.read"
+					}
+				]
+			},
+			{
+				"entity": "contact",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
 				"requires": [
 					{
 						"permission": "contact.read"
@@ -2421,6 +2680,28 @@
 			},
 			{
 				"entity": "document",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "document.read"
+					}
+				]
+			},
+			{
+				"entity": "document",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "document.read"
+					}
+				]
+			},
+			{
+				"entity": "document",
 				"layer": "use_case",
 				"name": "FindDocumentByIdUseCase",
 				"kind": "find_by_id",
@@ -2597,6 +2878,28 @@
 			},
 			{
 				"entity": "image",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "image.read"
+					}
+				]
+			},
+			{
+				"entity": "image",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "image.read"
+					}
+				]
+			},
+			{
+				"entity": "image",
 				"layer": "use_case",
 				"name": "FindImageByIdUseCase",
 				"kind": "find_by_id",
@@ -2732,6 +3035,28 @@
 				"layer": "service",
 				"name": "page",
 				"kind": "page",
+				"requires": [
+					{
+						"permission": "invoice.read"
+					}
+				]
+			},
+			{
+				"entity": "invoice",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "invoice.read"
+					}
+				]
+			},
+			{
+				"entity": "invoice",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
 				"requires": [
 					{
 						"permission": "invoice.read"
@@ -2903,6 +3228,36 @@
 				"layer": "service",
 				"name": "page",
 				"kind": "page",
+				"requires": [
+					{
+						"permission": "invoice.read",
+						"through": [
+							"invoice_line",
+							"invoice"
+						]
+					}
+				]
+			},
+			{
+				"entity": "invoice_line",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "invoice.read",
+						"through": [
+							"invoice_line",
+							"invoice"
+						]
+					}
+				]
+			},
+			{
+				"entity": "invoice_line",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
 				"requires": [
 					{
 						"permission": "invoice.read",
@@ -3106,6 +3461,36 @@
 			},
 			{
 				"entity": "invoice_note",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "invoice.read",
+						"through": [
+							"invoice_note",
+							"invoice"
+						]
+					}
+				]
+			},
+			{
+				"entity": "invoice_note",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "invoice.read",
+						"through": [
+							"invoice_note",
+							"invoice"
+						]
+					}
+				]
+			},
+			{
+				"entity": "invoice_note",
 				"layer": "use_case",
 				"name": "FindInvoiceNoteByIdUseCase",
 				"kind": "find_by_id",
@@ -3257,6 +3642,94 @@
 				"layer": "service",
 				"name": "page",
 				"kind": "page",
+				"requires": [
+					{
+						"permission": "meeting.read"
+					}
+				]
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "findByRole",
+				"kind": "capability_forwarder",
+				"requires": [
+					{
+						"permission": "meeting.read"
+					}
+				]
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "participants",
+				"kind": "capability_forwarder",
+				"requires": [
+					{
+						"permission": "meeting.read"
+					}
+				]
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "meeting.read"
+					}
+				]
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "meeting.read"
+					}
+				]
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "findByDateRange",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "meeting.read"
+					}
+				]
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "findByUser",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "meeting.read"
+					}
+				]
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "findBySubject",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "meeting.read"
+					}
+				]
+			},
+			{
+				"entity": "meeting",
+				"layer": "service",
+				"name": "findRecent",
+				"kind": "inherited",
 				"requires": [
 					{
 						"permission": "meeting.read"
@@ -3452,6 +3925,28 @@
 			},
 			{
 				"entity": "memo",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "memo.read"
+					}
+				]
+			},
+			{
+				"entity": "memo",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "memo.read"
+					}
+				]
+			},
+			{
+				"entity": "memo",
 				"layer": "use_case",
 				"name": "FindMemoByIdUseCase",
 				"kind": "find_by_id",
@@ -3587,6 +4082,28 @@
 				"layer": "service",
 				"name": "page",
 				"kind": "page",
+				"requires": [
+					{
+						"permission": "project.read"
+					}
+				]
+			},
+			{
+				"entity": "project",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "project.read"
+					}
+				]
+			},
+			{
+				"entity": "project",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
 				"requires": [
 					{
 						"permission": "project.read"
@@ -3782,6 +4299,28 @@
 			},
 			{
 				"entity": "report",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "report.read"
+					}
+				]
+			},
+			{
+				"entity": "report",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "report.read"
+					}
+				]
+			},
+			{
+				"entity": "report",
 				"layer": "use_case",
 				"name": "FindReportByIdUseCase",
 				"kind": "find_by_id",
@@ -3925,6 +4464,28 @@
 			},
 			{
 				"entity": "task",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "task.read"
+					}
+				]
+			},
+			{
+				"entity": "task",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "task.read"
+					}
+				]
+			},
+			{
+				"entity": "task",
 				"layer": "use_case",
 				"name": "FindTaskByIdUseCase",
 				"kind": "find_by_id",
@@ -3979,232 +4540,7 @@
 				]
 			}
 		],
-		"ungated": [
-			{
-				"entity": "asset",
-				"layer": "service",
-				"name": "count",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "asset",
-				"layer": "service",
-				"name": "exists",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "audit_entry",
-				"layer": "service",
-				"name": "count",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "audit_entry",
-				"layer": "service",
-				"name": "exists",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "contact",
-				"layer": "service",
-				"name": "count",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "contact",
-				"layer": "service",
-				"name": "exists",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "document",
-				"layer": "service",
-				"name": "count",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "document",
-				"layer": "service",
-				"name": "exists",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "image",
-				"layer": "service",
-				"name": "count",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "image",
-				"layer": "service",
-				"name": "exists",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "invoice",
-				"layer": "service",
-				"name": "count",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "invoice",
-				"layer": "service",
-				"name": "exists",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "invoice_line",
-				"layer": "service",
-				"name": "count",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "invoice_line",
-				"layer": "service",
-				"name": "exists",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "invoice_note",
-				"layer": "service",
-				"name": "count",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "invoice_note",
-				"layer": "service",
-				"name": "exists",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "meeting",
-				"layer": "service",
-				"name": "findByRole",
-				"kind": "capability_forwarder",
-				"reason": "a capability's forwarder, declared by name with no read-or-write: it gains an action when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "meeting",
-				"layer": "service",
-				"name": "participants",
-				"kind": "capability_forwarder",
-				"reason": "a capability's forwarder, declared by name with no read-or-write: it gains an action when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "meeting",
-				"layer": "service",
-				"name": "count",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "meeting",
-				"layer": "service",
-				"name": "exists",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "meeting",
-				"layer": "service",
-				"name": "findByDateRange",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "meeting",
-				"layer": "service",
-				"name": "findByUser",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "meeting",
-				"layer": "service",
-				"name": "findBySubject",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "meeting",
-				"layer": "service",
-				"name": "findRecent",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "memo",
-				"layer": "service",
-				"name": "count",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "memo",
-				"layer": "service",
-				"name": "exists",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "project",
-				"layer": "service",
-				"name": "count",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "project",
-				"layer": "service",
-				"name": "exists",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "report",
-				"layer": "service",
-				"name": "count",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "report",
-				"layer": "service",
-				"name": "exists",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "task",
-				"layer": "service",
-				"name": "count",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			},
-			{
-				"entity": "task",
-				"layer": "service",
-				"name": "exists",
-				"kind": "inherited",
-				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
-			}
-		],
+		"ungated": [],
 		"entities": [
 			{
 				"name": "asset",
@@ -4279,6 +4615,20 @@
 				"name": "invoice_line",
 				"context": "billing",
 				"owner": "invoice",
+				"asks": {
+					"read": [
+						"invoice.read"
+					],
+					"create": [
+						"invoice.update"
+					],
+					"update": [
+						"invoice.update"
+					],
+					"delete": [
+						"invoice.update"
+					]
+				},
 				"children": [],
 				"actions": []
 			},
@@ -4286,6 +4636,17 @@
 				"name": "invoice_note",
 				"context": "billing",
 				"owner": "invoice",
+				"asks": {
+					"read": [
+						"invoice.read"
+					],
+					"create": [
+						"invoice.update"
+					],
+					"update": [
+						"invoice.update"
+					]
+				},
 				"children": [],
 				"actions": [
 					"delete"
@@ -6819,6 +7180,84 @@
 			}
 		]
 	},
+	"links": [],
+	"alsoShown": [
+		{
+			"permission": "asset.read",
+			"shows": [
+				{
+					"entity": "image",
+					"ways": [
+						"asset's own columns of each"
+					]
+				}
+			],
+			"beyond": []
+		},
+		{
+			"permission": "image.read",
+			"shows": [
+				{
+					"entity": "asset",
+					"ways": [
+						"its base's columns"
+					]
+				}
+			],
+			"beyond": []
+		},
+		{
+			"permission": "meeting.read",
+			"shows": [
+				{
+					"entity": "contact",
+					"ways": [
+						"the host, as a reference"
+					]
+				}
+			],
+			"beyond": []
+		},
+		{
+			"permission": "memo.read",
+			"shows": [
+				{
+					"entity": "document",
+					"ways": [
+						"its base's columns"
+					]
+				}
+			],
+			"beyond": []
+		},
+		{
+			"permission": "report.read",
+			"shows": [
+				{
+					"entity": "document",
+					"ways": [
+						"its base's columns"
+					]
+				}
+			],
+			"beyond": []
+		},
+		{
+			"permission": "task.read",
+			"shows": [
+				{
+					"entity": "project",
+					"ways": [
+						"the project, as a reference"
+					]
+				}
+			],
+			"beyond": []
+		}
+	],
+	"shownByWriting": [],
+	"outside": [],
+	"feeds": [],
 	"issues": [
 		{
 			"rule": "reference",
@@ -6828,16 +7267,56 @@
 		},
 		{
 			"rule": "coverage",
-			"severity": "warning",
-			"at": "invoice.delete",
-			"message": "invoice.delete is granted to no role. Grant it (`{ entity: invoice, actions: [delete] }` in a role or a grant set), or list it under `access.nobody`."
+			"severity": "error",
+			"at": "invoice",
+			"message": "no role is granted invoice.delete, so nobody could. Grant it in a role or a grant set, or list it under `access.nobody`."
 		},
 		{
 			"rule": "coverage",
-			"severity": "warning",
-			"at": "task.reassign",
-			"message": "task.reassign is granted to no role. Grant it (`{ entity: task, actions: [reassign] }` in a role or a grant set, or `{ context: work, actions: [reassign] }`), or list it under `access.nobody`."
+			"severity": "error",
+			"at": "task",
+			"message": "no role is granted task.reassign, so nobody could. Grant it in a role or a grant set, or list it under `access.nobody`."
 		}
 	],
-	"notices": []
+	"notices": [],
+	"fix": {
+		"file": "codegen.config.yaml",
+		"first": [
+			"access.roles.member.grants[1]"
+		],
+		"ungranted": [
+			"invoice.delete",
+			"task.reassign"
+		],
+		"grant": [
+			{
+				"under": "the grants of a role",
+				"items": [
+					"{ entity: invoice, actions: [delete] }",
+					"{ entity: task, actions: [reassign] }"
+				],
+				"roles": [],
+				"edit": null
+			}
+		],
+		"nobody": [
+			{
+				"under": "access.nobody",
+				"items": [
+					"invoice.delete",
+					"task.reassign"
+				],
+				"roles": [],
+				"edit": {
+					"line": 49,
+					"replaces": 1,
+					"lines": [
+						"  nobody: [image.delete, invoice.delete, task.reassign]"
+					]
+				}
+			}
+		],
+		"then": [],
+		"text": "Correct access.roles.member.grants[1] first, and run this again. Until then codegen can't tell who is granted what, so it doesn't say which list the lines go in.\n\nno role is granted these, so nobody could use them:\n\n  invoice.delete\n  task.reassign\n\nGrant them.\nIn codegen.config.yaml, in the grants of a role:\n\n- { entity: invoice, actions: [delete] }\n- { entity: task, actions: [reassign] }\n\nOr say that no role has them.\nIn codegen.config.yaml, line 49 becomes:\n\n  nobody: [image.delete, invoice.delete, task.reassign]"
+	}
 }

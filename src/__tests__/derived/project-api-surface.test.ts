@@ -56,6 +56,7 @@ describe('project surface — the per-entity half is deriveEntityApiSurface', ()
 				serviceBaseClass: hygen.serviceBaseClass,
 				repositoryInheritedMethods: hygen.repositoryInheritedMethods,
 				serviceInheritedMethods: hygen.serviceInheritedMethods,
+				libraryServiceReads: hygen.libraryServiceReads,
 				capabilities: hygen.capabilities,
 			});
 		}

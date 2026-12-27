@@ -25,8 +25,8 @@ way in ─► who is asking ─► withGrants ─► withRequester ─► … �
   it.
 - The refusal `require` throws has the same HTTP answer on both targets, and so has every other error the runtime knows.
 
-**No generated code asks for a permission.** Generated services, controllers, commands and use cases are byte for byte
-what they were. The check itself is ACCESS-2c. ADR-049 has this as one step, ACCESS-2; it is cut in three so that each cut
+**No generated code asks for a permission in this step.** Generated services, controllers, commands and use cases are byte for byte
+what they were. The check itself is ACCESS-2c-2, which has landed since: every public method of a generated service asks. ADR-049 has this as one step, ACCESS-2; it is cut in three so that each cut
 has gates of its own.
 
 **Three answers change, all on Nest, all from a 500.** Hono already answers each so ("Every error the runtime knows").
@@ -194,7 +194,8 @@ export async function resolveRequester(
 
 `access` is a required argument, so nothing that calls `resolveRequester` can skip it. `requesterStep(port, access)`
 (`runtime/http/hono.ts`) passes it on, and `createApp` prints `app.system('access')` beside the port in both of its forms
-(identity's `requester` system, and the app's own port). An app with no port runs none of its commands: each generated way in answers 401.
+(identity's `requester` system, and the app's own port). An app with no port runs none of its commands: each generated way in answers 401,
+and since ACCESS-2c-2 an app with a generated way in and no port doesn't start.
 
 **Work with no request does not pass here.** It enters its actor with `runAs` (ACCESS-2b-1, `docs/specs/ACCESS-2b-1.md`):
 on the `access` system for the app's own work, on identity's `requester` system for a person's.
@@ -263,6 +264,8 @@ built with a spread. The readers and writers that move, by name:
 
 `IUserContext.resolveRequester` returns a `RequesterContext`, so a Nest app can already return `roles` from it. Its doc
 comment says so, and that ACCESS-2b resolves them.
+
+*(2026-12-23: the check is built, `ACCESS-2c-2.md`. Below is what this step settled for it, and it held: no constructor changed.)*
 
 ## What this fixes for ACCESS-2c: a service's constructor does not change
 
@@ -356,8 +359,8 @@ export const GENERATED_MODULES = [
 	AccountsModule,
 ```
 
-A way in takes it with `@Inject(ACCESS) private readonly grants: GrantResolver`, importing no module. Nothing generated
-under Nest calls it until ACCESS-2b puts it in the requester middleware.
+A way in takes it with `@Inject(ACCESS) private readonly grants: GrantResolver`, importing no module. Since
+ACCESS-2b-2 the module itself calls it for every request (`runtime/nest-access.module.ts`); no generated file does.
 
 ### Pattern-stack
 
@@ -392,7 +395,7 @@ and `project update` syncs. `access/index.ts`, `access/testing.ts` and `known-er
 
 It boots. `permissions.ts` has `ROLE_GRANTS = {}` and `DEFAULT_ROLE = null`, and the resolver is built from them, so every
 requester gets an empty grants map and every permission is refused. There is no branch for this case and so none to get
-wrong. Whether such an app may still generate once the check is on is 2c's to decide.
+wrong. It doesn't generate again without the block, which `entity new` prints (`ACCESS-2c-1.md`).
 
 ## Every error the runtime knows
 
@@ -525,7 +528,7 @@ ADR-049 (its dated note), `ACCESS-1.md`, `ID-1.md` and `ID-1b.md` (`roles`),
 `WAYS-1.md` (the line it named), `PW-4.md` (the filter's name), the repo `CLAUDE.md` (Access, identity, and the 4xx section),
 `README.md` and `docs/CONSUMER-SETUP.md` (the block, the filter, asking for a permission in your own code: **on Nest every
 such call was a 500 `MissingGrantsError` until ACCESS-2b-2**), the entity `yaml-reference.md` and `SKILL.md`, the codegen
-skill. Each keeps its sentence that generated services check nothing yet. The rename also touches
+skill. Each kept its sentence that generated services check nothing yet, until ACCESS-2c-2. The rename also touches
 `runtime/db-constraint-errors.ts`, `test/scaffold/src/app.module.ts`, `constraint-violations-http.test.ts` and
 `project.test.ts`.
 
@@ -535,7 +538,7 @@ skill. Each keeps its sentence that generated services check nothing yet. The re
 acts for a person, what a job does with a refusal, and an app whose block has no `system` role are settled in
 `docs/specs/ACCESS-2b-1.md`. Requests (Nest HTTP, sign-in, the development switch) are in `docs/specs/ACCESS-2b-2.md`.
 
-**For ACCESS-2c, the check**
+**For ACCESS-2c, the check** (built: `ACCESS-2c-1.md`, `ACCESS-2c-2.md`)
 
 - `requires[]` printed into every service method, `onRowKind` included; the base classes; an action per capability forwarder.
 - `ISSUE_RULES.coverage` becomes `error`; what a project with no `access:` block does; the YAML the coverage error prints.
@@ -548,5 +551,5 @@ acts for a person, what a job does with a refusal, and an app whose block has no
 - Removing `ROLE_RIGHTS` closes the last way round "no unchecked role" (`ID-1.md`): until then a requester built by hand,
   with a workspace and no `roles`, gets the default role from `withGrants`, and the table reads it as a membership role.
 
-**For a sync feed:** a junction has no permission of its own, so `readPermissionOf` refuses one. A feed of link rows needs
-a decision about which parent's `read` it checks, or both.
+**For a sync feed:** a junction has no permission of its own, so `readPermissionOf` (now `readPermissionsOf`, a list) refuses one. A feed of link rows needs
+a decision about which parent's `read` it checks, or both. ACCESS-2c-2 decided it: either end's.

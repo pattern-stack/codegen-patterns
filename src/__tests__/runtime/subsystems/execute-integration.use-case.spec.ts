@@ -714,7 +714,7 @@ describe('ExecuteIntegrationUseCase', () => {
         "ExecuteIntegrationUseCase (Nest's container)": async (tenants) => {
           const moduleRef = await Test.createTestingModule({
             imports: [
-              AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants }),
+              AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants, routed: [] }),
               IntegrationModule.forRoot({ backend: 'memory' }),
             ],
             providers: [

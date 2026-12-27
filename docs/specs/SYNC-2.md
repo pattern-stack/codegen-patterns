@@ -1,7 +1,7 @@
 # SYNC-2: a feed is read through the app, by whoever is signed in
 
 **Status:** built · **Follows:** SYNC-0 (the rule), SYNC-1 (the feeds), SYNC-4 (parts, kinds and links),
-WAYS-1 (who is asking) · **Next:** SYNC-3 (the browser), SYNC-5 (the permission) · **Issue:** #733
+WAYS-1 (who is asking) · **Next:** SYNC-3 (the browser), SYNC-5 (levels) · **Issue:** #733
 
 > **Revision, 2026-12-23.** As first built, a browser asked for a signed token for each feed, and whoever had one read the feed until it ended. Two things were wrong with it.
 > Electric keeps one log for each rule and gives all of it to whoever asks from the start, so a colleague who joined today read the words of rows deleted last week. And a token said who
@@ -53,17 +53,18 @@ to. A link and an entity whose feeds would have one name are refused when genera
 ## `runtime/sync/open-feed.ts`: what one person may read, now
 
 `openFeed({ feeds, id, requester, now })` → the table, the rule, its values, the columns, and by the feed's `load`, which log it is read with and what a subset may name. **It is the one place that says who may read what of a
-feed,** asked on every request, a waiting one (`live=true`) too. A new rule about it belongs there: it has the requester and the feed's `permissions` in hand. Or a refusal, the body of which carries its reason as `code`:
+feed,** asked on every request, a waiting one (`live=true`) too. A new rule about it belongs there: it has the requester and the feed's `permissions` in hand, and asks them (ACCESS-2c-2). Or a refusal, the body of which carries its reason as `code`:
 
 | `code` | Status | When |
 |---|---|---|
 | `unauthenticated` | 401 | nobody is signed in: no user, or a blank one (`namesUser`, the rule of every way in; a role alone is no user). Or the id names no person (`personOf`: a job's actor, the app's own). What stands before it answers first: on Nest a guard, whose bare 401 gets these same words here (`NobodyFilter`); on Hono the step, in the words it has for every route |
 | `unknown_feed` | 404 | the name is not in `FEEDS` (its own keys only: `constructor` is unknown) |
+| `not_granted` | 403 | the requester holds none of the feed's `permissions` for every row of the workspace (`requireAnyOf`, ACCESS-2c-2). The body names the permission |
 | `workspace_required` | 400 | the feed's rows belong to workspaces, and the requester names none, acts across them, or acts in the system partition |
 | `not_available` | 404 | the printer has no rule for this table: its rows are one person's, or its scope is not all there. SYNC-1 gives neither a feed, so this is a project whose files are out of step. The server logs which and why |
 
-None is a 409, a 429 or a 5xx: Electric's client takes the first for "start over", and asks again for the others by itself. `forbidden` (403) joins them with the check that decides it: ACCESS-2's
-`grantedLevels(requester, permission)` over the feed's `permissions` is one line here (SYNC-5). Which refusal each of the printer's becomes is a table over `FeedRefusal`, so a new one does not
+None is a 409, a 429 or a 5xx: Electric's client takes the first for "start over", and asks again for the others by itself. The 403 came with ACCESS-2c-2, which
+asks before the rule is printed. Which refusal each of the printer's becomes is a table over `FeedRefusal`, so a new one does not
 compile until it is answered.
 
 ### A feed is one person's own, for four hours
@@ -202,7 +203,7 @@ and is never a guess.
 `setting-checks.ts`. `loadSettings` and `project settings --check` read it from one table of rules over a group (`GROUP_RULES`), and `createFeedServer`, which both HTTP targets start with, holds it too.
 
 **No requester, no feed.** On Hono an app that syncs anything and has no requester port does not start (WAYS-1's rule for a scoped entity with routes, widened to one with a
-feed). A Nest app has no such port to miss: it starts, and answers 401 to every feed request nobody signed. On either, a requester that names no
+feed). A Nest app that syncs anything and binds no sign-in does not start either: ACCESS-2c-2 made it one check on both targets (`refuseToServeNobody`); as built here it started, and answered 401 to every feed request nobody signed. On either, a requester that names no
 `userId`, or a blank one, is a 401 here: a role alone, as an API key has, is somebody on every other way in, and no person.
 
 **Electric connects as the generated role** (`electric_user`), which SYNC-1 proves in the electric suite. The end-to-end cases here use whatever `test/integration/_electric.ts` starts.
@@ -244,7 +245,7 @@ feeds: `entity new` writes them with the first entity that syncs, `project updat
   - a request of a feed, the first, a later one or a waiting one, makes no statement of its own in the database;
   - two workspaces, each reads only its own rows, a deleted one excepted; a row made over REST arrives on the open feed, leaves it when it is deleted, and the other
     workspace's feed doesn't move;
-  - a part leaves with its note, comes back with it, and is never the other workspace's; a link is read by whoever reads both its ends, and one that joins two workspaces by
+  - a part leaves with its note, comes back with it, and is never the other workspace's; a link is there while both its ends are in sight, and one that joins two workspaces by
     nobody, on both targets;
   - a row carries the output schema's columns: no `provider`, no `provider_metadata`, and no tenant column that codegen added, though the rule reads it;
   - **every feed opened also sends another table, a filter that is always true, other columns and other parameters**, and gets the same ids;
@@ -261,8 +262,8 @@ feeds: `entity new` writes them with the first entity that syncs, `project updat
   does what it does for any other route's. The library keeps the rows it has when a feed is refused, so the page has to empty the collection. A collection that sorts or filters with a function, or compares two columns, gets a 400 on an
   on-demand feed. The client's structured forms (`where_expr`, `order_by_expr`) are refused; the pinned collection doesn't send them. Its compiler also prints a two-armed
   `and(or(a, b), c)` without parentheses, `a OR b AND c`, which asks for more rows than the query: within the rule, and the query filters them again.
-- **SYNC-5.** A feed runs none of the app's use cases, controllers or guards, so every signed-in member of a workspace may open every feed of it, whatever those would say.
-  The guide and the skill say so, and to write `sync: api` on such an entity. **With it, the membership goes into the mark** (its id and when it last changed), so that somebody taken out and added again starts anew.
+- **SYNC-5** is levels: grants for some of the rows. A feed asks for its permission (ACCESS-2c-2) but runs none of the app's use cases, controllers or guards.
+  The guide and the skill say so, and to write `sync: api` on an entity whose own code narrows who reads it. **With it, the membership goes into the mark** (its id and when it last changed), so that somebody taken out and added again starts anew.
 - **A request that is waiting when somebody is taken out** can still bring them the next change, within some 20 seconds: Electric answers by then. If it doesn't, the gateway ends the wait after 30 (`LONGEST_WAIT_MS`, 24 December) with
   `feed_unavailable`. The next one is refused.
 - **Electric tidies up nothing by itself.** What was deleted stays on its disk until it is started with an empty one. The guide says how to run it.

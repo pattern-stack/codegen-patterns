@@ -104,12 +104,14 @@ const FEEDS = Object.fromEntries(
 		'accounts', 'audit_entries', 'communication_notes', 'communication_participant_roles', 'communications', 'email_threads', 'emails', 'meeting_transcripts', 'meetings',
 		'message_communication_parts', 'opportunities', 'opportunity_tags', 'price_list_versions', 'price_lists', 'tags',
 		'communication_parts', 'communication_participants', 'email_communication_parts', 'transcript_communication_parts',
-	].map((id) => [id, { id, scope: tableScope(pgTable(id, { id: uuid('id').primaryKey() }), UNSCOPED), columns: ['id'], load: 'whole', permissions: [] }]),
+	].map((id) => [id, { id, scope: tableScope(pgTable(id, { id: uuid('id').primaryKey() }), UNSCOPED), columns: ['id'], load: 'whole', permissions: [`${id}.read`] }]),
 );
+/** Whoever is signed in may read every feed: what is refused here is refused by the sign-in. */
+const GRANTS = { member: Object.fromEntries(Object.keys(FEEDS).map((id) => [`${id}.read`, ['tenant'] as const])) };
 type Asks = (request: Request) => Response | Promise<Response>;
 /** The app's route, behind a sign-in that answers like this. */
 const served = (signIn: unknown): Asks => {
-	const step = requesterStep({ resolve: async () => signIn }, createGrantResolver({ source: 'config', grants: {}, defaultRole: null, tenants: false }));
+	const step = requesterStep({ resolve: async () => signIn }, createGrantResolver({ source: 'config', grants: GRANTS, defaultRole: 'member', tenants: false }));
 	const app = feedRoutes({ feeds: FEEDS, settings: { electricUrl: 'http://electric.test', electricSecret: undefined, electricInsecure: 'true' } }, step);
 	return (request) => app.fetch(request);
 };

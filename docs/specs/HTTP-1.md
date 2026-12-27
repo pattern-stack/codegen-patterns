@@ -108,8 +108,8 @@ The baseline and the junction snapshots of 1 to 4 are a commit of their own befo
 
 ## When custom fields open
 
-On this base no generated body has `fields`, so custom fields sent over HTTP are an unknown key: refused by name with commit 5, and without it an
-empty update. From an app's own code the update use case takes them already, and there `fields` alone still counts as an update:
+On this base no generated body has `fields`, so custom fields sent over HTTP are an unknown key, refused by name (commit 5).
+From an app's own code the update use case takes them already, and there `fields` alone still counts as an update:
 its event is recorded, and its `updated_at` moves where it has one (`savedBeside`, which the generated `update` of an entity with custom fields takes and hands to
 `BaseService.updateRow`). The step that opens them (LAYER-4) keeps to two things:
 

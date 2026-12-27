@@ -103,7 +103,7 @@ what makes create and update one call.
 | Custom fields: an `eav: true` entity's repository, service, and create and update use cases take `FieldValueService` (the `eav_field_values` edge). An `eav_value_table: true` entity's service takes the field definition's repository (the `eav_definition` edge). | LAYER-4 |
 | Every operation has a generated use case, and every surface calls it. | LAYER-5 |
 | A parent's service calls its junction's service (junction fan-out). | ADR-048 step 5 |
-| No service checks a permission. | ACCESS-2 |
+| ~~No service checks a permission.~~ Done: every public method of a generated one asks first. | ACCESS-2c-2 |
 
 **The layer check.** No check enforces the rules yet. LAYER-5 adds one on the class graph
 (`src/__tests__/derived/wiring/class-graph.test.ts`): a controller's only class edge is to its own service, and a
@@ -317,6 +317,29 @@ coverage problem, named in its message: grant it, or list it under `nobody`. Unt
 permission refuses nobody, so at ACCESS-1 the problem is a **warning** in generation and `codegen project access
 --check` exits 1 on it. **ACCESS-2 makes it a generation error**, in the same change that turns the check on.
 
+*Revision 2026-12-23 (ACCESS-2c-1, `docs/specs/ACCESS-2c-1.md`). The owner to confirm:*
+
+- The error comes one slice before the check, and the two are released together, so nobody meets the check without a table.
+  It stops before a file is written, and prints the YAML to paste.
+- Init's default context doesn't cover an entity with no `context:`: who may use a new entity is the decision this rule
+  exists for.
+- **A part is read with its owner's permission, so it can't have a `read` of its own.** A version and a part that is
+  `insert_only` (a log) are asked for by name, so either can.
+- **What a read also shows.** The check is on the entity asked for. What comes with it (a reference, a role's actor, an
+  allowed include, a link's other end) isn't asked about again, and the printed table lists it, with the roles that can't read
+  it otherwise. For a base that doesn't pass a grant on to its kinds, an include that reads a kind is refused.
+
+*Revision 2026-12-23 (ACCESS-2c-2, `docs/specs/ACCESS-2c-2.md`). The owner to confirm:*
+
+- **A base is no way round its kinds, whatever its flag.** The flag says what a grant on the base passes on. It doesn't decide
+  what the base's operations ask: they ask for the kind's permission too wherever holding the base's doesn't mean holding the
+  kind's (the flag is off; the kind is in another context; the kind is a part; the base is one). An include is refused by the same rule.
+- **A kind of a base that is a part follows that base's owner**, as the part does: its row is the base's. It has no permission of
+  its own, but for an action it names. With `grant_children_automatically: false` on such a base the kinds are told apart: each
+  keeps its own permission, and its operations ask for the owner's as well.
+- **A junction's own service** asks for one of what the same operation asks through either end.
+- **`requireRead`**: a base class's public reads ask through one method every service has to have. One without it doesn't start.
+
 **What it means is printed.** `codegen project access` (and `--json`), Studio, and a generated `ACCESS.md` show the
 resolved table, role by permission, with where each tick came from ("member ← do_the_work ← context work"). That
 table is the answer to "who can do what". It is also the diff to review when a role changes.
@@ -369,16 +392,19 @@ Each step ships with its spec, `docs/specs/<KEY>.md`.
 | LAYER-4 | Custom fields are written and read by the owner's repository. The last two-call use cases become one line. |
 | LAYER-5 | Commands and every surface call service methods; the use-case templates are deleted; the layer check is added. |
 | ACCESS-2 | The check: `Access`, the `config` role source, a permission check in every public service method, a requester at every way in (and the `system` actor), Nest's 403, and coverage made fatal. |
-| — 2a | `Access`, the `config` role source, grants resolved on the requester (Hono first), the `system` actor, and Nest's 403. Nothing asks yet. |
+| — 2a | `Access`, the `config` role source, grants resolved on the requester (Hono first), the `system` actor, and Nest's 403. Nothing asks until 2c-2. |
 | — 2b | An actor with grants at every other way in: Nest HTTP, jobs, integration runs, event handlers, a CLI, MCP. |
-| — 2c | The check in every public service method, and coverage made fatal. |
+| — 2c-1 | Coverage made fatal, before a file is written; what the table promised and no check could hold is refused. Released only with 2c-2. |
+| — 2c-2 | The check in every public service method. |
 | ACCESS-3 | Identity on the catalog: `ROLE_RIGHTS` becomes two permissions, role names come from config, and `visitor`. |
 | LAYER-6 | `ExecuteIntegrationUseCase` is renamed as the runner it is. |
 
 **Decided later, by the step named:**
 
-- ACCESS-2: what an app with services and no `access:` block does once the check is on (at ACCESS-1 it gets the
-  catalog only, with no coverage check); whether init's default context covers an entity with no `context:`, and the
+- ACCESS-2c-1, 2c-2: what an app with services and no `access:` block does. **Generating stops, writes nothing, and prints the
+  whole block to paste.** There is no "no block, no check": a block that is deleted, or lost in a merge, would turn the whole
+  check off without a word.
+- ACCESS-2: whether init's default context covers an entity with no `context:`, and the
   exact YAML the coverage error prints to paste.
 - ACCESS-3: the names of identity's two `visitor` actions, and which permission leaving a workspace requires.
 - After these steps: integration sinks onto the service.

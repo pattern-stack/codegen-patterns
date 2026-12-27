@@ -59,13 +59,12 @@ describe('output helpers', () => {
 		expect(output).toContain('done');
 	});
 
-	test('printError writes to stderr and truncates long messages', () => {
+	test('printError writes to stderr, the whole message: its end is where the fix is', () => {
 		const cap = captureStderr();
 		const long = 'x'.repeat(600);
 		printError(long);
 		const output = cap.restore();
-		expect(output.length).toBeLessThan(600 + 20); // truncated + icon + space
-		expect(output).toContain('…');
+		expect(output).toContain(long);
 	});
 
 	test('printWarning writes to stderr via console.warn', () => {

@@ -30,6 +30,7 @@
 import { test, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
+import { acting } from '../../_acting';
 
 import type { getTestDb as GetTestDb, truncateAll as TruncateAll, closeDb as CloseDb } from './setup';
 import type * as Schema from '../schema';
@@ -79,9 +80,9 @@ beforeAll(async () => {
 	const db = getTestDb() as any;
 	accounts = new AccountRepository(db);
 	accountSiteLinks = new AccountWorkSiteRepository(db);
-	accountSites = new AccountWorkSiteService(accountSiteLinks, accounts, new WorkSiteRepository(db));
+	accountSites = acting({ holds: ['account.read', 'account.update'] }, new AccountWorkSiteService(accountSiteLinks, accounts, new WorkSiteRepository(db)));
 	siteSensorLinks = new SiteSensorRepository(db);
-	siteSensors = new SiteSensorService(siteSensorLinks, new SiteRepository(db), new SensorRepository(db));
+	siteSensors = acting({ holds: ['site.read', 'site.update'] }, new SiteSensorService(siteSensorLinks, new SiteRepository(db), new SensorRepository(db)));
 	leadLights = new OrgLeadSmartLightRepository(db);
 
 	// No generated entity is both synced and a user's, so this link is written by hand, over the family test tables.

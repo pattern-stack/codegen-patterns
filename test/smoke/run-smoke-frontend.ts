@@ -51,6 +51,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { grantEverything } from '../_grant-everything';
 import { tscGateErrors } from './_consumer-errors';
 import { mergeFrontendDeps } from '../../src/cli/shared/init-scaffold';
 
@@ -200,6 +201,7 @@ async function main(): Promise<number> {
 			log(`copied junction fixture: ${f}`);
 		}
 
+		grantEverything(tmpDir);
 		run(`bun ${CLI_PATH} entity new --all --force`, tmpDir);
 		run(`bun ${CLI_PATH} junction new --all --force`, tmpDir);
 

@@ -1,0 +1,23 @@
+# A log that keeps a `read` of its own, as an edition does.
+entity:
+  name: album_change
+  plural: album_changes
+  context: hr
+
+insert_only: true
+api: false
+generate: { commands: false }
+
+permissions: [read]
+
+relationships:
+  album:
+    type: part_of
+    target: album
+    foreign_key: album_id
+    inverse: changes
+
+fields:
+  what:
+    type: string
+    required: true

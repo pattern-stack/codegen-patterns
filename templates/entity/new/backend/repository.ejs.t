@@ -494,9 +494,9 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
 <%_ }) _%>
   ] as const;
 <% } -%>
-<% if (_createGuard && _batchUpsert) { -%>
+<% if (_createGuard && (_batchUpsert || hasIntegrationSurface)) { -%>
 
-  // The kinds with a table of their own: `upsertMany` refuses a row of one, and says what writes both of its rows.
+  // The kinds with a table of their own: an upsert of one here would write no child, so it is refused, naming what writes both rows.
   protected override readonly childKinds = <%= _C(_upsert ? 'CHILD_UPSERT_PATH' : 'CHILD_CREATE_PATH') %>;
 <% } -%>
 <% if (walksCascades) { -%>
@@ -848,6 +848,22 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
     return rows as <%= E %>[];
   }
 <%_ } _%>
+<%_ } else if (m.kind === 'kind_of') { _%>
+<%_ const _p = m.params.map((x) => x.name); _%>
+
+  /**
+   * Which kind the live row is, over the rows an update or a delete of `<%= _p[0] %>` matches; `null` when there is none. A grant
+   * on a <%= entityName %> doesn't cover its kinds, so its service asks for the kind's own permission before it changes one
+   * (ACCESS-2c-2). No lock: a row's kind never changes.
+   */
+  async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>?: DrizzleTx): Promise<<%= E %>Kind | null> {
+    this.assertTenantWritable('<%= m.name %>');
+    const rows = await this.runner(<%= _p[1] %>)
+      .select({ kind: <%= entityNamePlural %>.<%= familyBase.discriminatorProp %> })
+      .from(<%= entityNamePlural %>)
+      .where(this.liveRow(<%= _p[0] %>));
+    return rows[0]?.kind ?? null;
+  }
 <%_ } else if (m.kind === 'pair_create') { _%>
 <%_ const _p = m.params.map((x) => x.name); _%>
 

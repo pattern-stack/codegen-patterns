@@ -8,6 +8,7 @@
 import { describe, it, expect, mock } from 'bun:test';
 import { BaseService } from '../../../../runtime/base-classes/base-service';
 import type { IBaseRepository } from '../../../../runtime/base-classes/base-service';
+import { acting } from '../../../../test/_acting';
 
 // ============================================================================
 // Test entity and concrete service
@@ -19,7 +20,11 @@ interface TestEntity {
 }
 
 /** Minimal concrete service for tests — no additional logic */
-class TestService extends BaseService<IBaseRepository<TestEntity>, TestEntity> {}
+class TestService extends BaseService<IBaseRepository<TestEntity>, TestEntity> {
+  protected override requireRead(): void {
+    this.access.require('contact.read');
+  }
+}
 
 // ============================================================================
 // Mock repository builder
@@ -52,7 +57,7 @@ describe('BaseService', () => {
     it('delegates to repository.findById and returns its result', async () => {
       const entity: TestEntity = { id: 'abc', name: 'Test' };
       const repo = makeMockRepo({ findById: mock(async () => entity) });
-      const service = new TestService(repo);
+      const service = acting({ holds: ['contact.read'] }, new TestService(repo));
 
       const result = await service.findById('abc');
 
@@ -62,7 +67,7 @@ describe('BaseService', () => {
 
     it('returns null when repository returns null', async () => {
       const repo = makeMockRepo({ findById: mock(async () => null) });
-      const service = new TestService(repo);
+      const service = acting({ holds: ['contact.read'] }, new TestService(repo));
 
       const result = await service.findById('missing');
 
@@ -74,7 +79,7 @@ describe('BaseService', () => {
     it('delegates to repository.findByIds and returns its result', async () => {
       const entities: TestEntity[] = [{ id: '1', name: 'A' }, { id: '2', name: 'B' }];
       const repo = makeMockRepo({ findByIds: mock(async () => entities) });
-      const service = new TestService(repo);
+      const service = acting({ holds: ['contact.read'] }, new TestService(repo));
 
       const result = await service.findByIds(['1', '2']);
 
@@ -87,7 +92,7 @@ describe('BaseService', () => {
     it('delegates to repository.list and returns its result', async () => {
       const entities: TestEntity[] = [{ id: '1', name: 'A' }];
       const repo = makeMockRepo({ list: mock(async () => entities) });
-      const service = new TestService(repo);
+      const service = acting({ holds: ['contact.read'] }, new TestService(repo));
 
       const result = await service.list();
 
@@ -97,7 +102,7 @@ describe('BaseService', () => {
 
     it('forwards options to repository.list', async () => {
       const repo = makeMockRepo({ list: mock(async () => []) });
-      const service = new TestService(repo);
+      const service = acting({ holds: ['contact.read'] }, new TestService(repo));
       const options = { limit: 10, offset: 5 };
 
       await service.list(options);
@@ -109,7 +114,7 @@ describe('BaseService', () => {
   describe('count', () => {
     it('delegates to repository.count and returns its result', async () => {
       const repo = makeMockRepo({ count: mock(async () => 42) });
-      const service = new TestService(repo);
+      const service = acting({ holds: ['contact.read'] }, new TestService(repo));
 
       const result = await service.count();
 
@@ -119,7 +124,7 @@ describe('BaseService', () => {
 
     it('forwards where clause to repository.count', async () => {
       const repo = makeMockRepo({ count: mock(async () => 7) });
-      const service = new TestService(repo);
+      const service = acting({ holds: ['contact.read'] }, new TestService(repo));
       const where = { active: true };
 
       await service.count(where);
@@ -131,7 +136,7 @@ describe('BaseService', () => {
   describe('exists', () => {
     it('delegates to repository.exists and returns true', async () => {
       const repo = makeMockRepo({ exists: mock(async () => true) });
-      const service = new TestService(repo);
+      const service = acting({ holds: ['contact.read'] }, new TestService(repo));
 
       const result = await service.exists('abc');
 
@@ -141,7 +146,7 @@ describe('BaseService', () => {
 
     it('returns false when repository.exists returns false', async () => {
       const repo = makeMockRepo({ exists: mock(async () => false) });
-      const service = new TestService(repo);
+      const service = acting({ holds: ['contact.read'] }, new TestService(repo));
 
       const result = await service.exists('ghost');
 
@@ -153,7 +158,7 @@ describe('BaseService', () => {
     it('delegates to repository.create and returns the created entity', async () => {
       const entity: TestEntity = { id: 'new', name: 'Created' };
       const repo = makeMockRepo({ create: mock(async () => entity) });
-      const service = new TestService(repo);
+      const service = acting({ holds: ['contact.read'] }, new TestService(repo));
 
       const result = await service['createRow']({ name: 'Created' });
 
@@ -166,7 +171,7 @@ describe('BaseService', () => {
     it('delegates to repository.update and returns the updated entity', async () => {
       const entity: TestEntity = { id: 'upd', name: 'Updated' };
       const repo = makeMockRepo({ update: mock(async () => entity) });
-      const service = new TestService(repo);
+      const service = acting({ holds: ['contact.read'] }, new TestService(repo));
 
       const result = await service['updateRow']('upd', { name: 'Updated' });
 
@@ -178,7 +183,7 @@ describe('BaseService', () => {
   describe('delete', () => {
     it('delegates to repository.delete', async () => {
       const repo = makeMockRepo();
-      const service = new TestService(repo);
+      const service = acting({ holds: ['contact.read'] }, new TestService(repo));
 
       await service['deleteRow']('del-id');
 

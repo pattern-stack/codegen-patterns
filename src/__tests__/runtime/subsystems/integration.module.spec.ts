@@ -98,7 +98,7 @@ class NoopSink implements IIntegrationSink<CanonicalOpp> {
  * with a consumer-provided source + sink in a single `Test.createTestingModule`
  * call. This mirrors what a real consumer's `OpportunityIntegrationModule` looks like.
  */
-const APP_ACCESS = AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: false });
+const APP_ACCESS = AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: false, routed: [] });
 
 @Module({
   providers: [

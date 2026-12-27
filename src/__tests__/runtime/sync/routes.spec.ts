@@ -20,6 +20,7 @@ import { tableScope, UNSCOPED, type ScopeConfig } from '../../../../runtime/base
 import { tryGetRequester, withRequester, type RequesterContext } from '../../../../runtime/base-classes/tenant-context';
 import { AUTH_USER_CONTEXT } from '../../../../runtime/constants/tokens';
 import { createGrantResolver } from '../../../../runtime/access/grant-resolver';
+import { ROLE_SOURCES } from '../../../../runtime/access/role-sources';
 import { requesterStep, useAddressCheck, useNestBodyLimit, useNestFallbacks } from '../../../../runtime/http/hono';
 import { consoleLoggerFactory, setLoggerFactory } from '../../../../runtime/logger';
 import { AccessModule } from '../../../../runtime/nest-access.module';
@@ -48,7 +49,9 @@ const feeds: Record<string, Feeds[string]> = { ...FEEDS };
 
 /** Who is a member of what, as the app's database has it. `down`: it can't be asked. */
 const database = { down: false, lookUps: 0, members: new Set<string>() };
-const everybody = [`ada ${NORTH}`, `ada ${SOUTH}`, `ben ${NORTH}`, 'ada none', 'ben none', '__system__ none'];
+const everybody = [`ada ${NORTH}`, `ada ${SOUTH}`, `ben ${NORTH}`, `eve ${NORTH}`, `cal ${NORTH}`, 'ada none', 'ben none', '__system__ none'];
+/** Whoever the sign-in names a role for. Everybody else has the app's default one. */
+const rolesOf: Record<string, { roles: string[] }> = { eve: { roles: ['guest'] }, cal: { roles: ['clerk'] } };
 const reset = () => {
 	database.down = false;
 	database.members = new Set(everybody);
@@ -67,7 +70,7 @@ async function lookUp(header: (name: string) => string | undefined): Promise<Req
 	database.lookUps += 1;
 	if (database.down) throw new Error('the database is down');
 	const tenantId = header('x-workspace');
-	return database.members.has(`${userId} ${tenantId ?? 'none'}`) ? { userId, ...(tenantId === undefined ? {} : { tenantId }) } : null;
+	return database.members.has(`${userId} ${tenantId ?? 'none'}`) ? { userId, ...rolesOf[userId], ...(tenantId === undefined ? {} : { tenantId }) } : null;
 }
 const signIn = (user: string, workspace?: string): Record<string, string> => ({ authorization: `Bearer sign-in-of-${user}`, ...(workspace === undefined ? {} : { 'x-workspace': workspace }) });
 
@@ -99,7 +102,18 @@ const electric = Bun.serve({
 const settings = { electricUrl: `http://127.0.0.1:${electric.port}`, electricSecret: undefined, electricInsecure: 'true' };
 const PAGES = 'https://pages.example.com';
 
-const ROLES = { source: 'config', grants: { member: {} }, defaultRole: null, tenants: true } as const;
+/** How often the app's roles were read. A source may ask a database each time, so the count is what a request costs there. */
+const roleReads = { count: 0 };
+const { config } = ROLE_SOURCES;
+(ROLE_SOURCES as Record<'config', typeof config>).config = (grants) => {
+	const source = config(grants);
+	return { rolesIn: (tenant) => ((roleReads.count += 1), source.rolesIn(tenant)) };
+};
+afterAll(() => void ((ROLE_SOURCES as Record<'config', typeof config>).config = config));
+
+/** A guest may read the labels alone. A clerk may read some of the notes: a level of the app's own. */
+const GRANTS = { member: { 'note.read': ['tenant'], 'label.read': ['tenant'] }, guest: { 'label.read': ['tenant'] }, clerk: { 'note.read': ['own'] } };
+const ROLES = { source: 'config', grants: GRANTS, defaultRole: 'member', tenants: true, routed: [] } as const;
 const access = createGrantResolver(ROLES);
 
 interface Served {
@@ -360,6 +374,41 @@ describe.each(Object.keys(TARGETS))('%s', (target) => {
 		expect(asked.at(-1)!.searchParams.get('columns')).toBe('"id"');
 		delete feeds['notes'];
 		expect(await read(url, headers, method)).toEqual([404, 'unknown_feed']);
+	});
+
+	it.each(['GET', 'POST'] as const)("%s: a feed asks for its permission, for every row of the workspace: a 401 for nobody, else a 403 that names it, in a service's words (ACCESS-2c-2)", async (method) => {
+		const { url } = feed('notes');
+		expect(await read(url, { 'x-workspace': NORTH }, method)).toEqual(NOBODY);
+		// `read` holds that Electric is asked for none of these. The clerk may read some of the notes, and a feed gives them all.
+		for (const [user, role] of [['eve', 'guest'], ['cal', 'clerk']] as const) {
+			const headers = signIn(user, NORTH);
+			expect(await read(url, headers, method)).toEqual([403, 'not_granted']);
+			expect(await (await fetch(url, { method, headers })).json()).toEqual({
+				statusCode: 403,
+				error: 'Forbidden',
+				code: 'not_granted',
+				permission: 'note.read',
+				message: `this needs the permission note.read, which the role ${role} doesn't have: ask whoever manages access for a role that does`,
+			});
+		}
+		expect(await read(feed('labels').url, signIn('eve', NORTH), method)).toEqual([200, null]);
+		expect(await read(url, signIn('ben', NORTH), method)).toEqual([200, null]);
+	});
+
+	it("opening a feed costs what the sign-in looks up, and one more for the person's roles, with nothing cached yet (ACCESS-2c-2)", async () => {
+		const fresh = await TARGETS[target]!();
+		try {
+			const [lookUps, reads] = [database.lookUps, roleReads.count];
+			expect(await read(`${fresh.url}/sync/shape?feed=notes`, signIn('ada', NORTH))).toEqual([200, null]);
+			// The sign-in's own two, as on every other route: who it is, and the app's own roles, which its look-up runs with. Then this
+			// person's roles. The feed looks nothing up itself.
+			expect([database.lookUps - lookUps, roleReads.count - reads]).toEqual([1, 2]);
+			// A refusal costs no more: what somebody holds is not looked up again to say what they lack.
+			expect(await read(`${fresh.url}/sync/shape?feed=notes`, signIn('eve', NORTH))).toEqual([403, 'not_granted']);
+			expect([database.lookUps - lookUps, roleReads.count - reads]).toEqual([2, 4]);
+		} finally {
+			await fresh.stop();
+		}
 	});
 
 	it("another site's page reads nothing, though the browser sends the sign-in with it", async () => {

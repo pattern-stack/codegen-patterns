@@ -6,7 +6,7 @@ and `@Public()`)
 **Sits on, besides ACCESS-2b-1:** USER-1 (a user-tracked row is read as its user, or refused), AUTH-1 (#1017: only the
 browser that started an OAuth connect can finish it) and BCAST-1 (a socket joins a broadcast channel only when the app says
 it may). Each changes files this step changes
-**Next:** ACCESS-2c (every service checks, and coverage becomes an error)
+**Next:** ACCESS-2c (every service checks, and coverage becomes an error). Both halves have landed: `ACCESS-2c-1.md`, `ACCESS-2c-2.md`
 
 ## What this step does
 
@@ -135,8 +135,8 @@ An unknown route is still a 404, and the OpenAPI document is still public.
 A port that throws is a 500 on a command's route, as today; on any other route it is logged and is nobody.
 
 **An app with no port** has nobody signed in, ever: `whoIsAsking(null, access)` makes every request `NOBODY`, and the `who` it hands tRPC and MCP throws the 401.
-`noRequesterStep(scoped, feeds)`, in the place of `requesterStep`, answers the same 401 before every generated route, whatever the entity, and says so in the log
-once. It keeps WAYS-1's refusal to start. The author's own routes run, as nobody.
+`requesterStep(null, access)` answers the same 401 before every generated route, whatever the entity. The author's own routes run, as nobody. This step built it
+as `noRequesterStep`, which kept WAYS-1's refusal to start; ACCESS-2c-2 removed that, and such an app now starts only with no generated way in.
 
 ### An app's own tenant step
 
@@ -267,14 +267,15 @@ leaves `app-config.ts`.
 the app's own file, so an existing app deletes the old block by hand. It no longer compiles, because
 `installRequesterContext` and `authConfig` are gone; `upgrade-auth` only writes its line, and doesn't look for the old block. In a vendored `main.ts` the
 line takes the place of the scaffold's hint, which it makes untrue. The line needs `AccessModule`, so `project init` writes the modules barrel
-that `entity new` would write over no entity: a new app starts as soon as a sign-in is bound.
+that `entity new` would write over no entity: a new app starts as soon as a sign-in is bound. ACCESS-2c-2 then moved the check into `AccessModule` and
+deleted the call: `upgrade-auth` patches `app.module.ts` alone.
 
 ## What is refused
 
 | When | Message |
 |---|---|
-| Startup, Nest: `assertSignIn` | `nobody can sign in to this app, so its generated routes would answer 401 and its own would answer strangers. Bind an IUserContext under AUTH_USER_CONTEXT (CONSUMER-SETUP.md shows one for development)` |
-| Startup, Hono | WAYS-1's, unchanged |
+| Startup, Nest: `assertSignIn` | `nobody can sign in to this app, so its generated routes would answer 401 and its own would answer strangers. Bind an IUserContext under AUTH_USER_CONTEXT (CONSUMER-SETUP.md shows one for development)`. ACCESS-2c-2 replaced it: `AccessModule` checks, with one message on both targets |
+| Startup, Hono | WAYS-1's, unchanged. ACCESS-2c-2 replaced it with the one message on both targets (`refuseToServeNobody`) |
 | Generation: `auth.devAllowAnonymous` | the config schema's unknown-key error, naming the key and the file |
 
 ## Decisions
@@ -329,7 +330,7 @@ a sign-in. **The census** gains controllers, middleware, `@SubscribeMessage` and
 | `auth.controller.spec.ts`, the state stores' specs | The connection is saved as the state's person, with the tenant and roles they had at `connect`, signed in or not; `roles: []` stays `[]`; a person with no tenant has none. With somebody else signed in, or a key with no person: AUTH-1's 403, the provider never called, nothing saved, the state used up | They come back with the default role, or in no tenant; or one person's account is saved as another's |
 | A gateway spec | `REQUESTER_OF` over a handshake: somebody, nobody, a sign-in that throws | |
 | `templates/broadcast-access.test.ts` (BCAST-1's, over real sockets, in both runtime modes) | A `mayJoin` that asks for a permission, with `allows` and with `require`: who holds it joins, who doesn't gets the refusal BCAST-1 gives, and nobody is refused without `mayJoin` being asked. BCAST-1's own cases still hold | The gateway enters a requester without grants, hands a stranger to `mayJoin`, or answers a refused permission as a crash |
-| `project.test.ts`, `project-upgrade-auth.test.ts`, `config-census`, `app-config-generator.test.ts` | `assertSignIn` in the scaffold and the codemod; the key is gone and has no reader | |
+| `project.test.ts`, `project-upgrade-auth.test.ts`, `config-census`, `app-config-generator.test.ts` | `assertSignIn` in the scaffold and the codemod (since ACCESS-2c-2 `main.ts` says nothing of a sign-in); the key is gone and has no reader | |
 | `test-smoke` (its auth probe), `-junction` (a sign-in instead of the switch), `-hono`, `-pattern-stack`, `test-baseline`, `test-integration`; in CI, `test-post-publish` | It compiles and boots, vendored and from the package | |
 
 ## Docs changed in this branch
@@ -353,9 +354,10 @@ state column, ask `namesNobody` where the app asked whether there is a requester
 
 **For ACCESS-2c, the check**
 
-- The check itself, coverage as an error, and with both, the 401 for an anonymous request on a public route that reads an entity nobody owns.
-- **The connection store under Nest writes through the generated service.** A token refresh inside a person's request would
-  then need that person to hold `connection.update`. It should take the repository, as pattern-stack's does.
+- **Done in ACCESS-2c-1 and 2c-2:** the check itself, coverage as an error, and with both, the 401 for an anonymous request on a public route that reads an entity nobody owns,
+  through its service. A repository asks for nothing, so a public route that reads one there is answered still.
+- **Done:** the connection store takes the repository under Nest too, so a token refresh inside a person's request doesn't need that person to hold
+  `connection.update`.
 - What `project init`'s `run(app)` in a plain pattern-stack `main.ts` shows as its first line.
 
 **Not in this step**

@@ -1,0 +1,27 @@
+# ACCESS-2c-2: what the smoke's app lets each role do. `member` reads and adds a project, `owner` does the
+# rest too. The app's own work looks people up and adds them, as identity's note says.
+access:
+  default_role: member
+  roles:
+    member:
+      about: Reads projects and adds them.
+      grants:
+        - { entity: project, actions: [read, create] }
+    owner:
+      about: Does everything.
+      grants:
+        # `project`, `tag` and `document`, by their context.
+        - { context: work, actions: [read, create, update, delete] }
+        - { entity: asset, actions: [read, create, update, delete] }
+        - { entity: image, actions: [read, create, update] }
+    librarian:
+      about: Sees and changes assets, and no images. (A base that doesn't pass its grants on to its kinds.)
+      grants:
+        - { entity: asset, actions: [read, create, update, delete] }
+    system:
+      about: What a sign-in that adds people runs as.
+      grants:
+        - { entity: user, actions: [read, create] }
+        - { entity: asset, actions: [read, create, update, delete] }
+  # No role may remove an image, and neither may the app's own jobs. The same for all of a memo and an album.
+  nobody: [memo.read, memo.create, memo.update, memo.delete, album.read, album.create, album.update, album.delete, album_edition.read, album_change.read, album_view.read, memo_change.read, caption.read, caption.create, caption.update, caption.delete, image.delete, user.update, user.delete, workspace.read, membership.read]

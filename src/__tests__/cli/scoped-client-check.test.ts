@@ -20,6 +20,7 @@ import { buildInitPlan, writePlan } from '../../cli/shared/init-scaffold.js';
 import type { RuntimeMode } from '../../cli/shared/runtime-import.js';
 import { setJsonMode } from '../../cli/ui/json.js';
 import { TARGET_WIRINGS, type TargetWiring } from '../../targets/apps.js';
+import { grantEverything } from '../../../test/_grant-everything';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -46,6 +47,7 @@ async function project(wiring: TargetWiring, runtimeMode: RuntimeMode): Promise<
 	write('entities/note.yaml', entity('note'));
 	write('entities/topic.yaml', entity('topic'));
 	write('junctions/note_topic.yaml', 'pattern: Junction\nbetween: [note, topic]\n');
+	grantEverything(cwd);
 	return cwd;
 }
 

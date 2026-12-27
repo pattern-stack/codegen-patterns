@@ -91,6 +91,7 @@ export class TaskController {
   })
   @ApiResponse({ status: 400, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
+  @ApiResponse({ status: 403, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @Get()
   async getAll(
     @Query(new ZodValidationPipe(ListTasksQuerySchema)) query: ListTasksQueryDto,
@@ -106,6 +107,7 @@ export class TaskController {
   @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/TaskDetailedDto' } })
   @ApiResponse({ status: 400, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
+  @ApiResponse({ status: 403, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 404, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid', example: '00000000-0000-4000-8000-000000000001', description: 'The task\'s id (from a create or GET /tasks response). The example is a placeholder: replace it with a real id before sending.' })
   @ApiQuery({

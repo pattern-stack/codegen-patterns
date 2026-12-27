@@ -21,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parse } from 'yaml';
 
+import { grantEverything } from '../../../test/_grant-everything';
 import type { RelationshipRequest } from '../../studio/shared/api';
 import { previewRelationship, writeRelationship } from '../../studio/server/relationships';
 
@@ -216,6 +217,7 @@ describe('a link between a user’s own row and a user', () => {
 	it('so the request says whom, and the server says who made it', () => {
 		const root = shareProject();
 		writeRelationship(root, link('memo', 'user'));
+		grantEverything(root);
 		const r = spawnSync('bun', [CLI, 'entity', 'new', '--all', '--force'], { cwd: root, encoding: 'utf8' });
 		expect(`exit ${r.status}\n${r.stderr}`).toStartWith('exit 0\n');
 		const dto = fs.readFileSync(path.join(root, 'src/modules/memo-users/dto/create-memo-user.dto.ts'), 'utf8');
@@ -281,6 +283,7 @@ describe('a link is hidden from a way in when an end is', () => {
 	it('and each generates', () => {
 		const root = hiddenEnds();
 		for (const [from, to] of [['topic', 'organization'], ['topic', 'badge'], ['organization', 'vault']] as const) writeRelationship(root, link(from, to));
+		grantEverything(root);
 		const r = spawnSync('bun', [CLI, 'entity', 'new', '--all', '--force'], { cwd: root, encoding: 'utf8' });
 		expect(`exit ${r.status}\n${r.status === 0 ? '' : r.stdout + r.stderr}`).toBe('exit 0\n');
 		const router = fs.readFileSync(path.join(root, 'src/generated/trpc.ts'), 'utf8');
@@ -338,6 +341,7 @@ describe('the files generate', () => {
 			'entities/topic_depot.yaml',
 			'entities/depot_operator.yaml',
 		]);
+		grantEverything(root);
 		const r = spawnSync('bun', [CLI, 'entity', 'new', '--all', '--force'], { cwd: root, encoding: 'utf8' });
 		out = `exit ${r.status}\n${r.stdout}${r.stderr}`;
 	});
@@ -377,6 +381,7 @@ describe('the files generate beside a frontend that syncs, a user’s own end am
 		for (const [from, to] of [['memo', 'contact'], ['photo_card', 'topic'], ['contact', 'opportunity']] as const) {
 			writeRelationship(root, link(from, to));
 		}
+		grantEverything(root);
 		const r = spawnSync('bun', [CLI, 'entity', 'new', '--all', '--force'], { cwd: root, encoding: 'utf8' });
 		expect(`exit ${r.status}\n${r.stderr}`).toStartWith('exit 0\n');
 

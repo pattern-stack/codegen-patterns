@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { pgTable, timestamp, uuid } from 'drizzle-orm/pg-core';
 
+import { TENANT_LEVEL } from '../../../../runtime/access/names';
 import { tableScope, UNSCOPED, type ScopeConfig } from '../../../../runtime/base-classes/scope-filters';
 import { SYSTEM_ACTOR_ID, systemActor, type RequesterContext } from '../../../../runtime/base-classes/tenant-context';
 import { errorBody, isAppError } from '../../../../runtime/errors';
@@ -13,7 +14,9 @@ import { FEED_WINDOW_MS, openFeed, ownFeedWhere, signedIn, type Feeds, type Open
 const NOW = new Date('2026-01-01T00:00:00Z');
 const TENANT = '11111111-1111-4111-8111-111111111111';
 const OTHER_TENANT = '22222222-2222-4222-8222-222222222222';
-const MEMBER: SignedIn = { userId: 'user-1', tenantId: TENANT };
+/** What the reader's roles grant them. */
+const HOLDS = new Map(['task.read', 'label.read', 'draft.read', 'material.read'].map((p) => [p, new Set([TENANT_LEVEL])]));
+const MEMBER: SignedIn = { grants: HOLDS, userId: 'user-1', tenantId: TENANT };
 
 const tasks = pgTable('app_tasks', { id: uuid('id').primaryKey(), workspaceId: uuid('workspace_id').notNull(), deletedAt: timestamp('deleted_at') });
 const labels = pgTable('app_labels', { id: uuid('id').primaryKey() });
@@ -67,7 +70,7 @@ describe('openFeed: the rule, now, for whoever asks', () => {
 			expect(refusalOf(() => open(id))).toEqual({ statusCode: 404, error: 'Not Found', code: 'unknown_feed', message: 'there is no such feed' });
 		}
 		expect(refusalOf(() => open('tasks', MEMBER, NOW, {}))).toMatchObject({ code: 'unknown_feed' });
-		for (const requester of [{ userId: 'user-1' }, { userId: 'user-1', tenantId: null }, { ...MEMBER, tenantScope: 'all' }] as SignedIn[]) {
+		for (const requester of [{ grants: HOLDS, userId: 'user-1' }, { grants: HOLDS, userId: 'user-1', tenantId: null }, { ...MEMBER, tenantScope: 'all' }] as SignedIn[]) {
 			expect(refusalOf(() => open('tasks', requester))).toEqual({
 				statusCode: 400, error: 'Bad Request', code: 'workspace_required', message: 'its rows belong to a workspace: name the one workspace this request acts in',
 			});
@@ -87,7 +90,7 @@ describe('openFeed: the rule, now, for whoever asks', () => {
 		const courses = pgTable('app_courses', { id: uuid('id').primaryKey(), deletedAt: timestamp('deleted_at'), userId: uuid('user_id') });
 		const materials = (course: Partial<ScopeConfig>) => {
 			const children = [{ table: handouts, ownerScope: { table: courses, key: 'courseId', scope: { ...UNSCOPED, softDelete: true, ...course } as ScopeConfig } }];
-			return { materials: { id: 'materials', scope: tableScope(tasks, { ...TENANT_SCOPED, children } as ScopeConfig), columns: ['id'], load: 'whole', permissions: [] } } as Feeds;
+			return { materials: { id: 'materials', scope: tableScope(tasks, { ...TENANT_SCOPED, children } as ScopeConfig), columns: ['id'], load: 'whole', permissions: ['material.read'] } } as Feeds;
 		};
 		expect(split(open('materials', MEMBER, NOW, materials({}))).rule).toBe(
 			'"workspace_id" = $1 AND "id" NOT IN (SELECT "id" FROM "app_handouts" WHERE NOT ("course_id" IN (SELECT "id" FROM "app_courses" WHERE "deleted_at" IS NULL)))',
@@ -124,7 +127,7 @@ describe("a feed is one person's own, for a while", () => {
 			// A feed with no rule at all too.
 			markOf(MEMBER, NOW, 'labels'),
 			markOf({ ...MEMBER, userId: 'user-2' }, NOW, 'labels'),
-			markOf({ userId: 'user-1' }, NOW, 'labels'),
+			markOf({ grants: HOLDS, userId: 'user-1' }, NOW, 'labels'),
 		];
 		expect(new Set([markOf(), ...others]).size).toBe(6);
 		expect(markOf()).toBe(markOf());
@@ -157,5 +160,28 @@ describe("a feed is one person's own, for a while", () => {
 		for (const mark of [undefined, null, '', "' OR true --12345", 'a'.repeat(15), `${'a'.repeat(16)}\n`, 'é'.repeat(16)]) {
 			expect(() => ownFeedWhere(null, mark as string)).toThrow("A feed's own mark holds letters");
 		}
+	});
+});
+
+describe('openFeed: the permission its service asks for (ACCESS-2c-2)', () => {
+	const holding = (...held: [string, string][]): SignedIn => ({ ...MEMBER, roles: ['clerk'], grants: new Map(held.map(([p, level]) => [p, new Set([level])])) });
+	const feedOf = (permissions: Feeds[string]['permissions']): Feeds => ({ labels: { ...FEEDS.labels, permissions } });
+
+	it("without it: a 403 that names it, in a service's own words, whatever else is wrong with the feed", () => {
+		const refusal = { statusCode: 403, error: 'Forbidden', code: 'not_granted', permission: 'label.read', message: "this needs the permission label.read, which the role clerk doesn't have: ask whoever manages access for a role that does" };
+		expect(refusalOf(() => open('labels', holding(['task.read', TENANT_LEVEL])))).toEqual(refusal);
+		expect(refusalOf(() => open('drafts', holding()))).toMatchObject({ code: 'not_granted', permission: 'draft.read' });
+		expect(refusalOf(() => open('nothing', holding()))).toMatchObject({ code: 'unknown_feed' });
+	});
+	it('a grant for some of the rows is not enough: a feed sends every one', () => {
+		expect(refusalOf(() => open('labels', holding(['label.read', 'own'])))).toMatchObject({ statusCode: 403, permission: 'label.read' });
+	});
+	it("a link's opens on either end's, and what goes together on all of it", () => {
+		const link = feedOf(['a.read', 'b.read']);
+		for (const p of ['a.read', 'b.read']) expect(open('labels', holding([p, TENANT_LEVEL]), NOW, link).id).toBe('labels');
+		expect(refusalOf(() => open('labels', holding(), NOW, link))).toMatchObject({ permissions: ['a.read', 'b.read'] });
+		const base = feedOf([['asset.read', 'image.read']]);
+		expect(refusalOf(() => open('labels', holding(['asset.read', TENANT_LEVEL]), NOW, base))).toMatchObject({ permission: 'asset.read and image.read' });
+		expect(open('labels', holding(['asset.read', TENANT_LEVEL], ['image.read', TENANT_LEVEL]), NOW, base).id).toBe('labels');
 	});
 });

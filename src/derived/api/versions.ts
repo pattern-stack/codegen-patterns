@@ -19,6 +19,8 @@ export interface VersionOperationRow {
 	readonly announces: 'created' | 'updated' | null;
 	/** The caller's transaction is part of the meaning, not a convenience. */
 	readonly txRequired: boolean;
+	/** It adds a copy of the version and of every part under it, so it asks for the own `create` of each too (ACCESS-2c-2). */
+	readonly copiesParts?: true;
 }
 
 export const VERSION_OPERATIONS: readonly VersionOperationRow[] = [
@@ -28,6 +30,7 @@ export const VERSION_OPERATIONS: readonly VersionOperationRow[] = [
 		returns: 'one',
 		announces: 'created',
 		txRequired: false,
+		copiesParts: true,
 	},
 	{
 		name: 'freeze',

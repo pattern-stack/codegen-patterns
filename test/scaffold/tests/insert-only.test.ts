@@ -12,6 +12,7 @@
 import { test, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
 import { eq, sql } from 'drizzle-orm';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
+import { acting } from '../../_acting';
 
 import type { getTestDb as GetTestDb, truncateAll as TruncateAll, closeDb as CloseDb } from './setup';
 import type * as Schema from '../schema';
@@ -57,7 +58,9 @@ beforeAll(async () => {
 	handbookVersions = new HandbookVersionRepository(getTestDb());
 	remarks = new HandbookRemarkRepository(getTestDb());
 	changes = new PriceChangeRepository(getTestDb());
-	service = new (PriceChangeService as any)(changes);
+	// A price change is a part of its list, so the list's permission is the one it asks for.
+	const holds = ['price_list.update'];
+	service = acting({ holds }, new (PriceChangeService as any)(changes));
 	const { DrizzleEventBus } = await import('@shared/subsystems/events/event-bus.drizzle-backend');
 	// The same service over the bus an app has, whose events are rows, and over none.
 	// The service has no `update` and no `delete` (LAYER-3b); a method of the app's own could still call their bodies.
@@ -69,8 +72,8 @@ beforeAll(async () => {
 			return (this as any).deleteRow(id);
 		}
 	}
-	recording = Object.assign(new (Rewriting as any)(changes), { eventBus: new (DrizzleEventBus as any)(getTestDb()) });
-	quiet = Object.assign(new (Rewriting as any)(changes), { eventBus: null });
+	recording = acting({ holds }, Object.assign(new (Rewriting as any)(changes), { eventBus: new (DrizzleEventBus as any)(getTestDb()) }));
+	quiet = acting({ holds }, Object.assign(new (Rewriting as any)(changes), { eventBus: null }));
 	service.eventBus = {
 		publishMany: async (events: Array<{ type: string }>) => void published.push(...events.map((e) => e.type)),
 	};

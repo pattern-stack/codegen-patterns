@@ -8,7 +8,7 @@ import { describe, expect, it } from 'bun:test';
 import { accessOf, entity, messages, oneRole, type Doc } from './_access';
 import { OWN_WORK_SUBSYSTEMS, type OwnWorkInput, type OwnWorkSubsystem } from '../../../derived/access';
 
-const own = (installed: OwnWorkSubsystem[], eventsNameTheirTenant = false): OwnWorkInput => ({ installed: new Set(installed), eventsNameTheirTenant });
+const own = (installed: OwnWorkSubsystem[], eventsNameTheirTenant = false, ownEventsTable = true): OwnWorkInput => ({ installed: new Set(installed), eventsNameTheirTenant, ownEventsTable });
 const EVERYTHING = [{ entity: 'task', actions: ['read', 'create', 'update', 'delete'] }];
 const SYSTEM = { about: "The app's own work.", grants: [] };
 const task = entity('task');
@@ -23,20 +23,12 @@ describe("the app's own work runs as `system`, so the role has to be declared", 
 		[['integration'], 'integration runs run'],
 		[['integration', 'jobs'], 'jobs and integration runs run'],
 		[OWN_WORK_SUBSYSTEMS, 'jobs, event handlers and integration runs run'],
-	] as Array<[OwnWorkSubsystem[], string]>)('%p installed: one warning, naming what runs as it', (installed, starts) => {
+	] as Array<[OwnWorkSubsystem[], string]>)('%p installed: one problem, naming what runs as it', (installed, starts) => {
 		const issues = issuesOf([task], oneRole(EVERYTHING), own(installed));
-		expect(issues.map((i) => [i.rule, i.severity, i.at])).toEqual([['coverage', 'warning', 'access.roles']]);
+		expect(issues.map((i) => [i.rule, i.severity, i.at])).toEqual([['coverage', 'error', 'access.roles']]);
 		expect(issues[0]!.message).toBe(
-			`${starts} as the role 'system', which is not declared, so they hold no permission. Add it under access.roles, and grant it what they do:\n` +
-				'    system:\n      about: What jobs, integration runs and event handlers run as. No person has it.\n      grants: []',
+			`${starts} as the role 'system', which is not declared, so they hold no permission. Declare it, and grant it what they do.`,
 		);
-	});
-
-	it('names the grant set init writes when the project has it', () => {
-		const access = { grant_sets: { do_the_work: { about: 'All of it.', grants: EVERYTHING } }, ...oneRole(['do_the_work']) };
-		const [issue] = issuesOf([task], access, own(['jobs']));
-		expect(issue!.message).toContain('Add it under access.roles:\n');
-		expect(issue!.message).toContain('grants: [do_the_work]');
 	});
 
 	it('nothing to say: the role is declared, whatever it holds; nothing runs by itself; or no role is declared at all', () => {
@@ -51,14 +43,24 @@ describe('events that do not say whose they are, in an app whose entities have a
 	const access = (names: string[]) => ({
 		roles: { member: { about: 'Works.', grants: names.map((name) => ({ entity: name, actions: ['read', 'create', 'update', 'delete'] })) }, system: SYSTEM },
 	});
-	const told = (names: string[], ownWork: OwnWorkInput) => messages(accessOf(names.map(scoped), { access: access(names), ownWork }), 'coverage');
+	const told = (names: string[], ownWork: OwnWorkInput) => messages(accessOf(names.map(scoped), { access: access(names), ownWork }), 'event_tenant');
 
-	it('is a warning that names the entities, and what to do', () => {
+	it('stops generation, also in an app that declares no roles yet', () => {
+		const ruleOf = (config: { access?: unknown }) => accessOf([scoped('task')], { ...config, ownWork: own(['events']) }).issues.map((i) => [i.rule, i.severity]);
+		expect(ruleOf({ access: access(['task']) })).toEqual([['event_tenant', 'error']]);
+		expect(ruleOf({})).toContainEqual(['event_tenant', 'error']);
+	});
+
+	it('names the entities, and what to do', () => {
 		expect(told(['deal', 'task'], own(['events']))).toEqual([
 			"events.multi_tenant: deal and task belong to a tenant, and this app's events don't say whose they are, so a handler or a triggered " +
-				'job that reads one fails, and its event is not handled again. Set `events: { multi_tenant: true }` and re-run ' +
-				'`codegen subsystem install events --force`; on the Drizzle backend, migrate too: domain_events gains tenant_id.',
+				'job that reads one fails, and its event is not handled again. Turn it on, then run ' +
+				'`codegen subsystem install events --force`; on the Drizzle backend, migrate too: domain_events gains tenant_id. ' +
+				'From then on, an event published with nobody asking and no tenant named (a webhook, a script) is refused: ' +
+				'docs/CONSUMER-SETUP.md, "To the release where every permission is somebody\'s".',
 		]);
+		// The packaged table has the column already.
+		expect(told(['task'], own(['events'], false, false))[0]).toContain('its event is not handled again. Turn it on. From then on, ');
 		expect(told(['task'], own(['events']))[0]).toStartWith('events.multi_tenant: task belongs to a tenant,');
 		expect(told(['a', 'b', 'c', 'd', 'e'], own(['events']))[0]).toStartWith('events.multi_tenant: a, b, c, d and e belong');
 		expect(told(['a', 'b', 'c', 'd', 'e', 'f'], own(['events']))[0]).toStartWith('events.multi_tenant: a, b, c, d and 2 more belong');

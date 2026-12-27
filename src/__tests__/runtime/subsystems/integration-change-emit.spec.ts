@@ -95,7 +95,7 @@ class SpyEmitter implements IIntegrationChangeEmitter {
   }
 }
 
-const APP_ACCESS = AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: false });
+const APP_ACCESS = AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: false, routed: [] });
 
 function input() {
   return {

@@ -1,0 +1,28 @@
+# A part of an edition that is a base, its kinds told apart: a new draft of the edition copies the captions too, so it asks
+# what creating one asks (ACCESS-2c-2).
+entity:
+  name: page
+  plural: pages
+  context: hr
+
+api: false
+generate: { commands: false }
+
+discriminator: kind
+access: { grant_children_automatically: false }
+
+relationships:
+  album_edition:
+    type: part_of
+    target: album_edition
+    foreign_key: album_edition_id
+    inverse: pages
+
+fields:
+  kind:
+    type: enum
+    choices: [caption, blank]
+    required: true
+  title:
+    type: string
+    required: true

@@ -7,6 +7,7 @@ import { afterAll, expect, it, setDefaultTimeout } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { grantEverything } from '../../../test/_grant-everything';
 
 setDefaultTimeout(120_000);
 
@@ -34,6 +35,7 @@ function project(name: string, entities: Record<string, string>) {
 		return Object.fromEntries(files.map((f) => [f, fs.readFileSync(path.join(dir, f), 'utf8')]));
 	};
 	for (const [entity, body] of Object.entries(entities)) write(entity, body);
+	grantEverything(cwd);
 	render('--all');
 	return {
 		/** `stale`: what the lone render left behind. `changed`: what the edit changes, so the comparison is about something. */

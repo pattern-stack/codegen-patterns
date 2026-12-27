@@ -476,7 +476,7 @@ describe('ADR-041 composition rules', () => {
 			kind: 'capability',
 			mixin: 'WithVcGroup',
 			mixinImport: '@shared/base-classes/with-vc-group',
-			forwarderMethods: ['members'],
+			forwarderMethods: [{ name: 'members', action: 'read' }],
 		});
 		registerLibraryPattern({
 			name: 'VcCrowd',
@@ -484,7 +484,7 @@ describe('ADR-041 composition rules', () => {
 			mixin: 'WithVcCrowd',
 			mixinImport: '@shared/base-classes/with-vc-crowd',
 			// Same vocabulary as VcGroup — the composed class can only declare it once.
-			forwarderMethods: ['members'],
+			forwarderMethods: [{ name: 'members', action: 'read' }],
 		});
 		registerLibraryPattern({
 			name: 'VcShadow',
@@ -492,7 +492,7 @@ describe('ADR-041 composition rules', () => {
 			mixin: 'WithVcShadow',
 			mixinImport: '@shared/base-classes/with-vc-shadow',
 			// Redeclares a method every spine inherits (#688).
-			forwarderMethods: ['findById'],
+			forwarderMethods: [{ name: 'findById', action: 'read' }],
 		});
 		registerLibraryPattern({
 			name: 'VcKeyed',

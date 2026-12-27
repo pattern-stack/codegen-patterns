@@ -1,4 +1,4 @@
-# A capability's forwarders (`findByRole`, `participants`) have no action yet: the catalog lists them as not gated.
+# A capability's forwarders (`findByRole`, `participants`): each is gated by the action its definition names.
 entity:
   name: meeting
   plural: meetings

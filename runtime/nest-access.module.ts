@@ -9,14 +9,14 @@
  *
  * Asking for a permission needs no injection: `new Access<Permission>()` reads the requester.
  */
-import { Inject, Module, type DynamicModule, type INestApplicationContext, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
+import { Inject, Module, Scope, type DynamicModule, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
 import { HttpAdapterHost, ModuleRef } from '@nestjs/core';
 import { createGrantResolver, type GrantResolver, type GrantResolverOptions } from './access/grant-resolver';
 import { enterRequest, namesNobody, NOBODY, tryGetRequester, withNoRequester, type RequesterContext } from './base-classes/tenant-context';
 import { ACCESS, AUTH_USER_CONTEXT, REQUESTER_OF } from './constants/tokens';
 import { statusOf } from './errors';
 import { createLogger } from './logger';
-import { signedIn, withoutCredentials } from './requester';
+import { nobodyCanSignIn, refuseToServeNobody, signedIn, withoutCredentials, type Served, type SignInWords } from './requester';
 import type { IUserContext } from './user-context';
 
 const logger = createLogger('requester');
@@ -24,24 +24,42 @@ const logger = createLogger('requester');
 /** Who a request is from, with their grants, or `NOBODY`: `REQUESTER_OF`. */
 export type RequesterOf = (request: unknown) => Promise<RequesterContext>;
 
-/** The app's sign-in, or null when none is bound. Looked up when it is first asked for: AppModule's providers come last. */
-type FindSignIn = () => IUserContext | null;
+/** The app's sign-in, or null when none is bound. `neverAsked` says why the one that is bound can't be. */
+interface BoundSignIn {
+  readonly users: IUserContext | null;
+  readonly neverAsked?: string;
+}
+/** Looked up when it is first asked for: AppModule's providers come last. */
+type FindSignIn = () => BoundSignIn;
 const FIND_SIGN_IN = Symbol.for('@pattern-stack/codegen.access.find-sign-in');
 
+/** What the app serves that needs somebody signed in, as `GENERATED_MODULES` says it. */
+const SERVED = Symbol.for('@pattern-stack/codegen.access.served');
+
+const SIGN_IN_WORDS: SignInWords = {
+  bind: "Bind an IUserContext under AUTH_USER_CONTEXT in AppModule's providers. A middleware of your own is not one: let the IUserContext read the same session or token.",
+  open: "bind one whose resolveRequester answers { roles: ['public'] }",
+};
+
+function lookUpSignIn(moduleRef: ModuleRef): BoundSignIn {
+  try {
+    // Asked first: for one that injects something request-scoped, `get` answers an object whose constructor never ran.
+    const { scope = Scope.DEFAULT } = moduleRef.introspect(AUTH_USER_CONTEXT);
+    if (scope === Scope.DEFAULT) return { users: moduleRef.get<IUserContext>(AUTH_USER_CONTEXT, { strict: false }) ?? null };
+    const neverAsked =
+      `The IUserContext bound under AUTH_USER_CONTEXT is ${scope === Scope.TRANSIENT ? 'transient' : 'request-scoped, or injects something that is'}, ` +
+      'so Nest keeps no instance of it that the app could ask. Bind it as an ordinary singleton, and read what it needs from the request it is handed.';
+    return { users: null, neverAsked };
+  } catch (err) {
+    // Nest throws for an unbound token. Matched by name: a package-mode app may hold a second copy of the class (ADR-037).
+    if (!(err instanceof Error) || err.constructor.name !== 'UnknownElementException') throw err;
+    return { users: null };
+  }
+}
+
 function findSignIn(moduleRef: ModuleRef): FindSignIn {
-  let found: IUserContext | null | undefined;
-  return () => {
-    if (found === undefined) {
-      try {
-        found = moduleRef.get<IUserContext>(AUTH_USER_CONTEXT, { strict: false }) ?? null;
-      } catch (err) {
-        // Nest throws for an unbound token. Matched by name: a package-mode app may hold a second copy of the class (ADR-037).
-        if (!(err instanceof Error) || err.constructor.name !== 'UnknownElementException') throw err;
-        found = null;
-      }
-    }
-    return found;
-  };
+  let found: BoundSignIn | undefined;
+  return () => (found ??= lookUpSignIn(moduleRef));
 }
 
 /** Told what a sign-in threw, which means nobody signed the request. */
@@ -67,9 +85,11 @@ async function askSignIn(signIn: IUserContext, request: unknown, failed: Failed)
 /** The one function that says who a request is from: the boundary's, and `REQUESTER_OF`. */
 function createRequesterOf(access: GrantResolver, find: FindSignIn): (request: unknown, failed?: Failed) => Promise<RequesterContext> {
   return async (request, failed = logFailure) => {
-    const signIn = find();
-    if (signIn === null) return NOBODY;
-    const requester = await signedIn(access, () => askSignIn(signIn, request, failed));
+    const { users, neverAsked } = find();
+    // Only without a server: one that serves has refused to start.
+    if (neverAsked) throw new Error(neverAsked);
+    if (users === null) return NOBODY;
+    const requester = await signedIn(access, () => askSignIn(users, request, failed));
     // A tenant nobody came with is not theirs: it is the app's to give, in a step of its own.
     return namesNobody(requester) ? NOBODY : requester;
   };
@@ -143,6 +163,8 @@ export class AccessModule implements NestModule {
   constructor(
     @Inject(HttpAdapterHost) private readonly host: HttpAdapterHost,
     @Inject(REQUESTER_OF) requesterOf: RequesterOf,
+    @Inject(FIND_SIGN_IN) private readonly signIn: FindSignIn,
+    @Inject(SERVED) private readonly served: Served,
   ) {
     this.boundary = requestBoundary(requesterOf);
     // Now, inside NestFactory.create: a handler the author mounts in main.ts after it (a webhook, a tRPC router) comes
@@ -150,7 +172,15 @@ export class AccessModule implements NestModule {
     this.install();
   }
 
+  /**
+   * Nest calls this for a server alone, before any `onModuleInit`: a worker or a script (`createApplicationContext`) has no routes
+   * and starts without a sign-in, and an app that is refused has started nothing.
+   */
   configure(consumer: MiddlewareConsumer): void {
+    const { users, neverAsked } = this.signIn();
+    // Whatever is served: who binds one wants it asked, and the app's own guarded routes would be a 401 to everybody.
+    if (neverAsked) throw nobodyCanSignIn(this.served, { bind: neverAsked });
+    refuseToServeNobody(users !== null, this.served, SIGN_IN_WORDS);
     // A testing module gets its server after its modules are made, so there the first step is installed here.
     this.install();
     // Nest's own middleware, not the adapter's: it also comes after what AppModule's own `configure()` adds.
@@ -165,29 +195,18 @@ export class AccessModule implements NestModule {
     adapter.use(this.boundary.first);
   }
 
-  static forRoot(options: GrantResolverOptions): DynamicModule {
+  /** `routed` and `feeds`: what the app gives over HTTP that needs somebody. With either and no sign-in, it doesn't start. */
+  static forRoot({ routed, feeds, ...options }: GrantResolverOptions & Served): DynamicModule {
     return {
       module: AccessModule,
       global: true,
       providers: [
         { provide: ACCESS, useFactory: () => createGrantResolver(options) },
+        { provide: SERVED, useValue: { routed, feeds } satisfies Served },
         { provide: FIND_SIGN_IN, useFactory: findSignIn, inject: [ModuleRef] },
         { provide: REQUESTER_OF, useFactory: createRequesterOf, inject: [ACCESS, FIND_SIGN_IN] },
       ],
       exports: [ACCESS, REQUESTER_OF],
     };
-  }
-}
-
-/**
- * Refuses to go on when nobody could ever sign in (ADR-043 §4). For `main.ts`, before `app.listen`: a worker, which serves
- * nothing, doesn't call it.
- */
-export function assertSignIn(app: INestApplicationContext): void {
-  if (app.get<FindSignIn>(FIND_SIGN_IN, { strict: false })() === null) {
-    throw new Error(
-      'nobody can sign in to this app, so its generated routes would answer 401 and its own would answer strangers. ' +
-        'Bind an IUserContext under AUTH_USER_CONTEXT (CONSUMER-SETUP.md shows one for development)',
-    );
   }
 }

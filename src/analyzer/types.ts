@@ -44,6 +44,8 @@ export interface ParsedField {
 	index: boolean;
 	foreignKey?: { table: string; column: string };
 	choices?: string[];
+	/** `default:`, as written. */
+	default?: unknown;
 	/**
 	 * `choices_from:` — the path of the YAML file an enum loads its values from.
 	 * Carried (not resolved) so consumers that only need to know the domain is

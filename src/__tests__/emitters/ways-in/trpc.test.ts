@@ -86,7 +86,7 @@ describe('the generated tRPC router', () => {
 
 	it('names an entity exposed to tRPC alone among those that need to know who is asking', () => {
 		const http = generated([entity('draft', 'drafts', { head: '  expose: [trpc]\n', rest: 'behaviors:\n  - user_tracking\n' })]).get('http.ts')!;
-		expect(http).toContain("noRequesterStep(['draft'])");
+		expect(http).toContain("assertSignIn(options?.requester, { routed: ['draft'] });");
 		expect(http).not.toContain('draftRoutes');
 	});
 

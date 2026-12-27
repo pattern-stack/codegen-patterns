@@ -1,9 +1,11 @@
 
 import { Injectable, Inject, Optional } from '@nestjs/common';
 import { BadRequestError } from '@shared/errors';
+import type { Access as RuntimeAccess } from '@shared/access/index';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { BaseService } from '@shared/base-classes/base-service';
+import type { Permission as AppPermission } from '../../generated/permissions';
 import { CrateRepository } from './crate.repository';
 import type {
   CrateColumns,
@@ -29,6 +31,8 @@ export class CrateService extends WithAnalytics(
 ) {
   protected override readonly entityName = 'crate';
   protected override readonly entityLabel = 'Crate';
+  /** Over this app's own permissions: one it doesn't have is a compile error. */
+  declare protected readonly access: RuntimeAccess<AppPermission>;
 
   // RFC-0006 §5, A11 — a child write is announced under the base's name too, with the base's slice of the row.
   protected override readonly baseEntityName = 'parcel';
@@ -45,7 +49,12 @@ export class CrateService extends WithAnalytics(
     // findById / findByIds / list are forwarded below and the API reads are defined
     // there — a method of that name (or `count`) on a pattern's service base would
     // never run, so construction throws, naming it.
-    this.claimGeneratedReads(CrateService, ['get', 'page']);
+    this.claimGeneratedReads(CrateService, ['get', 'page'], 'crate.read');
+  }
+
+  /** What every read of a crate asks for, those inherited from BaseService among them. */
+  protected override requireRead(): void {
+    this.access.require('crate.read');
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -57,51 +66,58 @@ export class CrateService extends WithAnalytics(
   // calls, no navigator — the navigator is REL-3's (#588).
   // ═══════════════════════════════════════════════════════════════════════
 
-  override findById<W extends CrateInclude = CrateNoInclude, C extends CrateColumns | undefined = undefined>(
+  override async findById<W extends CrateInclude = CrateNoInclude, C extends CrateColumns | undefined = undefined>(
     id: string,
     opts?: ReadOptions<W, C>,
   ): Promise<CrateResult<W, C> | null> {
+    this.access.require('crate.read');
     return this.repository.findById<W, C>(id, opts);
   }
 
-  override findByIds<W extends CrateInclude = CrateNoInclude, C extends CrateColumns | undefined = undefined>(
+  override async findByIds<W extends CrateInclude = CrateNoInclude, C extends CrateColumns | undefined = undefined>(
     ids: readonly string[],
     opts?: ReadOptions<W, C>,
   ): Promise<Array<CrateResult<W, C>>> {
+    this.access.require('crate.read');
     return this.repository.findByIds<W, C>(ids, opts);
   }
 
-  override list<W extends CrateInclude = CrateNoInclude, C extends CrateColumns | undefined = undefined>(
+  override async list<W extends CrateInclude = CrateNoInclude, C extends CrateColumns | undefined = undefined>(
     listOptions?: ListOptions<typeof crates> & ReadOptions<W, C>,
   ): Promise<Array<CrateResult<W, C>>> {
+    this.access.require('crate.read');
     return this.repository.list<W, C>(listOptions);
   }
 
   // RFC-0006 §3.2 — the base row, flat: the repository's `findWithBase` / `findManyWithBase`, forwarded.
-  findWithBase<W extends CrateInclude & { parcel?: never } = CrateNoInclude, C extends CrateColumns | undefined = undefined>(
+  async findWithBase<W extends CrateInclude & { parcel?: never } = CrateNoInclude, C extends CrateColumns | undefined = undefined>(
     id: string,
     opts?: ReadOptions<W, C>,
   ): Promise<CrateFlat<W, C> | null> {
+    this.access.require('crate.read');
     return this.repository.findWithBase<W, C>(id, opts);
   }
 
-  findManyWithBase<W extends CrateInclude & { parcel?: never } = CrateNoInclude, C extends CrateColumns | undefined = undefined>(
+  async findManyWithBase<W extends CrateInclude & { parcel?: never } = CrateNoInclude, C extends CrateColumns | undefined = undefined>(
     ids: readonly string[],
     opts?: ReadOptions<W, C>,
   ): Promise<Array<CrateFlat<W, C>>> {
+    this.access.require('crate.read');
     return this.repository.findManyWithBase<W, C>(ids, opts);
   }
 
   /** This kind's rows, flat, filtered and sorted on the base's columns — the base's `listKind` (RFC-0006 §3.3). What the HTTP list reads. */
-  listFlat<W extends CrateInclude = CrateNoInclude>(
+  async listFlat<W extends CrateInclude = CrateNoInclude>(
     query?: ListOptions<typeof parcels>,
     opts?: { with?: W },
   ): Promise<Array<CrateFlat<W>>> {
+    this.access.require('crate.read');
     return this.repository.listFlat<W>(query, opts);
   }
 
   /** How many rows `listFlat` ranges over, on the same scope. */
-  countFlat(where?: RuntimeRowFilter<typeof parcels>): Promise<number> {
+  async countFlat(where?: RuntimeRowFilter<typeof parcels>): Promise<number> {
+    this.access.require('crate.read');
     return this.repository.countFlat(where);
   }
 
@@ -115,15 +131,18 @@ export class CrateService extends WithAnalytics(
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Takes every field a create request must have, and any other column of the row. */
-  create(input: CreateCrateDto & CrateCreate, tx?: DrizzleTx): Promise<CrateFlat> {
+  async create(input: CreateCrateDto & CrateCreate, tx?: DrizzleTx): Promise<CrateFlat> {
+    this.access.require('crate.create');
     return this.createRow(input, tx);
   }
 
-  update(id: string, patch: CrateUpdate, tx?: DrizzleTx): Promise<CrateFlat> {
+  async update(id: string, patch: CrateUpdate, tx?: DrizzleTx): Promise<CrateFlat> {
+    this.access.require('crate.update');
     return this.updateRow(id, patch, tx);
   }
 
-  delete(id: string, tx?: DrizzleTx): Promise<void> {
+  async delete(id: string, tx?: DrizzleTx): Promise<void> {
+    this.access.require('crate.delete');
     return this.deleteRow(id, tx);
   }
 
@@ -151,6 +170,7 @@ export class CrateService extends WithAnalytics(
     id: string,
     include?: TWith,
   ): Promise<CrateFlat<TWith>> {
+    this.access.require('crate.read');
     const entity = await this.repository.findWithBase<TWith>(
       id,
       include === undefined ? undefined : { with: include },
@@ -199,6 +219,7 @@ export class CrateService extends WithAnalytics(
     listQuery?: RuntimeListQuery,
     listOptions: { include?: TWith; where?: RuntimeRowFilter<typeof crates> } = {},
   ): Promise<RuntimePage<CrateFlat<TWith>>> {
+    this.access.require('crate.read');
     const { include: includeTree, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 

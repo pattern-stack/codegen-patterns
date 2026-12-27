@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { grantEverything } from '../../../test/_grant-everything';
 
 const CLI = path.resolve(import.meta.dir, '../../cli/index.ts');
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ways-in-needs-'));
@@ -22,6 +23,7 @@ function entityNew(runtime: string, packageJson: object, ...flags: string[]): st
 	);
 	fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(packageJson));
 	fs.writeFileSync(path.join(dir, 'entities/note.yaml'), 'entity:\n  name: note\n  plural: notes\nfields:\n  title: { type: string }\n');
+	grantEverything(dir);
 	const { status, stdout, stderr } = spawnSync('bun', [CLI, 'entity', 'new', '--all', ...flags], { cwd: dir, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } });
 	expect({ status, stderr: status === 0 ? '' : stderr }).toEqual({ status: 0, stderr: '' });
 	return stdout + (flags.includes('--json') ? '' : stderr);

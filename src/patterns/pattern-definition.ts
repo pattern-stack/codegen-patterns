@@ -32,6 +32,8 @@
  * `docs/adrs/ADR-041-capability-composition-emission.md` for capabilities.
  */
 
+import type { ActionName } from '../access/actions.js';
+
 /**
  * What codegen needs from a pattern's `configSchema`: `safeParse`, and on failure each issue's path and message.
  *
@@ -192,6 +194,20 @@ export function isPatternDefinition(val: unknown): val is EntityPatternDefinitio
 // ============================================================================
 
 /**
+ * One method a capability forwards, and the built-in action that gates it: `<entity>.<action>`. Built-in only, because a
+ * capability doesn't know which entity it will be on.
+ */
+export interface ForwarderMethod {
+	name: string;
+	action: ActionName;
+}
+
+/** The names a capability forwards. */
+export function forwarderNames(def: { forwarderMethods?: readonly ForwarderMethod[] }): string[] {
+	return (def.forwarderMethods ?? []).map((f) => f.name);
+}
+
+/**
  * A pattern that **layers** onto an entity instead of being inherited by it.
  *
  * ADR-041 §3. Single inheritance means an entity can extend exactly one base
@@ -239,8 +255,11 @@ export interface CapabilityPatternDefinition<TConfig = unknown> {
 	 *
 	 * Viable only for small, known vocabularies — that is the trade ADR-041 §3
 	 * makes in exchange for collision detection codegen otherwise cannot do.
+	 *
+	 * Each says what it does (ACCESS-2c-1): the permission its entity's service asks
+	 * for, and whether `generate: { writes: false }` takes it off the service.
 	 */
-	forwarderMethods?: string[];
+	forwarderMethods?: readonly ForwarderMethod[];
 
 	/**
 	 * Property on the generated repository that carries this capability's

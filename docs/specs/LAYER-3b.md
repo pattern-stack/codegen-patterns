@@ -178,7 +178,7 @@ reads only (`findById`, `findByIds`, `list`, `count`, `exists` and the family fi
 | A parent's `attach…`, `detach…`, `setPrimary…` | printed | yes, `junction_*` |
 | `upsertFieldsTransactional`, on a custom-field value table | printed, until LAYER-4 | yes, `eav_write`: such a table keeps `create` and `update`, writes off or not |
 | A junction's own `attach`, `detach`, `setPrimary` | printed in the junction's service | **no**: a junction is no entity. Its parents' methods are gated, and call these |
-| A capability's forwarder | printed | no, listed with the reason until ACCESS-2c gives each an action. The library's own only read |
+| A capability's forwarder | printed | yes since ACCESS-2c-1, by the action each names. The library's own only read |
 | Hand-written: the app's own methods, identity's `WorkspaceService`, the sign-in starter's `ConnectionsService` | not generated | no: each makes its own check |
 
 ## Two patterns list methods that don't exist
@@ -235,8 +235,8 @@ writes off still inherits the old public `create`.
    them, because the type is the parsed one. Pass the field, or parse the input with `Create<Entity>Schema`, which fills the default in. A
    `Partial<Entity>` no longer compiles.
 2. **A service with writes off has no `create`, `update`, `delete` or `upsertByNaturalKey`.** Give it a method named for what it does, on a
-   subclass, that calls `this.createRow(…)`. It checks no permission for you: declare one (`permissions: [record]`), and require it first once
-   ACCESS-2c is in. For a keyed upsert that keeps its events:
+   subclass, that calls `this.createRow(…)`. It asks for no permission, so ask first: declare one (`permissions: [record]`), and start
+   the method with `this.access.require('audit_entry.record')`. For a keyed upsert that keeps its events:
 
    ```ts
    return this.writing(tx, async (handle) => {
@@ -278,4 +278,4 @@ fixtures are regenerated.
 - **A `default:` on a discriminator** lets a base's `repository.create`, called with no kind, insert a base row with no child row. It is older than this
   step and needs its own fix.
 - **Turning off one write** (`writes: [create]`, for an entity that is only ever added to).
-- **A capability forwarder that writes.** Nothing says which do until ACCESS-2c gives each an action.
+- ~~**A capability forwarder that writes.** Nothing says which do.~~ Done: ACCESS-2c-1 gives each an action.

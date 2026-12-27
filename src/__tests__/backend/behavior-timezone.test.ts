@@ -24,6 +24,7 @@ import { timestampBehaviorNames } from '../../behaviors/index';
 import { parseCodegenConfig } from '../../config/project-config';
 import { EntityDefinitionSchema } from '../../schema/entity-definition.schema';
 import { TIMEZONE_NOT_BOOLEAN_MESSAGE, behaviorWithTimezone } from '../../schema/field-timestamp';
+import { grantEverything } from '../../../test/_grant-everything';
 import { withEntities } from './_entity-lookup';
 
 const REPO = path.resolve(import.meta.dir, '../../..');
@@ -167,6 +168,7 @@ describe('the project knob reaches the emitted file through the CLI', () => {
 			'entity:\n  name: ledger_entry\n  plural: ledger_entries\n  pattern: Base\n' +
 				`fields:\n  memo:\n    type: string\nbehaviors:\n${behaviorsYaml}`,
 		);
+		grantEverything(dir);
 		const r = spawnSync(
 			'bun',
 			[path.join(REPO, 'src/cli/index.ts'), 'entity', 'new', '--all', '--force', '--cwd', dir],

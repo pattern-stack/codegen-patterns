@@ -1,9 +1,11 @@
 
 import { Injectable, Inject, Optional } from '@nestjs/common';
 import { BadRequestError } from '@shared/errors';
+import type { Access as RuntimeAccess } from '@shared/access/index';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { BaseService } from '@shared/base-classes/base-service';
+import type { Permission as AppPermission } from '../../generated/permissions';
 import { AirFreightRepository } from './air-freight.repository';
 import type {
   AirFreightColumns,
@@ -29,6 +31,8 @@ export class AirFreightService extends WithAnalytics(
 ) {
   protected override readonly entityName = 'air_freight';
   protected override readonly entityLabel = 'AirFreight';
+  /** Over this app's own permissions: one it doesn't have is a compile error. */
+  declare protected readonly access: RuntimeAccess<AppPermission>;
 
   // RFC-0006 §5, A11 — a child write is announced under the base's name too, with the base's slice of the row.
   protected override readonly baseEntityName = 'shipment';
@@ -45,7 +49,12 @@ export class AirFreightService extends WithAnalytics(
     // findById / findByIds / list are forwarded below and the API reads are defined
     // there — a method of that name (or `count`) on a pattern's service base would
     // never run, so construction throws, naming it.
-    this.claimGeneratedReads(AirFreightService, ['get', 'page']);
+    this.claimGeneratedReads(AirFreightService, ['get', 'page'], 'air_freight.read');
+  }
+
+  /** What every read of a air_freight asks for, those inherited from BaseService among them. */
+  protected override requireRead(): void {
+    this.access.require('air_freight.read');
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -57,51 +66,58 @@ export class AirFreightService extends WithAnalytics(
   // calls, no navigator — the navigator is REL-3's (#588).
   // ═══════════════════════════════════════════════════════════════════════
 
-  override findById<W extends AirFreightInclude = AirFreightNoInclude, C extends AirFreightColumns | undefined = undefined>(
+  override async findById<W extends AirFreightInclude = AirFreightNoInclude, C extends AirFreightColumns | undefined = undefined>(
     id: string,
     opts?: ReadOptions<W, C>,
   ): Promise<AirFreightResult<W, C> | null> {
+    this.access.require('air_freight.read');
     return this.repository.findById<W, C>(id, opts);
   }
 
-  override findByIds<W extends AirFreightInclude = AirFreightNoInclude, C extends AirFreightColumns | undefined = undefined>(
+  override async findByIds<W extends AirFreightInclude = AirFreightNoInclude, C extends AirFreightColumns | undefined = undefined>(
     ids: readonly string[],
     opts?: ReadOptions<W, C>,
   ): Promise<Array<AirFreightResult<W, C>>> {
+    this.access.require('air_freight.read');
     return this.repository.findByIds<W, C>(ids, opts);
   }
 
-  override list<W extends AirFreightInclude = AirFreightNoInclude, C extends AirFreightColumns | undefined = undefined>(
+  override async list<W extends AirFreightInclude = AirFreightNoInclude, C extends AirFreightColumns | undefined = undefined>(
     listOptions?: ListOptions<typeof air_freights> & ReadOptions<W, C>,
   ): Promise<Array<AirFreightResult<W, C>>> {
+    this.access.require('air_freight.read');
     return this.repository.list<W, C>(listOptions);
   }
 
   // RFC-0006 §3.2 — the base row, flat: the repository's `findWithBase` / `findManyWithBase`, forwarded.
-  findWithBase<W extends AirFreightInclude & { shipment?: never } = AirFreightNoInclude, C extends AirFreightColumns | undefined = undefined>(
+  async findWithBase<W extends AirFreightInclude & { shipment?: never } = AirFreightNoInclude, C extends AirFreightColumns | undefined = undefined>(
     id: string,
     opts?: ReadOptions<W, C>,
   ): Promise<AirFreightFlat<W, C> | null> {
+    this.access.require('air_freight.read');
     return this.repository.findWithBase<W, C>(id, opts);
   }
 
-  findManyWithBase<W extends AirFreightInclude & { shipment?: never } = AirFreightNoInclude, C extends AirFreightColumns | undefined = undefined>(
+  async findManyWithBase<W extends AirFreightInclude & { shipment?: never } = AirFreightNoInclude, C extends AirFreightColumns | undefined = undefined>(
     ids: readonly string[],
     opts?: ReadOptions<W, C>,
   ): Promise<Array<AirFreightFlat<W, C>>> {
+    this.access.require('air_freight.read');
     return this.repository.findManyWithBase<W, C>(ids, opts);
   }
 
   /** This kind's rows, flat, filtered and sorted on the base's columns — the base's `listKind` (RFC-0006 §3.3). What the HTTP list reads. */
-  listFlat<W extends AirFreightInclude = AirFreightNoInclude>(
+  async listFlat<W extends AirFreightInclude = AirFreightNoInclude>(
     query?: ListOptions<typeof shipments>,
     opts?: { with?: W },
   ): Promise<Array<AirFreightFlat<W>>> {
+    this.access.require('air_freight.read');
     return this.repository.listFlat<W>(query, opts);
   }
 
   /** How many rows `listFlat` ranges over, on the same scope. */
-  countFlat(where?: RuntimeRowFilter<typeof shipments>): Promise<number> {
+  async countFlat(where?: RuntimeRowFilter<typeof shipments>): Promise<number> {
+    this.access.require('air_freight.read');
     return this.repository.countFlat(where);
   }
 
@@ -115,15 +131,18 @@ export class AirFreightService extends WithAnalytics(
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Takes every field a create request must have, and any other column of the row. */
-  create(input: CreateAirFreightDto & AirFreightCreate, tx?: DrizzleTx): Promise<AirFreightFlat> {
+  async create(input: CreateAirFreightDto & AirFreightCreate, tx?: DrizzleTx): Promise<AirFreightFlat> {
+    this.access.require('air_freight.create');
     return this.createRow(input, tx);
   }
 
-  update(id: string, patch: AirFreightUpdate, tx?: DrizzleTx): Promise<AirFreightFlat> {
+  async update(id: string, patch: AirFreightUpdate, tx?: DrizzleTx): Promise<AirFreightFlat> {
+    this.access.require('air_freight.update');
     return this.updateRow(id, patch, tx);
   }
 
-  delete(id: string, tx?: DrizzleTx): Promise<void> {
+  async delete(id: string, tx?: DrizzleTx): Promise<void> {
+    this.access.require('air_freight.delete');
     return this.deleteRow(id, tx);
   }
 
@@ -151,6 +170,7 @@ export class AirFreightService extends WithAnalytics(
     id: string,
     include?: TWith,
   ): Promise<AirFreightFlat<TWith>> {
+    this.access.require('air_freight.read');
     const entity = await this.repository.findWithBase<TWith>(
       id,
       include === undefined ? undefined : { with: include },
@@ -199,6 +219,7 @@ export class AirFreightService extends WithAnalytics(
     listQuery?: RuntimeListQuery,
     listOptions: { include?: TWith; where?: RuntimeRowFilter<typeof air_freights> } = {},
   ): Promise<RuntimePage<AirFreightFlat<TWith>>> {
+    this.access.require('air_freight.read');
     const { include: includeTree, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 

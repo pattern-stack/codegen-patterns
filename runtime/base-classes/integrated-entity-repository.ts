@@ -14,7 +14,7 @@ import type { AnyRelations } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import type { DrizzleTx } from '../types/drizzle';
 import { BaseRepository } from './base-repository';
-import { EmptyKeyError } from './inheritance';
+import { assertBaseOnlyKind, EmptyKeyError } from './inheritance';
 import { ownerOfNew, tableScope, tenantAxisPredicate, USER_KEY, type TableScope } from './scope-filters';
 import { column } from './table-columns';
 import { CrossTenantWriteError, tryGetRequester } from './tenant-context';
@@ -129,7 +129,9 @@ export abstract class IntegratedEntityRepository<
    * there before any statement. A conflicting row keeps its owner, one that has
    * none yet (it was synced before its owner was) gets the write's, and one the
    * caller can't write throws `OutOfScopeWriteError` (USER-1). On a family base, a
-   * record that comes back as another kind is `KindMismatchError` (UPSERT-1).
+   * record that comes back as another kind is `KindMismatchError` (UPSERT-1), and
+   * one whose kind has a table of its own is refused before any statement: a row
+   * written here alone would have no child (`childKinds`).
    *
    * @param write     canonical fields + parent external ids + custom-field bag
    * @param provider  adapter/provider label persisted + used to scope lookups
@@ -146,6 +148,7 @@ export abstract class IntegratedEntityRepository<
     if (empty !== null) {
       throw new EmptyKeyError(this.entityName, this.col(empty).name, 'a synced row needs an identity', '');
     }
+    assertBaseOnlyKind(this.entityName, this.insertedKind(w), this.childKinds);
     // A `belongs_to` onto a synced user names the owner by its external id: `resolveFk` answers for that one.
     const userByFk = cfg.fkResolvers.some((fk) => fk.column === USER_KEY);
     const owned =

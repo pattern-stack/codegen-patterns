@@ -10,6 +10,7 @@ import { Module, type Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
+import { nestDecorators, openApiPathSpec } from '../../../templates/_shared/openapi-operations.mjs';
 import { SUCCESS_STATUS, type CommandHttp } from '../../../runtime/commands';
 import { anyClass, evaluate } from './_evaluate';
 import { baselineSet, type DefinitionSet } from './_inputs';
@@ -25,7 +26,7 @@ const SETS: [string, DefinitionSet][] = [['baseline', baselineSet()], ...RENDER_
 
 describe('every generated operation', () => {
 	for (const [id, set] of SETS) {
-		it(`${id}: its entity's tag, a unique id and its command's status`, () => {
+		it(`${id}: its entity's tag, a unique id, its command's status, and both refusals`, () => {
 			const ids: string[] = [];
 			for (const { entity } of set.entities) {
 				for (const { command, items } of operationsOf(set, entity.name)) {
@@ -37,6 +38,12 @@ describe('every generated operation', () => {
 					const documented = rest.flatMap((i) => (i.kind === 'response' && i.status! < 300 ? [i.status!] : []));
 					expect(documented).toEqual([command.http.success]);
 					expect(command.http.success).toBe(SUCCESS_STATUS[command.http.verb]);
+					// Its service asks who is there and what they may do, so the document says both answers, on Nest and on Hono.
+					const [nest, hono] = [nestDecorators(items), openApiPathSpec({ items }).responses];
+					for (const refused of [401, 403]) {
+						expect(nest).toContain(`@ApiResponse({ status: ${refused}, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })`);
+						expect(hono[refused]).toEqual({ description: '', content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponseDto' } } } });
+					}
 				}
 			}
 			expect(ids).toEqual([...new Set(ids)]);
@@ -77,7 +84,7 @@ describe('the Nest document', () => {
 			schema: { type: 'string', format: 'uuid' },
 			description: 'Only rows whose projectId is this.',
 		});
-		expect(Object.keys(search.responses)).toEqual(['200', '400', '401']);
+		expect(Object.keys(search.responses)).toEqual(['200', '400', '401', '403']);
 		expect(paths['/tasks']!.get).toMatchObject({ operationId: 'listTasks', tags: ['tasks'] });
 	});
 

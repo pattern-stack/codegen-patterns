@@ -78,9 +78,11 @@ for a feed by its name.
 | `schemaExport` | new, on every feed: the table's name in the schema and its key in `SCOPES`. An entity's is its `id`; a junction's is not (`noteTags`) |
 | `columns`, `primaryKey` | `junctionTable` (`src/derived/tables/junction.ts`): the two ends' keys, the identity role when it has one, then the rest. There is no `id` |
 | `tenantColumn` | null: its ends have theirs |
-| `readPermissions` | both its ends'. A junction has no permission of its own, and a link says something of both the rows it joins |
+| `readPermissions` | either end's `read` (ACCESS-2c-2; SYNC-4 built it as both ends'). A junction has no permission of its own |
 
-- **`readPermission` became `readPermissions`,** a list of which every one is needed. An entity's has one, as before.
+- **`readPermission` became `readPermissions`,** a list of which every one was needed; an entity's had one, as before. ACCESS-2c-2 changed it to a list
+  of which one is enough. A link's is either end's `read`, because the link's service gives the same rows to whoever may read one end: they see the link's
+  own fields and the other end's id, never the other end's row. Which links are in the feed is still the scope's.
 - `junctionTable` replaced the column list the semantic model kept for itself. The template still writes the table; a
   test renders it for every option that adds or removes a column and holds the two to each other.
 

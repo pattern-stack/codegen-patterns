@@ -12,7 +12,7 @@ ACCESS-2a gave a requester its grants in one place, on Hono requests only. This 
 started: a job, an event handler, an integration run, and an agent or a script acting for a person. Each runs as an
 actor whose grants are resolved, in the tenant of the work.
 
-**It changes who is asking, not who may.** No generated code checks a permission yet, and no HTTP answer changes. HTTP is
+**It changes who is asking, not who may.** In this step no generated code checks a permission (ACCESS-2c-2 has it do so), and no HTTP answer changes. HTTP is
 ACCESS-2b-2.
 
 ## Before this step
@@ -117,8 +117,7 @@ or start(…, { tenantId: null }) for rows that belong to none.
 ```
 
 - "Nobody" is `namesNobody`, the rule `require` answers 401 by: no requester, or one with no user and no role. An API key
-  with a role and no person is somebody; on Nest it is nobody until ACCESS-2b-2, because today's middleware drops a
-  requester with no `userId`. **A tenant that nobody carries doesn't count**: a step in front of a public route
+  with a role and no person is somebody, on both targets since ACCESS-2b-2. **A tenant that nobody carries doesn't count**: a step in front of a public route
   took it from the request (its host, say), and nobody who wrote the start said it.
 - Both starters, and `publishAndStart` through them: the refusal rolls back the event it was starting beside.
 - **What nobody asked for goes on.** A schedule is an event, and an event's trigger is started by the bridge, which always
@@ -270,8 +269,8 @@ work, and has no tenant yet. ACCESS-2b-2 makes that the rule for every sign-in.
 
 ## What generation says
 
-Two `coverage` problems: a warning now, an error when ACCESS-2c turns the check on. `project access --check` fails on
-both today, and Studio shows them with no change. A project with no `access:` block gets the one message it already gets.
+Two problems, warnings when this was built and errors since ACCESS-2c-1, which prints the lines that settle both (`ACCESS-2c-1.md`). `project access --check`
+fails on them, and Studio shows them with no change. A project with no `access:` block gets the one message it already gets.
 
 **An app whose own work has no role.** `project init` writes the `system` role since ACCESS-2a. An app that wrote its block
 before that has jobs that hold nothing.
@@ -287,7 +286,7 @@ permission. Add it under access.roles:
 One table, `RUNS_AS_SYSTEM`, read against the installed subsystems: `jobs` is "jobs", `events` is "event handlers",
 `integration` is "integration runs". What the bridge starts is a job, so it has no row. `grants:` names `do_the_work` when
 the project has that set; else it is `[]`, and the sentence says to grant it what they do. `systemRoleYaml` prints the
-block, here and in what `project init` writes.
+block, here and in what `project init` writes. (Since ACCESS-2c-1 it is `systemRole`, and the lines come as an edit.)
 
 **Events that don't say whose they are.** Events are installed, an entity is tenant-scoped, and `events.multi_tenant` is
 off:
@@ -396,8 +395,6 @@ events, bridge, integration, subsystems and entities.
 
 ## Left
 
-- **`subsystem install identity` turning `events.multi_tenant` on.** LAYER-3 made it possible: a generated write names its
-  event's tenant. It is a change of its own, because an app that already has the events table needs it rendered again.
 - **For ACCESS-2b-2:** whose mistake a missing tenant is. On the memory bus a handler that throws for want of a tenant fails
   the publisher's request, and ACCESS-2a may answer that request 400, as if the person had forgotten something.
 - `kind: 'agent'` on identity's `runAs`: nothing reads it. It comes with its first reader.

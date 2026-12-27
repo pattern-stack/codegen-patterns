@@ -1,8 +1,10 @@
 
 import { Injectable, Inject, Optional } from '@nestjs/common';
+import type { Access as RuntimeAccess } from '@shared/access/index';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { MetadataEntityService } from '@shared/base-classes/metadata-entity-service';
+import type { Permission as AppPermission } from '../../generated/permissions';
 import { FieldValueRepository } from './field-value.repository';
 import type {
   FieldValueColumns,
@@ -24,6 +26,8 @@ export class FieldValueService extends WithAnalytics(
 ) {
   protected override readonly entityName = 'field_value';
   protected override readonly entityLabel = 'FieldValue';
+  /** Over this app's own permissions: one it doesn't have is a compile error. */
+  declare protected readonly access: RuntimeAccess<AppPermission>;
 
   /** Injected by NestJS when EventsModule is registered. */
   @Optional() @Inject(EVENT_BUS)
@@ -37,7 +41,12 @@ export class FieldValueService extends WithAnalytics(
     // findById / findByIds / list are forwarded below and the API reads are defined
     // there — a method of that name (or `count`) on a pattern's service base would
     // never run, so construction throws, naming it.
-    this.claimGeneratedReads(FieldValueService, ['get', 'page']);
+    this.claimGeneratedReads(FieldValueService, ['get', 'page'], 'field_value.read');
+  }
+
+  /** What every read of a field_value asks for, those inherited from MetadataEntityService among them. */
+  protected override requireRead(): void {
+    this.access.require('field_value.read');
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -49,23 +58,26 @@ export class FieldValueService extends WithAnalytics(
   // calls, no navigator — the navigator is REL-3's (#588).
   // ═══════════════════════════════════════════════════════════════════════
 
-  override findById<C extends FieldValueColumns | undefined = undefined>(
+  override async findById<C extends FieldValueColumns | undefined = undefined>(
     id: string,
     opts?: ReadOptions<never, C>,
   ): Promise<FieldValueResult<FieldValueNoInclude, C> | null> {
+    this.access.require('field_value.read');
     return this.repository.findById<C>(id, opts);
   }
 
-  override findByIds<C extends FieldValueColumns | undefined = undefined>(
+  override async findByIds<C extends FieldValueColumns | undefined = undefined>(
     ids: readonly string[],
     opts?: ReadOptions<never, C>,
   ): Promise<Array<FieldValueResult<FieldValueNoInclude, C>>> {
+    this.access.require('field_value.read');
     return this.repository.findByIds<C>(ids, opts);
   }
 
-  override list<C extends FieldValueColumns | undefined = undefined>(
+  override async list<C extends FieldValueColumns | undefined = undefined>(
     listOptions?: ListOptions<typeof field_values> & ReadOptions<never, C>,
   ): Promise<Array<FieldValueResult<FieldValueNoInclude, C>>> {
+    this.access.require('field_value.read');
     return this.repository.list<C>(listOptions);
   }
 
@@ -78,15 +90,18 @@ export class FieldValueService extends WithAnalytics(
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Takes every field a create request must have, and any other column of the row. */
-  create(input: CreateFieldValueDto & globalThis.Partial<FieldValue>, tx?: DrizzleTx): Promise<FieldValue> {
+  async create(input: CreateFieldValueDto & globalThis.Partial<FieldValue>, tx?: DrizzleTx): Promise<FieldValue> {
+    this.access.require('field_value.create');
     return this.createRow(input, tx);
   }
 
-  update(id: string, patch: globalThis.Partial<FieldValue>, tx?: DrizzleTx): Promise<FieldValue> {
+  async update(id: string, patch: globalThis.Partial<FieldValue>, tx?: DrizzleTx): Promise<FieldValue> {
+    this.access.require('field_value.update');
     return this.updateRow(id, patch, tx);
   }
 
-  delete(id: string, tx?: DrizzleTx): Promise<void> {
+  async delete(id: string, tx?: DrizzleTx): Promise<void> {
+    this.access.require('field_value.delete');
     return this.deleteRow(id, tx);
   }
 
@@ -116,6 +131,7 @@ export class FieldValueService extends WithAnalytics(
     id: string,
     read?: R,
   ): Promise<FieldValueResultOfRead<R>> {
+    this.access.require('field_value.read');
     // The repository's result type is `ResultOf` over the same options; its generic parameters cannot be inferred
     // through `R`, so the row is typed by the read that produced it.
     const entity = (await this.repository.findById(id, (read ?? FieldValueShapes.detailed) as never)) as unknown as
@@ -154,6 +170,7 @@ export class FieldValueService extends WithAnalytics(
     listQuery?: RuntimeListQuery,
     listOptions: { read?: R; where?: RuntimeRowFilter<typeof field_values> } = {},
   ): Promise<RuntimePage<FieldValueResultOfRead<R>>> {
+    this.access.require('field_value.read');
     const { read: readShape = FieldValueShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -224,6 +241,8 @@ export class FieldValueService extends WithAnalytics(
     fields: globalThis.Record<string, unknown>,
     tx?: DrizzleTx,
   ): Promise<void> {
+    this.access.require('field_value.create');
+    this.access.require('field_value.update');
     if (!fields || globalThis.Object.keys(fields).length === 0) return;
     const allDefs = await this.definitionRepo.list();
     const defs = allDefs.filter((d) => (d as any).entityType === entityType);
@@ -234,6 +253,15 @@ export class FieldValueService extends WithAnalytics(
   }
 
   /**
+   * Asks for what `upsertFieldsTransactional` asks, and writes nothing. For a caller that saves
+   * something else first: a refusal after that would leave its event out, on a bus that isn't part of the transaction.
+   */
+  requireFieldsWrite(): void {
+    this.access.require('field_value.create');
+    this.access.require('field_value.update');
+  }
+
+  /**
    * EAV paired read (task #23) — returns the current merged `{ key: value }`
    * bag for one owning entity. Resolves definition ids to keys internally.
    */
@@ -241,6 +269,7 @@ export class FieldValueService extends WithAnalytics(
     entityType: string,
     entityId: string,
   ): Promise<globalThis.Record<string, unknown>> {
+    this.access.require('field_value.read');
     const [rows, allDefs] = await Promise.all([
       this.repository.findByEntityIdAndType(entityId, entityType),
       this.definitionRepo.list(),

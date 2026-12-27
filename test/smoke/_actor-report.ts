@@ -59,14 +59,24 @@ export function holdActors(what: string, report: string): ActorLine[] {
 	return lines;
 }
 
-/** Runs one of the app's scripts to its end with the tripwire in it, and holds who its work ran as. `more` is what its environment has besides. Returns what it printed. */
-export function runWatched(tmpDir: string, what: string, rule: ActorRule, args: string[], more: NodeJS.ProcessEnv = {}): string {
+/** Throws when a statement on an entity ran at all: for a process whose every request is refused. */
+export function holdNoWork(what: string, report: string): void {
+	const lines = readActorReport(report);
+	if (lines.length === 0) return;
+	throw new Error(`${what}: every request is refused, and still this ran:\n${lines.map((l) => `  ${l.statement} on ${l.table} as ${l.who}`).join('\n')}`);
+}
+
+/**
+ * Runs one of the app's scripts to its end with the tripwire in it, and holds who its work ran as (`hold`). `more` is what its
+ * environment has besides. Returns what it printed.
+ */
+export function runWatched(tmpDir: string, what: string, rule: ActorRule, args: string[], more: NodeJS.ProcessEnv = {}, hold: (what: string, report: string) => void = holdActors): string {
 	const { flag, env, report } = watched(tmpDir, what, rule);
 	console.log(`$ bun ${[...flag, ...args].join(' ')}`);
 	const ran = spawnSync('bun', [...flag, ...args], { cwd: tmpDir, encoding: 'utf8', env: { ...env, ...more }, stdio: ['ignore', 'pipe', 'inherit'] });
 	process.stdout.write(ran.stdout);
 	// The actors first: work that ran as nobody is why a check then fails, and says so better.
-	holdActors(what, report);
+	hold(what, report);
 	if (ran.status !== 0) throw new Error(`${what} exited ${ran.status}`);
 	return ran.stdout;
 }

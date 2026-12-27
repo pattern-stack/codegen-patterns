@@ -53,6 +53,7 @@ import { SUBSYSTEM_TABLES, subsystemTableOwners } from './subsystem-tables.js';
 import { listEntityYamls } from '../../utils/find-yaml-files.js';
 import type { AnalysisIssue, ParsedEntity } from '../../analyzer/types.js';
 import { targetPairRow } from '../../targets/pairs.js';
+import { AccessIssuesError } from './project-access.js';
 import { projectLayout } from './project-layout.js';
 import { loadJobs } from '../../parser/load-jobs.js';
 import { jobLoadRejections, jobSubsystemRejections } from './emit-jobs.js';
@@ -139,8 +140,9 @@ export function subsystemTableRefusal(ctx: Context, name: SubsystemName): string
  * its output over a set missing it and fail far away, in `tsc`. Shared by
  * `entity new`, `junction new` (through the pre-flight) and `project surface`.
  *
- * `extra` names target files that may sit outside their directory; they are
- * validated too. `entitiesDir` reads another entities root than the project's.
+ * `extra` names target files their directory doesn't list: a relationship YAML
+ * from elsewhere, or an entity path with no file. They are validated too.
+ * `entitiesDir` reads another entities root than the project's.
  */
 export function definitionSetRejections(
 	ctx: Context,
@@ -511,8 +513,12 @@ export async function preflightEntityTargets(
 function stepRejection(err: Error): RunRejection {
 	if (!(err instanceof GeneratedFileError)) return textRejection(null, err.message);
 	if (!(err.cause instanceof Error) || isForeignError(err.cause)) return textRejection(err.file, err.message);
-	return textRejection(null, err.cause.message);
+	return refusalRejection(err.cause);
 }
+
+/** An access refusal's text has lines to paste, each at the column it goes at, so it is said as written and not as a list of details. */
+const refusalRejection = (err: Error): RunRejection =>
+	err instanceof AccessIssuesError && err.fix ? { file: null, message: err.message, fix: err.fix } : textRejection(null, err.message);
 
 /** The `emits:` warnings, as `entity new` and `junction new` print them. */
 export function printEmitsWarnings(warnings: readonly AnalysisIssue[]): void {

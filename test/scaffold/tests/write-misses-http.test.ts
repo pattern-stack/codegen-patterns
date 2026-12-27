@@ -11,6 +11,7 @@ import { Global, Module } from '@nestjs/common';
 import { test, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
 import { accessStep, as, signIn } from './sign-in';
+import { acting } from '../../_acting';
 
 const TENANT = '11111111-1111-4111-8111-111111111111';
 const OTHER_TENANT = '22222222-2222-4222-8222-222222222222';
@@ -169,7 +170,7 @@ for (const app of ['no events', 'events'] as const) {
       const { WorkOrderService } = await import('@gen/modules/work-orders/work-order.service');
       const { withRequester, CrossTenantWriteError } = await import('@shared/base-classes/tenant-context');
       const { NotFoundError } = await import('@shared/errors');
-      const service = apps[app].get(WorkOrderService, { strict: false });
+      const service = acting({ holds: ['work_order.update'] }, apps[app].get(WorkOrderService, { strict: false }));
       const move = (id: string) => withRequester({ userId: USER, tenantId: TENANT } as never, () => service.update(id, { title: 'x', tenantId: OTHER_TENANT }));
       await expect(move(NO_SUCH_ID)).rejects.toThrow(NotFoundError);
       await expect(move(await orderOf(OTHER_TENANT))).rejects.toThrow(NotFoundError);

@@ -36,6 +36,7 @@
 import { glob } from 'glob';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { ACTION_NAMES, isBuiltInAction } from '../access/actions.js';
 import {
 	isCapabilityPattern,
 	isOrchestrationPattern,
@@ -150,6 +151,18 @@ function assertCapabilityShape(def: CapabilityPatternDefinition): void {
 				' — codegen needs both to emit the `extends` clause.',
 		);
 	}
+
+	// An app's pattern file arrives unchecked too, and a forwarder with no action would be a method no permission gates.
+	(def.forwarderMethods ?? []).forEach((method: unknown, i) => {
+		const name = typeof method === 'string' ? method : (method as { name?: unknown } | null)?.name;
+		const action = (method as { action?: unknown } | null)?.action;
+		if (typeof name === 'string' && typeof action === 'string' && isBuiltInAction(action)) return;
+		throw new Error(
+			`Capability pattern '${def.name}': forwarderMethods[${i}] '${String(name)}' ` +
+				`${action === undefined ? 'says no action' : `has the action '${String(action)}', which isn't a built-in one`}. ` +
+				`Write { name: '${String(name)}', action: ${ACTION_NAMES.map((a) => `'${a}'`).join(' | ')} }: what somebody needs to be allowed to call it.`,
+		);
+	});
 }
 
 /**

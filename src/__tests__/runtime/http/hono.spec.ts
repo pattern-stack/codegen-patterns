@@ -3,7 +3,7 @@
  */
 import { connect } from 'node:net';
 import { join } from 'node:path';
-import { describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { createMcpHandler, Server } from '@modelcontextprotocol/server';
 import { defineCommand } from '@pattern-stack/wiring/commands';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
@@ -16,7 +16,6 @@ import {
 	jsonBody,
 	mountWayIn,
 	nestOpenApiDocument,
-	noRequesterStep,
 	pathsUnder,
 	queryOf,
 	registerCommandPaths,
@@ -29,7 +28,7 @@ import {
 import { Access, createGrantResolver } from '../../../../runtime/access';
 import { enterRequest, getTenantId, isTheAppItself, namesNobody, requireRequester, tryGetRequester, withRequester, type RequesterContext } from '../../../../runtime/base-classes/tenant-context';
 import { refusalOf } from '../../../../runtime/commands';
-import { NotFoundError, UnauthorizedError } from '../../../../runtime/errors';
+import { BadRequestError, ForbiddenError, NotFoundError, UnauthorizedError } from '../../../../runtime/errors';
 import { requestSchema } from '../../../../runtime/http/request';
 import { getLoggerFactory, setLoggerFactory } from '../../../../runtime/logger';
 import { factsOf, type RequesterPort, type WayInHandler } from '../../../../runtime/requester';
@@ -459,21 +458,10 @@ describe('the step before every route that runs a command (WAYS-1)', () => {
 		expect(ran).toBe(false);
 	});
 
-	it('with no port, an app whose rows depend on who is asking refuses to start; any other answers 401, and no route runs', async () => {
-		expect(() => noRequesterStep(['task', 'note'])).toThrow(/task, note depends on who is asking[^]*subsystem install identity[^]*createApp\(app, \{ listenOn, requester \}\)/);
-		// SYNC-2: nor does one that serves live feeds, though none of its rows depends on it.
-		expect(() => noRequesterStep([], ['labels'])).toThrow(/only someone signed in may open a live feed, and it has labels[^]*createApp\(app, \{ listenOn, requester \}\)/);
+	it('with no port every request is a 401, and no route runs', async () => {
 		const app = new Hono();
 		let ran = 0;
-		const warned: unknown[] = [];
-		const bound = getLoggerFactory();
-		setLoggerFactory((context) => ({ ...bound(context), warn: (message) => warned.push(message) }));
-		try {
-			app.all('/notes', noRequesterStep([]), (c) => c.json({ ran: ++ran }));
-		} finally {
-			setLoggerFactory(bound);
-		}
-		expect(warned).toEqual([expect.stringMatching(/every generated route answers 401[^]*createApp\(app, \{ listenOn, requester \}\)/)]);
+		app.all('/notes', requesterStep(null, access), (c) => c.json({ ran: ++ran }));
 		for (const method of ['GET', 'POST']) {
 			const refused = await app.request('/notes', { method, headers: { 'X-User': 'u' } });
 			expect([refused.status, await refused.json()]).toEqual([401, NOBODY_SIGNED_IN]);
@@ -529,7 +517,7 @@ describe('who is asking, on every request (ACCESS-2b-2)', () => {
 	const served = (port: RequesterPort | null, grantsBy = access) => {
 		const app = new Hono();
 		app.use('*', whoIsAsking(port, grantsBy));
-		app.get('/tasks', port ? requesterStep(port, grantsBy) : noRequesterStep([]), (c) => c.json([requireRequester().userId]));
+		app.get('/tasks', requesterStep(port ?? null, grantsBy), (c) => c.json([requireRequester().userId]));
 		useNestFallbacks(app);
 		app.get('/mine', (c) => c.json([requireRequester().userId ?? 'nobody', new Access<'task.read'>().allows('task.read')]));
 		app.get('/needs', (c) => {
@@ -680,6 +668,60 @@ describe('who is asking, on every request (ACCESS-2b-2)', () => {
 			setLoggerFactory(original);
 		}
 	});
+
+	describe('a sign-in whose look-up is refused (ACCESS-2c-2)', () => {
+		const logged: unknown[] = [];
+		const original = getLoggerFactory();
+		beforeEach(() => {
+			logged.length = 0;
+			const note = (level: string) => (message: string, cause?: unknown) => void logged.push([level, message, (cause as Error | undefined)?.message]);
+			setLoggerFactory(() => ({ debug: () => {}, log: () => {}, warn: note('warn'), error: note('error') }));
+		});
+		afterEach(() => setLoggerFactory(original));
+
+		/** As a generated service asks: the look-up runs as `system`, which holds nothing here. */
+		const ungranted: RequesterPort = { resolve: async () => (new Access<'api_key.read'>().require('api_key.read'), { requester: { userId: 'ada' } }) };
+		const CAUSE = "this needs the permission api_key.read, which the role system doesn't have";
+		const warning = (route: string) => ['warn', expect.stringContaining(`${route}: nobody is signed in`), expect.stringContaining(CAUSE)];
+
+		it('because `system` lacks a permission: one warning a request that names the route and the permission, and the answers as they were', async () => {
+			const app = served(ungranted);
+			mountWayIn(app, { path: '/way', prefix: '', handler: async (_request, _endpoint, who) => Response.json(await who()) });
+			for (const path of ['/tasks', '/way']) {
+				const refused = await app.request(`${path}?key=sk_live_1`, ada);
+				expect([path, refused.status, await refused.json()]).toMatchObject([path, 403, { code: 'not_granted', permission: 'api_key.read' }]);
+				expect(logged.splice(0)).toEqual([warning(`GET ${path}`)]);
+			}
+			expect(await (await app.request('/mine', ada)).json()).toEqual(['nobody', false]);
+			expect(logged.splice(0)).toEqual([warning('GET /mine')]);
+			expect((await app.request('/needs', ada)).status).toBe(401);
+			expect(logged.splice(0)).toEqual([warning('GET /needs')]);
+			expect((await app.request('/nope', { ...ada, method: 'POST' })).status).toBe(404);
+			expect(logged).toEqual([warning('POST /nope')]);
+		});
+
+		it('behind a step that asks by itself, as a live feed is: the same warning, once', async () => {
+			const app = new Hono();
+			app.get('/feed', requesterStep(ungranted, access), (c) => c.json({}));
+			expect((await app.request('/feed', ada)).status).toBe(403);
+			expect(logged).toEqual([warning('GET /feed')]);
+		});
+
+		it('by the port, on purpose: nothing is logged', async () => {
+			const refusals: RequesterPort['resolve'][] = [
+				...(['unauthenticated', 'not-a-member', 'bad-workspace'] as const).map((reason) => async () => ({ refusal: { reason, detail: 'no', instead: 'ask' } })),
+				...[new UnauthorizedError('no'), new ForbiddenError('no', { code: 'suspended' }), new BadRequestError('no')].map((err) => () => Promise.reject(err)),
+			];
+			const statuses: number[] = [];
+			for (const resolve of refusals) {
+				const app = served({ resolve });
+				statuses.push((await app.request('/tasks', ada)).status);
+				expect((await app.request('/mine', ada)).status).toBe(200);
+			}
+			expect(statuses).toEqual([401, 403, 400, 401, 403, 400]);
+			expect(logged).toEqual([]);
+		});
+	});
 });
 
 describe('the routes of the commands that carry their own (WAYS-1)', () => {
@@ -706,7 +748,7 @@ describe('the routes of the commands that carry their own (WAYS-1)', () => {
 		const fake = fakeWorkspaces();
 		const commands = workspaceCommandsFor({ source: WORKSPACE_SOURCES.header(), limits: LIMITS });
 		const app = new Hono();
-		app.route('/', commandRoutes(commands as never, new Proxy({}, { get: () => { throw new Error('a command ran'); } }) as never, noRequesterStep([])));
+		app.route('/', commandRoutes(commands as never, new Proxy({}, { get: () => { throw new Error('a command ran'); } }) as never, requesterStep(null, access)));
 		for (const { http } of commands) {
 			const refused = await app.request(http.path.replace(':userId', B), { method: http.verb });
 			expect([http.path, refused.status, await refused.json()]).toEqual([http.path, 401, NOBODY_SIGNED_IN]);

@@ -118,33 +118,33 @@ export async function trpcCheck(url: string): Promise<void> {
     const asAda = as(ada, north);
     const account = await asAda.accounts.create.mutate({ name: 'acme', status: 'active' });
     const contact = await asAda.contacts.create.mutate({ email: 'one@acme.test', accountId: account.id });
-    same(await asAda.accounts.find.query({ id: account.id }), (await rest('GET', `/accounts/${account.id}`, { who: ada })).body, 'find, beside REST');
+    same(await asAda.accounts.find.query({ id: account.id }), (await rest('GET', `/accounts/${account.id}`, { who: ada, workspace: north })).body, 'find, beside REST');
     same((await asAda.contacts.find.query({ id: contact.id })).account?.id, account.id, 'a read carries its reference');
-    same(await asAda.accounts.list.query(), (await rest('GET', '/accounts', { who: ada })).body, 'list, beside REST');
+    same(await asAda.accounts.list.query(), (await rest('GET', '/accounts', { who: ada, workspace: north })).body, 'list, beside REST');
     same(
       await asAda.accounts.search.query({ search: 'acm', status: 'active' }),
-      (await rest('GET', '/accounts/search?search=acm&status=active', { who: ada })).body,
+      (await rest('GET', '/accounts/search?search=acm&status=active', { who: ada, workspace: north })).body,
       'search, beside REST',
     );
     same((await asAda.accounts.update.mutate({ id: account.id, status: 'inactive' })).status, 'inactive', 'update');
 
     // Every refusal, beside REST's for the same call.
-    await refused('NOT_FOUND', asAda.accounts.find.query({ id: nothing }), rest('GET', `/accounts/${nothing}`, { who: ada }), 'a row that is not there');
-    await refused('NOT_FOUND', asAda.accounts.update.mutate({ id: nothing, name: 'x' }), rest('PATCH', `/accounts/${nothing}`, { who: ada, body: { name: 'x' } }), 'an update of one');
+    await refused('NOT_FOUND', asAda.accounts.find.query({ id: nothing }), rest('GET', `/accounts/${nothing}`, { who: ada, workspace: north }), 'a row that is not there');
+    await refused('NOT_FOUND', asAda.accounts.update.mutate({ id: nothing, name: 'x' }), rest('PATCH', `/accounts/${nothing}`, { who: ada, workspace: north, body: { name: 'x' } }), 'an update of one');
     await refused(
       'BAD_REQUEST',
       asAda.accounts.create.mutate({ name: 7 as unknown as string, status: 'active' }),
-      rest('POST', '/accounts', { who: ada, body: { name: 7, status: 'active' } }),
+      rest('POST', '/accounts', { who: ada, workspace: north, body: { name: 7, status: 'active' } }),
       'an input the schema refuses',
     );
-    await refused('BAD_REQUEST', asAda.accounts.list.query({ include: 'contacts' }), rest('GET', '/accounts?include=contacts', { who: ada }), 'an include nothing allows');
+    await refused('BAD_REQUEST', asAda.accounts.list.query({ include: 'contacts' }), rest('GET', '/accounts?include=contacts', { who: ada, workspace: north }), 'an include nothing allows');
     await refused(
       'UNPROCESSABLE_CONTENT',
       asAda.contacts.create.mutate({ email: 'x', accountId: nothing }),
-      rest('POST', '/contacts', { who: ada, body: { email: 'x', accountId: nothing } }),
+      rest('POST', '/contacts', { who: ada, workspace: north, body: { email: 'x', accountId: nothing } }),
       'a reference to nothing',
     );
-    await refused('CONFLICT', asAda.accounts.delete.mutate({ id: account.id }), rest('DELETE', `/accounts/${account.id}`, { who: ada }), 'a delete of what is still referred to');
+    await refused('CONFLICT', asAda.accounts.delete.mutate({ id: account.id }), rest('DELETE', `/accounts/${account.id}`, { who: ada, workspace: north }), 'a delete of what is still referred to');
     await refused('CONFLICT', asAda.memberships.add.mutate({ userId: cleo, role: 'member' }), rest('POST', '/memberships', { who: ada, workspace: north, body: { userId: cleo, role: 'member' } }), 'a second membership');
     await refused(
       'FORBIDDEN',
@@ -158,10 +158,10 @@ export async function trpcCheck(url: string): Promise<void> {
 
     // HTTP-1, which holds for a call that isn't HTTP too: a read takes the keys it has and a sort by a column of the answer, and an
     // update with nothing to set changes nothing. (`as never`: none of it compiles.)
-    await refused('BAD_REQUEST', asAda.accounts.list.query({ status: 'active' } as never), rest('GET', '/accounts?status=active', { who: ada }), 'a filter on a list');
-    await refused('BAD_REQUEST', asAda.accounts.search.query({ stauts: 'active' } as never), rest('GET', '/accounts/search?stauts=active', { who: ada }), 'a misspelt filter');
-    await refused('BAD_REQUEST', asAda.accounts.list.query({ sort_by: 'nmae' }), rest('GET', '/accounts?sort_by=nmae', { who: ada }), 'a sort by no column');
-    await refused('BAD_REQUEST', asAda.accounts.create.mutate({ name: 'x', status: 'active', nmae: 'y' } as never), rest('POST', '/accounts', { who: ada, body: { name: 'x', status: 'active', nmae: 'y' } }), 'a misspelt field');
+    await refused('BAD_REQUEST', asAda.accounts.list.query({ status: 'active' } as never), rest('GET', '/accounts?status=active', { who: ada, workspace: north }), 'a filter on a list');
+    await refused('BAD_REQUEST', asAda.accounts.search.query({ stauts: 'active' } as never), rest('GET', '/accounts/search?stauts=active', { who: ada, workspace: north }), 'a misspelt filter');
+    await refused('BAD_REQUEST', asAda.accounts.list.query({ sort_by: 'nmae' }), rest('GET', '/accounts?sort_by=nmae', { who: ada, workspace: north }), 'a sort by no column');
+    await refused('BAD_REQUEST', asAda.accounts.create.mutate({ name: 'x', status: 'active', nmae: 'y' } as never), rest('POST', '/accounts', { who: ada, workspace: north, body: { name: 'x', status: 'active', nmae: 'y' } }), 'a misspelt field');
     const strange = await asAda.accounts.delete.mutate({ id: nothing, hard: true } as never).then(() => null, (err: TRPCClientError<AppRouter>) => err.data?.code);
     same(strange, 'BAD_REQUEST', "a delete with a key it doesn't take, before the row is looked for");
     const asItIs = await asAda.accounts.find.query({ id: account.id });
@@ -176,57 +176,57 @@ export async function trpcCheck(url: string): Promise<void> {
     await refused('NOT_FOUND', asAda.projects.find.query({ id: garden.id }), rest('GET', `/projects/${garden.id}`, { who: ada, workspace: north }), "the other workspace's project");
 
     // One person's rows: nobody signed in gets none of them, and nobody else does either. A day is a day.
-    const draft = await as(ada).drafts.create.mutate({ title: 'mine', dueOn: '2027-03-12', opensAt: '2027-03-12T09:30:00.000Z' });
+    const draft = await asAda.drafts.create.mutate({ title: 'mine', dueOn: '2027-03-12', opensAt: '2027-03-12T09:30:00.000Z' });
     same([draft.priority, draft.dueOn, draft.opensAt], ['low', '2027-03-12', '2027-03-12T09:30:00.000Z'], 'a default, a day and a moment');
     same(draft.userId, ada, "the draft belongs to who is asking");
-    same((await as(ada).drafts.find.query({ id: draft.id })).dueOn, '2027-03-12', 'a day, read back');
-    same((await as(ada).drafts.list.query()).items.map((d) => [d.id, d.dueOn]), [[draft.id, '2027-03-12']], 'a day, in a page');
+    same((await asAda.drafts.find.query({ id: draft.id })).dueOn, '2027-03-12', 'a day, read back');
+    same((await asAda.drafts.list.query()).items.map((d) => [d.id, d.dueOn]), [[draft.id, '2027-03-12']], 'a day, in a page');
     // Each filter given is applied: `false` is false, and a day is that day.
-    const pinned = await as(ada).drafts.create.mutate({ title: 'pinned', pinned: true, dueOn: '2027-03-13' });
-    const found = async (filters: Parameters<Client['drafts']['search']['query']>[0]) => (await as(ada).drafts.search.query(filters)).items.map((d) => d.id);
+    const pinned = await asAda.drafts.create.mutate({ title: 'pinned', pinned: true, dueOn: '2027-03-13' });
+    const found = async (filters: Parameters<Client['drafts']['search']['query']>[0]) => (await asAda.drafts.search.query(filters)).items.map((d) => d.id);
     same(await found({ pinned: false }), [draft.id], 'the drafts that are not pinned');
     same(await found({ dueOn: '2027-03-13' }), [pinned.id], 'the drafts due on a day');
-    await refused('BAD_REQUEST', as(ada).drafts.search.query({ dueOn: 'soon' }), rest('GET', '/drafts/search?dueOn=soon', { who: ada }), 'a day that is not one');
+    await refused('BAD_REQUEST', asAda.drafts.search.query({ dueOn: 'soon' }), rest('GET', '/drafts/search?dueOn=soon', { who: ada, workspace: north }), 'a day that is not one');
     same(await found({ id: draft.id }), [draft.id], 'the draft with an id');
-    await refused('BAD_REQUEST', as(ada).drafts.search.query({ id: 'mine' }), rest('GET', '/drafts/search?id=mine', { who: ada }), 'an id that is not one');
+    await refused('BAD_REQUEST', asAda.drafts.search.query({ id: 'mine' }), rest('GET', '/drafts/search?id=mine', { who: ada, workspace: north }), 'an id that is not one');
     same(await found({ createdAt: '2001-01-01' }), [], 'the drafts made at a moment');
-    await refused('BAD_REQUEST', as(ada).drafts.search.query({ createdAt: 'soon' }), rest('GET', '/drafts/search?createdAt=soon', { who: ada }), 'a moment that is not one');
-    await as(ada).drafts.delete.mutate({ id: pinned.id });
+    await refused('BAD_REQUEST', asAda.drafts.search.query({ createdAt: 'soon' }), rest('GET', '/drafts/search?createdAt=soon', { who: ada, workspace: north }), 'a moment that is not one');
+    await asAda.drafts.delete.mutate({ id: pinned.id });
     await refused('UNAUTHORIZED', as().drafts.list.query(), rest('GET', '/drafts'), "one person's rows, with nobody signed in");
-    same((await as(ben).drafts.list.query()).items, [], "Ben's drafts are not Ada's");
+    same((await as(ben, south).drafts.list.query()).items, [], "Ben's drafts are not Ada's");
 
     // A write of a row that isn't there is not found, whichever way it isn't: it never was, it is deleted, it is somebody
     // else's (LAYER-3). A part's owner has to be one its writer can read, and a deleted one isn't.
-    await refused('NOT_FOUND', asAda.accounts.delete.mutate({ id: nothing }), rest('DELETE', `/accounts/${nothing}`, { who: ada }), 'a delete of a row that is not there');
-    await refused('NOT_FOUND', as(ada).drafts.delete.mutate({ id: pinned.id }), rest('DELETE', `/drafts/${pinned.id}`, { who: ada }), 'a second delete');
-    await refused('NOT_FOUND', as(ben).drafts.update.mutate({ id: draft.id, title: 'taken' }), rest('PATCH', `/drafts/${draft.id}`, { who: ben, body: { title: 'taken' } }), "an update of another's draft");
-    await refused('NOT_FOUND', as(ben).drafts.delete.mutate({ id: draft.id }), rest('DELETE', `/drafts/${draft.id}`, { who: ben }), "a delete of another's draft");
-    const note = await as(ada).notes.create.mutate({ draftId: draft.id, text: 'first' });
+    await refused('NOT_FOUND', asAda.accounts.delete.mutate({ id: nothing }), rest('DELETE', `/accounts/${nothing}`, { who: ada, workspace: north }), 'a delete of a row that is not there');
+    await refused('NOT_FOUND', asAda.drafts.delete.mutate({ id: pinned.id }), rest('DELETE', `/drafts/${pinned.id}`, { who: ada, workspace: north }), 'a second delete');
+    await refused('NOT_FOUND', as(ben, south).drafts.update.mutate({ id: draft.id, title: 'taken' }), rest('PATCH', `/drafts/${draft.id}`, { who: ben, workspace: south, body: { title: 'taken' } }), "an update of another's draft");
+    await refused('NOT_FOUND', as(ben, south).drafts.delete.mutate({ id: draft.id }), rest('DELETE', `/drafts/${draft.id}`, { who: ben, workspace: south }), "a delete of another's draft");
+    const note = await asAda.notes.create.mutate({ draftId: draft.id, text: 'first' });
     await refused(
       'UNPROCESSABLE_CONTENT',
-      as(ben).notes.create.mutate({ draftId: draft.id, text: 'x' }),
-      rest('POST', '/notes', { who: ben, body: { draftId: draft.id, text: 'x' } }),
+      as(ben, south).notes.create.mutate({ draftId: draft.id, text: 'x' }),
+      rest('POST', '/notes', { who: ben, workspace: south, body: { draftId: draft.id, text: 'x' } }),
       "a note in another's draft",
     );
     await refused(
       'UNPROCESSABLE_CONTENT',
-      as(ada).notes.update.mutate({ id: note.id, draftId: pinned.id }),
-      rest('PATCH', `/notes/${note.id}`, { who: ada, body: { draftId: pinned.id } }),
+      asAda.notes.update.mutate({ id: note.id, draftId: pinned.id }),
+      rest('PATCH', `/notes/${note.id}`, { who: ada, workspace: north, body: { draftId: pinned.id } }),
       'a note moved to a deleted draft',
     );
     await refused(
       'NOT_FOUND',
-      as(ada).notes.update.mutate({ id: nothing, draftId: pinned.id }),
-      rest('PATCH', `/notes/${nothing}`, { who: ada, body: { draftId: pinned.id } }),
+      asAda.notes.update.mutate({ id: nothing, draftId: pinned.id }),
+      rest('PATCH', `/notes/${nothing}`, { who: ada, workspace: north, body: { draftId: pinned.id } }),
       'a note that is not there, moved to a deleted draft',
     );
-    same([(await as(ada).notes.find.query({ id: note.id })).draftId, (await as(ada).drafts.find.query({ id: draft.id })).title], [draft.id, 'mine'], 'nothing refused was written');
+    same([(await asAda.notes.find.query({ id: note.id })).draftId, (await asAda.drafts.find.query({ id: draft.id })).title], [draft.id, 'mine'], 'nothing refused was written');
 
     // An entity hidden from tRPC has no procedure, whatever a client asks for; REST has it.
     const hidden = await fetch(`${base}/trpc/ledgers.list`, { headers: headersOf(ada) });
     const said = (await hidden.json()) as { error?: { data?: { code?: string } } };
     assert(hidden.status === 404 && said.error?.data?.code === 'NOT_FOUND', `ledgers.list is no procedure: ${hidden.status} ${JSON.stringify(said)}`);
-    assert((await rest('GET', '/ledgers', { who: ada })).status === 200, 'GET /ledgers answers');
+    assert((await rest('GET', '/ledgers', { who: ada, workspace: north })).status === 200, 'GET /ledgers answers');
 
     // Two calls in one request.
     const both = as(ada, north, httpBatchLink);

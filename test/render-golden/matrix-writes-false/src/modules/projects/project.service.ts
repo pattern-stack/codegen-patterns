@@ -1,8 +1,10 @@
 
 import { Injectable, Inject, Optional } from '@nestjs/common';
+import type { Access as RuntimeAccess } from '@shared/access/index';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { BaseService } from '@shared/base-classes/base-service';
+import type { Permission as AppPermission } from '../../generated/permissions';
 import { ProjectRepository } from './project.repository';
 import type {
   ProjectColumns,
@@ -23,6 +25,8 @@ export class ProjectService extends WithAnalytics(
 ) {
   protected override readonly entityName = 'project';
   protected override readonly entityLabel = 'Project';
+  /** Over this app's own permissions: one it doesn't have is a compile error. */
+  declare protected readonly access: RuntimeAccess<AppPermission>;
 
   /** Injected by NestJS when EventsModule is registered. */
   @Optional() @Inject(EVENT_BUS)
@@ -35,7 +39,12 @@ export class ProjectService extends WithAnalytics(
     // findById / findByIds / list are forwarded below and the API reads are defined
     // there — a method of that name (or `count`) on a pattern's service base would
     // never run, so construction throws, naming it.
-    this.claimGeneratedReads(ProjectService, ['get', 'page']);
+    this.claimGeneratedReads(ProjectService, ['get', 'page'], 'project.read');
+  }
+
+  /** What every read of a project asks for, those inherited from BaseService among them. */
+  protected override requireRead(): void {
+    this.access.require('project.read');
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -47,23 +56,26 @@ export class ProjectService extends WithAnalytics(
   // calls, no navigator — the navigator is REL-3's (#588).
   // ═══════════════════════════════════════════════════════════════════════
 
-  override findById<W extends ProjectInclude = ProjectNoInclude, C extends ProjectColumns | undefined = undefined>(
+  override async findById<W extends ProjectInclude = ProjectNoInclude, C extends ProjectColumns | undefined = undefined>(
     id: string,
     opts?: ReadOptions<W, C>,
   ): Promise<ProjectResult<W, C> | null> {
+    this.access.require('project.read');
     return this.repository.findById<W, C>(id, opts);
   }
 
-  override findByIds<W extends ProjectInclude = ProjectNoInclude, C extends ProjectColumns | undefined = undefined>(
+  override async findByIds<W extends ProjectInclude = ProjectNoInclude, C extends ProjectColumns | undefined = undefined>(
     ids: readonly string[],
     opts?: ReadOptions<W, C>,
   ): Promise<Array<ProjectResult<W, C>>> {
+    this.access.require('project.read');
     return this.repository.findByIds<W, C>(ids, opts);
   }
 
-  override list<W extends ProjectInclude = ProjectNoInclude, C extends ProjectColumns | undefined = undefined>(
+  override async list<W extends ProjectInclude = ProjectNoInclude, C extends ProjectColumns | undefined = undefined>(
     listOptions?: ListOptions<typeof projects> & ReadOptions<W, C>,
   ): Promise<Array<ProjectResult<W, C>>> {
+    this.access.require('project.read');
     return this.repository.list<W, C>(listOptions);
   }
 
@@ -76,15 +88,18 @@ export class ProjectService extends WithAnalytics(
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Takes every field a create request must have, and any other column of the row. */
-  create(input: CreateProjectDto & globalThis.Partial<Project>, tx?: DrizzleTx): Promise<Project> {
+  async create(input: CreateProjectDto & globalThis.Partial<Project>, tx?: DrizzleTx): Promise<Project> {
+    this.access.require('project.create');
     return this.createRow(input, tx);
   }
 
-  update(id: string, patch: globalThis.Partial<Project>, tx?: DrizzleTx): Promise<Project> {
+  async update(id: string, patch: globalThis.Partial<Project>, tx?: DrizzleTx): Promise<Project> {
+    this.access.require('project.update');
     return this.updateRow(id, patch, tx);
   }
 
-  delete(id: string, tx?: DrizzleTx): Promise<void> {
+  async delete(id: string, tx?: DrizzleTx): Promise<void> {
+    this.access.require('project.delete');
     return this.deleteRow(id, tx);
   }
 
@@ -113,6 +128,7 @@ export class ProjectService extends WithAnalytics(
     id: string,
     read?: R,
   ): Promise<ProjectResultOfRead<R>> {
+    this.access.require('project.read');
     // The repository's result type is `ResultOf` over the same options; its generic parameters cannot be inferred
     // through `R`, so the row is typed by the read that produced it.
     const entity = (await this.repository.findById(id, (read ?? ProjectShapes.detailed) as never)) as unknown as
@@ -152,6 +168,7 @@ export class ProjectService extends WithAnalytics(
     listQuery?: RuntimeListQuery,
     listOptions: { read?: R; where?: RuntimeRowFilter<typeof projects> } = {},
   ): Promise<RuntimePage<ProjectResultOfRead<R>>> {
+    this.access.require('project.read');
     const { read: readShape = ProjectShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 

@@ -13,14 +13,16 @@ the two routes of an OAuth connect (`AuthController`).
 
 ```bash
 codegen subsystem install auth
-codegen project upgrade-auth     # adds AuthModule to AppModule, on the memory store, and assertSignIn to main.ts
+codegen project upgrade-auth     # adds AuthModule to AppModule, on the memory store
 bunx drizzle-kit generate        # auth_oauth_state is in src/generated/schema.ts
 ```
 
 The install adds the `auth:` block to `codegen.config.yaml` and puts the state table in the
 schema. If `generate` asks for `drizzle-kit up`, an older drizzle-kit made your migrations: see
 [Moving up](./drizzle.md#moving-up-from-an-earlier-release-candidate). With the vendored runtime it also copies the runtime and adds the two env vars.
-`SUBSYSTEM_MODULES` does not compose auth, so `AppModule` registers it. For the connect and
+`SUBSYSTEM_MODULES` does not compose auth, so `AppModule` registers it. **`AuthModule` is no sign-in:**
+an app with entity routes or live feeds doesn't start until you bind an `IUserContext`
+([An app nobody can sign in to](../CONSUMER-SETUP.md#an-app-nobody-can-sign-in-to)). For the connect and
 callback routes, make the entry say this (vendored projects import from
 `./shared/subsystems/auth`):
 
@@ -119,6 +121,11 @@ the connect was started in.
 Who each request is from, what a public route runs as, and what your sign-in may read are in
 [Who a request runs as](../CONSUMER-SETUP.md#who-a-request-runs-as). So is the step for an app that takes a tenant from the host: only
 where nobody is signed in, or a member of one tenant could read another's rows through its host.
+
+A live feed asks for the same permission as the entity's service ([What opens a feed](sync-gateway.md#what-opens-a-feed)). A link between two
+entities has no permission of its own: whoever may read one end may read the link. Its feed gives them the link's own fields and the other end's id,
+never the other end's row. **A list of links in your own code does give that row, whole**: `listAssoc` on the link's service, and the list a junction
+puts on each end's service. No route calls either, so ask for the other end's `read` yourself before you send one on.
 
 `docs/specs/AUTH-1.md` has the flows this affects (another origin, popups, iframes,
 native apps) and what an existing app does on upgrade.

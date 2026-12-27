@@ -19,6 +19,7 @@
  */
 import { test, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
+import { acting } from '../../_acting';
 
 import type { getTestDb as GetTestDb, truncateAll as TruncateAll, closeDb as CloseDb } from './setup';
 import type {
@@ -93,7 +94,7 @@ function asA<T>(fn: () => Promise<T>): Promise<T> {
 
 /** The generated service over a repository: it takes only its own (LAYER-1). */
 function serviceOver(repo: any) {
-	return new WorkOrderService(repo);
+	return acting({ holds: ['work_order.read'] }, new WorkOrderService(repo));
 }
 
 async function seed() {

@@ -403,6 +403,7 @@
 			{
 				"name": "count",
 				"kind": "inherited",
+				"action": "read",
 				"emitted": false,
 				"params": [],
 				"returns": "forwarded",
@@ -414,6 +415,7 @@
 			{
 				"name": "exists",
 				"kind": "inherited",
+				"action": "read",
 				"emitted": false,
 				"params": [],
 				"returns": "forwarded",

@@ -13,11 +13,13 @@ events:
   backend: <%= backend %>
 
   # ── Multi-tenancy (EVT-6 / ADR-024) ──
-  # When true the generated schema gains a `tenant_id` column and
-  # `TypedEventBus.publish` throws `MissingTenantIdError` when the caller
-  # forgets `metadata.tenantId`. Enabling post-install requires a
-  # reinstall (`subsystem install events --force`) plus an Atlas migration.
-  multi_tenant: false
+  # When true an event says whose it is: the generated schema gains a
+  # `tenant_id` column, a generated write names its row's tenant, and
+  # `TypedEventBus.publish` throws `MissingTenantIdError` when nobody names
+  # one. `entity new` refuses `false` once an entity is `tenant_scoped`.
+  # Enabling post-install requires a reinstall
+  # (`subsystem install events --force`) plus an Atlas migration.
+  multi_tenant: <%= multiTenant %>
 
   # ── Backend-specific extensions (typed per backend) ──
   # Uncomment all three lines to opt in. (A key with only comments under it

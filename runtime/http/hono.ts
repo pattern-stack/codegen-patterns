@@ -19,14 +19,14 @@ import type { z } from 'zod';
 import type { Command, Outcome } from '@pattern-stack/wiring/commands';
 import { enterRequest, namesNobody, NOBODY, withNoRequester, type RequesterContext } from '../base-classes/tenant-context';
 import { attempt, invalidInput, invokeCommand, type CommandHttp } from '../commands';
-import { BadRequestError, errorBody, type ErrorBodyStatus } from '../errors';
+import { BadRequestError, errorBody, ForbiddenError, type ErrorBodyStatus } from '../errors';
 import { knownErrorAnswer } from '../known-errors';
 import { createLogger } from '../logger';
 import { addressCheck, type AddressCheckOptions } from './origin';
 export { useApiPage, type ApiPageOptions } from './api-page';
 import { isJsonBody, NOT_JSON } from './request';
 import type { GrantResolver } from '../access/grant-resolver';
-import { factsOf, nobodySignedIn, resolveRequester, type RequesterPort, type WayInHandler, type WhoIsAsking } from '../requester';
+import { factsOf, nobodySignedIn, refuseToServeNobody, resolveRequester, type RequesterPort, type Served, type SignInWords, type WayInHandler, type WhoIsAsking } from '../requester';
 
 const logger = createLogger('http');
 
@@ -248,8 +248,17 @@ type Answered = { readonly requester: RequesterContext } | { readonly error: unk
 const lookUp = (c: Context, port: RequesterPort | null, access: GrantResolver): Promise<Answered> =>
   resolveRequester(port, access, factsOf(c.req.raw)).then(
     (requester) => ({ requester }),
-    (error: unknown) => ({ error }),
+    (error: unknown) => {
+      // Said here, whatever answers the request: the mistake is the app's, and a route the author mounts says only that nobody is signed in.
+      if (isNotGranted(error)) {
+        logger.warn(`${c.req.method} ${c.req.path}: nobody is signed in, because the look-up of who is asking may not do what it needs`, error);
+      }
+      return { error };
+    },
   );
+
+/** The look-up runs as the app, so a service that refuses it names a grant the app forgot. What a port refuses of its own has another code. */
+const isNotGranted = (error: unknown): boolean => error instanceof ForbiddenError && error.code === 'not_granted';
 
 const somebodyIn = (answered: Answered): WhoIsAsking => async () => {
   if ('error' in answered) throw answered.error;
@@ -261,7 +270,8 @@ const somebodyIn = (answered: Answered): WhoIsAsking => async () => {
  * Who is asking, for every request and before any route (ACCESS-2b-2): by the app's requester port, and what they may do by
  * its `access` system. It turns no request away. One the port refuses goes on as `NOBODY`, so an unknown route is still a
  * 404, the OpenAPI document is still public, and a route the author mounts decides for itself. `requesterStep` answers the
- * refusal where a command runs. So does it answer a port that throws; where nothing does, that is logged here.
+ * refusal where a command runs. So does it answer a port that throws; where nothing does, a crash is logged here. A look-up
+ * that wasn't granted what it reads is logged on every route (`lookUp`).
  *
  * With no port (`null`) every request is from nobody, and whatever needs somebody refuses it.
  */
@@ -279,15 +289,25 @@ export function whoIsAsking(port: RequesterPort | null, access: GrantResolver): 
   };
 }
 
-const SAY_WHO_IS_ASKING =
-  'Install identity (`codegen subsystem install identity`), or pass your own requester port: createApp(app, { listenOn, requester }).';
+const SIGN_IN_WORDS: SignInWords = {
+  bind:
+    'Pass your sign-in, createApp(app, { listenOn, requester }), or run `codegen subsystem install identity`. A middleware of your own is not one: ' +
+    'let the requester port read the same session or token.',
+  open: "pass a port that answers { requester: { roles: ['public'] } }",
+};
+
+/** Refuses to make an app nobody could ever sign in to: `createApp`'s first line, where the app passes its own port. */
+export function assertSignIn(port: RequesterPort | undefined, served: Served): void {
+  refuseToServeNobody(port !== undefined, served, SIGN_IN_WORDS);
+}
 
 /**
  * The step before every route that runs a command or gives a live feed, and before a route of your own that needs somebody: it
  * answers the refusal the port gave (401, 403, 400: `requesterError`'s) and a port's nobody (401), so the route never runs, and
- * runs it as who the port says. It sits on the routes themselves. Behind `whoIsAsking` with the same port nothing is asked twice.
+ * runs it as who the port says. It sits on the routes themselves. Behind `whoIsAsking` with the same port nothing is asked twice. With no
+ * port (`null`) every request is refused.
  */
-export function requesterStep(port: RequesterPort, access: GrantResolver): MiddlewareHandler {
+export function requesterStep(port: RequesterPort | null, access: GrantResolver): MiddlewareHandler {
   return async (c, next) => {
     const asked = ASKED.get(c);
     const resolved = await attempt(asked?.port === port ? asked.who : somebodyIn(await lookUp(c, port, access)));
@@ -296,23 +316,6 @@ export function requesterStep(port: RequesterPort, access: GrantResolver): Middl
     // Behind `whoIsAsking` the request has arrived already, and keeps who is really there (`actedBy`). With no such step it arrives here.
     await (asked ? enter() : withNoRequester(enter));
   };
-}
-
-/**
- * `requesterStep` for an app that says nothing about who is asking: nobody can be somebody there, so every route it is before
- * is a 401 and no command runs, whatever the entity. That is logged once, when the app is made. With an entity whose rows
- * depend on who is asking (`scoped`, by name) or a live feed (`feeds`) the app doesn't start at all.
- */
-export function noRequesterStep(scoped: readonly string[], feeds: readonly string[] = []): MiddlewareHandler {
-  const needs = [
-    ...(scoped.length > 0 ? [`which rows a request gets from ${scoped.join(', ')} depends on who is asking (tenant_scoped or user_tracking in the entity YAML)`] : []),
-    ...(feeds.length > 0 ? [`only someone signed in may open a live feed, and it has ${feeds.join(', ')} (sync in the entity YAML)`] : []),
-  ];
-  if (needs.length > 0) {
-    throw new Error(`createApp: ${needs.join('; ')}, and this app has no way to know who that is. ${SAY_WHO_IS_ASKING}`);
-  }
-  logger.warn(`createApp: nobody can sign in to this app, so every generated route answers 401. ${SAY_WHO_IS_ASKING}`);
-  return async (c) => answer(c, await attempt(async () => { throw nobodySignedIn(); }), 200);
 }
 
 /** A command in the app's table, routed when it carries its HTTP binding. */

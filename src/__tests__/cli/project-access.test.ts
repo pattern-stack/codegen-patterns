@@ -14,10 +14,10 @@ import { Cli } from 'clipanion';
 
 import projectNoun from '../../cli/commands/project.js';
 import { loadContext } from '../../cli/shared/context.js';
-import { AccessIssuesError, regenerateAccess } from '../../cli/shared/project-access.js';
+import { AccessIssuesError, accessWarningLine, regenerateAccess } from '../../cli/shared/project-access.js';
 import { ISSUE_RULES } from '../../derived/access/index.js';
 import { setJsonMode } from '../../cli/ui/json.js';
-import type { ProjectAccess } from '../../derived/access/index.js';
+import type { AccessIssue, ProjectAccess } from '../../derived/access/index.js';
 
 const FIXTURE = path.resolve(import.meta.dir, '../../../test/fixtures/access');
 const tempDirs: string[] = [];
@@ -93,11 +93,11 @@ describe('project access', () => {
 		const root = mkProject(withoutInvoiceDelete);
 		const checked = await run(['project', 'access', '--check', '--cwd', root]);
 		expect(checked.code).toBe(1);
-		expect(checked.out).toContain('invoice.delete is granted to no role');
+		expect(checked.out).toContain('no role is granted these, so nobody could use them:\n\n  invoice.delete\n');
 		// Without --check it prints the same line and exits 0: the command is a view.
 		const viewed = await run(['project', 'access', '--cwd', root]);
 		expect(viewed.code).toBe(0);
-		expect(viewed.out).toContain('invoice.delete is granted to no role');
+		expect(viewed.out).toContain('no role is granted these, so nobody could use them:\n\n  invoice.delete\n');
 	});
 
 	test('--check fails on a grant that names an entity that does not exist, naming the grant', async () => {
@@ -116,11 +116,12 @@ describe('project access', () => {
 		};
 		const { code, out } = await run(['project', 'access', '--check', '--cwd', project('{ multi_tenant: false }')]);
 		expect(code).toBe(1);
-		expect(out).toContain("access.roles: jobs and event handlers run as the role 'system', which is not declared");
+		expect(out).toContain("jobs and event handlers run as the role 'system', which is not declared, so they hold no permission. Declare it, and grant it what they do.\n");
 		expect(out).toContain('    system:\n      about: What jobs, integration runs and event handlers run as. No person has it.\n      grants: [do_the_work]');
-		expect(out).toContain('events.multi_tenant: task belongs to a tenant');
+		expect(out).toContain('task belongs to a tenant');
+		expect(out).toContain('events: { multi_tenant: true }');
 		const said = await run(['project', 'access', '--check', '--cwd', project('{ multi_tenant: true }')]);
-		expect(said.out).not.toContain('events.multi_tenant');
+		expect(said.out).not.toContain('belongs to a tenant');
 	});
 
 	test('--json carries the whole derivation and its issues', async () => {
@@ -129,7 +130,7 @@ describe('project access', () => {
 		const payload = JSON.parse(out) as { command: string; ok: boolean; access: ProjectAccess };
 		expect(payload.command).toBe('project access');
 		expect(payload.ok).toBe(false);
-		expect(payload.access.issues.map((i) => [i.rule, i.at])).toEqual([['coverage', 'invoice.delete']]);
+		expect(payload.access.issues.map((i) => [i.rule, i.at])).toEqual([['coverage', 'invoice']]);
 		expect(payload.access.table.roles.map((r) => r.name)).toEqual(['member', 'bookkeeper', 'admin']);
 		expect(payload.access.catalog.permissions).toHaveLength(43);
 	});
@@ -140,7 +141,8 @@ describe('project access', () => {
 		expect(checked.code).toBe(1);
 		expect(checked.out).toContain('Who can do what (0 roles, 43 permissions)');
 		expect(checked.out).toContain('No `access:` block in codegen.config.yaml');
-		expect(checked.out).toContain('access: codegen.config.yaml has no `access:` block, so none of the 43 permissions is granted to a role');
+		expect(checked.out).toContain('this app says nowhere who can do what, and its services are about to ask.');
+		expect(checked.out).toContain('        - { entity: task, actions: [read, create, update, delete, reassign] }\n');
 		// A view still exits 0.
 		expect((await run(['project', 'access', '--cwd', root])).code).toBe(0);
 	});
@@ -153,6 +155,18 @@ describe('project access', () => {
 		const payload = JSON.parse(out) as { status: string; error: string };
 		expect(payload.status).toBe('error');
 		expect(payload.error).toContain('snake_case action name');
+	});
+});
+
+describe("a warning's one line", () => {
+	test('says what goes wrong, for every rule that warns', () => {
+		const line = (rule: AccessIssue['rule'], at: string) => accessWarningLine([{ rule, at, message: '', severity: 'warning' }]);
+		expect(line('unused', 'contexts.work')).toBe(
+			'access: 1 warning: contexts.work (a declaration that reaches nothing). `codegen project access` says how to fix each; `--check` fails on them.',
+		);
+		for (const [rule, { severity }] of Object.entries(ISSUE_RULES)) {
+			if (severity === 'warning') expect(line(rule as AccessIssue['rule'], 'here')).not.toContain(rule);
+		}
 	});
 });
 
@@ -186,13 +200,15 @@ describe('the `entity new` post-step', () => {
 		expect(fs.existsSync(files(root).doc)).toBe(false);
 	});
 
-	test('a permission no role is granted is reported, and the files are written', async () => {
-		// Nothing checks a permission yet (ACCESS-2 turns the check on and this rule to an error in one change).
-		expect(ISSUE_RULES).toEqual({ reference: { severity: 'error' }, coverage: { severity: 'warning' }, unused: { severity: 'warning' } });
+	test('a permission no role is granted stops both files, and the error has the lines to paste', async () => {
+		expect(ISSUE_RULES).toEqual({ reference: { severity: 'error' }, coverage: { severity: 'error' }, event_tenant: { severity: 'error' }, kind_unasked: { severity: 'error' }, synced_fields: { severity: 'warning' }, unused: { severity: 'warning' } });
 		const root = mkProject(withoutInvoiceDelete);
-		const result = await regenerateAccess({ ctx: await loadContext({ cwd: root, skipDetection: true }) });
-		expect(result.warnings.map((w) => w.at)).toEqual(['invoice.delete']);
-		expect(fs.readFileSync(files(root).doc, 'utf-8')).toContain('| invoice.delete |  |  |  |  |');
+		const ctx = await loadContext({ cwd: root, skipDetection: true });
+		const refused = await regenerateAccess({ ctx }).catch((err: unknown) => err as AccessIssuesError);
+		expect(refused).toBeInstanceOf(AccessIssuesError);
+		expect((refused as AccessIssuesError).issues.map((i) => i.at)).toEqual(['invoice']);
+		expect((refused as AccessIssuesError).message).toContain('        - { entity: invoice, actions: [delete] }');
+		expect(fs.existsSync(files(root).permissions)).toBe(false);
 	});
 
 	test('a dry run writes nothing', async () => {

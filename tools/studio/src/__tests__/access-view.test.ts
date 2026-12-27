@@ -90,6 +90,25 @@ describe('the table', () => {
   });
 });
 
+describe('what a read also shows', () => {
+  test('is the derivation’s, a line for each entity', () => {
+    const view = accessTabView(CLEAN);
+    expect(view.alsoShown.find((s) => s.permission === 'meeting.read')).toEqual({
+      permission: 'meeting.read',
+      shows: ['contact: the host, as a reference'],
+      beyond: [],
+    });
+    expect(view.feeds).toEqual([]);
+    expect(view.outside).toEqual([]);
+    expect(view.shownByWriting).toEqual([]);
+    const label = 'clerk has no task.read, and gets the whole row back from update';
+    expect(accessTabView({ ...CLEAN, shownByWriting: [{ entity: 'task', role: 'clerk', by: ['update'], lacks: ['task.read'], label }] }).shownByWriting).toEqual([`task: ${label}`]);
+    const said = accessTabView({ ...CLEAN, feeds: [{ id: 'task_tags', read: [['tag.read'], ['task.read', 'log.read']] }], outside: [{ operations: ['membership add', 'membership remove'], decides: 'the role there' }] });
+    expect(said.feeds).toEqual(['task_tags: tag.read or task.read and log.read']);
+    expect(said.outside).toEqual(['membership add, membership remove: the role there']);
+  });
+});
+
 describe('problems', () => {
   const view = accessTabView(PROBLEMS);
 
@@ -97,17 +116,23 @@ describe('problems', () => {
     expect(view.summary).toBe('3 roles · 43 permissions · 3 problems');
     expect(view.issues.map((i) => [i.label, i.tone, i.at])).toEqual([
       ['Does not resolve', 'danger', 'access.roles.member.grants[1]'],
-      ['Granted to no one', 'warn', 'invoice.delete'],
-      ['Granted to no one', 'warn', 'task.reassign'],
+      ['Granted to no one', 'danger', 'invoice'],
+      ['Granted to no one', 'danger', 'task'],
     ]);
     expect(view.issues[0]!.message).toContain("the entity 'tsak', which does not exist");
+  });
+
+  test('what to paste is what the CLI prints, and a clean project has nothing to', () => {
+    expect(view.fix).toBe(PROBLEMS.fix!.text);
+    expect(view.fix).toContain('- { entity: invoice, actions: [delete] }');
+    expect(accessTabView(CLEAN).fix).toBeUndefined();
   });
 
   test("the badge counts them in the loudest one's tone", () => {
     expect(view.badge).toEqual({ count: 3, tone: 'danger' });
     // Warnings alone are not an error.
-    const warningsOnly = accessTabView({ ...PROBLEMS, issues: PROBLEMS.issues.filter((i) => i.severity === 'warning') });
-    expect(warningsOnly.badge).toEqual({ count: 2, tone: 'warn' });
+    const unused = { rule: 'unused', severity: 'warning', at: 'contexts.wrok', message: 'no entity is in it' } as const;
+    expect(accessTabView({ ...PROBLEMS, issues: [unused, unused] }).badge).toEqual({ count: 2, tone: 'warn' });
   });
 
   test('an uncovered permission is marked on its own row, and only there', () => {
@@ -143,7 +168,7 @@ describe('a project with no `access:` block', () => {
 
 describe('vocabulary', () => {
   test('every issue rule, severity, cell state and coverage state the derivation can send has a row', () => {
-    const rules: AccessIssue['rule'][] = ['reference', 'coverage', 'unused'];
+    const rules: AccessIssue['rule'][] = ['reference', 'coverage', 'event_tenant', 'kind_unasked', 'synced_fields', 'unused'];
     const severities: AccessIssue['severity'][] = ['error', 'warning'];
     const coverage: CoverageState[] = ['granted', 'nobody', 'ungranted'];
     expect(Object.keys(ISSUE_RULES).sort()).toEqual([...rules].sort());

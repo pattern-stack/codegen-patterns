@@ -43,6 +43,7 @@ entity:
 - **A junction is a feed exactly when both the entities it joins are.** It has no `sync:` key of its own. With
   `sync: electric` on both, their links stream beside them, whatever the project's mode and with a frontend or without. With
   `sync: api` on an entity, its links stay out with it. The feed holds a link while both the rows it joins are in sight.
+  Whoever may read one of the two entities may open it.
   When only one of the two is a feed, `entity new` names the other: it stops there in a project with a frontend, unless
   that one says `api: false`.
 - **After you turn on both entities of a junction, run `entity new --all` and then `junction new --all`.** The first makes the
@@ -59,7 +60,7 @@ entity:
   Nor can any entity on SQLite. `entity new` stops, and lists every entity to write `sync: api` on.
 
 `codegen project sync` prints the feeds: the table of each, the column that keeps tenants apart, the permission that
-reads it, and every table its rule reads.
+opens it ([What opens a feed](sync-gateway.md#what-opens-a-feed)), and every table its rule reads.
 
 ## Set up the database
 

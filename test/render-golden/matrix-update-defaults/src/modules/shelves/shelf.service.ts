@@ -1,8 +1,10 @@
 
 import { Injectable, Inject, Optional } from '@nestjs/common';
+import type { Access as RuntimeAccess } from '@shared/access/index';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { BaseService } from '@shared/base-classes/base-service';
+import type { Permission as AppPermission } from '../../generated/permissions';
 import { ShelfRepository } from './shelf.repository';
 import type {
   ShelfColumns,
@@ -22,6 +24,8 @@ export class ShelfService extends WithAnalytics(
 ) {
   protected override readonly entityName = 'shelf';
   protected override readonly entityLabel = 'Shelf';
+  /** Over this app's own permissions: one it doesn't have is a compile error. */
+  declare protected readonly access: RuntimeAccess<AppPermission>;
 
   /** Injected by NestJS when EventsModule is registered. */
   @Optional() @Inject(EVENT_BUS)
@@ -34,7 +38,12 @@ export class ShelfService extends WithAnalytics(
     // findById / findByIds / list are forwarded below and the API reads are defined
     // there — a method of that name (or `count`) on a pattern's service base would
     // never run, so construction throws, naming it.
-    this.claimGeneratedReads(ShelfService, ['get', 'page']);
+    this.claimGeneratedReads(ShelfService, ['get', 'page'], 'shelf.read');
+  }
+
+  /** What every read of a shelf asks for, those inherited from BaseService among them. */
+  protected override requireRead(): void {
+    this.access.require('shelf.read');
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -46,23 +55,26 @@ export class ShelfService extends WithAnalytics(
   // calls, no navigator — the navigator is REL-3's (#588).
   // ═══════════════════════════════════════════════════════════════════════
 
-  override findById<C extends ShelfColumns | undefined = undefined>(
+  override async findById<C extends ShelfColumns | undefined = undefined>(
     id: string,
     opts?: ReadOptions<never, C>,
   ): Promise<ShelfResult<ShelfNoInclude, C> | null> {
+    this.access.require('shelf.read');
     return this.repository.findById<C>(id, opts);
   }
 
-  override findByIds<C extends ShelfColumns | undefined = undefined>(
+  override async findByIds<C extends ShelfColumns | undefined = undefined>(
     ids: readonly string[],
     opts?: ReadOptions<never, C>,
   ): Promise<Array<ShelfResult<ShelfNoInclude, C>>> {
+    this.access.require('shelf.read');
     return this.repository.findByIds<C>(ids, opts);
   }
 
-  override list<C extends ShelfColumns | undefined = undefined>(
+  override async list<C extends ShelfColumns | undefined = undefined>(
     listOptions?: ListOptions<typeof shelves> & ReadOptions<never, C>,
   ): Promise<Array<ShelfResult<ShelfNoInclude, C>>> {
+    this.access.require('shelf.read');
     return this.repository.list<C>(listOptions);
   }
 
@@ -75,15 +87,18 @@ export class ShelfService extends WithAnalytics(
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Takes every field a create request must have, and any other column of the row. */
-  create(input: CreateShelfDto & globalThis.Partial<Shelf>, tx?: DrizzleTx): Promise<Shelf> {
+  async create(input: CreateShelfDto & globalThis.Partial<Shelf>, tx?: DrizzleTx): Promise<Shelf> {
+    this.access.require('shelf.create');
     return this.createRow(input, tx);
   }
 
-  update(id: string, patch: globalThis.Partial<Shelf>, tx?: DrizzleTx): Promise<Shelf> {
+  async update(id: string, patch: globalThis.Partial<Shelf>, tx?: DrizzleTx): Promise<Shelf> {
+    this.access.require('shelf.update');
     return this.updateRow(id, patch, tx);
   }
 
-  delete(id: string, tx?: DrizzleTx): Promise<void> {
+  async delete(id: string, tx?: DrizzleTx): Promise<void> {
+    this.access.require('shelf.delete');
     return this.deleteRow(id, tx);
   }
 
@@ -112,6 +127,7 @@ export class ShelfService extends WithAnalytics(
     id: string,
     read?: R,
   ): Promise<ShelfResultOfRead<R>> {
+    this.access.require('shelf.read');
     // The repository's result type is `ResultOf` over the same options; its generic parameters cannot be inferred
     // through `R`, so the row is typed by the read that produced it.
     const entity = (await this.repository.findById(id, (read ?? ShelfShapes.detailed) as never)) as unknown as
@@ -151,6 +167,7 @@ export class ShelfService extends WithAnalytics(
     listQuery?: RuntimeListQuery,
     listOptions: { read?: R; where?: RuntimeRowFilter<typeof shelves> } = {},
   ): Promise<RuntimePage<ShelfResultOfRead<R>>> {
+    this.access.require('shelf.read');
     const { read: readShape = ShelfShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 

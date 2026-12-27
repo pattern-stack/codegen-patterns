@@ -37,7 +37,7 @@ What is left to you:
 
 - **Create the `field_definition` rows,** each tenant its own. A key with no definition in the caller's tenant is skipped.
 - **A route that writes custom fields.** `GET /<entity>/:id/with-fields` reads them, and nothing generated writes them over the network: a
-  create or update body has no `fields`, so one sent there is dropped and the request still succeeds. Write a route of your own that reads
+  create or update body has no `fields`, so a request that sends one is refused with a 400 that names it. Write a route of your own that reads
   the entity through its own service, then saves:
 
   ```ts
@@ -45,8 +45,8 @@ What is left to you:
   await this.values.upsertFieldsTransactional('account', row.id, row.userId, fields);
   ```
 
-  Never call `upsertFieldsTransactional` with an id the app hasn't read for this caller: it checks nothing, so it saves onto another tenant's
-  or another person's row. It records no `updated` event, and the entity's `updated_at` doesn't move.
+  Never call `upsertFieldsTransactional` with an id the app hasn't read for this caller: it asks for `field_value.create` and
+  `field_value.update` and nothing about the row, so it saves onto another tenant's or another person's. It records no `updated` event, and the entity's `updated_at` doesn't move.
 
 A value table holds current values only. Keep history in a table of its own.
 

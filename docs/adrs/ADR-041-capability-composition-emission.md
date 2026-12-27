@@ -133,6 +133,8 @@ participate in `extends`.
 mechanisms as alternatives; in practice they are two halves of one capability (as PLAN §6.4 anticipated). A
 forwarder's signature is derived from the repository method with `Parameters<>` / `ReturnType<>` rather than
 re-declared, so `forwarderMethods` stays a list of names — which is also what the Ruling #3 collision check reads.
+*(Revision 2026-12-23, ACCESS-2c-1: each name says its action, `{ name: 'findByRole', action: 'read' }`: the permission the
+entity's service asks for, and whether `generate: { writes: false }` takes it off. A name alone is refused.)*
 Forwarders are emitted **non-`async`** so a synchronous capability method forwards too.
 
 **4. The delegate-with-constructor-config variant of §6 is not built.** Forwarders forward to the composed

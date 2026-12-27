@@ -2,7 +2,7 @@
  * The pattern-stack smoke's jobs check (J-1), on Postgres, copied into the project's `src/` beside `crud-check.ts`.
  * Compiled with the project, so every key it reads is the composition's real API. Four modes, one per process:
  *
- * - `publish <url>`: a person creates an account and an invoice, which writes `invoice_created` to the outbox. Nothing
+ * - `publish <url>`: a person creates a reminder in a tenant, then, in none, an account and an invoice, which writes `invoice_created` to the outbox. Nothing
  *   is started here, so whatever reacts to it runs in the next process, where nobody is asking. Prints the invoice's id.
  * - `bridge <url> <invoiceId>`: compose and start; the event's drain starts `invoice.follow_up` in the event's transaction
  *   (trigger `event`), the executor's sweep picks it up, and its steps read the invoice and its account through the
@@ -14,6 +14,7 @@
  * In the last three no person is asking, and the tripwire holds that every statement on an entity runs as the app itself.
  */
 import fs from 'node:fs';
+import { SYSTEM_TENANT } from '@pattern-stack/jobs';
 
 import { composeApp } from './compose';
 import { NO_TENANT, systemActor } from './shared/base-classes/tenant-context';
@@ -38,7 +39,9 @@ async function until<T>(what: string, ms: number, probe: () => Promise<T | undef
 async function publish(url: string): Promise<void> {
   const app = composeApp({ databaseUrl: url });
   const person = { userId: '00000000-0000-4000-8000-0000000000b1', roles: ['member'] };
-  const invoice = await app.system('access').runAs(person, async () => {
+  const access = app.system('access');
+  await access.runAs({ ...person, tenantId: ANOTHER_TENANT }, () => app.module('billing').reminder.useCases.create.execute({ body: "a tenant's" }));
+  const invoice = await access.runAs(person, async () => {
     const account = await app.module('crm').account.useCases.create.execute({ name: 'Bridge Co', status: 'active' });
     return app.module('billing').invoice.useCases.create.execute({ amountCents: 500, accountId: account.id });
   });
@@ -52,21 +55,28 @@ async function bridge(url: string, invoiceId: string): Promise<void> {
   await app.start();
   try {
     const jobs = app.system('jobs');
-    // crud-check's invoice started one too: this invoice's run is the one whose input names it. The event names no tenant,
-    // so its run has none, and says so.
-    const run = await until('the bridge-started run to end', 20_000, async () => {
-      for (const r of await jobs.store.listRuns({ tenantId: NO_TENANT, jobKey: 'invoice.follow_up', limit: 20 })) {
-        const input = (await jobs.store.runInput(r.id)) as { invoiceId: string };
-        if (input.invoiceId === invoiceId && ['completed', 'failed'].includes(r.status)) return r;
-      }
-      return undefined;
-    });
+    const ended = (what: string, tenantId: string) =>
+      until(what, 20_000, async () => {
+        for (const r of await jobs.store.listRuns({ tenantId, jobKey: 'invoice.follow_up', limit: 20 })) {
+          const input = (await jobs.store.runInput(r.id)) as { invoiceId: string };
+          if (input.invoiceId === invoiceId && ['completed', 'failed'].includes(r.status)) return r;
+        }
+        return undefined;
+      });
+    // crud-check's invoices started runs too: this invoice's is the one whose input names it. An invoice belongs to no
+    // tenant and nobody named one, so the event says null, and so does its run (`SYSTEM_TENANT`).
+    const run = await ended('the bridge-started run to end', SYSTEM_TENANT);
     assert(run.status === 'completed', `the bridge-started run completes: ${run.status}, ${JSON.stringify(run.error)}`);
     assert(run.trigger === 'event', `the bridge's run records an event trigger: ${run.trigger}`);
     const { accountName } = (await jobs.store.stepOutput(run.id, 'account')) as { accountName: string };
     assert(accountName === 'Bridge Co', `the factory's step read through billing and crm: ${accountName}`);
-    const { asked } = (await jobs.store.stepOutput(run.id, 'reminders')) as { asked: string };
-    assert(asked === 'MissingTenantIdError', `a run nobody named a tenant for can't read a tenant's rows: ${asked}`);
+    const asked = async (id: string) => ((await jobs.store.stepOutput(id, 'reminders')) as { asked: string }).asked;
+    assert((await asked(run.id)) === '0 reminders', `a run in no tenant sees no tenant's rows: ${await asked(run.id)}`);
+    // Null is an answer. A run nobody named a tenant for (a scheduled tick's) has none at all, and can't read such rows.
+    await jobs.starter.start('invoice.follow_up', { invoiceId }, { tenantId: NO_TENANT });
+    const unnamed = await ended('the run nobody named a tenant for to end', NO_TENANT);
+    assert(unnamed.status === 'completed', `the run nobody named a tenant for completes: ${unnamed.status}, ${JSON.stringify(unnamed.error)}`);
+    assert((await asked(unnamed.id)) === 'MissingTenantIdError', `a run nobody named a tenant for can't read a tenant's rows: ${await asked(unnamed.id)}`);
     console.log(`bridge: invoice_created started ${run.id} (trigger event); its step read '${accountName}'`);
   } finally {
     await app.stop();

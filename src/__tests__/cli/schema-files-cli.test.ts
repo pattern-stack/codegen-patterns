@@ -11,6 +11,7 @@ import path from 'node:path';
 import { SCHEMA_BARREL_CONTENT } from '../../cli/shared/barrel-generator.js';
 import { loadContext } from '../../cli/shared/context.js';
 import { drizzleConfigWarning } from '../../cli/shared/drizzle-config.js';
+import { grantEverything } from '../../../test/_grant-everything';
 
 const CLI = path.resolve(import.meta.dir, '../../cli/index.ts');
 const tempDirs: string[] = [];
@@ -29,6 +30,7 @@ function project(config: string, files: Record<string, string> = {}): string {
 		fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
 		fs.writeFileSync(path.join(dir, file), content);
 	}
+	grantEverything(dir);
 	return dir;
 }
 

@@ -42,6 +42,7 @@ import { sql } from 'drizzle-orm';
 import { Pool } from 'pg';
 import { scaffoldDatabaseUrl } from '../harness-env';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
+import { accessStep, as as signedInAs, signIn } from './sign-in';
 
 import type { getTestDb as GetTestDb, truncateAll as TruncateAll, closeDb as CloseDb } from './setup';
 
@@ -555,7 +556,6 @@ d('FAM-1 — over HTTP', () => {
 		const supertest = (await import('supertest')).default;
 		const { OPENAPI_REGISTRY, OpenApiRegistry } = await import('@shared/openapi');
 		const { DatabaseModule } = await import('../shared/database/database.module');
-		const { KnownErrorsModule } = await import('../../../runtime/nest-error-filter');
 		const { PhotoRollsModule } = await import('@gen/modules/photo-rolls/photo-rolls.module');
 		const { FilmStocksModule } = await import('@gen/modules/film-stocks/film-stocks.module');
 
@@ -565,15 +565,12 @@ d('FAM-1 — over HTTP', () => {
 			exports: [OPENAPI_REGISTRY],
 		})
 		class OpenApiModule {}
-		@Module({ imports: [KnownErrorsModule, DatabaseModule, OpenApiModule, PhotoRollsModule, FilmStocksModule] })
+		@Module({ imports: [...(await accessStep()), await signIn(), DatabaseModule, OpenApiModule, PhotoRollsModule, FilmStocksModule] })
 		class RollsApp {}
 
 		app = (await Test.createTestingModule({ imports: [RollsApp] }).compile()).createNestApplication();
-		app.use((_req: unknown, _res: unknown, next: () => void) =>
-			withRequester({ userId: USER, organizationId: null, tenantId: TENANT_A }, () => next()),
-		);
 		await app.init();
-		request = supertest(app.getHttpServer());
+		request = signedInAs(supertest, app, { userId: USER, tenantId: TENANT_A });
 	});
 
 	afterAll(async () => {

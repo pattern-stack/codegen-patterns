@@ -85,8 +85,9 @@ export const ACTIONS = {
 		effect: 'side-effect',
 		destructive: false,
 		onOwner: 'update',
-		// An upsert may add a row or change one, so it is gated by both `create` and `update` and needs both.
-		gates: { useCases: ['create'], service: ['create', 'upsert_own', 'upsert_through_base', 'eav_write'] },
+		// An upsert may add a row or change one, so it is gated by both `create` and `update` and needs both. One of rows that
+		// are only ever added changes none (`upsert_add`), so it needs this alone.
+		gates: { useCases: ['create'], service: ['create', 'upsert_own', 'upsert_add', 'upsert_through_base', 'eav_write', 'eav_ask'] },
 		// A base creates only its base-only kinds (a kind with a child is created through the child), so no kind's row.
 		onKindRows: { useCases: [], service: [] },
 	},
@@ -105,16 +106,18 @@ export const ACTIONS = {
 				'upsert_own',
 				'upsert_through_base',
 				'eav_write',
+				'eav_ask',
 				'junction_attach',
 				'junction_detach',
 				'junction_set_primary',
 				// A version's operations move it through its states, or copy it into a new draft of the same owner. A version
-				// is a part, so by `onOwner` each also checks the owner's `update`.
+				// is a part, so by `onOwner` each checks the owner's `update`, unless the version names `update` itself.
 				'version_operation',
 			],
 		},
-		// An update of a base row, or an upsert that matches one, changes a kind's row when the row is of that kind.
-		onKindRows: { useCases: ['update'], service: ['update', 'upsert_own'] },
+		// An update of a base row changes a kind's row when the row is of that kind. The base's own upsert can't reach one: its
+		// repository refuses a kind that has a table, and a key another kind holds.
+		onKindRows: { useCases: ['update'], service: ['update'] },
 	},
 	delete: {
 		about: 'Remove one.',
@@ -139,27 +142,31 @@ export const ACTION_NAMES = Object.keys(ACTIONS) as ActionName[];
  */
 export const UNGATED_SERVICE_KINDS = {
 	inherited:
-		"a method the service inherits from its pattern's base class, not generated code: the base class checks it " +
-		'when the check lands (ACCESS-2)',
-	capability_forwarder:
-		"a capability's forwarder, declared by name with no read-or-write: it gains an action when the check lands " +
-		'(ACCESS-2)',
+		"a method of the app's own service base: codegen can't see whether it asks. Start it with this.requireRead(), or with " +
+		"this.access.require('<permission>')",
 } as const satisfies Partial<Record<ServiceKind, string>>;
+
+/**
+ * The kinds whose methods each name their own action: a capability says it for each method it forwards (ACCESS-2c-1). (An
+ * `inherited` one names `read` when it is the library's, and none when it is an app's own.)
+ */
+export const KINDS_NAMING_THEIR_ACTION = ['capability_forwarder'] as const satisfies readonly ServiceKind[];
 
 type GatedServiceKind = (typeof ACTIONS)[ActionName]['gates']['service'][number];
 type GatedUseCaseKind = (typeof ACTIONS)[ActionName]['gates']['useCases'][number];
 type Unplaced<All, Placed> = [Exclude<All, Placed>] extends [never] ? true : { unplaced: Exclude<All, Placed> };
 
 /** `tsc` refuses a service method kind that is neither gated by a row nor named as ungated. */
-export const _everyServiceKindIsPlaced: Unplaced<ServiceKind, GatedServiceKind | keyof typeof UNGATED_SERVICE_KINDS> = true;
+export const _everyServiceKindIsPlaced: Unplaced<ServiceKind, GatedServiceKind | (typeof KINDS_NAMING_THEIR_ACTION)[number] | keyof typeof UNGATED_SERVICE_KINDS> = true;
 /** `tsc` refuses a use case kind no row gates: every use case is something a surface calls. */
 export const _everyUseCaseKindIsGated: Unplaced<UseCaseKind, GatedUseCaseKind> = true;
 
 const rows = Object.entries(ACTIONS) as [ActionName, ActionRow][];
 
-/** The actions that gate a service method kind: none for an ungated kind, two for an upsert. */
-export function actionsGatingService(kind: ServiceKind): ActionName[] {
-	return rows.filter(([, row]) => row.gates.service.includes(kind)).map(([name]) => name);
+/** The actions that gate a service method: its own when it names one, else its kind's (none for an ungated kind, two for an upsert). */
+export function actionsGatingService(method: Pick<ServiceMethod, 'kind' | 'action'>): ActionName[] {
+	if (method.action !== undefined) return [method.action];
+	return rows.filter(([, row]) => row.gates.service.includes(method.kind)).map(([name]) => name);
 }
 
 /**

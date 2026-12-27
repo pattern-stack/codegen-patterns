@@ -1,0 +1,21 @@
+# A version that keeps a `read` of its own: whoever may read an album may not, for that, read its editions (ACCESS-2c-2).
+entity:
+  name: album_edition
+  plural: album_editions
+  context: hr
+
+api: false
+generate: { commands: false }
+
+permissions: [read]
+
+relationships:
+  album:
+    type: version_of
+    target: album
+    foreign_key: album_id
+    inverse: editions
+
+fields:
+  blurb:
+    type: string

@@ -53,7 +53,7 @@ beforeEach(() => Object.assign(held, { asked: 0, ended: 0, halfway: false, finis
 async function served() {
 	const stopping = new AbortController();
 	const app = new Hono({ strict: false });
-	const step = requesterStep({ resolve: async () => ({ requester: { userId: 'ada' } }) }, createGrantResolver({ source: 'config', grants: {}, defaultRole: null, tenants: false }));
+	const step = requesterStep({ resolve: async () => ({ requester: { userId: 'ada' } }) }, createGrantResolver({ source: 'config', grants: { reader: { 'label.read': ['tenant'] } }, defaultRole: 'reader', tenants: false }));
 	app.route('/', feedRoutes({ feeds: FEEDS, settings: { electricUrl: `http://127.0.0.1:${electric.port}`, electricSecret: undefined, electricInsecure: 'true' }, stopping: stopping.signal }, step));
 	const server = await new Promise<ReturnType<typeof serve>>((ready) => {
 		const s: ReturnType<typeof serve> = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1', overrideGlobalObjects: false }, () => ready(s));

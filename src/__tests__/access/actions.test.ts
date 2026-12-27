@@ -33,23 +33,25 @@ describe('ACTIONS', () => {
 	it('gates no service kind that is also named as ungated', () => {
 		const gated = new Set(ACTION_NAMES.flatMap((n) => [...ACTIONS[n].gates.service]));
 		expect(Object.keys(UNGATED_SERVICE_KINDS).filter((k) => gated.has(k as ServiceMethod['kind']))).toEqual([]);
-		// Present and sole: the two kinds that wait for ACCESS-2, and no third.
-		expect(Object.keys(UNGATED_SERVICE_KINDS).sort()).toEqual(['capability_forwarder', 'inherited']);
+		// Present and sole: the one kind that waits for ACCESS-2c-2.
+		expect(Object.keys(UNGATED_SERVICE_KINDS)).toEqual(['inherited']);
 	});
 
 	it('every service method the baseline and the render matrix derive is gated, or of a named ungated kind', () => {
-		const seen = new Set<ServiceMethod['kind']>();
-		for (const set of [baselineSet(), ...RENDER_MATRIX]) {
-			for (const surface of deriveSet(set).values()) for (const m of surface.service.methods) seen.add(m.kind);
-		}
-		expect(seen.size).toBeGreaterThan(10);
-		const unplaced = [...seen].filter((k) => actionsGatingService(k).length === 0 && !Object.hasOwn(UNGATED_SERVICE_KINDS, k));
+		const methods = [baselineSet(), ...RENDER_MATRIX].flatMap((set) => [...deriveSet(set).values()].flatMap((surface) => surface.service.methods));
+		expect(new Set(methods.map((m) => m.kind)).size).toBeGreaterThan(10);
+		const unplaced = methods.filter((m) => actionsGatingService(m).length === 0 && !Object.hasOwn(UNGATED_SERVICE_KINDS, m.kind));
 		expect(unplaced).toEqual([]);
 	});
 
 	it('an upsert is gated by create and update, and needs both', () => {
-		expect(actionsGatingService('upsert_own')).toEqual(['create', 'update']);
-		expect(actionsGatingService('upsert_through_base')).toEqual(['create', 'update']);
+		expect(actionsGatingService({ kind: 'upsert_own' })).toEqual(['create', 'update']);
+		expect(actionsGatingService({ kind: 'upsert_through_base' })).toEqual(['create', 'update']);
+	});
+
+	it("a capability's forwarder is gated by the action its definition names, and by nothing when it names none", () => {
+		expect(actionsGatingService({ kind: 'capability_forwarder', action: 'delete' })).toEqual(['delete']);
+		expect(actionsGatingService({ kind: 'capability_forwarder' })).toEqual([]);
 	});
 
 	it('exactly one row gates each use case kind, and it gives the command its effect', () => {
@@ -87,15 +89,15 @@ describe("a base's operations that reach a kind's row", () => {
 		}
 	});
 
-	it('are the kind-row reads, the update and upsert, and the delete; a base creates no kind row', () => {
+	it('are the kind-row reads, the update and the delete; a base creates no kind row, and its own upsert reaches none', () => {
 		expect(Object.fromEntries(Object.entries(ACTIONS).map(([name, row]) => [name, row.onKindRows]))).toEqual({
 			read: { useCases: [], service: ['all_kinds', 'kind_by_id', 'list_kind', 'count_kind'] },
 			create: { useCases: [], service: [] },
-			update: { useCases: ['update'], service: ['update', 'upsert_own'] },
+			update: { useCases: ['update'], service: ['update'] },
 			delete: { useCases: ['delete'], service: ['delete'] },
 		});
 		expect(actionsReachingKindRows({ layer: 'use_case', kind: 'delete' })).toEqual(['delete']);
-		expect(actionsReachingKindRows({ layer: 'service', kind: 'upsert_own' })).toEqual(['update']);
+		expect(actionsReachingKindRows({ layer: 'service', kind: 'upsert_own' })).toEqual([]);
 		expect(actionsReachingKindRows({ layer: 'service', kind: 'read' })).toEqual([]);
 	});
 });

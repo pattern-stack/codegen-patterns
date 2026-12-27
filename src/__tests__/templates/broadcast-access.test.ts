@@ -64,6 +64,7 @@ const ACCESS_MODULE = AccessModule.forRoot({
 	grants: { reader: { 'order.read': [TENANT_LEVEL] }, system: { 'order.read': [TENANT_LEVEL] } },
 	defaultRole: null,
 	tenants: true,
+	routed: [],
 });
 
 /** The app's own file in the guide's example. */

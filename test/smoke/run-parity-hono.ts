@@ -10,12 +10,14 @@
  *    default) and `--wiring pattern-stack --http hono`, each with `openapi.enabled: true` and its own deps.
  * 2. On the Postgres `--postgres <url>` names (the integration job's), a database each, the schema pushed; each app's
  *    own `main.ts` serves on a free port.
- * 3. The request script (`fixtures-hono-parity/requests.ts`) runs against each; each answer's status, content type and
+ * 3. Somebody signed in who holds nothing asks for every route of each app's `/docs-json` (`fixtures-hono-parity/refusals.ts`,
+ *    ACCESS-2c-2): a 403 that names the route's permission, the same bytes on both, and no table changed.
+ * 4. The request script (`fixtures-hono-parity/requests.ts`) runs against each; each answer's status, content type and
  *    body (ids and timestamps masked) are compared, and so is `/docs-json`. Both apps have the events subsystem: the
  *    script states what its writes record, each app is held to it, and the event rows are compared as answers are.
- * 4. The differences are held to `fixtures-hono-parity/known-differences.ts`: each entry present, nothing else.
- * 5. The gate fails on its own subject: the Hono app is changed (the create's status, the malformed-id body), its
- *    database emptied and the script run again, and the comparison must report both changes.
+ * 5. The differences are held to `fixtures-hono-parity/known-differences.ts`: each entry present, nothing else.
+ * 6. The gate fails on its own subject: the Hono app is changed (the create's status, the malformed-id body, an update that
+ *    asks for no permission), its database emptied and everything run again, and each change must be reported.
  *
  * Runs in `just test-integration` (it needs Postgres); `just test-parity-hono <url>` runs it alone.
  */
@@ -26,11 +28,13 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
+import { grantEverything } from '../_grant-everything';
 import { addTripwire, holdActors, watched } from './_actor-report';
 import { composeSubsystemModules } from './_compose-subsystems';
 import { describe, diffTranscripts, holdToKnown, type Answer, type Transcript } from './_parity-diff';
 import { KNOWN_DIFFERENCES } from './fixtures-hono-parity/known-differences';
 import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../src/config/drizzle-version';
+import { refusals, refusedDifferently, type Refusal } from './fixtures-hono-parity/refusals';
 import { requests, type AppDatabase, type Send } from './fixtures-hono-parity/requests';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -156,6 +160,9 @@ function generate(side: Side, dir: string): void {
 		fs.copyFileSync(path.join(FIXTURES_DIR, f), path.join(entitiesDir, f));
 	}
 	row.signIn(dir);
+	grantEverything(dir, CLI);
+	// After what is granted is decided: a role for the person who holds nothing.
+	edit(path.join(dir, 'codegen.config.yaml'), '\n  roles:\n', '\n  roles:\n    visitor:\n      about: Is signed in, and may do nothing.\n      grants: []\n');
 	run(`${CLI} entity new --all`, dir);
 	addTripwire(dir);
 }
@@ -205,6 +212,21 @@ async function stop(child: ChildProcess): Promise<void> {
 	await exited;
 	clearTimeout(timer);
 }
+
+/** Every route of one app, asked for by somebody who holds nothing (`refusals.ts`). */
+const refusalsOf = (base: string, dbUrl: string) =>
+	refusals({
+		query: (statement) => query(dbUrl, statement),
+		fetch: async (method, urlPath, as, json) => {
+			const res = await fetch(`${base}${urlPath}`, {
+				method,
+				headers: { ...(as === null ? {} : { 'x-api-key': as }), ...(json ? { 'content-type': 'application/json' } : {}) },
+				body: json && JSON.stringify(json),
+				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+			});
+			return { status: res.status, contentType: res.headers.get('content-type'), text: await res.text() };
+		},
+	});
 
 /** The script against one app: each step's answer as a client reads it, and the event rows its writes left. */
 async function transcriptOf(side: Side, base: string, dbUrl: string): Promise<Transcript> {
@@ -261,21 +283,27 @@ async function freshDatabase(dir: string, name: string): Promise<string> {
 	return url;
 }
 
-/** Both apps on fresh databases, the script against each. */
-async function transcripts(dirs: Record<Side, string>, dbNames: Record<Side, string>): Promise<Record<Side, Transcript>> {
+/** Both apps on fresh databases: the script's answers from each, and what is wrong with the refusals. */
+async function transcripts(dirs: Record<Side, string>, dbNames: Record<Side, string>): Promise<{ answers: Record<Side, Transcript>; unrefused: string[] }> {
 	const out = {} as Record<Side, Transcript>;
+	const unrefused: string[] = [];
+	const refused = {} as Record<Side, Refusal[]>;
 	for (const side of ['nest', 'hono'] as const) {
 		const url = await freshDatabase(dirs[side], dbNames[side]);
 		const app = await serve(side, dirs[side], url);
 		try {
+			const { answers, problems } = await refusalsOf(app.base, url);
+			refused[side] = answers;
+			unrefused.push(...problems.map((p) => `${side}: ${p}`));
 			out[side] = await transcriptOf(side, app.base, url);
 		} finally {
 			await stop(app.child);
 		}
 		holdActors(side, app.report);
-		log(`${side}: ${out[side].length} answers, each statement on an entity run as somebody`);
+		log(`${side}: ${refused[side].length} requests of somebody who holds nothing, then ${out[side].length} answers; each statement on an entity run as somebody`);
 	}
-	return out;
+	unrefused.push(...refusedDifferently(refused.nest, refused.hono));
+	return { answers: out, unrefused };
 }
 
 /** A source edit the self-test makes, asserted to apply exactly once. */
@@ -301,21 +329,24 @@ async function main(): Promise<number> {
 			generate(side, dirs[side]);
 		}
 
-		// 3–4. The comparison, held to the known list.
-		const runs = await transcripts(dirs, dbNames);
+		// 3–5. The refusals, then the comparison, held to the known list.
+		const { answers: runs, unrefused } = await transcripts(dirs, dbNames);
+		if (unrefused.length > 0) fail(`somebody who holds nothing was not refused as they should be:\n  ${unrefused.join('\n  ')}`);
+		log('refusals: every route of the document is a 403 that names its permission, the same bytes on both, and nothing was saved');
 		const result = holdToKnown(diffTranscripts(runs.nest, runs.hono), KNOWN_DIFFERENCES);
 		if (result.unexpected.length > 0 || result.absent.length > 0) {
 			fail(`the Hono app answers differently from the Nest target:\n${describe(result)}`);
 		}
 		log(`parity: ${runs.nest.length} answers compared; they differ in the ${KNOWN_DIFFERENCES.length} known differences and nowhere else`);
 
-		// 5. The gate fails on its own subject: a changed status and a changed body in the Hono app are both reported.
+		// 6. The gate fails on its own subject: a changed status, a changed body and a check left out of the Hono app are each reported.
 		const routes = path.join(dirs.hono, 'src', 'modules', 'crm', 'accounts', 'account.routes.ts');
 		const createRoute = fs.readFileSync(routes, 'utf8').split("app.post('/accounts'")[1]?.split('\n  });')[0] ?? fail(`self-test: no create route in ${routes}`);
 		edit(routes, createRoute, createRoute.replace(/, 201\);$/m, ', 200);'));
 		edit(path.join(dirs.hono, 'src', 'shared', 'http', 'hono.ts'), "'Validation failed (uuid is expected)'", "'Validation failed (uuid expected)'");
+		edit(path.join(dirs.hono, 'src', 'modules', 'crm', 'accounts', 'account.service.ts'), "    this.access.require('account.update');\n", '');
 		const changed = await transcripts(dirs, dbNames);
-		const reported = holdToKnown(diffTranscripts(changed.nest, changed.hono), KNOWN_DIFFERENCES).unexpected;
+		const reported = holdToKnown(diffTranscripts(changed.answers.nest, changed.answers.hono), KNOWN_DIFFERENCES).unexpected;
 		// Each change reported where it was made, with both sides' values: Nest's as before, Hono's the edited one.
 		for (const expected of [
 			{ at: 'create an account › status', nest: 201, hono: 200 },
@@ -326,6 +357,13 @@ async function main(): Promise<number> {
 				fail(`self-test: expected ${JSON.stringify(expected)}; reported:\n${describe({ unexpected: reported, absent: [] })}`);
 			}
 		}
+		// The update that no longer asks is named as answered and as saved, for each of the two, and no other route is.
+		const unasked = 'PATCH /accounts/{id}';
+		for (const named of [`hono: ${unasked}, for no role at all: should be a 403 not_granted that names account.update, and was 200`, `hono: ${unasked}, for a role that grants nothing: was answered 200, and changed accounts`]) {
+			if (!changed.unrefused.some((p) => p.startsWith(named))) fail(`self-test: expected '${named}'; reported:\n  ${changed.unrefused.join('\n  ')}`);
+		}
+		if (!changed.unrefused.every((p) => p.includes(unasked))) fail(`self-test: only ${unasked} was changed; reported:\n  ${changed.unrefused.join('\n  ')}`);
+		log('self-test: an update that asks for no permission is named, and what it changed');
 		log(`self-test: a changed Hono status and body are reported, with their values (${reported.length} differences)`);
 
 		console.log('\nPASS — Hono parity');

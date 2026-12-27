@@ -38,8 +38,8 @@ peer of the package, but the `main.ts` init writes boots on it. `codegen project
 it finishes. (`codegen init` is an alias of `codegen project init`.)
 
 Every generated route answers 401 unless somebody is signed in ([Who may call a generated route](#who-may-call-a-generated-route)),
-so `main.ts` refuses to serve while nobody could be: bind an `IUserContext` under `AUTH_USER_CONTEXT`
-([a development one is four lines](#a-sign-in-for-development)). To serve
+so the app doesn't start while nobody could be ([An app nobody can sign in to](#an-app-nobody-can-sign-in-to)): bind an
+`IUserContext` under `AUTH_USER_CONTEXT` ([a development one is four lines](#a-sign-in-for-development)). To serve
 `/docs` + `/docs-json`, set `openapi: { enabled: true }` the same way ([OpenAPI](./consumer/openapi.md)).
 
 ## Project structure expected
@@ -162,11 +162,12 @@ bun add -D drizzle-kit@1.0.0-rc.5 typescript@5 @types/pg@8
 bunx codegen entity new --all
 bunx tsc --noEmit
 DATABASE_URL=postgres://… bunx drizzle-kit push
+# say who is asking (below), then:
 DATABASE_URL=postgres://… bun src/main.ts
 ```
 
-The app starts, and every generated route answers 401 until you say [who is asking](#who-is-asking). An app with a live feed, or with a
-`tenant_scoped` or `user_tracking` entity, doesn't start before you do.
+**An app with an entity doesn't start until you say [who is asking](#who-is-asking)** ([An app nobody can sign in to](#an-app-nobody-can-sign-in-to)).
+`entity new` stops until every entity is granted to a role, and prints the lines to paste ([`codegen.config.yaml`](#codegenconfigyaml)).
 
 - `src/generated/http.ts` has `createApp(app, { listenOn })`: every entity's REST routes, and the [API document](#the-api-document-and-its-page)
   once it is on. `entity new` rewrites it.
@@ -190,7 +191,7 @@ const app = composeApp();
 await app.start();
 const { listenOn, port } = app.system('settings').http;
 const stopping = new AbortController();
-// `createApp` is told the address `serve` is told: it decides which names the app answers by it.
+// `createApp` is told the address `serve` is told: it decides which names the app answers by it. Your `requester` goes beside it, if you pass one.
 const server = serve({ fetch: createApp(app, { listenOn, stopping: stopping.signal }).fetch, hostname: listenOn, port: Number(port) });
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
@@ -255,8 +256,7 @@ to `api` are. Live feeds need some headers exposed too: [sync-gateway.md](consum
 ### Who is asking
 
 REST, tRPC, MCP and the live feeds ask one `RequesterPort` who is asking. A request it refuses is a 401, and so is one it names nobody for (a tenant
-alone, or a blank user id or role). An app without a port has nobody signed in, so all of them answer 401, and the log says so when it starts. With a live
-feed, or an entity with `tenant_scoped` or `user_tracking`, it doesn't start without one, and the error names them. The API document, an unknown path and the routes you mount yourself on what `createApp` returns need nobody:
+alone, or a blank user id or role). An app without a port [doesn't start](#an-app-nobody-can-sign-in-to) once it has any of them, and the error names what would be closed. The API document, an unknown path and the routes you mount yourself on what `createApp` returns need nobody:
 such a route runs as whoever signed in, or as nobody ([Who a request runs as](#who-a-request-runs-as)).
 
 A role with no `userId` is somebody, an API key say, everywhere but on a live feed: a feed is one person's own, so there it is a 401.
@@ -556,7 +556,7 @@ codegen update --dry-run       # preview what would change first
 
 `codegen update`:
 
-- **Refuses a definition the new version does not accept.** It checks every entity, relationship and junction YAML
+- **Refuses a definition the new version does not accept.** It checks every entity and junction YAML
   first; for one that fails it names the file, the key and the reason, exits 1 and writes nothing. So when upgrading,
   fix the **YAML first, then `codegen update`**.
 - **Overwrites divergent package-owned files** with the new version (the
@@ -662,7 +662,8 @@ The starts are `JobStarter.start`, `publishAndStart`, and the `execute` of `Exec
 | A worker inside `withRequester({ tenantId }, fn)`, which ADR-042 used to recommend | It throws: that says a tenant, and nobody | The same `runAs`, instead of `withRequester` |
 | A middleware that sets only a tenant on a request with no sign-in (from the host, say) | It answers 500: the tenant came with the request | Name the tenant in the start |
 
-An event's `schedule:` and a job's triggers go on as they are. On Nest an API key that names no person counts as nobody.
+An event's `schedule:` and a job's triggers go on as they are. An API key that names a role and no person
+is somebody, on Nest and on Hono; one that names neither is nobody.
 
 A refused poll loses nothing: the next run reads from the same cursor. A webhook that carries its records in the body
 loses them, unless the sender tries again.
@@ -713,6 +714,78 @@ with the older jobs package a refused step is still tried three times.
   `testAccess()`, from `access/testing`. Under Nest, a testing module that holds `EventsModule`, `JobsEngineModule` or
   `ExecuteIntegrationUseCase` needs `AccessModule.forRoot(…)`; the app has it, in `GENERATED_MODULES`.
 - **`requesterFor` is gone** (identity). Call `app.system('requester').runAs({ principalId, workspaceId }, fn)`.
+
+### To the release where every permission is somebody's (ACCESS-2c-1)
+
+`entity new`, `junction new` and `entity validate` stop, before a file is written, when a permission is granted to no role and
+isn't under `access.nobody`, and when an app that has tenants has events that don't say whose they are. In this order:
+
+1. **Give each of your own capabilities' forwarders its action**: `forwarderMethods: ['findByRole']` becomes
+   `[{ name: 'findByRole', action: 'read' }]`. The action is `read`, `create`, `update` or `delete`. The pattern file is
+   refused until every one has it. On a base with kinds (`discriminator:`), a method that adds rows by `super.create` or
+   `this.upsertRow`, and not by `this.create`, can write a kind's row on the base's permission alone: asking for the kind's is then yours to do.
+2. **Run `codegen entity new --all`, and paste what it prints.** A `relationships/*.yaml` left over stops it before that: rewrite it as an
+   entity first. An app with no `access:` block gets a whole one, which
+   lets everybody who is signed in do what they could do before, but for what `identity` and `auth-integrations` brought:
+   that goes under `nobody`. Otherwise it is the missing lines, and the line of the file they go after. Check the roles the
+   message names: they get the permissions. (With an older copy of the OAuth starter it stops earlier, and prints the lines
+   that close `connection`: a column of ciphertext never leaves the app.)
+3. **In an app with a `tenant_scoped` entity and events, turn `events.multi_tenant` on**, if the message says so. It prints
+   the line. With `runtime: vendored`, then run `codegen subsystem install events --force`, which writes your copy of
+   `domain_events` again. **That adds a column, `domain_events.tenant_id`, so generate a migration and run it before the new
+   code starts**: the bus writes the column on every event. (The packaged table always had it, so there it is in your database
+   already.) From then on, publishing an event that names no tenant, with nobody asking, throws `MissingTenantIdError`. An event
+   that was waiting in the outbox names none, so a handler that reads a tenant's rows still fails on it: let them drain first.
+
+It can also stop on one of these. The message names the entity and what to change:
+
+| Refused | Do this |
+|---|---|
+| `read` in the `permissions:` of a part (`part_of`, not `insert_only`) | Take it out. A part is read with its owner's permission, and only a log (`insert_only`) or a version can have a `read` of its own. If the rows need a permission of their own, make them an entity of their own |
+| An `api.includes` path that goes from a base to one of its kinds, when the base says `access: { grant_children_automatically: false }` | Drop the path, and read the kind through its own routes |
+| A `default:` on a base's kind column that names a kind with a table of its own | Leave it out, or name a kind that has none. A row created without a kind got no row in the kind's own table |
+| An action in `permissions:` with the name of an operation codegen generates (`publish` on a version, `search`) | Rename it, or take it out: the operation asks for the permission the message names |
+| An entity file outside the entities folder (`entity new drafts/secret.yaml`) | Move it there. It used to generate, and was then in no schema, no relations and no access table |
+
+**A sync that writes to a base now fails on a record whose kind has a table of its own**, and nothing tells you before it
+runs. It used to write the base's row alone, with nothing in the kind's table. The run goes on, and that record's item is
+`failed`, with `asset: kind 'image' has a child table. Create it through …`. So before you deploy, look at each sync whose
+entity has kinds (`discriminator:`). A kind can't have a sync of its own yet, so leave such records out, or write them in
+your sink through the kind's service: its `upsertByNaturalKey` or `create` writes both rows. A record that comes back as
+another kind fails too (`KindMismatchError`): a row doesn't change kind.
+
+### And, in the same release, every service asks (ACCESS-2c-2)
+
+Every public method of a generated service now starts by asking for its permission. The first `entity new --all` stops once if
+your config has no `access:` block, writes nothing, and prints the block to paste.
+
+**Vendored apps: installing the package alone changes nothing.** Your app runs its own copy of the runtime, so the check comes
+with these steps, in this order:
+
+1. `codegen entity new --all`. It stops and prints the block. Paste it, and take away what people shouldn't have.
+2. `codegen project update`, then `codegen entity new --all`, together. With only one of the two run the app doesn't start.
+
+**Package mode:** an app that takes the package and doesn't generate again doesn't start, and says:
+
+```
+ContactService: this app's generated code is from an older codegen, and this version can't run it. Run `codegen entity new --all`, then `codegen junction new --all` if it has junctions, and start it again. Install and generate are one step: never deploy between the two. (A service written by hand: give it `requireRead()`, which asks for the permission its reads need.)
+```
+
+Then:
+
+- **Your own methods** on a generated service, or on a pattern's service base, ask for nothing until you write it: start each with
+  `this.access.require('task.reassign')`, or `this.requireRead()` for a read. `assertEveryMethodAsks` (`access/testing`) finds those
+  that don't, and a subclass that overrides a generated method without calling `super`.
+- **A class that extends a base service by hand** has to have `requireRead()`. A base of yours that has its own `exists` or
+  `findByExternalId` is refused at start: give yours another name. Keep `protected` on `createRow`, `updateRow`, `deleteRow` and
+  `writing` when you override one; without it the service over that base doesn't compile.
+- **Kinds.** An operation of a base asks for the kind's permission too where a role can have the base's without the kind's: the kind
+  is in another context, or one of the two is a part. An include that reads such a kind is refused. A kind whose base is a part has no
+  permission of its own: the message says what to grant instead.
+- **Custom fields.** Reading or saving a record with them also asks for `field_value.read`, or `field_value.create` and
+  `field_value.update`. A save asks before its first write, so refused on either, nothing is saved and no event goes out. When a sync brings some, the role `system` needs the two that write.
+- **The OAuth starter:** copy the two checks in `ConnectionsService`, and `permissions: [disconnect]` in `connection.yaml`; then grant
+  `connection.read` and `connection.disconnect` to whoever uses that page.
 
 ## Agent skills
 
@@ -1045,7 +1118,7 @@ const logger = createAppLogger('warn'); // ignores LOG_LEVEL
 ## Who may call a generated route
 
 Every generated route needs somebody signed in, on Nest and on Hono, whichever sign-in the app uses. A request from nobody is a 401, and nothing
-reaches the database. No option turns this off. [On Hono](#who-is-asking) it is the requester port that says who is asking. On Nest:
+reaches the database. No option turns this off, and [an app nobody can sign in to](#an-app-nobody-can-sign-in-to) doesn't start. [On Hono](#who-is-asking) it is the requester port that says who is asking. On Nest:
 
 - **Who is signed in** is what your `IUserContext` answers. Bind it under `AUTH_USER_CONTEXT`; nothing goes in `main.ts`
   ([Who a request runs as](#who-a-request-runs-as)). A sign-in of your own that is only a guard, one that sets
@@ -1055,11 +1128,13 @@ reaches the database. No option turns this off. [On Hono](#who-is-asking) it is 
 - **In a microservice, `AuthModule`'s guard is also before each `@MessagePattern` handler** that shares the app's global guards, and nobody has a requester
   there yet. Mark such a handler `@Public()`, and have it say who it runs as: `access.runAs(systemActor(tenantId), fn)`. The generated routes' own guard never
   reaches one.
-- **`@Public()`**, from the auth subsystem or `runtime/nest-signed-in.guard`, lets a route answer anybody, under either guard. Your guard's own public
-  mark is not read here. No generated route can be made public from its YAML.
-- **Never give a request nobody signed a role of its own** (`withRequester({ roles: ['guest'] }, next)`). A requester with a role is somebody, as an API key is,
-  and gets in on every generated route.
+- **`@Public()`**, from the auth subsystem or `runtime/nest-signed-in.guard`, takes either guard off a route, so a route of your own answers
+  anybody. A generated route answers nobody with a 401 all the same: its service asks for a permission, and nobody holds one. Your guard's own public
+  mark is not read here.
+- **A requester with a role is somebody,** as an API key is. So don't give a request nobody signed a role in a step of your own: it gets past every guard. An app
+  that means to serve strangers has a role for them, `public`, which your sign-in answers with: [An app for everybody](#an-app-for-everybody).
 - **To check an app,** ask a list route of an entity that has no tenant, without signing in: `curl -i https://<your app>/<global prefix, if any>/<plural>` answers 401.
+  (In an app for everybody it answers what the role `public` may read, and a 403 for the rest.)
 
 **Your own sign-in, for the generated routes:**
 
@@ -1079,6 +1154,115 @@ Neither the auth subsystem nor `AuthModule` is needed for it.
 ### On Hono: the requester port
 
 The port, its rules and an example for development are in [Who is asking](#who-is-asking).
+
+## An app nobody can sign in to
+
+An app that gives something only to somebody signed in, and has no sign-in, doesn't start. Every request would be a 401. The error names what would be
+closed, and the ways out:
+
+```
+nobody can sign in to this app, so every route of account, contact and invoice would answer 401. Bind an IUserContext under AUTH_USER_CONTEXT in AppModule's providers. …
+```
+
+| | It stops when | Where |
+|---|---|---|
+| Nest | an entity has REST routes, or something is a live feed, and no `IUserContext` is bound under `AUTH_USER_CONTEXT`; or, whatever is served, the one that is bound isn't [an ordinary singleton](#who-a-request-runs-as) | in `app.listen()` (or `app.init()`), before any `onModuleInit` |
+| Hono | an entity has a way in (REST, tRPC or MCP), or something is a live feed, and `createApp` got no `requester` | in `createApp`, its first line. With identity installed it never does: identity is the port |
+
+**It starts without a sign-in** when it has none of these: no entity yet, or `api: false` on every one. Routes you wrote
+yourself don't count. A worker or a script starts too: on Nest one made with `NestFactory.createApplicationContext`, on Hono one that never calls `createApp`.
+
+Three ways out: the sign-in you have, one for development, or a role for strangers.
+
+### The sign-in you have
+
+A middleware or a guard of your own is not one the app can ask. Leave it, and read the same session or token here:
+
+```ts
+// Nest: src/app.module.ts, in AppModule's providers
+{ provide: AUTH_USER_CONTEXT, useValue: {
+  getCurrentUserId: async (req) => (await userOf(req))?.id ?? '',
+  resolveRequester: async (req) => {
+    const user = await userOf(req);               // yours: null when nobody is signed in
+    return user ? { userId: user.id, tenantId: user.workspaceId, roles: [user.role] } : {};
+  },
+} satisfies IUserContext }
+
+// Hono: src/main.ts
+createApp(app, { listenOn, requester: { resolve: async (request) => {
+  const user = await userOf(request.header('authorization'));
+  return { requester: user ? { userId: user.id, tenantId: user.workspaceId, roles: [user.role] } : {} };
+} } })
+```
+
+Leave `tenantId` out in an app with no `tenant_scoped` entity. `roles` are names from `access.roles` in `codegen.config.yaml`; left out, somebody signed in
+has `default_role`. Where the imports come from is [above](#who-may-call-a-generated-route); what a sign-in may read, and a session on Nest, is in
+[Who a request runs as](#who-a-request-runs-as).
+
+### For development
+
+A few lines that sign in one fixed user, or whoever sends a key: [A sign-in for development](#a-sign-in-for-development).
+
+### An app for everybody
+
+Say so with a role, so that what a stranger may do is written down with the rest, and printed in `ACCESS.md`:
+
+```yaml
+# codegen.config.yaml
+access:
+  roles:
+    public:
+      about: Anybody who reaches the app, signed in or not.
+      grants:
+        - { entity: article, actions: [read] }
+```
+
+```ts
+// Nest: src/app.module.ts, in AppModule's providers
+{ provide: AUTH_USER_CONTEXT, useValue: {
+  getCurrentUserId: async () => '',
+  resolveRequester: async () => ({ roles: ['public'] }),
+} satisfies IUserContext }
+
+// Hono: src/main.ts
+createApp(app, { listenOn, requester: { resolve: async () => ({ requester: { roles: ['public'] } }) } })
+```
+
+Run `codegen entity new --all` after changing the roles. A stranger may then read articles, and gets a 403 `not_granted` for anything else.
+
+- **A stranger is somebody from then on.** They get past the generated guard, `AuthModule`'s and `requesterStep`, so also into a route of your own behind one.
+  Ask for a permission there (`new Access<Permission>().require(…)`).
+- **If people sign in too,** answer `public` only where you would have answered nobody, and write `includes: [public]` on the roles they get. Otherwise they may
+  do less than a stranger.
+- **`public` is no person and names no workspace.** The rows of a `tenant_scoped` entity are a 400 `workspace_required` unless your sign-in gives a `tenantId`
+  beside the role, those of a `user_tracking` one a 403 `person_required`, and a live feed is a 401.
+
+### In your app's own HTTP tests
+
+A test that starts the app needs a sign-in too. This one takes whoever the test names, so a request without the header is still nobody's:
+
+```ts
+// Nest, with @nestjs/testing
+const testSignIn: IUserContext = {
+  getCurrentUserId: async (req) => (req as { headers: Record<string, string | undefined> }).headers['x-test-user'] ?? '',
+};
+const testing = await Test.createTestingModule({ imports: [AppModule] })
+  .overrideProvider(AUTH_USER_CONTEXT).useValue(testSignIn)
+  .compile();
+const app = testing.createNestApplication();
+await app.init();
+await request(app.getHttpServer()).get('/accounts').set('x-test-user', USER_ID).expect(200);   // supertest
+
+// Hono: `app` is your composed app, started. The app answers only its own names, so the request says one: `host`
+const { listenOn } = app.system('settings').http;
+const http = createApp(app, { listenOn, requester: { resolve: async (request) => ({ requester: { userId: request.header('x-test-user') } }) } });
+const answer = await http.request('/accounts', { headers: { host: 'localhost', 'x-test-user': USER_ID } });   // 200
+```
+
+- They hold what `default_role` grants. To test as another role, answer `roles` too (on Nest in `resolveRequester`), and `tenantId` for a `tenant_scoped` entity.
+- **`overrideProvider` replaces what `AppModule` binds, and does nothing when it binds none.** Then give the testing module the provider itself:
+  `createTestingModule({ imports: [AppModule], providers: [{ provide: AUTH_USER_CONTEXT, useValue: testSignIn }] })`.
+- With identity on Hono, `createApp` takes no `requester`: send what your `principal-source.ts` reads.
 
 ## `codegen.config.yaml`
 
@@ -1122,13 +1306,41 @@ contexts:
     grant_children_automatically: true   # an entity that says `context: work` is covered, now and later
 ```
 
-The example entity in `<entities>/README.md` says `context: work`, so a project that starts from it has no warning. An
-entity in no context, or in one of your own, is reported by `entity new` as granted to no role until a grant names it
-(`{ entity: task, actions: [...] }`) or its context, and the `work` entry is reported as reaching nothing until an
-entity is in it. `codegen project access` prints the table; `--check` fails on each of these.
+The example entity in `<entities>/README.md` says `context: work`, so a project that starts from it generates. **An
+entity in no context, or in one of your own, stops `entity new` until you say who may use it.** Nothing is written, and the
+message has the lines to paste and the line of the file they go after:
 
-**Asking for a permission in your own code.** No generated service checks one yet. `new Access<Permission>()`
-(`runtime/access/index`, with `Permission` from `<generated>/permissions.ts`) does: `require('task.reassign')` throws a 401
+```
+access: no role is granted these, so nobody could use them:
+
+  task.read, task.create, task.update, task.delete
+
+Grant them.
+In codegen.config.yaml, after line 24, in access.grant_sets.do_the_work.grants:
+
+        - { entity: task, actions: [read, create, update, delete] }
+
+The roles member, admin, owner and system then have them. member is the default role, so everybody who signs in does.
+
+Or say that no role has them.
+In codegen.config.yaml, after line 38, in access.nobody:
+
+  nobody:
+    - task.read
+    …
+```
+
+The lines go to a list somebody already works with, and the message says who then has them, so check the roles it names. An app with no `access:` block
+is given a whole one, which lets everybody who is signed in do what they could do before; take away what they shouldn't
+have. `subsystem install identity` and `auth-integrations` list their own entities' permissions under `nobody` and say
+which to grant to whom.
+
+The `work` entry is reported as reaching nothing until an entity is in it: a warning. `codegen project access` prints the
+table and what a read also shows; `--check` fails on a warning too.
+
+**Asking for a permission in your own code.** Every public method of a generated service starts by asking for its own. On a
+subclass of one, yours asks through `this.access`; anywhere else, through `new Access<Permission>()` (`runtime/access/index`,
+with `Permission` from `<generated>/permissions.ts`). `require('task.reassign')` throws a 401
 when nobody is signed in and a 403 when their roles don't grant it; `allows(…)` answers yes or no. It reads what the
 requester carries, so there is nothing to inject. The generated HTTP layer puts it there for every request, on both targets. Say what
 the roles are: `[]` is somebody with none, who holds nothing, and leaving `roles` out gives them `default_role`.
@@ -1170,8 +1382,9 @@ nobody (`namesNobody(requester)`), never `undefined`, so don't ask whether there
 | Nest | one of your own; once `AuthModule` is imported, one marked `@Public()` | every generated one; every other one too, once `AuthModule` is imported |
 | Hono | a route you mount on the app `createApp` returns | every command's; your own takes `requesterStep(requester, access)` |
 
-- It reads what belongs to nobody. Rows that are a workspace's or a person's are a 401 there for nobody. To do the app's own work in
-  it, call `runAs(systemActor(tenantId), fn)`.
+- For nobody, every method of a generated service is a 401 there: it asks for a permission, and nobody holds one. A repository asks for none: it
+  reads what belongs to nobody, and rows that are a workspace's or a person's are a 401. To do the app's own work in
+  it, call `runAs(systemActor(tenantId), fn)`, which may do what the role `system` is granted.
 - On Nest, an `@Sse()` stream or any other subscription runs as whoever publishes to it, not as whoever opened it. Take the requester when the stream
   opens (`requireRequester()`), and run each read inside `access.runAs(requester, fn)`.
 - On Hono, a `ReadableStream` that pulls after the handler has returned has lost the requester: read first, or use Hono's `stream`.
@@ -1184,6 +1397,9 @@ inside `withTenantScope(tenantId, fn)`, or, when the key is what says the tenant
 const key = await withAllTenants(() => keys.findByToken(token));
 return key ? { userId: key.userId, tenantId: key.tenantId, roles: [key.role] } : …;   // not inside withAllTenants
 ```
+
+**Looking somebody up through a generated service asks for its permission,** so grant the role `system` that read (`api_key.read`, say). Without it
+everybody who signs in that way is refused: a 401 on Nest, with the reason in the log, and on Hono a 403 that names the permission. A repository asks for nothing.
 
 Return who signed in, never a copy of the requester it runs as. Only what a sign-in may say comes through: never every tenant's rows, and
 never the role `system`.
@@ -1200,7 +1416,9 @@ never the role `system`.
   before the app is made (`const server = new ExpressAdapter(); server.get('/health', …); NestFactory.create(AppModule, server)`).
 - **On a public route, a sign-in that is down makes signed-in people nobody**, so what needs somebody answers 401 there. It is logged. Don't
   let a client sign its user out on a 401 from such a route alone.
-- **On Nest, bind your `IUserContext` as an ordinary singleton.** A request-scoped one can't be asked: `assertSignIn` stops the app with Nest's own message.
+- **On Nest, bind your `IUserContext` as an ordinary singleton.** One that is request-scoped or transient, or that injects something request-scoped
+  (Nest's `REQUEST`, a database made for each request), can't be asked: the app doesn't start, whatever it serves, and says so. Read what you need from the
+  request it is handed.
 - **On Nest, mount a handler in `main.ts`, not in a module's constructor.** That constructor may run before anybody is looked up, and then the handler
   has no requester at all: a read of a workspace's or a person's rows throws.
 
@@ -1314,7 +1532,7 @@ blocks are:
 | `frontend` | the frontend emitter (README › Frontend generation). `frontend.sync.mode` is what an entity with no `sync:` of its own does, in a project that emits a frontend; it is `api` unless written |
 | `dev` | `port` for `codegen dev` |
 | `auth` | `redirect_uri_base` (auth subsystem) |
-| `access` | who can do what (ADR-049): `roles` (each `about`, `includes`, `grants`), `grant_sets` (each `about`, `grants`), `default_role`, `role_source` (`config`, the only one), `nobody`. A grant is a grant set's name or a line, `{ entity, actions }` or `{ context, actions }`. `project init` writes member / admin / owner / system and one grant set over the `work` context. Read by `codegen project access`, `<generated>/permissions.ts` and `ACCESS.md`, and through `permissions.ts` by the running app; no generated service checks a permission yet (`docs/specs/ACCESS-1.md`, `docs/specs/ACCESS-2a.md`) |
+| `access` | who can do what (ADR-049): `roles` (each `about`, `includes`, `grants`), `grant_sets` (each `about`, `grants`), `default_role`, `role_source` (`config`, the only one), `nobody`. A grant is a grant set's name or a line, `{ entity, actions }` or `{ context, actions }`. `project init` writes member / admin / owner / system and one grant set over the `work` context. Read by `codegen project access`, `<generated>/permissions.ts` and `ACCESS.md`, and through `permissions.ts` by the running app, whose generated services ask for them (`docs/specs/ACCESS-1.md`, `docs/specs/ACCESS-2c-2.md`) |
 | `contexts` | keyed by an entity `context:` name: `grant_children_automatically` (default `false`). `true` lets a grant name the context and makes it cover every entity that says `context: <name>`, including ones added later. An entry no entity is in is reported |
 | `subsystems` | `install:` — the installed-subsystem list in package mode |
 | `events`, `jobs`, `bridge`, `integration`, `observability`, `openapi`, `cache`, `storage` | written by `codegen subsystem install <name>`; see each subsystem's section |
@@ -1652,7 +1870,8 @@ Codegen emits:
 
 - A unique over `(entity_type, entity_id, field_definition_id)`, named `uq_<table>_current_value`: one current value per owner and field, and per tenant on a `tenant_scoped` table. Don't declare it yourself; an entry over the same columns is refused. A value table holds current values only, so history needs a table of its own.
 - `upsertCurrentValues(rows, tx?)` on the repository — it conflicts on that unique, so saving a field again updates its row in place rather than appending.
-- `upsertFieldsTransactional(entityType, entityId, userId, fields, tx?)` on the service — resolves field keys to definition ids internally (via the injected definition repo) and delegates to the repo's upsert.
+- `upsertFieldsTransactional(entityType, entityId, userId, fields, tx?)` on the service — resolves field keys to definition ids internally (via the injected definition repo) and delegates to the repo's upsert. It asks for the table's `create` and `update`.
+- `requireFieldsWrite()` on the service — asks for the same two and writes nothing. Call it first when you save something else before the fields.
 - `findMergedByEntity(entityType, entityId)` on the service — reads value rows + definitions in parallel, collapses via `mergeEavRows` into a flat `{ key: value }` bag.
 - Auto-imports the paired field-definitions module so DI resolves.
 
@@ -1668,7 +1887,7 @@ Two things consumers do own.
 
 **Creating `field_definition` rows** before they reference them, in the tenant they are for when the definitions have one. `upsertFieldsTransactional` silently skips keys with no definition; auto-create is a later step.
 
-**A route that writes custom fields, if the app needs one.** A generated create or update body has no `fields`: one sent there is dropped, and the request still succeeds. Write a route that reads the entity through its own service, then saves. On Nest, a module that imports the two modules and lists no provider:
+**A route that writes custom fields, if the app needs one.** A generated create or update body has no `fields`: a request that sends one is refused with a 400 that names it, and nothing is saved. Write a route that reads the entity through its own service, then saves. On Nest, a module that imports the two modules and lists no provider:
 
 ```ts
 import { Body, Controller, Module, Param, ParseUUIDPipe, Patch } from '@nestjs/common';
@@ -1727,7 +1946,7 @@ export function opportunityFieldsRoutes(app: App, requester: RequesterPort): Hon
 
 Mount it on what `createApp` returns, with the requester that app has: `http.route('/', opportunityFieldsRoutes(app, requester))`. With identity installed that is `app.system('requester')`, and the path is its `workspaces.routePrefix`.
 
-- **Never call `upsertFieldsTransactional` with an id the app hasn't read for this caller.** It checks nothing: it saves onto whatever row the id names, another tenant's or another person's included.
+- **Never call `upsertFieldsTransactional` with an id the app hasn't read for this caller.** It asks for the value table's `create` and `update`, and nothing about the row: it saves onto whatever row the id names, another tenant's or another person's included.
 - A key with no definition is skipped in silence.
 - No `updated` event is recorded, and the entity's `updated_at` doesn't move.
 - It works with the entity's writes off too. Its `user_id` may then be nullable or missing: pass the id of whoever is asking instead of `row.userId`.

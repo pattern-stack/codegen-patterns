@@ -30,7 +30,7 @@ describe('library Actor / Communication', () => {
 	});
 
 	test('Communication forwards findByRole + participants; Actor forwards nothing', () => {
-		expect(CommunicationPattern.forwarderMethods).toEqual(['findByRole', 'participants']);
+		expect(CommunicationPattern.forwarderMethods).toEqual([{ name: 'findByRole', action: 'read' }, { name: 'participants', action: 'read' }]);
 		expect(ActorPattern.forwarderMethods).toBeUndefined();
 	});
 

@@ -249,7 +249,7 @@ function inferBackend(dir: string, name: SubsystemName): SubsystemBackend {
  * are detected separately and always reported `installed` when found.
  */
 function detectSubsystemStatesImpl(
-	ctx: Context,
+	ctx: Pick<Context, 'cwd' | 'config'>,
 ): InstalledSubsystem[] {
 	// The one subsystems root, `<backend_src>/shared/subsystems` — where
 	// `subsystem install` writes.
@@ -478,7 +478,8 @@ export function configuredInstalledSubsystems(
  * when they need the actable install set in a way that's correct for BOTH
  * runtime modes (ADR-037):
  *
- *   - `package`  → driven by `subsystems.install` (nothing is vendored).
+ *   - `package`  → driven by `subsystems.install` (nothing is vendored), and the connections starter by its files: they are
+ *     the app's own in this mode too, and its install lists nothing.
  *   - `vendored` → driven by the vendored module-file scan (legacy).
  *
  * Vendored mode is byte-for-byte the pre-ADR-037 behavior.
@@ -491,17 +492,17 @@ export async function resolveInstalledSubsystems(
 
 /**
  * `resolveInstalledSubsystems`, synchronously, for the generation steps that ask whether one subsystem is installed
- * (the pattern-stack composition's systems). One rule for both: the config's list in package mode, the vendored scan
- * otherwise.
+ * (the pattern-stack composition's systems). One rule for both: the config's list in package mode, with the connections
+ * starter where its files are, and the vendored scan otherwise.
  */
-export function resolveInstalledSubsystemsSync(ctx: Context): InstalledSubsystem[] {
-	if (resolveRuntimeMode(ctx.config) === 'package') {
-		return configuredInstalledSubsystems(ctx.config as Record<string, unknown> | null | undefined);
-	}
-	return detectSubsystemStatesImpl(ctx).filter((s) => s.status === 'installed');
+export function resolveInstalledSubsystemsSync(ctx: Pick<Context, 'cwd' | 'config'>): InstalledSubsystem[] {
+	const onDisk = detectSubsystemStatesImpl(ctx).filter((s) => s.status === 'installed');
+	if (resolveRuntimeMode(ctx.config) === 'vendored') return onDisk;
+	const listed = configuredInstalledSubsystems(ctx.config as Record<string, unknown> | null | undefined);
+	return [...listed, ...onDisk.filter((s) => s.name === 'auth-integrations' && !listed.some((l) => l.name === s.name))];
 }
 
 /** Is `name` installed (`resolveInstalledSubsystemsSync`)? */
-export function isSubsystemInstalled(ctx: Context, name: SubsystemName): boolean {
+export function isSubsystemInstalled(ctx: Pick<Context, 'cwd' | 'config'>, name: SubsystemName): boolean {
 	return resolveInstalledSubsystemsSync(ctx).some((s) => s.name === name);
 }

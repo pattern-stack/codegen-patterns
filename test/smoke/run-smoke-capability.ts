@@ -56,6 +56,7 @@ import { execSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { grantEverything } from '../_grant-everything';
 import { tscGateErrors } from './_consumer-errors';
 import { assertTimestampColumns, collectTimezoneOptOuts, projectBehaviorsTimezone } from './_timestamp-columns';
 import { installPackageRuntime } from './_package-runtime';
@@ -572,11 +573,16 @@ function assertNegativeGates(tmpDir: string): void {
 	for (const c of cases) {
 		const dest = path.join(tmpDir, 'entities', c.fixture);
 		fs.copyFileSync(path.join(FIXTURES, 'negative', c.fixture), dest);
+		// Its permissions are decided too, so that what stops the run is what the case is about.
+		const configFile = path.join(tmpDir, 'codegen.config.yaml');
+		const config = fs.readFileSync(configFile, 'utf8');
+		grantEverything(tmpDir);
 		const res = runExpectingFailure(
 			['bun', CLI_PATH, 'entity', 'new', path.join('entities', c.fixture), '--force'],
 			tmpDir,
 		);
 		fs.rmSync(dest);
+		fs.writeFileSync(configFile, config);
 		if (res.code === 0) {
 			throw new Error(
 				`negative gate '${c.label}' did NOT fail generation — exit 0.\n${res.output}`,
@@ -665,6 +671,7 @@ async function leg(mode: Mode): Promise<number> {
 			fs.copyFileSync(path.join(FIXTURES, 'junctions', f), path.join(junctionsDir, f));
 		}
 
+		grantEverything(tmpDir);
 		run(`bun ${CLI_PATH} entity new --all --force`, tmpDir);
 		run(`bun ${CLI_PATH} junction new --all --force`, tmpDir);
 

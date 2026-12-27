@@ -31,7 +31,7 @@ import { withRequester } from '../../../../runtime/base-classes/tenant-context';
 import type { DomainEvent } from '../../../../runtime/subsystems/events/event-bus.protocol';
 
 /** What the generated modules barrel gives every app: the access step the bus runs its handlers with. */
-const APP_ACCESS = AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: false });
+const APP_ACCESS = AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: false, routed: [] });
 
 // Any registered event type works; the registry currently ships with
 // `contact_created` — use it so payload validation (default on) is happy.

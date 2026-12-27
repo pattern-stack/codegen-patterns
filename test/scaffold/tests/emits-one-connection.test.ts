@@ -15,6 +15,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
+import { grantEverything } from '../../_grant-everything';
 
 const REPO = path.resolve(import.meta.dir, '../../..');
 // Under the repo, so the project finds the repo's own packages: a second copy of drizzle-orm would be another library.
@@ -47,7 +48,7 @@ let admin: any;
 let one: any;
 let db: any;
 let sql: any;
-let withRequester: any;
+let asActor: any;
 const useCases: Record<string, any> = {};
 
 function run(command: string, args: string[], env: Record<string, string> = {}): void {
@@ -73,6 +74,7 @@ beforeAll(async () => {
   cli('project', 'init', '--yes', '--with-tsconfig', '--runtime', 'vendored');
   cli('subsystem', 'install', 'events', '--yes');
   for (const [name, yaml] of Object.entries(ENTITIES)) fs.writeFileSync(path.join(DIR, 'entities', `${name}.yaml`), yaml);
+  grantEverything(DIR);
   cli('entity', 'new', '--all', '--force');
   // The config `project init` wrote, over the one generated schema file, which has the events table too (SCHEMA-1).
   run('bunx', ['drizzle-kit', 'push', '--force'], { DATABASE_URL: url.toString() });
@@ -83,11 +85,11 @@ beforeAll(async () => {
   const { scopedClient } = await load('shared/base-classes/scoped-client');
   const { DrizzleEventBus } = await load('shared/subsystems/events/event-bus.drizzle-backend');
   const { TypedEventBus } = await load('shared/subsystems/events/generated/bus');
-  ({ withRequester } = await load('shared/base-classes/tenant-context'));
   one = new Pool({ connectionString: url.toString(), max: 1, connectionTimeoutMillis: 2000 });
   db = scopedClient(drizzle({ client: one, relations }), SCOPES);
 
-  const { testAccess } = await load('shared/access/testing');
+  const { asActor: actor, testAccess } = await load('shared/access/testing');
+  asActor = actor;
   const bus = new DrizzleEventBus(db, testAccess());
   const { ParcelRepository } = await load('modules/parcels/parcel.repository');
   for (const { entity, plural } of WRITES) {
@@ -115,7 +117,9 @@ beforeEach(async () => {
   if (SHOULD_RUN_SCAFFOLD) await db.execute(sql.raw('TRUNCATE invoices, parcels, crates, domain_events CASCADE'));
 });
 
-const as = <T>(fn: () => Promise<T>): Promise<T> => withRequester({ userId: USER }, fn);
+/** What the use cases ask for. */
+const HOLDS = WRITES.flatMap(({ entity }) => ['create', 'update', 'delete'].map((write) => `${entity}.${write}`));
+const as = <T>(fn: () => Promise<T>): Promise<T> => asActor({ userId: USER, holds: HOLDS }, fn);
 /** The declared events, in the order they were written: each write is its own transaction. */
 const declared = async () =>
   (await db.execute(sql.raw(`SELECT type, payload FROM domain_events WHERE tier = 'domain' ORDER BY occurred_at`))).rows;

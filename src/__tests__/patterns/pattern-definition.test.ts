@@ -78,14 +78,14 @@ describe('defineCapabilityPattern + kind guards', () => {
 		kind: 'capability',
 		mixin: 'WithActor',
 		mixinImport: '@shared/base-classes/with-actor',
-		forwarderMethods: ['findByRole'],
+		forwarderMethods: [{ name: 'findByRole', action: 'read' }],
 		configSchema: z.object({ kind: z.enum(['individual', 'group']) }).strict(),
 	});
 
 	test('returns its argument unchanged', () => {
 		expect(ActorPattern.name).toBe('Actor');
 		expect(ActorPattern.mixin).toBe('WithActor');
-		expect(ActorPattern.forwarderMethods).toEqual(['findByRole']);
+		expect(ActorPattern.forwarderMethods).toEqual([{ name: 'findByRole', action: 'read' }]);
 	});
 
 	test('isCapabilityPattern narrows on kind', () => {

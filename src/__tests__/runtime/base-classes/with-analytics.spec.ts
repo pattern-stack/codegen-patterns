@@ -6,6 +6,7 @@
 import { describe, it, expect, mock } from 'bun:test';
 import { WithAnalytics } from '../../../../runtime/base-classes/with-analytics';
 import { IntegratedEntityService, type IIntegratedEntityRepository } from '../../../../runtime/base-classes/integrated-entity-service';
+import { acting } from '../../../../test/_acting';
 
 interface TestEntity {
   id: string;
@@ -36,18 +37,21 @@ class AnalyticsCrmService extends WithAnalytics(
   constructor(repo: IIntegratedEntityRepository<TestEntity>) {
     super(repo);
   }
+  protected override requireRead(): void {
+    this.access.require('contact.read');
+  }
 }
 
 describe('WithAnalytics', () => {
   it('creates a class that compiles with IntegratedEntityService', () => {
     const repo = makeMockRepo();
-    const service = new AnalyticsCrmService(repo);
+    const service = acting({ holds: ['contact.read'] }, new AnalyticsCrmService(repo));
     expect(service).toBeDefined();
   });
 
   it('preserves inherited findById', async () => {
     const repo = makeMockRepo();
-    const service = new AnalyticsCrmService(repo);
+    const service = acting({ holds: ['contact.read'] }, new AnalyticsCrmService(repo));
 
     const result = await service.findById('1');
     expect(result).toEqual({ id: '1', name: 'Test' });
@@ -58,7 +62,7 @@ describe('WithAnalytics', () => {
     const entity: TestEntity = { id: '1', name: 'Test' };
     const repo = makeMockRepo();
     repo.findByExternalId = mock(async () => entity);
-    const service = new AnalyticsCrmService(repo);
+    const service = acting({ holds: ['contact.read'] }, new AnalyticsCrmService(repo));
 
     const result = await service.findByExternalId('sf-001');
     expect(result).toEqual(entity);
@@ -69,7 +73,7 @@ describe('WithAnalytics', () => {
     const entities: TestEntity[] = [{ id: '1', name: 'A' }];
     const repo = makeMockRepo();
     repo.findManyByExternalIds = mock(async () => entities);
-    const service = new AnalyticsCrmService(repo);
+    const service = acting({ holds: ['contact.read'] }, new AnalyticsCrmService(repo));
 
     const result = await service.findManyByExternalIds(['sf-001']);
     expect(result).toEqual(entities);

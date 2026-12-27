@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { grantEverything } from '../../../test/_grant-everything';
 import { exampleDocuments } from '../_custom-fields';
 import { runPinned } from '../_pinned-tools';
 import { stringify } from 'yaml';
@@ -62,6 +63,7 @@ beforeAll(() => {
 	);
 	write('tsconfig.json', JSON.stringify({ compilerOptions: { ...base.compilerOptions, paths }, include: ['src/modules/**/*', 'src/generated/**/*'] }));
 	fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(root, 'node_modules'));
+	grantEverything(root);
 	generated = codegen('entity', 'new', '--all', '--force');
 });
 

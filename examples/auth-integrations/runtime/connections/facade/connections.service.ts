@@ -1,3 +1,4 @@
+import { Access } from '@pattern-stack/codegen/runtime/access/index';
 import type {
   IEncryptionKey,
   ConnectionGrantInput,
@@ -48,8 +49,14 @@ export interface DecryptedConnectionRow {
  * `findByUserAndProvider` (server-side only — the caller is expected
  * to use the tokens to make an outbound API call). `listByUser`
  * intentionally strips them to a safe metadata shape.
+ *
+ * Two of its methods are a person's, and ask for a permission themselves, since the store reads and writes the rows past the
+ * generated service: `listByUser` for `connection.read`, `disconnect` for `connection.disconnect`. The other three are the
+ * app's own work inside whatever request needs a token, so they ask for nothing: never call one from a route of its own.
  */
 export class ConnectionsService {
+  private readonly access = new Access<'connection.read' | 'connection.disconnect'>();
+
   constructor(
     private readonly connections: ConnectionRows,
     private readonly encryption: IEncryptionKey,
@@ -60,6 +67,8 @@ export class ConnectionsService {
   ) {}
 
   /**
+   * The app's own work: asks for no permission.
+   *
    * Loads the connection for `(userId, provider)` and returns it with
    * decrypted tokens, or `null` if no row exists. Returns the row even
    * if `status !== 'active'` so callers can distinguish "never
@@ -76,9 +85,12 @@ export class ConnectionsService {
 
   /**
    * Lists a user's connections newest-first, with ciphertexts stripped.
-   * Safe to return to a frontend.
+   * Safe to return to a frontend. Asks for `connection.read`. `userId` may be
+   * anybody's; the rows it finds are those the requester's scope reaches, which
+   * is their own unless the app gave them a wider one (`user_tracking`).
    */
   async listByUser(userId: string): Promise<Array<Omit<Connection, 'accessTokenEncrypted' | 'refreshTokenEncrypted'>>> {
+    this.access.require('connection.read');
     const rows = await this.listUseCase.execute(userId);
     return rows.map((row) => {
       const { accessTokenEncrypted: _accessTokenEncrypted, refreshTokenEncrypted: _refreshTokenEncrypted, ...safe } = row;
@@ -87,6 +99,8 @@ export class ConnectionsService {
   }
 
   /**
+   * The app's own work: asks for no permission.
+   *
    * Upserts a freshly-minted OAuth2 grant from the authorize-code
    * callback. Pass-through to `CreateOrUpdateFromOAuthGrantUseCase` —
    * the input shape matches the auth subsystem's `ConnectionGrantInput`
@@ -98,6 +112,8 @@ export class ConnectionsService {
   }
 
   /**
+   * The app's own work: asks for no permission.
+   *
    * Flips status to `requires_reauth`. Called from `withAuthRetry`'s
    * broken-connection handler. An id the caller can't read changes nothing.
    */
@@ -107,9 +123,11 @@ export class ConnectionsService {
 
   /**
    * User-initiated disconnect. Status → 'revoked', tokens cleared. Another
-   * user's id is answered as one that names no row: nothing changes.
+   * user's id is answered as one that names no row: nothing changes. Asks for
+   * `connection.disconnect`.
    */
   async disconnect(connectionId: string): Promise<void> {
+    this.access.require('connection.disconnect');
     await this.disconnectUseCase.execute(connectionId);
   }
 

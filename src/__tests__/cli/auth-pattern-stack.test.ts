@@ -32,6 +32,8 @@ import { createConnectionStore } from '../../../examples/auth-integrations/runti
 import type { ConnectionRows } from '../../../examples/auth-integrations/runtime/connections/connection-rows';
 import type { EntityDefinitionInput } from '../../derived/api/entity';
 import { deriveSet } from '../derived/_inputs';
+import { asActor } from '../../../runtime/access/testing';
+import type { ForbiddenError } from '../../../runtime/errors';
 
 const REPO = path.resolve(import.meta.dir, '../../..');
 const ROOT = '/app/src';
@@ -266,9 +268,28 @@ describe('runtime', () => {
 		expect(await s.reader.findByIdDecrypted(row.id)).toMatchObject({ accessToken: 'a1', refreshToken: 'r1', provider: 'salesforce' });
 		await s.tokenWriter.persistRefresh({ connectionId: row.id, accessToken: 'a2', refreshToken: 'r2', expiresAt: new Date(0) });
 		expect(await s.connections.findByUserAndProvider('u1', 'salesforce')).toMatchObject({ accessToken: 'a2', refreshToken: 'r2', status: 'active' });
-		await s.connections.disconnect(row.id);
+		// ACCESS-2c-2: all of that was the app's own work, and asked for nothing: nobody was even said to be asking. The two a
+		// person does each ask for their own, and one is no way to the other.
+		const refusedFor = async (holds: string[], call: () => Promise<unknown>) =>
+			asActor({ holds, userId: 'u1' }, () => call().then(() => 'done', (err: ForbiddenError) => err.details?.['permission']));
+		const [list, disconnect] = [() => s.connections.listByUser('u1'), () => s.connections.disconnect(row.id)];
+		expect(await refusedFor(['connection.disconnect'], list)).toBe('connection.read');
+		expect(await refusedFor(['connection.read'], disconnect)).toBe('connection.disconnect');
+		expect(rows.get(row.id)).toMatchObject({ status: 'active' });
+		await asActor({ holds: [], userId: 'u1' }, () => s.tokenWriter.persistRefresh({ connectionId: row.id, accessToken: 'a3', refreshToken: 'r3', expiresAt: null }));
+		expect(await s.reader.findByIdDecrypted(row.id)).toMatchObject({ accessToken: 'a3' });
+		expect(await refusedFor(['connection.disconnect'], disconnect)).toBe('done');
 		expect(rows.get(row.id)).toMatchObject({ status: 'revoked', accessTokenEncrypted: null });
-		expect((await s.connections.listByUser('u1'))[0]).not.toHaveProperty('accessTokenEncrypted');
+		await asActor({ holds: ['connection.read'] }, async () => {
+			expect((await s.connections.listByUser('u1'))[0]).not.toHaveProperty('accessTokenEncrypted');
+		});
+	});
+
+	it('its permissions are the ones the connection has, and no others: what the facade asks for can be granted', () => {
+		const definition = yaml.parse(fs.readFileSync(path.join(REPO, 'examples/auth-integrations/definitions/entities/connection.yaml'), 'utf-8')) as { permissions: { name: string }[] };
+		const facade = fs.readFileSync(path.join(REPO, 'examples/auth-integrations/runtime/connections/facade/connections.service.ts'), 'utf-8');
+		const asked = [...facade.matchAll(/this\.access\.require\('([^']+)'\)/g)].map((m) => m[1]);
+		expect(asked.sort()).toEqual(['connection.read', ...definition.permissions.map((p) => `connection.${p.name}`)].sort());
 	});
 
 	it('createConnectionStore: an id the caller cannot read writes nothing, and a refreshed token for it is an error (USER-1)', async () => {
@@ -276,7 +297,7 @@ describe('runtime', () => {
 		// What a repository answers for a row out of scope, as for one that isn't there: nothing found, nothing updated.
 		const rows = { findById: async () => null, update: async () => (calls.push('update'), null) } as unknown as ConnectionRows;
 		const s = createConnectionStore(rows, new EnvEncryptionKey({ key: KEY }));
-		await s.connections.disconnect('another-users');
+		await asActor({ holds: ['connection.disconnect'] }, () => s.connections.disconnect('another-users'));
 		await s.connections.markRequiresReauth('another-users');
 		expect(calls).toEqual([]);
 		const refresh = { connectionId: 'another-users', accessToken: 'a2', refreshToken: 'r2', expiresAt: null };

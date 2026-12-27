@@ -49,6 +49,7 @@ import {
 	declaredPatternNames,
 	detectMethodCollisions,
 } from './compose.js';
+import { forwarderNames } from './pattern-definition.js';
 import { getPattern } from './registry.js';
 
 // ============================================================================
@@ -202,7 +203,7 @@ export function validatePatternComposition(
 		.filter((c) => (c.forwarderMethods ?? []).length > 0)
 		.map((c) => ({
 			source: `capability '${c.name}'`,
-			methods: c.forwarderMethods ?? [],
+			methods: forwarderNames(c),
 			capability: true,
 		}));
 	// The spine's declared inherited methods (#688) — a capability forwarder

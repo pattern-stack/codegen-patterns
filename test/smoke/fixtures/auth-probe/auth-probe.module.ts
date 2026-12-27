@@ -94,7 +94,8 @@ class AuthProbePortsModule {}
 
 @Module({
   imports: [
-    AccessModule.forRoot({ source: 'config', grants: { member: { 'probe.read': ['tenant'] } }, defaultRole: 'member', tenants: false }),
+    // `notice.read` opens the feed of `feed-probe.module.ts`.
+    AccessModule.forRoot({ source: 'config', grants: { member: { 'probe.read': ['tenant'], 'notice.read': ['tenant'] } }, defaultRole: 'member', tenants: false, routed: ['probe'] }),
     AuthProbePortsModule,
     AuthModule.forRoot({
       encryptionKey: 'env',

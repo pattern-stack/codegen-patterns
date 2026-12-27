@@ -408,6 +408,20 @@ export function validateInheritance(
 			}
 		}
 	}
+	// A default on the kind column that names a kind with a table: a create or an upsert that names no kind passes "a kind
+	// with a child is written through the child", and the database then fills in that kind, with no row of the child's.
+	for (const e of entities) {
+		const kind = e.discriminator === undefined ? undefined : e.fields.get(e.discriminator)?.default;
+		const child = (childrenOf.get(e.name) ?? []).find((c) => c.inherits!.as === kind);
+		if (child === undefined) continue;
+		error(
+			e,
+			'inherits_invalid',
+			`${e.name}: ${e.discriminator} has the default '${String(kind)}', a kind with a table of its own (${child.name}). ` +
+				'Leave the default out, or name a kind that has none.',
+			e.discriminator,
+		);
+	}
 	for (const e of entities) {
 		if (e.discriminator === undefined) continue;
 		try {

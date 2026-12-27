@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parse, stringify } from 'yaml';
 
+import { grantEverything } from '../../../test/_grant-everything';
 import { analyzeDomain } from '../../index';
 import { serializeDomainGraph } from '../../analyzer/serialize-graph';
 import { transformToEntity } from '../../parser/load-entities';
@@ -77,6 +78,7 @@ beforeAll(() => {
 		if (name === 'employment' || name === 'opportunity_contact') doc.entity.sync = 'electric';
 		write(doc);
 	}
+	grantEverything(root);
 	const r = spawnSync('bun', [path.join(ROOT, 'src/cli/index.ts'), 'entity', 'new', '--all', '--force'], { cwd: root, encoding: 'utf8' });
 	run = { status: r.status, out: `${r.stdout}${r.stderr}` };
 });
@@ -102,8 +104,9 @@ describe('links.md, generated as written', () => {
 		}
 	});
 
-	it('a scoped link is among the entities an app must know its requester for', () => {
-		expect(/noRequesterStep\(\[([^\]]*)\]/.exec(read('generated/http.ts'))?.[1]).toBe("'organization', 'person', 'person_organization'");
+	it('every link is among the entities an app must have a sign-in for', () => {
+		const routed = /assertSignIn\(options\?\.requester, \{ routed: \[([^\]]*)\]/.exec(read('generated/http.ts'))?.[1] ?? '';
+		expect([...routed.matchAll(/'(\w+)'/g)].map((m) => m[1]!).sort()).toEqual([...ENDS.map((doc) => doc.entity.name as string), ...LINKS].sort());
 	});
 
 	it('indexed: the pair, the other end, and an owner’s key', () => {
@@ -185,6 +188,7 @@ it('the `table:` row keeps the old table under `tables.prefix`, which the old ki
 		for (const doc of [...ENDS.slice(3), { ...link, entity: { ...link.entity, table: written } }]) {
 			fs.writeFileSync(path.join(dir, 'entities', `${doc.entity.name}.yaml`), stringify(doc));
 		}
+		grantEverything(dir);
 		const r = spawnSync('bun', [path.join(ROOT, 'src/cli/index.ts'), 'entity', 'new', '--all', '--force'], { cwd: dir, encoding: 'utf8' });
 		expect(r.status).toBe(0);
 		const table = (file: string) => /pgTable\(\s*'(\w+)'/.exec(fs.readFileSync(path.join(dir, 'src/modules', file), 'utf8'))?.[1];

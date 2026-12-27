@@ -249,6 +249,17 @@ export class EntityNewCommand extends Command {
 			}
 		} else if (this.yaml) {
 			targets = [path.resolve(ctx.cwd, this.yaml)];
+			// Every whole-set step reads the entities directory: an entity from elsewhere would have a service and routes, and
+			// be in no barrel, no manifest and no access table.
+			const { entities, nonEntityDirs } = projectLayout(ctx.cwd, ctx.config);
+			const real = (file: string) => fs.realpathSync(file);
+			if (fs.existsSync(targets[0]!) && !(fs.existsSync(entities) && listEntityYamls(entities, nonEntityDirs).map(real).includes(real(targets[0]!)))) {
+				printError(
+					`${path.relative(ctx.cwd, targets[0]!)} is not an entity file under ${path.relative(ctx.cwd, entities) || entities}/, so nothing else would know it: ` +
+						'not the schema, not the relations, not the access table. Move the file there.',
+				);
+				return 1;
+			}
 		} else {
 			printError('Missing YAML path. Pass a file or --all.');
 			return 2;

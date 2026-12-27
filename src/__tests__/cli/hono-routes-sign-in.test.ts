@@ -1,7 +1,7 @@
 /**
- * A generated way in needs somebody signed in, in every Hono app: REST, tRPC, MCP. With no requester port nobody can be
- * somebody, so each answers 401. Over the generated `createApp`, on entities nobody owns, with a stand-in database that
- * records what reached it. The Nest half is `generated-routes-sign-in.test.ts`.
+ * A generated way in needs somebody signed in, in every Hono app: REST, tRPC, MCP. Where the requester port names nobody, each
+ * answers 401, and an app with no port doesn't start. Over the generated `createApp`, on entities nobody owns, with a stand-in
+ * database that records what reached it. The Nest half is `generated-routes-sign-in.test.ts`.
  */
 import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { spawnSync } from 'node:child_process';
@@ -14,6 +14,7 @@ import type { Hono } from 'hono';
 
 import { scopedClient } from '../../../runtime/base-classes/scoped-client';
 import type { RequesterPort } from '../../../runtime/requester';
+import { grantEverything } from '../../../test/_grant-everything';
 
 const REPO = path.resolve(import.meta.dir, '../../..');
 setDefaultTimeout(180_000);
@@ -70,6 +71,7 @@ beforeAll(async () => {
 	write('tsconfig.json', JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler', paths } }));
 	write('src/requester.ts', printedPort());
 	fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(root, 'node_modules'));
+	grantEverything(root);
 	const run = spawnSync('bun', [path.join(REPO, 'src/cli/index.ts'), 'entity', 'new', '--all', '--cwd', root], { cwd: REPO, encoding: 'utf8' });
 	if (run.status !== 0) throw new Error(`entity new failed:\n${run.stdout}${run.stderr}`);
 
@@ -125,9 +127,9 @@ const MCP = [
 ];
 
 const NOBODY = { statusCode: 401, error: 'Unauthorized', code: 'unauthenticated', message: 'nobody is signed in, and this needs somebody who is: sign in, then try again' };
-/** Whose requests each app refuses: with no port everybody's, and with one that names nobody, or only blanks. */
-const STRANGERS: Record<string, RequesterPort | undefined> = {
-	'no requester port': undefined,
+/** Whose requests each app refuses: each has a port that names nobody, or only blanks. */
+const STRANGERS: Record<string, RequesterPort> = {
+	'a port that names nobody': { resolve: async () => ({ requester: {} }) },
 	'a port that names a tenant and nobody': { resolve: async () => ({ requester: { tenantId: ID } }) },
 	'a port that splits a roles header nobody sent': { resolve: async ({ header }) => ({ requester: { userId: ' ', roles: (header('x-roles') ?? '').split(',') } }) },
 };
@@ -183,6 +185,14 @@ describe.each(Object.entries(STRANGERS))('a stranger, in an app with %s', (_name
 		app.get('/health', (c) => c.json({ up: true }));
 		for (const [url, status] of [['/docs-json', 200], ['/docs', 200], ['/nope', 404], ['/health', 200]] as const) expect([url, (await ask(app, 'GET', url)).status]).toEqual([url, status]);
 	});
+});
+
+it("an app with no requester port doesn't start, and nothing of it has run", () => {
+	statements.length = 0;
+	for (const options of [undefined, {}]) {
+		expect(() => start(options)).toThrow(/^nobody can sign in to this app, so every route of [^]* would answer 401\. Pass your sign-in, createApp\(app, \{ listenOn, requester \}\)/);
+	}
+	expect(statements).toEqual([]);
 });
 
 describe("the guide's port for development", () => {

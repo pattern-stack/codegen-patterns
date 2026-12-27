@@ -15,6 +15,7 @@ import 'reflect-metadata';
 import { Global, Module } from '@nestjs/common';
 import { test, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
+import { accessStep, as as signedInAs, signIn } from './sign-in';
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111';
 const TENANT_B = '22222222-2222-4222-8222-222222222222';
@@ -181,7 +182,6 @@ d('over HTTP (#829)', () => {
     const { Test } = await import('@nestjs/testing');
     const supertest = (await import('supertest')).default;
     const { OPENAPI_REGISTRY, OpenApiRegistry } = await import('@shared/openapi');
-    const { KnownErrorsModule } = await import('@shared/nest-error-filter');
     const { DatabaseModule } = await import('../shared/database/database.module');
     const { SuppliersModule } = await import('@gen/modules/suppliers/suppliers.module');
 
@@ -192,15 +192,12 @@ d('over HTTP (#829)', () => {
     })
     class OpenApiModule {}
 
-    @Module({ imports: [KnownErrorsModule, DatabaseModule, OpenApiModule, SuppliersModule] })
+    @Module({ imports: [...(await accessStep()), await signIn(), DatabaseModule, OpenApiModule, SuppliersModule] })
     class SuppliersApp {}
 
     app = (await Test.createTestingModule({ imports: [SuppliersApp] }).compile()).createNestApplication();
-    app.use((_req: any, _res: any, next: () => void) =>
-      withRequester({ userId: USER, organizationId: null, tenantId: TENANT_A }, () => next()),
-    );
     await app.init();
-    request = supertest(app.getHttpServer());
+    request = signedInAs(supertest, app, { userId: USER, tenantId: TENANT_A });
   });
 
   afterAll(async () => {

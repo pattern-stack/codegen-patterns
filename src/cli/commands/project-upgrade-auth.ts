@@ -1,7 +1,6 @@
 /**
- * `codegen project upgrade-auth` — surgical codemod that wires the ADR-043
- * closed-by-default data plane into an existing consumer's `<backend_src>/main.ts` +
- * `<backend_src>/app.module.ts`, bringing them up to the shape `project init` now emits.
+ * `codegen project upgrade-auth` — surgical codemod that wires the ADR-043 guard into an existing consumer's
+ * `<backend_src>/app.module.ts`: every route of the app's own is closed too, unless it says `@Public()`.
  *
  * Sibling of `project upgrade-openapi`; same ts-morph AST-patch toolkit, same
  * idempotent / surgical / honest-bail discipline.
@@ -14,14 +13,11 @@
  *        - Add `import { AuthModule } from '<auth-barrel>'`.
  *        - Insert `AuthModule.forRoot({...})` into `AppModule.imports` (binds the
  *          global AuthenticatedGuard via APP_GUARD).
- *   3. Patch `<backend_src>/main.ts` (best-effort): insert `assertSignIn(app)` after `NestFactory.create(...)`, with its
- *      import. It writes that line and takes nothing out: a block an older version wrote is the app's own to delete.
- *   4. Report what changed, exit 0 on success, 1 on bail.
+ *   3. Report what changed, exit 0 on success, 1 on bail.
  *
  * It does NOT bind `AUTH_USER_CONTEXT` — that is always app-specific (the
- * consumer's session/JWT scheme). Until they bind it, `assertSignIn` refuses to
- * serve (the intended ADR-043 posture). Who is asking on each request needs no
- * line in either file: the generated `AccessModule` installs it (ACCESS-2b-2).
+ * consumer's session/JWT scheme). Until they bind it, an app with generated routes refuses to serve, and who is
+ * asking on each request needs no line here either: both are the generated `AccessModule`'s (ACCESS-2b-2, ACCESS-2c-2).
  *
  * `--dry-run` prints the diff but writes nothing.
  */
@@ -40,11 +36,9 @@ import { theme } from '../ui/theme.js';
 import { icons } from '../ui/icons.js';
 import { resolveRuntimeMode, runtimeImport, subsystemsImport } from '../shared/runtime-import.js';
 import { loadProjectConfig, type CodegenConfig } from '../../config/project-config.js';
-import { SIGN_IN_CHECK, SIGN_IN_HINT } from '../shared/init-scaffold.js';
 import { importSpecifier, projectLayout, type ProjectLayout } from '../shared/project-layout.js';
 import {
 	ensureImport,
-	ensureMainSignInCheck,
 	ensureModuleDynamicImportEntry,
 	type PatchResult,
 } from '../shared/ast-patch.js';
@@ -70,14 +64,6 @@ function resolveProjectRoot(startDir: string): string {
 		dir = parent;
 	}
 	return path.resolve(startDir);
-}
-
-/** Where `assertSignIn` is imported from in `main.ts`. */
-function nestAccessImport(config: CodegenConfig | null, layout: ProjectLayout): string {
-	const mode = resolveRuntimeMode(config);
-	return mode === 'vendored'
-		? importSpecifier(layout.mainTs, path.join(layout.shared, 'nest-access.module'))
-		: runtimeImport(mode, 'nest-access.module');
 }
 
 function authBarrelImport(config: CodegenConfig | null, layout: ProjectLayout): string {
@@ -113,7 +99,6 @@ export async function runUpgradeAuth(opts: UpgradeAuthOptions): Promise<UpgradeR
 	const layout = projectLayout(projectRoot, config);
 	const relToRoot = (abs: string) => path.relative(projectRoot, abs).split(path.sep).join('/');
 	const appModuleRel = relToRoot(layout.appModule);
-	const mainRel = relToRoot(layout.mainTs);
 	const authImport = authBarrelImport(config, layout);
 
 	const project = new Project({
@@ -173,24 +158,6 @@ export async function runUpgradeAuth(opts: UpgradeAuthOptions): Promise<UpgradeR
 		changes.push({ path: appModuleRel, action: 'unchanged' });
 	}
 
-	// 2. Patch main.ts (best-effort)
-	const mainPath = layout.mainTs;
-	if (fs.existsSync(mainPath)) {
-		const mainSource = project.addSourceFileAtPath(mainPath);
-		const mainBefore = mainSource.getFullText();
-		const result = ensureMainSignInCheck(mainSource, { importFrom: nestAccessImport(config, layout), check: SIGN_IN_CHECK, hint: SIGN_IN_HINT });
-		if (result.bail) {
-			changes.push({ path: mainRel, action: 'skipped', note: `${result.bail} — see CONSUMER-SETUP §Auth` });
-		} else if (result.changed) {
-			if (!dryRun) writeRecorded(mainPath, mainSource.getFullText());
-			changes.push({ path: mainRel, action: 'updated', note: result.note, diff: simpleDiff(mainBefore, mainSource.getFullText()) });
-		} else {
-			changes.push({ path: mainRel, action: 'unchanged', note: result.note });
-		}
-	} else {
-		changes.push({ path: mainRel, action: 'skipped', note: "does not exist — run `codegen project init` to scaffold" });
-	}
-
 	return { projectRoot, changes };
 }
 
@@ -209,7 +176,7 @@ export class ProjectUpgradeAuthCommand extends Command {
 	static paths = [['project', 'upgrade-auth']];
 	static usage = Command.Usage({
 		description:
-			'Patch an existing consumer app.module.ts + main.ts: AuthModule with its guard, and assertSignIn (ADR-043)',
+			'Patch an existing consumer app.module.ts: AuthModule with its guard for every route (ADR-043)',
 		examples: [
 			['Patch the current project', 'codegen project upgrade-auth'],
 			['Preview changes without writing', 'codegen project upgrade-auth --dry-run'],

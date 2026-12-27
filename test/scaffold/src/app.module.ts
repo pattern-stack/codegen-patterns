@@ -1,4 +1,5 @@
 import { Global, Module } from '@nestjs/common';
+import { DEFAULT_ROLE, ROLE_GRANTS } from '@gen/generated/permissions';
 import { OPENAPI_REGISTRY, OpenApiRegistry } from '@shared/openapi';
 import { AccessModule } from '@shared/nest-access.module';
 import { KnownErrorsModule } from '@shared/nest-error-filter';
@@ -62,9 +63,9 @@ class OpenApiModule {}
 @Module({
   imports: [
     // What the generated modules barrel lists first: an error the runtime knows (a foreign-key / unique violation, …) is
-    // a 4xx, not a 500; and the access step, which the events, jobs and integration modules take (ACCESS-2b-1).
+    // a 4xx, not a 500; and the access step, over what the harness granted (`grantEverything`): whoever is signed in is a member.
     KnownErrorsModule,
-    AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: true }),
+    AccessModule.forRoot({ source: 'config', grants: ROLE_GRANTS, defaultRole: DEFAULT_ROLE, tenants: true, routed: ['probe'] }),
     DatabaseModule,
     OpenApiModule,
     ScaffoldContactsModule,

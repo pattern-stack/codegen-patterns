@@ -52,14 +52,14 @@ const GroupPattern = defineCapabilityPattern({
 	kind: 'capability',
 	mixin: 'WithGroup',
 	mixinImport: '@shared/base-classes/with-group',
-	forwarderMethods: ['members'],
+	forwarderMethods: [{ name: 'members', action: 'read' }],
 });
 const IndividualPattern = defineCapabilityPattern({
 	name: 'Individual',
 	kind: 'capability',
 	mixin: 'WithIndividual',
 	mixinImport: '@shared/base-classes/with-individual',
-	forwarderMethods: ['principal'],
+	forwarderMethods: [{ name: 'principal', action: 'read' }],
 });
 
 const REGISTRY = new Map<string, EntityPatternDefinition>([

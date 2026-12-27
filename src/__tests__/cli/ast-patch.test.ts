@@ -18,7 +18,6 @@ import {
 	ensureClassDeclaration,
 	ensureModuleImportEntry,
 	ensureMainSwaggerBlock,
-	ensureMainSignInCheck,
 	ensureModuleDynamicImportEntry,
 } from '../../cli/shared/ast-patch.js';
 
@@ -271,44 +270,6 @@ describe('ensureMainSwaggerBlock', () => {
 			swaggerImports: IMPORTS,
 			swaggerBlock: BLOCK,
 		});
-		expect(res.changed).toBe(false);
-		expect(res.bail).toContain('NestFactory.create');
-	});
-});
-
-// ---------------------------------------------------------------------------
-// ensureMainSignInCheck (ADR-043 §4)
-// ---------------------------------------------------------------------------
-
-describe('ensureMainSignInCheck', () => {
-	const PATCH = { importFrom: './shared/nest-access.module', check: '  // CHECK_MARKER\n  assertSignIn(app);\n', hint: '  // HINT_MARKER\n' };
-
-	const mainSf = (project: ReturnType<typeof mkProject>) =>
-		project.createSourceFile(
-			'src/main.ts',
-			`import { NestFactory } from '@nestjs/core';\nimport { AppModule } from './app.module';\nasync function bootstrap() {\n  const app = await NestFactory.create(AppModule);\n  await app.listen(3000);\n}\nbootstrap();\n`,
-		);
-
-	test('inserts the check and its import after NestFactory.create', () => {
-		const sf = mainSf(mkProject());
-		expect(ensureMainSignInCheck(sf, PATCH).changed).toBe(true);
-		const text = sf.getFullText();
-		expect(text).toContain("import { assertSignIn } from './shared/nest-access.module'");
-		expect(text.indexOf('NestFactory.create')).toBeLessThan(text.indexOf('CHECK_MARKER'));
-		expect(text.indexOf('assertSignIn(app)')).toBeLessThan(text.indexOf('app.listen'));
-	});
-
-	test('is idempotent — second application is a no-op', () => {
-		const sf = mainSf(mkProject());
-		ensureMainSignInCheck(sf, PATCH);
-		const once = sf.getFullText();
-		expect(ensureMainSignInCheck(sf, PATCH).changed).toBe(false);
-		expect(sf.getFullText()).toBe(once);
-	});
-
-	test('bails on custom bootstrap (no NestFactory.create)', () => {
-		const sf = mkProject().createSourceFile('src/main.ts', `console.log('hi');\n`);
-		const res = ensureMainSignInCheck(sf, PATCH);
 		expect(res.changed).toBe(false);
 		expect(res.bail).toContain('NestFactory.create');
 	});

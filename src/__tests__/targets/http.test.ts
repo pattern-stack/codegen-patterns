@@ -16,6 +16,7 @@ import { createGrantResolver } from '../../../runtime/access';
 import { requireRequester, systemActor } from '../../../runtime/base-classes/tenant-context';
 import { getLoggerFactory, setLoggerFactory } from '../../../runtime/logger';
 import { REQUESTER_RESOLVERS, WORKSPACE_SOURCES } from '../../../runtime/subsystems/identity/core';
+import { REQUESTER_CACHES, REQUESTER_RESOLVERS, WORKSPACE_SOURCES } from '../../../runtime/subsystems/identity/core';
 
 describe('HTTP_LAYERS', () => {
 	it('has a row for every http value, and renderers for every layer', () => {
@@ -45,7 +46,7 @@ describe('HTTP_LAYERS', () => {
 const CONTACT = { module: 'crm', key: 'contact', routesFunction: 'contactRoutes', registerPathsFunction: 'registerContactPaths', routesImport: '../modules/crm/contacts/contact.routes' };
 const appFile = (requester: HttpAppRequester, entities = [CONTACT]) =>
 	HTTP_RENDERERS.hono.appFile({ banner: '// banner', entities, runtimeImport: '@shared/http/hono', openApiImport: '@shared/openapi', requester, waysIn: [], sync: null });
-const OPTION: HttpAppRequester = { from: 'option', portImport: '@shared/requester', scoped: ['task', 'note'] };
+const OPTION: HttpAppRequester = { from: 'option', portImport: '@shared/requester', routed: ['task', 'note'] };
 
 describe('an entity\'s routes template', () => {
 	// `tsc` can't see a route that leaves the step out, and only the Docker suites run a generated one.
@@ -74,7 +75,8 @@ describe('the Hono app file', () => {
 		const text = appFile(OPTION);
 		expect(text).toContain("import type { RequesterPort } from '@shared/requester';");
 		expect(text).toContain('  requester?: RequesterPort;');
-		expect(text).toContain("const step = options.requester ? requesterStep(options.requester, app.system('access')) : noRequesterStep(['task', 'note']);");
+		expect(text).toContain("  assertSignIn(options?.requester, { routed: ['task', 'note'] });\n");
+		expect(text).toContain("const step = requesterStep(options.requester ?? null, app.system('access'));");
 		expect(text).toContain("http.use('*', whoIsAsking(options.requester ?? null, app.system('access')));");
 	});
 
@@ -84,7 +86,7 @@ describe('the Hono app file', () => {
 		expect(text).toContain("http.use('*', whoIsAsking(app.system('requester'), app.system('access')));");
 		expect(text).toContain("const prefix = app.system('requester').workspaces.routePrefix;");
 		expect(text).not.toContain('RequesterPort');
-		expect(text).not.toContain('noRequesterStep');
+		expect(text).not.toContain('assertSignIn');
 	});
 
 	it('over no entity, declares nothing it does not use', () => {
@@ -138,8 +140,8 @@ import { tableScope, UNSCOPED } from '${path.join(REPO, 'runtime/base-classes/sc
 const notes = pgTable('notes', { id: uuid('id').primaryKey(), workspaceId: uuid('workspace_id').notNull() });
 const labels = pgTable('labels', { id: uuid('id').primaryKey() });
 export const FEEDS = {
-  notes: { id: 'notes', scope: tableScope(notes, { ...UNSCOPED, tenantScoped: true, tenantColumn: 'workspaceId' }), columns: ['id'], load: 'whole', permissions: [] },
-  labels: { id: 'labels', scope: tableScope(labels, UNSCOPED), columns: ['id'], load: 'whole', permissions: [] },
+  notes: { id: 'notes', scope: tableScope(notes, { ...UNSCOPED, tenantScoped: true, tenantColumn: 'workspaceId' }), columns: ['id'], load: 'whole', permissions: ['note.read', 'task.read'] },
+  labels: { id: 'labels', scope: tableScope(labels, UNSCOPED), columns: ['id'], load: 'whole', permissions: ['task.read'] },
 };`,
 		);
 		return ((await import(path.join(dir, 'http.ts'))) as { createApp: (app: unknown, options?: object) => Hono }).createApp;
@@ -168,14 +170,15 @@ export const FEEDS = {
 		tenants: false,
 	});
 	const HOLDS_MEMBER = { roles: ['member'], holds: [['task.read', 'tenant']] };
+	const membership = (memberOf: readonly string[]) => async ({ workspaceId }: { workspaceId: string }) => (memberOf.includes(workspaceId) ? 'member' : null);
 	/** An app with identity: one user, a member of OURS only unless said. */
-	const identified = (source: 'header' | 'path', memberOf: readonly string[] = [OURS]) => {
+	const identified = (source: 'header' | 'path', memberOf: readonly string[] = [OURS], cache: object = { role: membership(memberOf) }) => {
 		const workspaces = WORKSPACE_SOURCES[source]();
 		const resolver = REQUESTER_RESOLVERS.lookup({
 			access,
 			principals: { principalOf: async (request) => request.header('X-User') ?? null },
 			workspaces,
-			cache: { role: async ({ workspaceId }: { workspaceId: string }) => (memberOf.includes(workspaceId) ? 'member' : null) } as never,
+			cache: cache as never,
 		});
 		const requester = { resolve: (r: never) => resolver.resolve(r), workspaces };
 		return { module, system: (name: string) => ({ requester, access, settings: ADDRESSES })[name] };
@@ -226,8 +229,8 @@ export const FEEDS = {
 		// At the root nobody could say whose workspace it is.
 		expect((await get(http, '/sync/shape?feed=tasks')).status).toBe(404);
 
-		const alone = await load({ from: 'option', portImport: path.join(REPO, 'runtime/requester'), scoped: [] }, true);
-		expect(() => alone({ module, system: () => settings }, { listenOn: '0.0.0.0' })).toThrow(/only someone signed in may open a live feed, and it has notes, labels/);
+		const alone = await load({ from: 'option', portImport: path.join(REPO, 'runtime/requester'), routed: [] }, true);
+		expect(() => alone({ module, system: () => settings }, { listenOn: '0.0.0.0' })).toThrow(/every live feed \(notes and labels\) would answer 401[^]*createApp\(app, \{ listenOn, requester \}\)/);
 	});
 
 	it("a member of two workspaces reads in each path that workspace's feed, whatever place in the other's they send", async () => {
@@ -254,6 +257,31 @@ export const FEEDS = {
 		}
 	});
 
+	it('with feeds: opening one reads a membership once, when nothing is cached yet, as any route does (ACCESS-2c-2)', async () => {
+		const electric = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => Response.json([]) });
+		try {
+			const settings = { sync: { electricUrl: `http://127.0.0.1:${electric.port}`, electricSecret: 'electric-own', electricInsecure: undefined }, ...ADDRESSES };
+			/** How many memberships a new app has read after each of `paths`, over a cache that starts empty. */
+			const readsOf = async (...paths: string[]) => {
+				let reads = 0;
+				const lookup = async (key: { workspaceId: string }) => ((reads += 1), membership([OURS])(key));
+				const identity = identified('path', [OURS], REQUESTER_CACHES.memory({ db: {} as never, lookup }));
+				const http = (await load({ from: 'system' }, true))({ module, system: (name: string) => (name === 'settings' ? settings : identity.system(name)) }, { listenOn: '0.0.0.0' });
+				const after: number[] = [];
+				for (const url of paths) {
+					expect([url, (await http.request(`/w/${OURS}${url}`, { headers: { 'X-User': USER } })).status]).toEqual([url, 200]);
+					after.push(reads);
+				}
+				return after;
+			};
+			expect(await readsOf('/tasks/1')).toEqual([1]);
+			// The next feed, about twenty seconds later, finds it there.
+			expect(await readsOf('/sync/shape?feed=notes', '/sync/shape?feed=labels')).toEqual([1, 1]);
+		} finally {
+			await electric.stop(true);
+		}
+	});
+
 	/** Requesters that name nobody a feed is for: the step refuses the ones that name nobody, the app's own id included, and the feed itself the two that name a role. */
 	const NO_PERSON = {
 		'a tenant alone': { tenantId: OURS },
@@ -272,7 +300,7 @@ export const FEEDS = {
 			/** The app with a port of its own, and one whose workspaces are in the path; each signs everybody in as `requester`. */
 			const apps = async (requester: object) => {
 				const port = { resolve: async () => ({ requester }), workspaces: { routePrefix } };
-				const own = await load({ from: 'option', portImport: path.join(REPO, 'runtime/requester'), scoped: ['task'] }, true);
+				const own = await load({ from: 'option', portImport: path.join(REPO, 'runtime/requester'), routed: ['task'] }, true);
 				const system = (name: string) => ({ settings, access, requester: port })[name];
 				return [['', own({ module, system }, { listenOn: '0.0.0.0', requester: port })], [`/w/${OURS}`, (await load({ from: 'system' }, true))({ module, system }, { listenOn: '0.0.0.0' })]] as const;
 			};
@@ -313,10 +341,10 @@ export const FEEDS = {
 		expect(asked).toHaveLength(1);
 	});
 
-	it("without identity: refuses to start over scoped rows, and takes the app's own port", async () => {
-		const createApp = await load({ from: 'option', portImport: path.join(REPO, 'runtime/requester'), scoped: ['task'] });
+	it("without identity: refuses to start with a routed entity, and takes the app's own port", async () => {
+		const createApp = await load({ from: 'option', portImport: path.join(REPO, 'runtime/requester'), routed: ['task'] });
 		const app = { module, system: (name: string) => (name === 'settings' ? ADDRESSES : access) };
-		expect(() => createApp(app, { listenOn: '0.0.0.0' })).toThrow(/task depends on who is asking/);
+		expect(() => createApp(app, { listenOn: '0.0.0.0' })).toThrow(/nobody can sign in to this app, so every route of task would answer 401/);
 		const served = async (requester: object) => get(createApp(app, { listenOn: '0.0.0.0', requester: { resolve: async () => ({ requester }) } }), '/tasks/1');
 		// A sign-in that says nothing of roles: the default role. One that names a role: that role's, whatever grants it brings.
 		expect(await served({ userId: USER, tenantId: OURS })).toMatchObject({
@@ -368,7 +396,7 @@ export const FEEDS = {
 			const before = getLoggerFactory();
 			setLoggerFactory(() => ({ debug: () => undefined, log: () => undefined, warn: keep, error: keep }));
 			try {
-				const createApp = await load({ from: 'option', portImport: path.join(REPO, 'runtime/requester'), scoped: ['task'] }, true, WAYS);
+				const createApp = await load({ from: 'option', portImport: path.join(REPO, 'runtime/requester'), routed: ['task'] }, true, WAYS);
 				const settings = { http: { origins, hosts }, sync: { electricUrl: 'http://electric', electricSecret: 'electric-own', electricInsecure: undefined } };
 				const useCases = { who: async () => ((did.ran += 1), {}), ran: () => (did.ran += 1) };
 				const app = { module: () => ({ task: { useCases } }), system: (name: string) => (name === 'settings' ? settings : access) };
@@ -520,7 +548,7 @@ export const FEEDS = {
 
 		it('is not started without the address it listens on, and says which line to write', async () => {
 			for (const options of [undefined, {}, { listenOn: '' }, { listenOn: '0.0.0.0:3000' }, { listenOn: undefined, hosts: 'app.example.com' }]) {
-				const createApp = await load({ from: 'option', portImport: path.join(REPO, 'runtime/requester'), scoped: [] });
+				const createApp = await load({ from: 'option', portImport: path.join(REPO, 'runtime/requester'), routed: [] });
 				const settings = { http: { origins: undefined, hosts: options?.hosts } };
 				const app = { module: () => ({ task: { useCases: {} } }), system: (name: string) => (name === 'settings' ? settings : access) };
 				expect(() => createApp(app, options)).toThrow('serve({ fetch: createApp(app, { listenOn }).fetch, hostname: listenOn, port: Number(port) })');

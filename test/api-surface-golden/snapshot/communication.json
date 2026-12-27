@@ -750,6 +750,7 @@
 			{
 				"name": "count",
 				"kind": "inherited",
+				"action": "read",
 				"emitted": false,
 				"params": [],
 				"returns": "forwarded",
@@ -761,6 +762,7 @@
 			{
 				"name": "exists",
 				"kind": "inherited",
+				"action": "read",
 				"emitted": false,
 				"params": [],
 				"returns": "forwarded",
@@ -772,6 +774,7 @@
 			{
 				"name": "findByDateRange",
 				"kind": "inherited",
+				"action": "read",
 				"emitted": false,
 				"params": [],
 				"returns": "forwarded",
@@ -783,6 +786,7 @@
 			{
 				"name": "findByUser",
 				"kind": "inherited",
+				"action": "read",
 				"emitted": false,
 				"params": [],
 				"returns": "forwarded",
@@ -794,6 +798,7 @@
 			{
 				"name": "findBySubject",
 				"kind": "inherited",
+				"action": "read",
 				"emitted": false,
 				"params": [],
 				"returns": "forwarded",
@@ -805,6 +810,7 @@
 			{
 				"name": "findRecent",
 				"kind": "inherited",
+				"action": "read",
 				"emitted": false,
 				"params": [],
 				"returns": "forwarded",

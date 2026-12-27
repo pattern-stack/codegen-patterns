@@ -854,14 +854,15 @@ a name that says what it does:
 ```ts
 export class AuditTrail extends AuditEntryService {
   /** One transaction: the row, its lifecycle event, and `audit_entry_created` when the YAML's `emits:` names it. */
-  record(input: CreateInput<AuditEntryRepository>, tx?: DrizzleTx): Promise<AuditEntry> {
+  async record(input: CreateInput<AuditEntryRepository>, tx?: DrizzleTx): Promise<AuditEntry> {
+    this.access.require('audit_entry.record'); // `permissions: [record]` in its YAML
     return this.createRow(input, tx);
   }
 }
 ```
 
-`createRow` checks no permission, and nor will a coming release that checks the generated methods. Declare one for yours
-(`permissions: [record]`), and require it as the method's first line (see `access:` below).
+`createRow` asks for nothing, so ask first: declare a permission for your method (`permissions: [record]`), grant it (see
+`access:` below), and require it on the first line.
 
 `createRow`, `updateRow` and `deleteRow` are what the generated `create`, `update` and `delete` call, on every service. They are
 `protected`, and `CreateInput` / `UpdateInput` / `WrittenRow` (from `base-service`) are the types your repository gives them. For
@@ -889,8 +890,8 @@ A `writes: false` entity has only `read`, unless a generated write still checks 
 
 - **It owns a part that can be written.** The part's create, update and delete check the owner's `update`.
 - **It is a parent in a junction.** The junction's attach, detach and set-primary on it check its `update`.
-- **It is a kind of a writable base with `grant_children_automatically: false`.** The base's update and delete check the
-  kind's `update` and `delete`, on a row of that kind.
+- **It is a kind of a writable base that also asks for it**: the base says `grant_children_automatically: false`, or is in
+  another context. The base's update and delete then check the kind's `update` and `delete`, on a row of that kind.
 - **It is a custom-field value table** (`eav_value_table: true`). Its service keeps `upsertFieldsTransactional`, which checks
   `create` and `update`. A coming release takes it off.
 
@@ -909,19 +910,33 @@ permissions:                       # the long form says what it means (printed i
   on a part.
 - **A part has no permission of its own.** Reading a part checks its owner's `read`; adding, changing or removing one
   checks its owner's `update`. To give a part its own permission for one action, name that action:
-  `permissions: [delete]` on `invoice_note` gives `invoice_note.delete`, and the rest still follow the invoice.
+  `permissions: [delete]` on `invoice_note` gives `invoice_note.delete`, and the rest still follow the invoice. `read` is
+  refused: a part is read with its owner's permission. Make it an entity of its own. Only a version (`version_of`) and a
+  part that is `insert_only` (a log) can have one, because they are asked for by name: `permissions: [read]` on an
+  `invoice_event` log keeps it for whoever is granted `invoice_event.read`. The invoice's
+  own reads then don't take it: `invoices.get(id, { with: { events: true } })` is a compile error, so read it through
+  its service. (An `api.includes` path that names it shows it to the invoice's readers after all, in code too. So does
+  one on another entity, `invoices.events` on `account`, to that entity's readers. `project access` prints both.)
+- **An operation codegen generates has its permission already**, so its name can't be an action of yours. `publish`,
+  `freeze` and the other operations on a version check the owner's `update`, or the version's own with
+  `permissions: [update]`. `draftFrom` makes a version and copies what is under it, so it also asks what `create` asks
+  of the version and of each part it copies.
 - **A family child has its own permissions.** A grant on the base covers the same action on each kind. To stop that,
   on the base:
 
   ```yaml
   access:
-    grant_children_automatically: false   # default true; then each kind is granted by name
+    grant_children_automatically: false   # default true: a grant that names the base covers its kinds
   ```
 
   `access:` is only valid on a base (an entity with `discriminator:`). With it off, the base's own operations do not
   get around a kind's permissions: each one that reaches a kind's row (a delete or update of the base row,
   `findKindById`, `listKind`, `findAllKinds`, `countKind`) also checks that kind's permission on a row of that kind. So
-  `nobody: [image.delete]` holds even for a role granted `asset.delete`.
+  `nobody: [image.delete]` holds even for a role granted `asset.delete`. An `api.includes` path from the base to a kind is
+  refused.
+
+- **A `default:` on a base's kind column can't name a kind that has a table**: a create that names no kind would leave a
+  row with no child.
 
 Who is granted what is not in the entity YAML. It is the `access:` block of `codegen.config.yaml`:
 
@@ -953,30 +968,41 @@ contexts:
 - `includes:` is the one inheritance, and only roles have it. A grant set does not include a set.
 - A line may name a context only when `contexts:` turns `grant_children_automatically` on for it. It then covers every
   entity that says `context: <name>`, including ones you add later, and only those: a kind in another context than its
-  base is not reached through the base. An entity in no context is granted by name.
-- A `contexts:` entry no entity is in reaches nothing, and is reported (a warning, like coverage).
+  base is not reached through the base, and the base's own methods ask for that kind's permission before they touch its row. An entity in no context is granted by name.
+- A `contexts:` entry no entity is in reaches nothing, and is reported: a warning.
 - A grant that names an entity, context, action, role or set that does not exist is an error that stops `entity new`.
-- Every permission must be granted to a role or listed under `nobody`. `entity new` warns about each that is not;
-  `codegen project access --check` fails on them.
+- **Every permission must be granted to a role or listed under `nobody`, or `entity new` stops before it writes a file.**
+  Its message has the lines to paste and where they go: to a list somebody already works with. Check the roles
+  it names. So a new entity in no context that is granted always needs one line.
 - Jobs, event handlers and integration runs run as the role `system`. Declare it under `roles:` and grant it what they do;
-  `entity new` warns when one of the three is installed and it is missing. No person may hold it.
-- With no `access:` block, no role is declared and nothing is granted: `--check` fails on it, and `entity new` warns.
+  `entity new` stops when one of the three is installed and it is missing. No person may hold it.
+- With no `access:` block nothing is granted, so `entity new` stops and prints a whole one.
 
-`codegen project access` prints the table and where each grant comes from (`member ← do_the_work ← context work`).
+`codegen project access` prints the table, where each grant comes from (`member ← do_the_work ← context work`), and what a
+read also shows. The check is on the entity that is asked for: `invoice.read` shows the account an invoice refers to, and
+whatever `api.includes` allows, to a role that has no `account.read`. A create or an update answers with the whole row, so a role that has
+one and no `read` is named too, under "Who sees a row by writing it".
 `entity new` writes the same to `<generated>/ACCESS.md`, and `<generated>/permissions.ts` (`PERMISSIONS`, `Permission`,
 `ROLES`, `Role`, `DEFAULT_ROLE`, `ROLE_GRANTS`), so a permission you mistype in your own code is a compile error.
 
-**No generated service checks a permission yet**, so don't treat the table as enforced. Your own methods can ask, with
-`Access` from the runtime (`@shared/access/index` vendored, `@pattern-stack/codegen/runtime/access/index` as a package):
+**Every public method of a generated service starts by asking for its permission**: a 401 with nobody signed in, a 403 that names the
+permission when their roles don't grant it. So do the reads it has from the library's bases. Your own method on a subclass asks for
+an action the YAML declares; `this.access` is there, typed over your app's permissions:
 
 ```ts
-private readonly access = new Access<Permission>();
-async reassign(id: string, to: string) {
-  this.access.require('task.reassign');   // 401 with nobody signed in, 403 when their roles don't grant it
-  …
+export class TaskHandover extends TaskService {
+  async reassign(id: string, to: string, tx?: DrizzleTx): Promise<Task> {
+    this.access.require('task.reassign');        // the first line; for a read, this.requireRead()
+    return this.updateRow(id, { ownerId: to }, tx); // not this.update(…), which asks for task.update as well
+  }
 }
 ```
 
+- Override a generated method by calling `super`, or ask yourself: without either it answers anybody, and nothing says so.
+- Hold them all in a test: `await assertEveryMethodAsks(new TaskHandover(untouched('tasks')), { reassign: ['id', 'to'], … })`
+  (`access/testing`). A method with no row doesn't compile.
+- A service that extends nothing of codegen's writes `new Access<Permission>()` (`@shared/access/index` vendored,
+  `@pattern-stack/codegen/runtime/access/index` as a package).
 - It reads the requester; there is nothing to inject. The generated HTTP layer resolves what it may do for every request, on Nest and
   on Hono; with nobody signed in it is nobody, who holds nothing. A job's
   step, an event's handler and an integration run act as the app itself, with what the role `system` grants. A script says
@@ -1103,8 +1129,9 @@ When `eav: true`:
 - `Create*` / `Update*` use cases accept `{ ...core, fields?: Record<string,
   unknown> }` and run a transactional dual-write.
 - Controller adds `GET /:id/with-fields` and `GET /with-fields`.
-- **Nothing generated writes custom fields over the network.** A create or update body has no `fields`: one sent there is
-  dropped, and the request still succeeds. Write a route of your own that reads the entity through its own service, then saves
+- **Nothing generated writes custom fields over the network.** A create or update body has no `fields`: a request that
+  sends one is refused with a 400 that names it, and nothing is saved. Write a route of your own that reads the entity
+  through its own service, then saves
   (`docs/CONSUMER-SETUP.md`, "A route that writes custom fields", has it for Nest and for Hono):
 
   ```ts
@@ -1112,8 +1139,8 @@ When `eav: true`:
   await this.values.upsertFieldsTransactional('opportunity', row.id, row.userId, fields);
   ```
 
-  **Never call `upsertFieldsTransactional` with an id the app hasn't read for this caller:** it checks nothing, so it saves onto
-  another tenant's or another person's row. A key with no definition is skipped in silence, no `updated` event is recorded, and
+  **Never call `upsertFieldsTransactional` with an id the app hasn't read for this caller:** it asks for the value table's
+  `create` and `update` and nothing about the row, so it saves onto another tenant's or another person's row. A key with no definition is skipped in silence, no `updated` event is recorded, and
   the entity's `updated_at` doesn't move.
 
 ```yaml
@@ -1187,7 +1214,8 @@ When `eav_value_table: true`:
   `user_id` field, which says who that was.
 - Repository gets `upsertCurrentValues(rows, tx)`, which conflicts on that unique.
 - Service gets `upsertFieldsTransactional(...)` and `findMergedByEntity(...)`
-  with internal definition-id resolution.
+  with internal definition-id resolution, and `requireFieldsWrite()`, which asks what a save asks and writes nothing: call it
+  first when you save something else before the fields.
 - The module auto-imports the definition-table module so DI resolves without
   consumer wiring.
 

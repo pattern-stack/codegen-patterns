@@ -68,6 +68,7 @@ import { execSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { grantEverything } from '../_grant-everything';
 import { tscGateErrors } from '../smoke/_consumer-errors';
 import { addJobsPackage } from '../smoke/_package-runtime';
 import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../src/config/drizzle-version';
@@ -263,7 +264,7 @@ async function main(): Promise<number> {
 		// builds a single program out of two trees, and each half resolved
 		// `@nestjs/common` from its own `node_modules` — so the tmp project's
 		// `INestApplication` was not assignable to the repo's, and
-		// `assertSignIn(app)` in the emitted `main.ts` failed TS2345.
+		// `SwaggerModule.createDocument(app)` in the emitted `main.ts` failed TS2345.
 		// Same failure mode GATE-1 (#599) fixed for `test/scaffold`: two physical
 		// copies of one package break type identity (and, at runtime, `instanceof`).
 		// `paths` are consulted for every non-relative specifier in the program,
@@ -321,6 +322,7 @@ async function main(): Promise<number> {
 
 		// 8. Generate twice (two-pass: seed cross-entity refs, then the full
 		//    integration tree).
+		grantEverything(tmpDir);
 		run(`bun ${CLI_PATH} entity new --all --force`, tmpDir);
 		run(`bun ${CLI_PATH} entity new --all --force`, tmpDir);
 
@@ -455,6 +457,7 @@ async function patternStackLeg(): Promise<number> {
 
 		run(`bun ${CLI_PATH} subsystem install events`, tmpDir);
 		run(`bun ${CLI_PATH} subsystem install integration`, tmpDir);
+		grantEverything(tmpDir);
 		run(`bun ${CLI_PATH} entity new --all --force`, tmpDir);
 		fs.copyFileSync(path.join(import.meta.dirname, 'pattern-stack-usage.ts'), path.join(tmpDir, 'src', 'integrations-usage.ts'));
 

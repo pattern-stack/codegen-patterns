@@ -267,6 +267,41 @@ describe('buildIncludeAllowlists — what fails the build', () => {
 		expect(message).toContain("declares 'api: false'");
 	});
 
+	// ACCESS-2c-1: who may read an asset may not, for that, read an image, and the hop sends the whole of it.
+	describe("a base that doesn't pass a grant on to its kinds", () => {
+		const family = (grants: boolean, assetApi: unknown, folderApi: unknown = undefined) => [
+			{
+				entity: { name: 'asset', plural: 'assets' },
+				discriminator: 'kind',
+				access: { grant_children_automatically: grants },
+				fields: { kind: { type: 'enum', choices: ['image', 'upload'], required: true } },
+				...(assetApi ? { api: assetApi } : {}),
+			},
+			{ entity: { name: 'image', plural: 'images' }, inherits: 'asset', fields: { width: { type: 'integer', required: true } } },
+			{
+				entity: { name: 'folder', plural: 'folders' },
+				fields: { name: { type: 'string', required: true } },
+				relationships: { cover: { type: 'belongs_to', target: 'asset', foreign_key: 'cover_id' } },
+				...(folderApi ? { api: folderApi } : {}),
+			},
+		];
+		const says = /'(cover\.)?image' reads the image itself, and who may read 'asset' may not for that read 'image' \(its permission is image\.read\)/;
+
+		it('is not a way to read a kind', () => {
+			expect(() => compile(family(false, { includes: { find_by_id: { max_depth: 1, paths: ['image'] } } }))).toThrow(says);
+		});
+
+		it('nor through another entity', () => {
+			const through = { includes: { find_by_id: { max_depth: 2, paths: ['cover.image'] } } };
+			expect(() => compile(family(false, undefined, through))).toThrow(says);
+			expect(compile(family(true, undefined, through)).length).toBeGreaterThan(0);
+		});
+
+		it('a base that passes its grants on keeps the path', () => {
+			expect(compile(family(true, { includes: { find_by_id: { max_depth: 1, paths: ['image'] } } })).length).toBeGreaterThan(0);
+		});
+	});
+
 	it('an `api: false` entity is unreachable even at the END of a deeper path', () => {
 		expect(() =>
 			compile([

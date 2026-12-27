@@ -4,21 +4,30 @@
  * `entity new` / `junction new` post-step.
  */
 
+import fs from 'node:fs';
 import path from 'node:path';
 
 import {
+	ENTITY_INSTALLS,
+	EVENTS_TENANT_AT,
 	deriveProjectAccess,
 	formatAccessIssues,
 	issuesOfSeverity,
 	OWN_WORK_SUBSYSTEMS,
+	ROLES_AT,
+	type AccessFix,
 	type AccessIssue,
 	type OwnWorkInput,
 	type ProjectAccess,
 } from '../../derived/access/index.js';
 import { emitAccess, type EmitAccessResult } from '../../emitters/access/index.js';
 import { printInfo, printWarning } from '../ui/output.js';
+import { accessFix } from './access-fix.js';
 import type { Context } from './context.js';
+import { eventsNameTheirTenant, ownEventsTable } from './event-tenants.js';
+import { outsideActionsOf } from './outside-actions.js';
 import { projectLayout } from './project-layout.js';
+import { syncOf } from './project-sync.js';
 import { loadProjectSurface, type ProjectSurfaceDirs } from './project-surface.js';
 import { isSubsystemInstalled } from './subsystem-detect.js';
 
@@ -26,26 +35,66 @@ export type ProjectAccessDirs = ProjectSurfaceDirs;
 
 /** The project's access model, from the surface every whole-set reader loads. */
 export async function projectAccess(ctx: Context, dirs: ProjectAccessDirs = {}): Promise<ProjectAccess> {
-	const { api, surface } = await loadProjectSurface(ctx, dirs);
-	return deriveProjectAccess({ surface, definitions: api.relations.definitions.values(), config: ctx.config, ownWork: ownWorkOf(ctx) });
+	const loaded = await loadProjectSurface(ctx, dirs);
+	const access = deriveProjectAccess({
+		surface: loaded.surface,
+		relations: loaded.api.relations,
+		feeds: syncOf(ctx, loaded).feeds,
+		outside: outsideActionsOf(ctx),
+		config: ctx.config,
+		ownWork: ownWorkOf(ctx),
+	});
+	const fix = accessFix({
+		access,
+		config: ctx.config?.access,
+		contexts: ctx.config?.contexts,
+		installs: ENTITY_INSTALLS.filter((name) => isSubsystemInstalled(ctx, name)),
+		ownEventsTable: ownEventsTable(ctx),
+		...configText(ctx),
+	});
+	return fix === null ? access : { ...access, fix };
+}
+
+/** The config as its author sees it: its text, and its name from the project's folder. */
+function configText(ctx: Context): { source: string; file: string } {
+	if (ctx.configPath === null) return { source: '', file: 'codegen.config.yaml' };
+	return { source: fs.readFileSync(ctx.configPath, 'utf8'), file: path.relative(ctx.cwd, ctx.configPath) };
 }
 
 /** What the project starts by itself (ACCESS-2b-1): the installed subsystems that do, and whether an event names its tenant. */
 function ownWorkOf(ctx: Context): OwnWorkInput {
 	return {
 		installed: new Set(OWN_WORK_SUBSYSTEMS.filter((name) => isSubsystemInstalled(ctx, name))),
-		eventsNameTheirTenant: ctx.config?.events?.multi_tenant === true,
+		eventsNameTheirTenant: eventsNameTheirTenant(ctx),
+		ownEventsTable: ownEventsTable(ctx),
 	};
 }
 
-/** The declarations are wrong: the message lists every issue generation stops on, one per line. */
+/**
+ * Every issue as an author reads it: a declaration that is wrong, a line each; then, once for all the entities, what no
+ * role is granted, what the app's own work lacks, and the lines that settle both (`accessFix`).
+ */
+export function accessProblems(issues: readonly AccessIssue[], fix: AccessFix | undefined): string {
+	const said = new Set(fix === undefined ? [] : ['access', ROLES_AT, EVENTS_TENANT_AT, ...fix.ungranted.map((p) => p.slice(0, p.indexOf('.')))]);
+	const others = issues.filter((i) => !((i.rule === 'coverage' || i.rule === 'event_tenant') && said.has(i.at)));
+	const wrong =
+		others.length === 0
+			? []
+			: [
+					`${others.length} problem${others.length === 1 ? '' : 's'} in the access declarations ` +
+						`(codegen.config.yaml \`access:\` / \`contexts:\`, an entity's \`permissions:\`):\n${formatAccessIssues(others)}`,
+				];
+	return [...wrong, ...(fix && others.length < issues.length ? [fix.text] : [])].join('\n\n');
+}
+
+/** Generation stops on these. */
 export class AccessIssuesError extends Error {
 	override readonly name = 'AccessIssuesError';
-	constructor(readonly issues: readonly AccessIssue[]) {
-		super(
-			`access: ${issues.length} problem${issues.length === 1 ? '' : 's'} in the access declarations ` +
-				`(codegen.config.yaml \`access:\` / \`contexts:\`, an entity's \`permissions:\`):\n${formatAccessIssues(issues)}`,
-		);
+	constructor(
+		readonly issues: readonly AccessIssue[],
+		readonly fix: AccessFix | undefined,
+	) {
+		super(`access: ${accessProblems(issues, fix)}`);
 	}
 }
 
@@ -65,23 +114,23 @@ export async function regenerateAccess(
 	const { ctx, dryRun = false } = opts;
 	const access = await projectAccess(ctx, opts);
 	const errors = issuesOfSeverity(access, 'error');
-	if (errors.length > 0) throw new AccessIssuesError(errors);
+	if (errors.length > 0) throw new AccessIssuesError(errors, access.fix);
 	const generatedDir = opts.generatedDir ?? projectLayout(ctx.cwd, ctx.config).generated;
 	return { access, warnings: issuesOfSeverity(access, 'warning'), ...emitAccess(access, generatedDir, { dryRun }) };
 }
 
-/** How many warnings the post-step names before it says "and N more". */
-const WARNINGS_NAMED = 12;
+/** What goes wrong, by the rule of a warning: its one line says it, and `project access` says how to fix it. */
+const WARNING_SAYS: Readonly<Partial<Record<AccessIssue['rule'], string>>> = {
+	synced_fields: "the role 'system' may not save the custom fields a sync brings, so those records fail",
+	unused: 'a declaration that reaches nothing',
+};
 
-/** One line for every warning, not one per permission: a new entity brings four at once, a new project dozens. */
+/** One line for every warning. */
 export function accessWarningLine(warnings: readonly AccessIssue[]): string {
-	const named = warnings.slice(0, WARNINGS_NAMED).map((i) => i.at).join(', ');
-	const more = warnings.length > WARNINGS_NAMED ? ` and ${warnings.length - WARNINGS_NAMED} more` : '';
 	return (
-		`access: ${warnings.length} warning${warnings.length === 1 ? '' : 's'} (${named}${more}): a permission no role is ` +
-		"granted, a declaration that reaches nothing, or something the app's own work lacks. `codegen project access` names each and " +
-		'says how to fix it; ' +
-		'`--check` fails on them.'
+		`access: ${warnings.length} warning${warnings.length === 1 ? '' : 's'}: ` +
+		`${warnings.map((i) => `${i.at} (${WARNING_SAYS[i.rule] ?? i.rule})`).join('; ')}. ` +
+		'`codegen project access` says how to fix each; `--check` fails on them.'
 	);
 }
 

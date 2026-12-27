@@ -16,10 +16,11 @@ import { setJsonMode } from '../../cli/ui/json.js';
 import {
 	detectInstalledSubsystems,
 	detectSubsystemStates,
+	isSubsystemInstalled,
 	SUBSYSTEMS,
 } from '../../cli/shared/subsystem-detect.js';
 import { copyRuntime } from '../../cli/shared/runtime-copier.js';
-import { subsystemsImport } from '../../cli/shared/runtime-import.js';
+import { runtimeImport, subsystemsImport } from '../../cli/shared/runtime-import.js';
 import { ProjectUpdateCommand } from '../../cli/commands/project-update.js';
 import { loadContext } from '../../cli/shared/context.js';
 import { SCHEMA_BARREL_CONTENT } from '../../cli/shared/barrel-generator.js';
@@ -548,6 +549,8 @@ describe('subsystem — install (real)', () => {
 		for (const file of files) {
 			const src = fs.readFileSync(file, 'utf-8');
 			expect(src).not.toContain('@pattern-stack/codegen/runtime/subsystems/auth');
+			// A second copy of `Access` would know no requester.
+			expect(src).not.toContain('@pattern-stack/codegen/runtime/access');
 		}
 
 		// And at least one file should now import from a relative
@@ -559,19 +562,22 @@ describe('subsystem — install (real)', () => {
 		expect(moduleSrc).toMatch(/from\s+['"]\.\.[^'"]*subsystems\/auth['"]/);
 	});
 
-	// Package mode vendors no `shared/subsystems/auth`. `test-smoke-subsystems` compiles and boots the result.
-	test('runtime: package — the starter imports auth from the entry the app takes AuthModule from', async () => {
+	// Package mode vendors no `shared/subsystems/auth` and no `shared/access`. `test-smoke-subsystems` compiles and boots the result.
+	test('runtime: package — the starter imports auth from the entry the app takes AuthModule from, and Access from the package', async () => {
 		const root = mkTempProject();
 		tempDirs.push(root);
 		fs.writeFileSync(path.join(root, 'codegen.config.yaml'), 'runtime: package\npaths:\n  backend_src: src\n');
 		await capture(() => buildCli().run(['subsystem', 'install', 'auth-integrations', '--force', '--cwd', root]));
 
 		const dir = path.join(root, 'src/modules/connections');
-		const authImports = (fs.readdirSync(dir, { recursive: true }) as string[])
+		const imports = (fs.readdirSync(dir, { recursive: true }) as string[])
 			.filter((f) => f.endsWith('.ts'))
 			.flatMap((f) => [...fs.readFileSync(path.join(dir, f), 'utf-8').matchAll(/from '([^']*(?:subsystems|codegen)[^']*)'/g)])
-			.map((m) => m[1]);
-		expect(authImports).toEqual(Array(7).fill(subsystemsImport('package', 'auth')));
+			.map((m) => m[1])
+			.sort();
+		expect(imports).toEqual([runtimeImport('package', 'access/index'), ...Array(7).fill(subsystemsImport('package', 'auth'))]);
+		// Its files say it is there: nothing lists it in this mode (`subsystems.install`).
+		expect(isSubsystemInstalled(await loadContext({ cwd: root, skipDetection: true }), 'auth-integrations')).toBe(true);
 	});
 
 	// #303 fix #5: vendor target lives under <modules>/integrations/, with
@@ -829,6 +835,85 @@ describe('subsystem — remove (#5 + #7)', () => {
 		);
 		expect(result).toBe(1);
 		expect(out).toContain('config-only');
+	});
+});
+
+describe('subsystem — an event says whose it is in a project that has tenants (ACCESS-2c-1)', () => {
+	const install = async (root: string, ...args: string[]) => (await capture(() => buildCli().run(['subsystem', 'install', 'events', '--force', ...args, '--cwd', root]))).result;
+	const written = (root: string) => ({
+		config: /^ {2}multi_tenant: (\w+)$/m.exec(fs.readFileSync(path.join(root, 'codegen.config.yaml'), 'utf-8'))![1],
+		column: fs.readFileSync(path.join(root, 'src/shared/subsystems/events/domain-events.schema.ts'), 'utf-8').includes("text('tenant_id')"),
+	});
+	const scopeAnEntity = (root: string) => {
+		fs.mkdirSync(path.join(root, 'entities'), { recursive: true });
+		fs.writeFileSync(path.join(root, 'entities', 'task.yaml'), 'entity:\n  name: task\n  plural: tasks\ntenant_scoped: true\nfields:\n  title: { type: string, required: true }\n');
+	};
+
+	test('the install writes the option on, and the column with it', async () => {
+		const root = mkTempProject();
+		tempDirs.push(root);
+		scopeAnEntity(root);
+		expect(await install(root)).toBe(0);
+		expect(written(root)).toEqual({ config: 'true', column: true });
+	});
+
+	test('without tenants it is off; a block that is there is kept, and --force-config asks the project again', async () => {
+		const root = mkTempProject();
+		tempDirs.push(root);
+		expect(await install(root)).toBe(0);
+		expect(written(root)).toEqual({ config: 'false', column: false });
+		scopeAnEntity(root);
+		expect(await install(root)).toBe(0);
+		expect(written(root)).toEqual({ config: 'false', column: false });
+		expect(await install(root, '--force-config')).toBe(0);
+		expect(written(root)).toEqual({ config: 'true', column: true });
+	});
+});
+
+describe('subsystem — install identity turns events.multi_tenant on (ACCESS-2c-1)', () => {
+	const TARGET = 'target:\n  database: postgres\n  orm: drizzle\n  wiring: pattern-stack\n  http: none\n';
+	const project = (runtime: 'vendored' | 'package') => {
+		const root = mkTempProject();
+		tempDirs.push(root);
+		fs.writeFileSync(path.join(root, 'codegen.config.yaml'), `runtime: ${runtime}\npaths:\n  backend_src: src\n${TARGET}`);
+		return root;
+	};
+	const install = async (root: string, name: string, ...args: string[]) => capture(() => buildCli().run(['subsystem', 'install', name, '--force', ...args, '--cwd', root]));
+	const configOf = (root: string) => fs.readFileSync(path.join(root, 'codegen.config.yaml'), 'utf-8');
+
+	test('in an app with events of its own: the option, and the table with the column', async () => {
+		const root = project('vendored');
+		expect((await install(root, 'events')).result).toBe(0);
+		expect(configOf(root)).toContain('  multi_tenant: false\n');
+		const table = path.join(root, 'src/shared/subsystems/events/domain-events.schema.ts');
+
+		const before = [configOf(root), fs.readFileSync(table, 'utf-8')];
+		const planned = await install(root, 'identity', '--dry-run');
+		expect(planned.out).toContain('events: would be turned on (events.multi_tenant in codegen.config.yaml)');
+		expect([configOf(root), fs.readFileSync(table, 'utf-8')]).toEqual(before);
+
+		const { result, out } = await install(root, 'identity');
+		expect(result).toBe(0);
+		expect(out).toContain('domain_events written again with tenant_id: migrate before you deploy');
+		expect(configOf(root)).toContain('  multi_tenant: true\n');
+		expect(configOf(root)).not.toContain('multi_tenant: false');
+		expect(fs.readFileSync(table, 'utf-8')).toContain("text('tenant_id')");
+		// Once is enough.
+		expect((await install(root, 'identity')).out).not.toContain('events:');
+	});
+
+	test('with the packaged table, which has the column, the option alone; events after identity have it from the start', async () => {
+		const root = project('package');
+		expect((await install(root, 'events')).result).toBe(0);
+		const { out } = await install(root, 'identity');
+		expect(out).toContain('events: turned on');
+		expect(out).not.toContain('written again');
+		expect(configOf(root)).toContain('  multi_tenant: true\n');
+
+		const other = project('package');
+		expect((await install(other, 'identity')).out).not.toContain('events:');
+		expect((await install(other, 'events')).result).toBe(0);
+		expect(configOf(other)).toContain('  multi_tenant: true\n');
 	});
 });
 

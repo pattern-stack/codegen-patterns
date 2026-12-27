@@ -12,6 +12,7 @@ import path from 'node:path';
 import type { Context } from '../../cli/shared/context';
 import { guardOutput, trackWrites } from '../../cli/shared/output-guard';
 import { writeRecorded } from '../../utils/written-files';
+import { grantEverything } from '../../../test/_grant-everything';
 
 setDefaultTimeout(120_000);
 
@@ -53,6 +54,11 @@ const commitBut = (repo: string, file: string) => {
 	git(repo, 'reset', '-q', '--', file);
 	git(repo, 'commit', '-q', '-m', 'save');
 };
+/** Another config, which decides who may do what again. */
+const configure = (app: string, config: string) => {
+	write(app, 'codegen.config.yaml', config);
+	grantEverything(app);
+};
 const read = (root: string, file: string) => fs.readFileSync(path.join(root, file), 'utf8');
 const commit = (repo: string) => {
 	git(repo, 'add', '-A');
@@ -64,6 +70,7 @@ function project(sub = ''): { repo: string; app: string } {
 	const repo = temp();
 	const app = path.join(repo, sub);
 	for (const [file, content] of Object.entries(PROJECT)) write(app, file, content);
+	grantEverything(app);
 	git(repo, 'init', '-q');
 	commit(repo);
 	return { repo, app };
@@ -106,6 +113,7 @@ describe('runs one after another, nothing committed', () => {
 	test('no repository: as before', () => {
 		const app = temp();
 		for (const [file, content] of Object.entries(PROJECT)) write(app, file, content);
+		grantEverything(app);
 		passes(entities(app));
 		passes(junctions(app));
 	});
@@ -265,7 +273,7 @@ describe('after the commands that bring the runtime in', () => {
 	const VENDORED = 'runtime: vendored\npaths:\n  entities: entities\n';
 	const vendored = () => {
 		const { app } = project();
-		write(app, 'codegen.config.yaml', VENDORED);
+		configure(app, VENDORED);
 		commit(app);
 		return app;
 	};
@@ -313,6 +321,7 @@ describe('after the commands that bring the runtime in', () => {
 		commit(app);
 		passes(codegen(app, 'project', 'init', '--yes', '--runtime', 'vendored'));
 		expect(git(app, 'status', '--porcelain', '--', 'src')).not.toBe('');
+		grantEverything(app);
 		passes(entities(app));
 	});
 });
@@ -349,6 +358,7 @@ describe('what somebody saves while a run is going stays theirs', () => {
 		const { app } = project();
 		expect(await during(app, ALL, USER_SERVICE, () => write(app, OWN_NEW, OWN))).toBe(0);
 		write(app, 'entities/tag.yaml', 'entity:\n  name: tag\n  plural: tags\nfields:\n  label:\n    type: string\n');
+		grantEverything(app);
 		for (const flags of [[], ['--force']]) {
 			expect(entities(app, ...flags).code).toBe(1);
 			expect(read(app, OWN_NEW)).toBe(OWN);
@@ -364,7 +374,7 @@ describe('what somebody saves while a run is going stays theirs', () => {
 		test(`${args.slice(0, 2).join(' ')}`, async () => {
 			const { app } = project();
 			if (args[0] === 'subsystem') {
-				write(app, 'codegen.config.yaml', 'runtime: vendored\npaths:\n  entities: entities\n');
+				configure(app, 'runtime: vendored\npaths:\n  entities: entities\n');
 				commit(app);
 			}
 			if (generated) {
@@ -383,7 +393,7 @@ describe('an edited file outside the backend folders', () => {
 	const FRONTEND = 'codegen.config.yaml';
 	const withFrontend = () => {
 		const made = project();
-		write(made.app, FRONTEND, 'paths:\n  entities: entities\ngenerate:\n  frontend: true\n');
+		configure(made.app, 'paths:\n  entities: entities\ngenerate:\n  frontend: true\n');
 		commit(made.repo);
 		return made;
 	};

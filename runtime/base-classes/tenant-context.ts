@@ -168,6 +168,11 @@ export interface RequesterContext {
    * hand: a requester without it is one whose way in skipped the step, and asking it for a permission throws.
    */
   readonly grants?: Grants;
+  /**
+   * Somebody signed in who holds nothing because they named no workspace, in an app that has them (ACCESS-2c-2). A refused
+   * permission then tells them to name one, not to ask for a role they may already have. Set by `withGrants` alone.
+   */
+  readonly needsWorkspace?: boolean;
 }
 
 /** Whether a user id or a role says anything. A blank one is what a missing header leaves: `''.split(',')` is `['']`. */
@@ -458,8 +463,9 @@ const A_SIGN_IN_MAY_SAY: { readonly [K in keyof Said]: (said: Said[K], copy: Cop
     return copy === 'marked' && theirs.length === 0 && roles?.includes(SYSTEM_ROLE) ? undefined : theirs;
   },
   kind: (kind) => (kind === 'system' ? undefined : kind),
-  // Resolved from the roles, after this (`withGrants`).
+  // Both are resolved from the roles, after this (`withGrants`).
   grants: () => undefined,
+  needsWorkspace: () => undefined,
 };
 
 /**

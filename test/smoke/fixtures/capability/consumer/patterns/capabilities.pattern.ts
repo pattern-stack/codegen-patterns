@@ -22,7 +22,7 @@ export const GroupPattern = {
 	kind: 'capability' as const,
 	mixin: 'WithGroup',
 	mixinImport: '@modules/capabilities/with-group',
-	forwarderMethods: ['members'],
+	forwarderMethods: [{ name: 'members', action: 'read' }],
 	configSchema: z.object({ membersColumn: z.string() }).strict(),
 	description: 'Group membership — CAP-1 smoke fixture',
 };
@@ -32,7 +32,7 @@ export const IndividualPattern = {
 	kind: 'capability' as const,
 	mixin: 'WithIndividual',
 	mixinImport: '@modules/capabilities/with-individual',
-	forwarderMethods: ['principal'],
+	forwarderMethods: [{ name: 'principal', action: 'read' }],
 	description: 'Single-actor lookup — CAP-1 smoke fixture',
 };
 
@@ -41,7 +41,7 @@ export const AuditedPattern = {
 	kind: 'capability' as const,
 	mixin: 'WithAudited',
 	mixinImport: '@modules/capabilities/with-audited',
-	forwarderMethods: ['auditCount'],
+	forwarderMethods: [{ name: 'auditCount', action: 'read' }],
 	description: 'Audit counters — CAP-1 smoke fixture',
 };
 
@@ -51,6 +51,6 @@ export const CollidingPattern = {
 	kind: 'capability' as const,
 	mixin: 'WithColliding',
 	mixinImport: '@modules/capabilities/with-colliding',
-	forwarderMethods: ['findByEmail'],
+	forwarderMethods: [{ name: 'findByEmail', action: 'read' }],
 	description: 'Deliberate method collision — CAP-1 negative fixture',
 };

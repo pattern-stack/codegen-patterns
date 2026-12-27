@@ -18,6 +18,7 @@ import { Cli } from 'clipanion';
 
 import junctionNoun from '../../cli/commands/junction.js';
 import { setJsonMode } from '../../cli/ui/json.js';
+import { grantEverything } from '../../../test/_grant-everything';
 
 const tempDirs: string[] = [];
 afterEach(() => {
@@ -37,6 +38,7 @@ function mkProject(): string {
 	fs.writeFileSync(path.join(root, 'entities', 'note.yaml'), NOTE);
 	fs.writeFileSync(path.join(root, 'entities', 'user.yaml'), USER);
 	fs.mkdirSync(path.join(root, 'junctions'));
+	grantEverything(root);
 	return root;
 }
 

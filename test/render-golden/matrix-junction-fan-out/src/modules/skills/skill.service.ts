@@ -1,8 +1,10 @@
 
 import { Injectable, Inject, Optional, forwardRef } from '@nestjs/common';
+import type { Access as RuntimeAccess } from '@shared/access/index';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { BaseService } from '@shared/base-classes/base-service';
+import type { Permission as AppPermission } from '../../generated/permissions';
 import { SkillRepository } from './skill.repository';
 import type {
   SkillColumns,
@@ -25,6 +27,8 @@ export class SkillService extends WithAnalytics(
 ) {
   protected override readonly entityName = 'skill';
   protected override readonly entityLabel = 'Skill';
+  /** Over this app's own permissions: one it doesn't have is a compile error. */
+  declare protected readonly access: RuntimeAccess<AppPermission>;
 
   /** Injected by NestJS when EventsModule is registered. */
   @Optional() @Inject(EVENT_BUS)
@@ -37,7 +41,12 @@ export class SkillService extends WithAnalytics(
     // findById / findByIds / list are forwarded below and the API reads are defined
     // there — a method of that name (or `count`) on a pattern's service base would
     // never run, so construction throws, naming it.
-    this.claimGeneratedReads(SkillService, ['get', 'page']);
+    this.claimGeneratedReads(SkillService, ['get', 'page'], 'skill.read');
+  }
+
+  /** What every read of a skill asks for, those inherited from BaseService among them. */
+  protected override requireRead(): void {
+    this.access.require('skill.read');
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -49,23 +58,26 @@ export class SkillService extends WithAnalytics(
   // calls, no navigator — the navigator is REL-3's (#588).
   // ═══════════════════════════════════════════════════════════════════════
 
-  override findById<C extends SkillColumns | undefined = undefined>(
+  override async findById<C extends SkillColumns | undefined = undefined>(
     id: string,
     opts?: ReadOptions<never, C>,
   ): Promise<SkillResult<SkillNoInclude, C> | null> {
+    this.access.require('skill.read');
     return this.repository.findById<C>(id, opts);
   }
 
-  override findByIds<C extends SkillColumns | undefined = undefined>(
+  override async findByIds<C extends SkillColumns | undefined = undefined>(
     ids: readonly string[],
     opts?: ReadOptions<never, C>,
   ): Promise<Array<SkillResult<SkillNoInclude, C>>> {
+    this.access.require('skill.read');
     return this.repository.findByIds<C>(ids, opts);
   }
 
-  override list<C extends SkillColumns | undefined = undefined>(
+  override async list<C extends SkillColumns | undefined = undefined>(
     listOptions?: ListOptions<typeof skills> & ReadOptions<never, C>,
   ): Promise<Array<SkillResult<SkillNoInclude, C>>> {
+    this.access.require('skill.read');
     return this.repository.list<C>(listOptions);
   }
 
@@ -78,15 +90,18 @@ export class SkillService extends WithAnalytics(
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Takes every field a create request must have, and any other column of the row. */
-  create(input: CreateSkillDto & globalThis.Partial<Skill>, tx?: DrizzleTx): Promise<Skill> {
+  async create(input: CreateSkillDto & globalThis.Partial<Skill>, tx?: DrizzleTx): Promise<Skill> {
+    this.access.require('skill.create');
     return this.createRow(input, tx);
   }
 
-  update(id: string, patch: globalThis.Partial<Skill>, tx?: DrizzleTx): Promise<Skill> {
+  async update(id: string, patch: globalThis.Partial<Skill>, tx?: DrizzleTx): Promise<Skill> {
+    this.access.require('skill.update');
     return this.updateRow(id, patch, tx);
   }
 
-  delete(id: string, tx?: DrizzleTx): Promise<void> {
+  async delete(id: string, tx?: DrizzleTx): Promise<void> {
+    this.access.require('skill.delete');
     return this.deleteRow(id, tx);
   }
 
@@ -115,6 +130,7 @@ export class SkillService extends WithAnalytics(
     id: string,
     read?: R,
   ): Promise<SkillResultOfRead<R>> {
+    this.access.require('skill.read');
     // The repository's result type is `ResultOf` over the same options; its generic parameters cannot be inferred
     // through `R`, so the row is typed by the read that produced it.
     const entity = (await this.repository.findById(id, (read ?? SkillShapes.detailed) as never)) as unknown as
@@ -154,6 +170,7 @@ export class SkillService extends WithAnalytics(
     listQuery?: RuntimeListQuery,
     listOptions: { read?: R; where?: RuntimeRowFilter<typeof skills> } = {},
   ): Promise<RuntimePage<SkillResultOfRead<R>>> {
+    this.access.require('skill.read');
     const { read: readShape = SkillShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -223,6 +240,7 @@ export class SkillService extends WithAnalytics(
     link?: MemberSkillLinkInput,
     tx?: DrizzleTx,
   ): Promise<MemberSkill> {
+    this.access.require('skill.update');
     return this.memberSkillService.attach(memberId, skillId, link, tx);
   }
 
@@ -231,6 +249,7 @@ export class SkillService extends WithAnalytics(
     memberId: string,
     tx?: DrizzleTx,
   ): Promise<void> {
+    this.access.require('skill.update');
     return this.memberSkillService.detach(memberId, skillId, tx);
   }
 
@@ -238,6 +257,7 @@ export class SkillService extends WithAnalytics(
     skillId: string,
     opts?: { cursor?: string; limit?: number },
   ): Promise<Array<{ entity: Member; link: MemberSkill }>> {
+    this.access.require('skill.read');
     return this.memberSkillService.listAssoc('right', skillId, opts) as Promise<
       Array<{ entity: Member; link: MemberSkill }>
     >;
@@ -248,6 +268,7 @@ export class SkillService extends WithAnalytics(
     memberId: string,
     tx?: DrizzleTx,
   ): Promise<void> {
+    this.access.require('skill.update');
     return this.memberSkillService.setPrimary(memberId, skillId, tx);
   }
 }

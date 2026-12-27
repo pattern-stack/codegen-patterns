@@ -5,8 +5,8 @@
  * everything here reads the requester and nothing else: it is synchronous, and it holds nothing to inject.
  */
 import { namesNobody, tryGetRequester, type RequesterContext } from '../base-classes/tenant-context';
-import { ForbiddenError, type NonRetryable } from '../errors';
-import { nobodySignedIn } from '../requester';
+import { ForbiddenError, UnauthorizedError, type NonRetryable } from '../errors';
+import { nobodySignedIn, workspaceRequired } from '../requester';
 import type { RowLevel } from './names';
 
 /**
@@ -48,18 +48,60 @@ export class Access<P extends string> {
     return requester !== undefined && grantedLevels(requester, permission).size > 0;
   }
 
-  /** Throws unless the requester holds the permission: 401 when nobody is asking, 403 when they may not. */
+  /**
+   * Throws unless the requester holds the permission: 403 when they may not, 401 when nobody is asking, and 400 when they
+   * named no workspace, so nobody can say yet what they hold.
+   */
   require(permission: P): void {
-    const requester = tryGetRequester();
-    if (requester !== undefined && grantedLevels(requester, permission).size > 0) return;
-    if (requester === undefined || namesNobody(requester)) {
-      throw nobodySignedIn(`the permission ${permission}`);
-    }
-    throw new ForbiddenError(`this needs the permission ${permission}, ${refusedAs(requester.roles ?? [])}`, {
-      code: 'not_granted',
-      details: { permission },
-    });
+    this.requireAny([permission]);
   }
+
+  /**
+   * Throws unless the requester holds one of these: a link's methods ask for either end's. An end that needs several is a list,
+   * which passes when they are all held.
+   */
+  requireAny(anyOf: AnyOf<P>): void {
+    requireAnyOf(tryGetRequester(), anyOf, (levels) => levels.size > 0);
+  }
+}
+
+/** The ways past a check, one of which is enough: each a permission, or several that are all needed. */
+export type AnyOf<P extends string> = readonly [P | readonly P[], ...(P | readonly P[])[]];
+
+/**
+ * The one refusal of somebody who may not, for a service's check and a live feed's: throws unless `requester` holds one of these at
+ * a level `enough` accepts.
+ */
+export function requireAnyOf<P extends string>(requester: RequesterContext | undefined, anyOf: AnyOf<P>, enough: (levels: ReadonlySet<RowLevel>) => boolean): void {
+  const ways = anyOf.map((way): readonly P[] => (typeof way === 'string' ? [way] : (way as readonly P[])));
+  const permissions = ways.map((way) => way.join(' and '));
+  if (requester === undefined) throw new UnauthorizedError(nobodySaid(permissions), { code: 'unauthenticated' });
+  if (ways.some((way) => way.every((permission) => enough(grantedLevels(requester, permission))))) return;
+  if (namesNobody(requester)) {
+    throw nobodySignedIn(named(permissions));
+  }
+  // A tenant entered since is one somebody named, so naming another wouldn't help there.
+  if (requester.needsWorkspace && requester.tenantId === undefined && requester.tenantScope !== 'all') throw workspaceRequired();
+  throw new ForbiddenError(`this needs ${named(permissions)}, ${refusedAs(requester.roles ?? [])}`, {
+    code: 'not_granted',
+    details: permissions.length === 1 ? { permission: permissions[0]! } : { permissions: [...permissions] },
+  });
+}
+
+function named(permissions: readonly string[]): string {
+  return permissions.length === 1 ? `the permission ${permissions[0]}` : `one of the permissions ${permissions.join(', ')}`;
+}
+
+/**
+ * No requester at all: every request has one, so this is code nobody gave an actor. The handler comes first, because there
+ * a stranger is behind it, and `system` would give them everything the app's own work may do.
+ */
+function nobodySaid(permissions: readonly string[]): string {
+  return (
+    `nobody has said who is asking, and this needs ${named(permissions)}. In a socket or message handler: ` +
+    'access.runAs(await requesterOf(handshake), fn). In a script or a cron, where nobody is behind it: ' +
+    'access.runAs(systemActor(tenantId), fn). In a test: asActor(…).'
+  );
 }
 
 /** Why, by the actor's own roles, and what to do. Never who does hold it. */

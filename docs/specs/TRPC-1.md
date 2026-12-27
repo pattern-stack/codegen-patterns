@@ -43,8 +43,8 @@ export type AppRouter = typeof appRouter;
   Anything else an operation throws is a crash, tRPC's own error class included: logged, and answered `INTERNAL_SERVER_ERROR` with no message and no stack.
 - **A body over 100 kB** is refused before tRPC reads it, with REST's 413, which is not in tRPC's form: a client reports it as an answer it can't parse.
 - **Who is asking, and what they may do:** looked up once per request by the HTTP layer, before any route, and handed to the handler (`who`, ACCESS-2b-2). A refused requester is every call's error, in a batch too. The mount is under the workspace source's `routePrefix`, and at the root too
-  when there is one. With no port at all, every call is refused with a 401 and nothing runs (the HTTP status is 401 too, except for a batch that asks for
-  `application/jsonl`: that answer is a 200 with a 401 for each call inside it), and `createApp` refuses to start when an entity exposed to *any* way in has rows that depend on who is asking.
+  when there is one. When nobody is signed in, every call is refused with a 401 and nothing runs (the HTTP status is 401 too, except for a batch that asks for
+  `application/jsonl`: that answer is a 200 with a 401 for each call inside it). With no port at all, `createApp` refuses to start when an entity has *any* way in (ACCESS-2c-2).
 - `@trpc/server` is an optional peer. The adapter is tRPC's own fetch adapter, so it runs on Bun and Node.
 - **Turning it on in an app:** the key, `bun add @trpc/server@11`, and `codegen project update` when the runtime is vendored. `entity new` names what is missing (`needs` in its `--json`). Turned off, `entity new` removes
   `trpc.ts` and `project update` its runtime.

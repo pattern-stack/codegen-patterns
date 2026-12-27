@@ -6,7 +6,9 @@
 import { describe, expect, it } from 'bun:test';
 import yaml from 'yaml';
 
-import { DEFAULT_ACCESS_YAML, SCAFFOLD_CONTEXT, entitiesReadme } from '../../cli/shared/init-scaffold';
+import { DEFAULT_ACCESS_YAML, entitiesReadme } from '../../cli/shared/init-scaffold';
+import { addToAccessMap, applyAccessEdits } from '../../cli/shared/access-edit';
+import { SCAFFOLD_CONTEXT, SCAFFOLD_GRANT_SET, systemRole } from '../../derived/access';
 import { parseCodegenConfig } from '../../config/project-config';
 import { safeValidateEntityDefinition } from '../../schema/entity-definition.schema';
 import { accessOf, entity } from '../derived/access/_access';
@@ -111,9 +113,9 @@ describe("the init scaffold's block", () => {
 
 	it("the `system` role is the block a project without it is told to add, so what init writes is what the fix says", () => {
 		const { system, ...roles } = (scaffold.access as { roles: Record<string, unknown> }).roles;
-		const without = { ...scaffold, access: { ...(scaffold.access as object), roles }, ownWork: { installed: new Set(['jobs'] as const), eventsNameTheirTenant: false } };
-		const [issue] = accessOf([], without).issues;
-		expect(yaml.parse(issue!.message.slice(issue!.message.indexOf('\n')))).toEqual({ system });
+		const without = yaml.stringify({ ...scaffold, access: { ...(scaffold.access as object), roles } });
+		const added = applyAccessEdits(without, [addToAccessMap(without, ['access', 'roles', 'system'], { ...systemRole(SCAFFOLD_GRANT_SET) })!]);
+		expect(yaml.parse(added)).toEqual({ ...scaffold, access: { ...(scaffold.access as object), roles: { ...roles, system } } });
 	});
 
 	it('leaves an entity outside that context uncovered, and says so', () => {
@@ -121,12 +123,8 @@ describe("the init scaffold's block", () => {
 		expect(access.issues.map((i) => [i.rule, i.at])).toEqual([
 			// The scaffold's context has no entity yet: its grant covers nothing.
 			['unused', `contexts.${SCAFFOLD_CONTEXT}`],
-			['coverage', 'task.read'],
-			['coverage', 'task.create'],
-			['coverage', 'task.update'],
-			['coverage', 'task.delete'],
+			['coverage', 'task'],
 		]);
-		expect(access.issues[1]!.message).toContain(`or put task in a context a grant covers (\`context: ${SCAFFOLD_CONTEXT}\`)`);
 	});
 });
 

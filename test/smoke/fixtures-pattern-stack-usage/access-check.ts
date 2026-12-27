@@ -88,7 +88,8 @@ async function accessCheck(): Promise<void> {
   // The app's own work has init's `system` role; a way in that names no role has the default one; no role is no grant.
   assert(Array.isArray(await as(systemActor('t'), () => desk.send())), 'the system actor may send invoices');
   assert(Array.isArray(await as({ userId: 'u' }, () => desk.send())), `an actor whose way in names no role has ${DEFAULT_ROLE}'s grants`);
-  assert((await as({ userId: 'u', roles: [] }, () => desk.send())) instanceof ForbiddenError, 'somebody with no role may not');
+  // In a workspace: with none named, whoever has no role is told to name one.
+  assert((await as({ userId: 'u', tenantId: 't', roles: [] }, () => desk.send())) instanceof ForbiddenError, 'somebody with no role may not');
 }
 
 if (import.meta.main) {

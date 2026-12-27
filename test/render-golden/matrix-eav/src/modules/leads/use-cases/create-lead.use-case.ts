@@ -28,10 +28,13 @@ export class CreateLeadUseCase {
   async execute(
     dto: CreateLeadDto & { fields?: globalThis.Record<string, unknown> },
   ): Promise<Lead> {
+    const { fields, ...core } = dto;
+    const saves = fields !== undefined && globalThis.Object.keys(fields).length > 0;
+    // Every permission is asked for before the first write: an event of a refused one may be out already.
+    if (saves) this.fields.requireFieldsWrite();
     return this.db.transaction(async (tx) => {
-      const { fields, ...core } = dto;
       const entity = await this.service.create(core as CreateLeadDto, tx);
-      if (fields && globalThis.Object.keys(fields).length > 0) {
+      if (saves) {
         await this.fields.upsertFieldsTransactional(
           'lead',
           entity.id,

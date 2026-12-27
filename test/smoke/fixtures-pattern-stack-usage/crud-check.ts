@@ -4,6 +4,7 @@
  * half type-checks it (every key it reads is the composition's real API); `--postgres <url>` runs it.
  */
 import { and, eq, sql } from 'drizzle-orm';
+import { SYSTEM_TENANT } from '@pattern-stack/jobs';
 import { accountTags } from './modules/account-tags/account-tag.entity';
 import {
   IntegrationRunner,
@@ -27,6 +28,7 @@ import { IDENTITY_REQUESTER_CHANNEL, PostgresRequesterCache, requestFacts, type 
 import { PgNotifyListener, listenerPoolOf } from './shared/subsystems/events/pg-notify';
 import { requireRequester, systemActor, withNoRequester, type RequesterContext } from './shared/base-classes/tenant-context';
 import { Access } from './shared/access/index';
+import { asActor } from './shared/access/testing';
 import { BadRequestError, ConflictError, ForbiddenError, errorBody, isAppError } from './shared/errors';
 import { composeApp } from './compose';
 import { registerOpenApiSchemas } from './generated/openapi';
@@ -98,6 +100,7 @@ async function crud(app: App, url: string): Promise<void> {
   const { db } = app.system('database');
   const crm = app.module('crm');
   const billing = app.module('billing');
+  const jobs = app.system('jobs');
 
   const account = await crm.account.useCases.create.execute({ name: 'Acme', status: 'active' });
   assert(account.id, 'create returns a row with an id');
@@ -106,23 +109,42 @@ async function crud(app: App, url: string): Promise<void> {
 
   // Events (S-1): invoice's create publishes invoice_created in its transaction; the events system's drain delivers it.
   // The handler runs as the app itself, not as whoever created the invoice (ACCESS-2b-1), with what `system` is granted.
-  const delivered: Array<{ invoiceId: string; amountCents: number; as: string; of: string }> = [];
+  // `inTenant` is what the handler runs in, `named` what the event says: each a tenant, null (the rows that belong to none), or 'none said'.
+  type Said = string | null | 'none said';
+  const delivered: Array<{ invoiceId: string; amountCents: number; as: string; inTenant: Said; named: Said }> = [];
   app.system('events').typed.subscribe('invoice_created', async (event) => {
-    const invoice = await billing.invoice.useCases.findById.execute(event.payload.invoiceId);
+    await billing.invoice.useCases.findById.execute(event.payload.invoiceId);
     permissions.require('invoice.read');
     const who = requireRequester();
-    delivered.push({ ...event.payload, as: String(who.kind), of: 'tenantId' in who ? String(who.tenantId) : `none, for ${invoice.id}` });
+    const said = (of: object): Said => ('tenantId' in of ? (of.tenantId as string | null) : 'none said');
+    delivered.push({ ...event.payload, as: String(who.kind), inTenant: said(who), named: said(event.metadata ?? {}) });
   });
 
   const contact = await crm.contact.useCases.create.execute({ email: 'a@acme.test', accountId: account.id });
   const invoice = await billing.invoice.useCases.create.execute({ amountCents: 1200, accountId: account.id });
-  for (let i = 0; i < 100 && delivered.length === 0; i++) await new Promise((r) => setTimeout(r, 50));
+  const inWorkspace = await app
+    .system('access')
+    .runAs({ ...PERSON, tenantId: WORKSPACE }, () => billing.invoice.useCases.create.execute({ amountCents: 1300, accountId: account.id }));
+  for (let i = 0; i < 100 && delivered.length < 2; i++) await new Promise((r) => setTimeout(r, 50));
   assert(
     delivered.some((p) => p.invoiceId === invoice.id && p.amountCents === 1200),
     `the events system drains invoice_created to its subscriber: ${JSON.stringify(delivered)}`,
   );
-  const mine = delivered.find((p) => p.invoiceId === invoice.id);
-  assert(mine?.as === 'system' && mine.of === `none, for ${invoice.id}`, `a handler runs as the app, in the tenant the event names: ${JSON.stringify(mine)}`);
+  // An invoice belongs to no tenant, so one written by somebody in no workspace says null, and never nothing (ACCESS-2b-1).
+  for (const [id, tenant] of [[invoice.id, null], [inWorkspace.id, WORKSPACE]] as const) {
+    const told = delivered.filter((p) => p.invoiceId === id);
+    assert(
+      told.length === 1 && told[0]!.as === 'system' && told[0]!.named === tenant && told[0]!.inTenant === tenant,
+      `a handler runs once, as the app, in the tenant the event names (${tenant}): ${JSON.stringify(told)}`,
+    );
+  }
+  // Each invoice started an `invoice.follow_up` run, which reads it: both are over before anything here deletes one.
+  await until('each invoice has its follow-up run, completed', async () => {
+    const runs = (await Promise.all([SYSTEM_TENANT, WORKSPACE].map((tenantId) => jobs.store.listRuns({ tenantId, jobKey: 'invoice.follow_up', limit: 20 })))).flat();
+    assert(!runs.some((r) => r.status === 'failed'), `no follow-up run fails: ${JSON.stringify(runs.map((r) => r.error))}`);
+    return runs.filter((r) => r.status === 'completed').length === 2;
+  }, 20_000);
+  await billing.invoice.useCases.delete.execute(inWorkspace.id);
   assert(contact.accountId === account.id && invoice.accountId === account.id, 'each service writes through its own repository');
 
   // A joined-table child: its repository writes the base row and its own in one transaction (RFC-0006).
@@ -457,19 +479,25 @@ async function refusedWith(kind: new (...a: never[]) => Error, fn: () => Promise
 }
 
 /**
+ * Adds people as the app itself, as a sign-in does: `user.create` is granted to the role `system`, and to nobody who signs
+ * in (ACCESS-2c-2). A person belongs to no tenant, so the work names none.
+ */
+const addPeople = (app: App, names: string[], stamp: number) =>
+  app.system('access').runAs(systemActor(null), () =>
+    Promise.all(names.map((n) => app.module('identity').user.useCases.create.execute({ email: `${n}-${stamp}@smoke.test`, displayName: n }))),
+  );
+
+/**
  * Identity (ID-1) on the `requester` system and the `workspaces` module: the requester port's four outcomes, the
  * workspace operations and their rules, and the Postgres cache's two promises — a change made by one app is evicted
  * in another (its own listener, its own cache), and a listener that reconnects clears its cache.
  */
 async function identityCheck(app: App, url: string): Promise<void> {
-  const users = app.module('identity').user.useCases;
   const workspaces = app.module('workspaces').service;
   const requester = app.system('requester');
   const as = app.system('access').runAs;
   const stamp = Date.now();
-  const [a, b, c] = await Promise.all(
-    ['a', 'b', 'c'].map((n) => users.create.execute({ email: `${n}-${stamp}@smoke.test`, displayName: n })),
-  );
+  const [a, b, c] = await addPeople(app, ['a', 'b', 'c'], stamp);
   const facts = (who?: string, workspace?: string) =>
     requestFacts('/anything', { 'X-Smoke-Principal': who, 'X-Workspace': workspace });
 
@@ -576,10 +604,9 @@ async function identityCheck(app: App, url: string): Promise<void> {
  * request, then the command inside it. Each refusal comes back with its reason and the Nest body's status, never a throw.
  */
 async function workspaceCommandsCheck(app: App): Promise<void> {
-  const users = app.module('identity').user.useCases;
   const requester = app.system('requester');
   const stamp = Date.now();
-  const [d, e] = await Promise.all(['d', 'e'].map((n) => users.create.execute({ email: `${n}-${stamp}@smoke.test`, displayName: n })));
+  const [d, e] = await addPeople(app, ['d', 'e'], stamp);
   const run = (name: string, input: unknown) => {
     const command = commandNamed(name);
     assert(command, `COMMANDS has '${name}': ${COMMANDS.map((x) => x.name).join(', ')}`);
@@ -735,8 +762,21 @@ async function authCheck(app: App): Promise<void> {
   });
   await runAs(other, async () => {
     assert((await store.connections.findByUserAndProvider(userId, 'smoke')) === null, "another user can't read a connection");
-    assert((await store.connections.listByUser(userId)).length === 0, "another user can't list a user's connections");
     assert((await store.reader.findByIdDecrypted(row!.id)) === null, "another user can't call out with its tokens");
+  });
+  // ACCESS-2c-2: a page of connected accounts is a person's, so the facade asks for the two things it does. Whose accounts
+  // they reach is still the scope's answer: another user's id names no row, whatever they hold.
+  const holding = <T>(who: string, holds: Permission[], fn: () => Promise<T>) => asActor({ userId: who, holds }, fn);
+  const asks: [Permission, () => Promise<unknown>][] = [
+    ['connection.read', () => store.connections.listByUser(userId)],
+    ['connection.disconnect', () => store.connections.disconnect(row!.id)],
+  ];
+  for (const [permission, call] of asks) {
+    const refused = await holding(userId, [], call).then(() => 'done', (err: unknown) => (err instanceof ForbiddenError ? err.details?.['permission'] : err));
+    assert(refused === permission, `their own accounts, without ${permission}: ${String(refused)}`);
+  }
+  await holding(other.userId, ['connection.read', 'connection.disconnect'], async () => {
+    assert((await store.connections.listByUser(userId)).length === 0, "another user can't list a user's connections");
     await store.connections.disconnect(row!.id);
   });
   assert((await asOwner(() => store.reader.findByIdDecrypted(row!.id)))?.accessToken === 'a1', "nor disconnect it");
@@ -745,7 +785,9 @@ async function authCheck(app: App): Promise<void> {
   assert(creds.accessToken === 'a2' && calls.length === 1 && calls[0]!.includes('refresh_token=r1'), 'an expired grant refreshes');
   const after = await asJob(() => store.reader.findByIdDecrypted(row!.id));
   assert(after?.accessToken === 'a2' && after.refreshToken === 'r2', 'the refreshed and rotated tokens are persisted');
-  await asOwner(() => store.connections.disconnect(row!.id));
+  await holding(userId, [], () => store.tokenWriter.persistRefresh({ connectionId: row!.id, accessToken: 'a3', refreshToken: 'r3', expiresAt: new Date(Date.now() + 3_600_000) }));
+  assert((await asJob(() => store.reader.findByIdDecrypted(row!.id)))?.accessToken === 'a3', 'a token refreshed inside a request of somebody who holds nothing is saved');
+  await holding(userId, ['connection.disconnect'], () => store.connections.disconnect(row!.id));
   await asOwner(async () => db.delete(connections).where(eq(connections.id, row!.id)));
 }
 

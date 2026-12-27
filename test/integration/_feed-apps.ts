@@ -15,6 +15,7 @@ import type { Feeds } from '../../runtime/sync/open-feed';
 import type { IUserContext } from '../../runtime/user-context';
 import { tscGateErrors } from '../smoke/_consumer-errors';
 import type { ElectricDatabase } from './_electric';
+import { grantEverything } from '../_grant-everything';
 
 const REPO = resolve(import.meta.dir, '../..');
 const SCRATCH = join(REPO, 'test/tmp');
@@ -48,10 +49,14 @@ function generate(target: string | null): string {
 	const dir = mkdtempSync(join(SCRATCH, 'feeds-'));
 	cpSync(join(REPO, 'test/fixtures/feeds'), dir, { recursive: true });
 	if (target !== null) appendFileSync(join(dir, 'codegen.config.yaml'), `target: ${target}\n`);
-	for (const argv of [['project', 'init', '--yes', '--with-tsconfig', '--runtime', 'vendored'], ['entity', 'new', '--all'], ['junction', 'new', '--all']]) {
+	const cli = (...argv: string[]) => {
 		const run = spawnSync('bun', [join(REPO, 'src/cli/index.ts'), ...argv, '--cwd', dir], { cwd: REPO, encoding: 'utf-8' });
 		if (run.status !== 0) throw new Error(`${argv.join(' ')} failed (${run.status}):\n${run.stdout}${run.stderr}`);
-	}
+	};
+	cli('project', 'init', '--yes', '--with-tsconfig', '--runtime', 'vendored');
+	grantEverything(dir);
+	cli('entity', 'new', '--all');
+	cli('junction', 'new', '--all');
 	return dir;
 }
 

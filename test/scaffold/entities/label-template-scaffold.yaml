@@ -1,6 +1,6 @@
 # UPSERT-1: a batch upsert on a table with no tenant and no user, and on a family base: a row's kind never changes, so an
-# upsert that names another one is refused. `memo` and `letter` have no table of their own. `flyer` has (flyer.yaml), and
-# is what a row that names no kind gets, so nothing may write one of those through this table alone.
+# upsert that names another one is refused. `memo` and `letter` have no table of their own. `flyer` has (flyer.yaml),
+# so nothing may write one of those through this table alone. It can't be the default: that is refused before generating.
 entity:
   name: label_template
   plural: label_templates
@@ -13,7 +13,6 @@ fields:
   kind:
     type: enum
     choices: [memo, letter, flyer]
-    default: flyer
     required: true
   code:
     type: string

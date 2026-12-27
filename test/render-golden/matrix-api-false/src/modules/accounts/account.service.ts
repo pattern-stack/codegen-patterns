@@ -1,8 +1,10 @@
 
 import { Injectable, Inject, Optional } from '@nestjs/common';
+import type { Access as RuntimeAccess } from '@shared/access/index';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { BaseService } from '@shared/base-classes/base-service';
+import type { Permission as AppPermission } from '../../generated/permissions';
 import { AccountRepository } from './account.repository';
 import type {
   AccountColumns,
@@ -22,6 +24,8 @@ export class AccountService extends WithAnalytics(
 ) {
   protected override readonly entityName = 'account';
   protected override readonly entityLabel = 'Account';
+  /** Over this app's own permissions: one it doesn't have is a compile error. */
+  declare protected readonly access: RuntimeAccess<AppPermission>;
 
   /** Injected by NestJS when EventsModule is registered. */
   @Optional() @Inject(EVENT_BUS)
@@ -34,7 +38,12 @@ export class AccountService extends WithAnalytics(
     // findById / findByIds / list are forwarded below and the API reads are defined
     // there — a method of that name (or `count`) on a pattern's service base would
     // never run, so construction throws, naming it.
-    this.claimGeneratedReads(AccountService, ['get', 'page']);
+    this.claimGeneratedReads(AccountService, ['get', 'page'], 'account.read');
+  }
+
+  /** What every read of a account asks for, those inherited from BaseService among them. */
+  protected override requireRead(): void {
+    this.access.require('account.read');
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -46,23 +55,26 @@ export class AccountService extends WithAnalytics(
   // calls, no navigator — the navigator is REL-3's (#588).
   // ═══════════════════════════════════════════════════════════════════════
 
-  override findById<C extends AccountColumns | undefined = undefined>(
+  override async findById<C extends AccountColumns | undefined = undefined>(
     id: string,
     opts?: ReadOptions<never, C>,
   ): Promise<AccountResult<AccountNoInclude, C> | null> {
+    this.access.require('account.read');
     return this.repository.findById<C>(id, opts);
   }
 
-  override findByIds<C extends AccountColumns | undefined = undefined>(
+  override async findByIds<C extends AccountColumns | undefined = undefined>(
     ids: readonly string[],
     opts?: ReadOptions<never, C>,
   ): Promise<Array<AccountResult<AccountNoInclude, C>>> {
+    this.access.require('account.read');
     return this.repository.findByIds<C>(ids, opts);
   }
 
-  override list<C extends AccountColumns | undefined = undefined>(
+  override async list<C extends AccountColumns | undefined = undefined>(
     listOptions?: ListOptions<typeof accounts> & ReadOptions<never, C>,
   ): Promise<Array<AccountResult<AccountNoInclude, C>>> {
+    this.access.require('account.read');
     return this.repository.list<C>(listOptions);
   }
 
@@ -75,15 +87,18 @@ export class AccountService extends WithAnalytics(
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Takes every field a create request must have, and any other column of the row. */
-  create(input: CreateAccountDto & globalThis.Partial<Account>, tx?: DrizzleTx): Promise<Account> {
+  async create(input: CreateAccountDto & globalThis.Partial<Account>, tx?: DrizzleTx): Promise<Account> {
+    this.access.require('account.create');
     return this.createRow(input, tx);
   }
 
-  update(id: string, patch: globalThis.Partial<Account>, tx?: DrizzleTx): Promise<Account> {
+  async update(id: string, patch: globalThis.Partial<Account>, tx?: DrizzleTx): Promise<Account> {
+    this.access.require('account.update');
     return this.updateRow(id, patch, tx);
   }
 
-  delete(id: string, tx?: DrizzleTx): Promise<void> {
+  async delete(id: string, tx?: DrizzleTx): Promise<void> {
+    this.access.require('account.delete');
     return this.deleteRow(id, tx);
   }
 
@@ -112,6 +127,7 @@ export class AccountService extends WithAnalytics(
     id: string,
     read?: R,
   ): Promise<AccountResultOfRead<R>> {
+    this.access.require('account.read');
     // The repository's result type is `ResultOf` over the same options; its generic parameters cannot be inferred
     // through `R`, so the row is typed by the read that produced it.
     const entity = (await this.repository.findById(id, (read ?? AccountShapes.detailed) as never)) as unknown as
@@ -151,6 +167,7 @@ export class AccountService extends WithAnalytics(
     listQuery?: RuntimeListQuery,
     listOptions: { read?: R; where?: RuntimeRowFilter<typeof accounts> } = {},
   ): Promise<RuntimePage<AccountResultOfRead<R>>> {
+    this.access.require('account.read');
     const { read: readShape = AccountShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 

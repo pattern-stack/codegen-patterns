@@ -1,0 +1,3 @@
+# A link between a project and a tag (ACCESS-2c-2, gate 8): whoever may change either may link them, from either side.
+pattern: Junction
+between: [project, tag]

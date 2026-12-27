@@ -9,7 +9,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { configFileStates, configOrDefaults } from '../../config/project-config.js';
-import { derivePermissionCatalog } from '../../derived/access/index.js';
 import {
 	deriveProjectFeeds,
 	emitsFrontend,
@@ -35,7 +34,11 @@ import { vendorSyncRuntime } from './sync-runtime.js';
 
 /** The project's feeds, from the surface every whole-set reader loads. */
 export async function projectSync(ctx: Context, dirs: ProjectSurfaceDirs = {}): Promise<ProjectSync> {
-	const { api, surface } = await loadProjectSurface(ctx, dirs);
+	return syncOf(ctx, await loadProjectSurface(ctx, dirs));
+}
+
+/** The feeds of a surface that is loaded already. */
+export function syncOf(ctx: Context, { api }: Awaited<ReturnType<typeof loadProjectSurface>>): ProjectSync {
 	const config = configOrDefaults(ctx.config);
 	return deriveProjectFeeds({
 		relations: api.relations,
@@ -44,7 +47,6 @@ export async function projectSync(ctx: Context, dirs: ProjectSurfaceDirs = {}): 
 		target: config.target,
 		tablePrefix: config.tables.prefix,
 		behaviorsTimezone: config.behaviors.timezone,
-		catalog: derivePermissionCatalog(surface, api.relations.definitions.values()).catalog,
 	});
 }
 

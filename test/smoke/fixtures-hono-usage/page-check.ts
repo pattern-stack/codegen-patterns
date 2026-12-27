@@ -1,7 +1,7 @@
 /**
  * The API document's page with `swagger-ui-dist` installed (HONO-2), over a real port: the page with its plugin and policy,
- * the package's three files, and no other. No database. Copied into the smoke project's `src/`; the compile half
- * type-checks it, and the smoke runs it once the package is added.
+ * the package's three files, and no other. No database, and a sign-in that knows nobody: the page needs none. Copied into
+ * the smoke project's `src/`; the compile half type-checks it, and the smoke runs it once the package is added.
  */
 import { statSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
@@ -17,7 +17,7 @@ const assert = (ok: unknown, what: string): void => {
 const app = composeApp({ databaseUrl: process.env.DATABASE_URL! });
 await app.start();
 const server = await new Promise<ServerType>((resolve) => {
-  const s: ServerType = serve({ fetch: createApp(app, { listenOn: '127.0.0.1', openApi: { enabled: true } }).fetch, hostname: '127.0.0.1', port: 0 }, () => resolve(s));
+  const s: ServerType = serve({ fetch: createApp(app, { listenOn: '127.0.0.1', openApi: { enabled: true }, requester: { resolve: async () => ({ requester: {} }) } }).fetch, hostname: '127.0.0.1', port: 0 }, () => resolve(s));
 });
 try {
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

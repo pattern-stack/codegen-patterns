@@ -1,8 +1,10 @@
 
 import { Injectable, Inject, Optional } from '@nestjs/common';
+import type { Access as RuntimeAccess } from '@shared/access/index';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { BaseService } from '@shared/base-classes/base-service';
+import type { Permission as AppPermission } from '../../generated/permissions';
 import { ToteRepository } from './tote.repository';
 import type {
   ToteColumns,
@@ -26,6 +28,8 @@ export class ToteService extends WithAnalytics(
 ) {
   protected override readonly entityName = 'tote';
   protected override readonly entityLabel = 'Tote';
+  /** Over this app's own permissions: one it doesn't have is a compile error. */
+  declare protected readonly access: RuntimeAccess<AppPermission>;
 
   /** Injected by NestJS when EventsModule is registered. */
   @Optional() @Inject(EVENT_BUS)
@@ -38,7 +42,12 @@ export class ToteService extends WithAnalytics(
     // findById / findByIds / list are forwarded below and the API reads are defined
     // there — a method of that name (or `count`) on a pattern's service base would
     // never run, so construction throws, naming it.
-    this.claimGeneratedReads(ToteService, ['get', 'page']);
+    this.claimGeneratedReads(ToteService, ['get', 'page'], 'tote.read');
+  }
+
+  /** What every read of a tote asks for, those inherited from BaseService among them. */
+  protected override requireRead(): void {
+    this.access.require('tote.read');
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -50,49 +59,57 @@ export class ToteService extends WithAnalytics(
   // calls, no navigator — the navigator is REL-3's (#588).
   // ═══════════════════════════════════════════════════════════════════════
 
-  override findById<W extends ToteInclude = ToteNoInclude, C extends ToteColumns | undefined = undefined>(
+  override async findById<W extends ToteInclude = ToteNoInclude, C extends ToteColumns | undefined = undefined>(
     id: string,
     opts?: ReadOptions<W, C>,
   ): Promise<ToteResult<W, C> | null> {
+    this.access.require('tote.read');
     return this.repository.findById<W, C>(id, opts);
   }
 
-  override findByIds<W extends ToteInclude = ToteNoInclude, C extends ToteColumns | undefined = undefined>(
+  override async findByIds<W extends ToteInclude = ToteNoInclude, C extends ToteColumns | undefined = undefined>(
     ids: readonly string[],
     opts?: ReadOptions<W, C>,
   ): Promise<Array<ToteResult<W, C>>> {
+    this.access.require('tote.read');
     return this.repository.findByIds<W, C>(ids, opts);
   }
 
-  override list<W extends ToteInclude = ToteNoInclude, C extends ToteColumns | undefined = undefined>(
+  override async list<W extends ToteInclude = ToteNoInclude, C extends ToteColumns | undefined = undefined>(
     listOptions?: ListOptions<typeof totes> & ReadOptions<W, C>,
   ): Promise<Array<ToteResult<W, C>>> {
+    this.access.require('tote.read');
     return this.repository.list<W, C>(listOptions);
   }
 
   // RFC-0006 §3.3 — reading across kinds: the repository's, forwarded.
-  findAllKinds(
+  async findAllKinds(
     query?: ListOptions<typeof totes> & { kinds?: readonly ToteKind[] },
   ): Promise<ToteOfKind[]> {
+    this.access.require('tote.read');
     return this.repository.findAllKinds(query);
   }
 
-  findKindById(id: string): Promise<ToteOfKind | null> {
+  async findKindById(id: string): Promise<ToteOfKind | null> {
+    this.access.require('tote.read');
     return this.repository.findKindById(id);
   }
 
-  listKind<K extends keyof ToteFlatByKind>(
+  async listKind<K extends keyof ToteFlatByKind>(
     kind: K,
     query?: ListOptions<typeof totes>,
   ): Promise<Array<ToteFlatByKind[K]>> {
+    this.access.require('tote.read');
     return this.repository.listKind<K>(kind, query);
   }
 
-  countKind(kind: ToteKind, where?: RuntimeRowFilter<typeof totes>): Promise<number> {
+  async countKind(kind: ToteKind, where?: RuntimeRowFilter<typeof totes>): Promise<number> {
+    this.access.require('tote.read');
     return this.repository.countKind(kind, where);
   }
 
-  findOrphans(opts?: { limit?: number }): Promise<Tote[]> {
+  async findOrphans(opts?: { limit?: number }): Promise<Tote[]> {
+    this.access.require('tote.read');
     return this.repository.findOrphans(opts);
   }
 
@@ -105,15 +122,18 @@ export class ToteService extends WithAnalytics(
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Takes every field a create request must have, and any other column of the row. */
-  create(input: CreateToteDto & globalThis.Partial<Tote>, tx?: DrizzleTx): Promise<Tote> {
+  async create(input: CreateToteDto & globalThis.Partial<Tote>, tx?: DrizzleTx): Promise<Tote> {
+    this.access.require('tote.create');
     return this.createRow(input, tx);
   }
 
-  update(id: string, patch: globalThis.Partial<Tote>, tx?: DrizzleTx): Promise<Tote> {
+  async update(id: string, patch: globalThis.Partial<Tote>, tx?: DrizzleTx): Promise<Tote> {
+    this.access.require('tote.update');
     return this.updateRow(id, patch, tx);
   }
 
-  delete(id: string, tx?: DrizzleTx): Promise<void> {
+  async delete(id: string, tx?: DrizzleTx): Promise<void> {
+    this.access.require('tote.delete');
     return this.deleteRow(id, tx);
   }
 
@@ -142,6 +162,7 @@ export class ToteService extends WithAnalytics(
     id: string,
     read?: R,
   ): Promise<ToteResultOfRead<R>> {
+    this.access.require('tote.read');
     // The repository's result type is `ResultOf` over the same options; its generic parameters cannot be inferred
     // through `R`, so the row is typed by the read that produced it.
     const entity = (await this.repository.findById(id, (read ?? ToteShapes.detailed) as never)) as unknown as
@@ -181,6 +202,7 @@ export class ToteService extends WithAnalytics(
     listQuery?: RuntimeListQuery,
     listOptions: { read?: R; where?: RuntimeRowFilter<typeof totes> } = {},
   ): Promise<RuntimePage<ToteResultOfRead<R>>> {
+    this.access.require('tote.read');
     const { read: readShape = ToteShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 

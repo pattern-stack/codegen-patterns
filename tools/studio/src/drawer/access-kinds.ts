@@ -16,6 +16,9 @@ export type Tone = 'danger' | 'warn' | 'muted';
 export const ISSUE_RULES: Record<AccessIssue['rule'], { label: string }> = {
   reference: { label: 'Does not resolve' },
   coverage: { label: 'Granted to no one' },
+  event_tenant: { label: 'Says no tenant' },
+  kind_unasked: { label: 'Goes round a kind' },
+  synced_fields: { label: 'A sync can\'t save these' },
   unused: { label: 'Reaches nothing' },
 };
 

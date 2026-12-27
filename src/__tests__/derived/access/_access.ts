@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import yaml from 'yaml';
 
-import { deriveProjectAccess, type OwnWorkInput, type ProjectAccess } from '../../../derived/access';
+import { deriveProjectAccess, type LinkAsk, type OutsideActions, type OwnWorkInput, type ProjectAccess } from '../../../derived/access';
 import { deriveProjectApiSurface, loadProjectApiContext } from '../../../derived/api/project';
 import { AccessConfigSchema, ContextsConfigSchema } from '../../../schema/codegen-config.schema';
 
@@ -20,6 +20,10 @@ export interface AccessSetConfig {
 	contexts?: unknown;
 	/** What the project starts by itself. Left out: nothing is installed. */
 	ownWork?: OwnWorkInput;
+	/** The live feeds, as the sync derivation names them. */
+	feeds?: { id: string; readPermissions: LinkAsk[] }[];
+	/** What can be called and has no permission. */
+	outside?: OutsideActions[];
 }
 
 export function accessOf(entities: Doc[], config: AccessSetConfig = {}, junctions: Doc[] = []): ProjectAccess {
@@ -32,8 +36,10 @@ export function accessOf(entities: Doc[], config: AccessSetConfig = {}, junction
 		const api = loadProjectApiContext(dir, null, { junctionsDir: join(dir, 'junctions') });
 		return deriveProjectAccess({
 			surface: deriveProjectApiSurface(api),
-			definitions: api.relations.definitions.values(),
-			ownWork: config.ownWork ?? { installed: new Set(), eventsNameTheirTenant: false },
+			relations: api.relations,
+			feeds: config.feeds ?? [],
+			outside: config.outside ?? [],
+			ownWork: config.ownWork ?? { installed: new Set(), eventsNameTheirTenant: false, ownEventsTable: false },
 			config: {
 				...(config.access !== undefined ? { access: AccessConfigSchema.parse(config.access) } : {}),
 				...(config.contexts !== undefined ? { contexts: ContextsConfigSchema.parse(config.contexts) } : {}),

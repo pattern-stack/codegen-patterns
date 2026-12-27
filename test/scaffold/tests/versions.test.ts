@@ -25,6 +25,7 @@
 import { test, expect, beforeAll, beforeEach, afterAll, afterEach } from 'bun:test';
 import { eq, getColumns, getTableName, sql } from 'drizzle-orm';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
+import { acting } from '../../_acting';
 
 import type { getTestDb as GetTestDb, truncateAll as TruncateAll, closeDb as CloseDb } from './setup';
 import type * as Schema from '../schema';
@@ -171,10 +172,13 @@ async function contentOf(versionId: string) {
 	return rows;
 }
 
+/** What a version, its parts and their kinds ask for: the permission of whatever they are all parts of. */
+const VERSION_WRITES = { holds: ['price_list.update', 'survey.update'] };
+
 /** A generated service over this repository, with a bus that takes every event, so an update reads its row first. */
 async function serviceOf(name: 'PriceListVersion' | 'PriceLine' | 'PriceRule' | 'VolumeRule' | 'SurveyQuestion', repository: unknown): Promise<any> {
 	const stem = name.replace(/(?!^)([A-Z])/g, '-$1').toLowerCase();
-	const service = new ((await import(`@gen/modules/${stem}s/${stem}.service`))[`${name}Service`])(repository);
+	const service = acting(VERSION_WRITES, new ((await import(`@gen/modules/${stem}s/${stem}.service`))[`${name}Service`])(repository));
 	service.eventBus = { publishMany: async () => undefined };
 	return service;
 }
@@ -1415,7 +1419,7 @@ d('VERSION-1 — the operations', () => {
 
 	test('the service returns the version it was asked for, and announces every version that changed', async () => {
 		const { PriceListVersionService } = await import('@gen/modules/price-list-versions/price-list-version.service');
-		const service: any = new (PriceListVersionService as any)(repos.version);
+		const service: any = acting(VERSION_WRITES, new (PriceListVersionService as any)(repos.version));
 		const heard: string[] = [];
 		service.eventBus = {
 			publishMany: async (events: Array<{ type: string; aggregateId: string }>) => void heard.push(...events.map((e) => `${e.type} ${e.aggregateId}`)),

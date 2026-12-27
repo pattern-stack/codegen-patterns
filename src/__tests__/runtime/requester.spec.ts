@@ -199,6 +199,7 @@ describe('the code that finds out who is asking (ACCESS-2b-2)', () => {
 				expect('tenantId' in ann).toBe(false);
 				// As with none named: a read of rows that are in a tenant is refused, never answered.
 				await expect(enterRequest(ann, () => getTenantId('TaskRepository'))).rejects.toMatchObject({ name: 'MissingTenantIdError' });
+				expect((await says({ tenantId, roles: null })).needsWorkspace).toBe(true);
 			}
 			expect((await says({ tenantId: null })).tenantId).toBeNull();
 		});

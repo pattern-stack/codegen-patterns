@@ -324,6 +324,12 @@ export abstract class BaseRepository<
   protected readonly discriminator: string | null = null;
 
   /**
+   * On a family's base, the kinds that have a child table, each with the call that writes both rows. A row of one of
+   * them, written here alone, would have no child, so `upsertMany` and `integrationUpsertOne` refuse it.
+   */
+  protected readonly childKinds: Readonly<Record<string, string>> = {};
+
+  /**
    * Where this table's hard delete finds the family children it cascades to (FAM-1), so their base rows go with them. A
    * generated repository sets it, from the relations manifest, when some key cascades to its table; with no steps for
    * that table, and here, a delete is one statement.

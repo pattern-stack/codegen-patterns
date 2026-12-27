@@ -41,7 +41,7 @@ export type AppErrorStatus = Extract<ErrorBodyStatus, 400 | 401 | 403 | 404 | 40
 const RESERVED_BODY_KEYS = ['statusCode', 'error', 'code', 'message'] as const;
 
 /** Extra fields in the response body, between `code` and `message` (e.g. the `path` of a refused include). */
-export type AppErrorDetails = Readonly<Record<string, string | number | boolean | null>>;
+export type AppErrorDetails = Readonly<Record<string, string | number | boolean | null | readonly string[]>>;
 
 /**
  * An error about who is asking says so: it would be the same on every attempt and for every item, so nothing is gained by
@@ -132,7 +132,7 @@ export interface AppErrorBody {
   readonly error: string;
   readonly code?: string;
   readonly message: string;
-  readonly [detail: string]: string | number | boolean | null | undefined;
+  readonly [detail: string]: string | number | boolean | null | undefined | readonly string[];
 }
 
 /**

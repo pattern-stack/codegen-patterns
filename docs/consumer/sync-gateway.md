@@ -4,8 +4,8 @@ An entity that says `sync: electric` is a **feed**: Electric streams its rows as
 Electric and never names a table. It asks your app for a feed by name, signed in as for any other route, and your app asks Electric.
 The rows are the ones the entity's YAML gives that person: their workspace's, not deleted, a part only while its owner is in sight.
 
-**A feed doesn't run your use cases, controllers or guards. Every signed-in member of the workspace can read all of it.** If
-one of those decides who may see an entity, write `sync: api` on it. Its links stay out with it.
+**A feed doesn't run your services, use cases or controllers, nor a guard on one of those controllers. Everybody in the workspace who holds the entity's `read` permission can read all
+of it** ([What opens a feed](#what-opens-a-feed)). If your own code narrows that further, write `sync: api` on the entity. Its links stay out with it.
 
 `entity new` writes all of it once something syncs, for `http: nest` (the default) and `http: hono`, and names each feed.
 Nothing syncs until you say so: `sync: electric` on an entity, or `frontend: { sync: { mode: electric } }` for the whole
@@ -24,10 +24,30 @@ Either way, a junction is a feed when both the entities it joins are.
    | `HTTP_ORIGINS` | optional: the pages on another origin that may read the feeds (on Hono, that may send the app anything), `https://app.example.com`, separated by commas. See [In production](#in-production) |
 
 2. Say who is asking.
-   - **Nest:** as for your other routes: your `IUserContext`, bound under `AUTH_USER_CONTEXT`. With nobody signed in the answer is 401, and so it is for an API key that
-     names a role and no person. `SyncModule` is in `GENERATED_MODULES`, so there is nothing to import. The Express server is the one it runs on.
-   - **Hono:** install identity, or pass your own requester port to `createApp`. An app with a feed and neither doesn't
-     start.
+   - **Nest:** as for your other routes: your `IUserContext`, bound under `AUTH_USER_CONTEXT`. `SyncModule` is in `GENERATED_MODULES`, so there is nothing to
+     import. The Express server is the one it runs on.
+   - **Hono:** install identity, or pass your own requester port to `createApp`.
+
+   On either, an app with a feed and no sign-in [doesn't start](../CONSUMER-SETUP.md#an-app-nobody-can-sign-in-to). With nobody signed in the answer is 401, and so
+   it is for an API key that names a role and no person.
+3. Grant the permission each feed asks for, in `access:` of `codegen.config.yaml`. An entity that people already read through its routes has it.
+
+## What opens a feed
+
+What the entity's service asks for. `codegen project sync` prints it for each feed, and `<generated>/ACCESS.md` says which roles have it.
+
+| The feed of | Opens for whoever may read |
+|---|---|
+| an entity | it: `task.read` |
+| a part (`part_of`), or a kind of a base that is one | its owner. A version, or a part that is `insert_only`, may have a `read` of its own, which then opens it alone. A kind asks for its own `read` as well when its base, a part, says `grant_children_automatically: false` |
+| a base with kinds | it, and each kind that a grant on the base doesn't reach: its rows are the kinds' rows too |
+| a junction | either end: `note.read` or `tag.read` |
+
+- **Nobody gets a 401.** Somebody without the permission gets a **403 `not_granted`** that names it. Somebody signed in who named no workspace gets a
+  **400 `workspace_required`**, where the rows or their roles come with one.
+- **A feed sends every row of the workspace, so a grant for only some of the rows opens none.**
+- **A junction's feed shows the link, never the row at its other end.** Whoever may read one end sees the link's own fields and the other end's id. The
+  junction's service is wider: its list (`listAssoc`), which only your own code can call, gives the other end's rows whole.
 
 ## The route
 
@@ -54,6 +74,7 @@ new ShapeStream({ url: `${api}/sync/shape`, params: { feed: 'tasks' }, headers: 
 | `code` | | |
 |---|---|---|
 | `unauthenticated` | 401 | nobody is signed in, or only a role with no `userId`: a feed is one person's own. A guard or a sign-in of yours may answer first, in its own words |
+| `not_granted` | 403 | their roles don't have the permission that [opens the feed](#what-opens-a-feed); the body names it, as `permission`, or `permissions` where one of several is enough |
 | `unknown_feed` | 404 | nothing that syncs has that name (it is the entity's `plural`, or the junction's: `note_tags`) |
 | `workspace_required` | 400 | the rows belong to workspaces, and the request doesn't act in one |
 | `not_available` | 404 | the feed can't be opened: the generated files are out of step. Your server's log says why; run `entity new --all` |
@@ -101,8 +122,8 @@ So a live query on such a feed can't compare two columns, or use a function (`up
 
 ## If your app decides who sees a row
 
-A feed knows the entity's YAML and nothing else. A check in a use case, a controller, a guard or a service doesn't reach it.
-Say the rule in the YAML (`tenant_scoped`, `soft_delete`, `part_of` what decides it), or write `sync: api` on the entity, which
+A feed knows the permission its reader needs, the entity's YAML, and nothing else. A check of your own in a service, a use case, a controller or a controller's guard doesn't
+reach it. If it goes by role, grant the entity's `read` to those roles alone. Otherwise say the rule in the YAML (`tenant_scoped`, `soft_delete`, `part_of` what decides it), or write `sync: api` on the entity, which
 keeps it and its links out of the feeds.
 
 One case is caught for you: the repository class of an entity or a junction that syncs refuses your own `scopeAndOn`,

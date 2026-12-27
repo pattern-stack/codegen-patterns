@@ -39,6 +39,7 @@ import {
 import { withRequester } from '../../../../runtime/base-classes/tenant-context';
 import { BaseService, type CreateInput, type IBaseRepository, type WrittenRow } from '../../../../runtime/base-classes/base-service';
 import { VERSION_OPERATIONS } from '../../../derived/api/versions';
+import { IntegratedEntityService, type IIntegratedEntityRepository } from '../../../../runtime/base-classes/integrated-entity-service';
 
 // ── the schema, as the entity templates emit one ───────────────────────────
 const owners = pgTable('owners', {
@@ -567,13 +568,19 @@ abstract class CachedServiceBase extends BaseService<WidgetRepository, Widget> {
 class OverCachedService extends CachedServiceBase {
 	constructor(repository: WidgetRepository) {
 		super(repository);
-		this.claimGeneratedReads(OverCachedService, ['get', 'page']);
+		this.claimGeneratedReads(OverCachedService, ['get', 'page'], 'widget.read');
+	}
+	protected override requireRead(): void {
+		this.access.require('widget.read');
 	}
 }
 class PlainWidgetService extends BaseService<WidgetRepository, Widget> {
 	constructor(repository: WidgetRepository) {
 		super(repository);
-		this.claimGeneratedReads(PlainWidgetService, ['get', 'page']);
+		this.claimGeneratedReads(PlainWidgetService, ['get', 'page'], 'widget.read');
+	}
+	protected override requireRead(): void {
+		this.access.require('widget.read');
 	}
 }
 /** A pattern's service base with its own `get`, which the generated service defines (LAYER-2). */
@@ -585,7 +592,10 @@ abstract class KeyedServiceBase extends BaseService<WidgetRepository, Widget> {
 class OverKeyedService extends KeyedServiceBase {
 	constructor(repository: WidgetRepository) {
 		super(repository);
-		this.claimGeneratedReads(OverKeyedService, ['get', 'page']);
+		this.claimGeneratedReads(OverKeyedService, ['get', 'page'], 'widget.read');
+	}
+	protected override requireRead(): void {
+		this.access.require('widget.read');
 	}
 }
 /** A pattern's service base with its own `search`, under a service that has none, and under one that does. */
@@ -597,7 +607,10 @@ abstract class FullTextServiceBase extends BaseService<WidgetRepository, Widget>
 class OverFullTextService extends FullTextServiceBase {
 	constructor(repository: WidgetRepository, apiReads: string[]) {
 		super(repository);
-		this.claimGeneratedReads(OverFullTextService, apiReads);
+		this.claimGeneratedReads(OverFullTextService, apiReads, 'widget.read');
+	}
+	protected override requireRead(): void {
+		this.access.require('widget.read');
 	}
 }
 /** A pattern's service base with its own `count`, which the generated `page` never reads. */
@@ -609,7 +622,10 @@ abstract class EstimatedCountBase extends BaseService<WidgetRepository, Widget> 
 class OverEstimatedCount extends EstimatedCountBase {
 	constructor(repository: WidgetRepository) {
 		super(repository);
-		this.claimGeneratedReads(OverEstimatedCount, ['get', 'page']);
+		this.claimGeneratedReads(OverEstimatedCount, ['get', 'page'], 'widget.read');
+	}
+	protected override requireRead(): void {
+		this.access.require('widget.read');
 	}
 }
 
@@ -618,7 +634,10 @@ const generatedOver = (Base: abstract new (repository: WidgetRepository) => Base
 	class OverAppBase extends Base {
 		constructor(repository: WidgetRepository) {
 			super(repository);
-			this.claimGeneratedReads(OverAppBase, ['get', 'page']);
+			this.claimGeneratedReads(OverAppBase, ['get', 'page'], 'widget.read');
+		}
+		protected override requireRead(): void {
+			this.access.require('widget.read');
 		}
 	};
 /** An app's service base with `name` as a method, and one with it as a field, which is on no prototype. */
@@ -647,7 +666,10 @@ abstract class StampedBase<TRepo extends IBaseRepository<TEntity>, TEntity> exte
 class OverStamped extends StampedBase<WidgetRepository, Widget> {
 	constructor(repository: WidgetRepository) {
 		super(repository);
-		this.claimGeneratedReads(OverStamped, ['get', 'page']);
+		this.claimGeneratedReads(OverStamped, ['get', 'page'], 'widget.read');
+	}
+	protected override requireRead(): void {
+		this.access.require('widget.read');
 	}
 	create(input: Partial<Widget>): Promise<Widget> {
 		return this.createRow(input);
@@ -737,6 +759,63 @@ describe('READ-1 §3.4 — a base-class or mixin override of a generated read is
 		});
 	}
 
+	it('a read the service has from the library, replaced by a base, is refused: a method or a field (ACCESS-2c-2)', () => {
+		const repo = new WidgetRepository(fakeDb().db);
+		const what = 'replaces a read that asks for widget.read. Give yours its own name and start it with this.requireRead(), or override it on a subclass of OverAppBase.';
+		expect(() => new (generatedOver(asMethod('exists')))(repo)).toThrow(`OverAppBase: AppBase.exists ${what}`);
+		expect(() => new (generatedOver(asField('exists')))(repo)).toThrow(`OverAppBase: the field \`exists\` on one of its base classes ${what}`);
+		// Under its own name it is the app's to guard, and `assertEveryMethodAsks` finds the one that doesn't.
+		expect(() => new (generatedOver(asMethod('findByColour')))(repo)).not.toThrow();
+		expect(() => new (generatedOver(asField('findByColour')))(repo)).not.toThrow();
+	});
+
+	it('which reads those are is asked of the classes: a base over a library family can replace none of its finders, whatever its pattern says', () => {
+		const repo = new WidgetRepository(fakeDb().db);
+		const over = (Base: abstract new (repository: never) => object) =>
+			class OverFamily extends (Base as unknown as abstract new (repository: WidgetRepository) => BaseService<WidgetRepository, Widget>) {
+				constructor(repository: WidgetRepository) {
+					super(repository);
+					this.claimGeneratedReads(OverFamily, ['get', 'page'], 'widget.read');
+				}
+				protected override requireRead(): void {
+					this.access.require('widget.read');
+				}
+				async publish(): Promise<void> {
+					this.access.require('widget.update');
+				}
+			};
+		abstract class CrmBase extends IntegratedEntityService<IIntegratedEntityRepository<Widget>, Widget> {
+			override async findByExternalId(): Promise<Widget | null> {
+				return null;
+			}
+		}
+		expect(() => new (over(CrmBase))(repo)).toThrow('OverFamily: CrmBase.findByExternalId replaces a read that asks for widget.read.');
+		abstract class CrmField extends IntegratedEntityService<IIntegratedEntityRepository<Widget>, Widget> {
+			override findByExternalId = async (): Promise<Widget | null> => null;
+		}
+		expect(() => new (over(CrmField))(repo)).toThrow('OverFamily: the field `findByExternalId` on one of its base classes replaces a read that asks for widget.read.');
+		expect(() => new (over(IntegratedEntityService))(repo)).not.toThrow();
+		// And a field can hide none of the generated methods, those the entity's YAML gives it among them.
+		abstract class Hiding extends IntegratedEntityService<IIntegratedEntityRepository<Widget>, Widget> {
+			publish = async (): Promise<void> => {};
+		}
+		expect(() => new (over(Hiding))(repo)).toThrow("OverFamily: a base class has `publish` as a field, which hides the generated OverFamily's own");
+	});
+
+	it('a base that has `requireRead` as a field is refused: it would hide what the generated service asks for', () => {
+		const repo = new WidgetRepository(fakeDb().db);
+		expect(() => new (generatedOver(asField('requireRead')))(repo)).toThrow('OverAppBase: a base class has `requireRead` as a field, which hides the generated OverAppBase\'s own and what it asks for.');
+		// As a method it is what the base's own reads ask when nothing is generated over it, and the generated one wins.
+		expect(() => new (generatedOver(asMethod('requireRead')))(repo)).not.toThrow();
+	});
+
+	it("a service generated before services asked doesn't start, and says what to run", () => {
+		const Old = class OldService extends (BaseService as unknown as new (repository: WidgetRepository) => object) {};
+		expect(() => new Old(new WidgetRepository(fakeDb().db))).toThrow(
+			/^OldService: this app's generated code is from an older codegen, and this version can't run it\. Run `codegen entity new --all`.*\(A service written by hand: give it `requireRead\(\)`, which asks for the permission its reads need\.\)$/,
+		);
+	});
+
 	it("a version's service: a base with an operation of its own throws, as a method or as a field; elsewhere the names are free (LAYER-3b)", () => {
 		const repo = new WidgetRepository(fakeDb().db);
 		// As generated for a version, with its writes on or off: the names come from the repository's operations.
@@ -744,8 +823,11 @@ describe('READ-1 §3.4 — a base-class or mixin override of a generated read is
 			class OverVersionBase extends Base {
 				constructor(repository: WidgetRepository) {
 					super(repository);
-					this.claimGeneratedReads(OverVersionBase, ['get', 'page']);
+					this.claimGeneratedReads(OverVersionBase, ['get', 'page'], 'widget.read');
 					this.claimVersionOperations(OverVersionBase, VERSION_OPERATIONS.map((o) => o.name));
+				}
+				protected override requireRead(): void {
+					this.access.require('widget.read');
 				}
 			};
 		for (const { name } of VERSION_OPERATIONS) {

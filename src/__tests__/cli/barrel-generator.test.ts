@@ -28,7 +28,7 @@ const DEFAULT_PATHS = DEFAULT_CODEGEN_CONFIG.paths;
 const tempDirs: string[] = [];
 
 function mkProject(opts: {
-	entities: Array<{ name: string; plural: string; file?: string; context?: string; tenantScoped?: string }>;
+	entities: Array<{ name: string; plural: string; file?: string; context?: string; tenantScoped?: string; api?: false }>;
 	config?: string;
 }): string {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'barrel-'));
@@ -46,6 +46,7 @@ function mkProject(opts: {
 				// #403: `entity.context:` nests the module folder.
 				...(ent.context ? [`  context: ${ent.context}`] : []),
 				...(ent.tenantScoped ? [`tenant_scoped: ${ent.tenantScoped}`] : []),
+				...(ent.api === false ? ['api: false'] : []),
 				'fields:',
 				'  id:',
 				'    type: uuid',
@@ -96,7 +97,35 @@ describe('buildModulesBarrel — content shape', () => {
 		expect(out).toContain('] as const;');
 	});
 
-	const ACCESS_ENTRY = "AccessModule.forRoot({ source: 'config', grants: ROLE_GRANTS, defaultRole: DEFAULT_ROLE, tenants: false })";
+	const ACCESS_ENTRY =
+		"AccessModule.forRoot({\n\t\tsource: 'config',\n\t\tgrants: ROLE_GRANTS,\n\t\tdefaultRole: DEFAULT_ROLE,\n\t\ttenants: false,\n\t\trouted: [],\n\t})";
+
+	test('tells AccessModule what needs somebody signed in: each entity with routes, and the live feeds, from their own list', () => {
+		const entities = [
+			{ name: 'account', plural: 'accounts', routed: true },
+			{ name: 'secret', plural: 'secrets', routed: false },
+			{ name: 'works_at', plural: 'works_at', routed: true },
+		];
+		const barrel = (feeds: boolean) => buildModulesBarrel(entities, 'src/generated/modules.ts', DEFAULT_PATHS, 'package', 'config', feeds);
+		expect(barrel(false)).toContain("\t\trouted: ['account', 'works_at'],\n\t}),");
+		expect(barrel(true)).toContain("\t\trouted: ['account', 'works_at'],\n\t\tfeeds: globalThis.Object.keys(FEEDS),\n\t}),");
+		expect(barrel(true)).toContain("import { FEEDS } from './sync/feeds';");
+	});
+
+	test('a junction has no routes of its own: with every entity `api: false`, none are listed', async () => {
+		const dir = mkProject({ entities: [{ name: 'account', plural: 'accounts', api: false }, { name: 'person', plural: 'people', api: false }] });
+		fs.mkdirSync(path.join(dir, 'junctions'));
+		fs.writeFileSync(path.join(dir, 'junctions', 'one.yaml'), 'pattern: Junction\nbetween: [account, person]\n');
+		const { modulesContent } = await regenerateBarrels({
+			ctx: await loadContext({ cwd: dir, skipDetection: true }),
+			entitiesDir: path.join(dir, 'entities'),
+			nonEntityDirs: [],
+			generatedDir: path.join(dir, 'src/generated'),
+			dryRun: true,
+		});
+		expect(modulesContent).toContain('AccountPeopleModule');
+		expect(modulesContent).toContain("\t\trouted: [],\n");
+	});
 
 	test("lists the runtime's modules first, from the runtime the project uses: the known errors, then access", () => {
 		const entities = [{ name: 'account', plural: 'accounts' }];

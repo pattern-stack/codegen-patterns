@@ -12,7 +12,9 @@ import { syncVendoredRuntime } from '../../cli/commands/project-update.js';
 import { loadContext } from '../../cli/shared/context.js';
 import { projectSettings, settingRows } from '../../cli/shared/project-settings.js';
 import { projectSync } from '../../cli/shared/project-sync.js';
+import { TENANT_LEVEL } from '../../../runtime/access/names.js';
 import { BaseRepository } from '../../../runtime/base-classes/base-repository.js';
+import { errorBody } from '../../../runtime/errors.js';
 import { loadSettings } from '../../../runtime/settings.js';
 import { openFeed, type Feeds } from '../../../runtime/sync/open-feed.js';
 import { TARGET_HTTPS } from '../../targets/apps.js';
@@ -21,6 +23,7 @@ import { envExampleContent } from '../../emitters/settings/emit-settings.js';
 import { SYNC_RENDERERS } from '../../emitters/sync/routes.js';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
+import { grantEverything } from '../../../test/_grant-everything';
 
 const REPO = path.resolve(import.meta.dir, '../../..');
 setDefaultTimeout(180_000);
@@ -47,6 +50,7 @@ const configure = (root: string, config: Doc) =>
 const entity = (root: string, doc: Doc) => fs.writeFileSync(path.join(root, 'entities', `${(doc.entity as { name: string }).name}.yaml`), yaml.stringify(doc));
 
 function generate(root: string, noun: 'entity' | 'junction' = 'entity'): string {
+	grantEverything(root);
 	const run = spawnSync('bun', [path.join(REPO, 'src/cli/index.ts'), noun, 'new', '--all', '--cwd', root], { cwd: REPO, encoding: 'utf8' });
 	if (run.status !== 0) throw new Error(`${noun} new failed:\n${run.stdout}${run.stderr}`);
 	return run.stdout + run.stderr;
@@ -97,8 +101,8 @@ describe('what a project that syncs is generated', () => {
 		// Mounted once, and no name the file doesn't declare.
 		expect(http.match(/feedRoutes\(/g)).toHaveLength(1);
 		expect(http).not.toMatch(/\bfeeds\./);
-		// An open entity asks nothing of the requester; its feed does.
-		expect(http).toContain('noRequesterStep([], globalThis.Object.keys(FEEDS))');
+		// Its routes and its feeds each need somebody signed in.
+		expect(http).toMatch(/assertSignIn\(options\?\.requester, \{ routed: \['[^\]]+\], feeds: globalThis\.Object\.keys\(FEEDS\) \}\);/);
 		expect(read(root, 'generated/settings.ts')).toContain("origins: { env: 'HTTP_ORIGINS', secret: false, optional: true, format: 'origins' },");
 	});
 
@@ -279,10 +283,24 @@ test.each([
 	generate(root, 'junction');
 
 	const { FEEDS } = (await import(path.join(root, 'src/generated/sync/feeds.ts'))) as { FEEDS: Feeds };
-	const open = (id: string) => openFeed({ feeds: FEEDS, id, requester: { userId: 'ada' }, now: new Date() }).table;
-	expect(open('labels')).toBe('"labels"');
-	if (live) expect(open('note_tags')).toBe('"note_tags"');
-	else expect(() => open('note_tags')).toThrow('there is no such feed');
+	/** As somebody who holds these permissions, for every row, and no other. */
+	const open = (id: string, ...held: string[]) =>
+		openFeed({ feeds: FEEDS, id, requester: { userId: 'ada', grants: new Map(held.map((p) => [p, new Set([TENANT_LEVEL])])) }, now: new Date() }).table;
+	const refusalOf = (...held: string[]) => {
+		try {
+			return open('note_tags', ...held);
+		} catch (error) {
+			return errorBody(error);
+		}
+	};
+	expect(open('labels', 'label.read')).toBe('"labels"');
+	if (live) {
+		// Either end's read is enough, as it is for the link's own service. Neither end's is a refusal that names both.
+		for (const end of ['note.read', 'tag.read']) expect([end, open('note_tags', end)]).toEqual([end, '"note_tags"']);
+		for (const held of [[], ['label.read'], ['note.update', 'tag.update']]) {
+			expect(refusalOf(...held)).toMatchObject({ statusCode: 403, code: 'not_granted', permissions: ['note.read', 'tag.read'] });
+		}
+	} else expect(() => open('note_tags', 'note.read', 'tag.read')).toThrow('there is no such feed');
 	expect(read(root, 'generated/sync/electric.sql').includes('ALTER TABLE "note_tags"')).toBe(live);
 	expect(read(root, 'modules/note-tags/note-tag.repository.ts').includes('this.claimFeedScope();')).toBe(live);
 });

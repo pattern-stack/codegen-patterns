@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Cli } from 'clipanion';
 
+import { grantEverything } from '../../../test/_grant-everything';
 import entityNoun from '../../cli/commands/entity.js';
 import junctionNoun from '../../cli/commands/junction.js';
 import projectNoun from '../../cli/commands/project.js';
@@ -155,6 +156,7 @@ describe('a leftover `relationships/*.yaml` stops every command that generates f
 		fs.symlinkSync(path.join(root, 'gone.yaml'), path.join(root, 'relationships', 'gone.yaml'));
 		fs.mkdirSync(path.join(root, 'folder.yaml'));
 		fs.symlinkSync(path.join(root, 'folder.yaml'), path.join(root, 'relationships', 'folder.yaml'));
+		grantEverything(root);
 		const { code, out } = await run(['entity', 'validate', '--cwd', root]);
 		expect(out).not.toMatch(/Internal Error|ENOENT|EISDIR/);
 		expect(code).toBe(0);
@@ -183,6 +185,7 @@ describe('a leftover `relationships/*.yaml` stops every command that generates f
 
 	test('a YAML there that is not a relationship stops nothing', async () => {
 		const root = mkProject({ 'notes.yaml': 'owner: docs\nabout: |\n  relationship: is a word\nnested:\n  relationship: { name: x }\n' });
+		grantEverything(root);
 		const { code, out } = await run(['entity', 'validate', '--cwd', root]);
 		expect(out).not.toContain('a link is an entity');
 		expect(code).toBe(0);

@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { refuseOlderGeneratedCode } from '../../../runtime/base-classes/read-surface';
+import { grantEverything } from '../../../test/_grant-everything';
 
 const CLI = path.resolve(import.meta.dir, '../../cli/index.ts');
 setDefaultTimeout(60_000);
@@ -36,6 +37,13 @@ const NOTE = 'src/modules/notes/note.controller.ts';
 const LINK = 'src/modules/person-notes/person-note.controller.ts';
 /** As an older codegen wrote it: the same file with no guard. */
 const older = (rel: string) => fs.writeFileSync(at(rel), fs.readFileSync(at(rel), 'utf8').replace(/^import \{ SignedInGuard \}.*\n/m, '').replace('@UseGuards(SignedInGuard)\n', ''));
+/** The link's YAML goes, and with it the lines that grant it: a grant that names nothing is an error of its own. */
+const dropLink = () => {
+	fs.rmSync(at('entities/person_note.yaml'));
+	const config = fs.readFileSync(at('codegen.config.yaml'), 'utf8');
+	expect(config).toContain('{ entity: person_note,');
+	fs.writeFileSync(at('codegen.config.yaml'), config.replace(/^.*\{ entity: person_note,.*\n/gm, ''));
+};
 const guarded = (rel: string) => /^@UseGuards\(SignedInGuard\)\n@Controller\(/m.test(fs.readFileSync(at(rel), 'utf8'));
 
 beforeEach(() => {
@@ -45,8 +53,24 @@ beforeEach(() => {
 		fs.mkdirSync(path.dirname(at(rel)), { recursive: true });
 		fs.writeFileSync(at(rel), text);
 	}
+	grantEverything(root);
 	expect(codegen('entity', 'new', '--all', '--force').code).toBe(0);
 	expect([guarded(NOTE), guarded(LINK)]).toEqual([true, true]);
+});
+
+describe('what `AccessModule` is told needs somebody signed in', () => {
+	it('is every generated controller, an entity\'s and a relationship\'s, and nothing without one: a junction, `api: false`', () => {
+		fs.writeFileSync(at('entities/secret.yaml'), 'entity: { name: secret, plural: secrets }\napi: false\nfields:\n  title: { type: string }\n');
+		fs.writeFileSync(at('entities/term.yaml'), 'entity: { name: term, plural: terms }\nfields:\n  title: { type: string }\nqueries:\n  - { name: search, filters: [title] }\ngenerate: { writes: false }\n');
+		grantEverything(root);
+		for (const command of [['junction', 'new', '--all'], ['entity', 'new', '--all']]) expect([command, codegen(...command, '--force').code]).toEqual([command, 0]);
+		const controllers = (fs.readdirSync(at('src/modules'), { recursive: true }) as string[]).filter((f) => f.endsWith('.controller.ts'));
+		for (const f of controllers) expect([f, guarded(`src/modules/${f}`)]).toEqual([f, true]);
+		const folders = new Set(controllers.map((f) => path.dirname(f)));
+		const [, routed] = /routed: \[([^\]]*)\]/.exec(fs.readFileSync(at('src/generated/modules.ts'), 'utf8'))!;
+		expect(routed!.split(', ')).toEqual(["'label'", "'note'", "'person'", "'person_note'", "'term'"]);
+		expect([...folders].sort()).toEqual(['labels', 'notes', 'person-notes', 'persons', 'terms']);
+	}, 120_000);
 });
 
 describe('a generated controller from before every generated route needed a sign-in', () => {
@@ -119,7 +143,7 @@ describe('a generated controller from before every generated route needed a sign
 
 	it('one with lines above its banner is still a generated one', () => {
 		olderKinds();
-		fs.rmSync(at('entities/person_note.yaml'));
+		dropLink();
 		fs.writeFileSync(at(LINK), `/* eslint-disable */\n// Copyright (c) the app's authors. A licence header.\n\n${fs.readFileSync(at(LINK), 'utf8')}`);
 		const { code, json } = codegen('entity', 'new', '--all', '--dry-run');
 		expect([code, json.failed.map((f: { file: string }) => f.file)]).toEqual([1, [at(LINK)]]);
@@ -133,7 +157,7 @@ describe('a generated controller from before every generated route needed a sign
 
 	it('one whose author wrote the guard in by hand passes', () => {
 		olderKinds();
-		fs.rmSync(at('entities/person_note.yaml'));
+		dropLink();
 		fs.writeFileSync(at(LINK), fs.readFileSync(at(LINK), 'utf8').replace("@Controller('", "@UseGuards(OurOwn, SignedInGuard)\n@Controller('"));
 		expect(codegen('entity', 'new', '--all', '--dry-run').code).toBe(0);
 	});
@@ -155,7 +179,7 @@ describe('a generated controller from before every generated route needed a sign
 
 	it('one whose YAML is gone says so; a controller of the app\'s own is its own', () => {
 		older(LINK);
-		fs.rmSync(at('entities/person_note.yaml'));
+		dropLink();
 		fs.writeFileSync(at('src/modules/health.controller.ts'), "@Controller('health')\nexport class HealthController {}\n");
 		const { code, json } = codegen('entity', 'new', '--all', '--dry-run');
 		expect([code, json.failed.map((f: { file: string }) => f.file)]).toEqual([1, [at(LINK)]]);

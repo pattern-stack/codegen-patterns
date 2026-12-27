@@ -22,6 +22,7 @@
 import 'reflect-metadata';
 import { test, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
+import { acting } from '../../_acting';
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111';
 const TENANT_B = '22222222-2222-4222-8222-222222222222';
@@ -429,8 +430,9 @@ function recordingBus() {
   };
 }
 
+const MEETING_WRITES = ['meeting.create', 'meeting.update', 'meeting.delete'];
 const meetingService = (bus: ReturnType<typeof recordingBus>) => {
-  const service = new MeetingService(meetingRepo(), new MeetingTranscriptRepository(db()));
+  const service = acting({ holds: MEETING_WRITES }, new MeetingService(meetingRepo(), new MeetingTranscriptRepository(db())));
   (service as any).eventBus = bus;
   return service;
 };
@@ -510,7 +512,7 @@ d('A11 — a child write emits under both names', () => {
 
     const second = await asA(() => service.create(meetingInput({ externalId: 'ext-2' })));
     bus.published.length = 0;
-    const baseService = new CommunicationService(commRepo());
+    const baseService = acting({ holds: ['communication.delete'] }, new CommunicationService(commRepo()));
     (baseService as any).eventBus = bus;
     await asA(() => baseService.delete(second.id));
     expect(typesOf(bus)).toEqual(['communication.deleted']);
@@ -526,7 +528,7 @@ d('the base guards (RFC-0006 §4.1)', () => {
   });
 
   test('the base service refuses a kind that has a child table, naming the child\'s create path', async () => {
-    const service = new CommunicationService(commRepo());
+    const service = acting({ holds: ['communication.create', 'communication.update'] }, new CommunicationService(commRepo()));
     const err: any = await asA(() => service.create(baseInput({ kind: 'meeting' }))).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(errors.KindRequiresChildError);
     expect(err.createPath).toBe('MeetingService.create');
@@ -546,12 +548,12 @@ d('the base guards (RFC-0006 §4.1)', () => {
     );
     expect(await count('communications')).toBe(0);
     // The child's own pair write is not refused: it passes the base's guard by owning the write.
-    const meeting = await asA(() => new MeetingService(meetingRepo()).create(meetingInput({ externalId: 'ext-d16' })));
+    const meeting = await asA(() => acting({ holds: MEETING_WRITES }, new MeetingService(meetingRepo())).create(meetingInput({ externalId: 'ext-d16' })));
     expect(meeting.kind).toBe('meeting');
   });
 
   test('a base-only kind creates and upserts normally', async () => {
-    const service = new CommunicationService(commRepo());
+    const service = acting({ holds: ['communication.create', 'communication.update'] }, new CommunicationService(commRepo()));
     const created = await asA(() => service.create(baseInput({ kind: 'message' })));
     expect(created.kind).toBe('message');
     const upserted = await asA(() => service.upsertByNaturalKey(baseInput({ kind: 'message', externalId: 'ext-m2' })));
@@ -756,7 +758,7 @@ d('D4 — a base-only kind on a soft-delete family', () => {
   });
 
   test('through the service too: a base-only kind creates, a kind with a child table is refused (and nothing is written)', async () => {
-    const service = new DocumentService(docRepo());
+    const service = acting({ holds: ['document.create'] }, new DocumentService(docRepo()));
     const created = await asA(() => service.create(memo({ title: 'via service' })));
     expect(created.kind).toBe('memo');
     const err: any = await asA(() => service.create({ kind: 'report', title: 'r' })).catch((e: unknown) => e);

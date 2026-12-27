@@ -163,10 +163,10 @@ async function main(): Promise<void> {
       fail(`guarded route with auth: expected 200, got ${await answerOf(authed)}`);
     }
     const body = (await authed.json()) as { userId?: string | null; holds?: string[] };
-    if (body.userId !== 'probe-user' || body.holds?.join() !== 'probe.read') {
+    if (body.userId !== 'probe-user' || body.holds?.join() !== 'probe.read,notice.read') {
       fail(
         `guarded route with auth: principal did not propagate through the guard ` +
-          `into ALS (expected userId 'probe-user' holding 'probe.read', got ${JSON.stringify(body)})`,
+          `into ALS (expected userId 'probe-user' holding 'probe.read' and 'notice.read', got ${JSON.stringify(body)})`,
       );
     }
 

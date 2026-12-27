@@ -10,8 +10,7 @@
  * rule missing. Pure: it reads what it is handed, and no file.
  */
 
-import { readPermissionOf } from '../access/catalog.js';
-import type { PermissionCatalog } from '../access/types.js';
+import { requirementsFor, type LinkAsk } from '../access/requirements.js';
 import { exposure } from '../api/exposure.js';
 import { outputColumns } from '../tables/columns.js';
 import { entityTableColumns, ownTenantColumn, type DefinitionOf } from '../tables/entity.js';
@@ -42,8 +41,6 @@ export interface ProjectFeedsInput {
 	/** `tables.prefix` and `behaviors.timezone`, resolved. */
 	tablePrefix: string;
 	behaviorsTimezone: boolean;
-	/** The access catalog: the one place a permission's name comes from. */
-	catalog: PermissionCatalog;
 }
 
 /** A row a feed's rule reads, the feed's own or one it follows: whose it is, its SQL table, and the scope it is read under. */
@@ -54,7 +51,7 @@ interface ReadRow {
 }
 
 export function deriveProjectFeeds(input: ProjectFeedsInput): ProjectSync {
-	const { projectMode, frontend, tablePrefix, behaviorsTimezone, catalog } = input;
+	const { projectMode, frontend, tablePrefix, behaviorsTimezone } = input;
 	const { definitions, junctions, tenancyColumn } = input.relations;
 	const target = targetPairRow(input.target);
 	const all = [...definitions.values()].sort((a, b) => a.entity.name.localeCompare(b.entity.name));
@@ -64,6 +61,8 @@ export function deriveProjectFeeds(input: ProjectFeedsInput): ProjectSync {
 		return found;
 	};
 	const graph = buildRelationGraph(input.relations);
+	/** What a service asks for, too: a feed's rows are given to whoever the service would give them. */
+	const requirements = requirementsFor(definitions.values());
 
 	/**
 	 * Every table with a scope, by its schema export, which is how a scope names one: never a SQL name, so each is given its
@@ -128,7 +127,7 @@ export function deriveProjectFeeds(input: ProjectFeedsInput): ProjectSync {
 			columns: outputColumns(columns).map((c) => c.name),
 			tenantColumn,
 			readsTables: readsTables(rows),
-			readPermissions: [readPermissionOf(catalog, name)],
+			readPermissions: [oneWay(requirements.ofEveryRow(name))],
 		});
 	}
 
@@ -163,7 +162,7 @@ export function deriveProjectFeeds(input: ProjectFeedsInput): ProjectSync {
 			columns: columns.map((c) => c.name),
 			tenantColumn: null,
 			readsTables: readsTables(rows),
-			readPermissions: [...new Set(junction.between.map((end) => readPermissionOf(catalog, end)))],
+			readPermissions: requirements.ofLink(junction.between, 'junction_list'),
 		});
 	}
 
@@ -181,6 +180,9 @@ export function deriveProjectFeeds(input: ProjectFeedsInput): ProjectSync {
 		issues,
 	};
 }
+
+/** Permissions that go together, as one way past a check. */
+const oneWay = (all: [string, ...string[]]): LinkAsk => (all.length === 1 ? all[0] : (all as LinkAsk));
 
 /** `a`, `a and b`, `a, b and c`. */
 const list = (names: readonly string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);

@@ -106,7 +106,9 @@ export async function requesterCheck(url: string): Promise<void> {
     refused(await call('GET', `/projects/${north}`, { who: ada }), 400, 'workspace_required', 'a project in no workspace');
     refused(await call('POST', '/projects', { who: ada, body: { title: 'nowhere' } }), 400, 'workspace_required', 'a new project in no workspace');
     refused(await call('POST', '/memberships', { who: ada, body: { userId: ben, role: 'member' } }), 400, 'workspace_required', 'a membership in no workspace');
-    assert((await call('GET', '/accounts', { who: ada })).status === 200, "GET /accounts, which is no workspace's, answers");
+    // An account is no workspace's, but what somebody may do comes with their role in one.
+    refused(await call('GET', '/accounts', { who: ada }), 400, 'workspace_required', 'a list of accounts, asked from no workspace');
+    assert((await call('GET', '/accounts', { who: ada, workspace: north })).status === 200, "GET /accounts, which is no workspace's, answers in Ada's");
 
     // Each workspace's rows are its own.
     const create = async (who: string, workspace: string, title: string): Promise<string> => {
@@ -131,7 +133,7 @@ export async function requesterCheck(url: string): Promise<void> {
     }
     same(await titles({ who: ben, workspace: south }), ['garden'], "south's project is untouched");
 
-    // What a command runs as (ACCESS-2a): noted inside a generated use case, since no generated code asks yet.
+    // What a command runs as (ACCESS-2a): noted inside a generated use case, before its service asks.
     const { list } = app.module('work').project.useCases;
     const execute = list.execute;
     const access = new Access<Permission>();

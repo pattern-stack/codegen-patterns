@@ -157,6 +157,7 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 			foreignKey: fieldDef.foreign_key ? parseForeignKey(fieldDef.foreign_key) : undefined,
 			choices: fieldDef.choices,
 			choicesFrom: fieldDef.choices_from,
+			default: fieldDef.default,
 			choicesOf: fieldDef.choices_of,
 			...(fieldDef.children_add_choices ? { childrenAddChoices: true } : {}),
 			constraints: {

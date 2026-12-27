@@ -9,6 +9,8 @@ import os from 'node:os';
 import path from 'node:path';
 import yaml from 'yaml';
 
+import { grantEverything } from '../../../test/_grant-everything';
+
 const CLI = path.resolve(import.meta.dir, '../../cli/index.ts');
 const dirs: string[] = [];
 afterEach(() => {
@@ -49,6 +51,7 @@ const contact = (search: Doc, more: Doc = {}): Doc => ({
 });
 const passes = (config: string, doc: Doc) => {
 	const { root } = project(config, doc);
+	grantEverything(root);
 	expect(codegen(root, 'entity', 'validate').json).toMatchObject({ valid: true, errors: [] });
 	expect(codegen(root, 'entity', 'new', '--all', '--dry-run').code).toBe(0);
 };
@@ -101,8 +104,11 @@ describe('a search that names a column no answer holds', () => {
 			unique_indexes: [{ fields: ['note_id', 'tag_id'], natural_key: true }],
 			queries: [{ name: 'search', ...search }],
 		});
-		const refused = (fields: Doc, search: Doc) =>
-			(codegen(project(TARGETS['Hono, MCP']!, link(fields, search), end('note'), end('tag')).root, 'entity', 'validate').json.errors as { message: string }[]).map((e) => e.message);
+		const refused = (fields: Doc, search: Doc) => {
+			const { root } = project(TARGETS['Hono, MCP']!, link(fields, search), end('note'), end('tag'));
+			grantEverything(root);
+			return (codegen(root, 'entity', 'validate').json.errors as { message: string }[]).map((e) => e.message);
+		};
 		expect(refused({}, { filters: ['provider'], search: 'provider' })).toEqual([
 			expect.stringContaining("'note_tag': its search filters by 'provider'"),
 			expect.stringContaining("'note_tag': its search looks for text in 'provider'"),
@@ -142,6 +148,7 @@ describe('a search over an encrypted column', () => {
 		it(`${target}: open, the entity is refused; closed, nothing outside the app reaches the search`, () => {
 			expect(codegen(project(config, vault()).root, 'entity', 'validate').code).toBe(1);
 			const { root } = project(config, vault({ api: false, generate: { commands: false } }));
+			grantEverything(root);
 			expect(codegen(root, 'entity', 'new', '--all').code).toBe(0);
 			expect(filesIn(root).some((f) => f.endsWith('use-cases/search-vaults.use-case.ts'))).toBe(true);
 			expect(reached(root)).toEqual([]);
@@ -149,6 +156,7 @@ describe('a search over an encrypted column', () => {
 
 		it(`${target}: 'generate: { commands: false }' alone leaves nothing outside the app that reaches a search`, () => {
 			const { root } = project(config, contact({ filters: ['provider'], search: 'provider' }, { generate: { commands: false } }));
+			grantEverything(root);
 			expect(codegen(root, 'entity', 'new', '--all').code).toBe(0);
 			expect(filesIn(root).some((f) => f.endsWith('use-cases/search-contacts.use-case.ts'))).toBe(true);
 			expect(reached(root)).toEqual([]);
@@ -159,6 +167,7 @@ describe('a search over an encrypted column', () => {
 		const open = { entity: { name: 'note', plural: 'notes' }, fields: { title: { type: 'string' } }, queries: [{ name: 'search', filters: ['title'] }] };
 		for (const config of [TARGETS.Nest!, TARGETS['Hono, MCP']!]) {
 			const { root } = project(config, open);
+			grantEverything(root);
 			expect(codegen(root, 'entity', 'new', '--all').code).toBe(0);
 			expect(reached(root).length).toBeGreaterThan(0);
 		}
