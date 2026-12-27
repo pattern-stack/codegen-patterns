@@ -8,6 +8,8 @@
  * imports. So the proof is the real entrypoint serving what the config
  * declared:
  *
+ *   - the served document tags every operation and groups every tag once (OPENAPI-GROUPS); the fixtures, which
+ *     name no context, are in `Other`;
  *   - `GET <openapi.path>-json` answers with `info.title` / `info.version` as
  *     configured (a non-default path, so the mount point is proven too);
  *   - `--expect-anonymous-warning`: the process logged the
@@ -22,6 +24,7 @@
  */
 import { spawn } from 'node:child_process';
 import net from 'node:net';
+import { openApiGroupProblems } from './_openapi-groups';
 
 function fail(msg: string): never {
 	console.error(`[main-verify] FAIL: ${msg}`);
@@ -89,6 +92,11 @@ async function main(): Promise<void> {
 			fail(`info.version: expected '${openapi.version}', got '${doc.info?.version}'`);
 		}
 		console.log(`[main-verify] OK — ${openapi.path}-json serves '${openapi.title}' ${openapi.version}`);
+
+		// The junction smoke's three entities: its one caller.
+		const problems = openApiGroupProblems(doc, { Other: ['accounts', 'contacts', 'opportunities'] });
+		if (problems.length > 0) fail(`the document's groups:\n${problems.join('\n')}`);
+		console.log('[main-verify] OK — every operation has a tag and every tag one group');
 
 		if (expectAnonymousWarning) {
 			if (!output.includes('auth.devAllowAnonymous=true')) {

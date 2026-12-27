@@ -309,6 +309,7 @@ export class JunctionNewCommand extends Command {
 					...(composed ? { composition: planned, removed: composed.removed } : {}),
 					totals: { planned: validated.length },
 					access: accessStepReport(results.access),
+					openapiGroups: results.openapiGroups.file,
 					sync: results.sync.report,
 				});
 			} else {
@@ -361,7 +362,7 @@ export class JunctionNewCommand extends Command {
 		} catch (err: unknown) {
 			return reportRegenerationFailure('junction new', err);
 		}
-		const { barrels, relations, access, sync, composition } = results;
+		const { barrels, relations, access, openapiGroups, sync, composition } = results;
 		for (const warning of barrels.warnings) printWarning(warning);
 		const ok = failed.length === 0 && parentResult.failed.length === 0;
 
@@ -385,6 +386,7 @@ export class JunctionNewCommand extends Command {
 					entityCount: barrels.entityCount,
 				},
 				access: accessStepReport(access),
+				openapiGroups: openapiGroups.file,
 				sync: sync.report,
 			});
 			return ok ? 0 : 1;

@@ -109,11 +109,12 @@ describe('createApp, run (WAYS-1)', () => {
 		write('commands.ts', 'export const COMMANDS = [];');
 		write('app-config.ts', "export const openapiConfig = { enabled: true, path: '/docs', title: 't', version: '1', auth: 'none' };");
 		write('openapi.ts', 'export const registerOpenApiSchemas = () => {};');
+		write('openapi-groups.ts', "export const OPENAPI_GROUPS = { tags: [{ name: 'tasks' }], groups: [{ name: 'Work', tags: ['tasks'] }] };");
 		write(
 			'task.routes.ts',
 			`import { Hono } from 'hono';
 export const taskRoutes = (useCases, step) => new Hono().get('/tasks/:id', step, async (c) => c.json({ id: c.req.param('id'), as: await useCases.who() })).post('/tasks', step, async (c) => c.json({ as: await useCases.who() }));
-export const registerTaskPaths = (openApi) => openApi.registerPath('/tasks/{id}', 'get', { operationId: 'findTaskById' });`,
+export const registerTaskPaths = (openApi) => openApi.registerPath('/tasks/{id}', 'get', { operationId: 'findTaskById', tags: ['tasks'] });`,
 		);
 		write(
 			'http.ts',
@@ -195,8 +196,11 @@ export const FEEDS = {
 		const document = await get(http, '/docs-json', {});
 		expect(document.status).toBe(200);
 		expect(document.body['paths']).toEqual({
-			'/w/{workspaceId}/tasks/{id}': { get: { operationId: 'findTaskById', parameters: [{ name: 'workspaceId', in: 'path', required: true, schema: { type: 'string' } }] } },
+			'/w/{workspaceId}/tasks/{id}': { get: { operationId: 'findTaskById', tags: ['tasks'], parameters: [{ name: 'workspaceId', in: 'path', required: true, schema: { type: 'string' } }] } },
 		});
+		// The served document carries the generator's groups (OPENAPI-GROUPS).
+		expect(document.body['tags']).toEqual([{ name: 'tasks' }]);
+		expect(document.body['x-tagGroups']).toEqual([{ name: 'Work', tags: ['tasks'] }]);
 	});
 
 	it('workspace_from: header: the routes are at the root, and the document and an unknown route need nobody signed in', async () => {

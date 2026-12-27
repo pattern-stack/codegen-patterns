@@ -27,6 +27,7 @@ import { buildApiIncludes, emptyRelationsManifest, RELATIONS_MANIFEST_FILE } fro
 import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../config/drizzle-version.js';
 import { DEFAULT_CODEGEN_CONFIG, parseCodegenConfigText } from '../../config/project-config.js';
 import { PERMISSIONS_FILE } from '../../emitters/access/index.js';
+import { OPENAPI_GROUPS_FILE, renderOpenApiGroups } from '../../emitters/openapi-groups.js';
 import { regenerateAccess } from './project-access.js';
 import { DEFAULT_TARGET_PAIR } from '../../targets/pairs.js';
 import { DEFAULT_TARGET_APP, TARGET_WIRINGS, targetApp, targetWiring, type TargetApp, type TargetHttp, type TargetWiring } from '../../targets/apps.js';
@@ -352,6 +353,7 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	{ runtime: 'shared/openapi/registry.tokens.ts', target: 'openapi/registry.tokens.ts' },
 	{ runtime: 'shared/openapi/errors.ts', target: 'openapi/errors.ts' },
 	{ runtime: 'shared/openapi/examples.ts', target: 'openapi/examples.ts' },
+	{ runtime: 'shared/openapi/tag-groups.ts', target: 'openapi/tag-groups.ts' },
 	// The 4xx for a foreign-key / unique violation, and Nest's filter for every known error (the modules barrel lists it
 	// first).
 	{ runtime: 'db-constraint-errors.ts', target: 'db-constraint-errors.ts' },
@@ -622,7 +624,8 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { ${wireAuth ? 'authConfig, ' : ''}openapiConfig } from '${importSpecifier(layout.mainTs, path.join(layout.generated, 'app-config'))}';
-import { OPENAPI_REGISTRY, OpenApiRegistry } from '${openApiFrom}';
+import { OPENAPI_REGISTRY, OpenApiRegistry, withTagGroups } from '${openApiFrom}';
+import { OPENAPI_GROUPS } from '${importSpecifier(layout.mainTs, path.join(layout.generated, 'openapi-groups'))}';
 ${authImportLine}
 async function bootstrap(): Promise<void> {
   // \`abortOnError: false\`: a failure surfaces as a thrown error (logged by
@@ -680,11 +683,14 @@ async function bootstrap(): Promise<void> {
       } as NonNullable<typeof nestDocument.components>['schemas'],
     };
 
+    // The tags, grouped by bounded context (\`x-tagGroups\`). A route of your own lands in the \`Other\` group.
+    const document = withTagGroups(nestDocument, OPENAPI_GROUPS);
+
     // \`persistAuthorization\` keeps the "Authorize" bearer token across page
     // reloads, so the token pasted in Swagger UI keeps flowing as the
     // \`Authorization\` header — which the RequesterContext boundary (below)
     // turns into ambient tenant scope on every request.
-    SwaggerModule.setup(openapiConfig.path, app, nestDocument, {
+    SwaggerModule.setup(openapiConfig.path, app, document, {
       swaggerOptions: { persistAuthorization: true },
     });
   }
@@ -1581,6 +1587,15 @@ export async function buildInitPlan(
 	// `permissions.ts` (ACCESS-2a), for the same reason: the pattern-stack composition above imports it, and so does the
 	// Nest modules barrel. From the derivation `entity new` writes it from, so it has init's roles from the start.
 	entries.push(await permissionsEntry({ ...ctx, cwd, config: configInEffect }, path.join(layout.generated, PERMISSIONS_FILE)));
+	// The API document's groups, over no entity yet: the served `main.ts` and `<generated>/http.ts` import it.
+	entries.push(
+		fileEntry(
+			cwd,
+			path.join(layout.generated, OPENAPI_GROUPS_FILE),
+			renderOpenApiGroups({ tags: [], groups: [] }, openApiImport(runtimeMode)),
+			{ skipReason: 'exists — `entity new` keeps it current' },
+		),
+	);
 	// Its sibling, the HTTP include allowlist (REL-2 §5). Written here for the
 	// same reason and from the same builder — and empty means "nothing exposed",
 	// which is the posture every entity has until it declares `api.includes`.

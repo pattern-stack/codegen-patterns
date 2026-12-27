@@ -19,3 +19,5 @@ export {
   errorResponseSchema,
 } from './error-response.dto';
 export type { ErrorResponseDto } from './error-response.dto';
+export { OTHER_GROUP, withTagGroups } from './tag-groups';
+export type { OpenApiGroups, OpenApiTag, OpenApiTagGroup } from './tag-groups';

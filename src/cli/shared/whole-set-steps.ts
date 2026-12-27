@@ -54,6 +54,7 @@ import {
 } from './pattern-stack-composition.js';
 import { eventsGeneratedDir } from './pattern-stack-subsystems.js';
 import { regenerateAccess } from './project-access.js';
+import { regenerateOpenApiGroups } from './project-openapi-groups.js';
 import { projectLayout, type ProjectLayout } from './project-layout.js';
 import { regenerateSync } from './project-sync.js';
 import { emitProviderModules, type ProviderSet } from './provider-module-generator.js';
@@ -172,6 +173,9 @@ const relations = step(
 
 /** `<generated>/permissions.ts` and `ACCESS.md` (ACCESS-1). */
 const access = step(generated, ({ ctx }, { dryRun }) => regenerateAccess({ ctx, dryRun }), (r) => [r.permissionsFile, r.docFile]);
+
+/** `<generated>/openapi-groups.ts`: the API document's tags and groups, for both wirings (OPENAPI-GROUPS). */
+const openapiGroups = step(generated, ({ ctx }, { dryRun }) => regenerateOpenApiGroups({ ctx, dryRun }), (r) => [r.file]);
 
 /** The event set (EVT-3, S-1): the event types, their schemas, the registry and the typed bus. */
 const events = (wiring: TargetWiring, wanted: (ctx: Context) => boolean) =>
@@ -355,6 +359,7 @@ export const WHOLE_SET_STEPS = {
 		sync,
 		relations,
 		access,
+		openapiGroups,
 		otherWiring,
 		subsystems,
 		events: events('nest', always),
@@ -371,6 +376,7 @@ export const WHOLE_SET_STEPS = {
 		sync,
 		relations,
 		access,
+		openapiGroups,
 		events: events('pattern-stack', eventsInstalled),
 		appConfig,
 		// Before the composition, whose job registry and `jobDeps` module read the job files.
@@ -386,8 +392,8 @@ export type WholeSetTarget = keyof typeof WHOLE_SET_STEPS;
 
 /** What `junction new` runs of them: what a junction changes, and its parents re-rendered. Nothing else reads it. */
 export const JUNCTION_STEPS = {
-	nest: pick(WHOLE_SET_STEPS.nest, 'barrels', 'relations', 'access', 'sync'),
-	'pattern-stack': pick(WHOLE_SET_STEPS['pattern-stack'], 'barrels', 'relations', 'access', 'sync', 'composition'),
+	nest: pick(WHOLE_SET_STEPS.nest, 'barrels', 'relations', 'access', 'openapiGroups', 'sync'),
+	'pattern-stack': pick(WHOLE_SET_STEPS['pattern-stack'], 'barrels', 'relations', 'access', 'openapiGroups', 'sync', 'composition'),
 } as const;
 
 function pick<T extends object, K extends keyof T>(from: T, ...keys: K[]): Pick<T, K> {
