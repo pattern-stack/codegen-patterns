@@ -27,7 +27,8 @@ const NEEDS_POSTGRES = ['customer', 'field_definition', 'field_option'];
 export function baselineTables(): SqliteTableFacts[] {
 	const all = baselineSet();
 	const set = { ...all, entities: all.entities.filter((d) => !NEEDS_POSTGRES.includes(d.entity.name)) };
-	return set.entities.map((d) => backendLocalsFor(set, d.entity.name).tableFacts as SqliteTableFacts);
+	// Its indexes are not Postgres's (REF-1, LIST-1), so the facts are asked for this target.
+	return set.entities.map((d) => backendLocalsFor(set, d.entity.name, { target: { database: 'sqlite', orm: 'drizzle' } }).tableFacts as SqliteTableFacts);
 }
 
 const ddl = renderSqliteDdl(baselineTables());

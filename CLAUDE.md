@@ -127,7 +127,9 @@ required `inverse:` naming the owner's edge). What each relationship `type:` is 
 `joinShape`); every reader asks it (`holdsKey(rel)`, `ownsTarget(rel)`, `onDeleteOf(rel)`), never `type ===
 'belongs_to'`. The serialized graph carries `holdsKey` / `owns` so Studio reads the facts, not a literal. Every foreign
 key is indexed unless its field says `index: false` or something on its table already serves it (`docs/specs/REF-1.md`): `referencesToIndex`
-(`src/derived/constraints/declared.ts`) is the one owner, and `validate-index-names` reads it too.
+(`src/derived/constraints/declared.ts`) is the one owner, and `validate-index-names` reads it too. The tenant's index,
+which with `timestamps` carries a list's default order (`docs/specs/LIST-1.md`), is `tenantIndexColumns` / `tenantIndex`
+in the same file, and the name check reads it too.
 
 - A part is stored as its own rows with a foreign key to its owner, never as an array or JSON column on the owner. Its
   key is NOT NULL and `ON DELETE CASCADE`; the YAML writes neither (`nullable:`, `on_delete:`, `through:` are refused).

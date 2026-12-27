@@ -90,6 +90,30 @@ and how to move a file: the `entities` skill's new `links.md`.
   that is `required: true` must be sent, even with a `default:`; write `nullable: false` with the `default:` to let the
   database fill it. Anyone who may update the entity can now set it: a client that sends the whole row back used to have
   it ignored.
+### The tenant's index also carries a list's order
+
+#### Changed
+
+- **A default list no longer sorts a tenant's whole table.** It asks for `created_at DESC, id DESC LIMIT 50`, and the
+  index was on the tenant alone. On Postgres, on a tenant-scoped table with `timestamps` it is now `(tenant, created_at, id)`, with
+  `deleted_at` last under soft delete (`docs/specs/LIST-1.md`). Postgres 16, 50,000 rows of one tenant and ten tenants of
+  5,000, median of 9 runs, page 1 and its count together:
+
+  | | `(tenant)` | now |
+  |---|---|---|
+  | no soft delete, 50,000 / 5,000 rows | 17.9 / 5.9 ms | 3.6 / 1.1 ms |
+  | soft delete, 50,000 / 5,000 rows | 16.0 / 5.4 ms | 9.4 / 1.1 ms |
+
+- **It costs** 60 to 100 bytes of disk a row, and a count alone over 50,000 rows takes 3.6 ms instead of 2.2. 1,000
+  inserts in one statement took 8.5 ms before and 8.6 after.
+
+#### Upgrading
+
+1. Run `codegen entity new --all`, then `bunx drizzle-kit generate`: each tenant-scoped table with `timestamps` gets a
+   `DROP INDEX` and a `CREATE INDEX` of the same name.
+2. While that migration runs, nobody can read or write those tables.
+3. An `indexes:` entry that is the same index is refused now: remove it.
+
 ### Every foreign key is indexed
 
 #### Changed

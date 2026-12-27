@@ -271,7 +271,7 @@ d('a link between a user’s own row and a tenant’s (PART-3)', () => {
 			person_organizations_organization_id_idx: 'organization_id',
 			person_organizations_person_id_idx: 'person_id',
 			person_organizations_pkey: 'id',
-			person_organizations_tenant_id_idx: 'tenant_id',
+			person_organizations_tenant_id_idx: 'tenant_id, created_at, id',
 			person_organizations_tenant_id_organization_id_idx: 'tenant_id, organization_id',
 			person_organizations_unique_idx: 'tenant_id, person_id, organization_id, type, valid_from',
 			person_organizations_user_id_idx: 'user_id',

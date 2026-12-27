@@ -116,7 +116,7 @@ const definitions = async () => ({
 
 const DEFINITIONS = {
   indexes: {
-    invoices_tenant_id_idx: 'btree (tenant_id)',
+    invoices_tenant_id_idx: 'btree (tenant_id, created_at, id, deleted_at)',
     invoices_tenant_id_customer_id_issued_at_idx: 'btree (tenant_id, customer_id, issued_at DESC)',
     invoices_customer_id_issued_at_idx: 'btree (customer_id, issued_at)',
     invoices_unpaid_due_idx: 'btree (tenant_id, due_at) WHERE ((paid_at IS NULL) AND (deleted_at IS NULL))',

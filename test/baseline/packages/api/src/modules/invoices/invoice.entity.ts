@@ -47,8 +47,8 @@ export const invoices = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),
   },
   (tCols) => [
-    // tenant_scoped behavior (ADR-042) — every scoped read filters on tenant_id
-    index('invoices_tenant_id_idx').on(tCols.tenantId),
+    // tenant_scoped behavior (ADR-042) — every scoped read filters on tenant_id, and a list with no sort_by is in this order
+    index('invoices_tenant_id_idx').on(tCols.tenantId, tCols.createdAt, tCols.id, tCols.deletedAt),
     index('invoices_tenant_id_customer_id_issued_at_idx').on(tCols.tenantId, tCols.customerId, tCols.issuedAt.desc().nullsFirst()),
     index('invoices_customer_id_issued_at_idx').on(tCols.customerId, tCols.issuedAt),
     index('invoices_unpaid_due_idx').on(tCols.tenantId, tCols.dueAt).where(sql`${tCols.paidAt} IS NULL AND ${tCols.deletedAt} IS NULL`),

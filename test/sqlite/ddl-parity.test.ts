@@ -37,7 +37,7 @@ const NEEDS_POSTGRES = ['customer', 'field_definition', 'field_option'];
 
 const all = baselineSet();
 const set = { ...all, entities: all.entities.filter((d) => !NEEDS_POSTGRES.includes(d.entity.name)) };
-const tables: SqliteTableFacts[] = set.entities.map((d) => backendLocalsFor(set, d.entity.name).tableFacts as SqliteTableFacts);
+const tables: SqliteTableFacts[] = set.entities.map((d) => backendLocalsFor(set, d.entity.name, { target: { database: 'sqlite', orm: 'drizzle' } }).tableFacts as SqliteTableFacts);
 
 /** One table as a `sqlite-core` declaration: `renderSqliteTable`, the function the sqlite entity template prints. */
 function drizzleTable(t: SqliteTableFacts): string {

@@ -9,6 +9,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { dirname, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { customFieldKeysOf, plainIndexesOf, uniqueIndexesOf, validateIndexNames } from '../../parser/validate-index-names';
+import { lookupIndexOf } from '../../derived/constraints/declared';
+import type { IndexFact } from '../../derived/constraints/types';
 import { findYamlFiles } from '../../utils/find-yaml-files';
 import { baselineSet, type DefinitionSet, REPO_ROOT } from '../derived/_inputs';
 import { RENDER_MATRIX } from '../derived/_render-matrix';
@@ -130,6 +132,7 @@ const fields = (invoiceId: Record<string, unknown>) => ({ code: { type: 'string'
 const onKey = (where: string) => ({ fields: ['invoice_id'], where, name: 'one_of' });
 
 const HAND_MADE: [string, DefinitionSet, DefinitionSet['entities'][number]?][] = [
+	['timestamps and soft delete under a tenant', lineSet({ tenant_scoped: true, behaviors: ['timestamps', 'soft_delete'] })],
 	['a gin index that starts with a key', keyed({ indexes: [{ fields: ['invoice_id', 'code'], using: 'gin' }] })],
 	['a key that says index: false', keyed({ fields: fields({ index: false }) })],
 	['a unique over other rows', keyed({ unique_indexes: [onKey('code IS NOT NULL')] })],
@@ -141,6 +144,20 @@ const HAND_MADE: [string, DefinitionSet, DefinitionSet['entities'][number]?][] =
 		lineSet({ tenant_scoped: true, fields: { code: { type: 'string' }, tenant_id: { type: 'uuid', foreign_key: 'tenants.id' } } }, [entity('tenant')]),
 	],
 ];
+
+interface Printed {
+	builder: string;
+	name: string;
+	source: string;
+	fact?: IndexFact;
+}
+type Columns = Record<string, readonly (string | null)[]>;
+
+/** A table's plain indexes by name, with the columns of each: as the name check reads them, and as the table prints them. */
+const checkedColumns = (indexes: ReturnType<typeof plainIndexesOf>): Columns =>
+	Object.fromEntries(indexes.map((i) => [i.name, i.lookup.columns]));
+const printedColumns = (constraints: Printed[], pair: ReturnType<typeof targetPairRow>): Columns =>
+	Object.fromEntries(constraints.filter((c) => c.builder === 'index').map((c) => [c.name, lookupIndexOf(c.fact as IndexFact, pair).columns]));
 
 describe('the names it checks are the ones the tables print', () => {
 	const sets: [string, DefinitionSet][] = [
@@ -154,24 +171,30 @@ describe('the names it checks are the ones the tables print', () => {
 		const parsed = new Map(set.entities.map((d) => [d.entity.name, parseRaw(structuredClone(d) as unknown as RawYaml)]));
 		const checked: Record<string, string[]> = {};
 		const printed: Record<string, string[]> = {};
+		const checkedOn: Record<string, Columns> = {};
+		const printedOn: Record<string, Columns> = {};
 		for (const [name, entity] of parsed) {
 			const base = entity.inherits ? parsed.get(entity.inherits.base) : undefined;
 			const options = { tenancyColumn: 'tenant_id', entities: [...parsed.values()], target: DEFAULT_TARGET_PAIR };
 			checked[name] = [...plainIndexesOf(entity, base, options), ...uniqueIndexesOf(entity, base, options), ...customFieldKeysOf(entity, base, options)].map((i) => i.name).sort();
 			const locals = backendLocalsFor(set, name, { ownedTableNames: options.entities.map((e) => e.table) }) as unknown as {
-				tableConstraints: { builder: string; name: string; source: string }[];
+				tableConstraints: Printed[];
 			};
+			checkedOn[name] = checkedColumns(plainIndexesOf(entity, base, options));
+			printedOn[name] = printedColumns(locals.tableConstraints, DEFAULT_TARGET_PAIR);
 			printed[name] = locals.tableConstraints
 				.filter((c) => ['index', 'unique', 'uniqueIndex'].includes(c.builder) && !c.source.startsWith('inherits / match'))
 				.map((c) => c.name)
 				.sort();
 		}
 		expect(checked).toEqual(printed);
+		expect(checkedOn).toEqual(printedOn);
 	});
 
 	it('the same on SQLite, where a unique with equal empty values serves no key', () => {
 		const part = entity('line', {
 			tenant_scoped: true,
+			behaviors: ['timestamps', 'soft_delete'],
 			relationships: { invoice: { type: 'part_of', target: 'invoice', foreign_key: 'invoice_id', inverse: 'lines' } },
 			unique_indexes: [{ fields: ['invoice_id', 'code'] }],
 		});
@@ -181,8 +204,9 @@ describe('the names it checks are the ones the tables print', () => {
 		const options = { tenancyColumn: 'tenant_id', entities: [parsed, parseRaw(entity('invoice', { tenant_scoped: true }), 'invoice.yaml')], target };
 		const checked = [...plainIndexesOf(parsed, undefined, options), ...uniqueIndexesOf(parsed, undefined, options)].map((i) => i.name);
 		const locals = backendLocalsFor(set, 'line', { target: { database: 'sqlite', orm: 'drizzle' } }) as unknown as {
-			tableConstraints: { builder: string; name: string }[];
+			tableConstraints: Printed[];
 		};
+		expect(checkedColumns(plainIndexesOf(parsed, undefined, options))).toEqual(printedColumns(locals.tableConstraints, target));
 		expect(checked).toContain('lines_invoice_id_idx');
 		const printed = locals.tableConstraints.filter((c) => ['index', 'unique', 'uniqueIndex'].includes(c.builder)).map((c) => c.name);
 		expect(checked.sort()).toEqual(printed.sort());
