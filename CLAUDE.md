@@ -505,10 +505,12 @@ check it the way `tsconfig.build.json` does.
 ### Known errors, and constraint violations, are 4xx
 
 A write Postgres refuses on a constraint is the caller's mistake: 23503 on insert/update → **422**
-`foreign_key_violation`, 23503 on delete → **409** `still_referenced`, 23505 → **409** `unique_violation`, 23514 (a `checks:`
-entry, a range) → **422** `check_violation`, except a `match:` rule's, which is a `foreign_key_violation` (an optional reference
-that names no row), and one on a runtime table (`RUNTIME_TABLES`), which stays a crash. Each body is
-`{ statusCode, error, code, fields, constraint, message }` naming the request's properties. One owner per layer:
+`foreign_key_violation`, 23503 on delete (23001 for a `restrict` key, from Postgres 18) → **409** `still_referenced`,
+23505 → **409** `unique_violation`, 23514 (a `checks:` entry, a range) → **422** `check_violation`, except a `match:`
+rule's, which is a `foreign_key_violation` (an optional reference that names no row), and one on a runtime table
+(`RUNTIME_TABLES`), which stays a crash. Each body is
+`{ statusCode, error, code, fields, constraint, message }` naming the request's properties (`fields` is `''` when it is
+about none). One owner per layer:
 `constraintViolationOf` / `constraintViolationBody` (`runtime/db-constraint-errors.ts`, framework-free, finds the
 driver error by shape in the `cause` chain) and `knownErrorAnswer` (`runtime/known-errors.ts`), the one list of every
 error the runtime answers (an application error, a refused include, a request that named no workspace, a constraint

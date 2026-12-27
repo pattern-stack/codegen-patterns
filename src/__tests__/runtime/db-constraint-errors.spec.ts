@@ -58,8 +58,26 @@ describe('constraintViolationOf', () => {
 			'projects',
 		);
 		const v = constraintViolationOf(drizzle(err))!;
-		expect(v).toMatchObject({ status: 409, code: 'still_referenced', fields: ['id'] });
-		expect(v.message).toContain('still referenced from tasks');
+		expect(v).toMatchObject({ status: 409, code: 'still_referenced', fields: [] });
+		expect(v.message).toBe(
+			'This row is still referenced from tasks (constraint tasks_project_id_projects_id_fkey): delete or reassign those rows first.',
+		);
+	});
+
+	it("Postgres 18's refused restrict delete (23001, its own words) is the same 409", () => {
+		const err = new DatabaseError(
+			'update or delete on table "projects" violates RESTRICT setting of foreign key constraint "tasks_project_fk" on table "tasks"',
+			'23001',
+			'Key (id, tenant_id)=(5dfb6118-5c52-4532-8e66-622354517c98, 11111111-1111-4111-8111-111111111111) is referenced from table "tasks".',
+			'tasks_project_fk',
+			'projects',
+		);
+		expect(constraintViolationOf(drizzle(err))).toMatchObject({
+			status: 409,
+			code: 'still_referenced',
+			fields: [],
+			message: 'This row is still referenced from tasks (constraint tasks_project_fk): delete or reassign those rows first.',
+		});
 	});
 
 	it('a taken unique value: 409, one field', () => {
@@ -164,6 +182,42 @@ describe('constraintViolationOf', () => {
 				instead: 'change the request so that no row breaks the rule it names',
 				data: { statusCode: 422, code: 'check_violation' },
 			});
+		});
+	});
+
+	describe('a row another still references, in the words of Postgres 16.13, 17.11, 18.7 and 19.0', () => {
+		/** `table` is the referencing one, on every version. A refused new value for a referenced key reads the same. */
+		const refused = (code: string, violates: string, constraint: string, detail: string) =>
+			drizzle(new DatabaseError(`update or delete on table "projects" violates ${violates} "${constraint}" on table "tasks"`, code, detail, constraint, 'tasks'));
+		const byKey = (constraint: string, detail: string) => refused('23503', 'foreign key constraint', constraint, detail);
+		const byRestrict = (constraint: string, detail: string) => refused('23001', 'RESTRICT setting of foreign key constraint', constraint, detail);
+		const FKEY = 'tasks_project_id_projects_id_fkey';
+
+		it.each([
+			['RESTRICT before Postgres 18, and NO ACTION on every version', byKey(FKEY, 'Key (id)=(1) is still referenced from table "tasks".')],
+			['RESTRICT from Postgres 18', byRestrict(FKEY, 'Key (id)=(1) is referenced from table "tasks".')],
+		])('%s: the same 409 still_referenced', (_what, error) => {
+			expect(constraintViolationBody(constraintViolationOf(error)!)).toEqual({
+				statusCode: 409,
+				error: 'Conflict',
+				code: 'still_referenced',
+				fields: '',
+				constraint: FKEY,
+				message: `This row is still referenced from tasks (constraint ${FKEY}): delete or reassign those rows first.`,
+			});
+		});
+
+		it.each([
+			['a composite key', 'Key (id, tenant_id)=(4, 7) is still referenced from table "tasks".', 'Key (id, tenant_id)=(4, 7) is referenced from table "tasks".'],
+			['a role that may not read the table', 'Key is still referenced from table "tasks".', 'Key is referenced from table "tasks".'],
+		])('%s: the same answer before and after Postgres 18', (_what, before, after) => {
+			const answer = constraintViolationOf(byRestrict('c', after))!;
+			expect(answer).toMatchObject({ status: 409, code: 'still_referenced', fields: [] });
+			expect(answer).toEqual(constraintViolationOf(byKey('c', before))!);
+		});
+
+		it('is a command\'s refusal too', () => {
+			expect(refusalOf(byRestrict(FKEY, 'Key (id)=(1) is referenced from table "tasks".'))).toMatchObject({ reason: 'still-referenced', data: { statusCode: 409 } });
 		});
 	});
 

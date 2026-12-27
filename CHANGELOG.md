@@ -270,6 +270,16 @@ Spec: `docs/specs/J-3.md`.
 
 ### Fixed
 
+#### Deleting a row that is still referenced is a 409 on Postgres 18 and later too
+
+- Postgres 18 sends SQLSTATE 23001 (`restrict_violation`), where it sent 23503, when a `restrict` foreign key refuses a
+  delete. `restrict` is what a `belongs_to` gets unless its YAML says otherwise, so on Postgres 18 and 19 that delete was a
+  500. It is the 409 `still_referenced` again, with the same body on every version.
+- **That body's `fields` is now empty, on every version.** It was the whole referenced key, usually `id`: Postgres lists the
+  whole key and never says which part moved. The message still names the table that refers to the row, and `constraint` the
+  key. A client that read `fields` there should read `code`.
+- Nothing to regenerate. With `runtime: vendored`, run `codegen update`.
+
 #### A row that belongs to a user is read as that user, or refused (#617, #712)
 
 - **No requester no longer means no filter.** A `user_tracking` entity with no tenant returned every user's rows to a

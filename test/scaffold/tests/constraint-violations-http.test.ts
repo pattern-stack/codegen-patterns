@@ -88,7 +88,7 @@ d('deleting a row that is still referenced', () => {
     const account = await request.post('/accounts').send({ name: 'Acme' }).expect(201);
     await request.post('/opportunities').send({ accountId: account.body.id, name: 'Deal' }).expect(201);
     const res = await request.delete(`/accounts/${account.body.id}`).expect(409);
-    expect(res.body).toMatchObject({ statusCode: 409, code: 'still_referenced' });
+    expect(res.body).toMatchObject({ statusCode: 409, code: 'still_referenced', fields: '' });
     expect(res.body.message).toContain('opportunities');
   });
 });

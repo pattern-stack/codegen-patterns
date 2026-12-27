@@ -531,7 +531,8 @@ answers every error the runtime knows with its own status instead of a 500.
   values that break a `checks:` entry or a field's range **422** `check_violation` (`constraint` names the rule), a
   taken unique value **409** `unique_violation`, a delete of a row another still references **409** `still_referenced`.
   The body is `{ statusCode, error, code, fields, constraint, message }`, where `fields` names the request's properties
-  (`projectId`).
+  (`projectId`). It is empty for a `check_violation`, where Postgres names no column, and for a `still_referenced`, where
+  Postgres lists the whole key and never says which part moved.
 - An application error your code throws (`NotFoundError`, `ForbiddenError`, … from `runtime/errors.ts`): its status.
 - Work in a workspace, for a request that named none: **400** `workspace_required`.
 - An include outside a route's allowlist: **400** `include_not_allowed`.
