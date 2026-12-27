@@ -15,6 +15,7 @@ import type { ParsedEntity } from '../../analyzer/types';
 import type { EntityDefinition } from '../../schema/entity-definition.schema';
 import type { JunctionDefinition } from '../../schema/junction-definition.schema';
 import type { SyncMode } from '../../schema/sync';
+import type { WorkspaceSourceName } from '../../../runtime/subsystems/identity/names';
 
 export type { EntityRegistryEntry } from '../../parser/entity-registry';
 export type { ParsedEntity } from '../../analyzer/types';
@@ -32,6 +33,8 @@ export interface FrontendEmitConfig {
 	authFunction: string | null;
 	/** `locations.frontendCollectionsAuth.import` — module the auth fn is imported from. */
 	authImport: string;
+	/** `identity.workspace_from`: how a request names its workspace. Null without `identity:`: no request names one. */
+	workspaceFrom: WorkspaceSourceName | null;
 	/** `frontend.sync.shapeUrl` — Electric shape base path. Default '/v1/shape'. */
 	shapeUrl: string;
 	/** `frontend.sync.useTableParam` — emit the `params: { table }` shape URL form. */

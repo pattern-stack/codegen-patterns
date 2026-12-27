@@ -381,6 +381,10 @@ The `frontend:` Zod block lives in
 (`src/emitters/frontend/index.ts`), wired via `loadFrontendEmitContext`. See
 docs/specs/2026-06-04-frontend-pipeline-rebuild.md.
 
+An app with REST routes gets it (`TARGET_APPS`' `frontend`): Nest, or pattern-stack with `http: hono`, the same files; with
+`http: none` there is none. With `identity:` every request names its workspace through `inWorkspace`
+(`<frontend>/workspace.ts`, `emit-workspace.ts`), and the app's auth module supplies `getWorkspaceId`.
+
 ### Project Layout
 
 ```
@@ -848,7 +852,7 @@ body the Nest target sends for it, from that error's own owner (`errorBody`, `co
 `validationErrorBody`). Every way in (HTTP, MCP, a CLI) calls `invokeCommand`; never re-translate errors in a view.
 Under `http: hono` (H-1b) each entity's `<entity>.routes.ts` is a view of its commands: bind, `runRouted`,
 `answer` (`runtime/http/hono.ts`: a refusal answers with the `statusCode` its owner's body names, no table of its own); `<generated>/http.ts`'s
-`createApp(app)` mounts them, and every command in `COMMANDS` that carries its own `http` (`commandRoutes`: the workspace
+`createApp(app, { listenOn })` mounts them, and every command in `COMMANDS` that carries its own `http` (`commandRoutes`: the workspace
 commands). What an HTTP layer emits is its row in `HTTP_LAYERS` (`src/targets/http.ts`) and
 `HTTP_RENDERERS` (`src/emitters/http/`); the port is the layer's setting. `just test-smoke-hono` holds it. The parity
 gate (H-1c, `test/smoke/run-parity-hono.ts`, in `test-integration`) generates one YAML as both targets, sends both the
@@ -874,7 +878,7 @@ factsOf(request))` (`runtime/requester.ts`, framework-free) before it runs a com
 an `AppError` by one table (`requesterError`: 401, 403, 400), and a port that answers with neither throws. What a
 requester may do goes on in one place, `access.withGrants`, which `resolveRequester` awaits last (Access, above). Under Hono it is
 `requesterStep`, an argument of every `<entity>Routes` and of `commandRoutes`, so a route can't be mounted without it.
-The port is identity's `requester` system (then `createApp` takes none), or `createApp(app, { requester })`; with neither, `createApp` refuses to start
+The port is identity's `requester` system (then `createApp` takes none), or `createApp(app, { listenOn, requester })`; with neither, `createApp` refuses to start
 when the rows of any entity but an `api: false` one depend on who is asking (`tenant_scoped`, `user_tracking`, or either through a base or owner).
 A requester that named no workspace, asking for what is in one, is 400 `workspace_required` (`knownErrorAnswer`); the same error
 from the app's own mistake stays a crash. The Hono smoke's Postgres leg holds it with two workspaces over a real port; the
@@ -1065,7 +1069,8 @@ late), and the smoke gate fails on a dangling `$ref` or a prefill its own DTO re
   split the tree into four type identities and the emitted collections stop compiling (FE-0, #620,
   `docs/specs/FE-0.md`). The one consumer-owned module, the auth function (`@/lib/collections/auth`), comes from
   `test/smoke/fixtures-frontend/consumer/`; no template writes there, so it is a fixture, not a stub. No generated file
-  imports from `@repo/db`, and the smoke checks it.
+  imports from `@repo/db`, and the smoke checks it. `test-smoke-hono` also compiles the generated frontend and runs it
+  against `createApp` on PGlite.
 - **The actor gates (ACCESS-2b-1)**: `test/smoke/_actor-tripwire.ts` is preloaded into each process of the pattern-stack
   smoke's Postgres leg (`test-integration`) and fails when a statement on an entity's table runs with nobody behind it, or,
   in a worker's process, as anyone but `system`; it takes the jobs' `runAs` out once per run to prove it can.

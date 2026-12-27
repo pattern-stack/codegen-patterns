@@ -48,6 +48,7 @@ export function config(over: Partial<FrontendEmitConfig> = {}): FrontendEmitConf
 		globalSyncMode: 'electric',
 		authFunction: null,
 		authImport: '@/lib/collections/auth',
+		workspaceFrom: null,
 		shapeUrl: '/v1/shape',
 		useTableParam: false,
 		apiUrl: '/api',

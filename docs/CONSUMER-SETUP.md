@@ -174,6 +174,8 @@ DATABASE_URL=postgres://… bun src/main.ts
 - `src/main.ts` serves it. It is yours after init.
 - `createApp` mounts the other ways in too: tRPC and MCP with `generate: { trpc: true, mcp: true }` in `codegen.config.yaml`
   ([mcp.md](consumer/mcp.md)), and a live feed for each entity whose YAML says `sync: electric` ([sync.md](consumer/sync.md)).
+- `generate: { frontend: true }` adds the browser's code. What the app writes for it, and the dev server's proxy:
+  [the codegen skill](../consumer-skills/codegen/SKILL.md#from-the-browser-to-the-app).
 
 A project that has a `codegen.config.yaml` already sets `target.http: hono` there; init then writes only what is missing, so a
 `src/main.ts` from before stays as it is (see [below](#a-maints-from-before)).

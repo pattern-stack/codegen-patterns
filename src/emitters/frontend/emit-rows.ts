@@ -225,6 +225,11 @@ function buildLinkRowsFile(link: ClientGraph['junctions'][number], ctx: Frontend
 	);
 }
 
+/** The class names of the entities with a row file, which are the names of their row types. */
+export function rowClassNames(ctx: FrontendEmitContext): string[] {
+	return rowEntities(ctx).names.map((name) => classNameOf(name, ctx).className).sort((a, b) => a.localeCompare(b));
+}
+
 /** Emit `rows/<entity>.ts`, one for each link with a collection, and their barrel. Returns written paths. */
 export function emitRows(ctx: FrontendEmitContext, outDir: string, graph: ClientGraph | null, write: WriteFile = writeFile): string[] {
 	if (!projectRows(ctx)) return [];

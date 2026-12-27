@@ -29,12 +29,17 @@
  * 9. And with `generate.mcp: true` (MCP-1): the same two things missing and brought, it compiles, and on Postgres MCP's own
  *    client reads and changes the data over HTTP (`fixtures-hono-usage/mcp-check.ts`).
  * 10. On that project, with every way in: `main.ts` answers its own names and pages alone (HONO-2, `fixtures-hono-usage/addresses-check.ts`).
+ * 11. A third project, with identity and `generate.frontend: true` (SYNC-3): the browser code compiles, and its `api/` clients
+ *     and hooks work against `createApp` on a Postgres in the check's own process (`fixtures-hono-usage/frontend-check.ts`),
+ *     once for each `identity.workspace_from`. It needs no `--postgres`.
  */
 
 import { execSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { parseDocument } from 'yaml';
+import { mergeFrontendDeps } from '../../src/cli/shared/init-scaffold';
 import { grantEverything } from '../_grant-everything';
 import { followIdentityNote } from './_identity-note';
 import { addTripwire, holdActors, holdNoWork, runWatched } from './_actor-report';
@@ -67,6 +72,10 @@ const MCP_FIXTURES = ['vault', 'receipt', 'widget', 'document', 'memo', 'letter'
 const MCP_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'mcp-check.ts');
 const ADDRESSES_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'addresses-check.ts');
 const STOP_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'stop-check.ts');
+const FRONTEND_FIXTURES = path.join(import.meta.dirname, 'fixtures-hono-usage', 'frontend');
+const FRONTEND_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'frontend-check.ts');
+/** The check's Postgres, in its own process, in place of the scaffold's pool. */
+const PGLITE_DATABASE = path.join(import.meta.dirname, 'fixtures-hono-access', 'database.ts');
 const PRINCIPAL_SOURCE = path.join(import.meta.dirname, 'fixtures-pattern-stack-usage', 'principal-source.ts');
 const POSTGRES_URL = (() => {
 	const i = process.argv.indexOf('--postgres');
@@ -358,6 +367,61 @@ function withMcp(tmpDir: string): void {
 	}
 }
 
+/** The third project: the generated browser code (SYNC-3), over both ways a request names its workspace. */
+function withFrontend(tmpDir: string): void {
+	newProject(tmpDir);
+	run(`${CLI} subsystem install identity --yes`, tmpDir);
+	const packageJson = path.join(tmpDir, 'package.json');
+	fs.writeFileSync(packageJson, mergeFrontendDeps(fs.readFileSync(packageJson, 'utf8')).content);
+	run('bun install', tmpDir);
+	run('bun add react@^19 react-dom@^19 @electric-sql/pglite', tmpDir);
+	run('bun add -D @types/react@^19 @types/react-dom@^19 happy-dom@^20', tmpDir);
+
+	const configPath = path.join(tmpDir, 'codegen.config.yaml');
+	const config = parseDocument(fs.readFileSync(configPath, 'utf8'));
+	config.setIn(['generate', 'frontend'], true);
+	// The Postgres cache listens on a connection of its own, which the in-process database has none of.
+	config.setIn(['identity', 'requester', 'cache'], 'memory');
+	fs.writeFileSync(configPath, String(config));
+
+	fs.mkdirSync(path.join(tmpDir, 'consumer'), { recursive: true });
+	fs.copyFileSync(path.join(FRONTEND_FIXTURES, 'auth.ts'), path.join(tmpDir, 'consumer', 'auth.ts'));
+	fs.copyFileSync(path.join(FRONTEND_FIXTURES, 'principal-source.ts'), path.join(tmpDir, 'src/identity/principal-source.ts'));
+	fs.copyFileSync(PGLITE_DATABASE, path.join(tmpDir, 'src/database.ts'));
+	fs.mkdirSync(path.join(tmpDir, 'check'), { recursive: true });
+	fs.copyFileSync(FRONTEND_CHECK, path.join(tmpDir, 'check', 'frontend-check.ts'));
+	const tsconfigPath = path.join(tmpDir, 'tsconfig.json');
+	const tsconfig = JSON.parse(fs.readFileSync(tsconfigPath, 'utf8')) as { compilerOptions: { paths?: Record<string, string[]> } };
+	// The app says where its auth module is, to `tsc` and to the runtime that runs the check.
+	tsconfig.compilerOptions.paths = { ...tsconfig.compilerOptions.paths, '@/lib/collections/auth': ['./consumer/auth'] };
+	fs.writeFileSync(tsconfigPath, JSON.stringify(tsconfig, null, 2));
+	fs.writeFileSync(
+		path.join(tmpDir, 'tsconfig.frontend.json'),
+		JSON.stringify({ extends: './tsconfig.json', compilerOptions: { lib: ['ES2022', 'DOM', 'DOM.Iterable'], module: 'ESNext', moduleResolution: 'Bundler', jsx: 'react-jsx', strict: true, noUncheckedIndexedAccess: true, noEmit: true }, include: ['apps/frontend/src/generated/**/*', 'consumer/**/*', 'check/**/*'] }, null, 2),
+	);
+
+	withEntities(tmpDir, [SCOPED_FIXTURE, path.join(FRONTEND_FIXTURES, 'task.yaml'), path.join(import.meta.dirname, 'fixtures', 'page.yaml')]);
+	followIdentityNote(configPath);
+
+	for (const from of ['header', 'path']) {
+		const next = parseDocument(fs.readFileSync(configPath, 'utf8'));
+		next.setIn(['identity', 'workspace_from'], from);
+		fs.writeFileSync(configPath, String(next));
+		run(`${CLI} entity new --all`, tmpDir);
+		for (const f of ['index.ts', 'workspace.ts', 'api/page.ts']) {
+			if (!fs.existsSync(path.join(tmpDir, 'apps/frontend/src/generated', f))) fail(`the frontend should have ${f}`);
+		}
+		typecheck(tmpDir, `the Hono project with a frontend (${from})`);
+		const tsc = spawnSync('bunx', ['tsc', '--skipLibCheck', '-p', 'tsconfig.frontend.json'], { cwd: tmpDir, encoding: 'utf8' });
+		const errors = tscGateErrors({ code: tsc.status, output: (tsc.stdout ?? '') + (tsc.stderr ?? '') }, tmpDir);
+		if (errors.length > 0) fail(`${errors.length} typecheck errors in the emitted frontend (${from}):\n${errors.join('\n')}`);
+		fs.rmSync(path.join(tmpDir, 'drizzle'), { recursive: true, force: true });
+		run('bunx drizzle-kit generate', tmpDir);
+		run(`bun check/frontend-check.ts ${from}`, tmpDir);
+		log(`the generated frontend compiles and works against createApp (workspace from the ${from})`);
+	}
+}
+
 async function main(): Promise<number> {
 	const made: string[] = [];
 	const tmp = (name: string): string => {
@@ -372,6 +436,7 @@ async function main(): Promise<number> {
 		await withIdentity(identity);
 		withTrpc(identity);
 		withMcp(identity);
+		withFrontend(tmp('frontend'));
 		console.log(`\nPASS — Hono smoke${POSTGRES_URL ? ', its Postgres parts too' : '. Its Postgres parts did not run: they need --postgres <url>'}`);
 		return 0;
 	} catch (err) {

@@ -16,11 +16,32 @@
 import { join } from 'node:path';
 import type { FrontendEmitContext } from './types';
 import { sortEntities } from './types';
+import { CLIENT_TYPES } from './emit-api';
 import { LIVE_MODULE } from './emit-live';
+import { rowClassNames } from './emit-rows';
 import { withBanner, writeFile, type WriteFile } from './emit-utils';
 import { FRONTEND_DEP_OVERRIDES, FRONTEND_EMITTED_DEPS } from './deps';
 
 const SOURCE_DESC_SET = 'the entity set';
+
+/**
+ * The types the other barrels export under fixed names. An entity may be called one of them (`page`), and two `export *`
+ * of one name is an error, so the root barrel names the entity's row type, which then wins. The other one is still
+ * reached from its own module.
+ */
+export const FIXED_TYPES: ReadonlySet<string> = new Set([
+	...CLIENT_TYPES,
+	'SyncMode', 'EntityName', 'EntitySyncConfig', // config
+	'AppStore', 'Resolvers', 'EntityLookups', // store
+	'Graph', // graph
+	'ProviderStatus', 'CatalogVendor', 'CatalogCategory', // providers
+]);
+
+function rowTypes(ctx: FrontendEmitContext): string {
+	const taken = rowClassNames(ctx).filter((name) => FIXED_TYPES.has(name));
+	const wins = taken.length > 0 ? `export type { ${taken.join(', ')} } from './rows/index';\n` : '';
+	return `// The row types: what a feed carries and what each REST read answers\nexport type * from './rows/index';\n${wins}\n`;
+}
 
 /**
  * Render the version-pairing block as an aligned comment table. The emitted
@@ -90,7 +111,7 @@ export * from './config';
 // Shared TanStack QueryClient
 export * from './query-client';
 
-${has.rows ? "// The row types: what a feed carries and what each REST read answers\nexport type * from './rows/index';\n\n" : ''}// REST api client
+${has.rows ? rowTypes(ctx) : ''}// REST api client
 export * from './api/index';
 
 // TanStack DB collections (per-entity sync mode)

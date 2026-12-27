@@ -1,0 +1,24 @@
+# Hono smoke (SYNC-3): a date and a relation, for the generated browser code to read back.
+entity:
+  name: task
+  plural: tasks
+  context: work
+
+tenant_scoped: true
+
+fields:
+  title:
+    type: string
+    required: true
+    max_length: 255
+  due_on:
+    type: date
+
+relationships:
+  project:
+    type: belongs_to
+    target: project
+    foreign_key: project_id
+
+behaviors:
+  - timestamps

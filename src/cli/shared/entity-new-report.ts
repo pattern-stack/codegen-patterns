@@ -108,6 +108,7 @@ const patternStack: TargetReport<ResultsOf<'pattern-stack'>> = {
 			wiring: 'pattern-stack',
 			barrels: { modules: null, schema: r.barrels.schemaBarrel, schemaFiles: r.barrels.schemaFiles, entityCount: r.barrels.entityCount },
 			...patternStackFiles(ctx, r),
+			frontend: frontendJson(r.frontend),
 			removed: r.composition.removed,
 			...accessAndSync(r),
 		}),
@@ -119,6 +120,7 @@ const patternStack: TargetReport<ResultsOf<'pattern-stack'>> = {
 				for (const f of files) printInfo(`[dry run] ${group}: ${shown(ctx, f)}`);
 			}
 			printCompositionRemoved(ctx, r.composition, { dryRun: true });
+			if (r.frontend?.skip === undefined && r.frontend) printInfo(`frontend (${r.frontend.written.length} files) → ${r.frontend.outDir}`);
 		},
 	},
 	done: {
@@ -141,6 +143,7 @@ const patternStack: TargetReport<ResultsOf<'pattern-stack'>> = {
 			behind: composition.behind,
 			needs: composition.needs,
 			undescribed: composition.undescribed,
+			frontend: frontendJson(r.frontend),
 			...accessAndSync(r),
 		}),
 		text(ctx, r) {
@@ -149,6 +152,7 @@ const patternStack: TargetReport<ResultsOf<'pattern-stack'>> = {
 			printAccessStep(ctx, r.access);
 			console.log('');
 			printPatternStackComposition(ctx, r.composition);
+			printFrontend(ctx, r.frontend);
 			if (r.events) printInfo(`events: ${shown(ctx, r.events.outputDir)} (the typed bus, the registry), the events system`);
 			if (r.integrations) {
 				const { plan, written, scaffoldsWritten, scaffoldsSkipped } = r.integrations;
@@ -167,10 +171,7 @@ const patternStack: TargetReport<ResultsOf<'pattern-stack'>> = {
 						`port it to a plain class, or delete it to have the pattern-stack one written`,
 				);
 			}
-			printInfo(
-				'wiring: pattern-stack — skipped the post-steps that write Nest code or need a Nest app: the subsystem ' +
-					'barrel, the ScopeEntityType union, bridge, jobs, orchestration, the semantic model, frontend (S-2, H-1, J-1).',
-			);
+			printInfo('wiring: pattern-stack — skipped what only a Nest app gets: the subsystem barrel, the orchestration modules, the semantic model.');
 		},
 	},
 };

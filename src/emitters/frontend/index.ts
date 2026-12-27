@@ -16,6 +16,7 @@ import { buildClientGraph, type ClientGraph } from './graph-model';
 import { emitGraph } from './emit-graph';
 import { emitBase } from './emit-base';
 import { emitApi } from './emit-api';
+import { emitWorkspace } from './emit-workspace';
 import { emitCollections } from './emit-collections';
 import { emitLive } from './emit-live';
 import { emitRows } from './emit-rows';
@@ -57,6 +58,7 @@ export {
 	buildApiIndexFile,
 	emitApi,
 } from './emit-api';
+export { buildWorkspaceFile, emitWorkspace, WORKSPACE_MODULE } from './emit-workspace';
 export {
 	buildCollectionFile,
 	buildCollectionsIndexFile,
@@ -163,6 +165,7 @@ export function emitFrontendSetWithGraph(
 	const written = [
 		...rows,
 		...emitBase(ctx, outDir, write),
+		...emitWorkspace(ctx, outDir, write),
 		...emitApi(ctx, outDir, write),
 		...live,
 		...emitCollections(ctx, outDir, graph, write),

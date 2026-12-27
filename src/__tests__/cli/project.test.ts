@@ -621,6 +621,16 @@ describe('buildInitPlan', () => {
 		expect(pkg?.reason).toContain('@pattern-stack/frontend-patterns');
 	});
 
+	test('the app’s row decides: Hono gets the deps, an app with no HTTP has no frontend to install them for', async () => {
+		for (const [http, installed] of [['hono', true], ['none', false]] as const) {
+			const cwd = mkTempDir(`fe-deps-${http}`);
+			fs.mkdirSync(path.join(cwd, 'apps', 'frontend'), { recursive: true });
+			const ctx = await loadContext({ cwd, skipDetection: true });
+			const plan = await buildInitPlan(ctx, { cwd, runtimeMode: 'vendored', wiring: 'pattern-stack', http });
+			expect(plan.entries.some((e) => e.relPath === 'apps/frontend/package.json')).toBe(installed);
+		}
+	});
+
 	test('frontend DISABLED (default) → no frontend package.json entry', async () => {
 		const cwd = mkTempDir('fe-deps-off');
 		const ctx = await loadContext({ cwd, skipDetection: true });

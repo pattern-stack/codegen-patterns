@@ -114,7 +114,7 @@ describe('inherits on the client graph — the child accessor (§3.4)', () => {
 		const api = read('api/meeting.ts');
 		expect(api).toContain("export type MeetingWithBase = globalThis.Omit<Communication, 'kind'> & Meeting;");
 		// The keys the DTOs take (HTTP-1): the base's and the child's, never the kind, the id or the tenant.
-		expect(api).toMatch(/export type MeetingFlatInput = InputOf<MeetingWithBase, 'occurredAt' \| [^>]*'title'[^>]*>;/);
+		expect(api).toMatch(/export type MeetingFlatInput = RuntimeInputOf<MeetingWithBase, 'occurredAt' \| [^>]*'title'[^>]*>;/);
 		expect(/MeetingFlatInput = (.*);/.exec(api)![1]).not.toMatch(/'(id|kind|tenantId|createdAt)'/);
 		expect(api).toContain('create: (data: MeetingFlatInput): Promise<MeetingWithBase>');
 		expect(api).toContain('get: (id: string): Promise<MeetingWithBase>');
@@ -138,7 +138,7 @@ describe('inherits on the client graph — the child accessor (§3.4)', () => {
 		const api = readFileSync(join(out, 'api/book.ts'), 'utf-8');
 		// the discriminator `category` is omitted; the base's ordinary field `kind` survives into the flat type
 		expect(api).toContain("globalThis.Omit<Item, 'category'> & Book");
-		expect(api).toContain("export type BookFlatInput = InputOf<BookWithBase, 'kind' | 'title'>;");
+		expect(api).toContain("export type BookFlatInput = RuntimeInputOf<BookWithBase, 'kind' | 'title'>;");
 	});
 
 	it('a child with no writes still imports what its flat input type is made of', () => {
@@ -152,7 +152,7 @@ describe('inherits on the client graph — the child accessor (§3.4)', () => {
 		const out = join(tmpRoot, 'read-only-out');
 		emitFrontendSet(load(dir), out);
 		const api = readFileSync(join(out, 'api/book.ts'), 'utf-8');
-		expect(api).toContain('InputOf<BookWithBase,');
+		expect(api).toContain('RuntimeInputOf<BookWithBase,');
 		expect(api).toMatch(/^import \{[^}]*type InputOf[^}]*\} from '\.\/client';$/m);
 	});
 

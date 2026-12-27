@@ -1629,7 +1629,7 @@ export async function buildInitPlan(
 	}
 
 	// 11. Frontend consumer deps (ADR-038 FE-4). Only when the proposed config
-	// enables the frontend pipeline. The emitter emits imports against the
+	// enables the frontend pipeline on an app that has one (its `TARGET_APPS` row). The emitter emits imports against the
 	// version-pairing contract (FRONTEND_EMITTED_DEPS); the consumer must install
 	// them. We locate the frontend package.json from `paths.frontend_src`'s parent.
 	//   - package.json present → idempotent MERGE (add only missing keys, never
@@ -1637,7 +1637,7 @@ export async function buildInitPlan(
 	//   - absent → a `skip` plan-entry NOTICE listing the required deps verbatim,
 	//     so the user knows what to install. Never fails init.
 	// `@pattern-stack/codegen` itself gains no runtime dep from this.
-	if (frontend) {
+	if (frontend && app.frontend) {
 		const frontendRoot = path.dirname(layout.frontendSrc);
 		const pkgPath = path.join(frontendRoot, 'package.json');
 		const depsList = Object.entries(FRONTEND_EMITTED_DEPS)

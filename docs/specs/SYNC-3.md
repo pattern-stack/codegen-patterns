@@ -1,6 +1,6 @@
 # SYNC-3: the browser reads the live feeds
 
-**Status:** **step 1 is built** (section 1), **step 2** (section 2, generated rows) and **step 3** (section 3, the packages) are built; steps 4 to 6 are not. Third version: **a feed has no token any more** (decided 23 December; what the server does is in `SYNC-2.md`) · **Follows:** SYNC-2 (the gateway) and the feed openings, SYNC-4 (parts, kinds, links) · **Closes:** #733 (step 4) · **Next:** SYNC-5 (who may read a feed)
+**Status:** **step 1 is built** (section 1), **step 2** (section 2, generated rows), **step 3** (section 3, the packages) and **step 6** (section 6, Hono) are built; steps 4 and 5 are not. Third version: **a feed has no token any more** (decided 23 December; what the server does is in `SYNC-2.md`) · **Follows:** SYNC-2 (the gateway) and the feed openings, SYNC-4 (parts, kinds, links) · **Closes:** #733 (step 4) · **Next:** SYNC-5 (who may read a feed)
 
 ## Problem
 
@@ -22,9 +22,9 @@ A generated collection of a live entity asks Electric for a table by name, whole
 | 1 | A feed's problem is told | An error where there was an empty list |
 | 2 | Generated rows | Its hand-written modules go |
 | 3 | The pinned packages move | An upgrade of four packages together |
+| 6 (built, before 4) | The frontend on the Hono target | The same files there |
 | 4 | Asking for a feed, the session, collections, **still loaded whole**. Closes #733 | Live rows are the caller's own |
 | 5 | Some of a feed's rows (a proposal), and the hooks of a live entity | A page hears about its own project, not the whole workspace |
-| 6 | The frontend on the Hono target | The same files there |
 
 Steps 1 and 2 need nothing of the others. **Step 4 needs 3.** Until 5 every feed a page opens is loaded whole, as today; an entity with `load: on_demand` has no live collection until then (section 4).
 
@@ -161,7 +161,7 @@ export const taskCollection = createCollection(electricCollectionOptions<Task>(l
 - A link's key is its feed's `primaryKey`, its identity role included. Today two roles between one pair are one row.
 - `frontend.sync.shapeUrl` and `useTableParam` are errors that name what replaced them.
 
-**Which workspace.** The REST client sends none today, so an app with more than one can't use it. The module that supplies `getAuthorizationHeader` supplies `getWorkspaceId` too, when `identity.workspace_from` is there. One function applies it, for REST and for the feeds alike: a header, or `/w/<id>` in front.
+**Which workspace (built for REST, in step 6).** A project with `identity:` has `<frontend>/workspace.ts`, with one function, `inWorkspace({ path, headers })`, printed by `identity.workspace_from`: the `X-Workspace` header, or `/w/<id>` in front of the path (the server's own name and prefix). The app's auth module, which supplies `getAuthorizationHeader`, supplies `getWorkspaceId(): string | null` too; `null` names none, and the server decides. Every request of the REST client goes through it, and step 4's feed requests will. Without `identity:` there is no file and the client names no workspace.
 
 ## 5. Some of a feed's rows, and the hooks of a live entity
 
@@ -209,9 +209,11 @@ rule asked of Electric:   (the feed's own rule) AND "project_id" = $n
 - A live list has no page number and no total: a feed doesn't know what it isn't sending. So `store.<plural>.useData()` isn't there for a live entity, and its type says so.
 - `store.resolve` and the lookups read a live entity from its collection, and never load it whole over REST.
 
-## 6. Which targets
+## 6. Which targets (built)
 
-The browser code needs the REST routes and `/sync/*`, and nothing of Nest. So the pattern-stack app with Hono says `frontend: true` in `TARGET_APPS`: the same files, byte for byte, from the same YAML. With `http: none` there is still none.
+The browser code needs the REST routes and `/sync/*`, and nothing of Nest. So the pattern-stack app with Hono says `frontend: true` in `TARGET_APPS`: the same files, byte for byte, from the same YAML, written by the `frontend` step of its own list. With `http: none` there is still none, and `project init` adds no frontend packages.
+
+The api client's own types are imported under `Runtime*` names, so an entity called `page` compiles. Where a row type has the name of a type another barrel exports, the root barrel names the row type, which then wins; a test reads those names from an emitted tree.
 
 ## Tests
 
@@ -222,7 +224,7 @@ The browser code needs the REST routes and `/sync/*`, and nothing of Nest. So th
 | 3 | The table of section 3, on a real Electric through the real client, in `just test-electric`. Shown to fail on the old set |
 | 4 | Fake server: a refusal asked for once, one 401 and then rows, two 401s, a 409, a 503 with the rows staying. **A change of person with everything mounted, inside `FeedSession` and outside:** live query, list, graph, lookups, resolver, an `api` entity, a request in flight, StrictMode. Then the generated frontend against the generated app on both targets, a real Postgres and a real Electric: two workspaces in one browser; a deleted row, a link and a part leave and come back; a member who is removed holds no row after the feed's next request |
 | 5 | What each page is sent, counted: its own project's rows and changes, and none of another's; a filter the feed doesn't take is a 400; no filter where one is needed is refused; two lists with one filter open one feed; how long a page waits for its own write, measured |
-| 6 | The two targets' trees compared byte for byte |
+| 6 | The two targets' trees compared byte for byte; `inWorkspace` run for each source. In `just test-smoke-hono`, the generated tree compiles, and its `api/` clients and hooks create, list, read, update and delete against `createApp` on a Postgres in the check's process, once for each `workspace_from` |
 
 The run-time checks of steps 1, 2, 4 and 5 stand beside the write hooks' in `test/smoke/fixtures-frontend/run/`, in `just test-smoke-frontend`, which CI runs. Each rule is broken once, and a test that names it fails.
 

@@ -38,6 +38,7 @@ import {
 	FrontendConfigSchema,
 	TablesConfigSchema,
 	BehaviorsConfigSchema,
+	IdentityConfigSchema,
 	TenancyConfigSchema,
 	ResolvedPathsSchema,
 } from '../../schema/codegen-config.schema';
@@ -142,6 +143,7 @@ export function mapFrontendEmitConfig(config: FrontendConfigInput): FrontendEmit
 		// null → disabled (no header lines emitted).
 		authFunction: fe.auth.function,
 		authImport: collectionsAuth.import,
+		workspaceFrom: IdentityConfigSchema.optional().parse(config.identity)?.workspace_from ?? null,
 		shapeUrl: fe.sync.shapeUrl,
 		useTableParam: fe.sync.useTableParam,
 		apiUrl: fe.sync.apiUrl,
