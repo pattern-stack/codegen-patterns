@@ -1,0 +1,10 @@
+# VERSION-1: an owner whose versions, pages and notes are all `Metadata`, so each has the batch upsert (UPSERT-1).
+entity:
+  name: handbook
+  plural: handbooks
+
+tenant_scoped: true
+
+fields:
+  tenant_id: { type: uuid, required: true }
+  title: { type: string, required: true, max_length: 255 }

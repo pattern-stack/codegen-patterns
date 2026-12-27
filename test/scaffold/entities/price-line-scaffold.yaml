@@ -1,0 +1,26 @@
+# VERSION-1: a part of a version with everything a guard could trip on: a `label` and a `number` of its own, a natural
+# key, references to another part of the version (cascade: they go together), to another part of the owner, and to rows
+# outside, one that takes the line with it and one that keeps it.
+entity:
+  name: price_line
+  plural: price_lines
+
+tenant_scoped: true
+behaviors: [timestamps]
+
+fields:
+  tenant_id: { type: uuid, required: true }
+  code: { type: string, required: true, max_length: 32 }
+  label: { type: string, nullable: true, max_length: 255 }
+  number: { type: integer, nullable: true }
+  price: { type: decimal, required: true }
+
+relationships:
+  price_list_version: { type: part_of, target: price_list_version, foreign_key: price_list_version_id, inverse: lines }
+  price_section: { type: belongs_to, target: price_section, foreign_key: price_section_id, nullable: true, on_delete: cascade }
+  price_region: { type: belongs_to, target: price_region, foreign_key: price_region_id, nullable: true, on_delete: cascade }
+  quoted_vendor: { type: belongs_to, target: vendor, foreign_key: quoted_vendor_id, nullable: true, on_delete: cascade }
+  kept_vendor: { type: belongs_to, target: vendor, foreign_key: kept_vendor_id, nullable: true }
+
+unique_indexes:
+  - { fields: [price_list_version_id, code], natural_key: true }

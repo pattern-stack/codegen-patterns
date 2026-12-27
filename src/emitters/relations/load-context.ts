@@ -124,6 +124,7 @@ export function loadRelationsEmitContext(
 			definitions: loadEntityDefinitions(entitiesDir, nonEntityDirs),
 			junctions: loadJunctionDefinitions(junctionsDir),
 			scopeFiltersImport: runtimeImport(mode, 'base-classes/scope-filters'),
+			versionsImport: runtimeImport(mode, 'base-classes/versions'),
 			tenancyColumn: TenancyConfigSchema.parse(config?.tenancy ?? {}).column,
 		},
 		outDir,

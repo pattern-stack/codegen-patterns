@@ -1,0 +1,1118 @@
+{
+	"entity": "price_list_version",
+	"plural": "price_list_versions",
+	"className": "PriceListVersion",
+	"repository": {
+		"className": "PriceListVersionRepository",
+		"baseClass": "BaseRepository",
+		"typedInclude": true,
+		"methods": [
+			{
+				"name": "findById",
+				"kind": "find_by_id",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "opts"
+					}
+				],
+				"returns": "one",
+				"readOptions": "columns+with",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "findByIds",
+				"kind": "find_by_ids",
+				"emitted": true,
+				"params": [
+					{
+						"name": "ids"
+					},
+					{
+						"name": "opts"
+					}
+				],
+				"returns": "many",
+				"readOptions": "columns+with",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "list",
+				"kind": "list",
+				"emitted": true,
+				"params": [
+					{
+						"name": "query"
+					}
+				],
+				"returns": "many",
+				"readOptions": "columns+with",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "count",
+				"kind": "count",
+				"emitted": true,
+				"params": [
+					{
+						"name": "where"
+					}
+				],
+				"returns": "count",
+				"readOptions": "none",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "draftFrom",
+				"kind": "version_operation",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
+				"readOptions": "none",
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "price_list_version"
+						},
+						"path": [
+							"relationships",
+							"price_list"
+						]
+					}
+				}
+			},
+			{
+				"name": "freeze",
+				"kind": "version_operation",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
+				"readOptions": "none",
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "price_list_version"
+						},
+						"path": [
+							"relationships",
+							"price_list"
+						]
+					}
+				}
+			},
+			{
+				"name": "goLive",
+				"kind": "version_operation",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "swap",
+				"readOptions": "none",
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "price_list_version"
+						},
+						"path": [
+							"relationships",
+							"price_list"
+						]
+					}
+				}
+			},
+			{
+				"name": "publish",
+				"kind": "version_operation",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "swap",
+				"readOptions": "none",
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "price_list_version"
+						},
+						"path": [
+							"relationships",
+							"price_list"
+						]
+					}
+				}
+			},
+			{
+				"name": "withdraw",
+				"kind": "version_operation",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
+				"readOptions": "none",
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "price_list_version"
+						},
+						"path": [
+							"relationships",
+							"price_list"
+						]
+					}
+				}
+			},
+			{
+				"name": "retire",
+				"kind": "version_operation",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
+				"readOptions": "none",
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "price_list_version"
+						},
+						"path": [
+							"relationships",
+							"price_list"
+						]
+					}
+				}
+			},
+			{
+				"name": "lockDraft",
+				"kind": "version_operation",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
+				"readOptions": "none",
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "price_list_version"
+						},
+						"path": [
+							"relationships",
+							"price_list"
+						]
+					}
+				}
+			},
+			{
+				"name": "findByPriceListIdAndNumber",
+				"kind": "finder",
+				"emitted": true,
+				"params": [
+					{
+						"name": "priceListId",
+						"field": "price_list_id"
+					},
+					{
+						"name": "number",
+						"field": "number"
+					},
+					{
+						"name": "opts"
+					}
+				],
+				"returns": "one",
+				"readOptions": "columns+with",
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "price_list_version"
+						},
+						"path": [
+							"queries",
+							0
+						]
+					}
+				},
+				"unique": true
+			},
+			{
+				"name": "findByPriceListId",
+				"kind": "fk_finder",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id",
+						"field": "price_list_id"
+					},
+					{
+						"name": "opts"
+					}
+				],
+				"returns": "many",
+				"readOptions": "columns+with",
+				"limit": true,
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "price_list_version"
+						},
+						"path": [
+							"relationships",
+							"price_list"
+						]
+					}
+				}
+			},
+			{
+				"name": "exists",
+				"kind": "inherited",
+				"emitted": false,
+				"params": [],
+				"returns": "forwarded",
+				"readOptions": "none",
+				"origin": {
+					"from": "pattern",
+					"pattern": "Base"
+				}
+			},
+			{
+				"name": "create",
+				"kind": "inherited",
+				"emitted": false,
+				"params": [],
+				"returns": "forwarded",
+				"readOptions": "none",
+				"origin": {
+					"from": "pattern",
+					"pattern": "Base"
+				}
+			},
+			{
+				"name": "update",
+				"kind": "inherited",
+				"emitted": false,
+				"params": [],
+				"returns": "forwarded",
+				"readOptions": "none",
+				"origin": {
+					"from": "pattern",
+					"pattern": "Base"
+				}
+			},
+			{
+				"name": "delete",
+				"kind": "inherited",
+				"emitted": false,
+				"params": [],
+				"returns": "forwarded",
+				"readOptions": "none",
+				"origin": {
+					"from": "pattern",
+					"pattern": "Base"
+				}
+			}
+		]
+	},
+	"service": {
+		"className": "PriceListVersionService",
+		"baseClass": "BaseService",
+		"methods": [
+			{
+				"name": "findById",
+				"kind": "read",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "opts"
+					}
+				],
+				"returns": "one",
+				"delegatesTo": {
+					"entity": "price_list_version",
+					"layer": "repository",
+					"method": "findById"
+				},
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "findByIds",
+				"kind": "read",
+				"emitted": true,
+				"params": [
+					{
+						"name": "ids"
+					},
+					{
+						"name": "opts"
+					}
+				],
+				"returns": "many",
+				"delegatesTo": {
+					"entity": "price_list_version",
+					"layer": "repository",
+					"method": "findByIds"
+				},
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "list",
+				"kind": "read",
+				"emitted": true,
+				"params": [
+					{
+						"name": "listOptions"
+					}
+				],
+				"returns": "many",
+				"delegatesTo": {
+					"entity": "price_list_version",
+					"layer": "repository",
+					"method": "list"
+				},
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "draftFrom",
+				"kind": "version_operation",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
+				"delegatesTo": {
+					"entity": "price_list_version",
+					"layer": "repository",
+					"method": "draftFrom"
+				},
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "price_list_version"
+						},
+						"path": [
+							"relationships",
+							"price_list"
+						]
+					}
+				}
+			},
+			{
+				"name": "freeze",
+				"kind": "version_operation",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
+				"delegatesTo": {
+					"entity": "price_list_version",
+					"layer": "repository",
+					"method": "freeze"
+				},
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "price_list_version"
+						},
+						"path": [
+							"relationships",
+							"price_list"
+						]
+					}
+				}
+			},
+			{
+				"name": "goLive",
+				"kind": "version_operation",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
+				"delegatesTo": {
+					"entity": "price_list_version",
+					"layer": "repository",
+					"method": "goLive"
+				},
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "price_list_version"
+						},
+						"path": [
+							"relationships",
+							"price_list"
+						]
+					}
+				}
+			},
+			{
+				"name": "publish",
+				"kind": "version_operation",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
+				"delegatesTo": {
+					"entity": "price_list_version",
+					"layer": "repository",
+					"method": "publish"
+				},
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "price_list_version"
+						},
+						"path": [
+							"relationships",
+							"price_list"
+						]
+					}
+				}
+			},
+			{
+				"name": "withdraw",
+				"kind": "version_operation",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
+				"delegatesTo": {
+					"entity": "price_list_version",
+					"layer": "repository",
+					"method": "withdraw"
+				},
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "price_list_version"
+						},
+						"path": [
+							"relationships",
+							"price_list"
+						]
+					}
+				}
+			},
+			{
+				"name": "retire",
+				"kind": "version_operation",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
+				"delegatesTo": {
+					"entity": "price_list_version",
+					"layer": "repository",
+					"method": "retire"
+				},
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "price_list_version"
+						},
+						"path": [
+							"relationships",
+							"price_list"
+						]
+					}
+				}
+			},
+			{
+				"name": "lockDraft",
+				"kind": "version_operation",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
+				"delegatesTo": {
+					"entity": "price_list_version",
+					"layer": "repository",
+					"method": "lockDraft"
+				},
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "price_list_version"
+						},
+						"path": [
+							"relationships",
+							"price_list"
+						]
+					}
+				}
+			},
+			{
+				"name": "get",
+				"kind": "get",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "read"
+					}
+				],
+				"returns": "one",
+				"delegatesTo": {
+					"entity": "price_list_version",
+					"layer": "repository",
+					"method": "findById"
+				},
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "page",
+				"kind": "page",
+				"emitted": true,
+				"params": [
+					{
+						"name": "listQuery"
+					},
+					{
+						"name": "listOptions"
+					}
+				],
+				"returns": "many",
+				"delegatesTo": {
+					"entity": "price_list_version",
+					"layer": "repository",
+					"method": "list"
+				},
+				"alsoCalls": [
+					{
+						"entity": "price_list_version",
+						"layer": "repository",
+						"method": "count"
+					}
+				],
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"name": "findByPriceListIdAndNumber",
+				"kind": "finder",
+				"emitted": true,
+				"params": [
+					{
+						"name": "priceListId",
+						"field": "price_list_id"
+					},
+					{
+						"name": "number",
+						"field": "number"
+					},
+					{
+						"name": "opts"
+					}
+				],
+				"returns": "one",
+				"delegatesTo": {
+					"entity": "price_list_version",
+					"layer": "repository",
+					"method": "findByPriceListIdAndNumber"
+				},
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "price_list_version"
+						},
+						"path": [
+							"queries",
+							0
+						]
+					}
+				}
+			},
+			{
+				"name": "count",
+				"kind": "inherited",
+				"emitted": false,
+				"params": [],
+				"returns": "forwarded",
+				"origin": {
+					"from": "pattern",
+					"pattern": "Base"
+				}
+			},
+			{
+				"name": "exists",
+				"kind": "inherited",
+				"emitted": false,
+				"params": [],
+				"returns": "forwarded",
+				"origin": {
+					"from": "pattern",
+					"pattern": "Base"
+				}
+			},
+			{
+				"name": "create",
+				"kind": "inherited",
+				"emitted": false,
+				"params": [],
+				"returns": "forwarded",
+				"origin": {
+					"from": "pattern",
+					"pattern": "Base"
+				}
+			},
+			{
+				"name": "update",
+				"kind": "inherited",
+				"emitted": false,
+				"params": [],
+				"returns": "forwarded",
+				"origin": {
+					"from": "pattern",
+					"pattern": "Base"
+				}
+			},
+			{
+				"name": "delete",
+				"kind": "inherited",
+				"emitted": false,
+				"params": [],
+				"returns": "forwarded",
+				"origin": {
+					"from": "pattern",
+					"pattern": "Base"
+				}
+			}
+		]
+	},
+	"useCases": [
+		{
+			"className": "FindPriceListVersionByIdUseCase",
+			"kind": "find_by_id",
+			"calls": {
+				"entity": "price_list_version",
+				"layer": "service",
+				"method": "get"
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"className": "ListPriceListVersionsUseCase",
+			"kind": "list",
+			"calls": {
+				"entity": "price_list_version",
+				"layer": "service",
+				"method": "page"
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"className": "CreatePriceListVersionUseCase",
+			"kind": "create",
+			"calls": {
+				"entity": "price_list_version",
+				"layer": "service",
+				"method": "create"
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"className": "UpdatePriceListVersionUseCase",
+			"kind": "update",
+			"calls": {
+				"entity": "price_list_version",
+				"layer": "service",
+				"method": "update"
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"className": "DeletePriceListVersionUseCase",
+			"kind": "delete",
+			"calls": {
+				"entity": "price_list_version",
+				"layer": "service",
+				"method": "delete"
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"className": "FindPriceListVersionByPriceListIdAndNumberUseCase",
+			"kind": "query",
+			"calls": {
+				"entity": "price_list_version",
+				"layer": "service",
+				"method": "findByPriceListIdAndNumber"
+			},
+			"origin": {
+				"from": "yaml",
+				"at": {
+					"doc": {
+						"kind": "entity",
+						"name": "price_list_version"
+					},
+					"path": [
+						"queries",
+						0
+					]
+				}
+			}
+		}
+	],
+	"commands": [
+		{
+			"name": "price-list-version find",
+			"procedure": "find",
+			"summary": "Find price_list_version by id",
+			"useCase": "FindPriceListVersionByIdUseCase",
+			"kind": "find_by_id",
+			"useCaseKey": "findById",
+			"effect": "read",
+			"input": {
+				"id": true,
+				"include": true
+			},
+			"http": {
+				"verb": "GET",
+				"path": "/price_list_versions/:id",
+				"binding": {
+					"path": [
+						"id"
+					],
+					"query": [
+						"include"
+					],
+					"body": false
+				},
+				"success": 200
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"name": "price-list-version list",
+			"procedure": "list",
+			"summary": "List price_list_versions",
+			"useCase": "ListPriceListVersionsUseCase",
+			"kind": "list",
+			"useCaseKey": "list",
+			"effect": "read",
+			"input": {
+				"id": false,
+				"include": true,
+				"query": "list"
+			},
+			"http": {
+				"verb": "GET",
+				"path": "/price_list_versions",
+				"binding": {
+					"path": [],
+					"query": "all",
+					"body": false
+				},
+				"success": 200
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"name": "price-list-version create",
+			"procedure": "create",
+			"summary": "Create price_list_version",
+			"useCase": "CreatePriceListVersionUseCase",
+			"kind": "create",
+			"useCaseKey": "create",
+			"effect": "side-effect",
+			"input": {
+				"id": false,
+				"include": false,
+				"dto": "create"
+			},
+			"http": {
+				"verb": "POST",
+				"path": "/price_list_versions",
+				"binding": {
+					"path": [],
+					"query": [],
+					"body": true
+				},
+				"success": 201
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"name": "price-list-version update",
+			"procedure": "update",
+			"summary": "Update price_list_version",
+			"useCase": "UpdatePriceListVersionUseCase",
+			"kind": "update",
+			"useCaseKey": "update",
+			"effect": "idempotent",
+			"input": {
+				"id": true,
+				"include": false,
+				"dto": "update"
+			},
+			"http": {
+				"verb": "PATCH",
+				"path": "/price_list_versions/:id",
+				"binding": {
+					"path": [
+						"id"
+					],
+					"query": [],
+					"body": true
+				},
+				"success": 200
+			},
+			"origin": {
+				"from": "base"
+			}
+		},
+		{
+			"name": "price-list-version delete",
+			"procedure": "delete",
+			"summary": "Delete price_list_version",
+			"useCase": "DeletePriceListVersionUseCase",
+			"kind": "delete",
+			"useCaseKey": "delete",
+			"effect": "side-effect",
+			"input": {
+				"id": true,
+				"include": false
+			},
+			"http": {
+				"verb": "DELETE",
+				"path": "/price_list_versions/:id",
+				"binding": {
+					"path": [
+						"id"
+					],
+					"query": [],
+					"body": false
+				},
+				"success": 200
+			},
+			"origin": {
+				"from": "base"
+			}
+		}
+	],
+	"commandsConst": "priceListVersionCommands",
+	"notFoundMessage": {
+		"before": "PriceListVersion ",
+		"after": " not found"
+	},
+	"http": {
+		"enabled": true,
+		"routes": [
+			{
+				"verb": "GET",
+				"path": "/price_list_versions",
+				"controller": "PriceListVersionController",
+				"handler": "getAll",
+				"operationId": "listPriceListVersions",
+				"useCase": "ListPriceListVersionsUseCase",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"verb": "GET",
+				"path": "/price_list_versions/:id",
+				"controller": "PriceListVersionController",
+				"handler": "getById",
+				"operationId": "findPriceListVersionById",
+				"useCase": "FindPriceListVersionByIdUseCase",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"verb": "POST",
+				"path": "/price_list_versions",
+				"controller": "PriceListVersionController",
+				"handler": "create",
+				"operationId": "createPriceListVersion",
+				"useCase": "CreatePriceListVersionUseCase",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"verb": "PATCH",
+				"path": "/price_list_versions/:id",
+				"controller": "PriceListVersionController",
+				"handler": "update",
+				"operationId": "updatePriceListVersion",
+				"useCase": "UpdatePriceListVersionUseCase",
+				"origin": {
+					"from": "base"
+				}
+			},
+			{
+				"verb": "DELETE",
+				"path": "/price_list_versions/:id",
+				"controller": "PriceListVersionController",
+				"handler": "remove",
+				"operationId": "deletePriceListVersion",
+				"useCase": "DeletePriceListVersionUseCase",
+				"origin": {
+					"from": "base"
+				}
+			}
+		],
+		"includeRoutes": [],
+		"includesConst": "PRICE_LIST_VERSIONS_API_INCLUDES",
+		"routesFunction": "priceListVersionRoutes",
+		"registerPathsFunction": "registerPriceListVersionPaths"
+	}
+}

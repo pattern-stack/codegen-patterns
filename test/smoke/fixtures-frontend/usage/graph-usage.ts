@@ -23,6 +23,7 @@ import {
 	useMeetingsWithBase,
 	useMeetingWithBase,
 	useOpportunityGraph,
+	usePriceListGraph,
 	useTagGraph,
 	useTranscriptCommunicationPartsWithBase,
 } from '../apps/frontend/src/generated/graph/index';
@@ -30,6 +31,7 @@ import type { Account } from '../consumer/account';
 import type { Communication } from '../consumer/communication';
 import type { Opportunity } from '../consumer/opportunity';
 import type { OpportunityTag } from '../consumer/opportunity_tag';
+import type { PriceListVersion } from '../consumer/price_list_version';
 import type { Tag } from '../consumer/tag';
 
 export function typeGate(id: string): unknown {
@@ -187,4 +189,14 @@ export function typeGate(id: string): unknown {
 		via,
 		optional,
 	};
+}
+
+/** VERSION-1: an owner's versions are a list on the client; the live one is a filter the client applies itself. */
+export function versionsGate(id: string): unknown {
+	const versions: PriceListVersion[] | undefined = usePriceListGraph(id, { versions: true }).data?.versions;
+	const live = versions?.find((v) => v.liveFrom !== null && v.liveUntil === null);
+	const since: Date | null | undefined = live?.liveFrom;
+	// @ts-expect-error `liveVersion` is left out of the client graph: a join takes no filter
+	usePriceListGraph(id, { liveVersion: true });
+	return since;
 }

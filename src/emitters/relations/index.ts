@@ -18,7 +18,7 @@ import { buildRelationGraph } from './build-graph';
 import { buildIncludeAllowlists } from './build-includes';
 import { API_INCLUDES_FILE, buildApiIncludes } from './emit-includes';
 import { buildRelationsManifest, RELATIONS_MANIFEST_FILE } from './emit-manifest';
-import { DEFAULT_SCOPE_FILTERS_IMPORT } from './emit-manifest';
+import { DEFAULT_SCOPE_FILTERS_IMPORT, DEFAULT_VERSIONS_IMPORT } from './emit-manifest';
 import type { RelationsEmitContext } from './types';
 
 export type { ColumnRef, RelationEdge, RelationsEmitContext } from './types';
@@ -40,6 +40,7 @@ export {
 	buildRelationsManifest,
 	buildRelationsManifestFromContext,
 	DEFAULT_SCOPE_FILTERS_IMPORT,
+	DEFAULT_VERSIONS_IMPORT,
 	emptyRelationsManifest,
 	RELATIONS_MANIFEST_FILE,
 } from './emit-manifest';
@@ -90,6 +91,7 @@ export function emitRelationsManifest(
 		graph,
 		'./schema',
 		ctx.scopeFiltersImport ?? DEFAULT_SCOPE_FILTERS_IMPORT,
+		ctx.versionsImport ?? DEFAULT_VERSIONS_IMPORT,
 	);
 	const includesContent = buildApiIncludes(buildIncludeAllowlists(ctx, graph));
 

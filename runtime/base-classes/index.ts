@@ -61,6 +61,11 @@ export {
 } from './inheritance';
 export type { BaseRows, CascadeStep, CascadeWalk, DerivedColumn, Flattened, PairWrite, ParentSource } from './inheritance';
 
+// Versions of an entity (VERSION-1): the states, the predicate the manifest's `liveVersion` edge carries, and the
+// operations a version's generated repository offers.
+export { VersionOperations, VERSION_STATES, versionIs, versionState } from './versions';
+export type { RowChange, VersionPart, VersionState, VersionSwap, VersionTree } from './versions';
+
 // Ambient tenant scope (AsyncLocalStorage) — read by BaseRepository.scopePredicate,
 // set at request/worker boundaries via withRequester/withUserScope/etc.
 export {

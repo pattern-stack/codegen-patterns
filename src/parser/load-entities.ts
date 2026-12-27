@@ -146,6 +146,7 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 	if (inherits !== null) entity.inherits = inherits;
 	if (definition.discriminator !== undefined) entity.discriminator = definition.discriminator;
 	if (definition.eav_value_table) entity.eavValueTable = true;
+	if (definition.eav || definition.eav_value_table) entity.eav = true;
 
 	// Parse fields
 	for (const [name, fieldDef] of Object.entries(definition.fields)) {
@@ -187,6 +188,7 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 				nullable: relDef.nullable,
 				...(holdsKey(relDef) ? { keyIsIndexed: keyIsIndexed(relDef, definition.fields[relDef.foreign_key]) } : {}),
 				onDelete: onDeleteOf(relDef) ?? undefined,
+				...(holdsKey(relDef) && relDef.on_delete !== undefined ? { onDeleteWritten: true as const } : {}),
 				...(relDef.match !== undefined ? { match: Object.fromEntries(matchPairsOf(relDef)) } : {}),
 			};
 			entity.relationships.set(name, relationship);
@@ -240,6 +242,7 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 				nullable: derived.nullable,
 				keyIsIndexed: keyIsIndexed(derived, definition.fields[derived.foreign_key]),
 				onDelete: derived.on_delete,
+				...(definition.roles[name]?.on_delete !== undefined ? { onDeleteWritten: true as const } : {}),
 				role: name,
 			});
 		}

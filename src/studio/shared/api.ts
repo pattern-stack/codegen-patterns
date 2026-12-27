@@ -220,7 +220,7 @@ export interface DiffResponse {
 // POST|PUT /api/relationships
 // ---------------------------------------------------------------------------
 
-export type RelationshipKind = 'belongs_to' | 'part_of' | 'has_many' | 'has_one' | 'many_to_many' | 'inherits';
+export type RelationshipKind = 'belongs_to' | 'part_of' | 'version_of' | 'has_many' | 'has_one' | 'many_to_many' | 'inherits';
 
 export interface RelationshipRequest {
 	from: string;
@@ -232,7 +232,7 @@ export interface RelationshipRequest {
 export interface RelationshipOptions {
 	/** Relationship / FK name override. */
 	name?: string;
-	/** Inverse accessor name on the target entity. Required on `part_of`: the owner's name for its parts. */
+	/** Inverse accessor name on the target entity. Required on `part_of` and `version_of`: the owner's name for its parts, or its versions. */
 	inverse?: string;
 	/** Junction / relationship definition name for `many_to_many`. */
 	through?: string;

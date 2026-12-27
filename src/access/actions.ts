@@ -108,6 +108,9 @@ export const ACTIONS = {
 				'junction_attach',
 				'junction_detach',
 				'junction_set_primary',
+				// A version's operations move it through its states, or copy it into a new draft of the same owner. A version
+				// is a part, so by `onOwner` each also checks the owner's `update`.
+				'version_operation',
 			],
 		},
 		// An update of a base row, or an upsert that matches one, changes a kind's row when the row is of that kind.

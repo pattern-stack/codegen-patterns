@@ -122,6 +122,8 @@ export interface ParsedRelationship {
 	 * was never parsed from an `on_delete:` of its own.
 	 */
 	onDelete?: 'restrict' | 'cascade' | 'set_null' | 'no_action';
+	/** The YAML wrote the `on_delete:` itself, rather than leaving its type's default (VERSION-1 asks for it where the default would surprise). */
+	onDeleteWritten?: true;
 	/**
 	 * CAP-2: set when this relationship was DERIVED from a `roles:` entry of
 	 * that name. Consumers that care about the edge treat it like any other
@@ -178,6 +180,7 @@ export interface ParsedUniqueIndex {
 	name?: string;
 	where?: string;
 	nulls_not_distinct?: boolean;
+	natural_key?: boolean;
 	/** `false`: unique across every tenant. */
 	tenant?: false;
 }
@@ -276,6 +279,8 @@ export interface ParsedEntity {
 	inherits?: { base: string; as: string };
 	/** `discriminator:` (RFC-0006): the base's kind enum field. */
 	discriminator?: string;
+	/** Custom fields: `eav: true`, or the value table itself (`eav_value_table: true`). Absent when neither. */
+	eav?: true;
 	queries?: ParsedQuery[];
 	/** The search-shape `queries:` entries (see {@link ParsedSearchQuery}). */
 	searchQueries?: ParsedSearchQuery[];

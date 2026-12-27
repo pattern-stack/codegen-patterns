@@ -25,6 +25,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import pluralize from 'pluralize';
 import { discriminatorKindsOf } from '../../schema/inheritance.js';
+import { RELATIONSHIP_KINDS } from '../../schema/relationship-kinds.js';
 import { Document, parseDocument, stringify as stringifyYaml } from 'yaml';
 
 import type {
@@ -43,7 +44,7 @@ export class RelationshipRequestError extends Error {
 	}
 }
 
-const KINDS: RelationshipKind[] = ['belongs_to', 'part_of', 'has_many', 'has_one', 'many_to_many', 'inherits'];
+const KINDS: RelationshipKind[] = ['belongs_to', 'part_of', 'version_of', 'has_many', 'has_one', 'many_to_many', 'inherits'];
 
 /** Validate and normalize the request body. Throws on anything unusable. */
 export function parseRelationshipRequest(body: unknown): RelationshipRequest {
@@ -307,15 +308,17 @@ export function previewRelationship(
 
 	const files: RelationshipPreviewFile[] = [];
 
-	// ADR-048 §2: a part names its owner and the owner's name for its parts. The key is required and cascades, so the
+	// ADR-048 §2: a part (or a version, VERSION-1) names its owner and the owner's name for its parts. The key is required and cascades, so the
 	// YAML writes neither; the owner's edge comes from `inverse`, so no second file is edited.
-	if (req.kind === 'part_of') {
+	const row = RELATIONSHIP_KINDS[req.kind];
+	if (row.inverseRequired) {
 		if (!opts.inverse) {
-			throw new RelationshipRequestError("a 'part_of' needs options.inverse: the owner's name for its parts");
+			const what = row.versions ? 'versions' : 'parts';
+			throw new RelationshipRequestError(`a '${req.kind}' needs options.inverse: the owner's name for its ${what}`);
 		}
 		files.push(
 			editedEntity(projectDir, req.from, opts.name ?? req.to, {
-				type: 'part_of',
+				type: req.kind,
 				target: req.to,
 				foreign_key: foreignKeyFor(req.to),
 				inverse: opts.inverse,

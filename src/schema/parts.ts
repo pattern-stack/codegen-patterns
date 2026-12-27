@@ -7,7 +7,7 @@
  */
 
 import { matchPairsOf } from './inheritance.js';
-import { ownsTarget } from './relationship-kinds.js';
+import { isVersionOf, ownsTarget, readWithOwner } from './relationship-kinds.js';
 
 /** One part of an owner: the part entity, its `part_of` relationship's name, the key column, the owner's edge key. */
 export interface OwnedPart {
@@ -19,6 +19,10 @@ export interface OwnedPart {
 	foreignKey: string;
 	/** The owner's name for its parts (`inverse:`, snake_case as written). */
 	inverse: string;
+	/** The part is a version of the owner (`version_of`, VERSION-1). */
+	version: boolean;
+	/** The owner's whole read carries these rows in full. A version's are asked for by name. */
+	readWithOwner: boolean;
 }
 
 interface PartInput {
@@ -32,7 +36,14 @@ export function partsOf(ownerName: string, definitions: Iterable<PartInput>): Ow
 	for (const def of definitions) {
 		for (const [relationship, rel] of Object.entries(def.relationships ?? {})) {
 			if (!ownsTarget(rel) || rel.target !== ownerName) continue;
-			out.push({ name: def.entity.name, relationship, foreignKey: rel.foreign_key ?? '', inverse: rel.inverse ?? '' });
+			out.push({
+				name: def.entity.name,
+				relationship,
+				foreignKey: rel.foreign_key ?? '',
+				inverse: rel.inverse ?? '',
+				version: isVersionOf(rel),
+				readWithOwner: readWithOwner(rel),
+			});
 		}
 	}
 	return out.sort((a, b) =>

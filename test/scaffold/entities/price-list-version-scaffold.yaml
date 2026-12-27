@@ -1,0 +1,17 @@
+# VERSION-1: a version of a price list. number, label, frozen_at, live_from and live_until come with `version_of`.
+entity:
+  name: price_list_version
+  plural: price_list_versions
+
+tenant_scoped: true
+behaviors: [timestamps]
+
+fields:
+  tenant_id: { type: uuid, required: true }
+  currency: { type: string, required: true, max_length: 3 }
+
+relationships:
+  price_list: { type: version_of, target: price_list, foreign_key: price_list_id, inverse: versions }
+
+shapes:
+  reference: [number, label]

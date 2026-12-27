@@ -10,6 +10,7 @@ import { defineRelations } from 'drizzle-orm';
 import type { BuildQueryResult, DBQueryConfig } from 'drizzle-orm';
 
 import { hopScope, scopeSql, tableScope, UNSCOPED, type ScopeConfig } from '@shared/base-classes/scope-filters';
+import { versionIs, type VersionTree } from '@shared/base-classes/versions';
 import * as schema from './schema';
 
 export const CATALOG_ENTRIES_SCOPE = tableScope(schema.catalog_entries, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: true });
@@ -19,6 +20,17 @@ export const DEALS_SCOPE = tableScope(schema.deals, { tenantScoped: false, softD
 export const EMAILS_SCOPE = tableScope(schema.emails, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });
 export const INVOICES_SCOPE = tableScope(schema.invoices, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: false });
 export const MEETINGS_SCOPE = tableScope(schema.meetings, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });
+
+/** price_list_version is a version of price_list: what freezes with it, and what a new draft copies. */
+export const PRICE_LIST_VERSIONS_TREE: VersionTree = {
+	entity: 'price_list_version',
+	table: schema.price_list_versions,
+	timestamps: true,
+	owner: { entity: 'price_list', table: schema.price_lists, key: 'priceListId' },
+	parts: [
+		{ entity: 'price_list_line', table: schema.price_list_lines, key: 'priceListVersionId', of: schema.price_list_versions, refs: [], timestamps: false },
+	],
+};
 
 /**
  * Every entity and junction table's scope, each bound to its table. The app's client is
@@ -41,6 +53,9 @@ export const SCOPES = {
 	opportunity_line_items: tableScope(schema.opportunity_line_items, UNSCOPED),
 	organizations: tableScope(schema.organizations, UNSCOPED),
 	persons: tableScope(schema.persons, UNSCOPED),
+	price_list_lines: tableScope(schema.price_list_lines, UNSCOPED),
+	price_list_versions: tableScope(schema.price_list_versions, UNSCOPED),
+	price_lists: tableScope(schema.price_lists, UNSCOPED),
 	tenants: tableScope(schema.tenants, UNSCOPED),
 	users: tableScope(schema.users, UNSCOPED),
 } as const satisfies Partial<Record<keyof typeof schema, ScopeConfig>>;
@@ -66,6 +81,9 @@ export const inScope = {
 	opportunity_line_items: scopeSql(SCOPES.opportunity_line_items),
 	organizations: scopeSql(SCOPES.organizations),
 	persons: scopeSql(SCOPES.persons),
+	price_list_lines: scopeSql(SCOPES.price_list_lines),
+	price_list_versions: scopeSql(SCOPES.price_list_versions),
+	price_lists: scopeSql(SCOPES.price_lists),
 	tenants: scopeSql(SCOPES.tenants),
 	users: scopeSql(SCOPES.users),
 };
@@ -121,6 +139,17 @@ export const relations = defineRelations(schema, (r) => ({
 		children: r.many.organizations({ from: r.organizations.id, to: r.organizations.parentId }),
 		opportunities: r.many.opportunities({ from: r.organizations.id, to: r.opportunities.organizationId }),
 		parent: r.one.organizations({ from: r.organizations.parentId, to: r.organizations.id, optional: true }),
+	},
+	price_list_lines: {
+		priceListVersion: r.one.price_list_versions({ from: r.price_list_lines.priceListVersionId, to: r.price_list_versions.id, optional: false }),
+	},
+	price_list_versions: {
+		lines: r.many.price_list_lines({ from: r.price_list_versions.id, to: r.price_list_lines.priceListVersionId }),
+		priceList: r.one.price_lists({ from: r.price_list_versions.priceListId, to: r.price_lists.id, optional: false }),
+	},
+	price_lists: {
+		liveVersion: r.one.price_list_versions({ from: r.price_lists.id, to: r.price_list_versions.priceListId, optional: true, where: { RAW: (t) => versionIs(t, 'live') } }),
+		versions: r.many.price_list_versions({ from: r.price_lists.id, to: r.price_list_versions.priceListId }),
 	},
 	users: {
 		ownedOpportunities: r.many.opportunities({ from: r.users.id, to: r.opportunities.ownerId }),

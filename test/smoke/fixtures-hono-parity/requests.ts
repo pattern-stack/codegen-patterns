@@ -3,7 +3,8 @@
  * against the pattern-stack + Hono app, each on its own empty database, which the script seeds itself (the same rows,
  * in the same order, so the masked ids line up). Every route's success path and each refusal: 404, 400 invalid input,
  * 409 unique, 409 still referenced, 422 foreign key, 422 a broken rule, an include not allowed, a malformed `:id`; then the answers Nest
- * gives outside any route (unknown route, too large, trailing slash). The steps whose bodies differ on purpose
+ * gives outside any route (unknown route, too large, trailing slash). `exec` runs SQL on the app's own database, for a
+ * state no route reaches yet (a version is published through its service until LAYER-5 gives it a route). The steps whose bodies differ on purpose
  * (`known-differences.ts`) come last, so a differing body can't shift the id masks of a step after it.
  *
  * Step names are unique: the transcripts are compared by them.
@@ -25,7 +26,7 @@ const answers = (status: number, answer: Answer, step: string): void => {
 	if (answer.status !== status) throw new Error(`requests: '${step}' answered ${answer.status}: ${JSON.stringify(answer.body)}`);
 };
 
-export async function requests(send: Send): Promise<void> {
+export async function requests(send: Send, exec: (sql: string) => Promise<void>): Promise<void> {
 	// Accounts: create, and each create refusal.
 	const initech = idOf(await send('create an account', 'POST', '/accounts', { json: { name: 'Initech', status: 'active' } }), 'create');
 	const initrode = idOf(await send('create a second account', 'POST', '/accounts', { json: { name: 'Initrode', status: 'inactive' } }), 'create');
@@ -85,6 +86,29 @@ export async function requests(send: Send): Promise<void> {
 	await send('delete: a malformed id is 400', 'DELETE', '/accounts/not-a-uuid');
 	await send('find: a deleted row is 404', 'GET', `/accounts/${initech}`);
 	await send('delete the second account', 'DELETE', `/accounts/${initrode}`);
+
+	// Versions (VERSION-1): a draft is written like any row; a frozen version, and what is under it, answers 409.
+	const list = idOf(await send('create a price list', 'POST', '/price_lists', { json: { name: 'Retail' } }), 'create a price list');
+	const version = idOf(
+		await send('create a version: a draft, whatever the body says', 'POST', '/price_list_versions', {
+			json: { priceListId: list, currency: 'EUR', number: 9, liveFrom: '2026-01-01T00:00:00Z' },
+		}),
+		'create a version',
+	);
+	await send('create a version: a second draft is 409 unique', 'POST', '/price_list_versions', { json: { priceListId: list, currency: 'USD' } });
+	const line = idOf(
+		await send('create a line in the draft', 'POST', '/price_list_lines', { json: { priceListVersionId: version, code: 'A1' } }),
+		'create a line',
+	);
+	await exec(`update price_list_versions set number = 1, frozen_at = '2026-01-01T00:00:00Z', live_from = '2026-01-01T00:00:00Z' where id = '${version}'`);
+	await send('update a frozen version is 409', 'PATCH', `/price_list_versions/${version}`, { json: { currency: 'USD' } });
+	await send('update a frozen version: its label alone', 'PATCH', `/price_list_versions/${version}`, { json: { label: 'Spring' } });
+	await send('update a line of a frozen version is 409', 'PATCH', `/price_list_lines/${line}`, { json: { code: 'B2' } });
+	await send('create a line in a frozen version is 409', 'POST', '/price_list_lines', { json: { priceListVersionId: version, code: 'C3' } });
+	await send('delete a line of a frozen version is 409', 'DELETE', `/price_list_lines/${line}`);
+	await send('delete a frozen version is 409', 'DELETE', `/price_list_versions/${version}`);
+	await send('find a price list: its versions are not in it', 'GET', `/price_lists/${list}`);
+	await send('find a price list with its live version', 'GET', `/price_lists/${list}?include=liveVersion.lines`);
 
 	// Outside any route.
 	await send('an unknown route is 404', 'GET', '/nope?x=1');

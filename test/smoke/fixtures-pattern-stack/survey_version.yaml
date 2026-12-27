@@ -1,0 +1,13 @@
+# Pattern-stack wiring smoke (VERSION-1): `writes: false` closes the operations on the service, at compile time.
+entity:
+  name: survey_version
+  plural: survey_versions
+  context: billing
+
+generate: { writes: false }
+
+fields:
+  intro: { type: string, required: true, max_length: 255 }
+
+relationships:
+  survey: { type: version_of, target: survey, foreign_key: survey_id, inverse: versions }

@@ -37,6 +37,7 @@ access:
         - { entity: opportunity, actions: [read] }
         - { entity: organization, actions: [read] }
         - { entity: person, actions: [read] }
+        - { entity: price_list, actions: [read] }
         - { entity: tenant, actions: [read] }
         - { entity: user, actions: [read] }
     work_the_pipeline:
@@ -60,12 +61,13 @@ access:
       includes: [viewer]
       grants: [work_the_pipeline]
     admin:
-      about: Runs the app. Removes records, and manages the catalog, the deal states, people and organizations.
+      about: Runs the app. Removes records, and manages the catalog, the price lists, the deal states, people and organizations.
       includes: [member]
       grants:
         - { entity: account, actions: [delete] }
         - { entity: contact, actions: [delete] }
         - { entity: person, actions: [delete] }
+        - { entity: price_list, actions: [create, update, delete] }
         - { entity: deal, actions: [delete] }
         - { entity: invoice, actions: [delete] }
         - { entity: opportunity, actions: [delete] }

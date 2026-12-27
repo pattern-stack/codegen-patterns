@@ -40,6 +40,18 @@ describe('the tables a rule reads', () => {
 		expect(await reads(docs)).toEqual({ as: ['as'], bs: ['as', 'bs'], cs: ['as', 'bs', 'cs'], ds: ['as', 'bs', 'cs', 'ds'] });
 	});
 
+	it('take in a version’s owner, and for a part of a version both; the version’s own columns are in its feed', async () => {
+		const version = entity('list_version', E, {
+			relationships: { list: { type: 'version_of', target: 'list', foreign_key: 'list_id', inverse: 'versions' } },
+		});
+		const sync = await syncOf([entity('list', E, { behaviors: ['soft_delete'] }), version, partOf('line', 'list_version', E)]);
+		const feed = (table: string) => sync.feeds.find((f) => f.table === table)!;
+		expect(feed('list_versions').readsTables).toEqual(['list_versions', 'lists']);
+		expect(feed('lines').readsTables).toEqual(['lines', 'list_versions', 'lists']);
+		const columns = feed('list_versions').columns.map((c) => (typeof c === 'string' ? c : (c as { name: string }).name));
+		expect(columns).toEqual(expect.arrayContaining(['number', 'label', 'frozen_at', 'live_from', 'live_until']));
+	});
+
 	it('leave out an owner that can never put a part out of sight', async () => {
 		expect(await reads([entity('a', E), partOf('b', 'a', E)])).toEqual({ as: ['as'], bs: ['bs'] });
 	});
@@ -124,6 +136,8 @@ describe('an entity that cannot have a feed', () => {
 		const owner = await refused([entity('a', { sync: 'api' }, MINE), partOf('b', 'a', { sync: 'api' }), partOf('c', 'b', E)]);
 		expect(owner.issues).toEqual([['user_rows', 'error', 'c']]);
 		expect(owner.messages[0]).toContain('it is seen by whoever sees its a');
+		const version = entity('v', E, { relationships: { a: { type: 'version_of', target: 'a', foreign_key: 'a_id', inverse: 'versions' } } });
+		expect((await refused([entity('a', { sync: 'api' }, MINE), version])).issues).toEqual([['user_rows', 'error', 'v']]);
 		const family = await refused([baseOf('file', ['image'], E, MINE), kindOf('image', 'file', E)]);
 		expect(family.issues).toEqual([
 			['user_rows', 'error', 'file'],

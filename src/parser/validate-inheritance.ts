@@ -30,6 +30,8 @@ import { getPattern } from '../patterns/registry.js';
 import { resolveImpliedBehaviors } from '../patterns/implied-behaviors.js';
 import { foreignKeyColumnNullable } from '../schema/field-nullability.js';
 import { enumChoices, inheritanceCounterpartNames, matchPairsOf } from '../schema/inheritance.js';
+import { versionTreesOf, versionTreeWith, type VersionTreeFacts } from '../schema/versions.js';
+import { versionDefinitionOf } from './validate-versions.js';
 import {
 	baseTenantColumnIssue,
 	tenantColumnName,
@@ -566,14 +568,21 @@ export function validateInheritance(
  *
  * FAM-2: and what reads its SCOPE, however far down (`scopeFollowers`), with the referrers of each: `soft_delete` on an
  * owner changes the repository of a part of its part, of a base's children, and of the base of a part that is a child.
+ *
+ * VERSION-1: everything under an entity that is, or is under, a version. Whether a repository refuses a write to a
+ * frozen version is printed in it, and follows from the YAML of the entities above it: making an entity a version must
+ * not leave the repository of a part three levels down without the guard.
  */
 export function inheritanceCounterparts(entities: ParsedEntity[], rendered: ReadonlySet<string>): string[] {
 	const byName = new Map(entities.map((e) => [e.name, e]));
 	const followersOf = scopeFollowers(entities);
+	const trees = versionTreesOf(entities.map(versionDefinitionOf));
 	const out: string[] = [];
 	for (const name of rendered) {
 		const e = byName.get(name);
 		if (e === undefined) continue;
+		const tree = versionTreeWith(name, trees);
+		const below = tree === null ? [] : tree.parts.map((p) => p.entity).filter((part) => isBelow(tree, part, name));
 		const counterparts = inheritanceCounterpartNames({
 			base: e.inherits?.base ?? null,
 			relationships: e.relationships.values(),
@@ -583,10 +592,16 @@ export function inheritanceCounterparts(entities: ParsedEntity[], rendered: Read
 		const referrers = entities
 			.filter((other) => [...other.relationships.values()].some((r) => holdsKey(r) && followed.has(r.target)))
 			.map((other) => other.name);
-		for (const c of [...counterparts, ...followers, ...referrers]) {
+		for (const c of [...counterparts, ...followers, ...referrers, ...below]) {
 			if (c === name || rendered.has(c) || out.includes(c) || !byName.has(c)) continue;
 			out.push(c);
 		}
 	}
 	return out;
+}
+
+/** Whether `part` is somewhere under `name` in a version's tree. */
+function isBelow(tree: VersionTreeFacts, part: string, name: string): boolean {
+	const above = tree.parts.find((p) => p.entity === part)?.of;
+	return above !== undefined && (above === name || isBelow(tree, above, name));
 }

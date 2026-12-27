@@ -1,0 +1,11 @@
+# Hono parity (VERSION-1): a version. A write to a frozen one is the same 409 on both targets.
+entity:
+  name: price_list_version
+  plural: price_list_versions
+  context: crm
+
+fields:
+  currency: { type: string, required: true, max_length: 3 }
+
+relationships:
+  price_list: { type: version_of, target: price_list, foreign_key: price_list_id, inverse: versions }

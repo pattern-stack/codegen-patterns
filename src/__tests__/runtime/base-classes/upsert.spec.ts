@@ -17,6 +17,7 @@ import {
 	RepeatedKeyError,
 } from '../../../../runtime/base-classes/inheritance';
 import { CrossUserWriteError, withAllTenants, withRequester } from '../../../../runtime/base-classes/tenant-context';
+import { askedOnce } from '../../../../runtime/base-classes/versions';
 import { MissingReferenceError } from '../../../../runtime/db-constraint-errors';
 
 const parents = pgTable('parents', { id: text('id').primaryKey(), kind: text('kind') });
@@ -126,6 +127,64 @@ function setup(
 }
 const thrown = (run: Promise<unknown>): Promise<any> => run.then(() => null, (error) => error);
 const as = <T>(fn: () => Promise<T>): Promise<T> => withRequester({ userId: 'u', organizationId: null }, fn);
+
+describe('under a version (VERSION-1), an upsert names the row`s owner in its key', () => {
+	// A `thing` is a part of a list that is a version of its parent. What the guard then reads is `versions.test.ts`, on Postgres.
+	const version = {
+		entity: 'list',
+		table: lists,
+		timestamps: false,
+		owner: { entity: 'parent', table: parents, key: 'userId' },
+		parts: [{ entity: 'thing', table: things, key: 'listId', of: lists, refs: [], timestamps: false }],
+	};
+
+	it('refuses any other key before a statement, one row or many', async () => {
+		for (const run of [(r: Things) => r.one({ code: 'a', listId: 'l' }), (r: Things) => r.upsert([{ code: 'a', listId: 'l' }, { code: 'b', listId: 'l' }])]) {
+			const { repo, statements, reads } = setup({ version });
+			expect((await thrown(run(repo))).message).toBe(
+				"Things: an upsert on (code) is refused under a version, because it could change a row of another version, frozen or not. " +
+					"Upsert on a unique that names 'listId', or update the rows by id.",
+			);
+			expect([statements, reads]).toEqual([[], []]);
+		}
+	});
+
+	it('asks the same of a version`s own row, which a key without its owner could take from another one', async () => {
+		const own = { ...version, table: things, owner: { entity: 'parent', table: parents, key: 'parentId' }, parts: [] };
+		const { repo, statements } = setup({ version: own });
+		const key = { conflictTarget: ['code', 'level'], emptyValuesEqual: true } as const;
+		expect((await thrown(repo.upsert([{ code: 'a', parentId: 'p' }], key))).message).toContain("Upsert on a unique that names 'parentId' and 'number'");
+		// Its owner alone says whose version it is, not that it is a draft.
+		expect((await thrown(repo.upsert([{ id: '1', code: 'a', parentId: 'p' }], { conflictTarget: ['id', 'parentId'] }))).message).toContain("names 'parentId' and 'number'");
+		expect(statements).toEqual([]);
+	});
+
+	it('and of a family child, which is under its base`s row', async () => {
+		const child = { ...version, parts: [{ ...version.parts[0]!, key: 'id', of: parents }, { ...version.parts[0]!, entity: 'parent', table: parents }] };
+		const { repo, statements } = setup({ version: child });
+		expect((await thrown(repo.one({ code: 'a' }))).message).toContain("Upsert on a unique that names 'id'");
+		expect(statements).toEqual([]);
+	});
+
+	it('asks once for the rows that name the same owner and the same references', () => {
+		const refs = [{ key: 'parentId', of: parents }];
+		const tree = { ...version, parts: [{ ...version.parts[0]!, refs }] };
+		const row = (input: Row) => ({ kind: 'create' as const, input });
+		const rows = [row({ listId: 'l', code: 'a' }), row({ listId: 'l', code: 'b' }), row({ listId: 'm', code: 'a' }), row({ listId: 'l', parentId: 'p' }), row({ listId: 'l', parentId: null })];
+		expect(askedOnce(tree, things, rows)).toEqual([rows[0]!, rows[2]!, rows[3]!]);
+		// Two references are two questions, and so are one and none: joined, the second row's would never be asked.
+		const named = [row({ listId: 'l', parentId: 'p' }), row({ listId: 'l', parentId: 'q' }), row({ listId: 'l' }), row({ listId: 'l', parentId: 'q', code: 'b' })];
+		expect(askedOnce(tree, things, named)).toEqual([named[0]!, named[1]!, named[2]!]);
+		const others = [{ kind: 'delete' as const, id: '1' }, { kind: 'delete' as const, id: '1' }];
+		expect(askedOnce(tree, things, others)).toEqual(others);
+	});
+
+	it('changes nothing for an entity under no version', async () => {
+		const { repo, statements } = setup();
+		await repo.one({ code: 'a', listId: 'l' });
+		expect(statements.map((s) => s.on)).toEqual(['db']);
+	});
+});
 
 describe('conflictSet: what an upsert may set', () => {
 	it('is `excluded.<column>` for each column the input names, by the column`s own name', () => {

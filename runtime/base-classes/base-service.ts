@@ -274,11 +274,11 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
   }
 
   /**
-   * Emit the LIFECYCLE event of a write the repository addressed by a key other than `id`: a junction link, by its
-   * pair (`deleteLink` / `updateLink`). `key` is the event's entity id; `row` is the written row's snapshot, when there
+   * Emit the LIFECYCLE event of a write that is not `create` / `update` / `delete`: a junction link, by its pair
+   * (`deleteLink` / `updateLink`), or a version its operation changed (`version_of`). `key` is the event's entity id; `row` is the written row's snapshot, when there
    * is one. No per-field CHANGE events: no row is read before the write.
    */
-  protected emitKeyedLifecycle(action: 'updated' | 'deleted', key: string, row?: object): void {
+  protected emitKeyedLifecycle(action: 'created' | 'updated' | 'deleted', key: string, row?: object): void {
     if (!this._shouldEmit()) return;
     const snap = row ? entitySnapshot(row as Record<string, unknown>) : undefined;
     void emitSafely(this.eventBus, [

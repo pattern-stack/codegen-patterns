@@ -364,6 +364,7 @@
             "enum": [
               "belongs_to",
               "part_of",
+              "version_of",
               "has_many",
               "has_one"
             ],

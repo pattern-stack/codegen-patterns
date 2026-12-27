@@ -30,7 +30,8 @@ import type {
 	SemanticModel,
 	SemanticRelationship,
 } from './types';
-import { holdsKey, relationshipKind } from '../../schema/relationship-kinds.js';
+import { holdsKey, relationshipKind, isVersionOf } from '../../schema/relationship-kinds.js';
+import { versionFields } from '../../schema/versions.js';
 
 /**
  * YAML field type → the consuming package's `AggColType`.
@@ -153,6 +154,10 @@ const BEHAVIOR_DIMENSION_COLUMNS = new Set([
 	'created_at',
 	'updated_at',
 	'deleted_at',
+	// A version's times (`version_of`, VERSION-1): "versions that went live per month".
+	'frozen_at',
+	'live_from',
+	'live_until',
 ]);
 
 /** snake_case → camelCase, matching the template helpers. */
@@ -221,6 +226,14 @@ function buildBehaviorFields(
 			if (BEHAVIOR_DIMENSION_COLUMNS.has(field.name)) meta.role = 'dimension';
 			else if (scope.has(field.name)) meta.role = 'dimension';
 			out[field.name] = meta;
+		}
+	}
+	// `version_of` adds a version's columns as a behavior adds its own (VERSION-1).
+	if ([...entity.relationships.values()].some((r) => isVersionOf(r))) {
+		for (const [name, field] of Object.entries(versionFields(true))) {
+			const type = AGG_COL_TYPE[field.type as keyof typeof AGG_COL_TYPE];
+			if (type === undefined) continue;
+			out[name] = { key: name, type, column: name, ...(BEHAVIOR_DIMENSION_COLUMNS.has(name) ? { role: 'dimension' as const } : {}) };
 		}
 	}
 	return out;

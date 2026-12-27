@@ -1,0 +1,9 @@
+# VERSION-1: an owner with versions. On the client it reaches them as a list; `liveVersion` is a filter over them, which
+# a join takes none of, so the graph leaves it out (and the run says so).
+entity:
+  name: price_list
+  plural: price_lists
+  sync: electric
+
+fields:
+  name: { type: string, required: true }

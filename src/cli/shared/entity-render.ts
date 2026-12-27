@@ -28,6 +28,7 @@ import { validateEntityEmits } from '../../parser/validate-emits.js';
 import { inheritanceCounterparts, validateInheritance } from '../../parser/validate-inheritance.js';
 import { validateIndexNames } from '../../parser/validate-index-names.js';
 import { validateParts } from '../../parser/validate-parts.js';
+import { validateVersions } from '../../parser/validate-versions.js';
 import { TenancyConfigSchema } from '../../schema/codegen-config.schema.js';
 import { projectSyncMode } from '../../derived/sync/index.js';
 import {
@@ -305,6 +306,11 @@ export async function preflightEntityTargets(
 		tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
 	})) {
 		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: `parts: ${issue.message}` });
+	}
+	// VERSION-1: a version's tree is in the relations manifest and in every repository under it, so a violation in any
+	// entity is a run-level rejection too.
+	for (const issue of validateVersions(allEntitiesForEmits, { junctions: junctionSet.junctions })) {
+		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: `versions: ${issue.message}` });
 	}
 	// DDL-1: index names are the database's, not a table's, so two entities anywhere in the set can't share one.
 	for (const issue of validateIndexNames(allEntitiesForEmits, {

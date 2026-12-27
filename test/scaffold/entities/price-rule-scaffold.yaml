@@ -1,0 +1,22 @@
+# VERSION-1: a part of a part, and the base of a family. A `flat` rule is base-only; a `volume` one is a volume_rule row.
+entity:
+  name: price_rule
+  plural: price_rules
+
+tenant_scoped: true
+discriminator: kind
+# So a rule can be soft-deleted and restored: both are writes, and both are refused under a frozen version.
+behaviors: [soft_delete]
+
+fields:
+  tenant_id: { type: uuid, required: true }
+  kind: { type: enum, choices: [flat, volume], required: true }
+  rank: { type: integer, required: true }
+  note: { type: string, nullable: true, max_length: 255 }
+
+relationships:
+  price_line: { type: part_of, target: price_line, foreign_key: price_line_id, inverse: rules }
+
+# A child is upserted through it: its base's row by this key, then its own by `id`.
+unique_indexes:
+  - { fields: [price_line_id, rank], natural_key: true }

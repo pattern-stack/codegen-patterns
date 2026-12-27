@@ -1,0 +1,19 @@
+# VERSION-1: a part of a part, upserted by the key that names its page.
+entity:
+  name: handbook_note
+  plural: handbook_notes
+  pattern: Metadata
+
+tenant_scoped: true
+behaviors: [timestamps]
+
+fields:
+  tenant_id: { type: uuid, required: true }
+  code: { type: string, required: true, max_length: 32 }
+  text: { type: string, required: true }
+
+relationships:
+  handbook_page: { type: part_of, target: handbook_page, foreign_key: handbook_page_id, inverse: notes }
+
+unique_indexes:
+  - { fields: [handbook_page_id, code], natural_key: true }

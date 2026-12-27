@@ -27,6 +27,7 @@
  * in the parsed field map, so the emitter contributes their rows):
  * - `soft_delete` behavior ⇒ a `deletedAt` row (datetime / tertiary /
  *   `format: { dateFormat: 'relative' }`), exactly like createdAt/updatedAt.
+ * - `version_of` (VERSION-1) ⇒ the version's five columns (`VERSION_COLUMNS`), `label` the one a person edits.
  * - Entities whose DECLARED fields carry the synced/integrated shape (both
  *   `external_id` AND `provider` present) ⇒ those fields (plus
  *   `provider_metadata` when present) default to `group: 'external_sync'`.
@@ -57,6 +58,8 @@ import {
 	type InferenceOptions,
 } from './field-meta';
 import { resolvableRels } from './emit-store';
+import { isVersionOf } from '../../schema/relationship-kinds.js';
+import { VERSION_COLUMNS } from '../../schema/versions.js';
 
 const SOURCE_DESC_SET = 'the entity set';
 
@@ -211,6 +214,19 @@ function renderFieldMeta(meta: DerivedFieldMeta): string {
 	return `\t${meta.field}: {\n${lines.join('\n')}\n\t},`;
 }
 
+/** The entity is a version of another (`version_of`), so its table has a version's columns. */
+const isVersion = (parsed: ParsedEntity | undefined): boolean =>
+	parsed !== undefined && [...parsed.relationships.values()].some((r) => isVersionOf(r));
+
+/** The `FieldType` a version column displays as. */
+const VERSION_FIELD_TYPES = { integer: 'number', string: 'text', instant: 'datetime' } as const;
+
+/** `live_until` → `Live until`. */
+const titleCase = (column: string): string => {
+	const words = column.replace(/_/g, ' ');
+	return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
 /** Title-case a PascalCase class name (`DealState` → `Deal State`). */
 function humanizeClass(className: string): string {
 	return className.replace(/([A-Z])/g, ' $1').trim();
@@ -296,7 +312,19 @@ export function buildEntityFieldsFile(
 			]
 		: [];
 
-	const allEntries = [...fieldEntries, ...relEntries, ...tsEntries, ...sdEntries].join(
+	// version_of contributes a version's columns, by the same precedent. Only `label` is a person's to write.
+	const versionEntries = isVersion(parsed)
+		? VERSION_COLUMNS.map(
+				(c) => `\t${c.prop}: {
+\t\tfield: '${c.prop}',
+\t\tlabel: '${titleCase(c.name)}',
+\t\ttype: '${VERSION_FIELD_TYPES[c.kind]}' as FieldType,
+\t\timportance: '${c.kind === 'instant' ? 'tertiary' : 'secondary'}' as FieldImportance,${c.kind === 'instant' ? "\n\t\tformat: { dateFormat: 'relative' }," : ''}
+\t},`,
+			)
+		: [];
+
+	const allEntries = [...fieldEntries, ...relEntries, ...versionEntries, ...tsEntries, ...sdEntries].join(
 		'\n',
 	);
 

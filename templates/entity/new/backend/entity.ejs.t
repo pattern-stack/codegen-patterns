@@ -62,6 +62,13 @@ export const <%= entityNamePlural %> = pgTable(
 <%_ processedFields.forEach(field => { _%>
     <%= field.camelName %>: <%- field.drizzleChain %>,
 <%_ }) _%>
+<%_ if (versionColumnFields.length > 0) { _%>
+    // version_of: the version's number and times are set by its operations only (freeze, goLive, publish, withdraw,
+    // retire); label is a person's own name for it, and can always be written
+<%_ versionColumnFields.forEach(field => { _%>
+    <%= field.camelName %>: <%- field.drizzleChain %>,
+<%_ }) _%>
+<%_ } _%>
 <%_ if (hasExternalIdTracking) { _%>
     // external_id_tracking behavior
     externalId: varchar('external_id'),

@@ -14,7 +14,7 @@ import type { JunctionDefinition } from '../../schema/junction-definition.schema
 import { familyRelationKey, inheritsOf, inheritsRelationId } from '../../schema/inheritance';
 import { deriveRoleRelationships, roleRelationId, type RoleDefinition } from '../../roles/derive';
 // The scope rule (and `belongsToOptional`) is its own hygen-safe module; re-exported here, where the manifest reads it.
-import { belongsToOptional, entityScope, hopCanDropTarget, scopeOfEntity, scopeOfLink } from './scope.js';
+import { behaviorNames, belongsToOptional, entityScope, hopCanDropTarget, scopeOfEntity, scopeOfLink } from './scope.js';
 export { belongsToOptional, entityScope, hopCanDropTarget, scopeOfEntity };
 import {
 	camelCase,
@@ -26,7 +26,8 @@ import {
 	type ScopeConfigLiteral,
 } from './types';
 import { deriveCascades } from '../../derived/cascades/index.js';
-import { holdsKey, ownsTarget, relationshipKind } from '../../schema/relationship-kinds.js';
+import { holdsKey, isVersionOf, ownsTarget, relationshipKind } from '../../schema/relationship-kinds.js';
+import { LIVE_VERSION, versionTreesOf } from '../../schema/versions.js';
 
 export interface RelationGraph {
 	/** Edges grouped by source table, both levels in deterministic order. */
@@ -40,6 +41,8 @@ export interface RelationGraph {
 	 * junction's is its two ends' (`scopeOfLink`, LINK-1).
 	 */
 	tableScopes: Array<{ table: string; scope: ScopeConfigLiteral | null }>;
+	/** Every version entity's tree (VERSION-1), by table export and column property, table-sorted. */
+	versionTrees: VersionTreeLiteral[];
 	/**
 	 * What a hard delete follows to reach a family child (FAM-1, `deriveCascades`), by table export and column prop,
 	 * table-sorted. A table a delete reaches none from is absent.
@@ -52,6 +55,48 @@ export interface CascadeStepLiteral {
 	to: string;
 	key: string;
 	base?: string;
+}
+
+/** A version's tree as the manifest prints it: structurally the runtime's `VersionTree`, tables by their export. */
+export interface VersionTreeLiteral {
+	entity: string;
+	table: string;
+	timestamps: boolean;
+	owner: { entity: string; table: string; key: string };
+	parts: Array<{ entity: string; table: string; key: string; of: string; refs: Array<{ key: string; of: string }>; timestamps: boolean }>;
+}
+
+/**
+ * The version trees of an entity set (`version_of`, VERSION-1), as the manifest prints them. Throws on a tree whose
+ * entities refer to each other in a circle, or that reaches an entity with no definition: the validator refuses both
+ * with a message for the author, and a tree left out here would print repositories that guard nothing.
+ */
+function versionTrees(ctx: RelationsEmitContext, registry: ReadonlyMap<string, EntityRegistryEntry>): VersionTreeLiteral[] {
+	const entity = (name: string, version: string) => {
+		const def = ctx.definitions.get(name);
+		const entry = registry.get(name);
+		if (!def || !entry) throw new Error(`relations: '${name}', in the version tree of '${version}', is not in the entity set.`);
+		return { table: entry.plural, timestamps: behaviorNames(def).has('timestamps') };
+	};
+	return versionTreesOf(ctx.definitions.values())
+		.filter((tree) => registry.has(tree.version))
+		.map((tree) => {
+			if (tree.cycle !== null) {
+				throw new Error(`relations: '${tree.version}' has no copy order: ${tree.cycle.join(', ')} refer to each other in a circle.`);
+			}
+			const version = entity(tree.version, tree.version);
+			return {
+				entity: tree.version,
+				...version,
+				owner: { entity: tree.owner, table: entity(tree.owner, tree.version).table, key: camelCase(tree.ownerKey) },
+				parts: tree.parts.map((part) => {
+					const { table, timestamps } = entity(part.entity, tree.version);
+					const refs = part.refs.map((ref) => ({ key: camelCase(ref.key), of: entity(ref.of, tree.version).table }));
+					return { entity: part.entity, table, key: camelCase(part.key), of: entity(part.of, tree.version).table, refs, timestamps };
+				}),
+			};
+		})
+		.sort((a, b) => a.table.localeCompare(b.table));
 }
 
 /**
@@ -199,6 +244,22 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 						from: { table: target.plural, column: 'id' },
 						to: { table: entity.plural, column: fkColumn },
 						targetScope: scopeOf(entity.name),
+						origin,
+					});
+				}
+				// VERSION-1: beside its versions, the owner reaches the one in force. To-one because the database holds
+				// "one live version per owner"; null when none is. One relation, three edges, one origin.
+				if (isVersionOf(rel)) {
+					push(byTable, {
+						sourceTable: target.plural,
+						key: camelCase(LIVE_VERSION),
+						cardinality: 'one',
+						targetTable: entity.plural,
+						from: { table: target.plural, column: 'id' },
+						to: { table: entity.plural, column: fkColumn },
+						optional: true,
+						targetScope: scopeOf(entity.name),
+						versionState: 'live',
 						origin,
 					});
 				}
@@ -452,7 +513,7 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 		(a, b) => a.table.localeCompare(b.table),
 	);
 
-	return { tables, warnings, tableScopes, cascades: cascadesOf(ctx, registry) };
+	return { tables, warnings, tableScopes, versionTrees: versionTrees(ctx, registry), cascades: cascadesOf(ctx, registry) };
 }
 
 /** `deriveCascades`, its entity names and columns turned into the schema exports and props the manifest prints. */

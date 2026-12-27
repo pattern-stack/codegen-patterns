@@ -1,0 +1,11 @@
+# VERSION-1: an owner that nothing hides but its tenant (no soft delete, no user), so its versions follow no owner scope
+# and only their own guard can keep quiet about another tenant's.
+entity:
+  name: tariff
+  plural: tariffs
+
+tenant_scoped: true
+
+fields:
+  tenant_id: { type: uuid, required: true }
+  name: { type: string, required: true, max_length: 255 }

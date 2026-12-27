@@ -108,7 +108,7 @@ export interface RelationshipKindDescriptor {
    * The edge kind the graph draws for it. Ties the form to
    * `../graph/edge-kinds` without either importing the other's literals.
    */
-  edgeKind: 'belongs_to' | 'part_of' | 'has_many' | 'has_one' | 'junction' | 'inherits';
+  edgeKind: 'belongs_to' | 'part_of' | 'version_of' | 'has_many' | 'has_one' | 'junction' | 'inherits';
   /** Which options apply, in the order the form shows them. */
   options: OptionId[];
   /** Where the YAML lands — shown before the preview arrives. */
@@ -133,6 +133,15 @@ export const RELATIONSHIP_KINDS: readonly RelationshipKindDescriptor[] = [
     edgeKind: 'part_of',
     options: ['name', 'inverse'],
     writes: "the source (part) entity's YAML — the owner's edge comes from `inverse`",
+  },
+  {
+    id: 'version_of',
+    label: 'version_of',
+    description: 'A version of the target: one draft, one live, and frozen with everything under it once published.',
+    cardinality: 'N:1',
+    edgeKind: 'version_of',
+    options: ['name', 'inverse'],
+    writes: "the source (version) entity's YAML — the owner's edges come from `inverse`, plus `live_version`",
   },
   {
     id: 'has_many',

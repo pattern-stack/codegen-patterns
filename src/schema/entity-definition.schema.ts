@@ -536,7 +536,7 @@ const RelationshipSchema = z
   .refine((data) => data.match === undefined || relationshipKind(data.type).holdsKey, {
     // M1 (single-file half)
     message:
-      "'match' is only valid on a 'belongs_to' or 'part_of' relationship (it makes the foreign key composite)",
+      "'match' is only valid on a 'belongs_to', 'part_of' or 'version_of' relationship (it makes the foreign key composite)",
     path: ["match"],
   })
   .superRefine((data, ctx) => {
@@ -545,21 +545,21 @@ const RelationshipSchema = z
     if (kind.holdsKey && !kind.nullableAllowed && data.nullable === true) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "a part always has its owner: a 'part_of' key is required, so 'nullable' cannot be set",
+        message: `a part always has its owner: a '${data.type}' key is required, so 'nullable' cannot be set`,
         path: ["nullable"],
       });
     }
     if (kind.holdsKey && !kind.onDeleteWritable && data.on_delete !== undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: `a part is deleted with its owner: a 'part_of' is always 'on_delete: ${kind.onDelete}', so 'on_delete' cannot be set`,
+        message: `a part is deleted with its owner: a '${data.type}' is always 'on_delete: ${kind.onDelete}', so 'on_delete' cannot be set`,
         path: ["on_delete"],
       });
     }
     if (kind.owns && data.through !== undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "'part_of' is a direct edge to the owner: 'through' cannot be set",
+        message: `'${data.type}' is a direct edge to the owner: 'through' cannot be set`,
         path: ["through"],
       });
     }
@@ -567,7 +567,8 @@ const RelationshipSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message:
-          "a 'part_of' must name its 'inverse': the owner's relation to its parts (e.g. 'inverse: line_items')",
+          `a '${data.type}' must name its 'inverse': the owner's relation to its parts (e.g. 'inverse: ` +
+          `${kind.versions ? "versions" : "line_items"}')`,
         path: ["inverse"],
       });
     }

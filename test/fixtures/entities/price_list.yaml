@@ -1,0 +1,7 @@
+# VERSION-1: an owner with versions. Its table has nothing of them; `versions` and `live_version` are its edges.
+entity:
+  name: price_list
+  plural: price_lists
+
+fields:
+  name: { type: string, required: true, max_length: 255 }

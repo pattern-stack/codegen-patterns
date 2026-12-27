@@ -1,0 +1,13 @@
+# VERSION-1: a version of a tariff.
+entity:
+  name: tariff_version
+  plural: tariff_versions
+
+tenant_scoped: true
+
+fields:
+  tenant_id: { type: uuid, required: true }
+  rate: { type: integer, required: true }
+
+relationships:
+  tariff: { type: version_of, target: tariff, foreign_key: tariff_id, inverse: versions }

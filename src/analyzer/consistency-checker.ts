@@ -15,7 +15,8 @@ import type { ParsedEntity, DomainGraph, AnalysisIssue } from './types';
 import { findOrphanEntities, findCircularDependencies } from './graph-builder';
 import { resolveBehaviorFields } from '../behaviors/index';
 import { tenantColumnName } from '../schema/tenancy';
-import { holdsKey } from '../schema/relationship-kinds.js';
+import { holdsKey, isVersionOf } from '../schema/relationship-kinds.js';
+import { VERSION_COLUMNS } from '../schema/versions.js';
 
 /**
  * Run all consistency checks on the domain graph
@@ -326,7 +327,7 @@ function checkMissingInverses(graph: DomainGraph): AnalysisIssue[] {
 
 /**
  * Get the set of all valid field names for an entity, including behavior-added fields
- * and belongs_to foreign key fields (which the template emits as columns even when
+ * a version's own columns, and belongs_to foreign key fields (which the template emits as columns even when
  * not explicitly declared under `fields:`).
  */
 function getAvailableFieldNames(entity: ParsedEntity): string[] {
@@ -339,7 +340,8 @@ function getAvailableFieldNames(entity: ParsedEntity): string[] {
 			belongsToFkNames.push(rel.foreignKey);
 		}
 	}
-	return [...new Set([...entityFieldNames, ...behaviorFieldNames, ...belongsToFkNames])];
+	const versionColumns = [...entity.relationships.values()].some((r) => isVersionOf(r)) ? VERSION_COLUMNS.map((c) => c.name) : [];
+	return [...new Set([...entityFieldNames, ...behaviorFieldNames, ...belongsToFkNames, ...versionColumns])];
 }
 
 /**

@@ -139,6 +139,16 @@ import { parentKeyOf } from '../../../../src/derived/integration/parent-keys.js'
 import { asksForFeed } from '../../../../src/derived/sync/mode.js';
 import { holdsKey, keyIsIndexed, onDeleteOf, ownsTarget } from '../../../../src/schema/relationship-kinds.js';
 import { keyPairsOf, partsOf } from '../../../../src/schema/parts.js';
+import {
+  VERSION_COLUMNS,
+  versionFields,
+  versionRelationshipOf,
+  versionTreeConstName,
+  versionTreesOf,
+  versionTreeWith,
+} from '../../../../src/schema/versions.js';
+import { deriveVersionConstraints } from '../../../../src/derived/constraints/versions.js';
+import { versionOperation } from '../../../../src/derived/api/versions.js';
 import { sqlTableName } from '../../../../src/config/table-naming.js';
 import { rewriteSharedImport, runtimeImport, subsystemsImport } from '../../../../src/config/runtime-mode.mjs';
 import { DEFAULT_CODEGEN_CONFIG } from '../../../../src/config/project-config.js';
@@ -1912,6 +1922,13 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     throw new Error(`Entity '${entityName}': ${valueTableIssues.map((issue) => issue.message).join(' ')}`);
   }
 
+  // `version_of` gives the entity its columns (`src/schema/versions.ts`), printed as any field's are.
+  const versionRelationship = versionRelationshipOf(definition);
+  const versionColumnFields =
+    versionRelationship === null
+      ? []
+      : processFields(versionFields(projectBehaviorsTimezone), { entityName, enumResolver: null, columns });
+
   // Process declarative queries
   // Filter out search-named entries — they're handled by
   // processSearchQueries below. processQueries only understands the
@@ -1919,11 +1936,17 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   const byColumnQueries = Array.isArray(queriesBlock)
     ? queriesBlock.filter((q) => q && 'by' in q)
     : queriesBlock;
-  const processedQueries = processQueries(byColumnQueries, processedFields, entityNamePascal);
+  // A query may name a column codegen adds: a version's own, or `created_at` / `updated_at`.
+  const typedColumns = [
+    ...processedFields,
+    ...versionColumnFields,
+    ...(hasTimestamps ? ['created_at', 'updated_at'].map((name) => ({ name, camelName: camelCase(name), tsType: 'Date' })) : []),
+  ];
+  const processedQueries = processQueries(byColumnQueries, typedColumns, entityNamePascal);
   // Process search query declaration (at most one per entity for now).
   const searchQuery = processSearchQueries(
     queriesBlock,
-    processedFields,
+    [...processedFields, ...versionColumnFields],
     [], // belongsTo populated below — late-bind via reassignment
     entityName,
     entityNamePascal,
@@ -2026,7 +2049,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // processedFields because they're emitted by the belongsTo loop.
   const searchQueryResolved = processSearchQueries(
     queriesBlock,
-    processedFields,
+    [...processedFields, ...versionColumnFields],
     belongsTo,
     entityName,
     entityNamePascal,
@@ -2174,6 +2197,17 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   const walksCascades = !hasSoftDelete && !isChild && entityLookup?.definitions !== undefined
     && isCascadeTarget(entityName, entityLookup.definitions());
 
+  // VERSION-1: the version this entity is, or is under. Its tree (what freezes and is copied together) is printed once
+  // in the relations manifest; every repository in it names it in its `behaviors`, which is what makes the base
+  // repository refuse a write to a frozen version. `null` for an entity under no version.
+  const versionTreeFacts = entityLookup?.definitions ? versionTreeWith(entityName, versionTreesOf(entityLookup.definitions())) : null;
+  const versionTree = versionTreeFacts
+    ? {
+        treeConst: versionTreeConstName(scopeInput.pluralOf(versionTreeFacts.version)),
+        version: versionTreeFacts.version,
+        isVersion: versionTreeFacts.version === entityName,
+      }
+    : null;
   // The columns a child carries from its base, right after `id`: the kind (the
   // base's own pgEnum, fixed by DEFAULT + CHECK) and the tenant column (NOT
   // NULL). Both are copies the base row owns, pinned by the two composite FKs.
@@ -2313,15 +2347,20 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // - a global one (`tenant: false`): it can find another tenant's row;
   // - one over a `match:` column that can be empty: the value is a subquery's, so no row can be refused for leaving it empty,
   //   and each run would insert it again.
+  // And under a version, one that doesn't name what the row is under (VERSION-1): it can find a row of another version.
   const canBeEmptyUnseen = new Set(tableColumnFacts.filter((c) => c.origin === 'match' && c.nullable).map((c) => c.name));
   const mayBeNamed = ({ where, tenant, keys, nullsNotDistinct }) =>
     where === null &&
     tenant !== 'global' &&
     keys.every((key) => 'column' in key && (nullsNotDistinct || !canBeEmptyUnseen.has(key.column)));
+  const keyAbove = versionTreeFacts === null
+    ? null
+    : (versionTreeFacts.parts.find((p) => p.entity === entityName)?.key ?? versionTreeFacts.ownerKey);
+  const staysInVersion = ({ keys }) => keyAbove === null || keys.some((key) => key.column === keyAbove);
   const uniqueKeys = isChild
     ? []
     : uniqueIndexExpressions
-        .filter((u) => mayBeNamed(u.fact))
+        .filter((u) => mayBeNamed(u.fact) && staysInVersion(u.fact))
         .map(conflictKeyOf)
         .map((key) => ({ ...key, conflictTarget: key.conflictTarget.filter((prop) => prop !== tenancy?.prop) }));
 
@@ -2366,6 +2405,23 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
         `tenant_scoped behavior (ADR-042) — every scoped read filters on ${tenancy.column}`,
       ),
     );
+  }
+
+  // VERSION-1: one draft, one waiting and one live version per owner, a number used once, and no row in no state.
+  if (versionRelationship !== null) {
+    const key = belongsTo.find((r) => r.relName === versionRelationship.name);
+    const { uniques, checks } = deriveVersionConstraints({
+      table: entityTableName,
+      owner: versionRelationship.target,
+      key: { column: key.field, prop: key.camelField },
+    });
+    for (const { fact, columns: covered, comment } of uniques) {
+      const { expr, builder } = constraints.unique(fact, T);
+      tableConstraints.push({ comment, expr, builder, name: fact.name, partial: fact.where !== null, columns: covered, source: 'version_of' });
+    }
+    for (const { fact, comment } of checks) {
+      tableConstraints.push({ comment, expr: constraints.check(fact, T), name: fact.name, builder: 'check', source: 'version_of' });
+    }
   }
 
   // RFC-0006 constraints (§2.1, §2.2, §2.4), appended after every other entry. Facts here; text from the target's
@@ -2591,7 +2647,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     drizzleType: c.drizzleType,
     enumImport: c.enumImport,
   }));
-  const drizzleEntityImports = collectDrizzleImports(columns, [...processedFields, ...inheritanceColumnFields], belongsTo, hasTimestamps, hasSoftDelete, hasExternalIdTracking, extraDrizzleImports);
+  const drizzleEntityImports = collectDrizzleImports(columns, [...processedFields, ...versionColumnFields, ...inheritanceColumnFields], belongsTo, hasTimestamps, hasSoftDelete, hasExternalIdTracking, extraDrizzleImports);
 
   // ADR-046 — the generated API surface, derived once (`src/derived/api/`). Every
   // method name the repository prints, and whether it is emitted at all, comes
@@ -2996,11 +3052,16 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // The tenant column (#791) and the user column (USER-1) are stamped by the
   // repository from the ambient requester, declared or emitted: never a DTO input.
   const isStampedColumn = (name) => (tenantScoped && name === tenancy.column) || name === userColumn?.column;
-  const createDtoFields = nonFkFields.filter(
-    (f) => !BEHAVIOR_MANAGED_FIELDS.has(f.name)
-        && !(hasExternalIdTracking && EXTERNAL_ID_TRACKING_FIELDS.has(f.name))
-        && !isStampedColumn(f.name),
-  );
+  const writableVersionColumns = new Set(VERSION_COLUMNS.filter((c) => c.writable).map((c) => c.name));
+  const createDtoFields = [
+    ...nonFkFields.filter(
+      (f) => !BEHAVIOR_MANAGED_FIELDS.has(f.name)
+          && !(hasExternalIdTracking && EXTERNAL_ID_TRACKING_FIELDS.has(f.name))
+          && !isStampedColumn(f.name),
+    ),
+    // VERSION-1: a version's `label` is a person's; its number and its three times are never input.
+    ...versionColumnFields.filter((f) => writableVersionColumns.has(f.name)),
+  ];
 
   // FK fields from belongs_to for the entity's output DTO (every belongs_to)
   // A `description:` as the end of a field's chain (MCP-1), or nothing: OpenAPI and MCP read it from the schema.
@@ -3059,9 +3120,11 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     softDelete: outputs('behavior:soft_delete'),
   };
   const declaredOutput = new Set(outputFacts.filter((c) => c.origin === 'field').map((c) => c.name));
-  const outputDtoFields = nonFkFields
-    .filter((f) => declaredOutput.has(f.name) && !(hasExternalIdTracking && EXTERNAL_ID_TRACKING_FIELDS.has(f.name)))
-    .map((f) => ({ ...f, zodChainOutput: zodChainForOutput(f) + describedAs(f.description) }));
+  const outputDtoFields = [
+    ...nonFkFields.filter((f) => declaredOutput.has(f.name) && !(hasExternalIdTracking && EXTERNAL_ID_TRACKING_FIELDS.has(f.name))),
+    // VERSION-1: a version's own columns, printed as declared fields are.
+    ...(outputs('version') ? versionColumnFields : []),
+  ].map((f) => ({ ...f, zodChainOutput: zodChainForOutput(f) + describedAs(f.description) }));
 
   // OpenAPI examples (src/derived/examples/): what Swagger's "Try it out" prefills. Each is a JS expression the
   // DTO templates print into `.meta({ example })`. A child's composes its base's (`exampleOf`, the runtime's
@@ -3489,6 +3552,10 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     scopeTenantScoped,
     followedScopes,
     walksCascades,
+    versionTree,
+    versionColumnFields,
+    // An operation's row by its derived name: its sentence, what it returns and what the service announces.
+    versionOperation,
     scopeHasUserAxis,
     scopeTenantColumn,
 

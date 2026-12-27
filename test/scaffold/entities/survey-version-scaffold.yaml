@@ -1,0 +1,13 @@
+# VERSION-1: `generate: { writes: false }` closes a version's operations on its service, and so on every way in. They
+# stay on the repository, for an engine with work of its own to do between freezing a version and putting it live.
+entity:
+  name: survey_version
+  plural: survey_versions
+
+generate: { writes: false }
+
+fields:
+  intro: { type: string, required: true, max_length: 255 }
+
+relationships:
+  survey: { type: version_of, target: survey, foreign_key: survey_id, inverse: versions }

@@ -35,6 +35,7 @@ export {
 } from './validate-inheritance';
 
 export { validateParts, type ValidatePartsOptions } from './validate-parts';
+export { validateVersions, type ValidateVersionsOptions } from './validate-versions';
 export { validateIndexNames, type ValidateIndexNamesOptions } from './validate-index-names';
 
 export {

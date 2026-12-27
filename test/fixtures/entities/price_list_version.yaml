@@ -1,0 +1,17 @@
+# VERSION-1: a version of a price list: `version_of` gives it its number, label and three times, its uniques and checks.
+entity:
+  name: price_list_version
+  plural: price_list_versions
+
+behaviors: [timestamps]
+
+fields:
+  currency: { type: string, required: true, max_length: 3 }
+
+relationships:
+  price_list: { type: version_of, target: price_list, foreign_key: price_list_id, inverse: versions }
+
+# A version's own columns in a query: `number` is a number, not text.
+queries:
+  - by: [price_list_id, number]
+    unique: true

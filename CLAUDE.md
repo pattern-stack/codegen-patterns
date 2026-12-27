@@ -178,6 +178,19 @@ names no row (`MissingReferenceError`). A write of a link with a tenant-scoped e
 A sync looks its ends up by tenant alone, so it needs no user. A many-role's `via.scope` is the same constant. ADR-048
 step 5 replaces the junction, and `ends` with it.
 
+### Versions (`version_of`, `docs/specs/VERSION-1.md`)
+
+`version_of` is a row of `RELATIONSHIP_KINDS`: a part whose owner has one draft, one waiting, one live and any number of past
+versions. The states are `VERSION_STATES` (`runtime/base-classes/version-states.ts`); the tree under a version is
+`versionTreesOf`'s (`src/schema/versions.ts`), printed once as the manifest's `<TABLE>_TREE`.
+
+- **Every write of a repository goes through `BaseRepository.changing()`.** It refuses a write to a frozen version or to anything
+  under one, and a key that names a row of another version. A base class, mixin or template that issues its own INSERT /
+  UPDATE / DELETE wraps it in `changing`; `no-unguarded-write.test.ts` fails on one that doesn't.
+- **Lock order: the owner, then the version.** Every operation (`draftFrom`, `freeze`, `goLive`, `publish`, `withdraw`, `retire`)
+  keeps it; a transaction that writes under a version and then touches the version or its owner calls `lockDraft` first.
+- The operations are repository and service methods only; routes and commands wait for LAYER-5.
+
 ### Shapes (`shapes:`, ADR-048 §3, `docs/specs/SHAPES-1.md`)
 
 `shapes: { reference, summary }` lists columns; `detailed` is derived (every column, each `belongs_to` target as its

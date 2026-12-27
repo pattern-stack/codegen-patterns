@@ -318,11 +318,13 @@ export class EmailRepository extends BaseRepository<Email, typeof emails, Relati
       if (existing === undefined) return undefined as unknown as EmailFlat;
       const baseRow = await this.baseRepo.update(id, base, txClient);
       if (globalThis.Object.keys(own).length === 0) return this.flat(existing, baseRow as Communication);
-      const [childRow] = await this.runner(txClient)
-        .update(this.table)
-        .set(this.deriveColumns(own, 'update'))
-        .where(this.scopeAnd(eq(this.col('id'), id)))
-        .returning();
+      const [childRow] = await this.changing({ kind: 'update', id, input: own }, txClient, (handle) =>
+        this.runner(handle)
+          .update(this.table)
+          .set(this.deriveColumns(own, 'update'))
+          .where(this.scopeAnd(eq(this.col('id'), id)))
+          .returning(),
+      );
       return this.flat(childRow, baseRow as Communication);
     });
   }

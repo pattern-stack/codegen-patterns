@@ -1,0 +1,13 @@
+# VERSION-1: a part of the price list itself, not of a version of it. A line that refers to one says what deleting it does.
+entity:
+  name: price_region
+  plural: price_regions
+
+tenant_scoped: true
+
+fields:
+  tenant_id: { type: uuid, required: true }
+  name: { type: string, required: true, max_length: 255 }
+
+relationships:
+  price_list: { type: part_of, target: price_list, foreign_key: price_list_id, inverse: regions }

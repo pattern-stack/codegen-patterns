@@ -110,6 +110,32 @@ did not close it. An app that serves this gateway should regenerate.
   tenants, refuse those names and publish on a channel that names the tenant.
 - A full example: `consumer-skills/subsystems/broadcast.md`. Spec: `docs/specs/BCAST-1.md`.
 
+### Versions of an entity: `version_of` (VERSION-1, half of #789)
+
+```yaml
+relationships:
+  price_list: { type: version_of, target: price_list, foreign_key: price_list_id, inverse: versions }
+```
+
+An entity can be a version of another: one draft being edited, one in force, and old ones that stay as they were. Spec:
+`docs/specs/VERSION-1.md`; the author's guide is `consumer-skills/entities/yaml-reference.md`.
+
+#### Added
+
+- **`version_of`**, a `part_of` that is also a version. It gives the entity `number`, `label`, `frozen_at`, `live_from` and
+  `live_until`, the uniques and checks that hold their rules in Postgres, and gives the owner `live_version` beside its versions.
+- **Frozen versions.** A write to a frozen version, or to anything under it, is a 409 (`version_frozen`). The rule is in
+  `BaseRepository.changing`, which every write goes through; a hand-written repository method that issues its own INSERT,
+  UPDATE or DELETE on such a table calls it too.
+- **The operations**, on the version's repository and service: `draftFrom`, `freeze`, `goLive`, `publish`, `withdraw`, `retire`
+  and `lockDraft`. No routes or commands yet.
+
+#### Changed
+
+- Under Nest, an application error the runtime throws (`AppError`) is answered with its own status and body, as the Hono
+  target answers it. It was a 500.
+- A family child's `update` and every upsert but a sync's go through `changing`. Their SQL is the same outside a version. Under
+  one, an upsert's key has to name the row's owner: any other unique could find a row of another version, and is refused.
 
 ### A family's kinds can come from its children (LADDER-1)
 

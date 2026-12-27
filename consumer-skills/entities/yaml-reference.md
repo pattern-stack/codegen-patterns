@@ -291,7 +291,7 @@ project value decides; there is no per-junction knob. A `datetime` field you dec
 ```yaml
 relationships:
   account:
-    type: belongs_to       # belongs_to | part_of | has_many | has_one
+    type: belongs_to       # belongs_to | part_of | version_of | has_many | has_one
     target: account        # the referenced entity (must have its own YAML)
     foreign_key: account_id
 ```
@@ -339,8 +339,8 @@ relationships:
 
 ### `part_of` — a part of its owner (ADR-048)
 
-A part belongs to one entity and has no life outside it: a line item of an order, a version of a document. Declare
-it on the part:
+A part belongs to one entity and has no life outside it: a line item of an order, a section of a document. Declare
+it on the part (a *version* of something is a part too, with rules of its own: `version_of`, below):
 
 ```yaml
 # entities/order_line.yaml
@@ -380,6 +380,74 @@ relationships:
 - Not derived from `on_delete: cascade`: a task can cascade from its opportunity without being part of it. Use
   `belongs_to` for "refers to", `part_of` for "is part of".
 - Today a part is read back as a list on its owner, and it keeps its own module, service and routes.
+
+### `version_of` — versions of an entity: one draft, one live, frozen once published
+
+Use it for something that is edited, then published, then never changes: a price list, a form, a set of rules.
+
+```yaml
+# entities/price_list_version.yaml
+relationships:
+  price_list:
+    type: version_of
+    target: price_list
+    foreign_key: price_list_id
+    inverse: versions      # the owner also gets `live_version`
+```
+
+A version is a part of its owner (everything under `part_of` holds), and also gets five columns: `number`, `label`,
+`frozen_at`, `live_from`, `live_until`. They say which state it is in, and nothing else stores it:
+
+| State | Set | Per owner |
+|---|---|---|
+| draft | none | at most one |
+| waiting | `number`, `frozen_at` | at most one |
+| live | those, and `live_from` | at most one |
+| past | those, and `live_until` | any number |
+
+- **`create` makes a draft.** Edit it, and its parts, like any row. The service then moves it: `publish(id)` numbers it
+  and puts it in force, ending the version that was, in one transaction a reader sees all or none of. `freeze(id)` and
+  `goLive(id)` are its two halves, for work in between. `withdraw(id)` turns a frozen version that never went live back into a
+  draft, `retire(id)` ends the live one with nothing after it, and `draftFrom(id)` makes a new draft from any frozen
+  version, with a copy of everything under it. Each takes an optional `tx`.
+- **Once frozen, nothing in it changes.** A create, update or delete of the version, or of anything under it (its parts,
+  their parts, a family child), is a 409, `version_frozen`. Only `label`, a person's own name for the version, can
+  always be written. `versionState(row)` (from the runtime's `versions`) says which state a row is in. The generated
+  repository enforces it, and a SQLite project has none yet: there the states hold, but nothing stops an edit.
+- **Writing your own repository method?** One that issues its own INSERT, UPDATE or DELETE on the version's table, or on one
+  under it, wraps it in `this.changing({ kind: 'update', id, input }, tx, (handle) => …)`. That is the check, and the
+  generated writes all go through it. Raw SQL and `db.insert(…)` elsewhere go past it.
+- **A row stays in its version, and refers only to rows of it.** Moving a line to another section is fine; moving it to
+  another version, or naming a section of another version, is refused. A row of another list, another user or another tenant
+  answers as an id that names nothing does.
+- **`lockDraft(id, tx)` first,** in any transaction that writes the version or anything under it and then touches the
+  version, its owner, or runs an operation. It takes the locks in the order the operations do; without it, two of them can
+  deadlock. After a refused edit, start a new transaction: the refused one still holds the version.
+- **A soft-deleted owner hides its versions.** The operations on them answer 404; a `label` can still be written.
+- **A cascade still works.** "Frozen" is about edits. When a row outside is deleted for good, a part that refers to it
+  with `on_delete: cascade` goes too, out of frozen versions as well, and the version stays. Choose per reference:
+  `cascade` (someone's data can be erased), or `restrict`, the default (the version stays whole, and the outside row can't
+  be deleted).
+- **Reading.** `with: { versions: true }`, `with: { liveVersion: { with: { lines: true } } }`, and `api.includes` paths
+  `versions` and `live_version.lines`. The owner's default read carries neither.
+- **References inside a version are `on_delete: cascade`.** Two rows that go in one delete can't restrict each other. A
+  reference to another part of the *owner*, or to anything under an owner further up, must say which it is.
+- **A version's own references are `restrict` or `set_null`, and point outside it.** A cascade would delete the whole
+  version, live or not, with the row it refers to: declare that reference on a part of the version, so only the part goes.
+  To point a version at one of its parts (a form's first page), mark the part: `is_first: { type: boolean }`, with a
+  partial unique over its key. Naming a version of something else is fine: a price list's version and the tax table's
+  version it was priced with, by `restrict`. Name a frozen one: nothing checks that, and a draft can still change under a
+  live price list.
+- **A `checks:` entry on a version must hold for a fresh draft.** `label` is not copied, and a draft has no number and no
+  dates, so a check such as `label IS NOT NULL` makes every `draftFrom` fail.
+- **A unique on a part names the part's key** (`fields: [price_list_version_id, code]`), because a new draft copies the
+  row. A partial one doesn't help: the copy matches the same `where:`. On the version itself, include `number`, or write a
+  `where:` that no draft matches: `frozen_at IS NOT NULL`, or `live_from IS NOT NULL AND live_until IS NULL`.
+- **`generate: { writes: false }`** takes the operations off the service, for an engine that has work to do between
+  freezing a version and putting it live. They stay on the repository.
+- **Refused, or not built yet:** `soft_delete` on a version, `user_tracking` on a version or under one, versions inside a
+  version, a version in an `inherits:` family (a part of it can be one), synced entities (`Integrated`), custom fields,
+  and junctions to a row under a version. Each message says what to write instead.
 
 ## `inherits:` + `discriminator:` — joined-table inheritance
 
@@ -695,7 +763,8 @@ tenant column is prefixed onto the columns; the one `tenant_scoped` adds itself 
 - **`tenant: false` makes the rule global**, for a value everyone shares, such as a public link. Know what it gives away: a
   value another tenant holds is refused, so a caller learns that it exists. Don't use it on something private, such as an
   email. It is the table's first column (no tenant column, no second index), and can't be the `natural_key`, nor what
-  `upsertMany` upserts on.
+  `upsertMany` upserts on. Under a `version_of`, neither can a unique that doesn't name what the row is under: a part's
+  key to its owner, or, for a version itself, the key to the entity it is a version of and `number`.
 - **A family child's uniques are per tenant too**, by its copy of its base's tenant column.
 - A taken value is a 409 `unique_violation` whose `fields` name the columns. An expression names one only when it is a
   function of a plain column, `lower(number)`. With any other in the rule, such as `lower(trim(email))`, `fields` is empty.
@@ -713,7 +782,8 @@ generate:
   writes: true             # default true — emit POST/PATCH/DELETE + create/update/delete use cases
 ```
 
-Set `writes: false` for a read-only resource (only GET routes + read use cases).
+Set `writes: false` for a read-only resource (only GET routes + read use cases). On a version (`version_of`) it also takes
+the operations (`publish`, `retire`, …) off the service; they stay on the repository.
 
 ## `permissions:` and `access:` — who can do what (ADR-049)
 

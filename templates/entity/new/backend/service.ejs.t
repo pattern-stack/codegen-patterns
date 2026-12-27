@@ -36,11 +36,13 @@ const _base = apiSurface.service.methods.some(_isAcross) ? familyBase : null;
 // child writes both rows (its flat input types, the pair events); a base refuses a kind that has a child table; an
 // entity with a natural key forwards its upsert and emits its events.
 const _C = familyConstName;
-const _isWrite = (m) => m.kind === 'pair_create' || m.kind === 'pair_update' || m.kind === 'pair_delete' || m.kind === 'upsert_own' || m.kind === 'upsert_through_base';
+const _isWrite = (m) => m.kind === 'pair_create' || m.kind === 'pair_update' || m.kind === 'pair_delete' || m.kind === 'upsert_own' || m.kind === 'upsert_through_base' || m.kind === 'version_operation';
+// VERSION-1 — the operations on a version, forwarded; none when `generate: { writes: false }` closes them.
+const _versionOps = apiSurface.service.methods.filter((m) => m.kind === 'version_operation');
 const _pairWrite = apiSurface.service.methods.some((m) => m.kind === 'pair_create' || m.kind === 'pair_update' || m.kind === 'pair_delete');
 const _upsert = apiSurface.service.methods.some((m) => m.kind === 'upsert_own');
 const _childUpsert = apiSurface.service.methods.some((m) => m.kind === 'upsert_through_base');
-const _writes = _pairWrite || _upsert || _childUpsert;
+const _writes = _pairWrite || _upsert || _childUpsert || _versionOps.length > 0;
 const _readGenerics = _typedInclude
   ? `<W extends ${E}Include = ${E}NoInclude, C extends ${E}Columns | undefined = undefined>`
   : `<C extends ${E}Columns | undefined = undefined>`;
@@ -343,6 +345,35 @@ _%>
     this.emitUpserted(result.row, result.created, result.created);
     return result;
   }
+<%_ } else if (m.kind === 'version_operation') { _%>
+<%_ const _p = m.params.map((x) => x.name); _%>
+<%_ const _op = versionOperation(m.name); _%>
+<%_ const _swaps = _repoMethods.find((r) => r.name === m.delegatesTo.method).returns === 'swap'; _%>
+<%_ if (m === _versionOps[0]) { _%>
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // The operations on a version (version_of, VERSION-1)
+  // The repository's, which hold the locks and the refusals; this announces every version that changed.
+  // ═══════════════════════════════════════════════════════════════════════
+<%_ } _%>
+
+  /** <%- _op.about %> */
+<%_ if (_op.announces === null) { _%>
+  <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %><%= _op.txRequired ? '' : '?' %>: DrizzleTx): Promise<<%= E %>> {
+    return this.repository.<%= m.delegatesTo.method %>(<%= _p.join(', ') %>);
+  }
+<%_ } else { _%>
+  async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %><%= _op.txRequired ? '' : '?' %>: DrizzleTx): Promise<<%= E %>> {
+<%_ if (_swaps) { _%>
+    const { version, closed } = await this.repository.<%= m.delegatesTo.method %>(<%= _p.join(', ') %>);
+    if (closed) this.emitKeyedLifecycle('<%= _op.announces %>', closed.id, closed);
+<%_ } else { _%>
+    const version = await this.repository.<%= m.delegatesTo.method %>(<%= _p.join(', ') %>);
+<%_ } _%>
+    this.emitKeyedLifecycle('<%= _op.announces %>', version.id, version);
+    return version;
+  }
+<%_ } _%>
 <%_ } else if (_isApiRead(m)) { _%>
 <%_
 // LAYER-2 — the bodies the read use cases had, moved here as they were; the use cases call these in one line. Each

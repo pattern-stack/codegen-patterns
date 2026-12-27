@@ -1,0 +1,14 @@
+# VERSION-1: a part of a version, so it freezes with it.
+entity:
+  name: price_list_line
+  plural: price_list_lines
+
+fields:
+  code: { type: string, required: true, max_length: 32 }
+  price: { type: decimal, required: true }
+
+relationships:
+  price_list_version: { type: part_of, target: price_list_version, foreign_key: price_list_version_id, inverse: lines }
+
+unique_indexes:
+  - { fields: [price_list_version_id, code], natural_key: true }

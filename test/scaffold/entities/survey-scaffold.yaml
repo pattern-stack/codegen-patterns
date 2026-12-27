@@ -1,0 +1,10 @@
+# VERSION-1: an owner with no tenant, one user's own, whose versions are an engine's to publish (survey_version says
+# `writes: false`). What a refusal may say to another user is tested on it.
+entity:
+  name: survey
+  plural: surveys
+
+behaviors: [user_tracking]
+
+fields:
+  title: { type: string, required: true, max_length: 255 }

@@ -1,0 +1,19 @@
+# VERSION-1: an owner with versions. Soft-deletable and tenant-scoped, so its versions follow both. `price_region` is
+# another part of it, outside its versions, which a price line refers to.
+entity:
+  name: price_list
+  plural: price_lists
+
+tenant_scoped: true
+behaviors: [timestamps, soft_delete]
+
+fields:
+  tenant_id: { type: uuid, required: true }
+  name: { type: string, required: true, max_length: 255 }
+
+# A version is asked for by name: an owner's default read carries none of them.
+api:
+  includes:
+    find_by_id:
+      paths: [live_version.lines, versions]
+      max_depth: 2

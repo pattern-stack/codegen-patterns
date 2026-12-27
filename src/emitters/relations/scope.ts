@@ -166,9 +166,9 @@ function partOfRelationship(def: Pick<EntityDefinition, 'relationships'>) {
  * narrowing the scope. The CLI's manifest step loads them first
  * (`regenerateRelationsManifest`).
  */
-function behaviorNames(def: EntityDefinition): Set<string> {
+export function behaviorNames(def: EntityDefinition): Set<string> {
 	return new Set([
-		...def.behaviors.map((b) => (typeof b === 'string' ? b : b.name)),
+		...(def.behaviors ?? []).map((b) => (typeof b === 'string' ? b : b.name)),
 		...requireImpliedBehaviors(def.entity, def.entity.name),
 	]);
 }

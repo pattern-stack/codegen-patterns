@@ -70,6 +70,8 @@ import { holdsKey } from '../../schema/relationship-kinds.js';
 import type { WayIn } from '../../schema/expose.js';
 import { commandsDisabledBy, exposure } from './exposure.js';
 import type { OwnedPart } from '../../schema/parts.js';
+import { versionRelationshipOf } from '../../schema/versions.js';
+import { VERSION_OPERATIONS } from './versions.js';
 
 // ============================================================================
 // Input — the structure raw YAML and the zod-parsed definition share
@@ -88,6 +90,7 @@ export interface RelationshipInput {
 	target: string;
 	foreign_key?: string;
 	through?: string;
+	inverse?: string;
 	/** Set on a `belongs_to` a `cardinality: one` role derived (CAP-2). */
 	role?: string;
 }
@@ -543,6 +546,22 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 		});
 	}
 
+	// ── The operations on a version (`version_of`, VERSION-1) ───────────────
+	const version = versionRelationshipOf({ relationships });
+	const versionOrigin = version === null ? null : fromYaml(['relationships', version.name]);
+	const versionOperations = versionOrigin === null ? [] : VERSION_OPERATIONS;
+	for (const op of versionOperations) {
+		repository.push({
+			name: op.name,
+			kind: 'version_operation',
+			emitted: true,
+			params: [{ name: 'id' }, { name: 'tx' }],
+			returns: op.returns,
+			readOptions: 'none',
+			origin: versionOrigin!,
+		});
+	}
+
 	for (const f of finders) {
 		if (finderLosesToFk(f)) continue;
 		const shadows = belongsTo.filter((b) => fkFinderName(b.foreignKey) === f.name).map((b) => ref(b.path));
@@ -669,6 +688,22 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 		});
 	}
 
+	// `generate: { writes: false }` closes a version's operations to every caller of the service, as it closes the write
+	// use cases: an engine with work to do between them calls the repository's (VERSION-1).
+	if (writesDisabledBy({ entity: definition.entity, generate: definition.generate }) === null) {
+		for (const op of versionOperations) {
+			service.push({
+				name: op.name,
+				kind: 'version_operation',
+				emitted: true,
+				params: [{ name: 'id' }, { name: 'tx' }],
+				// A swap's caller asked for one version: that is what it gets back, and both are announced.
+				returns: 'one',
+				delegatesTo: repoRef(entityName, op.name),
+				origin: versionOrigin!,
+			});
+		}
+	}
 	// ── The entity's API reads (LAYER-2, ADR-049) ──
 	// What the find-by-id, list and search routes and commands read, with the defaults and the not-found that used to
 	// live in the read use cases: `get` reads one row (`detailed`; a child flat, through its base row) and throws when

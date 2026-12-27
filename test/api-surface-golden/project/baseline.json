@@ -677,6 +677,146 @@
 			]
 		},
 		{
+			"id": "price_list_line.relationships.price_list_version",
+			"from": "price_list_line",
+			"to": "price_list_version",
+			"kind": "part_of",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "price_list_line"
+				},
+				"path": [
+					"relationships",
+					"price_list_version"
+				]
+			},
+			"generates": [
+				{
+					"entity": "price_list_line",
+					"layer": "repository",
+					"method": "findByPriceListVersionId"
+				}
+			],
+			"includeKeys": [
+				{
+					"table": "price_list_lines",
+					"key": "priceListVersion"
+				},
+				{
+					"table": "price_list_versions",
+					"key": "lines"
+				}
+			]
+		},
+		{
+			"id": "price_list_version.relationships.price_list",
+			"from": "price_list_version",
+			"to": "price_list",
+			"kind": "version_of",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "price_list_version"
+				},
+				"path": [
+					"relationships",
+					"price_list"
+				]
+			},
+			"generates": [
+				{
+					"entity": "price_list_version",
+					"layer": "repository",
+					"method": "draftFrom"
+				},
+				{
+					"entity": "price_list_version",
+					"layer": "repository",
+					"method": "freeze"
+				},
+				{
+					"entity": "price_list_version",
+					"layer": "repository",
+					"method": "goLive"
+				},
+				{
+					"entity": "price_list_version",
+					"layer": "repository",
+					"method": "publish"
+				},
+				{
+					"entity": "price_list_version",
+					"layer": "repository",
+					"method": "withdraw"
+				},
+				{
+					"entity": "price_list_version",
+					"layer": "repository",
+					"method": "retire"
+				},
+				{
+					"entity": "price_list_version",
+					"layer": "repository",
+					"method": "lockDraft"
+				},
+				{
+					"entity": "price_list_version",
+					"layer": "repository",
+					"method": "findByPriceListId"
+				},
+				{
+					"entity": "price_list_version",
+					"layer": "service",
+					"method": "draftFrom"
+				},
+				{
+					"entity": "price_list_version",
+					"layer": "service",
+					"method": "freeze"
+				},
+				{
+					"entity": "price_list_version",
+					"layer": "service",
+					"method": "goLive"
+				},
+				{
+					"entity": "price_list_version",
+					"layer": "service",
+					"method": "publish"
+				},
+				{
+					"entity": "price_list_version",
+					"layer": "service",
+					"method": "withdraw"
+				},
+				{
+					"entity": "price_list_version",
+					"layer": "service",
+					"method": "retire"
+				},
+				{
+					"entity": "price_list_version",
+					"layer": "service",
+					"method": "lockDraft"
+				}
+			],
+			"includeKeys": [
+				{
+					"table": "price_list_versions",
+					"key": "priceList"
+				},
+				{
+					"table": "price_lists",
+					"key": "liveVersion"
+				},
+				{
+					"table": "price_lists",
+					"key": "versions"
+				}
+			]
+		},
+		{
 			"id": "user.relationships.owned_opportunities",
 			"from": "user",
 			"to": "opportunity",
