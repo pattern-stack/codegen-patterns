@@ -1,0 +1,15 @@
+# UPSERT-1: a child of `label_template`, in a family with no user axis: a write of it that fails, whatever stops it, leaves
+# no base row behind. `printed_at` can hold a date the driver can't send, which fails after the base's row is written.
+entity:
+  name: flyer
+  plural: flyers
+
+inherits: label_template
+
+fields:
+  size:
+    type: string
+    nullable: true
+  printed_at:
+    type: datetime
+    nullable: true

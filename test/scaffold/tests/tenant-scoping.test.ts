@@ -10,7 +10,7 @@
  * Every assertion below is of the same shape: acting as tenant A, tenant B's
  * rows are invisible and untouchable. A read, a write, an upsert and a delete
  * each get their own proof, plus the two failure modes — no context at all, and
- * a context that forgot the tenant.
+ * a context that forgot the tenant. The batch upsert's is `upsert.test.ts`.
  *
  * ## What this file reaches
  *
@@ -39,13 +39,11 @@ let CrossTenantWriteError: any;
 let SYSTEM_ACTOR_ID: any;
 let BaseRepository: any;
 let IntegratedEntityRepository: any;
-let MetadataEntityRepository: any;
 let getTestDb: any;
 let truncateAll: any;
 let closeDb: any;
 let tenantEntities: any;
 let tenantCrmEntities: any;
-let tenantMetadataEntities: any;
 let jobRuns: any;
 let eq: any;
 let and: any;
@@ -54,7 +52,6 @@ let isNull: any;
 let repo: any;
 let userRepo: any;
 let integratedRepo: any;
-let metadataRepo: any;
 
 let counter = 0;
 const uniqueExternalId = () => `ext-tenant-${++counter}-${Date.now()}`;
@@ -76,13 +73,8 @@ beforeAll(async () => {
   ({ IntegratedEntityRepository } = await import(
     '@gen/runtime/base-classes/integrated-entity-repository'
   ));
-  ({ MetadataEntityRepository } = await import(
-    '@gen/runtime/base-classes/metadata-entity-repository'
-  ));
 
-  ({ tenantEntities, tenantCrmEntities, tenantMetadataEntities } = await import(
-    '../schema'
-  ));
+  ({ tenantEntities, tenantCrmEntities } = await import('../schema'));
   ({ jobRuns } = await import('@pattern-stack/jobs/postgres'));
   ({ getTestDb, truncateAll, closeDb } = await import('./setup'));
   ({ eq, and, isNull } = await import('drizzle-orm'));
@@ -137,19 +129,6 @@ beforeAll(async () => {
     };
   }
   integratedRepo = new TenantIntegratedRepository(getTestDb() as any);
-
-  /** The caller-supplied conflict target that must fail closed (§5.2). */
-  class TenantMetadataRepository extends MetadataEntityRepository<any, any> {
-    readonly table = tenantMetadataEntities;
-    protected readonly behaviors = {
-      timestamps: true,
-      softDelete: false,
-      userTracking: false,
-      tenantScoped: true,
-      tenantColumn: 'tenantId',
-    };
-  }
-  metadataRepo = new TenantMetadataRepository(getTestDb() as any);
 });
 
 beforeEach(async () => {
@@ -340,13 +319,6 @@ d('writes are tenant-scoped', () => {
     await asTenant(TENANT_B, () => hard.delete(b.id));
     expect(await asTenant(TENANT_B, () => hard.findById(b.id))).toBeNull();
   });
-
-  test('upsertMany (the create-delegating default) stamps every row', async () => {
-    const rows = await asTenant(TENANT_A, () =>
-      repo.upsertMany([{ name: 'u1' }, { name: 'u2' }]),
-    );
-    expect(rows.map((r: any) => r.tenantId)).toEqual([TENANT_A, TENANT_A]);
-  });
 });
 
 // ============================================================================
@@ -435,27 +407,6 @@ d('ON CONFLICT upserts are tenant-scoped', () => {
     );
     expect(second.id).toBe(first.id);
     expect(await asTenant(null, () => integratedRepo.count())).toBe(1);
-  });
-
-  test('a caller-supplied conflict target fails CLOSED on a tenant-scoped repo (§5.2)', async () => {
-    await expect(
-      asTenant(TENANT_A, () =>
-        metadataRepo.upsertMany(
-          [{ entityType: 'contact', entityId: 'e1', fieldName: 'f', fieldValue: 'v' }],
-          undefined,
-          { conflictTarget: 'entityId' },
-        ),
-      ),
-    ).rejects.toThrow(/not supported on a tenant-scoped repository/);
-  });
-
-  test('…and the conflictTarget-less path still works (it delegates to create)', async () => {
-    const rows = await asTenant(TENANT_A, () =>
-      metadataRepo.upsertMany([
-        { entityType: 'contact', entityId: 'e1', fieldName: 'f', fieldValue: 'v' },
-      ]),
-    );
-    expect(rows[0].tenantId).toBe(TENANT_A);
   });
 });
 

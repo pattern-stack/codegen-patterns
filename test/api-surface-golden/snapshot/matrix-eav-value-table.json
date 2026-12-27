@@ -153,18 +153,6 @@
 						}
 					},
 					{
-						"name": "upsertMany",
-						"kind": "inherited",
-						"emitted": false,
-						"params": [],
-						"returns": "forwarded",
-						"readOptions": "none",
-						"origin": {
-							"from": "pattern",
-							"pattern": "Metadata"
-						}
-					},
-					{
 						"name": "findByEntityIdAndType",
 						"kind": "inherited",
 						"emitted": false,
@@ -190,6 +178,18 @@
 					},
 					{
 						"name": "listHistoryByEntityId",
+						"kind": "inherited",
+						"emitted": false,
+						"params": [],
+						"returns": "forwarded",
+						"readOptions": "none",
+						"origin": {
+							"from": "pattern",
+							"pattern": "Metadata"
+						}
+					},
+					{
+						"name": "upsertMany",
 						"kind": "inherited",
 						"emitted": false,
 						"params": [],

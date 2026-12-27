@@ -1,0 +1,40 @@
+# UPSERT-1: a batch upsert with every axis on. Tenant-scoped with a tenant column that can be empty, user-tracked, and three
+# uniques: `[scope, key]`, one constraint; the optional `alias`, an index per tenant and one for the rows with no tenant; and
+# `[scope, slot]`, which never makes two empty values equal, a tenant's included.
+entity:
+  name: preference
+  plural: preferences
+  pattern: Metadata
+
+tenant_scoped: true
+behaviors: [timestamps, user_tracking]
+
+fields:
+  scope:
+    type: string
+    required: true
+    max_length: 64
+  key:
+    type: string
+    required: true
+    max_length: 64
+  alias:
+    type: string
+    required: false
+    max_length: 64
+    unique: true
+  slot:
+    type: string
+    nullable: true
+    max_length: 64
+  value:
+    type: string
+    nullable: true
+  note:
+    type: string
+    nullable: true
+
+unique_indexes:
+  - fields: [scope, key]
+  - fields: [scope, slot]
+    nulls_not_distinct: false

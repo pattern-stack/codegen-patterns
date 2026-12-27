@@ -185,5 +185,5 @@ export class DealStateRepository extends BaseRepository<DealState, typeof deal_s
   }
 
   // Inherited from BaseRepository:
-  //   findById, findByIds, list, count, exists, create, update, delete, upsertMany
+  //   findById, findByIds, list, count, exists, create, update, delete
 }

@@ -428,17 +428,6 @@ describe('tenant_scoped + external_id_tracking', () => {
 // ============================================================================
 
 describe('tenant_scoped — generation-time guards', () => {
-  it('refuses eav_value_table (an author-declared ON CONFLICT target)', () => {
-    expect(() =>
-      localsFor(
-        noteDefinition({
-          eav_value_table: true,
-          eav_definition_table: 'field_definition',
-        }),
-      ),
-    ).toThrow(/tenant_scoped: true is not supported with eav_value_table: true/);
-  });
-
   it('the junction schema cannot declare it at all', async () => {
     // Junctions are out of scope in v1 (TEN-1 §11). `.strict()` is what makes
     // that true rather than merely intended; asserted so it stays true.

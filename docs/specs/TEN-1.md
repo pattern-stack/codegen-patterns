@@ -16,6 +16,12 @@ post-implementation truth: the gate's four decisions are recorded in §Decisions
 > default column; a repository's `behaviors` literal and the manifest's scope constants now both carry it). See
 > ADR-042's 2026-11-11 revision note.
 
+> **Later change — 2026-12-23 (UPSERT-1, #687, #703).** §5.2's two refusals are gone, wherever this spec names them: every
+> unique a tenant-scoped entity declares starts with the tenant column, so a conflict target prefixed with it does match
+> the author's index. `MetadataEntityRepository.upsertMany(rows, ['key'], tx)` upserts on a declared unique in the
+> caller's tenant, `conflictTarget(key, values)` moved up to `BaseRepository`, and `BaseRepository.upsertMany` is
+> deleted. An `eav_value_table` may be `tenant_scoped`. Spec: `docs/specs/UPSERT-1.md`.
+
 ## Why
 
 ADR-042 is Accepted and unimplemented. Generated entity repositories emit **zero** tenant filtering: the only ambient

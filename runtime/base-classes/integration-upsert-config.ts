@@ -20,6 +20,7 @@
  * integrated parent is named by its external id and resolved; a parent that is not integrated is named by its local id.
  */
 import type { PgTable } from 'drizzle-orm/pg-core';
+import type { ConflictKey } from './base-repository';
 import type { TableScope } from './scope-filters';
 
 /**
@@ -74,14 +75,8 @@ export interface IntegrationLocalFk {
   strict?: boolean;
 }
 
-export interface IntegrationUpsertConfig {
-  /** Camel keys into `this.table` forming the conflict target, e.g. `['provider', 'externalId']`. */
-  conflictTarget: string[];
-  /**
-   * The table's tenant column can be empty, so the rows with no tenant have a unique index of their own: the conflict
-   * target without the tenant column, `WHERE <tenant> IS NULL` (IDENT-1). An upsert with no tenant targets it.
-   */
-  noTenantIndex?: boolean;
+/** Its conflict target ({@link ConflictKey}) is the identity, `['provider', 'externalId']`. */
+export interface IntegrationUpsertConfig extends ConflictKey {
   /**
    * Canonical columns copied verbatim write→values/set (camel). EXCLUDES
    * `externalId`, `provider`, FK columns, and behavior-managed timestamps.

@@ -644,7 +644,8 @@ Both rows are stamped with the same ambient tenant in the same transaction, so t
 **Guards on the base.**
 
 - The base **repository's** `create` and `upsertByNaturalKey` refuse a `kind` that has a child table
-  (`KindRequiresChildError`, naming the child's service method, e.g. `MeetingService.create`). The repository is the
+  (`KindRequiresChildError`, naming the child's service method, e.g. `MeetingService.create`; since UPSERT-1 an upsert is
+  sent to its `upsertByNaturalKey`). The repository is the
   one owner of both kind invariants (D16, §11.3). Base-only kinds are created normally. These are domain errors: the
   base's HTTP create DTO only accepts base-only kinds (§5), so the DTO refuses the request first (D12). If every kind
   has a child, the base gets no create use case.
@@ -794,11 +795,13 @@ export class KindMismatchError extends Error {}
 export class KindRequiresChildError extends Error {}
 export class OrphanBaseError extends Error {}
 
-/** `tx ? fn(tx) : db.transaction(fn)` — the pair writes' transaction rule. */
+/** `tx ? fn(tx) : db.transaction(fn)` — the pair's `delete`, which is one write. */
 export function inTransaction<T>(db: DrizzleClient, tx: DrizzleTx | undefined, fn: (tx: DrizzleTx) => Promise<T>): Promise<T>;
+/** `(tx ?? db).transaction(fn)` — the pair writes' transaction rule: a savepoint of the caller's (UPSERT-1). */
+export function inSavepoint<T>(db: DrizzleClient, tx: DrizzleTx | undefined, fn: (tx: DrizzleTx) => Promise<T>): Promise<T>;
 ```
 
-`ScopeConfig` gains the optional base scope (§2.3) in `scope-filters.ts`. `BaseService` gains `baseEntityName`, `baseSliceKeys`, the overridable pre-update read (§5) and `emitUpserted`; `BaseRepository` gains the `deriveColumns` hook. The write helpers in `inheritance.ts` are `splitByOwner`, `inTransaction`, `upsertSet`, `assertBaseOnlyKind`, `fillDerivedColumns`, the errors `KindImmutableError` / `KindMismatchError` / `KindRequiresChildError` / `MatchColumnImmutableError` / `OutOfScopeWriteError`, and the types `DerivedColumn` / `ParentSource`.
+`ScopeConfig` gains the optional base scope (§2.3) in `scope-filters.ts`. `BaseService` gains `baseEntityName`, `baseSliceKeys`, the overridable pre-update read (§5) and `emitUpserted`; `BaseRepository` gains the `deriveColumns` hook, and the upsert itself (`upsertRows`, `conflictSet`, UPSERT-1). The write helpers in `inheritance.ts` are `splitByOwner`, `inTransaction`, `inSavepoint`, `assertBaseOnlyKind`, `fillDerivedColumns`, the errors `KindImmutableError` / `KindMismatchError` / `KindRequiresChildError` / `MatchColumnImmutableError` / `OutOfScopeWriteError` / `RepeatedKeyError` / `EmptyKeyError`, and the types `DerivedColumn` / `ParentSource`.
 
 **Generated on the child repository** (`repository.ejs.t`):
 
@@ -1610,6 +1613,8 @@ Dependency order: S1 → S2 → S3 → S4 → S5 → S6. S6's Studio part needs 
   never touched through a child repository (`update` returns `undefined`, as `BaseRepository.update` does, and `delete` is
   a no-op); the base update runs always when the base has `timestamps` (it bumps `updated_at`), else only when the patch
   has base keys. `delete` is `baseRepo.delete`, after the same child check. `inTransaction` is `tx ? fn(tx) : db.transaction(fn)`.
+  *2026-12-23, UPSERT-1: `create`, `update` and the upsert are `inSavepoint`, so one that fails after its base's row is written leaves nothing behind in a
+  caller's transaction either.*
 - **The upsert is one `INSERT … ON CONFLICT` per table.** Emitted for **every entity that declares `natural_key: true`**,
   not only a family: a base (and a plain entity) gets `upsertByNaturalKey` returning `{ row, created }`; a child's
   does the base's, then `INSERT INTO <child> … ON CONFLICT (id) DO UPDATE`, in one `inTransaction`. The conflict target
@@ -1627,17 +1632,19 @@ Dependency order: S1 → S2 → S3 → S4 → S5 → S6. S6's Studio part needs 
   (M4) for the column named without one. The child's own insert and update go through the same hook. The discriminator
   case (`communication_part.kind`) derives nothing.
 - **A missing parent is the driver's error**, not a mapped one (§2.4 said "mapped"): `23502` when no parent resolves,
-  `23503` when one does and another is missing. No repository translates driver errors.
+  `23503` when one does and another is missing. No repository translates driver errors. *(2026-12-23, UPSERT-1: one
+  exception. `21000`, one key twice in an upsert, is `RepeatedKeyError`: `23502` and `23503` name a column, `21000` names
+  nothing.)*
 - **`match:` fill on the two runtime inserts.** `IntegratedEntityRepository.integrationUpsertOne` and
   `MetadataEntityRepository.upsertMany` (with a `conflictTarget`) build their own `INSERT`s, and S1 accepts `match:` on both
   patterns, so without the fill a derived column could never be written through them. Both now call `deriveColumns`: the
   integration upsert on its INSERT values (`'create'`) and on its conflict SET (`'update'`, so a resolved foreign key
   re-derives the column that follows it); `upsertMany` on each row (its SET is the first row's data, which already carries the
-  derived value). Each has a unit test that fails without the call. This is not S7's.
+  derived value. *2026-12-23, UPSERT-1: its SET derives the column again for each row, from the `excluded` foreign key.*). Each has a unit test that fails without the call. This is not S7's.
 - **Base guards (both kind invariants live in the repository — D16, §11.3).** The base repository's `update` throws
   `KindImmutableError` for a `kind` key, for any base with a discriminator (also when every kind is base-only). The base
   **repository**'s `create` and `upsertByNaturalKey` throw `KindRequiresChildError` (`assertBaseOnlyKind`, naming
-  `<Child>Service.create`) for a kind that has a child table: the repository is the one owner of the pair write, so the
+  `<Child>Service.create`; *2026-12-23, UPSERT-1: an upsert's names `<Child>Service.upsertByNaturalKey`*) for a kind that has a child table: the repository is the one owner of the pair write, so the
   rule sits beside `KindImmutableError`, and a direct repository call is refused too. The child's own pair write passes
   the base's guard by passing the `PAIR_WRITE` mark as a trailing `via` argument (`create(input, tx?, via?)`,
   `upsertByNaturalKey(input, tx?, via?)`); a call without it is a write through the base. The base **service** keeps no
@@ -1668,12 +1675,18 @@ Dependency order: S1 → S2 → S3 → S4 → S5 → S6. S6's Studio part needs 
   body carrying `kind` reaches `KindImmutableError`.
 - **Child update order.** The child row is selected (scoped), the base is updated, then the child's own columns are
   updated, so the base's guards (the tenant guard, M4 on a base-derived column) run before anything of this table's is written:
-  a guard error a caller swallows in its own transaction leaves nothing half written.
+  a guard error a caller swallows in its own transaction leaves nothing half written. (*2026-12-23, UPSERT-1: any error, by `inSavepoint`.*)
 - **The upsert and the user axis (charter I3).** A `user_tracking` base or plain entity carries the ambient user predicate
   in the conflict's `WHERE` and never SETs the user column, so one user cannot overwrite another's row in the same tenant. When
   the conflict returns no row, ONE read of the conflicting row classifies it: another kind is `KindMismatchError`, the same
   kind is `OutOfScopeWriteError` (new: a scoped `update()` matches no row and returns `undefined`, which an upsert's
   `{ row, created }` cannot express, so there was no existing error to reuse).
+- **The upsert is the runtime's (2026-12-23, UPSERT-1).** `upsertByNaturalKey` on a base or a plain entity is one call of
+  `BaseRepository.upsertRows`, which holds the statement, the `SET` (`conflictSet`) and the two guards; the emitted
+  `<ENTITY>_NATURAL_KEY` / `<ENTITY>_UPSERT_NEVER` are gone, and a base prints `discriminator` beside its `behaviors`. A
+  child's second statement, on `id`, takes its `SET` from `conflictSet` too. The guard is `scopeAnd()`, what `update()`
+  applies, in place of the user predicate alone: a part of another user's row (PART-2) is refused, as `update()` never
+  matched it. So the base statement's `WHERE` is the kind and then the scope, the tenant included.
 - **Orphan repair reports the child's `created`.** A child upsert returns `{ row, created, baseCreated }`: `created` is the
   child insert's (`xmax = 0` on that statement), `baseCreated` the base's. Repairing a base row that has no child is a created
   child under an updated base, and `BaseService.emitUpserted(row, created, baseCreated)` names each event from its own flag.
@@ -1811,7 +1824,7 @@ Dependency order: S1 → S2 → S3 → S4 → S5 → S6. S6's Studio part needs 
   `FAMILY_METHOD.listFlat` / `countFlat` — their own kinds `list_flat` / `count_flat` (the bodies differ from `findWithBase`'s; a repository
   entry's `delegatesTo` names the base repository's `listKind` / `countKind`), origin the child's `inherits:`, forwarded by the
   service (so the child's HTTP list, its search and its count read derived methods); the create path a
-  `KindRequiresChildError` names is `<Child>Service.create` (`FAMILY_METHOD.create`). The child's use cases, its search controller and the
+  `KindRequiresChildError` names is `<Child>Service.create` (`FAMILY_METHOD.create`; since UPSERT-1 an upsert's names its `upsertByNaturalKey`). The child's use cases, its search controller and the
   `api.includes` allowlist entries were already derived (a child differs from a plain entity only in the existence of its
   writes); `meeting`'s `api.includes.list` is pinned by the project golden. Deliberately not derived (ADR-046 §4): the flat DTOs and `<Base>OfKindSchema` (shapes, not names or existence), `<Child>Flat`. New matrix case
   `matrix-family-every-kind-has-child` (a base with no create; each child with all three writes); golden: `email`, `meeting`

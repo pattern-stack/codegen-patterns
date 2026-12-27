@@ -2,7 +2,7 @@
  * Base classes barrel export
  */
 export { BaseRepository } from './base-repository';
-export type { BehaviorConfig, ListOptions, ReadOptions, RowFilter, RowsOf, SortTerm } from './base-repository';
+export type { BehaviorConfig, ConflictKey, ListOptions, ReadOptions, RowFilter, RowsOf, SortTerm } from './base-repository';
 export { column, hasColumn } from './table-columns';
 
 // The scope predicate, for one table (REL-2 §3). `hopScope` is what the
@@ -38,13 +38,14 @@ export { scopedClient, unscopedClient } from './scoped-client';
 export type { TableScopes } from './scoped-client';
 
 // Joined-table inheritance (RFC-0006, #875) — the read helpers and the pair writes' parts
-// (`splitByOwner`, `inTransaction`, `upsertSet`, `holdsInserted`, the write errors).
+// (`splitByOwner`, `inSavepoint`, `inTransaction`, the write errors).
 export {
   asKind,
   assertBaseOnlyKind,
+  EmptyKeyError,
   fillDerivedColumns,
   flattenBase,
-  holdsInserted,
+  inSavepoint,
   inTransaction,
   KindImmutableError,
   KindMismatchError,
@@ -53,8 +54,8 @@ export {
   OrphanBaseError,
   OutOfScopeWriteError,
   PAIR_WRITE,
+  RepeatedKeyError,
   splitByOwner,
-  upsertSet,
 } from './inheritance';
 export type { DerivedColumn, Flattened, PairWrite, ParentSource } from './inheritance';
 

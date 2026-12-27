@@ -2,6 +2,7 @@ import { editorHints, z } from "./zod.js";
 import { TENANT_COLUMN_PATTERN } from "./tenancy.js";
 import { RELATIONSHIP_TYPES, holdsKey, relationshipKind } from "./relationship-kinds.js";
 import { inheritanceIssues } from "./inheritance.js";
+import { eavValueTableIssues } from "./eav.js";
 import { ShapesSchema, shapesIssues } from "./shapes.js";
 import { TABLE_NAME_IS_NOT_A_KEY, TABLE_NAME_PATTERN, TABLE_PREFIX_PATTERN } from "../config/table-naming.js";
 import { exposure } from "../derived/api/exposure.js";
@@ -1476,13 +1477,8 @@ export const EntityDefinitionSchema = z
     //   - Service with injected FieldValueRepository + findByIdWithFields /
     //     listWithFields paired read methods
     //
-    // Consumer contract (must be in place before regen):
-    //   - BaseService.create/update/delete accept optional `tx` parameter
-    //   - `@shared/eav-helpers` exports `toEavRows(entityId, entityType, fields)`
-    //     and `mergeEavRows(rows)`
-    //   - FieldValueService exposes `upsertMany(rows, tx?)` (inherited from
-    //     MetadataEntityService)
-    //   - DRIZZLE_DB injection token available via `@shared/constants/tokens`
+    // It needs an entity named `field_value` with `eav_value_table: true`, whose service (`FieldValueService`) the
+    // generated code calls, and its own `user_id` where a write stamps it. Nothing is written by hand.
     //
     // Defaults to `false` — opt in per entity that needs dynamic/custom fields.
     eav: z.boolean().optional().default(false),
@@ -1492,6 +1488,9 @@ export const EntityDefinitionSchema = z
     // on the service and the upsertCurrentValues method on the repository —
     // no hand extension required. Companion flag `eav_definition_table`
     // identifies the sibling entity that stores the field-key ↔ id lookup.
+    //
+    // The table's rows are current by (entity_type, entity_id, field_definition_id): the generator makes the three
+    // unique, and each must be declared and NOT NULL (`eavValueTableIssues`, src/schema/eav.ts; UPSERT-1).
     //
     // Mutually exclusive with `eav: true` in practice — a value table holds
     // OTHER entities' dynamic fields, it isn't itself an EAV-opt-in entity.
@@ -1830,6 +1829,12 @@ export const EntityDefinitionSchema = z
   .superRefine((entity, ctx) => {
     // SHAPES-1: S2–S6, what a shape may name.
     for (const issue of shapesIssues(entity)) {
+      ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
+    }
+  })
+  .superRefine((entity, ctx) => {
+    // UPSERT-1: the columns a custom-field value table's upsert conflicts on.
+    for (const issue of eavValueTableIssues(entity)) {
       ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
     }
   })

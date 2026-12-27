@@ -7,16 +7,14 @@
  * REL-2 (#587) deleted `test/scaffold/shared/base-classes/base-repository.ts`,
  * the stub that used to SHADOW the runtime base for this suite (REL-0 flagged it;
  * a generated repository now calls `baseQuery` / `rootScopeRawOn`, which the stub
- * never had). So these tests now exercise the REAL contract, and four assertions
+ * never had). So these tests now exercise the REAL contract, and three assertions
  * below changed because they were pinning the stub's drift, not a contract:
  *
  *   - `update()` returns the row, never null (a miss matches zero rows and the
  *     row-0 read is `undefined`, which is why the old assertion read `toBeNull`);
  *   - `delete()` returns `void`;
  *   - `findById()` DOES exclude a soft-deleted row — the whole point of the
- *     `softDelete` behavior, and the opposite of what the stub did;
- *   - `upsertMany()` inserts rather than merging partials, so a partial update
- *     through it hits the NOT NULL columns.
+ *     `softDelete` behavior, and the opposite of what the stub did.
  *
  * Gated behind SCAFFOLD_INTEGRATION=1 — see ./_skip-guard.ts.
  */
@@ -231,47 +229,5 @@ d('delete (soft)', () => {
     await expect(
       repo.delete('00000000-0000-0000-0000-000000000000'),
     ).resolves.toBeUndefined();
-  });
-});
-
-d('upsertMany', () => {
-  test('creates new entities when no id provided', async () => {
-    const results = await repo.upsertMany([
-      contactFactory({ firstName: 'Alice' }) as Partial<Contact>,
-      contactFactory({ firstName: 'Bob' }) as Partial<Contact>,
-    ]);
-
-    expect(results).toHaveLength(2);
-    expect(results[0].id).toBeDefined();
-    expect(results[1].id).toBeDefined();
-  });
-
-  test('upsertMany INSERTS every input — the base default does not merge', async () => {
-    // `BaseRepository.upsertMany` is one `create` per input, in order; the
-    // conflict-target merge lives on the family bases (MetadataEntityRepository,
-    // IntegratedEntityRepository). A full row therefore inserts; a partial one
-    // hits the table's NOT NULL columns, which is the honest behaviour of this
-    // default rather than a silent update.
-    const created = await repo.create(contactFactory({ firstName: 'Old' }));
-
-    const results = await repo.upsertMany([
-      contactFactory({ firstName: 'New' }) as Partial<Contact>,
-    ]);
-
-    expect(results).toHaveLength(1);
-    expect(results[0].firstName).toBe('New');
-    expect(results[0].id).not.toBe(created.id);
-  });
-
-  test('inserts every input in one pass', async () => {
-    await repo.create(contactFactory({ firstName: 'Existing' }));
-
-    const results = await repo.upsertMany([
-      contactFactory({ firstName: 'Second' }) as Partial<Contact>,
-      contactFactory({ firstName: 'Brand New' }) as Partial<Contact>,
-    ]);
-
-    expect(results).toHaveLength(2);
-    expect(await repo.count()).toBe(3);
   });
 });

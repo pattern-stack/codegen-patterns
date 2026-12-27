@@ -985,6 +985,7 @@ Declare this on the entity that has a dynamic `fields` bag alongside its core co
 # entities/opportunity.yaml
 entity:
   name: opportunity
+  plural: opportunities
   pattern: Integrated
 eav: true
 fields:
@@ -1016,6 +1017,7 @@ Declare this on the entity that IS the value table (e.g. `field_value`). Paired 
 # entities/field_value.yaml
 entity:
   name: field_value
+  plural: field_values
   pattern: Metadata
 eav_value_table: true
 eav_definition_table: field_definition
@@ -1037,18 +1039,23 @@ fields:
     required: true
 ```
 
+`entity_type`, `entity_id` and `field_definition_id` are required, and each is NOT NULL: `entity new` refuses a value table without them, by name. It refuses `user_tracking` too: a custom field belongs to the row it describes, not to whoever saved it last, and `user_id` already says who that was.
+
 Codegen emits:
 
-- `upsertCurrentValues(rows, tx?)` on the repository — composite `(entity_type, entity_id, field_definition_id)` conflict target, so repeated upserts update a row in place rather than appending.
+- A unique over `(entity_type, entity_id, field_definition_id)`, named `uq_<table>_current_value`: one current value per owner and field, and per tenant on a `tenant_scoped` table. Don't declare it yourself; an entry over the same columns is refused. A value table holds current values only, so history needs a table of its own.
+- `upsertCurrentValues(rows, tx?)` on the repository — it conflicts on that unique, so saving a field again updates its row in place rather than appending.
 - `upsertFieldsTransactional(entityType, entityId, userId, fields, tx?)` on the service — resolves field keys to definition ids internally (via the injected definition repo) and delegates to the repo's upsert.
 - `findMergedByEntity(entityType, entityId)` on the service — reads value rows + definitions in parallel, collapses via `mergeEavRows` into a flat `{ key: value }` bag.
 - Auto-imports the paired field-definitions module so DI resolves.
+
+**Adopting this on a table that has rows:** the migration adds the unique, and fails if one owner has two rows for one field. Remove the older ones first.
 
 **v1 assumption:** `eav_value_table: true` expects a NOT-NULL `user_id` column on the value table. A future `eav_user_scoped: false` flag will relax this for audit/system EAV with no user context.
 
 ### What the consumer has to author for EAV
 
-Nothing beyond the YAML flags. Every consumer contract item — tx-aware base classes, the EAV helpers, the composite conflict-target upsert — ships via `codegen project init` (the vendored runtime files above) or via the generated templates.
+Nothing beyond the YAML flags. Every consumer contract item — tx-aware base classes, the EAV helpers, the value table's unique and the upsert on it — ships via `codegen project init` (the vendored runtime files above) or via the generated templates.
 
 The one thing consumers do own: creating `field_definition` rows before they reference them. `upsertFieldsTransactional` silently skips keys with no definition; auto-create is a later step.
 

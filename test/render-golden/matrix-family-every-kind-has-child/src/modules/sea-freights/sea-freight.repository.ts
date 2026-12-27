@@ -11,7 +11,7 @@ import type { DrizzleClient, DrizzleTx } from '@shared/types/drizzle';
 import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '../../generated/relations';
 import { BaseRepository } from '@shared/base-classes/base-repository';
 import type { ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
-import { flattenBase, inTransaction, KindImmutableError, KindMismatchError, PAIR_WRITE, splitByOwner, type Flattened } from '@shared/base-classes/inheritance';
+import { flattenBase, inSavepoint, inTransaction, KindImmutableError, KindMismatchError, PAIR_WRITE, splitByOwner, type Flattened } from '@shared/base-classes/inheritance';
 import { sea_freights, type SeaFreight } from './sea-freight.entity';
 import { shipments, type Shipment } from '../shipments/shipment.entity';
 import { ShipmentRepository } from '../shipments/shipment.repository';
@@ -263,11 +263,11 @@ export class SeaFreightRepository extends BaseRepository<SeaFreight, typeof sea_
     }
   }
 
-  /** Both rows, in one transaction; a failing child insert rolls the base row back. */
+  /** Both rows or neither, in one transaction (a savepoint of the caller's): whatever stops the child's insert takes the base row back. */
   override async create(input: SeaFreightCreate, tx?: DrizzleTx): Promise<SeaFreightFlat> {
     const { base, own } = splitByOwner(input, SEA_FREIGHT_BASE_KEYS);
     this.assertOwnKind(base);
-    return inTransaction(this.db, tx, async (txClient) => {
+    return inSavepoint(this.db, tx, async (txClient) => {
       const baseRow = await this.baseRepo.create({ ...base, kind: 'sea' }, txClient, PAIR_WRITE);
       const [childRow] = await this.runner(txClient)
         .insert(this.table)
@@ -290,8 +290,7 @@ export class SeaFreightRepository extends BaseRepository<SeaFreight, typeof sea_
   /**
    * Update across both tables. A `kind` key throws `KindImmutableError`. The child row is
    * found first (scoped), so a row of another kind is never touched through this repository; then the base is
-   * updated — its guards (tenant, a derived column) run BEFORE anything of this table's is written, so a guard error
-   * a caller swallows in its own transaction leaves nothing half written; then this table's row.
+   * updated, then this table's row: both or neither, on a savepoint of the caller's transaction.
    * The base update runs whenever it has something to write.
    * Returns `undefined` (as `BaseRepository.update` does) when no such row is in scope.
    */
@@ -301,7 +300,7 @@ export class SeaFreightRepository extends BaseRepository<SeaFreight, typeof sea_
     }
     this.assertTenantWritable('update');
     const { base, own } = splitByOwner(patch, SEA_FREIGHT_BASE_KEYS);
-    return inTransaction(this.db, tx, async (txClient) => {
+    return inSavepoint(this.db, tx, async (txClient) => {
       const [existing] = await this.runner(txClient)
         .select()
         .from(this.table)
@@ -339,5 +338,5 @@ export class SeaFreightRepository extends BaseRepository<SeaFreight, typeof sea_
 
 
   // Inherited from BaseRepository:
-  //   findById, findByIds, list, count, exists, create, update, delete, upsertMany
+  //   findById, findByIds, list, count, exists, create, update, delete
 }

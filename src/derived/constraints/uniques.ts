@@ -69,6 +69,14 @@ export function identityNames(table: string, tenantScoped: boolean): UniqueNames
 	return { name: tenantScoped ? `uq_${table}_tenant_provider_external_id` : noTenantName, noTenantName };
 }
 
+/**
+ * The name of a custom-field value table's unique (`eav_value_table`, UPSERT-1). It has one of its own because the default
+ * one, with a tenant column, passes 63 bytes for `field_values`.
+ */
+export function eavValueNames(table: string): UniqueNames {
+	return uniqueNames(table, [], null, `uq_${table}_current_value`);
+}
+
 /** `<where> AND <tenant> IS NULL`, the author's predicate parenthesised. */
 function amongRowsWithNoTenant(where: UniqueRule['where'], tenant: UniqueColumn): PredicateSegment[] {
 	const noTenant: PredicateSegment[] = [{ column: tenant.name, prop: tenant.prop }, { text: ' IS NULL' }];

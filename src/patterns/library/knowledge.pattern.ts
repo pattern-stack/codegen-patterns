@@ -20,7 +20,7 @@ export const KnowledgePattern = definePattern({
 	repositoryImport: '@shared/base-classes/knowledge-entity-repository',
 	serviceImport: '@shared/base-classes/knowledge-entity-service',
 	repositoryInheritedMethods: [
-		'findById, findByIds, list, count, exists, create, update, delete, upsertMany',
+		'findById, findByIds, list, count, exists, create, update, delete',
 		'semanticSearch, findPendingByOpportunityId, updateStatus, updateStatusBatch',
 	],
 	serviceInheritedMethods: [

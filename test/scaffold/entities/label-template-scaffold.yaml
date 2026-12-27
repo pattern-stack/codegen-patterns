@@ -1,0 +1,31 @@
+# UPSERT-1: a batch upsert on a table with no tenant and no user, and on a family base: a row's kind never changes, so an
+# upsert that names another one is refused. `memo` and `letter` have no table of their own. `flyer` has (flyer.yaml), and
+# is what a row that names no kind gets, so nothing may write one of those through this table alone.
+entity:
+  name: label_template
+  plural: label_templates
+  pattern: Metadata
+
+discriminator: kind
+behaviors: [timestamps]
+
+fields:
+  kind:
+    type: enum
+    choices: [memo, letter, flyer]
+    default: flyer
+    required: true
+  code:
+    type: string
+    required: true
+    max_length: 64
+  value:
+    type: string
+    nullable: true
+  note:
+    type: string
+    nullable: true
+
+unique_indexes:
+  - fields: [code]
+    natural_key: true

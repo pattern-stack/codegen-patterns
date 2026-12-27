@@ -185,7 +185,7 @@ describe('eav_definition_table', () => {
 				fields: {
 					entity_type: { type: 'string', required: true },
 					entity_id: { type: 'uuid', required: true },
-					criterion_id: { type: 'uuid', required: true },
+					field_definition_id: { type: 'uuid', required: true },
 					user_id: { type: 'uuid', required: true },
 					value: { type: 'json', required: true },
 				},
@@ -247,7 +247,7 @@ describe('a service takes only its own repository (LAYER-1)', () => {
 					value: { type: 'json', required: true },
 				},
 				relationships: {
-					criterion: { type: 'belongs_to', target: 'criterion', foreign_key: 'criterion_id' },
+					criterion: { type: 'belongs_to', target: 'criterion', foreign_key: 'field_definition_id' },
 				},
 			},
 		);

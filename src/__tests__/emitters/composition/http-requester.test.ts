@@ -79,7 +79,7 @@ describe("the entities createApp can't serve without a requester", () => {
 
 	it("names the ones that hold an entity's custom fields, with no way in of their own", () => {
 		const values =
-			'entity:\n  name: field_value\n  plural: field_values\neav_value_table: true\neav_definition_table: field_definition\napi: false\nbehaviors:\n  - user_tracking\n' +
+			'entity:\n  name: field_value\n  plural: field_values\neav_value_table: true\neav_definition_table: field_definition\napi: false\ntenant_scoped: true\n' +
 			'fields:\n  entity_type: { type: string, required: true }\n  entity_id: { type: uuid, required: true }\n  field_definition_id: { type: uuid, required: true }\n  user_id: { type: uuid, required: true }\n  value: { type: json }\n';
 		const names = entity('field_definition', 'field_definitions', 'api: false\n');
 		expect(scoped({ lead: entity('lead', 'leads', 'eav: true\n'), field_value: values, field_definition: names })).toBe("'field_value'");

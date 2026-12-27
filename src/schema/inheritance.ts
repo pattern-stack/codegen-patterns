@@ -414,7 +414,7 @@ export function inheritanceIssues(def: EntityDefinition): InheritanceIssue[] {
 		if (entry.tenant === false) {
 			add(
 				['unique_indexes', i, 'tenant'],
-				`'${name}': the upsert matches a row by its natural key, so with 'tenant: false' it would update another tenant's row. ` +
+				`'${name}': the upsert matches a row by its natural key, so with 'tenant: false' it could find another tenant's row. ` +
 					`Remove 'tenant: false', or 'natural_key: true'.`,
 			);
 		}

@@ -145,6 +145,7 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 	const inherits = inheritsOf(definition);
 	if (inherits !== null) entity.inherits = inherits;
 	if (definition.discriminator !== undefined) entity.discriminator = definition.discriminator;
+	if (definition.eav_value_table) entity.eavValueTable = true;
 
 	// Parse fields
 	for (const [name, fieldDef] of Object.entries(definition.fields)) {

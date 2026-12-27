@@ -210,18 +210,6 @@
 					"from": "pattern",
 					"pattern": "Base"
 				}
-			},
-			{
-				"name": "upsertMany",
-				"kind": "inherited",
-				"emitted": false,
-				"params": [],
-				"returns": "forwarded",
-				"readOptions": "none",
-				"origin": {
-					"from": "pattern",
-					"pattern": "Base"
-				}
 			}
 		]
 	},

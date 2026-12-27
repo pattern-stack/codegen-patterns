@@ -1,0 +1,26 @@
+# UPSERT-1: the documented custom-field value table. It declares no unique: the generator adds the one
+# `upsertCurrentValues` conflicts on.
+entity:
+  name: attribute_value
+  plural: attribute_values
+  pattern: Metadata
+
+eav_value_table: true
+eav_definition_table: attribute_definition
+
+fields:
+  entity_type:
+    type: string
+    required: true
+  entity_id:
+    type: uuid
+    required: true
+  field_definition_id:
+    type: uuid
+    required: true
+  user_id:
+    type: uuid
+    required: true
+  value:
+    type: json
+    required: true

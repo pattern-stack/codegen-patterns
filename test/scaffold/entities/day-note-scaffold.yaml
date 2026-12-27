@@ -1,0 +1,24 @@
+# UPSERT-1: a key and a kind an upsert may leave to the column's default. The table holds one note a day, whoever wrote it:
+# the refusal of a second one has to find it by today's date, and name the kind the row would have had.
+entity:
+  name: day_note
+  plural: day_notes
+  pattern: Metadata
+
+discriminator: kind
+behaviors: [user_tracking]
+
+fields:
+  kind:
+    type: enum
+    choices: [memo, letter]
+    default: memo
+    required: true
+  day:
+    type: date
+    default: now
+    required: true
+    unique: true
+  body:
+    type: string
+    nullable: true

@@ -65,7 +65,8 @@ needs no refusal of its own.
 
 - `test-smoke-pattern-stack` adds an EAV set:
   - `lead` (`eav: true`, in crm);
-  - `field_value` (`eav_value_table: true`, with the unique index `upsertCurrentValues` conflicts on);
+  - `field_value` (`eav_value_table: true`; the unique index `upsertCurrentValues` conflicts on is the generator's,
+    UPSERT-1. The fixture declared it by hand before that);
   - `field_definition`, both in a `custom_fields` context.
   So crm depends on customFields through FieldValueService.
 - The Postgres half creates a definition, creates a lead with `fields: { budget }`, reads it back with

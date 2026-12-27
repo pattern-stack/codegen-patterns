@@ -22,7 +22,7 @@ export const IntegratedPattern = definePattern({
 	repositoryImport: '@shared/base-classes/integrated-entity-repository',
 	serviceImport: '@shared/base-classes/integrated-entity-service',
 	repositoryInheritedMethods: [
-		'findById, findByIds, list, count, exists, create, update, delete, upsertMany',
+		'findById, findByIds, list, count, exists, create, update, delete',
 		'findByExternalId, findManyByExternalIds',
 		'integrationUpsertOne, findByExternalIdProjected, softDeleteByExternalId, integrationUpsert',
 	],

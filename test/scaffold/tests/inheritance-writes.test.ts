@@ -277,10 +277,13 @@ d('A7 — upsertByNaturalKey', () => {
     expect(await count('communications', `kind = 'meeting' AND tenant_id = '${TENANT_A}'`)).toBe(1);
   });
 
+  /** An email under the key of `meetingInput()`, naming only columns an email has: any other is refused before the kind is looked at. */
+  const emailUnderTheSameKey = { occurredAt: new Date('2030-01-01T00:00:00Z'), source: 'src', externalId: 'ext-1', subject: 'hi' };
+
   test('a key that exists under another kind throws KindMismatchError and writes nothing', async () => {
     const meeting = await asA(() => meetingRepo().upsertByNaturalKey(meetingInput()));
     await expect(
-      asA(() => emailRepo().upsertByNaturalKey({ ...meetingInput({ occurredAt: new Date('2030-01-01T00:00:00Z') }), subject: 'hi' } as any)),
+      asA(() => emailRepo().upsertByNaturalKey(emailUnderTheSameKey)),
     ).rejects.toBeInstanceOf(errors.KindMismatchError);
     expect(await count('emails')).toBe(0);
     expect(await count('communications', `id = '${meeting.row.id}' AND occurred_at = '2026-01-03T00:00:00Z'`)).toBe(1);
@@ -291,7 +294,7 @@ d('A7 — upsertByNaturalKey', () => {
     await asA(() =>
       db().transaction(async (tx: any) => {
         const refused = await emailRepo()
-          .upsertByNaturalKey({ ...meetingInput({ occurredAt: new Date('2030-01-01T00:00:00Z') }), subject: 'hi' } as any, tx)
+          .upsertByNaturalKey(emailUnderTheSameKey, tx)
           .catch((e: unknown) => e);
         expect(refused).toBeInstanceOf(errors.KindMismatchError);
         // The refusal happened BEFORE any write, so the caller's transaction is not aborted: this write commits.
@@ -603,7 +606,8 @@ d('the emitted SQL (RFC-0006 §4.2)', () => {
       expect(recorder.statements).toHaveLength(4);
       expect(baseUpsert).toMatch(/^insert into "communications" \(/);
       expect(baseUpsert).toContain('on conflict ("tenant_id","source","external_id") do update set');
-      expect(baseUpsert).toContain('where "communications"."kind" = excluded."kind"');
+      // It updates only a row of the same kind that `update()` would match: the tenant's (UPSERT-1).
+      expect(baseUpsert).toMatch(/ where \(\("communications"\."kind" = excluded\."kind"\) and \("communications"\."tenant_id" = \$\d+\)\) returning /);
       expect(baseUpsert).toContain('returning');
       expect(baseUpsert).toContain('(xmax = 0)');
       // `SET` never rewrites the key, the kind, the tenant or created_at.

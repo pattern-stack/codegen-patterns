@@ -181,5 +181,5 @@ export class AuditEntryRepository extends BaseRepository<AuditEntry, typeof audi
   }
 
   // Inherited from BaseRepository:
-  //   findById, findByIds, list, count, exists, create, update, delete, upsertMany
+  //   findById, findByIds, list, count, exists, create, update, delete
 }

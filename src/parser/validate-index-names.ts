@@ -5,8 +5,8 @@
  * (`assertDistinctConstraints`); this runs over the whole parsed set, beside `validate-parts.ts`.
  *
  * It reads every plain index a table prints (`plainIndexesOf`) and every unique (`uniqueIndexesOf`: a field's
- * `unique: true`, a `unique_indexes:` entry and the identity, with the second index each may need for the rows with no
- * tenant). The names, and whether there are one or two, are asked of their owners (`declared.ts`, `uniques.ts`), and a test
+ * `unique: true`, a `unique_indexes:` entry, a custom-field value table's key and the identity, with the second index each
+ * may need for the rows with no tenant). The names, and whether there are one or two, are asked of their owners (`declared.ts`, `uniques.ts`), and a test
  * holds both lists to the printed ones. The `unique(id, …)` another table's composite key points at is not read: its name
  * starts with this table's and `_id_`.
  *
@@ -16,9 +16,10 @@
 import type { AnalysisIssue, ParsedEntity } from '../analyzer/types.js';
 import { defaultIndexName, servedByAnotherIndex } from '../derived/constraints/declared.js';
 import { DEFAULT_INDEX_METHOD, INDEX_METHODS } from '../derived/constraints/index-methods.js';
-import { identityNames, uniqueFactsOf, type UniqueNames, uniqueNames, type UniqueRule } from '../derived/constraints/uniques.js';
+import { eavValueNames, identityNames, uniqueFactsOf, type UniqueNames, uniqueNames, type UniqueRule } from '../derived/constraints/uniques.js';
 import { getBehavior } from '../behaviors/index.js';
 import { resolvedBehaviorNames } from '../patterns/implied-behaviors.js';
+import { EAV_VALUE_KEY } from '../schema/eav.js';
 import { memberTenantColumn } from '../schema/tenancy.js';
 import { userColumnOf } from '../schema/user-column.js';
 
@@ -111,6 +112,13 @@ export function uniqueIndexesOf(entity: ParsedEntity, base: ParsedEntity | undef
 				uniqueNames(entity.table, columns, isGlobal ? null : tenantColumn, entry.name),
 			);
 		}),
+		...(entity.eavValueTable
+			? named(
+					'its custom-field key',
+					{ keys: EAV_VALUE_KEY.map(column), tenant, where: null, nullsNotDistinct: undefined },
+					eavValueNames(entity.table),
+				)
+			: []),
 		...(behaviors.includes('external_id_tracking')
 			? named(
 					'its external id',

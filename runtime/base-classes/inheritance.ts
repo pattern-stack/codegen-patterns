@@ -8,13 +8,13 @@
  * `with`, the scope and the one-statement rule all belong to the read that
  * produced the row.
  *
- * The WRITE half (RFC-0006 §4) lives here too: `splitByOwner`, `inTransaction`,
- * `upsertSet`, `holdsInserted`, `assertBaseOnlyKind`, `fillDerivedColumns` and the errors the pair writes throw. The write itself is the child
+ * The WRITE half (RFC-0006 §4) lives here too: `splitByOwner`, `inSavepoint`, `inTransaction`,
+ * `holdsInserted`, `assertBaseOnlyKind`, `fillDerivedColumns` and the errors the pair writes and the upserts throw. The write itself is the child
  * repository's generated `create` / `update` / `delete` / `upsertByNaturalKey`;
  * these are the pure parts those methods share.
  */
 
-import { eq, isNull, sql, type SQL } from 'drizzle-orm';
+import { eq, is, isNull, SQL, sql } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import type { DrizzleClient, DrizzleTx } from '../types/drizzle';
 
@@ -117,7 +117,7 @@ export class KindImmutableError extends Error {
 }
 
 /**
- * An upsert found a row with that natural key under ANOTHER kind (RFC-0006
+ * An upsert found a row with that key under ANOTHER kind (RFC-0006
  * §4.2). The write is refused — nothing is updated, whether or not the caller
  * owns the transaction.
  */
@@ -125,7 +125,7 @@ export class KindMismatchError extends Error {
   constructor(
     readonly entity: string,
     readonly expectedKind: string,
-    detail = 'a row with this natural key already exists under another kind',
+    detail = 'a row with this key already exists under another kind',
   ) {
     super(`${entity}: ${detail} (expected kind '${expectedKind}'). Nothing was written.`);
     this.name = 'KindMismatchError';
@@ -168,16 +168,54 @@ export class MatchColumnImmutableError extends Error {
 }
 
 /**
- * An upsert found the row its natural key names, under the SAME kind, but the
- * ambient scope does not let this caller write it (the `user_tracking` axis:
- * another user's row, RFC-0006 §4.2). Nothing was written. There is no existing
- * error for this: a scoped `update()` simply matches no row and returns
- * `undefined`, which an upsert's `{ row, created }` result cannot express.
+ * An upsert found the row its key names, but the ambient scope does not let this
+ * caller write it: another user's row (`user_tracking`), or a part of one
+ * (PART-2). Nothing was written. There is no existing error for this: a scoped
+ * `update()` simply matches no row and returns `undefined`, which an upsert's
+ * `{ row, created }` result cannot express.
  */
 export class OutOfScopeWriteError extends Error {
   constructor(readonly entity: string) {
-    super(`${entity}: the row with this natural key exists but is outside the caller's scope (another user's). Nothing was written.`);
+    super(
+      `${entity}: a row with this key exists but is outside the caller's scope (another tenant's, another user's, or a part of one). ` +
+        'Nothing was written.',
+    );
     this.name = 'OutOfScopeWriteError';
+  }
+}
+
+/**
+ * Two rows of one batch upsert have the same key, so which one the row should end up as is not decided
+ * (UPSERT-1). Nothing was written. Postgres is the judge of "the same": two spellings of one uuid are one key.
+ */
+export class RepeatedKeyError extends Error {
+  constructor(
+    readonly entity: string,
+    readonly key: readonly string[],
+    options?: { cause?: unknown },
+  ) {
+    super(`${entity}: two rows of the batch have the same (${key.join(', ')}). Nothing was written.`, options);
+    this.name = 'RepeatedKeyError';
+  }
+}
+
+/**
+ * A row names an empty value in the key it is upserted on. Two empty values never collide (IDENT-1), so nothing would
+ * ever conflict with it, and every run would insert another row (UPSERT-1; R11 is the same rule at generation).
+ */
+export class EmptyKeyError extends Error {
+  constructor(
+    readonly entity: string,
+    readonly column: string,
+    needs = 'an upsert needs its key',
+    waysOut = `Give each row one. For a field, 'required: true' makes sure of it; or, when being empty is itself a value, declare ` +
+      `its unique under 'unique_indexes:' with 'nulls_not_distinct: true', in place of 'unique: true'. `,
+  ) {
+    super(
+      `${entity}: ${needs}: '${column}' is empty. Two empty values never collide, so every run would insert another row. ` +
+        `${waysOut}Nothing was written.`,
+    );
+    this.name = 'EmptyKeyError';
   }
 }
 
@@ -204,9 +242,9 @@ export function splitByOwner<T extends object>(
 }
 
 /**
- * The pair writes' transaction rule: join the caller's transaction when one is
- * passed, otherwise open one. Both rows of a pair are written inside it, so a
- * failing child insert rolls the base row back.
+ * Join the caller's transaction when one is passed, otherwise open one. A pair's
+ * `delete` has it, because it writes once. A write that a caller may catch halfway
+ * and go on from needs {@link inSavepoint}.
  */
 export function inTransaction<T>(
   db: DrizzleClient,
@@ -217,9 +255,13 @@ export function inTransaction<T>(
 }
 
 /**
- * {@link inTransaction}, on a savepoint when the caller has a transaction: a
- * refusal thrown after the first row is written leaves nothing behind, also for
- * a caller that catches it and goes on.
+ * The rule of a write that is several statements (a child's row and its base's):
+ * a transaction, or a savepoint of the caller's. All of it lands or none does,
+ * also for a caller that catches the error and goes on.
+ *
+ * Writes on one transaction go one after another, never in parallel: every
+ * savepoint at one depth has the same name, so undoing one undoes the rows that
+ * others wrote beside it, after they were reported as saved.
  */
 export function inSavepoint<T>(
   db: DrizzleClient,
@@ -230,30 +272,24 @@ export function inSavepoint<T>(
 }
 
 /**
- * The `SET` of an upsert's `DO UPDATE` (RFC-0006 §4.2): the columns the input
- * carries, minus the ones an upsert never rewrites (`id`, the kind, the tenant
- * column, the natural key's columns, `created_at`). An absent key
- * (`undefined`) is left alone; an explicit `null` clears the column.
+ * What an insert put in this column: the value it carried, or for a key left out (`undefined`) the column's default,
+ * `null` with none. A default that is an expression (`now()`) is cast to the column's type, as Postgres casts it on the
+ * way in: a `date` column holds the day, and `now()` is a moment.
  */
-export function upsertSet(
-  input: Record<string, unknown>,
-  never: ReadonlySet<string>,
-): Record<string, unknown> {
-  const set: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(input)) {
-    if (value !== undefined && !never.has(key)) set[key] = value;
-  }
-  return set;
+export function insertedValue(column: PgColumn, value: unknown): unknown {
+  if (value !== undefined) return value;
+  const fallback: unknown = column.default;
+  return is(fallback, SQL) ? sql`cast(${fallback} as ${sql.raw(column.getSQLType())})` : (fallback ?? null);
 }
 
 /**
- * "This column holds what the insert carried", for the one read behind a refused upsert: which row did the natural key
- * hit? A key left out (`undefined`) went in as the column's default, and an empty one is matched with `IS NULL`, because
+ * "This column holds what the insert carried", for the one read behind a refused upsert: which row did its key hit? A
+ * key left out went in as the column's default ({@link insertedValue}), and an empty one is matched with `IS NULL`, because
  * `= NULL` matches no row.
  */
 export function holdsInserted(column: PgColumn, value: unknown): SQL {
-  const inserted = value === undefined ? column.default : value;
-  return inserted === undefined || inserted === null ? isNull(column) : eq(column, inserted);
+  const inserted = insertedValue(column, value);
+  return inserted === null ? isNull(column) : eq(column, inserted);
 }
 
 /**

@@ -29,7 +29,7 @@ repository classes, and nothing registered the DTO schemas, which the Nest modul
   an older codegen wrote), and says to run `entity new --all` (`wiringFilesBehind`).
 
 **Why a structural type, not a listed interface.** The API surface lists the generated repository methods, but not
-`BaseRepository`'s own (`create`, `update`, `delete`, `exists`, `upsertMany`). A port built from the surface would
+`BaseRepository`'s own (`create`, `update`, `delete`, `exists`). A port built from the surface would
 leave out the writes a context service needs. The class's own public type has them all and can't drift from it.
 
 **What this port is not yet.** Its signatures are the Drizzle repository's: `tx?: DrizzleTx`, and list options typed

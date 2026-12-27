@@ -181,5 +181,5 @@ export class SkillRepository extends BaseRepository<Skill, typeof skills, Relati
   }
 
   // Inherited from BaseRepository:
-  //   findById, findByIds, list, count, exists, create, update, delete, upsertMany
+  //   findById, findByIds, list, count, exists, create, update, delete
 }

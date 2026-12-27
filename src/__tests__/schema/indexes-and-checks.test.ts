@@ -99,7 +99,7 @@ describe('unique_indexes: an expression, and a global rule', () => {
 		],
 		[
 			{ fields: ['number'], tenant: false, natural_key: true },
-			"unique_indexes.0.tenant: 'invoice': the upsert matches a row by its natural key, so with 'tenant: false' it would update another tenant's row. Remove 'tenant: false', or 'natural_key: true'.",
+			"unique_indexes.0.tenant: 'invoice': the upsert matches a row by its natural key, so with 'tenant: false' it could find another tenant's row. Remove 'tenant: false', or 'natural_key: true'.",
 		],
 		[
 			{ fields: [{ expression: 'lower(number)' }], name: 'x', natural_key: true },

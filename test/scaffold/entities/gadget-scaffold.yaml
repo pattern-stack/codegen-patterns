@@ -1,0 +1,16 @@
+# UPSERT-1: a family base that is synced. A record that comes back as another kind is refused, as every upsert refuses it.
+entity:
+  name: gadget
+  plural: gadgets
+  pattern: Integrated
+
+discriminator: kind
+
+fields:
+  kind:
+    type: enum
+    choices: [tool, part]
+    required: true
+  name:
+    type: string
+    required: true

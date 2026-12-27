@@ -123,6 +123,7 @@
     "src/schema/user-column.ts",
     "src/schema/access-rules.ts",
     "src/schema/inheritance.ts",
+    "src/schema/eav.ts",
     "src/schema/relationship-kinds.ts",
     "src/schema/parts.ts",
     "src/schema/shapes.ts",

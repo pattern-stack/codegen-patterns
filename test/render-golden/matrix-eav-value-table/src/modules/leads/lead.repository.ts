@@ -128,6 +128,9 @@ export class LeadRepository extends IntegratedEntityRepository<
     tenantScoped: false,
   };
 
+  // What the errors of an upsert call this entity.
+  protected override readonly entityName = 'lead';
+
   // Inbound-integration write surface (#374). Drives the generic integrationUpsertOne /
   // findByExternalIdProjected / softDeleteByExternalId on the base. A resolver
   // finds a parent by its external id in the caller's tenant ('self' → this.table).
@@ -252,7 +255,7 @@ export class LeadRepository extends IntegratedEntityRepository<
   }
 
   // Inherited from IntegratedEntityRepository:
-  //   findById, findByIds, list, count, exists, create, update, delete, upsertMany
+  //   findById, findByIds, list, count, exists, create, update, delete
   //   findByExternalId, findManyByExternalIds
   //   integrationUpsertOne, findByExternalIdProjected, softDeleteByExternalId, integrationUpsert
 }

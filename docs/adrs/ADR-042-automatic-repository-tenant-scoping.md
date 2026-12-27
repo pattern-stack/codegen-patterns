@@ -111,7 +111,7 @@
 >   exists. The generated table says so beside the constraint, and so does the author guide. The refusal no longer
 >   suggests updating the row that has the value: it may be another tenant's.
 > - It is written per entry and never inherited: a field's `unique: true` stays per tenant. It is refused on an entity with
->   no tenant, with the tenant column listed, and on the natural key, whose upsert would then update another tenant's row.
+>   no tenant, with the tenant column listed, and on the natural key, whose upsert could then find another tenant's row.
 > - **A family child's uniques were global by accident**, because the child declares no `tenant_scoped`. They are per
 >   tenant now, by the child's copy of its base's tenant column.
 
@@ -170,6 +170,22 @@
 > `getTenantId(owner)` never returns `undefined`. The user axis gains the write half the tenant's had: a create stamps
 > `user_id`, which the behavior now emits, and a write that names a user out of the requester's scope is
 > `CrossUserWriteError`.
+
+> **Revision note — 2026-12-23 (UPSERT-1, #703): an upsert on a declared unique is tenant-scoped.** The 2026-09-20 build
+> refused a caller's conflict target on a tenant-scoped repository, and a tenant-scoped `eav_value_table`, because prefixing it with the tenant column was thought
+> to miss the author's index. Every unique a `tenant_scoped` entity declares starts with that column (§5(c)), unless its
+> entry says `tenant: false`, so the prefixed target is exactly the one that exists. So:
+>
+> - `MetadataEntityRepository.upsertMany` takes the columns of one unique the entity declares, without the tenant's, and
+>   the repository adds it. Any others are refused by name, a global unique's (`tenant: false`) too: it could find another
+>   tenant's row.
+> - An `eav_value_table` may be `tenant_scoped`: each tenant has its own value for a field, and the null-tenant rows share
+>   one.
+> - An upsert updates only a row `update()` would: its `DO UPDATE` carries `scopeAnd()`. A refused row throws.
+> - `BaseRepository.upsertMany`, one `create` per row in no transaction, is deleted. "Insufficient injection points" below
+>   no longer lists the family bases' upserts: they all go through `BaseRepository.upsertRows`.
+>
+> One owner, `BaseRepository`'s upsert section. Spec: `docs/specs/UPSERT-1.md`.
 
 > **Sequencing note.** This ADR settles the *mechanism* for automatic data isolation. It is opt-in and additive: nothing changes for an entity until it carries `tenant_scoped: true`, and the new ALS field is ignored by every existing `userTracking`-only repo. A host application that already carries a `tenantId` claim through its access token adopts this as a config change plus a boundary interceptor, not a hand-port across N repositories.
 
@@ -397,7 +413,7 @@ Each step is independently shippable, and steps 1-2 are non-breaking, which is w
 The repository choke point covers `findById` / `findByIds` / `list` / `count` / `exists` (all via `baseQuery`), `create`, `update`, `delete`, and the declarative `findByX` finders — because every one routes through `baseQuery()`/`scopeAnd()`/`create()`. It does **not** cover, and these each need manual `scopeAnd()` / `getTenantId()` discipline, documented loudly for adopters:
 
 - **Raw `this.db.select()` outside `baseQuery()`.** Any hand-authored repository method that builds its own select bypasses the guard. The base already warns about this for the soft-delete/scope case (`base-repository.ts:243-253` — "Pass the leaf predicate as `extra` rather than chaining a second `.where(...)`"); the same rule now also protects tenant isolation. Hand-rolled selects MUST pass through `baseQuery(extra)` or AND in `this.tenantPredicate()` themselves.
-- **`upsertMany()` overrides with raw `.onConflict()`.** The base `upsertMany` delegates to `create()` (`base-repository.ts:235-237`) and is therefore covered — but family bases override it with a real conflict-target upsert (the docblock at `:230-234` calls this out; the integration sink's `integrationUpsert` and EAV's `upsertCurrentValues` are live overrides). Those overrides build their own `INSERT ... ON CONFLICT` and must stamp + filter `tenant_id` by hand.
+- **A hand-written `INSERT ... ON CONFLICT`.** The generated upserts are covered (`BaseRepository.upsertRows`, UPSERT-1), and so is the integration sink's (`integrationUpsertOne`: the stamp and `conflictTarget()`). A hand-authored one must do both itself: stamp the tenant, and name it in the conflict target, which decides the row before any `WHERE`.
 - **Future query-surface / aggregation read paths.** `@pattern-stack/query-surface` reads do not go through `BaseRepository` at all. Tenant scoping there is a separate seam (a scope fold in the query builder) and is explicitly out of scope for this ADR — flagged so no one assumes the repo fix covers analytics.
 - **Multi-write transactions.** Inside a `db.transaction(...)`, only writes that go through the repository's `create()`/`scopeAnd()` honor the tenant; a raw `tx.insert(...)`/`tx.update(...)` in the same transaction does not. Compound writes must route every statement through the repo or stamp/filter by hand.
 
@@ -479,8 +495,8 @@ than deleted, because the answers are the decisions.
 - ~~**#702** — cross-table integration FK resolution is unscoped.~~ *Closed 2026-12-23: a parent named by its external id
   is looked up in the caller's tenant, through the scope the relations manifest prints for its table (IDENT-1), and a
   junction's sync resolves both ends the same way (LINK-1).*
-- **#703** — tenant-scoped upsert on a caller-supplied conflict target (`MetadataEntityRepository.upsertMany`, EAV
-  value tables). Both fail closed today.
+- **#703** — done (UPSERT-1, 2026-12-23) for an upsert on a unique the entity declares. A generated batch upsert on a
+  natural key is #780.
 - ~~**#704** — junction repositories are not tenant-scopable; the residual is bounded but real.~~ *Closed 2026-12-23
   (LINK-1, `docs/specs/LINK-1.md`): a junction row is in scope exactly when both the rows it joins are. No tenant column
   and no key to declare: the scope is derived from the two entities, and a repository's reads and writes of a link, every

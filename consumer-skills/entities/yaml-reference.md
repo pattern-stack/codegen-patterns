@@ -98,7 +98,6 @@ tenant_scoped: { column: organization_id } # scope on this column instead
 - A NOT NULL adopted column (a `required: true` field, or a `belongs_to` FK without `nullable: true`) leaves the
   NULL-tenant partition: a request with no tenant writes NULL into it
   and Postgres rejects the insert.
-- `tenant_scoped` is not supported with `eav_value_table: true`.
 
 ## `fields:` — columns
 
@@ -237,7 +236,7 @@ type, key and nullability.
 - **A create stamps it** from the requester. It is in the response, and in no create or update body. Code may name it
   (`create({ userId })`) only for a user the requester reads as; anyone else is `CrossUserWriteError`. A job acts for
   nobody, so it names the owner of each row it creates (`MissingUserIdError` if it doesn't).
-- **Not with `eav_value_table: true`.**
+- **Not with `eav_value_table: true`**: a custom field belongs to the row it describes (below).
 - **A part follows its owner** (`part_of`): creating one under an owner the caller can't read, or moving it there, is a 422.
 - Who created or last changed a row is another fact. `created_by` / `updated_by` are ordinary fields: declare one, and write
   it yourself.
@@ -495,7 +494,8 @@ are one row. It adds
 **`upsertByNaturalKey(input, tx?)`** to the repository and service of that entity — family or not — returning
 `{ row, created }` (a child: `{ row, created, baseCreated }` through its base's key; a child of a keyless base has no upsert). One statement per table, one transaction. An existing
 soft-deleted row is updated and **stays deleted**; under `tenant_scoped` the tenant is part of the key; a key that
-already exists under another kind throws `KindMismatchError` and writes nothing.
+already exists under another kind throws `KindMismatchError` and writes nothing. So does one on a row the caller may not
+change (another user's, or a part of one): `OutOfScopeWriteError`. An input key that is no column is refused by name.
 
 ## `expose:` — which ways in the entity has
 
@@ -676,7 +676,8 @@ tenant column is prefixed onto the columns; the one `tenant_scoped` adds itself 
   the optional columns of the table above, and takes no `order`, `nulls` or `opclass`: those say nothing about what is unique.
 - **`tenant: false` makes the rule global**, for a value everyone shares, such as a public link. Know what it gives away: a
   value another tenant holds is refused, so a caller learns that it exists. Don't use it on something private, such as an
-  email. It is the table's first column (no tenant column, no second index), and can't be the `natural_key`.
+  email. It is the table's first column (no tenant column, no second index), and can't be the `natural_key`, nor what
+  `upsertMany` upserts on.
 - **A family child's uniques are per tenant too**, by its copy of its base's tenant column.
 - A taken value is a 409 `unique_violation` whose `fields` name the columns. An expression names one only when it is a
   function of a plain column, `lower(number)`. With any other in the rule, such as `lower(trim(email))`, `fields` is empty.
@@ -894,7 +895,12 @@ eav_definition_table: field_definition   # where keys → definition ids resolve
 written through the entity it belongs to. To keep custom fields out of a way in, leave that way out of the owner's `expose:`.
 
 When `eav_value_table: true`:
-- Repository gets `upsertCurrentValues(rows, tx)` (composite conflict target).
+- The table gets a unique over `(entity_type, entity_id, field_definition_id)`, one current value per owner and field.
+  Declare the three columns, each NOT NULL, and not the unique: saying it again is an error. It holds no history.
+  With `tenant_scoped`, one per tenant, and the rows with no tenant share one.
+- It may not be `user_tracking`: a field belongs to the row it describes, not to whoever saved it last. Keep the
+  `user_id` field, which says who that was.
+- Repository gets `upsertCurrentValues(rows, tx)`, which conflicts on that unique.
 - Service gets `upsertFieldsTransactional(...)` and `findMergedByEntity(...)`
   with internal definition-id resolution.
 - The module auto-imports the definition-table module so DI resolves without

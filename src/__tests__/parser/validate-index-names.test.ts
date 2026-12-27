@@ -52,6 +52,18 @@ describe('index names over the whole set', () => {
 		expect(messages(scoped, named('live_code_no_tenants'))).toEqual([]);
 	});
 
+	it("reads a custom-field value table's key, which the generator names (UPSERT-1)", () => {
+		const required = { type: 'uuid', required: true };
+		const values = entity('answer', {
+			fields: { entity_type: { type: 'string', required: true }, entity_id: required, field_definition_id: required, user_id: required },
+			eav_value_table: true,
+			eav_definition_table: 'field_definition',
+		});
+		expect(messages(values, entity('receipt', { indexes: [{ fields: ['code'], name: 'uq_answers_current_value' }] }))).toEqual([
+			"'answer' (its custom-field key) and 'receipt' (indexes[0]) both name an index 'uq_answers_current_value'. A database has one list of index names for all its tables: give one of them another name.",
+		]);
+	});
+
 	it("reads default names: a written one can meet another table's", () => {
 		const tenant = (name: string, over: Partial<RawYaml> = {}) => entity(name, { tenant_scoped: true, ...over });
 		const named = (name: string) => entity('receipt', { indexes: [{ fields: ['code'], name }] });

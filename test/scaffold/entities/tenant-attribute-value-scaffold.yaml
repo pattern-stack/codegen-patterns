@@ -1,0 +1,28 @@
+# UPSERT-1: the value table of a tenant-scoped app. Each tenant has its own value for a field of one owner, and the rows
+# with no tenant share one.
+entity:
+  name: tenant_attribute_value
+  plural: tenant_attribute_values
+  pattern: Metadata
+
+tenant_scoped: true
+eav_value_table: true
+eav_definition_table: attribute_definition
+behaviors: [timestamps]
+
+fields:
+  entity_type:
+    type: string
+    required: true
+  entity_id:
+    type: uuid
+    required: true
+  field_definition_id:
+    type: uuid
+    required: true
+  user_id:
+    type: uuid
+    required: true
+  value:
+    type: json
+    required: true

@@ -1,0 +1,31 @@
+# UPSERT-1: a part of a user-tracked owner. It has no user axis of its own, so an upsert must read its owner's. The natural
+# key holds the owner; `code` doesn't, so it can find another user's tag from a checklist of one's own.
+entity:
+  name: checklist_tag
+  plural: checklist_tags
+  pattern: Metadata
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 64
+  code:
+    type: string
+    nullable: true
+    max_length: 64
+    unique: true
+  note:
+    type: string
+    nullable: true
+
+relationships:
+  checklist:
+    type: part_of
+    target: checklist
+    foreign_key: checklist_id
+    inverse: tags
+
+unique_indexes:
+  - fields: [checklist_id, name]
+    natural_key: true

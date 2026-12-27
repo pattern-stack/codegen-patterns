@@ -266,15 +266,20 @@ d('LINK-1 — writes: a link is made only between rows the caller can read', () 
 		const db = getTestDb();
 		const yards = await db
 			.insert(schema.work_sites)
-			.values(['East', 'West', 'South'].map((name) => ({ name, tenantId: TENANT_A })))
+			.values(['East', 'West'].map((name) => ({ name, tenantId: TENANT_A })))
 			.returning();
 		const before = await accountLinks();
-		const batch = [theirs, ...yards.map((yard) => yard.id)].map((workSiteId) => ({ accountId, workSiteId }));
+		const batch = [yards[0]!.id, theirs, yards[1]!.id].map((workSiteId) => ({ accountId, workSiteId }));
 		const answer = await as(TENANT_A, () =>
-			refusal(() => db.transaction((tx) => accountSiteLinks.upsertMany(batch, tx))),
+			refusal(() =>
+				db.transaction(async (tx) => {
+					// One after another: a create checks its ends first, and one still waiting when the refusal ends the
+					// transaction would commit on its own.
+					for (const link of batch) await accountSiteLinks.create(link, tx);
+				}),
+			),
 		);
 		expect(answer).toMatchObject({ statusCode: 422, fields: 'workSiteId' });
-		// An insert still to come when the transaction ended would commit on its own.
 		expect(await accountLinks()).toEqual(before);
 	});
 

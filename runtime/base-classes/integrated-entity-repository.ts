@@ -9,12 +9,12 @@
  * params default to the entity, so a non-integrated subclass names only the
  * first two. `pattern: Integrated` repos declare all four plus `integrationConfig`.
  */
-import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { AnyRelations } from 'drizzle-orm';
-import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
+import type { PgTable } from 'drizzle-orm/pg-core';
 import type { DrizzleTx } from '../types/drizzle';
 import { BaseRepository } from './base-repository';
-import { OutOfScopeWriteError } from './inheritance';
+import { EmptyKeyError } from './inheritance';
 import { ownerOfNew, tableScope, tenantAxisPredicate, USER_KEY, type TableScope } from './scope-filters';
 import { column } from './table-columns';
 import { CrossTenantWriteError, tryGetRequester } from './tenant-context';
@@ -128,7 +128,8 @@ export abstract class IntegratedEntityRepository<
    * acting one; a job acts for nobody, so a write that names none is refused
    * there before any statement. A conflicting row keeps its owner, one that has
    * none yet (it was synced before its owner was) gets the write's, and one the
-   * caller can't write throws `OutOfScopeWriteError` (USER-1).
+   * caller can't write throws `OutOfScopeWriteError` (USER-1). On a family base, a
+   * record that comes back as another kind is `KindMismatchError` (UPSERT-1).
    *
    * @param write     canonical fields + parent external ids + custom-field bag
    * @param provider  adapter/provider label persisted + used to scope lookups
@@ -141,18 +142,15 @@ export abstract class IntegratedEntityRepository<
   ): Promise<TIntegrationProjection> {
     const cfg = this.integrationConfig;
     const w = write as Record<string, unknown>;
-    const self = this.constructor.name;
     const empty = !w['externalId'] ? 'externalId' : !provider ? 'provider' : null;
     if (empty !== null) {
-      throw new Error(
-        `${self}.integrationUpsertOne: a synced row needs an identity: '${empty}' is empty. Nothing was written.`,
-      );
+      throw new EmptyKeyError(this.entityName, this.col(empty).name, 'a synced row needs an identity', '');
     }
     // A `belongs_to` onto a synced user names the owner by its external id: `resolveFk` answers for that one.
     const userByFk = cfg.fkResolvers.some((fk) => fk.column === USER_KEY);
     const owned =
       this.behaviors.userTracking && !userByFk
-        ? { [USER_KEY]: ownerOfNew(w[USER_KEY] as string | null | undefined, self) }
+        ? { [USER_KEY]: ownerOfNew(w[USER_KEY] as string | null | undefined, this.constructor.name) }
         : {};
 
     const run = async (db: DrizzleTx): Promise<TIntegrationProjection> => {
@@ -208,23 +206,26 @@ export abstract class IntegratedEntityRepository<
       // Belt-and-braces (#715): whatever a hand-written config lists, the
       // upsert `set` never carries the tenant column, and never moves a row to another user.
       if (this.behaviors.tenantScoped) delete set[this.tenantColumn];
+      // Nor the kind: the guard below only lets a row of the same one through.
+      if (this.discriminator !== null) delete set[this.discriminator];
       if (this.behaviors.userTracking) {
         const user = this.col(USER_KEY);
         set[USER_KEY] = sql`coalesce(${user}, excluded.${sql.identifier(user.name)})`;
       }
       await this.assertFollowedReadable(values, db, { lifecycle: false });
 
+      const conflict = this.conflictTarget(cfg, values);
       const rows = await db
         .insert(this.tableRef)
         .values(values)
         .onConflictDoUpdate({
-          ...this.conflictTarget(cfg, values),
-          set,
-          // A conflict writes a row that exists, so it carries what `update` does: the scope, lifecycle off.
-          setWhere: this.scopeAnd(),
+          ...conflict,
+          set: this.setOrNoOp(set),
+          // A conflict writes a row that exists, so it carries what `update` does (the scope, lifecycle off), and the kind.
+          setWhere: this.conflictGuard(conflict.targetWhere),
         })
         .returning();
-      if (rows.length === 0) throw new OutOfScopeWriteError(self);
+      if (rows.length === 0) throw await this.upsertRefusal(db, [values], cfg);
 
       const saved = rows[0] as Record<string, unknown>;
 
@@ -336,40 +337,6 @@ export abstract class IntegratedEntityRepository<
       }
       return out;
     });
-  }
-
-  /**
-   * The `ON CONFLICT` target for the row being written: the declared identity,
-   * prefixed with the tenant column when this repository is tenant-scoped
-   * (ADR-042 / TEN-1 §5.1; `tenantColumn`, #791).
-   *
-   * This is the write-side half of isolation, and the one `scopeAnd()` cannot
-   * reach: an upsert's conflict target decides WHICH ROW gets updated before
-   * any WHERE is considered. Without the prefix, tenant B's sync would UPDATE
-   * tenant A's row whenever the two share an `external_id` — a cross-tenant
-   * write, strictly worse than a read leak.
-   *
-   * The generated `integrationConfig.conflictTarget` already carries
-   * the tenant column for a tenant-scoped entity (one declaration, per charter I1);
-   * this method is the runtime backstop that makes a hand-written config safe
-   * too, and it never double-prefixes.
-   *
-   * NULLs are distinct in the matching unique index, so that rows with no
-   * identity never collide (IDENT-1). A row with no tenant would then never
-   * conflict on it either, so where the tenant column can be empty the table has
-   * a second index for those rows (`cfg.noTenantIndex`), and a write stamped with
-   * no tenant targets that one.
-   */
-  protected conflictTarget(
-    cfg: IntegrationUpsertConfig,
-    values: Record<string, unknown>,
-  ): { target: PgColumn[]; targetWhere?: SQL } {
-    const columns = (keys: readonly string[]) => keys.map((key) => this.col(key));
-    if (!this.behaviors.tenantScoped) return { target: columns(cfg.conflictTarget) };
-    const identity = cfg.conflictTarget.filter((key) => key !== this.tenantColumn);
-    return cfg.noTenantIndex === true && values[this.tenantColumn] === null
-      ? { target: columns(identity), targetWhere: isNull(this.col(this.tenantColumn)) }
-      : { target: columns([this.tenantColumn, ...identity]) };
   }
 
   /**

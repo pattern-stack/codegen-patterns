@@ -107,7 +107,8 @@ it hides the link.
 **A batch: `base-repository.ts`.** A create is now two statements, so `upsertMany` runs its inputs one after another. Side by side, the first
 refusal rolled the transaction back while the other inputs were still between their check and their insert, and those inserts then committed
 outside it (Postgres 16: a refused link and three good ones left three rows). An app that creates links side by side in one transaction has the
-same to change.
+same to change. *Since UPSERT-1 there is no `BaseRepository.upsertMany`: a batch of links is `create`, one after another, in one transaction, which is what
+K-6b runs.*
 
 **Integration** resolves both ends by `(provider, external id)` **in the caller's tenant, and by nothing else**: `tenantAxisPredicate` over the
 end's scope, found in `ends` by column. An external id is unique in a tenant, and a sync runs for one, so the other axes would only lose rows

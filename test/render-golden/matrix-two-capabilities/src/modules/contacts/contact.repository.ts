@@ -181,5 +181,5 @@ export class ContactRepository extends BaseRepository<Contact, typeof contacts, 
   }
 
   // Inherited from BaseRepository:
-  //   findById, findByIds, list, count, exists, create, update, delete, upsertMany
+  //   findById, findByIds, list, count, exists, create, update, delete
 }

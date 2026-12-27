@@ -64,7 +64,7 @@ export const ActivityPattern = definePattern<ActivityPatternConfig>({
 	configSchema: ActivityPatternConfigSchema,
 	columnsRead: (config) => activityColumnsRead(config),
 	repositoryInheritedMethods: [
-		'findById, findByIds, list, count, exists, create, update, delete, upsertMany',
+		'findById, findByIds, list, count, exists, create, update, delete',
 		'findByDateRange, findByUserId, findBySubjectId, findRecentBySubjectId',
 	],
 	serviceInheritedMethods: [

@@ -1,7 +1,7 @@
 
 import { Injectable, Inject } from '@nestjs/common';
 
-import { eq, inArray, sql } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { DRIZZLE } from '@shared/constants/tokens';
 import type { DrizzleClient, DrizzleTx } from '@shared/types/drizzle';
 // REL-2 (#587): the generated relation graph. `Relations` binds the repository's
@@ -91,6 +91,14 @@ export class FieldValueRepository extends MetadataEntityRepository<FieldValue, t
     userTracking: false,
     tenantScoped: false,
   };
+
+  // What the errors of an upsert call this entity.
+  protected override readonly entityName = 'field_value';
+
+  // What `upsertMany` may conflict on (UPSERT-1): this table's uniques, by their columns.
+  protected override readonly uniqueKeys = [
+    { conflictTarget: ['entityType', 'entityId', 'fieldDefinitionId'] },
+  ] as const;
 
   constructor(@Inject(DRIZZLE) db: DrizzleClient<Relations>) {
     super(db);
@@ -192,42 +200,20 @@ export class FieldValueRepository extends MetadataEntityRepository<FieldValue, t
   // EAV compound writes (task #23) — generated from eav_value_table: true
   // ═══════════════════════════════════════════════════════════════════════
   /**
-   * Upsert "current" value rows keyed by the composite unique
-   * (entity_type, entity_id, field_definition_id). Used by the service's
+   * Upsert "current" value rows on this table's own unique, one row per owner
+   * and field (`eav_value_table`). Used by the service's
    * upsertFieldsTransactional to dual-write a bag of dynamic fields
-   * atomically with the owning entity. Inherited upsertMany only
-   * supports single-column conflict targets — this override uses
-   * Drizzle's `onConflictDoUpdate` with an explicit column list.
+   * atomically with the owning entity.
    */
   async upsertCurrentValues(
     inputs: Array<globalThis.Partial<FieldValue>>,
     tx?: DrizzleTx,
   ): Promise<FieldValue[]> {
-    if (inputs.length === 0) return [];
-    const data = inputs.map((input) =>
-      this.withTimestamps(input as globalThis.Record<string, unknown>, 'create'),
-    );
-    const runner = this.runner(tx);
-    const rows = await runner
-      .insert(this.tableRef)
-      .values(data)
-      .onConflictDoUpdate({
-        target: [
-          this.col('entityType'),
-          this.col('entityId'),
-          this.col('fieldDefinitionId'),
-        ],
-        set: {
-          value: sql`excluded.value`,
-          userId: sql`excluded.user_id`,
-          updatedAt: sql`excluded.updated_at`,
-        },
-      })
-      .returning();
-    return rows as FieldValue[];
+    const written = await this.upsertRows(inputs, { conflictTarget: ['entityType', 'entityId', 'fieldDefinitionId'] }, tx);
+    return written.map(({ row }) => row);
   }
 
   // Inherited from MetadataEntityRepository:
-  //   findById, findByIds, list, count, exists, create, update, delete, upsertMany
-  //   findByEntityIdAndType, listByEntityId, listHistoryByEntityId
+  //   findById, findByIds, list, count, exists, create, update, delete
+  //   findByEntityIdAndType, listByEntityId, listHistoryByEntityId, upsertMany
 }

@@ -1,0 +1,23 @@
+# UPSERT-1: one code unique twice, per tenant and over every tenant (`tenant: false`), on a table with no user. A row with no
+# tenant conflicts on `(code) WHERE tenant_id IS NULL`, and Postgres takes the global unique for that too.
+entity:
+  name: coin
+  plural: coins
+  pattern: Metadata
+
+tenant_scoped: true
+
+fields:
+  code:
+    type: string
+    nullable: true
+    max_length: 64
+    unique: true
+  value:
+    type: string
+    nullable: true
+
+unique_indexes:
+  - fields: [code]
+    tenant: false
+    name: coins_code_everywhere

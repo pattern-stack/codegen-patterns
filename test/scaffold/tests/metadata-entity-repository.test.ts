@@ -2,7 +2,7 @@
  * MetadataEntityRepository integration tests against real Postgres.
  *
  * Tests family-specific methods: findByEntityIdAndType, listByEntityId,
- * listHistoryByEntityId, upsertMany.
+ * listHistoryByEntityId. `upsertMany` is `upsert.test.ts`.
  *
  * Gated behind SCAFFOLD_INTEGRATION=1 — see ./_skip-guard.ts.
  */

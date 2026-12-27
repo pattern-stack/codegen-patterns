@@ -287,27 +287,6 @@ describe('BaseRepository', () => {
     });
   });
 
-  describe('upsertMany', () => {
-    it('creates all inputs and returns results', async () => {
-      const rows: TestEntity[] = [
-        { id: '1', name: 'A' },
-        { id: '2', name: 'B' },
-      ];
-      let callCount = 0;
-      const db = makeMockDb();
-      // Override returning for sequential calls
-      (db as any).returning = mock(() => {
-        const row = rows[callCount++];
-        return Promise.resolve([row]);
-      });
-
-      const table = makeTable();
-      const repo = new TestRepository(db, table);
-      const result = await repo.upsertMany([{ name: 'A' }, { name: 'B' }]);
-      expect(result).toHaveLength(2);
-    });
-  });
-
   describe('list', () => {
     it('returns all rows with no options', async () => {
       const rows: TestEntity[] = [{ id: '1', name: 'A' }, { id: '2', name: 'B' }];
@@ -391,18 +370,6 @@ describe('BaseRepository', () => {
 
       expect((tx as any).delete).toHaveBeenCalled();
       expect((db as any).delete).not.toHaveBeenCalled();
-    });
-
-    it('threads tx through upsertMany() via create()', async () => {
-      const db = makeMockDb([{ id: 'x', name: 'Z' }]);
-      const tx = makeMockDb([{ id: 'x', name: 'Z' }]);
-      const table = makeTable();
-      const repo = new TestRepository(db, table);
-
-      await repo.upsertMany([{ name: 'Z' }], tx);
-
-      expect((tx as any).insert).toHaveBeenCalled();
-      expect((db as any).insert).not.toHaveBeenCalled();
     });
   });
 

@@ -56,5 +56,5 @@ export class <%= classNames.repository %> extends BaseRepository<<%= classNames.
   // TODO: Add relationship-specific query methods here.
 <% } -%>
   // Inherited from BaseRepository:
-  //   findById, findByIds, list, count, exists, create, update, delete, upsertMany
+  //   findById, findByIds, list, count, exists, create, update, delete
 }

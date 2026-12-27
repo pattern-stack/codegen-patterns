@@ -1,85 +1,121 @@
 /**
- * MetadataEntityRepository.upsertMany with a conflict target — the `match:` fill (RFC-0006 §2.4, #875 S4 review).
- *
- * The insert builds its own statement and does not go through `BaseRepository.create`, so it must call
- * `deriveColumns` itself or a table with a derived column could never be written through it.
+ * MetadataEntityRepository.upsertMany (UPSERT-1): which unique the caller's columns name. The statement itself is
+ * `upsert.spec.ts`; that a `match:` column is filled per row (RFC-0006 §2.4) is checked here, through the public method.
  */
-import { describe, expect, it, mock } from 'bun:test';
-import { pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import { describe, expect, it } from 'bun:test';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect, pgTable, text } from 'drizzle-orm/pg-core';
 
+import type { BehaviorConfig, ConflictKey } from '../../../../runtime/base-classes/base-repository';
 import { MetadataEntityRepository } from '../../../../runtime/base-classes/metadata-entity-repository';
-import type { DrizzleClient } from '../../../../runtime/types/drizzle';
+import { withRequester } from '../../../../runtime/base-classes/tenant-context';
 
+const owners = pgTable('owners', { id: text('id').primaryKey(), userId: text('user_id') });
 const tags = pgTable('tags', {
 	id: text('id').primaryKey(),
+	userId: text('user_id'),
 	entityId: text('entity_id'),
 	name: text('name'),
-	createdAt: timestamp('created_at'),
-	updatedAt: timestamp('updated_at'),
+	note: text('note'),
+	parentKind: text('parent_kind'),
 });
 
-interface Tag {
-	id: string;
-	entityId: string;
-	name: string;
-}
+type Tag = typeof tags.$inferSelect;
+type Row = Record<string, unknown>;
 
+/** A client that records each insert and answers with the rows it was given. Every owner it is asked for is there. */
 function makeDb() {
-	const captured = { values: [] as unknown[], conflict: [] as unknown[] };
-	const query: Record<string, unknown> & PromiseLike<unknown> = {
-		then: (resolve: (v: unknown) => unknown) => Promise.resolve([]).then(resolve),
-		catch: () => Promise.resolve([]),
-		finally: (cb: () => void) => Promise.resolve([]).finally(cb),
+	const statements: Array<{ values: Row[]; target: string[]; where: string }> = [];
+	const db = {
+		insert: () => ({
+			values: (values: Row[]) => ({
+				onConflictDoUpdate: ({ target, setWhere }: { target: Array<{ name: string }>; setWhere?: SQL }) => ({
+					returning: async () => {
+						const where = setWhere === undefined ? '' : new PgDialect().sqlToQuery(setWhere).sql;
+						statements.push({ values, target: target.map((c) => c.name), where });
+						return values.map((v, i) => ({ id: String(i), ...v, upsertCreated: true }));
+					},
+				}),
+			}),
+		}),
+		select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ id: 'e' }] }) }) }),
 	};
-	for (const m of ['insert', 'returning']) query[m] = mock(() => query);
-	query['values'] = mock((v: unknown) => {
-		captured.values.push(v);
-		return query;
-	});
-	query['onConflictDoUpdate'] = mock((v: unknown) => {
-		captured.conflict.push(v);
-		return query;
-	});
-	return { db: query as unknown as DrizzleClient, captured };
+	return { db, statements };
 }
 
 class TagRepository extends MetadataEntityRepository<Tag, typeof tags, never> {
 	readonly table = tags;
-	readonly modes: string[] = [];
-	protected override deriveColumns(data: Record<string, unknown>, mode: 'create' | 'update'): Record<string, unknown> {
-		this.modes.push(mode);
-		return { ...data, derivedKind: 'derived' };
+	constructor(db: unknown, keys?: readonly ConflictKey[]) {
+		super(db as never);
+		if (keys !== undefined) this.uniqueKeys = keys;
+	}
+	protected override readonly uniqueKeys: readonly ConflictKey[] = [];
+	protected override deriveColumns(data: Row, mode: 'create' | 'update'): Row {
+		return mode === 'create' ? { ...data, parentKind: `of ${String(data.entityId)}` } : data;
 	}
 }
 
-describe('MetadataEntityRepository.upsertMany with a conflict target', () => {
-	it("is refused where it would overwrite a row its caller can't write: a user's, or one that follows an owner or a base (USER-1)", async () => {
+const keys = [{ conflictTarget: ['name'] }, { conflictTarget: ['entityId', 'name'] }] as const;
+
+describe('MetadataEntityRepository.upsertMany', () => {
+	it('upserts on the unique the columns name, in any order', async () => {
+		const { db, statements } = makeDb();
+		await new TagRepository(db, keys).upsertMany([{ entityId: 'e', name: 'x' }], ['name', 'entityId']);
+		expect(statements.map((s) => s.target)).toEqual([['entity_id', 'name']]);
+	});
+
+	it('derives a `match:` column for each row', async () => {
+		const { db, statements } = makeDb();
+		await new TagRepository(db, keys).upsertMany([{ entityId: 'e1', name: 'x' }, { entityId: 'e2', name: 'y' }], ['entityId', 'name']);
+		expect(statements[0]!.values.map((v) => v.parentKind)).toEqual(['of e1', 'of e2']);
+	});
+
+	it("leaves alone a row its caller can't write: a user's, or a part of one (USER-1; a child has no unique to name, below)", async () => {
 		const plain = { timestamps: false, softDelete: false, userTracking: false, tenantScoped: false } as const;
 		const scope = { ...plain, userTracking: true };
-		for (const [behaviors, why] of [
-			[scope, /TagRepository\.upsertMany: .* that is user-tracked/],
-			[{ ...plain, ownerScope: { table: tags, key: 'id', scope } }, /that follows its owner/],
-			[{ ...plain, baseScope: { table: tags, scope } }, /that follows its base/],
-		] as const) {
-			class FollowingTagRepository extends TagRepository {
+		for (const [behaviors, where] of [
+			[scope, '"tags"."user_id" = $1'],
+			[{ ...plain, ownerScope: { table: owners, key: 'entityId', scope } }, '"owners"."user_id" = $1'],
+		] as Array<[BehaviorConfig, string]>) {
+			class ScopedTagRepository extends TagRepository {
 				protected override readonly behaviors = behaviors;
 			}
-			const { db, captured } = makeDb();
-			const upsert = new FollowingTagRepository(db as never).upsertMany([{ id: 'a' }], undefined, { conflictTarget: 'id' });
-			await expect(upsert).rejects.toThrow(why);
-			expect(captured.values).toEqual([]);
+			const { db, statements } = makeDb();
+			await withRequester({ userId: 'u', organizationId: null }, () =>
+				new ScopedTagRepository(db, keys).upsertMany([{ entityId: 'e', name: 'x' }], ['name']),
+			);
+			expect(statements.map((s) => s.where)).toEqual([expect.stringContaining(where)]);
 		}
 	});
 
-	it('fills the derived column on the inserted rows and on the conflict SET', async () => {
-		const { db, captured } = makeDb();
-		const repo = new TagRepository(db as never);
-		await repo.upsertMany([{ id: 'a', name: 'x' }, { id: 'b', name: 'y' }], undefined, { conflictTarget: 'id' });
+	it('refuses a row of a kind that has a child table, before any statement', async () => {
+		class NoticeRepository extends TagRepository {
+			protected override readonly discriminator = 'note';
+			protected override readonly childKinds = { letter: 'LetterService.upsertByNaturalKey' };
+		}
+		const { db, statements } = makeDb();
+		const batch = [{ entityId: 'e', name: 'x', note: 'memo' }, { entityId: 'e', name: 'y', note: 'letter' }];
+		await expect(new NoticeRepository(db, keys).upsertMany(batch, ['name'])).rejects.toThrow(
+			"kind 'letter' has a child table. Create it through LetterService.upsertByNaturalKey, which writes both rows.",
+		);
+		expect(statements).toEqual([]);
+	});
 
-		expect(repo.modes).toEqual(['create', 'create']);
-		const values = captured.values[0] as Array<Record<string, unknown>>;
-		expect(values.map((v) => v.derivedKind)).toEqual(['derived', 'derived']);
-		// `set` is the first row's data, derived value included.
-		expect((captured.conflict[0] as { set: Record<string, unknown> }).set.derivedKind).toBe('derived');
+	it('refuses columns that are no unique it can upsert on, naming those that are, before any statement', async () => {
+		const { db, statements } = makeDb();
+		for (const columns of [['entityId'], ['id'], ['name', 'note'], []] as Array<Array<keyof typeof tags.$inferSelect>>) {
+			await expect(new TagRepository(db, keys).upsertMany([{ name: 'x' }], columns)).rejects.toThrow(
+				`TagRepository.upsertMany: (${columns.join(', ')}) is not a unique it can upsert on. Those it can: (name), (entityId, name). Never one: a unique with a 'where:', an expression, 'tenant: false'`,
+			);
+		}
+		expect(statements).toEqual([]);
+	});
+
+	it('says so when the table has none, and where a joined-table child is upserted', async () => {
+		const { db } = makeDb();
+		await expect(new TagRepository(db).upsertMany([{ name: 'x' }], ['name'])).rejects.toThrow(
+			"It has none. Never one: a unique with a 'where:', an expression, 'tenant: false' or a 'match:' column that can be empty, and any " +
+				'of a joined-table child, which upsertByNaturalKey writes with its base.',
+		);
 	});
 });

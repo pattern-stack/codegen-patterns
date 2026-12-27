@@ -249,5 +249,5 @@ export class TicketRepository extends BaseRepository<Ticket, typeof tickets, Rel
   }
 
   // Inherited from BaseRepository:
-  //   findById, findByIds, list, count, exists, create, update, delete, upsertMany
+  //   findById, findByIds, list, count, exists, create, update, delete
 }

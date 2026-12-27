@@ -1,10 +1,6 @@
 # EAV: Field Definition
 # Schema record describing a custom or sync-discovered field.
 # One row per (entity_type, key, provider) — defines the type/label/UI of an EAV field.
-#
-# TODO: this starter should become an `EavPattern` (see docs/RFC-app-defined-patterns.md).
-# Once Patterns land as a library primitive, consumers will opt in via
-# `patterns: [Eav]` instead of copying these YAMLs and hand-wiring dual-write.
 
 entity:
   name: field_definition
@@ -66,7 +62,7 @@ fields:
     type: json
     nullable: true
 
-  # Multi-tenant scoping. Remove if your app is single-tenant.
+  # Who defined the field. Remove it (and the queries that name it) if you don't need that.
   user_id:
     type: uuid
     required: true

@@ -47,6 +47,7 @@ import {
 // globs before this helper runs — we only read the registry here, through
 // `resolvePatternComposition`.
 import { discriminatorKindsOf, inheritanceBaseOf, inheritsOf, naturalKeyIndexOf, withChildrenChoices } from '../../../../src/schema/inheritance.js';
+import { EAV_VALUE_KEY, eavValueTableIssues } from '../../../../src/schema/eav.js';
 import { apiReadVocabulary, detectMethodCollisions } from '../../../../src/patterns/compose.js';
 import { resolvePatternComposition } from '../../../../src/patterns/resolve-composition.js';
 import '../../../../src/patterns/library/index.js';
@@ -88,7 +89,7 @@ import { deriveRanges } from '../../../../src/derived/constraints/range.js';
 import { onDeleteAction } from '../../../../src/derived/constraints/on-delete.js';
 import { outputColumns } from '../../../../src/derived/tables/columns.js';
 import { entityTableColumns } from '../../../../src/derived/tables/entity.js';
-import { identityNames, NO_TENANT_SUFFIX, uniqueFactsOf, uniqueNames } from '../../../../src/derived/constraints/uniques.js';
+import { eavValueNames, identityNames, NO_TENANT_SUFFIX, uniqueFactsOf, uniqueNames } from '../../../../src/derived/constraints/uniques.js';
 import { DECIMAL_TEXT, INTEGER_LIMITS } from '../../../../src/schema/field-range.js';
 import { MATCH_CHECK_SUFFIX } from '../../../../runtime/db-constraint-errors.js';
 import { textChoicesColumn } from '../../../../src/targets/drizzle/postgres/columns.js';
@@ -757,10 +758,11 @@ function checkRecord(expr, name, source, comment = null) {
 
 /**
  * Unique constraint emission (#356, #511, #784, IDENT-1). The input is every unique an entity has: field-level
- * `unique: true` lowered by `fieldUniqueEntries` (#511), the top-level `unique_indexes:` entries, then the
- * `external_id_tracking` identity (`identityEntries`). Each entry is
+ * `unique: true` lowered by `fieldUniqueEntries` (#511), the top-level `unique_indexes:` entries, then the ones the
+ * generator declares: a custom-field value table's key (`eavValueEntries`) and the `external_id_tracking` identity
+ * (`identityEntries`). Each entry is
  * `{ fields, name?, where?, nulls_not_distinct?, tenant?, natural_key?, names?, note?, source }`; `names` and `note` are
- * the identity's own.
+ * the generator's own.
  *
  * What an entry becomes, one constraint or two, and what they are called is `uniqueFactsOf` / `uniqueNames`
  * (`src/derived/constraints/uniques.ts`, the one owner of when two empty values collide). The builder and its text are
@@ -828,6 +830,7 @@ function processUniqueIndexes(
         expr,
         builder,
         partial: fact.where !== null,
+        fact,
         columns: fact.keys.map(targetText),
         source: ui.source,
         noTenant: fact.tenant === 'none',
@@ -850,6 +853,23 @@ function identityEntries({ hasExternalIdTracking, tableName, tenantColumn }) {
       names: identityNames(tableName, tenantColumn !== null),
       note: 'external_id_tracking behavior — ON CONFLICT target for integrationUpsert',
       source: 'external_id_tracking',
+    },
+  ];
+}
+
+/**
+ * The unique of a custom-field value table (`eav_value_table`, UPSERT-1): one current value per owner and field, the ON
+ * CONFLICT target of `upsertCurrentValues`. Its columns are NOT NULL (`eavValueTableIssues`), so it is always one
+ * constraint.
+ */
+function eavValueEntries({ eavValueTable, tableName }) {
+  if (!eavValueTable) return [];
+  return [
+    {
+      fields: [...EAV_VALUE_KEY],
+      names: eavValueNames(tableName),
+      note: 'eav_value_table: one current value per owner and field — ON CONFLICT target for upsertCurrentValues',
+      source: 'eav_value_table',
     },
   ];
 }
@@ -901,12 +921,22 @@ export function assertDistinctConstraints(tableConstraints, entityName, { identi
           `${databaseName} keeps ${identifierMaxBytes} and would truncate it. ${fix}`,
       );
     }
+    // One rule said twice before a name used twice: the rule is the cause, and a name it shares only a symptom.
     if (c.builder === 'index') {
       const text = indexText(c.fact);
       if (indexes.has(text)) {
         throw new Error(`[codegen] '${entityName}': ${indexes.get(text)} and ${c.source} are the same index: declare it once.`);
       }
       indexes.set(text, c.source);
+    }
+    if ((c.builder === 'unique' || c.builder === 'uniqueIndex') && !c.partial) {
+      const key = [...c.columns].sort().join(',');
+      if (colSets.has(key)) {
+        throw new Error(
+          `[codegen] '${entityName}': ${colSets.get(key)} and ${c.source} declare the same unique over (${c.columns.join(', ')}). Declare it once.`,
+        );
+      }
+      colSets.set(key, c.source);
     }
     // The second index of a rule has a name its author never wrote, so a clash says which index it is.
     const user = c.noTenant ? `${c.source} (its index for the rows with no tenant)` : c.source;
@@ -918,15 +948,6 @@ export function assertDistinctConstraints(tableConstraints, entityName, { identi
       );
     }
     names.set(c.name, user);
-    if ((c.builder === 'unique' || c.builder === 'uniqueIndex') && !c.partial) {
-      const key = [...c.columns].sort().join(',');
-      if (colSets.has(key)) {
-        throw new Error(
-          `[codegen] '${entityName}': ${colSets.get(key)} and ${c.source} declare the same unique over (${c.columns.join(', ')}). Declare it once.`,
-        );
-      }
-      colSets.set(key, c.source);
-    }
   }
 }
 
@@ -1881,28 +1902,10 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // `BehaviorConfig` requires it when `tenantScoped`); `null` only when unscoped.
   const behaviorTenantColumn = tenantScoped ? tenancy.prop : null;
 
-  // A tenant-scoped entity whose repository would upsert on a caller-supplied
-  // conflict target is a cross-tenant WRITE waiting to happen: the ON CONFLICT
-  // target selects the row before any WHERE applies. The EAV value-table
-  // repository emits exactly that (`upsertCurrentValues`), and its conflict
-  // target is author-declared, so it cannot be prefixed with the tenant column
-  // without breaking index inference. Refuse the combination rather than emit a
-  // repository that claims an isolation it does not have (TEN-1 §5.2).
-  if (tenantScoped && eavValueTable) {
-    throw new Error(
-      `Entity '${entityName}': tenant_scoped: true is not supported with ` +
-        'eav_value_table: true. The generated upsertCurrentValues() upserts on ' +
-        'an author-declared conflict target, which cannot carry the tenant column, so ' +
-        "one tenant's batch would update another tenant's rows. Drop one of " +
-        'the two flags. See ADR-042 and docs/specs/TEN-1.md §5.2.',
-    );
-  }
-  if (userColumn !== null && eavValueTable) {
-    throw new Error(
-      `Entity '${entityName}': user_tracking is not supported with eav_value_table: true. The generated ` +
-        "upsertCurrentValues() rewrites `user_id` on a conflict, so one user's batch would take another user's rows. " +
-        'Drop one of the two; a value belongs to the entity it describes. See docs/specs/USER-1.md.',
-    );
+  // The schema refuses these too. A definition can reach here without it, and what a value table needs is one rule.
+  const valueTableIssues = eavValueTableIssues(definition);
+  if (valueTableIssues.length > 0) {
+    throw new Error(`Entity '${entityName}': ${valueTableIssues.map((issue) => issue.message).join(' ')}`);
   }
 
   // Process declarative queries
@@ -2239,6 +2242,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     [
       ...fieldUniqueEntries(fields, ownTenantColumn),
       ...(definition.unique_indexes ?? []).map((ui, i) => ({ ...ui, source: `unique_indexes[${i}]` })),
+      ...eavValueEntries({ eavValueTable, tableName: entityTableName }),
       ...identityEntries({ hasExternalIdTracking, tableName: entityTableName, tenantColumn: ownTenantColumn }),
     ],
     { table: ruledTable, constraints },
@@ -2271,9 +2275,37 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
         `(${naturalKeyEntries.map((u) => u.name).join(', ')}), and an upsert has one conflict target.`,
     );
   }
-  const naturalKey = naturalKeyEntries.length === 1
-    ? { props: naturalKeyEntries[0].columns.map((c) => tableColumns.find((tc) => tc.column === c).prop) }
-    : null;
+  // Whether a unique has a second index, for the rows with no tenant (IDENT-1): an upsert's target depends on it.
+  const hasNoTenantIndex = (source) => uniqueIndexExpressions.some((u) => u.source === source && u.noTenant);
+  // A unique as the runtime's `ConflictKey` (UPSERT-1), its columns as it has them: the tenant's first.
+  const conflictKeyOf = (u) => ({
+    conflictTarget: u.fact.keys.map((key) => key.prop),
+    noTenantIndex: hasNoTenantIndex(u.source),
+    emptyValuesEqual: u.fact.nullsNotDistinct,
+  });
+  const naturalKey = naturalKeyEntries.length === 1 ? conflictKeyOf(naturalKeyEntries[0]) : null;
+
+  // The key of `upsertCurrentValues`: the value table's own unique.
+  const eavValueUnique = uniqueIndexExpressions.find((u) => u.source === 'eav_value_table');
+  const eavValueKey = eavValueUnique ? conflictKeyOf(eavValueUnique) : null;
+  // The uniques a batch upsert may name (`upsertMany`, UPSERT-1), each by its columns without the tenant's, which the
+  // repository adds. A joined-table child has none: its row is written with its base's. Left out, as R11 refuses each for a
+  // natural key:
+  // - a partial one, and one over an expression: its columns don't name it;
+  // - a global one (`tenant: false`): it can find another tenant's row;
+  // - one over a `match:` column that can be empty: the value is a subquery's, so no row can be refused for leaving it empty,
+  //   and each run would insert it again.
+  const canBeEmptyUnseen = new Set(tableColumnFacts.filter((c) => c.origin === 'match' && c.nullable).map((c) => c.name));
+  const mayBeNamed = ({ where, tenant, keys, nullsNotDistinct }) =>
+    where === null &&
+    tenant !== 'global' &&
+    keys.every((key) => 'column' in key && (nullsNotDistinct || !canBeEmptyUnseen.has(key.column)));
+  const uniqueKeys = isChild
+    ? []
+    : uniqueIndexExpressions
+        .filter((u) => mayBeNamed(u.fact))
+        .map(conflictKeyOf)
+        .map((key) => ({ ...key, conflictTarget: key.conflictTarget.filter((prop) => prop !== tenancy?.prop) }));
 
   // belongs_to FK columns that declared `index: true` on their underlying
   // field. The FK column lives in belongsTo (not processedFields), so
@@ -2297,8 +2329,9 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // pgTable extra-config callback entries, in emission order: the tenant index
   // (tenant_scoped, unshifted below), belongs_to FK indexes, single-column field
   // indexes, `indexes:` entries, field `unique: true` uniques (in `fields:` order, #511), then
-  // `unique_indexes:` entries (each one or two, `uniqueFactsOf`, IDENT-1), then the external_id_tracking identity
-  // (the ON CONFLICT target integrationUpsert relies on). Field ranges and `checks:` entries come last of all.
+  // `unique_indexes:` entries (each one or two, `uniqueFactsOf`, IDENT-1), then the ones the generator declares: the
+  // value table's key and the external_id_tracking identity (the ON CONFLICT targets their upserts rely on). Field ranges
+  // and `checks:` entries come last of all.
   const tableConstraints = [
     ...belongsToIndexExpressions,
     ...fieldFeatures.indexExpressions,
@@ -3087,7 +3120,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
         base: key.base === null ? null : { table: resolveTargetNaming(key.base, targetNaming).plural },
       };
     },
-    uniqueIndexExpressions.some((u) => u.source === 'external_id_tracking' && u.noTenant),
+    hasNoTenantIndex('external_id_tracking'),
     userColumn,
   );
 
@@ -3298,6 +3331,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
 
     // EAV value-table (task #23) — this entity IS the value table.
     eavValueTable,
+    eavValueKey,
     eavDefinitionEntity,
     eavDefinitionEntityPlural,
     eavDefinitionImportDir,
@@ -3420,6 +3454,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     familyBase: family.base,
     matchFills,
     naturalKey,
+    uniqueKeys,
     // The child's tenant column (a copy of the base row's, written by the pair write), or null.
     childTenantProp: isChild && inheritedChild.tenant ? inheritedChild.tenant.prop : null,
     scopeTenantScoped,

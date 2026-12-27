@@ -402,11 +402,12 @@ describe('natural_key: emits the upsert and nothing else (S4)', () => {
 		expect(differing).toEqual(['src/generated/ACCESS.md', 'src/modules/items/item.repository.ts', 'src/modules/items/item.service.ts']);
 		const repository = a['src/modules/items/item.repository.ts']!;
 		expect(repository).toContain('async upsertByNaturalKey(');
-		expect(repository).toContain("const ITEM_NATURAL_KEY = ['source', 'externalId'] as const;");
+		expect(repository).toContain("this.upsertRow(input, { conflictTarget: ['source', 'externalId'] }, tx)");
 		expect(b['src/modules/items/item.repository.ts']).not.toContain('upsertByNaturalKey');
 	});
 
-	it('a key column that can be empty (nulls_not_distinct: true, IDENT-1): one constraint, and the read behind a refused upsert matches what the insert carried', () => {
+	// The read behind a refused upsert matches what the insert carried: `upsert.spec.ts`, on the runtime that holds it.
+	it('a key column that can be empty (nulls_not_distinct: true, IDENT-1): one constraint, which the upsert names', () => {
 		const base = [
 			'entity: { name: item, plural: items }',
 			'discriminator: kind',
@@ -430,13 +431,10 @@ describe('natural_key: emits the upsert and nothing else (S4)', () => {
 		expect(read('items/item.entity.ts')).toContain(
 			"unique('items_source_group_key_uniq').on(tCols.source, tCols.groupKey).nullsNotDistinct()",
 		);
-		const repository = read('items/item.repository.ts');
-		// A plain `eq` misses a key that is empty or left out, and another kind under it would be reported as another user's row.
-		expect(repository).toContain('ITEM_NATURAL_KEY.map((key) => holdsInserted(this.col(key), values[key]))');
-		expect(repository).toMatch(/import \{ [^}]*\bholdsInserted\b[^}]* \} from '[^']*\/inheritance';/);
+		expect(read('items/item.repository.ts')).toContain("this.upsertRow(input, { conflictTarget: ['source', 'groupKey'], emptyValuesEqual: true }, tx)");
 	});
 
-	it("a base whose user is its owner's (a part, USER-1): the same guard on the conflict, and the same read behind it", () => {
+	it("a base whose user is its owner's (a part, USER-1): its upsert is the runtime's, which reads the owner's scope from `behaviors`", () => {
 		const root = project('inh-nk-part', {
 			'binder.yaml': ['entity: { name: binder, plural: binders }', 'behaviors: [user_tracking]', 'fields:', '  title: { type: string }', ''].join('\n'),
 			'item.yaml': [
@@ -459,9 +457,10 @@ describe('natural_key: emits the upsert and nothing else (S4)', () => {
 		const imported = (file: string) => /import \{ ([^}]*) \} from '[^']*\/inheritance';/.exec(file)![1]!.split(', ');
 		const item = text('items/item.repository.ts');
 		expect(item).toContain('userTracking: false,');
-		expect(item).toContain('      this.scopeAnd(),\n    );');
-		expect(item).toContain('holdsInserted(this.col(key), values[key])');
-		expect(imported(item)).toEqual(expect.arrayContaining(['holdsInserted', 'KindMismatchError', 'OutOfScopeWriteError']));
+		// What the guard and the read behind it are: `upsert.spec.ts`, on the runtime that holds them.
+		expect(item).toContain('ownerScope: ITEMS_SCOPE.ownerScope,');
+		expect(item).toContain("protected override readonly discriminator = 'kind';");
+		expect(item).toContain("this.upsertRow(input, { conflictTarget: ['source'] }, tx)");
 		// The child's own conflict carries it too, on a savepoint: its base's row is written first.
 		const book = text('books/book.repository.ts');
 		expect(book).toContain('setWhere: this.scopeAnd(),');
