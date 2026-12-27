@@ -263,7 +263,8 @@ feeds: `entity new` writes them with the first entity that syncs, `project updat
   `and(or(a, b), c)` without parentheses, `a OR b AND c`, which asks for more rows than the query: within the rule, and the query filters them again.
 - **SYNC-5.** A feed runs none of the app's use cases, controllers or guards, so every signed-in member of a workspace may open every feed of it, whatever those would say.
   The guide and the skill say so, and to write `sync: api` on such an entity. **With it, the membership goes into the mark** (its id and when it last changed), so that somebody taken out and added again starts anew.
-- **A request that is waiting when somebody is taken out** can still bring them the next change, within some 20 seconds. The next one is refused.
+- **A request that is waiting when somebody is taken out** can still bring them the next change, within some 20 seconds: Electric answers by then. If it doesn't, the gateway ends the wait after 30 (`LONGEST_WAIT_MS`, 24 December) with
+  `feed_unavailable`. The next one is refused.
 - **Electric tidies up nothing by itself.** What was deleted stays on its disk until it is started with an empty one. The guide says how to run it.
 - **On Nest the `Host` a request was sent to is not checked.** On Hono it is (HONO-2).
 - **The guard misses `behaviors` in two rare forms:** set on an app's own base class when the entity's YAML declares no behavior and no tenant (the generated class then sets

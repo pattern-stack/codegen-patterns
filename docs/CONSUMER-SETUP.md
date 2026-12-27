@@ -220,6 +220,7 @@ HTTP_LISTEN_ON=127.0.0.1
 
 - **It listens for this machine alone** (`HTTP_LISTEN_ON`, `127.0.0.1`), and says so when it starts. **In a container, or for other
   machines, set `HTTP_LISTEN_ON=0.0.0.0`** (every IPv4 address; `::` is every address where the system allows it, for a private network on IPv6).
+  If a `main.ts` of your own takes the address from somewhere else, nothing reads `HTTP_LISTEN_ON` any more.
 - **`HTTP_HOSTS` holds the names requests arrive with:** what people type (`app.example.com`), or what a proxy in front puts in `Host` (`api`; nginx puts the
   upstream's name there unless told not to), and what other services call the app by. A request sent to any other name is a 403 on `127.0.0.1`, and on any address once `HTTP_HOSTS` is set.
   `localhost` and an address in digits always pass, as a health check asks. One that sends no `Host` at all is refused where names are checked.
@@ -244,6 +245,9 @@ outer.use('*', cors({ origin: ['https://app.example.com'], credentials: true }))
 outer.all('*', (c) => api.fetch(c.req.raw, c.env));
 // and give `serve` `outer.fetch` where it had `createApp(…).fetch`
 ```
+
+Hand on `c.env` as above. It holds the caller's connection, and on Bun a live feed learns only from it that its reader has gone. Without it nothing
+complains, and each page that is closed leaves its request to Electric waiting for up to 30 seconds.
 
 `cors()` on what `createApp` returns comes too late: it has to be in front. **Routes you add to `outer` are not behind the address check;** those you add
 to `api` are. Live feeds need some headers exposed too: [sync-gateway.md](consumer/sync-gateway.md#in-production).

@@ -326,6 +326,9 @@ describe.each(projects.map(([target]) => target))('%s: the feeds of a generated 
 		expect(await ask({ where: '"title" = $1', params: { 1: 'one' } })).toEqual(rows(NOTE.n1));
 		expect(await ask({ where: '"id" = ANY($1)', params: { 1: `{"${NOTE.n2}","${NOTE.s1}"}` } })).toEqual(rows(NOTE.n2));
 		expect(await ask({ where: 'true = true', order_by: '"title" DESC NULLS LAST,"id"', limit: 1 })).toEqual(rows(NOTE.n2));
+		// No filter is every row. A query says that it asks for a subset by another of its keys, a body by being one.
+		expect(await ask({ order_by: '"title" DESC NULLS LAST,"id"', limit: 1 })).toEqual(rows(NOTE.n2));
+		if (how === 'body') expect(await ask({})).toEqual(await ask({ where: 'true = true' }));
 		expect(await ask({ where: 'true = true', order_by: '"title" DESC', limit: 1, offset: 1 })).toEqual(rows(NOTE.n1));
 		expect(await ask({ where: 'NOT ("title" ILIKE $1) AND "updated_at" IS NOT NULL', params: { 1: 'ONE' } })).toEqual(rows(NOTE.n2));
 		expect(await ask({ where: '$1 < "title"', params: { 1: 'p' } })).toEqual(rows(NOTE.n2));

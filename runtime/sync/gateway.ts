@@ -24,6 +24,8 @@ export interface ShapeGatewayOptions {
    * again from the same place. An answer Electric has begun goes on to its end, like any other request's.
    */
   readonly stopping?: AbortSignal | undefined;
+  /** How long a request may wait for the next change; {@link LONGEST_WAIT_MS} by default. */
+  readonly longestWaitMs?: number | undefined;
 }
 
 /**
@@ -43,6 +45,13 @@ const PROTOCOL_PARAMS = ['live', 'handle', 'offset', 'cursor', 'expired_handle',
  * once. A waiting request (`live=true`) ends with the next change, or after some 20 seconds with none.
  */
 const EVENT_STREAMS = ['live_sse', 'experimental_live_sse'] as const;
+
+/**
+ * How long a waiting request may be without an answer. Who may read is asked when it comes, so this is also how long somebody
+ * who was taken out since may still be sent the next change. Longer than the 20 seconds after which Electric answers by itself,
+ * so it ends only a request that Electric has forgotten. A first load has none: a big table may take longer to begin.
+ */
+export const LONGEST_WAIT_MS = 30_000;
 
 const SUBSET_PREFIX = 'subset__';
 
@@ -106,7 +115,7 @@ const ANSWERS: Readonly<Record<number, Answer>> = {
 
 /** Makes the gateway. Throws when Electric's address is no URL, so an app that could not serve a feed doesn't start. */
 export function createShapeGateway(options: ShapeGatewayOptions): ShapeGateway {
-  const { electricUrl, electricSecret, fetch: ask = (url, init) => fetch(url, init), stopping } = options;
+  const { electricUrl, electricSecret, fetch: ask = (url, init) => fetch(url, init), stopping, longestWaitMs = LONGEST_WAIT_MS } = options;
   const problem = serverAddressProblem(electricUrl);
   // Not quoted: it may hold a password.
   if (problem !== null) throw new Error(`Electric's address: ${problem}.`);
@@ -147,7 +156,10 @@ export function createShapeGateway(options: ShapeGatewayOptions): ShapeGateway {
       const query = new URL(request.url).searchParams;
       const subset = await subsetOf(request, query, feed);
       const url = upstreamUrl(feed, query);
-      return await relay({ feed: feed.id, callers: gone === undefined ? [request.signal] : [request.signal, gone], untilStopped, ask, url, subset });
+      const callers = gone === undefined ? [request.signal] : [request.signal, gone];
+      // Any `live` but a plain no: how Electric reads the word is its own affair.
+      const longestWait = query.has('live') && query.get('live') !== 'false' ? longestWaitMs : null;
+      return await relay({ feed: feed.id, callers, untilStopped, longestWait, ask, url, subset });
     } catch (error) {
       if (error instanceof BodyRefused) return error.response;
       throw error;
@@ -266,16 +278,27 @@ async function relay(input: {
   callers: readonly AbortSignal[];
   /** A stop ends the request only while it waits for Electric. */
   untilStopped: UntilStopped;
+  /** The most milliseconds until Electric begins to answer, or null for a request that may take its time. */
+  longestWait: number | null;
   ask: NonNullable<ShapeGatewayOptions['fetch']>;
   url: URL;
   subset: Subset | null;
 }): Promise<Response> {
-  const { feed, callers, untilStopped, ask, url, subset } = input;
+  const { feed, callers, untilStopped, longestWait, ask, url, subset } = input;
   const upstream = new AbortController();
   const leave = (): void => upstream.abort();
   if (callers.some((caller) => caller.aborted)) leave();
   else for (const caller of callers) caller.addEventListener('abort', leave, { once: true });
-  const answered = untilStopped(leave);
+  const stopHeard = untilStopped(leave);
+  const tooLong = (): void => {
+    logger.warn(`the feed ${feed}: Electric did not answer within ${longestWait} ms`);
+    leave();
+  };
+  const limit = longestWait === null || upstream.signal.aborted ? undefined : setTimeout(tooLong, longestWait);
+  const answered = (): void => {
+    clearTimeout(limit);
+    stopHeard();
+  };
   const finish = (): void => {
     for (const caller of callers) caller.removeEventListener('abort', leave);
     answered();
