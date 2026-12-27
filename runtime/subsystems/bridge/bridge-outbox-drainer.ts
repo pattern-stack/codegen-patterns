@@ -10,7 +10,8 @@
  *   2. reads the trigger's `when` (false: `skipped`, `predicate_false`) and a job this process doesn't register
  *      (`skipped`, `trigger_unregistered`);
  *   3. starts the user's run with `JobStarter.start(..., tx)`: `startRun` over a store built on the same transaction,
- *      trigger `event`, the event's tenant (`SYSTEM_TENANT` for none);
+ *      trigger `event`, the event's tenant. An event that names none starts a run that has none (`NO_TENANT`), so its
+ *      job and its handlers do the same: work, until they read a tenant's rows (ACCESS-2b-1);
  *   4. marks the delivery `delivered` with the run's id.
  *
  * Exactly once comes from that transaction: the delivery row and the run commit together or not at all, and the
@@ -19,7 +20,8 @@
  * by the jobs executor's open-run sweep once the drain commits.
  *
  * A trigger that cannot start through its OWN fault fails ALONE: its `when`, `map` or `dedupeKey` throws, or the
- * engine refuses the start (a refused input, a definition error, a missing budget: `isTriggerFault`). Its start runs
+ * engine refuses the start (a refused input, a definition error, a missing budget, a permission the job's `admit` asks
+ * for and `system` doesn't hold: `isTriggerFault`). Its start runs
  * in a savepoint, so its run rolls back, its delivery is marked `failed` with the error, and the event's other
  * triggers, its subscribers and its `processed_at` go ahead. Rolling the whole event back instead would retry it on
  * every drain, for good, behind one bad trigger. A failed delivery is not retried (the UNIQUE row stands); it is the
@@ -33,6 +35,8 @@
 import { NonRetryableError } from '@pattern-stack/jobs';
 import { JobBudgetError } from '@pattern-stack/jobs/host';
 
+import { NO_TENANT, tenantOf } from '../../base-classes/tenant-context';
+import { saysNonRetryable } from '../../errors';
 import type { DomainEvent, DrizzleTransaction } from '../events/event-bus.protocol';
 import type { EventTypeName } from '../events/event-registry';
 import { createLogger } from '../../logger';
@@ -105,12 +109,13 @@ export class BridgeOutboxDrainer implements IBridgeOutboxDrainHook {
 
   /**
    * Whether a start failed through the trigger's own fault, so its delivery is `failed` and the event goes on: its own
-   * code threw, the engine refused it (`NonRetryableError`: a refused input, a definition error), or the budget rule
-   * did (`JobBudgetError`: a job with no limits and no `budget.maxItems`). Anything else is retried with the event. A
-   * host widens it with its own refusals (Nest: a 4xx).
+   * code threw, the engine refused it (`NonRetryableError`: a refused input, a definition error), the budget rule did
+   * (`JobBudgetError`: a job with no limits and no `budget.maxItems`), or the error says it is about who is asking
+   * (`saysNonRetryable`: a permission refused), which every drain would meet again. Anything else is retried with the
+   * event. A host widens it with its own refusals (Nest: a 4xx).
    */
   protected isTriggerFault(err: unknown): boolean {
-    return err instanceof TriggerCodeError || err instanceof NonRetryableError || err instanceof JobBudgetError;
+    return err instanceof TriggerCodeError || err instanceof NonRetryableError || err instanceof JobBudgetError || saysNonRetryable(err);
   }
 
   async processEvent(event: DomainEvent, tx: DrizzleTransaction): Promise<BridgeOutboxDrainResult> {
@@ -123,7 +128,7 @@ export class BridgeOutboxDrainer implements IBridgeOutboxDrainHook {
     if (triggers.length === 0) return { delivered: 0, dedupSkips: 0, triggerCount: 0, auditBlocked: 0 };
 
     // As the event carries it: `undefined` (no tenant metadata) is the ledger's to refuse under a multi-tenant bridge.
-    const tenantId = event.metadata?.['tenantId'] as string | null | undefined;
+    const tenantId = tenantOf(event.metadata?.['tenantId'] as string | null | undefined);
     let delivered = 0;
     let dedupSkips = 0;
     for (const trigger of triggers) {
@@ -145,7 +150,7 @@ export class BridgeOutboxDrainer implements IBridgeOutboxDrainHook {
           const { run } = await this.jobs.start(
             trigger.jobKey,
             input,
-            { tenantId: tenantId ?? null, trigger: 'event', ...(dedupeKey !== undefined ? { dedupeKey } : {}) },
+            { tenantId: tenantId === undefined ? NO_TENANT : tenantId, trigger: 'event', ...(dedupeKey !== undefined ? { dedupeKey } : {}) },
             savepoint,
           );
           return run.id;

@@ -2,7 +2,15 @@
  * The events subsystem's options (`EventsModule.forRoot`, and the `events` system under pattern-stack wiring). In
  * their own Nest-free file (S-1), so the backends and `core.ts` import them without loading `@nestjs/*`.
  */
+import type { GrantResolver } from '../../access/grant-resolver';
+import type { IEventBus } from './event-bus.protocol';
 import type { RegistrySchedule } from './event-scheduler';
+
+/**
+ * How the Redis bus is built. `EventsModule` loads that class by path, because an install without Redis doesn't have its
+ * file; the class is held to this type where it is declared.
+ */
+export type RedisEventBusConstructor = new (redisUrl: string, access: GrantResolver, opts: EventsModuleOptions) => IEventBus;
 
 export interface EventsModuleOptions {
   backend: 'drizzle' | 'memory' | 'redis';

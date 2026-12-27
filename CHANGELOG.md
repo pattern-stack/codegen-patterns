@@ -147,6 +147,29 @@ junctions". Before, it stopped on `Cannot find module '…/nest-db-constraint-fi
 - **You ran `project upgrade-openapi` in a package-mode app before:** run it again. It points `app.module.ts` and `main.ts` at the package, and takes
   out a doubled import. Then `src/shared/openapi/` can go, if nothing else imports it: delete it and run `bunx tsc --noEmit`, which names every
   file that still does. In those, import from `@pattern-stack/codegen/runtime/shared/openapi`.
+### Work nobody asked for has an actor (ACCESS-2b-1)
+
+A job, an event's handler and an integration run act as the app itself, in the role `system`, in the tenant of the work.
+Spec: `docs/specs/ACCESS-2b-1.md`. What an app changes: `docs/CONSUMER-SETUP.md`, "To the release where the app's own work
+has an actor".
+
+#### Security
+
+- **A job started from a public route, with nobody signed in, ran with the app's own rights,** and nothing in the code said
+  so. Such a start is now refused unless it names the tenant (`{ tenantId }`, or `null`). So is one by `publishAndStart`.
+- **An integration run has the same rule** (`ExecuteIntegrationUseCase`, `IntegrationRunner`). It had no actor of its own; it
+  now runs as the app itself, so one that a webhook or another public route starts names the tenant:
+  `execute({ …, tenantId })`, or `null`. Otherwise it is refused, before the run is opened.
+- **Look before you deploy, for jobs and syncs both.** Public routes, webhooks and scripts that start one; **every** route
+  that does, in an app with no sign-in, or run with `auth.devAllowAnonymous`; your own `@Cron` jobs and timers (an error at
+  each tick, and the work never runs); queue consumers (the message fails, and your queue does what it does with one); boot
+  hooks (the app doesn't start); workers inside `withRequester({ tenantId }, fn)`.
+  - A route answers 500, after whatever it has saved already. A webhook's sender gets that 500 and may switch the webhook off.
+  - A refused poll loses nothing: the next run reads from the same cursor. A webhook that carries its records in the body
+    loses them, unless the sender tries again.
+  - For the app's own work write `access.runAs(systemActor(tenantId), fn)`. The upgrade notes begin with the lines to copy, for a
+    `@Cron`, a boot hook and an app without a sign-in; then a table, and a search that finds your starts. Schedules and
+    triggers are not affected.
 
 ### A request nobody is resolved for has no requester
 
@@ -320,6 +343,7 @@ together or not at all, on both wirings. Spec: `docs/specs/LAYER-3.md`.
 - `repository.update` and `delete` return the row or `null`, and match live rows only. `repository.restore(id)` is new.
 - A pattern-stack service records lifecycle events too, when the events subsystem is installed.
 - Under `events.multi_tenant: true` an event that names no tenant is in its row's, or its requester's, on all three buses.
+  About a row of an entity with no tenant, when nobody names one, it is recorded for `null` (ACCESS-2b-1).
 - `created_by` on an `_updated` or `_deleted` event is no longer whoever made that change.
 - A junction's `attach`, `detach` and `setPrimary` take the caller's `tx` last, and record their events in it.
 - **An operation on a version** (`publish`, `freeze`, `withdraw`, …) records its events in its own transaction, and also the event the

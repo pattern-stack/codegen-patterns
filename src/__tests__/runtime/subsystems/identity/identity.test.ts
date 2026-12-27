@@ -20,8 +20,11 @@ import {
   WORKSPACE_SOURCE_NAMES,
   requestFacts,
 } from '../../../../../runtime/subsystems/identity/core';
-import { withRequester } from '../../../../../runtime/base-classes/tenant-context';
-import { ConflictError, ForbiddenError, NotFoundError, UnauthorizedError, errorBody } from '../../../../../runtime/errors';
+import { Access } from '../../../../../runtime/access/access';
+import { testAccess } from '../../../../../runtime/access/testing';
+import { SYSTEM_TENANT } from '@pattern-stack/jobs';
+import { NO_TENANT, requireRequester, withRequester, type RequesterContext } from '../../../../../runtime/base-classes/tenant-context';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError, errorBody, type AppError } from '../../../../../runtime/errors';
 import { IdentityConfigSchema } from '../../../../schema/codegen-config.schema';
 
 import { A, B, TX, W, fakeWorkspaces } from './fake-workspaces';
@@ -65,10 +68,17 @@ describe('workspace sources', () => {
 
 describe('the lookup resolver', () => {
   const roles = new Map([[`${A}:${W}`, 'owner']]);
+  const lookedUpAs: RequesterContext[] = [];
   const resolver = new LookupRequesterResolver({
+    access: testAccess({ grants: { system: {}, owner: { 'invoice.delete': ['tenant'] } }, defaultRole: 'owner' }),
     principals: { principalOf: async (r) => r.header('X-Principal') ?? null },
     workspaces: WORKSPACE_SOURCES.header(),
-    cache: new MemoryRequesterCache({ lookup: async (k) => roles.get(`${k.principalId}:${k.workspaceId}`) ?? null }),
+    cache: new MemoryRequesterCache({
+      lookup: async (k) => {
+        lookedUpAs.push(requireRequester());
+        return roles.get(`${k.principalId}:${k.workspaceId}`) ?? null;
+      },
+    }),
   });
   const facts = (who?: string, workspace?: string) => requestFacts('/x', { 'X-Principal': who, 'X-Workspace': workspace });
 
@@ -87,16 +97,54 @@ describe('the lookup resolver', () => {
 
   it("a principal that isn't a user id is unauthenticated, not an error; ids match whatever their case", async () => {
     expect(await resolver.resolve(facts('auth0|42', W))).toMatchObject({ refusal: { reason: 'unauthenticated' } });
-    expect(await resolver.requesterFor({ principalId: A.toUpperCase(), workspaceId: W.toUpperCase() })).toEqual({
+    expect(await resolver.resolve(facts(A.toUpperCase(), W.toUpperCase()))).toEqual({
       requester: { userId: A, tenantId: W, roles: ['owner'] },
     });
-    expect(await resolver.requesterFor({ principalId: A, workspaceId: 'acme' })).toMatchObject({ refusal: { reason: 'bad-workspace' } });
   });
 
-  it('no workspace named: no tenant, and no roles, said as [] so no default role is theirs; requesterFor is the same check by ids', async () => {
+  it('no workspace named: no tenant, and no roles, said as [] so no default role is theirs', async () => {
     expect(await resolver.resolve(facts(A))).toEqual({ requester: { userId: A, roles: [] } });
-    expect(await resolver.requesterFor({ principalId: A })).toEqual({ requester: { userId: A, roles: [] } });
-    expect(await resolver.requesterFor({ principalId: A, workspaceId: W })).toEqual({ requester: { userId: A, tenantId: W, roles: ['owner'] } });
+  });
+
+  describe('runAs: work with no request that acts for a person (ACCESS-2b-1)', () => {
+    /** Who the work ran as, and whether it may delete an invoice. */
+    const asked = () => ({ who: requireRequester(), may: new Access<string>().allows('invoice.delete') });
+
+    it('runs as them, in the workspace, with what their role there grants; whoever started it', async () => {
+      const { who, may } = await withRequester({ userId: B, roles: ['somebody else'] }, () =>
+        resolver.runAs({ principalId: A.toUpperCase(), workspaceId: W.toUpperCase() }, asked),
+      );
+      expect(who).toMatchObject({ userId: A, tenantId: W, roles: ['owner'] });
+      expect([who.kind, may]).toEqual([undefined, true]);
+    });
+
+    it('in no workspace: no tenant and no role, so nothing is granted, the default role included', async () => {
+      const { who, may } = await resolver.runAs({ principalId: A }, asked);
+      expect([who.roles, 'tenantId' in who, may]).toEqual([[], false, false]);
+    });
+
+    it.each([SYSTEM_TENANT, NO_TENANT])("a step that hands on its run's %s names no workspace", async (workspaceId) => {
+      const { who } = await resolver.runAs({ principalId: A, workspaceId }, asked);
+      expect([who.roles, 'tenantId' in who]).toEqual([[], false]);
+      // A request can't say it: its workspace source refuses anything but an id.
+      expect(await resolver.resolve(facts(A, workspaceId))).toMatchObject({ refusal: { reason: 'bad-workspace' } });
+    });
+
+    it.each([
+      ['a stranger to the workspace', { principalId: B, workspaceId: W }, ForbiddenError, 'not-a-member'],
+      ['an id that is no user', { principalId: 'auth0|42', workspaceId: W }, UnauthorizedError, 'unauthenticated'],
+      ['an id that is no workspace', { principalId: A, workspaceId: 'acme' }, BadRequestError, 'bad-workspace'],
+    ])('%s is refused with the error a request gets, and nothing runs', async (_what, who, error, code) => {
+      let ran = false;
+      const refused = await resolver.runAs(who, () => (ran = true)).then(() => null, (err: unknown) => err);
+      expect(refused).toBeInstanceOf(error);
+      expect([(refused as AppError).code, ran]).toEqual([code, false]);
+    });
+  });
+
+  it('a membership is looked up as the app itself, in no tenant: finding out who asks is nobody\'s request', () => {
+    expect(lookedUpAs.length).toBeGreaterThan(0);
+    for (const who of lookedUpAs) expect([who.kind, who.roles, 'tenantId' in who]).toEqual(['system', ['system'], false]);
   });
 });
 

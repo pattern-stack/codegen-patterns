@@ -397,6 +397,118 @@ migration:
 codegen subsystem install <name> --force --force-config
 ```
 
+### To the release where the app's own work has an actor (ACCESS-2b-1)
+
+#### First: a job or a sync started with nobody signed in is refused
+
+Such a start used to go ahead without a word, with what the app itself may do. It now throws `StartedByNobodyError`, in an
+app without tenants too, unless the code says whose work it is. **Find and change these before you deploy.** The lines to
+write, on Nest:
+
+```ts
+import { Inject, Injectable, type OnApplicationBootstrap } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
+import type { GrantResolver } from '@pattern-stack/codegen/runtime/access/index'; // vendored: '@shared/access/index', and so on
+import { systemActor } from '@pattern-stack/codegen/runtime/base-classes/tenant-context';
+import { ACCESS } from '@pattern-stack/codegen/runtime/constants/tokens';
+import { JobStarter } from '@pattern-stack/codegen/runtime/subsystems/jobs/index';
+
+@Injectable()
+export class OwnWork implements OnApplicationBootstrap {
+  constructor(
+    @Inject(ACCESS) private readonly access: GrantResolver,
+    private readonly jobs: JobStarter,
+  ) {}
+
+  // a timer
+  @Cron('0 3 * * *')
+  async nightly() {
+    await this.access.runAs(systemActor(null), () => this.jobs.start('clean_up', {}));
+  }
+
+  // a boot hook
+  async onApplicationBootstrap() {
+    await this.access.runAs(systemActor(null), () => this.jobs.start('warm_up', {}));
+  }
+}
+```
+
+An app without a sign-in, and any public route: name the tenant in the start itself.
+
+```ts
+await this.jobs.start('send_welcome', { userId }, { tenantId: null });
+await this.sync.execute({ ...what, tenantId: null });
+```
+
+`null` is for an app without tenants, and for rows that belong to none. Otherwise write the tenant's id, in the same place;
+a timer that works for every tenant does this once for each. With `wiring: pattern-stack` the lines are the same:
+`access` is `app.system('access')`, and `jobs` is `app.system('jobs').starter`.
+
+The starts are `JobStarter.start`, `publishAndStart`, and the `execute` of `ExecuteIntegrationUseCase` and
+`IntegrationRunner`. An app that changes nothing meets the refusal here:
+
+| Where | What happens | Write |
+|---|---|---|
+| A public route: a sign-up, a webhook | It answers 500. What the route saved before the start stays saved, unless both are in one transaction. A webhook's sender gets the 500 too: many retry for a while, then switch the webhook off | Check what came in, then name the tenant: `start(key, input, { tenantId })` or `execute({ …, tenantId })`; `tenantId: null` for rows that belong to none |
+| **Every** route that starts a job or a sync, in an app with no sign-in, or run with `auth.devAllowAnonymous` | It answers 500: nobody is ever signed in | The same |
+| Your own timer (`@Cron`, `@Interval`, `@Timeout`, `setInterval`) | It logs an error at each tick, and its job or sync never runs. A `setInterval` whose error nothing catches can end the process | `access.runAs(systemActor(tenantId), fn)` around the work (`systemActor(null)` for no tenant). The start then needs nothing |
+| Your own queue consumer | The message fails, and your queue does what it does with a failed message: usually it tries again, then sets it aside | The same `runAs` |
+| A boot hook (`onModuleInit`, `onApplicationBootstrap`) | The app doesn't start | The same `runAs` |
+| A worker inside `withRequester({ tenantId }, fn)`, which ADR-042 used to recommend | It throws: that says a tenant, and nobody | The same `runAs`, instead of `withRequester` |
+| A middleware that sets only a tenant on a request with no sign-in (from the host, say) | It answers 500: the tenant came with the request | Name the tenant in the start |
+
+An event's `schedule:` and a job's triggers go on as they are. On Nest an API key that names no person counts as nobody.
+
+A refused poll loses nothing: the next run reads from the same cursor. A webhook that carries its records in the body
+loses them, unless the sender tries again.
+
+`src` below is your app's own backend folder. The two `-g` leave out the runtime and the generated files.
+
+```bash
+# who starts jobs, and who starts syncs: read each start in these files
+rg -n "Job(Run)?Starter|\.starter\b|publishAndStart\(" src -g '!**/shared/**' -g '!**/generated/**'
+rg -n "ExecuteIntegrationUseCase|IntegrationRunner|INTEGRATION_USE_CASE__|\bintegrations\b" src -g '!**/shared/**' -g '!**/generated/**'
+# where nobody is signed in (on Hono, also every route you mount yourself)
+rg -n "@Public\(|@Cron|@Interval|@Timeout|@Processor|setInterval\(|onModuleInit|onApplicationBootstrap|withRequester\(\{ ?tenantId" src -g '!**/shared/**' -g '!**/generated/**'
+```
+
+#### Then the rest
+
+Jobs, event handlers and integration runs now run as the role `system`
+([who your code runs as](#who-your-code-runs-as)). Upgrade `@pattern-stack/codegen` and `@pattern-stack/jobs` together:
+with the older jobs package a refused step is still tried three times.
+
+- **Run `codegen project access`.** It says when the `system` role is missing, and prints the block to add; and when your
+  events don't say which tenant they belong to, in an app whose entities have one.
+- **Name a job's tenant when you start it**, in an app with a `tenant_scoped` entity: `start(key, input, { tenantId })`,
+  or `{ tenantId: null }` for rows that belong to none. Inside a request, or another job's step, it is that one's already,
+  but not inside `withUserScope`, `withOrgScope` or `withSuperuserScope`, which leave the tenant out.
+  A start that names none, with nobody asking, used to run in the partition of rows that belong to no tenant and see
+  almost nothing. It is now refused.
+- **An event that names no tenant gives none to the job it triggers**, so that job can't read a `tenant_scoped` entity
+  until it picks a tenant (`withAllTenants` to read, `withTenantScope` to act). It used to read the same empty partition.
+- **With `events.multi_tenant` on, work that has no tenant can record events only about rows that have none.** A nightly job
+  that creates a `rate`, an entity that isn't `tenant_scoped`, works, and its events are recorded for `null`. An event you
+  publish by hand there is refused until it names a tenant, or says there is none: `withTenantScope(null, fn)` around the
+  publish.
+- **Those runs are filed under another tenant, and that costs something once.** In an app with a `tenant_scoped` entity, a
+  run started by a schedule, or by an event that names no tenant, was stored with the tenant `'__system__'`
+  (`SYSTEM_TENANT`, from `@pattern-stack/jobs`). It is now `'__no_tenant__'` (`NO_TENANT`, from
+  `base-classes/tenant-context`). A run's dedupe key, its dedupe window and its cached step results all belong to its
+  tenant, so on the first deploy:
+  - a job with an open run, or still inside its dedupe window, can start a second time beside it. Let the open ones finish
+    first, or pause the schedules, if doing the work twice matters;
+  - cached step results are not found, so paid model calls are made again;
+  - a page or script of yours that calls `listRuns({ tenantId: SYSTEM_TENANT })` no longer shows the new runs. List
+    `NO_TENANT` too.
+- **On the memory event bus a handler no longer runs as whoever published.** It runs as `system`, as on the other two.
+- **Where your code builds one of these by hand, usually a test, pass the access step**: `new DrizzleEventBus(db, access)`,
+  `new MemoryEventBus(access)`, `new RedisEventBus(url, access, options)`, `createJobsEngine({ access, … })`,
+  `new IntegrationRunner({ access, … })`, and `new ExecuteIntegrationUseCase(…)` after its recorder. In a test it is
+  `testAccess()`, from `access/testing`. Under Nest, a testing module that holds `EventsModule`, `JobsEngineModule` or
+  `ExecuteIntegrationUseCase` needs `AccessModule.forRoot(…)`; the app has it, in `GENERATED_MODULES`.
+- **`requesterFor` is gone** (identity). Call `app.system('requester').runAs({ principalId, workspaceId }, fn)`.
+
 ## Agent skills
 
 `codegen project init` (and `codegen update`) vendor a set of consumer-facing
@@ -760,11 +872,29 @@ entity is in it. `codegen project access` prints the table; `--check` fails on e
 **Asking for a permission in your own code.** No generated service checks one yet. `new Access<Permission>()`
 (`runtime/access/index`, with `Permission` from `<generated>/permissions.ts`) does: `require('task.reassign')` throws a 401
 when nobody is signed in and a 403 when their roles don't grant it; `allows(…)` answers yes or no. It reads what the
-requester carries, so there is nothing to inject. Whatever resolves the requester puts it there:
-`withRequester(await grants.withGrants({ userId, tenantId, roles }), fn)`, where `grants` is `app.system('access')`
-(pattern-stack; the Hono layer does it for every request) or `@Inject(ACCESS)`. **On Nest no generated code does it yet**:
-until yours does, each `require` or `allows` is a 500 (`MissingGrantsError`). Say what the roles are: `[]` is somebody with
-none, who holds nothing, and leaving `roles` out gives them `default_role`.
+requester carries, so there is nothing to inject. The Hono layer puts it there for every request. **On Nest no generated
+code does it for a request yet**: until yours does, each `require` or `allows` is a 500 (`MissingGrantsError`). Say what
+the roles are: `[]` is somebody with none, who holds nothing, and leaving `roles` out gives them `default_role`.
+
+#### Who your code runs as
+
+Work nobody started runs as the app itself, in the role `system`: a job's steps, an event's handlers, an integration run.
+It holds what `access.roles.system` grants, and nothing else, so grant it what that code asks for. Everything else says who
+it is, through one call, on `app.system('access')` (pattern-stack) or `@Inject(ACCESS)` (Nest):
+
+| Your code | Call |
+|---|---|
+| A job's step, an event's handler, a sync's source and sink | Nothing. It runs as `system`, in the tenant the run or the event names. |
+| The same, acting for one person (with identity) | `app.system('requester').runAs({ principalId, workspaceId }, fn)`: their membership decides, and a stranger is refused. |
+| The same, without identity | `access.runAs({ userId, tenantId, roles: ['member'] }, fn)` |
+| A script or a maintenance command | `access.runAs(systemActor(tenantId), fn)`; `systemActor(null)` for the rows that belong to no tenant |
+| Work that spans tenants | `withAllTenants(fn)` to read them, then `withTenantScope(tenantId, fn)` around each one's work |
+
+`withRequester`, `withUserScope`, `withOrgScope` and `withSuperuserScope` carry no grants, so a permission asked for inside
+one throws `MissingGrantsError`.
+
+**Never call `app.listen()` inside any of these**, `runAs` with them: put it around the seed or the start-up job alone. A
+way in starts each request as nobody, but your own middleware would start in that actor.
 
 ### `generate.semantic: true` — install `@pattern-stack/query-surface`
 

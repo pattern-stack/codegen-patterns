@@ -153,7 +153,8 @@ Recorded here and folded into a dated ADR revision note in the implementing PR (
 `withRequester({ tenantId }, fn)`. A `user_tracking` repository in `'user'` scope throws `MissingUserIdError` when
 such a context reaches it, under `strict` **and** `lenient` (2026-11-12): `lenient` relaxes a missing context, never a
 present one that lacks the user axis. Root reads, by-id writes and include hops all throw from
-`userScopePredicateFor`. See the ADR-042 revision note.
+`userScopePredicateFor`. See the ADR-042 revision note. Since ACCESS-2b-1 the app's own work (a job, a webhook, a timer)
+writes `access.runAs(systemActor(tenantId), fn)` instead, which names an actor too.
 
 ```ts
 export interface RequesterContext {

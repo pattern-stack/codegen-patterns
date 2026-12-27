@@ -4,12 +4,13 @@
  */
 import { describe, expect, it } from 'bun:test';
 
+import { testAccess } from '../../../../runtime/access/testing';
 import { buildLifecycleEvent } from '../../../../runtime/base-classes/lifecycle-events';
 import { RedisEventBus } from '../../../../runtime/subsystems/events/event-bus.redis-backend';
 
 function busWith(results: [Error | null, unknown][]) {
 	const sent: string[] = [];
-	const bus = new RedisEventBus('redis://unused', { backend: 'redis' });
+	const bus = new RedisEventBus('redis://unused', testAccess(), { backend: 'redis' });
 	const pipeline = { publish: (channel: string) => void sent.push(channel), exec: async () => results };
 	Object.assign(bus, { connected: true, publisher: { pipeline: () => pipeline } });
 	return { bus, sent };

@@ -30,7 +30,10 @@ export interface MapStepOptions<C, Item, R> {
   key: (ref: ItemRef, ctx: C) => string;
   /** Loads what `run` needs for one chunk's refs, in their order. Held in memory, never stored. Default: the refs. */
   hydrate?: (refs: readonly ItemRef[], ctx: C) => Promise<readonly Item[]>;
-  /** One call over a batch of items: one result per item, in order. Throw `NonRetryableError` for a bad item. */
+  /**
+   * One call over a batch of items: one result per item, in order. Throw `NonRetryableError` for a bad item: the batch is
+   * split until it is alone. An error that says `nonRetryable: true` of itself is no item's: the chunk fails at once.
+   */
   run: (
     batch: readonly Keyed<Item>[],
     ctx: C,

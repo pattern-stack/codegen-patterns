@@ -84,6 +84,12 @@ export function isTenantScoped(declaration: TenantScopedDeclaration): boolean {
 	return declaration === true || (typeof declaration === 'object' && declaration !== null);
 }
 
+/** Whether any of a project's entities is tenant-scoped: work in such an app has to say whose it is (ACCESS-2b-1). */
+export function anyTenantScoped(definitions: Iterable<{ tenant_scoped?: TenantScopedDeclaration }>): boolean {
+	for (const d of definitions) if (isTenantScoped(d.tenant_scoped)) return true;
+	return false;
+}
+
 /**
  * The tenant column NAME for a declaration — the entity's own `column`, else the
  * project's; `null` when the entity is not `tenant_scoped`.

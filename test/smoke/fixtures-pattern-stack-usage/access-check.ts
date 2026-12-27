@@ -9,7 +9,7 @@
  */
 import { composeApp } from './compose';
 import { Access } from './shared/access/index';
-import { systemActor, withRequester, type RequesterContext } from './shared/base-classes/tenant-context';
+import { systemActor, type RequesterContext } from './shared/base-classes/tenant-context';
 import { ForbiddenError } from './shared/errors';
 import { DEFAULT_ROLE, PERMISSIONS, ROLE_GRANTS, ROLES, type Permission, type Role } from './generated/permissions';
 
@@ -76,8 +76,7 @@ const assert = (ok: unknown, what: string): void => {
 async function accessCheck(): Promise<void> {
   const access = composeApp().system('access');
   const desk = new InvoiceDesk(['INV-1']);
-  const as = async (requester: RequesterContext, fn: () => unknown) =>
-    withRequester(await access.withGrants(requester), fn).catch((err: unknown) => err);
+  const as = (requester: RequesterContext, fn: () => unknown) => access.runAs(requester, fn).catch((err: unknown) => err);
 
   const member = { userId: 'u', roles: ['member'] };
   assert(JSON.stringify(await as(member, () => desk.send())) === '["INV-1"]', 'a member may send invoices');

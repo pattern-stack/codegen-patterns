@@ -184,10 +184,12 @@ d('SCOPE-1 — the requester decides, as in a repository', () => {
 	test('a job on the null tenant reads the null-tenant rows, not every tenant\'s', async () => {
 		// The requester `tenantRunScope` gives a run that has no tenant.
 		const { tenantRunScope } = await import('@shared/subsystems/jobs/tenant-run-scope');
+		const { testAccess } = await import('@shared/access/testing');
+		const inRun = tenantRunScope(testAccess({ tenants: true }));
 		const read = () => getTestDb().query.regions.findMany();
-		expect(names(await tenantRunScope({ tenantId: null } as never, read))).toEqual(['no tenant']);
+		expect(names(await inRun({ tenantId: null } as never, read))).toEqual(['no tenant']);
 		// The job that means every tenant says so.
-		const all = await tenantRunScope({ tenantId: null } as never, () => context.withAllTenants(read));
+		const all = await inRun({ tenantId: null } as never, () => context.withAllTenants(read));
 		expect(names(all as never)).toEqual(['another tenant', 'another user', 'mine', 'no tenant']);
 	});
 

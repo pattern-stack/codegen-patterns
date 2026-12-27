@@ -28,6 +28,7 @@ import { Global, Module, type DynamicModule } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import { DRIZZLE } from '../../runtime/constants/tokens';
+import { AccessModule } from '../../runtime/nest-access.module';
 import { EventsModule } from '../../runtime/subsystems/events/events.module';
 import type { DrizzleClient } from '../../runtime/types/drizzle';
 
@@ -149,6 +150,7 @@ function makeAppModule(db: DrizzleClient): DynamicModule {
   @Module({
     imports: [
       DatabaseModule,
+      AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: false }),
       EventsModule.forRoot({ backend: 'drizzle', listenNotify: true }),
     ],
   })

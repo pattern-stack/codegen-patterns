@@ -7,7 +7,7 @@ import type { composeApp } from './compose';
 import type { ContactIntegrationProjection } from './modules/contacts/contact.repository';
 import type { SalesforceCrmAdapter } from './integrations/crm/adapters/salesforce/salesforce-crm.adapter';
 
-export async function syncContacts(app: ReturnType<typeof composeApp>, subscriptionId: string): Promise<void> {
+export async function syncContacts(app: ReturnType<typeof composeApp>, subscriptionId: string, tenantId: string | null): Promise<void> {
   const run: IntegrationRunner<ContactIntegrationProjection> = app.module('integrations').crm.contact.salesforce;
   await run.execute({
     subscription: { id: subscriptionId, domain: 'contact' },
@@ -15,6 +15,8 @@ export async function syncContacts(app: ReturnType<typeof composeApp>, subscript
     provider: 'salesforce',
     direction: 'inbound',
     action: 'poll',
+    // Said, so that a script or a webhook, where nobody is signed in, may start it (ACCESS-2b-1).
+    tenantId,
   });
   const adapter: SalesforceCrmAdapter = app.system('crmAdapters').adapters.salesforce;
   void adapter.capabilities;

@@ -13,6 +13,7 @@
  */
 import 'reflect-metadata';
 import { beforeEach, describe, expect, it } from 'bun:test';
+import { testAccess } from '../../../../runtime/access/testing';
 import { MemoryEventBus } from '../../../../runtime/subsystems/events/event-bus.memory-backend';
 import type { DomainEvent } from '../../../../runtime/subsystems/events/event-bus.protocol';
 
@@ -39,7 +40,7 @@ async function seed(bus: MemoryEventBus, events: DomainEvent[]): Promise<void> {
 describe('MemoryEventBus.listEvents — basics', () => {
   let bus: MemoryEventBus;
   beforeEach(() => {
-    bus = new MemoryEventBus();
+    bus = new MemoryEventBus(testAccess());
   });
 
   it('returns an empty page when nothing has been published', async () => {
@@ -127,7 +128,7 @@ describe('MemoryEventBus.listEvents — basics', () => {
 describe('MemoryEventBus.listEvents — keyset pagination', () => {
   let bus: MemoryEventBus;
   beforeEach(() => {
-    bus = new MemoryEventBus();
+    bus = new MemoryEventBus(testAccess());
   });
 
   it('walks every event once across pages', async () => {
@@ -183,7 +184,7 @@ describe('MemoryEventBus.listEvents — first-class column filters', () => {
   const at = (n: number) => new Date(`2026-01-0${n}T00:00:00Z`);
 
   beforeEach(async () => {
-    bus = new MemoryEventBus();
+    bus = new MemoryEventBus(testAccess());
     await seed(bus, [
       evt({ id: 'a', type: 'order_placed', aggregateType: 'order', aggregateId: 'o-1',
             occurredAt: at(1), metadata: { status: 'processed', tier: 'domain' } }),

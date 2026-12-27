@@ -209,8 +209,9 @@ Branch `dugshub/jobs-engine` (local), from origin/main `a727f338`; the commits l
     overrun protection back. Exactly once stays the ledger's.
   - The drain hook's bootstrap refuses a trigger whose job key no registered job has (a typo would otherwise be
     `skipped` for good).
-  - `JobStarter.start` without a `tenantId` takes the ambient requester's tenant (`null` or no requester:
-    `SYSTEM_TENANT`); a failed submit is logged, not thrown (the run exists; the sweep resubmits it).
+  - `JobStarter.start` without a `tenantId` takes the ambient requester's tenant (when that
+    requester has none, ACCESS-2b-1 refuses the start in an app that has tenants, and it is `SYSTEM_TENANT` in one that has
+    none; with nobody signed in it refuses it in every app); a failed submit is logged, not thrown (the run exists; the sweep resubmits it).
   - A process that is no worker (`worker: false`) never submits (`JobStarter`, the package's `JobsService`): its job
     code would run with no lease heartbeat and a worker would take the run over mid-step.
   - The BullMQ executor runs advances and chunks inside the host's `RunScope` (it did not; the in-process one did).

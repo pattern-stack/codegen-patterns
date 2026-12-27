@@ -31,7 +31,7 @@ export class MissingTenantIdError extends Error implements NonRetryable {
     super(
       `Missing tenantId for event '${eventType}'. EventsModule is configured ` +
         `with multiTenant: true, and neither opts.metadata.tenantId nor the ` +
-        `requester names a tenant. Publish inside withRequester({ tenantId, … }), ` +
+        `requester names a tenant. Publish inside runAs({ tenantId, … }, fn), ` +
         `pass the tenantId (null for the null-tenant partition), or disable ` +
         `multi-tenancy on the module.`,
     );

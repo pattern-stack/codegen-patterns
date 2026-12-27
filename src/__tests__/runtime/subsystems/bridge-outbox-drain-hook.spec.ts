@@ -26,6 +26,8 @@ import {
   MissingTenantIdError,
 } from '../../../../runtime/subsystems/bridge';
 import { BridgeOutboxDrainer } from '../../../../runtime/subsystems/bridge/core';
+import { NO_TENANT } from '../../../../runtime/base-classes/tenant-context';
+import { ForbiddenError } from '../../../../runtime/errors';
 import type { DomainEvent } from '../../../../runtime/subsystems/events/event-bus.protocol';
 import type { JobStarter } from '../../../../runtime/subsystems/jobs/job-starter';
 
@@ -145,7 +147,7 @@ describe('BridgeOutboxDrainHook — happy path', () => {
     // The user's run, started inside the event's transaction (a savepoint of it), trigger 'event'.
     expect(starts.map((s) => s.jobKey)).toEqual(['send_welcome_email', 'integration_contact_to_hubspot']);
     expect(starts[0]!.input).toEqual({ id: 'agg-1' });
-    expect(starts[0]!.options).toEqual({ tenantId: null, trigger: 'event' });
+    expect(starts[0]!.options).toEqual({ tenantId: NO_TENANT, trigger: 'event' });
     expect(starts.every((s) => s.tx === tx)).toBe(true);
     // No dedupe key unless the trigger declares one; never a window on the bridge path.
     expect(starts.some((s) => 'dedupeKey' in s.options || 'dedupeWindowMs' in s.options)).toBe(false);
@@ -214,13 +216,18 @@ describe('BridgeOutboxDrainHook — tenant propagation and failure', () => {
     expect(starts.every((s) => s.options.tenantId === 'tenant-a')).toBe(true);
   });
 
-  it('an event with no tenant reaches the repo as none (its check), and the start as null (SYSTEM_TENANT)', async () => {
+  it('an event that names no tenant starts a run that has none, as its handlers have none; null is a tenant it named', async () => {
     const { starter, starts } = fakeStarter();
     const hook = new BridgeOutboxDrainHook(starter, ledger, REGISTRY_TWO_TRIGGERS);
     const { tx, calls } = makeTx([['del-1'], ['del-2']]);
     await hook.processEvent(event({ metadata: {} }), tx as never);
     expect(calls.every((c) => c.values.tenantId === undefined)).toBe(true);
-    expect(starts.every((s) => s.options.tenantId === null)).toBe(true);
+    expect(starts.map((s) => s.options.tenantId)).toEqual([NO_TENANT, NO_TENANT]);
+
+    const named = fakeStarter();
+    const hookOfNull = new BridgeOutboxDrainHook(named.starter, ledger, REGISTRY_TWO_TRIGGERS);
+    await hookOfNull.processEvent(event({ metadata: { tenantId: null } }), makeTx([['del-1'], ['del-2']]).tx as never);
+    expect(named.starts.map((s) => s.options.tenantId)).toEqual([null, null]);
   });
 
   it('a multi-tenant bridge refuses an event with no tenant before any row or run (review #969)', async () => {
@@ -280,13 +287,24 @@ describe('BridgeOutboxDrainHook — tenant propagation and failure', () => {
     expect(updates[1]!.set).toMatchObject({ status: 'delivered', userRunId: 'run-ok' });
   });
 
+  it("a permission the job's admit is refused is the trigger's own fault: failed, and the event is not retried for good", async () => {
+    const { starter } = fakeStarter({ fail: new ForbiddenError('this needs the permission invoice.send') });
+    const hook = new BridgeOutboxDrainHook(starter, ledger, REGISTRY_TWO_TRIGGERS);
+    const { tx, updates } = makeTx([['del-1'], ['del-2']]);
+    expect((await hook.processEvent(event(), tx as never)).delivered).toBe(0);
+    expect(updates.map((u) => u.set)).toEqual([
+      { status: 'failed', error: { type: 'ForbiddenError', message: 'this needs the permission invoice.send' } },
+      { status: 'failed', error: { type: 'ForbiddenError', message: 'this needs the permission invoice.send' } },
+    ]);
+  });
+
   it("a trigger's dedupeKey reaches the start (the job's collision then applies)", async () => {
     const { starter, starts } = fakeStarter();
     const hook = new BridgeOutboxDrainHook(starter, ledger, {
       contact_created: [{ triggerId: 'sync#0', jobKey: 'sync', map: () => ({}), dedupeKey: (e: DomainEvent) => `sync:${e.aggregateId}` }],
     } as unknown as BridgeRegistry);
     await hook.processEvent(event(), makeTx([['del-1']]).tx as never);
-    expect(starts[0]!.options).toEqual({ tenantId: null, trigger: 'event', dedupeKey: 'sync:agg-1' });
+    expect(starts[0]!.options).toEqual({ tenantId: NO_TENANT, trigger: 'event', dedupeKey: 'sync:agg-1' });
   });
 });
 

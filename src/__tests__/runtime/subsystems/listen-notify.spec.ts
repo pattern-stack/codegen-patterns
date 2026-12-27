@@ -8,6 +8,7 @@
  */
 import { describe, it, expect, mock } from 'bun:test';
 
+import { testAccess } from '../../../../runtime/access/testing';
 import { DrizzleEventBus } from '../../../../runtime/subsystems/events/event-bus.drizzle-backend';
 import {
   PgNotifyListener,
@@ -51,7 +52,7 @@ describe('DrizzleEventBus — listen_notify publish wake', () => {
 
   it('emits pg_notify(codegen_events_wake, <pool>) on publish when enabled', async () => {
     const { db, executeCalls } = makeDb();
-    const bus = new DrizzleEventBus(db as never, {
+    const bus = new DrizzleEventBus(db as never, testAccess(), {
       backend: 'drizzle',
       listenNotify: true,
     });
@@ -62,14 +63,14 @@ describe('DrizzleEventBus — listen_notify publish wake', () => {
 
   it('does NOT emit when listen_notify is off', async () => {
     const { db, executeCalls } = makeDb();
-    const bus = new DrizzleEventBus(db as never, { backend: 'drizzle' });
+    const bus = new DrizzleEventBus(db as never, testAccess(), { backend: 'drizzle' });
     await bus.publish(event);
     expect(executeCalls.length).toBe(0);
   });
 
   it('publishMany de-dups one wake per distinct pool', async () => {
     const { db, executeCalls } = makeDb();
-    const bus = new DrizzleEventBus(db as never, {
+    const bus = new DrizzleEventBus(db as never, testAccess(), {
       backend: 'drizzle',
       listenNotify: true,
     });
@@ -86,7 +87,7 @@ describe('DrizzleEventBus — listen_notify publish wake', () => {
     db.execute = mock(async () => {
       throw new Error('permission denied for function pg_notify');
     });
-    const bus = new DrizzleEventBus(db as never, { backend: 'drizzle', listenNotify: true });
+    const bus = new DrizzleEventBus(db as never, testAccess(), { backend: 'drizzle', listenNotify: true });
     await expect(bus.publish(event, db as never)).rejects.toThrow('permission denied');
     await expect(bus.publishMany([event], db as never)).rejects.toThrow('permission denied');
     await bus.publish(event);

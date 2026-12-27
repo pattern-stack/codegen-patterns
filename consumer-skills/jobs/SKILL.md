@@ -43,13 +43,16 @@ covers the app side codegen generates.
 - **Start runs with `JobStarter`** (`start(key, input, opts, tx?)`), injected by class into the service whose
   operation starts the job: a job starter is a port, and a port belongs to a service, never to a use case (codegen's
   ADR-049). A workflow that starts a job calls that service method. Pass `tx` to create the run
-  in your transaction: it commits with your writes, and the executor's sweep picks it up after the commit.
+  in your transaction: it commits with your writes, and the executor's sweep picks it up after the commit. On a public
+  route or in a script, where nobody is signed in, name the tenant (`{ tenantId }` or `{ tenantId: null }`), or the start
+  is refused: the job runs with the app's own rights.
 - **A step names its pool as a limiter**: `step({ limiter: 'batch', run })`. `interactive` (20) and `batch` (5)
   always exist; a step naming a pool the config doesn't declare stops the boot.
 - **Every value is plain JSON** (input, step outputs, item results), at most 1 MB: no `Date`, `Map`, class
   instances. Send a time as an ISO string.
-- **A step's code runs in the run's tenant scope**: every entity-repository read and write inside it is scoped to the
-  run's tenant, as superuser on the user axis. `SYSTEM_TENANT` (no tenant named) is the null tenant partition.
+- **A step's code runs as the app itself**, the role `system`, in the run's tenant: every entity-repository read and
+  write inside it is scoped to that tenant, over every user's rows. A run that names no tenant has none, and a
+  tenant-scoped read in it throws.
 - **A job with no `limits` needs a budget at the start** (`budget.maxItems`); give public or bridge-started jobs
   `limits`.
 - **Determinism:** a step reads its input and earlier outputs, never the clock or randomness to decide what work to

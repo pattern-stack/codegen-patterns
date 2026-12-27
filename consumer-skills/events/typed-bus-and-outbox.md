@@ -87,6 +87,8 @@ this.events.subscribe('contact_created', async (event) => {
 
 `subscribe<T>()` returns an unsubscribe function. Subscriptions are **per-process** in the Drizzle backend — a subscriber registered in process A does not receive events drained in process B. In a multi-process deployment, each process runs its own subscribers.
 
+**A subscriber runs as the app itself**: the role `system` (`access.roles.system` in `codegen.config.yaml` says what that may do), in the tenant the event names, seeing every user's rows, whoever published it and whichever backend carries it. An event that names no tenant gives its subscribers none, so reading a `tenant_scoped` entity throws. That is every event while `events.multi_tenant` is off, and every scheduled tick (see `authoring-events.md`). To do part of the work as a person, run that part as them: `access.runAs({ userId, tenantId, roles }, fn)`.
+
 **Keep subscribers fast.** The drain dispatches a batch serially; a subscriber doing HTTP or other slow I/O stalls the whole batch. For anything slow, durable, or that needs retry, do not work inline — enqueue a job. For durable async fanout from an event to a job, use the `bridge` skill; for fire-and-forget cheap reactions (metrics, cache busts), an in-process subscriber is fine.
 
 ## Idempotency
@@ -129,7 +131,7 @@ export class AppModule {}
 ### Backend notes
 
 - **`drizzle`** (default) — Postgres outbox; transactional, crash-safe; ~1s polling floor.
-- **`memory`** — synchronous, in-process, for tests. `publish` dispatches immediately (no `tx` semantics), **inside the write's transaction and before it commits**: a subscriber must not read or write the row it hears about, or the write fails or waits for ever. A subscriber that throws fails the write. It exposes `publishedEvents[]`, `publishedEventsForPool()`, `publishedEventsForDirection()`, and `clear()` for assertions. Because dispatch is synchronous, tests need no timers.
+- **`memory`** — synchronous, in-process, for tests. `publish` dispatches immediately (no `tx` semantics), **inside the write's transaction and before it commits**: a subscriber must not read or write the row it hears about, or the write fails or waits for ever. A subscriber that throws fails the write. It runs as `system`, as on Postgres, not as whoever published. It exposes `publishedEvents[]`, `publishedEventsForPool()`, `publishedEventsForDirection()`, and `clear()` for assertions. Because dispatch is synchronous, tests need no timers.
 - **`redis`** — present but not a scaffold default. **It does not participate in the Drizzle transaction** — passing `tx` is a silent no-op, so you lose the outbox guarantee: an event is sent before the commit, and stays sent when the write is rolled back. A subscriber that reads the row again reads the old one. Writes fail while Redis is down. Only reach for it after measuring an actual throughput bottleneck (the Drizzle outbox tops out around ~1000 events/s).
 
 ### Multi-tenancy
@@ -142,13 +144,23 @@ EventsModule.forRoot({ backend: 'drizzle', multiTenant: true });
 
 When on, an event belongs to the tenant it names (`opts.metadata.tenantId`), else to the requester's, on every backend. `TypedEventBus.publish` throws `MissingTenantIdError` (naming the event type) when there is neither. `null`, named or the requester's, is a tenant like any other: tenant-less background work. A generated service's event is in its row's tenant, inside `withAllTenants()` too; there, name the tenant of an event you publish yourself. Keep the config flag and the module option in agreement.
 
+**Work that has no tenant** (a scheduled job, a tick's handler, a scheduled sync, a script) can still write an entity that isn't `tenant_scoped`: the row belongs to no tenant, so its events are recorded for `null`, and what reacts to them runs among the rows that belong to none. That covers a generated service and a sync's `emit_changes`. An event about a `tenant_scoped` row, with nobody naming its tenant, is refused. An event you publish yourself from such work names one, or says there is none:
+
+```ts
+await withTenantScope(null, () => this.events.publish('rates_refreshed', runId, { count }));
+```
+
 ## Testing with events
 
 Swap the backend to memory and assert on what was published:
 
 ```ts
 Test.createTestingModule({
-  imports: [EventsModule.forRoot({ backend: 'memory' })],
+  imports: [
+    // What `GENERATED_MODULES` gives the app: subscribers run as `system`, with what that role is granted.
+    AccessModule.forRoot({ source: 'config', grants: ROLE_GRANTS, defaultRole: DEFAULT_ROLE, tenants: true }),
+    EventsModule.forRoot({ backend: 'memory' }),
+  ],
 });
 
 // in a test:

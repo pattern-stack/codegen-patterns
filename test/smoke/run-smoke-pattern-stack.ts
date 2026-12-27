@@ -18,14 +18,15 @@
  *    - `tsc` over the project, scoped by location only (`_consumer-errors.ts`), like every smoke;
  *    - `bun src/main.ts` composes, starts and stops the app (the pool connects on first use, so no database).
  *
- * Booting the composition and running CRUD through the use cases on Postgres is the integration job's
- * (`test/scaffold/`, Docker), not this Docker-free gate.
+ * With `--postgres <url>` (the integration job, Docker), it also pushes the schema and runs CRUD, the bridge and a killed
+ * and resumed job on Postgres, each process with the actor tripwire in it (`_actor-tripwire.ts`, ACCESS-2b-1).
  */
 
 import { execSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { actorProblem, readActorReport, type ActorLine } from './_actor-report';
 import { tscGateErrors } from './_consumer-errors';
 import { addJobsPackage } from './_package-runtime';
 
@@ -83,13 +84,66 @@ function sourceFiles(tmpDir: string): string[] {
 	);
 }
 
+/** Preloads the tripwire into a process of the app's (ACCESS-2b-1): its flag, its environment, and what it reports to. */
+function watched(tmpDir: string, what: string, rule: 'resolved' | 'own-work'): { flag: string[]; env: NodeJS.ProcessEnv; report: string } {
+	const report = path.join(tmpDir, `actors-${what}.jsonl`);
+	fs.rmSync(report, { force: true });
+	return { flag: ['--preload', './src/actor-tripwire.ts'], env: { ...process.env, FORCE_COLOR: '0', ACTOR_TRIPWIRE_RULE: rule, ACTOR_TRIPWIRE_REPORT: report }, report };
+}
+
+/** Fails when a statement on an entity ran as somebody it should not have, or when none ran at all. */
+function holdActors(what: string, report: string): ActorLine[] {
+	const lines = readActorReport(report);
+	const problem = actorProblem(what, lines);
+	if (problem) fail(problem);
+	return lines;
+}
+
+/** Run one of the app's scripts to its end with the tripwire in it, and hold who its work ran as. Returns what it printed. */
+function runWatched(tmpDir: string, what: string, rule: 'resolved' | 'own-work', args: string[]): string {
+	const { flag, env, report } = watched(tmpDir, what, rule);
+	log(`$ bun ${[...flag, ...args].join(' ')}`);
+	const ran = spawnSync('bun', [...flag, ...args], { cwd: tmpDir, encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'inherit'] });
+	process.stdout.write(ran.stdout);
+	// The actors first: work that ran as nobody is why a check then fails, and says so better.
+	holdActors(what, report);
+	if (ran.status !== 0) fail(`${what} exited ${ran.status}`);
+	return ran.stdout;
+}
+
+/**
+ * The tripwire fails on its own subject: with the jobs' run scope calling a step's code directly, as it would if somebody
+ * forgot its actor, the bridge-started run's plain read and its write in a transaction are both named.
+ */
+function tripwireCanFail(tmpDir: string, dbUrl: string, publish: () => string): void {
+	const scope = path.join(tmpDir, 'src/shared/subsystems/jobs/tenant-run-scope.ts');
+	const before = fs.readFileSync(scope, 'utf8');
+	const broken = before.replace('access.runAs(systemActor(target.tenantId), fn)', 'Promise.resolve(fn())');
+	if (broken === before) fail('the tripwire self-test found no runAs to take out of tenant-run-scope.ts');
+	const invoiceId = publish();
+	const { flag, env, report } = watched(tmpDir, 'self-test', 'own-work');
+	try {
+		fs.writeFileSync(scope, broken);
+		spawnSync('bun', [...flag, 'src/jobs-check.ts', 'bridge', dbUrl, invoiceId], { cwd: tmpDir, env, stdio: 'ignore' });
+	} finally {
+		fs.writeFileSync(scope, before);
+	}
+	const lines = readActorReport(report);
+	const problem = actorProblem('self-test', lines) ?? '';
+	for (const named of ['select on invoices: ran as nobody', 'insert on people, in a transaction: ran as nobody']) {
+		if (!problem.includes(named)) fail(`with no actor in a job's steps, the tripwire should name "${named}":\n${problem || JSON.stringify(lines)}`);
+	}
+	log("actor tripwire: with the run scope's runAs taken out, it names the read of invoices and the write of people in its transaction");
+}
+
 /**
  * J-1's restart proof: a process starts `smoke.slow` and is killed (SIGKILL, no stop) inside its second step; a new
  * process composes, sweeps the run once its lease lapses, and completes it without running the first step again.
  */
 async function killAndResume(tmpDir: string, dbUrl: string): Promise<void> {
 	const marker = path.join(tmpDir, 'slow-run');
-	const child = spawn('bun', ['src/jobs-check.ts', 'start-slow', dbUrl, marker], { cwd: tmpDir, stdio: ['ignore', 'pipe', 'inherit'] });
+	const { flag, env, report } = watched(tmpDir, 'start-slow', 'own-work');
+	const child = spawn('bun', [...flag, 'src/jobs-check.ts', 'start-slow', dbUrl, marker], { cwd: tmpDir, env, stdio: ['ignore', 'pipe', 'inherit'] });
 	let out = '';
 	child.stdout.on('data', (b: Buffer) => (out += b.toString()));
 	const deadline = Date.now() + 30_000;
@@ -104,7 +158,8 @@ async function killAndResume(tmpDir: string, dbUrl: string): Promise<void> {
 	child.kill('SIGKILL');
 	await new Promise((r) => child.once('exit', r));
 	log(`killed the process running ${runId} inside its second step`);
-	run(`bun src/jobs-check.ts resume '${dbUrl}' '${marker}' ${runId}`, tmpDir);
+	holdActors('start-slow', report);
+	runWatched(tmpDir, 'resume', 'own-work', ['src/jobs-check.ts', 'resume', dbUrl, marker, runId]);
 }
 
 async function main(): Promise<number> {
@@ -270,6 +325,8 @@ async function main(): Promise<number> {
 			if (!fs.existsSync(path.join(tmpDir, f))) fail(`entity new should write ${f}`);
 		}
 		fs.copyFileSync(path.join(import.meta.dirname, '_openapi-refs.ts'), path.join(tmpDir, 'src', 'openapi-refs.ts'));
+		// ACCESS-2b-1: compiled with the project, preloaded into the Postgres leg's processes.
+		fs.copyFileSync(path.join(import.meta.dirname, '_actor-tripwire.ts'), path.join(tmpDir, 'src', 'actor-tripwire.ts'));
 
 		// 5a. Nest-free: no import of it anywhere, and none installed.
 		const leaks = sourceFiles(tmpDir).filter((f) => NEST_IMPORT.test(fs.readFileSync(f, 'utf8')));
@@ -290,7 +347,7 @@ async function main(): Promise<number> {
 		if (!/dependsOn: \['billing', 'crm'\]/.test(jobDeps)) fail(`jobDeps should dependsOn the modules the factory names:\n${jobDeps}`);
 		if (!jobDeps.includes('deps.jobs.provide(invoiceFollowUp, { billing: deps.billing, crm: deps.crm });')) fail(`jobDeps should provide invoiceFollowUp:\n${jobDeps}`);
 		const eventsSystem = fs.readFileSync(path.join(tmpDir, 'src/generated/events-system.ts'), 'utf8');
-		if (!/uses: \['database', 'jobs'\]/.test(eventsSystem) || !eventsSystem.includes('new BridgeOutboxDrainer(jobs.starter, deliveries, bridgeRegistry)')) {
+		if (!/uses: \['access', 'database', 'jobs'\]/.test(eventsSystem) || !eventsSystem.includes('new BridgeOutboxDrainer(jobs.starter, deliveries, bridgeRegistry)')) {
 			fail(`the events system should pass the bridge's drain to its bus:\n${eventsSystem}`);
 		}
 		const bridgeRegistry = fs.readFileSync(path.join(tmpDir, 'src/shared/subsystems/bridge/generated/registry.ts'), 'utf8');
@@ -364,12 +421,18 @@ async function main(): Promise<number> {
 			try {
 				execSync('bunx drizzle-kit push --force', { cwd: tmpDir, stdio: 'inherit', env: { ...process.env, DATABASE_URL: dbUrl } });
 				log('schema pushed');
-				run(`bun src/crud-check.ts '${dbUrl}'`, tmpDir);
+				runWatched(tmpDir, 'crud-check', 'resolved', ['src/crud-check.ts', dbUrl]);
 				log('CRUD through the composed use cases OK (create, findById, list, query, update, delete, NotFoundError); an integration run on the integration system; OAuth state, a stored grant and a refresh on the auth and connections systems; workspaces, membership and the requester, evicted across apps and cleared on reconnect; the workspace commands, each with its refusals');
 				// J-1: an event starts a job and its step completes; then a process killed mid-step, and a restart that resumes it.
-				run(`bun src/jobs-check.ts bridge '${dbUrl}'`, tmpDir);
+				const publish = () => {
+					const printed = runWatched(tmpDir, 'publish', 'resolved', ['src/jobs-check.ts', 'publish', dbUrl]);
+					return /invoice (\S+)/.exec(printed)?.[1] ?? fail(`publish should print the invoice's id: ${printed}`);
+				};
+				runWatched(tmpDir, 'bridge', 'own-work', ['src/jobs-check.ts', 'bridge', dbUrl, publish()]);
 				await killAndResume(tmpDir, dbUrl);
 				log('jobs: invoice_created started invoice.follow_up through the bridge, and it completed; a run killed mid-step resumed in a new process');
+				log('actors: every statement on an entity ran as somebody whose grants were resolved, and in the bridge and job processes as the app itself');
+				tripwireCanFail(tmpDir, dbUrl, publish);
 			} finally {
 				admin(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
 			}

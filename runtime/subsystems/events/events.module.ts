@@ -65,13 +65,14 @@ import {
   REDIS_URL,
   TYPED_EVENT_BUS,
 } from './events.tokens';
-import { DRIZZLE } from '../../constants/tokens';
+import { ACCESS, DRIZZLE } from '../../constants/tokens';
+import type { GrantResolver } from '../../access/grant-resolver';
 import type { DrizzleClient } from '../../types/drizzle';
 import { DrizzleEventBus } from './event-bus.drizzle-backend';
 import { MemoryEventBus } from './event-bus.memory-backend';
 import type { IEventBus } from './event-bus.protocol';
 import { EventScheduler, scheduledEventsFromRegistry } from './event-scheduler';
-import type { EventsModuleOptions } from './events-options';
+import type { EventsModuleOptions, RedisEventBusConstructor } from './events-options';
 import { BRIDGE_OUTBOX_DRAIN_HOOK } from '../bridge/bridge.tokens';
 import type { IBridgeOutboxDrainHook } from '../bridge/bridge.protocol';
 // #6 — `RedisEventBus` is lazy-loaded only when `backend: 'redis'` is selected.
@@ -91,11 +92,12 @@ useNestLogger();
  * check time — important because that file is filtered out of drizzle/
  * memory installs (#6).
  */
-async function loadRedisEventBus(): Promise<new (url: string, opts: EventsModuleOptions) => object> {
+async function loadRedisEventBus(): Promise<RedisEventBusConstructor> {
   // Non-literal specifier — TS gives this an `any` module type, sidestepping
-  // resolution of a file that may not be vendored.
+  // resolution of a file that may not be vendored. The class is held to the
+  // same type in its own file.
   const specifier = './event-bus.redis-backend';
-  const mod = (await import(specifier)) as { RedisEventBus: new (url: string, opts: EventsModuleOptions) => object };
+  const mod = (await import(specifier)) as { RedisEventBus: RedisEventBusConstructor };
   return mod.RedisEventBus;
 }
 
@@ -195,6 +197,7 @@ async function buildEventBusAsync(
   options: EventsModuleOptions,
   db: DrizzleClient | null,
   redisUrl: string,
+  access: GrantResolver,
 ): Promise<unknown> {
   if (options.backend === 'drizzle') {
     if (!db) {
@@ -203,15 +206,15 @@ async function buildEventBusAsync(
           'Ensure DatabaseModule (or another provider exposing DRIZZLE) is imported before EventsModule.forRootAsync.',
       );
     }
-    return new DrizzleEventBus(db, options);
+    return new DrizzleEventBus(db, access, options);
   }
   if (options.backend === 'redis') {
     // #6: lazy import — the redis backend ships only with `--backend redis`
     // installs; drizzle/memory consumers never touch the file.
     const RedisEventBus = await loadRedisEventBus();
-    return new RedisEventBus(redisUrl, options);
+    return new RedisEventBus(redisUrl, access, options);
   }
-  return new MemoryEventBus(options);
+  return new MemoryEventBus(access, options);
 }
 
 @Module({})
@@ -244,11 +247,13 @@ export class EventsModule {
             options: EventsModuleOptions,
             db: DrizzleClient | null,
             redisUrl: string,
-          ) => buildEventBusAsync(options, db, redisUrl),
+            access: GrantResolver,
+          ) => buildEventBusAsync(options, db, redisUrl, access),
           inject: [
             EVENTS_MODULE_OPTIONS,
             { token: DRIZZLE, optional: true },
             REDIS_URL,
+            ACCESS,
           ],
         },
         {
@@ -292,11 +297,11 @@ export class EventsModule {
             // lifecycle on the returned instance, so we drop the old bare
             // `RedisEventBus` provider entry.
             provide: EVENT_BUS,
-            useFactory: async (url: string, opts: EventsModuleOptions): Promise<object> => {
+            useFactory: async (url: string, access: GrantResolver, opts: EventsModuleOptions): Promise<object> => {
               const RedisEventBus = await loadRedisEventBus();
-              return new RedisEventBus(url, opts);
+              return new RedisEventBus(url, access, opts);
             },
-            inject: [REDIS_URL, EVENTS_MODULE_OPTIONS],
+            inject: [REDIS_URL, ACCESS, EVENTS_MODULE_OPTIONS],
           },
           ...buildTypedBusProviders(multiTenant, options.typedBus),
         ],
@@ -310,14 +315,14 @@ export class EventsModule {
       options.backend === 'drizzle'
         ? {
             provide: EVENT_BUS,
-            useFactory: (db: DrizzleClient, opts: EventsModuleOptions, hook: IBridgeOutboxDrainHook | undefined) =>
-              new DrizzleEventBus(db, opts, hook ?? null),
-            inject: [DRIZZLE, EVENTS_MODULE_OPTIONS, { token: BRIDGE_OUTBOX_DRAIN_HOOK, optional: true }],
+            useFactory: (db: DrizzleClient, access: GrantResolver, opts: EventsModuleOptions, hook: IBridgeOutboxDrainHook | undefined) =>
+              new DrizzleEventBus(db, access, opts, hook ?? null),
+            inject: [DRIZZLE, ACCESS, EVENTS_MODULE_OPTIONS, { token: BRIDGE_OUTBOX_DRAIN_HOOK, optional: true }],
           }
         : {
             provide: EVENT_BUS,
-            useFactory: (opts: EventsModuleOptions) => new MemoryEventBus(opts),
-            inject: [EVENTS_MODULE_OPTIONS],
+            useFactory: (access: GrantResolver, opts: EventsModuleOptions) => new MemoryEventBus(access, opts),
+            inject: [ACCESS, EVENTS_MODULE_OPTIONS],
           };
 
     return {

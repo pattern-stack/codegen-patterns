@@ -11,6 +11,7 @@ import { describe, expect, it } from 'bun:test';
 
 import {
   MissingTenantIdError,
+  NO_TENANT,
   SYSTEM_ACTOR_ID,
   getTenantId,
   requireRequester,
@@ -22,12 +23,14 @@ import {
   withSuperuserScope,
   withTenantScope,
   withUserScope,
-  SYSTEM_ROLE,
+  isTheAppItself,
   systemActor,
   type RequesterContext,
 } from '../../../../runtime/base-classes/tenant-context';
+import { SYSTEM_ROLE } from '../../../../runtime/access/names';
 import { SYSTEM_TENANT } from '@pattern-stack/jobs';
 import { grantedLevels, MissingGrantsError } from '../../../../runtime/access';
+import { testAccess } from '../../../../runtime/access/testing';
 import { tenantRunScope } from '../../../../runtime/subsystems/jobs/tenant-run-scope';
 
 const OWNER = 'WidgetRepository';
@@ -219,7 +222,7 @@ describe('what a scope helper does to the actor (ACCESS-2a)', () => {
 
 describe('systemActor (ACCESS-2a)', () => {
   it("is the app's own work, in one tenant: the sentinel id, the system role, every user's rows, no grants yet", () => {
-    expect(systemActor('t-a')).toEqual({
+    expect(JSON.parse(JSON.stringify(systemActor('t-a')))).toEqual({
       userId: SYSTEM_ACTOR_ID,
       kind: 'system',
       roles: [SYSTEM_ROLE],
@@ -230,10 +233,69 @@ describe('systemActor (ACCESS-2a)', () => {
     expect(systemActor(null).tenantId).toBeNull();
   });
 
-  it('is what a job run enters as; the system tenant is the null partition', async () => {
-    const as = (tenantId: string) => tenantRunScope({ tenantId } as never, async () => requireRequester());
-    expect(await as('t-a')).toEqual(systemActor('t-a'));
-    expect(await as(SYSTEM_TENANT)).toEqual(systemActor(null));
+  it('no tenant named is not the null partition: there is no tenant key, so a scoped repository throws', async () => {
+    expect('tenantId' in systemActor(undefined)).toBe(false);
+    expect(systemActor(null)).toHaveProperty('tenantId', null);
+    expect(() => getTenantId('strict', 'TaskRepository')).toThrow();
+    await withRequester(systemActor(undefined), () => {
+      expect(() => getTenantId('strict', 'TaskRepository')).toThrow(MissingTenantIdError);
+    });
+  });
+
+  it("reads a run's two words, which are strings, and takes any other string as a tenant", () => {
+    expect(systemActor(SYSTEM_TENANT)).toEqual(systemActor(null));
+    expect(systemActor(NO_TENANT)).toEqual(systemActor(undefined));
+    expect(systemActor('__system').tenantId).toBe('__system');
+    expect(NO_TENANT).not.toBe(SYSTEM_TENANT);
+  });
+
+  it("is what a job run enters as, with what the role holds; the run's words are the actor's to read", async () => {
+    const access = testAccess({ grants: { system: { 'task.read': ['tenant'] } } });
+    const as = (tenantId: string) => tenantRunScope(access)({ tenantId } as never, async () => requireRequester());
+    const grants = new Map([['task.read', new Set(['tenant'])]]);
+    expect(await as('t-a')).toEqual({ ...systemActor('t-a'), grants });
+    expect(await as(SYSTEM_TENANT)).toEqual({ ...systemActor(null), grants });
+    expect(await as(NO_TENANT)).toEqual({ ...systemActor(undefined), grants });
+  });
+});
+
+describe("a run's words for having no tenant are read at the one door (ACCESS-2b-1)", () => {
+  const access = testAccess();
+  const tenantIn = () => {
+    const who = requireRequester();
+    return 'tenantId' in who ? who.tenantId : 'none named';
+  };
+  /** Every call a job's step can hand its own run's `tenantId` to. */
+  const DOORS: Array<[string, (tenantId: string) => Promise<unknown>]> = [
+    ['nothing: the actor the engine set', async () => tenantIn()],
+    ['access.runAs, for a person', (tenantId) => access.runAs({ userId: 'u', tenantId, roles: ['member'] }, tenantIn)],
+    ['access.runAs(systemActor(…))', (tenantId) => access.runAs(systemActor(tenantId), tenantIn)],
+    ['withTenantScope', (tenantId) => withTenantScope(tenantId, tenantIn)],
+    ['withRequester', (tenantId) => withRequester({ userId: 'u', tenantId }, tenantIn)],
+  ];
+
+  it.each(DOORS)('%s', async (_door, enter) => {
+    const inARunOf = (tenantId: string) => tenantRunScope(access)({ tenantId } as never, () => enter(tenantId));
+    expect(await Promise.all([inARunOf('t-a'), inARunOf(SYSTEM_TENANT), inARunOf(NO_TENANT)])).toEqual(['t-a', null, 'none named']);
+  });
+
+  it('a role source is asked about the tenant, never about the word', async () => {
+    expect((await access.withGrants({ userId: 'u', tenantId: SYSTEM_TENANT, roles: [] })).tenantId).toBeNull();
+    expect('tenantId' in (await access.withGrants({ userId: 'u', tenantId: NO_TENANT, roles: [] }))).toBe(false);
+  });
+});
+
+describe('isTheAppItself (ACCESS-2b-1)', () => {
+  it('only what systemActor made, and what was copied from it in code', async () => {
+    const actor = systemActor('t');
+    expect(isTheAppItself(actor)).toBe(true);
+    expect(isTheAppItself({ ...actor, tenantId: 'other' })).toBe(true);
+    expect(await withRequester(actor, () => withTenantScope('other', () => isTheAppItself(requireRequester())))).toBe(true);
+  });
+
+  it('nothing a sign-in can build: not a copy of every field it shows, nor the actor itself sent and read back', () => {
+    expect(isTheAppItself({ userId: SYSTEM_ACTOR_ID, kind: 'system', roles: [SYSTEM_ROLE], organizationId: null, scope: 'superuser' })).toBe(false);
+    expect(isTheAppItself(JSON.parse(JSON.stringify(systemActor('t'))))).toBe(false);
   });
 });
 

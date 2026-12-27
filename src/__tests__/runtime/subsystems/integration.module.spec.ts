@@ -17,6 +17,8 @@ import { Global, Module } from '@nestjs/common';
 import { drizzle } from 'drizzle-orm/pg-proxy';
 import { DRIZZLE } from '../../../../runtime/constants/tokens';
 import type { DrizzleClient } from '../../../../runtime/types/drizzle';
+import { withRequester } from '../../../../runtime/base-classes/tenant-context';
+import { AccessModule } from '../../../../runtime/nest-access.module';
 import { IntegrationModule } from '../../../../runtime/subsystems/integration/integration.module';
 import {
   INTEGRATION_CHANGE_SOURCE,
@@ -96,6 +98,8 @@ class NoopSink implements IIntegrationSink<CanonicalOpp> {
  * with a consumer-provided source + sink in a single `Test.createTestingModule`
  * call. This mirrors what a real consumer's `OpportunityIntegrationModule` looks like.
  */
+const APP_ACCESS = AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: false });
+
 @Module({
   providers: [
     { provide: INTEGRATION_CHANGE_SOURCE, useClass: OneChangeSource },
@@ -206,6 +210,7 @@ describe('IntegrationModule.forRoot({ backend: "memory" })', () => {
   it('resolves ExecuteIntegrationUseCase when a feature module binds source + sink', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
+        APP_ACCESS,
         IntegrationModule.forRoot({ backend: 'memory' }),
         EmptyFeatureModule,
       ],
@@ -230,9 +235,10 @@ describe('IntegrationModule.forRoot({ backend: "memory" })', () => {
 // ─── End-to-end memory run ──────────────────────────────────────────────────
 
 describe('IntegrationModule end-to-end (memory backend)', () => {
-  it('executes a run through the composed module with no tenantId (single-tenant)', async () => {
+  it('executes a run through the composed module for no tenant (single-tenant)', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
+        APP_ACCESS,
         IntegrationModule.forRoot({ backend: 'memory' }),
         TestFeatureModule,
       ],
@@ -247,6 +253,7 @@ describe('IntegrationModule end-to-end (memory backend)', () => {
       provider: 'salesforce-crm',
       direction: 'inbound',
       action: 'poll',
+      tenantId: null,
     });
 
     expect(result.status).toBe('success');
@@ -278,6 +285,7 @@ describe('IntegrationModule.forRoot({ multiTenant: true }) — enforcement', () 
   it('orchestrator rejects execute() with no tenantId', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
+        APP_ACCESS,
         IntegrationModule.forRoot({ backend: 'memory', multiTenant: true }),
         TestFeatureModule,
       ],
@@ -287,13 +295,14 @@ describe('IntegrationModule.forRoot({ multiTenant: true }) — enforcement', () 
     const recorder = moduleRef.get(MemoryRunRecorder);
 
     await expect(
-      orch.execute({
+      // Somebody who has no tenant: with nobody signed in it is refused before this (ACCESS-2b-1).
+      withRequester({ userId: 'user-1' }, () => orch.execute({
         subscription: { id: 'sub-1', domain: 'opportunity' },
         userId: 'user-1',
         provider: 'salesforce-crm',
         direction: 'inbound',
         action: 'poll',
-      }),
+      })),
     ).rejects.toBeInstanceOf(MissingTenantIdError);
 
     // Critical: no dangling `status=running` row. The orchestrator
@@ -306,6 +315,7 @@ describe('IntegrationModule.forRoot({ multiTenant: true }) — enforcement', () 
   it('orchestrator rejects execute() with explicit null tenantId', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
+        APP_ACCESS,
         IntegrationModule.forRoot({ backend: 'memory', multiTenant: true }),
         TestFeatureModule,
       ],
@@ -332,6 +342,7 @@ describe('IntegrationModule.forRoot({ multiTenant: true }) — enforcement', () 
   it('accepts a tenantId and passes it through the full run', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
+        APP_ACCESS,
         IntegrationModule.forRoot({ backend: 'memory', multiTenant: true }),
         TestFeatureModule,
       ],

@@ -47,7 +47,7 @@ export function AccessView({ state, onRetry }: { state: AccessState; onRetry: ()
         <div key={issue.key} style={{ display: 'flex', gap: 'var(--sp-2)', padding: '2px var(--sp-2)' }}>
           <span style={{ color: TONE_COLOR[issue.tone], fontWeight: 600, whiteSpace: 'nowrap' }}>{issue.label}</span>
           <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--t-secondary)', whiteSpace: 'nowrap' }}>{issue.at}</span>
-          <span style={{ color: 'var(--t-secondary)' }}>{issue.message}</span>
+          <span style={{ color: 'var(--t-secondary)', whiteSpace: 'pre-wrap' }}>{issue.message}</span>
         </div>
       ))}
     </section>

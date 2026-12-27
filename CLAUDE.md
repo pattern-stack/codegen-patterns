@@ -634,8 +634,8 @@ WAYS-1 below: `resolve(RequestFacts) → { requester } | { refusal }`, each refu
 (lets nobody in until sign-in is bound). Every option is a registry row, never a branch on a config value:
 `WORKSPACE_SOURCES` (header, path), `REQUESTER_RESOLVERS` (lookup), `REQUESTER_CACHES` (postgres, memory), each typed
 `Record<Name, Factory>` over a leaf name list (`identity/names.ts`) the config schema's enums come from. The composition
-writes the `requester` system (`<generated>/requester-system.ts`: it builds its own membership repository, and picks
-each port with `REGISTRY['<value>']`) and the `workspaces` module (`WorkspaceService`: the only writer of workspaces and
+writes the `requester` system (`<generated>/requester-system.ts`: `resolve` for a request, `runAs` for work that acts for a
+person; it builds its own membership repository, and picks each port with `REGISTRY['<value>']`) and the `workspaces` module (`WorkspaceService`: the only writer of workspaces and
 memberships; rights are the `ROLE_RIGHTS` table; the last owner stays, checked on owners locked in the write's
 transaction). The Postgres cache invalidates with `pg_notify` on the change's own transaction (`evict` follows the
 commit), stops caching while its `PgNotifyListener` is down (`onDrop`) and clears on every connect (`onConnect`, both
@@ -686,14 +686,31 @@ source, not a new kind of setting.
 
 The access half of ADR-049 (one owner per operation, access by permission); "Layers and access" below has the layers
 and what has landed. Spec keys: `LAYER-N` (the layers), `ACCESS-N`
-(permissions, roles, the check). **Landed: ACCESS-1 (who may do what) and ACCESS-2a (the running app can answer it). No
-generated service checks a permission yet** (ACCESS-2c), and only Hono requests carry grants (the other ways in:
-ACCESS-2b).
+(permissions, roles, the check). **Landed: ACCESS-1 (who may do what), ACCESS-2a (the running app can answer it) and
+ACCESS-2b-1 (work nobody started has an actor). No generated service checks a permission yet** (ACCESS-2c), and a Nest
+request carries no grants (ACCESS-2b-2).
 
 **An actor's grants are resolved once, at the edge, and travel on the requester** (`RequesterContext.roles`, `kind`,
 `grants`). `withGrants` (`runtime/access/grant-resolver.ts`) is the only reader of a role source (`ROLE_SOURCES`, picked
 by `access.role_source`): the composition's `access` system, or Nest's `ACCESS` (`AccessModule`, in the modules barrel).
-`resolveRequester` calls it for every Hono request; whatever else resolves a requester calls it before `withRequester`.
+`resolveRequester` calls it for every Hono request.
+
+**A way in with no request calls `runAs(requester, fn)`** on that same step, never `withRequester` (ACCESS-2b-1,
+`docs/specs/ACCESS-2b-1.md`): a job's steps, an event's handlers, a bridge trigger and an integration run act as
+`systemActor(tenantId)`, so what they may do is what the role `system` grants (it grants nothing to a requester `systemActor`
+didn't make: `isTheAppItself` reads a mark no sign-in can build, and `kind` is only a label), whoever published, pressed or
+enqueued. The buses, the jobs engine and `IntegrationRunner`
+take the step (`access`) in their constructors; `testAccess()` (`runtime/access/testing.ts`) is one for a test. A tenant
+has ADR-042's three states: a tenant, `null` for the rows that belong to none, `undefined` when nobody said, which a
+tenant-scoped repository refuses. A run stores its tenant as a string, so the last two have words: `SYSTEM_TENANT` and
+`NO_TENANT`, which `withRequester` reads (`tenantOf`); code that stores a tenant itself reads them with it too, and a
+request that says one is refused (`resolveRequester`). Starting a job or a sync without naming a tenant throws `StartedByNobodyError` with nobody signed in (a public route, a
+script: it would have `system`'s rights without a word in the code; one rule, `tenantOfStart`), and a job's start throws
+`MissingRunTenantError` when somebody who has none starts it in an app that has a `tenant_scoped` entity; `access.tenants` is generation's word for it. Work that acts for a person is identity's
+`requester` system's `runAs({ principalId, workspaceId }, fn)`. An error that says `nonRetryable: true` of itself
+(`saysNonRetryable`: a refusal) is tried once by a job, fails a bridge delivery alone, and stops an integration run with
+the cursor before the record.
+
 Below that, `grantedLevels(requester, permission)` is the one reader of grants, and `new Access<Permission>()`
 (`require`, `allows`) reads the ambient requester: it holds nothing, so no service takes it as an argument. A requester
 with no `grants` throws `MissingGrantsError` (a skipped step, a 500), never an answer. `roles` absent means the way in
@@ -721,8 +738,9 @@ on a base (default true) passes a grant on the base to its kinds; a part follows
 whole-set reads go through `loadProjectSurface` (`src/cli/shared/project-surface.ts`), as `project surface` does. Each
 problem's rule (`reference`, `coverage`, `unused`) has one row in `ISSUE_RULES` (`src/derived/access/issues.ts`) giving
 its `severity`: a grant that names nothing is an `error` and fails `entity new`; an ungranted permission (every one,
-with no `access:` block) and a `contexts:` entry no entity is in are warnings until ACCESS-2 makes coverage fatal with
-the check. `project access --check` fails on all three today. `entity new` / `junction new` carry the step's report as
+with no `access:` block), an app whose own work lacks a `system` role or whose events don't say their tenant
+(`own-work.ts`), and a `contexts:` entry no entity is in are warnings until ACCESS-2c makes coverage fatal with
+the check. `project access --check` fails on all of them today. `entity new` / `junction new` carry the step's report as
 `access: { files, warnings, error }` in every `--json` payload.
 
 ### Feeds (SYNC-1, `docs/specs/SYNC-1.md`)
@@ -894,7 +912,9 @@ than one write, or with an event of its own, opens one transaction (`this.reposi
 publishes which declared event (`emits:`) is `surface.service.publishes`; what fills each payload field is
 `src/derived/events/write-payload.ts`, and a field nothing can fill is a generation error. `generate: { lifecycle_events:
 false }` is for a row that holds a credential. Whose tenant an event is in is one rule for the three buses
-(`runtime/subsystems/events/event-tenant.ts`), and a service publishes in its row's (`tenantOf`). Reads take no `tx` yet: a use
+(`runtime/subsystems/events/event-tenant.ts`), and a service publishes in its row's (`tenantOf`). A row of an entity with
+no tenant belongs to none: with nobody naming one its events are `null`'s (`aboutUntenantedRow`, the base service's and
+the change emitter's; ACCESS-2b-1), while a scoped row's are refused. Reads take no `tx` yet: a use
 case works from what its writes return.
 
 ### Entity Families
@@ -1000,6 +1020,11 @@ late), and the smoke gate fails on a dangling `$ref` or a prefill its own DTO re
   split the tree into four type identities and the emitted collections stop compiling (FE-0, #620,
   `docs/specs/FE-0.md`). The consumer-owned `@repo/db/entities/*` and `@/lib/collections/auth` modules come from
   `test/smoke/fixtures-frontend/consumer/`; no template writes to either location, so they are fixtures, not stubs.
+- **The actor gates (ACCESS-2b-1)**: `test/smoke/_actor-tripwire.ts` is preloaded into each process of the pattern-stack
+  smoke's Postgres leg (`test-integration`) and fails when a statement on an entity's table runs with nobody behind it, or,
+  in a worker's process, as anyone but `system`; it takes the jobs' `runAs` out once per run to prove it can.
+  `who-starts-work.test.ts` is the census: a new timer, listener, decorator or boot hook in shipped code needs a row that
+  names the call that sets its actor, or why it touches no entity.
 - **Smoke tsc scoping**: every smoke (`test-smoke`, `-subsystems`, `-junction`, `-frontend`, `test-smoke-integration`) fails on **any** `tsc` diagnostic located in the project it generated. The shared `test/smoke/_consumer-errors.ts` drops a diagnostic only by **location** — outside the generated project, or in `node_modules` — never by message and never by directory. It is unit-tested (`src/__tests__/smoke/consumer-errors.test.ts`); do not add a predicate to it (charter I9). Judge a `tsc` run with `tscGateErrors({ code: status, output })`, never the diagnostics alone, and never write `status ?? 0`: a tool that never ran is no pass (#298). A unit test runs the repo's own `tsc` / `hygen` with `runPinned` (`src/__tests__/_pinned-tools.ts`), never `bunx`, which fetches the newest (#885). `gates-can-fail.test.ts` holds all of this.
 - **Tarball smoke**: `just test-post-publish` — pack all publishable packages, install into a fresh tmp project via npm, verify the consumer contract (files manifest, exports, bins, peer ranges), then re-run the smoke harness with the CLI/templates/runtime coming from the installed tarball (`SMOKE_TARBALL` mode). Gates every CI publish via `just publish-ci`. Catches the works-from-checkout-broken-from-tarball class (#190)
 - **Baseline tests**: `just test-baseline` — generate the closed entity set in `test/fixtures/entities/` (config `test/fixtures/codegen.config.yaml`) into repo-root `packages/api/src/` — the clean-lite-ps module tree plus the two cross-entity post-steps the CLI runs (the ADR-017 `modules.ts` / `schema.ts` barrels and REL-1's `relations.ts` manifest) — typecheck it against the in-repo runtime (`test/tsconfig.baseline.json`, which maps `@shared/*` onto `runtime/` and `@gen/*` onto the generated backend root so the scaffold's `database.module.ts` resolves its manifest import), and compare to `test/baseline/` snapshots. One pass, as `entity new --all` runs it (`entityNewArgs`): a render reads the whole set from the YAML, never from what an earlier render left on disk. Start from pristine state — the runner wipes the generated directories on each run, none of which holds a tracked file (#920: the runtime outputs go to `test/tmp/baseline/`; `compare` also holds the tracked `runtime/subsystems/events/generated/` to the snapshot, and only `just baseline` writes it). It stops on a `junctions/` or `relationships/` an interrupted scaffold run left at the root (#932).

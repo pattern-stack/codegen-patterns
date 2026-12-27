@@ -139,12 +139,14 @@ export const registerTaskPaths = (openApi) => openApi.registerPath('/tasks/{id}'
 		source: 'config',
 		grants: { member: { 'task.read': ['tenant'] }, visitor: { 'note.read': ['tenant'] } },
 		defaultRole: 'visitor',
+		tenants: false,
 	});
 	const HOLDS_MEMBER = { roles: ['member'], holds: [['task.read', 'tenant']] };
 	/** An app with identity: one user, a member of OURS only. */
 	const identified = (source: 'header' | 'path') => {
 		const workspaces = WORKSPACE_SOURCES[source]();
 		const resolver = REQUESTER_RESOLVERS.lookup({
+			access,
 			principals: { principalOf: async (request) => request.header('X-User') ?? null },
 			workspaces,
 			cache: { role: async ({ workspaceId }: { workspaceId: string }) => (workspaceId === OURS ? 'member' : null) } as never,

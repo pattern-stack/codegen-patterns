@@ -31,6 +31,7 @@ beforeAll(async () => {
   const { withRequester } = await import('@shared/base-classes/tenant-context');
   const { OPENAPI_REGISTRY, OpenApiRegistry } = await import('@shared/openapi');
   const { KnownErrorsModule } = await import('@shared/nest-error-filter');
+  const { AccessModule } = await import('@shared/nest-access.module');
   const { EventsModule } = await import('@shared/subsystems/events/events.module');
   const { DatabaseModule } = await import('../shared/database/database.module');
   const { WorkOrdersModule } = await import('@gen/modules/work-orders/work-orders.module');
@@ -43,7 +44,9 @@ beforeAll(async () => {
   })
   class OpenApiModule {}
 
-  const modules = [KnownErrorsModule, DatabaseModule, OpenApiModule, WorkOrdersModule, WorkOrderLinesModule];
+  // The barrel's first two, by hand: the events module takes the access step (ACCESS-2b-1).
+  const access = AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: true });
+  const modules = [KnownErrorsModule, access, DatabaseModule, OpenApiModule, WorkOrdersModule, WorkOrderLinesModule];
   for (const [name, imports] of [
     ['no events', modules],
     ['events', [...modules, EventsModule.forRoot({ backend: 'drizzle' })]],

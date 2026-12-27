@@ -40,6 +40,7 @@ import { buildSubsystemSchemaBarrel } from './subsystem-schema-generator.js';
 import { ENTITIES_SCHEMA_MODULE, SCHEMA_MODULE, SUBSYSTEMS_SCHEMA_MODULE } from '../../config/schema-modules.js';
 import { emptyPatternStackComposition } from './pattern-stack-composition.js';
 import { DATABASE_SYSTEM } from '../../emitters/composition/emit-composition.js';
+import { SCAFFOLD_GRANT_SET, systemRoleYaml } from '../../derived/access/index.js';
 import { DATABASE_URL_ENV, deriveProjectSettings } from '../../derived/settings/index.js';
 import { databaseUrlExpression, envExampleContent } from '../../emitters/settings/emit-settings.js';
 import {
@@ -265,6 +266,8 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	{ runtime: 'access/role-sources.ts', target: 'access/role-sources.ts' },
 	{ runtime: 'access/grant-resolver.ts', target: 'access/grant-resolver.ts' },
 	{ runtime: 'access/index.ts', target: 'access/index.ts' },
+	// What an app's own tests build a bus or a runner with. No app code imports it.
+	{ runtime: 'access/testing.ts', target: 'access/testing.ts' },
 	{ runtime: 'nest-access.module.ts', target: 'nest-access.module.ts', wirings: ['nest'] },
 	// ID-1, WAYS-1: who a request is from. Every way in reads it, identity installed or not; under Nest, `known-errors.ts`.
 	{ runtime: 'requester.ts', target: 'requester.ts' },
@@ -1201,23 +1204,21 @@ access:
   # The role of an actor whose way in names none.
   default_role: member
   grant_sets:
-    do_the_work:
+    ${SCAFFOLD_GRANT_SET}:
       about: Read and change everything in the ${SCAFFOLD_CONTEXT} context.
       grants:
         - { context: ${SCAFFOLD_CONTEXT}, actions: [read, create, update, delete] }
   roles:
     member:
       about: Does the work.
-      grants: [do_the_work]
+      grants: [${SCAFFOLD_GRANT_SET}]
     admin:
       about: Runs the app. Has what a member has until you grant it more.
       includes: [member]
     owner:
       about: Owns the app. Has what an admin has until you grant it more.
       includes: [admin]
-    system:
-      about: What jobs, integration runs and event handlers run as. No person has it.
-      grants: [do_the_work]
+${systemRoleYaml(SCAFFOLD_GRANT_SET)}
 
 contexts:
   # A grant on this context covers every entity that says \`context: ${SCAFFOLD_CONTEXT}\`, including ones added later.

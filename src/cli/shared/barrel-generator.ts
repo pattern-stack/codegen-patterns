@@ -54,6 +54,7 @@ import {
 	detectYamlType,
 } from '../../utils/yaml-loader.js';
 import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
+import { isTenantScoped } from '../../schema/tenancy.js';
 import type { PathsConfig } from '../../schema/codegen-config.schema.js';
 import { deriveJunctionName } from '../../schema/junction-definition.schema.js';
 import { invalidDefinitionError, relationshipFileFailure } from '../../utils/definition-invariant.js';
@@ -123,6 +124,8 @@ export interface EntityInfo {
 	 * context, so they stay flat.
 	 */
 	context?: string;
+	/** Whether the YAML says `tenant_scoped:`: `AccessModule` is told whether any entity is. */
+	tenantScoped?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -157,6 +160,7 @@ function collectEntities(entitiesDir: string, nonEntityDirs: readonly string[]):
 			plural: def.entity.plural,
 			// #403: `entity.context:` nests the module folder; undefined → flat.
 			context: def.entity.context,
+			tenantScoped: isTenantScoped(def.tenant_scoped),
 		});
 	}
 	// Deterministic: sort by singular name.
@@ -263,15 +267,16 @@ const HEADER = `${CODEGEN_BANNER}\n\n`;
  * file every app imports into its `AppModule`, so regenerating is enough to get them.
  *
  * - `KnownErrorsModule`: the global filter that answers an error the runtime knows with its own status instead of a 500.
- * - `AccessModule`: `ACCESS`, the step that resolves a requester's roles into grants, over `./permissions` (ACCESS-2a).
+ * - `AccessModule`: `ACCESS`, the step that resolves a requester's roles into grants, over `./permissions` (ACCESS-2a),
+ *   and whether the app has tenants (ACCESS-2b-1).
  */
 const RUNTIME_MODULES = [
 	{ moduleClass: 'KnownErrorsModule', runtimePath: 'nest-error-filter', entry: () => 'KnownErrorsModule' },
 	{
 		moduleClass: 'AccessModule',
 		runtimePath: 'nest-access.module',
-		entry: (roleSource: RoleSourceName) =>
-			`AccessModule.forRoot({ source: '${roleSource}', grants: ROLE_GRANTS, defaultRole: DEFAULT_ROLE })`,
+		entry: (roleSource: RoleSourceName, tenants: boolean) =>
+			`AccessModule.forRoot({ source: '${roleSource}', grants: ROLE_GRANTS, defaultRole: DEFAULT_ROLE, tenants: ${tenants} })`,
 	},
 ] as const;
 /** What `<generated>/sync/sync.module.ts` exports (SYNC-2). */
@@ -290,7 +295,8 @@ export function buildModulesBarrel(
 		...RUNTIME_MODULES.map((m) => `import { ${m.moduleClass} } from '${runtimeImport(runtimeMode, m.runtimePath)}';`),
 		"import { DEFAULT_ROLE, ROLE_GRANTS } from './permissions';",
 	];
-	const exportsList: string[] = RUNTIME_MODULES.map((m) => m.entry(roleSource));
+	const tenants = entities.some((e) => e.tenantScoped);
+	const exportsList: string[] = RUNTIME_MODULES.map((m) => m.entry(roleSource, tenants));
 
 	const taken = new Set<string>([...RUNTIME_MODULES.map((m) => m.moduleClass), ...(feeds ? [SYNC_MODULE] : [])]);
 	for (const ent of entities) {

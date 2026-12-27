@@ -194,8 +194,8 @@ wirings answer a refusal with its status:
   same body the Hono route gives, and the parity gate's no-grant leg holds the two equal.
 
 Agents and jobs are principals with a role. Jobs, integration runs and bridge handlers run as a `system` actor whose
-role, `system`, is granted what it needs like any other role; nothing bypasses the check. ACCESS-2 writes that role
-into the config, with the actor that has it.
+role, `system`, is granted what it needs like any other role; nothing bypasses the check. `project init` writes that role
+into the config, and `codegen project access` says when an app that needs it lacks it.
 
 *Revision 2026-12-23 (ACCESS-2a, `docs/specs/ACCESS-2a.md`). Settled while building; the owner to confirm:*
 
@@ -213,6 +213,20 @@ into the config, with the actor that has it.
 - Inside `withTenantScope` and `withAllTenants` the actor **keeps the roles and grants of the workspace the request
   named**: server code chose to act for that actor in another tenant.
 - A grant covers rows by **level**; the one built-in level is `tenant`, every row of the tenant.
+
+*Revision 2026-12-23 (ACCESS-2b-1, `docs/specs/ACCESS-2b-1.md`). Settled while building; the owner to confirm:*
+
+- Work nobody started runs as `system` **whoever caused it**: a job does what `system` may do, not what the person who
+  enqueued it may, and an integration run started by a person is still the app's. Whoever may start it is decided by the
+  service method that starts it.
+- **`system` grants nothing to anybody else.** A requester that names the role and is not the app's own actor holds
+  nothing by it.
+- An actor always says its tenant, or says that it has none: a tenant, `null` for the rows that belong to none, or nobody
+  said, and then a tenant-scoped read refuses. Starting a job with nobody said is refused, in an app that has tenants.
+- **A job or a sync started with nobody signed in is refused, in every app, unless the start names the tenant.** It runs
+  with the rights of `system`, so a public route that starts one has to say so in its code.
+- **A refusal is not a failure to retry.** An error can say that trying again won't help (`nonRetryable`); a job, the
+  event bridge and an integration run read it.
 
 **Roles are data.** They are declared in `codegen.config.yaml`. This example is for an app with identity installed and
 a `work` context:

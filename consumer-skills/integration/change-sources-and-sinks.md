@@ -239,8 +239,8 @@ A `pattern: Integrated` entity's write names each `belongs_to` parent. Which key
 
 **A parent is found in the caller's tenant only.** One that only another tenant has is unresolved, exactly like one that
 nobody has: a NOT NULL key fails the record, naming the external id, and a nullable one stays empty until this record is
-written again after its parent has synced (nothing fills it in when the parent arrives). So a sync whose parents are tenant-scoped runs inside `withRequester({ …, tenantId })` (`null` means no tenant),
-even when the entity it writes is not tenant-scoped itself, and never inside `withAllTenants()`. A soft-deleted parent,
+written again after its parent has synced (nothing fills it in when the parent arrives). So a sync whose parents are tenant-scoped names its tenant, `execute({ …, tenantId })` (`null` means no tenant),
+even when the entity it writes is not tenant-scoped itself, and never reaches across tenants. A soft-deleted parent,
 or one another user owns, still resolves.
 
 The local-id row is for a model like synced `light`s under a `home` the app owns. Home Assistant knows nothing about the
@@ -331,7 +331,18 @@ services.
 
 ## Triggering a run
 
-`ExecuteIntegrationUseCase` does not schedule itself. Common triggers:
+`ExecuteIntegrationUseCase` does not schedule itself.
+
+**A run is the app's own work, whoever started it.** The source's reads, the sink's writes and the change emitter run as
+`system`, with what the role `system` grants, in the tenant `tenantId` names. Leave `tenantId` out and it is the tenant of
+whoever started the run: a job step's, or the person's who pressed "sync now". `userId` only says whose rows the sink
+writes. So a button that starts a run checks the person's permission before it calls `execute`.
+
+**With nobody signed in, `execute` has to be given `tenantId`** (`StartedByNobodyError`): a webhook, a script, your own timer.
+`null` is rows that belong to no tenant, and what an app without tenants writes. That is you saying that a stranger's request
+may start this sync with the app's own rights, so check the webhook's signature first. A job's step needs nothing.
+
+Common triggers:
 
 **Scheduled job (typical polling)** — wrap the use case in a job factory (the
 use case is its dependency, by the assembly's token) whose step names one of
@@ -419,12 +430,11 @@ Three things change when `multi_tenant: true`:
 1. **`IntegrationModule.forRoot({ backend: 'drizzle', multiTenant: true })`** in
    `AppModule` — binds the multi-tenant flag the orchestrator and Drizzle
    backends inject.
-2. **Every `execute()` call passes `tenantId`.** Missing/null throws
+2. **Every `execute()` call has a tenant**: the `tenantId` it is given, or the caller's. None, or null, throws
    `MissingTenantIdError` at entry, *before* a `integration_runs` row is opened (no
    dangling `status=running` rows). The Drizzle backends re-validate at their
    write boundary (defense in depth); all sites share one helper so error
-   messages match. Explicit `null` is allowed only for deliberate cross-tenant
-   work.
+   messages match.
 3. **Schema gains `tenant_id` columns** on all three integration tables. Flip
    `integration.multi_tenant: true` in `codegen.config.yaml`, re-run
    `subsystem install integration --force --force-config` to re-emit the schema, then
@@ -462,10 +472,12 @@ verify suppression in the audit log; the sink is never called.
 gives an end-to-end test with no Postgres:
 
 ```ts
+import { AccessModule } from '@shared/nest-access.module';
 import { IntegrationModule, MemoryRunRecorder } from '@shared/subsystems/integration';
 
 const moduleRef = await Test.createTestingModule({
   imports: [
+    AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: false }),
     IntegrationModule.forRoot({ backend: 'memory' }),
     OpportunityIntegrationTestModule,  // same shape as the real feature module, with fakes
   ],

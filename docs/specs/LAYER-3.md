@@ -318,8 +318,11 @@ tenant the event names, else the requester's.
 - **An event is in its row's tenant.** The requester's is the row's everywhere but inside `withAllTenants()`, where a create
   names its row's owner itself. There the service publishes in the row's own tenant (`tenantOf(row)`, new on the repository),
   or the whole row, and any job it starts, would land in the caller's. A bus has no row to ask, so an event published by hand
-  there names its tenant or gets the requester's.
-- **A requester who named no workspace**, writing a row that is in none, whose declared event has to be in one, gets the 400
+  there names its tenant or gets the requester's. *Changed by ACCESS-2b-1* (`docs/specs/ACCESS-2b-1.md`): a row of an entity
+  with no tenant belongs to none, so when the requester names no tenant its events are recorded for `null`. They were
+  refused.
+- **A requester who named no workspace**, whose event has to be in one (since ACCESS-2b-1, not one about a row of an entity
+  with no tenant), gets the 400
   `workspace_required` the repositories' own error already is (`runtime/known-errors.ts`). Both say they are not worth
   retrying (`nonRetryable`), so an integration run stops at the first record instead of failing each one.
 - **Option off: nothing changes.** The bridge starts a job in its event's tenant, so a stamp there would move where jobs run.

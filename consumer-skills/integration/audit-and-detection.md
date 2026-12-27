@@ -187,6 +187,7 @@ When `multi_tenant: true`, add `AND tenant_id = $1` to any of these.
 ```
 execute(input)
   ├─ assertTenantId(input.tenantId)             ← throws BEFORE startRun when multiTenant
+  ├─ everything below runs as `system`, in the run's tenant
   ├─ cursorBefore = cursors.get(subId, tenantId)
   ├─ runId = recorder.startRun({ subId, direction, action, cursorBefore, tenantId })
   │

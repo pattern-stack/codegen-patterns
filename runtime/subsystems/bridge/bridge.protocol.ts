@@ -189,7 +189,7 @@ export interface IJobBridge {
  * `parentRunId` is gone in JOBS-3: a child run is a step's `children`.)
  */
 export interface PublishAndStartOptions {
-  /** The run's tenant; none is `SYSTEM_TENANT` (JOBS-3). */
+  /** The run's tenant. Omitted: the requester's; with none, an app that has tenants refuses the start, and with nobody signed in every app does (ACCESS-2b-1). */
   tenantId?: string | null;
   /** The run's dedupe key: an open run on it answers the start (`@pattern-stack/jobs`' collision rules). */
   dedupeKey?: string;

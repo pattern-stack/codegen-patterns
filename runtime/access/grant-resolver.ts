@@ -1,10 +1,13 @@
 /**
  * The edge step (ADR-049 §4, ACCESS-2a): a requester's roles become its grants, once, where the requester is resolved.
  * It is the app's `access` system (pattern-stack) or `ACCESS` (Nest). Nothing after it asks where roles come from.
+ *
+ * `runAs` is what a way in calls (ACCESS-2b-1): the app's own work as `systemActor(tenantId)`, a person or an agent as
+ * whoever they are. App code calls it too, and never `withRequester`.
  */
-import { namesNobody, type RequesterContext } from '../base-classes/tenant-context';
+import { isTheAppItself, namesNobody, withRequester, withTenantRead, type RequesterContext } from '../base-classes/tenant-context';
 import { createLogger } from '../logger';
-import type { Grants, RoleSourceName, RowLevel } from './names';
+import { SYSTEM_ROLE, type Grants, type RoleSourceName, type RowLevel } from './names';
 import { ROLE_SOURCES, type RoleGrants } from './role-sources';
 
 export interface GrantResolver {
@@ -14,6 +17,10 @@ export interface GrantResolver {
    * gets the app's default role; `roles: []` says there are none, and gets nothing.
    */
   withGrants(requester: RequesterContext): Promise<RequesterContext>;
+  /** Run `fn` as this requester, with what its roles grant. */
+  runAs<T>(requester: RequesterContext, fn: () => PromiseLike<T> | T): Promise<T>;
+  /** Whether any entity's rows belong to a tenant: with one, work has to say whose it is. */
+  readonly tenants: boolean;
 }
 
 export interface GrantResolverOptions {
@@ -23,6 +30,8 @@ export interface GrantResolverOptions {
   readonly grants: RoleGrants;
   /** `DEFAULT_ROLE`: `access.default_role`, or null. */
   readonly defaultRole: string | null;
+  /** Whether any entity is `tenant_scoped`. Generation knows, and prints it. */
+  readonly tenants: boolean;
 }
 
 const logger = createLogger('access');
@@ -32,25 +41,42 @@ export function createGrantResolver(options: GrantResolverOptions): GrantResolve
   const source = ROLE_SOURCES[options.source](options.grants);
   const byDefault = options.defaultRole === null ? [] : [options.defaultRole];
   const warned = new Set<string>();
+  // Logged once each. A refusal can't say this: past this step only the actor's own roles are known.
+  const grantsNothing = (key: string, message: string): [] => {
+    if (!warned.has(key)) {
+      warned.add(key);
+      logger.warn(message);
+    }
+    return [];
+  };
+  const withGrants = async (given: RequesterContext): Promise<RequesterContext> => {
+    // A role source is asked about a tenant, never about a run's word for having none.
+    const requester = withTenantRead(given);
+    const roles = requester.roles ?? (namesNobody(requester) ? [] : byDefault);
+    const declared = await source.rolesIn(requester.tenantId);
+    const held = roles.flatMap((role) => {
+      // A sign-in that passes a token's role names, or its `kind`, through must not hand out the app's own.
+      if (role === SYSTEM_ROLE && !isTheAppItself(requester)) {
+        return grantsNothing(
+          'somebody else as system',
+          `the role '${SYSTEM_ROLE}' is the app's own work's, so it grants nothing to anybody who signs in. Take it out of ` +
+            "the requester's roles; the app's own work runs as systemActor(tenantId).",
+        );
+      }
+      const grants = declared.get(role);
+      if (grants) return [grants];
+      return grantsNothing(
+        role,
+        `the role '${role}' is not declared, so it grants nothing. Declared roles: ${[...declared.keys()].join(', ') || 'none'}. ` +
+          "Declare it, or correct the name where the requester's roles are set.",
+      );
+    });
+    return { ...requester, roles, grants: unionOf(held) };
+  };
   return {
-    async withGrants(requester) {
-      const roles = requester.roles ?? (namesNobody(requester) ? [] : byDefault);
-      const declared = await source.rolesIn(requester.tenantId);
-      const held = roles.flatMap((role) => {
-        const grants = declared.get(role);
-        if (grants) return [grants];
-        // The refusal can't say this: past this step only the actor's own roles are known.
-        if (!warned.has(role)) {
-          warned.add(role);
-          logger.warn(
-            `the role '${role}' is not declared, so it grants nothing. Declared roles: ${[...declared.keys()].join(', ') || 'none'}. ` +
-              "Declare it, or correct the name where the requester's roles are set.",
-          );
-        }
-        return [];
-      });
-      return { ...requester, roles, grants: unionOf(held) };
-    },
+    tenants: options.tenants,
+    withGrants,
+    runAs: async (requester, fn) => withRequester(await withGrants(requester), fn),
   };
 }
 

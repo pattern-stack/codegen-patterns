@@ -28,7 +28,7 @@ import { UsersModule } from '../modules/users/users.module';
 
 export const GENERATED_MODULES = [
 	KnownErrorsModule,
-	AccessModule.forRoot({ source: 'config', grants: ROLE_GRANTS, defaultRole: DEFAULT_ROLE }),
+	AccessModule.forRoot({ source: 'config', grants: ROLE_GRANTS, defaultRole: DEFAULT_ROLE, tenants: true }),
 	AccountsModule,
 	CatalogEntriesModule,
 	CommunicationsModule,

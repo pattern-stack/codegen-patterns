@@ -8,6 +8,7 @@ import type { ChunkClaim, SettleOutcome } from '../model/chunk.ts';
 import {
   ClaimLostError,
   errorTypeOf,
+  failsEveryItem,
   GateClosedError,
   JobDefinitionError,
   throttleOf,
@@ -298,6 +299,7 @@ async function runBatches(
     if (
       err instanceof ClaimLostError ||
       err instanceof JobDefinitionError ||
+      failsEveryItem(err) ||
       signal.aborted
     ) {
       recordFatal(err);

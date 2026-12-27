@@ -52,6 +52,7 @@ import {
 import { junctionIdentity } from '../../emitters/relations/build-graph.js';
 import { followedScopes, scopeOfEntity, type ScopeConfigLiteral } from '../../emitters/relations/scope.js';
 import { rowFor } from '../../utils/keyed-row.js';
+import { anyTenantScoped } from '../../schema/tenancy.js';
 import { junctionWiringFile } from '../../config/junction-naming.js';
 import { camelCase, emittedDir } from '../../config/file-naming.js';
 import { entityModuleNaming, entityRoutesFile, type EntityModuleNaming } from '../../config/module-tree.js';
@@ -941,7 +942,7 @@ function generatedSystems(
 			? [{ key: 'settings', apiType: 'Settings', apiTypeImport: from(settingsFile), exportName: 'settingsSystem', file: settingsFile, content: settingsContent(input.settings.settings, input.settings.runtimeImport, input.banner) }]
 			: []),
 		// ACCESS-2a: a requester's roles into its grants, for whatever resolves the requester.
-		{ key: 'access', apiType: 'GrantResolver', apiTypeImport: input.access.coreImport, exportName: 'accessSystem', file: accessFile, content: accessSystemContent(input.access, input.banner) },
+		{ key: 'access', apiType: 'GrantResolver', apiTypeImport: input.access.coreImport, exportName: 'accessSystem', file: accessFile, content: accessSystemContent(input.access, anyTenantScoped(input.relations.definitions.values()), input.banner) },
 		// J-1: the jobs engine; the events system's drain starts runs through it, so it comes first.
 		...(input.jobs
 			? [{ key: 'jobs', apiType: 'JobsApi', apiTypeImport: from(jobsFile), exportName: 'jobsSystem', file: jobsFile, content: jobsSystemContent(input.jobs, input.settings, input.banner) }]
@@ -959,7 +960,7 @@ function generatedSystems(
 		...(connectionsPlan
 			? [{ key: 'connections', apiType: 'ConnectionStore', apiTypeImport: from(connectionsPlan.storeFile), exportName: 'connectionsSystem', file: connectionsFile, content: connectionsSystemContent(connectionsPlan, connectionsFile, input.banner) }]
 			: []),
-		// ID-1: who a request is and in which workspace (the requester port, `requesterFor`, the cache).
+		// ID-1: who a request is and in which workspace (the requester port, `runAs`, the cache).
 		...(identityPlan
 			? [{ key: 'requester', apiType: 'RequesterApi', apiTypeImport: from(requesterFile), exportName: 'requesterSystem', file: requesterFile, content: requesterSystemContent(input.identity!, identityPlan, requesterFile, input.banner) }]
 			: []),
@@ -977,12 +978,12 @@ function generatedSystems(
 }
 
 /** `<generated>/access-system.ts` (ACCESS-2a): the step that resolves a requester's grants, as a `@pattern-stack/wiring` system. */
-function accessSystemContent(access: CompositionAccessInput, banner: string): string {
+function accessSystemContent(access: CompositionAccessInput, tenants: boolean, banner: string): string {
 	return `${banner}
 /**
- * The \`access\` system (ACCESS-2a): \`withGrants(requester)\` turns the requester's roles into what they may do, from
- * \`./permissions\` (codegen.config.yaml's \`access:\` block; \`codegen project access\` prints it). Whatever resolves a
- * requester calls it before \`withRequester\`. Asking for a permission needs no system: \`new Access<Permission>()\`.
+ * The \`access\` system (ACCESS-2a): \`runAs(requester, fn)\` runs work as somebody, with what their roles grant in
+ * \`./permissions\` (codegen.config.yaml's \`access:\` block; \`codegen project access\` prints it). The app's own work
+ * is \`systemActor(tenantId)\`. Asking for a permission needs no system: \`new Access<Permission>()\`.
  */
 import { createGrantResolver, type GrantResolver } from '${access.coreImport}';
 import { DEFAULT_ROLE, ROLE_GRANTS } from './permissions';
@@ -991,7 +992,7 @@ import { defineSystem } from './wiring';
 export const accessSystem = defineSystem({
   name: 'access',
   uses: [],
-  create: (): GrantResolver => createGrantResolver({ source: '${access.source}', grants: ROLE_GRANTS, defaultRole: DEFAULT_ROLE }),
+  create: (): GrantResolver => createGrantResolver({ source: '${access.source}', grants: ROLE_GRANTS, defaultRole: DEFAULT_ROLE, tenants: ${tenants} }),
 });
 `;
 }
@@ -1123,10 +1124,9 @@ function requesterSystemContent(identity: CompositionIdentityInput, plan: Identi
 	return `${banner}
 /**
  * The \`requester\` system (ID-1): the requester port the HTTP layer calls before every command (\`resolve\`), and
- * \`requesterFor\` for work with no request (a job, an agent), whose requester then goes through \`withGrants\` on the
- * \`access\` system. The principal comes from your \`principalSource\`, the workspace from the
- * \`${identity.workspaceFrom}\` source, the role from the \`${identity.cache}\` requester cache (filled from the memberships, evicted
- * when one changes). Each port is its registry's row for codegen.config.yaml's \`identity:\` block.
+ * \`runAs({ principalId, workspaceId }, fn)\` for work with no request that acts for a person (a job's step, an agent).
+ * The principal comes from your \`principalSource\`, the workspace from the \`${identity.workspaceFrom}\` source, the role from the
+ * \`${identity.cache}\` requester cache (filled from the memberships, evicted when one changes). Each port is its registry's row for codegen.config.yaml's \`identity:\` block.
  *
  * It builds its own membership repository: a system can't depend on a module, and a repository is stateless over
  * \`db\`, so this one reads what the \`${plan.module}\` module's does.
@@ -1158,8 +1158,8 @@ export const workspaceSource: WorkspaceSource = WORKSPACE_SOURCES['${identity.wo
 
 export const requesterSystem = defineSystem({
   name: 'requester',
-  uses: ['database'],
-  create: ({ database }): RequesterApi => {
+  uses: ['access', 'database'],
+  create: ({ access, database }): RequesterApi => {
     const memberships = ${create}(database.db);
     const cache = REQUESTER_CACHES['${identity.cache}']({
       db: database.db,
@@ -1167,10 +1167,10 @@ export const requesterSystem = defineSystem({
         (await memberships.findByWorkspaceIdAndUserId(workspaceId, principalId))?.role ?? null,
     });
     const workspaces = workspaceSource;
-    const resolver = REQUESTER_RESOLVERS['${identity.resolver}']({ principals: principalSource, workspaces, cache });
+    const resolver = REQUESTER_RESOLVERS['${identity.resolver}']({ access, principals: principalSource, workspaces, cache });
     return {
       resolve: (request) => resolver.resolve(request),
-      requesterFor: (who) => resolver.requesterFor(who),
+      runAs: (who, fn) => resolver.runAs(who, fn),
       cache,
       workspaces,
     };
@@ -1519,12 +1519,13 @@ function integrationSystemContent(integration: CompositionIntegrationInput, bann
 	const differ = integration.differ && (integration.differ.ignore || integration.differ.unignore) ? JSON.stringify(integration.differ) : '';
 	const byPath = new Set(row.byPath.map((b) => b.name));
 	const fromCore = ['DeepEqualDiffer', ...[row.cursorClass, row.recorderClass].filter((c) => !byPath.has(c)), 'type IntegrationSubstrate'];
+	const uses = ['access', ...(row.usesDatabase ? [DATABASE_SYSTEM] : [])];
 	const dbArgs = row.usesDatabase ? `database.db, ${integration.multiTenant}` : '';
 	return `${banner}
 /**
  * The \`integration\` system (S-3): the substrate every integration run shares, as a \`@pattern-stack/wiring\` system —
- * the cursor store, the run recorder (the \`integration_runs\` audit log), the default differ and the multi-tenant flag,
- * from codegen.config.yaml's \`integration:\` block. An \`IntegrationRunner\` takes them with its change source and sink:
+ * the access step (a run works as \`system\`), the cursor store, the run recorder (the \`integration_runs\` audit log),
+ * the default differ and the multi-tenant flag, from codegen.config.yaml's \`integration:\` block. An \`IntegrationRunner\` takes them with its change source and sink:
  * \`new IntegrationRunner({ ...integration, source, sink })\`.
  */
 import { ${fromCore.join(', ')} } from '${integration.coreImport}';
@@ -1535,8 +1536,9 @@ export type IntegrationApi = IntegrationSubstrate;
 
 export const integrationSystem = defineSystem({
   name: 'integration',
-  uses: [${row.usesDatabase ? `'${DATABASE_SYSTEM}'` : ''}],
-  create: (${row.usesDatabase ? '{ database }' : ''}): IntegrationApi => ({
+  uses: [${uses.map((u) => `'${u}'`).join(', ')}],
+  create: ({ ${uses.join(', ')} }): IntegrationApi => ({
+    access,
     cursors: new ${row.cursorClass}(${dbArgs}),
     recorder: new ${row.recorderClass}(${dbArgs}),
     differ: new DeepEqualDiffer<object>(${differ}),
@@ -1579,8 +1581,8 @@ const EVENT_BUSES: Readonly<Record<CompositionEventsInput['backend'], EventBusRo
 	drizzle: {
 		busClass: 'DrizzleEventBus',
 		bridged: true,
-		uses: (drained) => ['database', ...(drained ? ['jobs'] : [])],
-		params: (drained) => (drained ? '{ database, jobs }' : '{ database }'),
+		uses: (drained) => ['access', 'database', ...(drained ? ['jobs'] : [])],
+		params: (drained) => (drained ? '{ access, database, jobs }' : '{ access, database }'),
 		construct: (drained) =>
 			drained
 				? [
@@ -1590,16 +1592,16 @@ const EVENT_BUSES: Readonly<Record<CompositionEventsInput['backend'], EventBusRo
 						'    const deliveries = new DrizzleBridgeDeliveries(database.db, options.multiTenant ?? false);',
 						'    const drainer = new BridgeOutboxDrainer(jobs.starter, deliveries, bridgeRegistry);',
 						'    drainer.assertTriggersRegistered();',
-						'    const bus = new DrizzleEventBus(database.db, options, drainer);',
+						'    const bus = new DrizzleEventBus(database.db, access, options, drainer);',
 					]
-				: ['    const bus = new DrizzleEventBus(database.db, options);'],
+				: ['    const bus = new DrizzleEventBus(database.db, access, options);'],
 	},
 	memory: {
 		busClass: 'MemoryEventBus',
 		bridged: false,
-		uses: () => [],
-		params: () => '',
-		construct: () => ['    const bus = new MemoryEventBus(options);'],
+		uses: () => ['access'],
+		params: () => '{ access }',
+		construct: () => ['    const bus = new MemoryEventBus(access, options);'],
 	},
 };
 
@@ -1618,7 +1620,8 @@ function eventsSystemContent(
  * The \`events\` system (S-1): the event bus the generated services record their writes on, as a \`@pattern-stack/wiring\`
  * system. \`create\` builds the bus, its typed facade and the scheduler (for the events that declare \`schedule:\`);
  * \`start\` runs the drain loop and the scheduler only after every system and module was created, so every subscriber
- * is attached before the first event is delivered. \`stop\` stops both.
+ * is attached before the first event is delivered. \`stop\` stops both. A handler runs as the role \`system\`, in the
+ * tenant its event names.
  */
 import { ${busClass} } from '${events.backendImport}';
 import { EventScheduler, scheduledEventsFromRegistry, type EventsModuleOptions } from '${events.coreImport}';
@@ -1707,8 +1710,9 @@ function jobsSystemContent(jobs: CompositionJobsInput, settings: CompositionInpu
 /**
  * The \`jobs\` system (J-1): \`@pattern-stack/jobs\` on the app's Postgres, run in process. \`create\` builds the engine
  * over every job the app defines (\`./jobs\`) and the pools and knobs from codegen.config.yaml's \`jobs:\` block
- * (\`./app-config\`); \`starter.start(key, input)\` starts a run, and the bridge starts one per trigger. \`start\` checks
- * every job factory got its dependencies, then runs the executor's loop when this process is a worker
+ * (\`./app-config\`); \`starter.start(key, input, { tenantId })\` starts a run, and the bridge starts one per trigger. A job's code runs
+ * as the role \`system\`, in the run's tenant. \`start\` checks every job factory got its dependencies, then runs the
+ * executor's loop when this process is a worker
  * (\`JOBS_WORKER\`, default true; \`codegen project settings\` lists it). \`stop\` stops the loop, in-flight work settling.
  */
 import { ${engineImport} } from '${jobs.coreImport}';
@@ -1720,9 +1724,10 @@ export type JobsApi = JobsEngine;
 
 export const jobsSystem = defineSystem({
   name: 'jobs',
-  uses: ['database', 'settings'],
-  create: ({ database, settings }): JobsApi =>
+  uses: ['access', 'database', 'settings'],
+  create: ({ access, database, settings }): JobsApi =>
     createJobsEngine({
+      access,
       db: database.db,
       definitions: jobDefinitions,
       worker: ${worker} === 'true',

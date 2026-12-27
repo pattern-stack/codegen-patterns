@@ -19,9 +19,15 @@ import {
 } from '../../../../runtime/subsystems/bridge';
 import type { DomainEvent, IEventBus } from '../../../../runtime/subsystems/events/event-bus.protocol';
 import type { JobStarter } from '../../../../runtime/subsystems/jobs/job-starter';
+import { runTenant } from '../../../../runtime/subsystems/jobs/run-tenant';
+import { NO_TENANT, StartedByNobodyError, withNoRequester, withRequester } from '../../../../runtime/base-classes/tenant-context';
+import { SYSTEM_TENANT } from '@pattern-stack/jobs';
 
-/** What the fake `JobStarter.start` resolves to: the run (only its id is read) and whether it was created. */
-const started = (id: string) => ({ run: { id }, created: true });
+/** What the fake `JobStarter.start` resolves to: the run (its id and its tenant are read) and whether it was created. */
+const started = (id: string, tenantId: string = SYSTEM_TENANT) => ({ run: { id, tenantId }, created: true });
+
+/** Somebody signed in, in no workspace: who the tests that aren't about the tenant start as. */
+const asSomebody = <T>(fn: () => Promise<T>) => withRequester({ userId: 'u' }, fn);
 
 // ─── Test infrastructure ────────────────────────────────────────────────────
 
@@ -81,8 +87,9 @@ function makeHarness(opts: {
   }
 
   const startSpy = mock(
-    async (_key: string, _input: unknown, _opts?: unknown, _tx?: unknown) =>
-      started(opts.spawnedRunId ?? 'eager-run-id'),
+    async (key: string, _input: unknown, startOpts?: { tenantId?: string | null }, _tx?: unknown) =>
+      // The tenant is the real starter's rule.
+      started(opts.spawnedRunId ?? 'eager-run-id', runTenant(key, startOpts?.tenantId, { tenants: false })),
   );
 
   const jobs = { has: () => true, start: startSpy } as unknown as JobStarter;
@@ -171,7 +178,7 @@ describe('EventFlowService.publishAndStart — Case A (no registry match)', () =
       false,
     );
 
-    const result = await flow.publishAndStart(event() as never, JOB_KEY, { contactId: 'c1' });
+    const result = await asSomebody(() => flow.publishAndStart(event() as never, JOB_KEY, { contactId: 'c1' }));
 
     expect(result).toEqual({ runId: 'run-A' });
     expect(h.txInvocations).toBe(1);
@@ -187,11 +194,12 @@ describe('EventFlowService.publishAndStart — Case A (no registry match)', () =
   it("starts the run with trigger 'event', the caller's dedupeKey, over the facade's transaction", async () => {
     const h = makeHarness({ spawnedRunId: 'run-K' });
     const flow = new EventFlowService(h.db as never, h.bus as unknown as IEventBus, h.jobs, h.repo, {} as BridgeRegistry, false);
-    await flow.publishAndStart(event() as never, JOB_KEY, { contactId: 'c1' }, { dedupeKey: 'contact:c1' });
+    await asSomebody(() => flow.publishAndStart(event() as never, JOB_KEY, { contactId: 'c1' }, { dedupeKey: 'contact:c1' }));
     const [key, input, startOpts, tx] = h.startSpy.mock.calls[0]!;
     expect(key).toBe(JOB_KEY);
     expect(input).toEqual({ contactId: 'c1' });
-    expect(startOpts).toEqual({ tenantId: null, trigger: 'event', dedupeKey: 'contact:c1' });
+    // No tenant named: the starter's to resolve, from the requester, as for any start.
+    expect(startOpts).toEqual({ tenantId: undefined, trigger: 'event', dedupeKey: 'contact:c1' });
     expect(tx).toBe(h.bus.calls[0]![1]);
   });
 
@@ -205,7 +213,7 @@ describe('EventFlowService.publishAndStart — Case A (no registry match)', () =
       {} as BridgeRegistry,
       false,
     );
-    const result = await flow.publishAndStart(event() as never, JOB_KEY, {});
+    const result = await asSomebody(() => flow.publishAndStart(event() as never, JOB_KEY, {}));
     expect(result.runId).toBe('run-A2');
     expect(h.repo.getDeliveriesForEvent(EVENT_ID)).toHaveLength(0);
   });
@@ -224,7 +232,7 @@ describe('EventFlowService.publishAndStart — Case B (single matching trigger)'
       false,
     );
 
-    const result = await flow.publishAndStart(event() as never, JOB_KEY, { contactId: 'c1' });
+    const result = await asSomebody(() => flow.publishAndStart(event() as never, JOB_KEY, { contactId: 'c1' }));
 
     expect(result.runId).toBe('run-B');
     const deliveries = h.repo.getDeliveriesForEvent(EVENT_ID);
@@ -251,7 +259,7 @@ describe('EventFlowService.publishAndStart — Case B (single matching trigger)'
       reg,
       false,
     );
-    await flow.publishAndStart(event() as never, JOB_KEY, {});
+    await asSomebody(() => flow.publishAndStart(event() as never, JOB_KEY, {}));
 
     // Simulate the drain's attempt at the same (eventId, triggerId).
     const dup = h.repo.insertDelivery({
@@ -282,7 +290,7 @@ describe('EventFlowService.publishAndStart — Case B (multiple matching trigger
       false,
     );
 
-    await flow.publishAndStart(event() as never, JOB_KEY, {});
+    await asSomebody(() => flow.publishAndStart(event() as never, JOB_KEY, {}));
 
     const deliveries = h.repo.getDeliveriesForEvent(EVENT_ID);
     expect(deliveries).toHaveLength(2);
@@ -313,7 +321,7 @@ describe('EventFlowService.publishAndStart — rollback semantics', () => {
 
     let caught: unknown;
     try {
-      await flow.publishAndStart(event() as never, JOB_KEY, {});
+      await asSomebody(() => flow.publishAndStart(event() as never, JOB_KEY, {}));
     } catch (err) {
       caught = err;
     }
@@ -342,7 +350,7 @@ describe('EventFlowService.publishAndStart — multi-tenancy', () => {
       true, // multi-tenant
     );
     expect(
-      flow.publishAndStart(event() as never, JOB_KEY, {}),
+      asSomebody(() => flow.publishAndStart(event() as never, JOB_KEY, {})),
     ).rejects.toBeInstanceOf(MissingTenantIdError);
     // Throw is at function entry — no DB writes happened.
     expect(h.txInvocations).toBe(0);
@@ -365,6 +373,40 @@ describe('EventFlowService.publishAndStart — multi-tenancy', () => {
     expect(h.startSpy.mock.calls[0]![2]).toMatchObject({ tenantId: null });
     const deliveries = h.repo.getDeliveriesForEvent(EVENT_ID);
     expect(deliveries[0]!.tenantId).toBeNull();
+  });
+
+  it.each([
+    ["the requester's, when the call names none", undefined, 'tenant-7', 'tenant-7'],
+    ['none, when a step hands on a run that has none', NO_TENANT, 'tenant-7', null],
+    ["null, when a step hands on a run for the rows that belong to none", SYSTEM_TENANT, 'tenant-7', null],
+  ])("the ledger names the run's own tenant: %s (ACCESS-2b-1)", async (_what, tenantId, requesters, ledger) => {
+    const h = makeHarness();
+    const flow = new EventFlowService(
+      h.db as never, h.bus as unknown as IEventBus, h.jobs, h.repo, registryWith({ triggerId: `${JOB_KEY}#0`, jobKey: JOB_KEY }), false,
+    );
+    await withRequester({ userId: 'u', tenantId: requesters }, () => flow.publishAndStart(event() as never, JOB_KEY, {}, { tenantId }));
+    expect(h.repo.getDeliveriesForEvent(EVENT_ID).map((d) => d.tenantId)).toEqual([ledger]);
+  });
+
+  it('nobody signed in, and no tenant named: refused, and the event is rolled back with it; naming one goes on (ACCESS-2b-1)', async () => {
+    const h = makeHarness();
+    const flow = new EventFlowService(h.db as never, h.bus as unknown as IEventBus, h.jobs, h.repo, {} as BridgeRegistry, false);
+    // A public route's call: the sign-up that starts a job, say.
+    const refused = await withNoRequester(() => flow.publishAndStart(event() as never, JOB_KEY, {})).then(() => null, (err: Error) => err);
+    expect(refused).toBeInstanceOf(StartedByNobodyError);
+    expect(h.rolledBack).toBe(true);
+    const named = makeHarness();
+    const goesOn = new EventFlowService(named.db as never, named.bus as unknown as IEventBus, named.jobs, named.repo, {} as BridgeRegistry, false);
+    await withNoRequester(() => goesOn.publishAndStart(event() as never, JOB_KEY, {}, { tenantId: null }));
+    expect([named.startSpy.mock.calls.length, named.rolledBack]).toEqual([1, false]);
+  });
+
+  it("with multi_tenant on, a step's word for no tenant is none, and is refused as none is", async () => {
+    const h = makeHarness();
+    const flow = new EventFlowService(h.db as never, h.bus as unknown as IEventBus, h.jobs, h.repo, {} as BridgeRegistry, true);
+    const refused = await flow.publishAndStart(event() as never, JOB_KEY, {}, { tenantId: NO_TENANT }).then(() => null, (err: Error) => err);
+    expect(refused).toBeInstanceOf(MissingTenantIdError);
+    expect(h.txInvocations).toBe(0);
   });
 
   it('passes explicit string tenantId through to both eager start AND bridge_delivery', async () => {
@@ -411,7 +453,7 @@ describe('EventFlowService.publishAndStart — call ordering inside tx', () => {
       reg,
       false,
     );
-    await flow.publishAndStart(event() as never, JOB_KEY, {});
+    await asSomebody(() => flow.publishAndStart(event() as never, JOB_KEY, {}));
     expect(order).toEqual(['bus.publish', 'jobs.start', 'repo.insertDelivery']);
   });
 });

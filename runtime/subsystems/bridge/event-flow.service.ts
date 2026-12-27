@@ -40,6 +40,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 
 import { DRIZZLE } from '../../constants/tokens';
+import { tenantOf } from '../../base-classes/tenant-context';
 import type { DrizzleClient } from '../../types/drizzle';
 
 import { EVENT_BUS } from '../events/events.tokens';
@@ -107,11 +108,11 @@ export class EventFlowService implements IEventFlow {
     assertTenantId(
       'EventFlowService.publishAndStart',
       this.multiTenant,
-      opts.tenantId,
+      tenantOf(opts.tenantId),
     );
-    // Resolve null → null (cross-tenant work) once, so the same value
-    // flows to both the eager start AND the bridge_delivery row.
-    const tenantId: string | null = opts.tenantId ?? null;
+    // The run's tenant is the starter's to resolve, as for any start: what the
+    // caller named, else the requester's (ACCESS-2b-1).
+    const { tenantId } = opts;
 
     // Identify Case B — every registry entry whose jobKey matches.
     // Lead decision 2026-04-22: pre-write ALL matches (filter, not find)
@@ -139,7 +140,8 @@ export class EventFlowService implements IEventFlow {
             triggerId: trigger.triggerId,
             userRunId: run.id,
             status: 'delivered',
-            tenantId,
+            // The run's own, which the starter resolved: the ledger and the run say one tenant.
+            tenantId: tenantOf(run.tenantId) ?? null,
             attemptedAt: now,
             deliveredAt: now,
           },

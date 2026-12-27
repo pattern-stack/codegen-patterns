@@ -29,12 +29,13 @@ export const DRIZZLE = 'DRIZZLE' as const;
 export const EVENT_BUS = 'EVENT_BUS' as const;
 
 /**
- * Injection token for the step that resolves a requester's grants (`GrantResolver`, `runtime/access/`).
+ * Injection token for the app's access step (`GrantResolver`, `runtime/access/`): who a piece of work runs as, with what
+ * their roles grant.
  *
- * Provided globally by the `AccessModule` the generated modules barrel lists. A way in takes it, and passes what it
- * returns to `withRequester`:
+ * Provided globally by the `AccessModule` the generated modules barrel lists. A way in takes it and calls `runAs`:
  * ```typescript
- * constructor(@Inject(ACCESS) private readonly grants: GrantResolver) {}
+ * constructor(@Inject(ACCESS) private readonly access: GrantResolver) {}
+ * nightly() { return this.access.runAs(systemActor(tenantId), () => this.invoices.sendDue()); }
  * ```
  */
 export const ACCESS = 'ACCESS' as const;

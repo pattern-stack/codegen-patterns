@@ -49,6 +49,8 @@ import { domainEvents, type DomainEventRecord } from './domain-events.schema';
 import type { EventsModuleOptions } from './events-options';
 import type { IBridgeOutboxDrainHook } from '../bridge/bridge.protocol';
 import { createLogger } from '../../logger';
+import type { GrantResolver } from '../../access/grant-resolver';
+import { eventActor } from './event-actor';
 import { withEventTenant } from './event-tenant';
 import { failureReason } from './failure-reason';
 import {
@@ -174,6 +176,8 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
 
   constructor(
     private readonly db: DrizzleClient,
+    /** The app's access step: an event is drained and handled as `system`, with what that role grants. */
+    private readonly access: GrantResolver,
     opts?: EventsModuleOptions,
     /**
      * Bridge subsystem hook (BRIDGE-4). Optional — when the bridge
@@ -579,6 +583,10 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
   /**
    * Drain one batch (BRIDGE-4 restructure of EVT-4).
    *
+   * Each event is handled as the app's own actor, in the tenant it names
+   * (`eventActor`): the bridge's triggers and the subscribers alike. The
+   * drain itself, the claim and the stamp, touches the outbox alone.
+   *
    * Two-phase per drained event:
    *
    *   1. **Per-event transaction** — bridge fanout (`bridgeHook.processEvent`)
@@ -651,39 +659,43 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
         occurredAt: row.occurredAt instanceof Date ? row.occurredAt : new Date(row.occurredAt as unknown as string),
         metadata: (row.metadata ?? undefined) as Record<string, unknown> | undefined,
       };
-
-      // Phase 1 — per-event tx: bridge fanout + processed_at stamp.
-      try {
-        await this.db.transaction(async (tx) => {
-          if (this.bridgeHook) {
-            await this.bridgeHook.processEvent(event, tx);
-          }
-          await tx
-            .update(domainEvents)
-            .set({ status: 'processed', processedAt: new Date(), error: null })
-            .where(
-              and(
-                eq(domainEvents.id, event.id),
-                eq(domainEvents.status, 'pending'),
-              ),
-            );
-        });
-      } catch (err) {
-        // Infra-level failure inside the per-event tx — bridge inserts
-        // and processed_at both rolled back. Log and move on; the next
-        // drain cycle re-claims the row. UNIQUE on bridge_delivery makes
-        // the retry idempotent.
-        this.logger.error(
-          `Per-event tx failed for event id=${event.id} type=${event.type}: ${failureReason(err)}`,
-        );
-        continue;
-      }
-
-      // Phase 2 — best-effort subscriber dispatch. processed_at is already
-      // committed; subscribers must not gate forward progress.
-      const failures = await this.dispatch(event);
-      if (failures.length > 0) await this.recordFailures(event, failures);
+      await this.access.runAs(eventActor(event), () => this.deliver(event));
     }
+  }
+
+  /** One event, both phases: the bridge and the stamp in its transaction, then its subscribers. */
+  private async deliver(event: DomainEvent): Promise<void> {
+    // Phase 1 — per-event tx: bridge fanout + processed_at stamp.
+    try {
+      await this.db.transaction(async (tx) => {
+        if (this.bridgeHook) {
+          await this.bridgeHook.processEvent(event, tx);
+        }
+        await tx
+          .update(domainEvents)
+          .set({ status: 'processed', processedAt: new Date(), error: null })
+          .where(
+            and(
+              eq(domainEvents.id, event.id),
+              eq(domainEvents.status, 'pending'),
+            ),
+          );
+      });
+    } catch (err) {
+      // Infra-level failure inside the per-event tx — bridge inserts
+      // and processed_at both rolled back. Log and move on; the next
+      // drain cycle re-claims the row. UNIQUE on bridge_delivery makes
+      // the retry idempotent.
+      this.logger.error(
+        `Per-event tx failed for event id=${event.id} type=${event.type}: ${failureReason(err)}`,
+      );
+      return;
+    }
+
+    // Phase 2 — best-effort subscriber dispatch. processed_at is already
+    // committed; subscribers must not gate forward progress.
+    const failures = await this.dispatch(event);
+    if (failures.length > 0) await this.recordFailures(event, failures);
   }
 
   /** Writes why subscribers failed on the event's row. Never throws: the drain goes on. */

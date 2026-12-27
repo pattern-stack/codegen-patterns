@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { OPENAPI_REGISTRY, OpenApiRegistry } from '@shared/openapi';
+import { AccessModule } from '@shared/nest-access.module';
 import { KnownErrorsModule } from '@shared/nest-error-filter';
 import { AccountsModule } from '@gen/modules/accounts/accounts.module';
 import { AccountProfilesModule } from '@gen/modules/account-profiles/account-profiles.module';
@@ -61,8 +62,9 @@ class OpenApiModule {}
 @Module({
   imports: [
     // What the generated modules barrel lists first: an error the runtime knows (a foreign-key / unique violation, …) is
-    // a 4xx, not a 500.
+    // a 4xx, not a 500; and the access step, which the events, jobs and integration modules take (ACCESS-2b-1).
     KnownErrorsModule,
+    AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: true }),
     DatabaseModule,
     OpenApiModule,
     ScaffoldContactsModule,

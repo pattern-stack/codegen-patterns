@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 
+import { testAccess } from '../../../../runtime/access/testing';
 import {
 	BaseService,
 	type IBaseRepository,
@@ -15,7 +16,8 @@ import {
 } from '../../../../runtime/base-classes/base-service';
 import { NotFoundError } from '../../../../runtime/errors';
 import type { DomainEvent } from '../../../../runtime/subsystems/events/event-bus.protocol';
-import { withAllTenants, withRequester } from '../../../../runtime/base-classes/tenant-context';
+import { SYSTEM_ACTOR_ID, systemActor, withAllTenants, withRequester, type RequesterContext } from '../../../../runtime/base-classes/tenant-context';
+import { MissingTenantIdError } from '../../../../runtime/subsystems/events/events-errors';
 import { MemoryEventBus } from '../../../../runtime/subsystems/events/event-bus.memory-backend';
 import { TypedEventBus } from '../../../../runtime/subsystems/events/generated/bus';
 
@@ -148,10 +150,14 @@ describe("a `null` transaction is none", () => {
 
 describe('whose event it is, under `events.multi_tenant: true`', () => {
 	/** The tenants of what `run` records, on the real memory bus. */
-	async function tenantsOf(requester: { userId: string; tenantId?: string }, run: (s: Service) => Promise<unknown>, all: boolean) {
-		const bus = new MemoryEventBus({ backend: 'memory', multiTenant: true });
-		const h = harness({ typed: ['created'] });
-		const declared = new TypedEventBus(bus, true);
+	async function tenantsOf(
+		requester: RequesterContext | null,
+		run: (s: Service) => Promise<unknown>,
+		all: boolean,
+		{ multiTenant = true, h = harness({ typed: ['created'] }) } = {},
+	) {
+		const bus = new MemoryEventBus(testAccess(), { backend: 'memory', multiTenant });
+		const declared = new TypedEventBus(bus, multiTenant);
 		Object.assign(h.service, {
 			eventBus: bus,
 			typedWriteEvents: {
@@ -159,7 +165,8 @@ describe('whose event it is, under `events.multi_tenant: true`', () => {
 					declared.publish('contact_created', row.id, { accountId: null, contactId: row.id, createdBy: 'u1' }, options),
 			},
 		});
-		await withRequester(requester, () => (all ? withAllTenants(() => run(h.service)) : run(h.service)));
+		const write = () => (all ? withAllTenants(() => run(h.service)) : run(h.service));
+		await (requester ? withRequester(requester, write) : write());
 		return bus.publishedEvents.map((e) => [e.type, e.metadata?.tenantId]);
 	}
 	const create = (s: Service) => s.create({ name: 'Ada', tenantId: 't2' } as Partial<Contact>);
@@ -176,8 +183,36 @@ describe('whose event it is, under `events.multi_tenant: true`', () => {
 		expect(await tenantsOf({ userId: 'admin', tenantId: 't1' }, upsert, true)).toEqual([['contact.created', 't2']]);
 	});
 
+	const untenanted = (s: Service) => s.create({ name: 'Ada' });
+
+	// ACCESS-2b-1: the row belongs to none, so its events do. Without this a nightly job couldn't write a `rate`.
+	it.each([
+		["a schedule's job, a tick's handler or a scheduled sync", systemActor(undefined), false],
+		['a person in no workspace', { userId: 'u1', roles: [] }, false],
+		['nobody at all, in a script', null, false],
+		['an admin with no tenant of their own, over every tenant', { userId: 'admin' }, true],
+	] as Array<[string, RequesterContext | null, boolean]>)('a row of an entity with no tenant, written by %s: the null partition’s', async (_who, requester, all) => {
+		expect(await tenantsOf(requester, untenanted, all)).toEqual([['contact.created', null], ['contact_created', null]]);
+	});
+
+	it('and who wrote it is still the caller: the publish alone is in the null partition', async () => {
+		const h = harness({ typed: ['created'] });
+		await withRequester(systemActor(undefined), () => h.service.create({ name: 'Ada' }));
+		expect(h.typed).toEqual([{ write: 'created', options: { tx: OPENED, metadata: { userId: SYSTEM_ACTOR_ID } }, actorId: SYSTEM_ACTOR_ID }]);
+	});
+
+	it('a row that HAS a tenant, by a requester who names none: still refused, and rolled back', async () => {
+		const h = harness({ typed: ['created'] });
+		const refused = await tenantsOf(systemActor(undefined), create, false, { h }).then(() => null, (err: unknown) => err);
+		expect(refused).toBeInstanceOf(MissingTenantIdError);
+		expect(h.transactions()).toEqual(['open', 'rollback']);
+	});
+
+	it('with the option off nothing is stamped on it, so no handler and no job moves', async () => {
+		expect(await tenantsOf(systemActor(undefined), untenanted, false, { multiTenant: false })).toEqual([['contact.created', undefined], ['contact_created', undefined]]);
+	});
+
 	it('a row of an entity with no tenant, there: the caller’s', async () => {
-		const untenanted = (s: Service) => s.create({ name: 'Ada' });
 		expect(await tenantsOf({ userId: 'admin', tenantId: 't1' }, untenanted, true)).toEqual([['contact.created', 't1'], ['contact_created', 't1']]);
 	});
 

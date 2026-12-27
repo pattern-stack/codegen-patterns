@@ -19,7 +19,7 @@
  * Pure. Every issue is collected, so one run names them all.
  */
 
-import { DEFAULT_ROLE_SOURCE, TENANT_LEVEL, type RoleSourceName } from '../../../runtime/access/names.js';
+import { DEFAULT_ROLE_SOURCE, SYSTEM_ROLE, TENANT_LEVEL, type RoleSourceName } from '../../../runtime/access/names.js';
 import { ACTIONS, isBuiltInAction } from '../../access/actions.js';
 import { CONTEXT_GRANTS_CHILDREN_BY_DEFAULT } from '../../schema/access-rules.js';
 import type { AccessConfig, ContextsConfig, GrantLine } from '../../schema/codegen-config.schema.js';
@@ -299,6 +299,15 @@ export function resolveAccessTable(input: ResolveAccessInput): { table: AccessTa
 	// ── `default_role`, `nobody`, coverage ──────────────────────────────────
 	if (access.default_role !== undefined && !Object.hasOwn(access.roles, access.default_role)) {
 		issues.push(accessIssue('reference', 'access.default_role', `names the role '${access.default_role}', which does not exist. Roles: ${list(roleNames)}.`));
+	}
+	if (access.default_role === SYSTEM_ROLE) {
+		issues.push(
+			accessIssue(
+				'reference',
+				'access.default_role',
+				`names '${SYSTEM_ROLE}', the role the app's own work runs as. It grants nothing to anybody else. Name a role people have, or leave it out.`,
+			),
+		);
 	}
 	const order = new Map(catalog.permissions.map((p, i) => [p.name, i]));
 	const grantedBy = (permission: string) => roleNames.filter((r) => granted.get(r)!.has(permission));

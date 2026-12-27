@@ -1,4 +1,4 @@
-import { NonRetryableError } from '../model/errors.ts';
+import { failsEveryItem, NonRetryableError } from '../model/errors.ts';
 
 /**
  * Temporal's retry-policy shape, so a Temporal executor takes it as is. The delay before
@@ -13,7 +13,10 @@ export interface RetryPolicy {
   maximumIntervalMs?: number;
   /** Attempts in all, the first included. 0 is unlimited (Temporal's convention). */
   maximumAttempts: number;
-  /** Error types (`.name`, or a `.code`) that never retry, on top of every `NonRetryableError`. */
+  /**
+   * Error types (`.name`, or a `.code`) that never retry, on top of every `NonRetryableError` and every error that says
+   * `nonRetryable: true` of itself.
+   */
   nonRetryableErrorTypes?: readonly string[];
 }
 
@@ -36,12 +39,12 @@ export function computeBackoff(policy: RetryPolicy, attempts: number): number {
   return Number.isFinite(raw) ? Math.min(raw, max) : max;
 }
 
-/** Whether an error must never be retried under a policy: a `NonRetryableError`, or a listed type. */
+/** Whether an error must never be retried under a policy: a `NonRetryableError`, one that says so of itself, or a listed type. */
 export function isNonRetryable(
   err: unknown,
   policy: RetryPolicy | undefined,
 ): boolean {
-  if (err instanceof NonRetryableError) return true;
+  if (err instanceof NonRetryableError || failsEveryItem(err)) return true;
   const e = (typeof err === 'object' && err !== null ? err : {}) as {
     name?: unknown;
     code?: unknown;

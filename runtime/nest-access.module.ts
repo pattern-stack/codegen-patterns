@@ -3,7 +3,7 @@
  * requester. Global, and listed in `GENERATED_MODULES` over `<generated>/permissions.ts`, so nothing imports it:
  *
  * ```typescript
- * constructor(@Inject(ACCESS) private readonly grants: GrantResolver) {}
+ * constructor(@Inject(ACCESS) private readonly access: GrantResolver) {}
  * ```
  *
  * Asking for a permission needs no injection: `new Access<Permission>()` reads the requester.

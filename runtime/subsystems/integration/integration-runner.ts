@@ -7,6 +7,9 @@
  * One class. Reused across every `(provider, detection-mode, canonical-entity)`
  * tuple. Parameterized over `T` so canonical records stay typed end-to-end.
  *
+ * A run is the app's own work: everything below happens as `system`, in the run's tenant, whoever started it
+ * (ACCESS-2b-1). With nobody signed in, the start names the tenant or is refused (`tenantOfStart`).
+ *
  * Flow per run:
  *
  *   1. `recorder.startRun(...)` — opens a `integration_runs` row in 'running'.
@@ -51,6 +54,8 @@
  *   - the upstream consumer's `IntegrationRunRecorderService` class injection replaced with the
  *     `IIntegrationRunRecorder` protocol (backend lands in SYNC-4)
  */
+import type { GrantResolver } from '../../access/grant-resolver';
+import { systemActor, tenantOfStart } from '../../base-classes/tenant-context';
 import { saysNonRetryable } from '../../errors';
 import { createLogger } from '../../logger';
 import type { IChangeSource, Change } from './integration-change-source.protocol';
@@ -76,7 +81,7 @@ export interface ExecuteIntegrationInput<T> {
     readonly domain: string; // entityType — used on audit rows
     readonly externalRef?: string | null;
   };
-  /** Per-run user context; threaded through sink writes. */
+  /** Whose rows the sink writes. Not who the run acts as: that is `system`. */
   readonly userId: string;
   /** Provider label persisted on saved rows, e.g. `'salesforce-crm'`. */
   readonly provider: string;
@@ -84,7 +89,10 @@ export interface ExecuteIntegrationInput<T> {
   readonly direction: 'inbound' | 'outbound';
   /** Detection mode — maps 1:1 to `integration_runs.action`. */
   readonly action: 'poll' | 'cdc' | 'webhook' | 'manual' | 'writeback';
-  /** Multi-tenant deployments pass the tenant id through. */
+  /**
+   * The tenant the run works in, `null` for rows that belong to none. Left out: the tenant of whoever started it. With
+   * nobody signed in (a webhook, a script) it has to be given, or the run is refused: it does what `system` may do.
+   */
   readonly tenantId?: string | null;
   /**
    * Optional override — a specific change source for this run when
@@ -112,8 +120,10 @@ export interface ExecuteIntegrationResult {
 // IntegrationRunner
 // ============================================================================
 
-/** What a run is made of. The substrate (cursors, differ, recorder, multiTenant) is the `integration` system's. */
+/** What a run is made of. The substrate (access, cursors, differ, recorder, multiTenant) is the `integration` system's. */
 export interface IntegrationRunnerParts<T> {
+  /** The app's access step: what `system` holds. */
+  readonly access: GrantResolver;
   readonly source: IChangeSource<T>;
   readonly cursors: ICursorStore;
   readonly differ: IFieldDiffer<T>;
@@ -129,16 +139,17 @@ export interface IntegrationRunnerParts<T> {
 }
 
 /**
- * The substrate every run shares (S-3): the parts the `integration` system holds (the cursor store, the run recorder,
- * the default differ, the multi-tenant flag). A runner adds its source and sink:
+ * The substrate every run shares (S-3): the parts the `integration` system holds (the access step, the cursor store, the
+ * run recorder, the default differ, the multi-tenant flag). A runner adds its source and sink:
  * `new IntegrationRunner({ ...substrate, source, sink })`.
  */
-export type IntegrationSubstrate = Pick<IntegrationRunnerParts<object>, 'cursors' | 'recorder' | 'differ'> & {
+export type IntegrationSubstrate = Pick<IntegrationRunnerParts<object>, 'access' | 'cursors' | 'recorder' | 'differ'> & {
   readonly multiTenant: boolean;
 };
 
 export class IntegrationRunner<T> {
   private readonly logger = createLogger(this.constructor.name);
+  private readonly access: GrantResolver;
   private readonly source: IChangeSource<T>;
   private readonly cursors: ICursorStore;
   private readonly differ: IFieldDiffer<T>;
@@ -148,6 +159,7 @@ export class IntegrationRunner<T> {
   private readonly emitter: IIntegrationChangeEmitter | null;
 
   constructor(parts: IntegrationRunnerParts<T>) {
+    this.access = parts.access;
     this.source = parts.source;
     this.cursors = parts.cursors;
     this.differ = parts.differ;
@@ -158,15 +170,29 @@ export class IntegrationRunner<T> {
   }
 
   async execute(input: ExecuteIntegrationInput<T>): Promise<ExecuteIntegrationResult> {
+    // Whose run it is, once: a job's step hands on its own run's `tenantId`, whose two words aren't a tenant's id.
+    // With nobody signed in it has to be named, as a job's start does.
+    const actor = systemActor(
+      tenantOfStart({
+        asked: input.tenantId,
+        what: `the integration run of subscription '${input.subscription.id}'`,
+        write: (it) => `execute({ …, ${it} })`,
+        tenants: this.access.tenants,
+      }),
+    );
+    const { tenantId } = actor;
     // Defense-in-depth tenancy guard — fire BEFORE startRun so a rejected
     // input never leaves a dangling `status=running` row. Backends also
     // enforce (SYNC-4), but failing fast at the orchestrator boundary is
     // cheaper for observability, metrics, and manual cleanup.
-    assertTenantId(input.tenantId, {
+    assertTenantId(tenantId, {
       multiTenant: this.multiTenant,
       operation: 'execute',
     });
+    return this.access.runAs(actor, () => this.run({ ...input, tenantId }));
+  }
 
+  private async run(input: ExecuteIntegrationInput<T>): Promise<ExecuteIntegrationResult> {
     const source = input.sourceOverride ?? this.source;
     const startedAt = Date.now();
     const cursorBefore = await this.cursors.get(input.subscription.id, input.tenantId);

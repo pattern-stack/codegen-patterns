@@ -5,6 +5,8 @@
  * to the integration tokens, so a Nest assembly provides it as a class. See the runner for the flow.
  */
 import { Inject, Injectable, Optional } from '@nestjs/common';
+import type { GrantResolver } from '../../access/grant-resolver';
+import { ACCESS } from '../../constants/tokens';
 import type { IChangeSource } from './integration-change-source.protocol';
 import type { ICursorStore } from './integration-cursor-store.protocol';
 import type { IFieldDiffer } from './integration-field-diff.protocol';
@@ -31,6 +33,7 @@ export class ExecuteIntegrationUseCase<T extends Record<string, unknown>> extend
     @Inject(INTEGRATION_FIELD_DIFFER) differ: IFieldDiffer<T>,
     @Inject(INTEGRATION_SINK) sink: IIntegrationSink<T>,
     @Inject(INTEGRATION_RUN_RECORDER) recorder: IIntegrationRunRecorder,
+    @Inject(ACCESS) access: GrantResolver,
     @Optional()
     @Inject(INTEGRATION_MULTI_TENANT)
     multiTenant: boolean = false,
@@ -39,6 +42,6 @@ export class ExecuteIntegrationUseCase<T extends Record<string, unknown>> extend
     @Inject(INTEGRATION_CHANGE_EMITTER)
     emitter: IIntegrationChangeEmitter | null = null,
   ) {
-    super({ source, cursors, differ, sink, recorder, multiTenant, emitter });
+    super({ access, source, cursors, differ, sink, recorder, multiTenant, emitter });
   }
 }

@@ -28,7 +28,7 @@ The `jobs:` block is smaller. These keys are now errors that name themselves and
 | `jobs.extensions` (`drizzle.listen_notify`, `drizzle.poll_interval_ms`, `bullmq.*`) | `jobs.poll_interval_ms`, `jobs.open_sweep_every`. There is no LISTEN wake or BullMQ option. |
 | `jobs.worker_pools`, `jobs.all_pools` | Delete them. Every executor runs every pool. |
 | `jobs.pools.<name>.queue`, `.reserved` | Delete them. A pool is a limiter named by its key; there are no reserved `events_*` pools. |
-| `jobs.multi_tenant` | Delete it. A run's tenant is the one its start names (`JobStarter.start({ tenantId })`; the bridge passes the event's); none is `SYSTEM_TENANT`. |
+| `jobs.multi_tenant` | Delete it. A run's tenant is the one its start names (`JobStarter.start({ tenantId })`; the bridge passes the event's), else the requester's. |
 | `entity.scopeable` (entity YAML) | Delete it. The engine has no job scopes. |
 
 What stays: `jobs.worker_mode` (`embedded`, the default, or `standalone`) and `jobs.pools`,
@@ -81,8 +81,8 @@ export const sendWelcomeEmailTriggers = jobTriggers('send_welcome_email', [
   `export const x = jobFactory({ deps: { sync: injected<ExecuteIntegrationUseCase<…>>('<ENTITY>_INTEGRATION_USE_CASE__<PROVIDER>'), clock: Clock }, create: ({ sync, clock }) => defineJob({ … }) })`.
   A dependency is named by its class or `injected<T>(token)`; the app resolves each from any module at boot (a
   missing one stops the boot, naming it). Use a dependency inside a step, never while building the job.
-- A step's code runs inside the repositories' requester scope, entered from the run's own tenant (`tenantRunScope`;
-  `SYSTEM_TENANT` is the null tenant partition, the user axis is `superuser`), as the old worker did.
+- A step's code runs as the app's own actor, the role `system`, in the run's own tenant (`tenantRunScope`;
+  `SYSTEM_TENANT` is the null tenant partition, the user axis is `superuser`).
 
 YAML jobs (`definitions/jobs/*.yaml`, RFC-0005) are emitted the new way: `<type>.job.generated.ts` holds
 `define<Type>Job(arms)`, and the emit-once `<type>.job.ts` is `export const <type>Job = define<Type>Job({ … })`.
@@ -100,8 +100,9 @@ moving each `runArm<Arm>` body into the matching arm function. The YAML keys `sc
 | a child run via `parentRunId` | a step's `children(...)` in the parent job |
 
 `start` inside a transaction (`tx`) creates the run in that transaction; the executor's open-run sweep finds it
-after the commit. Outside one, the run is submitted to this process's executor at once. A run with no tenant is
-`SYSTEM_TENANT`'s.
+after the commit. Outside one, the run is submitted to this process's executor at once. A start that
+names no tenant takes the requester's; with none, an app that has tenants refuses it, and with nobody signed in every app
+does (ACCESS-2b-1).
 
 ## 5. The standalone worker
 

@@ -67,7 +67,8 @@ import {
 import { integrationImportFor, subsystemCoreImport, subsystemsImport, type RuntimeMode } from "./runtime-import";
 import type { TargetWiring } from "../../targets/apps.js";
 import { emittedStem } from '../../config/file-naming.js';
-import { resolveTenancy, type TenantScopedDeclaration } from '../../schema/tenancy.js';
+import { inheritsOf } from "../../schema/inheritance.js";
+import { memberTenantColumn, resolveTenancy, type TenantScopedDeclaration } from '../../schema/tenancy.js';
 import { fieldsWithUserColumn, userColumnOf } from '../../schema/user-column.js';
 import {
   fieldColumnNullable,
@@ -1268,6 +1269,7 @@ export function emitAdapters(opts: EmitAdaptersOptions): EmitAdaptersResult {
             entityName,
             entityClass: loc.entityClass,
             surface,
+            tenantScoped: rowsHaveTenant(def!, opts.tenancyColumn, (name) => entityByName.get(name) ?? null),
             sourceDesc: `definitions entity '${entityName}' (integration.sink.emit_changes)`,
             mode,
           });
@@ -1334,6 +1336,16 @@ export function emitAdapters(opts: EmitAdaptersOptions): EmitAdaptersResult {
   }
 
   return result;
+}
+
+/** Whether an entity's rows belong to a tenant: its own `tenant_scoped`, or its base's for a family child, which declares none. */
+export function rowsHaveTenant(
+  def: EmitAdaptersEntity,
+  tenancyColumn: string,
+  definitionOf: (name: string) => EmitAdaptersEntity | null,
+): boolean {
+  const base = inheritsOf(def)?.base;
+  return memberTenantColumn(def.tenant_scoped, base ? definitionOf(base)?.tenant_scoped : undefined, tenancyColumn) !== null;
 }
 
 /**

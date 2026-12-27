@@ -4,7 +4,7 @@
  * (`generate.commands: false`): a generic `workspace list` would read every tenant's workspaces.
  *
  * Each runs on the `workspaces` module (`{ service }`) and reads the requester from the request state, as the service
- * does: a way in runs `invokeCommand` inside `withRequester(…)`. What the service throws for a caller's mistake is a
+ * does: a request's way in has set it, and other work runs `invokeCommand` inside the `requester` system's `runAs`. What the service throws for a caller's mistake is a
  * refusal by `attempt`'s one table: nobody signed in is `unauthenticated`, a role that may not is `forbidden`, the last
  * owner or a second add is `conflict`, a user or member that isn't there is `not-found`, a taken slug `unique-violation`.
  * `<generated>/commands.ts` lists them with the generated ones, built for the project: its workspace source (where a

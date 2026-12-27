@@ -36,6 +36,14 @@ export const sendWelcomeEmail = defineJob({
   `budget: { maxItems }`; the bridge passes none, so a bridge-triggered job needs `limits`.
 - **`limiter`** is the pool (see `pools-and-ordering.md`). A step with none takes no slot.
 - **`retry`** is Temporal's shape. A throttle (a `ThrottledError`, or a provider 429) never uses an attempt.
+- **A refused permission is not retried.** `ForbiddenError`, `UnauthorizedError` and a missing tenant are about who the
+  job runs as, so a step fails on its first attempt and a batch isn't split. If one item in a batch is refused for its
+  own reason (it acts for somebody who has left), catch that and return it in the batch's `failed`, which keeps the
+  others and the spend: `{ results, failed: [{ index: 3, errorType: 'NotAMember' }] }`. Don't turn a provider's rate
+  limit into a `ForbiddenError`: throw a `ThrottledError`.
+- **A batch step whose every item failed still completes, and so does its run.** The items are in its
+  output's `failed`, and the next step runs. So a job whose role holds nothing can look healthy: when the items matter,
+  have the next step check `<step>.failed` and throw. `codegen project access` shows what `system` holds.
 - Run `codegen entity new` after adding the file: the generated `<generated>/jobs.ts` lists the export and
   `JobsEngineModule` registers it at boot.
 
@@ -63,7 +71,15 @@ export class ContactsService extends ContactService {
 
 - With `tx`, the run is created in your transaction and the executor's open-run sweep picks it up after the commit
   (about a second). Without it, the run is submitted to this process's executor at once.
-- **`tenantId`** is the run's; omit it (or pass `null`) for `SYSTEM_TENANT`.
+- **`tenantId`** is whose work the run is. Leave it out inside a request or a step that has a tenant, and the run gets
+  that one. `null` is the rows that belong to no tenant. With neither, an app that has a `tenant_scoped` entity refuses
+  the start, naming the job; one that has none has nothing to say.
+- **A job does what the role `system` may do, whoever started it.** Decide who may start it in the service method that
+  starts it, before the start: `access.require('contact.welcome')`.
+- **With nobody signed in, the start has to name the tenant** (`StartedByNobodyError`): a public route (a sign-up, a
+  webhook) or a script. `start(key, input, { tenantId })`, or `{ tenantId: null }`. That is you saying that a stranger's
+  request may run this job with the app's own rights, so check what came in first. A tenant your middleware set on a
+  request with no sign-in doesn't count. A trigger or a schedule needs nothing.
 - **`dedupeKey`**: at most one open run per tenant, job and key. What a second start does is `collision`: `join`
   (default, returns the open run), `queue` (a new run held until the ones ahead end), `replace` (cancels the open
   one). `dedupeWindowMs` makes a start shortly after a run ended return that run too.
@@ -73,11 +89,15 @@ export class ContactsService extends ContactService {
 
 ## What a step's code may assume
 
-- It runs inside the repositories' requester scope for the run's tenant, as superuser on the user axis:
-  entity-repository reads and writes inside a step are scoped to that tenant with no plumbing. `SYSTEM_TENANT` is the
-  null tenant partition. A step acts for no user, so when it creates a row of a `user_tracking` entity it names the owner
-  (`create({ userId, … })`), or the create throws `MissingUserIdError`. A step doing one user's work carries that user in its
-  input and runs the calls in `withRequester({ userId, tenantId }, fn)`.
+- **It runs as the app itself**: the role `system` (`access.roles.system` in `codegen.config.yaml` says what that may
+  do), in the run's tenant, seeing every user's rows. Entity-repository reads and writes inside a step are scoped to that
+  tenant with no plumbing.
+- A run that names no tenant (a schedule's, or an event's that names none) has none: a read of a `tenant_scoped` entity
+  throws. Read across tenants with `withAllTenants`, then act in each with `withTenantScope(tenantId, fn)`.
+- **It acts for no user**, so when it creates a row of a `user_tracking` entity it names the owner
+  (`create({ userId, … })`), or the create throws `MissingUserIdError`.
+- To do part of a step as a person, run that part as them: `app.system('requester').runAs({ principalId, workspaceId },
+  fn)` with identity, else `access.runAs({ userId, tenantId, roles }, fn)`.
 - Its input and earlier outputs are plain JSON (no `Date`; times are ISO strings), at most 1 MB each.
 - It may run again after a crash before its output was recorded: make side effects idempotent (a dedupe key at the
   provider, an upsert).

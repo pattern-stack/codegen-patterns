@@ -9,7 +9,8 @@
  *   container to look a token up in.
  * - The Postgres store over the app's Drizzle client and the package's tables; the sinks (the active span, one log
  *   line per event through the logger port, the store's event log); the in-memory limiters, checked against the
- *   registry; the `InProcessExecutor`, every call into job code inside `tenantRunScope`; and a `JobRunStarter`.
+ *   registry; the `InProcessExecutor`, every call into job code as the app's own actor, in the run's tenant
+ *   (`tenantRunScope`); and a `JobRunStarter`.
  * - `start()` first checks that every factory's dependencies were provided (compose does not stop a part whose start
  *   failed, so nothing is started before the check), then starts the executor's loop when this process is a worker.
  *   `stop()` stops the loop and lets in-flight work settle; it is idempotent.
@@ -29,12 +30,15 @@ import { type EngineStore, engineSinks, fanOutSinks, inProcessExecutor, inProces
 import type { LimiterConfig } from '@pattern-stack/jobs/ports';
 import { type JobDatabase, jobTables, PostgresJobStore } from '@pattern-stack/jobs/postgres';
 
+import type { GrantResolver } from '../../access/grant-resolver';
 import { createLogger } from '../../logger';
 import { IN_PROCESS_DEFAULTS, type InProcessKnobs } from './in-process-defaults';
 import { JobRunStarter } from './job-run-starter';
 import { tenantRunScope } from './tenant-run-scope';
 
 export interface CreateJobsEngineOptions {
+  /** The app's access step: a run's code runs as `system`, with what that role grants. */
+  access: GrantResolver;
   /** The app's Drizzle client: the store reads and writes the package's tables through it. */
   db: unknown;
   /** Every job this app runs: the generated `jobDefinitions`. */
@@ -69,6 +73,7 @@ export interface JobsEngine {
 
 export function createJobsEngine(options: CreateJobsEngineOptions): JobsEngine {
   const logger = createLogger('JobEngine');
+  const around = tenantRunScope(options.access);
   const provided = new Map<JobFactory, Readonly<Record<string, unknown>>>();
   const resolve = (_token: unknown, at: { entry: JobFactory; name: string }): unknown => {
     const values = provided.get(at.entry);
@@ -87,17 +92,18 @@ export function createJobsEngine(options: CreateJobsEngineOptions): JobsEngine {
     registry,
     sinks,
     limiters: inProcessLimiters(registry, options.limiters ?? {}),
-    around: tenantRunScope,
+    around,
     knobs: { ...IN_PROCESS_DEFAULTS, ...options.inProcess },
   });
   const starter = new JobRunStarter({
+    access: options.access,
     registry,
     store,
     executor,
     tables: jobTables,
     clock: systemClock,
     events,
-    around: tenantRunScope,
+    around,
     worker: options.worker,
   });
 

@@ -5,9 +5,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
 import { createGrantResolver } from '../../../../runtime/access';
+import { testAccess } from '../../../../runtime/access/testing';
 import { ROLE_SOURCE_NAMES } from '../../../../runtime/access/names';
 import { ROLE_SOURCES, type RoleGrants } from '../../../../runtime/access/role-sources';
-import { systemActor, type RequesterContext } from '../../../../runtime/base-classes/tenant-context';
+import { requireRequester, systemActor, tryGetRequester, type RequesterContext } from '../../../../runtime/base-classes/tenant-context';
 import { getLoggerFactory, setLoggerFactory } from '../../../../runtime/logger';
 
 const GRANTS: RoleGrants = {
@@ -15,7 +16,7 @@ const GRANTS: RoleGrants = {
 	auditor: { 'task.read': ['tenant'], 'audit.read': ['tenant'] },
 	guest: {},
 };
-const resolver = (defaultRole: string | null = 'member') => createGrantResolver({ source: 'config', grants: GRANTS, defaultRole });
+const resolver = (defaultRole: string | null = 'member') => createGrantResolver({ source: 'config', grants: GRANTS, defaultRole, tenants: true });
 
 /** The requester's roles, and its grants as `permission: levels`. */
 const seen = ({ roles, grants }: RequesterContext) => ({
@@ -95,7 +96,7 @@ describe('withGrants', () => {
 		// Names every object has are no roles either.
 		expect(seen(await withGrants({ userId: 'u', roles: ['constructor', 'toString'] })).grants).toEqual({});
 		expect(warnings).toHaveLength(3);
-		await createGrantResolver({ source: 'config', grants: {}, defaultRole: null }).withGrants({ userId: 'u', roles: ['member'] });
+		await createGrantResolver({ source: 'config', grants: {}, defaultRole: null, tenants: false }).withGrants({ userId: 'u', roles: ['member'] });
 		expect(warnings.at(-1)).toContain('Declared roles: none.');
 	});
 
@@ -128,5 +129,66 @@ describe('withGrants', () => {
 		} finally {
 			(ROLE_SOURCES as { config: unknown }).config = config;
 		}
+	});
+});
+
+describe('the role system is only the app\'s own work\'s (ACCESS-2b-1)', () => {
+	// A fresh one for each, because a warning is logged once.
+	const fresh = () =>
+		createGrantResolver({ source: 'config', grants: { system: { 'task.delete': ['tenant'] }, member: { 'task.read': ['tenant'] } }, defaultRole: 'system', tenants: false });
+	const LOGGED = [
+		"the role 'system' is the app's own work's, so it grants nothing to anybody who signs in. Take it out of the requester's roles; " +
+			"the app's own work runs as systemActor(tenantId).",
+	];
+
+	it.each([
+		['a person whose roles name it', { userId: 'u', roles: ['system', 'member'] }],
+		['an agent whose roles name it', { userId: 'u', kind: 'agent', roles: ['system', 'member'] }],
+		['a token with roles and no user', { roles: ['system', 'member'] }],
+		["a sign-in that says kind: 'system'", { userId: 'u', kind: 'system', roles: ['system', 'member'] }],
+		['a copy of the actor, sent somewhere and read back', { ...JSON.parse(JSON.stringify(systemActor('t'))), roles: ['system', 'member'] }],
+	] as Array<[string, RequesterContext]>)('%s: nothing from it, the rest of what they hold, and a line in the log', async (_who, requester) => {
+		expect(seen(await fresh().withGrants(requester)).grants).toEqual({ 'task.read': ['tenant'] });
+		expect(warnings).toEqual(LOGGED);
+	});
+
+	it('nor through the default role', async () => {
+		expect(seen(await fresh().withGrants({ userId: 'u' })).grants).toEqual({});
+		expect(warnings).toEqual(LOGGED);
+	});
+
+	it('the app holds it, in whatever tenant it then works', async () => {
+		const actor = systemActor('t');
+		for (const requester of [actor, { ...actor, tenantId: 'other' }]) {
+			expect(seen(await fresh().withGrants(requester)).grants).toEqual({ 'task.delete': ['tenant'] });
+		}
+		expect(warnings).toEqual([]);
+	});
+});
+
+describe('runAs (ACCESS-2b-1)', () => {
+	it('runs the work as the requester, with their grants, and gives back what it returns', async () => {
+		const got = await resolver().runAs({ userId: 'u', tenantId: 't', roles: ['auditor'] }, async () => {
+			await new Promise((r) => setTimeout(r, 1));
+			return seen(requireRequester());
+		});
+		expect(got).toEqual({ roles: ['auditor'], grants: { 'task.read': ['tenant'], 'audit.read': ['tenant'] } });
+		expect(tryGetRequester()).toBeUndefined();
+	});
+
+	it('awaits a lazy result inside, passes an error on, and leaves the outer requester as it was', async () => {
+		const access = resolver();
+		await access.runAs({ userId: 'outer' }, async () => {
+			const lazy = { then: (done: (who: unknown) => void) => done(tryGetRequester()?.userId) } as PromiseLike<unknown>;
+			expect(await access.runAs({ userId: 'inner' }, () => lazy)).toBe('inner');
+			// Awaited by hand: `expect(…).rejects` turns Bun's event loop itself, and the context doesn't survive that.
+			const failure = await access.runAs({ userId: 'inner' }, () => Promise.reject(new Error('its own'))).then(() => null, (err: Error) => err);
+			expect(requireRequester().userId).toBe('outer');
+			expect(failure?.message).toBe('its own');
+		});
+	});
+
+	it('says whether the app has tenants, as it was told', () => {
+		expect([testAccess().tenants, testAccess({ tenants: true }).tenants]).toEqual([false, true]);
 	});
 });

@@ -136,9 +136,13 @@ export async function requesterCheck(url: string): Promise<void> {
     list.execute = execute;
     same(ran, [[['owner'], true], [['member'], true]], "a command runs as the requester's role in the workspace, with what the config grants it");
     // In no workspace a person has no role, so the app's default one is not theirs either.
-    const who = await app.system('requester').requesterFor({ principalId: ada });
-    const nowhere = 'requester' in who ? await app.system('access').withGrants(who.requester) : null;
-    same([nowhere?.roles, nowhere?.grants?.size], [[], 0], 'signed in, in no workspace: no role, no grants');
+    const holds = () => [requireRequester().roles, access.allows('project.delete')];
+    const requester = app.system('requester');
+    same(await requester.runAs({ principalId: ada }, holds), [[], false], 'signed in, in no workspace: no role, no grants');
+    // Work with no request that acts for a person: the same check, by ids.
+    same(await requester.runAs({ principalId: cleo, workspaceId: north }, holds), [['member'], true], "a person's work, in their workspace");
+    const stranger = await requester.runAs({ principalId: ben, workspaceId: north }, holds).then(() => null, (err: Error) => err.name);
+    same(stranger, 'ForbiddenError', 'a stranger to the workspace is refused');
 
     // At once, one per workspace, over and over: no request sees another's requester.
     const interleaved = await Promise.all(

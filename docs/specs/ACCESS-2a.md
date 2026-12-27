@@ -90,7 +90,7 @@ only when something asks; a requester that is never asked needs no grants.
 
 ```
 grantedLevels('invoice.delete'): this requester carries no grants, so nobody has decided what it may do. The way in that
-set it skipped a step: run the requester through withGrants(…) before withRequester(…). It is on the `access` system
+set it skipped a step: call runAs(requester, fn) instead of withRequester(requester, fn). It is on the `access` system
 (app.system('access')) or, under Nest, on ACCESS.
 ```
 
@@ -127,11 +127,15 @@ export const ROLE_SOURCES: Readonly<Record<RoleSourceName, (grants: RoleGrants) 
 export interface GrantResolver {
   /** The requester with `roles` (the ones used, so the default role shows) and `grants`: the union over them. */
   withGrants(requester: RequesterContext): Promise<RequesterContext>;
+  /** ACCESS-2b-1: run `fn` as this requester, with what its roles grant; and whether any entity is `tenant_scoped`. */
+  runAs<T>(requester: RequesterContext, fn: () => PromiseLike<T> | T): Promise<T>;
+  readonly tenants: boolean;
 }
 export interface GrantResolverOptions {
   readonly source: RoleSourceName;
   readonly grants: RoleGrants;
   readonly defaultRole: string | null;
+  readonly tenants: boolean;
 }
 /** The one construction: both wirings call it. */
 export function createGrantResolver(options: GrantResolverOptions): GrantResolver;
@@ -192,9 +196,8 @@ export async function resolveRequester(
 (`runtime/http/hono.ts`) passes it on, and `createApp` prints `app.system('access')` beside the port in both of its forms
 (identity's `requester` system, and the app's own port). An app with no port still runs its commands with no requester.
 
-**`requesterFor` is the other way to a requester**, for a job or an agent, and it does not pass here: what it returns has
-no grants. The four texts that describe it say "then `withGrants`" (`runtime/requester.ts`, the requester system's doc
-comment, `ID-1.md`, `ID-1b.md`), and ACCESS-2b gives those ways in the step.
+**Work with no request does not pass here.** It enters its actor with `runAs` (ACCESS-2b-1, `docs/specs/ACCESS-2b-1.md`):
+on the `access` system for the app's own work, on identity's `requester` system for a person's.
 
 ### For tests (`runtime/access/testing.ts`)
 
@@ -205,7 +208,8 @@ export interface TestActor extends Omit<RequesterContext, 'grants'> { readonly h
 ```
 
 A test says what the actor holds, not a role, and needs no source and no config. This step's own specs use it. It is not
-vendored and not in `index.ts`: 2c's conformance helper is its first outside caller and settles its shape.
+in `index.ts` (an app gets it as a file of its own since ACCESS-2b-1, with `testAccess()`, the step to build a bus or a
+runner with): 2c's conformance helper is its first outside caller and settles its shape.
 
 ## The actor (`runtime/base-classes/tenant-context.ts`)
 
@@ -218,13 +222,12 @@ readonly grants?: Grants;                                       // permission �
 
 export const SYSTEM_ROLE = 'system';
 /** The actor of work no person started, in this tenant (`null`: the system partition). It has no grants yet. */
-export function systemActor(tenantId: string | null): RequesterContext;
+export function systemActor(tenantId: string | null | undefined): RequesterContext;
 ```
 
 `systemActor` returns `{ userId: SYSTEM_ACTOR_ID, kind: 'system', roles: [SYSTEM_ROLE], organizationId: null, scope:
-'superuser', tenantId }`. `tenantRunScope` (jobs) is its one caller here; it built the same object by hand, without the
-role. Its grants are set where the job starts, in ACCESS-2b: until then a job whose own code asks for a permission gets
-`MissingGrantsError`. Nothing reads `kind` in this step.
+'superuser', tenantId }`. `undefined` (ACCESS-2b-1) is work whose tenant nobody named, and leaves `tenantId` out. Who runs
+as it, and with what grants, is ACCESS-2b-1's. Nothing reads `kind` in this step.
 
 **Which scope helpers keep `roles` and `grants`:**
 
@@ -238,12 +241,12 @@ Each helper's doc comment says its row, and for the three that build a new one, 
 where the roles come from**, because leaving `roles` out means the default role:
 
 ```ts
-// with identity: the membership decides (a stranger is a refusal, not a member)
-const who = await app.system('requester').requesterFor({ principalId, workspaceId });
-if ('refusal' in who) throw requesterError(who.refusal);
-await withRequester(await app.system('access').withGrants(who.requester), fn);
-// without: write them out
-await withRequester(await access.withGrants({ userId, tenantId, roles: ['member'] }), fn);
+// for a person, with identity: their membership decides (a stranger is refused)
+await app.system('requester').runAs({ principalId, workspaceId }, fn);
+// for a person, without
+await access.runAs({ userId, tenantId, roles: ['member'] }, fn);
+// the app's own work
+await access.runAs(systemActor(tenantId), fn);
 ```
 
 Every field of `RequesterContext` is optional, so `tsc` does not find a leftover `role` in an object held in a variable or
@@ -520,7 +523,7 @@ failing test naming the subject); the smokes' new checks were not. Run on the fi
 
 ## Docs changed in this branch
 
-ADR-049 (its dated note), `ACCESS-1.md`, `ID-1.md` and `ID-1b.md` (`roles`, and `requesterFor` "then `withGrants`"),
+ADR-049 (its dated note), `ACCESS-1.md`, `ID-1.md` and `ID-1b.md` (`roles`),
 `WAYS-1.md` (the line it named), `PW-4.md` (the filter's name), the repo `CLAUDE.md` (Access, identity, and the 4xx section),
 `README.md` and `docs/CONSUMER-SETUP.md` (the block, the filter, asking for a permission in your own code: **on Nest every
 such call is a 500 `MissingGrantsError` until ACCESS-2b**), the entity `yaml-reference.md` and `SKILL.md`, the codegen
@@ -530,17 +533,9 @@ skill. Each keeps its sentence that generated services check nothing yet. The re
 
 ## Left open
 
-**For ACCESS-2b, an actor at every way in**
-
-- Nest HTTP (`IUserContext` and its middleware), jobs, integration runs, bridge and event handlers, a CLI and MCP, each
-  through `withGrants`. The ones nobody started use `systemActor`; `tenantRunScope` then needs the resolver, so it stops
-  being a constant.
-- **`requesterFor`**: whether it takes the resolver, as `resolveRequester` does, or its callers keep the second step.
-- **Job retries.** A job retries `ForbiddenError` and `MissingGrantsError` three times by default (only
-  `JobDefinitionError` is exempt), and neither can succeed on a retry.
-- **An app that already has an `access:` block has no `system` role.** Its jobs then hold nothing, and the log says the
-  role is not declared. 2b decides whether generation says so first, when jobs, integration or the bridge is installed.
-- `auth.devAllowAnonymous`: a named dev actor with a role, or it goes.
+**For ACCESS-2b, an actor at every way in.** Work nobody started (jobs, events, the bridge, integration runs), work that
+acts for a person, what a job does with a refusal, and an app whose block has no `system` role are settled in
+`docs/specs/ACCESS-2b-1.md`. Requests (Nest HTTP, sign-in, `auth.devAllowAnonymous`) are `docs/specs/ACCESS-2b-2.md`.
 
 **For ACCESS-2c, the check**
 

@@ -133,15 +133,11 @@ facade directly:
 ```ts
 constructor(private eventFlow: IEventFlow) {}
 
-async signup(input: SignupInput, tx: Tx): Promise<void> {
-  // Tier 2: same transaction as the caller; durable but runs off the next
-  // poll cycle (~1 poll cycle, ~300ms-1s).
-  await this.eventFlow.publishAndStart(
-    'user.created',
-    'provision_workspace',
-    { userId: input.id },
-    { tx },
-  );
+async signup(event: UserCreatedEvent): Promise<void> {
+  // Tier 2: the event and the run in one transaction; durable, but runs off the
+  // next poll cycle (~300ms-1s). Nobody is signed in on a sign-up, so the start
+  // names the tenant: `null`, rows that belong to none. Without it, it is refused.
+  await this.eventFlow.publishAndStart(event, 'provision_workspace', { userId: event.aggregateId }, { tenantId: null });
 }
 ```
 

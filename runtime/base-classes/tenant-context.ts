@@ -7,16 +7,19 @@
  *
  * ## Where to set it (boundaries)
  *
- *   - HTTP / tRPC handlers — from the authenticated `ctx.user`
- *   - OAuth callbacks — whoever started the connect (`storeAs`, AUTH-1)
- *   - Jobs — the engine enters it for every step (`tenantRunScope`): the
- *     system actor, superuser on the user axis, in the run's tenant
- *   - Seeds, scripts, timers, webhooks — `systemActor(tenantId)` where the work
- *     is the app's own
+ *   - A request (HTTP, tRPC, MCP) — whoever it authenticated. An OAuth callback:
+ *     whoever started the connect (`storeAs`, AUTH-1)
+ *   - A job's step, an event's handler, an integration run — the app itself,
+ *     `systemActor(tenantId)`: superuser on the user axis, in the tenant of the
+ *     work. The runtime sets these (ACCESS-2b-1).
+ *   - Your own seed, script, timer or webhook — `systemActor(tenantId)` where the
+ *     work is the app's own, or the person it acts for
  *
- * Each boundary wraps the rest of the request in `withRequester({ userId,
- * organizationId }, () => ...)`. The context propagates through every `await`
- * to all downstream repo/service calls without being passed explicitly.
+ * Call `runAs(requester, fn)` on the app's access step (`access/`): it resolves
+ * what the requester may do, then enters it here. `withRequester` enters it as
+ * it is, so a permission asked for inside throws. The context propagates
+ * through every `await` to all downstream repo/service calls without being
+ * passed explicitly.
  *
  * ## Where to read it
  *
@@ -60,7 +63,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import type { Grants } from '../access/names';
+import { SYSTEM_ROLE, type Grants } from '../access/names';
 import type { NonRetryable } from '../errors';
 
 /**
@@ -148,7 +151,7 @@ export interface RequesterContext {
    * Set by the way in: identity's resolver from the membership (ID-1), a Nest app from its `IUserContext`.
    */
   readonly roles?: readonly string[];
-  /** Absent: a person. */
+  /** What it is called: absent, a person. A label, never a right: only `systemActor` makes the app itself (`isTheAppItself`). */
   readonly kind?: RequesterKind;
   /**
    * What the actor may do: permission → the levels held (ACCESS-2a). Resolved from `roles` once, where the requester is
@@ -177,12 +180,16 @@ const als = new AsyncLocalStorage<RequesterContext | undefined>();
  * the context had exited, and the hops would see no requester. Awaiting here
  * forces the build while the context is active, for every hatch that routes
  * through this one.
+ *
+ * A run's two words for "no tenant" (`NO_TENANT`, the engine's `SYSTEM_TENANT`) are read here, the one door into the
+ * context: a job's step may hand its own `tenantId` to `runAs`, `withTenantScope` or this, and no repository ever sees
+ * a word where a tenant's id belongs (ACCESS-2b-1).
  */
 export function withRequester<T>(
   ctx: RequesterContext,
   fn: () => PromiseLike<T> | T,
 ): Promise<T> {
-  return als.run(ctx, async () => await fn());
+  return als.run(withTenantRead(ctx), async () => await fn());
 }
 
 /**
@@ -243,15 +250,15 @@ export function requireRequesterScope(): RequesterScope {
  *   is null (cross-org is the point). Same authorization caveat applies.
  *
  * Each sets which ROWS are read, and builds a new requester from its arguments, so none of them carries roles or grants:
- * a permission check inside one throws `MissingGrantsError`. For work that is checked, resolve who it is for and what
- * they may do, then `withRequester`. Say where the roles come from, because leaving `roles` out means the default role:
+ * a permission check inside one throws `MissingGrantsError`. For work that is checked, call `runAs`, which resolves what
+ * the actor may do. Leaving `roles` out of a requester means the app's default role, so write them out:
  *
- *   // with identity, the membership decides
- *   const who = await app.system('requester').requesterFor({ principalId, workspaceId });
- *   if ('refusal' in who) throw requesterError(who.refusal);
- *   await withRequester(await app.system('access').withGrants(who.requester), fn);
- *   // without, write them out
- *   await withRequester(await access.withGrants({ userId, tenantId, roles: ['member'] }), fn);
+ *   // for a person, with identity: their membership decides
+ *   await app.system('requester').runAs({ principalId, workspaceId }, fn);
+ *   // for a person, without
+ *   await access.runAs({ userId, tenantId, roles: ['member'] }, fn);
+ *   // the app's own work
+ *   await access.runAs(systemActor(tenantId), fn);
  */
 export function withUserScope<T>(
   userId: string,
@@ -301,16 +308,108 @@ export function withSuperuserScope<T>(
  */
 export const SYSTEM_ACTOR_ID = '__system__';
 
-/** The role the app's own work runs as (ADR-049 §4): granted what it needs in `access.roles`, like any other. */
-export const SYSTEM_ROLE = 'system';
+/**
+ * How a job's run says that its work belongs to no tenant anybody named (ACCESS-2b-1). A run keeps its tenant as a
+ * required string, so the two answers that aren't a tenant have a word each: this one, and the engine's own
+ * `SYSTEM_TENANT` (`@pattern-stack/jobs`) for `null`, the null-tenant partition.
+ */
+export const NO_TENANT = '__no_tenant__';
+
+/** What each word says. The first is the engine's `SYSTEM_TENANT`; this file can't import a package not every app has. */
+const TENANT_WORDS: ReadonlyMap<string, null | undefined> = new Map([
+  ['__system__', null],
+  [NO_TENANT, undefined],
+]);
 
 /**
- * The actor of work no person started, in this tenant (`null`: the null-tenant partition): a job run, an integration
- * run, an event handler. The one construction of it. Its grants are not resolved yet: a way in passes it through
- * `withGrants`, as it does a person.
+ * Whose work a run's `tenantId` says it is, in ADR-042's three states: a tenant; `null`, the rows that belong to none;
+ * `undefined`, nobody said. The one reading of the two words. `withRequester` applies it, so code calls it only for a
+ * tenant it stores itself.
  */
-export function systemActor(tenantId: string | null): RequesterContext {
-  return { userId: SYSTEM_ACTOR_ID, kind: 'system', roles: [SYSTEM_ROLE], organizationId: null, scope: 'superuser', tenantId };
+export function tenantOf(tenantId: string | null | undefined): string | null | undefined {
+  return typeof tenantId === 'string' && TENANT_WORDS.has(tenantId) ? TENANT_WORDS.get(tenantId) : tenantId;
+}
+
+/** The requester with its tenant read: with nobody having said, no `tenantId` at all. */
+export function withTenantRead(requester: RequesterContext): RequesterContext {
+  const tenant = tenantOf(requester.tenantId);
+  if (tenant === requester.tenantId) return requester;
+  const { tenantId: _word, ...rest } = requester;
+  return tenant === undefined ? rest : { ...rest, tenantId: tenant };
+}
+
+/**
+ * The mark `systemActor` leaves. A symbol nobody else can name: a sign-in builds a requester from strings, so none it
+ * returns, whatever `kind` or roles it copies from a token, is the app itself. It stays on a copy (`{ ...requester }`),
+ * so `withTenantScope` and `withGrants` keep it.
+ */
+const THE_APP_ITSELF: unique symbol = Symbol('the app itself');
+
+/** Whether the requester is the app's own actor, the only one the role `system` grants anything to. */
+export function isTheAppItself(requester: RequesterContext): boolean {
+  return (requester as { [THE_APP_ITSELF]?: true })[THE_APP_ITSELF] === true;
+}
+
+/**
+ * The actor of work no person started: a job run, an integration run, an event handler. The one construction of it. Run
+ * it with `runAs` on the app's access step (`GrantResolver`), which resolves what the role `system` holds.
+ *
+ * `tenantId` is whose work it is, in ADR-042's three states: a tenant; `null`, the rows that belong to none; `undefined`,
+ * nobody said, and a tenant-scoped repository then throws, naming itself. A run's word for either of the last two is
+ * read (`tenantOf`), so whoever has a run's `tenantId` passes it on as it is.
+ */
+export function systemActor(tenantId: string | null | undefined): RequesterContext {
+  const tenant = tenantOf(tenantId);
+  const actor: RequesterContext & { readonly [THE_APP_ITSELF]: true } = {
+    [THE_APP_ITSELF]: true,
+    userId: SYSTEM_ACTOR_ID,
+    kind: 'system',
+    roles: [SYSTEM_ROLE],
+    organizationId: null,
+    scope: 'superuser',
+    ...(tenant === undefined ? {} : { tenantId: tenant }),
+  };
+  return actor;
+}
+
+/**
+ * Work the app does itself (a job, a sync) was started with nobody signed in, and the start named no tenant. The app's
+ * mistake, never the visitor's: a plain error, so a request that ends in it is a 500, and logged.
+ */
+export class StartedByNobodyError extends Error implements NonRetryable {
+  override readonly name = 'StartedByNobodyError';
+  readonly nonRetryable = true as const;
+}
+
+/** A start of the app's own work, as `tenantOfStart` has to describe it. */
+export interface OwnWorkStart {
+  /** The tenant the start named: `undefined` when it named none. */
+  readonly asked: string | null | undefined;
+  /** What is started, as the message names it: `job 'invoice.send'`. */
+  readonly what: string;
+  /** The start as its author writes it, with this in it: `(it) => \`start(…, { ${it} })\``. */
+  readonly write: (tenant: string) => string;
+  /** Whether any entity's rows belong to a tenant (`access.tenants`). */
+  readonly tenants: boolean;
+}
+
+/**
+ * The tenant a start of the app's own work names, or its requester's: the one rule for a job's start and a sync's
+ * (ACCESS-2b-1). `undefined`: somebody started it, who has none.
+ *
+ * **With nobody signed in the start has to name it.** The work does what `system` may do, whoever starts it, so a public
+ * route that starts some would hand a stranger the app's own rights without a word in the code. Naming the tenant, or
+ * `null`, is that word. A tenant a boundary took from the request (its host) is not: nobody who writes the start has said it.
+ */
+export function tenantOfStart({ asked, what, write, tenants }: OwnWorkStart): string | null | undefined {
+  if (asked !== undefined) return asked;
+  const requester = tryGetRequester();
+  if (requester !== undefined && !namesNobody(requester)) return requester.tenantId;
+  throw new StartedByNobodyError(
+    `${what} was started with nobody signed in. It runs as the app itself, with what the role 'system' may do, so a start that ` +
+      'nobody signed in for has to say that it means to, by naming the tenant it works in: ' +
+      (tenants ? `${write('tenantId')}, or ${write('tenantId: null')} for rows that belong to none.` : `${write('tenantId: null')}.`),
+  );
 }
 
 /**
@@ -338,8 +437,9 @@ export class MissingTenantIdError extends Error implements NonRetryable {
   constructor(public readonly owner: string) {
     super(
       `${owner}: no tenant in the ambient requester context. This table ` +
-        'is tenant-scoped, so it is never read or written unscoped. Install a boundary that calls ' +
-        'withRequester({ userId, organizationId, tenantId }, fn) — or, for ' +
+        'is tenant-scoped, so it is never read or written unscoped. Say whose work it is where it starts: ' +
+        'runAs({ userId, tenantId, … }, fn) for a person, ' +
+        'runAs(systemActor(tenantId), fn) for the app itself — or, for ' +
         'deliberate cross-tenant work, withAllTenants(fn) / ' +
         'withTenantScope(tenantId, fn). See tenant-context.ts.',
     );
@@ -493,6 +593,21 @@ export function withTenantScope<T>(
   fn: () => PromiseLike<T> | T,
 ): Promise<T> {
   return withRequester({ ...requireRequester(), tenantId, tenantScope: 'tenant' }, fn);
+}
+
+/**
+ * Run `publish`, which records an event about a row of an entity that has no tenant (ACCESS-2b-1). The row belongs to
+ * none, so when the requester names no tenant its event is the null partition's, which every bus takes: a nightly job, a
+ * scheduled sync or a script can write such a row, and say so. A requester who has a tenant keeps it. An event about a
+ * row that HAS one never comes here, and with nobody naming it is still refused.
+ *
+ * The base service and the generated change emitters call it. It enters a context for the publish alone, and nothing
+ * there but the bus asks who the requester is.
+ */
+export function aboutUntenantedRow<T>(publish: () => PromiseLike<T> | T): Promise<T> {
+  const requester = tryGetRequester();
+  const named = requester?.tenantId !== undefined;
+  return withRequester(named ? requester : { ...requester, tenantId: null, tenantScope: 'tenant' }, publish);
 }
 
 /**

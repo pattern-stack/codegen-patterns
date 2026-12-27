@@ -680,10 +680,12 @@ if (access.allows('task.delete')) { … }
 What an actor may do is resolved once, where the request finds out who is asking, and travels with the request. Under
 `wiring: pattern-stack` with `http: hono` that happens for you: the requester port says who and with which `roles`, and
 the app's `access` system turns the roles into grants. `roles: []` is somebody with no role, who holds nothing; leaving
-`roles` out says the way in names none, and gives `default_role`. Anywhere else (a job, a script, an event handler) run
-the requester through the step yourself: `withRequester(await app.system('access').withGrants(requester), fn)`.
-**On Nest no generated code takes that step yet**, so a request there carries no grants and every `require` or `allows`
-answers 500 (`MissingGrantsError`) until you take it: inject `ACCESS` (a `GrantResolver`) where you resolve the requester.
+`roles` out says the way in names none, and gives `default_role`. A job, an event handler and an integration run act as the
+app itself, with what the role `system` grants. In your own script or test harness, call `app.system('access').runAs(…)`
+([who runs what](docs/CONSUMER-SETUP.md#who-your-code-runs-as)).
+**On Nest no generated code takes that step for a request yet**, so it carries no grants and every `require` or `allows`
+answers 500 (`MissingGrantsError`) until you take it: inject `ACCESS` (a `GrantResolver`) and call `runAs` where you resolve
+the requester.
 
 The `frontend:` block (auth, parsers, sync) is documented under
 [Frontend generation](#frontend-generation). Auto-detect your project's

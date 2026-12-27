@@ -5,10 +5,12 @@
 import { describe, expect, it } from 'bun:test';
 import { createGrantResolver } from '../../../runtime/access';
 import { errorBody } from '../../../runtime/errors';
+import { SYSTEM_TENANT } from '@pattern-stack/jobs';
+import { NO_TENANT } from '../../../runtime/base-classes/tenant-context';
 import { factsOf, requesterError, resolveRequester, type RequesterOutcome, type RequesterRefusal } from '../../../runtime/requester';
 
 const facts = factsOf(new Request('http://localhost/'));
-const access = createGrantResolver({ source: 'config', grants: { member: { 'task.read': ['tenant'] } }, defaultRole: null });
+const access = createGrantResolver({ source: 'config', grants: { member: { 'task.read': ['tenant'] } }, defaultRole: null, tenants: false });
 const port = (outcome: unknown) => ({ resolve: async () => outcome as RequesterOutcome });
 
 describe('requesterError', () => {
@@ -37,6 +39,14 @@ describe('factsOf', () => {
 });
 
 describe('resolveRequester', () => {
+	it.each([SYSTEM_TENANT, NO_TENANT])("refuses a request whose tenant is a job run's word for none, %s: a port that copies a header unchecked", async (tenantId) => {
+		const refused = await resolveRequester(port({ requester: { userId: 'u', tenantId, roles: ['member'] } }), access, facts).then(() => null, (err: unknown) => err);
+		expect(refused).toMatchObject({ status: 400, code: 'bad-workspace' });
+		expect((refused as Error).message).toContain(`'${tenantId}' isn't a workspace id`);
+		// The app's own code may say either; and a port may say, with null, that somebody acts among the rows of no tenant.
+		expect((await resolveRequester(port({ requester: { userId: 'u', tenantId: null, roles: [] } }), access, facts)).tenantId).toBeNull();
+	});
+
 	it('gives the requester as the port gave it, with what its roles hold, whatever grants the port gave (ACCESS-2a)', async () => {
 		const requester = { userId: 'u', tenantId: 'w', roles: ['member'] };
 		const held = { ...requester, grants: new Map([['task.read', new Set(['tenant'])]]) };

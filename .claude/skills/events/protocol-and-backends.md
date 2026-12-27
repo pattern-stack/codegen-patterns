@@ -83,7 +83,7 @@ Use in every test that touches the events subsystem. Swap via `EventsModule.forR
 - `opts.pools` undefined or empty array → no filter, all events dispatched (Drizzle's WHERE uses `pools && pools.length > 0`; memory matches).
 - `opts.pools` non-empty → handler only fires when `event.metadata.pool` is in the list. Events outside the pool (including those with no `metadata.pool`) are still pushed to `publishedEvents` but not dispatched.
 
-Direct construction still works for unit tests: `new MemoryEventBus()` defaults to `{ backend: 'memory' }` and dispatches everything.
+Direct construction works for unit tests: `new MemoryEventBus(testAccess())` (`runtime/access/testing.ts`) defaults to `{ backend: 'memory' }` and dispatches everything.
 
 **Key test property:** dispatch is synchronous. `await bus.publish(event)` returns only after all subscribers have handled the event (if dispatch happens at all). Tests do not need `waitFor` / timers. This is different from Drizzle, where dispatch is async via the polling loop.
 

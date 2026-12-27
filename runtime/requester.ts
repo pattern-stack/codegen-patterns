@@ -4,11 +4,11 @@
  * A way in that has a request (HTTP, `runtime/http/hono.ts`; tRPC, MCP and a sync token route the same way, WAYS-1)
  * reads its facts (`factsOf`), calls `resolveRequester(port, access, facts)`, and runs the rest of the request inside
  * `withRequester(requester, …)`. A refusal is thrown as the application error every way in already knows how to answer
- * (`requesterError`, one table). A job or an agent, which has no request, asks the identity `requester` system's
- * `requesterFor({ principalId, workspaceId })` instead, then `withGrants` on the `access` system.
+ * (`requesterError`, one table). A job's step or an agent that acts for a person has no request: it calls the identity
+ * `requester` system's `runAs({ principalId, workspaceId }, fn)`.
  */
 import type { GrantResolver } from './access/grant-resolver';
-import { withNoRequester, type RequesterContext } from './base-classes/tenant-context';
+import { tenantOf, withNoRequester, type RequesterContext } from './base-classes/tenant-context';
 import { BadRequestError, ForbiddenError, UnauthorizedError, type AppError, type AppErrorOptions } from './errors';
 
 /** What a way in knows about a request: `factsOf` a web `Request`, `requestFacts` of a plain header map. */
@@ -96,6 +96,12 @@ export async function resolveRequester(port: RequesterPort, access: GrantResolve
     const outcome = await port.resolve(facts);
     if ('refusal' in outcome) throw requesterError(outcome.refusal);
     if (!outcome.requester) throw new Error('The requester port resolved a request to neither a requester nor a refusal.');
+    // A job run's two words for having no tenant mean something to the app's own work, and nothing a request may say: a
+    // port that copies a header unchecked would put whoever sends one among the rows that belong to nobody (ACCESS-2b-1).
+    const { tenantId } = outcome.requester;
+    if (tenantOf(tenantId) !== tenantId) {
+      throw requesterError({ reason: 'bad-workspace', detail: `'${tenantId}' isn't a workspace id`, instead: 'name the workspace this request acts in' });
+    }
     return await access.withGrants(outcome.requester);
   });
 }

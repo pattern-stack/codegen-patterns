@@ -4,7 +4,7 @@
  *
  * A `@Global()` host module: it binds the tokens `@pattern-stack/jobs/nest`'s `JobsModule` reads (the app's Drizzle
  * client, the package's job tables, the app's job definitions, the limiter config, the tenants and the tenant run
- * scope), imports `JobsModule.forRoot({ executor: 'in-process' })`, and provides `JobStarter`. The executor's loop
+ * scope, over the app's `ACCESS`), imports `JobsModule.forRoot({ executor: 'in-process' })`, and provides `JobStarter`. The executor's loop
  * starts after every module's init when this process is a worker (`worker: true`, the embedded mode; a standalone
  * `worker.ts` passes true and the HTTP process false). The app's entry owns SIGTERM: `app.close()` drains it.
  *
@@ -29,7 +29,7 @@ import {
 import type { LimiterConfig } from '@pattern-stack/jobs/ports';
 import { jobTables } from '@pattern-stack/jobs/postgres';
 
-import { DRIZZLE } from '../../constants/tokens';
+import { ACCESS, DRIZZLE } from '../../constants/tokens';
 import { useNestLogger } from '../../nest-logger';
 import { IN_PROCESS_DEFAULTS, type InProcessKnobs } from './in-process-defaults';
 import { JobStarter } from './job-starter';
@@ -77,7 +77,7 @@ export class JobsEngineModule {
         { provide: JOBS_LIMITER_CONFIG, useValue: options.limiters ?? {} },
         ...(options.maxUsdPerRun === undefined ? [] : [{ provide: JOBS_MAX_USD_PER_RUN, useValue: options.maxUsdPerRun }]),
         { provide: JOBS_TENANTS, useValue: anyTenant },
-        { provide: JOBS_RUN_SCOPE, useValue: tenantRunScope },
+        { provide: JOBS_RUN_SCOPE, useFactory: tenantRunScope, inject: [ACCESS] },
         JobStarter,
       ],
       exports: [

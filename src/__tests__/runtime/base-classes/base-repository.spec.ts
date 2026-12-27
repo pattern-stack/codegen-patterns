@@ -1073,6 +1073,8 @@ describe('BaseRepository — tenantColumn (#791)', () => {
     expect(new OrgTenantRepo().tenantOf({ id: 'w1', organizationId: 'org-b' })).toBe('org-b');
     expect(new TenantTestRepo().tenantOf({ id: 'w1', tenantId: null })).toBeNull();
     expect(new TenantTestRepo({ tenantScoped: false }).tenantOf({ id: 'w1', tenantId: 't-a' })).toBeUndefined();
+    // Not a row of no tenant: a partial read of one that has one. Its event must not go to nobody's (ACCESS-2b-1).
+    expect(() => new OrgTenantRepo().tenantOf({ id: 'w1' } as never)).toThrow(MissingTenantIdError);
   });
 
   it('rejects a disagreeing value in the configured column on create and update', async () => {

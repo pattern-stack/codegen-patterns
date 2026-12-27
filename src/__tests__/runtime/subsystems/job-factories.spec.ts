@@ -30,7 +30,8 @@ import { JOBS_REGISTRY } from '@pattern-stack/jobs/nest';
 import { MemoryJobStore } from '@pattern-stack/jobs/testing';
 import { z } from 'zod';
 
-import { DRIZZLE } from '../../../../runtime/constants/tokens';
+import { testAccess } from '../../../../runtime/access/testing';
+import { ACCESS, DRIZZLE } from '../../../../runtime/constants/tokens';
 import { JobsEngineModule } from '../../../../runtime/subsystems/jobs/jobs-engine.module';
 import type {
   ExecuteIntegrationInput,
@@ -71,9 +72,15 @@ function integrationModule(useCase: ReturnType<typeof fakeUseCase>) {
   return DocumentIntegrationModule;
 }
 
-/** The app's database module; the store is built over it, and nothing here queries. */
+/** The app's database and access step; the store is built over the first, and nothing here queries. */
 @Global()
-@Module({ providers: [{ provide: DRIZZLE, useValue: {} }], exports: [DRIZZLE] })
+@Module({
+  providers: [
+    { provide: DRIZZLE, useValue: {} },
+    { provide: ACCESS, useValue: testAccess() },
+  ],
+  exports: [DRIZZLE, ACCESS],
+})
 class StubDatabaseModule {}
 
 async function bootJobs(definitions: readonly unknown[], extra: unknown[]) {

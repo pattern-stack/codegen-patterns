@@ -4,21 +4,31 @@
  * `lookup` checks on every request: the principal from the app's `PrincipalSource`, the workspace from the workspace
  * source, and the principal's role there from the requester cache (which a membership change evicts at once).
  */
-import type { RequesterContext } from '../../base-classes/tenant-context';
-import type { PrincipalSource, RequestFacts, RequesterOutcome, RequesterPort } from '../../requester';
+import type { GrantResolver } from '../../access/grant-resolver';
+import { systemActor, tenantOf, type RequesterContext } from '../../base-classes/tenant-context';
+import { requesterError, type PrincipalSource, type RequestFacts, type RequesterOutcome, type RequesterPort } from '../../requester';
 import type { RequesterCache } from './requester-cache';
 import { isGuid, type WorkspaceSource } from './workspace-sources';
 import type { RequesterResolverName } from './names';
 
-/**
- * The port, plus the way in for work that has no request (a job, an agent): the same check, by ids. What it gives has
- * roles and no grants: pass the requester through `withGrants` (the `access` system) before `withRequester`.
- */
+/** A person, and the workspace they act in: none, and they have no tenant and no role. */
+export interface Principal {
+  readonly principalId: string;
+  readonly workspaceId?: string | null;
+}
+
+/** The port, plus the way in for work that has no request (a job's step, an agent, a script) and acts for a person. */
 export interface RequesterResolver extends RequesterPort {
-  requesterFor(who: { principalId: string; workspaceId?: string | null }): Promise<RequesterOutcome>;
+  /**
+   * Run `fn` as this person, with what their role in the workspace grants: the same check a request gets, by ids. A
+   * refusal is thrown as `requesterError`, before `fn` runs.
+   */
+  runAs<T>(who: Principal, fn: () => PromiseLike<T> | T): Promise<T>;
 }
 
 export interface RequesterResolverDeps {
+  /** The app's access step: what a role grants, and who looks a membership up. */
+  access: GrantResolver;
   principals: PrincipalSource;
   workspaces: WorkspaceSource;
   cache: RequesterCache;
@@ -44,10 +54,17 @@ export class LookupRequesterResolver implements RequesterResolver {
         },
       };
     }
-    return this.requesterFor({ principalId, workspaceId: named?.workspaceId ?? null });
+    return this.check({ principalId, workspaceId: named?.workspaceId ?? null });
   }
 
-  async requesterFor(who: { principalId: string; workspaceId?: string | null }): Promise<RequesterOutcome> {
+  async runAs<T>(who: Principal, fn: () => PromiseLike<T> | T): Promise<T> {
+    // A step may name its own run's tenant, which can be a word for having none.
+    const outcome = await this.check({ ...who, workspaceId: tenantOf(who.workspaceId) });
+    if ('refusal' in outcome) throw requesterError(outcome.refusal);
+    return this.deps.access.runAs(outcome.requester, fn);
+  }
+
+  private async check(who: Principal): Promise<RequesterOutcome> {
     // A principal is a user row's id, and the membership lookup reads a uuid column: anything else is no principal.
     if (!isGuid(who.principalId)) {
       return {
@@ -71,7 +88,8 @@ export class LookupRequesterResolver implements RequesterResolver {
       };
     }
     const workspaceId = who.workspaceId.toLowerCase();
-    const role = await this.deps.cache.role({ principalId, workspaceId });
+    // Finding out who somebody is is the app's own work, and has no tenant yet (ACCESS-2b-1).
+    const role = await this.deps.access.runAs(systemActor(undefined), () => this.deps.cache.role({ principalId, workspaceId }));
     if (role === null) {
       return {
         refusal: {

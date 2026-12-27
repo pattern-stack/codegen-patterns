@@ -856,6 +856,52 @@ describe('map steps', () => {
     expect(steps[1]?.counts).toMatchObject({ done: 7, failed: 1 });
   });
 
+  test('an error about who the job runs as is not split down to an item: each batch is asked once', async () => {
+    const refused = Object.assign(new Error('this needs the permission invoice.update'), { name: 'ForbiddenError', nonRetryable: true });
+    const { outcome, calls } = run(
+      {
+        batchMax: 32,
+        retry: quick,
+        onCall: async () => {
+          throw refused;
+        },
+      },
+      64,
+    );
+    const { output } = await outcome;
+    expect(output).toMatchObject({ count: 0, failed: 64 });
+    // Split to find an item at fault, it was 126 calls over 384 items.
+    expect(calls.length).toBeLessThanOrEqual(2);
+    expect(calls.flatMap((c) => c.refs).length).toBeLessThanOrEqual(64);
+  });
+
+  test('a plain step that says so runs once, under its own retry too', async () => {
+    let tries = 0;
+    const job = defineJob({
+      key: 'toy.refused',
+      input: z.object({}),
+      output: z.number(),
+      steps: (s) =>
+        s.add(
+          'only',
+          step({
+            retry: { ...quick, nonRetryableErrorTypes: [] },
+            run: (): number => {
+              tries++;
+              throw Object.assign(new Error('no'), { name: 'ForbiddenError', nonRetryable: true });
+            },
+          }),
+        ),
+    });
+    const { run: done } = await runToCompletion(
+      job,
+      { tenantId: TENANT, trigger: 'eval', requestedBy: null, budget: { maxItems: 1 }, input: {} },
+      { store: new MemoryJobStore(), clock: fakeClock(), executor: fast },
+    );
+    expect(done).toMatchObject({ status: 'failed', error: { type: 'ForbiddenError' } });
+    expect(tries).toBe(1);
+  });
+
   test('a result its schema refuses fails that item alone, whatever the chunk size', async () => {
     const asked: string[][] = [];
     const job = defineJob({

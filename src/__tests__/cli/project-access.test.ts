@@ -106,6 +106,23 @@ describe('project access', () => {
 		expect(out).toContain("access.roles.member.grants[1]: grants on the entity 'tsak', which does not exist");
 	});
 
+	test("--check fails when what the app does by itself has no role, or can't tell whose it is (ACCESS-2b-1)", async () => {
+		const installed = (events: string) => (c: string) =>
+			`${swap(c, 'runtime: vendored', 'runtime: package')}\nsubsystems:\n  install: [events, jobs]\nevents: ${events}\n`;
+		const project = (events: string) => {
+			const root = mkProject(installed(events));
+			fs.appendFileSync(path.join(root, 'entities/task.yaml'), '\ntenant_scoped: true\n');
+			return root;
+		};
+		const { code, out } = await run(['project', 'access', '--check', '--cwd', project('{ multi_tenant: false }')]);
+		expect(code).toBe(1);
+		expect(out).toContain("access.roles: jobs and event handlers run as the role 'system', which is not declared");
+		expect(out).toContain('    system:\n      about: What jobs, integration runs and event handlers run as. No person has it.\n      grants: [do_the_work]');
+		expect(out).toContain('events.multi_tenant: task belongs to a tenant');
+		const said = await run(['project', 'access', '--check', '--cwd', project('{ multi_tenant: true }')]);
+		expect(said.out).not.toContain('events.multi_tenant');
+	});
+
 	test('--json carries the whole derivation and its issues', async () => {
 		const { code, out } = await run(['project', 'access', '--json', '--cwd', mkProject(withoutInvoiceDelete)]);
 		expect(code).toBe(0);

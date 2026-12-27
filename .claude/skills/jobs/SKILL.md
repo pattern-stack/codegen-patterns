@@ -22,7 +22,7 @@ Generated apps run jobs on `@pattern-stack/jobs`, a workspace package in `packag
 | The Nest host in a generated app | `runtime/subsystems/jobs/jobs-engine.module.ts` (`JobsEngineModule.forRoot`) |
 | Starting runs (app code, bridge, facade) | `runtime/subsystems/jobs/job-starter.ts` (`JobStarter.start(key, input, opts, tx?)`) |
 | Job factories | `packages/jobs/src/define/job-factory.ts` (core: `jobFactory`, `buildJobs`, `assertResolvable`); the Nest binding in `packages/jobs/src/nest/jobs.module.ts` |
-| Steps in the run's tenant | `runtime/subsystems/jobs/tenant-run-scope.ts` |
+| Who a step runs as (`system`, in the run's tenant) | `runtime/subsystems/jobs/tenant-run-scope.ts`; which tenant a start gives, `run-tenant.ts` |
 | The generated registry | `src/cli/shared/job-registry-generator.ts` → `<generated>/jobs.ts` |
 | YAML jobs (RFC-0005) | `src/cli/shared/job-emission-generator.ts`, `emit-jobs.ts`, `src/schema/job-definition.schema.ts` |
 | Config | `JobsConfigSchema` in `src/schema/codegen-config.schema.ts`; `app-config-generator.ts` (`jobLimiters`, `jobsInProcessOptions`) |
