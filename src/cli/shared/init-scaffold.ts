@@ -12,6 +12,7 @@ import { writeRecorded } from '../../utils/written-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { stringify as stringifyYaml } from 'yaml';
+import { CONSUMER_SETUP_URL } from '../../../runtime/errors.js';
 
 import { APP_CONFIG_FILE, buildAppConfigContent } from './app-config-generator.js';
 import type { Context } from './context.js';
@@ -654,7 +655,8 @@ async function bootstrap(): Promise<void> {
   }
 
   // Once an entity has routes this refuses until you bind your sign-in, an IUserContext under AUTH_USER_CONTEXT in app.module.ts:
-  // with none, every one of them would answer 401 (docs/CONSUMER-SETUP.md, "An app nobody can sign in to").
+  // with none, every one of them would answer 401. See "An app nobody can sign in to" in
+  // ${CONSUMER_SETUP_URL}
   const port = Number(process.env.PORT ?? 3000);
   await app.listen(port);
   // eslint-disable-next-line no-console
@@ -1581,7 +1583,7 @@ export async function buildInitPlan(
 				relPath: relOf(cwd, appModulePath),
 				action: 'skip',
 				reason:
-					'exists — run `codegen project upgrade-openapi` to patch; see docs/CONSUMER-SETUP.md §OpenAPI for manual wiring',
+					`exists — run \`codegen project upgrade-openapi\` to patch; for manual wiring see OpenAPI in ${CONSUMER_SETUP_URL}`,
 			});
 		}
 	}
@@ -1609,7 +1611,7 @@ export async function buildInitPlan(
 				relPath: relOf(cwd, mainPath),
 				action: 'skip',
 				reason:
-					'exists — run `codegen project upgrade-openapi` to patch; see docs/CONSUMER-SETUP.md §OpenAPI for manual wiring',
+					`exists — run \`codegen project upgrade-openapi\` to patch; for manual wiring see OpenAPI in ${CONSUMER_SETUP_URL}`,
 			});
 		}
 	}

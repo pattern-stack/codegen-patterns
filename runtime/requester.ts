@@ -10,7 +10,7 @@
 import type { GrantResolver } from './access/grant-resolver';
 import { SYSTEM_IS_THE_APPS, SYSTEM_ROLE } from './access/names';
 import { fromSignIn, isTheAppItself, systemActor, tenantOf, withNoRequester, type RequesterContext } from './base-classes/tenant-context';
-import { BadRequestError, ForbiddenError, UnauthorizedError, type AppError, type AppErrorOptions } from './errors';
+import { BadRequestError, CONSUMER_SETUP_URL, ForbiddenError, UnauthorizedError, type AppError, type AppErrorOptions } from './errors';
 import { createLogger } from './logger';
 
 const logger = createLogger('requester');
@@ -206,7 +206,7 @@ export function nobodyCanSignIn({ routed, feeds = [] }: Served, { bind, open }: 
   const wouldBeClosed = closed.length > 0 ? `, so ${closed.join(' and ')} would answer 401` : '';
   return new Error(
     `nobody can sign in to this app${wouldBeClosed}. ${bind} ${forEverybody}` +
-      "Examples, and a sign-in for development, are in CONSUMER-SETUP.md, 'An app nobody can sign in to'.",
+      `Examples, and a sign-in for development, are under 'An app nobody can sign in to' in ${CONSUMER_SETUP_URL}`,
   );
 }
 

@@ -35,6 +35,7 @@
  */
 
 import { writeRecorded } from '../../utils/written-files.js';
+import { CONSUMER_SETUP_URL } from '../../../runtime/errors.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Command, Option } from 'clipanion';
@@ -70,8 +71,7 @@ import { loadProjectConfig } from '../../config/project-config.js';
 // ---------------------------------------------------------------------------
 
 const CONSUMER_SETUP_POINTER =
-	'For manual wiring, see docs/CONSUMER-SETUP.md §OpenAPI or ' +
-	'https://github.com/pattern-stack/codegen-patterns/blob/main/docs/CONSUMER-SETUP.md';
+	`For manual wiring, see OpenAPI in ${CONSUMER_SETUP_URL}`;
 
 /**
  * The OpenAPI files each runtime mode copies into the app: the slice of VENDORED_RUNTIME_FILES under `<shared>/openapi/`,
@@ -365,7 +365,7 @@ export async function runUpgradeOpenapi(opts: UpgradeOptions): Promise<UpgradeRe
 		}
 
 		const mainAfter = mainSource.getFullText();
-		const blockNote = block.bail ? `${block.bail} — see CONSUMER-SETUP §OpenAPI` : block.note;
+		const blockNote = block.bail ? `${block.bail} — see OpenAPI in ${CONSUMER_SETUP_URL}` : block.note;
 		if (mainAfter !== mainBefore) {
 			writes.push(() => writeRecorded(mainSource.getFilePath(), mainSource.getFullText()));
 			changes.push({

@@ -103,6 +103,13 @@ Spec: `docs/specs/DATABASE-1.md`; an app's view is "What the schema can't say" i
   file that `drizzle.config.ts`'s `schema` reads.
 - Replace a bare `drizzle-kit push` in your scripts with `codegen project database --push`. It is for a development database: a deploy
   migrates, runs `--apply`, and ends with `--check`.
+### Messages and texts that say what to do
+
+A comma inside a one-line `description:` still stops at `Unrecognized key`, which now says to put the text in quotes.
+`workspace_required` answers as before; when a permission check gives it, the server's log now says once that the
+sign-in returned no `tenantId`. Where the CLI and the generated app named `CONSUMER-SETUP.md`, which the
+package doesn't ship, they give its link. The set-up guide lists the subsystems pattern-stack wiring installs.
+
 ### A description no longer hides a decimal's range
 
 A decimal field with `min:` or `max:` and a `description:` lost the sentence that says its range: the API document

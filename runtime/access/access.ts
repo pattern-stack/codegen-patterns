@@ -6,6 +6,7 @@
  */
 import { namesNobody, tryGetRequester, type RequesterContext } from '../base-classes/tenant-context';
 import { ForbiddenError, UnauthorizedError, type NonRetryable } from '../errors';
+import { createLogger, getLoggerFactory, type LoggerFactory } from '../logger';
 import { nobodySignedIn, workspaceRequired } from '../requester';
 import type { RowLevel } from './names';
 
@@ -27,6 +28,25 @@ export class MissingGrantsError extends Error implements NonRetryable {
 }
 
 const NONE: ReadonlySet<RowLevel> = new Set();
+
+const logger = createLogger('access');
+/** Said once for each logger the app sets. */
+const TOLD_OF_WORKSPACE = new WeakSet<LoggerFactory>();
+
+/**
+ * The caller is told to name a workspace, and may hear no more. Whoever wrote the sign-in may have left it out of what that
+ * returns, so the log says where it is read from.
+ */
+function sayWhereAWorkspaceIsReadFrom(): void {
+  const factory = getLoggerFactory();
+  if (TOLD_OF_WORKSPACE.has(factory)) return;
+  TOLD_OF_WORKSPACE.add(factory);
+  logger.warn(
+    'a request was told to name a workspace (workspace_required) because its requester had no `tenantId`, which is what ' +
+      "the app's sign-in returns. In a requester port's `resolve`, or an IUserContext's `resolveRequester`, of your own, " +
+      'return the workspace the request acts in as `tenantId`. With identity, the request has to name one.',
+  );
+}
 
 /**
  * Every level the requester holds for a permission: the one reader of its grants. Empty: not granted. A requester whose
@@ -81,7 +101,10 @@ export function requireAnyOf<P extends string>(requester: RequesterContext | und
     throw nobodySignedIn(named(permissions));
   }
   // A tenant entered since is one somebody named, so naming another wouldn't help there.
-  if (requester.needsWorkspace && requester.tenantId === undefined && requester.tenantScope !== 'all') throw workspaceRequired();
+  if (requester.needsWorkspace && requester.tenantId === undefined && requester.tenantScope !== 'all') {
+    sayWhereAWorkspaceIsReadFrom();
+    throw workspaceRequired();
+  }
   throw new ForbiddenError(`this needs ${named(permissions)}, ${refusedAs(requester.roles ?? [])}`, {
     code: 'not_granted',
     details: permissions.length === 1 ? { permission: permissions[0]! } : { permissions: [...permissions] },

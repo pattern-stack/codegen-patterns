@@ -8,9 +8,10 @@
  * - `none`: no HTTP layer.
  * - `hono`: each entity's routes as views of its commands, and `<generated>/http.ts`'s `createApp`.
  *
- * Hygen-safe: reached from `entity-locals.js`; it imports only `apps.ts` and `rowFor`.
+ * Hygen-safe: reached from `entity-locals.js`; it imports only leaves: `apps.ts`, `rowFor` and `runtime/errors.ts`.
  */
 import type { SettingFormat } from '../../runtime/settings.js';
+import { CONSUMER_SETUP_URL } from '../../runtime/errors.js';
 import { rowFor } from '../utils/keyed-row.js';
 import { targetApp, type TargetHttp } from './apps.js';
 
@@ -59,7 +60,7 @@ export const HTTP_LAYERS = {
 		runtimeFiles: ['http/hono.ts', 'http/api-page.ts'],
 		runtimeModule: 'http/hono',
 		packages: ['hono@4', '@hono/node-server@1'],
-		signInStep: 'once an entity has a route, the app does not start until createApp knows who is asking (every route would answer 401): pass it your sign-in, createApp(app, { listenOn, requester }), or run `codegen subsystem install identity` (docs/CONSUMER-SETUP.md has one for development)',
+		signInStep: `once an entity has a route, the app does not start until createApp knows who is asking (every route would answer 401): pass it your sign-in, createApp(app, { listenOn, requester }), or run \`codegen subsystem install identity\` (one for development: ${CONSUMER_SETUP_URL})`,
 		settings: [
 			{ group: 'http', key: 'port', env: 'PORT', default: '3000', format: 'port', description: 'The port the HTTP server listens on.' },
 			{

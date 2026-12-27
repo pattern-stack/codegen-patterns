@@ -5,6 +5,7 @@
  */
 
 import { describe, expect, it } from 'bun:test';
+import { parse } from 'yaml';
 import { codegenMessages, z } from '../../schema/zod';
 
 const kinds = z.enum(['string', 'integer']);
@@ -30,6 +31,17 @@ describe('codegenMessages', () => {
 		const cyclic: unknown[] = [];
 		cyclic.push(cyclic);
 		expect(messageOf(cyclic)).toBe('Invalid option: expected one of "string"|"integer"');
+	});
+
+	it('says to quote a text that a comma cut in a one-line { … }', () => {
+		const field = z.strictObject({ type: z.string(), description: z.string().optional() });
+		const messageFor = (yaml: string) => field.safeParse(parse(yaml), { error: codegenMessages }).error?.issues[0]?.message;
+		expect(messageFor('{ type: string, description: The whole receipt, tax included. }')).toBe(
+			'Unrecognized key: "tax included." (in a one-line { … } a comma ends a value: put the text in quotes)',
+		);
+		// A misspelt key has its value, and a key of one word is no sentence.
+		expect(messageFor('{ type: string, a description: the receipt }')).toBe('Unrecognized key: "a description"');
+		expect(messageFor('{ type: string, nullable }')).toBe('Unrecognized key: "nullable"');
 	});
 
 	it('leaves a schema\'s own message alone', () => {
