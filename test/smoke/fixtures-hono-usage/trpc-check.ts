@@ -66,10 +66,10 @@ export async function trpcCheck(url: string): Promise<void> {
   const app = composeApp({ databaseUrl: url });
   await app.start();
   const server = await new Promise<ServerType>((resolve) => {
-    const s: ServerType = serve({ fetch: createApp(app).fetch, port: 0 }, () => resolve(s));
+    const s: ServerType = serve({ fetch: createApp(app).fetch, port: 0, hostname: '127.0.0.1' }, () => resolve(s));
   });
   try {
-    const base = `http://localhost:${(server.address() as AddressInfo).port}`;
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const headersOf = (who?: string, workspace?: string): Record<string, string> => ({
       ...(who === undefined ? {} : { 'X-Smoke-Principal': who }),
       ...(workspace === undefined ? {} : { 'X-Workspace': workspace }),

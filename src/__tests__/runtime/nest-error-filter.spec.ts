@@ -81,8 +81,8 @@ beforeAll(async () => {
 		if (requester === undefined) next();
 		else void withRequester(requester, async () => next());
 	});
-	await app.listen(0);
-	base = (await app.getUrl()).replace('[::1]', '127.0.0.1');
+	await app.listen(0, '127.0.0.1');
+	base = await app.getUrl();
 });
 afterAll(() => app.close());
 

@@ -90,3 +90,32 @@ describe('CI runs every test of test/integration', () => {
 		expect(files.filter((name) => !run.includes(`/test/integration/${name}"`))).toEqual([]);
 	});
 });
+
+describe('a test listens where it calls', () => {
+	/**
+	 * Port 0, or none, with no host is every address, and on macOS the port the system picks can already be another process's on
+	 * 127.0.0.1. A test that calls 127.0.0.1 or `localhost` then reads that server's answer: a 404, about once in 300.
+	 */
+	const hostless = (text: string): number[] =>
+		[...text.matchAll(/(\.listen|\bserve)\(/g)].flatMap(({ index, 0: call, 1: name }) => {
+			if (/(^|\s)\/\/|^\s*\*/.test(text.slice(text.lastIndexOf('\n', index) + 1, index))) return []; // said in a comment
+			let end = index + call.length;
+			for (let depth = 1; end < text.length && depth > 0; end++) depth += text[end] === '(' ? 1 : text[end] === ')' ? -1 : 0;
+			const args = text.slice(index + call.length, end - 1);
+			const picked = /\bport:\s*0\b/.test(args) || (name === '.listen' && /^\s*(0\b|$)/.test(args));
+			const hosted = /\bhost(name)?:/.test(args) || /^\s*0\s*,\s*['"`]/.test(args);
+			return picked && !hosted ? [text.slice(0, index).split('\n').length] : [];
+		});
+
+	test('the rule sees each way of writing it, and no other', () => {
+		for (const call of ['app.listen(0)', 'app.listen()', 'server.listen(0, done)', 'server.listen({ port: 0 }, done)', 'Bun.serve({ port: 0, fetch })', 'serve({ fetch: f(app).fetch,\n port: 0 }, () => ok(s))'])
+			expect([call, hostless(`\n${call}`)]).toEqual([call, [2]]);
+		for (const call of ["app.listen(0, '127.0.0.1')", 'app.listen(3000)', "server.listen({ port: 0, host: '127.0.0.1' })", '// before `app.listen()`', "test('init() without listen()'", "serve({ fetch, port: 0, hostname: '127.0.0.1' })", 'createStudioServer({ port: 0 })'])
+			expect([call, hostless(call)]).toEqual([call, []]);
+	});
+
+	test('no test or harness listens on every address', () => {
+		const found = sources('test', 'src/__tests__').flatMap(({ file, text }) => hostless(text).map((line) => `${file}:${line}`));
+		expect(found).toEqual([]);
+	});
+});

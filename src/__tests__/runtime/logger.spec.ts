@@ -3,7 +3,7 @@
  * bound when it is called, including one made before the binding, and the Nest
  * binding routes to Nest's `Logger`.
  */
-import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { Logger as NestLogger } from '@nestjs/common';
 
 import {
@@ -12,6 +12,7 @@ import {
   getLoggerFactory,
   setLoggerFactory,
   type Logger,
+  type LoggerFactory,
 } from '../../../runtime/logger';
 import { nestLoggerFactory, useNestLogger } from '../../../runtime/nest-logger';
 
@@ -26,16 +27,24 @@ function recorder() {
   return { lines, factory };
 }
 
+// Whatever ran before in this process may have bound a logger: a file that loads a Nest subsystem module binds Nest's.
+let boundBefore: LoggerFactory;
+beforeEach(() => {
+  boundBefore = getLoggerFactory();
+  setLoggerFactory(consoleLoggerFactory);
+});
 afterEach(() => {
   mock.restore();
-  setLoggerFactory(consoleLoggerFactory);
+  setLoggerFactory(boundBefore);
 });
 
 describe('the logger port', () => {
-  it('defaults to the console, prefixed with the context', () => {
-    expect(getLoggerFactory()).toBe(consoleLoggerFactory);
+  it('defaults to the console, prefixed with the context', async () => {
+    // A copy of the module nobody has bound anything on: the one imported above was bound by `beforeEach`.
+    const unbound = (await import(`${import.meta.dir}/../../../runtime/logger.ts?unbound`)) as typeof import('../../../runtime/logger');
+    expect(unbound.getLoggerFactory()).toBe(unbound.consoleLoggerFactory);
     const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
-    createLogger('Thing').warn('careful', 42);
+    unbound.createLogger('Thing').warn('careful', 42);
     expect(warn).toHaveBeenCalledWith('[Thing]', 'careful', 42);
   });
 
