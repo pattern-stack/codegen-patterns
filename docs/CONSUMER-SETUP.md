@@ -975,8 +975,8 @@ The **first** pattern in the list wins the base-class selection. Subsequent patt
 
 Two YAML flags light up the EAV (entity-attribute-value) surface. Both default to `false` — entities that don't declare them get the non-EAV shape unchanged.
 
-**`api: false` on `field_value` or `field_definition` takes away their own routes only:** every custom field is still read and
-written through the entity it belongs to. To keep custom fields out of a way in, leave that way out of the owner's `expose:`.
+**`api: false` on `field_value` or `field_definition` takes away their own routes only:** custom fields are still read through the
+entity they belong to. To keep them out of a way in, leave that way out of the owner's `expose:`.
 
 ### `eav: true` on owning entities
 
@@ -1022,6 +1022,8 @@ entity:
   pattern: Metadata
 eav_value_table: true
 eav_definition_table: field_definition
+api: false                      # closed: see "Closed, or with a tenant" below
+generate: { commands: false }
 fields:
   entity_type:
     type: string
@@ -1042,6 +1044,10 @@ fields:
 
 `entity_type`, `entity_id` and `field_definition_id` are required, and each is NOT NULL: `entity new` refuses a value table without them, by name. It refuses `user_tracking` too: a custom field belongs to the row it describes, not to whoever saved it last, and `user_id` already says who that was.
 
+**Closed, or with a tenant.** A value row doesn't say whose it is. When an entity with custom fields, or the definitions, belong to a tenant or a user, an open value table gives everybody's custom fields to anybody, and `entity new` refuses it. Close it with **both** `api: false` and `generate: { commands: false }`: the first alone leaves it in the commands table, the second alone leaves its feed. (On Nest `api: false` alone closes everything generated today. Write the second all the same: Nest gets a commands table next.) When they belong to a tenant and to no user, `tenant_scoped: true` does instead. It adds a column: fill it for the rows you have before the new code runs, each from the entity it belongs to, because a row left empty is read by no tenant. The table's unique goes from three columns to four, so between the migration and the new code the old code can't save a custom field, and the entity's own write goes back with it. Do the two together, or stop saving custom fields meanwhile. A script or a sync then has to run in a tenant: one that runs with the tenant set to `null` saves values that no tenant reads. Where custom fields are synced onto an entity every tenant shares, close the table instead. The `entities` skill has the table of which to write when.
+
+Closing it ends what called the table itself. Reads go through the entity that has the fields. Nothing generated can write one over the network then, so an app that wrote custom fields through `/field_values` needs the route below.
+
 Codegen emits:
 
 - A unique over `(entity_type, entity_id, field_definition_id)`, named `uq_<table>_current_value`: one current value per owner and field, and per tenant on a `tenant_scoped` table. Don't declare it yourself; an entry over the same columns is refused. A value table holds current values only, so history needs a table of its own.
@@ -1058,7 +1064,73 @@ Codegen emits:
 
 Nothing beyond the YAML flags. Every consumer contract item — tx-aware base classes, the EAV helpers, the value table's unique and the upsert on it — ships via `codegen project init` (the vendored runtime files above) or via the generated templates.
 
-The one thing consumers do own: creating `field_definition` rows before they reference them. `upsertFieldsTransactional` silently skips keys with no definition; auto-create is a later step.
+Two things consumers do own.
+
+**Creating `field_definition` rows** before they reference them. `upsertFieldsTransactional` silently skips keys with no definition; auto-create is a later step.
+
+**A route that writes custom fields, if the app needs one.** A generated create or update body has no `fields`: one sent there is dropped, and the request still succeeds. Write a route that reads the entity through its own service, then saves. On Nest, a module that imports the two modules and lists no provider:
+
+```ts
+import { Body, Controller, Module, Param, ParseUUIDPipe, Patch } from '@nestjs/common';
+import { FieldValueService } from './modules/field-values/field-value.service';
+import { FieldValuesModule } from './modules/field-values/field-values.module';
+import { OpportunitiesModule } from './modules/opportunities/opportunities.module';
+import { OpportunityService } from './modules/opportunities/opportunity.service';
+
+@Controller('opportunities')
+class OpportunityFieldsController {
+  constructor(
+    private readonly opportunities: OpportunityService,
+    private readonly values: FieldValueService,
+  ) {}
+
+  @Patch(':id/fields')
+  async set(@Param('id', ParseUUIDPipe) id: string, @Body() fields: Record<string, unknown>) {
+    const row = await this.opportunities.get(id); // read as whoever is asking: a row they can't see is a 404
+    await this.values.upsertFieldsTransactional('opportunity', row.id, row.userId, fields);
+  }
+}
+
+@Module({
+  imports: [OpportunitiesModule, FieldValuesModule],
+  controllers: [OpportunityFieldsController],
+})
+export class OpportunityFieldsModule {}
+```
+
+Under pattern-stack with Hono, the same two services of the composition. `attempt` and `answer` turn the not-found into the 404; without them it is a 500:
+
+```ts
+import { Hono } from 'hono';
+import { attempt } from '@shared/commands';
+import { answer, badId, jsonBody, requesterStep } from '@shared/http/hono';
+import type { RequesterPort } from '@shared/requester';
+import type { App } from './generated/commands';
+
+export function opportunityFieldsRoutes(app: App, requester: RequesterPort): Hono {
+  const { opportunity, fieldValue } = app.module('entities');
+  const step = requesterStep(requester, app.system('access')); // who is asking: a route of your own has nobody without it
+  return new Hono().patch('/opportunities/:id/fields', step, async (c) => {
+    const id = c.req.param('id');
+    const malformed = badId(c, id);
+    if (malformed) return malformed;
+    const read = await jsonBody(c);
+    if (!read.ok) return read.response;
+    const saved = await attempt(async () => {
+      const row = await opportunity.service.get(id); // read as whoever is asking: a row they can't see is a 404
+      await fieldValue.service.upsertFieldsTransactional('opportunity', row.id, row.userId, read.body as Record<string, unknown>);
+    });
+    return answer(c, saved, 200);
+  });
+}
+```
+
+Mount it on what `createApp` returns, with the requester that app has: `http.route('/', opportunityFieldsRoutes(app, requester))`. With identity installed that is `app.system('requester')`, and the path is its `workspaces.routePrefix`.
+
+- **Never call `upsertFieldsTransactional` with an id the app hasn't read for this caller.** It checks nothing: it saves onto whatever row the id names, another tenant's or another person's included.
+- A key with no definition is skipped in silence.
+- No `updated` event is recorded, and the entity's `updated_at` doesn't move.
+- It works with the entity's writes off too. Its `user_id` may then be nullable or missing: pass the id of whoever is asking instead of `row.userId`.
 
 ## Verification
 

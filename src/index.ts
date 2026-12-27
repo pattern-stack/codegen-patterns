@@ -7,6 +7,9 @@
 
 import { loadEntities, loadRelationships, resolveReferences, resolveRelationshipReferences } from './parser';
 import { validateSemanticModel } from './parser/validate-semantic.js';
+import { listEntityYamls } from './utils/find-yaml-files.js';
+import { loadEntitiesFromYaml } from './utils/yaml-loader.js';
+import { validateCustomFields } from './parser/validate-custom-fields.js';
 import { validateInheritance } from './parser/validate-inheritance.js';
 import { validateIndexNames } from './parser/validate-index-names.js';
 import { validateParts } from './parser/validate-parts.js';
@@ -124,6 +127,11 @@ export async function analyzeDomain(
 	const partIssues = validateParts(entities, {
 		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
 	});
+	// EAV-1 — a custom-field value table left open, against the owners and the definitions it holds values of. Raw
+	// definitions: `ParsedEntity` carries none of the keys.
+	const customFieldIssues = validateCustomFields(loadEntitiesFromYaml(listEntityYamls(entitiesDir, opts.nonEntityDirs)).successes, {
+		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
+	});
 	// DDL-1 — index names are the database's, not a table's, so two entities can't share one.
 	const indexNameIssues = validateIndexNames(entities, {
 		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
@@ -162,6 +170,7 @@ export async function analyzeDomain(
 		...inheritanceIssues,
 		...partIssues,
 		...versionIssues,
+		...customFieldIssues,
 		...indexNameIssues,
 		...rolesProjectIssues,
 		...tableCollisionIssues,

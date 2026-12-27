@@ -288,8 +288,8 @@ generate.
 - **A sync of a kind that has a child table.** `integrationUpsertOne` on an Integrated family base still writes that row alone (read, not run), as before: the open
   stack #935 to #937 gives the child its own sync. For its author: `integrationUpsertOne` now carries `conflictGuard`, asks `upsertRefusal` why a row was left
   alone, and never sets the kind. Keep all three where the body moves, and refuse `childKinds` there.
-- **Custom fields on a tenant- or person-scoped entity.** LAYER-4 refuses them while the shared value table has routes or commands, because that table couldn't be
-  tenant-scoped. Now it can, so once both have landed the refusal applies only to a value table that is not `tenant_scoped`. Whichever merges second changes it.
+- **Custom fields on a tenant- or person-scoped entity.** Refused while the shared value table is open (EAV-1): its routes, commands and feed would give everybody's away.
+  A tenant on the table is enough for custom fields that belong to a tenant. It is not for a user's, because a value table can't say which user (decision 8): that one has to be closed.
 - **A soft-deleted row** is updated and stays deleted, as `upsertByNaturalKey` does it. A custom field saved that way can't be read back: LAYER-4's to decide.
 - One set for a sync and an upsert (above), and the pattern list's missing service methods (#879).
 - **One read for all the owners a batch names.** Each is read once, one after another, by the check `create()` makes, so a batch over a thousand owners makes a

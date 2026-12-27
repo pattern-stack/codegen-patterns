@@ -25,6 +25,7 @@ import type { Context } from './context.js';
 import { invokeEntityNew } from './hygen.js';
 import { collectMergedEvents } from './event-codegen-generator.js';
 import { validateEntityEmits } from '../../parser/validate-emits.js';
+import { validateCustomFields } from '../../parser/validate-custom-fields.js';
 import { inheritanceCounterparts, validateInheritance } from '../../parser/validate-inheritance.js';
 import { validateIndexNames } from '../../parser/validate-index-names.js';
 import { validateParts } from '../../parser/validate-parts.js';
@@ -311,6 +312,15 @@ export async function preflightEntityTargets(
 	// entity is a run-level rejection too.
 	for (const issue of validateVersions(allEntitiesForEmits, { junctions: junctionSet.junctions })) {
 		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: `versions: ${issue.message}` });
+	}
+	// EAV-1: a custom-field value table left open gives away what the owners' and the definitions' YAMLs say is somebody's.
+	const { successes: definitionsForEmits } = loadEntitiesFromYaml(
+		listEntityYamls(entitiesDirForEmits, projectLayout(ctx.cwd, ctx.config).nonEntityDirs),
+	);
+	for (const issue of validateCustomFields(definitionsForEmits, {
+		tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
+	})) {
+		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: `custom fields: ${issue.message}` });
 	}
 	// DDL-1: index names are the database's, not a table's, so two entities anywhere in the set can't share one.
 	for (const issue of validateIndexNames(allEntitiesForEmits, {

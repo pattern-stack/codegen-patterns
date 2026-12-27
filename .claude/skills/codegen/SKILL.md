@@ -283,6 +283,7 @@ unique_indexes: [...]           # unique constraints: 1+ fields or { expression 
 eav: true                       # paired *WithFields reads + transactional compound writes
 eav_value_table: true           # this entity IS the value table (needs eav_definition_table); the generator declares its unique
 eav_definition_table: field_definition
+                                #   refused while open and holding a tenant's or a user's custom fields (EAV-1)
 integration: { ... }            # providers / sink (exclude_fields, emit_changes)
 detection: { ... }              # per-provider change detection
 events: [...]                   # declared domain events

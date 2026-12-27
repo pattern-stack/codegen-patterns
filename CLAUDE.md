@@ -557,7 +557,7 @@ owner of what an upsert may set: `excluded.<column>` for each column a row names
 a row `update()` would (`scopeAnd()`), of the same kind (`discriminator`, printed on a family base as `behaviors` is); a refused row throws, and so does one with
 an empty value in its key (`EmptyKeyError`, unless the key says `emptyValuesEqual`) or, on a base, of a kind that has a child table (`childKinds`). A batch lands
 whole, in a savepoint inside a caller's transaction whatever its size, and so does a family child's pair write (`inSavepoint`); `upsertRow` has none. Never run two
-of them in parallel on one transaction (`inSavepoint`'s comment says why). An `eav_value_table` gets its unique from the generator (`EAV_VALUE_KEY`, `src/schema/eav.ts`). Never print a second
+of them in parallel on one transaction (`inSavepoint`'s comment says why). An `eav_value_table` gets its unique from the generator (`EAV_VALUE_KEY`, `src/schema/eav.ts`). One left open while the custom fields it holds are a tenant's or a user's is refused, over the whole set (`src/parser/validate-custom-fields.ts`, EAV-1). Never print a second
 `ON CONFLICT`. `integrationUpsertOne` shares `conflictTarget` and the guard, the kind's included; what it sets is its own (`writeColumns`, and an owner for a row that has none).
 
 ### Infrastructure Subsystems (ADR-008)
