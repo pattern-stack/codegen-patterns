@@ -319,6 +319,8 @@ Memory backends do not need lifecycle hooks — they process synchronously.
 Protocol methods throw on failure — they do not swallow errors. Retry logic lives in the backend implementation, not the caller.
 
 - **EventBus.publish()** — if the transaction commits, the event is persisted. Processing failures are retried by the polling loop with backoff. After max retries, events are marked as `failed` (not lost).
+
+  > **Revised 2026-12-23.** The event bus no longer retries a subscriber or marks an event `failed`. The Drizzle backend stamps the event `processed`, then runs its subscribers, and writes what the failed ones threw to the row's `error`.
 - **JobQueue.enqueue()** — always succeeds if the database is reachable (it's just an INSERT). Processing failures trigger retry per `JobOptions`. After `maxRetries`, job status becomes `failed`.
 - **CacheService.get()** — returns `null` on any error (cache miss behavior). Cache should never cause request failures.
 - **StorageService** — throws on all failures. Callers must handle `upload`/`download` errors explicitly.

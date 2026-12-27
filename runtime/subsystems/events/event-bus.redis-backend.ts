@@ -31,6 +31,7 @@
  *   npm install ioredis   /   bun add ioredis
  */
 import { Injectable, OnModuleInit, OnModuleDestroy, Inject, Logger } from '@nestjs/common';
+import { failureReason } from './failure-reason';
 import type { DomainEvent, DrizzleTransaction, IEventBus } from './event-bus.protocol';
 import { withEventTenant } from './event-tenant';
 import type { EventsModuleOptions } from './events-options';
@@ -272,7 +273,7 @@ export class RedisEventBus implements IEventBus, OnModuleInit, OnModuleDestroy {
         await handler(event);
       } catch (err) {
         this.logger.error(
-          `Handler error for event type "${event.type}" (id: ${event.id}): ${err}`,
+          `Handler error for event type "${event.type}" (id: ${event.id}): ${failureReason(err)}`,
         );
       }
     }

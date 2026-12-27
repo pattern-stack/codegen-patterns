@@ -122,6 +122,8 @@ Wrapper `job_run.type = '@framework/bridge_delivery'` (the handler BRIDGE-5 will
 1. Per-event `db.transaction(async tx => { bridgeHook.processEvent(event, tx); UPDATE domain_events SET processed_at WHERE id = ? AND status = 'pending'; })`.
 2. After commit (outside the tx), `dispatch(event)` for in-process subscribers — best-effort; errors logged + discarded.
 
+**Revised 2026-12-23.** A subscriber's error is no longer discarded: it is logged once and written to the event's `error` (the row stays `processed`, no retry). Whether a failed subscriber should run again is an open design question.
+
 **Removed: `MAX_RETRIES=3` in-process retry loop and `failed`-stamping.** Lead-approved 2026-04-22. The next-cycle re-claim handles transient infra failures cleanly; bridge `UNIQUE` makes retry idempotent. Subscriber failures are observability concerns (ADR-026 territory), not gate-on-progress concerns.
 
 **Tightened `processed_at` UPDATE WHERE.** Now carries `AND status = 'pending'` (lead-approved 2026-04-22).

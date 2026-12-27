@@ -56,8 +56,8 @@ Application code injects `@Inject(EVENT_BUS) private readonly bus: IEventBus`. O
 
 - **`publish(event, tx?)`** — inserts one row into `domain_events`. Uses `tx` if provided, else the top-level `DrizzleClient`. Never fails silently; throws if the DB is unreachable.
 - **`subscribe(type, handler)`** — registers in an in-memory `Map<string, Set<handler>>`. **Per-process subscription**: subscribers registered in process A do not receive events drained in process B. For multi-process setups, each process runs its own subscribers.
-- **Polling loop** — `OnModuleInit` starts a 1s-interval poll. Each cycle: `SELECT ... FOR UPDATE SKIP LOCKED LIMIT 50`, dispatch to handlers, update status. `OnModuleDestroy` stops the loop cleanly.
-- **Retry policy** — up to 3 attempts per event; on persistent failure, row is marked `status='failed'` with the error message. No automatic retry after.
+- **Polling loop** — `OnModuleInit` starts a 1s-interval poll. Each cycle: `SELECT ... FOR UPDATE SKIP LOCKED LIMIT 50`, stamp each row `processed`, then dispatch to handlers. `OnModuleDestroy` stops the loop cleanly.
+- **Failed subscribers** — not retried. The row stays `processed` and `error` says what threw (see `outbox-and-transactions.md`).
 
 Strengths: zero new infra beyond Postgres; transactional guarantee; survives process crashes. Weaknesses: ~1000 events/s ceiling; polling latency floor of 1s; not real-time.
 
@@ -149,7 +149,7 @@ Steps:
 
 Per ADR-008:
 - **`publish` failures propagate.** If the DB is unreachable, `publish` throws and the caller's transaction rolls back. There is no retry at this layer — retry is on the drain loop, after the transaction has committed successfully.
-- **Handler failures are caught per-handler.** `DrizzleEventBus.dispatch` runs each handler inside try/catch, logs, and re-throws the first error after the batch. On throw, the outer loop counts it as an attempt; 3 attempts → `status='failed'`.
+- **Handler failures are caught per-handler.** `DrizzleEventBus` runs each handler inside try/catch and logs a failure once; the rest still run. Then it writes what threw to the row's `error`. No retry (open design question). The Redis backend only logs: it has no row.
 - **Memory backend treats handler failures differently** — it rethrows synchronously, so test assertions surface the failure immediately.
 
 ## Do not

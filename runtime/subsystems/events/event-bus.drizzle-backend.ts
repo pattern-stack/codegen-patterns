@@ -18,11 +18,9 @@
  *   `events_outbound`) can claim only their own lane. `pools: undefined`
  *   drains all pending rows (backwards-compatible behaviour).
  *
- * EVT-Q7: No stale-event sweeper. `FOR UPDATE SKIP LOCKED` is
- * self-healing — the row is only locked for the duration of the
- * enclosing polling transaction; the `status='processed'` update happens
- * within that same transaction. There is no `claimed_at` semantic (unlike
- * jobs), so no stale rows can exist.
+ * EVT-Q7: No stale-event sweeper. A row is `pending` until the transaction
+ * that stamps it `processed` commits, so the next poll claims again whatever
+ * was not stamped. There is no `claimed_at` semantic (unlike jobs).
  *
  * This backend is suitable until you need real-time fan-out or very high
  * throughput. At that point, swap the backend for Redis Streams or similar
@@ -52,6 +50,7 @@ import type { EventsModuleOptions } from './events-options';
 import type { IBridgeOutboxDrainHook } from '../bridge/bridge.protocol';
 import { createLogger } from '../../logger';
 import { withEventTenant } from './event-tenant';
+import { failureReason } from './failure-reason';
 import {
   EVENTS_WAKE_CHANNEL,
   PgNotifyListener,
@@ -63,6 +62,8 @@ import {
 const POLL_INTERVAL_MS = 1_000;
 /** Max events claimed per polling cycle to bound memory usage. */
 const POLL_BATCH_SIZE = 50;
+/** Most characters of subscriber failures kept in `domain_events.error`. */
+const ERROR_MAX_LENGTH = 2_000;
 
 /**
  * Row shape built from `metadata` for writing into `domain_events`. Keeps
@@ -592,7 +593,9 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
    *      handlers). This deliberately runs OUTSIDE the per-event tx (lead
    *      decision 2026-04-22): subscribers are best-effort and must not
    *      gate forward progress or roll back bridge fanout. Subscriber
-   *      errors are caught + logged; `processed_at` is already committed.
+   *      errors are caught, logged and written to the row's `error`; the
+   *      row stays `processed` and the subscriber is not run again. Whether
+   *      it should be is an open design question.
    *      The old `MAX_RETRIES=3` in-process retry loop and the
    *      `failed`-stamping path were removed in BRIDGE-4 along with their
    *      coupling.
@@ -657,7 +660,7 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
           }
           await tx
             .update(domainEvents)
-            .set({ status: 'processed', processedAt: new Date() })
+            .set({ status: 'processed', processedAt: new Date(), error: null })
             .where(
               and(
                 eq(domainEvents.id, event.id),
@@ -671,46 +674,45 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
         // drain cycle re-claims the row. UNIQUE on bridge_delivery makes
         // the retry idempotent.
         this.logger.error(
-          `Per-event tx failed for event id=${event.id} type=${event.type}: ${err}`,
+          `Per-event tx failed for event id=${event.id} type=${event.type}: ${failureReason(err)}`,
         );
         continue;
       }
 
-      // Phase 2 — best-effort subscriber dispatch. Errors are logged
-      // and discarded; processed_at is already committed. Subscribers
-      // are observability + cache-busts + small ancillary work; they
-      // must not gate forward progress.
-      try {
-        await this.dispatch(event);
-      } catch (err) {
-        this.logger.error(
-          `Subscriber dispatch failed for event id=${event.id} type=${event.type} ` +
-            `(processed_at already committed; failure does not retry): ${err}`,
-        );
-      }
+      // Phase 2 — best-effort subscriber dispatch. processed_at is already
+      // committed; subscribers must not gate forward progress.
+      const failures = await this.dispatch(event);
+      if (failures.length > 0) await this.recordFailures(event, failures);
     }
   }
 
-  private async dispatch(event: DomainEvent): Promise<void> {
-    const set = this.handlers.get(event.type);
-    if (!set) return;
+  /** Writes why subscribers failed on the event's row. Never throws: the drain goes on. */
+  private async recordFailures(event: DomainEvent, failures: unknown[]): Promise<void> {
+    try {
+      await this.db
+        .update(domainEvents)
+        .set({ error: failures.map((failure) => failureReason(failure)).join('\n').slice(0, ERROR_MAX_LENGTH) })
+        .where(eq(domainEvents.id, event.id));
+    } catch (err) {
+      this.logger.error(
+        `Could not write the subscriber failure for event id=${event.id} type=${event.type}: ${failureReason(err)}`,
+      );
+    }
+  }
 
-    let firstError: unknown;
-    for (const handler of set) {
+  /** Runs every handler of the event's type and returns what the failed ones threw. */
+  private async dispatch(event: DomainEvent): Promise<unknown[]> {
+    const failures: unknown[] = [];
+    for (const handler of this.handlers.get(event.type) ?? []) {
       try {
         await handler(event);
       } catch (err) {
         this.logger.error(
-          `Handler error for event type "${event.type}" (id: ${event.id}): ${err}`,
+          `Handler error for event type "${event.type}" (id: ${event.id}): ${failureReason(err)}`,
         );
-        if (firstError === undefined) {
-          firstError = err;
-        }
+        failures.push(err);
       }
     }
-
-    if (firstError !== undefined) {
-      throw firstError;
-    }
+    return failures;
   }
 }

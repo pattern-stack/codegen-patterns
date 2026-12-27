@@ -17,7 +17,8 @@ import type { Context } from './context.js';
 import { definitionSetRejections } from './entity-render.js';
 import { loadAppPatternsForCli } from './pattern-globs.js';
 import { projectLayout } from './project-layout.js';
-import { rejectionEntry, type RejectionEntry, type RunRejection } from './run-rejections.js';
+import { isJsonMode, printJson } from '../ui/json.js';
+import { printRejections, rejectionEntry, type RejectionEntry, type RunRejection } from './run-rejections.js';
 
 export interface ProjectSurfaceDirs {
 	/** Absolute path to the entities directory. Defaults to the project layout's. */
@@ -43,6 +44,17 @@ export function rejectionsPayload(rejections: readonly RunRejection[]): { error:
 		.map((f) => [`${f.name ?? 'definition'} — ${f.message}`, ...f.details.map((d) => `   • ${d}`)].join('\n'))
 		.join('\n');
 	return { error, failed };
+}
+
+/**
+ * A command with no `entity new` pre-flight in front of it refusing the definition set: each file and issue is named,
+ * and `--json` gets one document, whose `error` string carries the names (Studio's API tab shows it as the 502 detail)
+ * and `failed[]` the structure.
+ */
+export function reportSurfaceRejections(command: string, rejections: RunRejection[]): 1 {
+	if (isJsonMode()) printJson({ command, status: 'error', ...rejectionsPayload(rejections) });
+	else printRejections(rejections);
+	return 1;
 }
 
 /**

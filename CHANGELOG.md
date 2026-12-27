@@ -53,6 +53,31 @@ All notable changes to this project will be documented in this file.
 - **You ran `project upgrade-openapi` in a package-mode app before:** run it again. It points `app.module.ts` and `main.ts` at the package, and takes
   out a doubled import. Then `src/shared/openapi/` can go, if nothing else imports it: delete it and run `bunx tsc --noEmit`, which names every
   file that still does. In those, import from `@pattern-stack/codegen/runtime/shared/openapi`.
+### `codegen update` says which file it refuses
+
+#### Fixed
+
+- `codegen update` (`codegen project update`) over a YAML the new version refuses, such as `expose: [repository]`, ended in
+  a stack trace. It now names the file, the key and the reason, exits 1 and writes nothing, `--dry-run` alike; with
+  `--json` it prints one document with `failed[]`.
+- `codegen project settings` over such a YAML does the same now; it printed an internal message, under `--json` too.
+- It checks every entity, relationship and junction file first, on every target, so a project with an invalid one no longer
+  gets its vendored files refreshed. **Upgrading:** YAML first, then `codegen update`.
+
+### A failed event subscriber is written on its event
+
+#### Fixed
+
+- The Drizzle event bus stamps an event `processed` and then runs its subscribers; one that threw was only logged, and
+  `domain_events.error` stayed empty. Now `error` holds each failure's name and message, one a line, at most 2,000
+  characters, and each failure is logged once, not twice. A Drizzle query error is read as its cause, and where its
+  `Failed query: …` text was copied into another message, everything from there on is cut, in the row and in the bus's
+  log lines (the Redis backend's too). The database's own message is kept, and it can quote a value.
+- A subscriber that throws something with no text (a symbol, an object with no prototype) no longer ends the batch.
+- The `processed` stamp clears `error`, so an event set back to `pending` doesn't keep an earlier run's error.
+- The row stays `processed` and nothing is retried. Whether a failed subscriber should run again is an open design
+  question.
+- No migration: the column was there. **Upgrading:** YAML first, then `codegen update` (with `runtime: vendored`).
 
 ### A request nobody is resolved for has no requester
 
@@ -4788,8 +4813,6 @@ Sync subsystem Phase 2: configurable change sources land. Detection mode is now 
 
 ### Dependencies
 - Added `ts-morph` (runtime dep; CLI-side) for AST manipulation.
-
-
 
 ### Added
 - **Noun-verb CLI** — Clipanion-based CLI replacing the legacy single-file handler. Commands: `entity`, `subsystem`, `project`, `dev`. Each noun has a summary pane with dynamic hints. (ADR-015)

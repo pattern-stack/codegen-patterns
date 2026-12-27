@@ -63,12 +63,14 @@ New code should prefer `TypedEventBus`.
 `domain_events` is the outbox. Key columns: `id` (UUID, the idempotency key), `type`, `aggregate_id`, `aggregate_type`, `payload` (jsonb), `occurred_at`, `processed_at`, `status` (`pending | processed | failed`), `error`, `metadata`, and first-class `pool` / `direction` / `tier` columns (populated from `metadata` at insert so the drain can filter by lane without unpacking JSON). `tier` (`'domain'` | `'audit'`, default `'domain'`) is always emitted; the `domain_events_tier_routing_check` constraint enforces that `tier='audit'` rows have null `pool`/`direction`. `tenant_id` is the only conditional column — emitted only under `events.multi_tenant: true`.
 
 The drain loop (Drizzle backend):
-1. Claims a batch (default 50) of `pending` rows with `FOR UPDATE SKIP LOCKED`, optionally filtered by pool, ordered by `occurred_at ASC`. `SKIP LOCKED` lets multiple worker processes drain concurrently without double-dispatching.
-2. For each row, invokes every registered handler for `event.type`.
-3. On success: `status='processed'`, `processed_at=now()` — in the same transaction that locked the row, so nothing can strand half-claimed.
-4. On failure: retries up to 3 attempts; if still failing, `status='failed'` with the error. No automatic retry after that — a permanently broken handler does not burn a worker forever.
+1. Claims a batch (default 50) of `pending` rows with `FOR UPDATE SKIP LOCKED`, optionally filtered by pool, ordered by `occurred_at ASC`. `SKIP LOCKED` keeps two claims from taking a row at the same moment, but the locks go when the claim commits, so a second drain can still claim a row not stamped yet and run its handlers too.
+2. For each row, one transaction stamps `status='processed'` and `processed_at` (and starts any bridge trigger's run).
+3. After that commit, invokes every registered handler for `event.type`. A handler that throws does not stop the others.
+4. If any threw, writes each one's error name and message to the row's `error`, one a line, at most 2,000 characters. The row stays `processed` and **there is no retry**. Whether a failed subscriber should be retried is an open design question. Find them with `WHERE error IS NOT NULL`.
 
-Default poll interval is 1s, so there is a ~1s latency floor. There is no stale-event sweeper — it is unnecessary because the lock lifetime equals the dispatch transaction.
+Default poll interval is 1s, so there is a ~1s latency floor. There is no stale-event sweeper: an event whose transaction rolled back is still `pending`, so the next poll claims it.
+
+The stamp comes before the handlers, so **a process that dies after it loses their work**: the row reads `processed`, `error` is null, and nothing runs them. Work that must not be lost belongs to a bridge trigger, whose run starts in the stamp's transaction.
 
 ## Subscribing
 
@@ -89,7 +91,7 @@ this.events.subscribe('contact_created', async (event) => {
 
 ## Idempotency
 
-The event `id` is the dedup token. Handlers can redeliver (a process can crash between dispatch and the `processed` update), so:
+The event `id` is the dedup token. An event can reach a handler twice (two drains can claim one row, and a row set back to `pending` is delivered again), so:
 
 - **Make handlers idempotent** — safe to call twice with the same `event.id`. A common pattern is a small "seen ids" table the handler checks first.
 - **For inbound webhooks, reuse the source system's id.** If Stripe sends `evt_123` twice, deriving the outbox `id` from `evt_123` means the second insert hits `ON CONFLICT (id) DO NOTHING` instead of creating a duplicate.

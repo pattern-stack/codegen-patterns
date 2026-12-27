@@ -47,6 +47,7 @@ import { configOrDefaults } from '../../config/project-config.js';
 import { targetWiring } from '../../targets/apps.js';
 import { copyRuntime } from '../shared/runtime-copier.js';
 import { projectLayout } from '../shared/project-layout.js';
+import { reportSurfaceRejections, surfacePreflight } from '../shared/project-surface.js';
 import { syncLayerOf } from '../shared/sync-layer.js';
 import {
 	detectInstalledSubsystems,
@@ -214,6 +215,10 @@ export class ProjectUpdateCommand extends Command {
 			}
 			return 1;
 		}
+
+		// A project with no entities directory has nothing to refuse, and updates.
+		const stop = surfacePreflight(ctx);
+		if (stop !== null && 'rejections' in stop) return reportSurfaceRejections('project update', stop.rejections);
 
 		const installed = this.skipSubsystems ? [] : await detectInstalledSubsystems(ctx);
 

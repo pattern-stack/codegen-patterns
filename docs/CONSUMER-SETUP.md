@@ -338,6 +338,9 @@ codegen update --dry-run       # preview what would change first
 
 `codegen update`:
 
+- **Refuses a definition the new version does not accept.** It checks every entity, relationship and junction YAML
+  first; for one that fails it names the file, the key and the reason, exits 1 and writes nothing. So when upgrading,
+  fix the **YAML first, then `codegen update`**.
 - **Overwrites divergent package-owned files** with the new version (the
   cross-version delta is a content diff). It is gated on git-cleanliness — if a
   target has uncommitted changes it refuses unless you pass `--force`, so an
