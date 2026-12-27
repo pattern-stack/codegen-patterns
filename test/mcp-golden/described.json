@@ -77,6 +77,24 @@
     ],
     "tools": {
       "get_record": {
+        "comes_with": [
+          {
+            "name": "steps",
+            "entity": "step",
+            "fields": "all",
+            "list": true,
+            "comes_with": [
+              {
+                "name": "label",
+                "entity": "label",
+                "fields": [
+                  "id"
+                ],
+                "may_be_empty": true
+              }
+            ]
+          }
+        ],
         "include": [
           "notes",
           "notes.author"
@@ -224,6 +242,16 @@
       "find_records": {
         "returns": "every field listed above",
         "without": "its custom fields: get_record has them, under fields",
+        "comes_with": [
+          {
+            "name": "project",
+            "entity": "project",
+            "fields": [
+              "id",
+              "title"
+            ]
+          }
+        ],
         "filters": {},
         "include": [
           "project"

@@ -43,6 +43,11 @@ export const MCP_ENTITIES: Readonly<globalThis.Record<string, McpEntity<App>>> =
       { name: 'id', type: 'id' },
       { name: 'title', type: 'text' },
     ],
+    comes_with: {
+      find_by_id: [
+        { name: 'lines', entity: 'line', fields: 'all', list: true },
+      ],
+    },
     includes: {},
     table: 'invoices',
     operations: {
@@ -81,6 +86,14 @@ export const MCP_ENTITIES: Readonly<globalThis.Record<string, McpEntity<App>>> =
       { name: 'invoiceId', type: 'id', points_at: 'invoice' },
       { name: 'title', type: 'text' },
     ],
+    comes_with: {
+      find_by_id: [
+        { name: 'invoice', entity: 'invoice', fields: ['id'] },
+      ],
+      list: [
+        { name: 'invoice', entity: 'invoice', fields: ['id'] },
+      ],
+    },
     includes: {},
     table: 'lines',
     operations: {
@@ -156,6 +169,14 @@ export const MCP_ENTITIES: Readonly<globalThis.Record<string, McpEntity<App>>> =
       { name: 'projectId', type: 'id', points_at: 'project' },
       { name: 'title', type: 'text' },
     ],
+    comes_with: {
+      find_by_id: [
+        { name: 'project', entity: 'project', fields: ['id'], may_be_empty: true },
+      ],
+      list: [
+        { name: 'project', entity: 'project', fields: ['id'], may_be_empty: true },
+      ],
+    },
     includes: {},
     table: 'tasks',
     operations: {

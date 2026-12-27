@@ -90,6 +90,9 @@ const APP: McpApp<unknown> = {
     project: {
       fields: FIELDS,
       query_field: 'title',
+      comes_with: {
+        find_by_id: [{ name: 'steps', entity: 'step', fields: 'all', list: true, comes_with: [{ name: 'label', entity: 'label', fields: ['id'], may_be_empty: true }] }],
+      },
       includes: { find_by_id: ['notes', 'notes.author'], list: ['notes'] },
       table: 'projects',
       operations: { find_by_id: project.find, list: project.list, search: project.search, create: project.create, update: project.update, delete: project.delete },
@@ -99,6 +102,10 @@ const APP: McpApp<unknown> = {
     note: {
       part_of: 'project',
       fields: [...FIELDS, { name: 'projectId', type: 'id', points_at: 'project' }],
+      comes_with: {
+        find_by_id: [{ name: 'project', entity: 'project', fields: ['id', 'title'] }],
+        list: [{ name: 'project', entity: 'project', fields: ['id', 'title'] }],
+      },
       includes: { list: ['project'], find_by_id: ['project'] },
       table: 'notes',
       operations: { find_by_id: note.find, find_by_id_with_fields: note.findWithFields, list: note.list, list_with_fields: note.listWithFields, create: note.crash },
@@ -298,6 +305,17 @@ describe('what describe_entities says', () => {
     const find = async (entity: string) => ((await call('describe_entities', { entity })).answer.tools as Record<string, Record<string, unknown>>).find_records!;
     expect((await find('project')).query_field).toBe('title');
     expect(Object.keys(await find('label'))).not.toContain('query_field');
+  });
+
+  it('says which related records come with each read, and leaves the key out where none do', async () => {
+    const takes = async (entity: string) => (await call('describe_entities', { entity })).answer.tools as Record<string, Record<string, unknown>>;
+    const [ofProject, ofNote, ofLabel] = [await takes('project'), await takes('note'), await takes('label')];
+    expect(ofProject.get_record!.comes_with).toEqual(APP.entities.project!.comes_with!.find_by_id);
+    expect(Object.keys(ofProject.find_records!)).not.toContain('comes_with');
+    expect(ofNote.find_records!.comes_with).toEqual(APP.entities.note!.comes_with!.list);
+    // Its get_record reads the custom fields, which reads the row and nothing it refers to.
+    expect(Object.keys(ofNote.get_record!)).not.toContain('comes_with');
+    for (const each of [ofLabel.get_record!, ofLabel.find_records!]) expect(Object.keys(each)).not.toContain('comes_with');
   });
 
   it("says that a page leaves out an entity's custom fields", async () => {

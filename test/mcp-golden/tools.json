@@ -29,7 +29,7 @@
   {
     "name": "get_record",
     "title": "Get a record",
-    "description": "One record by its id, with all of its fields.",
+    "description": "One record by its id, with all of its fields. Related records may come inside it (comes_with in describe_entities): take their ids from there.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -48,7 +48,7 @@
           "description": "The record's id."
         },
         "include": {
-          "description": "Related records to add, by the names describe_entities lists for get_record.",
+          "description": "Related records to add, or to get in full where a record has only some of their fields, by the names describe_entities lists for get_record.",
           "type": "array",
           "items": {
             "type": "string"
@@ -71,7 +71,7 @@
   {
     "name": "find_records",
     "title": "Find records",
-    "description": "A page of records: the ones that match filters and query, or all of them when you give neither. total is how many there are, and next_page is the page to ask for next, or null when this is the last. A record here may have only some of its fields: describe_entities says which, and get_record returns them all.",
+    "description": "A page of records: the ones that match filters and query, or all of them when you give neither. total is how many there are, and next_page is the page to ask for next, or null when this is the last. A record here may have only some of its fields: describe_entities says which, and get_record returns them all. Related records may come inside each one (comes_with in describe_entities): take their ids from there.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -124,7 +124,7 @@
           "maximum": 200
         },
         "include": {
-          "description": "Related records to add, by the names describe_entities lists for find_records. Not together with filters or query.",
+          "description": "Related records to add, or to get in full where a record has only some of their fields, by the names describe_entities lists for find_records. Not together with filters or query.",
           "type": "array",
           "items": {
             "type": "string"

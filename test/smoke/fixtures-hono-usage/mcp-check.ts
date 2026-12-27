@@ -30,6 +30,84 @@ interface Answer {
   readonly issues: readonly { path: string }[];
 }
 
+interface Related {
+  readonly name: string;
+  readonly entity: string;
+  readonly fields: readonly string[] | 'all';
+  readonly may_be_empty?: true;
+  readonly list?: true;
+  readonly comes_with?: readonly Related[];
+}
+interface Described {
+  readonly fields: readonly { name: string }[];
+  readonly tools: Record<'find_records' | 'get_record', { returns?: readonly string[] | string; comes_with?: readonly Related[] }>;
+}
+
+/**
+ * What `describe_entities` says a record has is what one has: for every entity, the keys of each real record from
+ * `find_records` and `get_record` are its fields and the names in `comes_with`, and each related object's keys are its
+ * fields there, and its id is a record of the entity it is said to be. Every entry must have been seen with a record in it, so
+ * none passes on an empty list or a null.
+ */
+async function relatedRecords(call: (name: string, args: Record<string, unknown>) => Promise<Answer>, exposed: readonly string[]): Promise<void> {
+  const create = async (entity: string, values: Record<string, unknown>) => (await call('create_record', { entity, values })).record.id;
+  const account = (await call('find_records', { entity: 'account', page_size: 1 })).records[0]!.id;
+  const document = (await call('find_records', { entity: 'document', page_size: 1 })).records[0]!.id;
+  const widget = await create('widget', { title: 'whole', size: 1, active: true });
+  const section = await create('section', { heading: 'first', widgetId: widget, accountId: account });
+  await create('section', { heading: 'second', widgetId: widget });
+  await create('footnote', { words: 'see', sectionId: section, sourceId: document });
+  await create('appendix', { label: 'extra', widgetId: widget });
+  await create('page', { title: 'front' });
+  await create('note', { text: 'aside', draftId: await create('draft', { title: 'first words' }) });
+
+  const described = new Map<string, Described>();
+  for (const entity of exposed) described.set(entity, (await call('describe_entities', { entity })) as unknown as Described);
+  const names = (entity: string) => described.get(entity)!.fields.map((f) => f.name);
+
+  const declared = new Set<string>();
+  const seen = new Set<string>();
+  const ids = new Map<string, { at: string; entity: string; id: unknown }>();
+  const named = (at: string, related: readonly Related[]) => {
+    for (const r of related) {
+      declared.add(`${at}.${r.name}`);
+      named(`${at}.${r.name}`, r.comes_with ?? []);
+    }
+  };
+  const check = (at: string, record: Record<string, unknown>, fields: readonly string[], related: readonly Related[]) => {
+    same(Object.keys(record).sort(), [...fields, ...related.map((r) => r.name)].sort(), `the keys of ${at}`);
+    for (const r of related) {
+      const value = record[r.name];
+      if (r.list) assert(Array.isArray(value), `${at}.${r.name} is a list: ${JSON.stringify(value)}`);
+      else assert(value !== null || r.may_be_empty, `${at}.${r.name} is empty, and is not said to be able to`);
+      const inside = (r.list ? value : value === null ? [] : [value]) as Record<string, unknown>[];
+      for (const one of inside) {
+        seen.add(`${at}.${r.name}`);
+        ids.set(`${r.entity} ${String(one['id'])}`, { at: `${at}.${r.name}`, entity: r.entity, id: one['id'] });
+        check(`${at}.${r.name}`, one, r.fields === 'all' ? names(r.entity) : r.fields, r.comes_with ?? []);
+      }
+    }
+  };
+  for (const entity of exposed) {
+    const { tools } = described.get(entity)!;
+    const returns = Array.isArray(tools.find_records.returns) ? tools.find_records.returns : names(entity);
+    const { records } = await call('find_records', { entity, page_size: 100 });
+    assert(records.length > 0, `there is a ${entity} to look at`);
+    named(`${entity} found`, tools.find_records.comes_with ?? []);
+    named(`${entity} got`, tools.get_record.comes_with ?? []);
+    for (const found of records) {
+      check(`${entity} found`, found, returns, tools.find_records.comes_with ?? []);
+      check(`${entity} got`, (await call('get_record', { entity, id: found.id })).record, names(entity), tools.get_record.comes_with ?? []);
+    }
+  }
+  same([...declared].filter((at) => !seen.has(at)), [], 'every related record that is named was seen');
+  // `call` fails on a refusal, which is what an id of another entity gets.
+  for (const { at, entity, id } of ids.values()) same((await call('get_record', { entity, id })).record.id, id, `${at} is a ${entity}`);
+  for (const at of ['contact found.account', 'widget got.sections', 'widget got.sections.account', 'widget got.sections.footnotes.source', 'widget got.appendixes', 'footnote found.section']) {
+    assert(declared.has(at), `${at} is named`);
+  }
+}
+
 export async function mcpCheck(url: string): Promise<void> {
   const app = composeApp({ databaseUrl: url });
   await app.start();
@@ -92,7 +170,7 @@ export async function mcpCheck(url: string): Promise<void> {
     // What there is: an entity with REST alone, and identity's own (no way in), are nowhere, in the enum or the words.
     const asAda = await as(ada, north);
     const asBen = await as(ben, south);
-    const exposed = ['account', 'contact', 'document', 'draft', 'memo', 'note', 'page', 'project', 'widget'];
+    const exposed = ['account', 'appendix', 'contact', 'document', 'draft', 'footnote', 'memo', 'note', 'page', 'project', 'section', 'widget'];
     same((await asAda.call('describe_entities')).entities.map((e) => e.entity).sort(), exposed, 'the entities');
     for (const tool of tools.slice(0, 6)) {
       same([...((tool.inputSchema.properties?.['entity'] as { enum: string[] }).enum)].sort(), exposed, `${tool.name}'s entities`);
@@ -108,7 +186,7 @@ export async function mcpCheck(url: string): Promise<void> {
     const told = (await asAda.call('describe_entities')).entities.filter((e) => e.about !== undefined);
     // `widget`'s would end a string, a template or a comment if it were printed carelessly: it arrives as it was written, on one line.
     const hostile = { widget: `It's a "thing", \`\${1}\` of <%= 1 %> */ kinds, ended by \\`, title: `Not '\${1}' /* nor \`\\\` */ but <% throw 1 %> its name: "\\` };
-    same(told.map((e) => [e.entity, e.about]), [['draft', 'Something one person is still writing. Nobody else sees it.'], ['widget', hostile.widget]], 'what an entity is');
+    same(told.filter((e) => ['draft', 'widget'].includes(e.entity)).map((e) => [e.entity, e.about]), [['draft', 'Something one person is still writing. Nobody else sees it.'], ['widget', hostile.widget]], 'what an entity is');
     same((await asAda.call('describe_entities', { entity: 'widget' })).fields.find((f) => f.name === 'title')?.about, hostile.title, 'what a field means, whatever is in it');
     const docs = (await rest('/docs-json', ada)) as { components: { schemas: Record<string, { description?: string; properties?: { title?: { description?: string } } }> } };
     for (const body of ['CreateWidgetDto', 'UpdateWidgetDto', 'WidgetOutputDto']) {
@@ -194,7 +272,7 @@ export async function mcpCheck(url: string): Promise<void> {
     // A base names the kinds this client has. A hidden one's rows are still the base's.
     const memo = (await asAda.call('create_record', { entity: 'memo', values: { title: 'plan', signedOn: '2027-03-12' } })).record;
     await app.module('entities').letter.useCases.create.execute({ address: 'far' });
-    same((await asAda.call('describe_entities', { entity: 'document' })).fields.find((f) => f.name === 'kind')?.one_of, ['memo'], "a base's kinds");
+    same((await asAda.call('describe_entities', { entity: 'document' })).fields.find((f) => f.name === 'kind')?.one_of, ['memo', 'appendix'], "a base's kinds");
     same((await asAda.call('find_records', { entity: 'document' })).total, 2, "a base's rows");
     same((await asAda.call('find_records', { entity: 'memo', query: 'pla' })).records.map((r) => [r.id, r['signedOn']]), [[memo.id, '2027-03-12']], 'a kind, by its own words');
     const sorted = await asAda.refused('sort-with-search', 'find_records', { entity: 'memo', query: 'pla', sort_by: 'signedOn' });
@@ -243,6 +321,8 @@ export async function mcpCheck(url: string): Promise<void> {
       () => assert(false, 'a client that is nobody should not connect'),
       () => undefined,
     );
+
+    await relatedRecords(asAda.call, exposed);
 
     await asAda.call('delete_record', { entity: 'project', id: roof.id });
     await asAda.refused('not-found', 'get_record', { entity: 'project', id: roof.id });

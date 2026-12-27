@@ -41,6 +41,13 @@ what there is, and so is a filter that is empty or of the wrong kind. Nothing it
 
 A page of records has the fields of the entity's `shapes: { summary: [...] }`; `describe_entities` says which, and `get_record` returns them all.
 
+A record also has, without being asked, what it refers to: a `contact` comes with `account: { id, name }` (the account's `shapes: { reference: [...] }`), or
+`null`. `get_record` returns its parts in full too, but not its versions, nor parts that are only ever added (`insert_only`). For an entity with custom fields it
+returns no related record. Where the entity's `api.includes` allows it, naming a related record in `include` gets all of its fields.
+
+`describe_entities` lists the related records for each tool under `comes_with`: the name in the record, the entity, the fields it has there (`all` for a part, but
+for a part that is a kind of a base), and whether it can be empty or is a list. A kind asked for by its own name has none.
+
 ## Which entities
 
 Every entity with a way in, unless its YAML says otherwise:

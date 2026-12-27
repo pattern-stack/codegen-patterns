@@ -1,0 +1,22 @@
+# Hono smoke (MCP-2): a part of a part, referring to a base.
+entity:
+  name: footnote
+  plural: footnotes
+  description: A remark under one section.
+
+fields:
+  words:
+    type: string
+    required: true
+
+relationships:
+  section:
+    type: part_of
+    target: section
+    foreign_key: section_id
+    inverse: footnotes
+  source:
+    type: belongs_to
+    target: document
+    foreign_key: source_id
+    nullable: true

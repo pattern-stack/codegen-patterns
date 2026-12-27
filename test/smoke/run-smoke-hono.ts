@@ -55,7 +55,7 @@ const SCOPED_FIXTURE = path.join(import.meta.dirname, 'fixtures-hono-requester',
 const REQUESTER_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'requester-check.ts');
 const TRPC_FIXTURES = ['draft.yaml', 'note.yaml', 'ledger.yaml'].map((f) => path.join(import.meta.dirname, 'fixtures-hono-requester', f));
 const TRPC_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'trpc-check.ts');
-const MCP_FIXTURES = ['vault', 'receipt', 'widget', 'document', 'memo', 'letter'].map((f) => path.join(import.meta.dirname, 'fixtures-hono-requester', `${f}.yaml`));
+const MCP_FIXTURES = ['vault', 'receipt', 'widget', 'document', 'memo', 'letter', 'section', 'footnote', 'appendix'].map((f) => path.join(import.meta.dirname, 'fixtures-hono-requester', `${f}.yaml`));
 const MCP_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'mcp-check.ts');
 const ADDRESSES_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'addresses-check.ts');
 const PRINCIPAL_SOURCE = path.join(import.meta.dirname, 'fixtures-pattern-stack-usage', 'principal-source.ts');
@@ -338,7 +338,7 @@ async function main(): Promise<number> {
 		await withIdentity(identity);
 		withTrpc(identity);
 		withMcp(identity);
-		console.log('\nPASS — Hono smoke');
+		console.log(`\nPASS — Hono smoke${POSTGRES_URL ? ', its Postgres parts too' : '. Its Postgres parts did not run: they need --postgres <url>'}`);
 		return 0;
 	} catch (err) {
 		console.error(`\nFAIL — ${(err as Error).message}`);

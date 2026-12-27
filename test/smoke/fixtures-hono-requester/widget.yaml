@@ -32,6 +32,7 @@ relationships:
     nullable: true
 
 shapes:
+  reference: [title]
   summary: [title]
 
 queries:

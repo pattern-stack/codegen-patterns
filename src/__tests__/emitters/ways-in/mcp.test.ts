@@ -280,3 +280,81 @@ describe('what an entity is described as', () => {
 		expect(described.get('project')!.includes).toEqual({ list: ['tasks'], find_by_id: ['tasks', 'tasks.project'] });
 	});
 });
+
+describe('the related records a read returns unasked', () => {
+	const refers = (name: string, plural: string, target: string, { key = `${target}_id`, more = '', head = '', rest = '' } = {}) =>
+		entity(name, plural, { head, rest: `relationships:\n  ${target}:\n    type: belongs_to\n    target: ${target}\n    foreign_key: ${key}\n${more}${rest}` });
+	const part = (name: string, plural: string, owner: string, inverse: string, more = '') =>
+		`  ${owner}:\n    type: part_of\n    target: ${owner}\n    foreign_key: ${owner}_id\n    inverse: ${inverse}\n${more}`;
+
+	const comesWith = (yamls: readonly string[], name: string) =>
+		describeEntities(relationsOf(yamls), (d) => exposure(d, 'mcp').exposed).get(name)!.comesWith;
+
+	it('says a reference may be empty only where it can', () => {
+		const set = [
+			entity('account', 'accounts', { rest: 'shapes:\n  reference: [title]\n' }),
+			entity('binned', 'binneds', { rest: 'behaviors: [soft_delete]\n' }),
+			refers('contact', 'contacts', 'account'),
+			refers('card', 'cards', 'account', { more: '    nullable: true\n' }),
+			refers('note', 'notes', 'binned'),
+		];
+		const account = { name: 'account', entity: 'account', fields: ['id', 'title'] };
+		expect(comesWith(set, 'contact')).toEqual({ one: [account], page: [account] });
+		expect(comesWith(set, 'card').one).toEqual([{ ...account, may_be_empty: true }]);
+		// The key is required, and the row it names can be deleted, which leaves the record without it.
+		expect(comesWith(set, 'note').page).toEqual([{ name: 'binned', entity: 'binned', fields: ['id'], may_be_empty: true }]);
+	});
+
+	it('never names a hidden entity', () => {
+		const set = [entity('secret', 'secrets', { rest: 'api: false\n' }), refers('holder', 'holders', 'secret')];
+		expect(comesWith(set, 'holder')).toEqual({ one: [], page: [] });
+		expect(generated(set).get('mcp.ts')).not.toContain('comes_with');
+	});
+
+	it('gives the parts in full, and what comes inside them, in the read of one record only', () => {
+		const set = [
+			entity('account', 'accounts'),
+			entity('invoice', 'invoices'),
+			entity('line', 'lines', { rest: `relationships:\n${part('line', 'lines', 'invoice', 'lines', '  account:\n    type: belongs_to\n    target: account\n    foreign_key: account_id\n')}` }),
+			entity('mark', 'marks', { rest: `relationships:\n${part('mark', 'marks', 'line', 'marks')}` }),
+		];
+		const account = { name: 'account', entity: 'account', fields: ['id'] };
+		const marks = { name: 'marks', entity: 'mark', fields: 'all' as const, list: true as const };
+		expect(comesWith(set, 'invoice')).toEqual({ one: [{ name: 'lines', entity: 'line', fields: 'all', list: true, comes_with: [account, marks] }], page: [] });
+		// A part read by itself has its owner.
+		expect(comesWith(set, 'mark').one.map((r) => r.name)).toEqual(['line']);
+	});
+
+	const DOCUMENT = 'entity:\n  name: document\n  plural: documents\ndiscriminator: kind\nfields:\n  kind:\n    type: enum\n    required: true\n    choices: [appendix, memo]\n  signed_on:\n    type: date\n';
+
+	it('gives a kind none, and lists the fields a part that is a kind has there', () => {
+		const set = [
+			DOCUMENT,
+			entity('account', 'accounts'),
+			entity('report', 'reports'),
+			refers('memo', 'memos', 'account', { rest: 'inherits: document\n' }),
+			entity('appendix', 'appendixes', { rest: `inherits: document\nrelationships:\n${part('appendix', 'appendixes', 'report', 'appendixes')}` }),
+		];
+		expect(comesWith(set, 'memo')).toEqual({ one: [], page: [] });
+		const [appendixes] = comesWith(set, 'report').one;
+		// `kind` is a column of the kind's table too; `signedOn` is the base's alone, and is not there.
+		expect([...(appendixes!.fields as readonly string[])].sort()).toEqual(['id', 'kind', 'reportId', 'title']);
+	});
+
+	it('leaves out a column that is in no answer, also in a part that is a kind', () => {
+		const copies = '  account:\n    type: belongs_to\n    target: account\n    foreign_key: account_id\n    match: { region: region }\n';
+		const set = [
+			DOCUMENT,
+			entity('account', 'accounts', { fields: '  region:\n    type: string\n    required: true\n' }),
+			entity('report', 'reports'),
+			entity('appendix', 'appendixes', { rest: `inherits: document\nrelationships:\n${part('appendix', 'appendixes', 'report', 'appendixes', copies)}` }),
+		];
+		const [appendixes] = comesWith(set, 'report').one;
+		// `region` is the account's, copied for the database to check.
+		expect([...(appendixes!.fields as readonly string[])].sort()).toEqual(['accountId', 'id', 'kind', 'reportId', 'title']);
+	});
+
+	it('has nothing to say for an entity that refers to nothing and owns nothing', () => {
+		expect(comesWith([entity('plain', 'plains')], 'plain')).toEqual({ one: [], page: [] });
+	});
+});
