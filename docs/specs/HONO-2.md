@@ -1,6 +1,6 @@
 # HONO-2: a Hono app that is served safely without code written by hand
 
-**Status:** steps 1 (which addresses the app answers at), 3 (a stop) and 4 (a page for the API document) are built; step 6 comes after them. Step 2 was built with the live feeds (SYNC-2), and step 5 on its own.
+**Status:** built. Steps 2 and 5 were built apart from the rest: 2 with the live feeds (SYNC-2), 5 on its own.
 
 ## What was there before
 
@@ -19,7 +19,7 @@
 | 3 | A stop ends what is held open | `createApp`'s `stopping`, which the scaffolded `main.ts` aborts |
 | 4 | A page for the API document at `openapi.path`, as Nest has one | runtime |
 | 5 | MCP under `Bun.serve` | built |
-| 6 | The guides: the set-up page. Who is asking is there, and in `main.ts`'s comment (built with the Hono sign-in, WAYS-1) | docs, scaffold |
+| 6 | The guide: one section of the set-up page | docs |
 
 No server file is needed: 1 and 4 are in `createApp`. Who is asking stays the app's.
 
@@ -118,6 +118,14 @@ With `openapi.enabled`, `createApp` puts Swagger UI at `openapi.path`, as Nest h
 - **The groups** (OPENAPI-GROUPS): a Swagger UI plugin, `runtime/http/tag-group-headings.ts`, draws the groups of the document's `x-tagGroups`: going down the page, wherever the group changes there is a heading with the group's name, or, before a tag of no group that follows a grouped one, a line with no name that ends the group. The heading is a button that opens and closes all of its group, and says how many tags it has, also where a group whose tags don't follow each other is headed again. A document without groups looks as it did. A generated document has neither case (`withTagGroups` puts every tag in a group, `Other` if it has no other, and orders the tags by group); an app that changes the document afterwards can have both. The plugin is a source text, so that no transpiler's helper is in what the browser gets, and nothing is built from it in the server: an app run with `--disallow-code-generation-from-strings` still starts. Nest writes a function into its page by its `toString`, so it is given small ones that return the text. Nest's `main.ts` passes it, after Swagger's own download plugin, as `swaggerOptions.plugins: NEST_SWAGGER_PLUGINS`.
 - It comes after the entities' routes, so an entity's route at the same address wins, as on Nest. Its addresses are read from the request, so it works where the app is mounted under a prefix.
 - The parity gate's list of known differences had no entry for the page, so none went.
+
+## 6. The guide
+
+`docs/CONSUMER-SETUP.md`, "An HTTP server on Hono", holds everything an app on Hono needs: the commands, what `main.ts` does, the settings, a page on another origin (CORS), who is asking (a port of the app's own, or identity and its principal source), the API document and its page, and a `main.ts` from before. The other places in that file link to it.
+
+Both examples of who is asking are for development: a key from the environment, and nobody is signed in while it is unset.
+
+The comment in the scaffolded `main.ts` still names "Who may call a generated route", which links to the section.
 
 ## Tests
 
