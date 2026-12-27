@@ -5,7 +5,8 @@
  * everything here reads the requester and nothing else: it is synchronous, and it holds nothing to inject.
  */
 import { namesNobody, tryGetRequester, type RequesterContext } from '../base-classes/tenant-context';
-import { ForbiddenError, UnauthorizedError, type NonRetryable } from '../errors';
+import { ForbiddenError, type NonRetryable } from '../errors';
+import { nobodySignedIn } from '../requester';
 import type { RowLevel } from './names';
 
 /**
@@ -52,7 +53,7 @@ export class Access<P extends string> {
     const requester = tryGetRequester();
     if (requester !== undefined && grantedLevels(requester, permission).size > 0) return;
     if (requester === undefined || namesNobody(requester)) {
-      throw new UnauthorizedError(`nobody is signed in, and this needs the permission ${permission}: sign in, then try again`);
+      throw nobodySignedIn(`the permission ${permission}`);
     }
     throw new ForbiddenError(`this needs the permission ${permission}, ${refusedAs(requester.roles ?? [])}`, {
       code: 'not_granted',

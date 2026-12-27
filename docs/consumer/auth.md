@@ -13,7 +13,7 @@ the two routes of an OAuth connect (`AuthController`).
 
 ```bash
 codegen subsystem install auth
-codegen project upgrade-auth     # adds AuthModule to AppModule, on the memory store
+codegen project upgrade-auth     # adds AuthModule to AppModule, on the memory store, and assertSignIn to main.ts
 bunx drizzle-kit generate        # auth_oauth_state is in src/generated/schema.ts
 ```
 
@@ -77,9 +77,9 @@ AuthModule.forRoot({
 });
 ```
 
-A store of your own keeps every field of the record, `browserKeyHash` and `tenantId`
-included, and says how long a state lives as `ttlMs`. A `tenantId` of `null` and one of
-`undefined` are two answers, so keep them apart.
+A store of your own keeps every field of the record, `browserKeyHash`, `tenantId` and
+`roles` included, and says how long a state lives as `ttlMs`. A `tenantId` of `null` and one of
+`undefined` are two answers, and so are `roles: []` and none, so keep them apart.
 
 Same for `EnvEncryptionKey` — production wants a KMS-backed impl
 (`{ useClass: KmsEncryptionKey }`). The subsystem ships the env-backed
@@ -109,20 +109,16 @@ the connect was started in.
 - Use `SameSite=Lax` for your app's own session cookie. A browser leaves a `Strict`
   one out of the provider's redirect, so `callback` can't see that somebody else is
   signed in, and saves their account as the starter's.
-- `getCurrentUserId` and `resolveRequester` of your `IUserContext` must name the same
-  user. If they differ, `connect` answers 500 and the log names both.
-- `installRequesterContext(app)` starts every request with no requester, so a middleware of
-  your own that sets a context (a tenant from the host, say) goes after it. Somebody signed
-  in keeps their own tenant, or a member of one could read another's rows through its host:
+- The account is saved as the person who started the connect, in the tenant and with the roles
+  they had there, whether or not they are signed in when they come back. That is the user your
+  sign-in names for the request that opens `connect`.
+- An admin who acts as one of your users can't connect an account: it would be the admin's own,
+  saved as that user's. `connect` answers 403 `acting_as_another`, and `callback` refuses too, **when
+  your sign-in sets `actedBy`** to the admin's id. Without it nobody can tell, and it is saved.
 
-  ```ts
-  import { tryGetRequester, withRequester } from '@pattern-stack/codegen/runtime/base-classes/tenant-context'; // vendored: ./shared/base-classes/tenant-context
-
-  installRequesterContext(app);
-  app.use((req: unknown, _res: unknown, next: () => void) =>
-    tryGetRequester() ? next() : void withRequester({ tenantId: tenantOf(req) }, next),
-  );
-  ```
+Who each request is from, what a public route runs as, and what your sign-in may read are in
+[Who a request runs as](../CONSUMER-SETUP.md#who-a-request-runs-as). So is the step for an app that takes a tenant from the host: only
+where nobody is signed in, or a member of one tenant could read another's rows through its host.
 
 `docs/specs/AUTH-1.md` has the flows this affects (another origin, popups, iframes,
 native apps) and what an existing app does on upgrade.

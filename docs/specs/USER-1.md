@@ -119,7 +119,7 @@ body field that isn't there, so the fallback onto the body goes with it (#830).
 
 | Path | Runs as |
 |---|---|
-| the OAuth callback | whoever started the connect, in the tenant they started it in; when somebody else is signed in, it is refused with a 403 (AUTH-1) |
+| the OAuth callback | whoever started the connect, in the tenant and with the roles they had there (ACCESS-2b-2); when somebody else is signed in, it is refused with a 403 (AUTH-1) |
 | the facade, from a route | the caller |
 | the reader and the token writer, from a job (the background refresh) | the job: system actor, superuser, the run's tenant |
 | the reader and the token writer, from a request | the caller, so a request can't call out with someone else's connection |
@@ -231,8 +231,8 @@ another user refused the connection, and a job's refresh, on Postgres (the patte
 - **Reads and writes of a user-tracked table outside a request now throw:** seeds, scripts, timers, webhooks, event handlers, public routes. Wrap each in
   `withRequester`: `{ userId }` for a user, `systemActor(null)` for the app's own work, or `systemActor(tenantId)` for one tenant's, and a user's `tenantId` when the table has a
   tenant. Jobs need nothing, except to name the owner of a row they create. An unscoped entity that refers to a user-tracked one needs a requester too,
-  because its default read includes the reference. Behind the auth guard, a request with no user is a 401 as before; a public route with none is a 500, as
-  a tenant's is today.
+  because its default read includes the reference. Behind the auth guard, a request with no user is a 401 as before; so is a public route with none, as
+  a tenant's is (a 500 until ACCESS-2b-2).
 - **A migration when the entity declared no `user_id`:** a NOT NULL column and its index. On a table with rows the `ALTER` fails (tried). Declare
   `user_id: { type: uuid, nullable: true }`, backfill, then delete the declaration. An entity that declared it gains at most the index.
 - `userId` leaves the create and update bodies; one sent is ignored. In code, naming another user is refused. An `api: false` entity leaves `/docs-json`.

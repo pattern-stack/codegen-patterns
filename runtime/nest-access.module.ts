@@ -1,6 +1,7 @@
 /**
- * Nest's `ACCESS` (ACCESS-2a): the step that turns a requester's roles into its grants, for the way in that resolves the
- * requester. Global, and listed in `GENERATED_MODULES` over `<generated>/permissions.ts`, so nothing imports it:
+ * Who is asking, on Nest (ACCESS-2a, ACCESS-2b-2): the step that turns a requester's roles into its grants, and the boundary
+ * that enters every request as somebody, or as `NOBODY`. Global, and listed in `GENERATED_MODULES` over
+ * `<generated>/permissions.ts`, so nothing imports it and no line of `main.ts` can forget it:
  *
  * ```typescript
  * constructor(@Inject(ACCESS) private readonly access: GrantResolver) {}
@@ -8,18 +9,185 @@
  *
  * Asking for a permission needs no injection: `new Access<Permission>()` reads the requester.
  */
-import { Module, type DynamicModule } from '@nestjs/common';
-import { createGrantResolver, type GrantResolverOptions } from './access/grant-resolver';
-import { ACCESS } from './constants/tokens';
+import { Inject, Module, type DynamicModule, type INestApplicationContext, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
+import { HttpAdapterHost, ModuleRef } from '@nestjs/core';
+import { createGrantResolver, type GrantResolver, type GrantResolverOptions } from './access/grant-resolver';
+import { enterRequest, namesNobody, NOBODY, tryGetRequester, withNoRequester, type RequesterContext } from './base-classes/tenant-context';
+import { ACCESS, AUTH_USER_CONTEXT, REQUESTER_OF } from './constants/tokens';
+import { statusOf } from './errors';
+import { createLogger } from './logger';
+import { signedIn, withoutCredentials } from './requester';
+import type { IUserContext } from './user-context';
+
+const logger = createLogger('requester');
+
+/** Who a request is from, with their grants, or `NOBODY`: `REQUESTER_OF`. */
+export type RequesterOf = (request: unknown) => Promise<RequesterContext>;
+
+/** The app's sign-in, or null when none is bound. Looked up when it is first asked for: AppModule's providers come last. */
+type FindSignIn = () => IUserContext | null;
+const FIND_SIGN_IN = Symbol.for('@pattern-stack/codegen.access.find-sign-in');
+
+function findSignIn(moduleRef: ModuleRef): FindSignIn {
+  let found: IUserContext | null | undefined;
+  return () => {
+    if (found === undefined) {
+      try {
+        found = moduleRef.get<IUserContext>(AUTH_USER_CONTEXT, { strict: false }) ?? null;
+      } catch (err) {
+        // Nest throws for an unbound token. Matched by name: a package-mode app may hold a second copy of the class (ADR-037).
+        if (!(err instanceof Error) || err.constructor.name !== 'UnknownElementException') throw err;
+        found = null;
+      }
+    }
+    return found;
+  };
+}
+
+/** Told what a sign-in threw, which means nobody signed the request. */
+type Failed = (err: unknown) => void;
+
+/** Says it once for a request, unless it is a 401: else an outage would look like everybody signing out. */
+const logFailure: Failed = (err) => {
+  if (statusOf(err) === 401) return;
+  logger.warn('the IUserContext threw, so the request is from nobody. For a request nobody signed, let it throw a 401 or name no user.', err);
+};
+
+/** What the sign-in says of a request. One that throws means nobody. */
+async function askSignIn(signIn: IUserContext, request: unknown, failed: Failed): Promise<RequesterContext> {
+  return await withoutCredentials(async () => {
+    if (signIn.resolveRequester) return (await signIn.resolveRequester(request)) ?? NOBODY;
+    return { userId: await signIn.getCurrentUserId(request), organizationId: null };
+  }).catch((err: unknown) => {
+    failed(err);
+    return NOBODY;
+  });
+}
+
+/** The one function that says who a request is from: the boundary's, and `REQUESTER_OF`. */
+function createRequesterOf(access: GrantResolver, find: FindSignIn): (request: unknown, failed?: Failed) => Promise<RequesterContext> {
+  return async (request, failed = logFailure) => {
+    const signIn = find();
+    if (signIn === null) return NOBODY;
+    const requester = await signedIn(access, () => askSignIn(signIn, request, failed));
+    // A tenant nobody came with is not theirs: it is the app's to give, in a step of its own.
+    return namesNobody(requester) ? NOBODY : requester;
+  };
+}
+
+type Next = (err?: unknown) => void;
+/** A request and its response, as far as Express's and Fastify's middleware agree. */
+type AnyRequest = { readonly url?: string };
+type AnyResponse = { once(event: 'close', told: () => void): unknown };
+type Step = (request: AnyRequest, response: AnyResponse, next: Next) => void;
+
+/**
+ * Enters each request as who it is from, for all that comes after: the guards, the handler, the exception filter.
+ *
+ * Two steps, because a sign-in may read what a middleware of the app's puts on the request, a session or parsed cookies.
+ * `first` comes before any line of `main.ts`, so a handler mounted there has a requester. `again` comes before the
+ * guards, and asks a second time for a request that is still from nobody. It finds a session set up in `main.ts` or in AppModule's
+ * own `configure()`. From another module it comes too late: Nest runs modules' middleware by how deep each is imported, then by
+ * import order, and has no hook between theirs and the routes.
+ */
+function requestBoundary(requesterOf: ReturnType<typeof createRequesterOf>): { first: Step; again: Step } {
+  /** The requests the sign-in found nobody for, each with what it threw. */
+  const foundNobody = new WeakMap<AnyRequest, unknown[]>();
+  let warned = false;
+  return {
+    first: (request, response, next) => {
+      if (!warned && tryGetRequester()) {
+        warned = true;
+        logger.warn(
+          "a request arrived with a requester already set, and it was dropped. Either app.listen() was called inside one, or something starts requests " +
+            "inside another's context. A step of the app's own that sets one belongs in main.ts, after NestFactory.create. " +
+            'Said once, however many requests it happens to.',
+        );
+      }
+      const threw: unknown[] = [];
+      // Entered fresh either way: nothing of the context the request started in is left.
+      void requesterOf(request, (err) => threw.push(err)).then(
+        (requester) => {
+          if (namesNobody(requester)) {
+            foundNobody.set(request, threw);
+            // Not said yet: a sign-in that reads a session throws here for everybody. Said when the request ends without a
+            // second answer, because a handler mounted in `main.ts` answered it.
+            if (threw.length) response.once('close', () => foundNobody.get(request)?.forEach(logFailure));
+          }
+          return withNoRequester(() => enterRequest(requester, () => next()));
+        },
+        (err: unknown) => withNoRequester(() => enterRequest(NOBODY, () => next(err))),
+      );
+    },
+    again: (request, _response, next) => {
+      const now = tryGetRequester();
+      const ask = foundNobody.has(request);
+      foundNobody.delete(request);
+      // A step of the app's own may have said who it is by now: that stands.
+      if (!ask || (now !== undefined && !namesNobody(now))) return next();
+      void requesterOf(request).then(
+        // Whole, and never over what is there: a step in between may have given nobody its host's tenant, which is not this
+        // person's. And nobody keeps it, for a public route.
+        (requester) => (namesNobody(requester) ? next() : enterRequest(requester, () => next())),
+        next,
+      );
+    },
+  };
+}
 
 @Module({})
-export class AccessModule {
+export class AccessModule implements NestModule {
+  private installed = false;
+  private readonly boundary: ReturnType<typeof requestBoundary>;
+
+  constructor(
+    @Inject(HttpAdapterHost) private readonly host: HttpAdapterHost,
+    @Inject(REQUESTER_OF) requesterOf: RequesterOf,
+  ) {
+    this.boundary = requestBoundary(requesterOf);
+    // Now, inside NestFactory.create: a handler the author mounts in main.ts after it (a webhook, a tRPC router) comes
+    // after the boundary. A middleware of this module's would come after that handler.
+    this.install();
+  }
+
+  configure(consumer: MiddlewareConsumer): void {
+    // A testing module gets its server after its modules are made, so there the first step is installed here.
+    this.install();
+    // Nest's own middleware, not the adapter's: it also comes after what AppModule's own `configure()` adds.
+    consumer.apply(this.boundary.again).forRoutes('*');
+  }
+
+  private install(): void {
+    // None in a worker or a script (`createApplicationContext`), and none yet in a testing module.
+    const adapter = this.host.httpAdapter;
+    if (this.installed || !adapter) return;
+    this.installed = true;
+    adapter.use(this.boundary.first);
+  }
+
   static forRoot(options: GrantResolverOptions): DynamicModule {
     return {
       module: AccessModule,
       global: true,
-      providers: [{ provide: ACCESS, useFactory: () => createGrantResolver(options) }],
-      exports: [ACCESS],
+      providers: [
+        { provide: ACCESS, useFactory: () => createGrantResolver(options) },
+        { provide: FIND_SIGN_IN, useFactory: findSignIn, inject: [ModuleRef] },
+        { provide: REQUESTER_OF, useFactory: createRequesterOf, inject: [ACCESS, FIND_SIGN_IN] },
+      ],
+      exports: [ACCESS, REQUESTER_OF],
     };
+  }
+}
+
+/**
+ * Refuses to go on when nobody could ever sign in (ADR-043 §4). For `main.ts`, before `app.listen`: a worker, which serves
+ * nothing, doesn't call it.
+ */
+export function assertSignIn(app: INestApplicationContext): void {
+  if (app.get<FindSignIn>(FIND_SIGN_IN, { strict: false })() === null) {
+    throw new Error(
+      'nobody can sign in to this app, so its generated routes would answer 401 and its own would answer strangers. ' +
+        'Bind an IUserContext under AUTH_USER_CONTEXT (CONSUMER-SETUP.md shows one for development)',
+    );
   }
 }

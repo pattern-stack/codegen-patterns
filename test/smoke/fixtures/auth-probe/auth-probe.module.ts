@@ -6,8 +6,8 @@
  * It exercises the REAL vendored auth runtime end-to-end:
  *   - `AuthModule.forRoot` binds the global `AuthenticatedGuard` (APP_GUARD).
  *   - a dev `IUserContext` resolves a principal from the Authorization header.
- *   - `installRequesterContext` (wired by the verify harness) bridges that
- *     principal into the ALS.
+ *   - `AccessModule`, which the generated barrel lists, installs the boundary
+ *     that enters each request as that principal, with their grants.
  *
  * The guarded route returns the AMBIENT requester's userId — proving the
  * principal propagated THROUGH the guard into handler-scope ALS context, which
@@ -30,6 +30,7 @@ import {
   type ProviderStrategyRegistry,
 } from '@shared/subsystems/auth';
 import { tryGetRequester } from '@shared/base-classes/tenant-context';
+import { AccessModule } from '@shared/nest-access.module';
 
 interface HeaderCarrier {
   headers?: Record<string, string | string[] | undefined>;
@@ -49,8 +50,9 @@ export class ProbeController {
   // Guarded by the global AuthenticatedGuard. Returns the ambient principal so
   // the harness can assert the principal propagated through the guard.
   @Get('guarded')
-  guarded(): { userId: string | null } {
-    return { userId: tryGetRequester()?.userId ?? null };
+  guarded(): { userId: string | null; holds: string[] } {
+    const requester = tryGetRequester();
+    return { userId: requester?.userId ?? null, holds: [...(requester?.grants?.keys() ?? [])] };
   }
 
   @Public()
@@ -92,6 +94,7 @@ class AuthProbePortsModule {}
 
 @Module({
   imports: [
+    AccessModule.forRoot({ source: 'config', grants: { member: { 'probe.read': ['tenant'] } }, defaultRole: 'member', tenants: false }),
     AuthProbePortsModule,
     AuthModule.forRoot({
       encryptionKey: 'env',

@@ -70,34 +70,33 @@ function honoRequester(requester: HttpAppRequester, sync: HttpAppSync | null): {
 	runtimeNames: string[];
 	imports: string;
 	option: string;
-	/** The expressions `createApp` reads the step and the entity routes' prefix from. */
+	/** The expressions `createApp` reads these from: the question on every request, the step before a command, the entity routes' prefix. */
+	everyRequest: string;
 	step: string;
 	prefix: string;
-	/** The requester port as an expression, null for an app that has none: what a way in's handler takes. */
-	port: string;
 } {
 	if (requester.from === 'system') {
 		return {
-			runtimeNames: ['requesterStep'],
+			runtimeNames: ['requesterStep', 'whoIsAsking'],
 			imports: '',
 			option: '',
+			everyRequest: "whoIsAsking(app.system('requester'), app.system('access'))",
 			step: "requesterStep(app.system('requester'), app.system('access'))",
 			prefix: "app.system('requester').workspaces.routePrefix",
-			port: "app.system('requester')",
 		};
 	}
 	return {
-		runtimeNames: ['noRequesterStep', 'requesterStep'],
+		runtimeNames: ['noRequesterStep', 'requesterStep', 'whoIsAsking'],
 		imports: `import type { RequesterPort } from '${requester.portImport}';\n`,
 		option: `  /**
-   * Who each request is from, and in which workspace: your sign-in. Without one nobody is signed in: every generated route
-   * answers 401, and an app whose rows depend on who is asking doesn't start. (\`codegen subsystem install identity\` composes one.)
+   * Who each request is from, and in which workspace: your sign-in. Without one every request is from nobody:
+   * every generated route answers 401, and an app whose rows depend on who is asking doesn't start. (\`codegen subsystem install identity\` composes one.)
    */
   requester?: RequesterPort;
 `,
+		everyRequest: "whoIsAsking(options.requester ?? null, app.system('access'))",
 		step: `options.requester ? requesterStep(options.requester, app.system('access')) : noRequesterStep([${requester.scoped.map((e) => `'${e}'`).join(', ')}]${sync ? ', globalThis.Object.keys(FEEDS)' : ''})`,
 		prefix: "''",
-		port: 'options.requester ?? null',
 	};
 }
 
@@ -117,8 +116,9 @@ const hono: HttpRenderers = {
 /**
  * The app's HTTP layer (H-1b): every entity's routes, as views of its commands, the commands that carry their own
  * binding (the workspace commands), and \`/docs-json\` with every entity's schemas and operations (H-1b2, the ones the
- * Nest target documents). Who is asking, and what they may do, is resolved before every route that runs a command
- * (WAYS-1, ACCESS-2a). Unknown routes and crashes answer as the Nest target does. Runs on Bun and Node.
+ * Nest target documents). Who is asking, and what they may do, is looked up once for every request, before any route, so a
+ * route you mount on what \`createApp\` returns runs as whoever signed in, or as nobody (ACCESS-2b-2); a route that runs a
+ * command answers a refusal. Unknown routes and crashes answer as the Nest target does. Runs on Bun and Node.
  */
 import { Hono } from 'hono';
 import { OpenApiRegistry, withTagGroups } from '${input.openApiImport}';
@@ -154,9 +154,11 @@ export function createApp(app: App, options: CreateAppOptions): Hono {
   const http = new Hono({ strict: false });
   // Which names it answers, and which pages may ask, before anything else.
   useAddressCheck(http, { settings: app.system('settings').http, listenOn: options?.listenOn });
-  // Who is asking, and what they may do, before every route that runs a command${sync ? ' or gives a live feed' : ''}.
+  // Before every route that runs a command${sync ? ' or gives a live feed' : ''}: nobody, and whoever the requester port refuses, is answered there.
   const step = ${requester.step};
-${mounts || waysIn || sync ? `  // Where the entities' routes sit: under the workspace, when a request names it in the path.\n  const prefix = ${requester.prefix};\n` : ''}${sync ? `  // The live feeds (SYNC-2), before the body limit, because they have their own.\n  http.route(prefix, feedRoutes({ feeds: FEEDS, settings: app.system('settings').sync, stopping: options.stopping }, step));\n` : ''}  useNestBodyLimit(http);
+${mounts || waysIn || sync ? `  // Where the entities' routes sit: under the workspace, when a request names it in the path.\n  const prefix = ${requester.prefix};\n` : ''}${sync ? `  // The live feeds (SYNC-2), before the body limit, because they have their own. Their step asks who is asking.\n  http.route(prefix, feedRoutes({ feeds: FEEDS, settings: app.system('settings').sync, stopping: options.stopping }, step));\n` : ''}  useNestBodyLimit(http);
+  // Who is asking, and what they may do, for every other request and before any route. It turns none away.
+  http.use('*', ${requester.everyRequest});
   // The document, as the Nest target's main.ts serves it: at \`<path>-json\` when \`openapi.enabled\`, with the bearer
   // scheme \`DocumentBuilder.addBearerAuth()\` adds when \`openapi.auth\` is bearer.
   const docs: { enabled: boolean; path: string; title: string; version: string; description?: string; auth: string } = {
@@ -187,7 +189,7 @@ ${mounts ? '    const paths = pathsUnder(prefix, openApi);\n' : ''}${input.entit
     );
   }
 ${input.entities.map((e) => `  http.route(prefix, ${e.routesFunction}(app.module('${e.module}').${e.key}.useCases, step));`).join('\n')}
-${input.waysIn.map((w) => `  mountWayIn(http, { path: '${w.mountPath}', prefix, handler: ${w.handlerFunction}(app, ${requester.port}) });\n`).join('')}  http.route('/', commandRoutes(COMMANDS, app, step));
+${input.waysIn.map((w) => `  mountWayIn(http, { path: '${w.mountPath}', prefix, handler: ${w.handlerFunction}(app) });\n`).join('')}  http.route('/', commandRoutes(COMMANDS, app, step));
   // The document's page, at \`openapi.path\` as Nest has one. After the routes: one of an entity's at that address wins, as on Nest.
   if (docs.enabled) useApiPage(http, { path: docs.path, title: docs.title });
   useNestFallbacks(http);

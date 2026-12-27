@@ -12,13 +12,14 @@ import { defineCommand } from '@pattern-stack/wiring/commands';
 
 import { ACTIONS, actionGatingUseCase } from '../../access/actions';
 import { createGrantResolver } from '../../../runtime/access/grant-resolver';
-import { tryGetRequester, withRequester } from '../../../runtime/base-classes/tenant-context';
+import { isTheAppItself, requireRequester, tryGetRequester, withRequester } from '../../../runtime/base-classes/tenant-context';
 import { attempt } from '../../../runtime/commands';
 import { NotFoundError } from '../../../runtime/errors';
 import { buildPage, listQuerySchema, MAX_PAGE_SIZE, MCP_DEFAULT_PAGE_SIZE, resolveListQuery, type ListQuery } from '../../../runtime/http/pagination';
 import { MCP_TOOLS, mcpWayIn, NOT_OFFERED, type McpApp, type McpEntity } from '../../../runtime/mcp';
 import type { RequesterPort } from '../../../runtime/requester';
 import { inputJsonSchema } from '../../../runtime/shared/openapi';
+import { servedWayIn } from './_way-in';
 
 const GOLDEN = path.join(import.meta.dir, '../../../test/mcp-golden');
 function golden(file: string, value: unknown): void {
@@ -151,11 +152,11 @@ const somebody: RequesterPort = { resolve: async () => ({ requester: { userId: '
 
 /** MCP's own client, over the handler. */
 async function connected(app: McpApp<unknown> = APP, { who, requester = somebody, options }: { who?: string; requester?: RequesterPort; options?: ClientOptions } = {}) {
-  const handler = mcpWayIn(app, {}, requester, access);
+  const handler = servedWayIn(mcpWayIn(app, {}), { path: '/mcp', requester, access });
   const client = new Client({ name: 'test', version: '0' }, options);
   await client.connect(
     new StreamableHTTPClientTransport(new URL('http://app.test/mcp'), {
-      fetch: (url, init) => handler(new Request(url, init), '/mcp'),
+      fetch: (url, init) => handler(new Request(url, init)),
       ...(who === undefined ? {} : { requestInit: { headers: { 'x-who': who } } }),
     }),
   );
@@ -603,15 +604,15 @@ describe('a hand-written command as a tool', () => {
 
   it('whose input is not one object stops the app, since a client would refuse every tool for it', () => {
     const union = withCommand(z.union([z.object({ a: z.string() }), z.object({ b: z.string() })]));
-    expect(() => mcpWayIn(union, {}, null, access)).toThrow("the tool 'move' is the command 'project move', whose input is not one object");
+    expect(() => mcpWayIn(union, {})).toThrow("the tool 'move' is the command 'project move', whose input is not one object");
   });
 });
 
 /** A stop has nothing of MCP's to end (HONO-2): there is no session, and no answer stays open. */
 describe('a request held open', () => {
   it('is none: no stream to read, and a subscription ends as soon as it is acknowledged', async () => {
-    const handler = mcpWayIn(APP, {}, somebody, access);
-    const asked = (init: RequestInit) => handler(new Request('http://app.test/mcp', init), '/mcp');
+    const handler = servedWayIn(mcpWayIn(APP, {}), { path: '/mcp', requester: somebody, access });
+    const asked = (init: RequestInit) => handler(new Request('http://app.test/mcp', init));
     expect((await asked({ method: 'GET', headers: { accept: 'text/event-stream' } })).status).toBe(405);
     const meta = {
       'io.modelcontextprotocol/protocolVersion': '2026-07-28',
@@ -640,11 +641,11 @@ describe('who is asking', () => {
     for (const { input, as } of ran) expect(as).toBe((input as { title: string }).title);
   });
 
-  it("is looked up as nobody, whoever's context the request started in", async () => {
+  it("is looked up as the app itself, whoever's context the request started in", async () => {
     const as = new Set<unknown>();
-    const port: RequesterPort = { resolve: async () => (as.add(tryGetRequester()?.userId ?? 'nobody'), { requester: { userId: 'ada' } }) };
+    const port: RequesterPort = { resolve: async () => (as.add(isTheAppItself(requireRequester())), { requester: { userId: 'ada' } }) };
     await withRequester({ userId: 'somebody' }, async () => call('delete_record', { entity: 'project', id: ID }, await connected(APP, { requester: port })));
-    expect([...as]).toEqual(['nobody']);
+    expect([...as]).toEqual([true]);
     expect(ran.map((r) => r.as)).toEqual(['ada']);
   });
 
@@ -658,9 +659,9 @@ describe('who is asking', () => {
 
   it('reads the workspace from the path it was reached by, where that is where a request names one', async () => {
     const byPath: RequesterPort = { resolve: async ({ path: at }) => ({ requester: { userId: at } as never }) };
-    const handler = mcpWayIn(APP, {}, byPath, access);
+    const handler = servedWayIn(mcpWayIn(APP, {}), { path: '/mcp', prefix: '/w/:workspaceId', requester: byPath, access });
     const client = new Client({ name: 'test', version: '0' });
-    await client.connect(new StreamableHTTPClientTransport(new URL('http://app.test/w/north/mcp'), { fetch: (url, init) => handler(new Request(url, init), '/w/north/mcp') }));
+    await client.connect(new StreamableHTTPClientTransport(new URL('http://app.test/w/north/mcp'), { fetch: (url, init) => handler(new Request(url, init)) }));
     await call('delete_record', { entity: 'project', id: ID }, client);
     expect(ran.map((r) => r.as)).toEqual(['/w/north/mcp']);
   });
@@ -672,11 +673,10 @@ describe('who is asking', () => {
     ['the app has no port', null, NOBODY],
     ['its port names nobody', namesNobody, NOBODY],
   ] as const)('answers a refused request as REST does, before any tool is listed or run: %s', async (_why, port, message) => {
-    const handler = mcpWayIn(APP, {}, port, access);
+    const handler = servedWayIn(mcpWayIn(APP, {}), { path: '/mcp', requester: port, access });
     for (const method of ['tools/list', 'tools/call', 'initialize']) {
       const answer = await handler(
         new Request('http://app.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: {} }) }),
-        '/mcp',
       );
       expect([method, answer.status, await answer.json()]).toEqual([method, 401, { statusCode: 401, error: 'Unauthorized', code: 'unauthenticated', message }]);
     }
@@ -685,6 +685,7 @@ describe('who is asking', () => {
 
   it('a port that crashes is a crash, never a request run as nobody', async () => {
     const crashes: RequesterPort = { resolve: async () => { throw new Error('down'); } };
-    await expect(mcpWayIn(APP, {}, crashes, access)(new Request('http://app.test/mcp', { method: 'POST', body: '{}' }), '/mcp')).rejects.toThrow('down');
+    const answer = await servedWayIn(mcpWayIn(APP, {}), { path: '/mcp', requester: crashes, access })(new Request('http://app.test/mcp', { method: 'POST', body: '{}' }));
+    expect([answer.status, await answer.json()]).toEqual([500, { statusCode: 500, message: 'Internal server error' }]);
   });
 });

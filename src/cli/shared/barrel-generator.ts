@@ -260,8 +260,8 @@ const HEADER = `${CODEGEN_BANNER}\n\n`;
  * file every app imports into its `AppModule`, so regenerating is enough to get them.
  *
  * - `KnownErrorsModule`: the global filter that answers an error the runtime knows with its own status instead of a 500.
- * - `AccessModule`: `ACCESS`, the step that resolves a requester's roles into grants, over `./permissions` (ACCESS-2a),
- *   and whether the app has tenants (ACCESS-2b-1).
+ * - `AccessModule`: who every request is from, or nobody (ACCESS-2b-2), and `ACCESS`, the step that resolves a requester's
+ *   roles into grants, over `./permissions` (ACCESS-2a), and whether the app has tenants (ACCESS-2b-1).
  */
 const RUNTIME_MODULES = [
 	{ moduleClass: 'KnownErrorsModule', runtimePath: 'nest-error-filter', entry: () => 'KnownErrorsModule' },

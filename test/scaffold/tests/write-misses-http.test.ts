@@ -10,6 +10,7 @@ import 'reflect-metadata';
 import { Global, Module } from '@nestjs/common';
 import { test, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
+import { accessStep, as, signIn } from './sign-in';
 
 const TENANT = '11111111-1111-4111-8111-111111111111';
 const OTHER_TENANT = '22222222-2222-4222-8222-222222222222';
@@ -28,10 +29,7 @@ beforeAll(async () => {
   supertest = (await import('supertest')).default;
   setup = await import('./setup');
   ({ sql } = await import('drizzle-orm'));
-  const { withRequester } = await import('@shared/base-classes/tenant-context');
   const { OPENAPI_REGISTRY, OpenApiRegistry } = await import('@shared/openapi');
-  const { KnownErrorsModule } = await import('@shared/nest-error-filter');
-  const { AccessModule } = await import('@shared/nest-access.module');
   const { EventsModule } = await import('@shared/subsystems/events/events.module');
   const { DatabaseModule } = await import('../shared/database/database.module');
   const { WorkOrdersModule } = await import('@gen/modules/work-orders/work-orders.module');
@@ -44,15 +42,13 @@ beforeAll(async () => {
   })
   class OpenApiModule {}
 
-  // The barrel's first two, by hand: the events module takes the access step (ACCESS-2b-1).
-  const access = AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: true });
-  const modules = [KnownErrorsModule, access, DatabaseModule, OpenApiModule, WorkOrdersModule, WorkOrderLinesModule];
+  // The events module takes the access step too (ACCESS-2b-1).
+  const modules = [...(await accessStep()), await signIn(), DatabaseModule, OpenApiModule, WorkOrdersModule, WorkOrderLinesModule];
   for (const [name, imports] of [
     ['no events', modules],
     ['events', [...modules, EventsModule.forRoot({ backend: 'drizzle' })]],
   ] as const) {
     const app = (await Test.createTestingModule({ imports: [...imports] }).compile()).createNestApplication();
-    app.use((req: any, _res: any, next: () => void) => withRequester({ userId: USER, tenantId: req.headers['x-tenant-id'] }, () => next()));
     await app.init();
     apps[name] = app;
   }
@@ -109,7 +105,7 @@ const MISSES: Record<string, { entity: string; path: string; patch: object; id: 
 for (const app of ['no events', 'events'] as const) {
   d(`a row that isn't there is the same 404 whichever way it is asked for, in an app with ${app}`, () => {
     beforeAll(() => {
-      if (SHOULD_RUN_SCAFFOLD) request = supertest(apps[app].getHttpServer());
+      if (SHOULD_RUN_SCAFFOLD) request = as(supertest, apps[app], { userId: USER });
     });
 
     for (const [name, miss] of Object.entries(MISSES)) {

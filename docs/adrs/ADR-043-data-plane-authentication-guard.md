@@ -7,6 +7,17 @@
 
 > **Sequencing note.** This ADR settles *authentication* — "is there a verified principal on this request at all." It is the missing first half of the trust chain whose second half (ADR-042) settles *isolation* — "which rows may that principal touch." 042 is safe to ship before this only under `scopeEnforcement: 'lenient'` on a trusted boundary; under any real deployment the two land together, because scoping by a **self-asserted** actor (today's `x-user-id` header) is isolation theater. The machinery this ADR needs already exists — the `RequesterContext` ALS, the `installRequesterContext` boundary middleware, the `IUserContext` port. What is missing is *enforcement* (a request with no resolvable principal is currently served, not rejected) and *wiring* (the boundary is a commented hint in `main.ts`, not auto-installed). This ADR adds both.
 
+> **Revision, 2026-12-23 (ACCESS-2b-2, `docs/specs/ACCESS-2b-2.md`).** Three things below are superseded:
+>
+> - **The boundary** (§1, §7) is installed by the generated `AccessModule`, in `GENERATED_MODULES`, not by `installRequesterContext(app)` in
+>   `main.ts`, which is deleted. So an app without our auth subsystem has it too, and nobody can forget the line. A request nobody signed is
+>   entered as `NOBODY`, a requester that names nobody, never with none.
+> - **The guard** (§2) asks `namesNobody`, not for a `userId`: an API key that names a role and no person is signed in. Its 401 has the body
+>   Hono sends.
+> - **§4's switch, `auth.devAllowAnonymous`, is gone,** and follow-up 3 with it: the only safeguard it could have had is an environment
+>   variable, and `bun build` writes `NODE_ENV` in as `development`. The check stays, as one call, `assertSignIn(app)`. A development sign-in
+>   is a few lines of the app's own code. `IUserContext` and `AUTH_USER_CONTEXT` live outside the auth subsystem, as §3 needs.
+
 > **Revision, 2026-12-23: the generated routes carry their own guard.** §2 bound the guard in `AuthModule.forRoot`, and §3 said its posture goes by
 > whether any `IUserContext` is bound. Every generated controller is printed with `@UseGuards(SignedInGuard)`
 > (`runtime/nest-signed-in.guard.ts`), so a generated route answers 401 to a request from nobody whichever sign-in the app uses, and with none.
@@ -15,8 +26,7 @@
 >   own, and routes a stranger must reach: a health check, a webhook. Those stay the app's. `AuthModule` binds its guard on every route, as §2 says.
 > - **Printed on the controller, not passed through the modules barrel.** It is then in the file whose routes it guards, a global guard needs no list
 >   of which controllers are ours, and a controller's guards run after the app's global ones, in any order of registration.
-> - It asks `namesNobody`: a role with no person (an API key) is somebody. `@Public()` works on both guards, and has one definition.
-> - `auth.devAllowAnonymous` starts an app nobody can sign in to. It opens no generated route.
+> - It asks what `AuthModule`'s guard asks, and sends the same 401. `@Public()` works on both, and has one definition.
 
 ## Context
 

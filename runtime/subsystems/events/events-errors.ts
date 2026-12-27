@@ -5,7 +5,7 @@
  * classes so consumers can `instanceof` them in catch blocks and
  * exception filters can map them to HTTP codes.
  */
-import { tryGetRequester } from '../../base-classes/tenant-context';
+import { callerWithNoTenant, type Caller } from '../../base-classes/tenant-context';
 import type { NonRetryable } from '../../errors';
 
 /**
@@ -24,8 +24,8 @@ export class MissingTenantIdError extends Error implements NonRetryable {
   override readonly name = 'MissingTenantIdError';
   readonly nonRetryable = true as const;
 
-  /** The tenant axis where this was thrown, as the repositories' error of the same name keeps it (`tenant-context.ts`). */
-  readonly tenantScope: 'tenant' | 'all' = tryGetRequester()?.tenantScope ?? 'tenant';
+  /** Whose request this was thrown in, as the repositories' error of the same name keeps it (`tenant-context.ts`). */
+  readonly caller: Caller | null = callerWithNoTenant();
 
   constructor(public readonly eventType: string) {
     super(

@@ -18,7 +18,7 @@ import {
 	ensureClassDeclaration,
 	ensureModuleImportEntry,
 	ensureMainSwaggerBlock,
-	ensureMainRequesterContextBlock,
+	ensureMainSignInCheck,
 	ensureModuleDynamicImportEntry,
 } from '../../cli/shared/ast-patch.js';
 
@@ -277,49 +277,38 @@ describe('ensureMainSwaggerBlock', () => {
 });
 
 // ---------------------------------------------------------------------------
-// ensureMainRequesterContextBlock (ADR-043)
+// ensureMainSignInCheck (ADR-043 §4)
 // ---------------------------------------------------------------------------
 
-describe('ensureMainRequesterContextBlock', () => {
-	const AUTH_IMPORT = './shared/subsystems/auth';
-	const AUTH_BLOCK = `  installRequesterContext(app);\n  // BOOT_FAIL_MARKER\n`;
+describe('ensureMainSignInCheck', () => {
+	const PATCH = { importFrom: './shared/nest-access.module', check: '  // CHECK_MARKER\n  assertSignIn(app);\n', hint: '  // HINT_MARKER\n' };
 
-	function mainSf(project: ReturnType<typeof mkProject>) {
-		return project.createSourceFile(
+	const mainSf = (project: ReturnType<typeof mkProject>) =>
+		project.createSourceFile(
 			'src/main.ts',
-			`import { NestFactory } from '@nestjs/core';\nimport { AppModule } from './app.module';\nasync function bootstrap() {\n  const app = await NestFactory.create(AppModule);\n  await app.listen(3000);\n}\nbootstrap();\n`
+			`import { NestFactory } from '@nestjs/core';\nimport { AppModule } from './app.module';\nasync function bootstrap() {\n  const app = await NestFactory.create(AppModule);\n  await app.listen(3000);\n}\nbootstrap();\n`,
 		);
-	}
 
-	test('inserts the boundary block + auth import after NestFactory.create', () => {
-		const project = mkProject();
-		const sf = mainSf(project);
-		const res = ensureMainRequesterContextBlock(sf, { authImport: AUTH_IMPORT, block: AUTH_BLOCK });
-		expect(res.changed).toBe(true);
+	test('inserts the check and its import after NestFactory.create', () => {
+		const sf = mainSf(mkProject());
+		expect(ensureMainSignInCheck(sf, PATCH).changed).toBe(true);
 		const text = sf.getFullText();
-		expect(text).toContain('installRequesterContext(app)');
-		expect(text).toContain('BOOT_FAIL_MARKER');
-		expect(text).toContain("from './shared/subsystems/auth'");
-		// Block lands after app creation, before listen (match the call, not the import).
-		expect(text.indexOf('NestFactory.create')).toBeLessThan(text.indexOf('installRequesterContext(app)'));
-		expect(text.indexOf('installRequesterContext(app)')).toBeLessThan(text.indexOf('app.listen'));
+		expect(text).toContain("import { assertSignIn } from './shared/nest-access.module'");
+		expect(text.indexOf('NestFactory.create')).toBeLessThan(text.indexOf('CHECK_MARKER'));
+		expect(text.indexOf('assertSignIn(app)')).toBeLessThan(text.indexOf('app.listen'));
 	});
 
 	test('is idempotent — second application is a no-op', () => {
-		const project = mkProject();
-		const sf = mainSf(project);
-		ensureMainRequesterContextBlock(sf, { authImport: AUTH_IMPORT, block: AUTH_BLOCK });
+		const sf = mainSf(mkProject());
+		ensureMainSignInCheck(sf, PATCH);
 		const once = sf.getFullText();
-		const res2 = ensureMainRequesterContextBlock(sf, { authImport: AUTH_IMPORT, block: AUTH_BLOCK });
-		expect(res2.changed).toBe(false);
+		expect(ensureMainSignInCheck(sf, PATCH).changed).toBe(false);
 		expect(sf.getFullText()).toBe(once);
-		expect((sf.getFullText().match(/installRequesterContext\(app\)/g) ?? []).length).toBe(1);
 	});
 
 	test('bails on custom bootstrap (no NestFactory.create)', () => {
-		const project = mkProject();
-		const sf = project.createSourceFile('src/main.ts', `console.log('hi');\n`);
-		const res = ensureMainRequesterContextBlock(sf, { authImport: AUTH_IMPORT, block: AUTH_BLOCK });
+		const sf = mkProject().createSourceFile('src/main.ts', `console.log('hi');\n`);
+		const res = ensureMainSignInCheck(sf, PATCH);
 		expect(res.changed).toBe(false);
 		expect(res.bail).toContain('NestFactory.create');
 	});

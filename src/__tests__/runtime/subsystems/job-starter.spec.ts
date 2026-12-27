@@ -17,7 +17,7 @@ import { MemoryJobStore } from '@pattern-stack/jobs/testing';
 import { z } from 'zod';
 
 import { testAccess } from '../../../../runtime/access/testing';
-import { aboutUntenantedRow, NO_TENANT, requireRequester, StartedByNobodyError, systemActor, withNoRequester, withRequester } from '../../../../runtime/base-classes/tenant-context';
+import { aboutUntenantedRow, enterRequest, NO_TENANT, requireRequester, StartedByNobodyError, systemActor, withNoRequester, withRequester } from '../../../../runtime/base-classes/tenant-context';
 import { ACCESS, DRIZZLE } from '../../../../runtime/constants/tokens';
 import { saysNonRetryable } from '../../../../runtime/errors';
 import { knownErrorAnswer } from '../../../../runtime/known-errors';
@@ -233,7 +233,7 @@ for (const [name, starterWith] of Object.entries(STARTERS)) {
     it("a person who named no workspace is told so", async () => {
       const { starter } = await starterWith({ tenants: true });
       const answer = () => starter.start('toy.start', {}).then(() => 'started', (err: unknown) => knownErrorAnswer(err)?.body ?? 'a crash');
-      expect(await withRequester({ userId: 'u' }, answer)).toMatchObject({ statusCode: 400, code: 'workspace_required' });
+      expect(await enterRequest({ userId: 'u' }, answer)).toMatchObject({ statusCode: 400, code: 'workspace_required' });
     });
 
     it("a step hands on its own run's word: null stays null, and none stays none", async () => {

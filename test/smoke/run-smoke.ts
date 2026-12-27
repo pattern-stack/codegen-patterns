@@ -1084,7 +1084,7 @@ async function main(): Promise<number> {
 
 		// 5.6a. ADR-043 — wire the auth subsystem via the AST codemod, then
 		// assert it landed: AuthModule.forRoot in app.module.ts imports +
-		// installRequesterContext + boot-fail in main.ts. Idempotent (run twice).
+		// assertSignIn in main.ts. Idempotent (run twice).
 		run(`${cli(tmpDir)} project upgrade-auth`, tmpDir);
 		run(`${cli(tmpDir)} project upgrade-auth`, tmpDir); // idempotency
 		const appModuleAfterUpgrade = fs.readFileSync(appModulePath, 'utf8');
@@ -1092,12 +1092,8 @@ async function main(): Promise<number> {
 			throw new Error('project upgrade-auth did not add AuthModule.forRoot to AppModule.imports');
 		}
 		const mainTsAfterUpgrade = fs.readFileSync(path.join(tmpDir, 'src/main.ts'), 'utf8');
-		if (!mainTsAfterUpgrade.includes('installRequesterContext(app)')) {
-			throw new Error('project upgrade-auth did not wire installRequesterContext into main.ts');
-		}
-		if ((mainTsAfterUpgrade.match(/installRequesterContext\(app\)/g) ?? []).length !== 1) {
-			throw new Error('project upgrade-auth is not idempotent — installRequesterContext wired more than once');
-		}
+		const checks = (mainTsAfterUpgrade.match(/^\s*assertSignIn\(app\);$/gm) ?? []).length;
+		if (checks !== 1) throw new Error(`project upgrade-auth should write assertSignIn(app) into main.ts once, and it is there ${checks} times`);
 
 		// 5.6a. READ-1 (§8.1) — the read surface's TYPES under the consumer posture:
 		// exact result types for masks / includes / finders and `@ts-expect-error`

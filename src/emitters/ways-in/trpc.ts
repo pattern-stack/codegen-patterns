@@ -96,7 +96,7 @@ export const trpcRenderer: WayInRenderer = {
  * writes. A client imports the type alone: \`createTRPCClient<AppRouter>(…)\`.
  */
 import { ${[...kinds, 'router', 'trpcWayIn'].sort().join(', ')} } from '${input.runtimeImport}';
-import type { RequesterPort, WayInHandler } from '${input.requesterImport}';
+import type { WayInHandler } from '${input.requesterImport}';
 import ${lists.length > 0 ? `{ ${[...lists, 'type App'].join(', ')} }` : 'type { App }'} from '${input.commandsImport}';
 ${dayWriters.length > 0 ? `import { ${dayWriters.join(', ')}, type DayMap } from '${input.daysImport}';\n` : ''}${input.entities.map((e) => `import { ${e.commandsConst} } from '${e.commandsImport}';\n`).join('')}${dayWriters.length > 0 ? `
 /** Where a result holds a day with no time, per table: it is sent as \`2027-03-12\`, not as a moment. */
@@ -108,9 +108,9 @@ ${[...byKey].map(([key, procedures]) => `  ${key}: router({\n${procedures.map((p
 
 export type AppRouter = typeof appRouter;
 
-/** The router as \`createApp\` mounts it. \`requester\` says who each request is from; null where nothing depends on it. */
-export function trpcHandler(app: App, requester: RequesterPort | null): WayInHandler {
-  return trpcWayIn(appRouter, app, requester, app.system('access'));
+/** The router as \`createApp\` mounts it, which says who each request is from. */
+export function trpcHandler(app: App): WayInHandler {
+  return trpcWayIn(appRouter, app);
 }
 `;
 	},

@@ -14,17 +14,14 @@
  *        - Add `import { AuthModule } from '<auth-barrel>'`.
  *        - Insert `AuthModule.forRoot({...})` into `AppModule.imports` (binds the
  *          global AuthenticatedGuard via APP_GUARD).
- *   3. (Re)generate `<paths.generated>/app-config.ts` (CFG-1).
- *   4. Patch `<backend_src>/main.ts` (best-effort):
- *        - If `installRequesterContext(` already present → skip.
- *        - Else insert the RequesterContext boundary + boot-fail block after
- *          `NestFactory.create(...)`, plus the auth import and the
- *          `authConfig` import from the generated module.
- *   5. Report what changed, exit 0 on success, 1 on bail.
+ *   3. Patch `<backend_src>/main.ts` (best-effort): insert `assertSignIn(app)` after `NestFactory.create(...)`, with its
+ *      import. It writes that line and takes nothing out: a block an older version wrote is the app's own to delete.
+ *   4. Report what changed, exit 0 on success, 1 on bail.
  *
  * It does NOT bind `AUTH_USER_CONTEXT` — that is always app-specific (the
- * consumer's session/JWT scheme). Until they bind it, the boot-fail block this
- * wires refuses to serve (the intended ADR-043 posture).
+ * consumer's session/JWT scheme). Until they bind it, `assertSignIn` refuses to
+ * serve (the intended ADR-043 posture). Who is asking on each request needs no
+ * line in either file: the generated `AccessModule` installs it (ACCESS-2b-2).
  *
  * `--dry-run` prints the diff but writes nothing.
  */
@@ -41,13 +38,13 @@ import { printError, printInfo, printSuccess, printWarning } from '../ui/output.
 import { isJsonMode, printJson, setJsonMode } from '../ui/json.js';
 import { theme } from '../ui/theme.js';
 import { icons } from '../ui/icons.js';
-import { resolveRuntimeMode, subsystemsImport } from '../shared/runtime-import.js';
+import { resolveRuntimeMode, runtimeImport, subsystemsImport } from '../shared/runtime-import.js';
 import { loadProjectConfig, type CodegenConfig } from '../../config/project-config.js';
+import { SIGN_IN_CHECK, SIGN_IN_HINT } from '../shared/init-scaffold.js';
 import { importSpecifier, projectLayout, type ProjectLayout } from '../shared/project-layout.js';
-import { APP_CONFIG_FILE, syncAppConfig } from '../shared/app-config-generator.js';
 import {
 	ensureImport,
-	ensureMainRequesterContextBlock,
+	ensureMainSignInCheck,
 	ensureModuleDynamicImportEntry,
 	type PatchResult,
 } from '../shared/ast-patch.js';
@@ -58,43 +55,6 @@ const CONSUMER_SETUP_POINTER =
 
 /** The dynamic-module entry inserted into AppModule.imports. */
 const AUTH_MODULE_ENTRY = "AuthModule.forRoot({ encryptionKey: 'env', oauthStateStore: 'memory' })";
-
-/**
- * The RequesterContext boundary + closed-by-default boot-fail block, inserted
- * after `NestFactory.create(...)`. `authConfig` is codegen.config.yaml's
- * `auth:` block, written into `<generated>/app-config.ts` by the generator
- * (CFG-1) — the app never parses the YAML.
- */
-const MAIN_AUTH_BLOCK = `  // ADR-043: bridge the verified principal into AsyncLocalStorage so every
-  // downstream repository read/write is scoped with no threaded userId.
-  installRequesterContext(app);
-
-  // Closed-by-default data plane (ADR-043 §4). A generated route answers 401
-  // unless somebody is signed in, so with no IUserContext bound every one of them
-  // would. Refuse to serve then, unless the localhost-only switch is set, which
-  // starts the app and opens nothing.
-  {
-    const userContext = resolveUserContext(app);
-    const allowAnonymous = authConfig.devAllowAnonymous;
-    if (!userContext && !allowAnonymous) {
-      throw new Error(
-        '[auth] FATAL: nobody could sign in to this app: no IUserContext is bound ' +
-          'under AUTH_USER_CONTEXT, so every generated route would answer 401. ' +
-          'Bind an IUserContext (install the auth subsystem, or provide your ' +
-          'own), or set auth.devAllowAnonymous=true in codegen.config.yaml and ' +
-          'regenerate to start without one, for LOCALHOST DEV ONLY.',
-      );
-    }
-    if (!userContext && allowAnonymous) {
-      // eslint-disable-next-line no-console
-      console.warn(
-        '[auth] auth.devAllowAnonymous=true — nobody can sign in, so every generated ' +
-          'route answers 401. Your own routes answer everybody. Never set this in a ' +
-          'non-localhost deployment.',
-      );
-    }
-  }
-`;
 
 function resolveProjectRoot(startDir: string): string {
 	let dir = path.resolve(startDir);
@@ -110,6 +70,14 @@ function resolveProjectRoot(startDir: string): string {
 		dir = parent;
 	}
 	return path.resolve(startDir);
+}
+
+/** Where `assertSignIn` is imported from in `main.ts`. */
+function nestAccessImport(config: CodegenConfig | null, layout: ProjectLayout): string {
+	const mode = resolveRuntimeMode(config);
+	return mode === 'vendored'
+		? importSpecifier(layout.mainTs, path.join(layout.shared, 'nest-access.module'))
+		: runtimeImport(mode, 'nest-access.module');
 }
 
 function authBarrelImport(config: CodegenConfig | null, layout: ProjectLayout): string {
@@ -205,43 +173,19 @@ export async function runUpgradeAuth(opts: UpgradeAuthOptions): Promise<UpgradeR
 		changes.push({ path: appModuleRel, action: 'unchanged' });
 	}
 
-	// 2. (Re)generate <generated>/app-config.ts — the patched block reads
-	// `authConfig` from it (CFG-1).
-	{
-		const action = syncAppConfig(layout.generated, config, dryRun);
-		changes.push({ path: relToRoot(path.join(layout.generated, APP_CONFIG_FILE)), action });
-	}
-
-	// 3. Patch main.ts (best-effort)
+	// 2. Patch main.ts (best-effort)
 	const mainPath = layout.mainTs;
 	if (fs.existsSync(mainPath)) {
 		const mainSource = project.addSourceFileAtPath(mainPath);
 		const mainBefore = mainSource.getFullText();
-		const result = ensureMainRequesterContextBlock(mainSource, {
-			authImport,
-			block: MAIN_AUTH_BLOCK,
-		});
+		const result = ensureMainSignInCheck(mainSource, { importFrom: nestAccessImport(config, layout), check: SIGN_IN_CHECK, hint: SIGN_IN_HINT });
 		if (result.bail) {
 			changes.push({ path: mainRel, action: 'skipped', note: `${result.bail} — see CONSUMER-SETUP §Auth` });
+		} else if (result.changed) {
+			if (!dryRun) writeRecorded(mainPath, mainSource.getFullText());
+			changes.push({ path: mainRel, action: 'updated', note: result.note, diff: simpleDiff(mainBefore, mainSource.getFullText()) });
 		} else {
-			// The block reads `authConfig` (CFG-1). Ensured on its own, not only
-			// when the block was just inserted: a main.ts that already carries the
-			// block but lost (or never had) the import is repaired too. Idempotent.
-			const importPatch = ensureImport(
-				mainSource,
-				importSpecifier(layout.mainTs, path.join(layout.generated, 'app-config')),
-				['authConfig'],
-			);
-			const mainAfter = mainSource.getFullText();
-			if (mainAfter !== mainBefore) {
-				if (!dryRun) writeRecorded(mainSource.getFilePath(), mainSource.getFullText());
-				const note = [result.changed ? result.note : undefined, importPatch.changed ? importPatch.note : undefined]
-					.filter(Boolean)
-					.join('; ');
-				changes.push({ path: mainRel, action: 'updated', note, diff: simpleDiff(mainBefore, mainAfter) });
-			} else {
-				changes.push({ path: mainRel, action: 'unchanged', note: result.note });
-			}
+			changes.push({ path: mainRel, action: 'unchanged', note: result.note });
 		}
 	} else {
 		changes.push({ path: mainRel, action: 'skipped', note: "does not exist — run `codegen project init` to scaffold" });
@@ -265,7 +209,7 @@ export class ProjectUpgradeAuthCommand extends Command {
 	static paths = [['project', 'upgrade-auth']];
 	static usage = Command.Usage({
 		description:
-			'Patch an existing consumer app.module.ts + main.ts to wire AuthModule + the closed-by-default auth guard (ADR-043)',
+			'Patch an existing consumer app.module.ts + main.ts: AuthModule with its guard, and assertSignIn (ADR-043)',
 		examples: [
 			['Patch the current project', 'codegen project upgrade-auth'],
 			['Preview changes without writing', 'codegen project upgrade-auth --dry-run'],

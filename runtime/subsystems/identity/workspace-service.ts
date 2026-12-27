@@ -10,10 +10,10 @@
  *
  * Typed over the generated repositories' members it calls, structurally (as the connection store is, S-2).
  */
-import { namesUser, requireRequester } from '../../base-classes/tenant-context';
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError } from '../../errors';
+import { namesNobody, namesUser, requireRequester } from '../../base-classes/tenant-context';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors';
 import { constraintViolationOf } from '../../db-constraint-errors';
-import { workspaceRequired } from '../../requester';
+import { nobodySignedIn, personRequired, workspaceRequired } from '../../requester';
 import type { DrizzleClient, DrizzleTx } from '../../types/drizzle';
 import { ROLES, type Role } from './names';
 import type { MembershipKey, RequesterCache } from './requester-cache';
@@ -215,7 +215,9 @@ function notAMember(workspaceId: string, userId: string): NotFoundError {
 
 function principal(): string {
   const requester = requireRequester();
-  if (!namesUser(requester)) throw new UnauthorizedError('nobody is signed in');
+  if (namesNobody(requester)) throw nobodySignedIn();
+  // A key with a role and no person has no workspaces of its own.
+  if (!namesUser(requester)) throw personRequired();
   return idOf(requester.userId, 'user');
 }
 

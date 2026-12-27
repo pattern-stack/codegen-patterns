@@ -2,11 +2,14 @@
  * The one sign-in of the scaffold's HTTP tests: two headers the test sends say who is asking and in which tenant. Without
  * `x-user` nobody is signed in, and a generated route answers 401.
  *
- *   signIn(app);                                       // before app.init()
+ *   createTestingModule({ imports: [AppModule, await signIn()] })
  *   request = as(supertest, app, { userId: USER });    // every request of it is theirs
+ *
+ * It is bound as an app binds its own: `AccessModule` starts every request as whoever this names, or as nobody. A requester
+ * set with `app.use(…)` before `app.init()` is dropped in an app that has that module.
  */
-import type { INestApplication } from '@nestjs/common';
-import type { IUserContext } from '@shared/subsystems/auth/protocols/user-context';
+import { Module, type INestApplication, type Type } from '@nestjs/common';
+import type { IUserContext } from '@shared/user-context';
 
 export const USER_HEADER = 'x-user';
 export const TENANT_HEADER = 'x-tenant-id';
@@ -15,7 +18,7 @@ export const SOMEBODY = '00000000-0000-4000-8000-00000000a11c';
 
 type Asked = { headers: Record<string, string | undefined> };
 
-export const byHeader: IUserContext = {
+const byHeader: IUserContext = {
 	getCurrentUserId: async (req) => (req as Asked).headers[USER_HEADER] ?? '',
 	resolveRequester: async (req) => {
 		const { [USER_HEADER]: userId, [TENANT_HEADER]: tenantId } = (req as Asked).headers;
@@ -23,9 +26,19 @@ export const byHeader: IUserContext = {
 	},
 };
 
-export async function signIn(app: INestApplication): Promise<void> {
-	const { makeRequesterContextMiddleware } = await import('@shared/subsystems/auth/middleware/requester-context');
-	app.use(makeRequesterContextMiddleware(byHeader));
+/** The sign-in, as a module to import beside the scaffold's AppModule, or beside {@link accessStep}. */
+export async function signIn(): Promise<Type> {
+	const { AUTH_USER_CONTEXT } = await import('@shared/constants/tokens');
+	@Module({ providers: [{ provide: AUTH_USER_CONTEXT, useValue: byHeader }] })
+	class SignInModule {}
+	return SignInModule;
+}
+
+/** What the generated modules barrel lists first, for an app that is not the scaffold's AppModule: the errors and the access step. */
+export async function accessStep() {
+	const { KnownErrorsModule } = await import('@shared/nest-error-filter');
+	const { AccessModule } = await import('@shared/nest-access.module');
+	return [KnownErrorsModule, AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: true })];
 }
 
 /** supertest over `app`, each request signed in as `userId`. */

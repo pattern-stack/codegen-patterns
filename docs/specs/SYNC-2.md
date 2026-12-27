@@ -162,11 +162,12 @@ Held on Bun and on Node: a caller who leaves half way, an Electric that breaks o
 `GET` and `POST /sync/shape?feed=<name>`, where the entities' routes are: under the workspace source's `routePrefix` (`/w/<workspace>/sync/shape`) when requests name the workspace in the path, because the
 route has to know it. One feed, once: anything else is a 400 (`feed_required`).
 
-- **Hono:** `createApp` mounts it behind the step every other route has (`requesterStep`), before the 100 kB body limit, since it has its own.
+- **Hono:** `createApp` mounts it behind the step every other route has (`requesterStep`), before the 100 kB body limit, since it has its own. That is also before `whoIsAsking`, so here the step looks up
+  who is asking itself, once, and the request starts with no requester (`runtime/sync/hono.ts`).
 - **Nest:** one controller in one module (`runtime/sync/nest.ts`), which `<generated>/sync/sync.module.ts` gives the app's feeds and settings as `SyncModule`, listed in `GENERATED_MODULES`. It reads the request state the
-  repositories read. It gets a web `Request` built from Express's, and the `Response` is streamed back.
-- **Its guard is `SignedInGuard`, the one on every generated controller,** so with the auth subsystem and without it nobody signed in is a 401 on every method, before the feed is looked at. `signedIn` still asks: the app's own id gets past a guard and is no
-  person. A client is told one thing by both: a guard's 401 that says only "Unauthorized" goes out as `signedIn`'s, `code` and `no-store` included. A guard of the app's that says why (a session that ended) keeps its words.
+  repositories read, which the generated `AccessModule` entered. It gets a web `Request` built from Express's, and the `Response` is streamed back.
+- **Its guard is `SignedInGuard`, the one on every generated controller,** so with the auth subsystem and without it nobody signed in is a 401 on every method, before the feed is looked at. `signedIn` still asks: a role alone gets past the guard and is no
+  person, and so does the app's own id where a step of the app's entered it. A client is told one thing by both: a guard's 401 that says only "Unauthorized" goes out as `signedIn`'s, `code` and `no-store` included. A guard of the app's that says why (a session that ended) keeps its words.
 - **The body limit under Nest.** Nest puts its 100 kB JSON parser before every route when the app initializes. The module's constructor runs before that, and marks the feeds'
   requests as read, so the gateway reads them itself. In a testing module the server is made after the modules, so there the parser goes first, and its limit holds.
 - **A caller who leaves closes Electric's side.** It is heard on the caller's socket (`hangUp`): a Node server under Bun says it nowhere else. One who left before the
@@ -178,8 +179,8 @@ route has to know it. One feed, once: anything else is a 400 (`feed_required`).
 **Somebody taken out is refused as soon as the sign-in says so:** from the next request on when it looks the membership up each time. An app that reads the workspace out of a signed session goes on until that ends, and identity's `memory`
 cache in more than one process up to 30 seconds. The guide says so.
 
-**A database that is down is a 500,** never "you are not a member", where the sign-in's look-up throws. On Nest `installRequesterContext` decides that for every route: by default a look-up that throws is a request with nobody
-signed in, so a 401; with `onUnresolved: 'reject'` it is a 500.
+**A sign-in's look-up that throws,** because the database is down say, is a 500 on Hono. On Nest it means nobody is signed in, as on every route there (ACCESS-2b-2): a 401, and the log says what failed.
+Neither says "you are not a member".
 
 **Another site's page reads nothing** (`runtime/http/origin.ts`, `foreignPage`). A browser sends the sign-in it holds with any page's request, and says in `Origin` which page asks. A request passes when it names none, when the page is in `HTTP_ORIGINS`, or when
 the browser says `Sec-Fetch-Site: same-origin`, which no page can forge. When it says anything else there, that holds, though the page's host is the request's own `Host`: a proxy that drops the port makes another app on the same machine look like this one. Only
@@ -201,8 +202,8 @@ and is never a guess.
 `setting-checks.ts`. `loadSettings` and `project settings --check` read it from one table of rules over a group (`GROUP_RULES`), and `createFeedServer`, which both HTTP targets start with, holds it too.
 
 **No requester, no feed.** On Hono an app that syncs anything and has no requester port does not start (WAYS-1's rule for a scoped entity with routes, widened to one with a
-feed). A Nest app has no such port to miss: it starts, and answers 401 to every feed request made outside `withRequester`. On either, a requester that names no
-`userId`, or a blank one, is nobody: an app may set one for every request, signed in or not.
+feed). A Nest app has no such port to miss: it starts, and answers 401 to every feed request nobody signed. On either, a requester that names no
+`userId`, or a blank one, is a 401 here: a role alone, as an API key has, is somebody on every other way in, and no person.
 
 **Electric connects as the generated role** (`electric_user`), which SYNC-1 proves in the electric suite. The end-to-end cases here use whatever `test/integration/_electric.ts` starts.
 

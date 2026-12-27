@@ -94,6 +94,9 @@ describe('what a project that syncs is generated', () => {
 		};
 		const order = ['const step =', "http.route(prefix, feedRoutes({ feeds: FEEDS, settings: app.system('settings').sync, stopping: options.stopping }, step));", 'useNestBodyLimit(http);', 'useNestFallbacks(http);'].map(at);
 		expect(order).toEqual([...order].sort((a, b) => a - b));
+		// Mounted once, and no name the file doesn't declare.
+		expect(http.match(/feedRoutes\(/g)).toHaveLength(1);
+		expect(http).not.toMatch(/\bfeeds\./);
 		// An open entity asks nothing of the requester; its feed does.
 		expect(http).toContain('noRequesterStep([], globalThis.Object.keys(FEEDS))');
 		expect(read(root, 'generated/settings.ts')).toContain("origins: { env: 'HTTP_ORIGINS', secret: false, optional: true, format: 'origins' },");

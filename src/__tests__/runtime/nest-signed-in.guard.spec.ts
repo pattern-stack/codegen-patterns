@@ -6,7 +6,9 @@ import 'reflect-metadata';
 import { describe, expect, it } from 'bun:test';
 import { UnauthorizedException, type ExecutionContext } from '@nestjs/common';
 import { withRequester, type RequesterContext } from '../../../runtime/base-classes/tenant-context';
+import { errorBody } from '../../../runtime/errors';
 import { Public, SignedInGuard } from '../../../runtime/nest-signed-in.guard';
+import { nobodySignedIn } from '../../../runtime/requester';
 
 class Routes {
 	guarded(): void {}
@@ -34,8 +36,10 @@ describe('SignedInGuard', () => {
 		['a blank id', { userId: ' ' }],
 		['a blank role', { roles: [''], tenantId: 't' }],
 		['nothing', {}],
-	])('%s is a 401', async (_who, requester) => {
-		await expect(withRequester(requester, guarded)).rejects.toThrow(UnauthorizedException);
+	])("%s is a 401, with the body `AuthenticatedGuard` sends", async (_who, requester) => {
+		const refusal = await withRequester(requester, async () => guarded()).catch((err: unknown) => err);
+		expect(refusal).toBeInstanceOf(UnauthorizedException);
+		expect((refusal as UnauthorizedException).getResponse()).toEqual(errorBody(nobodySignedIn()));
 	});
 
 	it('no requester at all is a 401, except on a controller marked `@Public()`', () => {

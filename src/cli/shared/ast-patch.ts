@@ -423,95 +423,41 @@ export function ensureMainSwaggerBlock(
 }
 
 // ---------------------------------------------------------------------------
-// main.ts — RequesterContext boundary + closed-by-default boot-fail (ADR-043)
+// main.ts — refuse to serve when nobody could sign in (ADR-043 §4)
 // ---------------------------------------------------------------------------
 
-export interface MainRequesterContextPatchOptions {
-	/** Import specifier the auth barrel resolves to (mode-aware). */
-	authImport: string;
-	/** The block inserted inside the bootstrap function, after `app` creation. */
-	block: string;
-}
-
 /**
- * Best-effort patch of `src/main.ts` to wire the ADR-043 closed-by-default data
- * plane: `installRequesterContext(app)` + the boot-fail guard, inserted right
- * after `NestFactory.create(...)` so the boundary runs before `app.listen()`.
+ * Best-effort patch of `src/main.ts`: `assertSignIn(app)` where the vendored scaffold left its hint, else right after
+ * `NestFactory.create(...)`, with its import. Who is
+ * asking needs no line here: the generated `AccessModule` installs that (ACCESS-2b-2).
  *
- * Idempotent: skips if `installRequesterContext(` already appears anywhere.
- *
- * Bails when `NestFactory.create(...)` is not found (exotic bootstrap).
+ * Idempotent: skips if `assertSignIn(` already appears anywhere. Bails when `NestFactory.create(...)` is not found (exotic
+ * bootstrap).
  */
-export function ensureMainRequesterContextBlock(
-	sourceFile: SourceFile,
-	opts: MainRequesterContextPatchOptions
-): PatchResult {
+export function ensureMainSignInCheck(sourceFile: SourceFile, { importFrom, check, hint }: { importFrom: string; /** The lines: `SIGN_IN_CHECK`. */ check: string; /** What the scaffold wrote there: `SIGN_IN_HINT`. */ hint: string }): PatchResult {
 	const text = sourceFile.getFullText();
-	if (/installRequesterContext\s*\(/.test(text)) {
-		return { changed: false, note: 'installRequesterContext already present' };
+	if (/^\s*assertSignIn\s*\(/m.test(text)) return { changed: false, note: 'assertSignIn already present' };
+
+	const hinted = text.indexOf(hint);
+	if (hinted !== -1) {
+		sourceFile.replaceText([hinted, hinted + hint.length], check);
+		ensureImport(sourceFile, importFrom, ['assertSignIn']);
+		return { changed: true, note: 'wrote assertSignIn(app) where the hint was' };
 	}
 
-	const calls = sourceFile.getDescendantsOfKind(SyntaxKind.CallExpression);
-	const createCall = calls.find((c) => {
+	const createCall = sourceFile.getDescendantsOfKind(SyntaxKind.CallExpression).find((c) => {
 		const expr = c.getExpression();
 		return Node.isPropertyAccessExpression(expr) && expr.getText() === 'NestFactory.create';
 	});
-	if (!createCall) {
-		return {
-			changed: false,
-			bail: "couldn't find NestFactory.create(...) — custom bootstrap shape",
-		};
-	}
+	if (!createCall) return { changed: false, bail: "couldn't find NestFactory.create(...) — custom bootstrap shape" };
 
 	let stmt: Node | undefined = createCall;
 	while (stmt && !Node.isStatement(stmt)) stmt = stmt.getParent();
-	if (!stmt) {
-		return { changed: false, bail: 'NestFactory.create(...) is not inside a statement' };
-	}
+	if (!stmt) return { changed: false, bail: 'NestFactory.create(...) is not inside a statement' };
 
-	// #651: the boot-fail probe (`resolveUserContext`) needs the app created
-	// with `abortOnError: false` — with Nest's default, an unbound
-	// AUTH_USER_CONTEXT exits the process inside `app.get` before the probe can
-	// answer. Patched onto the create call's options (before the insert below,
-	// which invalidates these nodes).
-	const optionsNote = ensureAbortOnErrorFalse(createCall);
-	if (optionsNote.bail) return { changed: false, bail: optionsNote.bail };
-
-	const insertPos = stmt.getEnd();
-	sourceFile.insertText(insertPos, '\n\n' + opts.block.trimEnd() + '\n');
-
-	ensureImport(sourceFile, opts.authImport, [
-		'installRequesterContext',
-		'resolveUserContext',
-	]);
-
-	return { changed: true, note: 'inserted RequesterContext boundary + boot-fail block; NestFactory.create({ abortOnError: false })' };
-}
-
-/**
- * Make `NestFactory.create(Module[, options])` carry `abortOnError: false`
- * (#651). Adds the options object, or the property to an inline one; bails on
- * a non-literal options argument or an explicit `abortOnError: true`.
- */
-function ensureAbortOnErrorFalse(createCall: Node): { bail?: string } {
-	if (!Node.isCallExpression(createCall)) return { bail: 'NestFactory.create(...) is not a call' };
-	const args = createCall.getArguments();
-	// NestFactory.create(module) | (module, options) | (module, httpAdapter, options)
-	const optionsArg = args.length === 1 ? null : args[args.length - 1]!;
-	if (!optionsArg) {
-		createCall.addArgument('{ abortOnError: false }');
-		return {};
-	}
-	if (!Node.isObjectLiteralExpression(optionsArg)) {
-		return { bail: 'NestFactory.create(...) options are not an inline object — add `abortOnError: false` by hand' };
-	}
-	const existing = optionsArg.getProperty('abortOnError');
-	if (!existing) {
-		optionsArg.addPropertyAssignment({ name: 'abortOnError', initializer: 'false' });
-		return {};
-	}
-	if (Node.isPropertyAssignment(existing) && existing.getInitializer()?.getText() === 'false') return {};
-	return { bail: 'NestFactory.create(...) sets abortOnError to something other than `false` — the boot-fail probe needs `false` (#651)' };
+	sourceFile.insertText(stmt.getEnd(), '\n' + check.trimEnd());
+	ensureImport(sourceFile, importFrom, ['assertSignIn']);
+	return { changed: true, note: 'inserted assertSignIn(app)' };
 }
 
 /**

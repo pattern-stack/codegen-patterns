@@ -3,6 +3,9 @@
  * Hono parity gate (H-1c, `docs/specs/H-1.md`): the same YAML generated as the Nest target and as pattern-stack +
  * Hono answers every request the same way, over HTTP and in its OpenAPI document.
  *
+ * Both apps have the same sign-in (ACCESS-2b-2): an API key, looked up in a user-tracked entity; and a public route each,
+ * that reads a tenant-scoped and a user-tracked entity.
+ *
  * 1. Two fresh tmp projects from `fixtures-hono-parity/` (account, contact, and a price list with versions): the Nest target (`project init`'s
  *    default) and `--wiring pattern-stack --http hono`, each with `openapi.enabled: true` and its own deps.
  * 2. On the Postgres `--postgres <url>` names (the integration job's), a database each, the schema pushed; each app's
@@ -23,6 +26,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
+import { addTripwire, holdActors, watched } from './_actor-report';
 import { composeSubsystemModules } from './_compose-subsystems';
 import { describe, diffTranscripts, holdToKnown, type Answer, type Transcript } from './_parity-diff';
 import { KNOWN_DIFFERENCES } from './fixtures-hono-parity/known-differences';
@@ -42,13 +46,11 @@ const REQUEST_TIMEOUT_MS = 30_000;
 
 type Side = 'nest' | 'hono';
 
-/** Who sends every request, on both sides. */
-const ANN = '11111111-0000-4000-8000-000000000001';
-
 /**
  * What each side's project is: its deps (the smokes' pins), its `project init` flags, and what its author does to put an
  * installed subsystem in the app (Nest: its modules in `app.module.ts`, as the install prints; the composition has
- * them), and its sign-in: the same person for every request, because a generated route is a 401 without one. One row per side.
+ * them), and its sign-in (ACCESS-2b-2): what the author writes, from `fixtures-hono-parity/usage/`. Without one, a generated
+ * route is a 401 on both sides. One row per side.
  */
 const SIDES: Record<Side, { deps: string[]; devDeps: string[]; init: string; composeSubsystems: (dir: string) => void; signIn: (dir: string) => void }> = {
 	nest: {
@@ -67,10 +69,12 @@ const SIDES: Record<Side, { deps: string[]; devDeps: string[]; init: string; com
 		init: '--runtime vendored',
 		composeSubsystems: composeSubsystemModules,
 		signIn: (dir) => {
-			const main = path.join(dir, 'src/main.ts');
-			edit(main, "import { AppModule } from './app.module';\n", "import { AppModule } from './app.module';\nimport { withRequester } from './shared/base-classes/tenant-context';\n");
-			const created = '  const app = await NestFactory.create(AppModule, { abortOnError: false });\n';
-			edit(main, created, `${created}  app.use((_req: unknown, _res: unknown, next: () => void) => void withRequester({ userId: '${ANN}' }, async () => next()));\n`);
+			run(`${CLI} subsystem install auth --yes`, dir);
+			run(`${CLI} project upgrade-auth`, dir);
+			usage(dir, 'nest-sign-in.ts');
+			const appModule = path.join(dir, 'src/app.module.ts');
+			edit(appModule, "import { GENERATED_MODULES } from './generated/modules';\n", "import { GENERATED_MODULES } from './generated/modules';\nimport { ApiKeySignIn, PublicController } from './nest-sign-in';\nimport { AUTH_USER_CONTEXT } from './shared/constants/tokens';\n");
+			edit(appModule, '\n})\nexport class AppModule {}', '\n  controllers: [PublicController],\n  providers: [{ provide: AUTH_USER_CONTEXT, useClass: ApiKeySignIn }],\n})\nexport class AppModule {}');
 		},
 	},
 	hono: {
@@ -86,7 +90,10 @@ const SIDES: Record<Side, { deps: string[]; devDeps: string[]; init: string; com
 		init: '--runtime vendored --wiring pattern-stack --http hono',
 		composeSubsystems: () => {},
 		signIn: (dir) => {
-			edit(path.join(dir, 'src/main.ts'), 'createApp(app, { listenOn, stopping: stopping.signal }).fetch', `createApp(app, { listenOn, stopping: stopping.signal, requester: { resolve: async () => ({ requester: { userId: '${ANN}' } }) } }).fetch`);
+			usage(dir, 'hono-sign-in.ts');
+			const main = path.join(dir, 'src/main.ts');
+			edit(main, "import { createApp } from './generated/http';\n", "import { served } from './hono-sign-in';\n");
+			edit(main, 'createApp(app, { listenOn, stopping: stopping.signal }).fetch', 'served(app, { listenOn, stopping: stopping.signal }).fetch');
 		},
 	},
 };
@@ -143,19 +150,30 @@ function generate(side: Side, dir: string): void {
 	fs.appendFileSync(path.join(dir, 'codegen.config.yaml'), 'openapi:\n  enabled: true\n');
 	run(`${CLI} subsystem install events --yes`, dir);
 	row.composeSubsystems(dir);
-	row.signIn(dir);
 	const entitiesDir = path.join(dir, 'entities');
 	fs.mkdirSync(entitiesDir, { recursive: true });
 	for (const f of fs.readdirSync(FIXTURES_DIR).filter((f) => f.endsWith('.yaml'))) {
 		fs.copyFileSync(path.join(FIXTURES_DIR, f), path.join(entitiesDir, f));
 	}
+	row.signIn(dir);
 	run(`${CLI} entity new --all`, dir);
+	addTripwire(dir);
+}
+
+/** What the project's author writes for its sign-in: the look-up both targets share, and the target's own half. */
+function usage(dir: string, file: string): void {
+	for (const f of ['api-keys.ts', file]) fs.copyFileSync(path.join(FIXTURES_DIR, 'usage', f), path.join(dir, 'src', f));
 }
 
 /** `bun src/main.ts` on a free port, once it says it listens. */
-async function serve(side: Side, dir: string, dbUrl: string): Promise<{ base: string; child: ChildProcess }> {
+async function serve(side: Side, dir: string, dbUrl: string): Promise<{ base: string; child: ChildProcess; report: string }> {
 	const port = await freePort();
-	const child = spawn('bun', ['src/main.ts'], { cwd: dir, env: { ...process.env, PORT: String(port), DATABASE_URL: dbUrl } });
+	// Every statement on an entity runs as somebody whose grants were resolved, the sign-in's own look-up included (ACCESS-2b-2).
+	const { flag, env, report } = watched(dir, side, 'resolved');
+	const child = spawn('bun', [...flag, 'src/main.ts'], {
+		cwd: dir,
+		env: { ...env, PORT: String(port), DATABASE_URL: dbUrl, INTEGRATION_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') },
+	});
 	let out = '';
 	let spawnError: Error | null = null;
 	child.on('error', (err) => (spawnError = err));
@@ -175,7 +193,7 @@ async function serve(side: Side, dir: string, dbUrl: string): Promise<{ base: st
 		await new Promise((r) => setTimeout(r, 100));
 	}
 	log(`${side}: serving on ${port}`);
-	return { base: `http://localhost:${port}`, child };
+	return { base: `http://localhost:${port}`, child, report };
 }
 
 /** SIGTERM, and SIGKILL if the app is still up after 10 s, so a stuck shutdown can't hang the job. */
@@ -191,14 +209,17 @@ async function stop(child: ChildProcess): Promise<void> {
 /** The script against one app: each step's answer as a client reads it, and the event rows its writes left. */
 async function transcriptOf(side: Side, base: string, dbUrl: string): Promise<Transcript> {
 	const out: Array<{ step: string; answer: Answer }> = [];
-	const send: Send = async (step, method, urlPath, body) => {
+	const send: Send = async (step, method, urlPath, body, as = 'ann') => {
 		if (out.some((s) => s.step === step)) fail(`requests: two steps are named '${step}'`);
 		const init: RequestInit = { method };
 		if (body && 'json' in body) init.body = JSON.stringify(body.json);
 		if (body && 'raw' in body) init.body = body.raw;
 		// `type: null` sends no header of its own, so `fetch` picks one from the body (text is text/plain).
 		const type = body && 'raw' in body && body.type !== undefined ? body.type : 'application/json';
-		if (body && type !== null) init.headers = { 'content-type': type };
+		init.headers = {
+			...(as === null ? {} : { 'x-api-key': as }),
+			...(body && type !== null ? { 'content-type': type } : {}),
+		};
 		// A route that never answers fails the step instead of hanging the job.
 		init.signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
 		const res = await fetch(`${base}${urlPath}`, init).catch((err: unknown) =>
@@ -251,7 +272,8 @@ async function transcripts(dirs: Record<Side, string>, dbNames: Record<Side, str
 		} finally {
 			await stop(app.child);
 		}
-		log(`${side}: ${out[side].length} answers`);
+		holdActors(side, app.report);
+		log(`${side}: ${out[side].length} answers, each statement on an entity run as somebody`);
 	}
 	return out;
 }

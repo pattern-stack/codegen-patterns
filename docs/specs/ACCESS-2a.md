@@ -186,7 +186,7 @@ what a requester carries is resolved. This step fills that line:
 
 ```ts
 export async function resolveRequester(
-  port: RequesterPort,
+  port: RequesterPort | null, // null: an app with no port, where nobody can be signed in
   access: GrantResolver,
   facts: RequestFacts,
 ): Promise<RequesterContext>;
@@ -417,7 +417,7 @@ export interface KnownErrorAnswer {
 | Error, in this order | Answer |
 |---|---|
 | `IncludeNotAllowedError` | 400 `include_not_allowed`, with its `path` |
-| `MissingTenantIdError`, for a requester that named no tenant | 400 `workspace_required` (WAYS-1). With no requester, with one that has a tenant, or thrown inside `withAllTenants`, it is a mistake in the app: a crash. |
+| `MissingTenantIdError`, for a requester that named no tenant | 400 `workspace_required` (WAYS-1); for nobody, 401 `unauthenticated`. Thrown under a requester the app entered itself, or none, it is a mistake in the app: a crash. ACCESS-2b-2 has the whole table, and `MissingUserIdError`'s. |
 | An `AppError` | its `status` and `errorBody` |
 | A constraint violation | its own 409 / 422 |
 
@@ -526,7 +526,7 @@ failing test naming the subject); the smokes' new checks were not. Run on the fi
 ADR-049 (its dated note), `ACCESS-1.md`, `ID-1.md` and `ID-1b.md` (`roles`),
 `WAYS-1.md` (the line it named), `PW-4.md` (the filter's name), the repo `CLAUDE.md` (Access, identity, and the 4xx section),
 `README.md` and `docs/CONSUMER-SETUP.md` (the block, the filter, asking for a permission in your own code: **on Nest every
-such call is a 500 `MissingGrantsError` until ACCESS-2b**), the entity `yaml-reference.md` and `SKILL.md`, the codegen
+such call was a 500 `MissingGrantsError` until ACCESS-2b-2**), the entity `yaml-reference.md` and `SKILL.md`, the codegen
 skill. Each keeps its sentence that generated services check nothing yet. The rename also touches
 `runtime/db-constraint-errors.ts`, `test/scaffold/src/app.module.ts`, `constraint-violations-http.test.ts` and
 `project.test.ts`.
@@ -535,7 +535,7 @@ skill. Each keeps its sentence that generated services check nothing yet. The re
 
 **For ACCESS-2b, an actor at every way in.** Work nobody started (jobs, events, the bridge, integration runs), work that
 acts for a person, what a job does with a refusal, and an app whose block has no `system` role are settled in
-`docs/specs/ACCESS-2b-1.md`. Requests (Nest HTTP, sign-in, `auth.devAllowAnonymous`) are `docs/specs/ACCESS-2b-2.md`.
+`docs/specs/ACCESS-2b-1.md`. Requests (Nest HTTP, sign-in, the development switch) are in `docs/specs/ACCESS-2b-2.md`.
 
 **For ACCESS-2c, the check**
 

@@ -1,8 +1,8 @@
 /**
  * The actor tripwire (ACCESS-2b-1): no statement on an entity's table runs with nobody behind it.
  *
- * The pattern-stack smoke copies this file into the project's `src/` and preloads it (`bun --preload`) into each process
- * that runs on Postgres, so what it wraps is the app's own `pg`, and the requester it reads is the app's own. It finds a
+ * The pattern-stack smoke, the Hono smoke and the parity gate copy this file into the project's `src/` and preload it
+ * (`bun --preload`) into each process that runs on Postgres, so what it wraps is the app's own `pg`, and the requester it reads is the app's own. It finds a
  * way in that forgot its actor without knowing that way in exists: whatever starts work, the work reaches a table.
  *
  * It wraps the client, not the pool, so a statement in a transaction is seen too. What it sees goes to a file as it
@@ -16,11 +16,11 @@ import { getTableName, is, Table } from 'drizzle-orm';
 import { Client, Pool } from 'pg';
 
 import * as schema from './generated/entities-schema';
-import { isTheAppItself, tryGetRequester, type RequesterContext } from './shared/base-classes/tenant-context';
+import { isTheAppItself, namesNobody, tryGetRequester, type RequesterContext } from './shared/base-classes/tenant-context';
 
 /** Who a process's statements may run as (`ACTOR_TRIPWIRE_RULE`). */
 const RULES: Readonly<Record<string, (who: RequesterContext | undefined) => boolean>> = {
-  /** A process people's work runs in: anybody, once what they may do has been resolved. */
+  /** A process requests run in: anybody, once what they may do has been resolved, and nobody, once somebody has looked. */
   resolved: (who) => who?.grants !== undefined,
   /** A worker's process, where nobody asked for anything: the app itself. */
   'own-work': (who) => who?.grants !== undefined && isTheAppItself(who),
@@ -35,7 +35,7 @@ const entityTables = new Set<string>(Object.values(schema).flatMap((value) => (i
 
 function whoIs(who: RequesterContext | undefined): string {
   if (!who) return 'nobody';
-  const name = isTheAppItself(who) ? 'the app itself' : `the person ${who.userId ?? '(no id)'}`;
+  const name = isTheAppItself(who) ? 'the app itself' : namesNobody(who) ? 'a request nobody signed' : `the person ${who.userId ?? '(no id)'}`;
   return who.grants ? name : `${name}, whose grants were never resolved`;
 }
 

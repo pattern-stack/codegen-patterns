@@ -8,6 +8,7 @@ import { serve, type ServerType } from '@hono/node-server';
 import { createTRPCClient, httpBatchLink, httpLink, TRPCClientError } from '@trpc/client';
 import { composeApp } from './compose';
 import { createApp } from './generated/http';
+import { systemActor } from './shared/base-classes/tenant-context';
 import type { AppRouter } from './generated/trpc';
 
 const assert = (ok: unknown, what: string): void => {
@@ -102,7 +103,8 @@ export async function trpcCheck(url: string): Promise<void> {
     };
 
     const users = app.module('identity').user.useCases;
-    const person = async (name: string) => (await users.create.execute({ email: `${name}@trpc.test`, displayName: name })).id;
+    const asTheApp = <T>(fn: () => Promise<T>) => app.system('access').runAs(systemActor(null), fn);
+    const person = async (name: string) => (await asTheApp(() => users.create.execute({ email: `${name}@trpc.test`, displayName: name }))).id;
     const [ada, ben, cleo] = [await person('ada'), await person('ben'), await person('cleo')];
     const nothing = '00000000-0000-4000-8000-000000000000';
 

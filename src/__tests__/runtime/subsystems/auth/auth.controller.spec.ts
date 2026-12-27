@@ -3,7 +3,7 @@
  *
  * Uses a fake `IProviderStrategy` (only the two new connect-flow methods are
  * relevant — the refresh path is exercised by `oauth2-refresh.strategy.spec.ts`),
- * a fake `IUserContext`, the real `MemoryOAuthStateStore`, and a fake
+ * the real `MemoryOAuthStateStore`, and a fake
  * `IConnectionGrantSink` that just captures calls.
  *
  * Who may finish a connect is AUTH-1's, over HTTP: `oauth-connect.http.spec.ts`.
@@ -18,7 +18,7 @@
  *   - Replayed state → throws (state store error).
  */
 import 'reflect-metadata';
-import { describe, it, expect, mock } from 'bun:test';
+import { describe, it, expect, mock, spyOn } from 'bun:test';
 import { Test } from '@nestjs/testing';
 import { HttpException } from '@nestjs/common';
 import { AuthController } from '../../../../../runtime/subsystems/auth/controllers/auth.controller';
@@ -26,7 +26,6 @@ import { MemoryOAuthStateStore } from '../../../../../runtime/subsystems/auth/ba
 import {
   AUTH_CONNECTION_GRANT_SINK,
   AUTH_OPTIONS,
-  AUTH_USER_CONTEXT,
   OAUTH_STATE_STORE,
   STRATEGY_REGISTRY,
 } from '../../../../../runtime/subsystems/auth/auth.tokens';
@@ -35,16 +34,18 @@ import type {
   IProviderStrategy,
   ProviderStrategyRegistry,
 } from '../../../../../runtime/subsystems/auth/protocols/provider-strategy';
-import type { IUserContext } from '../../../../../runtime/subsystems/auth/protocols/user-context';
 import type {
   IConnectionGrantSink,
   ConnectionGrantInput,
 } from '../../../../../runtime/subsystems/auth/protocols/connection-store';
 import {
+  NOBODY,
   tryGetRequester,
   withRequester,
   type RequesterContext,
 } from '../../../../../runtime/base-classes/tenant-context';
+import { createGrantResolver } from '../../../../../runtime/access';
+import { ACCESS } from '../../../../../runtime/constants/tokens';
 import { OAuthStateError } from '../../../../../runtime/subsystems/auth/protocols/oauth-state-store';
 
 interface CapturedRedirect {
@@ -88,14 +89,12 @@ function makeFakeStrategy(slug: string): IProviderStrategy {
   } as unknown as IProviderStrategy;
 }
 
+const access = createGrantResolver({ source: 'config', grants: { admin: { 'connection.create': ['tenant'] }, member: {} }, defaultRole: 'member', tenants: false });
+
 async function makeController(opts?: {
   registry?: ProviderStrategyRegistry;
-  userId?: string;
 }) {
   const stateStore = new MemoryOAuthStateStore();
-  const userContext: IUserContext = {
-    getCurrentUserId: async () => opts?.userId ?? 'user-1',
-  };
   const grants: ConnectionGrantInput[] = [];
   /** Who each grant was stored as. */
   const storedAs: Array<RequesterContext | undefined> = [];
@@ -114,13 +113,13 @@ async function makeController(opts?: {
     controllers: [AuthController],
     providers: [
       { provide: STRATEGY_REGISTRY, useValue: registry },
-      { provide: AUTH_USER_CONTEXT, useValue: userContext },
       { provide: OAUTH_STATE_STORE, useValue: stateStore },
       { provide: AUTH_CONNECTION_GRANT_SINK, useValue: grantSink },
       {
         provide: AUTH_OPTIONS,
         useValue: { redirectUriBase: 'https://api.example.test' },
       },
+      { provide: ACCESS, useValue: access },
     ],
   }).compile();
 
@@ -128,18 +127,17 @@ async function makeController(opts?: {
   return { controller, stateStore, grants, storedAs, strategy, moduleRef };
 }
 
+/** A connect, opened by `requester`: the request's, as the boundary entered it. */
+const connect = (controller: AuthController, redirect: string | undefined, res: ReturnType<typeof makeRes>['res'], requester: RequesterContext = { userId: 'user-1' }) =>
+  withRequester(requester, () => controller.connect('hubspot', redirect, res));
+
 describe('AuthController', () => {
   it('round-trips /connect → /callback end-to-end', async () => {
     const { controller, stateStore, grants } = await makeController();
 
     // ── /connect ─────────────────────────────────────────────────────────
     const connectRes = makeRes();
-    await controller.connect(
-      'hubspot',
-      '/settings/done',
-      {} /* req */,
-      connectRes.res,
-    );
+    await connect(controller, '/settings/done', connectRes.res);
 
     expect(connectRes.captured.length).toBe(1);
     const redirect = connectRes.captured[0]!;
@@ -181,24 +179,27 @@ describe('AuthController', () => {
     );
   });
 
-  it('stores the grant as the person who started the connect, in the tenant they started it in (AUTH-1)', async () => {
+  it('stores the grant as the person who started the connect, in the tenant and with the roles they had there, and what those grant (AUTH-1, ACCESS-2b-2)', async () => {
     const { controller, storedAs } = await makeController();
-    const starter = { userId: 'user-1', tenantId: 't-1', roles: ['admin'] };
-    const connectAndFinish = async (finish: (callback: () => Promise<unknown>) => Promise<unknown>) => {
+    const starter: RequesterContext = { userId: 'user-1', tenantId: 't-1', roles: ['admin'] };
+    const connectAndFinish = async (starter: RequesterContext, finish: (callback: () => Promise<unknown>) => Promise<unknown>) => {
       const started = makeRes();
-      await withRequester(starter, () => controller.connect('hubspot', undefined, {}, started.res));
+      await connect(controller, undefined, started.res, starter);
       const state = decodeURIComponent(started.captured[0]!.url.match(/state=([^&]+)/)![1]!);
       await finish(() => controller.callback('hubspot', 'code', state, started.nextRequest(), makeRes().res));
     };
-    await connectAndFinish((callback) => withRequester(starter, callback));
-    await connectAndFinish((callback) => callback());
-    expect(storedAs).toEqual([starter, { userId: 'user-1', tenantId: 't-1' }]);
+    await connectAndFinish(starter, (callback) => withRequester(starter, callback));
+    await connectAndFinish(starter, (callback) => withRequester(NOBODY, callback));
+    // Nobody's roles: none stays none, never the app's default role.
+    await connectAndFinish({ userId: 'user-1', roles: [] }, (callback) => withRequester(NOBODY, callback));
+    const admin = { ...starter, grants: new Map([['connection.create', new Set(['tenant'])]]) };
+    expect(storedAs).toEqual([admin, admin, { userId: 'user-1', roles: [], grants: new Map() }]);
   });
 
   it('falls back to a default redirect when /connect omitted one', async () => {
     const { controller } = await makeController();
     const connectRes = makeRes();
-    await controller.connect('hubspot', undefined, {}, connectRes.res);
+    await connect(controller, undefined, connectRes.res);
     const state = decodeURIComponent(
       connectRes.captured[0]!.url.match(/state=([^&]+)/)![1]!,
     );
@@ -214,7 +215,7 @@ describe('AuthController', () => {
     const { controller } = await makeController();
     let caught: unknown;
     try {
-      await controller.connect('not-a-provider', undefined, {}, makeRes().res);
+      await withRequester({ userId: 'user-1' }, () => controller.connect('not-a-provider', undefined, makeRes().res));
     } catch (e) {
       caught = e;
     }
@@ -222,40 +223,16 @@ describe('AuthController', () => {
     expect((caught as HttpException).getStatus()).toBe(404);
   });
 
-  it('propagates IUserContext failures from /connect', async () => {
-    const stateStore = new MemoryOAuthStateStore();
-    const userContext: IUserContext = {
-      getCurrentUserId: async () => {
-        throw new Error('no session');
-      },
-    };
-    const grantSink: IConnectionGrantSink = {
-      createOrUpdateFromOAuthGrant: async () => {},
-    };
-    const registry: ProviderStrategyRegistry = new Map<string, IProviderStrategy>([
-      ['hubspot', makeFakeStrategy('hubspot')],
-    ]);
-    const moduleRef = await Test.createTestingModule({
-      controllers: [AuthController],
-      providers: [
-        { provide: STRATEGY_REGISTRY, useValue: registry },
-        { provide: AUTH_USER_CONTEXT, useValue: userContext },
-        { provide: OAUTH_STATE_STORE, useValue: stateStore },
-        { provide: AUTH_CONNECTION_GRANT_SINK, useValue: grantSink },
-        {
-          provide: AUTH_OPTIONS,
-          useValue: { redirectUriBase: 'https://api.example.test' },
-        },
-      ],
-    }).compile();
-    const controller = moduleRef.get(AuthController);
-
+  it('starts a connect for the requester, or for nobody at all: 401, a key with no person 403, and no state', async () => {
+    const { controller, stateStore } = await makeController();
+    const generate = spyOn(stateStore, 'generate');
     const res = makeRes();
-    await expect(
-      controller.connect('hubspot', undefined, {}, res.res),
-    ).rejects.toThrow('no session');
-    // No state should have been minted, no redirect issued.
-    expect(res.captured.length).toBe(0);
+    const status = (requester: RequesterContext) =>
+      connect(controller, undefined, res.res, requester).then(() => 302, (err: HttpException) => err.getStatus());
+    expect([await status(NOBODY), await status({ roles: ['member'] }), await status({ userId: '' })]).toEqual([401, 403, 401]);
+    await expect(controller.connect('hubspot', undefined, res.res)).rejects.toThrow('AuthController: No requester context active');
+    expect(res.captured).toEqual([]);
+    expect(generate).not.toHaveBeenCalled();
   });
 
   it('rejects /callback when code or state is missing', async () => {

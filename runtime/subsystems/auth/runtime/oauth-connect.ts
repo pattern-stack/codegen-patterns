@@ -11,9 +11,10 @@
  * `callbackUrl(provider)`). The errors are the application's own (`runtime/errors.ts`), answered as any other.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { namesUser, personOf, tryGetRequester, type RequesterContext } from '../../../base-classes/tenant-context';
+import { isTheAppItself, namesNobody, namesUser, personOf, tryGetRequester, type RequesterContext } from '../../../base-classes/tenant-context';
 import { BadRequestError, ForbiddenError } from '../../../errors';
 import { createLogger } from '../../../logger';
+import { personRequired } from '../../../requester';
 import {
   OAuthStateError,
   type IOAuthStateStore,
@@ -43,15 +44,20 @@ export interface OAuthConnectCallback {
 }
 
 export interface OAuthConnectFinished extends Pick<OAuthStateRecord, 'userId' | 'redirect'> {
-  /** Who to save the account as: `withRequester(storeAs, …)`. Always the person who started the connect. */
+  /**
+   * Who to save the account as, through the access step: `access.runAs(storeAs, …)`. Always the person who started the
+   * connect, in the tenant and with the roles they had there.
+   */
   storeAs: RequesterContext;
 }
 
 /**
- * Starts a connect: stores its state, with the tenant it is started in, and returns it with the `Set-Cookie` line that must
+ * Starts a connect: stores its state, with the tenant it is started in and the person's roles there, and returns it with the `Set-Cookie` line that must
  * go on the answer sending the browser to the provider. A `redirect` that is not a path on this site is refused before
  * anything is stored. So is a `userId` that is not the requester's: that connect's callback would always be refused, after
- * the person had approved. Call it inside the requester: with none there is no tenant to keep and no user to compare.
+ * the person had approved; and a requester with a role and no person (an API key) has no account to connect. So is somebody who
+ * acts as `userId` (`RequesterContext.actedBy`): the account is the one their browser is signed in to, theirs. Call it inside
+ * the requester: with none there is no tenant or role to keep and no user to compare.
  */
 export async function startOAuthConnect(
   store: IOAuthStateStore,
@@ -60,15 +66,23 @@ export async function startOAuthConnect(
   const path = redirect === undefined ? undefined : pathOnThisSite(redirect);
   const requester = tryGetRequester();
   if (namesSomebodyElse(requester, userId)) {
+    if (!namesUser(requester)) throw personRequired();
     throw new Error(
-      'An OAuth connect is started for one user while the requester is another. `getCurrentUserId` and `resolveRequester` ' +
-        'of the `IUserContext` must name the same user for a request (a route of your own: its `userId` and its requester).',
+      'An OAuth connect is started for one user while the requester is another. Pass the `userId` of the requester that the ' +
+        'connect route runs as.',
+    );
+  }
+  if (somebodyActsAs(userId)) {
+    throw new ForbiddenError(
+      'you are acting as somebody else, and this would save your own account as theirs: stop acting as them to connect yours, or have them connect it',
+      { code: 'acting_as_another' },
     );
   }
   const browserKey = randomBytes(32).toString('base64url');
   const state = await store.generate({
     userId,
     tenantId: requester?.tenantId,
+    roles: requester?.roles,
     redirect: path,
     browserKeyHash: browserKeyHash(provider, browserKey),
   });
@@ -77,8 +91,8 @@ export async function startOAuthConnect(
 
 /**
  * Finishes a connect: takes its state, which works once, and says whose connection it is. Refuses a state that is
- * unknown, expired or used, a browser that does not hold the connect's key, and a signed-in requester who did not start
- * it, all with the same 403. Call it before the provider: a refused callback must not exchange its code.
+ * unknown, expired or used, a browser that does not hold the connect's key, and anybody signed in who did not start
+ * it or who only acts as the starter, all with the same 403. Call it before the provider: a refused callback must not exchange its code.
  */
 export async function finishOAuthConnect(
   store: IOAuthStateStore,
@@ -106,25 +120,34 @@ export async function finishOAuthConnect(
 }
 
 /**
- * The requester an account is saved as: the starter, in the tenant the connect was started in. Their own requester is kept
- * while they are still in it. In any other case nothing of the callback's requester is used: it may name another tenant,
- * whose jobs would read the connection, and roles that hold only there.
+ * The requester an account is saved as: the starter, in the tenant the connect was started in and with the roles they had
+ * there (ACCESS-2b-2), signed in when they come back or not. Nothing of the callback's requester is used: it may name another
+ * tenant, whose jobs would read the connection, and roles that hold only there.
  *
  * Somebody else who is signed in is refused here and not left to the row scope, which lets an org admin or a superuser
  * write the starter's connection.
  */
-function starter(provider: string, { userId, tenantId }: OAuthStateRecord): RequesterContext {
-  const requester = tryGetRequester();
-  if (namesSomebodyElse(requester, userId)) {
+function starter(provider: string, { userId, tenantId, roles }: OAuthStateRecord): RequesterContext {
+  if (namesSomebodyElse(tryGetRequester(), userId)) {
     throw refused(provider, 'somebody else is signed in than the person who started it');
   }
-  if (requester?.userId === userId && requester.tenantId === tenantId) return requester;
-  return tenantId === undefined ? { userId } : { userId, tenantId };
+  if (somebodyActsAs(userId)) {
+    throw refused(provider, 'whoever is signed in is acting as the person who started it');
+  }
+  return { userId, ...(tenantId === undefined ? {} : { tenantId }), ...(roles === undefined ? {} : { roles }) };
 }
 
-/** Whether a requester names a person, and it isn't `userId`. A tenant alone, a blank id or the app's own work names none. */
+/** Whether somebody is asking who isn't `userId`: another person, or a key with a role and no person. A tenant alone and the app's own work are nobody. */
 function namesSomebodyElse(requester: RequesterContext | undefined, userId: string): boolean {
-  return namesUser(requester) && personOf(requester.userId) !== undefined && requester.userId !== userId;
+  if (requester === undefined || namesNobody(requester) || isTheAppItself(requester)) return false;
+  // An id that names the app and no person (`personOf`) is nobody's either.
+  return namesUser(requester) ? personOf(requester.userId) !== undefined && requester.userId !== userId : true;
+}
+
+/** Whether the person at the browser is another than `userId`, and says so: an admin who acts as them. */
+function somebodyActsAs(userId: string): boolean {
+  const actedBy = tryGetRequester()?.actedBy;
+  return !!actedBy && actedBy !== userId;
 }
 
 /** The `Set-Cookie` line that removes a connect's cookie: for every callback that names a state, refused or not. */

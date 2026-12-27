@@ -477,7 +477,7 @@ describe('buildInitPlan', () => {
 		expect(paths).toContain('src/shared/base-classes/tenant-context.ts');
 	});
 
-	test('generated main.ts persists Swagger auth + carries the requester-context install hint', async () => {
+	test('generated main.ts persists Swagger auth, and refuses to serve while nobody could sign in', async () => {
 		const cwd = mkTempDir('maints');
 		const ctx = await loadContext({ cwd, skipDetection: true });
 		const plan = await buildInitPlan(ctx, { cwd, skipScan: true });
@@ -485,8 +485,7 @@ describe('buildInitPlan', () => {
 		expect(mainTs?.content).toBeDefined();
 		// Swagger "Authorize" token survives reloads → keeps flowing as a header.
 		expect(mainTs!.content).toContain('persistAuthorization: true');
-		// One-liner that turns that header into ambient tenant scope.
-		expect(mainTs!.content).toContain('installRequesterContext(app)');
+		expect(mainTs!.content).toContain('assertSignIn(app)');
 	});
 
 	test("generated main.ts serves the document with its tag groups, over the generator's facts", async () => {

@@ -351,10 +351,6 @@
       "default": {},
       "type": "object",
       "properties": {
-        "devAllowAnonymous": {
-          "default": false,
-          "type": "boolean"
-        },
         "redirect_uri_base": {
           "type": "string"
         }

@@ -112,7 +112,7 @@ import { mcpWayIn, type McpEntity, type McpHandWritten } from '${input.runtimeIm
 ${input.entities.length > 0 || lists.length > 0 ? `import { expectCommand } from '${input.commandRuntimeImport}';\n` : ''}import type { DayMap } from '${input.daysImport}';
 import { inputJsonSchema } from '${input.openApiImport}';
 import { MAX_PAGE_SIZE, MCP_DEFAULT_PAGE_SIZE } from '${input.paginationImport}';
-import type { RequesterPort, WayInHandler } from '${input.requesterImport}';
+import type { WayInHandler } from '${input.requesterImport}';
 import { openapiConfig } from './app-config';
 import ${lists.length > 0 ? `{ ${[...lists, 'type App'].join(', ')} }` : 'type { App }'} from '${input.commandsImport}';
 ${input.entities.map((e) => `import { ${e.commandsConst} } from '${e.commandsImport}';\n`).join('')}
@@ -127,8 +127,8 @@ ${handWritten(input).join('')}];
 const DAYS: DayMap = {
 ${days.map(([table, { days: names, relations }]) => `  ${table}: { days: ${strings(names)}, relations: {${Object.entries(relations).map(([key, to]) => ` ${key}: '${to}'`).join(',')}${Object.keys(relations).length > 0 ? ' ' : ''}} },\n`).join('')}};
 
-/** The server as \`createApp\` mounts it. \`requester\` says who each request is from; null where nothing depends on it. */
-export function mcpHandler(app: App, requester: RequesterPort | null): WayInHandler {
+/** The server as \`createApp\` mounts it, which says who each request is from. */
+export function mcpHandler(app: App): WayInHandler {
   return mcpWayIn(
     {
       entities: MCP_ENTITIES,
@@ -139,8 +139,6 @@ export function mcpHandler(app: App, requester: RequesterPort | null): WayInHand
       jsonSchema: (schema) => inputJsonSchema(schema, 'draft-2020-12'),
     },
     app,
-    requester,
-    app.system('access'),
   );
 }
 `;

@@ -75,11 +75,13 @@ describe('the Hono app file', () => {
 		expect(text).toContain("import type { RequesterPort } from '@shared/requester';");
 		expect(text).toContain('  requester?: RequesterPort;');
 		expect(text).toContain("const step = options.requester ? requesterStep(options.requester, app.system('access')) : noRequesterStep(['task', 'note']);");
+		expect(text).toContain("http.use('*', whoIsAsking(options.requester ?? null, app.system('access')));");
 	});
 
 	it("with identity, uses the composition's requester system: there is no port to pass, and none to forget", () => {
 		const text = appFile({ from: 'system' });
 		expect(text).toContain("const step = requesterStep(app.system('requester'), app.system('access'));");
+		expect(text).toContain("http.use('*', whoIsAsking(app.system('requester'), app.system('access')));");
 		expect(text).toContain("const prefix = app.system('requester').workspaces.routePrefix;");
 		expect(text).not.toContain('RequesterPort');
 		expect(text).not.toContain('noRequesterStep');
@@ -252,7 +254,7 @@ export const FEEDS = {
 		}
 	});
 
-	/** Requesters that name nobody a feed is for: the step refuses the first three, on every route, and the feed itself the rest. */
+	/** Requesters that name nobody a feed is for: the step refuses the ones that name nobody, the app's own id included, and the feed itself the two that name a role. */
 	const NO_PERSON = {
 		'a tenant alone': { tenantId: OURS },
 		'a blank id': { userId: ' ', tenantId: OURS },
@@ -289,6 +291,26 @@ export const FEEDS = {
 		} finally {
 			await electric.stop(true);
 		}
+	});
+
+	it('asks who is asking once per request, before any route; one the author mounts runs as them, or as nobody (ACCESS-2b-2)', async () => {
+		const asked: string[] = [];
+		const identity = identified('path');
+		const port = identity.system('requester') as { resolve(r: never): Promise<unknown> };
+		const requester = { ...port, resolve: (r: { path: string }) => (asked.push(r.path), port.resolve(r as never)) };
+		const settings = { sync: { electricUrl: 'http://electric', electricSecret: 'electric-own', electricInsecure: undefined }, ...ADDRESSES };
+		const systems: Record<string, unknown> = { requester, settings, access };
+		const http = (await load({ from: 'system' }, true))({ module, system: (name: string) => systems[name] }, { listenOn: '0.0.0.0' });
+		http.get('/w/:workspaceId/mine', (c) => c.json({ user: requireRequester().userId ?? null, holds: [...requireRequester().grants!.keys()] }));
+		expect(await get(http, `/w/${OURS}/mine`)).toEqual({ status: 200, body: { user: USER, holds: ['task.read'] } });
+		// Whoever a command's route would refuse is nobody here.
+		expect(await get(http, `/w/${THEIRS}/mine`)).toEqual({ status: 200, body: { user: null, holds: [] } });
+		expect(await get(http, `/w/${OURS}/mine`, {})).toEqual({ status: 200, body: { user: null, holds: [] } });
+		expect((await get(http, `/w/${OURS}/tasks/1`)).status).toBe(200);
+		expect(asked.splice(0)).toHaveLength(4);
+		// So does a live feed's route, which comes before that look-up.
+		expect(await get(http, `/w/${OURS}/sync/shape?feed=nothing`)).toMatchObject({ status: 404, body: { code: 'unknown_feed' } });
+		expect(asked).toHaveLength(1);
 	});
 
 	it("without identity: refuses to start over scoped rows, and takes the app's own port", async () => {

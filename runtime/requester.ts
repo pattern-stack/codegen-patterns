@@ -1,15 +1,19 @@
 /**
  * The requester port (ID-1): who a request is, and in which workspace. Framework-free, so every way in shares it.
  *
- * A way in that has a request (HTTP, `runtime/http/hono.ts`; tRPC, MCP and the live feeds the same way, WAYS-1)
- * reads its facts (`factsOf`), calls `resolveRequester(port, access, facts)`, and runs the rest of the request inside
- * `withRequester(requester, …)`. A refusal is thrown as the application error every way in already knows how to answer
- * (`requesterError`, one table). A job's step or an agent that acts for a person has no request: it calls the identity
- * `requester` system's `runAs({ principalId, workspaceId }, fn)`.
+ * A way in that is a Hono route takes `requesterStep` (`runtime/http/hono.ts`). Any other that has a request reads its facts
+ * (`factsOf`), calls `resolveRequester(port, access, facts)`, refuses a requester who names nobody (`namesNobody`), and runs
+ * the rest of the request inside `enterRequest(requester, …)`, itself inside `withNoRequester` where the request arrives there. A refusal is thrown as
+ * the application error every way in already knows how to answer (`requesterError`, one table). A job's step or an agent
+ * that acts for a person has no request: it calls the identity `requester` system's `runAs({ principalId, workspaceId }, fn)`.
  */
 import type { GrantResolver } from './access/grant-resolver';
-import { namesNobody, tenantOf, withNoRequester, type RequesterContext } from './base-classes/tenant-context';
+import { SYSTEM_IS_THE_APPS, SYSTEM_ROLE } from './access/names';
+import { fromSignIn, isTheAppItself, systemActor, tenantOf, withNoRequester, type RequesterContext } from './base-classes/tenant-context';
 import { BadRequestError, ForbiddenError, UnauthorizedError, type AppError, type AppErrorOptions } from './errors';
+import { createLogger } from './logger';
+
+const logger = createLogger('requester');
 
 /** What a way in knows about a request: `factsOf` a web `Request`, `requestFacts` of a plain header map. */
 export interface RequestFacts {
@@ -42,10 +46,18 @@ export interface PrincipalSource {
 }
 
 /**
- * What a way in that answers whole requests gives the HTTP layer to mount (tRPC, MCP; ADR-051): a web `Request` in, a
- * `Response` out. `endpoint` is where it was reached, as the request spelled it: `/trpc`, or `/w/<id>/trpc`.
+ * Who a request is, as its one look-up answered, for what needs somebody: the requester, or, thrown, the error it is refused
+ * with (a 401 for one that names nobody), or what crashed.
+ * The HTTP layer asks once for each request and hands this to whatever answers for itself.
  */
-export type WayInHandler = (request: Request, endpoint: string) => Promise<Response>;
+export type WhoIsAsking = () => Promise<RequesterContext>;
+
+/**
+ * What a way in that answers whole requests gives the HTTP layer to mount (tRPC, MCP; ADR-051): a web `Request` in, a
+ * `Response` out. `endpoint` is where it was reached, as the request spelled it: `/trpc`, or `/w/<id>/trpc`. It answers a
+ * refusal in its own words, and runs what it runs inside `enterRequest(await who(), …)`.
+ */
+export type WayInHandler = (request: Request, endpoint: string, who: WhoIsAsking) => Promise<Response>;
 
 /** `RequestFacts` over a plain header map (tests, a CLI): names are matched case-insensitively. */
 export function requestFacts(path: string, headers: Readonly<Record<string, string | undefined>> = {}): RequestFacts {
@@ -84,40 +96,81 @@ export function requesterError({ reason, detail, instead }: RequesterRefusal): A
   return new REQUESTER_ERRORS[reason](`${detail}: ${instead}`, { code: reason });
 }
 
+/** A query that failed names its parameters in its message (Drizzle's error, over the driver's own): a key, a session id. */
+export async function withoutCredentials<T>(lookUp: () => PromiseLike<T> | T): Promise<T> {
+  try {
+    return await lookUp();
+  } catch (err: unknown) {
+    const failed = err as { params?: unknown; cause?: unknown } | null;
+    throw typeof failed === 'object' && failed?.params !== undefined && failed.cause ? failed.cause : err;
+  }
+}
+
+/** Said once for each access step: a token's role names, passed through, may hold the app's own. */
+const TOLD = new WeakSet<GrantResolver>();
+function sayItIsTheApps(access: GrantResolver): void {
+  if (TOLD.has(access)) return;
+  TOLD.add(access);
+  logger.warn(SYSTEM_IS_THE_APPS);
+}
+
+/**
+ * Finds out who is asking, on either target: `lookUp` is the app's sign-in, and what it returns becomes the requester of the
+ * request (ACCESS-2b-2).
+ *
+ * `lookUp` runs as the app itself (`systemActor(undefined)`), in no tenant, whatever context the request started in: a
+ * sign-in may read a user-tracked entity to find a key's owner, and is never somebody else while it does. What it returns is
+ * not the app and says only what a sign-in may (`fromSignIn`), names no job run's word for a tenant, and gets its grants here, whatever grants it brings.
+ * What it throws goes on without a failed query's parameters, which here are somebody's credentials: it will be logged.
+ */
+export async function signedIn(access: GrantResolver, lookUp: () => PromiseLike<RequesterContext> | RequesterContext): Promise<RequesterContext> {
+  return await withNoRequester(() =>
+    access.runAs(systemActor(undefined), async () => {
+      const answer = await withoutCredentials(lookUp);
+      // A job run's two words for having no tenant mean something to the app's own work, and nothing a request may say: a
+      // port that copies a header unchecked would put whoever sends one among the rows that belong to nobody (ACCESS-2b-1).
+      const { tenantId } = answer;
+      if (tenantOf(tenantId) !== tenantId) {
+        throw requesterError({ reason: 'bad-workspace', detail: `'${tenantId}' isn't a workspace id`, instead: 'name the workspace this request acts in' });
+      }
+      if (answer.roles?.includes(SYSTEM_ROLE) && !isTheAppItself(answer)) sayItIsTheApps(access);
+      return await access.withGrants(fromSignIn(answer));
+    }),
+  );
+}
+
 /**
  * Who a request is and what they may do, or the error to answer it with, thrown: the one call every way in makes before
- * it runs anything. What it returns goes to `withRequester(…)`. A port that answers with neither is a bug and throws, so
+ * it runs anything. What it returns goes to `enterRequest(…)`. A port that answers with neither is a bug and throws, so
  * a request never runs with no requester by accident. `access` is the app's `access` system: the requester's roles
- * become its grants here, once for every way in, whatever grants the port gave (ACCESS-2a). The look-up runs with no
- * requester, whatever context the request started in: a port that reads a scoped table enters the context it needs itself.
+ * become its grants here, once for every way in (`signedIn`, ACCESS-2a).
  *
- * Nobody is refused: a requester that names no user and no role (`namesNobody`, what Nest's `SignedInGuard` asks), and every
- * request of an app that has no port (`null`), because there nobody can say who they are.
+ * An app with no port (`null`) refuses every request, because there nobody can say who they are. A port that answers with a
+ * requester who names nobody (`namesNobody`) is let go on as that: a route the author mounts may be for strangers. What
+ * needs somebody asks `namesNobody` itself, as `requesterStep` and Nest's `SignedInGuard` do.
  */
 export async function resolveRequester(port: RequesterPort | null, access: GrantResolver, facts: RequestFacts): Promise<RequesterContext> {
   if (port === null) throw nobodySignedIn();
-  return await withNoRequester(async () => {
+  return await signedIn(access, async () => {
     const outcome = await port.resolve(facts);
     if ('refusal' in outcome) throw requesterError(outcome.refusal);
     if (!outcome.requester) throw new Error('The requester port resolved a request to neither a requester nor a refusal.');
-    if (namesNobody(outcome.requester)) throw nobodySignedIn();
-    // A job run's two words for having no tenant mean something to the app's own work, and nothing a request may say: a
-    // port that copies a header unchecked would put whoever sends one among the rows that belong to nobody (ACCESS-2b-1).
-    const { tenantId } = outcome.requester;
-    if (tenantOf(tenantId) !== tenantId) {
-      throw requesterError({ reason: 'bad-workspace', detail: `'${tenantId}' isn't a workspace id`, instead: 'name the workspace this request acts in' });
-    }
-    return await access.withGrants(outcome.requester);
+    return outcome.requester;
   });
 }
 
 /**
- * The 401 a request gets when nobody is signed in and what it asks for needs somebody. One code for all of them, the port's
- * own refusals included.
+ * The 401 a request gets when nobody is signed in and what it asks for needs somebody: `needs` says what, a permission
+ * say. One code for all of them, the port's own refusals included.
  */
 export function nobodySignedIn(needs = 'somebody who is'): UnauthorizedError {
   const code: RequesterRefusal['reason'] = 'unauthenticated';
   return new UnauthorizedError(`nobody is signed in, and this needs ${needs}: sign in, then try again`, { code });
+}
+
+/** The 403 a key with a role and no person gets, where the rows belong to a person. */
+export function personRequired(): ForbiddenError {
+  return new ForbiddenError('this needs a person: sign in as one', { code: 'person_required' });
 }
 
 /** The code of the 400 a request gets when it names no workspace and asks for what is in one. */

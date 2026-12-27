@@ -12,7 +12,7 @@ tenant, and receives every payload sent there. HTTP is closed by default (ADR-04
 ## The one port
 
 Who is connecting is already answered by the app's `IUserContext` (`AUTH_USER_CONTEXT`). The gateway asks it, through
-the same `resolveRequesterContext` the HTTP boundary uses, with the handshake request. The new port answers the rest:
+the same function the HTTP boundary uses (`REQUESTER_OF` since ACCESS-2b-2), with the handshake request. The new port answers the rest:
 
 ```ts
 export interface BroadcastAccess {
@@ -21,17 +21,18 @@ export interface BroadcastAccess {
 export const BROADCAST_ACCESS = Symbol('BROADCAST_ACCESS')
 ```
 
-`mayJoin` runs inside `withRequester(requester, …)`, so a repository it reads is scoped as it is on an HTTP request;
-outside it, a scoped repository throws. The requester is what `IUserContext` returned, roles and grants included.
+`mayJoin` runs inside `access.runAs(requester, …)`, so a repository it reads is scoped as it is on an HTTP request, and a
+permission it asks for is answered (ACCESS-2b-2). The requester is what `IUserContext` returned, with what their roles grant.
 
 ## What refuses, and when
 
 | When | What happens |
 |---|---|
-| The app starts without `BROADCAST_ACCESS` or `AUTH_USER_CONTEXT`, or with one bound to nothing | It refuses to start (`onModuleInit` throws). The message names both providers and `mayJoin`. There is no default, and `auth.devAllowAnonymous` does not open it. |
-| `subscribe`, and nobody is signed in (`IUserContext` throws, or gives no `userId`) | The socket gets Nest's `exception` event. It joins nothing. |
+| The app starts without `BROADCAST_ACCESS` or `AUTH_USER_CONTEXT`, or with one bound to nothing | It refuses to start (`onModuleInit` throws). The message names both providers and `mayJoin`. There is no default. |
+| `subscribe`, and nobody is signed in (`IUserContext` throws, or names neither a user nor a role) | The socket gets Nest's `exception` event. It joins nothing. |
 | `subscribe`, and `mayJoin` answers anything but `true` for a channel in the list | The same event. The whole list is refused. |
-| `mayJoin` throws | Nest's "Internal server error" event. It joins nothing. |
+| `mayJoin` throws a 401 or a 403, as `Access.require` does | The refusal, as for `false`. |
+| `mayJoin` throws anything else | Nest's "Internal server error" event. It joins nothing. |
 
 - The refusal repeats the name the client sent, and is the same whether or not that channel exists.
 - Nothing joins on connect, and a reconnect is a new socket that must subscribe again, so `subscribe` is the one door.
@@ -39,7 +40,7 @@ outside it, a scoped repository throws. The requester is what `IUserContext` ret
 - `mayJoin` is asked once per name, one at a time. An `unsubscribe` or a disconnect that arrives meanwhile wins: the
   name is not joined, its answer is ignored, and names not yet asked about never are.
 - The memory backend has no clients: `subscribe(channel, handler)` on either backend is the app's own code.
-- `runtime: package` imports from `@pattern-stack/codegen`; `vendored` from `@shared/*`, after `subsystem install auth`.
+- `runtime: package` imports from `@pattern-stack/codegen`; `vendored` from `@shared/*`, with no subsystem installed (ACCESS-2b-2).
 
 ## What an upgrading app writes
 

@@ -92,7 +92,7 @@ function refusal(reason: RefusalReason, detail: string, data: object): Refusal {
   return { reason, detail, instead: REFUSALS[reason], data: data as Readonly<Record<string, unknown>> };
 }
 
-/** The refusal a thrown error is, or null when it is a crash. Call it inside the request's requester, as `attempt` does. */
+/** The refusal a thrown error is, or null when it is a crash. */
 export function refusalOf(err: unknown): Refusal | null {
   const answer = knownErrorAnswer(err);
   return answer && refusal(REASONS[answer.key], answer.detail, answer.body);

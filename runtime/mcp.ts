@@ -15,12 +15,11 @@
 import { createMcpHandler, ProtocolError, ProtocolErrorCode, Server, type CallToolResult, type Tool } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { done, refuse, type Command, type Outcome, type Refusal } from '@pattern-stack/wiring/commands';
-import { withRequester } from './base-classes/tenant-context';
+import { enterRequest } from './base-classes/tenant-context';
 import { attempt, invalidInput, invokeCommand } from './commands';
 import { pageWithDays, withDays, type DayMap } from './days';
 import { createLogger } from './logger';
-import { factsOf, resolveRequester, type RequesterPort, type WayInHandler } from './requester';
-import type { GrantResolver } from './access/grant-resolver';
+import type { WayInHandler } from './requester';
 
 const logger = createLogger('mcp');
 
@@ -653,11 +652,11 @@ export async function callTool(tools: ReadonlyMap<string, ListedTool>, name: str
 }
 
 /**
- * The app's MCP server as a way in the HTTP layer mounts: no session, and each request answered by itself. `requester` is
- * the app's port, or null for an app that has none, whose every request is refused as nobody's.
- * A port that crashes throws, and the HTTP layer answers it as it answers any crash.
+ * The app's MCP server as a way in the HTTP layer mounts: no session, and each request answered by itself. That
+ * layer hands it who is asking (`who`): a refusal is answered as REST answers it, and a look-up that crashed throws, for the
+ * layer to answer as it answers any crash.
  */
-export function mcpWayIn<App>(mcp: McpApp<App>, app: App, requester: RequesterPort | null, access: GrantResolver): WayInHandler {
+export function mcpWayIn<App>(mcp: McpApp<App>, app: App): WayInHandler {
   const tools = mcpTools(mcp, app);
   const listed = [...tools.values()].map((t) => t.listed);
   const handler = createMcpHandler(
@@ -669,9 +668,9 @@ export function mcpWayIn<App>(mcp: McpApp<App>, app: App, requester: RequesterPo
     },
     { onerror: (err) => logger.warn(`a request was refused: ${err.message}`) },
   );
-  return async (request) => {
-    const asking = await attempt(() => resolveRequester(requester, access, factsOf(request)));
+  return async (request, _endpoint, who) => {
+    const asking = await attempt(who);
     if (!asking.ok) return Response.json(asking.refusal.data, { status: asking.refusal.data!['statusCode'] as number });
-    return withRequester(asking.result, () => handler.fetch(request));
+    return enterRequest(asking.result, () => handler.fetch(request));
   };
 }

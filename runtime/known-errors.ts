@@ -3,12 +3,12 @@
  * refusal (`refusalOf`, `commands.ts`) and Nest's filter (`nest-error-filter.ts`) both read it, so the two targets answer
  * the same error with the same status and body. Each body is built by the error's own owner.
  */
-import { CrossTenantDeleteError, MissingTenantIdError, tryGetRequester } from './base-classes/tenant-context';
+import { CrossTenantDeleteError, MissingTenantIdError, MissingUserIdError, type Caller } from './base-classes/tenant-context';
 import { constraintViolationBody, constraintViolationOf, type ConstraintViolationCode } from './db-constraint-errors';
 import { AppError, BadRequestError, ConflictError, errorBody, type AppErrorStatus, type ErrorBodyStatus } from './errors';
 import { IncludeNotAllowedError } from './http/includes';
 import { createLogger } from './logger';
-import { workspaceRequired } from './requester';
+import { nobodySignedIn, personRequired, workspaceRequired } from './requester';
 import { MissingTenantIdError as MissingEventTenantError } from './subsystems/events/events-errors';
 
 const logger = createLogger('known-errors');
@@ -35,14 +35,16 @@ const appErrorAnswer = (err: AppError, key: KnownErrorKey = err.status): KnownEr
 });
 
 /**
- * Is a missing tenant the caller's to fix: they are known, they named no workspace, and what they asked for is in one?
- * With no requester at all, with one that has a workspace, or thrown inside `withAllTenants(…)` (a write that names no
- * owner), the same error is a mistake in the app: a crash.
+ * What a caller is told to bring when the rows depend on who is asking and they didn't say: a workspace, or a person
+ * (ACCESS-2b-2). The error says who the caller was where it was thrown; with none, the mistake is the app's: a crash.
  */
-function namedNoWorkspace(err: MissingTenantIdError | MissingEventTenantError): boolean {
-  const requester = tryGetRequester();
-  return requester !== undefined && requester.tenantId === undefined && err.tenantScope !== 'all';
-}
+const NO_TENANT_GIVEN: Readonly<Record<Caller, () => AppError>> = { nobody: nobodySignedIn, role: workspaceRequired, person: workspaceRequired };
+const NO_USER_GIVEN: Readonly<Record<Caller, (() => AppError) | null>> = {
+  nobody: nobodySignedIn,
+  role: personRequired,
+  // They are signed in, under an id that is no person's (`personOf`).
+  person: null,
+};
 
 /**
  * What was logged of a missing tenant: a request that names no workspace is ordinary, so once for each repository and
@@ -60,19 +62,20 @@ function warnOfMissingTenant(err: MissingTenantIdError | MissingEventTenantError
   logger.warn(err.message);
 }
 
-/**
- * What `err` is answered with, or null when it is a crash. Call it inside the request's requester (a Nest filter and
- * `attempt` both are): whether a missing tenant is the caller's mistake depends on it.
- */
+/** What `err` is answered with, or null when it is a crash. */
 export function knownErrorAnswer(err: unknown): KnownErrorAnswer | null {
   if (err instanceof IncludeNotAllowedError) {
     // The body a generated Nest controller builds for it: `{ statusCode, error, code, path, message }`.
     return appErrorAnswer(new BadRequestError(err.message, { code: err.code, details: { path: err.path } }), err.code);
   }
   // The repositories' and the event bus's: a row of no workspace can still have an event that must be in one.
-  if ((err instanceof MissingTenantIdError || err instanceof MissingEventTenantError) && namedNoWorkspace(err)) {
-    warnOfMissingTenant(err);
-    return appErrorAnswer(workspaceRequired());
+  if ((err instanceof MissingTenantIdError || err instanceof MissingEventTenantError) && err.caller !== null) {
+    if (err.caller !== 'nobody') warnOfMissingTenant(err);
+    return appErrorAnswer(NO_TENANT_GIVEN[err.caller]());
+  }
+  if (err instanceof MissingUserIdError && err.caller !== null) {
+    const told = NO_USER_GIVEN[err.caller];
+    return told && appErrorAnswer(told());
   }
   if (err instanceof CrossTenantDeleteError) {
     // The caller can't see the rows that stop it, so it is told that they exist and nothing about whose. The app's own way

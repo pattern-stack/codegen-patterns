@@ -35,12 +35,12 @@ beforeAll(async () => {
   const { EventsModule } = await import('@shared/subsystems/events/events.module');
   ({ truncateAll, closeDb, getTestDb } = await import('./setup'));
   ({ sql } = await import('drizzle-orm'));
+  const app = [AppModule, await signIn()];
   for (const [name, imports] of [
-    ['no events', [AppModule]],
-    ['events', [AppModule, EventsModule.forRoot({ backend: 'drizzle' })]],
+    ['no events', app],
+    ['events', [...app, EventsModule.forRoot({ backend: 'drizzle' })]],
   ] as const) {
     apps[name] = (await Test.createTestingModule({ imports: [...imports] }).compile()).createNestApplication();
-    await signIn(apps[name]);
     await apps[name].init();
   }
   supertest = (await import('supertest')).default;

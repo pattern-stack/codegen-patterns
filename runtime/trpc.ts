@@ -8,20 +8,19 @@
  * - **Output.** The command's result, typed as it arrives: a moment is an ISO string, a day with no time `2027-03-12`.
  * - **A refusal** is a `TRPCError` whose code follows its status, with `error.data.refusal`: the reason, what happened,
  *   what to do instead, and the body REST answers it with (all but a malformed id's: `TrpcRefusal.body`).
- * - **Who is asking** is resolved once per request, before anything runs, by the step every way in shares (WAYS-1).
+ * - **Who is asking** is looked up once per request, before anything runs, by the HTTP layer (WAYS-1, ACCESS-2b-2).
  */
 import { initTRPC, TRPCError, type TRPC_ERROR_CODE_KEY } from '@trpc/server';
 import { fetchRequestHandler } from '@trpc/server/adapters/fetch';
 import type { AnyRouter } from '@trpc/server';
 import type { z } from 'zod';
 import type { Command, Outcome, Refusal } from '@pattern-stack/wiring/commands';
-import type { GrantResolver } from './access/grant-resolver';
-import { withRequester, type RequesterContext } from './base-classes/tenant-context';
+import { enterRequest, type RequesterContext } from './base-classes/tenant-context';
 import { attempt, expectCommand, invokeCommand } from './commands';
 import type { ConstraintViolationStatus } from './db-constraint-errors';
 import type { AppErrorStatus } from './errors';
 import { createLogger } from './logger';
-import { factsOf, resolveRequester, type RequesterPort, type WayInHandler } from './requester';
+import type { WayInHandler } from './requester';
 
 const logger = createLogger('trpc');
 
@@ -130,13 +129,11 @@ export function mutation<App, Apis, S extends z.ZodType, T>(name: string, comman
 }
 
 /**
- * The router as a way in the HTTP layer mounts. `requester` is the app's port, or null for an app that has none, whose every
- * call is refused as nobody's. A refused requester is every call's error, in a batch
- * too; one that was never resolved never runs as nobody. `access` is the app's `access` system: what a requester may do is
- * added there, once, before anything runs.
+ * The router as a way in the HTTP layer mounts, which hands it who is asking (`who`). A refused requester is every call's
+ * error, in a batch too, and one whose look-up crashed is every call's crash: neither ever runs as nobody.
  */
-export function trpcWayIn(appRouter: AnyRouter, app: unknown, requester: RequesterPort | null, access: GrantResolver): WayInHandler {
-  return async (request, endpoint) => {
+export function trpcWayIn(appRouter: AnyRouter, app: unknown): WayInHandler {
+  return async (request, endpoint, who) => {
     const serve = (createContext: () => TrpcContext) =>
       fetchRequestHandler({
         endpoint,
@@ -149,7 +146,7 @@ export function trpcWayIn(appRouter: AnyRouter, app: unknown, requester: Request
       });
     let asking: Outcome<RequesterContext>;
     try {
-      asking = await attempt(() => resolveRequester(requester, access, factsOf(request)));
+      asking = await attempt(who);
     } catch (cause: unknown) {
       return serve(() => crashed(cause));
     }
@@ -159,6 +156,6 @@ export function trpcWayIn(appRouter: AnyRouter, app: unknown, requester: Request
         throw refused;
       });
     }
-    return withRequester(asking.result, () => serve(() => ({ app })));
+    return enterRequest(asking.result, () => serve(() => ({ app })));
   };
 }

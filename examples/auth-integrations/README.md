@@ -91,7 +91,7 @@ provider is called, and so does somebody else who is signed in to that browser b
   `redirect` as a path on that site.
 - Use `SameSite=Lax` for your app's own session cookie. With `Strict` the callback can't see who is signed in.
 - If you write your own connect routes, build them on `startOAuthConnect` and `finishOAuthConnect` from the auth subsystem. Call
-  the first inside the requester, because the tenant is read there, and save inside `withRequester(storeAs, …)`.
+  the first inside the requester, because the tenant is read there, and save inside `access.runAs(storeAs, …)`.
 
 If you made `connection` `tenant_scoped`, an account is saved in the tenant its connect was started in. See `docs/specs/AUTH-1.md`.
 

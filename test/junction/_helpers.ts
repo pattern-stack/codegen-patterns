@@ -69,7 +69,6 @@ export const LAYOUT_PATHS: Record<Layout, LayoutPaths> = {
  */
 export const CUSTOM_LAYOUT_BOOT_CONFIG = {
   openapi: { enabled: true, path: '/reference', title: 'Junction Smoke API', version: '9.9.9' },
-  auth: { devAllowAnonymous: true },
   // JOBS-3: a pool is a limiter; `concurrency` is its in-flight cap. `batch` re-caps a default pool, `reports` adds one.
   jobsPools: {
     batch: { concurrency: 7 },
@@ -86,14 +85,13 @@ export const CUSTOM_LAYOUT_BOOT_CONFIG = {
  * leaves to the consumer) so the booted app carries the jobs limiters. The
  * worker runs `standalone` — the embedded executor would poll the (stub)
  * database from bootstrap; `JobsEngineModule` binds `JOBS_LIMITER_CONFIG`
- * either way.
+ * either way. It binds a sign-in too: without one the package-mode `main.ts` refuses to serve.
  */
-function writeBootConfig(tmpDir: string, paths: LayoutPaths): void {
+function writeBootConfig(tmpDir: string, runtime: RuntimeMode, paths: LayoutPaths): void {
   const configPath = path.join(tmpDir, 'codegen.config.yaml');
   const doc = YAML.parseDocument(fs.readFileSync(configPath, 'utf8'));
-  const { openapi, auth, jobsPools, jobsExecutor } = CUSTOM_LAYOUT_BOOT_CONFIG;
+  const { openapi, jobsPools, jobsExecutor } = CUSTOM_LAYOUT_BOOT_CONFIG;
   doc.setIn(['openapi'], doc.createNode(openapi));
-  doc.setIn(['auth', 'devAllowAnonymous'], auth.devAllowAnonymous);
   doc.setIn(['jobs', 'pools'], doc.createNode(jobsPools));
   doc.setIn(['jobs', 'poll_interval_ms'], jobsExecutor.poll_interval_ms);
   doc.setIn(['jobs', 'worker_mode'], 'standalone');
@@ -109,8 +107,19 @@ function writeBootConfig(tmpDir: string, paths: LayoutPaths): void {
   if (!wired.includes('...SUBSYSTEM_MODULES')) {
     throw new Error(`could not spread SUBSYSTEM_MODULES into ${appModulePath} — the init template drifted`);
   }
-  fs.writeFileSync(appModulePath, wired);
+  const signIn = `import { AUTH_USER_CONTEXT } from '${runtime === 'package' ? '@pattern-stack/codegen/runtime' : '@shared'}/constants/tokens';\n${wired}`.replace(
+    /(\n@Module\(\{\n  imports: \[DatabaseModule,[^\n]*\n)(\}\)\nexport class AppModule)/,
+    `$1${SMOKE_SIGN_IN}$2`,
+  );
+  if (!signIn.includes(SMOKE_SIGN_IN)) throw new Error(`could not bind a sign-in in ${appModulePath} — the init template drifted`);
+  fs.writeFileSync(appModulePath, signIn);
 }
+
+/**
+ * The smoke app's sign-in, as `CONSUMER-SETUP.md` shows one for development (ACCESS-2b-2). `run-smoke-junction.ts` takes the
+ * line out again, and the package-mode app then refuses to serve.
+ */
+export const SMOKE_SIGN_IN = "  providers: [{ provide: AUTH_USER_CONTEXT, useValue: { getCurrentUserId: async () => 'smoke' } }],\n";
 
 /**
  * The custom layout's app capability pattern (PATH-1, #645): the pattern file
@@ -359,8 +368,8 @@ export async function bootstrapJunctionProject(opts: BootstrapOptions): Promise<
     // jobs — #566's repro (`worker.ts` + the `main.ts` hook under backend_src).
     run(`bun ${CLI_PATH} subsystem install events`);
     run(`bun ${CLI_PATH} subsystem install jobs`);
-    writeBootConfig(tmpDir, paths);
-    log(`wrote non-default openapi / auth / jobs.pools (CFG-1) / jobs.poll_interval_ms (GEN-0): ${JSON.stringify(CUSTOM_LAYOUT_BOOT_CONFIG)}`);
+    writeBootConfig(tmpDir, runtime, paths);
+    log(`wrote non-default openapi / jobs.pools (CFG-1) / jobs.poll_interval_ms (GEN-0): ${JSON.stringify(CUSTOM_LAYOUT_BOOT_CONFIG)}`);
     authorAppPattern(tmpDir, runtime, paths);
     log(`authored app pattern Audited under ${paths.backendSrc}/patterns (mixin under ${paths.modules})`);
   }

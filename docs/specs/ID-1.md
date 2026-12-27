@@ -124,7 +124,7 @@ hand-written ones in identity's own list (`workspaceCommandsFor`), next to the g
 
 - Sign-in, sessions and the `sid` check (the next release); the email system.
 - The step that calls the port before a request's command, and its statuses: WAYS-1 (`docs/specs/WAYS-1.md`), which this
-  spec calls H-2.
+  spec calls H-2. Since ACCESS-2b-2 the port is asked on every request, before any route, and `principalOf` runs as the app itself.
 - The `subdomain` and `token_claim` sources, the `signed_token` resolver and the `redis` cache: rows added later.
 - Identity under Nest.
 

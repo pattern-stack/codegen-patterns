@@ -1,0 +1,10 @@
+# Hono parity (ACCESS-2b-2): an entity whose rows are a workspace's.
+entity:
+  name: ticket
+  plural: tickets
+  context: crm
+
+tenant_scoped: true
+
+fields:
+  title: { type: string, required: true, max_length: 255 }

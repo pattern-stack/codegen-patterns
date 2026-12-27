@@ -7,7 +7,7 @@
  */
 import { isTheAppItself, namesNobody, withRequester, withTenantRead, type RequesterContext } from '../base-classes/tenant-context';
 import { createLogger } from '../logger';
-import { SYSTEM_ROLE, type Grants, type RoleSourceName, type RowLevel } from './names';
+import { SYSTEM_IS_THE_APPS, SYSTEM_ROLE, type Grants, type RoleSourceName, type RowLevel } from './names';
 import { ROLE_SOURCES, type RoleGrants } from './role-sources';
 
 export interface GrantResolver {
@@ -57,14 +57,13 @@ export function createGrantResolver(options: GrantResolverOptions): GrantResolve
     const held = roles.flatMap((role) => {
       // A sign-in that passes a token's role names, or its `kind`, through must not hand out the app's own.
       if (role === SYSTEM_ROLE && !isTheAppItself(requester)) {
-        return grantsNothing(
-          'somebody else as system',
-          `the role '${SYSTEM_ROLE}' is the app's own work's, so it grants nothing to anybody who signs in. Take it out of ` +
-            "the requester's roles; the app's own work runs as systemActor(tenantId).",
-        );
+        return grantsNothing('somebody else as system', SYSTEM_IS_THE_APPS);
       }
       const grants = declared.get(role);
       if (grants) return [grants];
+      // The app itself, in an app that grants its own work nothing. Every sign-in's look-up runs as it, so it is no slip, and
+      // generation says it where the app has work of its own ("holds no permission").
+      if (role === SYSTEM_ROLE) return [];
       return grantsNothing(
         role,
         `the role '${role}' is not declared, so it grants nothing. Declared roles: ${[...declared.keys()].join(', ') || 'none'}. ` +

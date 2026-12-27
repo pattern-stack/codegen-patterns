@@ -30,7 +30,8 @@ describe('buildAppConfigContent (CFG-1)', () => {
 			version: '0.0.0',
 			auth: 'bearer',
 		});
-		expect(exported(content, 'authConfig')).toEqual({ devAllowAnonymous: false });
+		// Whether anybody can sign in is not a config value (ACCESS-2b-2).
+		expect(content).not.toContain('authConfig');
 		// The two pools every app has, as limiters; the executor's own defaults.
 		expect(exported(content, 'jobLimiters')).toEqual({ interactive: { inFlight: 20 }, batch: { inFlight: 5 } });
 		expect(exported(content, 'jobsInProcessOptions')).toEqual({});
@@ -46,7 +47,6 @@ describe('buildAppConfigContent (CFG-1)', () => {
 		const config = parseCodegenConfig(
 			{
 				openapi: { enabled: true, path: '/reference', title: 'Shop', version: '2.1.0', description: 'd', auth: 'none' },
-				auth: { devAllowAnonymous: true },
 				jobs: {
 					pools: { batch: { concurrency: 8 }, reports: { concurrency: 2 } },
 					poll_interval_ms: 100,
@@ -65,7 +65,6 @@ describe('buildAppConfigContent (CFG-1)', () => {
 			description: 'd',
 			auth: 'none',
 		});
-		expect(exported(content, 'authConfig')).toEqual({ devAllowAnonymous: true });
 		// A pool re-capped, a pool of the app's own added, the default left alone.
 		expect(exported(content, 'jobLimiters')).toEqual({
 			interactive: { inFlight: 20 },
@@ -82,7 +81,7 @@ describe('buildAppConfigContent (CFG-1)', () => {
 			expect(fs.existsSync(path.join(dir, 'app-config.ts'))).toBe(false);
 			expect(syncAppConfig(dir, null, false)).toBe('created');
 			expect(syncAppConfig(dir, null, false)).toBe('unchanged');
-			expect(syncAppConfig(dir, parseCodegenConfig({ auth: { devAllowAnonymous: true } }, 'x.yaml'), false)).toBe(
+			expect(syncAppConfig(dir, parseCodegenConfig({ openapi: { enabled: true } }, 'x.yaml'), false)).toBe(
 				'updated',
 			);
 		} finally {
@@ -101,9 +100,6 @@ describe('generated main.ts reads the generated module, never the YAML (CFG-1)',
 			for (const gone of ['codegen.config.yaml\'', 'parseYaml', "from 'yaml'", 'node:fs', 'interface OpenApiConfig', 'interface AuthConfig', "?? 'API'"]) {
 				expect(main).not.toContain(gone);
 			}
-			// authConfig is imported only where main.ts wires the boot-fail check.
-			expect(main.includes('import { authConfig, openapiConfig }')).toBe(mode === 'package');
-			expect(main.includes('authConfig.devAllowAnonymous')).toBe(mode === 'package');
 		});
 	}
 });

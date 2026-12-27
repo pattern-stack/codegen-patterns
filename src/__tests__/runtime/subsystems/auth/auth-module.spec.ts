@@ -80,7 +80,7 @@ describe('AuthModule.forRoot', () => {
         return 'fake-state';
       }
       async consume(_state: string): Promise<OAuthStateRecord> {
-        return { userId: 'fake', tenantId: null, browserKeyHash: 'fake' };
+        return { userId: 'fake', tenantId: null, roles: [], browserKeyHash: 'fake' };
       }
     }
 

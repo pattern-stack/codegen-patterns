@@ -25,6 +25,11 @@ export interface OAuthStateRecord {
    * no tenant, and `undefined` says that none was named. Not optional, so that `tsc` names a store that forgets it.
    */
   tenantId: string | null | undefined;
+  /**
+   * The access roles the person had there, which their account is saved with (ACCESS-2b-2). Keep it as given: `[]` is a
+   * person with no role, and `undefined` gives them the app's default one. Not optional, for the same reason.
+   */
+  roles: readonly string[] | undefined;
   /** Optional post-callback redirect: a path on this site, checked before it is stored. */
   redirect?: string;
   /** The hash of the key the browser holds in its cookie. Keep it as given: a record without it is refused. */

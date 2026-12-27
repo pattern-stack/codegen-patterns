@@ -349,9 +349,9 @@ read and fails on an undeclared one, and fails on any second loader — with no 
 schema, and `codegen-config-json-schema.test.ts` fails until the committed file matches (TGT-0b).
 
 **The consumer's app never reads the file (CFG-1, #643).** Keys the app needs at boot — `openapi.*`,
-`auth.devAllowAnonymous`, `jobs.pools` — are validated at generation and written into `<paths.generated>/app-config.ts`
-(`openapiConfig`, `authConfig`, `jobPools`, `jobWorkerOptions` — GEN-0; `@generated`, rewritten by `project init`, every `entity new` /
-`subsystem install`/`remove`, `subsystem install openapi-config`, `project upgrade-openapi` / `upgrade-auth`).
+`jobs.pools` — are validated at generation and written into `<paths.generated>/app-config.ts`
+(`openapiConfig`, `jobPools`, `jobWorkerOptions` — GEN-0; `@generated`, rewritten by `project init`, every `entity new` /
+`subsystem install`/`remove`, `subsystem install openapi-config`, `project upgrade-openapi`).
 `main.ts`, the subsystem barrel and `worker.ts` import it; an emit-once file never holds a config value (the
 standalone worker is `JobWorkerModule.forRoot(jobWorkerOptions)`, GEN-0 #652). Edit the YAML, then regenerate. A new boot-time key goes
 into that module (`src/cli/shared/app-config-generator.ts`), never a runtime YAML read.
@@ -384,8 +384,6 @@ generate:                         # no architecture key — backend is the only 
   semantic: false                 # emit <generated>/semantic/ — the declared AggregateModel (SEM-2);
                                   # true needs the optional peer @pattern-stack/query-surface (SEM-4)
 patterns: [src/patterns/*.pattern.ts]   # default <backend_src>/patterns/*.pattern.ts
-auth:
-  devAllowAnonymous: false        # strict block; localhost only: start with no sign-in (generated routes still 401)
 ```
 
 `access:` and `contexts:` (ADR-049 §4, ACCESS-1) declare who can do what: roles, grant sets, `default_role`, `nobody`,
@@ -507,21 +505,20 @@ context. `<Entity>Result<TWith, TColumns>` (both defaulted — REL-2's
   `@UseGuards(SignedInGuard)` (`runtime/nest-signed-in.guard.ts`, which also owns `@Public()`): 401 unless the
   requester names somebody, with or without the auth subsystem. A new kind of generated controller prints it too;
   `src/__tests__/cli/generated-routes-sign-in.test.ts` fails otherwise. `entity new` stops on one on disk without it
-  that the run wouldn't write (`src/cli/shared/open-controller-check.ts`). The app's own routes are the app's. `AuthModule.forRoot` binds
-  `AuthenticatedGuard` as `APP_GUARD`: a non-`@Public()` route without an ambient
-  `RequesterContext` **carrying a `userId`** returns 401. A tenant-only context
-  (`withRequester({ tenantId }, fn)`, #853) does not authenticate a route, and
-  reaching a `user_tracking` repository in `'user'` scope it throws
-  `MissingUserIdError`. With no context at all, any repository with a tenant or a
-  user axis throws (USER-1): there is no lenient mode. Background work that touches
-  user-owned rows claims `'superuser'` / `'org'` scope instead.
+  that the run wouldn't write (`src/cli/shared/open-controller-check.ts`). The app's own routes are the app's, until
+  `AuthModule.forRoot` binds `AuthenticatedGuard` as `APP_GUARD` on every non-`@Public()` route.
+- Both guards ask one rule, `namesNobody` (no user and no role), and send one body, `errorBody(nobodySignedIn())`. A key
+  with a role and no person passes; a tenant alone doesn't. Under them, rows that depend on who
+  is asking answer by themselves (`known-errors.ts`): 401 for nobody, 400
+  `workspace_required`, 403 `person_required`. Background work that touches
+  user-owned rows runs as `systemActor(tenantId)` through `runAs`.
 - `api: false` emits no controller and registers no OpenAPI schema.
-- The generated `main.ts` calls `installRequesterContext(app)` and refuses to
-  `listen()` when no `IUserContext` is bound under `AUTH_USER_CONTEXT`, unless
-  `auth.devAllowAnonymous: true` (read as the generated `authConfig`, CFG-1).
-  The probe is the runtime's `resolveUserContext(app)`, on an app created with
-  `abortOnError: false` — Nest's default turns the unbound lookup into
-  `process.exit(1)` (#651). `worker.ts` never gets this check.
+- **Every request is somebody or `NOBODY`** (ACCESS-2b-2): the generated `AccessModule` installs the boundary on the HTTP
+  adapter in its constructor, so it is there before any line of `main.ts` after `NestFactory.create`. No middleware in
+  `main.ts`. `REQUESTER_OF` answers for a request it never saw (a socket's handshake).
+- The package-mode `main.ts` calls `assertSignIn(app)`, which refuses to `listen()` when no `IUserContext` is bound
+  under `AUTH_USER_CONTEXT`; `project upgrade-auth` writes the line in a vendored one. There is no switch. `worker.ts`
+  never gets this check.
 - Controllers take **no** `x-user-id` / `x-tenant-id` headers. Use cases get the
   actor from `tryGetRequester()` (ALS). Don't reintroduce header-sourced identity.
 - Upgrading an existing app: `codegen project upgrade-auth` (idempotent AST

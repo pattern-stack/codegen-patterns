@@ -523,17 +523,9 @@ export type FrontendConfig = z.infer<typeof FrontendConfigSchema>;
 // ============================================================================
 
 /**
- * The `auth:` block — closed-by-default data-plane authentication (ADR-043)
- * plus the auth subsystem's install knob.
+ * The `auth:` block — the auth subsystem's install knob. Whether anybody can sign in is not configured here: the app binds
+ * its `IUserContext` (ADR-043).
  *
- * - `devAllowAnonymous` — emitted into `<generated>/app-config.ts`
- *   (`authConfig`, CFG-1) and read by the generated `main.ts` boot-fail check
- *   (ADR-043 §4). When no `IUserContext` is
- *   bound under `AUTH_USER_CONTEXT`, the app refuses to serve — UNLESS this flag
- *   is `true`, which makes that a loud warning so a bare scaffold can be run on
- *   localhost. It opens no generated route: with nobody signed in each answers
- *   401 (`SignedInGuard`). The app's own routes answer everybody, so it must
- *   never be set in a non-localhost deployment.
  * - `redirect_uri_base` — OAuth redirect base baked into the auth subsystem
  *   install (`auth-scaffold-locals.ts`). Absent ⇒ `http://localhost:3000`.
  *
@@ -544,7 +536,6 @@ export type FrontendConfig = z.infer<typeof FrontendConfigSchema>;
  */
 export const AuthConfigSchema = z
   .object({
-    devAllowAnonymous: z.boolean().default(false),
     redirect_uri_base: z.string().optional(),
   })
   .strict()

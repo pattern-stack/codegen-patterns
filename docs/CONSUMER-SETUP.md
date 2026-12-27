@@ -37,10 +37,9 @@ The two `bun add` lines are the whole install (npm / pnpm: the same packages, wi
 peer of the package, but the `main.ts` init writes boots on it. `codegen project init` prints the same two lines when
 it finishes. (`codegen init` is an alias of `codegen project init`.)
 
-Every generated route answers 401 unless somebody is signed in, so `main.ts` refuses to serve while nobody could be: bind an
-`IUserContext` under `AUTH_USER_CONTEXT`, the auth subsystem's or your own ([Who may call a generated route](#who-may-call-a-generated-route)).
-`auth: { devAllowAnonymous: true }` in `codegen.config.yaml` (regenerate after it) starts the app without one, **for localhost
-only**; its generated routes still answer 401. To serve
+Every generated route answers 401 unless somebody is signed in ([Who may call a generated route](#who-may-call-a-generated-route)),
+so `main.ts` refuses to serve while nobody could be: bind an `IUserContext` under `AUTH_USER_CONTEXT`
+([a development one is four lines](#a-sign-in-for-development)). To serve
 `/docs` + `/docs-json`, set `openapi: { enabled: true }` the same way ([OpenAPI](./consumer/openapi.md)).
 
 ## Project structure expected
@@ -253,7 +252,8 @@ to `api` are. Live feeds need some headers exposed too: [sync-gateway.md](consum
 
 REST, tRPC, MCP and the live feeds ask one `RequesterPort` who is asking. A request it refuses is a 401, and so is one it names nobody for (a tenant
 alone, or a blank user id or role). An app without a port has nobody signed in, so all of them answer 401, and the log says so when it starts. With a live
-feed, or an entity with `tenant_scoped` or `user_tracking`, it doesn't start without one, and the error names them. The API document, an unknown path and the routes you mount yourself on what `createApp` returns need nobody.
+feed, or an entity with `tenant_scoped` or `user_tracking`, it doesn't start without one, and the error names them. The API document, an unknown path and the routes you mount yourself on what `createApp` returns need nobody:
+such a route runs as whoever signed in, or as nobody ([Who a request runs as](#who-a-request-runs-as)).
 
 A role with no `userId` is somebody, an API key say, everywhere but on a live feed: a feed is one person's own, so there it is a 401.
 
@@ -651,7 +651,7 @@ The starts are `JobStarter.start`, `publishAndStart`, and the `execute` of `Exec
 | Where | What happens | Write |
 |---|---|---|
 | A public route: a sign-up, a webhook | It answers 500. What the route saved before the start stays saved, unless both are in one transaction. A webhook's sender gets the 500 too: many retry for a while, then switch the webhook off | Check what came in, then name the tenant: `start(key, input, { tenantId })` or `execute({ …, tenantId })`; `tenantId: null` for rows that belong to none |
-| **Every** route that starts a job or a sync, in an app with no sign-in, or run with `auth.devAllowAnonymous` | It answers 500: nobody is ever signed in | The same |
+| **Every** route that starts a job or a sync, in an app with no sign-in | It answers 500: nobody is ever signed in | The same |
 | Your own timer (`@Cron`, `@Interval`, `@Timeout`, `setInterval`) | It logs an error at each tick, and its job or sync never runs. A `setInterval` whose error nothing catches can end the process | `access.runAs(systemActor(tenantId), fn)` around the work (`systemActor(null)` for no tenant). The start then needs nothing |
 | Your own queue consumer | The message fails, and your queue does what it does with a failed message: usually it tries again, then sets it aside | The same `runAs` |
 | A boot hook (`onModuleInit`, `onApplicationBootstrap`) | The app doesn't start | The same `runAs` |
@@ -907,15 +907,21 @@ answers every error the runtime knows with its own status instead of a 500.
   (`projectId`). It is empty for a `check_violation`, where Postgres names no column, and for a `still_referenced`, where
   Postgres lists the whole key and never says which part moved.
 - An application error your code throws (`NotFoundError`, `ForbiddenError`, … from `runtime/errors.ts`): its status.
-- Work in a workspace, for a request that named none: **400** `workspace_required`.
+- Work in a workspace, for somebody who named none: **400** `workspace_required`.
+- Rows that depend on who is asking (a workspace's, a person's), for a request nobody signed: **401** `unauthenticated`. For an API
+  key with a role and no person, where the rows are a person's: **403** `person_required`.
+
+  The last three are the caller's to fix, so they are answered only where the request itself lacks it. In work your code starts
+  as somebody else (`runAs`, `withOrgScope`, `withAllTenants`) the same error is your code's mistake: a 500, in the log.
 - An include outside a route's allowlist: **400** `include_not_allowed`.
 
 Every other error keeps Nest's own handling. The list is framework-free (`runtime/known-errors.ts`), and the Hono layer
 answers from it too, so both send the same body. Nest runs one filter per exception, the last registered first: a
 catch-all filter of your own takes these over.
 
-Next is `AccessModule`, which gives any module `ACCESS`: the step that turns a requester's roles into what they may do
-(see `access:` below). `OpenApiModule` is
+Next is `AccessModule`. It asks your `IUserContext` who each request is from, before anything else runs, and enters the request as
+them, or as nobody (see [Who a request runs as](#who-a-request-runs-as)). It also gives any module `ACCESS`, the step that turns a
+requester's roles into what they may do, and `REQUESTER_OF`. `OpenApiModule` is
 `@Global()` so every generated module's `@Inject(OPENAPI_REGISTRY)`
 resolves without the feature module having to import anything extra —
 NestJS's DI doesn't propagate providers from a parent into imported
@@ -1037,9 +1043,9 @@ const logger = createAppLogger('warn'); // ignores LOG_LEVEL
 Every generated route needs somebody signed in, on Nest and on Hono, whichever sign-in the app uses. A request from nobody is a 401, and nothing
 reaches the database. No option turns this off. [On Hono](#who-is-asking) it is the requester port that says who is asking. On Nest:
 
-- **Who is signed in** is what your `IUserContext` answers. Bind it under `AUTH_USER_CONTEXT`, and call `installRequesterContext(app)` in
-  `main.ts` after `NestFactory.create`; the `main.ts` that `project init` writes does. A sign-in of your own that is only a guard, one that sets
-  `req.user` say, needs one too: bind an `IUserContext`, that is the supported way (the lines are below).
+- **Who is signed in** is what your `IUserContext` answers. Bind it under `AUTH_USER_CONTEXT`; nothing goes in `main.ts`
+  ([Who a request runs as](#who-a-request-runs-as)). A sign-in of your own that is only a guard, one that sets
+  `req.user` say, needs one too (the lines are below): who is asking is looked up before any guard runs.
 - **Your own routes and guards are yours.** This guard is on the generated controllers and the live feeds' route alone, and runs after your global guards. `AuthModule` puts
   its guard on every route of the app: then a route of your own needs somebody signed in too, unless it says `@Public()`.
 - **In a microservice, `AuthModule`'s guard is also before each `@MessagePattern` handler** that shares the app's global guards, and nobody has a requester
@@ -1054,20 +1060,17 @@ reaches the database. No option turns this off. [On Hono](#who-is-asking) it is 
 **Your own sign-in, for the generated routes:**
 
 ```ts
-import { AUTH_USER_CONTEXT, installRequesterContext, type IUserContext } from '@pattern-stack/codegen/subsystems';
+import { AUTH_USER_CONTEXT } from '@pattern-stack/codegen/runtime/constants/tokens'; // vendored: ./shared/constants/tokens
+import type { IUserContext } from '@pattern-stack/codegen/runtime/user-context'; // vendored: ./shared/user-context
 
-// app.module.ts, in AppModule's providers. It reads what your sign-in reads, and is asked before any guard runs, so it checks the credential itself.
+// app.module.ts, in AppModule's providers. It reads what your sign-in reads, and checks the credential itself: it can't read the
+// `req.user` a guard sets.
 { provide: AUTH_USER_CONTEXT, useValue: {
   getCurrentUserId: async (req) => (await userOf(req))?.id ?? '',   // '' when nobody is signed in
 } satisfies IUserContext }
-
-// main.ts, after NestFactory.create and after your session middleware
-installRequesterContext(app);
 ```
 
-A vendored app imports them from `./shared/subsystems/auth`, once `codegen subsystem install auth` has put it there; you don't have to import `AuthModule`.
-A middleware of your own that calls `withRequester({ userId }, next)` works too, if it is added after `installRequesterContext(app)` (what is set before that line is dropped) and finds the user itself, from the session or the token. It runs before every guard, so it can't read the `req.user` that a
-guard sets: done that way, everybody gets 401.
+Neither the auth subsystem nor `AuthModule` is needed for it.
 
 ### On Hono: the requester port
 
@@ -1123,8 +1126,7 @@ entity is in it. `codegen project access` prints the table; `--check` fails on e
 **Asking for a permission in your own code.** No generated service checks one yet. `new Access<Permission>()`
 (`runtime/access/index`, with `Permission` from `<generated>/permissions.ts`) does: `require('task.reassign')` throws a 401
 when nobody is signed in and a 403 when their roles don't grant it; `allows(…)` answers yes or no. It reads what the
-requester carries, so there is nothing to inject. The Hono layer puts it there for every request. **On Nest no generated
-code does it for a request yet**: until yours does, each `require` or `allows` is a 500 (`MissingGrantsError`). Say what
+requester carries, so there is nothing to inject. The generated HTTP layer puts it there for every request, on both targets. Say what
 the roles are: `[]` is somebody with none, who holds nothing, and leaving `roles` out gives them `default_role`.
 
 #### Who your code runs as
@@ -1140,12 +1142,134 @@ it is, through one call, on `app.system('access')` (pattern-stack) or `@Inject(A
 | The same, without identity | `access.runAs({ userId, tenantId, roles: ['member'] }, fn)` |
 | A script or a maintenance command | `access.runAs(systemActor(tenantId), fn)`; `systemActor(null)` for the rows that belong to no tenant |
 | Work that spans tenants | `withAllTenants(fn)` to read them, then `withTenantScope(tenantId, fn)` around each one's work |
+| Behind a route, on either target; or a handler you mount in Nest's `main.ts` after `NestFactory.create`, or on what Hono's `createApp` returns | Nothing. It runs as whoever signed in, or as nobody. |
+| The generated broadcast gateway's `mayJoin` | Nothing. It runs as whoever the socket's handshake is from, with their grants. Nobody never gets there. |
+| A Nest gateway or message handler of your own. Nest runs neither middleware nor the global guard there, so nobody has said who it is | `access.runAs(await requesterOf(client.request), fn)`, with `@Inject(REQUESTER_OF)` (`RequesterOf`) and `@Inject(ACCESS)` |
+| Something on Hono that answers in its own words | A route: `requesterStep(requester, access)` before it, which answers the refusal. Anything else: `const who = await resolveRequester(requester, access, factsOf(request))`, which throws your sign-in's refusal, then `if (namesNobody(who)) throw nobodySignedIn()`: a requester who names nobody is not refused for you |
 
 `withRequester`, `withUserScope`, `withOrgScope` and `withSuperuserScope` carry no grants, so a permission asked for inside
 one throws `MissingGrantsError`.
 
-**Never call `app.listen()` inside any of these**, `runAs` with them: put it around the seed or the start-up job alone. A
-way in starts each request as nobody, but your own middleware would start in that actor.
+**Never call `app.listen()` inside any of these**, `runAs` with them: put it around the seed or the start-up job alone. Every
+request still starts clean, but whatever your app does before the generated modules are up would run as that actor.
+
+#### Who a request runs as
+
+Every request is somebody or nobody. Your sign-in says which, before any route: `IUserContext` on Nest, the requester port on
+Hono (identity's, or the one you pass to `createApp`). With nobody signed in `tryGetRequester()` gives a requester that names
+nobody (`namesNobody(requester)`), never `undefined`, so don't ask whether there is one.
+
+**A public route** runs as whoever signed in, or as nobody:
+
+| | A public route is | A route that needs somebody is |
+|---|---|---|
+| Nest | one of your own; once `AuthModule` is imported, one marked `@Public()` | every generated one; every other one too, once `AuthModule` is imported |
+| Hono | a route you mount on the app `createApp` returns | every command's; your own takes `requesterStep(requester, access)` |
+
+- It reads what belongs to nobody. Rows that are a workspace's or a person's are a 401 there for nobody. To do the app's own work in
+  it, call `runAs(systemActor(tenantId), fn)`.
+- On Nest, an `@Sse()` stream or any other subscription runs as whoever publishes to it, not as whoever opened it. Take the requester when the stream
+  opens (`requireRequester()`), and run each read inside `access.runAs(requester, fn)`.
+- On Hono, a `ReadableStream` that pulls after the handler has returned has lost the requester: read first, or use Hono's `stream`.
+
+**What your sign-in runs as.** Finding out who is asking is the app's own work, so it runs as the app itself, in no tenant: it may look
+an API key up in an entity whose rows are one person's. A `tenant_scoped` one throws, because nobody has said the tenant yet. Read it
+inside `withTenantScope(tenantId, fn)`, or, when the key is what says the tenant, inside `withAllTenants(fn)`, and build the answer after it:
+
+```ts
+const key = await withAllTenants(() => keys.findByToken(token));
+return key ? { userId: key.userId, tenantId: key.tenantId, roles: [key.role] } : …;   // not inside withAllTenants
+```
+
+Return who signed in, never a copy of the requester it runs as. Only what a sign-in may say comes through: never every tenant's rows, and
+never the role `system`.
+
+- **If an admin can act as one of your users, say who is really there:** `{ userId: 'ben', roles: […], actedBy: 'the-admin' }`, from `resolveRequester` or your requester
+  port. It is no right: every row and permission stays Ben's. An OAuth connect needs it, because the account it saves is the one the browser is signed in to, the
+  admin's: with `actedBy` it answers 403 `acting_as_another`, and without it nothing can tell, and the admin's account takes the place of Ben's. With
+  identity, which is told a user's id alone, enter it in a step before your connect and callback routes, after `requesterStep(…)` where there is one:
+  `enterRequest({ ...requireRequester(), actedBy }, next)`. Said once, it holds for the rest of the request, in whatever a step or a scope enters after it.
+- **Don't share a batching loader, a cache's pending call or a queue between your sign-in and your routes.** What one starts, the other may
+  finish, and a route's read would run inside a look-up: as the app, over every user's rows.
+- **Every route waits for your sign-in**, one that needs nobody too. If it hangs, so does a health check. Put that where the sign-in isn't
+  asked: on Hono an app of yours in front (`outer.get('/health', …)` on the `outer` of [A page on another origin](#a-page-on-another-origin); it isn't behind the address check either); on Nest the adapter,
+  before the app is made (`const server = new ExpressAdapter(); server.get('/health', …); NestFactory.create(AppModule, server)`).
+- **On a public route, a sign-in that is down makes signed-in people nobody**, so what needs somebody answers 401 there. It is logged. Don't
+  let a client sign its user out on a 401 from such a route alone.
+- **On Nest, bind your `IUserContext` as an ordinary singleton.** A request-scoped one can't be asked: `assertSignIn` stops the app with Nest's own message.
+- **On Nest, mount a handler in `main.ts`, not in a module's constructor.** That constructor may run before anybody is looked up, and then the handler
+  has no requester at all: a read of a workspace's or a person's rows throws.
+
+On Nest, one that throws means nobody is signed in; it is logged unless it is a 401. On Hono it is a 500 where a command runs, and
+nobody on a route of your own.
+
+**A session or parsed cookies on Nest.** Your `IUserContext` may read `req.session` or `req.cookies`: add the middleware with `app.use(session(…))` in `main.ts`, or
+in `AppModule`'s own `configure()`. A request nobody was found for is asked about a second time, after those and before the guards.
+
+- **From another module it comes too late,** and everybody is signed out: a session package that brings a module of its own, say. Nest runs that module's
+  middleware after the second time. Set the session up in one of the two places above.
+- **The first answer that names somebody is final.** A sign-in that names somebody from a header and reads the rest (whom they act as, who is really there (`actedBy`), a workspace, a read-only mark) from
+  a session or a cookie must throw while that isn't there yet, `if (req.session === undefined) throw new Error('no session yet')`: it is then asked again. Or put
+  the session on the server before the app is made, as below.
+- **Two rarer paths aren't asked about a second time either,** so a session is nobody there: with URI versioning, a route your global prefix excludes; and on Fastify, a
+  prefix sent with an escape in it (`/%61pi/…`).
+- **A step of your own can't make a session's request nobody's,** because the sign-in is asked again after it. To refuse a request there, answer it, or take the session off it.
+- **So a request nobody signed costs two look-ups.** A sign-in that counts failed attempts counts each one twice.
+- **What answers before that second time has nobody in it:** a handler you mount with `app.use` in `main.ts` (a tRPC router, a webhook). `REQUESTER_OF`, which reads a
+  socket's handshake, has no middleware at all and finds nobody for a session. A bearer token or a key is found in both. For a mounted handler, put the session on
+  the server before the app is made:
+
+```ts
+const server = new ExpressAdapter();
+server.use(session({ … }));
+const app = await NestFactory.create(AppModule, server);
+```
+
+- **On Fastify** a middleware on `app.use` works the same, but a plugin (`@fastify/session`) keeps its session on Fastify's own request. Register it before the app is made, and
+  hand the session to the request your `IUserContext` gets (run with Nest 10.4.22 and Fastify 4.28.1, with a plugin of our own in the place of `@fastify/session`):
+
+```ts
+const server = new FastifyAdapter();
+await server.register(fastifyCookie);
+await server.register(fastifySession, { … });
+server.getInstance().addHook('onRequest', async (request) => { Object.assign(request.raw, { session: request.session }); });
+const app = await NestFactory.create(AppModule, server);
+```
+
+**A tenant from the host.** Somebody signed in has their own tenant. To give one to requests nobody signed, a step of your own goes
+after `NestFactory.create`, and enters it only where nobody was found, or a member of one tenant could read another's through its host:
+
+```ts
+import { enterRequest, namesNobody, requireRequester } from '@pattern-stack/codegen/runtime/base-classes/tenant-context'; // vendored: ./shared/base-classes/tenant-context
+
+app.use((req: unknown, _res: unknown, next: () => void) => {
+  const requester = requireRequester();
+  if (namesNobody(requester)) void enterRequest({ ...requester, tenantId: tenantOf(req) }, next);
+  else next();
+});
+```
+
+On Hono your requester port does it: `{ requester: { tenantId, roles: [] } }` for a request nobody signed. The routes that run a
+command still answer it with 401, as Nest's guard does.
+
+#### A sign-in for development
+
+There is no switch that serves everybody everything. A development sign-in is a few lines of your own code, where you see its condition:
+
+```ts
+// Nest, in AppModule's providers
+{ provide: AUTH_USER_CONTEXT, useValue: {
+  getCurrentUserId: async () => DEV_USER,
+  resolveRequester: async () => ({ userId: DEV_USER, roles: ['owner'] }),
+} satisfies IUserContext }
+
+// Hono, in main.ts
+createApp(app, { listenOn, requester: { resolve: async () => ({ requester: { userId: DEV_USER, roles: ['owner'] } }) } })
+```
+
+`AUTH_USER_CONTEXT` is in `runtime/constants/tokens`, `IUserContext` in `runtime/user-context`. With identity installed, the scaffolded
+`src/identity/principal-source.ts` shows one that takes a header. Don't key it on `NODE_ENV` alone: `bun build` writes that in as
+`development` unless you tell it otherwise.
 
 ### `generate.semantic: true` — install `@pattern-stack/query-surface`
 
@@ -1185,7 +1309,7 @@ blocks are:
 | `locations` | `path` / `import` overrides for the frontend emitter's three named locations (`dbEntities`, `frontendGenerated`, `frontendCollectionsAuth`) |
 | `frontend` | the frontend emitter (README › Frontend generation). `frontend.sync.mode` is what an entity with no `sync:` of its own does, in a project that emits a frontend; it is `api` unless written |
 | `dev` | `port` for `codegen dev` |
-| `auth` | `devAllowAnonymous` (ADR-043), `redirect_uri_base` (auth subsystem) |
+| `auth` | `redirect_uri_base` (auth subsystem) |
 | `access` | who can do what (ADR-049): `roles` (each `about`, `includes`, `grants`), `grant_sets` (each `about`, `grants`), `default_role`, `role_source` (`config`, the only one), `nobody`. A grant is a grant set's name or a line, `{ entity, actions }` or `{ context, actions }`. `project init` writes member / admin / owner / system and one grant set over the `work` context. Read by `codegen project access`, `<generated>/permissions.ts` and `ACCESS.md`, and through `permissions.ts` by the running app; no generated service checks a permission yet (`docs/specs/ACCESS-1.md`, `docs/specs/ACCESS-2a.md`) |
 | `contexts` | keyed by an entity `context:` name: `grant_children_automatically` (default `false`). `true` lets a grant name the context and makes it cover every entity that says `context: <name>`, including ones added later. An entry no entity is in is reported |
 | `subsystems` | `install:` — the installed-subsystem list in package mode |
@@ -1219,15 +1343,14 @@ Two maps are open by design: `jobs.pools` (keyed by pool name; each pool's keys 
 pool rules — a framework pool may set only `concurrency` / `description`; your own pool needs `queue` +
 `concurrency`) and `frontend.parsers` (keyed by column type).
 
-**Your app never reads this file.** The values it needs at boot — `openapi.*`, `auth.devAllowAnonymous`,
+**Your app never reads this file.** The values it needs at boot — `openapi.*`,
 `jobs.pools`, and the standalone worker's `jobs.backend` / `jobs.extensions.*` — are written by the generator into
-`<paths.generated>/app-config.ts` (`openapiConfig`, `authConfig`, `jobPools`, `jobWorkerOptions`), which `main.ts`,
+`<paths.generated>/app-config.ts` (`openapiConfig`, `jobPools`, `jobWorkerOptions`), which `main.ts`,
 `<generated>/subsystems.ts` and `worker.ts` import. `worker.ts` is emit-once and holds no config value:
 `JobWorkerModule.forRoot(jobWorkerOptions)`. A `worker.ts` emitted before 0.31.0 bakes its options inline — replace
 them once with that call and `import { jobWorkerOptions } from './generated/app-config'` (`subsystem install jobs`
 prints the edit). Like every other generated file it
-is rewritten on regeneration (`codegen entity new --all`, any `codegen subsystem install`, `project upgrade-openapi` /
-`upgrade-auth`); editing `codegen.config.yaml` changes nothing until you regenerate, and a bad value fails the
+is rewritten on regeneration (`codegen entity new --all`, any `codegen subsystem install`, `project upgrade-openapi`); editing `codegen.config.yaml` changes nothing until you regenerate, and a bad value fails the
 regeneration with the key named — never a silently-defaulted boot. `codegen subsystem install` regenerates from the
 config block it has just written, so a fresh install's `subsystems.ts` / `app-config.ts` already reflect it. A
 generated file the app imports that cannot be written — the barrels and `app-config.ts`, and everything else
@@ -1582,7 +1705,7 @@ import type { App } from './generated/commands';
 
 export function opportunityFieldsRoutes(app: App, requester: RequesterPort): Hono {
   const { opportunity, fieldValue } = app.module('entities');
-  const step = requesterStep(requester, app.system('access')); // who is asking: a route of your own has nobody without it
+  const step = requesterStep(requester, app.system('access')); // refuses whoever your sign-in refuses: without it they get here as nobody
   return new Hono().patch('/opportunities/:id/fields', step, async (c) => {
     const id = c.req.param('id');
     const malformed = badId(c, id);

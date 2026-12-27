@@ -3,6 +3,10 @@
 **Status:** built · **Follows:** H-1 (routes as views of commands), ID-1 (the requester port), ID-1b (the workspace
 commands) · **Next:** ACCESS-2 (roles on the requester), SYNC-2, tRPC and MCP (each a way in that needs this step)
 
+> **Since ACCESS-2b-2** the question is asked once for *every* request, before any route (`whoIsAsking`), as the app itself, and a
+> request the port refuses goes on as `NOBODY`. `requesterStep` answers the refusal where a command runs. What changed is written
+> into the text below.
+
 ## Problem
 
 Under `http: hono` nothing said who a request is. `RequesterPort` existed (ID-1) and no route called it, so every command
@@ -20,14 +24,16 @@ Framework-free (on the Nest-free list), because tRPC, MCP and the live feeds nee
 export function factsOf(request: Pick<Request, 'url' | 'headers'>): RequestFacts;
 /** A refusal as the error every way in already knows how to answer. One table, reason → error. */
 export function requesterError(refusal: RequesterRefusal): AppError;
-/** Who a request is, or that error, thrown. The one call every way in makes before it runs anything. */
-export async function resolveRequester(port: RequesterPort, access: GrantResolver, facts: RequestFacts): Promise<RequesterContext>;
+/** Who a request is, or that error, thrown. The one call every way in makes before it runs anything. No port: a 401. */
+export async function resolveRequester(port: RequesterPort | null, access: GrantResolver, facts: RequestFacts): Promise<RequesterContext>;
 /** 400 `workspace_required` (`WORKSPACE_REQUIRED`): identity's own operations and `knownErrorAnswer` both build it here. */
 export function workspaceRequired(instead?: string): BadRequestError;
 ```
 
-A way in is then three lines: `const requester = await resolveRequester(port, access, factsOf(request))`, inside `attempt` so a
-refusal is an outcome, then `withRequester(requester, …)` around the rest.
+A way in that is a Hono route takes `requesterStep(port, access)`. Any other: `const requester = await resolveRequester(port, access,
+factsOf(request))` and `if (namesNobody(requester)) throw nobodySignedIn()`, because that call lets such a requester through, both inside `attempt` so a
+refusal is an outcome, then `enterRequest(requester, …)` around the rest (ACCESS-2b-2: `withRequester` that also says this requester came from the
+request), inside `withNoRequester` where the request arrives there. Under `createApp` it is handed the answer instead: a `WayInHandler`'s third argument.
 
 | Refusal | Error | Status |
 |---|---|---|
@@ -46,10 +52,8 @@ refusal is an outcome, then `withRequester(requester, …)` around the rest.
   refuses with 400 `workspace_required`, not a 500: `knownErrorAnswer` (`runtime/known-errors.ts`, since ACCESS-2a; read
   by `refusalOf` and by Nest's filter) maps the request state's
   `MissingTenantIdError` (`tenant-context.ts`; the events, bridge and integration subsystems each throw another class of
-  that name, which stay crashes), and only when it is the caller's to fix. It is not when there is no requester at all (a
-  missing step), when the requester has a workspace, or when it was thrown inside `withAllTenants(…)` (an insert that names
-  no owner). The error records that last fact itself (`tenantScope`), because it is caught outside that call, where the
-  requester no longer says `'all'`.
+  that name, which stay crashes), and only when it is the caller's to fix: when the requester where it was thrown is the one the request came in as. The
+  error keeps that itself (`caller`, ACCESS-2b-2), because it is caught outside the call that threw it. Nobody signed in gets a 401 there instead.
 - **What that 400 says.** From a command: `this needs a workspace: name the workspace this request acts in`, the same
   whether the port is identity's or the app's own, since a command doesn't know how a request names one. From identity's
   own operations, its workspace source's words: `this needs a workspace: send the workspace's id in the X-Workspace
@@ -59,8 +63,7 @@ refusal is an outcome, then `withRequester(requester, …)` around the rest.
 
 `requesterStep(port, access)` in `runtime/http/hono.ts`. It is an argument of every `<entity>Routes(useCases, step)` and of
 `commandRoutes(commands, app, step)`, and each route lists it before its handler. So a route can't be mounted without
-saying what runs before it (`tsc` refuses). It is on the routes, never on a path pattern: it runs once per request, and
-never for a path nothing owns, so `/nope`, `GET /contacts/a/b` and `PUT /contacts` are still Nest's 404 with nobody signed
+saying what runs before it (`tsc` refuses). It is on the routes, never on a path pattern: it refuses nothing for a path nothing owns, so `/nope`, `GET /contacts/a/b` and `PUT /contacts` are still Nest's 404 with nobody signed
 in, and the OpenAPI document stays public.
 
 ### Where the port comes from
@@ -69,8 +72,9 @@ in, and the OpenAPI document stays public.
   passing one is a type error, so there is never a question of which wins.
 - **Not installed:** the app passes its own, `createApp(app, { listenOn, requester })`. With neither, nobody can be signed in:
   every generated way in (REST, tRPC, MCP, the live feeds) answers 401 and runs nothing. The app still starts, and
-  logs it once, except in the case below. No option opens it.
-- **A port that names nobody** (a requester with no user and no role, or blank ones: `namesNobody`) gets the same 401, in `resolveRequester`.
+  logs it once, except in the case below. No option opens it. A route the author mounts runs, as nobody (ACCESS-2b-2).
+- **A port that names nobody** (a requester with no user and no role, or blank ones: `namesNobody`) gets the same 401 there, from
+  `requesterStep` and from the `who` a `WayInHandler` is handed. `resolveRequester` lets it through as nobody, for the author's own routes.
 - **Neither, and the rows of an entity a request can reach depend on who is asking:** `createApp` throws at startup, naming each entity and
   the two ways to fix it (`noRequesterStep`). The generator computes the names from each entity's scope (`scopeOfEntity`,
   the one its repository carries, never the YAML's `tenant_scoped:`, which a family's child has only on its base) and
@@ -98,7 +102,7 @@ What the document does not say: a command describes no result, so these operatio
 
 ### The place for grants
 
-What a requester may do is resolved between "resolved" and `withRequester`, in one place: `resolveRequester`'s last line
+What a requester may do is resolved between "resolved" and `enterRequest`, in one place: `resolveRequester`'s last step
 awaits `access.withGrants(requester)` (ACCESS-2a), once per request, whichever port the app has, so every way in that has
 a request runs with what it returns. `access` is the app's `access` system, which `createApp` prints beside the port. Work
 with no request that acts for a person (a job's step, an agent) calls the `requester` system's `runAs`, which makes the
@@ -127,6 +131,4 @@ same check and ends in the same step (ACCESS-2b-1).
 - It fails on its own subject: with the step removed, with the requester resolved but not carried, with one route left
   without the step, and with one requester shared by requests in flight (`request 1 of 60 at once` reads the other
   workspace's rows).
-- **The parity gate says nothing about this step.** Its fixtures have no tenant-scoped entity and neither app has a
-  requester, so it cannot see the new 400. The Nest target sends it too since ACCESS-2a, for a requester its own
-  middleware set; `nest-error-filter.spec.ts` holds the two equal. H-1.md says so.
+- The parity gate holds these refusals equal on both targets since ACCESS-2b-2 (its "Gates").

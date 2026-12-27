@@ -11,7 +11,6 @@ import { NestFactory } from '@nestjs/core';
 import {
   AUTH_USER_CONTEXT,
   ENCRYPTION_KEY,
-  installRequesterContext,
   STRATEGY_REGISTRY,
   type IEncryptionKey,
   type IProviderStrategy,
@@ -47,7 +46,6 @@ class AppPortsModule {}
 class ProbeModule {}
 
 const app = await NestFactory.create(ProbeModule, { logger: ['error'], abortOnError: false });
-installRequesterContext(app);
 
 const saved: Partial<Connection>[] = [];
 const rows = app.get(ConnectionRepository, { strict: false });

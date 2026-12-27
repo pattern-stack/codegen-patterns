@@ -52,8 +52,9 @@ do the same. A feed's request that still waits for Electric is then answered at 
 
 ### Every generated route needs somebody signed in (Nest)
 
-Each generated controller now carries its own guard. A request from nobody is a 401, `{ "message": "Unauthorized", "statusCode": 401 }`, whichever sign-in the
-app uses: `AuthModule`, an `IUserContext` of your own, or none. No option turns it off.
+Each generated controller now carries its own guard. A request from nobody is a 401, whichever sign-in the
+app uses: `AuthModule`, an `IUserContext` of your own, or none. No option turns it off. Its body is the one Hono sends, with `code: 'unauthenticated'`;
+`AuthModule`'s guard sends the same.
 
 This change is for Nest.
 
@@ -85,38 +86,16 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<your app>/<a relationship's pl
    `codegen entity new --all`. Under git, commit after each command, or pass `--force`: each one refuses to run over uncommitted generated files. `relationship new` writes over the relationship's controller: if you added routes to it, move them to a controller of your own first.
    The guard is in the generated files. `entity new` stops on a generated controller
    that has no guard and that it wouldn't write, and names the command that does.
-2. **Who gets a 401 they didn't get before:**
-   - an app with no sign-in. `auth.devAllowAnonymous: true` still starts such an app, and opens no generated route;
-   - a vendored app that never ran `codegen project upgrade-auth`, so its `main.ts` has no `installRequesterContext(app)`;
-   - an app whose sign-in is a guard of its own that sets `req.user`, or says who it is in an interceptor, which runs after every guard.
-3. **What each of them writes:** an `IUserContext` that reads the same session or token, and one line in `main.ts`. That is the supported way:
-
-   ```ts
-   import { AUTH_USER_CONTEXT, installRequesterContext, type IUserContext } from '@pattern-stack/codegen/subsystems';
-
-   // app.module.ts, in AppModule's providers. Asked before any guard runs, so it checks the credential itself.
-   { provide: AUTH_USER_CONTEXT, useValue: {
-     getCurrentUserId: async (req) => (await userOf(req))?.id ?? '',   // '' when nobody is signed in
-   } satisfies IUserContext }
-
-   // main.ts, after NestFactory.create and after your session middleware
-   installRequesterContext(app);
-   ```
-
-   A vendored app imports them from `./shared/subsystems/auth`, once `codegen subsystem install auth` has put it there; you don't have to import `AuthModule`. Your own guards stay as they are.
-   As a stopgap, a middleware can call `withRequester({ userId }, next)`, added after `installRequesterContext(app)`: what is set before that line is dropped. The `main.ts` that `project init` writes doesn't start without an `IUserContext`, so there you need one anyway. It must find the user itself, from the session or the token: it runs before every guard, so the `req.user` a guard sets isn't there yet, and
-   everybody would get 401.
-4. Tests that call a generated route sign in first.
+2. **Who gets a 401 they didn't get before:** an app with no sign-in, and one whose sign-in is a guard of its own that sets `req.user`, or says who it is in an
+   interceptor, which runs after every guard.
+3. **What each of them writes:** an `IUserContext` that reads the same session or token, bound under `AUTH_USER_CONTEXT` in `AppModule`. Your own guards stay as they
+   are. The lines are in `docs/CONSUMER-SETUP.md`, "Who may call a generated route".
 
 **Nothing changes** for your own controllers, your global guards and your own mark for public routes: this guard is on the generated controllers and the live feeds' route alone, and
 runs after your global guards. With `AuthModule`, its guard stays on every route.
 
+- **`@Public()`** is in `runtime/nest-signed-in.guard` and still exported by the auth subsystem.
 - **A blank user id or a blank role is nobody.** `''.split(',')` gives one blank role, so a sign-in that splits a missing roles header lets nobody in.
-- **`@Public()`** is in `runtime/nest-signed-in.guard` and still exported by the auth subsystem. In a vendored app
-  `src/shared/subsystems/auth/guards/public.decorator.ts` is no longer used: delete it once nothing of yours imports it.
-- **To check an app,** ask a list route of an entity that has no tenant, without signing in: it answers 401.
-- **With no `IUserContext` bound, `installRequesterContext(app)` still starts every request with no requester.** It installed nothing, so an app that called `app.listen()` inside `runAs` or
-  `withRequester` served every request as that requester.
 - **`ZodValidationPipe` throws when it is made with something that has no `safeParse`.** Such a route failed on every request; now the app doesn't start.
 
 ### Every generated route needs somebody signed in (Hono)
@@ -145,11 +124,86 @@ addresses it answers at", below).
    - **Install identity:** `codegen subsystem install identity`, then say who is signed in, in `<backend_src>/identity/principal-source.ts`: as written it
      answers nobody, so everybody gets a 401. `createApp(app, { listenOn })` then uses it, and has no `requester` option.
 3. If a middleware in front of the app calls `withRequester`, move its look-up into the port: what it sets no longer says who is asking.
-4. A requester names a user or a role. One with only a tenant, or with a blank user id or role, is nobody. Never give a stranger a role: a requester with a
+4. A requester names a user or a role: one with only a tenant is nobody. Never give a stranger a role: a requester with a
    role is somebody, except on a live feed, which is one person's own and needs a user.
 5. Tests that call a generated route sign in first.
 
-**Nobody has to be signed in** for the API document, an unknown path (still a 404) and the routes you mount yourself on what `createApp` returns.
+**Nobody has to be signed in** for the API document and its page, an unknown path (still a 404) and the routes you mount yourself on what `createApp` returns. Who such a route runs as is the next entry.
+
+### Every request is somebody or nobody (ACCESS-2b-2)
+
+Spec: `docs/specs/ACCESS-2b-2.md`. What a request runs as, for an app's author: `docs/CONSUMER-SETUP.md`, "Who a request runs as".
+
+#### Changed
+
+- **On Nest a request carries what its roles grant,** so `new Access<Permission>().require(…)` works in your own code, in a socket's
+  `mayJoin` too. It was a 500. The generated `AccessModule` asks your `IUserContext` who is asking, before anything else runs; there
+  is no line for it in `main.ts` any more.
+- **A sign-in that reads a session or parsed cookies works with the middleware in `main.ts`, or in `AppModule`'s own `configure()`.** A request nobody was found for is asked about
+  again, after those and before the guards. From another module a session comes too late, and everybody is signed out. A handler you mount with `app.use` in `main.ts` comes before that: a session names nobody there unless the session is on the
+  adapter before `NestFactory.create`. The guide has the lines, for Express and Fastify.
+- **With nobody signed in, a request runs as nobody:** `tryGetRequester()` gives a requester that names nobody and holds nothing. It
+  was `undefined` on Nest, and on Hono every route you mounted yourself had none, signed in or not. The same in an app that binds no
+  `IUserContext`: one that called `app.listen()` inside `runAs` or `withRequester` served every request as that requester.
+- **A public route that reads a workspace's or a person's rows answers nobody with 401.** It was a 500. An API key with a role and
+  no person gets 403 `person_required` for a person's rows. The same error under a requester your own code entered is still a 500.
+- **On Hono, an error the runtime knows, thrown in a route of your own, is its own status** (`UnauthorizedError` is a 401). It was a 500.
+- **Your sign-in runs as the app itself,** so it can look an API key up in an entity whose rows are one person's. Whatever it returns
+  is a person or nobody, never the app: only what a sign-in may say comes through, so a copy of the requester it runs as, or the role
+  `system` from a token, holds nothing from it. A key in a `tenant_scoped` entity is read inside `withAllTenants`; build the answer after it.
+- **A sign-in that says somebody has no roles gives them none:** `[]`, or a `null` from an empty column, never gets `default_role`. A blank `tenantId`
+  is none named, so what is in a workspace answers 400 `workspace_required`.
+- **Every request asks your sign-in, an unknown path and a health check included.** Put a health check where it isn't asked (the guide says
+  how), and share no batching loader between the sign-in and your routes.
+- **An API key that names a role and no person is signed in,** for the guard as for `require`.
+- **An admin who acts as somebody can't connect an account over OAuth** when the sign-in says who is really there, in a requester's new `actedBy`: 403
+  `acting_as_another`, and the callback refuses too. It would be the admin's own account, saved as that person's.
+- **An account connected over OAuth is saved with the roles its owner had when they started,** and refused when anybody else is signed
+  in by then, a key included.
+- **A sign-in's failed query is logged without its parameters,** which are somebody's credentials.
+
+#### Removed
+
+- **`auth.devAllowAnonymous`**, with nothing in its place. Writing it is an unknown-key error.
+- `installRequesterContext`, `makeRequesterContextMiddleware`, `resolveRequesterContext`, `resolveUserContext` and `onUnresolved`; the
+  generated `authConfig`. On Nest a sign-in that throws always means nobody now: it is logged, and what needs somebody answers 401. On Hono it is a 500.
+
+#### Upgrading a Nest app
+
+1. Take the new version; with `runtime: vendored`, `codegen project update`, and `codegen subsystem install auth --force` if you have
+   auth. Of `src/shared/subsystems/auth/`, delete `middleware/`, `protocols/user-context.ts` and, once nothing of yours imports it, `guards/public.decorator.ts`.
+2. Delete `auth: { devAllowAnonymous: … }` from `codegen.config.yaml`, and generate, as "Every generated route needs somebody signed in (Nest)" says.
+3. In `main.ts`, delete `installRequesterContext(app)`, the check of `userContext` and `allowAnonymous` after it, and their imports. It
+   doesn't compile until you do. Then run `codegen project upgrade-auth`, which writes `assertSignIn(app)`.
+   - Your sign-in reads a session or cookies? Leave `app.use(session(…))` in `main.ts`, or in `AppModule`'s own `configure()`; move it there from any other module, where it comes too late.
+     A sign-in that names somebody from a header and reads the rest (who is really there, `actedBy`, too) from the session or a cookie must throw while that isn't there yet
+     (`if (req.session === undefined) throw …`): it is then asked again. Or put the session on the adapter first. If a handler mounted in `main.ts` needs to know who is asking, move it onto the adapter:
+     `docs/CONSUMER-SETUP.md`, "A session or parsed cookies on Nest". A sign-in that counts failed attempts now counts each one twice.
+4. No sign-in yet? Bind one for development: `docs/CONSUMER-SETUP.md`, "A sign-in for development".
+5. **Search your code for `tryGetRequester()` used as "is somebody signed in?"** and ask `namesNobody(requester)` instead. It now always
+   answers something.
+6. A step of your own that gives a request the tenant of its host becomes this, in `main.ts` after `NestFactory.create`. The old lines
+   asked `tryGetRequester()`, and give nobody a tenant any more: such a route answers 401. Keep the `namesNobody`: without it a member of
+   one tenant reads another's rows through its host.
+
+   ```ts
+   app.use((req: unknown, _res: unknown, next: () => void) => {
+     const requester = requireRequester();
+     if (namesNobody(requester)) void enterRequest({ ...requester, tenantId: tenantOf(req) }, next);
+     else next();
+   });
+   ```
+7. With `oauthStateStore: 'drizzle'`, `auth_oauth_state` gains `roles`: `ALTER TABLE "auth_oauth_state" ADD COLUMN "roles" text[];`, from
+   `drizzle-kit generate`, before the release starts. A state store of your own keeps `roles` with the record.
+8. OAuth connect routes of your own save the account inside `access.runAs(storeAs, …)`, not `withRequester`.
+   - An admin can act as one of your users? Set `actedBy` to the admin's id in what `resolveRequester` returns. Without it `connect` saves the admin's own account as
+     that user's. It was a 500 where `getCurrentUserId` named the admin.
+9. In your tests, bind an `IUserContext`. A testing module installs the boundary when the app initializes, so a requester a test sets
+   with `app.use(…)` before that is dropped.
+
+**On Hono:** `entity new --all`. If you call the generated `trpcHandler` or `mcpHandler` yourself, they take the app alone; `createApp`
+hands them who is asking.
+
 ### Typed custom fields: the tables
 
 `custom_fields:` on an entity, and `defines_custom_fields:` on the one that defines them, generate two tables of values per
@@ -529,6 +583,7 @@ HAVING count(*) > 1;
 - **You ran `project upgrade-openapi` in a package-mode app before:** run it again. It points `app.module.ts` and `main.ts` at the package, and takes
   out a doubled import. Then `src/shared/openapi/` can go, if nothing else imports it: delete it and run `bunx tsc --noEmit`, which names every
   file that still does. In those, import from `@pattern-stack/codegen/runtime/shared/openapi`.
+
 ### Work nobody asked for has an actor (ACCESS-2b-1)
 
 A job, an event's handler and an integration run act as the app itself, in the role `system`, in the tenant of the work.
@@ -543,7 +598,7 @@ has an actor".
   now runs as the app itself, so one that a webhook or another public route starts names the tenant:
   `execute({ …, tenantId })`, or `null`. Otherwise it is refused, before the run is opened.
 - **Look before you deploy, for jobs and syncs both.** Public routes, webhooks and scripts that start one; **every** route
-  that does, in an app with no sign-in, or run with `auth.devAllowAnonymous`; your own `@Cron` jobs and timers (an error at
+  that does, in an app with no sign-in; your own `@Cron` jobs and timers (an error at
   each tick, and the work never runs); queue consumers (the message fails, and your queue does what it does with one); boot
   hooks (the app doesn't start); workers inside `withRequester({ tenantId }, fn)`.
   - A route answers 500, after whatever it has saved already. A webhook's sender gets that 500 and may switch the webhook off.
@@ -685,7 +740,7 @@ With this, what a client sends is read or refused, never dropped in silence.
    another name, or behind a check of yours. **One that is `required: true` must be sent, with a `default:` too**, so a `POST` that
    left it to the database is a 400: write `nullable: false` with the `default:` to let the database fill it.
 
-### A request nobody is resolved for has no requester
+### A request nobody signed is never somebody else
 
 #### Security
 
@@ -700,34 +755,23 @@ With this, what a client sends is read or refused, never dropped in silence.
   - **With `listen()` called outside one,** it took a request that started inside another's context, by a fault in a runtime or a library or
     by a middleware of the app's own. That kind was never seen, nor found by a load test made to look for it.
 
-  The whole step now starts with no requester, the look-up in your `IUserContext` too. So that request is a 401, and a `@Public()` route
+  Every request now starts clean, whatever context it began in. So that request is a 401, and a `@Public()` route
   finds nobody. The first request that arrives with a requester already set is logged as a warning, once, with nobody's name in it.
-- **Hono, tRPC and MCP** already answered a refused request without running it. Their look-up starts with no requester now too.
+- **Hono, tRPC and MCP** already answered a refused request without running it. Their look-up starts clean now too, and so
+  does every request of an app that has no requester port.
 - **`count()` no longer turns a broken answer into 0.** Postgres answers a count with one row, always. With none, `count()` said 0,
   which reads as "there are none", and so did a page's `total`. Anything but a number is an error now, which names the repository. A
   real 0 is still 0.
 
-**In an app:** take the new version; with `runtime: vendored`, run `codegen project update`. **Check the order in `main.ts`:** a
-middleware of your own that sets a context, a tenant read from the host for example, goes **after** `installRequesterContext(app)`.
-Before it, that context is dropped: a public route that reads a tenant's rows throws, and **a job it starts without naming a tenant runs
-in the system tenant instead of the host's, with no error**. The warning in the log is what tells you. Let somebody signed in keep their
-own tenant, as here, or a member of one could read another's rows through its host:
-
-```ts
-import { tryGetRequester, withRequester } from '@pattern-stack/codegen/runtime/base-classes/tenant-context'; // vendored: ./shared/base-classes/tenant-context
-
-installRequesterContext(app);
-app.use((req: unknown, _res: unknown, next: () => void) =>
-  tryGetRequester() ? next() : void withRequester({ tenantId: tenantOf(req) }, next),
-);
-```
+**In an app:** take the new version; with `runtime: vendored`, run `codegen project update`. A middleware of your own that sets a
+context, a tenant read from the host for example, goes in `main.ts` after `NestFactory.create`, and only where nobody was found: the entry
+above has the step. Set before that, the context is dropped, and the warning in the log is what tells you.
 
 **On Hono, tRPC and MCP,** a context your app wraps around the generated routes is dropped as well, with no warning. Say who is asking
-with a port of your own, `createApp(app, { listenOn, requester })`: without one, every request is refused.
+with a port of your own, `createApp(app, { listenOn, requester })`: without one, every generated route answers 401.
 
-An `IUserContext`, or a requester port, that reads a scoped table while it looks somebody up enters the context it needs itself, with
-`withRequester`.
-`onUnresolved: 'reject'` does what it did, a refusal when the look-up **throws**; its comment said also when it finds nobody.
+An `IUserContext`, or a requester port, that reads a tenant-scoped table while it looks somebody up enters the tenant itself, with
+`withTenantScope`.
 
 ### Sign-in and the bridge work with the packaged runtime
 
@@ -1265,7 +1309,6 @@ did not close it. An app that serves this gateway should regenerate.
 { provide: BROADCAST_ACCESS, useClass: TenantChannels }
 ```
 
-- With `runtime: vendored`, the output now imports the auth subsystem: run `codegen subsystem install auth` first.
 - Clients should listen for `exception`: a refused `subscribe` is not acknowledged.
 - The generated listener still sends every tenant's events on one shared channel per topic (`session`). In an app with
   tenants, refuse those names and publish on a channel that names the tenant.
@@ -1329,7 +1372,8 @@ For apps that mount the auth subsystem's OAuth routes (`AuthModule.forRoot({ ena
   exchanged. A session that doesn't come back with the provider's redirect can't be seen, and isn't refused.
 - An account is saved in the tenant its connect was started in, for an app that made `connection` `tenant_scoped`. It went to
   the tenant that the callback's request named, or failed after the exchange when that named none.
-- `connect` refuses to start when `getCurrentUserId` and `resolveRequester` name different users: a 500 whose error names both.
+- `connect` is for the user your sign-in names for that request, and asks it once. It refuses an admin who acts as that user, when the sign-in
+  sets `actedBy`.
 - `connect?redirect=` takes a path on this site. Any other value is a 400 (`redirect_not_a_path`); it used to be followed.
 - A state made for one provider can't be finished at another's callback. An unknown, expired or used state answers 403,
   not 500.
@@ -1343,12 +1387,11 @@ For apps that mount the auth subsystem's OAuth routes (`AuthModule.forRoot({ ena
 - It then gains `tenant_id`, in a step of its own: `ALTER TABLE "auth_oauth_state" ADD COLUMN "tenant_id" text;`, before the
   release that has it starts. It goes in with rows in the table; an app that takes both at once gets one migration. A connect under
   way during that deploy finishes as before, unless the app made `connection` `tenant_scoped`: then it fails, and is started again.
-- A state store of your own keeps `browserKeyHash` and `tenantId` with the record and says its `ttlMs`.
-- `resolveRequester` and `getCurrentUserId` of your `IUserContext` must name the same user, or no connect starts.
+- A state store of your own keeps `browserKeyHash`, `tenantId` and `roles` with the record and says its `ttlMs`.
 - Use `SameSite=Lax`, not `Strict`, for your app's own session cookie: a browser leaves a `Strict` one out of the provider's
   redirect, so the callback can't see who is signed in.
 - Connect routes of your own call `startOAuthConnect` inside the requester, where the tenant is read, and save the account inside
-  `withRequester(storeAs, …)`, from what `finishOAuthConnect` returns.
+  `access.runAs(storeAs, …)`, from what `finishOAuthConnect` returns.
 - People must open `/auth/:provider/connect` in the browser that will approve, on the same host as `redirectUriBase`. An app that
   fetches the provider's link and opens it elsewhere, or passes a full URL as `redirect`, must change:
   `docs/specs/AUTH-1.md` says how.

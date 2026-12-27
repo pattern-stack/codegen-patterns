@@ -14,19 +14,21 @@ import { Module, UnauthorizedException, type DynamicModule, type ExecutionContex
 import { NestFactory } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { pgTable, uuid } from 'drizzle-orm/pg-core';
-import { Hono } from 'hono';
+import { Hono, type MiddlewareHandler } from 'hono';
 
 import { tableScope, UNSCOPED, type ScopeConfig } from '../../../../runtime/base-classes/scope-filters';
-import type { RequesterContext } from '../../../../runtime/base-classes/tenant-context';
+import { tryGetRequester, withRequester, type RequesterContext } from '../../../../runtime/base-classes/tenant-context';
+import { AUTH_USER_CONTEXT } from '../../../../runtime/constants/tokens';
 import { createGrantResolver } from '../../../../runtime/access/grant-resolver';
 import { requesterStep, useAddressCheck, useNestBodyLimit, useNestFallbacks } from '../../../../runtime/http/hono';
 import { consoleLoggerFactory, setLoggerFactory } from '../../../../runtime/logger';
+import { AccessModule } from '../../../../runtime/nest-access.module';
 import { feedRoutes } from '../../../../runtime/sync/hono';
 import { KnownErrorsModule } from '../../../../runtime/nest-error-filter';
 import { AuthModule } from '../../../../runtime/subsystems/auth';
-import { makeRequesterContextMiddleware, type RequesterContextOptions } from '../../../../runtime/subsystems/auth/middleware/requester-context';
 import { FeedsModule } from '../../../../runtime/sync/nest';
 import type { Feeds } from '../../../../runtime/sync/open-feed';
+import type { IUserContext } from '../../../../runtime/user-context';
 
 const NORTH = '11111111-1111-4111-8111-111111111111';
 const SOUTH = '22222222-2222-4222-8222-222222222222';
@@ -56,8 +58,9 @@ const reset = () => {
 reset();
 afterEach(reset);
 
-/** The app's sign-in: `Authorization` says who, and a header in which workspace. */
-async function lookUp(header: (name: string) => string | undefined): Promise<(RequesterContext & { userId: string }) | null> {
+/** The app's sign-in: `Authorization` says who, and a header in which workspace. A key has a role, and is no person. */
+async function lookUp(header: (name: string) => string | undefined): Promise<RequesterContext | null> {
+	if (header('authorization') === 'Bearer a-key') return { roles: ['member'] };
 	const [, userId] = /^Bearer sign-in-of-(\w+)$/.exec(header('authorization') ?? '') ?? [];
 	if (userId === undefined) return null;
 	await Bun.sleep(1);
@@ -96,7 +99,8 @@ const electric = Bun.serve({
 const settings = { electricUrl: `http://127.0.0.1:${electric.port}`, electricSecret: undefined, electricInsecure: 'true' };
 const PAGES = 'https://pages.example.com';
 
-const access = createGrantResolver({ source: 'config', grants: {}, defaultRole: null, tenants: true });
+const ROLES = { source: 'config', grants: { member: {} }, defaultRole: null, tenants: true } as const;
+const access = createGrantResolver(ROLES);
 
 interface Served {
 	url: string;
@@ -109,22 +113,23 @@ const stopServing = (server: { closeAllConnections?: () => void }, close: () => 
 };
 const at = (server: unknown) => `http://127.0.0.1:${((server as { address(): AddressInfo }).address()).port}`;
 
-/** As `GENERATED_MODULES` lists them: the filter that answers the runtime's own errors, and the feeds. */
+const users: IUserContext = {
+	resolveRequester: (req) => lookUp((name) => (req as { headers: Record<string, string> }).headers[name]) as Promise<RequesterContext>,
+	getCurrentUserId: () => Promise.reject(new Error('not asked')),
+};
+/** As `GENERATED_MODULES` lists them, over the app's sign-in: the filter that answers the runtime's own errors, who is asking, and the feeds. */
 const module = (...more: DynamicModule[]) => {
 	class AppModule {}
-	Module({ imports: [...more, KnownErrorsModule, FeedsModule.forRoot({ feeds, settings: () => ({ sync: settings, http: { origins: PAGES } }) })] })(AppModule);
+	Module({
+		imports: [...more, KnownErrorsModule, AccessModule.forRoot(ROLES), FeedsModule.forRoot({ feeds, settings: () => ({ sync: settings, http: { origins: PAGES } }) })],
+		providers: [{ provide: AUTH_USER_CONTEXT, useValue: users }],
+	})(AppModule);
 	return AppModule;
 };
 const auth = () => AuthModule.forRoot({ encryptionKey: { useValue: {} } as never });
 type NestApp = Awaited<ReturnType<typeof NestFactory.create>>;
-/** What an app of the auth subsystem has in front of every route (`installRequesterContext`). */
-async function listening(app: NestApp, options: RequesterContextOptions = { onUnresolved: 'reject' }): Promise<Served> {
-	const users = {
-		resolveRequester: (req: unknown) => lookUp((name) => (req as { headers: Record<string, string> }).headers[name]),
-		getCurrentUserId: () => Promise.reject(new Error('not asked')),
-	};
+async function listening(app: NestApp): Promise<Served> {
 	app.use((req: { headers: Record<string, string> }, _res: unknown, next: () => void) => void setTimeout(next, Number(req.headers['x-slow'] ?? 0)));
-	app.use(makeRequesterContextMiddleware(users as never, options));
 	await app.listen(0, '127.0.0.1');
 	const server = app.getHttpServer() as Parameters<typeof stopServing>[0];
 	return { url: at(server), stop: () => stopServing(server, () => app.close()) };
@@ -307,14 +312,16 @@ describe.each(Object.keys(TARGETS))('%s', (target) => {
 
 	it("nobody is refused in one way: a stranger, one on another site's page (on Hono, a 403 before that), and somebody who is no person", async () => {
 		const refusal = async (headers: Record<string, string>) => (await fetch(feed().url, { headers })).json();
-		const words = { statusCode: 401, error: 'Unauthorized', code: 'unauthenticated', message: 'sign in to open a feed' };
-		// The app's own id is a sign-in to every guard, and nobody to a feed.
+		const words = { statusCode: 401, error: 'Unauthorized', code: 'unauthenticated', message: 'nobody is signed in, and this needs somebody who is: sign in, then try again' };
+		// The app's own id names nobody a sign-in may say, on any route.
 		expect(await refusal(signIn('__system__'))).toEqual(words);
+		// A key with a role is somebody on every other route. A feed is opened by a person, and says so itself.
+		expect(await refusal({ authorization: 'Bearer a-key' })).toEqual({ ...words, message: 'sign in to open a feed' });
 		const elsewhere = { origin: 'https://some-site.example' };
 		expect(await read(feed().url, {})).toEqual(NOBODY);
 		// Hono asks which page it is before anybody is asked who they are; on Nest the guard is first.
 		expect(await read(feed().url, elsewhere)).toEqual(target === 'hono' ? [403, 'foreign_page'] : NOBODY);
-		// Hono's step has words of its own, the same on every route.
+		// On Hono they are the port's own, the same on every route.
 		if (target !== 'hono') for (const more of [{}, elsewhere] as Record<string, string>[]) expect(await refusal(more)).toEqual(words);
 	});
 
@@ -377,10 +384,10 @@ describe.each(Object.keys(TARGETS))('%s', (target) => {
 		expect(await soon(() => streams.open === 0)).toBe(true);
 	});
 
-	it('a database that is down is a 500, never "you are not a member"', async () => {
+	it('a database that is down is a 500 on Hono, and on Nest a request from nobody, as on every other route; never "you are not a member"', async () => {
 		const { url, headers } = feed('notes', signIn('ada', NORTH));
 		database.down = true;
-		for (const method of ['GET', 'POST'] as const) expect((await read(url, headers, method))[0]).toBe(500);
+		for (const method of ['GET', 'POST'] as const) expect(await read(url, headers, method)).toEqual(target === 'hono' ? [500, null] : NOBODY);
 	});
 
 	it('no log line names a person or a workspace, whatever is refused', async () => {
@@ -412,15 +419,13 @@ describe('what the app decides for every route, a feed too', () => {
 		return res;
 	};
 
-	// `installRequesterContext`'s own choice: by default a look-up that fails is a request with nobody signed in.
-	it.each([
-		['a 500 with onUnresolved: reject', { onUnresolved: 'reject' }, 500],
-		["a 401 by default, as on the app's every other route", {}, 401],
-	] as const)('a database that is down is %s, and Electric is not asked', async (_name, options, status) => {
-		const app = await listening(await NestFactory.create(module(auth()), { logger: false }), options);
+	it("a guard of the app's that says no more than Unauthorized: the caller is told in the feeds' words", async () => {
+		const nest = await NestFactory.create(module(), { logger: false });
+		nest.useGlobalGuards({ canActivate: () => { throw new UnauthorizedException(); } });
+		const app = await listening(nest);
 		try {
-			database.down = true;
-			expect((await shape(app)).status).toBe(status);
+			const res = await shape(app);
+			expect([res.status, await res.json()]).toEqual([401, { statusCode: 401, error: 'Unauthorized', code: 'unauthenticated', message: 'sign in to open a feed' }]);
 		} finally {
 			await app.stop();
 		}
@@ -487,6 +492,28 @@ describe('the answer, written by hand, in a process of its own', () => {
 			],
 		]);
 	}, 90_000);
+});
+
+it("on Hono a feed's request starts fresh, whoever's context it arrived in: it is for whoever the step names, and for nobody when it names none (ACCESS-2b-2)", async () => {
+	const seen: unknown[] = [];
+	const real = globalThis.fetch;
+	globalThis.fetch = (async () => {
+		seen.push(tryGetRequester());
+		return new Response('[]', { headers: { 'content-type': 'application/json' } });
+	}) as unknown as typeof fetch;
+	try {
+		// `ada` is signed in where the request starts, and an admin acts as them there.
+		const inside = (step: MiddlewareHandler, headers = {}) =>
+			withRequester({ userId: 'ada', actedBy: 'an-admin' }, async () => (await feedRoutes({ feeds, settings }, step).request('/sync/shape?feed=labels&offset=-1', { headers })).status);
+		expect(await inside(async (_c, next) => next())).toBe(401);
+		expect(await inside(requesterStep({ resolve: async () => ({ requester: {} }) }, access))).toBe(401);
+		expect(seen).toEqual([]);
+		expect(await inside(requesterStep({ resolve: async (r) => ({ requester: { userId: r.header('x-who')! } }) }, access), { 'x-who': 'ben' })).toBe(200);
+	} finally {
+		globalThis.fetch = real;
+	}
+	expect(seen).toEqual([expect.objectContaining({ userId: 'ben' })]);
+	expect(seen[0]).not.toHaveProperty('actedBy');
 });
 
 it('an app whose settings could not serve a feed does not start', async () => {

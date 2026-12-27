@@ -81,7 +81,7 @@ describe('the generated tRPC router', () => {
 		expect(off.get('http.ts')).not.toContain('trpc');
 		const on = generated(SET).get('http.ts')!;
 		expect(on).toContain("import { trpcHandler } from './trpc';");
-		expect(on).toContain("mountWayIn(http, { path: '/trpc', prefix, handler: trpcHandler(app, options.requester ?? null) });");
+		expect(on).toContain("mountWayIn(http, { path: '/trpc', prefix, handler: trpcHandler(app) });");
 	});
 
 	it('names an entity exposed to tRPC alone among those that need to know who is asking', () => {

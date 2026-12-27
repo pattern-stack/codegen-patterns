@@ -3,6 +3,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import type { CanActivate } from '@nestjs/common';
+import { assertUserInScope } from '../../../../../runtime/base-classes/scope-filters';
 import type { RequesterContext } from '../../../../../runtime/base-classes/tenant-context';
 import { MemoryOAuthStateStore } from '../../../../../runtime/subsystems/auth';
 import { getLoggerFactory, setLoggerFactory, type LoggerFactory } from '../../../../../runtime/logger';
@@ -77,13 +78,15 @@ describe.each(Object.keys(ADAPTERS) as AdapterName[])('an OAuth connect on %s', 
     const callback = await ann.open(app.crm.approve(whereTo(connect), 'ann'));
     expect(whereTo(callback)).toBe('/settings/connections?connected=crm');
     expect(app.saved.map((g) => g.userId)).toEqual(['ann']);
-    expect(app.savedAs).toEqual([{ userId: 'ann' }]);
+    // With the role she had when she started: the app's default one.
+    expect(app.savedAs).toEqual([{ userId: 'ann', roles: ['member'] }]);
   });
 
   const others: Array<[string, Omit<RequesterContext, 'userId'>]> = [
     ['a user', {}],
     ['an admin of an organization the starter is in', { scope: 'org', orgUserIds: ['ann', 'bob'] }],
     ['a superuser', { scope: 'superuser' }],
+    ['a key with a role and no person', { userId: undefined, roles: ['member'] } as never],
   ];
   for (const [who, reach] of others) {
     it(`refuses the same browser when somebody else is signed in by then: ${who}`, async () => {
@@ -108,15 +111,15 @@ describe.each(Object.keys(ADAPTERS) as AdapterName[])('an OAuth connect on %s', 
   // Ann starts in `ann-co`. A connection is a tenant's here, and other people's jobs in a tenant read it.
   const inAnnCo: RequesterContext = { userId: 'ann', tenantId: 'ann-co', roles: ['member'] };
   const backAs: Array<[string, RequesterContext | null, RequesterContext | undefined, RequesterContext]> = [
-    ['nobody is signed in any more', null, undefined, { userId: 'ann', tenantId: 'ann-co' }],
-    ['nobody is, and the request names another tenant', null, { tenantId: 'bob-co' }, { userId: 'ann', tenantId: 'ann-co' }],
+    ['nobody is signed in any more', null, undefined, inAnnCo],
+    ['nobody is, and the request names another tenant', null, { tenantId: 'bob-co' }, inAnnCo],
     [
       'she switched to another workspace, where she may do more',
       { userId: 'ann', tenantId: 'bob-co', roles: ['owner'], scope: 'superuser' },
       undefined,
-      { userId: 'ann', tenantId: 'ann-co' },
+      inAnnCo,
     ],
-    ['she is still there: as she is', inAnnCo, undefined, inAnnCo],
+    ['she is still there', inAnnCo, undefined, inAnnCo],
   ];
   for (const [when, requester, boundary, savedAs] of backAs) {
     it(`saves it in the tenant the connect was started in: ${when}`, async () => {
@@ -131,15 +134,87 @@ describe.each(Object.keys(ADAPTERS) as AdapterName[])('an OAuth connect on %s', 
     });
   }
 
-  it('refuses to start a connect when the app names two users for one request, before a state is made', async () => {
+  // A sign-in runs as the app itself: Ann's key is a row somebody else made, which she can't read.
+  for (const onlyNamesUsers of [false, true]) {
+    it(`connects for whoever asked, when only the app may look them up${onlyNamesUsers ? ' (`getCurrentUserId` alone)' : ''}`, async () => {
+      const asked: string[] = [];
+      const lookUp = (user: string) => (asked.push(user), assertUserInScope('the-admin-who-made-the-key', 'ApiKeyRepository'));
+      await start({ lookUp, onlyNamesUsers });
+      const ann = app.browser().signIn('ann');
+      const connect = await ann.open('/auth/crm/connect');
+      expect([connect.status, asked]).toEqual([302, ['ann']]);
+      await ann.open(app.crm.approve(whereTo(connect), 'ann'));
+      expect(app.saved.map((g) => g.userId)).toEqual(['ann']);
+      expect(app.savedAs.map((r) => r.userId)).toEqual(['ann']);
+    });
+  }
+
+  /** A store that counts the states made in it. */
+  const counting = () => {
+    const store = new MemoryOAuthStateStore();
+    const made: string[] = [];
+    const generate: typeof store.generate = async (record) => {
+      const state = await store.generate(record);
+      made.push(state);
+      return state;
+    };
+    return { made, store: { ttlMs: store.ttlMs, generate, consume: (state: string) => store.consume(state) } };
+  };
+  /** `an-admin` acts as Ann; anybody else is themselves, and says so. */
+  const actingAsAnn = (user: string): RequesterContext =>
+    user ? { userId: user === 'an-admin' ? 'ann' : user, actedBy: user, tenantId: 'ann-co' } : {};
+
+  it("starts none for an admin who acts as somebody: the account would be the admin's, saved as that person's", async () => {
+    const { made, store } = counting();
+    await start({ store, requesterOf: actingAsAnn });
+    const admin = app.browser().signIn('an-admin');
+    const connect = await admin.open('/auth/crm/connect?redirect=/settings');
+    expect([connect.status, await connect.json()]).toEqual([
+      403,
+      {
+        statusCode: 403,
+        error: 'Forbidden',
+        code: 'acting_as_another',
+        message:
+          'you are acting as somebody else, and this would save your own account as theirs: stop acting as them to connect yours, or have them connect it',
+      },
+    ]);
+    expect([connect.headers.getSetCookie(), made, app.saved]).toEqual([[], [], []]);
+  });
+
+  it('refuses the callback to an admin who acts as the person who started it, in the same browser', async () => {
+    await start({ requesterOf: actingAsAnn });
+    const shared = app.browser().signIn('ann');
+    const connect = await shared.open('/auth/crm/connect');
+    shared.signIn('an-admin');
+    await expectRefused(await shared.open(app.crm.approve(whereTo(connect), 'an-admin')), ['an-admin', 'ann']);
+    expect(logged[0]).toContain('is acting as the person who started it');
+  });
+
+  it('connects for somebody who acts as nobody but themselves', async () => {
+    await start({ requesterOf: actingAsAnn });
+    const ann = app.browser().signIn('ann');
+    const callback = await ann.open(app.crm.approve(whereTo(await ann.open('/auth/crm/connect')), 'ann'));
+    // What it is saved as is the state's; who is really there is the callback request's own word.
+    expect([callback.status, app.savedAs]).toEqual([302, [{ userId: 'ann', tenantId: 'ann-co', roles: ['member'], actedBy: 'ann' }]]);
+  });
+
+  it('connects for the user the requester names, and asks `getCurrentUserId` for no other', async () => {
+    await start({ requesterOf: (user) => (user ? { userId: 'ann', tenantId: 'ann-co' } : {}) });
+    const ann = app.browser().signIn('a-session-of-anns');
+    await ann.open(app.crm.approve(whereTo(await ann.open('/auth/crm/connect')), 'ann'));
+    expect(app.savedAs).toEqual([{ userId: 'ann', tenantId: 'ann-co', roles: ['member'] }]);
+  });
+
+  it('starts none for nobody (401) or for a key with no person (403), before a state is made', async () => {
     const store = new MemoryOAuthStateStore();
     let made = 0;
     await start({
       store: { ttlMs: store.ttlMs, generate: (r) => (made++, store.generate(r)), consume: (s) => store.consume(s) },
-      requesterOf: () => ({ userId: 'an-admin-acting-as-ann' }),
+      requesterOf: (user) => (user ? { roles: ['member'] } : {}),
     });
-    const res = await app.browser().signIn('ann').open('/auth/crm/connect');
-    expect([res.status, res.headers.get('location'), res.headers.getSetCookie(), made]).toEqual([500, null, [], 0]);
+    const code = async (browser: ReturnType<OAuthApp['browser']>) => ((await (await browser.open('/auth/crm/connect')).json()) as { code: string }).code;
+    expect([await code(app.browser()), await code(app.browser().signIn('a-key')), made]).toEqual(['unauthenticated', 'person_required', 0]);
   });
 
   for (const [who, signIn] of [['signed in', true], ['signed out', false]] as const) {

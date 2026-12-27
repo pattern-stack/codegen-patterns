@@ -18,10 +18,12 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 
 import { scopedClient } from '../../../runtime/base-classes/scoped-client';
 import { systemActor, withRequester, type RequesterContext } from '../../../runtime/base-classes/tenant-context';
-import { DRIZZLE } from '../../../runtime/constants/tokens';
+import { AUTH_USER_CONTEXT, DRIZZLE } from '../../../runtime/constants/tokens';
+import { errorBody } from '../../../runtime/errors';
 import { IS_PUBLIC_KEY, Public, SignedInGuard } from '../../../runtime/nest-signed-in.guard';
+import { nobodySignedIn } from '../../../runtime/requester';
 import { OPENAPI_REGISTRY, OpenApiRegistry } from '../../../runtime/shared/openapi';
-import { AUTH_USER_CONTEXT, AuthModule, installRequesterContext } from '../../../runtime/subsystems/auth';
+import { AuthModule } from '../../../runtime/subsystems/auth';
 
 const REPO = path.resolve(import.meta.dir, '../../..');
 setDefaultTimeout(180_000);
@@ -130,7 +132,7 @@ interface Options {
 	auth?: boolean;
 	/** Where the app's own global guard is registered: a module before the generated ones, after them, or in `main.ts`. */
 	ownGuard?: 'before' | 'after' | 'main.ts';
-	/** The context `app.listen()` is called inside. */
+	/** The context the app starts to listen inside. */
 	inside?: RequesterContext;
 }
 let asked = 0;
@@ -158,7 +160,6 @@ async function start({ signIn = true, auth = false, ownGuard, inside }: Options 
 	})
 	class AppModule {}
 	app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
-	installRequesterContext(app);
 	if (ownGuard === 'main.ts') app.useGlobalGuards(new OwnGuard());
 	const listen = () => app!.listen(0, '127.0.0.1');
 	await (inside ? withRequester(inside, listen) : listen());
@@ -182,7 +183,7 @@ function generatedRoutes(): [method: string, url: string][] {
 		.flatMap(({ route }) => (route ? Object.keys(route.methods).map((m): [string, string] => [m.toUpperCase(), route.path.replace(':id', ID)]) : []))
 		.filter(([, url]) => !['/health', '/mine', '/login'].includes(url));
 }
-const UNAUTHORIZED = { status: 401, body: { message: 'Unauthorized', statusCode: 401 }, reached: 0 };
+const UNAUTHORIZED = { status: 401, body: errorBody(nobodySignedIn()) as unknown, reached: 0 };
 const NOTE_ROUTES = [['GET', '/notes', 200], ['GET', `/notes/${ID}`, 200], ['GET', '/notes/search', 200], ['POST', '/notes', 201], ['PATCH', `/notes/${ID}`, 200], ['DELETE', `/notes/${ID}`, 204]] as const;
 
 describe('every generated controller', () => {

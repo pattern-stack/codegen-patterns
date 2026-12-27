@@ -9,7 +9,7 @@ import 'reflect-metadata';
 import { Global, Module } from '@nestjs/common';
 import { test, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
-import { as, signIn } from './sign-in';
+import { accessStep, as, signIn } from './sign-in';
 
 const TENANT = '11111111-1111-4111-8111-111111111111';
 const NOWHERE = '00000000-0000-4000-8000-000000000001';
@@ -28,7 +28,6 @@ beforeAll(async () => {
 	({ truncateAll, closeDb } = await import('./setup'));
 	({ withRequester } = await import('@shared/base-classes/tenant-context'));
 	const { OPENAPI_REGISTRY, OpenApiRegistry } = await import('@shared/openapi');
-	const { KnownErrorsModule } = await import('@shared/nest-error-filter');
 	const { DatabaseModule } = await import('../shared/database/database.module');
 	const { PriceListsModule } = await import('@gen/modules/price-lists/price-lists.module');
 	const { PriceListVersionsModule } = await import('@gen/modules/price-list-versions/price-list-versions.module');
@@ -40,12 +39,11 @@ beforeAll(async () => {
 	@Module({ providers: [{ provide: OPENAPI_REGISTRY, useFactory: () => new OpenApiRegistry() }], exports: [OPENAPI_REGISTRY] })
 	class OpenApiModule {}
 
-	@Module({ imports: [KnownErrorsModule, DatabaseModule, OpenApiModule, PriceListsModule, PriceListVersionsModule, PriceLinesModule, PriceChangesModule] })
+	@Module({ imports: [...(await accessStep()), await signIn(), DatabaseModule, OpenApiModule, PriceListsModule, PriceListVersionsModule, PriceLinesModule, PriceChangesModule] })
 	class PriceListsApp {}
 
 	const moduleRef = await Test.createTestingModule({ imports: [PriceListsApp] }).compile();
 	app = moduleRef.createNestApplication();
-	await signIn(app);
 	await app.init();
 	request = as(supertest, app, { tenantId: TENANT });
 	versions = app.get(PriceListVersionService, { strict: false });

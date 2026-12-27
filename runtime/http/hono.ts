@@ -7,24 +7,26 @@
  * and that body (the Nest target's, byte for byte). What a route checks before it binds, and what
  * the app answers outside any route, are Nest's too: a malformed `:id` (`ParseUUIDPipe`), an unknown route, a crash.
  *
- * Every route that runs a command or gives a live feed has one step before it (WAYS-1, `docs/specs/WAYS-1.md`): who is asking
- * (`requesterStep`). It is an argument of each `<entity>Routes`, of `commandRoutes` and of `feedRoutes`, so a route can't be
- * mounted without saying what runs before it.
+ * Who is asking is looked up once for every request, before any route (`whoIsAsking`, ACCESS-2b-2), so a route the author
+ * mounts runs as whoever signed in, or as nobody. Every route that runs a command or gives a live feed has a step of
+ * its own before it, which answers a refusal (`requesterStep`, WAYS-1). It is an argument of each `<entity>Routes`, of
+ * `commandRoutes` and of `feedRoutes`, so a route can't be mounted without saying what runs before it.
  */
 import { Duplex } from 'node:stream';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { z } from 'zod';
 import type { Command, Outcome } from '@pattern-stack/wiring/commands';
-import { withRequester } from '../base-classes/tenant-context';
+import { enterRequest, namesNobody, NOBODY, withNoRequester, type RequesterContext } from '../base-classes/tenant-context';
 import { attempt, invalidInput, invokeCommand, type CommandHttp } from '../commands';
-import { BadRequestError, errorBody } from '../errors';
+import { BadRequestError, errorBody, type ErrorBodyStatus } from '../errors';
+import { knownErrorAnswer } from '../known-errors';
 import { createLogger } from '../logger';
 import { addressCheck, type AddressCheckOptions } from './origin';
 export { useApiPage, type ApiPageOptions } from './api-page';
 import { isJsonBody, NOT_JSON } from './request';
 import type { GrantResolver } from '../access/grant-resolver';
-import { factsOf, nobodySignedIn, resolveRequester, type RequesterPort, type WayInHandler } from '../requester';
+import { factsOf, nobodySignedIn, resolveRequester, type RequesterPort, type WayInHandler, type WhoIsAsking } from '../requester';
 
 const logger = createLogger('http');
 
@@ -51,7 +53,7 @@ const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
 type RefusalStatus = 400 | 401 | 403 | 404 | 409 | 413 | 422;
 
 /** A status a JSON answer is sent with: a body-less one (204, 304) is a compile error. */
-type JsonStatus = Exclude<SuccessStatus, 204> | RefusalStatus | 500;
+type JsonStatus = Exclude<SuccessStatus, 204> | ErrorBodyStatus | 500;
 
 /** A JSON answer, typed as Nest's are. Every JSON answer the Hono app sends goes through it. */
 export function nestJson(c: Context, body: unknown, status: JsonStatus): Response {
@@ -156,7 +158,10 @@ export function useAddressCheck(app: Hono, options: Omit<AddressCheckOptions, 'w
   });
 }
 
-/** Installs Nest's answers outside any route: an unknown route (404 `Cannot GET /x`) and a crash (500). */
+/**
+ * Installs Nest's answers outside any command: an unknown route (404 `Cannot GET /x`), an error the runtime knows, thrown by
+ * a route the author mounted (its own status and body, as Nest's `KnownErrorsModule` answers it), and a crash (500).
+ */
 export function useNestFallbacks(app: Hono): void {
   app.notFound((c) => {
     // Nest names the request's original URL, query string included.
@@ -164,6 +169,8 @@ export function useNestFallbacks(app: Hono): void {
     return nestJson(c, { message: `Cannot ${c.req.method} ${url.pathname}${url.search}`, error: 'Not Found', statusCode: 404 }, 404);
   });
   app.onError((err, c) => {
+    const known = knownErrorAnswer(err);
+    if (known) return nestJson(c, known.body, known.status);
     // A crash is the server's fault: logged, and answered without its detail, as Nest's exception filter does.
     logger.error(`${c.req.method} ${c.req.path} crashed`, err);
     return nestJson(c, { statusCode: 500, message: 'Internal server error' }, 500);
@@ -225,16 +232,50 @@ export async function runRouted<Apis, I, T>(
   return answer(c, await invokeCommand(command, apis, input, {}), success);
 }
 
+/** What the look-up of a request answered, and which port was asked (null: an app with none). One entry per request. */
+interface Asked {
+  readonly port: RequesterPort | null;
+  /**
+   * Who needs somebody asks this: a command's route, tRPC, MCP. It throws what the port refused with, what crashed it, and,
+   * for a requester that names nobody, the 401 Nest's guard has.
+   */
+  readonly who: WhoIsAsking;
+}
+const ASKED = new WeakMap<Context, Asked>();
+
+type Answered = { readonly requester: RequesterContext } | { readonly error: unknown };
+
+const lookUp = (c: Context, port: RequesterPort | null, access: GrantResolver): Promise<Answered> =>
+  resolveRequester(port, access, factsOf(c.req.raw)).then(
+    (requester) => ({ requester }),
+    (error: unknown) => ({ error }),
+  );
+
+const somebodyIn = (answered: Answered): WhoIsAsking => async () => {
+  if ('error' in answered) throw answered.error;
+  if (namesNobody(answered.requester)) throw nobodySignedIn();
+  return answered.requester;
+};
+
 /**
- * The step before every route that runs a command or gives a live feed: who is asking, by the app's requester port, and what they may do, by
- * its `access` system, for the rest of the request. A refusal is answered here (401, 403, 400: `requesterError`'s), so the command never runs. It sits on the
- * routes themselves, so an unknown route is still a 404 and the OpenAPI document is still public.
+ * Who is asking, for every request and before any route (ACCESS-2b-2): by the app's requester port, and what they may do by
+ * its `access` system. It turns no request away. One the port refuses goes on as `NOBODY`, so an unknown route is still a
+ * 404, the OpenAPI document is still public, and a route the author mounts decides for itself. `requesterStep` answers the
+ * refusal where a command runs. So does it answer a port that throws; where nothing does, that is logged here.
+ *
+ * With no port (`null`) every request is from nobody, and whatever needs somebody refuses it.
  */
-export function requesterStep(port: RequesterPort, access: GrantResolver): MiddlewareHandler {
+export function whoIsAsking(port: RequesterPort | null, access: GrantResolver): MiddlewareHandler {
   return async (c, next) => {
-    const resolved = await attempt(() => resolveRequester(port, access, factsOf(c.req.raw)));
-    if (!resolved.ok) return answer(c, resolved, 200);
-    await withRequester(resolved.result, next);
+    const answered = await lookUp(c, port, access);
+    const who = somebodyIn(answered);
+    let heard = false;
+    ASKED.set(c, { port, who: () => ((heard = true), who()) });
+    // The request arrives here: nothing of the context it started in is left.
+    await withNoRequester(() => enterRequest('requester' in answered ? answered.requester : NOBODY, next));
+    if ('error' in answered && !heard && knownErrorAnswer(answered.error) === null) {
+      logger.error(`${c.req.method} ${c.req.path} ran as nobody, because the look-up of who is asking crashed`, answered.error);
+    }
   };
 }
 
@@ -242,9 +283,25 @@ const SAY_WHO_IS_ASKING =
   'Install identity (`codegen subsystem install identity`), or pass your own requester port: createApp(app, { listenOn, requester }).';
 
 /**
- * The step of an app that says nothing about who is asking: nobody can be somebody there, so every route it is before is a
- * 401 and no command runs, whatever the entity. That is logged once, when the app is made. With an entity whose rows depend
- * on who is asking (`scoped`, by name) or a live feed (`feeds`) the app doesn't start at all.
+ * The step before every route that runs a command or gives a live feed, and before a route of your own that needs somebody: it
+ * answers the refusal the port gave (401, 403, 400: `requesterError`'s) and a port's nobody (401), so the route never runs, and
+ * runs it as who the port says. It sits on the routes themselves. Behind `whoIsAsking` with the same port nothing is asked twice.
+ */
+export function requesterStep(port: RequesterPort, access: GrantResolver): MiddlewareHandler {
+  return async (c, next) => {
+    const asked = ASKED.get(c);
+    const resolved = await attempt(asked?.port === port ? asked.who : somebodyIn(await lookUp(c, port, access)));
+    if (!resolved.ok) return answer(c, resolved, 200);
+    const enter = () => enterRequest(resolved.result, next);
+    // Behind `whoIsAsking` the request has arrived already, and keeps who is really there (`actedBy`). With no such step it arrives here.
+    await (asked ? enter() : withNoRequester(enter));
+  };
+}
+
+/**
+ * `requesterStep` for an app that says nothing about who is asking: nobody can be somebody there, so every route it is before
+ * is a 401 and no command runs, whatever the entity. That is logged once, when the app is made. With an entity whose rows
+ * depend on who is asking (`scoped`, by name) or a live feed (`feeds`) the app doesn't start at all.
  */
 export function noRequesterStep(scoped: readonly string[], feeds: readonly string[] = []): MiddlewareHandler {
   const needs = [
@@ -255,8 +312,7 @@ export function noRequesterStep(scoped: readonly string[], feeds: readonly strin
     throw new Error(`createApp: ${needs.join('; ')}, and this app has no way to know who that is. ${SAY_WHO_IS_ASKING}`);
   }
   logger.warn(`createApp: nobody can sign in to this app, so every generated route answers 401. ${SAY_WHO_IS_ASKING}`);
-  return async (c) =>
-    answer(c, await attempt(async () => { throw nobodySignedIn(); }), 200);
+  return async (c) => answer(c, await attempt(async () => { throw nobodySignedIn(); }), 200);
 }
 
 /** A command in the app's table, routed when it carries its HTTP binding. */
@@ -290,12 +346,17 @@ export function commandRoutes<Apis>(commands: readonly TableCommand<Apis>[], api
 
 /**
  * Mounts a way in that answers whole requests (tRPC, MCP): at `path` under the workspace's `prefix`, and at the root, where
- * a call that needs no workspace answers. The handler resolves who is asking itself, so it can refuse in its own words.
+ * a call that needs no workspace answers. The handler is handed who is asking, as the step before every route looked it up
+ * (`whoIsAsking`), so it can refuse in its own words.
  */
 export function mountWayIn(app: Hono, { path, prefix, handler }: { path: string; prefix: string; handler: WayInHandler }): void {
   for (const at of new Set([`${prefix}${path}`, path])) {
     const depth = at.split('/').length;
-    const serve = async (c: Context) => handler(await withBodyRead(c.req.raw), new URL(c.req.url).pathname.split('/').slice(0, depth).join('/'));
+    const serve = async (c: Context) => {
+      const asked = ASKED.get(c);
+      if (!asked) throw new Error(`${path}: nothing has looked up who is asking. Mount whoIsAsking(port, access) before it, as createApp does.`);
+      return handler(await withBodyRead(c.req.raw), new URL(c.req.url).pathname.split('/').slice(0, depth).join('/'), asked.who);
+    };
     app.all(at, serve);
     app.all(`${at}/*`, serve);
   }

@@ -53,14 +53,5 @@ export { AuthenticatedGuard } from './guards/authenticated.guard';
 // One definition for this guard and the one on the generated controllers.
 export { Public, IS_PUBLIC_KEY } from '../../nest-signed-in.guard';
 
-// Middleware — RequesterContext boundary (bridges auth → ambient tenant scope)
-export {
-  installRequesterContext,
-  makeRequesterContextMiddleware,
-  resolveRequesterContext,
-  resolveUserContext,
-  type RequesterContextOptions,
-} from './middleware/requester-context';
-
 // Module
 export { AuthModule, type AuthModuleOptions } from './auth.module';

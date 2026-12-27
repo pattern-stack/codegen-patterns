@@ -369,7 +369,9 @@ describe('the workspace operations', () => {
     await withRequester({ userId: A }, () => t.service.createWorkspace({ name: 'Acme', slug: 'acme' }));
     await t.as(A, 'owner')(() => t.service.addMember({ userId: B, role: 'member' }));
     await t.as(B, 'member')(() => t.service.removeMember({ userId: B }));
-    await expect(withRequester({}, () => t.service.listMine())).rejects.toBeInstanceOf(UnauthorizedError);
+    await expect(withRequester({}, () => t.service.listMine())).rejects.toMatchObject({ status: 401, code: 'unauthenticated' });
+    // A key with a role is somebody, and no person who could have a workspace.
+    await expect(withRequester({ roles: ['member'] }, () => t.service.listMine())).rejects.toMatchObject({ status: 403, code: 'person_required' });
     await expect(t.as(A, 'owner')(() => t.service.addMember({ userId: B, role: 'boss' }))).rejects.toThrow(/isn't a role/);
   });
 });

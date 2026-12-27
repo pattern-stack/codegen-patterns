@@ -1,0 +1,11 @@
+# Hono parity (ACCESS-2b-2): an entity whose rows are one person's.
+entity:
+  name: memo
+  plural: memos
+  context: crm
+
+fields:
+  title: { type: string, required: true, max_length: 255 }
+
+behaviors:
+  - user_tracking

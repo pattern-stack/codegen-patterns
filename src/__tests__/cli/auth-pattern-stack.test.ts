@@ -49,7 +49,7 @@ describe('subsystem install auth under pattern-stack', () => {
 		expect(patternStackSubsystemRefusal('cache', 'drizzle')).toMatch(/Supported: .*auth, auth-integrations/);
 	});
 
-	it("vendors no Nest file: the module, the barrel, the controller, the guard, @Public, the requester middleware", () => {
+	it("vendors no Nest file: the module, the barrel, the controller, the guard, @Public", () => {
 		const filter = patternStackFileFilter('auth', () => true);
 		for (const f of [
 			'auth.module.ts',
@@ -57,7 +57,6 @@ describe('subsystem install auth under pattern-stack', () => {
 			'controllers/auth.controller.ts',
 			'auth.controller.ts',
 			'guards/authenticated.guard.ts',
-			'middleware/requester-context.ts',
 		]) {
 			expect(filter(f)).toBe(false);
 		}
@@ -70,7 +69,6 @@ describe('subsystem install auth under pattern-stack', () => {
 			'backends/encryption-key/env.ts',
 			'runtime/oauth2-refresh.strategy.ts',
 			'runtime/oauth-callback-url.ts',
-			'protocols/user-context.ts',
 		]) {
 			expect(filter(f)).toBe(true);
 		}

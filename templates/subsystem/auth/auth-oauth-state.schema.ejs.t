@@ -20,6 +20,9 @@ force: true
  *                     is saved in (AUTH-1); text, as `user_id` is. NULL: none
  *                     was named, or an older release wrote the row. `''`: the
  *                     partition with no tenant, which is a tenant of its own.
+ *   - `roles`       — the access roles they had there, which the account is saved
+ *                     with (ACCESS-2b-2). `{}`: none. NULL: an older release
+ *                     wrote the row, and the app's default role applies.
  *   - `redirect`    — optional post-callback redirect path.
  *   - `browser_key_hash` — SHA-256 of the key the connect gave its browser; the
  *                     callback takes only a browser that holds it (AUTH-1).
@@ -37,6 +40,7 @@ export const authOAuthState = pgTable('auth_oauth_state', {
   state: text('state').primaryKey(),
   userId: text('user_id').notNull(),
   tenantId: text('tenant_id'),
+  roles: text('roles').array(),
   redirect: text('redirect'),
   browserKeyHash: text('browser_key_hash').notNull().default(''),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),

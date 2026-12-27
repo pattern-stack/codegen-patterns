@@ -28,6 +28,9 @@
  */
 import { tokenKey } from '../token-key';
 
+// The app binds its sign-in whether or not it has this subsystem, so the token lives with the runtime's own.
+export { AUTH_USER_CONTEXT } from '../../constants/tokens';
+
 // ADR-037: namespaced `Symbol.for(...)` keys so a token matches by VALUE across
 // import boundaries — the package copy and a (legacy) vendored copy resolve to
 // the SAME symbol, eliminating the dual-package DI-token identity hazard that
@@ -38,7 +41,6 @@ export const OAUTH_STATE_STORE = Symbol.for(tokenKey('auth', 'oauth-state-store'
 export const AUTH_CONNECTION_READER = Symbol.for(tokenKey('auth', 'connection-reader'));
 export const AUTH_CONNECTION_TOKEN_WRITER = Symbol.for(tokenKey('auth', 'connection-token-writer'));
 export const AUTH_CONNECTION_GRANT_SINK = Symbol.for(tokenKey('auth', 'connection-grant-sink'));
-export const AUTH_USER_CONTEXT = Symbol.for(tokenKey('auth', 'user-context'));
 export const STRATEGY_REGISTRY = Symbol.for(tokenKey('auth', 'strategy-registry'));
 /**
  * Holds the resolved `AuthModuleOptions` (used by `AuthController` to read

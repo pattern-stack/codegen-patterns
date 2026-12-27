@@ -5,8 +5,7 @@
  * declared no tenant scope, so `GET /meetings` and `GET /meetings/:id` read across
  * tenants: the child declares no `tenant_scoped` of its own (R5), and nothing derived
  * it from the base. This suite mounts the GENERATED `MeetingsModule` as emitted, behind
- * a boundary that installs the requester context from a header — the one thing this
- * harness's other HTTP suites lack, because they mount deliberately unscoped entities.
+ * the access step and a sign-in that reads who is asking, and their tenant, from headers.
  *
  * It goes red on the S2 tree: the list returns tenant B's row to tenant A, and the
  * by-id route returns 200 where it must return 404.
@@ -17,6 +16,7 @@ import 'reflect-metadata';
 import { Global, Module } from '@nestjs/common';
 import { test, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
+import { accessStep, as, signIn } from './sign-in';
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111';
 const TENANT_B = '22222222-2222-4222-8222-222222222222';
@@ -41,12 +41,9 @@ beforeAll(async () => {
   supertest = (await import('supertest')).default;
   ({ truncateAll, closeDb, getTestDb } = await import('./setup'));
   ({ sql } = await import('drizzle-orm'));
-  const { withRequester } = await import('@shared/base-classes/tenant-context');
   const { OPENAPI_REGISTRY, OpenApiRegistry } = await import('@shared/openapi');
   const { DatabaseModule } = await import('../shared/database/database.module');
   const { MeetingsModule } = await import('@gen/modules/meetings/meetings.module');
-  // What the generated modules barrel lists first: a service's own 404 answers as itself, not as a 500.
-  const { KnownErrorsModule } = await import('@shared/nest-error-filter');
 
   // The generated module registers its Zod DTOs with the shared registry at init.
   @Global()
@@ -56,19 +53,13 @@ beforeAll(async () => {
   })
   class OpenApiModule {}
 
-  @Module({ imports: [KnownErrorsModule, DatabaseModule, OpenApiModule, MeetingsModule] })
+  @Module({ imports: [...(await accessStep()), await signIn(), DatabaseModule, OpenApiModule, MeetingsModule] })
   class ScopedMeetingsApp {}
 
   const moduleRef = await Test.createTestingModule({ imports: [ScopedMeetingsApp] }).compile();
   app = moduleRef.createNestApplication();
-  // The boundary a real app's auth installs: the requester context, from a header here.
-  app.use((req: any, _res: any, next: () => void) => {
-    const tenant = req.headers['x-tenant-id'];
-    if (typeof tenant !== 'string') return next();
-    return withRequester({ userId: USER, organizationId: null, tenantId: tenant }, () => next());
-  });
   await app.init();
-  request = supertest(app.getHttpServer());
+  request = as(supertest, app, { userId: USER });
 });
 
 beforeEach(async () => {
@@ -111,10 +102,10 @@ d('GET /meetings and GET /meetings/:id are tenant-scoped (A8)', () => {
     await request.get(`/meetings/${ids.meetingB}`).set('x-tenant-id', TENANT_A).expect(404);
   });
 
-  test('with no tenant boundary the scope is strict: the read fails, it never returns the union', async () => {
+  test('with no tenant the scope is strict: the read is refused, it never returns the union', async () => {
     await seed();
-    const res = await request.get('/meetings');
-    expect(res.status).toBeGreaterThanOrEqual(400);
-    expect(JSON.stringify(res.body)).not.toContain(ids.meetingB);
+    const refused = async (ask: any) => { const { status, body } = await ask.get('/meetings'); return [status, body.code]; };
+    expect(await refused(request)).toEqual([400, 'workspace_required']);
+    expect(await refused(supertest(app.getHttpServer()))).toEqual([401, 'unauthenticated']);
   });
 });

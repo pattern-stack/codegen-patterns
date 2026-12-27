@@ -17,6 +17,7 @@ import { callTool, mcpTools, type McpApp } from '../../../runtime/mcp';
 import { KnownErrorsModule } from '../../../runtime/nest-error-filter';
 import type { RequesterPort } from '../../../runtime/requester';
 import { mutation, router, trpcWayIn } from '../../../runtime/trpc';
+import { servedWayIn } from './_way-in';
 
 const TENANT = '7c0b1f52-6d1e-4c55-9a53-0a4b8f6f2d11';
 const refusedBy = (code: string, detail: string) => Object.assign(new Error('failed query'), { cause: { code, detail, constraint: 'notes_c' } });
@@ -73,7 +74,7 @@ const post = (url: string) => new Request(url, { method: 'POST', headers: { 'con
 const WAYS: Record<string, () => Promise<string>> = {
 	'REST on Nest': async () => (await fetch(`${await nest.getUrl()}/notes`, { method: 'POST' })).text(),
 	'REST on Hono': async () => (await hono.request('/notes', { method: 'POST' })).text(),
-	tRPC: async () => (await trpcWayIn(trpc, {}, somebody, access)(post('http://app.test/trpc/create'), '/trpc')).text(),
+	tRPC: async () => (await servedWayIn(trpcWayIn(trpc, {}), { path: '/trpc', requester: somebody, access })(post('http://app.test/trpc/create'))).text(),
 	MCP: async () => JSON.stringify(await callTool(mcpTools(mcp, {}), 'create_record', { entity: 'note', values: {} })),
 	'a command': async () => JSON.stringify(await create.run(null as never, {})),
 };

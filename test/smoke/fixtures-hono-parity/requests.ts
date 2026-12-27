@@ -15,7 +15,21 @@
  */
 import type { Answer } from '../_parity-diff';
 
-export type Send = (step: string, method: string, path: string, body?: { json: unknown } | { raw: string; type?: string | null }) => Promise<Answer>;
+/** Who sends a request: the API key it carries (`PEOPLE`), or null for nobody. Ann, unless a step says. */
+export type Who = keyof typeof PEOPLE | null;
+export type Send = (step: string, method: string, path: string, body?: { json: unknown } | { raw: string; type?: string | null }, as?: Who) => Promise<Answer>;
+
+const [A, B] = ['aaaaaaaa-0000-4000-8000-00000000000a', 'bbbbbbbb-0000-4000-8000-00000000000b'];
+const [ANN, BOB] = ['11111111-0000-4000-8000-000000000001', '22222222-0000-4000-8000-000000000002'];
+/** The keys the app knows (ACCESS-2b-2): the maker, the workspace it acts in, its role, and whether it is its maker's own. */
+const PEOPLE = {
+	ann: { maker: ANN, actsIn: A, role: 'owner', forItsMaker: true },
+	bob: { maker: BOB, actsIn: B, role: 'member', forItsMaker: true },
+	'ann in no workspace': { maker: ANN, actsIn: null, role: null, forItsMaker: true },
+	'a key with no person': { maker: ANN, actsIn: A, role: 'member', forItsMaker: false },
+	'a key with no person and no workspace': { maker: ANN, actsIn: null, role: 'member', forItsMaker: false },
+	"a role of the app's own": { maker: BOB, actsIn: B, role: 'system', forItsMaker: true },
+} as const;
 
 /** What the script can do to one app beside sending it a request. */
 export interface AppDatabase {
@@ -57,7 +71,57 @@ const documents = ({ body }: Answer): void => {
 	if (new Set(ids).size !== ids.length) throw new Error(`requests: two operations have one id: ${ids.join(', ')}`);
 };
 
+/** Who is asking (ACCESS-2b-2), on every kind of route: the same answer on both targets, and never another's rows. */
+async function whoIsAsking(send: Send, { sql }: AppDatabase): Promise<void> {
+	await sql(`INSERT INTO tickets (tenant_id, title) VALUES ('${A}', 'in A'), ('${B}', 'in B')`);
+	await sql(`INSERT INTO memos (user_id, title) VALUES ('${ANN}', 'of Ann'), ('${BOB}', 'of Bob')`);
+	const titles = (answer: Answer) => (answer.body as { items: { title: string }[] }).items.map((row) => row.title).join();
+	const held = async (step: string, path: string, as: Who, status: number, said: string) => {
+		const answer = await send(step, 'GET', path, undefined, as);
+		answers(status, answer, step);
+		const got = status === 200 ? titles(answer) : (answer.body as { code?: string }).code;
+		if (got !== said) throw new Error(`requests: '${step}' said '${got}', not '${said}': ${JSON.stringify(answer.body)}`);
+	};
+	for (const [where, prefix] of [['', ''], [' (a public route)', '/public']] as const) {
+		await held(`tickets for Ann${where}`, `${prefix}/tickets`, 'ann', 200, 'in A');
+		await held(`tickets for Bob${where}`, `${prefix}/tickets`, 'bob', 200, 'in B');
+		await held(`memos for Ann${where}`, `${prefix}/memos`, 'ann', 200, 'of Ann');
+		await held(`memos for Bob${where}`, `${prefix}/memos`, 'bob', 200, 'of Bob');
+		// The role `system` in a sign-in is nobody's: whoever claims it reads their own rows and no more.
+		await held(`memos for somebody who claims the app's own role${where}`, `${prefix}/memos`, "a role of the app's own", 200, 'of Bob');
+		await held(`tickets in no workspace${where}`, `${prefix}/tickets`, 'ann in no workspace', 400, 'workspace_required');
+		await held(`memos in no workspace${where}`, `${prefix}/memos`, 'ann in no workspace', 200, 'of Ann');
+		await held(`tickets for a key with no person${where}`, `${prefix}/tickets`, 'a key with no person', 200, 'in A');
+		await held(`memos for a key with no person${where}`, `${prefix}/memos`, 'a key with no person', 403, 'person_required');
+		await held(`tickets for a key with no person and no workspace${where}`, `${prefix}/tickets`, 'a key with no person and no workspace', 400, 'workspace_required');
+		await held(`tickets for nobody${where}`, `${prefix}/tickets`, null, 401, 'unauthenticated');
+		await held(`memos for nobody${where}`, `${prefix}/memos`, null, 401, 'unauthenticated');
+	}
+	// Nobody, on every other kind of route.
+	await held('a list nobody owns, for nobody', '/accounts', null, 401, 'unauthenticated');
+	for (const [step, method, path, status, body] of [
+		['create for nobody', 'POST', '/memos', 401, { title: 'x' }],
+		['find for nobody', 'GET', `/tickets/${MISSING}`, 401, undefined],
+		['find by a malformed id for nobody', 'GET', '/tickets/nope', 401, undefined],
+		['update for nobody', 'PATCH', `/memos/${MISSING}`, 401, { title: 'x' }],
+		['delete for nobody', 'DELETE', `/memos/${MISSING}`, 401, undefined],
+		['a public route that reads nothing, for nobody', 'GET', '/public/open', 200, undefined],
+		['an unknown route for nobody', 'GET', '/nope', 404, undefined],
+		['the OpenAPI document for nobody', 'GET', '/docs-json', 200, undefined],
+	] as const) {
+		answers(status, await send(step, method, path, body === undefined ? undefined : { json: body }, null), step);
+	}
+	const created = 'create a ticket in no workspace';
+	answers(400, await send(created, 'POST', '/tickets', { json: { title: 'x' } }, 'ann in no workspace'), created);
+}
+
 export async function requests(send: Send, { recorded, sql }: AppDatabase): Promise<void> {
+	// Its sign-in's own rows, which no route writes. Every request below is Ann's unless it says whose.
+	for (const [token, { maker, actsIn, role, forItsMaker }] of Object.entries(PEOPLE)) {
+		const text = (value: string | null) => (value === null ? 'NULL' : `'${value}'`);
+		await sql(`INSERT INTO api_keys (user_id, token, acts_in, role, for_its_maker) VALUES ('${maker}', '${token.replaceAll("'", "''")}', ${text(actsIn)}, ${text(role)}, ${forItsMaker})`);
+	}
+
 	/** A request held to its status, whatever the other app answers. */
 	const stated = async (status: number, ...request: Parameters<Send>): Promise<Answer> => {
 		const answer = await send(...request);
@@ -301,6 +365,8 @@ export async function requests(send: Send, { recorded, sql }: AppDatabase): Prom
 	]);
 	await send('find a price list: its versions are not in it', 'GET', `/price_lists/${list}`);
 	await send('find a price list with its live version', 'GET', `/price_lists/${list}?include=liveVersion.lines`);
+
+	await whoIsAsking(send, { recorded, sql });
 
 	// Outside any route.
 	await send('an unknown route is 404', 'GET', '/nope?x=1');

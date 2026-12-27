@@ -72,9 +72,9 @@ The generated data plane is **closed by default**:
 
 - Every generated controller carries `@UseGuards(SignedInGuard)`: 401 unless
   somebody is signed in, with or without the auth subsystem. No option turns it
-  off. A sign-in of the app's own must set the requester (`IUserContext` plus
-  `installRequesterContext(app)`). Never give a stranger a role: a requester with
-  a role is somebody.
+  off. A sign-in of the app's own is an `IUserContext` bound under
+  `AUTH_USER_CONTEXT`; nothing goes in `main.ts` for it. Never give a stranger a
+  role: a requester with a role is somebody.
 - On Hono (`target.http: hono`) every generated way in asks one requester port:
   401 with no port, or when it names nobody. Pass `createApp(app, { listenOn, requester })`
   (`listenOn` is `app.system('settings').http.listenOn`, the address `serve` is given)
@@ -83,14 +83,31 @@ The generated data plane is **closed by default**:
 - `AuthModule.forRoot` binds `AuthenticatedGuard` globally, for the app's own
   routes too. Any route not marked `@Public()` returns 401 when the request has
   no authenticated requester.
-- `main.ts` calls `installRequesterContext(app)` and **refuses to start** when
-  no `IUserContext` is bound under `AUTH_USER_CONTEXT`.
-  `auth.devAllowAnonymous: true` in `codegen.config.yaml` bypasses this — after
-  you regenerate (see below), and opens no generated route. It is for localhost
-  only; never ship it.
-- Every request starts at `installRequesterContext(app)` with no requester. A middleware of the app's own that sets a
-  context (a tenant from the host) goes after that call, and only where `tryGetRequester()` finds nobody, or a member
-  of one tenant would become a member of another. `docs/consumer/auth.md` in the package's repository has the lines.
+- `main.ts` calls `assertSignIn(app)` (with `runtime: vendored`, once `codegen project
+  upgrade-auth` has written it), which **refuses to start** when no
+  `IUserContext` is bound under `AUTH_USER_CONTEXT`. No config key turns that
+  off: for development bind one that names a fixed user (`docs/CONSUMER-SETUP.md`
+  in the package's repository, › A sign-in for development).
+- **Every request is somebody or nobody.** The generated `AccessModule` asks the
+  `IUserContext` before anything else, and again before the guards when that found
+  nobody, and enters the request with that person's grants. Don't write a middleware for it. With nobody signed in,
+  `tryGetRequester()` gives a requester that names nobody, never `undefined`: ask
+  `namesNobody(requester)`. A `@Public()` route runs as whoever signed in, or as
+  nobody; a workspace's or a person's rows are a 401 there for nobody.
+- A step of the app's own that gives nobody a tenant (from the host) goes in
+  `main.ts` after `NestFactory.create`, and calls `enterRequest({ ...requester,
+  tenantId }, next)` only where `namesNobody(requester)`: without that a member of
+  one tenant reads another's rows through its host.
+- A WebSocket or message handler of the app's own has no requester: Nest runs no
+  middleware there. `access.runAs(await requesterOf(client.request), fn)`, with
+  `@Inject(REQUESTER_OF)` and `@Inject(ACCESS)`.
+- An `IUserContext` runs as the app itself: return who signed in, never a copy of
+  `requireRequester()`. A `tenant_scoped` key table throws: read it inside
+  `withAllTenants(fn)`, and build the answer after that call, not in it. Share no
+  batching loader between the sign-in and the routes. In an app's tests bind one too: `app.use(withRequester…)`
+  before `app.init()` is dropped. A session set with `app.use` in `main.ts`, or in
+  `AppModule`'s own `configure()`, is found; from another module it comes too late (401), and a handler mounted in
+  `main.ts` doesn't see it: `CONSUMER-SETUP.md`, "A session or parsed cookies on Nest".
 - Generated controllers do **not** read `x-user-id` / `x-tenant-id` headers.
   Use cases get the actor from the request context (`tryGetRequester()`).
   Don't add header-sourced identity back.
@@ -102,8 +119,8 @@ The generated data plane is **closed by default**:
 
 **Upgrading from before 0.30.0:** after bumping the package, run
 `codegen project update`, then `codegen project upgrade-auth`. The latter is
-idempotent: it wires `AuthModule` plus the boot check into `app.module.ts`
-and `main.ts`. Then bind your own `IUserContext`, backed by your session or
+idempotent: it wires `AuthModule` into `app.module.ts` and `assertSignIn` into
+`main.ts`. An older `main.ts`'s own check no longer compiles: delete it. Then bind your own `IUserContext`, backed by your session or
 JWT scheme.
 
 ## Routing — load the focused skill for deep work
@@ -315,9 +332,9 @@ uncommitted file codegen didn't make.
   module folder per entity with fixed file names, so none of them had a meaning left.
   `expose:` lists ways in (`rest`, `trpc`, `mcp`); `repository` and `electric` are errors that say what to write.
 - **Your app never reads `codegen.config.yaml`.** The keys it needs at boot —
-  `openapi.*`, `auth.devAllowAnonymous`, `jobs.pools`, the worker's
+  `openapi.*`, `jobs.pools`, the worker's
   `jobs.backend` / `jobs.extensions.*` — are validated and written into
-  `src/generated/app-config.ts` (`openapiConfig`, `authConfig`, `jobPools`,
+  `src/generated/app-config.ts` (`openapiConfig`, `jobPools`,
   `jobWorkerOptions`), which `main.ts`, the subsystem barrel and `worker.ts`
   import. `worker.ts` holds no config value — never edit options into it.
   After editing one, regenerate (`codegen entity new --all` or any

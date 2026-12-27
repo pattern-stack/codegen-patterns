@@ -3,7 +3,7 @@ to: src/infrastructure/broadcast/websocket-broadcast.backend.ts
 force: true
 ---
 <%- typeof generatedBanner !== 'undefined' ? generatedBanner : '' %>
-import { Injectable, Logger, type OnModuleInit } from '@nestjs/common'
+import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common'
 import { ModuleRef } from '@nestjs/core'
 import {
   WebSocketGateway,
@@ -16,12 +16,11 @@ import {
   WsException,
 } from '@nestjs/websockets'
 import type { Server, Socket } from 'socket.io'
-import {
-  AUTH_USER_CONTEXT,
-  resolveRequesterContext,
-  type IUserContext,
-} from '<%= authImport %>'
-import { withRequester } from '<%= tenantContextImport %>'
+import type { GrantResolver } from '<%= accessImport %>'
+import { namesNobody } from '<%= tenantContextImport %>'
+import { ACCESS, AUTH_USER_CONTEXT, REQUESTER_OF } from '<%= tokensImport %>'
+import { statusOf } from '<%= errorsImport %>'
+import type { RequesterOf } from '<%= nestAccessImport %>'
 import { BROADCAST_ACCESS, type BroadcastAccess } from './broadcast-access.interface'
 import type {
   BroadcastBackend,
@@ -90,10 +89,13 @@ export class WebSocketBroadcastBackend
 
   readonly supportsPush = true
 
-  private userContext!: IUserContext
-  private access!: BroadcastAccess
+  private channelAccess!: BroadcastAccess
 
-  constructor(private readonly moduleRef: ModuleRef) {}
+  constructor(
+    @Inject(ModuleRef) private readonly moduleRef: ModuleRef,
+    @Inject(REQUESTER_OF) private readonly requesterOf: RequesterOf,
+    @Inject(ACCESS) private readonly access: GrantResolver,
+  ) {}
 
   /** Looked up across the whole app, so AppModule can provide them; the app does not start without them. */
   onModuleInit(): void {
@@ -103,8 +105,8 @@ export class WebSocketBroadcastBackend
       return bound
     }
     try {
-      this.userContext = find<IUserContext>(AUTH_USER_CONTEXT)
-      this.access = find<BroadcastAccess>(BROADCAST_ACCESS)
+      find(AUTH_USER_CONTEXT)
+      this.channelAccess = find<BroadcastAccess>(BROADCAST_ACCESS)
     } catch (cause) {
       throw new Error(`${ACCESS_REQUIRED}\n${cause}`, { cause })
     }
@@ -181,23 +183,22 @@ export class WebSocketBroadcastBackend
 
   /** Refuses unless the caller may join everything still `wanted`; a refusal never says whether a channel exists. */
   private async assertMayJoin(client: Socket, wanted: Set<string>): Promise<void> {
-    // As at the HTTP boundary, an IUserContext that throws means nobody is signed in
-    const requester = await resolveRequesterContext(this.userContext, client.request).catch((error) => {
-      this.logger.debug(`Client ${client.id} is not signed in: ${error}`)
-      return undefined
-    })
+    // Asked for each message, as an HTTP request is asked for each request, and answered the same way
+    const requester = await this.requesterOf(client.request)
+    const nobody = namesNobody(requester)
 
     // A name taken out of the set is never reached
     for (const channel of wanted) {
       let allowed: boolean | undefined
       try {
-        allowed =
-          requester &&
-          (await withRequester(requester, () => this.access.mayJoin(requester, channel)))
+        allowed = !nobody && (await this.access.runAs(requester, () => this.channelAccess.mayJoin(requester, channel)))
       } catch (error) {
-        // An error about a name already taken out no longer matters, as a refusal does not
-        if (wanted.has(channel)) throw error
-        this.logger.debug(`Client ${client.id} had left channel ${channel} when mayJoin failed: ${error}`)
+        // A permission `mayJoin` requires and the caller doesn't hold (401, 403) is a no. An error about a name already
+        // taken out no longer matters, as a refusal does not
+        const refused = [401, 403].includes(statusOf(error) ?? 0)
+        if (wanted.has(channel) && !refused) throw error
+        if (refused) allowed = false
+        this.logger.debug(`Client ${client.id} does not join channel ${channel}: ${error}`)
       }
       if (allowed !== true && wanted.has(channel)) {
         throw new WsException(`You may not join channel "${channel}"`)

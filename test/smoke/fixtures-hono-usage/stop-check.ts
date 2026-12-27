@@ -6,6 +6,7 @@
 import { spawn } from 'node:child_process';
 import { createServer, type AddressInfo } from 'node:net';
 import { composeApp } from './compose';
+import { systemActor } from './shared/base-classes/tenant-context';
 
 const same = (actual: unknown, expected: unknown, what: string): void => {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`stop-check: ${what}: got ${JSON.stringify(actual)}, not ${JSON.stringify(expected)}`);
@@ -33,7 +34,8 @@ export async function stopCheck(url: string): Promise<void> {
   // Who asks, and in which workspace.
   const app = composeApp({ databaseUrl: url });
   await app.start();
-  const ada = (await app.module('identity').user.useCases.create.execute({ email: 'ada@stop.test', displayName: 'ada' })).id;
+  const created = await app.system('access').runAs(systemActor(null), () => app.module('identity').user.useCases.create.execute({ email: 'ada@stop.test', displayName: 'ada' }));
+  const ada = created.id;
   await app.stop();
 
   const held = { asked: 0, ended: 0 };

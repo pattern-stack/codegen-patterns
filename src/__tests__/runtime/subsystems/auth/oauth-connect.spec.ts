@@ -10,7 +10,21 @@ import {
   startOAuthConnect,
   type IOAuthStateStore,
 } from '../../../../../runtime/subsystems/auth/core';
-import { systemActor, withRequester, type RequesterContext } from '../../../../../runtime/base-classes/tenant-context';
+import {
+  enterRequest,
+  NOBODY,
+  systemActor,
+  withAllTenants,
+  withNoRequester,
+  withOrgScope,
+  withRequester,
+  withSuperuserScope,
+  withTenantScope,
+  withUserScope,
+  type RequesterContext,
+} from '../../../../../runtime/base-classes/tenant-context';
+import { testAccess } from '../../../../../runtime/access/testing';
+import { MemoryEventBus } from '../../../../../runtime/subsystems/events/event-bus.memory-backend';
 import { getLoggerFactory, setLoggerFactory, type LoggerFactory } from '../../../../../runtime/logger';
 
 let boundBefore: LoggerFactory;
@@ -107,9 +121,14 @@ describe.each([
     ['a tenant with no user signed in, then nobody', { tenantId: 't-1' }, null, ann('t-1')],
     ['the partition with no tenant, then nobody', ann(null), null, ann(null)],
     ['the partition with no tenant, then a tenant', ann(null), ann('t-2'), ann(null)],
-    ['the starter in the same tenant: kept as they are', ann('t-1'), admin, admin],
-    ['the starter in no tenant, as before: kept as they are', ann(), { ...ann(), roles: ['admin'] }, { ...ann(), roles: ['admin'] }],
+    ["the starter in the same tenant, with another reach now: the connect's own", ann('t-1'), admin, ann('t-1')],
+    ['the roles they had there, then nobody', { ...ann('t-1'), roles: ['member', 'admin'] }, NOBODY, { ...ann('t-1'), roles: ['member', 'admin'] }],
+    ['the roles they had there, not the ones they have now', { ...ann('t-1'), roles: ['member'] }, { ...ann('t-1'), roles: ['owner'] }, { ...ann('t-1'), roles: ['member'] }],
+    ['no role stays none: not the default one', { ...ann(), roles: [] }, null, { ...ann(), roles: [] }],
+    ['a key with a role and no person', ann(), { roles: ['member'] }, 'oauth_connect_refused'],
     ['somebody else', ann(), { userId: 'bob' }, 'oauth_connect_refused'],
+    ['the starter, whom somebody else acts as', ann('t-1'), { ...ann('t-1'), actedBy: 'bob' }, 'oauth_connect_refused'],
+    ['the starter, who acts as themselves', { ...ann('t-1'), actedBy: 'ann' }, { ...ann('t-1'), actedBy: 'ann' }, ann('t-1')],
     ["somebody else, who may write anybody's rows", ann(), { userId: 'bob', scope: 'superuser' }, 'oauth_connect_refused'],
   ];
   for (const [when, started, finished, answer] of cases) {
@@ -118,16 +137,74 @@ describe.each([
 });
 
 describe('a connect for one user, started while another is the requester', () => {
-  it("names the two methods that disagree, and no user, and stores nothing", async () => {
+  it("says whose id to pass, and names no user, and stores nothing", async () => {
     const store = { ttlMs: 1, generate: () => { throw new Error('stored') }, consume: () => { throw new Error('unused') } };
     const start = () => startOAuthConnect(store, { ...crm, userId: 'ann' });
     const message = await withRequester({ userId: 'bob' }, start).then(() => 'started', (err: Error) => err.message);
-    expect(message).toMatch(/getCurrentUserId.*resolveRequester/s);
+    expect(message).toMatch(/Pass the `userId` of the requester/);
     expect(message).not.toMatch(/ann|bob/);
+  });
+
+  it('is refused for a key with a role and no person: there is nobody to connect an account for', async () => {
+    const store = { ttlMs: 1, generate: () => { throw new Error('stored') }, consume: () => { throw new Error('unused') } };
+    const start = () => startOAuthConnect(store, { ...crm, userId: '' });
+    expect(await withRequester({ roles: ['member'] }, start).then(() => 'started', (err: { code?: string }) => err.code)).toBe('person_required');
   });
 
   it("starts for a user when the requester is the app's own work, which names nobody", async () => {
     const start = () => startOAuthConnect(new MemoryOAuthStateStore(), { ...crm, userId: 'ann' });
     expect((await withRequester(systemActor('t-1'), start)).state).toBeString();
+  });
+});
+
+describe('a connect in a request where an admin acts as Ann', () => {
+  const acting: RequesterContext = { userId: 'ann', tenantId: 't-1', roles: ['member'], actedBy: 'admin' };
+  const connects = (userId: string) => async () =>
+    startOAuthConnect(new MemoryOAuthStateStore(), { ...crm, userId }).then(() => 'started', (err: { code?: string }) => err.code);
+
+  // Each enters a requester of its own, and most of them say nothing of the admin.
+  const inside: Record<string, (fn: () => Promise<unknown>) => Promise<unknown>> = {
+    'as the request says it': (fn) => fn(),
+    withUserScope: (fn) => withUserScope('ann', null, fn),
+    withOrgScope: (fn) => withOrgScope('ann', 'o', ['ann'], fn),
+    withSuperuserScope: (fn) => withSuperuserScope('ann', fn),
+    withTenantScope: (fn) => withTenantScope('t-2', fn),
+    withAllTenants: (fn) => withAllTenants(fn),
+    'runAs as Ann': (fn) => testAccess().runAs({ userId: 'ann', roles: [] }, fn),
+    "runAs as the app's own work": (fn) => testAccess().runAs(systemActor('t-1'), fn),
+    "a step's `enterRequest`, built from parts": (fn) => enterRequest({ userId: 'ann', tenantId: 't-2' }, fn),
+    "a step's `enterRequest` with an empty `actedBy`": (fn) => enterRequest({ userId: 'ann', actedBy: '' }, fn),
+    'nobody, then Ann': (fn) => enterRequest(NOBODY, () => withUserScope('ann', null, fn)),
+    'one inside the other': (fn) => testAccess().runAs(systemActor('t-1'), () => withUserScope('ann', null, fn)),
+  };
+  for (const [where, enter] of Object.entries(inside)) {
+    it(`is refused: ${where}`, async () => {
+      expect(await enterRequest(acting, () => enter(connects('ann')))).toBe('acting_as_another');
+    });
+  }
+
+  it("starts as the admin themselves: the account is theirs, and is saved as theirs", async () => {
+    expect(await enterRequest(acting, () => testAccess().runAs({ userId: 'admin', roles: [] }, connects('admin')))).toBe('started');
+  });
+
+  it('starts in the next request, which says for itself who is there, wherever it arrived', async () => {
+    expect(await enterRequest(acting, () => withNoRequester(() => enterRequest({ userId: 'ann' }, connects('ann'))))).toBe('started');
+  });
+
+  it('starts where a step says that who is really there is Ann herself, and where nobody ever said', async () => {
+    expect(await enterRequest(acting, () => enterRequest({ userId: 'ann', actedBy: 'ann' }, connects('ann')))).toBe('started');
+    expect(await enterRequest({ userId: 'ann', actedBy: '' }, connects('ann'))).toBe('started');
+  });
+
+  it('is refused in a handler the memory bus runs inside the request; the event says nothing of the admin', async () => {
+    const bus = new MemoryEventBus(testAccess());
+    const heard: unknown[] = [];
+    bus.subscribe('note.added', async (event) => {
+      heard.push(await withUserScope('ann', null, connects('ann')), JSON.stringify(event).includes('admin'));
+    });
+    await enterRequest(acting, () =>
+      bus.publish({ id: 'e-1', type: 'note.added', aggregateId: 'n-1', aggregateType: 'note', payload: {}, occurredAt: new Date(0) }),
+    );
+    expect(heard).toEqual(['acting_as_another', false]);
   });
 });

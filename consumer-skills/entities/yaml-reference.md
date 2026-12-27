@@ -861,8 +861,7 @@ export class AuditTrail extends AuditEntryService {
 ```
 
 `createRow` checks no permission, and nor will a coming release that checks the generated methods. Declare one for yours
-(`permissions: [record]`), and require it as the method's first line once every way into it resolves grants: until then a
-`require` answers 500 (see `access:` below).
+(`permissions: [record]`), and require it as the method's first line (see `access:` below).
 
 `createRow`, `updateRow` and `deleteRow` are what the generated `create`, `update` and `delete` call, on every service. They are
 `protected`, and `CreateInput` / `UpdateInput` / `WrittenRow` (from `base-service`) are the types your repository gives them. For
@@ -978,13 +977,14 @@ async reassign(id: string, to: string) {
 }
 ```
 
-- It reads the requester; there is nothing to inject. The Hono layer resolves what it may do for every request. A job's
+- It reads the requester; there is nothing to inject. The generated HTTP layer resolves what it may do for every request, on Nest and
+  on Hono; with nobody signed in it is nobody, who holds nothing. A job's
   step, an event's handler and an integration run act as the app itself, with what the role `system` grants. A script says
   who it is: `app.system('access').runAs(systemActor(tenantId), fn)`.
 - Work that acts for one person: `app.system('requester').runAs({ principalId, workspaceId }, fn)` with identity, else
   `app.system('access').runAs({ userId, tenantId, roles: ['member'] }, fn)`.
-- **On Nest, no generated code resolves a request's grants yet.** Until yours does (`@Inject(ACCESS)`, then `runAs`, where
-  you resolve the requester), every `require` and `allows` in one is a 500, `MissingGrantsError`.
+- A socket or message handler of your own on Nest has no requester yet: `access.runAs(await requesterOf(client.request), fn)`
+  (`REQUESTER_OF`, `ACCESS`).
 - `roles` on the requester: `['member']` is a role, `[]` is somebody with none (nothing granted), and leaving it out says
   the way in names no role, which gives `access.default_role`.
 - Never set `grants` yourself, and never check a role by name: name the permission.

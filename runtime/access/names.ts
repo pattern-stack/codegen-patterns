@@ -14,6 +14,11 @@ export const DEFAULT_ROLE_SOURCE: RoleSourceName = 'config';
 /** The role the app's own work runs as (ADR-049 §4): granted what it needs in `access.roles`, like any other. */
 export const SYSTEM_ROLE = 'system';
 
+/** What the log says when somebody else claims it. */
+export const SYSTEM_IS_THE_APPS =
+  `the role '${SYSTEM_ROLE}' is the app's own work's, so it grants nothing to anybody who signs in. Take it out of the requester's ` +
+  "roles; the app's own work runs as systemActor(tenantId).";
+
 /** The built-in level: every row of the tenant. The only one until an entity can declare its own. */
 export const TENANT_LEVEL = 'tenant';
 

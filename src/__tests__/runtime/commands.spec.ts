@@ -3,7 +3,7 @@
  * Nest target sends for it; anything else is a crash.
  */
 import { describe, expect, it } from 'bun:test';
-import { MissingTenantIdError, withAllTenants, withRequester } from '../../../runtime/base-classes/tenant-context';
+import { enterRequest, MissingTenantIdError, MissingUserIdError, NOBODY, withAllTenants, withRequester, withTenantScope } from '../../../runtime/base-classes/tenant-context';
 import { attempt, invalidInput, invokeCommand, refusalOf, REFUSALS } from '../../../runtime/commands';
 import { BadRequestError, NotFoundError } from '../../../runtime/errors';
 import { IncludeNotAllowedError } from '../../../runtime/http/includes';
@@ -60,7 +60,7 @@ describe('refusalOf', () => {
 		const fails = async () => Promise.reject(missing());
 
 		it(`${whose}: a requester that named no workspace, asking for what is in one, is 400 workspace_required (WAYS-1)`, async () => {
-			const out = await withRequester({ userId: 'u' }, () => attempt(fails));
+			const out = await enterRequest({ userId: 'u' }, () => attempt(fails));
 			expect(out.ok ? null : out.refusal.reason).toBe('bad-request');
 			expect(out.ok ? null : out.refusal.data).toEqual({
 				statusCode: 400,
@@ -72,20 +72,20 @@ describe('refusalOf', () => {
 
 		it(`${whose}: the same error with no requester, or one that has a workspace, is a crash: the app is wrong, not the caller`, async () => {
 			await expect(attempt(fails)).rejects.toThrow(missing().message);
-			await expect(withRequester({ userId: 'u', tenantId: 'w' }, () => attempt(fails))).rejects.toThrow(missing().message);
+			await expect(enterRequest({ userId: 'u', tenantId: 'w' }, () => attempt(fails))).rejects.toThrow(missing().message);
 		});
 
 		it(`${whose}: so is a write inside withAllTenants that names no owner, though the requester named no workspace and it is caught outside`, async () => {
 			const insert = () => withAllTenants(fails);
-			await expect(withRequester({ userId: 'u' }, () => attempt(insert))).rejects.toThrow(missing().message);
-			await expect(withRequester({ userId: 'u', tenantId: 'w' }, () => attempt(insert))).rejects.toThrow(missing().message);
+			await expect(enterRequest({ userId: 'u' }, () => attempt(insert))).rejects.toThrow(missing().message);
+			await expect(enterRequest({ userId: 'u', tenantId: 'w' }, () => attempt(insert))).rejects.toThrow(missing().message);
 		});
 	}
 
 	it('the errors of the same name that the bridge and integration subsystems throw are crashes', async () => {
 		for (const file of ['bridge/bridge-errors', 'integration/integration-errors']) {
 			const { MissingTenantIdError: Other } = (await import(`../../../runtime/subsystems/${file}`)) as { MissingTenantIdError: new (what: string) => Error };
-			expect(await withRequester({ userId: 'u' }, () => refusalOf(new Other('x')))).toBeNull();
+			expect(await enterRequest({ userId: 'u' }, () => refusalOf(new Other('x')))).toBeNull();
 		}
 	});
 

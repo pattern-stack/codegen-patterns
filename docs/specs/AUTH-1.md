@@ -33,7 +33,7 @@ One file owns it, `runtime/subsystems/auth/runtime/oauth-connect.ts`, exported f
 | `forgetOAuthConnect({ callbackUrl, state })` | the callback route | the `Set-Cookie` that removes this connect's cookie |
 
 They take strings, and read who is signed in from the requester context, so they know no HTTP framework. So a route calls
-`startOAuthConnect` inside the requester, where the tenant is read, and saves the account inside `withRequester(storeAs, …)`.
+`startOAuthConnect` inside the requester, where the tenant is read, and saves the account inside `access.runAs(storeAs, …)`.
 Nest's `AuthController` calls them. A pattern-stack app's `auth` system already has the two things they need, `auth.oauthState` and
 `auth.callbackUrl(provider)`, so its routes will be the same three calls. This step does not build those routes.
 
@@ -135,12 +135,12 @@ exchanged, and an org admin's or a superuser's account was saved into Ann's conn
 
 | The requester at the callback | What happens |
 |---|---|
-| somebody else, whatever their scope | the same 403, before the provider is called |
-| the starter, in the tenant they started in | saved as that requester, unchanged |
-| anything else: the starter in another tenant, no requester, a tenant alone, the app's own work | saved as the starter, in the tenant they started in, and with nothing of the callback's requester |
+| somebody else, whatever their scope; a key with a role and no person too | the same 403, before the provider is called |
+| the starter, whom somebody else acts as (`actedBy`, ACCESS-2b-2) | the same 403 |
+| anything else: the starter, in that tenant or another, nobody, a tenant alone, the app's own work | saved as the starter, in the tenant they started in and with the roles they had there (ACCESS-2b-2), and with nothing of the callback's requester |
 
 **The tenant is the connect's, never the callback's.** It matters to an app that made `connection` `tenant_scoped`; the starter's
-own is not. Ann may have switched workspace in another tab, or a step the app wrote, after `installRequesterContext(app)`, may
+own is not. Ann may have switched workspace in another tab, or a step the app wrote in `main.ts` may
 give a request nobody is signed in for the tenant of its host or a cookie. A tenant's jobs read every connection in it, so there
 they would sync with Ann's tokens. And with no session there was no tenant at all, which failed after the exchange.
 
@@ -149,8 +149,14 @@ saved: the callback answers 500, after the exchange. That is what a route of an 
 outside the requester, every time; there the two users can't be compared either. The shipped `connect` is behind the guard, so it
 always has a requester.
 
-**A `storeAs` made from the state has no `roles` and no `grants`.** Nothing behind the grant sink asks for a permission today.
-Once something does (ACCESS-2), it throws `MissingGrantsError` there, until the callback resolves the starter's grants first.
+**Nor may an admin start one while they act as somebody.** The account comes from the browser, so it is the admin's own, and it would be
+saved as the other person's, in the place of theirs. `startOAuthConnect` refuses with a 403 `acting_as_another` before a state is made, so a
+connect route of an app's own does too. It knows from the sign-in's `actedBy`, and keeps knowing inside a scope helper, a `runAs` or a
+step's `enterRequest` that doesn't say it. A sign-in that lets an admin act as somebody and doesn't set it is not seen.
+
+**The state keeps the starter's roles too** (`roles`, since ACCESS-2b-2), and the account is saved through the access step
+(`access.runAs(storeAs, …)`), so what is behind the grant sink can ask for a permission. `[]` is a person with no role and stays
+that; a row an older release wrote has none, and gets the app's default role.
 
 **What it can't see:** a person whose session doesn't come back with the provider's redirect. No requester arrives, so nobody is
 refused. If Ann signs out and Bob approves with another account in that browser within ten minutes, it is saved as Ann's when:
@@ -193,12 +199,13 @@ says `''` for "no workspace" has its connects saved there. Say `null` for the pa
 4. **A state store of your own** (`oauthStateStore: { useClass }`): keep `browserKeyHash` and `tenantId` with the record (`null`
    and `undefined` are two answers), and say the lifetime as `ttlMs`. `tsc` names all three.
 5. **Check how your app starts a connect** against the table above, and that every `redirect` it passes is a path.
-6. **An `IUserContext` with `resolveRequester`** must name the same user there as in `getCurrentUserId`: a connect is started for
-   the one and checked against the other. If they differ (an admin who acts as somebody else), `connect` answers 500 before the
-   person is sent to the provider, and the log has an error that names the two methods.
+6. **An `IUserContext` that lets an admin act as somebody sets `actedBy`** to the admin's id, or the account the admin approves is saved as that
+   person's. Any other has nothing to do. Until ACCESS-2b-2 it had to name the same user there as in
+   `getCurrentUserId`, or `connect` answered 500. Now `connect` takes the request's requester and asks the sign-in nothing: the
+   connection belongs to the user that names, and is refused while somebody else acts as them.
 7. **The app's session cookie is `SameSite=Lax`**, not `Strict`, or the callback can't see who is signed in.
 8. **Connect routes of your own** call `startOAuthConnect` inside the requester, where the tenant is read, and save the account
-   inside `withRequester(storeAs, …)`, with what `finishOAuthConnect` returns.
+   inside `access.runAs(storeAs, …)`, with what `finishOAuthConnect` returns.
 
 ## Tests
 
@@ -208,7 +215,7 @@ says `''` for "no workspace" has its connects saved there. Say `null` for the pa
   wrong value; two at once; a second callback; another provider's state; https, http and a prefix; the app's own
   cookies; the redirect; the answers and the log; the same browser with a user, an org admin and a superuser signed in who is
   not the starter; a `tenant_scoped` connection when nobody is signed in, when the request names another tenant and when the
-  starter switched; an app that names two users for one request. A refused callback never calls the provider.
+  starter switched; a sign-in that only works with the app's own reach. A refused callback never calls the provider.
 - `oauth-connect.spec.ts`: the check itself, with the header a server hands a route: a character in front of the cookie's
   name, and a state kept without a hash. Who an account is saved as, for each pair of a requester at the start and one at the
   callback, over both state stores.

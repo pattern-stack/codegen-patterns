@@ -116,6 +116,12 @@ export class ConflictError extends AppError {
   readonly status = 409 as const;
 }
 
+/** The HTTP status an error names itself: an application error's, or a Nest `HttpException`'s. Undefined: it names none. */
+export function statusOf(err: unknown): number | undefined {
+  const status = typeof err === 'object' && err !== null ? (err as { status?: unknown }).status : undefined;
+  return typeof status === 'number' ? status : undefined;
+}
+
 export function isAppError(err: unknown): err is AppError {
   return err instanceof AppError;
 }

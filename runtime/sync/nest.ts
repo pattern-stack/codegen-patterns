@@ -32,8 +32,8 @@ const FEED_SERVER = Symbol.for('@pattern-stack/codegen.sync.feed-server');
 type ParsedRequest = IncomingMessage & { originalUrl?: string; body?: unknown; _body?: boolean };
 
 /**
- * A guard refuses nobody before the feed is asked, and says no more than "Unauthorized". Here that is the feeds' own refusal of
- * nobody, `code` and all, whichever guard it was. One that says something of its own (a session that ended) keeps its words.
+ * A guard refuses nobody before the feed is asked. Where one of the app's own says no more than "Unauthorized", that is the feeds'
+ * own refusal of nobody here, `code` and all. One that says something (this package's do, or that a session ended) keeps its words.
  */
 @Catch(UnauthorizedException)
 export class NobodyFilter implements ExceptionFilter<UnauthorizedException> {
