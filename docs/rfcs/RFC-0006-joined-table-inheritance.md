@@ -196,7 +196,7 @@ export const communications = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (tCols) => [
-    index('communications_tenant_id_idx').on(tCols.tenantId),
+    index('communications_tenant_id_idx').on(tCols.tenantId, tCols.createdAt, tCols.id),
     // natural_key: tenant-prefixed, as every unique on a tenant_scoped entity is
     unique('communications_tenant_id_source_external_id_uniq').on(tCols.tenantId, tCols.source, tCols.externalId).nullsNotDistinct(),
     // inherits: the targets of each child's two composite FKs

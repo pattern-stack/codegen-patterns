@@ -26,8 +26,8 @@ export const communications = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
   (tCols) => [
-    // tenant_scoped behavior (ADR-042) — every scoped read filters on tenant_id
-    index('communications_tenant_id_idx').on(tCols.tenantId),
+    // tenant_scoped behavior (ADR-042) — every scoped read filters on tenant_id, and a list with no sort_by is in this order
+    index('communications_tenant_id_idx').on(tCols.tenantId, tCols.createdAt, tCols.id),
     // tenant_scoped — unique per tenant; NULLS NOT DISTINCT, so the NULL tenant is one partition (ADR-042)
     unique('communications_tenant_id_source_external_id_uniq').on(tCols.tenantId, tCols.source, tCols.externalId).nullsNotDistinct(),
     // inherits / match: the target of a composite FK (id, kind)

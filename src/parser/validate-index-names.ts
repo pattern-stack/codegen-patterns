@@ -15,7 +15,7 @@
  */
 
 import type { AnalysisIssue, ParsedEntity } from '../analyzer/types.js';
-import { defaultIndexName, type LookupIndex, lookupIndexOf, lookupOn, type Reference, referencesToIndex, servedByAnotherIndex } from '../derived/constraints/declared.js';
+import { defaultIndexName, type LookupIndex, lookupIndexOf, lookupOn, type Reference, referencesToIndex, servedByAnotherIndex, tenantIndexColumns } from '../derived/constraints/declared.js';
 import { DEFAULT_INDEX_METHOD, INDEX_METHODS } from '../derived/constraints/index-methods.js';
 import { eavValueNames, identityNames, uniqueFactsOf, type UniqueNames, uniqueNames, type UniqueRule } from '../derived/constraints/uniques.js';
 import { deriveVersionConstraints } from '../derived/constraints/versions.js';
@@ -31,8 +31,8 @@ import { userColumnOf } from '../schema/user-column.js';
 export interface ValidateIndexNamesOptions {
 	/** The project's `tenancy.column`, resolved by the caller through `TenancyConfigSchema` (the one owner of the default). */
 	tenancyColumn: string;
-	/** The row of the project's `target:` (`targetPairRow`): which uniques serve a key is the database's. */
-	target: { readonly uniqueWithEqualEmptiesKeepsColumns: boolean };
+	/** The row of the project's `target:` (`targetPairRow`): which uniques serve a key, and the tenant's index, are the database's. */
+	target: { readonly uniqueWithEqualEmptiesKeepsColumns: boolean; readonly printsLists: boolean };
 }
 
 interface NamedIndex {
@@ -74,7 +74,20 @@ export function plainIndexesOf(entity: ParsedEntity, base: ParsedEntity | undefi
 			.filter((f) => f.foreignKey !== undefined && tables.has(f.foreignKey.table) && !f.index && !keys.has(f.name))
 			.map((f) => ({ column: f.name, keyColumns: [f.name], source: `field '${f.name}' (foreign_key)` })),
 	].map((r) => ({ ...r, prop: r.column, index: indexOf(r.column) }));
-	const tenant = tenantColumn === null ? [] : [ofColumn(tenantColumn, 'the tenant column')];
+	// A family child's `created_at` and `deleted_at` are on its base: its tenant index is the tenant alone.
+	const own = entity.inherits ? [] : behaviorsOf(entity);
+	const tenantColumns =
+		tenantColumn === null
+			? []
+			: tenantIndexColumns(
+					{ column: tenantColumn, prop: tenantColumn },
+					{ timestamps: own.includes('timestamps'), softDelete: own.includes('soft_delete') },
+					options.target,
+				).map((c) => c.column);
+	const tenant: NamedIndex[] =
+		tenantColumn === null
+			? []
+			: [{ name: defaultIndexName(entity.table, [tenantColumn]), source: 'the tenant column', lookup: lookupOn(tenantColumns) }];
 	const others = [...tenant, ...declared, ...uniqueIndexesOf(entity, base, options), ...customFieldKeysOf(entity, base, options)].map((i) => i.lookup);
 
 	return [

@@ -134,6 +134,7 @@
 >    stamps it, as it stamps an emitted one), stays on the output DTO, and stays out of the integration upsert's
 >    write surface (`writeColumns`, the FK resolvers and the sink's copy-through) so `set` never rewrites a row's
 >    owning tenant. Its own `index: true` folds into the tenant index, which has the same name.
+>    (2026-12-23, LIST-1: on Postgres with `timestamps` that index also carries a list's default order, `docs/specs/LIST-1.md`.)
 > 3. **Every site reads the resolved column.** The column, the `<table>_<column>_idx` index, the unique prefix
 >    (whose default name becomes `<table>_<column>_<cols>_uniq`), the external-id constraint's columns, the emitted
 >    integration `conflictTarget`, and the relations manifest's per-entity scope constant. The external-id

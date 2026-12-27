@@ -26,8 +26,8 @@ export const field_definitions = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),
   },
   (tCols) => [
-    // tenant_scoped behavior (ADR-042) — every scoped read filters on tenant_id
-    index('field_definitions_tenant_id_idx').on(tCols.tenantId),
+    // tenant_scoped behavior (ADR-042) — every scoped read filters on tenant_id, and a list with no sort_by is in this order
+    index('field_definitions_tenant_id_idx').on(tCols.tenantId, tCols.createdAt, tCols.id, tCols.deletedAt),
     // defines_custom_fields: a field's key, once per entity
     uniqueIndex('field_definitions_key_uniq').on(tCols.tenantId, tCols.entityType, tCols.key).where(sql`${tCols.deletedAt} is null`),
     // defines_custom_fields: an entity with custom fields

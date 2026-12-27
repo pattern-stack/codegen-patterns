@@ -724,6 +724,13 @@ indexes:
   Leave `nulls` out unless a query says it: the default matches a plain `ORDER BY`, which is what generated reads send.
 - **On a `tenant_scoped` entity a btree index starts with the tenant column**, because every scoped read filters on it. Don't
   list it. `tenant: false` leaves it out, and then you may place it yourself. A gin index never has it.
+- **A `tenant_scoped` table has an index on the tenant, unasked:** `<table>_<tenant column>_idx`. With `timestamps` it is
+  `(tenant, created_at, id)`, the order of a list with no `sort_by`, and `deleted_at` follows under `soft_delete` (on
+  SQLite it is the tenant alone). For a list you sort by another column write `indexes: [{ fields: [issued_at, id] }]`.
+  For a very large list with soft delete, `indexes: [{ fields: [created_at, id], where: "deleted_at IS NULL", name:
+  orders_live_idx }]` is faster still (3.9 ms against 9.4 at 50,000 rows), at one index more. A filtered list whose
+  matches are many and all old can be slower than on an index on the tenant alone: at 250,000 rows of one tenant and
+  10,000 matches, under soft delete, 21 to 29 ms against 1.3 to 1.5.
 - **A reference's key is a column like any other.** Name it directly, with nothing declared again under `fields:`:
 
   ```yaml

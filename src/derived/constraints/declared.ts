@@ -81,6 +81,40 @@ export function columnIndex(name: string, column: { readonly column: string; rea
 	return { name, method: DEFAULT_INDEX_METHOD, keys: [columnKey(column.column, column.prop)], where: null };
 }
 
+type NamedColumn = { readonly column: string; readonly prop: string };
+
+/**
+ * The tenant's index (LIST-1): the tenant, and behind it the order of a list with no `sort_by`, `created_at, id`, where the
+ * `timestamps` behavior makes the table's `created_at`; `deleted_at` last where `soft_delete` makes that column. A database
+ * whose lists codegen doesn't print keeps the tenant alone. The one owner: both tables and the name check ask it.
+ */
+export function tenantIndexColumns(
+	tenant: NamedColumn,
+	behaviors: { readonly timestamps: boolean; readonly softDelete: boolean },
+	pair: { readonly printsLists: boolean },
+): NamedColumn[] {
+	if (!pair.printsLists || !behaviors.timestamps) return [tenant];
+	return [
+		tenant,
+		{ column: 'created_at', prop: 'createdAt' },
+		{ column: 'id', prop: 'id' },
+		...(behaviors.softDelete ? [{ column: 'deleted_at', prop: 'deletedAt' }] : []),
+	];
+}
+
+/**
+ * The index over {@link tenantIndexColumns}, named for the tenant column alone. Its keys name no direction: read backwards
+ * it is `created_at DESC, id DESC`.
+ */
+export function tenantIndex(tableName: string, columns: readonly NamedColumn[]): IndexFact {
+	return {
+		name: defaultIndexName(tableName, [columns[0]!.column]),
+		method: DEFAULT_INDEX_METHOD,
+		keys: columns.map(({ column, prop }) => columnKey(column, prop)),
+		where: null,
+	};
+}
+
 /**
  * The columns whose own `index: true` prints nothing, because another index of the table already starts with them: the
  * tenant column (its index is the table's tenant index), and, where uniques carry no tenant column in front, a field that

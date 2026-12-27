@@ -84,7 +84,7 @@ describe('tenant_scoped — the tenant_id column', () => {
 
   it('indexes tenant_id — every scoped read filters on it', () => {
     const out = renderEntity(localsFor(noteDefinition()));
-    expect(out).toContain("index('notes_tenant_id_idx').on(tCols.tenantId)");
+    expect(out).toContain("index('notes_tenant_id_idx').on(tCols.tenantId, tCols.createdAt, tCols.id)");
     expect(out).toMatch(/import \{[\s\S]*\bindex,/);
   });
 });

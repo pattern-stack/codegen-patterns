@@ -94,6 +94,8 @@ import { renderersFor } from '../../../../src/targets/renderers.js';
 import { targetPairRow } from '../../../../src/targets/pairs.js';
 import {
   columnIndex,
+  tenantIndex,
+  tenantIndexColumns,
   declaresValueRules,
   defaultIndexName,
   deriveChecks,
@@ -772,6 +774,9 @@ export function processFieldFeatures(renderedFields, fields, naming, ownedTables
   return { fkImports, indexExpressions, references, hasFieldFk };
 }
 
+/** The `source` of a tenant's own index: on a table's own tenant column, and on a family child's copy of its base's. */
+const TENANT_INDEX_SOURCES = new Set(['tenant_scoped', 'inherits: tenant column']);
+
 /** An index fact as an extra-config entry. `fact` is kept: two entries that cover the same thing are refused by it. */
 export function indexRecord(constraints, fact, source, comment = null) {
   return { comment, expr: constraints.index(fact, T), name: fact.name, builder: 'index', source, fact };
@@ -960,7 +965,14 @@ export function assertDistinctConstraints(tableConstraints, entityName, { identi
     if (c.builder === 'index') {
       const text = indexText(c.fact);
       if (indexes.has(text)) {
-        throw new Error(`[codegen] '${entityName}': ${indexes.get(text)} and ${c.source} are the same index: declare it once.`);
+        const first = indexes.get(text);
+        // Nobody can take the tenant's own index away, so the other entry is the one to remove.
+        throw new Error(
+          `[codegen] '${entityName}': ${first} and ${c.source} are the same index` +
+            (TENANT_INDEX_SOURCES.has(first)
+              ? `. The tenant's own index is this one already: remove ${c.source}.`
+              : ': declare it once.'),
+        );
       }
       indexes.set(text, c.source);
     }
@@ -2409,6 +2421,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     owner: versionRelationship.target,
     key: { column: versionKey.field, prop: versionKey.camelField },
   });
+  const tenantColumns = tenantScoped ? tenantIndexColumns(tenancy, { timestamps: hasTimestamps, softDelete: hasSoftDelete }, targetRow) : [];
   // FIELDS-1: what the entity that defines custom fields, and the one holding their options, must keep true. Read here because
   // the unique of an option's key serves its key to the field.
   const fieldRules = customFieldRules(entityName, { definitions: entitySet, tenancyColumn: projectTenancyColumn, tablePrefix: projectTablePrefix });
@@ -2426,7 +2439,8 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
       ...fieldFeatures.references,
     ],
     [
-      ...(ownTenantColumn === null ? [] : [lookupOn([ownTenantColumn])]),
+      // A child's own tenant index is the tenant alone, and it has no reference behind a tenant (its key is its `id`).
+      ...(ownTenantColumn === null ? [] : [lookupOn(tenantScoped ? tenantColumns.map((c) => c.column) : [ownTenantColumn])]),
       ...[...declaredIndexes, ...uniqueIndexExpressions, ...(versionConstraints?.uniques ?? []), ...fieldRules.uniques].map(({ fact }) => lookupIndexOf(fact, targetRow)),
     ],
     ownTenantColumn,
@@ -2454,9 +2468,10 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     tableConstraints.unshift(
       indexRecord(
         constraints,
-        columnIndex(defaultIndexName(entityTableName, [tenancy.column]), tenancy),
+        tenantIndex(entityTableName, tenantColumns),
         'tenant_scoped',
-        `tenant_scoped behavior (ADR-042) — every scoped read filters on ${tenancy.column}`,
+        `tenant_scoped behavior (ADR-042) — every scoped read filters on ${tenancy.column}` +
+          (tenantColumns.length > 1 ? ', and a list with no sort_by is in this order' : ''),
       ),
     );
   }
@@ -2579,7 +2594,8 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
       tableConstraints.unshift(
         indexRecord(
           constraints,
-          columnIndex(defaultIndexName(entityTableName, [t.column]), t),
+          // A child's `created_at` is on its base, so its list sorts the base's rows.
+          tenantIndex(entityTableName, tenantIndexColumns(t, { timestamps: false, softDelete: false }, targetRow)),
           'inherits: tenant column',
           `inherits: the tenant column comes from the base (${baseName}), indexed like any tenant-scoped table`,
         ),

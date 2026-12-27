@@ -61,7 +61,7 @@ describe('#791 — a custom emitted tenant column', () => {
 		expect(out).toContain("workspaceId: uuid('workspace_id'),");
 		expect(out).not.toContain('tenant_id');
 		expect(out).not.toContain('tenantId');
-		expect(out).toContain("index('deals_workspace_id_idx').on(tCols.workspaceId)");
+		expect(out).toContain("index('deals_workspace_id_idx').on(tCols.workspaceId, tCols.createdAt, tCols.id)");
 		expect(out).toContain(
 			"unique('deals_workspace_id_slug_uniq').on(tCols.workspaceId, tCols.slug).nullsNotDistinct()",
 		);
@@ -130,7 +130,7 @@ describe('#791 — adopting a declared field', () => {
 		expect(out.match(/organizationId:/g)).toHaveLength(1);
 		expect(out).toContain("organizationId: uuid('organization_id').notNull(),");
 		expect(out.match(/deals_organization_id_idx/g)).toHaveLength(1);
-		expect(out).toContain("index('deals_organization_id_idx').on(tCols.organizationId)");
+		expect(out).toContain("index('deals_organization_id_idx').on(tCols.organizationId, tCols.createdAt, tCols.id)");
 		expect(out).not.toContain('tenant_id');
 	});
 

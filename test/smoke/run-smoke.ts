@@ -515,7 +515,7 @@ function assertTenancyColumnEmission(tmpDir: string): void {
 	}
 	assertContains(entity, /organizationId: uuid\('organization_id'\)\.notNull\(\),/, 'org_task adopts its NOT NULL organization_id field');
 	assertNotContains(entity, /tenant_id|tenantId/, 'org_task emits no tenant_id column when it adopts organization_id');
-	assertContains(entity, /index\('org_tasks_organization_id_idx'\)\.on\(tCols\.organizationId\)/, 'org_task indexes the adopted tenant column');
+	assertContains(entity, /index\('org_tasks_organization_id_idx'\)\.on\(tCols\.organizationId, tCols\.createdAt, tCols\.id\)/, 'org_task indexes the adopted tenant column, in the order of its list');
 	assertContains(
 		entity,
 		/unique\('org_tasks_organization_id_slug_uniq'\)\.on\(tCols\.organizationId, tCols\.slug\)\.nullsNotDistinct\(\)/,

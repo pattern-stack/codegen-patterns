@@ -25,8 +25,8 @@ export const catalog_entries = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),
   },
   (tCols) => [
-    // tenant_scoped behavior (ADR-042) — every scoped read filters on tenant_id
-    index('catalog_entries_tenant_id_idx').on(tCols.tenantId),
+    // tenant_scoped behavior (ADR-042) — every scoped read filters on tenant_id, and a list with no sort_by is in this order
+    index('catalog_entries_tenant_id_idx').on(tCols.tenantId, tCols.createdAt, tCols.id, tCols.deletedAt),
     index('catalog_entries_user_id_idx').on(tCols.userId),
     // tenant_scoped — unique per tenant; NULLS NOT DISTINCT, so the NULL tenant is one partition (ADR-042)
     unique('catalog_entries_tenant_id_sku_uniq').on(tCols.tenantId, tCols.sku).nullsNotDistinct(),

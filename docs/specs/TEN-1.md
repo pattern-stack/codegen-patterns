@@ -467,6 +467,9 @@ Plus an index — every scoped read filters on it:
 index('<table>_tenant_id_idx').on(t.tenantId)
 ```
 
+> **Later change — 2026-12-23 (LIST-1).** On Postgres with `timestamps` this index is `(tenant, created_at, id)`, and `deleted_at`
+> after it under `soft_delete` (`docs/specs/LIST-1.md`).
+
 prepended to `clpTableConstraints` (`prompt-extension.js:1300-1310`), with `'index'` added to `extraDrizzleImports`
 (`:1334-1336`).
 

@@ -40,7 +40,7 @@ name check does not read junctions.
 | a junction's payload field with `foreign_key:` | yes | |
 | a role (`cardinality: one`) | yes | it is a `belongs_to` |
 | `user_tracking`'s `user_id` | always | every read filters on it |
-| the tenant's own key (`tenant_id` as a `belongs_to`) | no second one | the tenant index is on that column |
+| the tenant's own key (`tenant_id` as a `belongs_to`) | no second one | the tenant index starts with that column |
 | a field's `foreign_key: table.column` | yes, when codegen generates that table | otherwise the column has no foreign key |
 | a self reference | yes | deleting a row looks for its children |
 | SQLite | yes | a unique with equal empty values is over expressions there, so it serves no key |
@@ -69,10 +69,21 @@ Times: 10,000 parents with five children each, all in one tenant, `cascade`; 100
 | a key with the tenant, analyzed | 1.5 to 2.0 ms | 90 to 96 ms |
 | a key with the tenant, never analyzed | 43 to 44 ms | 3,900 to 4,000 ms |
 
+The rows with the tenant were measured with an index on the tenant alone. Since `LIST-1.md` the tenant's index is wider
+on a table with `timestamps`, and a delete before `ANALYZE` reads those wider entries. Measured again, on another and
+busier machine, so read these against each other only:
+
+| Tenant index, the key with the tenant, never analyzed | 100 parents | 9,900 parents |
+|---|---|---|
+| `(tenant)` | 45 to 50 ms | 4.2 to 4.6 s |
+| `(tenant, created_at, id)` | 89 to 96 ms | 9.1 to 9.7 s |
+| the same with `deleted_at` | 99 to 124 ms | 10.0 to 10.6 s |
+
+Once analyzed there is no loss: about 2 ms and 50 to 70 ms with each of the three.
+
 The index takes 0.95 MB on the reference alone, and 1.09 MB on (reference, tenant) or (tenant, reference).
 
-The one bad case is a delete right after a bulk import, before Postgres has analyzed the table, and even then it is about
-three times faster than no index: run `ANALYZE` after a bulk import, before deleting parents. `(reference, tenant)` would
+The one bad case is a delete right after a bulk import, before Postgres has analyzed the table: run `ANALYZE` after a bulk import, before deleting parents. `(reference, tenant)` would
 avoid it, but is a second rule, about 15% larger, and is remade when a key gains the tenant.
 
 ## `project sync --check`
@@ -87,3 +98,4 @@ key here, not only one that carries the tenant, because every read of a feed fil
 and on Postgres `test/scaffold/tests/reference-indexes.test.ts` and `project-sync.integration.test.ts`. Left out: the
 tenant's own index, a list's order, keys and uniques, the subsystems' own tables, and
 `field_id` in the custom fields' value tables (FIELDS-1 says what that costs).
+The tenant's index and a list's order are `LIST-1.md`.

@@ -27,6 +27,8 @@ export const TARGET_PAIRS = [
 		 * Whether a unique where empty values are equal is still an index on its columns, which a look-up can use (REF-1).
 		 */
 		uniqueWithEqualEmptiesKeepsColumns: true,
+		/** Whether codegen prints this database's lists, whose default order the tenant's index carries (LIST-1). */
+		printsLists: true,
 		/** What `indexes:` can say here (DDL-1, `IndexSupport`): its methods, where NULLs go in each order, operator classes. */
 		indexes: { methods: ['btree', 'gin'], nulls: { asc: 'last', desc: 'first' }, opclass: true },
 		/** What `entity new` emits: the whole Nest app (`nest`), or the storage layer only (`storage`). */
@@ -45,6 +47,7 @@ export const TARGET_PAIRS = [
 		identifierMaxBytes: null,
 		/** No NULLS NOT DISTINCT: such a unique is written over `ifnull(<column>, …)`, which no look-up on the column uses. */
 		uniqueWithEqualEmptiesKeepsColumns: false,
+		printsLists: false,
 		/** One kind of index; its CREATE INDEX refuses NULLS FIRST / LAST and has no operator classes. */
 		indexes: { methods: ['btree'], nulls: null, opclass: false },
 		/**
