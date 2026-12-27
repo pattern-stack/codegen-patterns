@@ -3,7 +3,8 @@ to: src/infrastructure/broadcast/websocket-broadcast.backend.ts
 force: true
 ---
 <%- typeof generatedBanner !== 'undefined' ? generatedBanner : '' %>
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, type OnModuleInit } from '@nestjs/common'
+import { ModuleRef } from '@nestjs/core'
 import {
   WebSocketGateway,
   WebSocketServer,
@@ -12,8 +13,16 @@ import {
   OnGatewayDisconnect,
   ConnectedSocket,
   MessageBody,
+  WsException,
 } from '@nestjs/websockets'
 import type { Server, Socket } from 'socket.io'
+import {
+  AUTH_USER_CONTEXT,
+  resolveRequesterContext,
+  type IUserContext,
+} from '<%= authImport %>'
+import { withRequester } from '<%= tenantContextImport %>'
+import { BROADCAST_ACCESS, type BroadcastAccess } from './broadcast-access.interface'
 import type {
   BroadcastBackend,
   BroadcastHandler,
@@ -33,14 +42,21 @@ interface BroadcastMessage {
   payload: Record<string, unknown>
 }
 
+const ACCESS_REQUIRED = `[broadcast] Not starting: the app must say who is connecting and which channels they may join.
+Provide both in your AppModule:
+  { provide: AUTH_USER_CONTEXT, useClass: YourUserContext }  // IUserContext, the one your HTTP routes use
+  { provide: BROADCAST_ACCESS, useClass: YourChannelAccess } // BroadcastAccess: async mayJoin(requester, channel) => boolean
+There is an example in broadcast-access.interface.ts.`
+
 /**
  * WebSocket-based broadcast backend using Socket.IO.
- * Clients connect and subscribe to channels to receive real-time domain events.
+ * Clients connect and subscribe to channels to receive real-time domain events. `BroadcastAccess` decides which
+ * channels a client may join; a refusal arrives as Nest's `exception` event.
  *
  * Protocol:
- *   Client → Server: { "subscribe": ["session", "agent"] }
- *   Client → Server: { "unsubscribe": ["session"] }
- *   Server → Client: { "channel": "session", "event": "session.running", "payload": {...} }
+ *   Client → Server: 'subscribe' { "channels": ["orders:acme"] }
+ *   Client → Server: 'unsubscribe' { "channels": ["orders:acme"] }
+ *   Server → Client: 'broadcast' { "channel": "orders:acme", "event": "order.placed", "payload": {...} }
  */
 @Injectable()
 @WebSocketGateway({
@@ -51,7 +67,7 @@ interface BroadcastMessage {
   },
 })
 export class WebSocketBroadcastBackend
-  implements BroadcastBackend, OnGatewayConnection, OnGatewayDisconnect
+  implements BroadcastBackend, OnModuleInit, OnGatewayConnection, OnGatewayDisconnect
 {
   private readonly logger = new Logger(WebSocketBroadcastBackend.name)
 
@@ -64,6 +80,9 @@ export class WebSocketBroadcastBackend
   /** socket -> set of channels subscribed to */
   private socketChannels = new Map<Socket, Set<string>>()
 
+  /** socket -> the names left in each `subscribe` the app is still deciding */
+  private undecided = new Map<Socket, Set<Set<string>>>()
+
   /** server-side handlers for channels */
   private handlers = new Map<string, Set<BroadcastHandler>>()
 
@@ -71,9 +90,30 @@ export class WebSocketBroadcastBackend
 
   readonly supportsPush = true
 
+  private userContext!: IUserContext
+  private access!: BroadcastAccess
+
+  constructor(private readonly moduleRef: ModuleRef) {}
+
+  /** Looked up across the whole app, so AppModule can provide them; the app does not start without them. */
+  onModuleInit(): void {
+    const find = <T>(token: symbol): T => {
+      const bound = this.moduleRef.get<T>(token, { strict: false })
+      if (!bound) throw new Error(`${String(token)} is bound to ${bound}`)
+      return bound
+    }
+    try {
+      this.userContext = find<IUserContext>(AUTH_USER_CONTEXT)
+      this.access = find<BroadcastAccess>(BROADCAST_ACCESS)
+    } catch (cause) {
+      throw new Error(`${ACCESS_REQUIRED}\n${cause}`, { cause })
+    }
+  }
+
   handleConnection(client: Socket): void {
     this.logger.log(`Client connected: ${client.id}`)
     this.socketChannels.set(client, new Set())
+    this.undecided.set(client, new Set())
   }
 
   handleDisconnect(client: Socket): void {
@@ -93,21 +133,32 @@ export class WebSocketBroadcastBackend
       }
     }
     this.socketChannels.delete(client)
+
+    // Emptied, so the app is asked nothing more and nothing is joined
+    for (const wanted of this.undecided.get(client) ?? []) wanted.clear()
+    this.undecided.delete(client)
   }
 
   @SubscribeMessage('subscribe')
-  handleSubscribe(
+  async handleSubscribe(
     @ConnectedSocket() client: Socket,
     @MessageBody() data: SubscribePayload,
-  ): { subscribed: string[] } {
-    const channels = data?.channels ?? []
-    const subscribedChannels: string[] = []
+  ): Promise<{ subscribed: string[] }> {
+    const undecided = this.undecided.get(client)
+    if (!undecided) return { subscribed: [] } // already gone
 
-    for (const channel of channels) {
-      if (typeof channel !== 'string' || channel.length === 0) {
-        continue
-      }
+    // Each name once. Unsubscribing or disconnecting takes a name out while the app is still deciding.
+    const wanted = new Set(
+      (data?.channels ?? []).filter((channel) => typeof channel === 'string' && channel.length > 0),
+    )
+    undecided.add(wanted)
+    try {
+      await this.assertMayJoin(client, wanted)
+    } finally {
+      undecided.delete(wanted)
+    }
 
+    for (const channel of wanted) {
       // Add to channel subscribers
       let subscribers = this.channelSubscribers.get(channel)
       if (!subscribers) {
@@ -122,11 +173,36 @@ export class WebSocketBroadcastBackend
         socketChans.add(channel)
       }
 
-      subscribedChannels.push(channel)
       this.logger.debug(`Client ${client.id} subscribed to channel: ${channel}`)
     }
 
-    return { subscribed: subscribedChannels }
+    return { subscribed: [...wanted] }
+  }
+
+  /** Refuses unless the caller may join everything still `wanted`; a refusal never says whether a channel exists. */
+  private async assertMayJoin(client: Socket, wanted: Set<string>): Promise<void> {
+    // As at the HTTP boundary, an IUserContext that throws means nobody is signed in
+    const requester = await resolveRequesterContext(this.userContext, client.request).catch((error) => {
+      this.logger.debug(`Client ${client.id} is not signed in: ${error}`)
+      return undefined
+    })
+
+    // A name taken out of the set is never reached
+    for (const channel of wanted) {
+      let allowed: boolean | undefined
+      try {
+        allowed =
+          requester &&
+          (await withRequester(requester, () => this.access.mayJoin(requester, channel)))
+      } catch (error) {
+        // An error about a name already taken out no longer matters, as a refusal does not
+        if (wanted.has(channel)) throw error
+        this.logger.debug(`Client ${client.id} had left channel ${channel} when mayJoin failed: ${error}`)
+      }
+      if (allowed !== true && wanted.has(channel)) {
+        throw new WsException(`You may not join channel "${channel}"`)
+      }
+    }
   }
 
   @SubscribeMessage('unsubscribe')
@@ -150,6 +226,9 @@ export class WebSocketBroadcastBackend
           this.channelSubscribers.delete(channel)
         }
       }
+
+      // Remove from what the app is still deciding
+      for (const wanted of this.undecided.get(client) ?? []) wanted.delete(channel)
 
       // Remove from socket's channel list
       const socketChans = this.socketChannels.get(client)

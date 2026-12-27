@@ -585,6 +585,8 @@ bun codegen entity entities/contact.yaml
 
 The existing broadcast subsystem (`templates/broadcast/`) predates this ADR. It demonstrates the protocol/backend concept but uses a plain `@Module` with hardcoded backend selection rather than `DynamicModule.forRoot()`. It should be refactored to follow the standard factory pattern when the subsystem templates are built. Until then, it continues to work as-is.
 
+*Revision 2026-12-23 (BCAST-1):* not quite as-is. Its gateway let any socket join any channel. The app now provides a `BroadcastAccess` port and does not start without one; see `docs/specs/BCAST-1.md`.
+
 ## Consequences
 
 ### Positive

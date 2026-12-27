@@ -9,6 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import yaml from 'yaml'
+import { loadRuntimeMode, runtimeImport, subsystemsImport } from '../../../src/config/runtime-mode.mjs'
 import { renderGeneratedBanner } from '../../_shared/generated-banner.mjs'
 
 // ============================================================================
@@ -253,9 +254,15 @@ export default {
       seam: 'the broadcast config YAML',
     })
 
+    const runtimeMode = loadRuntimeMode(process.cwd())
+
     return {
       // @generated DO-NOT-EDIT banner (see renderGeneratedBanner)
       generatedBanner,
+
+      // Who is connecting (BCAST-1): the app's IUserContext, read as the HTTP boundary reads it
+      authImport: subsystemsImport(runtimeMode, 'auth'),
+      tenantContextImport: runtimeImport(runtimeMode, 'base-classes/tenant-context'),
 
       // Basic config
       name: broadcast.name,

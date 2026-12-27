@@ -15,20 +15,27 @@ import { BROADCAST_BACKEND } from './broadcast-backend.interface'
  * This module:
  * - Exposes a WebSocket gateway at <%= websocketPath %> for client connections
  * - Bridges domain events (from EventEmitter2) to WebSocket clients
- * - Supports channels: <%= channelNames.join(', ') %>
+ * - Forwards them on channels every tenant shares: <%= channelNames.join(', ') %>
  *
- * Usage:
+ * Usage (the app does not start without both providers):
  * ```typescript
  * @Module({
- *   imports: [BroadcastModule],
+ *   imports: [EventEmitterModule.forRoot(), BroadcastModule], // no listener hears an event without the first
+ *   providers: [
+ *     { provide: AUTH_USER_CONTEXT, useClass: AppUserContext }, // who is connecting
+ *     { provide: BROADCAST_ACCESS, useClass: TenantChannels }, // which channels they may join
+ *   ],
  * })
  * export class AppModule {}
  * ```
  *
  * Client protocol:
  * ```
- * // Subscribe to channels
- * socket.emit('subscribe', { channels: ['session', 'agent'] })
+ * // Subscribe to channels, on every connect
+ * socket.emit('subscribe', { channels: ['orders:acme'] })
+ *
+ * // Refused: one channel you may not join refuses the whole list
+ * socket.on('exception', (error) => console.log(error.message))
  *
  * // Receive broadcasts
  * socket.on('broadcast', (msg) => {
@@ -36,7 +43,7 @@ import { BROADCAST_BACKEND } from './broadcast-backend.interface'
  * })
  *
  * // Unsubscribe
- * socket.emit('unsubscribe', { channels: ['session'] })
+ * socket.emit('unsubscribe', { channels: ['orders:acme'] })
  * ```
  */
 @Module({
