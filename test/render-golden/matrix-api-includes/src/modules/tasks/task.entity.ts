@@ -1,5 +1,6 @@
 
 import {
+  index,
   pgTable,
   text,
   uniqueIndex,
@@ -17,6 +18,7 @@ export const tasks = pgTable(
     title: text('title').notNull(),
   },
   (tCols) => [
+    index('tasks_project_id_idx').on(tCols.projectId),
     uniqueIndex('tasks_title_uniq').on(tCols.title),
   ],
 );

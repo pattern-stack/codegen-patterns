@@ -90,10 +90,6 @@ describe('the relationship-kinds table', () => {
 		expect(ownsTarget({})).toBe(false);
 	});
 
-	it("indexes a part's key by default, and only a part's", () => {
-		expect(RELATIONSHIP_TYPES.filter((t) => RELATIONSHIP_KINDS[t].indexedByDefault)).toEqual(['part_of']);
-	});
-
 	it('refuses a type with no row, naming the rows', () => {
 		expect(() => holdsKey({ type: 'owns' })).toThrow(/relationship type 'owns' has no row; the rows are: belongs_to, part_of/);
 	});

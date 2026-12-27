@@ -29,6 +29,7 @@ import { projectSyncMode } from './derived/sync/mode.js';
 import { TablesConfigSchema, TenancyConfigSchema } from './schema/codegen-config.schema.js';
 import type { SyncMode } from './schema/sync.js';
 import { entityTableOwners, sqlTableCollisionMessage, sqlTableCollisions } from './config/table-naming.js';
+import { DEFAULT_TARGET_PAIR, targetPairRow } from './targets/pairs.js';
 
 /**
  * Options for `analyzeDomain`. All fields are optional and additive — omitting
@@ -50,6 +51,8 @@ export interface AnalyzeDomainOptions {
 	syncMode?: SyncMode;
 	/** The project's `tables.prefix` (TABLE-0). Absent resolves through `TablesConfigSchema`, the one owner of the default. */
 	tablePrefix?: string;
+	/** The project's `target:`. Absent is the default pair. */
+	target?: { database: string; orm: string };
 }
 
 /**
@@ -114,6 +117,7 @@ export async function analyzeDomain(
 	// DDL-1 — index names are the database's, not a table's, so two entities can't share one.
 	const indexNameIssues = validateIndexNames(entities, {
 		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
+		target: targetPairRow(opts.target ?? DEFAULT_TARGET_PAIR),
 	});
 	// CAP-2 — role targets must be Actors; many-roles must name a junction
 	// between the two entities.

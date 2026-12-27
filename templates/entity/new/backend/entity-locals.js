@@ -101,6 +101,9 @@ import {
   indexText,
   keyTarget,
   requireTenant,
+  lookupIndexOf,
+  lookupOn,
+  referencesToIndex,
   servedByAnotherIndex,
   tableSql,
   targetText,
@@ -155,7 +158,7 @@ import { resolveTenancy } from '../../../../src/schema/tenancy.js';
 import { fieldsWithUserColumn, userColumnOf } from '../../../../src/schema/user-column.js';
 import { parentKeyOf } from '../../../../src/derived/integration/parent-keys.js';
 import { asksForFeed } from '../../../../src/derived/sync/mode.js';
-import { holdsKey, keyIsIndexed, onDeleteOf, ownsTarget } from '../../../../src/schema/relationship-kinds.js';
+import { holdsKey, onDeleteOf, ownsTarget } from '../../../../src/schema/relationship-kinds.js';
 import { keyPairsOf, partsOf } from '../../../../src/schema/parts.js';
 import {
   versionFields,
@@ -579,9 +582,6 @@ function processBelongsTo(relationships, naming, fields = {}, tenantColumn = nul
     // declaration → nullable. One rule, shared with the parser and REL-1.
     const fieldDef = fields[field];
     const nullable = foreignKeyColumnNullable(rel.nullable, fieldDef);
-    // Carry the field's `index: true` so the table-constraints builder can emit
-    // the same single-column index a non-FK field would get.
-    const hasIndex = keyIsIndexed(rel, fieldDef);
     const resolved = resolveTargetNaming(target, naming);
     const relatedPlural = resolved.plural;
     const isSelfFk = target === naming.entityName;
@@ -619,7 +619,7 @@ function processBelongsTo(relationships, naming, fields = {}, tenantColumn = nul
       relatedPlural,
       relatedImportDir: resolved.importDir,
       nullable,
-      hasIndex,
+      index: fieldDef?.index,
       importPath: `${resolved.importDir}/${emittedStem(target)}.entity`,
       relationKey,
       isSelfFk,
@@ -700,6 +700,7 @@ export function processFieldFeatures(renderedFields, fields, naming, ownedTables
     : (ownedTables instanceof Set ? ownedTables : new Set(ownedTables));
   const fkImports = [];
   const indexExpressions = [];
+  const references = [];
   const seenImports = new Set();
   let hasFieldFk = false;
 
@@ -754,6 +755,8 @@ export function processFieldFeatures(renderedFields, fields, naming, ownedTables
           targetProp: fkColumn,
         });
         hasFieldFk = true;
+        // `index: true` prints below, as any field's.
+        if (field.index !== true) references.push({ column: pf.name, prop: pf.camelName, keyColumns: [pf.name], index: field.index, source: `field '${pf.name}' (foreign_key)` });
       }
       // else: host-owned target — plain column, no FK, no import. `index: true`
       // below still applies; a host-owned reference is usually worth indexing.
@@ -766,11 +769,11 @@ export function processFieldFeatures(renderedFields, fields, naming, ownedTables
     }
   }
 
-  return { fkImports, indexExpressions, hasFieldFk };
+  return { fkImports, indexExpressions, references, hasFieldFk };
 }
 
 /** An index fact as an extra-config entry. `fact` is kept: two entries that cover the same thing are refused by it. */
-function indexRecord(constraints, fact, source, comment = null) {
+export function indexRecord(constraints, fact, source, comment = null) {
   return { comment, expr: constraints.index(fact, T), name: fact.name, builder: 'index', source, fact };
 }
 
@@ -903,6 +906,13 @@ export const PG_IDENTIFIER_MAX_BYTES = 63;
 /** An entry of a YAML list that has a `name:` key, so a message may tell its author to write one. */
 const TAKES_A_NAME = /^(unique_)?indexes\[/;
 
+/** What to do about a reference's index whose default name is too long: the author's own entry, before the table's name. */
+function ownEntryFix(ref, tenantColumn) {
+  const entry = `indexes: [{ fields: [${ref.column}]${tenantColumn === null ? '' : ', tenant: false'}, name: a_shorter_one }]`;
+  const instead = ref.index === true ? ', in place of its `index: true`' : '';
+  return `Declare the index yourself, with a shorter name: ${entry}${instead}. Or shorten the table name with \`entity.table:\` (TABLE-0), which renames the table.`;
+}
+
 /** Where the author of a rule with a too long name can write another, by what declared it; `''` where no YAML can. */
 function nameHint(source) {
   if (TAKES_A_NAME.test(source)) return ', or give the entry a `name:`';
@@ -933,7 +943,9 @@ export function assertDistinctConstraints(tableConstraints, entityName, { identi
     if (identifierMaxBytes !== null && Buffer.byteLength(c.name) > identifierMaxBytes) {
       // An author's own `name:` is refused past 63 by the schema, so what overflows here is what codegen added to it.
       const fix =
-        c.noTenant && c.authorName !== undefined
+        c.fix !== undefined
+          ? c.fix
+          : c.noTenant && c.authorName !== undefined
           ? `It is that entry's own \`name:\` with '${NO_TENANT_SUFFIX}' added, for the rows with no tenant: shorten that ` +
             `\`name:\` to ${identifierMaxBytes - Buffer.byteLength(NO_TENANT_SUFFIX)} bytes or fewer.`
           : `A name starts with the SQL table name, so shorten that with \`entity.table:\` (TABLE-0), or rename the ` +
@@ -2385,24 +2397,45 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
         .map(conflictKeyOf)
         .map((key) => ({ ...key, conflictTarget: key.conflictTarget.filter((prop) => prop !== tenancy?.prop) }));
 
-  // belongs_to FK columns that declared `index: true` on their underlying
-  // field. The FK column lives in belongsTo (not processedFields), so
-  // processFieldFeatures never sees it — emit its index here using the same
-  // `<table>_<col>_idx` naming a non-FK indexed field gets.
-  const belongsToIndexExpressions = belongsTo
-    .filter((rel) => rel.hasIndex && !suppressedIndexNames.has(rel.field))
-    .map((rel) =>
-      indexRecord(
-        constraints,
-        columnIndex(defaultIndexName(entityTableName, [rel.field]), { column: rel.field, prop: rel.camelField }),
-        `belongs_to '${rel.field}' index`,
-      ),
-    );
-
   const targetRow = targetPairRow(baseLocals.target);
   const declaredIndexes = deriveIndexes(definition.indexes ?? [], ruledTable, targetRow).map(({ fact, source }) =>
     indexRecord(constraints, fact, source),
   );
+
+  // VERSION-1's own constraints: read here because one of its uniques serves the key to the owner.
+  const versionKey = versionRelationship === null ? null : belongsTo.find((r) => r.relName === versionRelationship.name);
+  const versionConstraints = versionKey === null ? null : deriveVersionConstraints({
+    table: entityTableName,
+    owner: versionRelationship.target,
+    key: { column: versionKey.field, prop: versionKey.camelField },
+  });
+  // FIELDS-1: what the entity that defines custom fields, and the one holding their options, must keep true. Read here because
+  // the unique of an option's key serves its key to the field.
+  const fieldRules = customFieldRules(entityName, { definitions: entitySet, tenancyColumn: projectTenancyColumn, tablePrefix: projectTablePrefix });
+  const referenceIndexExpressions = referencesToIndex(
+    [
+      ...belongsTo
+        .filter((rel) => !suppressedIndexNames.has(rel.field))
+        .map((rel) => ({
+          column: rel.field,
+          prop: rel.camelField,
+          keyColumns: [rel.field, ...(rel.match ?? []).map(([local]) => local)],
+          index: rel.index,
+          source: `belongs_to '${rel.field}' index`,
+        })),
+      ...fieldFeatures.references,
+    ],
+    [
+      ...(ownTenantColumn === null ? [] : [lookupOn([ownTenantColumn])]),
+      ...[...declaredIndexes, ...uniqueIndexExpressions, ...(versionConstraints?.uniques ?? []), ...fieldRules.uniques].map(({ fact }) => lookupIndexOf(fact, targetRow)),
+    ],
+    ownTenantColumn,
+  ).map((ref) => ({
+    ...indexRecord(constraints, columnIndex(defaultIndexName(entityTableName, [ref.column]), ref), ref.source),
+    // Nobody wrote this name, so there is no `name:` to shorten: the author's own entry takes its place. `user_tracking`
+    // indexes its column whatever the YAML says, so only the table's name can go.
+    fix: ref.column === userColumn?.column ? undefined : ownEntryFix(ref, ownTenantColumn),
+  }));
 
   // pgTable extra-config callback entries, in emission order: the tenant index
   // (tenant_scoped, unshifted below), belongs_to FK indexes, single-column field
@@ -2411,7 +2444,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // value table's key and the external_id_tracking identity (the ON CONFLICT targets their upserts rely on). Field ranges
   // and `checks:` entries come last of all.
   const tableConstraints = [
-    ...belongsToIndexExpressions,
+    ...referenceIndexExpressions,
     ...fieldFeatures.indexExpressions,
     ...declaredIndexes,
     ...uniqueIndexExpressions,
@@ -2429,13 +2462,8 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   }
 
   // VERSION-1: one draft, one waiting and one live version per owner, a number used once, and no row in no state.
-  if (versionRelationship !== null) {
-    const key = belongsTo.find((r) => r.relName === versionRelationship.name);
-    const { uniques, checks } = deriveVersionConstraints({
-      table: entityTableName,
-      owner: versionRelationship.target,
-      key: { column: key.field, prop: key.camelField },
-    });
+  if (versionConstraints !== null) {
+    const { uniques, checks } = versionConstraints;
     for (const { fact, columns: covered, comment } of uniques) {
       const { expr, builder } = constraints.unique(fact, T);
       tableConstraints.push({ comment, expr, builder, name: fact.name, partial: fact.where !== null, columns: covered, source: 'version_of' });
@@ -2445,8 +2473,6 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     }
   }
 
-  // FIELDS-1: what the entity that defines custom fields, and the one holding their options, must keep true.
-  const fieldRules = customFieldRules(entityName, { definitions: entitySet, tenancyColumn: projectTenancyColumn, tablePrefix: projectTablePrefix });
   for (const { fact, columns: covered, comment } of fieldRules.uniques) {
     const { expr, builder } = constraints.unique(fact, T);
     tableConstraints.push({ comment, expr, builder, name: fact.name, partial: fact.where !== null, columns: covered, source: 'defines_custom_fields' });

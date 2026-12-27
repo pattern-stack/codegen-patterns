@@ -471,7 +471,7 @@ export class EntityValidateCommand extends Command {
 		const { invalid, runRejections } = await preflightEntityTargets(ctx, listEntityYamls(directory, nonEntityDirs));
 		const tenancyColumn = TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column;
 		const tablePrefix = TablesConfigSchema.parse(ctx.config?.tables ?? {}).prefix;
-		const full = await analyzeDomain(directory, { nonEntityDirs, tenancyColumn, tablePrefix, syncMode: projectSyncMode(ctx.config) });
+		const full = await analyzeDomain(directory, { nonEntityDirs, tenancyColumn, tablePrefix, syncMode: projectSyncMode(ctx.config), target: configOrDefaults(ctx.config).target });
 
 		const analysed = full.issues.filter((i) => i.severity === 'error');
 		const errors = [...analysed, ...rejectionIssues([...invalid, ...runRejections], analysed)];

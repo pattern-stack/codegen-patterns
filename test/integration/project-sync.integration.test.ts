@@ -25,6 +25,8 @@ import { join, resolve } from 'node:path';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { Client } from 'pg';
 
+import { readElectricDatabase } from '../../src/cli/shared/sync-database';
+import { unservedKeys } from '../../src/derived/sync/database';
 import type { SyncIssue } from '../../src/derived/sync';
 import { renderElectricSql } from '../../src/emitters/sync';
 import { grantEverything } from '../_grant-everything';
@@ -96,7 +98,7 @@ async function apply(sql: string): Promise<string[]> {
 /** The statement a message gives, as it is printed. */
 const statementOf = (issue: SyncIssue): string => /[Rr]un (.+)\.$/.exec(issue.message)![1]!;
 
-/** The one warning the fixture has by design: a task is loaded on demand, and its key to a person has no index. */
+/** The one warning the fixture has by design: a task is loaded on demand, and its key to a person says `index: false`. */
 const UNINDEXED_KEY = 'warning foreign_key_index app_tasks';
 /** What a person has to do, once, after the file made the role. */
 const SET_LOGIN = `ALTER ROLE electric_user LOGIN PASSWORD 'set-by-hand'`;
@@ -176,6 +178,7 @@ describe('electric.sql', () => {
 		const { code, issues, found } = check();
 		expect(found).toEqual([UNINDEXED_KEY]);
 		expect(issues[0]!.message).toContain('no index starts with the foreign key assignee_id');
+		expect(issues[0]!.message).toContain("unless the field says 'index: false'");
 		expect(code).toBe(0);
 	});
 
@@ -200,6 +203,40 @@ describe('electric.sql', () => {
 		await db.query(statementOf(issues[1]!));
 		expect(check()).toMatchObject({ code: 0, found: [UNINDEXED_KEY] });
 		await db.query('DROP SCHEMA other CASCADE');
+	});
+});
+
+describe('the foreign keys the catalog calls served', () => {
+	it('one an index starts with, over every row that has it, and one that carries the tenant under an index of the tenant and then it', async () => {
+		// btree_gin lets a gin index be made on one number: it starts with its key and is still not counted.
+		await owner.query(`
+			CREATE EXTENSION btree_gin;
+			CREATE TABLE ref_owners (id int PRIMARY KEY, workspace_id int, UNIQUE (id, workspace_id));
+			CREATE TABLE ref_parts (
+				first_in int REFERENCES ref_owners, hashed int REFERENCES ref_owners, ginned int REFERENCES ref_owners, carried int, plain int, "Owner Id" int REFERENCES ref_owners, "order" int REFERENCES ref_owners, included int, partial int, behind int, other int, workspace_id int,
+				FOREIGN KEY (carried, workspace_id) REFERENCES ref_owners (id, workspace_id),
+				FOREIGN KEY (plain) REFERENCES ref_owners,
+				FOREIGN KEY (partial, workspace_id) REFERENCES ref_owners (id, workspace_id),
+				FOREIGN KEY (behind, workspace_id) REFERENCES ref_owners (id, workspace_id)
+			);
+			CREATE INDEX ON ref_parts (first_in, other);
+			CREATE INDEX ON ref_parts ("Owner Id") WHERE "Owner Id" IS NOT NULL;
+			CREATE INDEX ON ref_parts ("order") WHERE "order" IS NOT NULL;
+			ALTER TABLE ref_parts ADD FOREIGN KEY (included, workspace_id) REFERENCES ref_owners (id, workspace_id);
+			CREATE INDEX ON ref_parts (workspace_id) INCLUDE (included);
+			CREATE INDEX ON ref_parts USING hash (hashed);
+			CREATE INDEX ON ref_parts USING gin (ginned);
+			CREATE INDEX ON ref_parts (workspace_id, carried);
+			CREATE INDEX ON ref_parts (workspace_id, plain);
+			CREATE INDEX ON ref_parts (workspace_id, partial) WHERE partial > 0;
+			CREATE INDEX ON ref_parts (workspace_id, other, behind)`);
+		try {
+			const [facts] = (await readElectricDatabase(ownerUrl, { tables: ['ref_parts'], unreadTables: [] })).tables;
+			expect(facts!.foreignKeys).toEqual(['Owner Id', 'behind', 'carried', 'first_in', 'ginned', 'hashed', 'included', 'order', 'partial', 'plain']);
+			expect(unservedKeys(facts!, 'workspace_id')).toEqual(['behind', 'ginned', 'included', 'partial']);
+		} finally {
+			await owner.query('DROP TABLE ref_parts, ref_owners; DROP EXTENSION btree_gin');
+		}
 	});
 });
 

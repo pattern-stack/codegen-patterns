@@ -38,8 +38,11 @@ describe("a reference's key, named without declaring it again under fields:", ()
 	it('is refused beside the index the key already has', () => {
 		const over = { fields: { customer_id: { type: 'uuid', index: true } }, relationships: customer, indexes: [{ fields: ['customer_id'], name: 'mine' }] };
 		expect(() => locals('tenant', over)).toThrow("[codegen] 'tenant': belongs_to 'customer_id' index and indexes[0] are the same index: declare it once.");
-		// A part's key is indexed without being asked.
-		expect(() => locals('opportunity_line_item', { indexes: [{ fields: ['opportunity_id'], name: 'mine' }] })).toThrow(/are the same index/);
+	});
+
+	it("is accepted beside the index a part's key has unasked: the entry serves the key, so there is one index", () => {
+		const l = locals('opportunity_line_item', { indexes: [{ fields: ['opportunity_id'], name: 'mine' }] });
+		expect(l.tableConstraints.map((c) => c.name)).toEqual(['mine']);
 	});
 });
 

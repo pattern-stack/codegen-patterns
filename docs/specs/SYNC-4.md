@@ -162,8 +162,8 @@ interface DeclaredFollow {
 
 - **In the browser, two links that differ only by role have one key:** the generated collection keys a link by its two ends,
   and a junction with an identity role may hold a pair once per role. SYNC-3 takes the key from `junctionTable`.
-- **The second key of a link has no index:** the primary key starts with the first. When that end comes back into sight,
-  finding its links reads the whole link table. Not measured.
+- **The second key of a link** (2026-12-23): it has an index now, `<table>_right_idx` ([REF-1](REF-1.md)), unless even
+  that name is over 63 bytes. The primary key starts with the first.
 - **An on-demand feed of a part,** loading one owner's parts: the rule is the same, but asking for a subset is the
   browser's half (SYNC-3), and nothing here has run it.
 - **The tenant inside a base's or an owner's subquery** (above): worth it only if the size of the subquery shows up on a

@@ -11,6 +11,7 @@ import { validateVersions } from '../../parser/validate-versions';
 import { withCustomFieldColumns } from '../../schema/custom-fields';
 import { validateCustomFields } from '../../parser/validate-custom-fields';
 import { validateIndexNames } from '../../parser/validate-index-names';
+import { DEFAULT_TARGET_PAIR } from '../../targets/pairs';
 import { exampleDefinitions, writeExample } from '../_custom-fields';
 
 let dir: string;
@@ -23,7 +24,7 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 function messages(): string[] {
 	const { entities } = loadEntities(entitiesDir, { tablePrefix: '', nonEntityDirs: [] });
-	return validateIndexNames(entities, { tenancyColumn: 'tenant_id' }).map((i) => i.message);
+	return validateIndexNames(entities, { tenancyColumn: 'tenant_id', target: DEFAULT_TARGET_PAIR }).map((i) => i.message);
 }
 
 /** An entity of the author's whose index takes `name`. */

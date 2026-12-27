@@ -376,6 +376,21 @@ export interface CustomFieldRules {
 	readonly checks: ReadonlyArray<{ readonly fact: CheckFact; readonly comment: string }>;
 }
 
+/**
+ * One key a tenant (when there is one) keeps once: a field's within its entity's live fields, an option's within its field.
+ * What the table prints, the name check and the rule for a reference's index all read it.
+ */
+export function customFieldKeyUniques(table: string, tenant: string | null, of: 'definitions' | 'options'): readonly UniqueFact[] {
+	const columns = [of === 'definitions' ? 'entity_type' : 'field_id', 'key'];
+	return uniqueFactsOf({
+		keys: columns.map((c) => ({ name: c, prop: camelCase(c), nullable: false })),
+		tenant: tenant === null ? null : { name: tenant, prop: camelCase(tenant), nullable: false },
+		where: of === 'definitions' ? about('deleted_at', ' is null') : null,
+		nullsNotDistinct: undefined,
+		names: uniqueNames(table, columns, tenant, `${table}_key_uniq`),
+	});
+}
+
 /** The uniques and checks of the entity that defines the custom fields, and of the one that holds their options. */
 export function customFieldRules(name: string, input: CustomFieldTablesInput): CustomFieldRules {
 	const context = contextOf(input);
@@ -391,22 +406,12 @@ export function customFieldRules(name: string, input: CustomFieldTablesInput): C
 		fact: { name: `${table}_${column}_check`, expression },
 		comment,
 	});
-	/** One key a tenant (when there is one) keeps once: `key` within an entity's fields, or within a field's options. */
-	const unique = (within: string, where: PredicateSegment[] | null, comment: string) => {
-		const columns = [within, 'key'];
-		const facts = uniqueFactsOf({
-			keys: columns.map((c) => ({ name: c, prop: camelCase(c), nullable: false })),
-			tenant: tenant === null ? null : { name: tenant, prop: camelCase(tenant), nullable: false },
-			where,
-			nullsNotDistinct: undefined,
-			names: uniqueNames(table, columns, tenant, `${table}_key_uniq`),
-		});
-		return facts.map((fact) => ({ fact, columns: tenant === null ? columns : [tenant, ...columns], comment }));
-	};
+	const unique = (of: 'definitions' | 'options', within: string, comment: string) =>
+		customFieldKeyUniques(table, tenant, of).map((fact) => ({ fact, columns: [...(tenant === null ? [] : [tenant]), within, 'key'], comment }));
 
 	if (!defines) {
 		return {
-			uniques: unique('field_id', null, "defines_custom_fields: an option's key, once per field"),
+			uniques: unique('options', 'field_id', "defines_custom_fields: an option's key, once per field"),
 			checks: [
 				check('type', about('type', ` in (${list(['option', 'options'])})`), 'defines_custom_fields: only a choice has options'),
 				check('key', about('key', " <> ''"), "defines_custom_fields: an option's key is not empty"),
@@ -426,7 +431,7 @@ export function customFieldRules(name: string, input: CustomFieldTablesInput): C
 		]),
 	];
 	return {
-		uniques: unique('entity_type', about('deleted_at', ' is null'), "defines_custom_fields: a field's key, once per entity"),
+		uniques: unique('definitions', 'entity_type', "defines_custom_fields: a field's key, once per entity"),
 		checks: [
 			check('entity_type', about('entity_type', ` in (${list(set.owners.map((o) => o.definition.entity.name))})`), 'defines_custom_fields: an entity with custom fields'),
 			check('type', types, 'defines_custom_fields: a type, or what that entity may point at'),

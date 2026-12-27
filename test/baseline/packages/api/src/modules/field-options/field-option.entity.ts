@@ -28,7 +28,6 @@ export const field_options = pgTable(
   (tCols) => [
     // tenant_scoped behavior (ADR-042) — every scoped read filters on tenant_id
     index('field_options_tenant_id_idx').on(tCols.tenantId),
-    index('field_options_field_id_idx').on(tCols.fieldId),
     // defines_custom_fields: an option's key, once per field
     unique('field_options_key_uniq').on(tCols.tenantId, tCols.fieldId, tCols.key).nullsNotDistinct(),
     // defines_custom_fields: only a choice has options

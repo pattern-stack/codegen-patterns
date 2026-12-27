@@ -103,7 +103,7 @@ export const PRICE_LIST_VERSIONS_TREE: VersionTree = {
 
 | Fact | Owner |
 |---|---|
-| `version_of` | a row in `RELATIONSHIP_KINDS`: `part_of`'s, plus `versions: true`, `readWithOwner: false`, and no index by default. Nothing compares the literal |
+| `version_of` | a row in `RELATIONSHIP_KINDS`: `part_of`'s, plus `versions: true`, `readWithOwner: false`; its unique serves its key, so no index is printed ([REF-1](REF-1.md)). Nothing compares the literal |
 | The four states, as `column: set / null` | `VERSION_STATES`, `runtime/base-classes/version-states.ts`, a leaf. The generator prints the partial uniques from it; `versionState(row)` and `versionIs(table, state)` read it |
 | The five columns, and which are writable | `VERSION_COLUMNS` (`src/schema/versions.ts`); `deriveTableColumns` gives them the origin `version` |
 | Uniques and checks | `deriveVersionConstraints` (`src/derived/constraints/versions.ts`), as `UniqueFact` and `CheckFact` |

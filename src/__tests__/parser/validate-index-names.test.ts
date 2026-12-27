@@ -8,10 +8,12 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import { customFieldIndexesOf, plainIndexesOf, uniqueIndexesOf, validateIndexNames } from '../../parser/validate-index-names';
+import { customFieldKeysOf, plainIndexesOf, uniqueIndexesOf, validateIndexNames } from '../../parser/validate-index-names';
 import { findYamlFiles } from '../../utils/find-yaml-files';
 import { baselineSet, type DefinitionSet, REPO_ROOT } from '../derived/_inputs';
 import { RENDER_MATRIX } from '../derived/_render-matrix';
+import { DEFAULT_TARGET_PAIR, targetPairRow } from '../../targets/pairs';
+import { exampleDocuments } from '../_custom-fields';
 import { backendLocalsFor } from '../derived/_render';
 import { parseRaw, type RawYaml } from './inheritance-family';
 
@@ -21,7 +23,7 @@ const entity = (name: string, over: Partial<RawYaml> = {}): RawYaml => ({
 	...over,
 });
 const messages = (...raws: RawYaml[]) =>
-	validateIndexNames(raws.map((r, i) => parseRaw(r, `e${i}.yaml`)), { tenancyColumn: 'tenant_id' }).map((i) => i.message);
+	validateIndexNames(raws.map((r, i) => parseRaw(r, `e${i}.yaml`)), { tenancyColumn: 'tenant_id', target: DEFAULT_TARGET_PAIR }).map((i) => i.message);
 const partial = { fields: ['due_at'], where: 'due_at IS NOT NULL', name: 'due_idx' };
 
 describe('index names over the whole set', () => {
@@ -94,6 +96,14 @@ describe('index names over the whole set', () => {
 		expect(messages(entity('invoice'), line, entity('receipt', { indexes: [{ fields: ['code'], name: 'lines_invoice_id_idx' }] }))).toHaveLength(1);
 	});
 
+	it("reads the index of a field's foreign_key to a generated table, and none for a table of the app's", () => {
+		const refers = (table: string) =>
+			entity('line', { fields: { invoice_id: { type: 'uuid', foreign_key: `${table}.id` } } });
+		const taken = entity('receipt', { indexes: [{ fields: ['code'], name: 'lines_invoice_id_idx' }] });
+		expect(messages(entity('invoice'), refers('invoices'), taken)).toHaveLength(1);
+		expect(messages(entity('invoice'), refers('app_invoices'), taken)).toEqual([]);
+	});
+
 	it('leaves two equal names within one entity to the table check', () => {
 		expect(messages(entity('invoice', { indexes: [partial, partial] }))).toEqual([]);
 	});
@@ -108,11 +118,36 @@ const directory = (dir: string): DefinitionSet => ({
 	junctions: [],
 });
 
+/**
+ * Sets no fixture holds, each a place where the name check reads something only it reads: the table printed from the
+ * same YAML must hold the same indexes.
+ */
+const lineSet = (line: Partial<RawYaml>, others: RawYaml[] = [entity('invoice')]): DefinitionSet =>
+	({ entities: [...others, entity('line', line)], junctions: [] }) as unknown as DefinitionSet;
+const toInvoice = { invoice: { type: 'belongs_to', target: 'invoice', foreign_key: 'invoice_id' } };
+const keyed = (over: Partial<RawYaml> = {}) => lineSet({ relationships: toInvoice, ...over });
+const fields = (invoiceId: Record<string, unknown>) => ({ code: { type: 'string' }, due_at: { type: 'datetime' }, invoice_id: { type: 'uuid', ...invoiceId } });
+const onKey = (where: string) => ({ fields: ['invoice_id'], where, name: 'one_of' });
+
+const HAND_MADE: [string, DefinitionSet, DefinitionSet['entities'][number]?][] = [
+	['a gin index that starts with a key', keyed({ indexes: [{ fields: ['invoice_id', 'code'], using: 'gin' }] })],
+	['a key that says index: false', keyed({ fields: fields({ index: false }) })],
+	['a unique over other rows', keyed({ unique_indexes: [onKey('code IS NOT NULL')] })],
+	['an index over other rows', keyed({ indexes: [onKey('code IS NOT NULL')] })],
+	['a unique over the rows that have the key', keyed({ unique_indexes: [onKey('invoice_id IS NOT NULL')] })],
+	['an index over the rows that have the key', keyed({ indexes: [onKey('invoice_id IS NOT NULL')] })],
+	[
+		'the tenant column with a foreign_key',
+		lineSet({ tenant_scoped: true, fields: { code: { type: 'string' }, tenant_id: { type: 'uuid', foreign_key: 'tenants.id' } } }, [entity('tenant')]),
+	],
+];
+
 describe('the names it checks are the ones the tables print', () => {
 	const sets: [string, DefinitionSet][] = [
 		['the baseline', baselineSet()],
 		['the scaffold', directory('test/scaffold/entities')],
 		['the smoke set', directory('test/smoke/fixtures')],
+		...HAND_MADE.map(([name, set]): [string, DefinitionSet] => [name, set]),
 		...RENDER_MATRIX.map((c): [string, DefinitionSet] => [c.id, c]),
 	];
 	it.each(sets)('%s', (_name, set) => {
@@ -121,11 +156,9 @@ describe('the names it checks are the ones the tables print', () => {
 		const printed: Record<string, string[]> = {};
 		for (const [name, entity] of parsed) {
 			const base = entity.inherits ? parsed.get(entity.inherits.base) : undefined;
-			const options = { tenancyColumn: 'tenant_id' };
-			// The value tables' own indexes are printed in another file: `custom-field-tables.test.ts` holds those names.
-			const custom = customFieldIndexesOf(entity, [...parsed.values()]).filter((i) => !entity.customFields?.indexes.includes(i.name));
-			checked[name] = [...plainIndexesOf(entity, base, options), ...uniqueIndexesOf(entity, base, options), ...custom].map((i) => i.name).sort();
-			const locals = backendLocalsFor(set, name, { ownedTableNames: [...parsed.values()].map((e) => e.table) }) as unknown as {
+			const options = { tenancyColumn: 'tenant_id', entities: [...parsed.values()], target: DEFAULT_TARGET_PAIR };
+			checked[name] = [...plainIndexesOf(entity, base, options), ...uniqueIndexesOf(entity, base, options), ...customFieldKeysOf(entity, base, options)].map((i) => i.name).sort();
+			const locals = backendLocalsFor(set, name, { ownedTableNames: options.entities.map((e) => e.table) }) as unknown as {
 				tableConstraints: { builder: string; name: string; source: string }[];
 			};
 			printed[name] = locals.tableConstraints
@@ -134,6 +167,65 @@ describe('the names it checks are the ones the tables print', () => {
 				.sort();
 		}
 		expect(checked).toEqual(printed);
+	});
+
+	it('the same on SQLite, where a unique with equal empty values serves no key', () => {
+		const part = entity('line', {
+			tenant_scoped: true,
+			relationships: { invoice: { type: 'part_of', target: 'invoice', foreign_key: 'invoice_id', inverse: 'lines' } },
+			unique_indexes: [{ fields: ['invoice_id', 'code'] }],
+		});
+		const set = lineSet(part, [entity('invoice', { tenant_scoped: true })]);
+		const parsed = parseRaw(structuredClone(part), 'line.yaml');
+		const target = targetPairRow({ database: 'sqlite', orm: 'drizzle' });
+		const options = { tenancyColumn: 'tenant_id', entities: [parsed, parseRaw(entity('invoice', { tenant_scoped: true }), 'invoice.yaml')], target };
+		const checked = [...plainIndexesOf(parsed, undefined, options), ...uniqueIndexesOf(parsed, undefined, options)].map((i) => i.name);
+		const locals = backendLocalsFor(set, 'line', { target: { database: 'sqlite', orm: 'drizzle' } }) as unknown as {
+			tableConstraints: { builder: string; name: string }[];
+		};
+		expect(checked).toContain('lines_invoice_id_idx');
+		const printed = locals.tableConstraints.filter((c) => ['index', 'unique', 'uniqueIndex'].includes(c.builder)).map((c) => c.name);
+		expect(checked.sort()).toEqual(printed.sort());
+	});
+});
+
+describe("the options of a custom field: the unique of an option's key serves the key to its definition", () => {
+	const noTenant = (docs: Record<string, any>) => {
+		for (const doc of Object.values(docs)) {
+			delete doc.tenant_scoped;
+			delete doc.fields.tenant_id;
+		}
+	};
+	const ownIndex = (docs: Record<string, any>) => {
+		docs.field_option.fields.field_id = { type: 'uuid', required: true, index: true };
+	};
+	it.each<[string, (docs: Record<string, any>) => void, string[]]>([
+		['with a tenant', () => {}, []],
+		['without one', noTenant, []],
+		['index: true, with a tenant', ownIndex, ['field_options_field_id_idx']],
+		['index: true, without one', (docs) => (noTenant(docs), ownIndex(docs)), ['field_options_field_id_idx']],
+	])('%s', (_name, edit, own) => {
+		const entities = Object.values(exampleDocuments(edit));
+		const parsed = entities.map((doc) => parseRaw(structuredClone(doc)));
+		const option = parsed.find((e) => e.name === 'field_option')!;
+		const onKey = (names: string[]) => names.filter((name) => name.includes('field_id'));
+		expect(onKey(plainIndexesOf(option, undefined, { tenancyColumn: 'tenant_id', entities: parsed, target: DEFAULT_TARGET_PAIR }).map((i) => i.name))).toEqual(own);
+		const set = { entities, junctions: [] } as unknown as DefinitionSet;
+		const locals = backendLocalsFor(set, 'field_option', { ownedTableNames: parsed.map((e) => e.table) }) as unknown as {
+			tableConstraints: { builder: string; name: string }[];
+		};
+		expect(onKey(locals.tableConstraints.filter((c) => c.builder === 'index').map((c) => c.name))).toEqual(own);
+	});
+
+	it("a family child's carries the tenant of its base", () => {
+		const base = parseRaw(entity('choice', { tenant_scoped: true }), 'choice.yaml');
+		const docs = exampleDocuments((d) => {
+			delete d.field_option.tenant_scoped;
+		});
+		const parsed = Object.values(docs).map((doc) => parseRaw(doc));
+		const option = parsed.find((e) => e.name === 'field_option')!;
+		const keys = customFieldKeysOf(option, base, { tenancyColumn: 'tenant_id', entities: parsed, target: DEFAULT_TARGET_PAIR });
+		expect(keys.map((k) => k.lookup.columns)).toEqual([['tenant_id', 'field_id', 'key']]);
 	});
 });
 
@@ -156,6 +248,34 @@ describe('both commands refuse it', () => {
 			const r = spawnSync('bun', [join(REPO_ROOT, 'src/cli/index.ts'), ...args], { cwd: root, encoding: 'utf8' });
 			expect(r.status).toBe(1);
 			expect(`${r.stdout}${r.stderr}`).toContain("'invoice' (indexes[0]) and 'receipt' (indexes[0]) both name an index 'due_idx'");
+		},
+		60_000,
+	);
+
+	// A SQLite unique with equal empty values serves no key, so a part under one keeps its own index, and its name is
+	// taken. By the Postgres rule there is no such index, so a command that asks by it says nothing.
+	it.each([[['entity', 'validate', '--json']], [['project', 'inspect', '--kind', 'analyze', '--json']], [['project', 'graph', '--json']]])(
+		"%j asks by the project's own database",
+		(args) => {
+			mkdirSync(join(REPO_ROOT, 'test/tmp'), { recursive: true });
+			const root = mkdtempSync(join(REPO_ROOT, 'test/tmp/index-names-'));
+			roots.push(root);
+			mkdirSync(join(root, 'entities'));
+			writeFileSync(join(root, 'codegen.config.yaml'), 'runtime: package\ntarget: { database: sqlite, orm: drizzle }\npaths:\n  entities: entities\n');
+			const scoped = { tenant_scoped: true, fields: { code: { type: 'string', required: true }, tenant_id: { type: 'uuid', required: true } } };
+			const set = [
+				entity('invoice', scoped),
+				entity('line', {
+					...scoped,
+					relationships: { invoice: { type: 'part_of', target: 'invoice', foreign_key: 'invoice_id', inverse: 'lines' } },
+					unique_indexes: [{ fields: ['invoice_id', 'code'] }],
+				}),
+				entity('receipt', { indexes: [{ fields: ['code'], name: 'lines_invoice_id_idx' }] }),
+			];
+			for (const raw of set) writeFileSync(join(root, 'entities', `${(raw.entity as { name: string }).name}.yaml`), JSON.stringify(raw));
+			const r = spawnSync('bun', [join(REPO_ROOT, 'src/cli/index.ts'), ...args], { cwd: root, encoding: 'utf8' });
+			expect(`${r.stdout}${r.stderr}`).toContain("both name an index 'lines_invoice_id_idx'");
+			expect(r.status).toBe(1);
 		},
 		60_000,
 	);

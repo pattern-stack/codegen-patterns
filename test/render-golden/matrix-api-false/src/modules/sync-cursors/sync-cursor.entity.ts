@@ -1,5 +1,6 @@
 
 import {
+  index,
   pgTable,
   text,
   uuid,
@@ -15,6 +16,9 @@ export const sync_cursors = pgTable(
     accountId: uuid('account_id').notNull().references((): AnyPgColumn => accounts.id, { onDelete: 'restrict' }),
     position: text('position').notNull(),
   },
+  (tCols) => [
+    index('sync_cursors_account_id_idx').on(tCols.accountId),
+  ],
 );
 
 export type SyncCursor = InferSelectModel<typeof sync_cursors>;

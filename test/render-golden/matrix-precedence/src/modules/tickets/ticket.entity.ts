@@ -1,5 +1,6 @@
 
 import {
+  index,
   pgTable,
   text,
   timestamp,
@@ -20,6 +21,10 @@ export const tickets = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
+  (tCols) => [
+    index('tickets_account_id_idx').on(tCols.accountId),
+    index('tickets_assignee_id_idx').on(tCols.assigneeId),
+  ],
 );
 
 export type Ticket = InferSelectModel<typeof tickets>;

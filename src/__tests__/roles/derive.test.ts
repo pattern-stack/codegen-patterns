@@ -22,7 +22,7 @@ describe('roleForeignKey', () => {
 });
 
 describe('deriveRoleRelationships', () => {
-	test('a one-role becomes a belongs_to keyed by the role, indexed, restrict by default', () => {
+	test('a one-role becomes a belongs_to keyed by the role, restrict by default', () => {
 		const derived = deriveRoleRelationships({
 			host: { target: 'contact', cardinality: 'one' },
 		});
@@ -33,7 +33,6 @@ describe('deriveRoleRelationships', () => {
 				foreign_key: 'host_contact_id',
 				on_delete: 'restrict',
 				role: 'host',
-				index: true,
 			},
 		});
 	});

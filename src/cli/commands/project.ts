@@ -662,6 +662,7 @@ export class ProjectInspectCommand extends Command {
 			tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
 			tablePrefix: TablesConfigSchema.parse(ctx.config?.tables ?? {}).prefix,
 			syncMode: projectSyncMode(ctx.config),
+			target: configOrDefaults(ctx.config).target,
 		});
 		const result =
 			loaderIssues.length === 0
@@ -751,6 +752,7 @@ export class ProjectInspectCommand extends Command {
 			tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
 			tablePrefix: TablesConfigSchema.parse(ctx.config?.tables ?? {}).prefix,
 			syncMode: projectSyncMode(ctx.config),
+			target: configOrDefaults(ctx.config).target,
 		});
 		const transitiveSuggestions = suggestTransitiveRelationships(analysis.graph);
 		const existing = readManifest(ctx.cwd);
@@ -937,6 +939,7 @@ export class ProjectGraphCommand extends Command {
 			tenancyColumn,
 			tablePrefix: TablesConfigSchema.parse(ctx.config?.tables ?? {}).prefix,
 			syncMode: projectSyncMode(ctx.config),
+			target: configOrDefaults(ctx.config).target,
 		});
 		const serialized = serializeDomainGraph(result.graph, { tenancyColumn });
 		// A definition that doesn't load is missing from the graph. The rest is still drawn, so one bad file doesn't blank

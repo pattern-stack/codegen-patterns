@@ -25,6 +25,7 @@ export const emails = pgTable(
   (tCols) => [
     // inherits: the tenant column comes from the base (communication), indexed like any tenant-scoped table
     index('emails_tenant_id_idx').on(tCols.tenantId),
+    index('emails_thread_id_idx').on(tCols.threadId),
     // inherits communication: this row sits only under a communication row whose kind is email
     foreignKey({
       name: 'emails_communication_kind_fk',

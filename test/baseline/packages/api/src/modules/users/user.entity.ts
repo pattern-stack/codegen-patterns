@@ -19,6 +19,7 @@ export const users = pgTable(
     email: varchar('email', { length: 255 }).notNull(),
   },
   (tCols) => [
+    index('users_person_id_idx').on(tCols.personId),
     index('users_tenant_id_idx').on(tCols.tenantId),
     index('users_email_idx').on(tCols.email),
   ],

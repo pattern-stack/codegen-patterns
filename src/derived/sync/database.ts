@@ -44,7 +44,7 @@ export function databaseIssues(sync: ProjectSync, database: ElectricDatabaseFact
 		const t = factsOf(feed.table);
 		if (!t.exists) continue;
 		const tenant = feed.tenantColumn;
-		if (tenant !== null && !indexStartsWith(t, tenant)) {
+		if (tenant !== null && !indexStartsWith(t.indexes, tenant)) {
 			issues.push(
 				syncIssue('tenant_index', feed.table, `no index starts with ${tenant}, and every read of the feed ${feed.id} filters on it. The generated table has one, so this database has drifted: run the migrations.`),
 			);
@@ -52,13 +52,13 @@ export function databaseIssues(sync: ProjectSync, database: ElectricDatabaseFact
 		if (feed.load !== 'on_demand') continue;
 		// Every read of the feed filters on the tenant too, so an index over both serves it: `indexes:` and the uniques put the
 		// tenant column in front.
-		const served = (key: string) => indexStartsWith(t, key) || (tenant !== null && indexStartsWith(t, tenant, key));
-		for (const key of t.foreignKeys.filter((c) => !served(c))) {
+		for (const key of unservedKeys(t, tenant)) {
 			issues.push(
 				syncIssue(
 					'foreign_key_index',
 					feed.table,
 					`no index starts with the foreign key ${key}${tenant === null ? '' : `, or with ${tenant} and then ${key}`}, and the feed ${feed.id} is loaded on demand, often by a key. ` +
+						`The generated table has one unless the field says 'index: false', so run the migrations, or, to keep that: ` +
 						`Add \`- fields: [${key}]\` under \`indexes:\` on ${feed.entity}, then run entity new and the migrations.`,
 				),
 			);
@@ -70,8 +70,18 @@ export function databaseIssues(sync: ProjectSync, database: ElectricDatabaseFact
 	return issues;
 }
 
-/** Whether some index of the table starts with these columns, in this order: what serves a read that filters on them all. */
-const indexStartsWith = ({ indexes }: DatabaseTableFacts, ...columns: string[]): boolean =>
+/**
+ * The foreign keys no index serves: none starts with the key, or with the tenant column and then the key. An index over
+ * every row that has the key serves that key as a whole one does.
+ */
+export const unservedKeys = ({ foreignKeys, indexes, partialIndexes }: DatabaseTableFacts, tenant: string | null): string[] =>
+	foreignKeys.filter((key) => {
+		const usable = [...indexes, ...partialIndexes.filter((p) => p.onlyWith === key).map((p) => p.columns)];
+		return !indexStartsWith(usable, key) && (tenant === null || !indexStartsWith(usable, tenant, key));
+	});
+
+/** Whether some of these indexes starts with these columns, in this order: what serves a read that filters on them all. */
+const indexStartsWith = (indexes: DatabaseTableFacts['indexes'], ...columns: string[]): boolean =>
 	indexes.some((keys) => columns.every((column, i) => keys[i] === column));
 
 /** What stops Electric from connecting as its role. A role that is missing is that one problem. */

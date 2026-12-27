@@ -50,8 +50,6 @@ relationships:
   account: { type: belongs_to, target: account, foreign_key: account_id }
 unique_indexes:
   - { fields: [contact_id, account_id, type, valid_from], natural_key: true }
-indexes:
-  - { fields: [account_id] }                      # for reading from the account
 ```
 
 With `valid_from` in the key, the same pair can be linked again later. Every column of a natural
@@ -69,8 +67,6 @@ relationships:
   to_contact: { type: belongs_to, target: contact, foreign_key: to_contact_id }
 unique_indexes:
   - { fields: [from_contact_id, to_contact_id, type], natural_key: true }
-indexes:
-  - { fields: [to_contact_id] }
 ```
 
 ```yaml
@@ -105,8 +101,8 @@ reads it from her side. For a type with no direction ("knows"), read both and st
   answer that is part of a submission, goes with that, and may refer to such a row.
 - **Two tenants.** An owned link's key to its owner is pinned to the owner's tenant. Nothing yet holds any other end to the
   link's tenant, so check that it is one the requester can read where you create the link.
-- **Indexes.** The natural key's index serves reads from its first key, and an owned link's owner key has one of its own.
-  Give the other end one with `indexes:`, as above.
+- **Indexes.** Both ends are indexed, unasked: an end the natural key starts with by the natural key's own index, any other
+  by one on its key. So reading from either end needs no `indexes:`.
 - **Permissions.** An owned link has none of its own: reading it checks its owner's `read`, and any write its owner's
   `update`. Any other link has its own (`employment.read`, `employment.create`, …): grant them to your roles.
 - **Live feeds.** A link syncs as any entity does. With a frontend, both its ends have to sync too: when one is

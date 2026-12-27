@@ -26,13 +26,14 @@ export function checkConsistency(
 	tenancyColumn: string,
 ): AnalysisIssue[] {
 	const issues: AnalysisIssue[] = [];
+	const tables = new Set([...graph.entities.values()].map((e) => e.table));
 
 	// Check each entity
 	for (const [name, entity] of graph.entities) {
 		issues.push(...checkEntityConsistency(entity));
 		issues.push(...checkRelationshipConsistency(entity, graph, tenancyColumn));
 		issues.push(...checkNamingConventions(entity));
-		issues.push(...checkMissingIndexes(entity));
+		issues.push(...checkMissingIndexes(entity, tables));
 		issues.push(...checkUiMetadata(entity, tenancyColumn));
 		if (entity.queries !== undefined) {
 			issues.push(...checkQueryFieldReferences(entity));
@@ -197,12 +198,15 @@ function checkNamingConventions(entity: ParsedEntity): AnalysisIssue[] {
 /**
  * Check for missing indexes on filterable fields
  */
-function checkMissingIndexes(entity: ParsedEntity): AnalysisIssue[] {
+function checkMissingIndexes(entity: ParsedEntity, tables: ReadonlySet<string>): AnalysisIssue[] {
 	const issues: AnalysisIssue[] = [];
 
 	for (const [fieldName, field] of entity.fields) {
+		// A reference has its index without being asked (REF-1), unless its field says `index: false`.
+		const isKey = [...entity.relationships.values()].some((r) => holdsKey(r) && r.foreignKey === fieldName);
+		const isReference = isKey || (field.foreignKey !== undefined && tables.has(field.foreignKey.table));
 		// Check if field is marked as filterable but has no index
-		if (field.ui.filterable && !field.index && !field.unique) {
+		if (field.ui.filterable && !field.index && !field.unique && (field.noIndex || !isReference)) {
 			issues.push({
 				severity: 'warning',
 				type: 'missing_index',
@@ -210,18 +214,6 @@ function checkMissingIndexes(entity: ParsedEntity): AnalysisIssue[] {
 				field: fieldName,
 				message: `Field "${fieldName}" is filterable but has no index`,
 				suggestion: 'Add "index: true" to improve query performance',
-			});
-		}
-
-		// Foreign key fields should typically have an index
-		if (field.foreignKey && !field.index && !field.unique) {
-			issues.push({
-				severity: 'info',
-				type: 'missing_fk_index',
-				entity: entity.name,
-				field: fieldName,
-				message: `Foreign key field "${fieldName}" has no index`,
-				suggestion: 'Add "index: true" for better join performance',
 			});
 		}
 	}

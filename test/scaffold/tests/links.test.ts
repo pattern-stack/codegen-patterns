@@ -268,6 +268,8 @@ d('a link between a user’s own row and a tenant’s (PART-3)', () => {
 		const indexes = await rowsOf(sql`select indexname, indexdef from pg_indexes where tablename = 'person_organizations' order by 1`);
 		const columns = Object.fromEntries(indexes.map((i) => [i.indexname, /\((.*)\)/.exec(String(i.indexdef))?.[1]]));
 		expect(columns).toEqual({
+			person_organizations_organization_id_idx: 'organization_id',
+			person_organizations_person_id_idx: 'person_id',
 			person_organizations_pkey: 'id',
 			person_organizations_tenant_id_idx: 'tenant_id',
 			person_organizations_tenant_id_organization_id_idx: 'tenant_id, organization_id',

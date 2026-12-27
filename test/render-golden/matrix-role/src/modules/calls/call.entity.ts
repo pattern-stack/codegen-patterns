@@ -23,6 +23,7 @@ export const calls = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
   (tCols) => [
+    index('calls_account_id_idx').on(tCols.accountId),
     index('calls_caller_id_idx').on(tCols.callerId),
     index('calls_regarding_account_id_idx').on(tCols.regardingAccountId),
   ],

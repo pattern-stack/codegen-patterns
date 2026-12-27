@@ -376,6 +376,7 @@ export async function preflightEntityTargets(
 	// DDL-1: index names are the database's, not a table's, so two entities anywhere in the set can't share one.
 	for (const issue of validateIndexNames(allEntitiesForEmits, {
 		tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
+		target: targetPairRow(configOrDefaults(ctx.config).target),
 	})) {
 		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: issue.message });
 	}

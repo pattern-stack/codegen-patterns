@@ -31,7 +31,9 @@ import {
   relativeModuleDir,
 } from "../../_shared/entity-naming.mjs";
 import { loadRuntimeMode, runtimeImport } from "../../../src/config/runtime-mode.mjs";
-import { processFieldFeatures, processFields } from "../../entity/new/backend/entity-locals.js";
+import { assertDistinctConstraints, indexRecord, processFieldFeatures, processFields } from "../../entity/new/backend/entity-locals.js";
+import { columnIndex, defaultIndexName, lookupOn, referencesToIndex } from "../../../src/derived/constraints/declared.js";
+import { targetPairRow } from "../../../src/targets/pairs.js";
 import { renderersFor } from "../../../src/targets/renderers.js";
 import { isPatternStackWiring } from "../../../src/targets/apps.js";
 import { junctionWiringFile } from "../../../src/config/junction-naming.js";
@@ -269,7 +271,32 @@ export default {
     );
     const processedCustomFields = payload.processed;
     const hasCustomFields = processedCustomFields.length > 0;
-    const payloadIndexes = payload.indexExpressions;
+    // The primary key starts with the left end's column, so the right end's needs an index of its own.
+    const pair = targetPairRow(config_.target);
+    const ends = [leftColumn, rightColumn].map((column) => ({ column, prop: camelCase(column), keyColumns: [column], index: undefined, source: `the key of '${column}'` }));
+    const tooLong = (name) => pair.identifierMaxBytes !== null && Buffer.byteLength(name) > pair.identifierMaxBytes;
+    const referenceIndexes = referencesToIndex([...ends, ...payload.references], [lookupOn([leftColumn, rightColumn])], null).flatMap((ref) => {
+      // A junction has no `indexes:` to write a name in, so the right end's is short whatever the end is called.
+      const isEnd = ref.column === rightColumn;
+      const name = defaultIndexName(tableName, [isEnd ? 'right' : ref.column]);
+      // A junction generated before must go on generating: without this index, and said.
+      if (isEnd && tooLong(name)) {
+        console.warn(
+          `[junction/new] '${junctionName}': the table '${tableName}' has no index '${name}' on '${rightColumn}': the name is ` +
+          `${Buffer.byteLength(name)} bytes and ${pair.databaseName} keeps ${pair.identifierMaxBytes}. Deleting a ${rightEntity} reads ` +
+          "the whole table. Shorten the table name with `table:` at the top of the junction file, which renames the table."
+        );
+        return [];
+      }
+      return [indexRecord(constraints, columnIndex(name, ref), ref.source)];
+    });
+    // A payload key's index: the author can turn it off, or rename the table.
+    const payloadIndexes = [...referenceIndexes, ...payload.indexExpressions].map((entry) => ({
+      ...entry,
+      fix: 'A junction has no `indexes:`: say `index: false` on the field, for no index, or shorten the table name with ' +
+        '`table:` at the top of the junction file, which renames the table.',
+    }));
+    assertDistinctConstraints(payloadIndexes, junctionName, pair);
 
     // ======================================================================
     // Drizzle imports
