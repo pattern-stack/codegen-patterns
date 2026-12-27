@@ -3,7 +3,7 @@
  * read as facts. What is wrong with them is `databaseIssues`'s (`src/derived/sync/database.ts`). It only reads.
  */
 
-import { ELECTRIC_PUBLICATION, ELECTRIC_ROLE, type DatabaseRoleFacts, type ElectricDatabaseFacts, type UnreadTableFacts } from '../../derived/sync/index.js';
+import { ELECTRIC_PUBLICATION, ELECTRIC_ROLE, type DatabaseRoleFacts, type ElectricDatabaseFacts, type ProjectSync, type UnreadPublishedFacts, type UnreadTableFacts } from '../../derived/sync/index.js';
 
 /** A superuser may replicate whatever its flag says. */
 const ROLE_SQL = `
@@ -25,11 +25,14 @@ SELECT t.name AS "table",
     SELECT 1 FROM pg_publication p, LATERAL pg_get_publication_tables(p.pubname) t
     WHERE p.pubname = $3 AND t.relid = c.oid
   ) AS "published",
-  ARRAY(
-    SELECT DISTINCT a.attname::text FROM pg_index i
-    JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
-    WHERE i.indrelid = c.oid AND i.indisvalid AND i.indpred IS NULL ORDER BY 1
-  ) AS "indexedFirst",
+  coalesce((
+    SELECT json_agg(ARRAY(
+      SELECT a.attname::text FROM unnest(i.indkey) WITH ORDINALITY k(attnum, n)
+      LEFT JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+      WHERE k.n <= i.indnkeyatts ORDER BY k.n
+    ) ORDER BY i.indexrelid)
+    FROM pg_index i WHERE i.indrelid = c.oid AND i.indisvalid AND i.indpred IS NULL
+  ), '[]') AS "indexes",
   ARRAY(
     SELECT DISTINCT a.attname::text FROM pg_constraint k
     JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1]
@@ -40,9 +43,17 @@ LEFT JOIN pg_class c ON c.oid = to_regclass(quote_ident(t.name))
 LEFT JOIN pg_roles r ON r.rolname = $2
 ORDER BY 1`;
 
-/** The published tables that are none of the names asked about. */
+/** Whether a table's id is one of the project's own tables that no feed reads ($3): what electric.sql takes back. */
+const isOwn = (id: string) => `EXISTS (SELECT 1 FROM unnest($3::text[]) AS own(name) WHERE to_regclass(quote_ident(own.name)) = ${id})`;
+
+/** The published tables that no feed reads, and what publishes each. */
 const OTHER_PUBLISHED_SQL = `
-SELECT t.relid::regclass::text AS "table"
+SELECT t.relid::regclass::text AS "table",
+  CASE
+    WHEN NOT EXISTS (SELECT 1 FROM pg_publication_rel r WHERE r.prpubid = p.oid AND r.prrelid = t.relid) THEN 'wider'
+    WHEN ${isOwn('t.relid')} THEN 'entry'
+    ELSE 'foreign_entry'
+  END AS "by"
 FROM pg_publication p, LATERAL pg_get_publication_tables(p.pubname) t
 WHERE p.pubname = $2 AND NOT EXISTS (SELECT 1 FROM unnest($1::text[]) AS asked(name) WHERE to_regclass(quote_ident(asked.name)) = t.relid)
 ORDER BY 1`;
@@ -64,7 +75,8 @@ FROM (
       WHEN c.relowner = r.oid THEN 'owner'
       WHEN has_any_column_privilege('public', c.oid, 'SELECT') THEN 'public'
       WHEN m.member_of IS NOT NULL THEN 'member'
-      ELSE 'grant'
+      WHEN ${isOwn('c.oid')} THEN 'grant'
+      ELSE 'foreign_grant'
     END AS "by"
   FROM pg_roles r
   CROSS JOIN pg_class c
@@ -93,8 +105,8 @@ async function loadPg(): Promise<typeof import('pg')> {
 	}
 }
 
-/** Ask the database at `url` about `tables`. Throws with what the driver says when it cannot be reached or read. */
-export async function readElectricDatabase(url: string, tables: readonly string[]): Promise<ElectricDatabaseFacts> {
+/** Ask the database at `url` about the tables the feeds read, and what else is open to Electric. Throws with what the driver says when it cannot be reached or read. */
+export async function readElectricDatabase(url: string, { tables, unreadTables }: Pick<ProjectSync, 'tables' | 'unreadTables'>): Promise<ElectricDatabaseFacts> {
 	const pg = await loadPg();
 	const client = new pg.default.Client({ connectionString: url });
 	await client.connect();
@@ -102,9 +114,9 @@ export async function readElectricDatabase(url: string, tables: readonly string[
 		const { rows } = await client.query<{ name: string }>('SELECT quote_ident(current_database()) AS "name"');
 		const role = await client.query<NonNullable<DatabaseRoleFacts>>(ROLE_SQL, [ELECTRIC_ROLE]);
 		const own = await client.query<ElectricDatabaseFacts['tables'][number]>(TABLES_SQL, [tables, ELECTRIC_ROLE, ELECTRIC_PUBLICATION]);
-		const other = await client.query<{ table: string }>(OTHER_PUBLISHED_SQL, [tables, ELECTRIC_PUBLICATION]);
-		const readable = await client.query<UnreadTableFacts>(OTHER_READABLE_SQL, [tables, ELECTRIC_ROLE]);
-		return { name: rows[0]!.name, role: role.rows[0] ?? null, tables: own.rows, otherPublished: other.rows.map((r) => r.table), otherReadable: readable.rows };
+		const other = await client.query<UnreadPublishedFacts>(OTHER_PUBLISHED_SQL, [tables, ELECTRIC_PUBLICATION, unreadTables]);
+		const readable = await client.query<UnreadTableFacts>(OTHER_READABLE_SQL, [tables, ELECTRIC_ROLE, unreadTables]);
+		return { name: rows[0]!.name, role: role.rows[0] ?? null, tables: own.rows, otherPublished: other.rows, otherReadable: readable.rows };
 	} finally {
 		await client.end();
 	}

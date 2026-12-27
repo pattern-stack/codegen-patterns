@@ -94,6 +94,11 @@ export interface ProjectSync {
 	feeds: Feed[];
 	/** Every table some feed reads, sorted: what `electric.sql` publishes. */
 	tables: string[];
+	/**
+	 * The project's other tables, sorted: its entities', junctions' and `relationship:` definitions' that no feed reads. What
+	 * `electric.sql` takes back, and all it may: any other table in the database is somebody else's.
+	 */
+	unreadTables: string[];
 	/** What the YAML alone can answer: the entities and junctions that cannot have a feed, and what does not work in the browser yet. */
 	issues: SyncIssue[];
 }
@@ -108,8 +113,8 @@ export interface DatabaseTableFacts {
 	granted: boolean;
 	/** It is in the publication. */
 	published: boolean;
-	/** The first column of each index that covers the whole table. */
-	indexedFirst: string[];
+	/** The keys of each index that covers the whole table, in order: a column's name, or `null` for an expression. */
+	indexes: (string | null)[][];
 	/** The first column of each foreign key the table holds. */
 	foreignKeys: string[];
 }
@@ -119,9 +124,10 @@ export type DatabaseRoleFacts = { canLogin: boolean; canConnect: boolean; canRep
 
 /**
  * What lets the role read a table: its rows are in `READ_BY` (`./database.ts`). `public` is a grant to everyone, `member`
- * a role it is a member of, `grant` a grant to the role itself.
+ * a role it is a member of, `grant` a grant to the role itself on one of the project's own tables, and `foreign_grant` one
+ * on any other.
  */
-export type ReadBy = 'superuser' | 'owner' | 'public' | 'member' | 'grant';
+export type ReadBy = 'superuser' | 'owner' | 'public' | 'member' | 'grant' | 'foreign_grant';
 
 /** A table or a view that the role may `SELECT` from, any column of it, and that no feed reads. */
 export interface UnreadTableFacts {
@@ -133,6 +139,20 @@ export interface UnreadTableFacts {
 	through: string | null;
 }
 
+/**
+ * What puts a table in the publication: its rows are in `PUBLISHED_BY` (`./database.ts`). `entry` is an entry of its own,
+ * for one of the project's own tables, `foreign_entry` one for any other, and `wider` a publication that takes in its whole
+ * schema or the whole database.
+ */
+export type PublishedBy = 'entry' | 'foreign_entry' | 'wider';
+
+/** A published table that no feed reads. */
+export interface UnreadPublishedFacts {
+	/** As a statement names it: quoted, and with its schema, where that is needed. */
+	table: string;
+	by: PublishedBy;
+}
+
 export interface ElectricDatabaseFacts {
 	/** The database's own name, as a statement writes it: quoted where that is needed. */
 	name: string;
@@ -140,7 +160,7 @@ export interface ElectricDatabaseFacts {
 	/** One per table the feeds read. */
 	tables: DatabaseTableFacts[];
 	/** The published tables no feed reads. */
-	otherPublished: string[];
+	otherPublished: UnreadPublishedFacts[];
 	/** What the role may read and no feed does, whether or not it is published. */
 	otherReadable: UnreadTableFacts[];
 }

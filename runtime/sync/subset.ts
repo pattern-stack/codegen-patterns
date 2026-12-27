@@ -33,7 +33,7 @@ const isKey = (key: string): key is SubsetKey => (SUBSET_KEYS as readonly string
 /**
  * The subset `given` asks for, printed for Electric, or a 400 naming the key.
  *
- * @param columns the columns a subset of this feed may name: the token's.
+ * @param columns the columns a subset of this feed may name.
  */
 export function parseSubset(given: Readonly<Record<string, unknown>>, columns: readonly string[]): Subset {
   for (const key of Object.keys(given)) if (!isKey(key)) throw subsetRefused(key, `a subset has only ${SUBSET_KEYS.join(', ')}`);

@@ -117,7 +117,17 @@ export const registerTaskPaths = (openApi) => openApi.registerPath('/tasks/{id}'
 				sync: feeds ? { routesImport: path.join(REPO, 'runtime/sync/hono'), feedsImport: './feeds' } : null,
 			}),
 		);
-		write('feeds.ts', 'export const FEEDS = { labels: {} };');
+		write(
+			'feeds.ts',
+			`import { pgTable, uuid } from 'drizzle-orm/pg-core';
+import { tableScope, UNSCOPED } from '${path.join(REPO, 'runtime/base-classes/scope-filters')}';
+const notes = pgTable('notes', { id: uuid('id').primaryKey(), workspaceId: uuid('workspace_id').notNull() });
+const labels = pgTable('labels', { id: uuid('id').primaryKey() });
+export const FEEDS = {
+  notes: { id: 'notes', scope: tableScope(notes, { ...UNSCOPED, tenantScoped: true, tenantColumn: 'workspaceId' }), columns: ['id'], load: 'whole', permissions: [] },
+  labels: { id: 'labels', scope: tableScope(labels, UNSCOPED), columns: ['id'], load: 'whole', permissions: [] },
+};`,
+		);
 		return ((await import(path.join(dir, 'http.ts'))) as { createApp: (app: unknown, options?: object) => Hono }).createApp;
 	};
 
@@ -142,14 +152,14 @@ export const registerTaskPaths = (openApi) => openApi.registerPath('/tasks/{id}'
 		tenants: false,
 	});
 	const HOLDS_MEMBER = { roles: ['member'], holds: [['task.read', 'tenant']] };
-	/** An app with identity: one user, a member of OURS only. */
-	const identified = (source: 'header' | 'path') => {
+	/** An app with identity: one user, a member of OURS only unless said. */
+	const identified = (source: 'header' | 'path', memberOf: readonly string[] = [OURS]) => {
 		const workspaces = WORKSPACE_SOURCES[source]();
 		const resolver = REQUESTER_RESOLVERS.lookup({
 			access,
 			principals: { principalOf: async (request) => request.header('X-User') ?? null },
 			workspaces,
-			cache: { role: async ({ workspaceId }: { workspaceId: string }) => (workspaceId === OURS ? 'member' : null) } as never,
+			cache: { role: async ({ workspaceId }: { workspaceId: string }) => (memberOf.includes(workspaceId) ? 'member' : null) } as never,
 		});
 		const requester = { resolve: (r: never) => resolver.resolve(r), workspaces };
 		return { module, system: (name: string) => ({ requester, access })[name] };
@@ -186,25 +196,43 @@ export const registerTaskPaths = (openApi) => openApi.registerPath('/tasks/{id}'
 		expect((await get(http, '/nope', {})).status).toBe(404);
 	});
 
-	it('with feeds (SYNC-2): the tokens are under the workspace, behind the step; the gateway is at the root, before it', async () => {
-		const settings = { sync: { electricUrl: 'http://electric', electricSecret: undefined, tokenSecret: 'x'.repeat(32) } };
+	it('with feeds (SYNC-2): their route is under the workspace, behind the step that says who is asking', async () => {
+		const settings = { sync: { electricUrl: 'http://electric', electricSecret: 'electric-own', electricInsecure: undefined, origins: undefined } };
 		const identity = identified('path');
 		const app = { module, system: (name: string) => (name === 'settings' ? settings : identity.system(name)) };
 		const http = (await load({ from: 'system' }, true))(app);
-		const mint = async (url: string, headers: Record<string, string> = { 'X-User': USER }) => {
-			const res = await http.request(url, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: '{"feeds":["tasks"]}' });
-			return { status: res.status, body: (await res.json()) as Record<string, unknown> };
-		};
-		expect(await mint(`/w/${OURS}/sync/tokens`)).toMatchObject({ status: 200, body: { tokens: {}, refused: { tasks: { reason: 'unknown_feed' } } } });
-		expect(await mint(`/w/${THEIRS}/sync/tokens`)).toMatchObject({ status: 403, body: { code: 'not-a-member' } });
-		expect(await mint(`/w/${OURS}/sync/tokens`, {})).toMatchObject({ status: 401, body: { code: 'unauthenticated' } });
-		expect((await mint('/sync/tokens')).status).toBe(404);
-		// Nobody is asked who they are here: a token is what counts.
-		expect(await get(http, '/sync/shape?offset=-1', {})).toMatchObject({ status: 401, body: { code: 'token_missing' } });
-		expect((await get(http, `/w/${OURS}/sync/shape`)).status).toBe(404);
+		expect(await get(http, `/w/${OURS}/sync/shape?feed=tasks`)).toMatchObject({ status: 404, body: { code: 'unknown_feed' } });
+		expect(await get(http, `/w/${THEIRS}/sync/shape?feed=tasks`)).toMatchObject({ status: 403, body: { code: 'not-a-member' } });
+		expect(await get(http, `/w/${OURS}/sync/shape?feed=tasks`, {})).toMatchObject({ status: 401, body: { code: 'unauthenticated' } });
+		// At the root nobody could say whose workspace it is.
+		expect((await get(http, '/sync/shape?feed=tasks')).status).toBe(404);
 
 		const alone = await load({ from: 'option', portImport: path.join(REPO, 'runtime/requester'), scoped: [] }, true);
-		expect(() => alone({ module, system: () => settings })).toThrow(/only someone signed in may open a live feed, and it has labels/);
+		expect(() => alone({ module, system: () => settings })).toThrow(/only someone signed in may open a live feed, and it has notes, labels/);
+	});
+
+	it("a member of two workspaces reads in each path that workspace's feed, whatever place in the other's they send", async () => {
+		const asked: URLSearchParams[] = [];
+		const electric = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: (request) => (asked.push(new URL(request.url).searchParams), Response.json([])) });
+		try {
+			const settings = { sync: { electricUrl: `http://127.0.0.1:${electric.port}`, electricSecret: 'electric-own', electricInsecure: undefined, origins: undefined } };
+			const identity = identified('path', [OURS, THEIRS]);
+			const http = (await load({ from: 'system' }, true))({ module, system: (name: string) => (name === 'settings' ? settings : identity.system(name)) });
+			const ask = async (workspace: string, feed: string, more = '') => {
+				expect((await get(http, `/w/${workspace}/sync/shape?feed=${feed}${more}`)).status).toBe(200);
+				const { where, 'params[1]': tenant } = Object.fromEntries(asked.at(-1)!);
+				return { where, tenant };
+			};
+			for (const feed of ['notes', 'labels']) {
+				const [ours, theirs] = [await ask(OURS, feed), await ask(THEIRS, feed)];
+				expect([ours.tenant ?? null, theirs.tenant ?? null]).toEqual(feed === 'notes' ? [OURS, THEIRS] : [null, null]);
+				expect(theirs.where).not.toBe(ours.where);
+				// The path says which workspace, and nothing else in the request does.
+				expect(await ask(THEIRS, feed, `&handle=of-ours&offset=0_0&params[1]=${OURS}&workspace=${OURS}`)).toEqual(theirs);
+			}
+		} finally {
+			await electric.stop(true);
+		}
 	});
 
 	it("without identity: refuses to start over scoped rows, and takes the app's own port", async () => {

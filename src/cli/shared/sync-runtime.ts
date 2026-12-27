@@ -1,6 +1,6 @@
 /**
- * What an app needs beside its generated files to serve feeds (SYNC-2): the runtime files, in a vendored project, and the
- * packages. Both from the target's row of `SYNC_LAYERS`.
+ * The runtime files an app needs beside its generated ones to serve feeds (SYNC-2), in a vendored project: the target's row of
+ * `SYNC_LAYERS`.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,7 +12,6 @@ import type { SyncLayer } from '../../targets/sync.js';
 import { writeGeneratedFile } from '../../utils/generated-file.js';
 import type { Context } from './context.js';
 import { loadRuntimeFile, vendoredRuntimeFiles } from './init-scaffold.js';
-import { packageLister } from './package-json.js';
 import { projectLayout } from './project-layout.js';
 
 /**
@@ -30,10 +29,4 @@ export function vendorSyncRuntime(ctx: Context, layer: SyncLayer, dryRun: boolea
 		if (!dryRun) writeGeneratedFile(dest, content);
 		return [dest];
 	});
-}
-
-/** The packages feeds need that the project's `package.json` doesn't list, as `bun add` takes them. */
-export function missingSyncPackages(ctx: Context, layer: SyncLayer): string[] {
-	const lists = packageLister(ctx.cwd);
-	return Object.entries(layer.packages).flatMap(([name, range]) => (lists(name) ? [] : [`${name}@${range}`]));
 }

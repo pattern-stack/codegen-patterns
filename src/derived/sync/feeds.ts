@@ -42,6 +42,8 @@ export interface ProjectFeedsInput {
 	/** `tables.prefix` and `behaviors.timezone`, resolved. */
 	tablePrefix: string;
 	behaviorsTimezone: boolean;
+	/** The SQL tables of the project's `relationship:` definitions, which have no feed. */
+	relationshipTables: readonly string[];
 	/** The access catalog: the one place a permission's name comes from. */
 	catalog: PermissionCatalog;
 }
@@ -167,7 +169,20 @@ export function deriveProjectFeeds(input: ProjectFeedsInput): ProjectSync {
 		});
 	}
 
-	return { projectMode, anyDeclared: all.some((d) => resolveSync(d.entity.sync, projectMode).declared), feeds, tables: [...new Set(feeds.flatMap((f) => f.readsTables))].sort(), issues };
+	const needed = new Set(feeds.flatMap((f) => f.readsTables));
+	const own = [
+		...all.map(({ entity }) => sqlTableName(entity, tablePrefix)),
+		...junctions.map((j) => junctionTableName(j, tablePrefix)),
+		...input.relationshipTables,
+	];
+	return {
+		projectMode,
+		anyDeclared: all.some((d) => resolveSync(d.entity.sync, projectMode).declared),
+		feeds,
+		tables: [...needed].sort(),
+		unreadTables: [...new Set(own)].filter((table) => !needed.has(table)).sort(),
+		issues,
+	};
 }
 
 /** `a`, `a and b`, `a, b and c`. */

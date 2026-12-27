@@ -62,13 +62,11 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<your app>/<a relationship's pl
    everybody would get 401.
 4. Tests that call a generated route sign in first.
 
-**Nothing changes** for your own controllers, your global guards and your own mark for public routes: this guard is on the generated controllers alone, and
+**Nothing changes** for your own controllers, your global guards and your own mark for public routes: this guard is on the generated controllers and the live feeds' route alone, and
 runs after your global guards. With `AuthModule`, its guard stays on every route.
 
 - **`@Public()`** is in `runtime/nest-signed-in.guard` and still exported by the auth subsystem. In a vendored app
   `src/shared/subsystems/auth/guards/public.decorator.ts` is no longer used: delete it once nothing of yours imports it.
-- **Live feeds behind `AuthModule`:** `/sync/shape` is `@Public()`, because it checks the feed's own token itself. A sign-in that reads a
-  bearer token took that token for a bad one of its own, and the guard answered 401.
 - **To check an app,** ask a list route of an entity that has no tenant, without signing in: it answers 401.
 - **With no `IUserContext` bound, `installRequesterContext(app)` still starts every request with no requester.** It installed nothing, so an app that called `app.listen()` inside `runAs` or
   `withRequester` served every request as that requester.
@@ -492,10 +490,35 @@ An `IUserContext`, or a requester port, that reads a scoped table while it looks
 
 **With `runtime: package` and the auth subsystem on Nest, every request was a 500,** public routes included. The package build drops the types Nest
 reads to know what a class takes, and the sign-in guard took one thing by its type alone. So did the bridge's `EventFlowService` and its drain
-hook: they got no `JobStarter`, so an event that starts a job failed when it came to that. All three say what they take now.
+hook: they got no `JobStarter`, so an app with a trigger stopped at start-up. All three say what they take now.
 An app with `runtime: vendored` never had this.
 
 **In an app:** upgrade the package. Nothing to generate.
+
+### Live feeds: gone from the database when they stop
+
+- **The vendored feeds' code compiles in a server project without the browser's types** (`"lib": ["ES2024"], "types": ["node"]`). Two files named types that only the
+  `DOM` library has, `BlobPart` and `BodyInit`.
+- **`codegen project sync --check` no longer asks for an index that is there.** An on-demand feed's foreign key also counts as indexed when an index starts with the
+  feed's tenant column and has the key second, which is what `indexes:` makes on a tenant's entity. The warning now says what can be written for a
+  relationship's key: `- fields: [project_id]` under `indexes:`. It said `index: true` on a field, and such a key is no field.
+- **`electric.sql` takes back what no feed reads any more, of your own entities' tables.** An entity that stopped being a feed stayed published, and Electric's login could still
+  read its table. The file now ends by taking the login's own `SELECT` on such a table, and the table out of `electric_publication_default`, and says each one in its output. The tables
+  are listed by name: your entities', junctions' and `relationship:` files'. Any other, another app's in the same database for one, stays as it is.
+  **A table that both apps have as an entity isn't another's:** the file of the app that doesn't stream it closes the other's feed. Write `sync: electric` on it in both, or keep it out of the
+  other's YAML.
+- **`codegen project sync --check` fails on a published table that no feed reads** (`published_unread`): its changes leave the database.
+- When the last entity stops syncing, `entity new` still removes `electric.sql`, and now says what is left in the database: run the check, and the statements it prints.
+
+**In an app with live feeds:**
+
+1. With a vendored runtime, run `codegen update`. Then run `entity new --all`.
+2. Apply `<generated>/sync/electric.sql` again, before `project sync --check` in a deploy: the check fails while an entity that stopped being a feed is still published. Screens of the
+   version before lose such a feed within about a minute: where that matters, apply it after the old version is gone.
+   **After a rollback, wait until that feed answers with an error (`feed_busy`), about a minute, and then apply that version's file.** Given back sooner, the feed misses what was
+   written in between, and only starting Electric with an empty disk puts every feed right.
+3. **The check also fails on a published table that is no entity's of yours,** or whose entity you deleted. It prints the statement that ends it. Run it if nothing else
+   needs that table. On one of your own entities' tables, a `SELECT` you gave Electric's login by hand goes with step 2: write `sync: electric` on the entity to keep it.
 
 ### A command that fails says so (CLI-2)
 
@@ -537,6 +560,7 @@ Spec: `docs/specs/CLI-2.md`.
 - `codegen dev up` and `dev restart` run `<paths.backend_src>/main.ts`, not `src/main.ts` (#527). A schema push that fails makes
   `dev up` exit 1; the app still starts (#693). The error shows what the push wrote to stderr, whole, and says when the
   push was stopped for taking 30 s.
+
 ### The generated write hooks work: on a live entity, and for a delete over REST
 
 - **With `sync: electric`, the generated `useCreate…` and `useDelete…` hooks always failed and sent no request,** and so did `useUpdate…` for a row
@@ -816,9 +840,17 @@ Regenerate entities (`entity new --all`) and make a migration. Spec: `docs/specs
 
 ### Live feeds: one key says what syncs, and Electric sits behind the app (SYNC-0, 1, 2, 4: part of #733)
 
-An entity with `sync: electric` is a live feed. A browser asks the app for feeds by name (`POST /sync/tokens`), gets a signed token for each it may
-read, and opens it through the app (`/sync/shape`), on Nest and on Hono. Electric is asked only for what the token says: the rows the
+An entity with `sync: electric` is a live feed. A browser opens it by name through the app (`/sync/shape?feed=tasks`), signed in as for every other route, on Nest and on
+Hono. Every request asks again who is calling, and Electric is asked only for the rows the
 repository would give that person, parts, kinds of a base and links included. The guides are `docs/consumer/sync.md` and `sync-gateway.md`.
+
+#### Security
+
+- **What was deleted can't be read from a feed by somebody who opens it later.** Electric keeps one log for each rule and gives all of it to whoever asks from the start, so a member who joined today would have read the
+  words of rows deleted last week, old values, and rows that were moved away. Each person has a feed of their own now, which begins with the rows as they are. The same person can read back up to four hours of their own.
+- **Somebody taken out of a workspace is refused as soon as your sign-in says so.** Look the membership up on each request: a workspace read out of a signed session holds until that ends.
+- **Another site's page can't read a feed** with the sign-in the browser holds. Pages of yours on another origin are named in `HTTP_ORIGINS`.
+- No answer of a feed may be kept by a browser or a cache, and event streams (`live_sse`) are refused: ask with `live=true`.
 
 **Not yet: the generated browser collections don't use this.** By default they still ask `/v1/shape` on the page's own
 address for a whole table. Don't answer that with a plain route to Electric: it would give every workspace's rows to anybody who asks.
@@ -826,8 +858,8 @@ address for a whole table. Don't answer that with a plain route to Electric: it 
 #### Upgrading
 
 - **If you already run Electric behind a route of your own:** the generated collections of an entity that syncs still ask that route, as before, so keep it until they
-  move to the new one. Check that it adds the workspace's filter itself. An entity with `sync: electric` now needs `jose`, `ELECTRIC_URL` and
-  `SYNC_TOKEN_SECRET` even if you use only your own route.
+  move to the new one. Check that it adds the workspace's filter itself. An entity with `sync: electric` now needs `ELECTRIC_URL` and `ELECTRIC_SECRET`
+  even if you use only your own route.
 - **Before you apply `electric.sql`, look at who owns `electric_publication_default`.** Where it is another login, Electric's own for one, the file can't add a table:
   `ALTER PUBLICATION electric_publication_default OWNER TO <the login that runs your migrations>`. Then connect Electric as `electric_user`.
 - **Breaking: live feeds are off until you ask.** `frontend.sync.mode` is `api` by default; it was `electric`. A project that relied on that asks over HTTP
@@ -839,11 +871,14 @@ address for a whole table. Don't answer that with a plain route to Electric: it 
   joins sync. The old files stay in `graph/` and `collections/`, and the barrels no longer export them: delete them. To keep the hooks, write `sync: electric` on
   the entity and on every entity it refers to.
 - **Breaking: `integration:` refuses a key it doesn't know.** It used to ignore one.
+- **If you ran live feeds from an earlier build of this version:** start Electric once with an empty disk, or the old words stay on it; in a client of your own ask for `/sync/shape?feed=<name>` with your sign-in, and take out `POST /sync/tokens`,
+  `SYNC_TOKEN_SECRET`, `jose` and `liveSse`.
 - **A feed runs none of your use cases, controllers or guards. Every signed-in member of the workspace can read all of it.** If one of those decides who
   may see an entity, write `sync: api` on it.
-- **Breaking: an app with HTTP routes and an entity that syncs needs `jose` (`bun add jose@^6.2.3`), `ELECTRIC_URL` and `SYNC_TOKEN_SECRET` to start.** `entity new`
-  says when `jose` is missing, and `codegen project settings --check` names a missing variable. `SYNC_TOKEN_SECRET` is 32 bytes or more. Set `ELECTRIC_SECRET` too when
-  your Electric has one.
+- **Breaking: an app with HTTP routes and an entity that syncs needs `ELECTRIC_URL` and `ELECTRIC_SECRET` to start.**
+  `codegen project settings --check` names a missing variable. `ELECTRIC_SECRET` is the one
+  your Electric runs with. **An Electric with no secret answers any web page open in a browser on its machine.** Where nobody else reaches the machine, `ELECTRIC_INSECURE=true` for both in
+  place of the secret says that there is none.
 - **Breaking: the app doesn't start when the repository of an entity or a link that syncs decides itself which rows it reads** (it overrides `scopeAndOn`, `scopeAnd`,
   `rootFilter`, `scopeConfigFor` or `baseQuery`, or sets `behaviors`). The feed can't see that and would give more rows. Say the rule in the YAML, or write
   `sync: api`. **An override of a single read, such as `list`, is not noticed, and the feed ignores it.** A link's repository is checked only once
@@ -858,7 +893,7 @@ address for a whole table. Don't answer that with a plain route to Electric: it 
 
 **If you write your own browser client:** use `@tanstack/electric-db-collection` 0.3.15 with `@tanstack/db` 0.6.17, the pair we ran, in a package apart from the generated
 frontend, which pins older ones. With 0.2.41 a row stays on the page after its owner, or either end of a link, is hidden or deleted, though the reader may no longer see it. Loading on demand has that fault in every version tried. And empty a
-collection yourself when its token is refused or not renewed: the library keeps the rows.
+collection yourself when a request of its feed is refused: the library keeps the rows.
 
 ### On Hono, who is asking is settled before anything runs (WAYS-1)
 

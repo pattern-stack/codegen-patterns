@@ -36,8 +36,8 @@ export const SYNC_RULES: Readonly<Record<SyncRule, Pick<SyncIssue, 'severity' | 
 	not_granted: { severity: 'error', on: 'table' },
 	/** Every read of the feed filters on the tenant column. The generated table indexes it, so this database has drifted. */
 	tenant_index: { severity: 'error', on: 'table' },
-	/** Rows no feed reads are streamed to Electric: cost, not a wrong answer. */
-	published_unread: { severity: 'warning', on: 'table' },
+	/** Rows no feed reads leave the database, for whoever holds Electric's login. */
+	published_unread: { severity: 'error', on: 'table' },
 	/** An on-demand feed is asked for rows by a key. */
 	foreign_key_index: { severity: 'warning', on: 'table' },
 };

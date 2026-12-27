@@ -4,32 +4,24 @@
  * (`src/emitters/sync/routes.ts`), typed so a layer without one is a `tsc` error.
  *
  * - `nest`: a controller in a module of its own, `SyncModule`, listed in `GENERATED_MODULES`.
- * - `hono`: `createApp` mounts the routes.
+ * - `hono`: `createApp` mounts the route.
  * - `none`: no way in for a browser, so nothing.
  */
 import { rowFor } from '../utils/keyed-row.js';
 import { targetApp, type TargetHttp } from './apps.js';
 
 export interface SyncLayer {
-	/** The runtime files only an app that serves feeds has (`runtime/…`): they import what {@link packages} names. */
+	/** The runtime files only an app that serves feeds has (`runtime/…`). */
 	readonly runtimeFiles: readonly string[];
-	/** The runtime module its routes come from (`runtimeImport(mode, runtimeModule)`). */
+	/** The runtime module its route comes from (`runtimeImport(mode, runtimeModule)`). */
 	readonly runtimeModule: string;
-	/** What the app installs for it. The version is this package's own (its peer), held equal by a test. */
-	readonly packages: Readonly<Record<string, string>>;
 }
 
-const RUNTIME_FILES = ['sync/feed-token.ts', 'sync/tokens.ts', 'sync/subset.ts', 'sync/gateway.ts', 'sync/feed-server.ts'] as const;
-/** `jose` signs and verifies the tokens. */
-const PACKAGES = { jose: '^6.2.3' } as const;
+const RUNTIME_FILES = ['sync/open-feed.ts', 'sync/subset.ts', 'sync/gateway.ts', 'sync/feed-server.ts'] as const;
 
 export const SYNC_LAYERS = {
-	nest: {
-		runtimeFiles: [...RUNTIME_FILES, 'sync/nest.ts'],
-		runtimeModule: 'sync/nest',
-		packages: PACKAGES,
-	},
-	hono: { runtimeFiles: [...RUNTIME_FILES, 'sync/hono.ts'], runtimeModule: 'sync/hono', packages: PACKAGES },
+	nest: { runtimeFiles: [...RUNTIME_FILES, 'sync/nest.ts'], runtimeModule: 'sync/nest' },
+	hono: { runtimeFiles: [...RUNTIME_FILES, 'sync/hono.ts'], runtimeModule: 'sync/hono' },
 	none: null,
 } as const satisfies { readonly [H in TargetHttp]: SyncLayer | null };
 

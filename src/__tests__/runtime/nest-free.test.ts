@@ -55,9 +55,9 @@ const ENTRIES = [
   'mcp.ts',
   // SYNC-0: a caller's rule for an Electric feed.
   'sync/feed-rule.ts',
-  // SYNC-2: the mint and the gateway.
-  'sync/tokens.ts',
-  'sync/gateway.ts',
+  // SYNC-2: a feed's request, from who is asking to Electric's answer; and which web pages may ask.
+  'sync/feed-server.ts',
+  'http/origin.ts',
   ...NEST_FREE_SUBSYSTEMS.map((name) => `subsystems/${name}/core.ts`),
   // S-1: the event bus backends the pattern-stack `events` system constructs (imported by path, the selected one only).
   'subsystems/events/event-bus.drizzle-backend.ts',

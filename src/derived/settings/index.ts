@@ -32,6 +32,8 @@ export interface ProjectSetting {
 	default?: string;
 	/** The app runs without it (SYNC-2): unset, it loads as `undefined`. */
 	optional?: true;
+	/** With `optional`: only beside this line, and needed without it. The rule is the group's (`GROUP_RULES`); this is what is printed. */
+	unless?: string;
 	format: SettingFormat;
 	description: string;
 	owner: { kind: 'project' | 'subsystem' | 'provider'; name: string };
@@ -110,7 +112,7 @@ export function jobsAgentSettings(providers: readonly string[]): Declared[] {
 	];
 }
 
-/** What the feeds need (SYNC-2), when an entity syncs and the target has routes to serve them: the gateway's and the mint's. */
+/** What the feeds need (SYNC-2), when an entity syncs and the target has routes to serve them: its address, its secret, and who may ask. */
 export const SYNC_SETTINGS: readonly Declared[] = [
 	{
 		group: 'sync',
@@ -127,16 +129,28 @@ export const SYNC_SETTINGS: readonly Declared[] = [
 		env: 'ELECTRIC_SECRET',
 		secret: true,
 		optional: true,
+		unless: 'ELECTRIC_INSECURE=true',
 		format: 'string',
-		description: "Electric's own secret, when it is run with one (it should be, everywhere but a developer's machine).",
+		description: "Electric's own secret, the same one Electric is run with (`openssl rand -base64 32`). An Electric without one answers any web page open in a browser on its machine.",
 	},
 	{
 		group: 'sync',
-		key: 'tokenSecret',
-		env: 'SYNC_TOKEN_SECRET',
+		key: 'electricInsecure',
+		env: 'ELECTRIC_INSECURE',
+		// Printed nowhere: Electric's secret, written into this one by mistake, must not be shown by what refuses it.
 		secret: true,
-		format: 'signing-secret',
-		description: 'Signs the tokens a browser opens its feeds with: 32 bytes or more (`openssl rand -base64 32`).',
+		optional: true,
+		format: 'boolean',
+		description: 'true: Electric runs with no secret. Only on a machine nobody else reaches, with the same line for Electric, and never beside ELECTRIC_SECRET.',
+	},
+	{
+		group: 'sync',
+		key: 'origins',
+		env: 'HTTP_ORIGINS',
+		secret: false,
+		optional: true,
+		format: 'origins',
+		description: "The pages on other origins that may read this app's live feeds (https://app.example.com), separated by commas. Unset: only the app's own.",
 	},
 ];
 

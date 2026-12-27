@@ -27,7 +27,7 @@ const UPDATE = process.env.UPDATE_SYNC_GOLDEN === '1';
 const ctx = await loadContext({ cwd: join(REPO_ROOT, 'test/fixtures/sync'), skipDetection: true });
 const sync = await projectSync(ctx);
 const current: Record<string, string> = {
-	'electric.sql': renderElectricSql(sync.tables),
+	'electric.sql': renderElectricSql(sync),
 	'feeds.json': `${JSON.stringify(sync, null, '\t')}\n`,
 	'table.txt': `${formatFeeds(sync).join('\n')}\n`,
 };

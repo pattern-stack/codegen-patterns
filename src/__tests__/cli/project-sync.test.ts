@@ -77,9 +77,13 @@ async function run(argv: string[], root: string): Promise<{ code: number; out: s
 
 const NEW = ['entity', 'new', '--all', '--force'];
 const sqlFile = (root: string) => path.join(root, 'src/generated/sync/electric.sql');
-/** The feeds' routes under Nest (SYNC-2), and what a project with no package.json is told to install for them. */
+/** The feeds' routes under Nest (SYNC-2). */
 const routeFiles = (root: string) => ['feeds.ts', 'sync.module.ts'].map((f) => path.join(path.dirname(sqlFile(root)), f));
-const NEEDS = ['jose@^6.2.3'];
+/** What `electric.sql` gives Electric: all of it, but for the end, which takes back the project's other tables by name. */
+const given = (root: string) => {
+	const [gives, ...takes] = fs.readFileSync(sqlFile(root), 'utf8').split('DO $$ DECLARE t regclass;');
+	return { gives: gives!, takes: takes.join('') };
+};
 const syncOf = (out: string) => (JSON.parse(out) as { sync: SyncStepReport }).sync;
 const PERSONAL = note({ sync: 'electric' }, { behaviors: ['user_tracking'] });
 
@@ -256,7 +260,7 @@ describe('nothing is a live feed until the project, or an entity, says so', () =
 			expect(collection(root, name)).toContain('queryCollectionOptions');
 			expect(collection(root, name)).not.toContain('electric');
 		}
-		expect(syncOf((await run([...NEW, '--json'], root)).out)).toEqual({ feeds: [], files: [], removed: [], packages: [], warnings: [] });
+		expect(syncOf((await run([...NEW, '--json'], root)).out)).toEqual({ feeds: [], files: [], removed: [], warnings: [] });
 	});
 
 	test('the same project with that line: every entity and the link, named, with how to keep one out', async () => {
@@ -316,7 +320,7 @@ describe('nothing is a live feed until the project, or an entity, says so', () =
 		expect(code).toBe(0);
 		expect(out).toContain("live feeds, by the project's default: labels. 'sync: api' on an entity keeps it out, and its links with it");
 		expect(out).not.toContain('note_tag:');
-		expect(fs.readFileSync(sqlFile(root), 'utf8')).not.toContain('note_tags');
+		expect(given(root).gives).not.toContain('note_tags');
 		expect(fs.existsSync(path.join(root, 'apps/frontend/src/generated/collections/note-tag.ts'))).toBe(false);
 	});
 
@@ -353,11 +357,15 @@ describe('`api: false` means no feed and no browser collection, whatever the pro
 			const files = emitted(root);
 			const browser = files.filter(([f]) => f.startsWith('apps/'));
 			expect(browser.map(([f]) => path.basename(f))).toContain('tag.ts');
-			for (const [file, text] of [...browser, ...files.filter(([f]) => f.endsWith('electric.sql'))]) {
+			for (const [file, text] of browser) {
 				expect(file).not.toContain('ledger');
 				expect(text, file).not.toMatch(/ledger/i);
 			}
-			expect(fs.readFileSync(sqlFile(root), 'utf8')).toContain('"tags"');
+			// The file gives Electric nothing of it, and takes back what an earlier one gave.
+			expect(given(root).gives).not.toMatch(/ledger/i);
+			expect(given(root).gives).toContain('"tags"');
+			expect(given(root).takes).toContain(`'"ledgers"'`);
+			expect(given(root).takes).not.toContain('"tags"');
 			// It is generated all the same: its table and its service are there.
 			expect(fs.existsSync(path.join(root, 'src/modules/ledgers/ledger.entity.ts'))).toBe(true);
 		});
@@ -377,21 +385,25 @@ describe('the post-step', () => {
 		const root = mkProject([note({ sync: 'electric' }), tag()]);
 		const planned = await run([...NEW, '--dry-run', '--json'], root);
 		expect(planned.code).toBe(0);
-		expect(syncOf(planned.out)).toEqual({ feeds: ['notes'], files: [sqlFile(root), ...routeFiles(root)], removed: [], packages: NEEDS, warnings: [] });
+		expect(syncOf(planned.out)).toEqual({ feeds: ['notes'], files: [sqlFile(root), ...routeFiles(root)], removed: [], warnings: [] });
 		expect(fs.existsSync(sqlFile(root))).toBe(false);
 
 		expect((await run(NEW, root)).code).toBe(0);
-		const sql = fs.readFileSync(sqlFile(root), 'utf8');
-		expect(sql).toContain('ALTER TABLE "notes" REPLICA IDENTITY FULL;');
-		expect(sql).not.toContain('"tags"');
+		expect(given(root).gives).toContain('ALTER TABLE "notes" REPLICA IDENTITY FULL;');
+		expect(given(root).gives).not.toContain('"tags"');
+		// Of the project's own tables, the ones no feed reads: with none, the file takes nothing back.
+		expect(given(root).takes.match(/"tags"/g)).toHaveLength(2);
+		expect(given(root).takes).not.toContain('"notes"');
 
 		writeEntity(root, note());
 		const dry = await run([...NEW, '--dry-run', '--json'], root);
-		expect(syncOf(dry.out)).toEqual({ feeds: [], files: [], removed: [sqlFile(root), ...routeFiles(root)], packages: [], warnings: [] });
+		expect(syncOf(dry.out)).toEqual({ feeds: [], files: [], removed: [sqlFile(root), ...routeFiles(root)], warnings: [] });
 		expect(fs.existsSync(sqlFile(root))).toBe(true);
+		// With the file gone nothing takes back what it gave a database, so the run says what does.
+		expect((await run([...NEW, '--dry-run'], root)).out).toContain('For the statements that end it: codegen project sync --check --database-url <url>');
 		const { code, out } = await run([...NEW, '--json'], root);
 		expect(code).toBe(0);
-		expect(syncOf(out)).toEqual({ feeds: [], files: [], removed: [sqlFile(root), ...routeFiles(root)], packages: [], warnings: [] });
+		expect(syncOf(out)).toEqual({ feeds: [], files: [], removed: [sqlFile(root), ...routeFiles(root)], warnings: [] });
 		expect(fs.existsSync(sqlFile(root))).toBe(false);
 	});
 
@@ -476,8 +488,9 @@ describe('the post-step', () => {
 		writeEntity(root, tag({ sync: 'electric' }));
 		const { code, out } = await run(['junction', 'new', '--all', '--force', '--json'], root);
 		expect(code).toBe(0);
-		expect(syncOf(out)).toEqual({ feeds: ['notes', 'tags', 'note_tags'], files: [sqlFile(root), ...routeFiles(root)], removed: [], packages: NEEDS, warnings: [] });
-		expect(fs.readFileSync(sqlFile(root), 'utf8')).toContain('ALTER TABLE "tags" REPLICA IDENTITY FULL;');
+		expect(syncOf(out)).toEqual({ feeds: ['notes', 'tags', 'note_tags'], files: [sqlFile(root), ...routeFiles(root)], removed: [], warnings: [] });
+		expect(given(root).gives).toContain('ALTER TABLE "tags" REPLICA IDENTITY FULL;');
+		expect(given(root).takes).toBe('');
 
 		writeEntity(root, PERSONAL);
 		const refused = await run(['junction', 'new', '--all', '--force'], root);

@@ -1,13 +1,13 @@
 /**
- * The gateway in front of Electric (SYNC-2, `docs/specs/SYNC-2.md`). A browser reaches a feed only through this, with a
- * token the mint signed, and Electric is asked only for what the token says.
+ * The gateway in front of Electric (SYNC-2, `docs/specs/SYNC-2.md`). A browser reaches a feed only through this, and Electric is
+ * asked only for what was worked out for the person asking ({@link OpenFeed}): this takes it as an argument, and decides nothing
+ * of who may read what.
  *
- * It is access control: what isn't known here is refused or left out, never passed on. Web standards only (`Request`,
- * `Response`, `fetch`), so it runs in Hono, in Nest (`./nest`) or alone in an edge worker; it knows no entity and no person.
+ * What isn't known here is refused or left out, never passed on.
  */
-import { AppError, BadRequestError, codedErrorBody, errorBody, type ErrorBodyStatus } from '../errors';
+import { BadRequestError, codedErrorBody, type ErrorBodyStatus } from '../errors';
 import { createLogger, logLevelEnabled } from '../logger';
-import { feedVerifier, TOKEN_REFUSALS, tokenRefused, type OpenedToken, type SignedShape } from './feed-token';
+import type { OpenFeed } from './open-feed';
 import { serverAddressProblem } from './setting-checks';
 import { parseSubset, SUBSET_KEYS, subsetRefused, type Subset } from './subset';
 
@@ -18,20 +18,26 @@ export interface ShapeGatewayOptions {
   readonly electricUrl: string;
   /** Electric's own secret, when it has one. It is added here, and never leaves the server. */
   readonly electricSecret?: string | undefined;
-  /** What the mint signs with. */
-  readonly tokenSecret: string;
   readonly fetch?: (url: URL, init: RequestInit) => Promise<Response>;
-  readonly now?: () => Date;
 }
 
-/** `gone` aborts when the caller leaves, for a server that doesn't say it on `request.signal`. */
-export type ShapeGateway = (request: Request, gone?: AbortSignal) => Promise<Response>;
+/**
+ * One request of a feed, for whoever `feed` was worked out for. `gone` aborts when the caller leaves, for a server that doesn't
+ * say it on `request.signal`.
+ */
+export type ShapeGateway = (request: Request, feed: OpenFeed, gone?: AbortSignal) => Promise<Response>;
 
 /**
  * The Electric client's own protocol parameters (`ELECTRIC_PROTOCOL_QUERY_PARAMS` of `@electric-sql/client`), without the
- * subset's: where a feed was read to, and how to wait. The only ones of a request's that are sent on.
+ * subset's, {@link EVENT_STREAMS} and `log`, which is the feed's own ({@link OpenFeed.log}): where a feed was read to, and how to wait. The only ones of a request's that are sent on.
  */
-const PROTOCOL_PARAMS = ['live', 'live_sse', 'experimental_live_sse', 'handle', 'offset', 'cursor', 'expired_handle', 'log', 'cache-buster'] as const;
+const PROTOCOL_PARAMS = ['live', 'handle', 'offset', 'cursor', 'expired_handle', 'cache-buster'] as const;
+
+/**
+ * How a request asks for an event stream, by its two names. Refused: one stays open for a minute, and who is reading is asked
+ * once. A waiting request (`live=true`) ends with the next change, or after some 20 seconds with none.
+ */
+const EVENT_STREAMS = ['live_sse', 'experimental_live_sse'] as const;
 
 const SUBSET_PREFIX = 'subset__';
 
@@ -51,12 +57,19 @@ export const SHAPE_RESPONSE_HEADERS = [
   'electric-up-to-date',
 ] as const;
 
-/** An answer of the gateway's own, never cached. */
+/** An answer of the gateway's own. */
 function refuse(status: ErrorBodyStatus, code: string, message: string, headers: Record<string, string> = {}): Response {
   return json(status, codedErrorBody(status, code, undefined, message), headers);
 }
 
-const json = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
+/** The answer to a method no feed is read with, or null. Asked with the name alone: `TRACE` can't be put in a `Request`. */
+export function wrongMethod(method: string | undefined): Response | null {
+  if (method === 'GET' || method === 'POST') return null;
+  return refuse(405, 'method_not_allowed', 'a feed is read with GET or POST', { allow: 'GET, POST' });
+}
+
+/** An answer of the app's own to a feed's request. Nothing may keep it, as nothing may keep a feed's. */
+export const json = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
   Response.json(body, { status, headers: { ...headers, 'cache-control': 'no-store' } });
 
 /** What the gateway does with an answer of Electric's. */
@@ -73,7 +86,7 @@ const unavailable = (): Response => refuse(502, 'feed_unavailable', "the feed ca
 
 /**
  * What Electric's answer becomes, by its status. Only these are told apart; every other one is a 502, a refused secret
- * included: a 401 would send the browser for new tokens for ever. No error of Electric's is sent on, because it can quote
+ * included: a 401 would tell the browser that nobody is signed in. No error of Electric's is sent on, because it can quote
  * the rule.
  */
 const ANSWERS: Readonly<Record<number, Answer>> = {
@@ -86,59 +99,53 @@ const ANSWERS: Readonly<Record<number, Answer>> = {
   503: wait(503),
 };
 
-/**
- * Makes the gateway. Throws when the token secret is too short or Electric's address is no URL, so an app that could not
- * serve a feed doesn't start.
- */
+/** Makes the gateway. Throws when Electric's address is no URL, so an app that could not serve a feed doesn't start. */
 export function createShapeGateway(options: ShapeGatewayOptions): ShapeGateway {
-  const { electricUrl, electricSecret, fetch: ask = (url, init) => fetch(url, init), now = () => new Date() } = options;
-  const verifier = feedVerifier(options.tokenSecret);
+  const { electricUrl, electricSecret, fetch: ask = (url, init) => fetch(url, init) } = options;
   const problem = serverAddressProblem(electricUrl);
   // Not quoted: it may hold a password.
   if (problem !== null) throw new Error(`Electric's address: ${problem}.`);
   const base = new URL(electricUrl);
   base.pathname = `${base.pathname.replace(/\/+$/, '')}/v1/shape`;
-  if (electricSecret !== undefined) base.searchParams.set('secret', electricSecret);
+  // A blank one is none (`electricSecretProblem`), and is not sent as if it were one.
+  if (electricSecret !== undefined && electricSecret.trim() !== '') base.searchParams.set('secret', electricSecret);
 
-  /** Electric's address for what the token says, and where the client has read it to. */
-  const upstreamUrl = ({ table, where, params, columns }: SignedShape, query: URLSearchParams): URL => {
+  /** Electric's address for this person's feed, and where the client has read it to. */
+  const upstreamUrl = ({ table, where, params, columns, log }: OpenFeed, query: URLSearchParams): URL => {
     const url = new URL(base);
+    for (const name of EVENT_STREAMS) {
+      if (query.has(name)) throw new BadRequestError(`${name}: a feed has no event stream: ask with live=true`, { code: 'no_event_stream' });
+    }
+    // Refused and not put right: a client that takes the feed for the other kind would wait for rows that never come.
+    if (query.getAll('log').some((asked) => asked !== log)) {
+      throw new BadRequestError(`log: this feed is read with log=${log}`, { code: 'wrong_log' });
+    }
     for (const name of PROTOCOL_PARAMS) {
       const [value, second] = query.getAll(name);
       if (second !== undefined) throw new BadRequestError(`${name}: given twice`, { code: 'repeated_parameter' });
       if (value !== undefined) url.searchParams.set(name, value);
     }
+    url.searchParams.set('log', log);
     url.searchParams.set('table', table);
-    if (where !== null) url.searchParams.set('where', where);
+    url.searchParams.set('where', where);
     for (const [n, value] of Object.entries(params)) url.searchParams.set(`params[${n}]`, value);
     url.searchParams.set('columns', columns.map((name) => `"${name.replaceAll('"', '""')}"`).join(','));
     return url;
   };
 
-  return async (request, gone) => {
+  return async (request, feed, gone) => {
     try {
-      if (request.method !== 'GET' && request.method !== 'POST') {
-        return refuse(405, 'method_not_allowed', 'a feed is read with GET or POST', { allow: 'GET, POST' });
-      }
-      const opened = await verifier.open(bearer(request), now());
+      const wrong = wrongMethod(request.method);
+      if (wrong !== null) return wrong;
       const query = new URL(request.url).searchParams;
-      const subset = await subsetOf(request, query, opened.shape);
-      const url = upstreamUrl(opened.shape, query);
-      return await relay({ feed: opened.feed, callers: gone === undefined ? [request.signal] : [request.signal, gone], ask, url, subset, open: remaining(opened, now()) });
+      const subset = await subsetOf(request, query, feed);
+      const url = upstreamUrl(feed, query);
+      return await relay({ feed: feed.id, callers: gone === undefined ? [request.signal] : [request.signal, gone], ask, url, subset });
     } catch (error) {
       if (error instanceof BodyRefused) return error.response;
-      if (error instanceof AppError) return json(error.status, errorBody(error), error.status === 401 ? { 'www-authenticate': 'Bearer' } : {});
       throw error;
     }
   };
-}
-
-const remaining = ({ expiresAt }: OpenedToken, now: Date): number => Math.max(0, expiresAt.getTime() - now.getTime());
-
-function bearer(request: Request): string {
-  const token = /^Bearer +(\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
-  if (token === undefined) throw tokenRefused('token_missing');
-  return token;
 }
 
 /** An answer to a body that isn't one: its status is not one an application error has. */
@@ -149,15 +156,15 @@ class BodyRefused extends Error {
 }
 
 /** The subset the request asks for, parsed and printed again, or null when it asks for the feed. */
-async function subsetOf(request: Request, query: URLSearchParams, shape: SignedShape): Promise<Subset | null> {
+async function subsetOf(request: Request, query: URLSearchParams, { queryableColumns }: OpenFeed): Promise<Subset | null> {
   const inQuery = [...new Set(query.keys())].filter((name) => name.startsWith(SUBSET_PREFIX));
   if (request.method === 'GET' && inQuery.length === 0) return null;
-  if (shape.queryableColumns === undefined) {
+  if (queryableColumns === undefined) {
     throw new BadRequestError('this feed is read whole: it has no subsets', { code: 'subset_not_allowed' });
   }
-  if (request.method === 'GET') return parseSubset(fromQuery(query, inQuery), shape.queryableColumns);
+  if (request.method === 'GET') return parseSubset(fromQuery(query, inQuery), queryableColumns);
   if (inQuery.length > 0) throw subsetRefused(inQuery[0]!, 'a POST carries its subset in the body');
-  return parseSubset(await jsonObject(request), shape.queryableColumns);
+  return parseSubset(await jsonObject(request), queryableColumns);
 }
 
 /** A key's value as a query writes it, to what a body holds. One it can't read is left as text, which is then refused. */
@@ -191,7 +198,8 @@ function parsed(text: string): unknown {
 async function jsonObject(request: Request): Promise<Readonly<Record<string, unknown>>> {
   const type = (request.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
   if (type !== 'application/json') throw new BodyRefused(refuse(415, 'not_json', 'send the subset as application/json'));
-  const chunks: Uint8Array[] = [];
+  const decoder = new TextDecoder();
+  let text = '';
   let size = 0;
   const reader = request.body?.getReader();
   // A caller who leaves half way fails the read. Nobody hears the answer, and it is no fault of the app's.
@@ -202,9 +210,9 @@ async function jsonObject(request: Request): Promise<Readonly<Record<string, unk
       await reader!.cancel().catch(() => undefined);
       throw new BodyRefused(refuse(413, 'subset_too_large', `a subset is at most ${MAX_SUBSET_BYTES} bytes`));
     }
-    chunks.push(read.value);
+    text += decoder.decode(read.value, { stream: true });
   }
-  const body = parsed(await new Blob(chunks as BlobPart[]).text());
+  const body = parsed(text + decoder.decode());
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     throw new BadRequestError('the subset is no JSON object', { code: 'subset_refused' });
   }
@@ -218,9 +226,7 @@ function codeOf(error: unknown): string {
   return typeof found === 'string' ? found : error instanceof Error ? error.name : 'unknown';
 }
 
-const EXPIRED = Symbol('the token expired');
-
-/** Asks Electric, and streams its answer until it ends, the client leaves, or the token expires. */
+/** Asks Electric, and streams its answer until it ends or the client leaves. */
 async function relay(input: {
   /** The feed's name, for the log. */
   feed: string;
@@ -229,15 +235,11 @@ async function relay(input: {
   ask: NonNullable<ShapeGatewayOptions['fetch']>;
   url: URL;
   subset: Subset | null;
-  /** The milliseconds the token still has. */
-  open: number;
 }): Promise<Response> {
-  const { feed, callers, ask, url, subset, open } = input;
+  const { feed, callers, ask, url, subset } = input;
   const upstream = new AbortController();
   const leave = (): void => upstream.abort();
-  const expiry = setTimeout(() => upstream.abort(EXPIRED), open);
   const finish = (): void => {
-    clearTimeout(expiry);
     for (const caller of callers) caller.removeEventListener('abort', leave);
   };
   if (callers.some((caller) => caller.aborted)) leave();
@@ -259,7 +261,6 @@ async function relay(input: {
     });
   } catch (error) {
     finish();
-    if (upstream.signal.reason === EXPIRED) return refuse(401, 'token_expired', TOKEN_REFUSALS.token_expired);
     if (!upstream.signal.aborted) logger.error(`the feed ${feed}: Electric can't be reached (${codeOf(error)})`);
     return unavailable();
   }
@@ -275,8 +276,9 @@ async function relay(input: {
   }
 
   const type = answer.headers.get('content-type');
-  const events = type?.startsWith('text/event-stream') ?? false;
-  const headers = new Headers({ 'cache-control': cacheControl(answer.headers.get('cache-control'), events, subset !== null) });
+  // Electric lets a shared cache keep its answers, and a browser for a week. Who may read is asked on every request, which no
+  // cache does, and what was deleted would stay on the reader's disk.
+  const headers = new Headers({ 'cache-control': 'no-store' });
   if (type !== null) headers.set('content-type', type);
   for (const name of SHAPE_RESPONSE_HEADERS) {
     const value = answer.headers.get(name);
@@ -286,27 +288,14 @@ async function relay(input: {
     finish();
     return new Response(null, { status: answer.status, headers });
   }
-  return new Response(until(answer.body, upstream.signal, events, finish, () => upstream.abort()), { status: answer.status, headers });
+  return new Response(until(answer.body, upstream.signal, finish, leave), { status: answer.status, headers });
 }
 
 /**
- * How long an answer may be kept, and by whom. Electric says `public`, so that a shared cache can answer everyone who asks
- * for the same feed. Here the right to read is in the token, which a shared cache doesn't check, so only the caller's own
- * browser may keep it.
+ * `body`, until it ends or `signal` says that the caller has left. It then just ends: nobody is there to take it for a whole
+ * one, and a failure would be a line in the log for every page closed. When Electric breaks off it fails, so that it isn't.
  */
-function cacheControl(electric: string | null, events: boolean, subset: boolean): string {
-  if (subset) return 'no-store';
-  if (events) return 'no-store, no-transform';
-  if (electric === null) return 'no-store';
-  const shared = /^(?:public|private|s-maxage(?:=.*)?|proxy-revalidate)$/i;
-  return ['private', ...electric.split(',').map((directive) => directive.trim()).filter((directive) => directive !== '' && !shared.test(directive))].join(', ');
-}
-
-/**
- * `body`, until it ends or `signal` says stop. An event stream then ends as one does, and the client asks again. Any other
- * answer fails: ended early it would look whole.
- */
-function until(body: ReadableStream<Uint8Array>, signal: AbortSignal, events: boolean, finish: () => void, leave: () => void): ReadableStream<Uint8Array> {
+function until(body: ReadableStream<Uint8Array>, signal: AbortSignal, finish: () => void, leave: () => void): ReadableStream<Uint8Array> {
   const reader = body.getReader();
   let over = false;
   const end = (): void => {
@@ -319,8 +308,7 @@ function until(body: ReadableStream<Uint8Array>, signal: AbortSignal, events: bo
         if (over) return;
         end();
         void reader.cancel().catch(() => undefined);
-        if (events) controller.close();
-        else controller.error(new Error('the answer was cut: its token expired, or the caller left'));
+        controller.close();
       };
       if (signal.aborted) stop();
       else signal.addEventListener('abort', stop, { once: true });

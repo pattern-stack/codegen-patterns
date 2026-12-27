@@ -6,7 +6,7 @@
 import { syncIssue } from './issues.js';
 import { rowFor } from '../../utils/keyed-row.js';
 import { ELECTRIC_PUBLICATION, ELECTRIC_ROLE } from './names.js';
-import type { DatabaseTableFacts, ElectricDatabaseFacts, ProjectSync, ReadBy, SyncIssue, UnreadTableFacts } from './types.js';
+import type { DatabaseTableFacts, ElectricDatabaseFacts, ProjectSync, PublishedBy, ReadBy, SyncIssue, UnreadTableFacts } from './types.js';
 
 export function databaseIssues(sync: ProjectSync, database: ElectricDatabaseFacts): SyncIssue[] {
 	const facts = new Map(database.tables.map((t) => [t.table, t]));
@@ -19,7 +19,10 @@ export function databaseIssues(sync: ProjectSync, database: ElectricDatabaseFact
 	/** Who needs it, so a table with no feed of its own says why it is asked for. */
 	const readers = (table: string) => sync.feeds.filter((f) => f.readsTables.includes(table)).map((f) => f.id).join(', ');
 
-	const issues: SyncIssue[] = [...(sync.feeds.length === 0 ? [] : roleIssues(database)), ...readsMoreIssues(database.otherReadable)];
+	/** With no feed there is no electric.sql to apply. */
+	const hasFile = sync.feeds.length > 0;
+
+	const issues: SyncIssue[] = [...(sync.feeds.length === 0 ? [] : roleIssues(database)), ...readsMoreIssues(database.otherReadable, hasFile)];
 	for (const table of sync.tables) {
 		const t = factsOf(table);
 		if (!t.exists) {
@@ -40,23 +43,36 @@ export function databaseIssues(sync: ProjectSync, database: ElectricDatabaseFact
 	for (const feed of sync.feeds) {
 		const t = factsOf(feed.table);
 		if (!t.exists) continue;
-		if (feed.tenantColumn !== null && !t.indexedFirst.includes(feed.tenantColumn)) {
+		const tenant = feed.tenantColumn;
+		if (tenant !== null && !indexStartsWith(t, tenant)) {
 			issues.push(
-				syncIssue('tenant_index', feed.table, `no index starts with ${feed.tenantColumn}, and every read of the feed ${feed.id} filters on it. The generated table has one, so this database has drifted: run the migrations.`),
+				syncIssue('tenant_index', feed.table, `no index starts with ${tenant}, and every read of the feed ${feed.id} filters on it. The generated table has one, so this database has drifted: run the migrations.`),
 			);
 		}
 		if (feed.load !== 'on_demand') continue;
-		for (const column of t.foreignKeys.filter((c) => !t.indexedFirst.includes(c))) {
+		// Every read of the feed filters on the tenant too, so an index over both serves it: `indexes:` and the uniques put the
+		// tenant column in front.
+		const served = (key: string) => indexStartsWith(t, key) || (tenant !== null && indexStartsWith(t, tenant, key));
+		for (const key of t.foreignKeys.filter((c) => !served(c))) {
 			issues.push(
-				syncIssue('foreign_key_index', feed.table, `no index starts with the foreign key ${column}, and the feed ${feed.id} is loaded on demand, often by a key. Write 'index: true' on the field ${column}.`),
+				syncIssue(
+					'foreign_key_index',
+					feed.table,
+					`no index starts with the foreign key ${key}${tenant === null ? '' : `, or with ${tenant} and then ${key}`}, and the feed ${feed.id} is loaded on demand, often by a key. ` +
+						`Add \`- fields: [${key}]\` under \`indexes:\` on ${feed.entity}, then run entity new and the migrations.`,
+				),
 			);
 		}
 	}
-	for (const table of database.otherPublished) {
-		issues.push(syncIssue('published_unread', table, `it is in the publication ${ELECTRIC_PUBLICATION}, and no feed reads it. Drop it from the publication, or give its entity 'sync: electric'.`));
+	for (const { table, by } of database.otherPublished) {
+		issues.push(syncIssue('published_unread', table, rowFor('what publishes a table', PUBLISHED_BY, by)(table, hasFile)));
 	}
 	return issues;
 }
+
+/** Whether some index of the table starts with these columns, in this order: what serves a read that filters on them all. */
+const indexStartsWith = ({ indexes }: DatabaseTableFacts, ...columns: string[]): boolean =>
+	indexes.some((keys) => columns.every((column, i) => keys[i] === column));
 
 /** What stops Electric from connecting as its role. A role that is missing is that one problem. */
 function roleIssues({ role, name }: ElectricDatabaseFacts): SyncIssue[] {
@@ -76,20 +92,50 @@ function roleIssues({ role, name }: ElectricDatabaseFacts): SyncIssue[] {
 	return issues;
 }
 
+/** What ends something on one of the project's own tables: the file, while there is one, and the statement. */
+const takenBack = (statement: string, hasFile: boolean) => (hasFile ? `Apply electric.sql, or run ${statement}.` : `Run ${statement}.`);
+
+/** What ends it on any other table: whoever owns the database decides, because another app may need it. */
+const NOT_OURS = "electric.sql takes back only the tables of this project's own entities, so it leaves this. If nothing else needs it, run";
+
+const IN_THE_PUBLICATION = `it is in the publication ${ELECTRIC_PUBLICATION}, so its changes leave the database, and no feed of this project reads it.`;
+const unpublish = (table: string) => `ALTER PUBLICATION ${ELECTRIC_PUBLICATION} DROP TABLE ${table}`;
+
+/**
+ * Why a table no feed reads is published, and what ends it. A publication that takes in more than tables can't leave one out,
+ * so it is made again, in one transaction: Electric reads the log from where it was, and fails on a change, or skips it, that
+ * was written while there was no publication. Another app's feeds were in it too, and only its own file puts them back.
+ */
+const PUBLISHED_BY: Readonly<Record<PublishedBy, (table: string, hasFile: boolean) => string>> = {
+	entry: (table, hasFile) => `${IN_THE_PUBLICATION} ${takenBack(unpublish(table), hasFile)}`,
+	foreign_entry: (table) => `${IN_THE_PUBLICATION} ${NOT_OURS} ${unpublish(table)}.`,
+	wider: (_table, hasFile) =>
+		`the publication ${ELECTRIC_PUBLICATION} takes in its whole schema or the whole database, so its changes leave the database, and no feed reads it. ` +
+		(hasFile
+			? 'Make it again in one step, or changes written in between are lost: ' +
+				`\`psql "$DATABASE_URL" -1 -v ON_ERROR_STOP=1 -c 'DROP PUBLICATION ${ELECTRIC_PUBLICATION}' -f <generated>/sync/electric.sql\`. ` +
+				"If another app's feeds use it, add its file to the same command, with a second `-f`."
+			: `If no other app's feeds use it, run DROP PUBLICATION ${ELECTRIC_PUBLICATION}.`),
+};
+
+const mayRead = (tables: string) => `it was given the right to read ${tables}, and no feed does.`;
+const revoke = (tables: string) => `REVOKE SELECT ON ${tables} FROM ${ELECTRIC_ROLE}`;
+
 /** Why the role may read these tables, and the statement that ends it. */
-const READ_BY: Readonly<Record<ReadBy, (tables: string, through: string | null) => string>> = {
+const READ_BY: Readonly<Record<ReadBy, (tables: string, through: string | null, hasFile: boolean) => string>> = {
 	superuser: (tables) => `it is a superuser, so it may read every table, and no feed reads ${tables}. Run ALTER ROLE ${ELECTRIC_ROLE} NOSUPERUSER.`,
 	owner: (tables) => `it owns ${tables}, so it may read what no feed reads. Give what it owns to the role that runs the migrations: ALTER TABLE ... OWNER TO that role.`,
 	public: (tables) => `every role may read ${tables}, so it may too, and no feed does. Run REVOKE SELECT ON ${tables} FROM PUBLIC.`,
 	member: (tables, through) => `it is a member of ${through}, which may read ${tables}, and no feed does. Run REVOKE ${through} FROM ${ELECTRIC_ROLE}.`,
-	grant: (tables) => `it was given the right to read ${tables}, and no feed does. Run REVOKE SELECT ON ${tables} FROM ${ELECTRIC_ROLE}.`,
+	grant: (tables, _through, hasFile) => `${mayRead(tables)} ${takenBack(revoke(tables), hasFile)}`,
+	foreign_grant: (tables) => `${mayRead(tables)} ${NOT_OURS} ${revoke(tables)}.`,
 };
 
 /** One issue per thing that gives the role too much, with every table it opens: one statement mends them all. */
-function readsMoreIssues(readable: readonly UnreadTableFacts[]): SyncIssue[] {
+function readsMoreIssues(readable: readonly UnreadTableFacts[], hasFile: boolean): SyncIssue[] {
 	const causes = new Map(readable.map((t) => [`${t.by} ${t.through}`, t]));
 	return [...causes.values()].map(({ by, through }) => {
 		const tables = readable.filter((t) => t.by === by && t.through === through).map((t) => t.table);
-		return syncIssue('role_reads_more', ELECTRIC_ROLE, rowFor('what lets the role read a table', READ_BY, by)(tables.join(', '), through));
+		return syncIssue('role_reads_more', ELECTRIC_ROLE, rowFor('what lets the role read a table', READ_BY, by)(tables.join(', '), through, hasFile));
 	});
 }

@@ -325,8 +325,9 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f src/generated/sync/electric.sql
 It makes the login Electric connects as (`electric_user`), and gives every table a feed reads a full replica identity, a
 `SELECT` grant and a place in Electric's publication. **A person sets the login's password**, once, and gives the login
 to Electric alone: it can follow the changes of every table. `codegen project sync` prints the feeds, and
-`--check --database-url` fails on what a database is missing for them, and on a table that login may read and no feed
-does.
+`--check --database-url` fails on what a database is missing for them, and on a table that is published, or that login may
+read, and no feed does. The file ends by taking back this project's own tables that no feed reads any more, so apply it again
+when an entity stops being a feed.
 
 **Read [Streaming rows to the browser](docs/consumer/sync.md)** for the login, running Electric, and what the check tells.
 

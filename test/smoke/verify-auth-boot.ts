@@ -21,6 +21,13 @@
  * that started it finishes it, and a browser without its cookie is refused and
  * nothing is saved.
  *
+ * With `feeds` as argv[3], the app also serves the project's live feed (`feed-probe.module.ts`), over a made-up Electric
+ * on a port of its own:
+ *
+ *   - /sync/shape with nobody signed in → 401 in the feeds' own words, and Electric isn't asked.
+ *   - /sync/shape signed in, for a feed there is none of → 404 from the feeds' own route, whose body carries a code.
+ *   - /sync/shape signed in → 200 and Electric's answer, for this app's own table.
+ *
  * Why a probe module, not the generated AppModule? AuthModule.forRoot constructs
  * EnvEncryptionKey at init and the generated AppModule wires DB-backed modules;
  * the probe isolates the PR2 mechanism (guard + boundary + ALS) cheaply and
@@ -34,6 +41,57 @@ function fail(msg: string): never {
   process.exit(1);
 }
 
+const NOTICES = [{ key: '"public"."notices"/"1"', value: { id: '1', title: 'hello' }, headers: { operation: 'insert' } }];
+
+/** Electric, as far as the gateway is concerned: it answers every request with the same rows, and keeps what it was asked. */
+function madeUpElectric(): { asked: URL[]; stop(): Promise<void> } {
+  const asked: URL[] = [];
+  const server = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch(request) {
+      asked.push(new URL(request.url));
+      return Response.json(NOTICES, { headers: { 'electric-handle': 'h1', 'electric-offset': '0_0' } });
+    },
+  });
+  process.env.ELECTRIC_URL = `http://127.0.0.1:${server.port}`;
+  process.env.ELECTRIC_SECRET = 'electric-own';
+  return { asked, stop: () => server.stop(true) };
+}
+
+/** The feed, behind the guard: for whoever is signed in. */
+async function verifyFeed(base: string, asked: readonly URL[]): Promise<void> {
+  const signedIn = { authorization: 'Bearer probe-token' };
+  const read = async (feed: string, headers: Record<string, string>, method = 'GET') => {
+    const res = await fetch(`${base}/sync/shape?feed=${feed}&offset=-1`, { method, headers });
+    if (res.headers.get('cache-control') !== 'no-store') fail(`${method} /sync/shape: its answer may be kept (${res.status})`);
+    return { status: res.status, text: await res.text() };
+  };
+
+  for (const method of ['GET', 'POST']) {
+    for (const headers of [{}, { authorization: 'Bearer nonsense' }] as Record<string, string>[]) {
+      const { status, text } = await read('notices', headers, method);
+      if (status !== 401 || (JSON.parse(text) as { code?: string }).code !== 'unauthenticated') {
+        fail(`${method} /sync/shape with nobody signed in: expected a 401 unauthenticated, got ${status} ${text}`);
+      }
+    }
+    const { status, text } = await read('nothing', signedIn, method);
+    if (status !== 404 || (JSON.parse(text) as { code?: string }).code !== 'unknown_feed') {
+      fail(`${method} /sync/shape, a feed there is none of: expected a 404 unknown_feed, got ${status} ${text}`);
+    }
+  }
+  if (asked.length !== 0) fail(`Electric was asked ${asked.length} times for a feed nobody may read`);
+
+  const opened = await read('notices', signedIn);
+  if (opened.status !== 200 || opened.text !== JSON.stringify(NOTICES)) {
+    fail(`GET /sync/shape, signed in: expected 200 and Electric's rows, got ${opened.status} ${opened.text}`);
+  }
+  if (asked.length !== 1 || asked[0]?.searchParams.get('table') !== '"notices"' || asked[0].searchParams.get('secret') !== 'electric-own') {
+    fail(`Electric was asked for something else: ${asked.map((url) => url.search).join(' ')}`);
+  }
+  console.log('feeds OK (nobody signed in: 401 · signed in: 200, and 404 for a feed there is none of)');
+}
+
 /** An answer nobody expected, whole: Nest's own 404 ("Cannot GET …") says the route isn't mounted, anything else that another server answered. */
 async function answerOf(res: Response): Promise<string> {
   const headers = JSON.stringify(Object.fromEntries(res.headers));
@@ -42,7 +100,8 @@ async function answerOf(res: Response): Promise<string> {
 
 async function main(): Promise<void> {
   const tmpDir = process.argv[2];
-  if (!tmpDir) fail('usage: verify-auth-boot.ts <tmpDir>');
+  if (!tmpDir) fail('usage: verify-auth-boot.ts <tmpDir> [feeds]');
+  const electric = process.argv[3] === 'feeds' ? madeUpElectric() : null;
   process.chdir(tmpDir);
 
   // EnvEncryptionKey (AuthModule encryptionKey: 'env') needs a 32-byte base64 key.
@@ -62,6 +121,9 @@ async function main(): Promise<void> {
   const probeUrl = pathToFileURL(
     path.join(tmpDir, 'src', 'auth-probe.module.ts'),
   ).href;
+  const feedProbeUrl = pathToFileURL(
+    path.join(tmpDir, 'src', 'feed-probe.module.ts'),
+  ).href;
   const authUrl = pathToFileURL(
     path.join(tmpDir, 'src', 'shared', 'subsystems', 'auth', 'index.ts'),
   ).href;
@@ -73,7 +135,12 @@ async function main(): Promise<void> {
     installRequesterContext: (app: unknown) => void;
   };
 
-  const app = (await NestFactory.create(AuthProbeModule as never, {
+  const AppModule =
+    electric === null
+      ? AuthProbeModule
+      : ((await import(feedProbeUrl)) as { FeedProbeModule: unknown }).FeedProbeModule;
+
+  const app = (await NestFactory.create(AppModule as never, {
     logger: false,
     abortOnError: false,
   })) as {
@@ -146,11 +213,14 @@ async function main(): Promise<void> {
       fail(`callback in the browser that started it: expected 302 and the grant saved, got ${finished.status}, ${JSON.stringify(savedGrants)}`);
     }
 
+    if (electric !== null) await verifyFeed(base, electric.asked);
+
     console.log(
       'auth boot OK (401 unauth · 200 authed+scoped · 200 public · OAuth connect: 403 in another browser, saved in its own)',
     );
   } finally {
     await app.close();
+    await electric?.stop();
   }
 }
 

@@ -1,6 +1,6 @@
 # SYNC-1: which tables sync, and getting them out of Postgres
 
-**Status:** built · **Follows:** SYNC-0 · **Next:** SYNC-2 (tokens and the gateway) · **Issue:** #733
+**Status:** built · **Follows:** SYNC-0 · **Next:** SYNC-2 (the route and the gateway) · **Issue:** #733
 
 ## Problem
 
@@ -46,7 +46,7 @@ Plain data, no SQL text (ADR-046, ADR-047). `deriveProjectFeeds(...)` gives, per
 
 | Fact | From |
 |---|---|
-| `id` | the entity's `plural`: the feed's name in a token, a URL and the browser |
+| `id` | the entity's `plural`: the feed's name in a URL and the browser |
 | `entity`, `table` (the SQL name) | `sqlTableName` |
 | `load` | `sync:` |
 | `primaryKey`, `columns` (SQL names) | `entityTableColumns`; the `columns` that leave the server, `outputColumns` (SYNC-2) |
@@ -146,8 +146,35 @@ or a junction the YAML answers; what is about the role or a table, only a databa
 | `table_missing`: a table a rule reads is not in the database (said once, in place of the next three) | error | a table |
 | `not_published`, `replica_identity`, `not_granted`, for each table a rule reads (no grants are asked of a missing role) | error | a table |
 | `tenant_index`: a feed whose table has no index that leads with the tenant column. A partial index does not count | error | a table |
-| `published_unread`: a published table no rule reads | warning | a table |
-| `foreign_key_index`: an on-demand feed with a foreign key that no index leads with | warning | a table |
+| `published_unread`: a published table no rule reads. Its changes leave the database, for whoever holds the login | error | a table |
+| `foreign_key_index`: an on-demand feed with a foreign key that no index starts with. One that starts with the feed's tenant column and has the key second counts, because every read of the feed filters on both | warning | a table |
+
+**What no feed reads is taken back, of this project's own tables.** An entity that stopped being a feed stayed published, and readable for Electric's login. So the
+file ends with two statements over a printed list, `unreadTables`: the SQL tables of the project's entities, junctions and `relationship:` definitions that no feed
+reads, neither as its own nor as one it follows. With none, neither statement is printed.
+
+- **Never "everything but".** Another app may be in the same database, and its feeds share the role and the publication, whose names are constants. A list by name can't reach its
+  tables, nor a view or a table somebody made by hand, but for a table that both have as an entity (below). What is outside the list and still open to Electric is the check's to name and the owner's to decide.
+- **`REVOKE SELECT`** from the role on each, where it was given it itself, one column of it included. A right by another road is not this file's to end. On a table that whoever
+  runs the file doesn't own Postgres would refuse, and the file would stop there, so it is passed over.
+- **`ALTER PUBLICATION … DROP TABLE`** for each that has an entry of its own, in a publication that whoever runs the file owns.
+- Each name is resolved with `to_regclass`, so a table that isn't there is skipped. Each thing taken back is a `NOTICE`. The second run finds nothing and says nothing.
+- **On a table in the list, a grant somebody gave by hand goes too:** nothing in the database tells the two apart.
+- **An entity deleted from the YAML is no longer in the list,** so its table falls to the check.
+- A table's replica identity is left, because the file can't know who set it.
+- **Two apps can have one table as an entity,** `users` for one. It is then in the list of the app that doesn't stream it, whose file closes the other's feed until that one's next deploy. Nothing in
+  the database says whose it is. The guide says to write `sync: electric` on it in both, or to keep it out of the other's YAML. Naming the login and the publication for each app would end this.
+- **What a running Electric does then** (1.7.10, run by hand for this step, in no suite). It looks at its publication only now and then. The login's right ends at once; a reader of that feed heard of it
+  after 36 seconds in one run and by 70 in another, was emptied, and got a 503 (`feed_busy`) each time it asked. Only that feed ends: the one beside it went on without a gap, for its reader and for a new
+  one, also over a restart of Electric. So screens of the version before lose the feed within about a minute, and the guide says how to avoid it: in such a release, apply the file after the old version is gone.
+- **A table given back before Electric has noticed leaves a hole for good.** Out for 2 seconds, with a row written meanwhile: the row was still missing from the feed after 77, for a new reader too. Out
+  for 72: Electric had dropped the feed, made it again, and had every row. A quick rollback does this, so the guide and the file's own header say to wait for the error first.
+  Since each person has a feed for each window of four hours (SYNC-2), run once more: a feed opened later, by another person or in the next window, begins right, and a reload in the same window does not. **A part's feed opened later still missed a new row** (waited for 10 seconds, one run) of an owner
+  that was made while the table was out; likely Electric keeps one list of owners for all these feeds. A new row of an owner hidden meanwhile was not tried. Starting Electric with an empty disk makes every feed anew.
+
+**With the last feed the file goes, and the check is what is left.** The generated files follow from the YAML alone, and a file kept for what a database
+may still hold would not be there after a fresh generate. `entity new` says so as it removes the file, and `--check` fails with statements that end it:
+`published_unread` and `role_reads_more` ask with no feed too.
 
 **Electric's login reads what the feeds read, and nothing else** (`role_reads_more`). The file grants table by table; the
 check looks from the other side.
@@ -156,12 +183,14 @@ check looks from the other side.
   to `PUBLIC`, a role it is a member of, owning the table, being a superuser. `has_any_column_privilege` is
   `has_table_privilege` and more: it also sees a grant of one column. A role it is a member of is asked for itself, so one
   it would first have to `SET ROLE` to (`NOINHERIT`) counts too.
-- There is one issue per road, with every table it opens and the statement that closes it (`READ_BY`). A table open by two
+- There is one issue per road, with every table it opens and the statement that closes it (`READ_BY`). A grant on one of the project's own tables says to apply the file; one on any
+  other says that the file leaves it, and to run the statement if nothing else needs it (`PUBLISHED_BY` says the same of a published table). A table open by two
   roads is named under the first; once that is closed, the next run names the other.
 - Views count, since a view gives rows as its owner. A table in a schema the role may not use does not: it can't read it.
 - **Left out:** Postgres's own schemas, and what an extension made. `pg_stat_statements` is open to everyone by design, so
   naming it would fail every database that has it, for something no app can mend.
-- It holds with no feed at all: what an earlier feed's grant left behind is still a right to read.
+- It holds with no feed at all: what an earlier feed's grant left behind is still a right to read. The message then gives the statement alone, because there
+  is no file to apply.
 - `REPLICATION` itself is not given per table: this login can follow the changes of every table in the database. No check
   can narrow that, so the author's page (`docs/consumer/sync.md`) says to keep it on the server and give it to Electric alone.
 
@@ -179,7 +208,7 @@ is missing.
 - Commands (`src/__tests__/cli/project-sync.test.ts`): the command, the pre-flight, the post-step writing and removing
   the file under both wirings and on SQLite, dry runs, `junction new`. **One small set per refusal:** `entity new`
   refuses it, the test does what the messages say and nothing else, and it generates.
-- `api: false`, as `entity new` writes it, under each project mode: no feed, nothing in `electric.sql`, and no file of the
+- `api: false`, as `entity new` writes it, under each project mode: no feed, `electric.sql` gives Electric nothing of it, and no file of the
   frontend names it, while the entity beside it has all three; its own `sync: electric` is refused
   (`project-sync.test.ts`). Shown to fail with the frontend's filter taken out.
 - The frontend: nothing is emitted for an `api: false` entity in either mode
@@ -189,7 +218,14 @@ is missing.
   `--check`; apply the file; it fails on the login alone; run the statement its message gives; it passes; apply the file
   again, no change; then the role, the publication, the grant, the replica identity, the index and the table are taken
   away one at a time, and the check names each. Then the other way: a table is opened to the role by each road in turn, the
-  check names it, and the statement its message prints is run and closes it.
+  check names it, and the statement its message prints is run and closes it. Then an entity stops being a feed: the check fails twice, the file is applied, the check
+  passes, Electric's login can't read that table, the feeds' own tables have what they had, and applying it again changes nothing. Then the last one
+  stops: the file is gone, the check fails, and the statements it prints end it.
+  Beside the first, another app's table in the same database, granted and published: the file is applied twice, the table keeps both, and the check names it. A deleted
+  entity's table is left and named too. A publication that is another login's is left, and doesn't stop the file.
+- A publication of everything (same suite): a replication slot stands for Electric's place in the log. The command the message prints is run as it is printed, by `psql`, with a write
+  before it, one held in the middle of it and one after, and the slot gives all three. The two steps apart, with a write in between, leave it unreadable.
+  Another app's table is left out by the command alone, and is there with that app's file as a second `-f`.
   The tables, the file and the check are a database owner's who is not a superuser, here and in the Electric suites.
 - On a real Electric (`just test-electric`, in the same CI job). `test/integration/_electric.ts` makes the tables, applies
   `electric.sql`, sets the login by the statement the file's header gives, and starts Electric as `electric_user` with
@@ -205,7 +241,10 @@ is missing.
 
 ## Left
 
-- `published_unread` says to drop the table from the publication, which Postgres refuses for one made `FOR ALL TABLES`.
+- A publication made `FOR ALL TABLES`, or for a whole schema, can't leave one table out, so the file leaves it alone. The check prints the command that makes it again **in one transaction with the
+  file**: Postgres decodes each change with the publication as it was then, so a change written while there was none stops the reader for good (14 to 17), or is skipped (18). Run on a real Electric with two
+  feeds: no row lost in either, before, after, or 70 seconds later. The command puts back only this project's tables, so the message says to add another app's file with a second `-f`. It locks every
+  feed's table until it ends, so the app's writes to it wait, and its reads too.
 - The check asks that a table is published, not how: a publication of inserts only, one with a row filter or a column
   list, and row level security on a feed's table all pass.
 - A table that is only followed is granted whole, though a rule reads only its key, tenant and lifecycle columns. Whether
@@ -215,7 +254,7 @@ is missing.
 
 ## Not in this step
 
-- Tokens, the gateway, junction rows (built in SYNC-4) and the browser. `load: on_demand` is accepted and printed; the browser
+- The feeds' route, the gateway, junction rows (built in SYNC-4) and the browser. `load: on_demand` is accepted and printed; the browser
   reads it in SYNC-3.
 - Checking `wal_level`.
 - A database where the right to replicate comes from membership in a provider's own role, not from the role's

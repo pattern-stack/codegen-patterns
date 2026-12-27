@@ -46,7 +46,8 @@ export interface ElectricAnswer {
 /** One request to Electric, and its whole answer. `live` waits for a change instead of answering "up to date" at once. */
 export async function askElectric(
 	stack: FeedSource,
-	rule: FeedRule,
+	/** Null: the source says itself which table and which rows it is asked for. */
+	rule: FeedRule | null,
 	from: FeedPosition = FROM_THE_START,
 	{ live = false, signal }: { live?: boolean; signal?: AbortSignal } = {},
 ): Promise<ElectricAnswer> {
@@ -54,9 +55,9 @@ export async function askElectric(
 	const ask = (name: string, value: string | null | undefined): void => {
 		if (value !== null && value !== undefined) url.searchParams.set(name, value);
 	};
-	ask('table', rule.table);
-	ask('where', rule.where);
-	for (const [n, value] of Object.entries(rule.params)) ask(`params[${n}]`, value);
+	ask('table', rule?.table);
+	ask('where', rule?.where);
+	for (const [n, value] of Object.entries(rule?.params ?? {})) ask(`params[${n}]`, value);
 	ask('offset', from.offset);
 	ask('handle', from.handle);
 	if (live) {
@@ -102,7 +103,7 @@ export class Feed {
 
 	private constructor(
 		stack: FeedSource,
-		readonly rule: FeedRule,
+		readonly rule: FeedRule | null,
 		nameRow: NameRow,
 	) {
 		this.#stack = stack;
@@ -110,7 +111,7 @@ export class Feed {
 	}
 
 	/** Opens the feed and reads it to "up to date". */
-	static async open(stack: FeedSource, rule: FeedRule, nameRow: NameRow = byId): Promise<Feed> {
+	static async open(stack: FeedSource, rule: FeedRule | null, nameRow: NameRow = byId): Promise<Feed> {
 		const feed = new Feed(stack, rule, nameRow);
 		await feed.catchUp();
 		return feed;

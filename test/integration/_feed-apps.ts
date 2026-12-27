@@ -1,6 +1,7 @@
 /**
  * `test/fixtures/feeds` generated once for each HTTP target and served (SYNC-2): the app a browser would talk to, over the
- * suite's Postgres and Electric. Each app's sign-in is two headers, read the way that target's apps read who is asking.
+ * suite's Postgres and Electric. Each app's sign-in is `Authorization`, with a header for the workspace, read the way that target's
+ * apps read who is asking.
  */
 import 'reflect-metadata';
 import { spawnSync } from 'node:child_process';
@@ -10,14 +11,15 @@ import { join, resolve } from 'node:path';
 
 import type { PgTable } from 'drizzle-orm/pg-core';
 
+import type { Feeds } from '../../runtime/sync/open-feed';
 import { tscGateErrors } from '../smoke/_consumer-errors';
 import type { ElectricDatabase } from './_electric';
 
 const REPO = resolve(import.meta.dir, '../..');
 const SCRATCH = join(REPO, 'test/tmp');
 
-/** Who asks, as both apps read it. */
-export const USER = 'x-user';
+/** Who asks, as both apps read it: `Authorization` holds the user's id, as a real app's would hold what says so. */
+export const USER = 'authorization';
 export const WORKSPACE = 'x-workspace';
 
 export interface FeedApp {
@@ -29,6 +31,8 @@ export interface FeedProject {
 	serve(databaseUrl: string): Promise<FeedApp>;
 	/** What its database holds before Electric first connects: its tables, and its generated `electric.sql`. */
 	database(): Promise<ElectricDatabase>;
+	/** Its feeds, as it lists them (`<generated>/sync/feeds.ts`). */
+	feeds(): Promise<Feeds>;
 	/** What `tsc` says of its files: nothing. */
 	typeErrors(): string[];
 	/** Its folder, removed. */
@@ -58,6 +62,7 @@ const project = (dir: string, serve: FeedProject['serve']): FeedProject => ({
 			electricSql: readFileSync(join(dir, 'src/generated/sync/electric.sql'), 'utf-8'),
 		};
 	},
+	feeds: async () => ((await import(join(dir, 'src/generated/sync/feeds.ts'))) as { FEEDS: Feeds }).FEEDS,
 	typeErrors() {
 		const tsc = spawnSync('bunx', ['tsc', '--noEmit', '--skipLibCheck', '-p', dir], { cwd: dir, encoding: 'utf-8' });
 		return tscGateErrors({ code: tsc.status, output: tsc.stdout + tsc.stderr }, dir);

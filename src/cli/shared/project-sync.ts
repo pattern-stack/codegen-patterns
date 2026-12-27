@@ -30,7 +30,7 @@ import { projectSettings } from './project-settings.js';
 import type { RunRejection } from './run-rejections.js';
 import { resolveRuntimeMode, runtimeImport } from './runtime-import.js';
 import { syncHttpOf } from './sync-layer.js';
-import { missingSyncPackages, vendorSyncRuntime } from './sync-runtime.js';
+import { vendorSyncRuntime } from './sync-runtime.js';
 
 /** The project's feeds, from the surface every whole-set reader loads. */
 export async function projectSync(ctx: Context, dirs: ProjectSurfaceDirs = {}): Promise<ProjectSync> {
@@ -43,6 +43,7 @@ export async function projectSync(ctx: Context, dirs: ProjectSurfaceDirs = {}): 
 		target: config.target,
 		tablePrefix: config.tables.prefix,
 		behaviorsTimezone: config.behaviors.timezone,
+		relationshipTables: api.relationships.map((r) => r.table),
 		catalog: derivePermissionCatalog(surface, api.relations.definitions.values()).catalog,
 	});
 }
@@ -79,8 +80,6 @@ export interface SyncStepReport {
 	files: string[];
 	/** An earlier run's, removed (or planned) because nothing syncs any more, or another target serves the feeds. */
 	removed: string[];
-	/** What the app has to install to serve the feeds and doesn't list, as `bun add` takes it. */
-	packages: string[];
 	/** What generation goes past: a junction only one of whose entities has a feed, a `load:` the browser does not read yet. */
 	warnings: SyncIssue[];
 }
@@ -110,7 +109,7 @@ function emitFeedRoutes(
 	sync: ProjectSync,
 	generatedDir: string,
 	{ entitiesDir, dryRun = false }: { entitiesDir?: string; dryRun?: boolean },
-): { files: string[]; removed: string[]; packages: string[] } {
+): { files: string[]; removed: string[] } {
 	const http = syncHttpOf(ctx, { entitiesDir });
 	const mode = resolveRuntimeMode(ctx.config);
 	const at = (name: string) => path.join(generatedDir, 'sync', name);
@@ -119,7 +118,7 @@ function emitFeedRoutes(
 		const input = {
 			banner: CODEGEN_BANNER,
 			feeds: sync.feeds,
-			tokensImport: runtimeImport(mode, 'sync/tokens'),
+			feedsImport: runtimeImport(mode, 'sync/open-feed'),
 			routesImport: runtimeImport(mode, SYNC_LAYERS[http].runtimeModule),
 			settingsImport: runtimeImport(mode, 'settings'),
 			settings: projectSettings(ctx).filter((s) => s.group === 'sync'),
@@ -135,7 +134,7 @@ function emitFeedRoutes(
 	);
 	if (!dryRun) for (const f of stale) generating(f, () => fs.rmSync(f));
 	const vendored = http !== null && mode === 'vendored' ? vendorSyncRuntime(ctx, SYNC_LAYERS[http], dryRun) : [];
-	return { files: [...files, ...vendored], removed: stale, packages: http === null ? [] : missingSyncPackages(ctx, SYNC_LAYERS[http]) };
+	return { files: [...files, ...vendored], removed: stale };
 }
 
 export interface RegenerateSyncResult {
@@ -165,7 +164,6 @@ export async function regenerateSync(
 			feeds: sync.feeds.map((f) => f.id),
 			files: [...(file ? [file] : []), ...routes.files],
 			removed: [...(removed ? [removed] : []), ...routes.removed],
-			packages: routes.packages,
 			warnings: syncIssuesOf(sync.issues, 'warning'),
 		},
 	};
@@ -180,10 +178,11 @@ export function printSyncStep(ctx: Context, { sync, report }: RegenerateSyncResu
 		say(`sync: ${sync.feeds.length} feed${sync.feeds.length === 1 ? '' : 's'}, ${sync.tables.length} tables → ${shown(f)} (apply it after the migrations)`);
 	}
 	for (const line of feedLines(ctx, sync)) say(line);
-	for (const f of report.removed.filter(isSql)) say(`sync: nothing syncs any more, removed ${shown(f)}`);
+	for (const f of report.removed.filter(isSql)) {
+		say(`sync: nothing syncs any more, removed ${shown(f)}`);
+		printWarning("sync: a database it was applied to still publishes those tables, and Electric's login may still read them. For the statements that end it: codegen project sync --check --database-url <url>");
+	}
 	for (const f of report.files.filter((f) => !isSql(f))) say(`sync: ${shown(f)}`);
 	for (const f of report.removed.filter((f) => !isSql(f))) say(`sync: removed ${shown(f)}`);
-	const packages = report.packages.join(' ');
-	if (packages) printWarning(`sync: the feeds' routes need ${packages}, which package.json doesn't list. Add it: bun add ${packages}`);
 	for (const warning of report.warnings) printWarning(`sync: ${syncIssueLine(warning)}`);
 }

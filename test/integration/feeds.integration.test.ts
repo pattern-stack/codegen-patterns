@@ -1,7 +1,8 @@
 /**
- * SYNC-2, end to end: a generated app on each HTTP target, a real Postgres and a real Electric. A browser asks for its
- * tokens and opens its feeds through the app; it never reaches Electric, and what it says of tables and filters changes
- * nothing. Two workspaces, each with rows of its own and a deleted one, the parts of those, and links between them.
+ * SYNC-2, end to end: a generated app on each HTTP target, a real Postgres and a real Electric. A browser opens its
+ * feeds through the app, signed in as for every other route; it never reaches Electric, and what it says of tables and filters
+ * changes nothing. Two workspaces, each with rows of its own and a deleted one, the parts of those, and links between them. And a second
+ * person in one of them, who comes later: what was deleted before they came is in no answer they can get.
  *
  * Every feed here is opened with {@link LIE}: a request that also names another table, no filter and other columns, as a
  * hostile client would. So each row list below is also that being ignored.
@@ -9,18 +10,27 @@
  * `just test-electric`, in CI's integration job. Without Docker it fails.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { Pool } from 'pg';
+import type { AddressInfo } from 'node:net';
+import { Client, Pool } from 'pg';
 
-import type { FeedRule } from '../../runtime/sync/feed-rule';
+import { pgTable, uuid } from 'drizzle-orm/pg-core';
+
+import { tableScope, UNSCOPED } from '../../runtime/base-classes/scope-filters';
+import { feedRule, type FeedRule } from '../../runtime/sync/feed-rule';
+import { createFeedServer } from '../../runtime/sync/feed-server';
+import { FEED_WINDOW_MS, ownFeedWhere, type Feeds } from '../../runtime/sync/open-feed';
 import { startElectric, type ElectricStack } from './_electric';
-import { askElectric, Feed, type ElectricMessage, type FeedSource, type NameRow } from './_feed';
+import { askElectric, Feed, type ElectricMessage, type FeedPosition, type FeedSource, type NameRow } from './_feed';
 import { FEED_PROJECTS, USER, WORKSPACE, type FeedApp, type FeedProject } from './_feed-apps';
+import { readBack, sharedFeed } from './_openings';
 
 const projects = Object.entries(FEED_PROJECTS).map(([target, make]) => [target, make()] as const);
 
 const NORTH = 'aaaaaaaa-0000-4000-8000-000000000000';
 const SOUTH = 'bbbbbbbb-0000-4000-8000-000000000000';
 const ADA = { [USER]: 'ada', [WORKSPACE]: NORTH };
+/** A colleague of Ada's, whose feeds have the same rules. */
+const CAM = { [USER]: 'cam', [WORKSPACE]: NORTH };
 const BEN = { [USER]: 'ben', [WORKSPACE]: SOUTH };
 const NOTE = {
 	n1: 'a0000000-0000-4000-8000-000000000001',
@@ -49,10 +59,10 @@ beforeAll(async () => {
 	Object.assign(process.env, {
 		ELECTRIC_URL: electric.origin,
 		ELECTRIC_SECRET: electric.searchParams.get('secret')!,
-		SYNC_TOKEN_SECRET: 'the-feeds-suite-signs-with-this-one-00',
 	});
-	await pool.query(
-		`INSERT INTO app_notes (id, title, stage, workspace_id, deleted_at) VALUES
+	// The memos are the same rows, in a feed that is loaded on demand.
+	for (const table of ['app_notes', 'app_memos']) await pool.query(
+		`INSERT INTO ${table} (id, title, stage, workspace_id, deleted_at) VALUES
 			('${NOTE.n1}', 'one', 'open', $1, NULL), ('${NOTE.n2}', 'two', 'done', $1, NULL), ('${NOTE.nGone}', 'gone', 'open', $1, now()),
 			('${NOTE.s1}', 'one', 'open', $2, NULL), ('${NOTE.sGone}', 'gone', 'open', $2, now())`,
 		[NORTH, SOUTH],
@@ -68,7 +78,7 @@ beforeAll(async () => {
 		`INSERT INTO app_note_topics (note_id, topic_id) VALUES
 			('${NOTE.n1}', '${TOPIC.n}'), ('${NOTE.s1}', '${TOPIC.s}'), ('${NOTE.n2}', '${TOPIC.s}'), ('${NOTE.nGone}', '${TOPIC.n}')`,
 	);
-	await pool.query(`UPDATE app_notes SET external_id = 'x-1', provider = 'elsewhere', provider_metadata = '{"token":"private"}' WHERE id = '${NOTE.n1}'`);
+	for (const table of ['app_notes', 'app_memos']) await pool.query(`UPDATE ${table} SET external_id = 'x-1', provider = 'elsewhere', provider_metadata = '{"token":"private"}' WHERE id = '${NOTE.n1}'`);
 	await pool.query(`INSERT INTO app_audit_lines (text, workspace_id) VALUES ('private', $1), ('private', $2)`, [NORTH, SOUTH]);
 	for (const [target, project] of projects) apps.set(target, await (project as FeedProject).serve(stack.databaseUrl));
 }, 240_000);
@@ -80,11 +90,6 @@ afterAll(async () => {
 	for (const [, project] of projects) project.remove();
 }, 60_000);
 
-interface Minted {
-	tokens: Record<string, { token: string; url: string; expiresAt: string }>;
-	refused: Record<string, { reason: string }>;
-}
-
 describe.each(projects.map(([target]) => target))('%s: the feeds of a generated app', (target) => {
 	const url = () => apps.get(target)!.url;
 	const send = (path: string, who: Record<string, string>, body?: unknown, method = body === undefined ? 'GET' : 'POST') =>
@@ -93,22 +98,19 @@ describe.each(projects.map(([target]) => target))('%s: the feeds of a generated 
 			headers: { ...who, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
 			...(body === undefined ? {} : { body: JSON.stringify(body) }),
 		});
-	const mint = async (who: Record<string, string>, ...feeds: string[]): Promise<Minted> => {
-		const response = await send('/sync/tokens', who, { feeds });
-		expect(response.status).toBe(200);
-		expect(response.headers.get('cache-control')).toBe('no-store');
-		return (await response.json()) as Minted;
-	};
 	/** The feed as this caller's browser reaches it. */
-	const source = async (who: Record<string, string>, feed: string): Promise<FeedSource> => {
-		const { token, url: path } = (await mint(who, feed)).tokens[feed]!;
-		return { shapeUrl: () => new URL(`${url()}${path}&columns=text&replica=full`), headers: { authorization: `Bearer ${token}` } };
+	const source = (who: Record<string, string>, feed: string): FeedSource => ({ shapeUrl: () => new URL(`${url()}/sync/shape?feed=${feed}&columns=text&replica=full`), headers: who });
+	/** What a request for a feed is refused with. */
+	const refused = async (who: Record<string, string>, feed: string, more = '') => {
+		const response = await send(`/sync/shape?feed=${feed}&offset=-1${more}`, who);
+		expect(response.headers.get('cache-control')).toBe('no-store');
+		return [response.status, ((await response.json()) as { code?: string }).code];
 	};
-	const open = async (who: Record<string, string>, feed: string, nameRow?: NameRow) => Feed.open(await source(who, feed), LIE, nameRow);
+	const open = async (who: Record<string, string>, feed: string, nameRow?: NameRow) => Feed.open(source(who, feed), LIE, nameRow);
 
 	/** A subset, asked in the body or in the query. */
-	const subset = async (who: Record<string, string>, given: Record<string, unknown>, how: 'body' | 'query' = 'body', feed = 'notes') => {
-		const from = await source(who, feed);
+	const subset = async (who: Record<string, string>, given: Record<string, unknown>, how: 'body' | 'query' = 'body', feed = 'memos') => {
+		const from = source(who, feed);
 		const at = from.shapeUrl();
 		at.searchParams.set('offset', '-1');
 		if (how === 'query') for (const [key, value] of Object.entries(given)) at.searchParams.set(`subset__${key}`, typeof value === 'object' ? JSON.stringify(value) : String(value));
@@ -121,21 +123,37 @@ describe.each(projects.map(([target]) => target))('%s: the feeds of a generated 
 	};
 	const rows = (...ids: string[]) => ({ status: 200, code: undefined, ids, caching: 'no-store' });
 
-	it('nobody signed in gets no token, and no token opens nothing', async () => {
-		const nobody = await send('/sync/tokens', {}, { feeds: ['notes'] });
-		expect([nobody.status, ((await nobody.json()) as { code: string }).code]).toEqual([401, 'unauthenticated']);
-		const { url: path } = (await mint(ADA, 'notes')).tokens['notes']!;
-		for (const headers of [{}, ADA, { authorization: 'Bearer x.y.z' }]) expect((await send(`${path}&offset=-1`, headers as Record<string, string>)).status).toBe(401);
+	it('nobody signed in reads nothing, and each refusal says why', async () => {
+		for (const id of ['notes', 'topics', 'audit_lines']) expect(await refused({}, id)).toEqual([401, 'unauthenticated']);
+		expect(await refused(ADA, 'audit_lines')).toEqual([404, 'unknown_feed']);
+		expect(await refused({ [USER]: 'ada' }, 'notes')).toEqual([400, 'workspace_required']);
+		expect(await refused(ADA, 'notes', '&feed=topics')).toEqual([400, 'feed_required']);
+		expect(await refused(ADA, 'notes', '&live=true&live_sse=true')).toEqual([400, 'no_event_stream']);
+		expect(await refused({ ...ADA, origin: 'https://some-site.example' }, 'notes')).toEqual([403, 'foreign_page']);
+		expect((await send('/sync/shape?feed=notes&offset=-1', { ...ADA, origin: url() })).status).toBe(200);
 	});
 
-	it('answers for every feed asked for: a token, or why not', async () => {
-		const asked = await mint(ADA, 'notes', 'topics', 'audit_lines');
-		expect(Object.keys(asked.tokens)).toEqual(['notes', 'topics']);
-		expect(asked.refused).toMatchObject({ audit_lines: { reason: 'unknown_feed' } });
-		const nowhere = await mint({ [USER]: 'ada' }, 'notes');
-		expect(nowhere).toMatchObject({ tokens: {}, refused: { notes: { reason: 'workspace_required' } } });
-		const bad = await send('/sync/tokens', ADA, { feeds: [] });
-		expect([bad.status, ((await bad.json()) as { code: string }).code]).toEqual([400, 'bad_feed_list']);
+	it('a request of a feed, the first, a later one and a waiting one, asks the database nothing of its own: who is asking is all that is looked up', async () => {
+		const { handle, offset } = (await open(ADA, 'notes')).position;
+		const waits = { ...source(ADA, 'notes') };
+		const statements: string[] = [];
+		const { query } = Client.prototype;
+		Client.prototype.query = function (this: unknown, ...args: unknown[]) {
+			statements.push(typeof args[0] === 'string' ? args[0] : (args[0] as { text: string }).text);
+			return (query as (...a: unknown[]) => unknown).apply(this, args);
+		} as never;
+		try {
+			// The apps' sign-in here is two headers, so nothing is looked up for it.
+			await askElectric(waits, LIE);
+			await askElectric(waits, LIE, { handle, offset });
+			await askElectric(waits, LIE, { handle, offset }, { live: true, signal: AbortSignal.timeout(1_000) }).catch(() => undefined);
+			expect(statements).toEqual([]);
+			// The app's statements do pass here.
+			expect((await send('/notes', ADA)).status).toBe(200);
+			expect(statements.length).toBeGreaterThan(0);
+		} finally {
+			Client.prototype.query = query;
+		}
 	});
 
 	it('each workspace reads its own rows, whatever its requests say', async () => {
@@ -177,12 +195,12 @@ describe.each(projects.map(([target]) => target))('%s: the feeds of a generated 
 		expect(await ada.follow(() => ada.ids().length > 0)).toBe(true);
 		expect(ada.ids()).toEqual([`${NOTE.n1} ${TOPIC.n}`]);
 		expect((await open(BEN, 'note_topics', ends)).ids()).toEqual([`${NOTE.s1} ${TOPIC.s}`]);
-		expect((await mint({ [USER]: 'ada' }, 'note_topics')).refused).toMatchObject({ note_topics: { reason: 'workspace_required' } });
+		expect(await refused({ [USER]: 'ada' }, 'note_topics')).toEqual([400, 'workspace_required']);
 	});
 
 	it('a row carries what the output schema has: not where it came from, nor the tenant column codegen added', async () => {
 		const carried = async (feed: string) => {
-			const { body } = await askElectric(await source(ADA, feed), LIE);
+			const { body } = await askElectric(source(ADA, feed), LIE);
 			const rows = (body as ElectricMessage[]).flatMap((message) => (message.value === undefined ? [] : [Object.keys(message.value).sort()]));
 			expect(rows.length).toBeGreaterThan(0);
 			expect(JSON.stringify(body)).not.toMatch(/elsewhere|private/);
@@ -192,12 +210,116 @@ describe.each(projects.map(([target]) => target))('%s: the feeds of a generated 
 		expect(await carried('topics')).toEqual(['id', 'name']);
 	});
 
-	it("another caller's place in a feed, sent with one's own token, reads none of their rows", async () => {
-		const ben = await open(BEN, 'notes');
-		const { status, body } = await askElectric(await source(ADA, 'notes'), LIE, ben.position);
-		expect(status).not.toBe(200);
-		expect(JSON.stringify(body)).not.toContain(NOTE.s1);
+	it("somebody else's place in a feed gives nothing: Electric says to start over, a colleague's place too", async () => {
+		for (const other of [BEN, CAM]) {
+			const { position } = await open(other, 'notes');
+			for (const from of [position, { ...position, offset: '0_0' }, { ...position, offset: '0_inf' }]) {
+				const { status, body, next } = await askElectric(source(ADA, 'notes'), LIE, from);
+				expect([status, body]).toEqual([409, [{ headers: { control: 'must-refetch' } }]]);
+				expect(next.handle).not.toBe(position.handle);
+			}
+			// From the start Electric takes no notice of a handle: it is one's own feed that begins.
+			const { status, body, next } = await askElectric(source(ADA, 'notes'), LIE, { ...position, offset: '-1' });
+			expect([status, next.handle]).toEqual([200, (await open(ADA, 'notes')).position.handle!]);
+			expect((body as ElectricMessage[]).flatMap(({ value }) => (value ? [value.id] : [])).sort()).toEqual([NOTE.n1, NOTE.n2]);
+		}
 	});
+
+	it("a feed has one log, by how it is loaded: saying it is the same feed, and the other one is refused", async () => {
+		for (const [feed, own, other] of [['notes', 'full', 'changes_only'], ['memos', 'changes_only', 'full']] as const) {
+			const handleOf = async (more: string) => (await send(`/sync/shape?feed=${feed}&offset=-1${more}`, ADA)).headers.get('electric-handle');
+			const handle = await handleOf('');
+			expect(handle).toBeString();
+			expect(await handleOf(`&log=${own}`)).toBe(handle);
+			expect(await refused(ADA, feed, `&log=${other}`)).toEqual([400, 'wrong_log']);
+		}
+	});
+
+	it('nothing of Electric\'s own about who may read across origins is passed on', async () => {
+		// Electric says that any page may.
+		const direct = stack!.shapeUrl();
+		direct.searchParams.set('table', '"app_topics"');
+		direct.searchParams.set('offset', '-1');
+		const says = (headers: Headers) => [...headers.keys()].filter((name) => name.startsWith('access-control-'));
+		expect(says((await fetch(direct, { headers: { origin: 'https://some-site.example' } })).headers).length).toBeGreaterThan(0);
+		for (const headers of [ADA, { ...ADA, origin: url() }, { ...ADA, origin: 'https://some-site.example' }]) expect(says((await send('/sync/shape?feed=notes&offset=-1', headers)).headers)).toEqual([]);
+	});
+
+	it('what was deleted, changed, moved away or hidden before somebody opened a feed is in no answer they can get', async () => {
+		const id = (n: number) => `f0000000-0000-4000-8000-${String(n).padStart(12, target === 'nest' ? '1' : '2')}`;
+		const words = (name: string) => `${name}-words-${target}`;
+		const link: NameRow = (row) => `${row.note_id} ${row.topic_id}`;
+		// Ada was there from the start. Beside each of her feeds, the one everybody with her rule would share.
+		const feeds = { notes: undefined, memos: undefined, note_lines: undefined, note_topics: link } as const;
+		const generated = await new Map(projects).get(target as 'nest' | 'hono')!.feeds();
+		const opened: Record<string, { ada: Feed; shared: Feed; sharedAt: FeedSource; from: FeedPosition }> = {};
+		for (const [feed, name] of Object.entries(feeds)) {
+			const definition = generated[feed]!;
+			const sharedAt = sharedFeed(stack!, feedRule(definition.scope, { userId: 'ada', tenantId: NORTH }, feed), definition);
+			const shared = await Feed.open(sharedAt, null, name);
+			// `from`: where it was read to before any of what follows, since the feed itself is read on.
+			opened[feed] = { ada: await open(ADA, feed, name), shared, sharedAt, from: shared.position };
+		}
+
+		/** Until everybody's feed holds it: a row that is hidden before Electric has asked for it is in no log at all. */
+		const isHeld = async (feed: string, name: string) => expect([feed, await opened[feed]!.shared.follow(() => opened[feed]!.shared.ids().includes(name))]).toEqual([feed, true]);
+		// Each statement is a change of its own, as an app's are.
+		const run = (sql: string, ...values: string[]) => pool!.query(sql, values);
+		const add = (table: string, n: number, title: string) => run(`INSERT INTO ${table} (id, title, stage, workspace_id) VALUES ($1, $2, 'open', $3)`, id(n), title, NORTH);
+		try {
+			for (const table of ['app_notes', 'app_memos']) {
+				await add(table, 1, words('deleted'));
+				await run(`DELETE FROM ${table} WHERE id = $1`, id(1));
+				await add(table, 2, words('put-away'));
+				await run(`UPDATE ${table} SET deleted_at = now() WHERE id = $1`, id(2));
+				await add(table, 3, words('changed'));
+				await run(`UPDATE ${table} SET title = 'as it is now' WHERE id = $1`, id(3));
+				await add(table, 4, words('moved'));
+				await run(`UPDATE ${table} SET workspace_id = $2 WHERE id = $1`, id(4), SOUTH);
+			}
+			const note = (n: number, title: string) => add('app_notes', n, title);
+			await note(5, 'an owner');
+			await run('INSERT INTO app_note_lines (id, text, note_id, workspace_id) VALUES ($1, $2, $3, $4)', id(6), words('hidden'), id(5), NORTH);
+			await isHeld('note_lines', id(6));
+			await run('UPDATE app_notes SET deleted_at = now() WHERE id = $1', id(5));
+			await note(7, 'was linked');
+			await run('INSERT INTO app_note_topics (note_id, topic_id) VALUES ($1, $2)', id(7), TOPIC.n);
+			await isHeld('note_topics', `${id(7)} ${TOPIC.n}`);
+			await run('DELETE FROM app_note_topics WHERE note_id = $1', id(7));
+			const titles = ['deleted', 'put-away', 'changed', 'moved'].map(words);
+			const gone = { notes: titles, memos: titles, note_lines: [words('hidden')], note_topics: [id(7)] };
+
+			for (const [feed, words] of Object.entries(gone)) {
+				const { ada, sharedAt, from } = opened[feed]!;
+				const subsets = generated[feed]!.load === 'on_demand';
+				// Electric has written all of it into its log by the time all of it can be read there.
+				let heard: string[] = [];
+				for (let i = 0; i < 20 && heard.length < words.length; i++) {
+					if (i > 0) await Bun.sleep(100);
+					heard = Object.keys(await readBack(sharedAt, words, { 'the shared place': from }));
+				}
+				expect(heard).toEqual(words);
+
+				// Somebody of the same workspace who opens it now for the first time.
+				const newcomer = { ...ADA, [USER]: `new-to-${target}` };
+				const theirs = await open(newcomer, feed, feeds[feed as keyof typeof feeds]);
+				expect(theirs.position.handle).not.toBe(ada.position.handle);
+				const places = { "Ada's place": ada.position, 'the shared place': from, 'their own place': theirs.position };
+				expect([feed, await readBack(source(newcomer, feed), words, places, { subsets })]).toEqual([feed, {}]);
+				// Ada, who had it open all along, can read it back out of her own, for as long as her window lasts.
+				expect([feed, Object.keys(await readBack(source(ADA, feed), words, { 'her own place': ada.position }))]).toEqual([feed, words]);
+
+				// The same questions do read it in the feed everybody would share, or the line above says nothing.
+				const read = await readBack(sharedAt, words, { 'the shared place': from }, { subsets });
+				const [log, ...more] = subsets ? ['changes_only', 'an empty subset'] : ['full'];
+				const readers = ['0_0', '0_inf', 'its own offset'].flatMap((at) => ['', ', waiting', `, log=${log}`, ...more.map((way) => `, ${way}`)].map((how) => `the shared place, ${at}${how}`));
+				for (const word of words) expect([feed, word, read[word]?.sort()]).toEqual([feed, word, expect.arrayContaining(readers)]);
+			}
+		} finally {
+			await run('DELETE FROM app_note_lines WHERE id = $1', id(6));
+			for (const table of ['app_notes', 'app_memos']) await run(`DELETE FROM ${table} WHERE id = ANY($1::uuid[])`, `{${[1, 2, 3, 4, 5, 7].map(id).join(',')}}`);
+		}
+	}, 60_000);
 
 	it.each(['body', 'query'] as const)('a subset (in the %s) narrows the feed', async (how) => {
 		const ask = (given: Record<string, unknown>) => subset(ADA, given, how);
@@ -251,4 +373,149 @@ describe.each(projects.map(([target]) => target))('%s: the feeds of a generated 
 	it('compiles', () => {
 		expect(new Map(projects).get(target as 'nest' | 'hono')!.typeErrors()).toEqual([]);
 	}, 120_000);
+});
+
+/**
+ * The runtime's own server of feeds over the same Electric, with a clock that can be turned. `labels` has no rule at all: every
+ * row is everybody's.
+ */
+describe("a feed is one person's own, for a while", () => {
+	const FEEDS: Feeds = {
+		labels: { id: 'labels', scope: tableScope(pgTable('app_topics', { id: uuid('id').primaryKey() }), UNSCOPED), columns: ['id', 'name'], load: 'whole', permissions: [] },
+	};
+	const clock = { now: new Date('2026-01-01T00:00:00Z') };
+	/** Who is in no workspace any more. */
+	const takenOut = new Set<string>();
+	const HALF_AN_HOUR = 30 * 60_000;
+	let served: { origin: string; stop(): void } | undefined;
+	beforeAll(async () => {
+		const electric = stack!.shapeUrl();
+		const serveFeed = createFeedServer({
+			feeds: FEEDS,
+			settings: { electricUrl: electric.origin, electricSecret: electric.searchParams.get('secret')!, electricInsecure: undefined, origins: undefined },
+			now: () => clock.now,
+		});
+		// As the generated Hono app is served: its server's own `Request` and `Response` are this process's by now.
+		const { serve } = await import('@hono/node-server');
+		const answer = (request: Request) => {
+			const userId = request.headers.get(USER)!;
+			return serveFeed(request, takenOut.has(userId) ? undefined : { userId, tenantId: NORTH });
+		};
+		const http = await new Promise<ReturnType<typeof serve>>((ready) => {
+			const started: ReturnType<typeof serve> = serve({ fetch: answer, port: 0, hostname: '127.0.0.1' }, () => ready(started));
+		});
+		served = {
+			origin: `http://127.0.0.1:${(http.address() as AddressInfo).port}`,
+			stop() {
+				(http as { closeAllConnections?: () => void }).closeAllConnections?.();
+				http.close();
+			},
+		};
+	});
+	afterAll(() => served?.stop());
+
+	const source = (userId: string, feed: string): FeedSource => ({ shapeUrl: () => new URL(`${served!.origin}/sync/shape?feed=${feed}`), headers: { [USER]: userId } });
+	const topic = (id: string, name: string) => pool!.query('INSERT INTO app_topics (id, name, workspace_id) VALUES ($1, $2, $3)', [id, name, SOUTH]);
+	const at = (n: number) => `f1000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+	/** If a later Electric reads `'n' = 'n'` as true, two people share one feed again, and nothing else would say so. */
+	it('two different marks are two feeds to Electric, with a rule and without one; the same mark is the same feed', async () => {
+		const handle = async (where: string | null, mark: string) =>
+			(await askElectric(stack!, { table: '"app_topics"', where: ownFeedWhere(where, mark), params: {} })).next.handle;
+		for (const where of [null, '"name" IS NOT NULL']) {
+			const [one, again, other] = [await handle(where, 'one-persons-mark'), await handle(where, 'one-persons-mark'), await handle(where, 'another-persons_')];
+			expect(one).toBeString();
+			expect(again).toBe(one);
+			expect(other).not.toBe(one);
+		}
+	});
+
+	it('a feed with no rule: a colleague who opens it later reads nothing of what was deleted', async () => {
+		const ada = await Feed.open(source('ada', 'labels'), null);
+		const sharedAt = sharedFeed(stack!, { table: '"app_topics"', where: null, params: {} }, FEEDS['labels']!);
+		const shared = await Feed.open(sharedAt, null);
+		await topic(at(1), 'words-of-no-rule');
+		expect(await shared.follow(() => shared.ids().includes(at(1)))).toBe(true);
+		await pool!.query('DELETE FROM app_topics WHERE id = $1', [at(1)]);
+		expect(await shared.follow(() => !shared.ids().includes(at(1)))).toBe(true);
+		const cam = await Feed.open(source('cam', 'labels'), null);
+		expect(await readBack(source('cam', 'labels'), ['words-of-no-rule'], { "Ada's place": ada.position, 'the shared place': shared.position, 'their own place': cam.position })).toEqual({});
+		expect(Object.keys(await readBack(sharedAt, ['words-of-no-rule'], { 'the shared place': shared.position }))).toEqual(['words-of-no-rule']);
+	}, 30_000);
+
+	it('inside the window it is the same feed, and a page that was away gets only what it missed; after it, a new one that holds nothing of before', async () => {
+		const handleOf = async () => (await askElectric(source('ada', 'labels'), null)).next.handle;
+		// To the start of a window: the first half hour whose feed is not the one before it.
+		const before = await handleOf();
+		for (let i = 0; i < 9 && (await handleOf()) === before; i++) clock.now = new Date(clock.now.getTime() + HALF_AN_HOUR);
+		const page = await Feed.open(source('ada', 'labels'), null);
+		const { handle } = page.position;
+		expect(handle).not.toBe(before);
+		await topic(at(2), 'words-of-this-window');
+		expect(await page.follow(() => page.ids().includes(at(2)))).toBe(true);
+		const away = page.position;
+
+		// Three hours later.
+		clock.now = new Date(clock.now.getTime() + 6 * HALF_AN_HOUR);
+		await topic(at(3), 'missed-while-away');
+		await pool!.query('DELETE FROM app_topics WHERE id = $1', [at(2)]);
+		expect(await page.follow(() => page.ids().includes(at(3)) && !page.ids().includes(at(2)))).toBe(true);
+		const missed = await askElectric(source('ada', 'labels'), null, away);
+		expect([missed.status, missed.next.handle]).toEqual([200, handle]);
+		expect((missed.body as ElectricMessage[]).flatMap(({ headers, value }) => (headers.operation ? [[headers.operation, value?.id]] : []))).toEqual([['insert', at(3)], ['delete', at(2)]]);
+
+		// The window has turned.
+		clock.now = new Date(clock.now.getTime() + FEED_WINDOW_MS);
+		const next = source('ada', 'labels');
+		const turned = await askElectric(next, null, away);
+		expect(turned.status).toBe(409);
+		expect(turned.next.handle).not.toBe(handle);
+		const anew = await Feed.open(next, null);
+		expect(anew.ids()).toContain(at(3));
+		expect(anew.position.handle).toBe(turned.next.handle!);
+		expect(await readBack(next, ['words-of-this-window'], { 'the place of before': away, 'the new place': anew.position })).toEqual({});
+		await pool!.query('DELETE FROM app_topics WHERE id = $1', [at(3)]);
+	}, 60_000);
+
+	it('a window that turns while a page waits: one "start over", and then the whole list, a change of just that moment in it', async () => {
+		const inTheTable = async () => (await pool!.query('SELECT id FROM app_topics ORDER BY id')).rows.map((row: { id: string }) => row.id);
+		const turn = () => (clock.now = new Date(clock.now.getTime() + FEED_WINDOW_MS));
+		const moments: Record<string, (write: () => Promise<unknown>) => Promise<unknown>> = {
+			'written just before it turns': async (write) => { await write(); turn(); },
+			'written as it turns': async (write) => { const written = write(); turn(); await written; },
+			'written just after it turned': async (write) => { turn(); await write(); },
+		};
+		for (const [n, [when, happens]] of Object.entries(moments).entries()) {
+			const page = await Feed.open(source('ada', 'labels'), null);
+			const id = at(10 + n);
+			// The page waits meanwhile, in a request of the window before.
+			const arrives = page.follow(() => page.ids().includes(id));
+			await Bun.sleep(200);
+			await happens(() => topic(id, when));
+			expect([when, await arrives]).toEqual([when, true]);
+			// Whatever the waiting request brought, the page goes on, and is told once.
+			await page.catchUp();
+			expect([when, page.refetches, page.ids()]).toEqual([when, 1, await inTheTable()]);
+			await page.catchUp();
+			expect(page.refetches).toBe(1);
+		}
+		await pool!.query('DELETE FROM app_topics WHERE id = ANY($1::uuid[])', [`{${[10, 11, 12].map(at).join(',')}}`]);
+	}, 60_000);
+
+	it('somebody taken out while their request waits hears the next change at most, and is refused from then on', async () => {
+		const page = await Feed.open(source('dan', 'labels'), null);
+		const waiting = askElectric(source('dan', 'labels'), null, page.position, { live: true, signal: AbortSignal.timeout(10_000) });
+		await Bun.sleep(200);
+		takenOut.add('dan');
+		await topic(at(20), 'the one they still hear');
+		const last = await waiting;
+		expect([last.status, JSON.stringify(last.body).match(/"value"/g)?.length]).toEqual([200, 1]);
+		await topic(at(21), 'after that');
+		for (const how of [{}, { live: true }]) {
+			const refusedNow = await askElectric(source('dan', 'labels'), null, { ...page.position, ...last.next, offset: last.next.offset! }, how);
+			expect([refusedNow.status, (refusedNow.body as { code: string }).code]).toEqual([401, 'unauthenticated']);
+			expect(JSON.stringify(refusedNow.body)).not.toContain('after that');
+		}
+		await pool!.query('DELETE FROM app_topics WHERE id = ANY($1::uuid[])', [`{${[20, 21].map(at).join(',')}}`]);
+	}, 30_000);
 });

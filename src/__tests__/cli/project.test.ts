@@ -960,7 +960,7 @@ describe('vendoredRuntimeFiles', () => {
 		// TRPC-1: and the tRPC view, only with `generate.trpc`.
 		expect(plain).not.toContain('trpc.ts');
 		expect(plain.length).toBe(VENDORED_RUNTIME_FILES.length - 10 - SYNC_LAYERS.hono.runtimeFiles.length - 1);
-		// SYNC-2: the feeds' files, which import `jose`, come only with feeds, each target's with its own routes.
+		// SYNC-2: the feeds' files come only with feeds, each target's with its own routes.
 		expect(plain.filter((f) => f.startsWith('sync/'))).toEqual(['sync/setting-checks.ts', 'sync/feed-rule.ts']);
 		expect(vendoredRuntimeFiles('nest').map((v) => v.runtime).filter((f) => f.startsWith('sync/'))).toEqual(['sync/setting-checks.ts', 'sync/feed-rule.ts']);
 		const added = (own: string[], withFeeds: string[]) => withFeeds.filter((f) => !own.includes(f));

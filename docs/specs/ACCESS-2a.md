@@ -66,7 +66,7 @@ export class MissingGrantsError extends Error { constructor(readonly permission:
 `index.ts` exports `Access`, `grantedLevels`, `MissingGrantsError`, `createGrantResolver` and the type `GrantResolver`. The
 rest is internal.
 
-- **One rule.** `allows` and `require` ask `grantedLevels`. A caller that needs rows (a sync feed's token step) calls
+- **One rule.** `allows` and `require` ask `grantedLevels`. A caller that needs rows (a live feed's route) calls
   `grantedLevels` itself.
 - **It is synchronous**, so `require` can be the first line of a method that is not `async`.
 - An app's own code writes `new Access<Permission>()`. The type argument has no default, so an unknown permission is always

@@ -916,6 +916,11 @@ async function main(): Promise<number> {
 			fs.copyFileSync(f, path.join(entitiesDir, path.basename(f)));
 			log(`copied fixture: ${path.basename(f)}`);
 		}
+		// The one live feed. It is kept apart from the others because every smoke that reads their folder would serve feeds.
+		if (SCENARIO === 'default') {
+			fs.copyFileSync(path.join(FIXTURES_DIR, 'auth-probe', 'notice.yaml'), path.join(entitiesDir, 'notice.yaml'));
+			log('copied fixture: notice.yaml (a live feed)');
+		}
 
 		// 4.5. SEM-2: switch the semantic emitter on for the relationship
 		// scenario. The CRM fixtures carry analytics tags, so `entity new` emits
@@ -1118,6 +1123,12 @@ async function main(): Promise<number> {
 			path.join(REPO_ROOT, 'test', 'smoke', 'fixtures', 'auth-probe', 'auth-probe.module.ts'),
 			path.join(tmpDir, 'src', 'auth-probe.module.ts'),
 		);
+		if (SCENARIO === 'default') {
+			fs.copyFileSync(
+				path.join(REPO_ROOT, 'test', 'smoke', 'fixtures', 'auth-probe', 'feed-probe.module.ts'),
+				path.join(tmpDir, 'src', 'feed-probe.module.ts'),
+			);
+		}
 
 		const envConfigPath = path.join(tmpDir, '.env.config');
 		if (!fs.existsSync(envConfigPath)) {
@@ -1250,6 +1261,26 @@ async function main(): Promise<number> {
 			log('tsc OK (consumer-emitted code is syntax-clean)');
 		}
 
+		// 6.0. What a server gets with a live feed, compiled as a server that names no browser: Node's types and no `DOM`
+		// library. The compile above can't see a browser's name (`BodyInit`), because Bun's types declare them.
+		if (SCENARIO === 'default') {
+			log('typechecking the vendored runtime and the generated files with lib ES2024 and the types of node only');
+			fs.writeFileSync(
+				path.join(tmpDir, 'tsconfig.server.json'),
+				JSON.stringify({ extends: './tsconfig.json', compilerOptions: { lib: ['ES2024'], types: ['node'] }, include: ['src/shared', 'src/generated'] }),
+			);
+			if (!fs.existsSync(path.join(tmpDir, 'src/shared/sync/nest.ts'))) throw new Error('the feeds\' runtime is not vendored: the server typecheck would not see it');
+			const server = runSilent('bunx tsc --noEmit --skipLibCheck -p tsconfig.server.json', tmpDir);
+			const serverErrors = tscGateErrors({ code: server.code, output: server.out + server.err }, tmpDir);
+			if (serverErrors.length > 0) {
+				for (const line of serverErrors) console.error(line);
+				logError(`${serverErrors.length} typecheck errors in a server project without the browser's types`);
+				exitCode = 1;
+			} else {
+				log("server tsc OK (no browser's name in what a server gets)");
+			}
+		}
+
 		// 6.1. #811 — api:false entities: content assertion beside the tsc gate.
 		if (SCENARIO === 'default') {
 			try {
@@ -1300,7 +1331,7 @@ async function main(): Promise<number> {
 		if (exitCode === 0) {
 			log('verifying closed-by-default auth boot (probe module over HTTP)');
 			const authVerify = runSilent(
-				`bun ${path.join(REPO_ROOT, 'test', 'smoke', 'verify-auth-boot.ts')} ${tmpDir}`,
+				`bun ${path.join(REPO_ROOT, 'test', 'smoke', 'verify-auth-boot.ts')} ${tmpDir}${SCENARIO === 'default' ? ' feeds' : ''}`,
 				tmpDir,
 			);
 			if (authVerify.code !== 0) {

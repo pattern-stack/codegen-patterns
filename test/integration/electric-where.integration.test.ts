@@ -48,7 +48,7 @@ let stack: ElectricStack | undefined;
 let pool: Pool | undefined;
 
 beforeAll(async () => {
-	stack = await startElectric({ ddl: [DDL], electricSql: renderElectricSql(['customers', 'notes', 'projects', 'tasks']) });
+	stack = await startElectric({ ddl: [DDL], electricSql: renderElectricSql({ tables: ['customers', 'notes', 'projects', 'tasks'], unreadTables: [] }) });
 	pool = new Pool({ connectionString: stack.databaseUrl });
 }, 180_000);
 

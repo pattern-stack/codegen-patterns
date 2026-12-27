@@ -1,9 +1,8 @@
-# Live feeds: tokens and the gateway
+# Live feeds through your app
 
 An entity that says `sync: electric` is a **feed**: Electric streams its rows as they change. A browser never reaches
-Electric and never names a table. It asks your app for feeds by name, gets a signed token for each one it may read, and
-opens the feed through your app. The rows are the ones the entity's YAML gives that person: their workspace's, not deleted,
-a part only while its owner is in sight.
+Electric and never names a table. It asks your app for a feed by name, signed in as for any other route, and your app asks Electric.
+The rows are the ones the entity's YAML gives that person: their workspace's, not deleted, a part only while its owner is in sight.
 
 **A feed doesn't run your use cases, controllers or guards. Every signed-in member of the workspace can read all of it.** If
 one of those decides who may see an entity, write `sync: api` on it. Its links stay out with it.
@@ -15,54 +14,55 @@ Either way, a junction is a feed when both the entities it joins are.
 
 ## Set it up
 
-1. `bun add jose@^6.2.3`. `entity new` says so while `package.json` doesn't list it.
-2. Set the values. `codegen project settings --check` names what is missing, and the app doesn't start without them:
+1. Set the values. `codegen project settings --check` names what is missing, and the app doesn't start without them:
 
    | Variable | |
    |---|---|
    | `ELECTRIC_URL` | Electric's address, `http://localhost:3000`, with no user or password in it. Only your app needs to reach it: keep it off the internet |
-   | `ELECTRIC_SECRET` | Electric's own secret. Optional, for an Electric on your own machine that runs without one |
-   | `SYNC_TOKEN_SECRET` | signs the tokens: 32 bytes or more, `openssl rand -base64 32`. Changing it ends every open feed, and browsers ask for new tokens |
+   | `ELECTRIC_SECRET` | Electric's own secret, the same one Electric is run with: `openssl rand -base64 32` |
+   | `ELECTRIC_INSECURE` | `true` in place of `ELECTRIC_SECRET`, for an Electric that runs with no secret. **It then answers any web page open in a browser on its machine**, with the rows of every table the feeds read. Only on a machine nobody else reaches. Electric takes the same line. The app refuses to start with neither or with both, and takes an empty `ELECTRIC_SECRET` for none; Electric starts with an empty one |
+   | `HTTP_ORIGINS` | optional: the pages on another origin that may read the feeds, `https://app.example.com`, separated by commas. See [In production](#in-production) |
 
-3. Say who is asking.
+2. Say who is asking.
    - **Nest:** as for your other routes: whatever puts the request inside `withRequester({ userId, tenantId }, …)`. With no
-     `userId` in it nobody is signed in, and the answer is 401.
-     `SyncModule` is in `GENERATED_MODULES`, so there is nothing to import. `AuthModule`'s guard lets `/sync/shape` past. If your app has
-     a guard of its own on every route, let it past there too: its bearer token is the feed's, not your sign-in's. The Express server is the one it runs on.
+     `userId` in it nobody is signed in, and the answer is 401. `SyncModule` is in `GENERATED_MODULES`, so there is nothing to import. The Express server is the one it runs on.
    - **Hono:** install identity, or pass your own requester port to `createApp`. An app with a feed and neither doesn't
      start.
 
-## The two routes
+## The route
 
-**`POST /sync/tokens`** with `{ "feeds": ["tasks", "projects"] }`, by someone signed in (401 otherwise). It sits where the
-entities' routes do, under `/w/<workspace>` too when requests name the workspace in the path.
+**`GET /sync/shape?feed=tasks`**, by someone signed in, is the feed, in Electric's own protocol. It sits where the entities' routes do, under `/w/<workspace>` too when requests name the
+workspace in the path. Give that address to an Electric client, with the headers your page sends to every other route: your sign-in, and the workspace when it goes in a header.
 
-```json
-{
-  "tokens": { "tasks": { "token": "eyJ…", "url": "/sync/shape?feed=tasks&u=…&d=…", "expiresAt": "2026-01-01T12:30:00.000Z" } },
-  "refused": { "projects": { "reason": "workspace_required", "message": "…" } }
-}
+```ts
+new ShapeStream({ url: `${api}/sync/shape`, params: { feed: 'tasks' }, headers: { Authorization: () => `Bearer ${signIn()}` } });
 ```
 
-Every feed asked for is in one of the two. `url` starts at your API's root: put your API's address in front.
+- **Every request asks again who is calling and what they may read,** a waiting one too, **by your sign-in.** So somebody taken out of the workspace is refused as soon as your sign-in says so: at once when it looks
+  the membership up on each request, and not before their session ends when it reads the workspace out of a signed session. Look the membership up, or end the session with it. With identity installed and its `memory`
+  cache in more than one process it can take 30 seconds; its `postgres` cache tells every process. A request that was already waiting can
+  still bring them one change, within some 20 seconds. It costs what your sign-in's look-up costs, and nothing more.
+- **A person's feed is their own, and starts anew every four hours.** The client then gets Electric's own "start over" and loads the rows again. Nothing to do.
+- `table`, `where`, `columns` and `params` in the request do nothing.
+- **How the feed is loaded decides how it is read.** One with `load: on_demand` is for the client's on-demand mode, any other for its eager one. The wrong one is a 400 (`wrong_log`) that names the right one. A client you write by hand for a
+  `load: on_demand` feed starts with `offset=now&log=changes_only`, asks for its rows by [subsets](#asking-for-some-of-the-rows), and goes on from the offset and the handle it was given. A request with no `log` gets the feed's own.
+- **Don't write `load: on_demand` on an entity whose rows count only while another row does:** a part, a kind of a base, or a base whose kind has an owner. In the client's on-demand mode such a row stays on the page after the other one is
+  hidden, in every client version tried. Nobody is sent a row they may not read; one they had already stays. A junction's feed is always loaded whole.
+- **There are no event streams.** Leave the client's `liveSse` off, as it is by default. With it on, the first waiting request is a 400 (`no_event_stream`), and the client hands you the error and stops.
+- **When the client reports a refusal, empty the collection yourself:** the library keeps the rows it has.
 
-| `reason` | |
-|---|---|
-| `unknown_feed` | nothing that syncs has that name (it is the entity's `plural`, or the junction's: `note_tags`) |
-| `workspace_required` | the rows belong to workspaces, and the request doesn't act in one |
-| `not_available` | the feed can't be opened: the generated files are out of step. Your server's log says why; run `entity new --all` |
+| `code` | | |
+|---|---|---|
+| `unauthenticated` | 401 | nobody is signed in. A guard or a sign-in of yours may answer first, in its own words |
+| `unknown_feed` | 404 | nothing that syncs has that name (it is the entity's `plural`, or the junction's: `note_tags`) |
+| `workspace_required` | 400 | the rows belong to workspaces, and the request doesn't act in one |
+| `not_available` | 404 | the feed can't be opened: the generated files are out of step. Your server's log says why; run `entity new --all` |
+| `foreign_page` | 403 | the request comes from another site's page |
+| `feed_unavailable` | 502 | your app can't reach Electric, or Electric refused it. The server's log says which feed, and which status or error. What Electric said is logged only with `LOG_LEVEL=debug` in the environment, whatever logger the app has, because it can quote the rule: a workspace's id, or a value somebody filtered by |
 
-**`GET <url>`** with `Authorization: Bearer <token>` is the feed, in Electric's own protocol. Give the `url` and the header
-to an Electric client.
+**When your database is down,** the answer is what your other routes give. On Nest, `installRequesterContext(app)` takes a sign-in look-up that fails for nobody signed in, so it is a 401: **a page must not take one 401 for being signed out or taken out** before it has asked again. `installRequesterContext(app, { onUnresolved: 'reject' })` makes it a 500.
 
-- A token lasts 30 minutes. An open stream ends then, and the next request is a 401 with the code `token_expired`: ask
-  for a new token and go on from where the feed was. Any other refused token is `token_invalid`.
-- `table`, `where`, `columns` and `params` in the request do nothing: those are the token's.
-- 502 `feed_unavailable`: your app can't reach Electric, or Electric refused it. The server's log says which feed, and which
-  status or error. What Electric said is logged only with `LOG_LEVEL=debug` in the environment, whatever logger the app has,
-  because it can quote the rule: a workspace's id, or a value somebody filtered by.
-- **Somebody taken out of a workspace keeps the feeds they have open until each token ends, 30 minutes at most.** They get no
-  new token. To end them at once, change `SYNC_TOKEN_SECRET`: that ends everybody's, and every other browser asks again.
+**What can still be read back** of what was deleted is in [Streaming rows to the browser](sync.md).
 
 ## What a row carries
 
@@ -112,9 +112,12 @@ One case is caught for you: the repository class of an entity or a junction that
 
 ## In production
 
-- **From another origin** (the page on one host, the API on another), allow the `Authorization` header in your CORS
-  settings, and expose the headers the client reads: `SHAPE_RESPONSE_HEADERS`, from `runtime/sync/gateway`.
-- **A cache in front of your API** must not keep these answers. They say `private` or `no-store`: the right to read is in
-  the token, which a shared cache doesn't check.
-- **A proxy** must not buffer event streams, or close a request that is waiting for a change (Electric answers one within half a minute, change or none).
-- What Electric itself needs from the database is `<generated>/sync/electric.sql`: apply it after your migrations.
+- **From another origin** (the page on one host, the API on another), name the page in `HTTP_ORIGINS`, or it gets a 403. In your CORS settings allow the headers it sends (`Authorization`, and the workspace's when it goes in
+  one), and expose the ones the client reads: `SHAPE_RESPONSE_HEADERS`, from `runtime/sync/gateway`.
+- **Behind a proxy that changes `Host`:** over https and on localhost a browser says itself that a page is the app's own, so the feeds work. Over plain http to any other address it doesn't: there a subset sent as a `POST` is a 403 until the
+  page is in `HTTP_ORIGINS`.
+- **Nothing keeps an answer.** They all say `no-store`. Don't let a cache in front of your API overrule that: who may read is asked on every request, which a cache doesn't do.
+- **Limit how many feed requests one person may have open,** in what stands in front of your app. On Bun, a caller who doesn't read an answer makes the app hold it in memory, because Bun's `fetch` reads ahead; on Node it
+  doesn't.
+- **A proxy** must not close a request that is waiting for a change (Electric answers one within half a minute, change or none).
+- What Electric itself needs from the database is `<generated>/sync/electric.sql`: apply it after your migrations. How to run it, and its limit: [Run Electric](sync.md#run-electric).

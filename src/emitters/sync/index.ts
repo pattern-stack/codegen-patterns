@@ -9,19 +9,22 @@ import path from 'node:path';
 
 import { ELECTRIC_ROLE, type ProjectSync } from '../../derived/sync/index.js';
 import { CODEGEN_SQL_BANNER, generating, isCodegenBanner, writeGeneratedFileIfChanged } from '../../utils/generated-file.js';
-import { electricStatements } from './statements.js';
+import { electricStatements, type ElectricTables } from './statements.js';
 
 /** Where the file goes, under `paths.generated`. */
 export const ELECTRIC_SQL_FILE = path.join('sync', 'electric.sql');
 
 /** The file: its header, then the statements, one block per table. */
-export function renderElectricSql(tables: readonly string[]): string {
+export function renderElectricSql(tables: ElectricTables): string {
 	const role = ELECTRIC_ROLE;
 	const lines = [
 		CODEGEN_SQL_BANNER,
 		'--',
 		'-- What Electric needs from this database. Apply it after the migrations, each time they run; it is safe to run again:',
 		'--   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f electric.sql',
+		'--',
+		'-- AFTER A ROLLBACK, WAIT before you apply it, until a feed that the later version closed answers with an error (feed_busy):',
+		'-- about a minute. Given back sooner, that feed misses what was written in between, and stays that way.',
 		'--',
 		'-- Run Electric with ELECTRIC_MANUAL_TABLE_PUBLISHING=true, so it never changes the publication itself, and the',
 		'-- server with wal_level = logical.',
@@ -33,6 +36,14 @@ export function renderElectricSql(tables: readonly string[]): string {
 		'--',
 		'-- Each table below is one a feed streams, or one a feed reads to decide which rows a person may see. The second',
 		'-- kind is here because Electric follows a change only in a table that is published.',
+		...(tables.unreadTables.length === 0
+			? []
+			: [
+					'--',
+					`-- The end takes back what no feed reads any more: this project's other tables, by name. ${role} loses the SELECT it`,
+					"-- was given on them, and they leave the publication. Each one is said in the output. Any other table is somebody else's,",
+					'-- and is left: `codegen project sync --check` names one that this login may read or that is published.',
+				]),
 		'--',
 		'-- REPLICA IDENTITY FULL puts whole rows, every column, in the write-ahead log. They go no further than Electric,',
 		'-- which sends on only the columns a feed asks for.',
@@ -63,7 +74,7 @@ export function emitElectricSql(sync: ProjectSync, generatedDir: string, opts: {
 	const ours = exists && isCodegenBanner(fs.readFileSync(file, 'utf8').split('\n', 1)[0] ?? '');
 	if (sync.feeds.length > 0) {
 		if (exists && !ours) throw new Error(`${file} was not written by codegen (its first line is not codegen's), and it is where what Electric needs goes. Move it somewhere else, then run this again.`);
-		const sql = renderElectricSql(sync.tables);
+		const sql = renderElectricSql(sync);
 		if (!opts.dryRun) writeGeneratedFileIfChanged(file, sql);
 		return { file, removed: null };
 	}
