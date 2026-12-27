@@ -34,9 +34,7 @@ import {
 } from '../../../../runtime/base-classes/base-repository';
 import {
 	hopScope,
-	scopedRoot,
 	tableScope,
-	UNSCOPED,
 } from '../../../../runtime/base-classes/scope-filters';
 import { withRequester } from '../../../../runtime/base-classes/tenant-context';
 import { BaseService } from '../../../../runtime/base-classes/base-service';
@@ -667,38 +665,6 @@ describe('READ-1 §3.4 — a base-class or mixin override of a generated read is
 		expect(() => new OverEstimatedCount(repo)).toThrow(
 			/OverEstimatedCount: EstimatedCountBase\.count would not decide a page's total.*Override `count` on the pattern's repository base instead/,
 		);
-	});
-});
-
-describe('READ-1 §5 — scopedRoot: the root of a hand-written db.query', () => {
-	it('renders the same scope a repository renders, on the alias', async () => {
-		const { db, statements } = fakeDb();
-		await asT1(() =>
-			db.query.widgets.findMany({
-				where: { AND: [{ id: { in: ['w1'] } }, scopedRoot(WIDGETS_SCOPE, 'WidgetLoader')] },
-			}),
-		);
-		const loader = statements[0]!.text;
-		const repo = fakeDb();
-		await asT1(() => new WidgetRepository(repo.db).findByIds(['w1']));
-		for (const sql of [loader, repo.statements[0]!.text]) {
-			expect(sql).toContain('"d0"."deleted_at" is null');
-			expect(sql).toContain('"d0"."tenant_id" = $');
-		}
-	});
-
-	it('UNSCOPED renders no predicate', async () => {
-		const { db, statements } = fakeDb();
-		await db.query.owners.findMany({ where: scopedRoot(tableScope(owners, UNSCOPED), 'x') });
-		expect(statements[0]!.text).toContain('where true');
-	});
-
-	it('takes only a scope BOUND to its table — another table\'s is a compile error', () => {
-		const { db } = fakeDb();
-		// @ts-expect-error — a bare ScopeConfig names no table
-		void db.query.owners.findMany({ where: scopedRoot(UNSCOPED, 'x') });
-		// @ts-expect-error — the widgets scope on the owners query
-		void db.query.owners.findMany({ where: scopedRoot(WIDGETS_SCOPE, 'x') });
 	});
 });
 

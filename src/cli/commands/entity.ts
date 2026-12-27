@@ -16,6 +16,7 @@ import { loadEntityFromYaml, loadEntitiesFromYaml } from '../../utils/yaml-loade
 import { analyzeDomain } from '../../index.js';
 import { relationshipsDirFor } from '../../config/junctions-dir.js';
 import { preflightEntityTargets, renderEntityTargets } from '../shared/entity-render.js';
+import { scopedClientPreflight } from '../shared/database-file.js';
 import { otherWiringScaffolds, removeOtherWiringFiles } from '../../emitters/composition/stale-files.js';
 import { isPatternStackWiring } from '../../targets/apps.js';
 import { listEntityYamls } from '../../utils/find-yaml-files.js';
@@ -329,6 +330,10 @@ export class EntityNewCommand extends Command {
 			return reportPreflightStop('entity new', [...invalid, ...runRejections]);
 		}
 
+		// SCOPE-1: the app's own database file must wrap its client with `scopedClient`, before anything is written.
+		const clientCheck = scopedClientPreflight('entity new', ctx);
+		if (clientCheck === null) return 1;
+
 		// Git safety — we don't know specific output paths without running Hygen,
 		// so scope the check to the cwd's generated source roots if we can.
 		if (!this.force) {
@@ -515,6 +520,7 @@ export class EntityNewCommand extends Command {
 					command: 'entity new',
 					dryRun: true,
 					wiring: 'pattern-stack',
+					...clientCheck,
 					barrels: { modules: null, schema: barrelPlan.schemaBarrel, entityCount: barrelPlan.entityCount },
 					composition: compositionFiles,
 					events: eventFiles,
@@ -620,6 +626,7 @@ export class EntityNewCommand extends Command {
 					command: 'entity new',
 					dryRun: true,
 					entities: validated.map((v) => ({ name: v.name, file: v.file })),
+					...clientCheck,
 					totals: { planned: validated.length, invalid: invalid.length },
 					invalid: invalid.map(rejectionEntry),
 					barrels: {
@@ -917,6 +924,7 @@ export class EntityNewCommand extends Command {
 				printJson({
 					command: 'entity new',
 					wiring: 'pattern-stack',
+					...clientCheck,
 					totals: { succeeded: succeeded.length, failed: failed.length },
 					succeeded,
 					failed,
@@ -1232,6 +1240,7 @@ export class EntityNewCommand extends Command {
 		if (isJsonMode()) {
 			printJson({
 				command: 'entity new',
+				...clientCheck,
 				totals: {
 					succeeded: succeeded.length,
 					failed: failed.length,

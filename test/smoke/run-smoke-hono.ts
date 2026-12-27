@@ -27,6 +27,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { tscGateErrors } from './_consumer-errors';
 
+// The database is a required setting. Nothing here connects without `--postgres` (the pool connects on first use), so any
+// well-formed URL serves the runs that need one.
+process.env.DATABASE_URL ??= 'postgresql://stub:stub@127.0.0.1:1/stub';
+
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const CLI = `bun ${path.join(REPO_ROOT, 'src', 'cli', 'index.ts')}`;
 const FIXTURES = [

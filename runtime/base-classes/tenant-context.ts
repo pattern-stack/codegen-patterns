@@ -188,7 +188,8 @@ export function withRequester<T>(
 /**
  * Read the ambient requester context. Throws if no context is active — by
  * design: an unwrapped call site is a missing boundary. `owner` names what was
- * being read or written (a repository, a hop), so the throw points at it.
+ * being read or written (a repository, a hop, `db.query.<table>` on the scoped
+ * client), so the throw points at it.
  */
 export function requireRequester(owner?: string): RequesterContext {
   const ctx = als.getStore();
@@ -323,8 +324,8 @@ export class MissingTenantIdError extends Error implements NonRetryable {
 
   constructor(public readonly owner: string) {
     super(
-      `${owner}: no tenant in the ambient requester context. This repository ` +
-        'is tenant-scoped, so it will not read or write unscoped. Install a boundary that calls ' +
+      `${owner}: no tenant in the ambient requester context. This table ` +
+        'is tenant-scoped, so it is never read or written unscoped. Install a boundary that calls ' +
         'withRequester({ userId, organizationId, tenantId }, fn) — or, for ' +
         'deliberate cross-tenant work, withAllTenants(fn) / ' +
         'withTenantScope(tenantId, fn). See tenant-context.ts.',
@@ -390,7 +391,7 @@ export class MissingUserIdError extends Error {
   ) {
     super(
       on === 'read'
-        ? `${owner}: requester context has no userId, but this repository scopes reads by user ` +
+        ? `${owner}: requester context has no userId, but this table's rows are scoped by user ` +
             "(user_tracking, 'user' scope). Seed userId at the boundary, or claim " +
             "'superuser' / 'org' scope. See tenant-context.ts."
         : `${owner}: a row here belongs to a user (user_tracking), and this one names none: no userId in the ` +

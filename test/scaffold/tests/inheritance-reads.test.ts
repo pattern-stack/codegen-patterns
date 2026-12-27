@@ -47,6 +47,7 @@ let truncateAll: any;
 let closeDb: any;
 let sql: any;
 let withRequester: any;
+let unscopedClient: any;
 let OrphanBaseError: any;
 let CommunicationRepository: any;
 let MeetingRepository: any;
@@ -63,6 +64,7 @@ beforeAll(async () => {
   ({ getTestDb, truncateAll, closeDb } = await import('./setup'));
   ({ sql } = await import('drizzle-orm'));
   ({ withRequester } = await import('@shared/base-classes/tenant-context'));
+  ({ unscopedClient } = await import('@shared/base-classes/scoped-client'));
   ({ OrphanBaseError } = await import('@shared/base-classes/inheritance'));
   // A client that counts the statements it is handed: the one-statement claim (charter I4) is about the GENERATED
   // reads, so it is measured on them, not on a hand copy.
@@ -107,6 +109,8 @@ const newTranscriptPartRepository = (db: any) =>
 const asTenant = <T>(tenantId: string, fn: () => Promise<T>): Promise<T> =>
   withRequester({ userId: USER, organizationId: null, tenantId }, fn);
 const asA = <T>(fn: () => Promise<T>) => asTenant(TENANT_A, fn);
+/** An unscoped root (SCOPE-1): these reads show what a HOP drops, so the root must keep the row. */
+const hopsOnly = () => unscopedClient(getTestDb(), 'shows what a hop drops, so the root must keep the row');
 
 const run = (stmt: any) => getTestDb().execute(stmt);
 
@@ -246,13 +250,13 @@ d('A8 — tenant: another tenant`s child is absent at the root and at a hop', ()
     });
   });
 
-  test('at a hop INTO the child, through a hand-written db.query (the manifest carries the scope)', async () => {
+  test('at a hop INTO the child, from an unscoped root (the manifest carries the scope)', async () => {
     await seedCommunications();
     await asA(async () => {
-      const rows = await getTestDb().query.communications.findMany({ with: { meeting: true } });
+      const rows = await hopsOnly().query.communications.findMany({ with: { meeting: true } });
       const byId = new Map(rows.map((r: any) => [r.id, r]));
       expect((byId.get(ids.meetingA) as any).meeting.title).toBe('standup');
-      // The root is unscoped (raw db.query), so B's base row comes back; its CHILD does not.
+      // The root is unscoped here, so B's base row comes back; its CHILD does not.
       expect((byId.get(ids.meetingB) as any).meeting).toBeNull();
     });
   });
@@ -260,7 +264,7 @@ d('A8 — tenant: another tenant`s child is absent at the root and at a hop', ()
   test('at a hop into the BASE from the child, the base of another tenant is absent too', async () => {
     await seedCommunications();
     await asA(async () => {
-      const rows = await getTestDb().query.meetings.findMany({ with: { communication: true } });
+      const rows = await hopsOnly().query.meetings.findMany({ with: { communication: true } });
       const byId = new Map(rows.map((r: any) => [r.id, r]));
       expect((byId.get(ids.meetingA) as any).communication.source).toBe('src');
       expect((byId.get(ids.meetingB) as any).communication).toBeNull();
@@ -289,11 +293,11 @@ d('A8 — soft_delete on the base: a child whose base is deleted is absent', () 
     expect(raw.rows[0].n).toBe(1);
   });
 
-  test('at a hop INTO the child, through a hand-written db.query', async () => {
+  test('at a hop INTO the child, from an unscoped root', async () => {
     await seedParts();
     await asA(async () => {
-      // Root unscoped (raw): both base rows come back; the soft-deleted one has no child.
-      const rows = await getTestDb().query.communication_parts.findMany({ with: { transcriptCommunicationPart: true } });
+      // Root unscoped: both base rows come back; the soft-deleted one has no child.
+      const rows = await hopsOnly().query.communication_parts.findMany({ with: { transcriptCommunicationPart: true } });
       const byId = new Map(rows.map((r: any) => [r.id, r]));
       expect((byId.get(ids.partLive) as any).transcriptCommunicationPart.text).toBe('live');
       expect((byId.get(ids.partDeleted) as any).transcriptCommunicationPart).toBeNull();
@@ -375,7 +379,7 @@ d('D4 — a base-only kind on a soft-delete family (document: memo is base-only,
   test('a soft-deleted base hides its report at a hop; a base-only memo has no child to hop to', async () => {
     await seedDocuments();
     await asA(async () => {
-      const rows = await getTestDb().query.documents.findMany({ with: { reportDocument: true } });
+      const rows = await hopsOnly().query.documents.findMany({ with: { reportDocument: true } });
       const byId = new Map(rows.map((r: any) => [r.id, r]));
       expect((byId.get(ids.reportLive) as any).reportDocument.summary).toBe('live summary');
       expect((byId.get(ids.reportDeleted) as any).reportDocument).toBeNull();

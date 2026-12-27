@@ -52,15 +52,15 @@ export function settingOwnerLabel(owner: ProjectSetting['owner']): string {
 	return OWNER_LABEL[owner.kind](owner.name);
 }
 
-/** The project's database URL: the env var every generated database file reads, and the dev default. */
+/** The env var the project's database URL is read from. */
 export const DATABASE_URL_ENV = 'DATABASE_URL';
-export const DEFAULT_DATABASE_URL = 'postgresql://localhost:5432/app_dev';
 
 /** The auth subsystem's redirect base: its env var and default (the auth install writes both to `.env.config`). */
 export const AUTH_REDIRECT_URI_BASE_ENV = 'AUTH_REDIRECT_URI_BASE';
 export const DEFAULT_AUTH_REDIRECT_URI_BASE = 'http://localhost:3000';
 
-type Declared = Omit<ProjectSetting, 'owner' | 'source'>;
+export type DeclaredSetting = Omit<ProjectSetting, 'owner' | 'source'>;
+type Declared = DeclaredSetting;
 
 /** The env var a pattern-stack app's `jobs` system reads its worker flag from (J-1). */
 export const JOBS_WORKER_ENV = 'JOBS_WORKER';
@@ -108,19 +108,22 @@ export function jobsAgentSettings(providers: readonly string[]): Declared[] {
 	];
 }
 
-/** The project's own settings: every project has a database. */
-export const PROJECT_SETTINGS: readonly Declared[] = [
-	{
-		group: 'database',
-		key: 'url',
-		env: DATABASE_URL_ENV,
-		secret: true,
-		default: DEFAULT_DATABASE_URL,
-		format: 'string',
-		description: 'The Postgres connection string (the default is the local dev database).',
-	},
-];
+/**
+ * The project's database. Required, with no default: an app that guessed its database when the setting is missing would
+ * read and write whatever happens to be there. Every generated file that connects reads it through the settings loader,
+ * which refuses, naming the setting and where to set it.
+ */
+export const DATABASE_URL_SETTING: Declared = {
+	group: 'database',
+	key: 'url',
+	env: DATABASE_URL_ENV,
+	secret: true,
+	format: 'string',
+	description: 'The Postgres connection string, such as postgresql://localhost:5432/app_dev.',
+};
 
+/** The project's own settings: every project has a database. */
+export const PROJECT_SETTINGS: readonly Declared[] = [DATABASE_URL_SETTING];
 
 /**
  * Each subsystem's settings, included when it is installed. Events and integration read none today. Jobs' worker flag

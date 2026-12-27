@@ -18,9 +18,10 @@ import { DRIZZLE } from '@shared/constants/tokens';
 import { scaffoldDatabaseUrl } from '../../harness-env';
 // REL-1 (#586): the generated v2 relation manifest. Mirrors what
 // `init-scaffold.ts` emits into a real consumer's database.module.ts —
-// `drizzle({ client, relations })` with `DrizzleDB` parameterised by the
+// `scopedClient(drizzle({ client, relations }), SCOPES)` with `DrizzleDB` parameterised by the
 // manifest type, so `db.query.<table>.findMany({ with: … })` is typed.
-import { relations } from '@gen/generated/relations';
+import { relations, SCOPES } from '@gen/generated/relations';
+import { scopedClient } from '@shared/base-classes/scoped-client';
 
 export { DRIZZLE };
 export type DrizzleDB = NodePgDatabase<typeof relations>;
@@ -37,7 +38,8 @@ export type DrizzleDB = NodePgDatabase<typeof relations>;
         const pool = new Pool({ connectionString: scaffoldDatabaseUrl() });
         // Drizzle 1.0: config object, `schema` removed (DRZ-2, #584).
         // `relations` is the generated manifest (REL-1, #586).
-        return drizzle({ client: pool, relations });
+        // Wrapped exactly as the scaffold wraps a consumer's (SCOPE-1, #844).
+        return scopedClient(drizzle({ client: pool, relations }), SCOPES);
       },
     },
   ],

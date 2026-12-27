@@ -145,7 +145,8 @@ export function materializeDemoProject(options: MaterializeOptions): Materialize
 				"  out: './drizzle',",
 				"  dialect: 'postgresql',",
 				'  dbCredentials: {',
-				"    url: process.env.DATABASE_URL ?? '" + options.databaseUrl + "',",
+				// The demo's own database, whatever DATABASE_URL the shell holds: Studio's push must never reach another.
+				"    url: '" + options.databaseUrl + "',",
 				'  },',
 				'});',
 				'',

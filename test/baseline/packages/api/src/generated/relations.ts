@@ -9,7 +9,7 @@
 import { defineRelations } from 'drizzle-orm';
 import type { BuildQueryResult, DBQueryConfig } from 'drizzle-orm';
 
-import { hopScope, scopedRoot, tableScope, UNSCOPED, type ScopeConfig } from '@shared/base-classes/scope-filters';
+import { hopScope, scopeSql, tableScope, UNSCOPED, type ScopeConfig } from '@shared/base-classes/scope-filters';
 import * as schema from './schema';
 
 export const CATALOG_ENTRIES_SCOPE = tableScope(schema.catalog_entries, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: true });
@@ -20,10 +20,9 @@ export const EMAILS_SCOPE = tableScope(schema.emails, { tenantScoped: true, tena
 export const MEETINGS_SCOPE = tableScope(schema.meetings, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });
 
 /**
- * Every entity and junction table's root scope (READ-1 §5), each bound to its table. The
- * relations below scope every HOP of a `db.query.*` read; nothing scopes its ROOT
- * unless the read goes through a generated repository. A read that cannot must AND
- * `rootScope.<table>(owner)` into its root `where`.
+ * Every entity and junction table's scope, each bound to its table. The app's client is
+ * `scopedClient(drizzle({ client, relations }), SCOPES)`, which puts it on the root of
+ * every `db.query.<table>` read; the relations below put it on every hop.
  */
 export const SCOPES = {
 	accounts: tableScope(schema.accounts, UNSCOPED),
@@ -44,24 +43,28 @@ export const SCOPES = {
 	users: tableScope(schema.users, UNSCOPED),
 } as const satisfies Partial<Record<keyof typeof schema, ScopeConfig>>;
 
-/** The ROOT scope of one table, typed to it: AND it into a hand-written `db.query.<table>` root `where`. */
-export const rootScope = {
-	accounts: (owner: string) => scopedRoot(SCOPES.accounts, owner),
-	catalog_entries: (owner: string) => scopedRoot(SCOPES.catalog_entries, owner),
-	communications: (owner: string) => scopedRoot(SCOPES.communications, owner),
-	contacts: (owner: string) => scopedRoot(SCOPES.contacts, owner),
-	deal_states: (owner: string) => scopedRoot(SCOPES.deal_states, owner),
-	deals: (owner: string) => scopedRoot(SCOPES.deals, owner),
-	email_threads: (owner: string) => scopedRoot(SCOPES.email_threads, owner),
-	emails: (owner: string) => scopedRoot(SCOPES.emails, owner),
-	meeting_transcripts: (owner: string) => scopedRoot(SCOPES.meeting_transcripts, owner),
-	meetings: (owner: string) => scopedRoot(SCOPES.meetings, owner),
-	opportunities: (owner: string) => scopedRoot(SCOPES.opportunities, owner),
-	opportunity_line_items: (owner: string) => scopedRoot(SCOPES.opportunity_line_items, owner),
-	organizations: (owner: string) => scopedRoot(SCOPES.organizations, owner),
-	persons: (owner: string) => scopedRoot(SCOPES.persons, owner),
-	tenants: (owner: string) => scopedRoot(SCOPES.tenants, owner),
-	users: (owner: string) => scopedRoot(SCOPES.users, owner),
+/**
+ * One table's scope as SQL, for a statement the scoped client does not cover: `db.select()`,
+ * `db.$count()`, `db.execute()`, and writes. Pass the table, or the alias the statement uses:
+ * `.where(inScope.<table>(table, 'TheReader'))`, and in a joined table's `on`.
+ */
+export const inScope = {
+	accounts: scopeSql(SCOPES.accounts),
+	catalog_entries: scopeSql(SCOPES.catalog_entries),
+	communications: scopeSql(SCOPES.communications),
+	contacts: scopeSql(SCOPES.contacts),
+	deal_states: scopeSql(SCOPES.deal_states),
+	deals: scopeSql(SCOPES.deals),
+	email_threads: scopeSql(SCOPES.email_threads),
+	emails: scopeSql(SCOPES.emails),
+	meeting_transcripts: scopeSql(SCOPES.meeting_transcripts),
+	meetings: scopeSql(SCOPES.meetings),
+	opportunities: scopeSql(SCOPES.opportunities),
+	opportunity_line_items: scopeSql(SCOPES.opportunity_line_items),
+	organizations: scopeSql(SCOPES.organizations),
+	persons: scopeSql(SCOPES.persons),
+	tenants: scopeSql(SCOPES.tenants),
+	users: scopeSql(SCOPES.users),
 };
 
 export const relations = defineRelations(schema, (r) => ({

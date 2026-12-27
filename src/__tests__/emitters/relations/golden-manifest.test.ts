@@ -121,7 +121,7 @@ describe('relations golden manifest', () => {
 	it('imports hopScope and emits one EXPORTED scope constant per SCOPED table', () => {
 		// UNSCOPED too: `SCOPES` names every unscoped entity table explicitly (READ-1 §5.1).
 		expect(emitted).toContain(
-			"import { hopScope, scopedRoot, tableScope, UNSCOPED, type ScopeConfig } from '@pattern-stack/codegen/runtime/base-classes/scope-filters';",
+			"import { hopScope, scopeSql, tableScope, UNSCOPED, type ScopeConfig } from '@pattern-stack/codegen/runtime/base-classes/scope-filters';",
 		);
 		// account: tenant_scoped + soft_delete + user_tracking.
 		expect(emitted).toContain(
@@ -157,16 +157,14 @@ describe('relations golden manifest', () => {
 		expect(emitted).toContain('} as const satisfies Partial<Record<keyof typeof schema, ScopeConfig>>;');
 	});
 
-	it('exports rootScope — one typed root-scope factory per table (review #10)', () => {
-		expect(emitted).toContain(
-			'\taccounts: (owner: string) => scopedRoot(SCOPES.accounts, owner),',
-		);
-		expect(emitted).toContain(
-			'\tnotes: (owner: string) => scopedRoot(SCOPES.notes, owner),',
-		);
-		expect(emitted).toContain(
-			'\topportunityContacts: (owner: string) => scopedRoot(SCOPES.opportunityContacts, owner),',
-		);
+	it('exports inScope — the scope of each table as SQL, links too, from its SCOPES entry (SCOPE-1)', () => {
+		const block = emitted.slice(emitted.indexOf('export const inScope = {'));
+		const body = block.slice(0, block.indexOf('};'));
+		expect(body).toContain('\taccounts: scopeSql(SCOPES.accounts),');
+		expect(body).toContain('\tnotes: scopeSql(SCOPES.notes),');
+		expect(body).toContain('\topportunityContacts: scopeSql(SCOPES.opportunityContacts),');
+		// The scoped client does what the old root helper did.
+		expect(emitted).not.toContain('rootScope');
 	});
 
 	it('every relation whose target is scoped carries a where — and no other does', () => {

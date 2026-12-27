@@ -24,13 +24,17 @@ the **generated relations manifest**:
 ```ts
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
-import { relations } from '../../generated/relations'; // <paths.generated>/relations.ts
+import { scopedClient } from '@pattern-stack/codegen/runtime/base-classes/scoped-client';
+import { relations, SCOPES } from '../../generated/relations'; // <paths.generated>/relations.ts
 
 export type DrizzleDB = NodePgDatabase<typeof relations>;
 
 // …
-return drizzle({ client: pool, relations });
+return scopedClient(drizzle({ client: pool, relations }), SCOPES);
 ```
+
+`runtime: vendored` imports `scopedClient` from `../base-classes/scoped-client`; under `wiring: pattern-stack` the same
+call is in `src/database.ts`. `scopedClient` returns the type it is given, so everything below types as Drizzle's own.
 
 Two things changed from the 0.x form:
 
@@ -56,14 +60,15 @@ Leave it out and `db.query` has no relations to follow: `with:` neither type-che
 Generated repositories already go through it: their typed includes (REL-2,
 `api.includes`) are RQBv2 `with:` trees over this manifest.
 
-**Scoping: the hops are guarded, the root is not.** Each relation in the
-manifest carries the target's scope guards (tenant, user, soft-delete) through
-`hopScope`, so every hop of an include tree is scoped however you reach it. The
-**root row** of a query is filtered by the generated repository, not by the
-manifest. So a hand-written `db.query.<table>.findMany({ with: … })` that skips the
-repository returns roots from every tenant and user, with correctly scoped
-children under them (asserted by `test/scaffold/tests/relation-scope.test.ts`, L3b).
-Go through the repository, or put the root's scope in your own `where:`.
+**Scoping: the root and every hop.** Each relation in the manifest carries its target's scope guards (tenant, user,
+soft delete, a part's owner), so every hop is scoped however you reach it. `scopedClient` puts the same guards on the
+**root** of every `db.query.<table>` read, on the client and in every transaction it hands out. So a hand-written
+`db.query.<table>.findMany({ with: … })` returns what a generated repository would. With no requester, a read of a
+tenant-scoped table throws.
+
+It covers `db.query` only. For `db.select()`, `db.$count()`, `db.execute()` and writes, AND `inScope.<table>(table, owner)`
+from the manifest into the statement. `unscopedClient(db, reason)` is the way out. The rules, with examples, are in the
+`entities` consumer skill, "Reading outside a repository"; the design is `docs/specs/SCOPE-1.md`.
 
 Nothing else in a generated project reads the table schema object: repositories
 import their table directly. The `src/generated/schema.ts` barrel exists for
@@ -80,14 +85,22 @@ Migrations are yours.
 
 ```ts
 import { defineConfig } from 'drizzle-kit';
+import { loadSettings } from '@pattern-stack/codegen/runtime/settings';
 
 export default defineConfig({
   schema: './src/generated/schema.ts',
   out: './drizzle',
   dialect: 'postgresql',
-  dbCredentials: { url: process.env.DATABASE_URL! },
+  dbCredentials: {
+    // Read when drizzle-kit connects, which `generate` never does. Unset, it refuses, naming the setting.
+    get url() {
+      return loadSettings({ database: { url: { env: 'DATABASE_URL', secret: true, format: 'string' } } }).database.url;
+    },
+  },
 });
 ```
+
+`codegen dev up` pushes to its own Postgres by name, whatever `DATABASE_URL` the shell or `.env` holds.
 
 **The `generate` output layout changed.** Verified against `drizzle-kit@1.0.0-rc.4`:
 

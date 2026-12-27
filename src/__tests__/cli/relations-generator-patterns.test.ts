@@ -3,7 +3,7 @@
  * which command wrote it.
  *
  * The manifest folds the behaviors an entity's patterns imply into every hop,
- * `SCOPES` and `rootScope`. `relationship new` used to regenerate it without
+ * `SCOPES` and `inScope`. `relationship new` used to regenerate it without
  * loading the project's app patterns, so a pattern-implied `soft_delete` dropped
  * out of the scope whenever that command ran last. `regenerateRelationsManifest`
  * now owns the load, so every caller derives the same manifest, and the graph

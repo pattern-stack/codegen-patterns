@@ -12,7 +12,8 @@
  *   K-1  a global row's `with` returns only the caller's links
  *   K-2  so do the pairing finders, list and count
  *   K-3  `listAssoc` leaves out a link whose counterparty is soft-deleted, a page stays full, and a restore brings it back
- *   K-4  a hand-written `db.query` root is scoped by `rootScope`
+ *   K-4  a hand-written `db.query` root is scoped by the client the app injects (SCOPE-1), and so is the hop into a link
+ *        from an end that has no tenant
  *   K-5  an end that is another user's hides its link
  *   K-6  linking another tenant's end is refused with the answer an id that names no row gets, and writes nothing,
  *        neither it nor the batch it is in
@@ -43,7 +44,7 @@ let withAllTenants: TenantContext['withAllTenants'];
 let withTenantScope: TenantContext['withTenantScope'];
 let violations: typeof import('../../../runtime/db-constraint-errors');
 // Codegen OUTPUT, imported once the CLI has run, so there is no type to name here (as in relation-scope.test.ts).
-let rootScope: any;
+let unscopedClient: typeof import('@shared/base-classes/scoped-client').unscopedClient;
 let accounts: any;
 let accountSites: any;
 let accountSiteLinks: any;
@@ -64,7 +65,7 @@ beforeAll(async () => {
 	schema = await import('../schema');
 	({ withRequester, withAllTenants, withTenantScope } = await import('@shared/base-classes/tenant-context'));
 	violations = await import('../../../runtime/db-constraint-errors');
-	({ rootScope } = (await import('@gen/generated/relations')) as any);
+	({ unscopedClient } = await import('@shared/base-classes/scoped-client'));
 	const { AccountRepository } = await import('@gen/modules/accounts/account.repository');
 	const { WorkSiteRepository } = await import('@gen/modules/work-sites/work-site.repository');
 	const { SiteRepository } = await import('@gen/modules/sites/site.repository');
@@ -205,15 +206,21 @@ d('LINK-1 — reads: a link is in scope exactly when both its ends are', () => {
 		expect(labels(await page(10)).sort()).toEqual(['first', 'gone', 'second']);
 	});
 
-	test('K-4 — a hand-written `db.query` root is scoped by `rootScope`', async () => {
-		const { mine } = await seedAccount();
+	test('K-4 — a link read by hand returns the caller\'s links, at the root and through a global end', async () => {
+		const { accountId, mine, theirs } = await seedAccount();
+		const raw = unscopedClient(getTestDb(), "proves the other tenant's link is there");
+		const all = await as(TENANT_A, () => raw.query.accountWorkSites.findMany());
+		expect(workSiteIds(all).sort()).toEqual([mine, theirs].sort());
+
 		const rows = await as(TENANT_A, () =>
-			getTestDb().query.accountWorkSites.findMany({
-				where: rootScope.accountWorkSites('AccountLoader'),
-				with: { workSite: true },
-			}),
+			getTestDb().query.accountWorkSites.findMany({ with: { workSite: true } }),
 		);
 		expect(workSiteIds(rows)).toEqual([mine]);
+		// `accounts` has no scope of its own: the link's is on the hop.
+		const account = await as(TENANT_A, () =>
+			getTestDb().query.accounts.findFirst({ where: { id: accountId }, with: { accountWorkSites: true } }),
+		);
+		expect(workSiteIds(account!.accountWorkSites)).toEqual([mine]);
 		// The link is in scope only while its ends are, so the hop to one always finds a row.
 		expect(rows.map((r) => r.workSite?.name)).toEqual(['A yard']);
 	});

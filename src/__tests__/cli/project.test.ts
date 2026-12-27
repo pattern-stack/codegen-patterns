@@ -440,7 +440,8 @@ describe('buildInitPlan', () => {
 		expect(entry?.action).toBe('create');
 		expect(entry?.content).toContain("schema: './src/generated/schema.ts'");
 		expect(entry?.content).toContain("dialect: 'postgresql'");
-		expect(entry?.content).toContain('process.env.DATABASE_URL');
+		expect(entry?.content).toContain("import { loadSettings } from '@pattern-stack/codegen/runtime/settings';");
+		expect(entry?.content).toContain("loadSettings({ database: { url: { env: 'DATABASE_URL', secret: true, format: 'string' } } }).database.url");
 	});
 
 	test('never overwrites an existing drizzle.config.ts without --force', async () => {
@@ -804,11 +805,11 @@ describe('project init, wiring: pattern-stack (PW-4)', () => {
 		expect(content('src/generated/subsystems-schema.ts')).toContain('export {};');
 		// SET-1: the settings system first; the database reads its URL from it; .env.example lists it.
 		expect(content('src/generated/composition.ts')).toContain('export const SYSTEMS = [settingsSystem, accessSystem] as const;');
-		expect(content('src/generated/settings.ts')).toContain("url: { env: 'DATABASE_URL', secret: true, default: 'postgresql://localhost:5432/app_dev', format: 'string' },");
+		expect(content('src/generated/settings.ts')).toContain("url: { env: 'DATABASE_URL', secret: true, format: 'string' },");
 		expect(content('src/database.ts')).toContain("name: 'database'");
 		expect(content('src/database.ts')).toContain("uses: ['settings'],");
 		expect(content('src/database.ts')).toContain('connectionString ?? settings.database.url');
-		expect(content('.env.example')).toContain('# DATABASE_URL=postgresql://localhost:5432/app_dev');
+		expect(content('.env.example')).toContain('\nDATABASE_URL=\n');
 		expect(content('src/generated/composition.ts')).toContain('export const MODULES = [] as const;');
 	});
 
@@ -921,9 +922,9 @@ describe('vendoredRuntimeFiles', () => {
 	});
 
 	test('pattern-stack drops the Nest files; nest keeps the whole closure', () => {
-		// SET-1: the settings loader is pattern-stack's only.
-		expect(vendoredRuntimeFiles('nest').map((v) => v.runtime)).not.toContain('settings.ts');
-		expect(otherWiringVendoredFiles('nest').map((v) => v.runtime)).toEqual(['settings.ts', 'commands.ts', 'http/hono.ts']);
+		// SET-1: the settings loader is every project's: the database file and drizzle.config.ts read the URL through it.
+		expect(vendoredRuntimeFiles('nest').map((v) => v.runtime)).toContain('settings.ts');
+		expect(otherWiringVendoredFiles('nest').map((v) => v.runtime)).toEqual(['commands.ts', 'http/hono.ts']);
 		expect(vendoredRuntimeFiles('pattern-stack').map((v) => v.runtime)).toContain('settings.ts');
 		const plain = vendoredRuntimeFiles('pattern-stack').map((v) => v.runtime);
 		expect(plain).not.toContain('nest-logger.ts');

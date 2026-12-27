@@ -57,6 +57,7 @@ let checklists: typeof Checklists;
 let checklistItems: typeof ChecklistItems;
 let checklistPhotos: typeof ChecklistPhotos;
 let withRequester: typeof import('@shared/base-classes/tenant-context').withRequester;
+let unscopedClient: typeof import('@shared/base-classes/scoped-client').unscopedClient;
 // Codegen OUTPUT, imported once the CLI has run, so there is no type to name here (as in relation-scope.test.ts).
 let WorkOrderRepository: any;
 let WorkOrderLineRepository: any;
@@ -82,6 +83,7 @@ beforeAll(async () => {
 		checklist_photos: checklistPhotos,
 	} = await import('../schema'));
 	({ withRequester } = await import('@shared/base-classes/tenant-context'));
+	({ unscopedClient } = await import('@shared/base-classes/scoped-client'));
 	({ WorkOrderRepository } = await import('@gen/modules/work-orders/work-order.repository'));
 	({ WorkOrderLineRepository } = await import('@gen/modules/work-order-lines/work-order-line.repository'));
 	({ WorkOrderLineNoteRepository } = await import('@gen/modules/work-order-line-notes/work-order-line-note.repository'));
@@ -240,9 +242,10 @@ d("PART-2 — a part is in scope exactly when its owner is", () => {
 	test('P-7 — a hop into a part drops it while its owner is soft-deleted', async () => {
 		const db = getTestDb();
 		const { order, note } = await seed();
-		// The root is a hand-written read with no root scope, so only the HOP's scope (the manifest's) can drop the line.
+		// The root is unscoped, so only the HOP's scope (the manifest's) can drop the line.
+		const raw = unscopedClient(db, 'shows what the hop drops, so the root must keep the note');
 		const read = () =>
-			asA(() => db.query.work_order_line_notes.findFirst({ where: { id: note.id }, with: { workOrderLine: true } }));
+			asA(() => raw.query.work_order_line_notes.findFirst({ where: { id: note.id }, with: { workOrderLine: true } }));
 
 		expect((await read())?.workOrderLine?.id).toBeDefined();
 		await db.update(workOrders).set({ deletedAt: new Date() }).where(eq(workOrders.id, order.id));

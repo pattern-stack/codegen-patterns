@@ -84,8 +84,8 @@ function renderEdge(edge: RelationEdge): string {
 /**
  * The scope constants, one per SCOPED table — every table with a scope, whether
  * or not anything points at it, plus any hop target (the same set). EXPORTED
- * (READ-1 §5, #843): a read outside a generated repository applies its root
- * scope from these, rather than re-deriving them from YAML (charter I1).
+ * (READ-1 §5, #843): the scoped client and a hand-written statement take a
+ * table's scope from these, rather than re-deriving them from YAML (charter I1).
  *
  * Name-sorted, the entities' first and the links' after them: a link's constant
  * names its ends' (LINK-1), so it can only be declared once they are.
@@ -107,8 +107,8 @@ function scopeConstants(graph: RelationGraph): string[] {
 		}
 	}
 	// `tableScope(schema.<t>, …)` binds the config to its table at the TYPE level,
-	// so `scopedRoot(ACCOUNTS_SCOPE, …)` on another table's query is a compile
-	// error (READ-1 §5.2). The literal itself is still checked against `ScopeConfig`.
+	// so one table's scope under another's key in the client's `SCOPES` is a compile
+	// error. The literal itself is still checked against `ScopeConfig`.
 	const linksLast = (cfg: ScopeConfigLiteral) => (cfg.ends === undefined ? 0 : 1);
 	return [...byName.entries()]
 		.sort((a, b) => linksLast(a[1].cfg) - linksLast(b[1].cfg) || a[0].localeCompare(b[0]))
@@ -122,9 +122,8 @@ function scopeConstants(graph: RelationGraph): string[] {
  * `SCOPES` — every table's scope, keyed by its schema export, ALWAYS
  * emitted (READ-1 §5.1): a table that has none maps to the runtime's
  * `UNSCOPED`, bound to its table and named explicitly, so an ABSENT key never
- * reads as "unscoped" — and a loader written against an unscoped project already
- * applies the root scope the day an entity becomes scoped. A project with no
- * entities gets `{}`.
+ * reads as "unscoped": the scoped client refuses a table with no entry (SCOPE-1).
+ * A project with no entities gets `{}`.
  */
 function scopesMap(graph: RelationGraph): string {
 	const lines = graph.tableScopes.map(
@@ -133,10 +132,9 @@ function scopesMap(graph: RelationGraph): string {
 	);
 	return (
 		'/**\n' +
-		" * Every entity and junction table's root scope (READ-1 §5), each bound to its table. The\n" +
-		' * relations below scope every HOP of a `db.query.*` read; nothing scopes its ROOT\n' +
-		' * unless the read goes through a generated repository. A read that cannot must AND\n' +
-		' * `rootScope.<table>(owner)` into its root `where`.\n' +
+		" * Every entity and junction table's scope, each bound to its table. The app's client is\n" +
+		' * `scopedClient(drizzle({ client, relations }), SCOPES)`, which puts it on the root of\n' +
+		' * every `db.query.<table>` read; the relations below put it on every hop.\n' +
 		' */\n' +
 		// An empty map (a project with no entities yet — `project init`) names no
 		// runtime symbol, so the manifest imports nothing from the runtime: that
@@ -148,18 +146,19 @@ function scopesMap(graph: RelationGraph): string {
 }
 
 /**
- * `rootScope.<table>(owner)` — `scopedRoot` over that table's `SCOPES` entry,
- * whose table type it inherits, so `db.query.contacts.findMany({ where:
- * rootScope.accounts(…) })` is a compile error (READ-1 review #10). Always
- * emitted, like `SCOPES`.
+ * `inScope.<table>(table, owner)` — that table's scope as plain SQL, for a
+ * statement the scoped client doesn't cover (SCOPE-1). Always emitted, like
+ * `SCOPES`, whose entry each takes its table type from.
  */
-function rootScopeMap(graph: RelationGraph): string {
-	const lines = graph.tableScopes.map(
-		({ table }) => `\t${table}: (owner: string) => scopedRoot(SCOPES.${table}, owner),`,
-	);
+function inScopeMap(graph: RelationGraph): string {
+	const lines = graph.tableScopes.map(({ table }) => `\t${table}: scopeSql(SCOPES.${table}),`);
 	return (
-		'/** The ROOT scope of one table, typed to it: AND it into a hand-written `db.query.<table>` root `where`. */\n' +
-		`export const rootScope = {${lines.length === 0 ? '' : `\n${lines.join('\n')}\n`}};\n`
+		'/**\n' +
+		" * One table's scope as SQL, for a statement the scoped client does not cover: `db.select()`,\n" +
+		' * `db.$count()`, `db.execute()`, and writes. Pass the table, or the alias the statement uses:\n' +
+		" * `.where(inScope.<table>(table, 'TheReader'))`, and in a joined table's `on`.\n" +
+		' */\n' +
+		`export const inScope = {${lines.length === 0 ? '' : `\n${lines.join('\n')}\n`}};\n`
 	);
 }
 
@@ -215,7 +214,7 @@ export function buildRelationsManifest(
 	scopeFiltersImport = DEFAULT_SCOPE_FILTERS_IMPORT,
 ): string {
 	const constants = scopeConstants(graph);
-	// `SCOPES` and `rootScope` are emitted for EVERY project (READ-1 §5.1); only
+	// `SCOPES` and `inScope` are emitted for EVERY project (READ-1 §5.1); only
 	// the imports they do not use are dropped, so a consumer's `noUnusedLocals`
 	// stays clean on an unscoped or empty project.
 	const hasEntities = graph.tableScopes.length > 0;
@@ -223,7 +222,7 @@ export function buildRelationsManifest(
 	const needsHop = graph.tables.some(({ edges }) => edges.some((e) => e.targetScope !== null));
 	const scopeImports = [
 		...(needsHop ? ['hopScope'] : []),
-		...(hasEntities ? ['scopedRoot', 'tableScope'] : []),
+		...(hasEntities ? ['scopeSql', 'tableScope'] : []),
 		...(needsUnscoped ? ['UNSCOPED'] : []),
 		'type ScopeConfig',
 	];
@@ -235,7 +234,7 @@ export function buildRelationsManifest(
 		`import type { BuildQueryResult, DBQueryConfig } from 'drizzle-orm';\n\n` +
 		`${scopeHead}import * as schema from '${schemaImport}';\n\n` +
 		(constants.length > 0 ? `${constants.join('\n')}\n\n` : '') +
-		`${scopesMap(graph)}\n${rootScopeMap(graph)}\n`;
+		`${scopesMap(graph)}\n${inScopeMap(graph)}\n`;
 
 	if (graph.tables.length === 0) {
 		// A project with no relations still exports a manifest: the emitted

@@ -28,6 +28,7 @@ import { theme } from '../ui/theme.js';
 import { icons } from '../ui/icons.js';
 import { printError, printInfo, printSuccess, printWarning } from '../ui/output.js';
 import { regenerateRelationsManifest } from '../shared/relations-generator.js';
+import { scopedClientPreflight } from '../shared/database-file.js';
 import { definitionSetRejections } from '../shared/entity-render.js';
 import { printRejections, reportPreflightStop } from '../shared/run-rejections.js';
 import { isJsonMode, printJson, setJsonMode } from '../ui/json.js';
@@ -209,6 +210,10 @@ export class RelationshipNewCommand extends Command {
 			if (result.success) validated.push({ file, name: result.definition.relationship.name });
 		}
 
+		// SCOPE-1: this writes the relations manifest, so the app's client must be scoped first.
+		const clientCheck = scopedClientPreflight('relationship new', ctx);
+		if (clientCheck === null) return 1;
+
 		// Git safety
 		if (!this.force) {
 			const outputRoots = projectLayout(ctx.cwd, ctx.config);
@@ -225,6 +230,7 @@ export class RelationshipNewCommand extends Command {
 			if (isJsonMode()) {
 				printJson({
 					command: 'relationship new',
+					...clientCheck,
 					dryRun: true,
 					relationships: validated.map((v) => ({ name: v.name, file: v.file })),
 					totals: { planned: validated.length },
@@ -308,6 +314,7 @@ export class RelationshipNewCommand extends Command {
 		if (isJsonMode()) {
 			printJson({
 				command: 'relationship new',
+				...clientCheck,
 				totals: {
 					succeeded: succeeded.length,
 					failed: failed.length,

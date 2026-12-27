@@ -14,7 +14,7 @@ export {
   hopScope,
   isUnscoped,
   scopeFilter,
-  scopedRoot,
+  scopeSql,
   tableScope,
   tenantAxisPredicate,
   UNSCOPED,
@@ -22,7 +22,20 @@ export {
   userScopePredicateFor,
   withoutLifecycle,
 } from './scope-filters';
-export type { BaseScope, LinkEnd, OwnerScope, ScopeConfig, TableScope, TenantAxis } from './scope-filters';
+export type {
+  BaseScope,
+  LinkEnd,
+  OwnerScope,
+  ScopeConfig,
+  TableOrAlias,
+  TableScope,
+  TenantAxis,
+} from './scope-filters';
+
+// The Drizzle client an app injects (SCOPE-1): every `db.query.<table>` read
+// carries its table's scope at the root, in a transaction too.
+export { scopedClient, unscopedClient } from './scoped-client';
+export type { TableScopes } from './scoped-client';
 
 // Joined-table inheritance (RFC-0006, #875) — the read helpers and the pair writes' parts
 // (`splitByOwner`, `inTransaction`, `upsertSet`, `holdsInserted`, the write errors).

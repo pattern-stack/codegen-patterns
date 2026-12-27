@@ -400,6 +400,12 @@ export const SCOPES = {
 
 ### 5.2 The runtime helper
 
+> **Replaced by SCOPE-1 (#844, 2026-12-23).** `scopedRoot` and `rootScope` are gone: the client an app injects ANDs
+> `SCOPES.<table>` onto the root of every `db.query.<table>` read (`docs/specs/SCOPE-1.md`). `inScope.<table>(table, owner)`
+> gives the same scope as `SQL` for `db.select()` and writes. The compile errors described here (another table's scope, a
+> bare `UNSCOPED`) hold on `scopedClient`, and are checked by the smoke's type tests; unit specs are not type-checked by
+> any gate, so the `@ts-expect-error`s this section placed in one proved nothing. What follows is the design as built then.
+
 ```ts
 // runtime/base-classes/scope-filters.ts
 export const UNSCOPED: ScopeConfig;
@@ -451,6 +457,10 @@ repository applies (§3.2's one function). Repositories do **not** read `SCOPES`
 REL-2 §3).
 
 ### 5.3 Raw `db.query` — the rule, and how far it is enforced
+
+> **Built as SCOPE-1 (#844, 2026-12-23):** the root-scoping client deferred at the end of this section. The rule below now
+> applies to a client that is not wrapped, which `entity new` refuses. The gate on this repository's own reads stands: a
+> generated repository scopes itself on any client.
 
 **Rule:** *a read that calls `db.query.<table>` directly gets hop scoping from the manifest and root scoping from
 nobody. Route it through a generated repository; if it cannot be (a cross-entity loader), its root `where` must AND
@@ -745,7 +755,7 @@ Filed with this spec (public tracker, host described by shape only):
 - #841 — generated reads: root `columns` mask, and `findByIds(ids, { columns, with })` (§2);
 - #842 — `withRequester` must await its callback inside the context (§6);
 - #843 — export the manifest's per-entity scope, and a supported root scope for reads outside a repository (§5);
-- #844 — follow-up (not built): a root-scoping query client (§5.3).
+- #844 — follow-up: a root-scoping query client (§5.3). Built as SCOPE-1.
 
 Follow-ups filed from the #859 review: #862 (junction `listAssoc` on a scope-filtered counterparty) and #863
 (`= any($1::uuid[])` for large id lists).
@@ -756,7 +766,7 @@ entity over a base table), REL-3 #588.
 ## §12 Out of scope
 
 - The variant emitter (§2.5 designs for it).
-- Root scoping of hand-written `db.query` by construction (§5.3, follow-up).
+- Root scoping of hand-written `db.query` by construction (§5.3; built since as SCOPE-1).
 - Read `tx` (#802), keyset cursors (the FK finder no longer takes a `cursor` it would ignore — #859 Q-6; the junction
   repository's `{ cursor?, limit? }` is unchanged and out of scope), `extras`, aggregation (I5).
 - `optional: false` across a scoped hop (a to-one include typed non-null whose target can be filtered) — a separate

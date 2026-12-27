@@ -149,7 +149,7 @@ entity declares it. `created_by` / `updated_by` are ordinary fields.
 **A link is in scope exactly when both its ends are.** A junction declares no scope and has no tenant column; its scope
 is derived (`scopeOfLink`, `src/emitters/relations/scope.ts`) as `ends`, one `EXISTS` per end that can drop a row, under
 the end's whole scope with its tenant axis on. It rides `scopeFilter` like `ownerScope`, is printed once in the manifest's
-`<TABLE>_SCOPE` (link tables are in `SCOPES` / `rootScope` too), and the junction repository reads `SCOPES.<table>.ends`.
+`<TABLE>_SCOPE` (link tables are in `SCOPES` / `inScope` too), and the junction repository reads `SCOPES.<table>.ends`.
 The key is required on `JunctionIntegrationRepository`, so a repository that doesn't state it doesn't compile. A link's own
 edges are never null. Writes check the ends they name (`assertFollowedReadable`) and answer as Postgres does for an id that
 names no row (`MissingReferenceError`). A write of a link with a tenant-scoped end is refused inside `withAllTenants()`.
@@ -199,6 +199,20 @@ partition. `just test-electric` holds the generated repository and its feeds on 
 written by hand; add a case there for every new kind of scope. Electric's answers are in the spec's table: only
 `IN (SELECT …)`, bare column names, enums as `::text`, and `IS NOT NULL` beside every nullable column a rule with a
 subquery compares, or rows are lost without an error.
+
+### The scoped client (SCOPE-1, `docs/specs/SCOPE-1.md`)
+
+The Drizzle client an app injects is `scopedClient(drizzle({ client, relations }), SCOPES)`
+(`runtime/base-classes/scoped-client.ts`); both database scaffolds write it. The manifest scopes every hop; the client puts
+`SCOPES.<table>` on the **root** of every `db.query.<table>` read, on itself, every transaction it hands out and a replica
+set's members. It always adds its own scope and trusts no filter: while it builds a caller's top-level `RAW` it notes the
+scope and its requester on that statement's table handle, and `repositoryScope` (called by `BaseRepository.scopeAndOn` only) renders each
+condition the note already holds as `true`, so a repository read has the scope once. A table with no `SCOPES` entry (one
+an app adds to `relations` itself; entities and links all have one) and `prepare()` are refused by name. `unscopedClient(db, reason)` is the way out. `db.select()`, `$count`, `execute` and
+hand-written writes are not covered: `inScope.<table>(table, owner)` in the manifest is that scope as `SQL`. Every
+command that writes the manifest fails while the app's own database file has no `scopedClient(…)` call
+(`scopedClientPreflight`, `src/cli/shared/database-file.ts`, one row per wiring). `test/scaffold/tests/setup.ts` builds the same client, so a test that needs a hidden row reads it through
+`unscopedClient`.
 
 ### Joined-table inheritance (`inherits:`, RFC-0006, #875)
 
@@ -582,7 +596,9 @@ Every value an app reads at startup is a **setting**, declared once and derived 
 `deriveProjectSettings`): a provider YAML's `settings:` block and `client.base_url`, each installed subsystem's
 (`SUBSYSTEM_SETTINGS`), and the project's database URL. `codegen project settings [--check]`, `<generated>/settings.ts`
 (pattern-stack: the `settings` system, first in `SYSTEMS`), `.env.example`, the provider factory and the auth install's
-`.env.config` names all print from it — never re-list an env var name. Loading goes through `runtime/settings.ts`'s
+`.env.config` names all print from it — never re-list an env var name. The database URL is required, never defaulted: the
+Nest database module and `drizzle.config.ts` read it through `loadSettings` (`databaseUrlExpression`), which refuses,
+naming it. Loading goes through `runtime/settings.ts`'s
 sources (the environment, `.env`, `layered`): a new place values come from (sops, a committed config file) is a new
 source, not a new kind of setting.
 

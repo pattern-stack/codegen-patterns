@@ -12,8 +12,8 @@
  *   R2  `findByIds` — input order, duplicates once, `[]`, absent ids, a mask
  *       without `id`, mask + include in one statement;
  *   R3  root AND hop scope on every method, with and without options;
- *   R4  `scopedRoot(SCOPES.<t>)` on a hand-written `db.query` excludes the same
- *       root poison a repository does (#843);
+ *   R4  a hand-written `db.query` on the scoped client excludes the same root
+ *       poison a repository does (#843, SCOPE-1);
  *   R5  `withRequester` returning an un-awaited `db.query` builds inside the
  *       context under `strict` (#842);
  *   R6  a project's own base-class override of `findById` between the base and
@@ -39,14 +39,13 @@ let closeDb: typeof CloseDb;
 let regions: typeof Regions;
 let sites: typeof Sites;
 let withRequester: typeof import('@shared/base-classes/tenant-context').withRequester;
-let scopedRoot: typeof import('@shared/base-classes/scope-filters').scopedRoot;
+let unscopedClient: typeof import('@shared/base-classes/scoped-client').unscopedClient;
 // GENERATED code — imported dynamically from `@gen/…`, so untyped here for the
 // reason `relation-scope.test.ts` gives. Their types are asserted by the
 // smoke's `tsc` over a consumer project (READ-1 §8.1).
 let RegionRepository: any;
 let SiteRepository: any;
 let RegionService: any;
-let SCOPES: any;
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111';
 const TENANT_B = '22222222-2222-4222-8222-222222222222';
@@ -58,11 +57,10 @@ beforeAll(async () => {
 	({ getTestDb, truncateAll, closeDb } = await import('./setup'));
 	({ regions, sites } = await import('../schema'));
 	({ withRequester } = await import('@shared/base-classes/tenant-context'));
-	({ scopedRoot } = await import('@shared/base-classes/scope-filters'));
+	({ unscopedClient } = await import('@shared/base-classes/scoped-client'));
 	({ RegionRepository } = await import('@gen/modules/regions/region.repository'));
 	({ SiteRepository } = await import('@gen/modules/sites/site.repository'));
 	({ RegionService } = await import('@gen/modules/regions/region.service'));
-	({ SCOPES } = await import('@gen/generated/relations'));
 });
 
 beforeEach(async () => {
@@ -230,19 +228,16 @@ d('READ-1 — the generated read surface against Postgres', () => {
 		});
 	});
 
-	// ── R4 · the exported root scope (#843) ─────────────────────────────────
-	test('R4 — scopedRoot(SCOPES.regions) on a hand-written db.query excludes the root poison', async () => {
+	// ── R4 · the exported scope (#843), applied by the scoped client (SCOPE-1) ──
+	test('R4 — a hand-written db.query excludes the same root poison a repository does', async () => {
 		const ids = await seed();
 		const db = getTestDb();
 		const all = [...ids.readable, ...ids.poison];
 		await asA(async () => {
-			const unscopedRoot = await db.query.regions.findMany({ where: { id: { in: all } } });
-			// The gap this closes: hops are scoped by the manifest, the ROOT is not.
-			expect(unscopedRoot).toHaveLength(6);
+			const raw = unscopedClient(db, 'proves the poison rows are there');
+			expect(await raw.query.regions.findMany({ where: { id: { in: all } } })).toHaveLength(6);
 
-			const scoped = await db.query.regions.findMany({
-				where: { AND: [{ id: { in: all } }, scopedRoot(SCOPES.regions, 'read-api.test')] },
-			});
+			const scoped = await db.query.regions.findMany({ where: { id: { in: all } } });
 			expect(scoped.map((r) => r.id).sort()).toEqual([...ids.readable].sort());
 		});
 	});

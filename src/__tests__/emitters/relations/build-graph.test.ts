@@ -592,26 +592,26 @@ describe('manifest rendering', () => {
 		expect(empty).toContain("import * as schema from './schema';");
 		expect(empty).toContain('export const relations = defineRelations(schema, () => ({}));');
 		expect(empty).toBe(buildRelationsManifest({ tables: [], warnings: [], tableScopes: [] }));
-		// SCOPES / rootScope exist on every project; an empty one imports nothing from
+		// SCOPES / inScope exist on every project; an empty one imports nothing from
 		// the runtime (`project init` writes it before any runtime alias resolves).
 		expect(empty).not.toContain('scope-filters');
 		expect(empty).toContain('export const SCOPES = {} as const;');
-		expect(empty).toContain('export const rootScope = {};');
+		expect(empty).toContain('export const inScope = {};');
 	});
 
-	it('emits SCOPES and rootScope on a project that scopes nothing (READ-1 §5.1)', () => {
-		// A loader written against `rootScope.<t>` today keeps applying the root
-		// scope the day the entity becomes scoped — the map is never absent.
+	it('emits SCOPES and inScope on a project that scopes nothing (READ-1 §5.1)', () => {
+		// The client is wrapped with `SCOPES` from the first day, so a read is scoped
+		// the day its entity becomes scoped — the map is never absent.
 		const out = buildRelationsManifest({
 			tables: [],
 			warnings: [],
 			tableScopes: [{ table: 'notes', scope: null }],
 		});
 		expect(out).toContain(
-			"import { scopedRoot, tableScope, UNSCOPED, type ScopeConfig } from '@shared/base-classes/scope-filters';",
+			"import { scopeSql, tableScope, UNSCOPED, type ScopeConfig } from '@shared/base-classes/scope-filters';",
 		);
 		expect(out).toContain('\tnotes: tableScope(schema.notes, UNSCOPED),');
-		expect(out).toContain('\tnotes: (owner: string) => scopedRoot(SCOPES.notes, owner),');
+		expect(out).toContain('\tnotes: scopeSql(SCOPES.notes),');
 		expect(out).not.toContain('hopScope');
 	});
 
@@ -628,7 +628,7 @@ describe('entityScope', () => {
 	it('folds in PATTERN-implied behaviors, as the repository does (READ-1 review #9)', () => {
 		// A pattern implying soft_delete makes the repository filter deleted rows
 		// (entity-locals folds resolveImpliedBehaviors). The hops, SCOPES and
-		// rootScope must agree — one declaration, one posture (charter I1).
+		// inScope must agree — one declaration, one posture (charter I1).
 		registerLibraryPattern(
 			definePattern({
 				name: 'ReadOneSoftDeleting',

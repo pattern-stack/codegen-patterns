@@ -6,7 +6,7 @@
  * file exists to make structural is charter I3: *the root and every hop of an
  * include tree carry the same guards, built by the same function.*
  *
- * Three call sites, one implementation:
+ * Four call sites, one implementation:
  *
  *  1. `BaseRepository.scopePredicate()` — the root of the core
  *     `select().from()` builder, folded into the single `WHERE` by `scopeAnd()`.
@@ -18,6 +18,9 @@
  *  3. The emitted relations manifest — `where: { RAW: (t) => hopScope(t, …) }`
  *     on every relation whose target declares a scope, so the predicate travels
  *     with the RELATION rather than with the call site.
+ *  4. The scoped client's root (`./scoped-client`, SCOPE-1) — `hopScope` over
+ *     `SCOPES.<table>`, ANDed into every `db.query.<table>` read, so a read
+ *     written by hand is scoped at its root too.
  *
  * (3) is the whole reason this is a free function over an arbitrary `PgTable`
  * rather than a method. REL-2 §1.4 measured the alternative — a repository that
@@ -41,7 +44,7 @@
  */
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import type { PgTable } from 'drizzle-orm/pg-core';
+import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 
 import { column } from './table-columns';
 import {
@@ -329,49 +332,118 @@ function followedRowPredicate(
   return sql`exists (select 1 from ${followed.table} where ${and(sameRow, guards)})`;
 }
 
+/** One condition of a scope: the guard it is, and its SQL. */
+interface ScopeCondition {
+  axis: 'softDelete' | 'userTracking' | 'tenant' | 'baseScope' | 'ownerScope' | 'ends';
+  sql: SQL;
+}
+
 /**
- * The full scope predicate for one table: soft-delete, then the user axis, then
- * the tenant axis, then (for an inheriting child) the base row's own scope, then
- * (for a part) the owner row's, then (for a link) each end's.
- * `undefined` when nothing applies.
+ * A scope's conditions for one table: soft-delete, then the user axis, then the
+ * tenant axis, then (for an inheriting child) the base row's own scope, then
+ * (for a part) the owner row's, then (for a link) each end's. An axis that
+ * resolves to nothing at runtime has no entry.
  *
- * Conjunct order is fixed (and asserted) so the SQL a query renders is stable
- * whichever of the three call sites built it.
+ * The order is fixed (and asserted) so the SQL a query renders is stable
+ * whichever of the call sites built it.
  */
+function scopeConditions(table: PgTable, cfg: ScopeConfig, owner: string): ScopeCondition[] {
+  const conditions: ScopeCondition[] = [];
+  const add = (axis: ScopeCondition['axis'], condition: SQL | undefined) => {
+    if (condition !== undefined) conditions.push({ axis, sql: condition });
+  };
+
+  if (cfg.softDelete) add('softDelete', isNull(column(table, 'deletedAt', owner)));
+  if (cfg.userTracking) add('userTracking', userScopePredicateFor(table, owner));
+  add('tenant', tenantAxisPredicate(table, cfg, owner));
+  // A child's base row joins on the child's own id (one id across the family).
+  if (cfg.baseScope) add('baseScope', followedRowPredicate(table, cfg.baseScope, 'id', owner));
+  // A part's owner row joins on the part's key.
+  if (cfg.ownerScope) add('ownerScope', followedRowPredicate(table, cfg.ownerScope, cfg.ownerScope.key, owner));
+  // A link's ends join on its two keys.
+  for (const end of cfg.ends ?? []) add('ends', followedRowPredicate(table, end, end.key, owner));
+
+  return conditions;
+}
+
+/** The conditions as one `SQL`; `undefined` when there are none. */
+function allOf(conditions: readonly ScopeCondition[]): SQL | undefined {
+  return conditions.length <= 1 ? conditions[0]?.sql : and(...conditions.map((c) => c.sql));
+}
+
+/** The full scope predicate for one table. `undefined` when nothing applies. */
 export function scopeFilter(
   table: PgTable,
   cfg: ScopeConfig,
   owner: string,
 ): SQL | undefined {
-  const conditions: SQL[] = [];
+  return allOf(scopeConditions(table, cfg, owner));
+}
 
-  if (cfg.softDelete) conditions.push(isNull(column(table, 'deletedAt', owner)));
+// ============================================================================
+// A repository on the scoped client (SCOPE-1): the scope once, not twice
+// ============================================================================
 
-  if (cfg.userTracking) {
-    const user = userScopePredicateFor(table, owner);
-    if (user) conditions.push(user);
+/**
+ * The scope the scoped client is about to AND onto a statement's root, and the
+ * requester it will render it for, by that statement's own table handle, while the
+ * caller's filter for it is built. Set and cleared by {@link whileScopeApplies};
+ * read by {@link repositoryScope} only. The client adds its scope whatever this holds.
+ */
+const APPLIED = new WeakMap<PgTable, { scope: ScopeConfig; requester: RequesterContext | undefined }>();
+
+/**
+ * Build a caller's root filter while `scope` is known to be ANDed onto the same
+ * statement. The note lasts for this one synchronous call and is cleared even
+ * when the filter throws.
+ */
+export function whileScopeApplies<T>(table: PgTable, scope: ScopeConfig, build: () => T): T {
+  APPLIED.set(table, { scope, requester: tryGetRequester() });
+  try {
+    return build();
+  } finally {
+    APPLIED.delete(table);
   }
+}
 
-  const tenant = tenantAxisPredicate(table, cfg, owner);
-  if (tenant) conditions.push(tenant);
+/**
+ * Whether two scopes hold the very same condition on one axis, for one requester:
+ * same column, and for a base's, an owner's or a link's ends the same object
+ * (a repository and the manifest both read `<TABLE>_SCOPE`). Anything
+ * else is a different condition, and a repository keeps it.
+ */
+const SAME_CONDITION: Record<ScopeCondition['axis'], (a: ScopeConfig, b: ScopeConfig) => boolean> = {
+  softDelete: (a, b) => a.softDelete && b.softDelete,
+  userTracking: (a, b) => a.userTracking && b.userTracking,
+  tenant: (a, b) => a.tenantScoped && b.tenantScoped && a.tenantColumn === b.tenantColumn,
+  baseScope: (a, b) => a.baseScope !== undefined && a.baseScope === b.baseScope,
+  ownerScope: (a, b) => a.ownerScope !== undefined && a.ownerScope === b.ownerScope,
+  ends: (a, b) => a.ends !== undefined && a.ends === b.ends,
+};
 
-  // A child's base row joins on the child's own id (one id across the family).
-  const inherited = cfg.baseScope && followedRowPredicate(table, cfg.baseScope, 'id', owner);
-  if (inherited) conditions.push(inherited);
-
-  // A part's owner row joins on the part's key.
-  const owned = cfg.ownerScope && followedRowPredicate(table, cfg.ownerScope, cfg.ownerScope.key, owner);
-  if (owned) conditions.push(owned);
-
-  // A link's ends join on its two keys.
-  for (const end of cfg.ends ?? []) {
-    const inScope = followedRowPredicate(table, end, end.key, owner);
-    if (inScope) conditions.push(inScope);
-  }
-
-  if (conditions.length === 0) return undefined;
-  if (conditions.length === 1) return conditions[0];
-  return and(...conditions);
+/**
+ * {@link scopeFilter} for a repository's own guards (`BaseRepository.scopeAndOn`,
+ * its one caller). On a read through the scoped client, a condition the client is
+ * adding to the same statement is treated as true here: S AND f(S) returns the
+ * same rows as S AND f(true), wherever in its filter the repository puts it. That
+ * needs the same S, so a filter that runs under another requester than the client's
+ * scope (a `withTenantScope` inside it, a callback bound elsewhere) renders in full.
+ *
+ * - Every condition is worked out first, so a missing requester or tenant still
+ *   throws here, naming the repository.
+ * - "Treated as true" is `true`, never `undefined`: Drizzle's `or(x, undefined)`
+ *   is `x`, which would lose rows.
+ */
+export function repositoryScope(
+  table: PgTable,
+  cfg: ScopeConfig,
+  owner: string,
+): SQL | undefined {
+  const conditions = scopeConditions(table, cfg, owner);
+  const applied = APPLIED.get(table);
+  if (applied === undefined || applied.requester !== tryGetRequester()) return allOf(conditions);
+  const own = conditions.filter(({ axis }) => !SAME_CONDITION[axis](applied.scope, cfg));
+  return own.length === 0 && conditions.length > 0 ? sql`true` : allOf(own);
 }
 
 /**
@@ -402,9 +474,9 @@ export const UNSCOPED: ScopeConfig = Object.freeze({
 /**
  * A {@link ScopeConfig} bound to the table it describes. The manifest emits every
  * table's scope as one (`SCOPES.<table>`, `<TABLE>_SCOPE`), so the table
- * a scope belongs to travels with it in the TYPE: {@link scopedRoot} infers its
- * table from it, and handing one table's scope to another table's query is a
- * compile error rather than a wrong posture (READ-1 §5.2).
+ * a scope belongs to travels with it. The scoped client's `TableScopes` checks it
+ * against the key it is under, so one table's scope under another's key is a compile
+ * error; {@link scopeSql} compares it with the table it is given, when it is called.
  */
 export type TableScope<T extends PgTable> = ScopeConfig & { readonly table: T };
 
@@ -414,29 +486,60 @@ export function tableScope<T extends PgTable>(table: T, cfg: ScopeConfig): Table
 }
 
 /**
- * The ROOT half of a scoped read, for code that calls `db.query.<table>`
- * itself rather than going through a generated repository (READ-1 §5.2, #843).
- *
- * The relations manifest scopes every HOP of such a read; nothing scopes its
- * root. AND this into the root `where` — through the manifest's
- * `rootScope.<table>(owner)`, which is this over `SCOPES.<table>`:
+ * A table, or an alias of it. An alias's type doesn't say what it is an alias of, so
+ * this is as near as a type gets: anything with the table's columns. {@link scopeSql}
+ * checks the rest when it is called.
+ */
+export type TableOrAlias<T extends PgTable> = PgTable & {
+  readonly [K in keyof T['_']['columns']]: PgColumn;
+};
+
+/**
+ * One table's scope as plain SQL, for a statement `db.query` can't write (SCOPE-1).
+ * The manifest emits one per entity table, as `inScope.<table>`:
  *
  * ```ts
- * await db.query.accounts.findMany({
- *   where: { AND: [{ id: { in: ids } }, rootScope.accounts('AccountLoader')] },
- * });
+ * await db
+ *   .select({ status: orders.status, lines: count(orderLines.id) })
+ *   .from(orders)
+ *   .leftJoin(orderLines, and(eq(orderLines.orderId, orders.id), inScope.order_lines(orderLines, 'OrderReport')))
+ *   .where(inScope.orders(orders, 'OrderReport'))
+ *   .groupBy(orders.status);
  * ```
  *
- * It takes a {@link TableScope}, never a bare `ScopeConfig`: `T` is the scope's
- * own table, so the `RAW` callback only fits that table's query.
+ * The root's scope goes in `where`, a joined table's in its `on`. The table is
+ * required, so a self-join has to say which side it means: pass the alias. Another
+ * table is refused, naming both: its rows are not what this scope describes.
+ * `owner` names the reader in an error. The requester is read when this is called.
  *
- * It is `hopScope` shaped as a filter — the same `scopeFilter` a repository's
- * root and every manifest hop use — and it renders against the handle RQBv2
- * passes the callback, i.e. the aliased root.
+ * In a hand-written `update` or `delete` it says which rows the statement can
+ * reach, and that is all it does:
+ *
+ * - under `withAllTenants` it has no tenant filter, so a delete by id reaches any
+ *   tenant's row, where a repository refuses the write;
+ * - it leaves out soft-deleted rows, so a hand-written restore updates nothing.
  */
-export function scopedRoot<T extends PgTable>(
+export function scopeSql<T extends PgTable>(
   scope: TableScope<T>,
-  owner: string,
-): { RAW: (table: T) => SQL } {
-  return { RAW: (table: T) => hopScope(table, scope, owner) };
+): (table: TableOrAlias<T>, owner: string) => SQL {
+  return (table, owner) => {
+    const [given, own] = [sourceTable(table), sourceTable(scope.table)];
+    if (given !== own) {
+      throw new Error(
+        `${owner}: inScope was given '${given}' for the scope of '${own}', which says nothing about its rows. ` +
+          `Use the inScope entry of '${given}', or pass '${own}' or an alias of it.`,
+      );
+    }
+    return hopScope(table, scope, owner);
+  };
 }
+
+/** The database table behind a table or an alias of it, `schema.name`: an alias keeps the name it was made from. */
+function sourceTable(table: PgTable): string {
+  const { [ORIGINAL_NAME]: name, [SCHEMA]: schema } = table as unknown as Record<symbol, string | undefined>;
+  return schema === undefined ? `${name}` : `${schema}.${name}`;
+}
+
+/** Where Drizzle keeps them on a table (`Table.Symbol`, left out of its types). The same on 1.0.0-rc.4 and rc.5. */
+const ORIGINAL_NAME = Symbol.for('drizzle:OriginalName');
+const SCHEMA = Symbol.for('drizzle:Schema');

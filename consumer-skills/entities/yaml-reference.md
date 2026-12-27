@@ -667,7 +667,7 @@ Payload fields are part of the service's `<Junction>LinkInput`, so `attach` (and
 `link` argument becomes required too.
 
 **A link is in scope exactly when both the rows it joins are.** A junction declares no scope and has no tenant
-column; it follows its two entities. So a read through a repository, a `with` or `rootScope` leaves a link out when
+column; it follows its two entities. So a read through a repository, a `with` or `db.query` leaves a link out when
 either end is another tenant's, another user's or soft-deleted, and has it again when that end is restored.
 
 **Two reads don't apply this yet:** an Electric shape of a junction table and a semantic query both see every link in the
