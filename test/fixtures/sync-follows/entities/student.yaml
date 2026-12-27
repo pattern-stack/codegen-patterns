@@ -1,0 +1,14 @@
+# The other end of a link to a course. Its tenant is the only thing that can put it out of sight.
+entity:
+  name: student
+  plural: students
+
+tenant_scoped: true
+
+fields:
+  workspace_id:
+    type: uuid
+    required: true
+  name:
+    type: string
+    required: true

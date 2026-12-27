@@ -1,0 +1,15 @@
+# What the rows below follow (SYNC-4): lessons and exercises as its parts, and the links to students as one of their ends.
+entity:
+  name: course
+  plural: courses
+
+tenant_scoped: true
+behaviors: [timestamps, soft_delete]
+
+fields:
+  workspace_id:
+    type: uuid
+    required: true
+  name:
+    type: string
+    required: true

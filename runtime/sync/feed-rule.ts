@@ -10,12 +10,21 @@
  * It covers what the YAML declares. An app that narrows its reads in code, by overriding `scopeAndOn` on its repository,
  * says so where this can't see it: such an entity must not have a feed, and what opens feeds has to refuse it.
  *
+ * A row that is in scope only while another row is (a family child's base, a part's owner, both ends of a link) is printed as
+ * `"key" IN (SELECT "id" FROM "<that table>" WHERE <that row's own rule>)`, to any depth (SYNC-4). It is the one subquery
+ * Electric takes: no `EXISTS`, and no name of the outer row inside it.
+ *
  * Two rules keep a feed from holding more than the generated repository returns:
  *
  *  - **A rule is never printed with one of its tests missing.** Every key of `ScopeConfig` has a row in {@link TESTS},
  *    so a key added to the scope does not compile until its Electric side is written or refused; and a scope this can't
  *    print throws, never a wider rule.
  *  - **It takes the caller as an argument,** never from the ambient context: a feed outlives the request that opens it.
+ *
+ * And one is there for the rules to come: **`IS NOT NULL` stands beside every comparison of a column that can be null.**
+ * When a followed row comes back, Electric asks Postgres for the rows it brings with `(the rule now) AND NOT (the rule
+ * before)`. In a rule with an `OR`, a comparison with a null makes the second half unknown, so the row never arrives, and
+ * nothing says so. No rule printed today has an `OR`, and there the test changes nothing.
  *
  * Framework-free: it loads no `@nestjs` package.
  */
@@ -48,8 +57,6 @@ const REFUSALS = {
   user_tracking:
     'its rows, or the rows it follows, are scoped by user (`user_tracking`). An organization-wide read of them is a ' +
     'list of user ids that grows with the organization, so a user-tracked table has no feed.',
-  followed_row:
-    "its rows are in scope only while another row is (its base's, its owner's, or both a link's ends), and a feed can't follow that row yet.",
   incomplete_scope:
     "its scope doesn't say yes or no to every test, or holds one this can't print. Regenerate the project.",
 } as const;
@@ -74,7 +81,7 @@ interface Printing {
   readonly scope: ScopeConfig;
   readonly requester: RequesterContext;
   readonly owner: string;
-  /** Takes the next parameter number for a value, and returns its `$n`. */
+  /** A value's `$n`: the number it already has, or the next one. Both ends of a link ask for one tenant, with one number. */
   readonly bind: (value: string) => string;
 }
 
@@ -87,34 +94,33 @@ type KeysOf<T> = T extends unknown ? keyof T : never;
 type ScopeKey = KeysOf<ScopeConfig>;
 
 /**
- * Each part of a scope as a conjunct, or null when it asks nothing of the row. The rows are in `scopeFilter`'s conjunct
+ * Each part of a scope as conjuncts, none when it asks nothing of the row. The rows are in `scopeFilter`'s conjunct
  * order, and a rule is printed in this order, so its text is stable. When a table and a caller have several reasons for
  * no feed, the first in this order is the one given.
  */
-const TESTS: { readonly [K in ScopeKey]: (printing: Printing) => string | null } = {
-  softDelete: (p) => (asks(p, 'softDelete') ? `${sqlColumn(p, 'deletedAt')} IS NULL` : null),
+const TESTS: { readonly [K in ScopeKey]: (printing: Printing) => readonly string[] } = {
+  softDelete: (p) => (asks(p, 'softDelete') ? [`${sqlColumn(p, 'deletedAt').name} IS NULL`] : []),
   userTracking: (p) => {
     if (asks(p, 'userTracking')) throw new FeedRefusedError(p.owner, 'user_tracking');
-    return null;
+    return [];
   },
   tenantScoped: (p) => {
-    if (!asks(p, 'tenantScoped')) return null;
+    if (!asks(p, 'tenantScoped')) return [];
     if (p.scope.tenantColumn === undefined) throw new FeedRefusedError(p.owner, 'incomplete_scope');
     // Only here: a table with no tenants reads the same for every caller, whatever tenant they act in.
     const { tenantId, tenantScope } = p.requester;
     if (tenantScope === 'all') throw new FeedRefusedError(p.owner, 'every_tenant');
     if (tenantId === null) throw new FeedRefusedError(p.owner, 'system_partition');
     if (tenantId === undefined) throw new MissingTenantIdError(p.owner);
-    return `${sqlColumn(p, p.scope.tenantColumn)} = ${p.bind(tenantId)}`;
+    const tenant = sqlColumn(p, p.scope.tenantColumn);
+    return [...tenant.notNull, `${tenant.name} = ${p.bind(tenantId)}`];
   },
   // The name `tenantScoped` prints.
-  tenantColumn: () => null,
-  baseScope: (p) => followedRow(p, p.scope.baseScope),
-  ownerScope: (p) => followedRow(p, p.scope.ownerScope),
-  ends: (p) => {
-    for (const end of p.scope.ends ?? []) followedRow(p, end);
-    return null;
-  },
+  tenantColumn: () => [],
+  // A family shares one id, so a child's base row is the one with its own.
+  baseScope: (p) => (p.scope.baseScope === undefined ? [] : follows(p, 'id', p.scope.baseScope)),
+  ownerScope: (p) => (p.scope.ownerScope === undefined ? [] : follows(p, p.scope.ownerScope.key, p.scope.ownerScope)),
+  ends: (p) => (p.scope.ends ?? []).flatMap((end) => follows(p, end.key, end)),
 };
 
 /** Whether the scope asks for a yes-or-no test. It must say: an absent answer is refused, never read as "no". */
@@ -125,28 +131,47 @@ function asks(p: Printing, key: 'softDelete' | 'userTracking' | 'tenantScoped'):
 }
 
 /**
- * A row that is in scope only while its base's, its owner's or a link's end's row is. Refused: Electric takes no `EXISTS`, and the form
- * it does take is not written yet. That row's own tests are read first, so one that is user-tracked is refused for that,
- * which no later form changes.
+ * This row counts only while the row its `key` names does, under that row's whole scope, which prints what it follows in
+ * turn. Nothing when that scope asks nothing of a row, as in `scopeFilter`.
+ *
+ * The scope of a base or an owner says nothing of its tenant: a composite key pins it to this row's own, which is asked.
+ * So no tenant is printed in its subquery. A link's ends say theirs, because no key pins them.
  */
-function followedRow(p: Printing, followed: BaseScope | OwnerScope | LinkEnd | undefined): null {
-  if (followed === undefined) return null;
-  conjuncts({ ...p, table: followed.table, scope: followed.scope });
-  throw new FeedRefusedError(p.owner, 'followed_row');
+function follows(p: Printing, key: string, followed: BaseScope | OwnerScope | LinkEnd): readonly string[] {
+  const there: Printing = { ...p, table: followed.table, scope: followed.scope };
+  const tests = conjuncts(there);
+  if (tests.length === 0) return [];
+  const own = sqlColumn(p, key);
+  const id = sqlColumn(there, 'id');
+  const where = [...id.notNull, ...tests].join(' AND ');
+  return [...own.notNull, `${own.name} IN (SELECT ${id.name} FROM ${sqlTable(followed.table)} WHERE ${where})`];
 }
 
-function conjuncts(p: Printing): string[] {
+function conjuncts(p: Printing): readonly string[] {
   // The compiler holds the table to the scope's type; this holds it to the object, which may come from other code.
   if (Object.keys(p.scope).some((key) => key !== 'table' && !Object.hasOwn(TESTS, key))) {
     throw new FeedRefusedError(p.owner, 'incomplete_scope');
   }
-  return Object.values(TESTS).flatMap((print) => print(p) ?? []);
+  return Object.values(TESTS).flatMap((print) => print(p));
 }
 
 const quoted = (name: string): string => `"${name.replaceAll('"', '""')}"`;
 
-/** A column by its property key, as its own SQL name. Throws, naming `owner`, when the table has no such column. */
-const sqlColumn = (p: Printing, key: string): string => quoted(column(p.table, key, p.owner).name);
+/** A table by its SQL name, with its schema when it has one. */
+function sqlTable(table: PgTable): string {
+  const { schema, name } = getTableConfig(table);
+  return schema === undefined ? quoted(name) : `${quoted(schema)}.${quoted(name)}`;
+}
+
+/**
+ * A column by its property key: its own SQL name, bare (Electric refuses a qualified one), and what stands beside a
+ * comparison of it when it can be null. Throws, naming `owner`, when the table has no such column.
+ */
+function sqlColumn(p: Printing, key: string): { readonly name: string; readonly notNull: readonly string[] } {
+  const found = column(p.table, key, p.owner);
+  const name = quoted(found.name);
+  return { name, notNull: found.notNull ? [] : [`${name} IS NOT NULL`] };
+}
 
 /**
  * The rule of `scope`'s table for `requester`, for Electric.
@@ -163,11 +188,10 @@ export function feedRule(scope: TableScope<PgTable>, requester: RequesterContext
     scope,
     requester,
     owner,
-    bind: (value) => `$${values.push(value)}`,
+    bind: (value) => `$${values.includes(value) ? values.indexOf(value) + 1 : values.push(value)}`,
   });
-  const { schema, name } = getTableConfig(scope.table);
   return {
-    table: schema === undefined ? quoted(name) : `${quoted(schema)}.${quoted(name)}`,
+    table: sqlTable(scope.table),
     where: tests.length === 0 ? null : tests.join(' AND '),
     params: Object.fromEntries(values.map((value, i) => [String(i + 1), value])),
   };

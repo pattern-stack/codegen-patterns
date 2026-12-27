@@ -4,6 +4,7 @@
 		{
 			"id": "assets",
 			"entity": "asset",
+			"schemaExport": "assets",
 			"table": "app_assets",
 			"load": "whole",
 			"primaryKey": [
@@ -24,11 +25,14 @@
 				"app_assets",
 				"work_projects"
 			],
-			"readPermission": "project.read"
+			"readPermissions": [
+				"project.read"
+			]
 		},
 		{
 			"id": "comment_reactions",
 			"entity": "comment_reaction",
+			"schemaExport": "comment_reactions",
 			"table": "app_comment_reactions",
 			"load": "whole",
 			"primaryKey": [
@@ -46,11 +50,14 @@
 				"app_task_comments",
 				"app_tasks"
 			],
-			"readPermission": "task.read"
+			"readPermissions": [
+				"task.read"
+			]
 		},
 		{
 			"id": "countries",
 			"entity": "country",
+			"schemaExport": "countries",
 			"table": "ref_countries",
 			"load": "whole",
 			"primaryKey": [
@@ -64,11 +71,14 @@
 			"readsTables": [
 				"ref_countries"
 			],
-			"readPermission": "country.read"
+			"readPermissions": [
+				"country.read"
+			]
 		},
 		{
 			"id": "documents",
 			"entity": "document",
+			"schemaExport": "documents",
 			"table": "app_documents",
 			"load": "whole",
 			"primaryKey": [
@@ -86,11 +96,14 @@
 				"app_documents",
 				"work_projects"
 			],
-			"readPermission": "document.read"
+			"readPermissions": [
+				"document.read"
+			]
 		},
 		{
 			"id": "images",
 			"entity": "image",
+			"schemaExport": "images",
 			"table": "app_images",
 			"load": "whole",
 			"primaryKey": [
@@ -108,11 +121,14 @@
 				"app_images",
 				"work_projects"
 			],
-			"readPermission": "image.read"
+			"readPermissions": [
+				"image.read"
+			]
 		},
 		{
 			"id": "invoice_lines",
 			"entity": "invoice_line",
+			"schemaExport": "invoice_lines",
 			"table": "app_invoice_lines",
 			"load": "whole",
 			"primaryKey": [
@@ -129,11 +145,14 @@
 				"app_invoice_lines",
 				"app_invoices"
 			],
-			"readPermission": "invoice.read"
+			"readPermissions": [
+				"invoice.read"
+			]
 		},
 		{
 			"id": "labels",
 			"entity": "label",
+			"schemaExport": "labels",
 			"table": "app_labels",
 			"load": "whole",
 			"primaryKey": [
@@ -147,11 +166,14 @@
 			"readsTables": [
 				"app_labels"
 			],
-			"readPermission": "label.read"
+			"readPermissions": [
+				"label.read"
+			]
 		},
 		{
 			"id": "people",
 			"entity": "person",
+			"schemaExport": "people",
 			"table": "app_people",
 			"load": "whole",
 			"primaryKey": [
@@ -166,11 +188,14 @@
 			"readsTables": [
 				"app_people"
 			],
-			"readPermission": "person.read"
+			"readPermissions": [
+				"person.read"
+			]
 		},
 		{
 			"id": "projects",
 			"entity": "project",
+			"schemaExport": "projects",
 			"table": "work_projects",
 			"load": "whole",
 			"primaryKey": [
@@ -188,11 +213,14 @@
 			"readsTables": [
 				"work_projects"
 			],
-			"readPermission": "project.read"
+			"readPermissions": [
+				"project.read"
+			]
 		},
 		{
 			"id": "tasks",
 			"entity": "task",
+			"schemaExport": "tasks",
 			"table": "app_tasks",
 			"load": "on_demand",
 			"primaryKey": [
@@ -212,11 +240,14 @@
 			"readsTables": [
 				"app_tasks"
 			],
-			"readPermission": "task.read"
+			"readPermissions": [
+				"task.read"
+			]
 		},
 		{
 			"id": "task_comments",
 			"entity": "task_comment",
+			"schemaExport": "task_comments",
 			"table": "app_task_comments",
 			"load": "whole",
 			"primaryKey": [
@@ -236,7 +267,9 @@
 				"app_task_comments",
 				"app_tasks"
 			],
-			"readPermission": "task.read"
+			"readPermissions": [
+				"task.read"
+			]
 		}
 	],
 	"tables": [

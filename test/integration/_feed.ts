@@ -84,9 +84,14 @@ interface HeldRow {
 const isHeld = ({ tags, active }: HeldRow): boolean =>
 	tags.length === 0 || tags.some((tag) => tag.split('/').every((needs, pos) => needs === '' || active[pos] === true));
 
-/** An open feed, as a browser holds one. Rows are named by their `id` column. */
+/** A row's name, from the columns Electric sent of it. Every message of a row carries its primary key. */
+export type NameRow = (row: Readonly<Record<string, string | null>>) => string;
+const byId: NameRow = (row) => row.id!;
+
+/** An open feed, as a browser holds one. */
 export class Feed {
 	readonly #stack: Pick<ElectricStack, 'shapeUrl'>;
+	readonly #nameRow: NameRow;
 	readonly #rows = new Map<string, HeldRow>();
 	#at: FeedPosition = FROM_THE_START;
 	#refetches = 0;
@@ -95,18 +100,20 @@ export class Feed {
 	private constructor(
 		stack: Pick<ElectricStack, 'shapeUrl'>,
 		readonly rule: FeedRule,
+		nameRow: NameRow,
 	) {
 		this.#stack = stack;
+		this.#nameRow = nameRow;
 	}
 
 	/** Opens the feed and reads it to "up to date". */
-	static async open(stack: Pick<ElectricStack, 'shapeUrl'>, rule: FeedRule): Promise<Feed> {
-		const feed = new Feed(stack, rule);
+	static async open(stack: Pick<ElectricStack, 'shapeUrl'>, rule: FeedRule, nameRow: NameRow = byId): Promise<Feed> {
+		const feed = new Feed(stack, rule, nameRow);
 		await feed.catchUp();
 		return feed;
 	}
 
-	/** The ids held, sorted. Whole only at "up to date", which is where every read below stops. */
+	/** The names of the rows held, sorted. Whole only at "up to date", which is where every read below stops. */
 	ids(): string[] {
 		return [...this.#rows.values()].map((row) => row.id).sort();
 	}
@@ -186,7 +193,7 @@ export class Feed {
 				const held = kind === 'update' ? this.#rows.get(key!) : undefined;
 				const kept = held?.tags.filter((tag) => !headers.removed_tags?.includes(tag)) ?? [];
 				this.#rows.set(key!, {
-					id: value!.id!,
+					id: this.#nameRow(value!),
 					tags: [...new Set([...kept, ...(headers.tags ?? [])])],
 					active: [...(headers.active_conditions ?? held?.active ?? [])],
 				});

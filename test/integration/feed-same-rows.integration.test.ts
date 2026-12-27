@@ -9,15 +9,14 @@
  * `just test-electric`, in CI's integration job. Without Docker it fails.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import type { PgTable } from 'drizzle-orm/pg-core';
 import { Pool } from 'pg';
 
-import type { TableScope } from '../../runtime/base-classes/scope-filters';
 import { FeedRefusedError, feedRule } from '../../runtime/sync/feed-rule';
 import { ELECTRIC_ROLE } from '../../src/derived/sync';
 import { startElectric, type ElectricStack } from './_electric';
 import { askElectric, Feed } from './_feed';
-import { eachTestMissing, hiddenOnlyBy, sameRows, WrongRowsError, type SameRowsCase, type World } from './_same-rows';
+import { FOLLOWED_TESTS, holdCase, testsOf, thrown } from './_hold-case';
+import { eachTestMissing, sameRows, WrongRowsError, type SameRowsCase, type World } from './_same-rows';
 import { generateSyncProject } from './_sync-project';
 
 const project = await generateSyncProject();
@@ -133,9 +132,8 @@ const CASES: SameRowsCase[] = [
 	},
 ];
 
-it('every test a generated scope asks is held by a case, or has no feed', () => {
-	const asked = (scope: TableScope<PgTable>) => eachTestMissing(scope).map(({ test }) => test);
-	const held = new Set(CASES.flatMap((c) => asked(c.scope)));
+it('every test a generated scope asks is held by a case, here or in the suite of what follows, or has no feed', () => {
+	const held = new Set([...CASES.flatMap((c) => testsOf(c.scope)), ...FOLLOWED_TESTS]);
 	const caller = { userId: 'user-a', tenantId: TENANT_A };
 	const missed = Object.entries(project.scopes).flatMap(([table, scope]) => {
 		try {
@@ -144,36 +142,13 @@ it('every test a generated scope asks is held by a case, or has no feed', () => 
 			if (error instanceof FeedRefusedError) return [];
 			throw error;
 		}
-		return asked(scope).filter((test) => !held.has(test)).map((test) => `${table}: ${test}`);
+		return testsOf(scope).filter((test) => !held.has(test)).map((test) => `${table}: ${test}`);
 	});
 	expect(missed).toEqual([]);
 });
 
-/** What the guard throws, or null when it passes. */
-const thrown = (run: Promise<void>): Promise<unknown> => run.then(() => null, (error: unknown) => error);
-
 for (const c of CASES) {
-	describe(`the feed and the repository, for a ${c.entity}`, () => {
-		beforeAll(() => c.seed());
-
-		it('hold the rows each caller may read, at the first read and after every change', () => sameRows(world, c), 60_000);
-
-		for (const { test, scope } of eachTestMissing(c.scope)) {
-			it(`a rule without ${test} is reported, by exactly the rows that test alone hides`, async () => {
-				for (const [caller, requester] of Object.entries(c.callers)) {
-					const one = { ...c, callers: { [caller]: requester } };
-					const error = await thrown(sameRows(world, one, (_scope, ...rest) => feedRule(scope, ...rest)));
-					expect(error).toBeInstanceOf(WrongRowsError);
-					expect(error).toMatchObject({
-						entity: c.entity,
-						caller,
-						feed: { extra: hiddenOnlyBy(c, caller, test), missing: [] },
-						repository: { extra: [], missing: [] },
-					});
-				}
-			}, 60_000);
-		}
-	});
+	holdCase(c, () => world);
 }
 
 // SYNC-1: every case above ran over the login and the publication `electric.sql` made, so they show that it is enough.

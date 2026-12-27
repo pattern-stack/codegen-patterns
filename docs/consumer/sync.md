@@ -24,7 +24,8 @@ entity:
   the project's mode. Writing `sync: electric` on it is an error.
 - An entity whose rows belong to one person (`user_tracking`) can't be a feed yet, nor can one that follows such a row.
   Nor can any entity on SQLite. `entity new` stops, and lists every entity to write `sync: api` on.
-- A junction has no `sync:` key, and no feed yet.
+- A junction has no `sync:` key: it follows the project's mode. Its feed holds a link while both the rows it joins are in
+  sight. It has none when one of them says `api: false` or belongs to one person; `entity new` says which.
 
 `codegen project sync` prints the feeds: the table of each, the column that keeps tenants apart, the permission that
 reads it, and every table its rule reads.
@@ -51,8 +52,8 @@ login use the schema the tables are in. Then, for every table a feed reads, it:
 - grants `SELECT` on that table, and on no other;
 - adds the table to the publication.
 
-Some of these tables have no feed of their own. The owner of a part is one: the part's rows are in sight only while the
-owner is, so Electric must see the owner change too. A new table that you don't apply the file for never moves in the
+Some of these tables may have no feed of their own: the owner of a part, the base of a kind, the two ends of a link. Their
+rows decide which others are in sight, so Electric must see them change too. A new table that you don't apply the file for never moves in the
 browser, and nothing reports an error.
 
 **3. Set the login's password, once, by hand.** The file never holds it:

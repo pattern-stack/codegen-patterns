@@ -17,28 +17,34 @@ export interface ResolvedSync {
 	declared: boolean;
 }
 
-/** One entity's rows as Electric streams them. */
+/** One entity's rows, or one junction's, as Electric streams them. */
 export interface Feed {
-	/** The feed's name in a token, a URL and the browser: the entity's `plural`. */
+	/** The feed's name in a token, a URL and the browser: the entity's `plural`, or the junction's. */
 	id: string;
+	/** The entity, or the junction, by its name. */
 	entity: string;
+	/** The table's name in the generated schema, and its key in the manifest's `SCOPES`. A junction's is not its `id`. */
+	schemaExport: string;
 	/** The SQL table (`sqlTableName`). */
 	table: string;
 	load: SyncLoad;
-	/** SQL column names. */
+	/** SQL column names. A junction has no `id`: its key is both its ends', and its identity role when it has one. */
 	primaryKey: string[];
 	/** Every column of the table, in the order it declares them (SQL names). */
 	columns: string[];
-	/** The column the feed's rule filters the tenant on; `null` for an entity that is not tenant-scoped. */
+	/** The table's own column the rule filters the tenant on; `null` when it has none (a junction's ends have theirs). */
 	tenantColumn: string | null;
 	/**
-	 * Every SQL table the feed's rule reads, sorted: its own, and the row each row follows (a family child's base, a
-	 * part's owner) when that row can put it out of sight, to any depth. Electric follows a change only in a table that
-	 * is published, so each of these is, whether or not it has a feed of its own.
+	 * Every SQL table the feed's rule reads, sorted: its own, and the rows each row follows (a family child's base, a
+	 * part's owner, both ends of a link) when they can put it out of sight, to any depth. Electric follows a change only in
+	 * a table that is published, so each of these is, whether or not it has a feed of its own.
 	 */
 	readsTables: string[];
-	/** The permission that reads it, from the access catalog (a part's is its owner's). */
-	readPermission: string;
+	/**
+	 * The permissions that read it, every one of them needed, from the access catalog. An entity's is one (a part's is its
+	 * owner's). A junction has none of its own: a link says something of both the rows it joins, so it takes both theirs.
+	 */
+	readPermissions: string[];
 }
 
 /** The rules a problem breaks, each a row of `SYNC_RULES` (`./issues.ts`). */
@@ -75,11 +81,11 @@ export interface SyncIssue {
 export interface ProjectSync {
 	/** What an entity with no `sync:` of its own resolves to. */
 	projectMode: SyncMode;
-	/** In entity-name order. */
+	/** In name order: the entities', then the junctions'. */
 	feeds: Feed[];
 	/** Every table some feed reads, sorted: what `electric.sql` publishes. */
 	tables: string[];
-	/** What the YAML alone can answer: the entities that cannot have a feed, and what does not work in the browser yet. */
+	/** What the YAML alone can answer: the entities and junctions that cannot have a feed, and what does not work in the browser yet. */
 	issues: SyncIssue[];
 }
 

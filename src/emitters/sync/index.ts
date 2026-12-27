@@ -79,7 +79,7 @@ export function formatFeeds(sync: ProjectSync): string[] {
 	if (sync.feeds.length === 0) return ["No feeds: no entity syncs. Write 'sync: electric' on an entity to stream its rows."];
 	const rows = [
 		['feed', 'table', 'loaded', 'tenant column', 'read with', 'reads'],
-		...sync.feeds.map((f) => [f.id, f.table, LOAD_WORDS[f.load], f.tenantColumn ?? 'none', f.readPermission, f.readsTables.join(', ')]),
+		...sync.feeds.map((f) => [f.id, f.table, LOAD_WORDS[f.load], f.tenantColumn ?? 'none', f.readPermissions.join(' and '), f.readsTables.join(', ')]),
 	];
 	const widths = rows[0]!.map((_, i) => Math.max(...rows.map((r) => r[i]!.length)));
 	const print = (r: string[]) => `  ${r.map((v, i) => (i < r.length - 1 ? v.padEnd(widths[i]!) : v)).join('  ')}`;

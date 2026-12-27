@@ -17,7 +17,7 @@ export const SYNC_RULES: Readonly<Record<SyncRule, Pick<SyncIssue, 'severity' | 
 	user_rows: { severity: 'error', on: 'entity' },
 	/** The target database is one Electric cannot follow. */
 	database: { severity: 'error', on: 'entity' },
-	/** A junction's rows have no feed yet, and its browser collection is an Electric one (until SYNC-4). */
+	/** A junction that cannot have a feed, for what one of its ends is. A warning: it has no `sync:` key to write otherwise. */
 	junction_rows: { severity: 'warning', on: 'junction' },
 	/** The generated collections load every row whatever `load:` says (until SYNC-3). */
 	on_demand_in_browser: { severity: 'warning', on: 'entity' },

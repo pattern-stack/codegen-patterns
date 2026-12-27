@@ -306,13 +306,13 @@ describe('the post-step', () => {
 		expect(fs.readFileSync(sqlFile(root), 'utf8')).toBe('-- mine\n');
 	});
 
-	test('a junction with no feed yet is a warning, printed and in --json; so is a load the browser does not read', async () => {
-		const root = mkProject([note({ sync: { mode: 'electric', load: 'on_demand' } }), tag()], { generate: { frontend: true } });
+	test('a junction that cannot have a feed is a warning, printed and in --json; so is a load the browser does not read', async () => {
+		const root = mkProject([note({ sync: { mode: 'electric', load: 'on_demand' } }), { ...tag(), api: false }], { generate: { frontend: true } });
 		fs.mkdirSync(path.join(root, 'junctions'));
 		fs.writeFileSync(path.join(root, 'junctions', 'note_tag.yaml'), 'pattern: Junction\nbetween: [note, tag]\n');
 		const text = await run(NEW, root);
 		expect(text.code).toBe(0);
-		expect(text.out).toContain('sync: junction note_tag: its rows cannot be streamed yet');
+		expect(text.out).toContain('sync: junction note_tag: its rows cannot be streamed, because it joins tag');
 		expect(text.out).toContain("sync: entity note: 'load: on_demand' is not read in the browser yet");
 		const { out } = await run([...NEW, '--json'], root);
 		expect(syncOf(out).warnings.map((w) => [w.rule, w.name])).toEqual([
@@ -322,6 +322,17 @@ describe('the post-step', () => {
 		const printed = await run(['project', 'sync', '--check'], root);
 		expect(printed.code).toBe(0);
 		expect(printed.out).toContain('junction note_tag');
+	});
+
+	test('a junction whose ends both have a way in has a feed, in electric.sql and in what the command prints', async () => {
+		const root = mkProject([note(), tag()], { generate: { frontend: true } });
+		fs.mkdirSync(path.join(root, 'junctions'));
+		fs.writeFileSync(path.join(root, 'junctions', 'note_tag.yaml'), 'pattern: Junction\nbetween: [note, tag]\n');
+		const { code, out } = await run([...NEW, '--json'], root);
+		expect(code).toBe(0);
+		expect(syncOf(out)).toMatchObject({ feeds: ['notes', 'tags', 'note_tags'], warnings: [] });
+		expect(fs.readFileSync(sqlFile(root), 'utf8')).toContain('ALTER TABLE "note_tags" REPLICA IDENTITY FULL;');
+		expect((await run(['project', 'sync'], root)).out).toMatch(/note_tags +note_tags +whole +none +note\.read and tag\.read +note_tags/);
 	});
 
 	test('with `generate.frontend` on and pattern-stack wiring no frontend is emitted, so nothing syncs by default', async () => {

@@ -1,11 +1,11 @@
 /**
- * `feed-rule.ts`: an entity's scope printed as Electric's `where` (SYNC-0).
+ * `feed-rule.ts`: an entity's scope printed as Electric's `where` (SYNC-0), and the rows it follows (SYNC-4).
  *
  * These hold the text and the refusals. That Electric takes the text, and that a feed opened with it holds the rows the
  * repository returns, is `just test-electric`: a test that never asks Electric can't show either.
  */
 import { describe, expect, it } from 'bun:test';
-import { PgDialect, pgSchema, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { PgDialect, pgSchema, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 import { scopeFilter, tableScope, UNSCOPED, type ScopeConfig } from '../../../../runtime/base-classes/scope-filters';
 import { MissingTenantIdError, withRequester, type RequesterContext } from '../../../../runtime/base-classes/tenant-context';
@@ -16,20 +16,32 @@ const MEMBER: RequesterContext = { userId: 'user-1', tenantId: TENANT };
 
 const projects = pgTable('projects', {
 	id: uuid('id').primaryKey(),
+	workspaceId: uuid('workspace_id').notNull(),
+	programId: uuid('program_id').notNull(),
 	userId: uuid('user_id'),
 	deletedAt: timestamp('deleted_at'),
 });
+const programs = pgSchema('crm').table('programs', { id: uuid('id').primaryKey(), deletedAt: timestamp('deleted_at') });
 const tasks = pgTable('app_tasks', {
 	id: uuid('id').primaryKey(),
-	workspaceId: uuid('workspace_id'),
+	workspaceId: uuid('workspace_id').notNull(),
 	userId: uuid('user_id'),
-	projectId: uuid('project_id'),
+	projectId: uuid('project_id').notNull(),
+	parentId: uuid('parent_id'),
 	deletedAt: timestamp('deleted_at'),
 });
+const people = pgTable('people', { id: uuid('id').primaryKey(), workspaceId: uuid('workspace_id').notNull() });
+const projectPeople = pgTable(
+	'project_people',
+	{ projectId: uuid('project_id').notNull(), personId: uuid('person_id').notNull() },
+	(t) => [primaryKey({ columns: [t.projectId, t.personId] })],
+);
 
 const scope = (over: Partial<ScopeConfig> = {}) => tableScope(tasks, { ...UNSCOPED, ...over } as ScopeConfig);
 const TENANT_SCOPED = { tenantScoped: true, tenantColumn: 'workspaceId' } as const;
 const PROJECT_SCOPE: ScopeConfig = { ...UNSCOPED, softDelete: true };
+/** A project that is itself a part, of a program. */
+const PROJECT_OF_PROGRAM: ScopeConfig = { ...PROJECT_SCOPE, ownerScope: { table: programs, key: 'programId', scope: PROJECT_SCOPE } };
 
 function refusal(print: () => unknown): FeedRefusal {
 	try {
@@ -78,7 +90,7 @@ describe('feedRule: what it prints', () => {
 	});
 
 	it('quotes names: a schema, capitals, and a quote inside one', () => {
-		const odd = pgSchema('Crm').table('My "Tasks"', { id: uuid('id').primaryKey(), tenant: text('Tenant "Id"') });
+		const odd = pgSchema('Crm').table('My "Tasks"', { id: uuid('id').primaryKey(), tenant: text('Tenant "Id"').notNull() });
 		const s = tableScope(odd, { ...UNSCOPED, tenantScoped: true, tenantColumn: 'tenant' });
 		expect(feedRule(s, MEMBER, 'Tasks')).toEqual({
 			table: '"Crm"."My ""Tasks"""',
@@ -89,20 +101,96 @@ describe('feedRule: what it prints', () => {
 
 	it('the same tests, in the same order, as the repository prints from the same scope', async () => {
 		const dialect = new PgDialect();
-		for (const softDelete of [true, false]) {
-			for (const tenant of [TENANT_SCOPED, {}]) {
-				const s = scope({ softDelete, ...tenant });
-				const rule = feedRule(s, MEMBER, 'Tasks');
-				const repository = await withRequester(MEMBER, () => {
-					const filter = scopeFilter(tasks, s, 'Tasks');
-					return filter === undefined ? null : dialect.sqlToQuery(filter);
-				});
-				// Drizzle qualifies each column with its table, parenthesizes each test, and writes lower case.
-				const plain = repository?.sql.replaceAll('"app_tasks".', '').replace(/[()]/g, '') ?? null;
-				expect(plain).toBe(rule.where?.replaceAll('IS NULL', 'is null').replaceAll(' AND ', ' and ') ?? null);
-				expect(repository?.params ?? []).toEqual(Object.values(rule.params));
+		const followed: Partial<ScopeConfig>[] = [
+			{},
+			{ baseScope: { table: projects, scope: PROJECT_SCOPE } },
+			{ ownerScope: { table: projects, key: 'projectId', scope: PROJECT_OF_PROGRAM } },
+			{ ends: [{ table: projects, key: 'projectId', scope: { ...PROJECT_SCOPE, ...TENANT_SCOPED } }, { table: people, key: 'id', scope: { ...UNSCOPED, ...TENANT_SCOPED } }] },
+		];
+		for (const follows of followed) {
+			for (const softDelete of [true, false]) {
+				for (const tenant of [TENANT_SCOPED, {}]) {
+					const s = scope({ softDelete, ...tenant, ...follows });
+					const rule = feedRule(s, MEMBER, 'Tasks');
+					const repository = await withRequester(MEMBER, () => {
+						const filter = scopeFilter(tasks, s, 'Tasks');
+						return filter === undefined ? null : dialect.sqlToQuery(filter);
+					});
+					// One is `exists (select 1 from "t" where "t"."id" = "tasks"."key" and …)` and the other `"key" in (select "id" from
+					// "t" where …)`, Drizzle qualifies each column, parenthesizes each test and numbers a value each time it is used.
+					const plain = repository?.sql
+						.replace(/exists \(select 1 from (\S+) where \(+\S+"id" = \S+\.("\w+")\)* and /g, '$2 in select "id" from $1 where ')
+						.replace(/("\w+"\.)+(?="\w+"( =| is| in))/g, '')
+						.replace(/[()]/g, '')
+						.replace(/\$\d+/g, '$1') ?? null;
+					expect(plain).toBe(rule.where?.toLowerCase().replace(/[()]/g, '') ?? null);
+					expect([...new Set(repository?.params ?? [])]).toEqual(Object.values(rule.params));
+				}
 			}
 		}
+	});
+});
+
+describe('feedRule: a row that follows another', () => {
+	it('a part, by its key, under its owner’s rule', () => {
+		const part = scope({ ...TENANT_SCOPED, ownerScope: { table: projects, key: 'projectId', scope: PROJECT_SCOPE } });
+		expect(feedRule(part, MEMBER, 'Tasks')).toEqual({
+			table: '"app_tasks"',
+			where: '"workspace_id" = $1 AND "project_id" IN (SELECT "id" FROM "projects" WHERE "deleted_at" IS NULL)',
+			params: { '1': TENANT },
+		});
+	});
+
+	it('a part of a part, one subquery inside the other, on the followed table’s own name and schema', () => {
+		const part = scope({ ownerScope: { table: projects, key: 'projectId', scope: PROJECT_OF_PROGRAM } });
+		expect(feedRule(part, MEMBER, 'Tasks').where).toBe(
+			'"project_id" IN (SELECT "id" FROM "projects" WHERE "deleted_at" IS NULL AND ' +
+				'"program_id" IN (SELECT "id" FROM "crm"."programs" WHERE "deleted_at" IS NULL))',
+		);
+	});
+
+	it('a family child, by its own id, under its base’s rule, and through it the base’s owner', () => {
+		const child = (base: ScopeConfig) => scope({ ...TENANT_SCOPED, baseScope: { table: projects, scope: base } });
+		expect(feedRule(child(PROJECT_SCOPE), MEMBER, 'Tasks').where).toBe(
+			'"workspace_id" = $1 AND "id" IN (SELECT "id" FROM "projects" WHERE "deleted_at" IS NULL)',
+		);
+		expect(feedRule(child(PROJECT_OF_PROGRAM), MEMBER, 'Tasks').where).toBe(
+			'"workspace_id" = $1 AND "id" IN (SELECT "id" FROM "projects" WHERE "deleted_at" IS NULL AND ' +
+				'"program_id" IN (SELECT "id" FROM "crm"."programs" WHERE "deleted_at" IS NULL))',
+		);
+	});
+
+	it('a link, under the whole rule of each end: its tenant too, as one parameter', () => {
+		const link = tableScope(projectPeople, {
+			...UNSCOPED,
+			ends: [
+				{ table: projects, key: 'projectId', scope: tableScope(projects, { ...PROJECT_SCOPE, ...TENANT_SCOPED }) },
+				{ table: people, key: 'personId', scope: tableScope(people, { ...UNSCOPED, ...TENANT_SCOPED }) },
+			],
+		});
+		expect(feedRule(link, MEMBER, 'Links')).toEqual({
+			table: '"project_people"',
+			where:
+				'"project_id" IN (SELECT "id" FROM "projects" WHERE "deleted_at" IS NULL AND "workspace_id" = $1) AND ' +
+				'"person_id" IN (SELECT "id" FROM "people" WHERE "workspace_id" = $1)',
+			params: { '1': TENANT },
+		});
+	});
+
+	it('nothing, for a followed row whose scope asks nothing', () => {
+		const s = scope({ softDelete: true, ownerScope: { table: projects, key: 'projectId', scope: UNSCOPED } });
+		expect(feedRule(s, MEMBER, 'Tasks').where).toBe('"deleted_at" IS NULL');
+	});
+
+	it('asks IS NOT NULL beside every comparison of a column that can be null: a key, a tenant, what a subquery selects', () => {
+		const optional = pgTable('optional', { id: uuid('id'), workspaceId: uuid('workspace_id') });
+		const whole: ScopeConfig = { ...UNSCOPED, ...TENANT_SCOPED };
+		const s = tableScope(tasks, { ...UNSCOPED, ends: [{ table: optional, key: 'parentId', scope: whole }] });
+		expect(feedRule(s, MEMBER, 'Tasks').where).toBe(
+			'"parent_id" IS NOT NULL AND "parent_id" IN (SELECT "id" FROM "optional" WHERE ' +
+				'"id" IS NOT NULL AND "workspace_id" IS NOT NULL AND "workspace_id" = $1)',
+		);
+		expect(feedRule(tableScope(optional, whole), MEMBER, 'Optional').where).toBe('"workspace_id" IS NOT NULL AND "workspace_id" = $1');
 	});
 });
 
@@ -117,7 +205,7 @@ describe('feedRule: what it refuses', () => {
 	});
 
 	it('gives the first reason, in one order: an unknown test, the user, the tenant, a followed row', () => {
-		const ownerScope = { table: projects, key: 'projectId', scope: PROJECT_SCOPE };
+		const ownerScope = { table: projects, key: 'projectId', scope: { ...PROJECT_SCOPE, userTracking: true } };
 		const nobody = { tenantId: null, tenantScope: 'all' } as const;
 		const all = { ...TENANT_SCOPED, userTracking: true, ownerScope };
 		const unknown = { ...all, archived: true } as unknown as Partial<ScopeConfig>;
@@ -127,7 +215,14 @@ describe('feedRule: what it refuses', () => {
 		expect(refusal(() => feedRule(notTracked, nobody, 'Tasks'))).toBe('every_tenant');
 		expect(refusal(() => feedRule(notTracked, { tenantId: null }, 'Tasks'))).toBe('system_partition');
 		expect(() => feedRule(notTracked, {}, 'Tasks')).toThrow(MissingTenantIdError);
-		expect(refusal(() => feedRule(notTracked, MEMBER, 'Tasks'))).toBe('followed_row');
+		expect(refusal(() => feedRule(notTracked, MEMBER, 'Tasks'))).toBe('user_tracking');
+	});
+
+	it('a link with a tenant-scoped end, and a caller in no one tenant: the link has no tenant of its own to ask', () => {
+		const link = tableScope(projectPeople, { ...UNSCOPED, ends: [{ table: people, key: 'personId', scope: { ...UNSCOPED, ...TENANT_SCOPED } }] });
+		expect(refusal(() => feedRule(link, { tenantId: null }, 'Tasks'))).toBe('system_partition');
+		expect(refusal(() => feedRule(link, { tenantId: TENANT, tenantScope: 'all' }, 'Tasks'))).toBe('every_tenant');
+		expect(() => feedRule(link, { userId: 'user-1' }, 'Tasks')).toThrow(MissingTenantIdError);
 	});
 
 	it('a user-tracked table, for every caller', () => {
@@ -137,25 +232,13 @@ describe('feedRule: what it refuses', () => {
 		}
 	});
 
-	it('a table that follows its base or its owner', () => {
-		expect(refusal(() => feedRule(scope({ baseScope: { table: projects, scope: PROJECT_SCOPE } }), MEMBER, 'Tasks'))).toBe('followed_row');
-		const part = scope({ ...TENANT_SCOPED, ownerScope: { table: projects, key: 'projectId', scope: PROJECT_SCOPE } });
-		expect(refusal(() => feedRule(part, MEMBER, 'Tasks'))).toBe('followed_row');
-	});
-
-	it('a link that follows its ends, and one with an end that is user-tracked', () => {
-		const end = { table: projects, key: 'projectId', scope: PROJECT_SCOPE };
-		expect(refusal(() => feedRule(scope({ ends: [end] }), MEMBER, 'Tasks'))).toBe('followed_row');
-		const tracked = { ...end, scope: { ...PROJECT_SCOPE, userTracking: true } };
-		expect(refusal(() => feedRule(scope({ ends: [tracked, end] }), MEMBER, 'Tasks'))).toBe('user_tracking');
-	});
-
 	it('a followed row that is user-tracked, at any depth, as user-tracked', () => {
 		const tracked: ScopeConfig = { ...UNSCOPED, userTracking: true };
 		const owner = { table: projects, key: 'projectId', scope: tracked };
 		expect(refusal(() => feedRule(scope({ ownerScope: owner }), MEMBER, 'Tasks'))).toBe('user_tracking');
 		const chain = scope({ baseScope: { table: tasks, scope: { ...UNSCOPED, ownerScope: owner } } });
 		expect(refusal(() => feedRule(chain, MEMBER, 'Tasks'))).toBe('user_tracking');
+		expect(refusal(() => feedRule(scope({ ends: [owner] }), MEMBER, 'Tasks'))).toBe('user_tracking');
 	});
 
 	it('a scope that leaves a test unsaid, or holds one it does not know: never a wider rule', () => {
@@ -169,11 +252,15 @@ describe('feedRule: what it refuses', () => {
 		expect(refusal(() => feedRule(newer, MEMBER, 'Tasks'))).toBe('incomplete_scope');
 		// The same, on a row this one follows.
 		const owner = { table: projects, key: 'projectId', scope: { ...PROJECT_SCOPE, archived: true } as unknown as ScopeConfig };
-		expect(refusal(() => feedRule(scope({ ownerScope: owner }), MEMBER, 'Tasks'))).toBe('incomplete_scope');
+		for (const follows of [{ ownerScope: owner }, { baseScope: owner }, { ends: [owner] }]) {
+			expect(refusal(() => feedRule(scope(follows), MEMBER, 'Tasks'))).toBe('incomplete_scope');
+		}
 	});
 
 	it('a scope naming a column the table does not have', () => {
 		const s = tableScope(projects, { ...UNSCOPED, tenantScoped: true, tenantColumn: 'tenantId' });
 		expect(() => feedRule(s, MEMBER, 'Projects')).toThrow("Projects: table has no column 'tenantId'");
+		const link = scope({ ends: [{ table: projects, key: 'projectKey', scope: PROJECT_SCOPE }] });
+		expect(() => feedRule(link, MEMBER, 'Tasks')).toThrow("Tasks: table has no column 'projectKey'");
 	});
 });

@@ -1,0 +1,22 @@
+# A part: read while its course is. It can also be deleted by itself.
+entity:
+  name: lesson
+  plural: lessons
+
+tenant_scoped: true
+behaviors: [timestamps, soft_delete]
+
+fields:
+  workspace_id:
+    type: uuid
+    required: true
+  name:
+    type: string
+    required: true
+
+relationships:
+  course:
+    type: part_of
+    target: course
+    foreign_key: course_id
+    inverse: lessons

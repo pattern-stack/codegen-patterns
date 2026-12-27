@@ -1,0 +1,20 @@
+# The base of a family. Its kind has no deleted_at of its own: it follows this row.
+entity:
+  name: gathering
+  plural: gatherings
+
+discriminator: kind
+tenant_scoped: true
+behaviors: [timestamps, soft_delete]
+
+fields:
+  workspace_id:
+    type: uuid
+    required: true
+  kind:
+    type: enum
+    choices: [workshop]
+    required: true
+  name:
+    type: string
+    required: true

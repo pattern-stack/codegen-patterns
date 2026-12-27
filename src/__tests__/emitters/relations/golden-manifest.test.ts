@@ -147,6 +147,8 @@ describe('relations golden manifest', () => {
 		expect(emitted).toContain(
 			"export const OPPORTUNITY_CONTACTS_SCOPE = tableScope(schema.opportunityContacts, { tenantScoped: false, softDelete: false, userTracking: false, ends: [{ table: schema.contacts, key: 'contactId', scope: CONTACTS_SCOPE }] });",
 		);
+		const constants = [...emitted.matchAll(/^export const (\w+_SCOPE) =/gm)].map((m) => m[1]);
+		expect(constants).toEqual(['ACCOUNTS_SCOPE', 'CONTACTS_SCOPE', 'SAVED_VIEWS_SCOPE', 'OPPORTUNITY_CONTACTS_SCOPE']);
 	});
 
 	// ── READ-1 (#843), LINK-1: the exported root scope of every table ─────────

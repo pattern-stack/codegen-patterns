@@ -1,0 +1,27 @@
+# The base of a family, and a part of a course: its kind follows it, and through it the course.
+entity:
+  name: exercise
+  plural: exercises
+
+discriminator: kind
+tenant_scoped: true
+behaviors: [timestamps, soft_delete]
+
+fields:
+  workspace_id:
+    type: uuid
+    required: true
+  kind:
+    type: enum
+    choices: [quiz]
+    required: true
+  name:
+    type: string
+    required: true
+
+relationships:
+  course:
+    type: part_of
+    target: course
+    foreign_key: course_id
+    inverse: exercises

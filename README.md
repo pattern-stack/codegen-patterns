@@ -306,8 +306,12 @@ The message lists every entity to write `sync: api` on. It is often more than th
 the same way, and in the browser an entity that syncs may only refer to ones that do.
 
 An `api: false` entity is not in the frontend at all, in either mode: no collection, no hooks, and an edge to it is
-dropped with a warning. A junction has no `sync:` key. It follows `frontend.sync.mode`, and its rows cannot be streamed
-yet, so under `electric` its collection stays empty; `entity new` and `codegen project sync` name each.
+dropped with a warning.
+
+A junction has no `sync:` key. It follows `frontend.sync.mode`, and under `electric` its links are a feed: each person gets
+the links whose two ends they may both read. A junction has no feed when an end says `api: false`, or when an end's rows
+belong to one person (`user_tracking`) or follow such a row. Its collection then stays empty, and `entity new` and
+`codegen project sync` name it and say why.
 
 ### What Electric needs from the database (`sync/electric.sql`)
 

@@ -201,6 +201,6 @@ revises, `yaml-reference.md` (junctions), `families-and-queries.md`, the codegen
   *Done in USER-1: the member is read under its own `SCOPES.<table>`.*
 - **A `via:` finder** (`queries:`). It names a junction and never joins it: what it generates doesn't compile (#680). Built, it must read the
   junction under `SCOPES.<table>`, as `findByRole` does.
-- Electric shapes of link tables (#733), and semantic queries, which don't go through a repository (TEN-1 §11).
+- Electric feeds of link tables (built in SYNC-4, on this scope), and semantic queries, which don't go through a repository (TEN-1 §11).
 - `relationship:` files, and links as entities (#679, ADR-048 step 5). That step deletes `ends` and `scopeOfLink` with
   the junction. `via.scope` and `MissingReferenceError` stay.
