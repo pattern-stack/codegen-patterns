@@ -256,7 +256,7 @@ codegen project access             # who can do what: permissions, roles, where 
 codegen project access --check     # exit 1 on any problem: a grant that names nothing, a permission no role is granted, no access: block
 codegen project sync               # what streams to the browser: feeds, the tables each reads, the permission that reads it
 codegen project sync --check --database-url "$DATABASE_URL"  # exit 1 when that Postgres is missing something a feed needs
-codegen update                     # re-sync vendored runtime + subsystems + skills after a package bump
+codegen update                     # re-sync vendored runtime + subsystems + skills after a package bump (when a release moves Drizzle, that comes first: see below)
 codegen project upgrade-auth       # wire the ADR-043 auth guard + boot check (idempotent)
 
 # Entities
@@ -356,6 +356,14 @@ codegen entity new --all --force && codegen junction new --all --force
 - **Migrations are not `drizzle-kit push` in shared/CI/prod.** Generate
   reviewable SQL with Atlas (`atlas migrate diff` → review → `atlas migrate
   apply`). `push` is dev-loop-only.
+- **When a release moves Drizzle, do that first and alone,** with the codegen you have (from 0.37.1; from an older one, take both in one step).
+  1. With the old kit, `bunx drizzle-kit generate`: it must find nothing, or commit and apply what it writes.
+  2. Exact `drizzle-orm` and `drizzle-kit`, no `^`, then `bunx drizzle-kit up` and `bunx drizzle-kit generate`, which must find nothing. Read the app's own queries against the
+     guide's list. Commit.
+  3. The new codegen, `codegen entity new --all`, and `codegen junction new --all` if there are junctions: the app doesn't start without them. Commit, and deploy both commits at once.
+
+  The guide, with what to do when `up` refuses:
+  https://github.com/pattern-stack/codegen-patterns/blob/main/docs/consumer/drizzle.md#moving-up-from-an-earlier-release-candidate
 - **Upgrades need a re-sync.** After `bun add @pattern-stack/codegen@latest`, run
   `codegen update`. Without it, the installed subsystems and skills (and in
   vendored mode, `src/shared/**`) are stale against the new package. Crossing

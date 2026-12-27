@@ -245,8 +245,8 @@ describe('backend repository template — every shaped read carries its predicat
   });
 
   it('every mask passes through checkColumns<C> with an EXPLICIT type argument (READ-1 §10 Found #1)', () => {
-    // Dropping `<C>` is clean on rc.4 and 70+ TS2352 on rc.5 — the rc.5 typecheck
-    // leg of `just test-baseline` is the real gate; this pins the shape cheaply.
+    // Dropping `<C>` is 70+ TS2352 since Drizzle 1.0.0-rc.5: the typechecks of
+    // `just test-baseline` are the real gate; this pins the shape cheaply.
     const output = renderRepository(buildBackendLocals(queriesEntity, withEntities()));
     const masked = output.match(/columns: (this\.checkColumns|mask\.columns)/g) ?? [];
     const typed = output.match(/this\.checkColumns<C>\((opts|query)\?\.columns\)/g) ?? [];

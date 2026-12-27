@@ -14,6 +14,7 @@
 import { Database } from 'bun:sqlite';
 import { beforeEach, describe, expect, it } from 'bun:test';
 import { eq, sql } from 'drizzle-orm';
+import { bunSQLiteCodecs } from 'drizzle-orm/bun-sqlite';
 import { check, integer, numeric, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 /**
@@ -50,17 +51,22 @@ function handleOver(db: Database): SqlHandle {
 	};
 }
 
-/** The mapping crew's generated store will use: all/values → values, get → its first row, run → run. */
+/** The mapping crew's generated store will use: all → values, get → its first row, run → run. */
 function drizzleOver(handle: SqlHandle) {
-	return drizzle(async (q, params, method) => {
-		const p = params as SqlValue[];
-		if (method === 'run') {
-			await handle.run(q, ...p);
-			return { rows: [] };
-		}
-		const rows = await handle.values(q, ...p);
-		return { rows: method === 'get' ? (rows[0] ?? undefined) : rows } as { rows: unknown[] };
-	});
+	const values = (q: string, params: SqlValue[], rowMode?: string) => {
+		// The builders ask for arrays; only a raw `db.all(sql…)` asks for objects, which this handle has none of.
+		if (rowMode === 'object') throw new Error(`no rows as objects: ${q}`);
+		return handle.values(q, ...params);
+	};
+	return drizzle(
+		{
+			run: (q, params) => handle.run(q, ...params),
+			all: (q: string, params: SqlValue[], rowMode?: string) => values(q, params, rowMode),
+			get: async (q: string, params: SqlValue[], rowMode?: string) => (await values(q, params, rowMode))[0],
+		},
+		// The proxy has none of its own: without them a boolean comes back as 0 or 1.
+		{ codecs: bunSQLiteCodecs },
+	);
 }
 
 const ISO_NOW = sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;

@@ -1232,7 +1232,7 @@ export abstract class BaseRepository<
    * Returns the mask typed as plain `C` — WITHOUT the `NonEmptyMask` brand — so
    * the query config Drizzle infers its result from carries `columns: C`, the
    * same `C` the generated `<Entity>Result<W, C>` names. With the brand still on
-   * it the two results are distinct deferred types, and on 1.0.0-rc.5 the
+   * it the two results are distinct deferred types, and since 1.0.0-rc.5 the
    * generated `rows as <Entity>Result<W, C>` is a TS2352 (measured).
    */
   protected checkColumns<C>(columns: (C & NonEmptyMask<C>) | undefined): C | undefined {

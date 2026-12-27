@@ -1677,7 +1677,7 @@ export const EntityDefinitionSchema = z
     //   { fields, where, name }            a partial rule. `where` is raw SQL; this table's column names in it are
     //                                      rewritten to Drizzle column references. `name` is required.
     //   { fields, natural_key: true }      the upsert's ON CONFLICT target (below)
-    // `where` and `nulls_not_distinct: true` are exclusive: drizzle-orm 1.0.0-rc.4 has no NULLS
+    // `where` and `nulls_not_distinct: true` are exclusive: drizzle-orm 1.0.0-rc.5 has no NULLS
     // option on a partial index. `name` defaults to <table>_<col1>_<col2>_uniq.
     unique_indexes: z
       .array(
@@ -1711,7 +1711,7 @@ export const EntityDefinitionSchema = z
                 code: 'custom',
                 path: ['nulls_not_distinct'],
                 message:
-                  '`where` and `nulls_not_distinct: true` cannot be combined: drizzle-orm 1.0.0-rc.4 has no NULLS NOT DISTINCT option on a partial index',
+                  '`where` and `nulls_not_distinct: true` cannot be combined: drizzle-orm 1.0.0-rc.5 has no NULLS NOT DISTINCT option on a partial index',
               });
             }
             const expression = entry.fields.some((key) => typeof key !== 'string' && key.expression !== undefined);
@@ -1720,7 +1720,7 @@ export const EntityDefinitionSchema = z
                 code: 'custom',
                 path: ['nulls_not_distinct'],
                 message:
-                  "an expression and 'nulls_not_distinct: true' cannot be combined: drizzle-orm 1.0.0-rc.4 has no NULLS NOT DISTINCT option on an index over one",
+                  "an expression and 'nulls_not_distinct: true' cannot be combined: drizzle-orm 1.0.0-rc.5 has no NULLS NOT DISTINCT option on an index over one",
               });
             }
             if (entry.where !== undefined && entry.name === undefined) {

@@ -18,21 +18,8 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../config/drizzle-version.js';
 import { resolveCliEntry } from '../server/cli-runner.js';
-
-/**
- * The drizzle versions the generator itself is built against. Pinning the demo
- * to these is the whole point: a kit from a different line produces
- * "unresolved decisions" against this ORM's schema output.
- */
-function pinnedDrizzleVersions(): { kit: string; orm: string } {
-	const pkgPath = path.resolve(import.meta.dirname, '..', '..', '..', 'package.json');
-	const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as {
-		devDependencies?: Record<string, string>;
-	};
-	const dev = pkg.devDependencies ?? {};
-	return { kit: dev['drizzle-kit'] ?? '1.0.0-rc.4', orm: dev['drizzle-orm'] ?? '1.0.0-rc.4' };
-}
 
 export interface MaterializeOptions {
 	/** Where to build the project. Created if missing; reused if present. */
@@ -134,7 +121,6 @@ export function materializeDemoProject(options: MaterializeOptions): Materialize
 
 	let dbConfigured = false;
 	if (options.databaseUrl) {
-		const { kit, orm } = pinnedDrizzleVersions();
 		fs.writeFileSync(
 			path.join(projectDir, 'drizzle.config.ts'),
 			[
@@ -153,7 +139,8 @@ export function materializeDemoProject(options: MaterializeOptions): Materialize
 			].join('\n'),
 		);
 		fs.writeFileSync(path.join(projectDir, '.env'), `DATABASE_URL=${options.databaseUrl}\n`);
-		run('bun', ['add', '-d', `drizzle-kit@${kit}`, `drizzle-orm@${orm}`], projectDir, log);
+		// The generator's own versions: a kit of another line can't read this ORM's schema.
+		run('bun', ['add', '-d', DRIZZLE_KIT, DRIZZLE_ORM], projectDir, log);
 		dbConfigured = true;
 	}
 

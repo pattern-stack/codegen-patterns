@@ -85,6 +85,50 @@ now says what to do: "this app's generated code is from an older codegen … Run
   an owner or a soft delete. Both may start. Generate again all the same.
 - **`entity new --all` first asks for `scopedClient(…)` in your database file,** and says how.
 
+### Drizzle 1.0.0-rc.5 (DRZ-3)
+
+**`drizzle-orm` 1.0.0-rc.5 is the one version codegen works with now**, for `@pattern-stack/codegen` and `@pattern-stack/jobs`: the peer range is
+`>=1.0.0-rc.5 <1.0.0-rc.6`. Spec: `docs/specs/DRZ-3.md`.
+
+**Why.** On rc.4 a transaction whose connection is cut as it starts never gives that connection back. An app that lives through a
+database restart runs out of connections, and then every query waits for ever: a pool of 10 lost 6 of them in three restarts under load.
+
+#### Upgrading
+
+1. **Move Drizzle first and alone, with codegen 0.37.1, and commit; then take this release with `entity new --all`, and commit. Two commits, one deploy:** rc.5 alone doesn't keep the app alive
+   through a cut connection. From an older codegen, take both in one step. Convert the migrations folder once, with `drizzle-kit up`, right after the
+   two packages and before the first `generate`, which must then say "No schema changes" (with this release already in, it may bring what this release changes, and only that). Without `up` your next deploy
+   fails: `drizzle-kit migrate` refuses the folder. The steps, and what an open branch does, are in `docs/consumer/drizzle.md`,
+   "Moving up from an earlier release candidate". With no migrations folder (`push`), leave out the last line:
+
+   ```bash
+   bun add --exact drizzle-orm@1.0.0-rc.5
+   bun add -D --exact drizzle-kit@1.0.0-rc.5
+   bunx drizzle-kit up
+   ```
+2. **Take the `^` off both in your `package.json`.** With `"^1.0.0-rc.4"`, which the guides used to say, bun leaves you on rc.4 or takes a test build of
+   Drizzle's, and nothing says so until this release is in.
+3. **Look for `undefined`, and for an empty `AND: []` or `OR: []`, in a `db.query` filter.** `where: { status: undefined }`, or a `where` that is itself `undefined`, throws, and
+   so does the empty list. They used to mean no filter.
+4. **An app that calls `withReplicas(…)`:** every read goes to the primary now, a generated repository's too, and the replicas stand idle. Look at the primary's load. A read of
+   your own can say `db.$replica`.
+5. **An app on SQLite through `drizzle-orm/sqlite-proxy`:** it takes three functions instead of one, and `codecs`. Without `codecs` a boolean comes back as 0 or
+   1 and JSON as text, with no error. `docs/CONSUMER-SETUP.md` has the lines.
+6. **Don't take rc.6 yet.** There `db.execute(sql…)` gives a date as a `Date` where it gave text, read in the time zone of the process, and no type
+   warns of it.
+
+`(await db.execute(sql…)).rows` no longer compiles without a row type: write `db.execute<{ n: number }>(sql…)`.
+
+The page has the smaller changes; one of them is silent, a nested object after a `leftJoin`. `drizzle-kit up` can refuse a folder, and the page says what to do then.
+
+Generated code reads the same rows as before, and nothing needs regenerating for this.
+
+#### Added
+
+- `codegen dev up` and Studio's push say when the migrations folder is an older drizzle-kit's, and what to run. The push itself goes on, because it doesn't read the
+  folder.
+- `codegen dev up` also names an installed `drizzle-orm` or `drizzle-kit` that isn't codegen's, and what to write in `package.json`. Under `--json` both are in `warnings`.
+
 ### A Hono app on Bun: it stays up, and MCP answers
 
 #### Security
@@ -2741,7 +2785,7 @@ merged since 0.31.0. **Requires PostgreSQL 15 or later** (#784). Upgrading from 
 graph with includes scoped at every hop, repository tenant isolation, capability patterns,
 the semantic-model vocabulary, and one backend pipeline. Upgrading from 0.30.0:
 
-1. Install `drizzle-orm@^1.0.0-rc.4` yourself — it is now a peer (#584).
+1. Install `drizzle-orm@1.0.0-rc.4` yourself, exactly — it is now a peer (#584).
 2. Delete the config keys and entity-YAML keys this release removes. `codegen` now
    rejects every unknown key by name, so the first run lists them for you (#640, #677,
    #682, SEM-1 #590).

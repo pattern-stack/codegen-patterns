@@ -37,6 +37,7 @@ import { composeSubsystemModules } from './_compose-subsystems';
 import { tscGateErrors } from './_consumer-errors';
 import { addJobsPackage, installPackageRuntime } from './_package-runtime';
 import { cli, installTarballs, TARBALL } from './_tarball';
+import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../src/config/drizzle-version';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const CLI_PATH = path.join(REPO_ROOT, 'src', 'cli', 'index.ts');
@@ -51,12 +52,12 @@ const RUNTIME_DEPS = [
 	'@nestjs/core@10',
 	'@nestjs/platform-express@10',
 	'@nestjs/swagger@7',
-	'drizzle-orm@1.0.0-rc.4',
+	DRIZZLE_ORM,
 	'reflect-metadata@0.2',
 	'pg@8',
 	'zod@4',
 ];
-const DEV_DEPS = ['typescript@5', 'drizzle-kit@1.0.0-rc.4', '@types/bun', '@types/pg@8'];
+const DEV_DEPS = ['typescript@5', DRIZZLE_KIT, '@types/bun', '@types/pg@8'];
 
 // ---------------------------------------------------------------------------
 // Logging

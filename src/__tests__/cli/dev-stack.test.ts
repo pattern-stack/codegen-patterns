@@ -9,6 +9,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { DRIZZLE_VERSION } from '../../config/drizzle-version';
+import { OLD_MIGRATIONS_FOLDER } from '../../cli/shared/migrations-folder';
+
 const CLI = path.resolve(import.meta.dir, '../../cli/index.ts');
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'dev-stack-'));
 afterAll(() => fs.rmSync(temp, { recursive: true, force: true }));
@@ -16,8 +19,14 @@ afterAll(() => fs.rmSync(temp, { recursive: true, force: true }));
 const STACK_URL = 'postgres://postgres:postgres@localhost:5999/codegen_dev';
 
 let made = 0;
-/** A project whose backend is in `apps/api/src`, and the stand-ins; `push` is what the schema push exits with. */
-function project({ push = 0, drizzleConfig = true, bun = true } = {}) {
+const version = (v: string) => JSON.stringify({ version: v });
+/**
+ * A project whose backend is in `apps/api/src`, and the stand-ins; `push` is what the schema push exits with. `oldFolder`: its
+ * drizzle-kit finds the migrations folder an older one's. `installed`: what else is in its
+ * folders, a `package.json` by its path; codegen's own drizzle-orm is at the root. `needsUrl`: its drizzle.config.ts throws with
+ * no DATABASE_URL but the stack's.
+ */
+function project({ push = 0, drizzleConfig = true, bun = true, oldFolder = false, needsUrl = false, installed = {} as Record<string, string> } = {}) {
 	const dir = path.join(temp, `app-${++made}`);
 	const bin = path.join(dir, 'bin');
 	const log = path.join(dir, 'calls.jsonl');
@@ -27,11 +36,14 @@ function project({ push = 0, drizzleConfig = true, bun = true } = {}) {
 	};
 	write('codegen.config.yaml', 'runtime: package\npaths:\n  backend_src: apps/api/src\ndev:\n  port: 5998\n');
 	write('apps/api/src/main.ts', 'export {};\n');
+	for (const [rel, text] of Object.entries({ 'node_modules/drizzle-orm': version(DRIZZLE_VERSION), ...installed })) write(`${rel}/package.json`, text);
 	if (drizzleConfig) write('drizzle.config.ts', 'export default {};\n');
 	const standIn = (name: string, body: string) =>
 		write(`bin/${name}`, `#!/bin/sh\nprintf '{"name":"${name}","args":"%s","db":"%s","port":"%s"}\\n' "$*" "$DATABASE_URL" "$PORT" >> '${log}'\n${body}\n`, 0o755);
 	standIn('docker', 'case "$*" in *redis-cli*) echo PONG;; esac');
-	standIn('bunx', push === 0 ? 'exit 0' : `echo 'no such kit' >&2\nexit ${push}`);
+	const url = needsUrl ? `[ "$DATABASE_URL" = '${STACK_URL}' ] || { echo 'DATABASE_URL is not set' >&2; exit 1; }; ` : '';
+	const check = url + (oldFolder ? `echo 'drizzle/1_first/snapshot.json is not of the latest version, please run "drizzle-kit up"' >&2; exit 1` : 'exit 0');
+	standIn('bunx', `case "$*" in *' check '*) ${check};; esac\n${push === 0 ? 'exit 0' : `echo 'no such kit' >&2\nexit ${push}`}`);
 	if (bun) standIn('bun', 'exit 0');
 	standIn('curl', 'printf 200');
 	const codegen = (...args: string[]) => {
@@ -59,9 +71,12 @@ function project({ push = 0, drizzleConfig = true, bun = true } = {}) {
 test("dev up: the push and the app get the stack's database, whatever the shell has; the app is the project's own main.ts", () => {
 	const { codegen, calls } = project();
 	const { code, stdout } = codegen('dev', 'up', '--json');
-	expect(calls('bunx')).toEqual([expect.objectContaining({ args: '--no-install drizzle-kit push --config drizzle.config.ts', db: STACK_URL })]);
+	expect(calls('bunx')).toEqual([
+		expect.objectContaining({ args: '--no-install drizzle-kit push --config drizzle.config.ts', db: STACK_URL }),
+		expect.objectContaining({ args: '--no-install drizzle-kit check --config drizzle.config.ts' }),
+	]);
 	expect(calls('bun')).toEqual([{ name: 'bun', args: 'apps/api/src/main.ts', db: STACK_URL, port: '5998' }]);
-	expect(JSON.parse(stdout)).toMatchObject({ command: 'dev up', schema: { pushed: true, error: null } });
+	expect(JSON.parse(stdout)).toMatchObject({ command: 'dev up', schema: { pushed: true, error: null }, warnings: [] });
 	expect(code).toBe(0);
 }, 30_000);
 
@@ -85,6 +100,44 @@ test('a push that fails is an error: said in both modes, exit 1, and the app sti
 		}
 	}
 }, 60_000);
+
+// A push doesn't read the folder, so nothing fails here; the next `migrate` would.
+test("a migrations folder of an older drizzle-kit is said, in both modes, and the push and the app go on", () => {
+	for (const flags of [[], ['--json']]) {
+		const { codegen, calls } = project({ oldFolder: true });
+		const { code, stdout, out } = codegen('dev', 'up', ...flags);
+		expect(code).toBe(0);
+		expect(calls('bun')).toHaveLength(1);
+		if (flags.length === 0) {
+			expect(out).toContain(OLD_MIGRATIONS_FOLDER);
+			expect(out).not.toContain('not of the latest version');
+		} else expect(JSON.parse(stdout)).toMatchObject({ schema: { pushed: true, error: null }, warnings: [OLD_MIGRATIONS_FOLDER] });
+	}
+}, 60_000);
+
+test("the folder is looked at with the stack's DATABASE_URL, as the push is", () => {
+	const { stdout } = project({ oldFolder: true, needsUrl: true }).codegen('dev', 'up', '--no-app', '--json');
+	expect(JSON.parse(stdout)).toMatchObject({ warnings: [OLD_MIGRATIONS_FOLDER] });
+}, 30_000);
+
+/** What `dev up` says of what is installed, with the project's backend in `apps/api/src`. */
+const said = (installed: Record<string, string>) => {
+	const { code, stdout } = project({ installed }).codegen('dev', 'up', '--no-app', '--json');
+	expect(code).toBe(0);
+	return (JSON.parse(stdout) as { warnings: string[] }).warnings.join('\n');
+};
+
+test("another drizzle than codegen's is said, with what to write: hoisted, beside the backend, or the kit alone", () => {
+	const hoisted = said({ 'node_modules/drizzle-orm': version('1.0.0-rc.6') });
+	expect(hoisted).toStartWith('drizzle-orm 1.0.0-rc.6 installed');
+	expect(hoisted).toContain(`Write "drizzle-orm": "${DRIZZLE_VERSION}" and "drizzle-kit": "${DRIZZLE_VERSION}"`);
+	expect(said({ 'apps/api/node_modules/drizzle-orm': version('1.0.0-rc.4') })).toStartWith('drizzle-orm 1.0.0-rc.4 installed');
+	expect(said({ 'node_modules/drizzle-kit': version('1.0.0-rc.4') })).toStartWith('drizzle-kit 1.0.0-rc.4 installed');
+}, 60_000);
+
+test('a package.json that an install left cut off, or without a version, is no reason to stop', () => {
+	for (const text of ['', '{"name": "drizz', '{}', 'null']) expect(said({ 'node_modules/drizzle-orm': text })).toBe('');
+}, 90_000);
 
 test('with no drizzle config there is nothing to push, and that is no failure', () => {
 	const { codegen, calls } = project({ drizzleConfig: false });

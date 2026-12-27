@@ -824,7 +824,7 @@ tenant column is prefixed onto the columns; the one `tenant_scoped` adds itself 
 - **A family child's uniques are per tenant too**, by its copy of its base's tenant column.
 - A taken value is a 409 `unique_violation` whose `fields` name the columns. An expression names one only when it is a
   function of a plain column, `lower(number)`. With any other in the rule, such as `lower(trim(email))`, `fields` is empty.
-- `where`, or an expression, and `nulls_not_distinct: true` are mutually exclusive: drizzle-orm 1.0.0-rc.4 has no NULLS
+- `where`, or an expression, and `nulls_not_distinct: true` are mutually exclusive: drizzle-orm 1.0.0-rc.5 has no NULLS
   option on such an index.
 - NULLS NOT DISTINCT needs PostgreSQL 15+.
 - Generation errors: a `fields:` name that is not a column of the table, the tenant column listed on a tenant-scoped

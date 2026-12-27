@@ -18,7 +18,8 @@ bunx drizzle-kit generate        # auth_oauth_state is in src/generated/schema.t
 ```
 
 The install adds the `auth:` block to `codegen.config.yaml` and puts the state table in the
-schema. With the vendored runtime it also copies the runtime and adds the two env vars.
+schema. If `generate` asks for `drizzle-kit up`, an older drizzle-kit made your migrations: see
+[Moving up](./drizzle.md#moving-up-from-an-earlier-release-candidate). With the vendored runtime it also copies the runtime and adds the two env vars.
 `SUBSYSTEM_MODULES` does not compose auth, so `AppModule` registers it. For the connect and
 callback routes, make the entry say this (vendored projects import from
 `./shared/subsystems/auth`):

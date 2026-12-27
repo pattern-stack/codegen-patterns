@@ -25,7 +25,6 @@ import {
 	withReplicas,
 	type PgTable,
 } from 'drizzle-orm/pg-core';
-import { withReplicas as withReplicasRc5 } from 'drizzle-orm-rc5/pg-core';
 
 import { BaseRepository, type BehaviorConfig } from '../../../../runtime/base-classes/base-repository';
 import {
@@ -248,6 +247,16 @@ describe('a read written by hand carries its table\'s scope at the root', () => 
 		}
 	});
 
+	it('a where that is there and undefined is refused, on a scoped table and on one with no scope', async () => {
+		const { db, log } = clients();
+		const read = (table: 'orders' | 'tags', find: 'findMany' | 'findFirst') => async () => await asA(() => db.query[table][find]({ where: undefined }));
+		for (const table of ['orders', 'tags'] as const) {
+			await expect(read(table, 'findMany')()).rejects.toThrow("Unexpected 'undefined'");
+			await expect(read(table, 'findFirst')()).rejects.toThrow("Unexpected 'undefined'");
+		}
+		expect(log).toEqual([]);
+	});
+
 	it('a caller\'s OR stays inside its own brackets, in either form', async () => {
 		const { db, log } = clients();
 		await asA(() => db.query.orders.findMany({ where: { OR: [{ status: 'open' }, { tenantId: B }] } }));
@@ -317,36 +326,27 @@ describe('every client it hands out is scoped too', () => {
 		expect(reads.map((s) => guards(s.text))).toEqual([ONCE, ONCE, ONCE]);
 	});
 
-	// rc.4's set picks a replica in its own `query`; rc.5's reads from the primary and picks one in `$replica`. The
-	// peer range admits both, and both build the set from the client they are given.
-	for (const [version, replicated] of [
-		['the installed Drizzle', withReplicas],
-		['Drizzle 1.0.0-rc.5', withReplicasRc5 as unknown as typeof withReplicas],
-	] as const) {
-		it(`a replica set wrapped whole, every client it hands out, and a transaction (${version})`, async () => {
-			const log: Array<Statement & { on: string }> = [];
-			const [primary, r1, r2] = ['primary', 'r1', 'r2'].map((name) => rawDb(name, log).db);
-			let next = 0;
-			const raw = replicated(primary!, [r1!, r2!], (rs) => rs[next++ % 2]!);
-			const set = scopedClient(raw, SCOPES);
-			const replica = () => ('$replica' in raw ? (set as unknown as { $replica: typeof set }).$replica : set);
-			await asA(async () => {
-				await set.query.orders.findMany();
-				next = 0;
-				await replica().query.orders.findMany();
-				await replica().query.orders.findMany();
-				await set.$primary.query.orders.findMany();
-				for (const each of set.$replicas) await each.query.orders.findMany();
-				await set.transaction(async (tx) => {
-					await tx.query.orders.findMany();
-				});
+	// A set reads from its primary; a replica is another client, picked through `$replica`.
+	it('a replica set wrapped whole, every client it hands out, and a transaction', async () => {
+		const log: Array<Statement & { on: string }> = [];
+		const [primary, r1, r2] = ['primary', 'r1', 'r2'].map((name) => rawDb(name, log).db);
+		let next = 0;
+		const set = scopedClient(withReplicas(primary!, [r1!, r2!], (rs) => rs[next++ % 2]!), SCOPES);
+		await asA(async () => {
+			await set.query.orders.findMany();
+			await set.$replica.query.orders.findMany();
+			await set.$replica.query.orders.findMany();
+			await set.$primary.query.orders.findMany();
+			for (const each of set.$replicas) await each.query.orders.findMany();
+			await set.transaction(async (tx) => {
+				await tx.query.orders.findMany();
 			});
-			const reads = log.filter((s) => s.text.startsWith('select'));
-			// The choice of replica is still the set's own.
-			expect(reads.slice(1).map((s) => s.on)).toEqual(['r1', 'r2', 'primary', 'r1', 'r2', 'primary']);
-			expect(reads.map((s) => guards(s.text))).toEqual(reads.map(() => ONCE));
 		});
-	}
+		const reads = log.filter((s) => s.text.startsWith('select'));
+		// The choice of replica is still the set's own.
+		expect(reads.map((s) => s.on)).toEqual(['primary', 'r1', 'r2', 'primary', 'r1', 'r2', 'primary']);
+		expect(reads.map((s) => guards(s.text))).toEqual(reads.map(() => ONCE));
+	});
 
 	it('a client wrapped twice still reads, and its methods can be replaced as Drizzle\'s can', async () => {
 		const { db, log } = clients();

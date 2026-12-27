@@ -16,6 +16,8 @@ import { DATABASE_URL_ENV } from '../../derived/settings/index.js';
 import { loadContext, type Context } from '../shared/context.js';
 import { projectLayout } from '../shared/project-layout.js';
 import { drizzleConfigFile } from '../shared/drizzle-config.js';
+import { otherDrizzleInstalled } from '../shared/installed-drizzle.js';
+import { migrationsCheck, oldMigrationsFolder } from '../shared/migrations-folder.js';
 import { listEntityYamls } from '../../utils/find-yaml-files.js';
 import { theme } from '../ui/theme.js';
 import { icons } from '../ui/icons.js';
@@ -88,6 +90,12 @@ export function pushSchema(command: string, cwd: string, env: NodeJS.ProcessEnv,
 	const push = runCmd(command, cwd, { env, limitMs });
 	if (push.ok) return null;
 	return drizzlePushError(push, push.timedOut ? limitMs : undefined);
+}
+
+/** Why the project's next `generate` or `migrate` will be refused, or null. A push isn't, so it is only said. */
+export function migrationsWarning(configFile: string, cwd: string, env: NodeJS.ProcessEnv): string | null {
+	const { stdout, stderr } = runCmd(migrationsCheck(configFile), cwd, { env });
+	return oldMigrationsFolder(stdout + stderr);
 }
 
 function runCmd(cmd: string, cwd: string, opts?: { silent?: boolean; env?: NodeJS.ProcessEnv; limitMs?: number }): {
@@ -374,14 +382,19 @@ export class DevUpCommand extends Command {
 		// 4. Run schema push/migration if drizzle config exists
 		const pushPlan = drizzlePushPlan(ctx.cwd);
 		let schema: { pushed: boolean; error: string | null } | null = null;
+		// Nothing fails on these now; something later does, or answers wrongly.
+		const warnings = [otherDrizzleInstalled(projectLayout(ctx.cwd, ctx.config).backendSrc)];
 		if (pushPlan) {
 			printInfo('pushing database schema...');
 			const error = pushSchema(pushPlan.command, ctx.cwd, devEnv(ctx));
 			schema = { pushed: error === null, error };
+			warnings.push(migrationsWarning(pushPlan.configFile, ctx.cwd, devEnv(ctx)));
 			// An error, and still not the end: the app starts, over the schema the database has.
 			if (error !== null) printError(error, { whole: true });
 			else printSuccess('schema pushed');
 		}
+		const said = warnings.filter((warning) => warning !== null);
+		for (const warning of said) printWarning(warning);
 
 		// 5. Start the app (unless --no-app)
 		let appError: string | null = null;
@@ -407,6 +420,7 @@ export class DevUpCommand extends Command {
 				postgres: { port: pgPort, healthy: pgReady },
 				redis: { port: redisPort, healthy: redisReady },
 				schema,
+				warnings: said,
 				app: this.noApp ? null : { port: appPort, pid: readAppPid(ctx.cwd), error: appError },
 			});
 		} else {

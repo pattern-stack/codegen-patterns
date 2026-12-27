@@ -138,7 +138,7 @@ describe('drizzle/postgres uniques, foreign keys and checks', () => {
 		expect(pg.unique(base, 't')).toEqual({ builder: 'uniqueIndex', expr: "uniqueIndex('n').on(t.tenantId, t.title)", comment: null });
 	});
 
-	it('NULLS NOT DISTINCT → the unique() table constraint (rc.4: only it carries .nullsNotDistinct())', () => {
+	it('NULLS NOT DISTINCT → the unique() table constraint (only it carries .nullsNotDistinct())', () => {
 		expect(pg.unique({ ...base, nullsNotDistinct: true }, 't').expr).toBe("unique('n').on(t.tenantId, t.title).nullsNotDistinct()");
 	});
 

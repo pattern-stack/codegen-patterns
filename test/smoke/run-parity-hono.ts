@@ -26,6 +26,7 @@ import pg from 'pg';
 import { composeSubsystemModules } from './_compose-subsystems';
 import { describe, diffTranscripts, holdToKnown, type Answer, type Transcript } from './_parity-diff';
 import { KNOWN_DIFFERENCES } from './fixtures-hono-parity/known-differences';
+import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../src/config/drizzle-version';
 import { requests, type AppDatabase, type Send } from './fixtures-hono-parity/requests';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -56,13 +57,13 @@ const SIDES: Record<Side, { deps: string[]; devDeps: string[]; init: string; com
 			'@nestjs/core@10',
 			'@nestjs/platform-express@10',
 			'@nestjs/swagger@7',
-			'drizzle-orm@1.0.0-rc.4',
+			DRIZZLE_ORM,
 			'reflect-metadata@0.2',
 			'rxjs@7',
 			'pg@8',
 			'zod@4',
 		],
-		devDeps: ['typescript@5', 'drizzle-kit@1.0.0-rc.4', '@types/bun', '@types/pg@8'],
+		devDeps: ['typescript@5', DRIZZLE_KIT, '@types/bun', '@types/pg@8'],
 		init: '--runtime vendored',
 		composeSubsystems: composeSubsystemModules,
 		signIn: (dir) => {
@@ -74,14 +75,14 @@ const SIDES: Record<Side, { deps: string[]; devDeps: string[]; init: string; com
 	},
 	hono: {
 		deps: [
-			'drizzle-orm@1.0.0-rc.4',
+			DRIZZLE_ORM,
 			'pg@8',
 			'zod@4',
 			'hono@4',
 			'@hono/node-server@1',
 			`@pattern-stack/wiring@file:${path.join(REPO_ROOT, 'packages', 'wiring')}`,
 		],
-		devDeps: ['typescript@5', 'drizzle-kit@1.0.0-rc.4', '@types/bun', '@types/pg@8'],
+		devDeps: ['typescript@5', DRIZZLE_KIT, '@types/bun', '@types/pg@8'],
 		init: '--runtime vendored --wiring pattern-stack --http hono',
 		composeSubsystems: () => {},
 		signIn: (dir) => {

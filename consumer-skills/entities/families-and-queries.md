@@ -171,7 +171,8 @@ What the scoped client refuses, each with a message that says what to write:
   and `$with(…).as(db.query…)` fix the tenant in the same way when they are called.
 
 With read replicas, wrap the set and never its members:
-`scopedClient(withReplicas(primary, replicas), SCOPES)`.
+`scopedClient(withReplicas(primary, replicas), SCOPES)`. Every read goes to the primary, a repository's too; a read of your own that may be
+a little behind says `db.$replica.query.…`.
 
 **Upgrading a vendored project (`runtime: vendored`)**: run `codegen project update` before
 regenerating, so `@shared/base-classes` has the helpers the regenerated repositories call. The

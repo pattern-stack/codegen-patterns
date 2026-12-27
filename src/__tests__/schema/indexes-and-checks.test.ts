@@ -91,7 +91,7 @@ describe('unique_indexes: an expression, and a global rule', () => {
 		[{ fields: [{ expression: 'lower(number)' }] }, "unique_indexes.0.name: 'name' is required with an expression: write one that says what is unique"],
 		[
 			{ fields: [{ expression: 'lower(number)' }], name: 'x', nulls_not_distinct: true },
-			"unique_indexes.0.nulls_not_distinct: an expression and 'nulls_not_distinct: true' cannot be combined: drizzle-orm 1.0.0-rc.4 has no NULLS NOT DISTINCT option on an index over one",
+			"unique_indexes.0.nulls_not_distinct: an expression and 'nulls_not_distinct: true' cannot be combined: drizzle-orm 1.0.0-rc.5 has no NULLS NOT DISTINCT option on an index over one",
 		],
 		[
 			{ fields: ['number'], tenant: true },

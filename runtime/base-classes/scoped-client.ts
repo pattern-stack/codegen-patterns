@@ -52,7 +52,7 @@ interface Client {
   readonly $replicas?: readonly Client[];
 }
 
-/** What a `withReplicas(…)` set hands out: another client each (`$replica`, one it picks, since Drizzle 1.0.0-rc.5). */
+/** What a `withReplicas(…)` set hands out: another client each (`$replica` is one it picks). */
 const SET_MEMBERS = ['$primary', '$replica', '$replicas'] as const;
 
 /** As on Drizzle's own client, a method can be replaced: by a proxy, a test's stub, or a second wrapping. */
@@ -139,7 +139,7 @@ function wrap(client: Client, scopes: Scopes): Client {
 const wrapMember = (member: Client | readonly Client[], scopes: Scopes): Client | Client[] =>
   Array.isArray(member) ? member.map((each: Client) => wrap(each, scopes)) : wrap(member as Client, scopes);
 
-/** `db.query`, each table's two reads scoped. `client.query` is read per call: a set may pick a replica there. */
+/** `db.query`, each table's two reads scoped. */
 function scopedQueries(client: Client, scopes: Scopes): Queries {
   const read = (table: string, find: 'findFirst' | 'findMany') => (config: ReadConfig) => {
     const scope = scopes[table];
@@ -165,12 +165,15 @@ function scopedQueries(client: Client, scopes: Scopes): Queries {
  * The caller's config with the table's scope ANDed onto its `where`: always, and
  * whatever the caller's filter says. The caller's filter comes first, so a
  * repository's own check is the one that throws, naming the repository.
+ *
+ * A `where` that is there and `undefined` goes to Drizzle as it is, which refuses it, as it does on a client of its own:
+ * replaced by the scope alone, a filter somebody forgot to set would read every row the requester may see.
  */
 function scopedConfig(table: string, scope: TableScope<PgTable>, config: ReadConfig): ReadConfig {
   if (isUnscoped(scope)) return config;
   const own = { RAW: (t: PgTable) => hopScope(t, scope, `db.query.${table}`) };
-  const where = config?.where;
-  return { ...config, where: where ? { AND: [besideScope(scope, where), own] } : own } as ReadConfig;
+  if (config === undefined || !('where' in config)) return { ...config, where: own } as ReadConfig;
+  return { ...config, where: { AND: [config.where && besideScope(scope, config.where), own] } } as ReadConfig;
 }
 
 /**

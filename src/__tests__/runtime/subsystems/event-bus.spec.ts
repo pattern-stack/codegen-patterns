@@ -1144,6 +1144,18 @@ describe('DrizzleEventBus — a failed subscriber is written on its event', () =
     expect(m.errorWrites()).toEqual([{ error: 'Error: Failed query' }]);
   });
 
+  it("records the database's reason when the query error has no parameters, as Drizzle leaves them out by default", async () => {
+    const m = makeDb(['evt-1']);
+    const bus = busOn(m.db);
+    bus.subscribe('contact_created', async () => {
+      throw new DrizzleQueryError('select $1', undefined, new Error('lost'));
+    });
+
+    await drain(bus);
+
+    expect(m.errorWrites()).toEqual([{ error: 'Error: lost' }]);
+  });
+
   it('cuts what it writes at 2000 characters', async () => {
     const m = makeDb(['evt-1']);
     const bus = busOn(m.db);
