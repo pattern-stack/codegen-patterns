@@ -4,9 +4,9 @@
  * Verifies that `pattern: Integrated` repositories emit:
  *   - TIntegrationWrite / TIntegrationProjection interfaces (nullable-aware, FK write-keys,
  *     projection omits provider/providerMetadata)
- *   - the hand-emitted integrationConfig literal with LIVE refTable handles
- *     ('self' for self-FK; imported parent table for non-self integrated FK)
- *   - deduped parent-table imports (#368)
+ *   - the hand-emitted integrationConfig literal, each resolver naming its parent's scope in the relations manifest
+ *     (`ref: SCOPES.<table>`; none for a self-FK), so the lookup reads the caller's tenant only (IDENT-1)
+ *   - an import of the parent's own table for a family child (`via`), and of nothing else (#368)
  *   - the widened `extends IntegratedEntityRepository<E, EWrite, EProjection>`
  *   - the eav writeCustomFields override + FieldValueService injection
  * and that non-Integrated entities emit none of it.
@@ -97,24 +97,23 @@ describe('buildIntegrationSurface derivation', () => {
     expect(cfg.writeColumns).toEqual(['userId', 'name', 'domain', 'employeeCount']);
   });
 
-  it('names the FK write-key ${relationKey}ExternalId and self-FK refTable self', () => {
+  it('names the FK write-key ${relationKey}ExternalId, and a self-FK names no ref', () => {
     const locals = buildBackendLocals(account, withEntities());
     const fk = (locals.integrationFkResolvers as any[])[0];
     expect(fk.column).toBe('parentAccountId');
     expect(fk.writeKey).toBe('parentAccountExternalId');
     expect(fk.isSelfFk).toBe(true);
+    expect(fk.ref).toBeNull();
   });
 
-  it('non-self integrated FK uses target table name + adds a parent import', () => {
+  it("a non-self integrated FK names the target's scope in the manifest, and imports no parent table", () => {
     const locals = buildBackendLocals(contact, withEntities());
     const fk = (locals.integrationFkResolvers as any[])[0];
     expect(fk.column).toBe('accountId');
     expect(fk.writeKey).toBe('accountExternalId');
     expect(fk.isSelfFk).toBe(false);
-    expect(fk.refTable).toBe('accounts');
-    expect(locals.integrationParentTableImports).toEqual([
-      { table: 'accounts', importPath: '../accounts/account.entity' },
-    ]);
+    expect(fk.ref).toBe('accounts');
+    expect(locals.integrationParentTableImports).toEqual([]);
   });
 
   it('self-FK contributes NO parent import', () => {
@@ -188,7 +187,8 @@ describe('integrated repository emission — self-FK (account)', () => {
     expect(out).toContain('AccountIntegrationProjection');
   });
 
-  it('emits the integrationConfig literal with lookup: \'self\' and no refTable (not HTML-escaped)', () => {
+  it('emits the integrationConfig literal with lookup: \'self\', no ref and no SCOPES import (not HTML-escaped)', () => {
+    expect(out).not.toContain('SCOPES');
     expect(out).toContain("{ column: 'parentAccountId', writeKey: 'parentAccountExternalId', lookup: 'self' },");
     expect(out).not.toContain('&#39;');
     expect(out).toContain("conflictTarget: ['provider', 'externalId']");
@@ -213,9 +213,10 @@ describe('integrated repository emission — self-FK (account)', () => {
 describe('integrated repository emission — non-self FK + eav (contact)', () => {
   const out = render(buildBackendLocals(contact, withEntities()) as Record<string, unknown>);
 
-  it('imports the parent table as a live handle and uses it in fkResolvers', () => {
-    expect(out).toContain("import { accounts } from '../accounts/account.entity';");
-    expect(out).toContain("{ column: 'accountId', writeKey: 'accountExternalId', lookup: 'parent', refTable: accounts }");
+  it("names the parent's table and scope as the manifest's one entry, imported once (IDENT-1)", () => {
+    expect(out).toContain("{ column: 'accountId', writeKey: 'accountExternalId', lookup: 'parent', ref: SCOPES.accounts }");
+    expect(out.match(/import \{ SCOPES \} from '[^']*\/generated\/relations';/g)).toHaveLength(1);
+    expect(out).not.toContain("import { accounts }");
   });
 
   it('emits eav: true + FieldValueService injection + writeCustomFields override', () => {
@@ -277,18 +278,18 @@ describe('integrated repository emission — a parent that is not integrated (li
 describe('integrated repository emission — a family child as the parent (light under meeting)', () => {
   const out = render(lightLocals());
 
-  it("resolves on the base's table through the parent's own table, importing both", () => {
+  it("resolves in the base's scope through the parent's own table, importing only the latter", () => {
     expect(out).toContain(
-      "{ column: 'meetingId', writeKey: 'meetingExternalId', lookup: 'base', refTable: communications, via: meetings },",
+      "{ column: 'meetingId', writeKey: 'meetingExternalId', lookup: 'base', ref: SCOPES.communications, via: meetings },",
     );
-    expect(out).toContain("import { communications } from '../communications/communication.entity';");
+    expect(out).not.toContain("import { communications }");
     expect(out).toContain("import { meetings } from '../meetings/meeting.entity';");
     expect(out).toContain('readonly meetingExternalId?: string | null;');
   });
 });
 
 // An Integrated family BASE whose parent is one of its own children: the lookup table is the base's own, and the
-// `via` table is a child the base's family reads already import — each imported once (else TS2300).
+// `via` table is a child the base's family reads already import: imported once (else TS2300).
 describe('integrated repository emission — a family base whose parent is its own child (device → lamp)', () => {
   const device = {
     entity: { name: 'device', plural: 'devices', pattern: 'Integrated' },
@@ -312,7 +313,7 @@ describe('integrated repository emission — a family base whose parent is its o
 
   it('resolves on its own table through the child', () => {
     expect(out).toContain(
-      "{ column: 'primaryLampId', writeKey: 'primary_lampExternalId', lookup: 'base', refTable: devices, via: lamps },",
+      "{ column: 'primaryLampId', writeKey: 'primary_lampExternalId', lookup: 'base', ref: SCOPES.devices, via: lamps },",
     );
   });
 

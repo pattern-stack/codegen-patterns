@@ -201,7 +201,7 @@ d('an Integrated entity under a family child whose base is integrated', () => {
   test('the generated resolver looks the lamp up on devices, through lamps', () => {
     const [fk] = scenesEmitted.integrationConfig.fkResolvers;
     expect(fk.lookup).toBe('base');
-    expect(fk.refTable).toBe(schema.devices);
+    expect(fk.ref.table).toBe(schema.devices);
     expect(fk.via).toBe(schema.lamps);
   });
 

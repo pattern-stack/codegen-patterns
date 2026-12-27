@@ -230,12 +230,12 @@ codegen entity new --all --force && codegen junction new --all --force
   `codegen update`. Without it, the installed subsystems and skills (and in
   vendored mode, `src/shared/**`) are stale against the new package. Crossing
   0.30.0 also needs `codegen project upgrade-auth` (see Authentication).
-- **A field's `unique: true` emits `uniqueIndex`**; under `tenant_scoped` it is per tenant and a
-  `unique(...).nullsNotDistinct()` constraint (#511, #784). A `queries:` entry's `unique: true` is a finder
-  hint (single row) and emits no DDL (#484, #821).
-- **Uniques on a `tenant_scoped` entity are NULLS NOT DISTINCT by default** (#784; PostgreSQL 15+), so a nullable
-  `unique: true` field there admits one NULL per tenant. `unique_indexes:` entries take `where:` (partial) and
-  `nulls_not_distinct:` (`false` opts out); see the entity YAML reference.
+- **A field's `unique: true` means unique when present**, and per tenant under `tenant_scoped` (#511): any number of rows
+  may have no value. A `queries:` entry's `unique: true` is a finder hint (single row) and emits no DDL (#484, #821).
+- **Two empty values never collide, except that rows with no tenant count as one tenant**; write
+  `nulls_not_distinct: true` on a `unique_indexes:` entry to make every empty value equal, or `false` to make none equal
+  (PostgreSQL 15+). So a composite rule is freed by any one empty column. Entries also take `where:` (partial); see the
+  entity YAML reference.
 
 ## Do not
 

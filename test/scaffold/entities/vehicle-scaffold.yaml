@@ -1,0 +1,12 @@
+# A child of `asset` (IDENT-1).
+entity:
+  name: vehicle
+  plural: vehicles
+
+inherits: asset
+
+fields:
+  plate:
+    type: string
+    required: true
+    max_length: 32

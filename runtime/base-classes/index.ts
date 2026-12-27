@@ -25,12 +25,13 @@ export {
 export type { BaseScope, LinkEnd, OwnerScope, ScopeConfig, TableScope, TenantAxis } from './scope-filters';
 
 // Joined-table inheritance (RFC-0006, #875) — the read helpers and the pair writes' parts
-// (`splitByOwner`, `inTransaction`, `upsertSet`, the write errors).
+// (`splitByOwner`, `inTransaction`, `upsertSet`, `holdsInserted`, the write errors).
 export {
   asKind,
   assertBaseOnlyKind,
   fillDerivedColumns,
   flattenBase,
+  holdsInserted,
   inTransaction,
   KindImmutableError,
   KindMismatchError,

@@ -86,6 +86,22 @@
 > the constraint, so a nullable column in it admits one NULL per key. A partial entry (`where:`) cannot be NULLS NOT
 > DISTINCT on drizzle-orm 1.0.0-rc.4, so it does not deduplicate null-tenant rows. Requires PostgreSQL 15+.
 
+> **Revision note — 2026-12-23 (IDENT-1, #931, #829): two empty values never collide; only the tenant's does.** The
+> 2026-11-03 note made every non-partial unique NULLS NOT DISTINCT, for the sake of one column, the tenant's. It covers
+> every column of the constraint, so one tenant could hold one row with no value in an optional unique field, and one
+> row with no `(provider, external_id)`: the second hand-made row, and the second one detached by a sync, were
+> refused. The rule now, in one sentence: two empty values never collide, except that rows with no tenant count as one
+> tenant; write `nulls_not_distinct: true` to make every empty value equal, or `false` to make none equal.
+>
+> - A rule whose own columns are all NOT NULL is still the one NULLS NOT DISTINCT constraint.
+> - Any other rule is a unique index `(tenant, cols)` and, where the tenant column can be NULL, a second one,
+>   `(cols) WHERE tenant IS NULL`. That holds for a partial entry too, so a `where:` rule now deduplicates the
+>   null-tenant rows (it didn't, since #784).
+> - An integration upsert knows its row's tenant before it writes, so it targets the index the row falls in. A natural
+>   key stays one constraint: its columns are NOT NULL, or the entry says `nulls_not_distinct: true`.
+>
+> One owner decides it, `src/derived/constraints/uniques.ts`. Spec: `docs/specs/IDENT-1.md`.
+
 > **Revision note — 2026-11-11 (#791): the tenant column is configurable, and a declared one is adopted.**
 > §5 hard-coded `tenant_id` / `tenantId` in the template, the emitters and four runtime sites, so `tenant_scoped`
 > could not describe a host whose tables are already keyed by `organization_id`, `workspace_id` or `team_id` — the
@@ -439,9 +455,9 @@ than deleted, because the answers are the decisions.
 
 ## Open follow-ups (tracked as issues)
 
-- **#702** — cross-table integration FK resolution is still unscoped. The `refTable: 'self'` case is scoped; a
-  cross-table resolver needs the per-entity `tenantScoped` fact that must travel as generated data. *Revised
-  2026-12-23 (LINK-1): the junction half is closed. A junction's sync resolves both ends in the caller's tenant.*
+- ~~**#702** — cross-table integration FK resolution is unscoped.~~ *Closed 2026-12-23: a parent named by its external id
+  is looked up in the caller's tenant, through the scope the relations manifest prints for its table (IDENT-1), and a
+  junction's sync resolves both ends the same way (LINK-1).*
 - **#703** — tenant-scoped upsert on a caller-supplied conflict target (`MetadataEntityRepository.upsertMany`, EAV
   value tables). Both fail closed today.
 - ~~**#704** — junction repositories are not tenant-scopable; the residual is bounded but real.~~ *Closed 2026-12-23

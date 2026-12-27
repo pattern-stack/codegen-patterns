@@ -84,9 +84,9 @@ CREATE TABLE IF NOT EXISTS "contacts" (
   CONSTRAINT "contacts_phone_len" CHECK (length("phone") <= 50),
   CONSTRAINT "contacts_linkedin_url_len" CHECK (length("linkedin_url") <= 500)
 );
+CREATE UNIQUE INDEX IF NOT EXISTS "uq_contacts_provider_external_id" ON "contacts" ("provider", "external_id");
 CREATE INDEX IF NOT EXISTS "contacts_account_id_idx" ON "contacts" ("account_id");
 CREATE INDEX IF NOT EXISTS "contacts_user_id_idx" ON "contacts" ("user_id");
-CREATE UNIQUE INDEX IF NOT EXISTS "uq_contacts_provider_external_id" ON "contacts" ("provider", "external_id");
 CREATE TABLE IF NOT EXISTS "deal_states" (
   "id" TEXT PRIMARY KEY NOT NULL,
   "tenant_id" TEXT REFERENCES "tenants"("id"),
@@ -124,9 +124,9 @@ CREATE TABLE IF NOT EXISTS "deals" (
   CONSTRAINT "deals_name_len" CHECK (length("name") <= 255),
   CONSTRAINT "deals_stage_in" CHECK ("stage" IN ('prospecting', 'qualification', 'proposal', 'negotiation', 'closed_won', 'closed_lost'))
 );
+CREATE UNIQUE INDEX IF NOT EXISTS "uq_deals_provider_external_id" ON "deals" ("provider", "external_id");
 CREATE INDEX IF NOT EXISTS "deals_owner_id_idx" ON "deals" ("owner_id");
 CREATE INDEX IF NOT EXISTS "deals_account_id_idx" ON "deals" ("account_id");
-CREATE UNIQUE INDEX IF NOT EXISTS "uq_deals_provider_external_id" ON "deals" ("provider", "external_id");
 CREATE TABLE IF NOT EXISTS "email_threads" (
   "id" TEXT PRIMARY KEY NOT NULL,
   "topic" TEXT

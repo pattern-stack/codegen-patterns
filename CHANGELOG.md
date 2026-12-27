@@ -109,6 +109,68 @@ Spec: `docs/specs/J-3.md`.
 - Hand-written code:
   - a `JunctionIntegrationRepository` needs `ends: SCOPES.<table>.ends` in its `behaviors`;
   - a `communicationConfig` replaces a many-role's `via.table` with `via.scope: SCOPES.<table>`.
+### A synced row is matched by its own identity, in its own tenant (IDENT-1: #702, #931, #829)
+
+Regenerate entities (`entity new --all`) and make a migration. Spec: `docs/specs/IDENT-1.md`.
+
+#### Breaking
+
+- **Two empty values never collide, except that rows with no tenant count as one tenant**; write
+  `nulls_not_distinct: true` on a `unique_indexes:` entry to make every empty value equal, or `false` to make none
+  equal. Until now, on a `tenant_scoped` entity, every empty value was equal (#784).
+  - **A rule over several columns stops refusing rows where one of them is empty.** With an optional `parent_id`,
+    `unique_indexes: [{ fields: [parent_id, name] }]` refused two rows of one name with no parent, and now allows them.
+    Write `nulls_not_distinct: true` to keep the old rule. **To find them, read the new migration before you apply it:**
+    each is a `DROP CONSTRAINT "x"` with a `CREATE UNIQUE INDEX "x"` over the tenant column and two or more others.
+    Leave out the `uq_…_provider_external_id` ones; those are the identity.
+  - An optional field with `unique: true` is unique when present: any number of rows in a tenant may have no value.
+- `IntegrationFkResolver.refTable` is `ref`, the relations manifest's entry for the parent: `ref: SCOPES.accounts` in
+  place of `refTable: accounts`. This reaches an `integrationConfig` written by hand.
+- `IntegratedEntityRepository.conflictTarget(declared)` is `conflictTarget(cfg, values)`, and returns
+  `{ target, targetWhere? }`.
+- `integrationUpsertOne` refuses a write with no external id or no provider, before any statement.
+
+#### Fixed
+
+- **A parent named by its external id could be another tenant's row (#702).** The lookup had no tenant, so a synced
+  record could be saved pointing at a row of another tenant with the same external id, also through a family base. It
+  now reads the caller's tenant only, and a parent only another tenant has is unresolved, like one nobody has.
+- **A tenant could hold only one row with no external id (#829, #931).** The second one made by hand was a 409, and the
+  second one removed at the provider (a tombstone clears its identity) failed the sync. A later record with no external
+  id overwrote the detached row.
+- A partial `unique_indexes:` entry (`where:`) on a tenant-scoped entity now also covers the rows with no tenant.
+
+#### Added
+
+- `natural_key: true` over an optional column, when the entry also says `nulls_not_distinct: true`: having no value is
+  then a value of the key, and two upserts that leave it empty are one row (R11).
+
+#### Upgrading
+
+- **Migrate and deploy together, or pause the integration syncs that run with no tenant.** In between they fail in
+  either order: `42P10` for the new code on the old database, `23505` for the old code on the new one. A run saves its
+  cursor even when its records fail, so those changes are skipped, not tried again. This reaches every job run under
+  `SYSTEM_TENANT`, so all of a single-tenant app's syncs of tenant-scoped entities. Syncs with a tenant are not affected.
+- **The migration** drops each changed constraint and creates an index of the same name, plus a second index for the
+  rows with no tenant where the tenant column can be empty. It can't fail on data, with one exception: a `where:` entry
+  on a tenant-scoped entity now covers the rows with no tenant, so remove duplicates among those first.
+- **SQLite:** an existing database keeps the old indexes, because the DDL is `CREATE … IF NOT EXISTS`. Drop its
+  `ifnull(…)` unique indexes once and apply the files again, one statement at a time: Bun reports no error when one of
+  several statements fails (`docs/CONSUMER-SETUP.md`).
+- **Rows already pointing at another tenant's parent are not repaired.** Find them by joining child to parent where the
+  two tenant columns differ, and fix them in SQL.
+- A sync whose parents are tenant-scoped needs a requester with a tenant (`null` counts: no tenant), even when the entity
+  it writes is not tenant-scoped, and can't run inside `withAllTenants()`.
+- A self-reference to a row another user owns now resolves; on a `user_tracking` entity it was unresolved. An identity
+  belongs to the tenant, not to a user, and to the whole table when the entity is not tenant-scoped.
+- An entry that gets a second index and writes its own `name:` may use at most 53 characters (the index is
+  `<name>_no_tenant`): a `where:` entry, or one that lists an optional column, where the tenant column can be empty.
+- `natural_key: true` with `nulls_not_distinct: false`, where the tenant column can be empty, is refused: its upsert
+  inserted a new row on every run with no tenant. Drop the second key.
+- A hand-written `integrationConfig` adds `noTenantIndex: true` when its table has the second index,
+  `(provider, external_id) WHERE <tenant> IS NULL`, as a generated one does when its tenant column can be empty. A
+  hand-written table that keeps its NULLS NOT DISTINCT constraint leaves the flag out: with it, every upsert with no
+  tenant is a `42P10`.
 
 ## [0.37.1] — 2026-11-29
 

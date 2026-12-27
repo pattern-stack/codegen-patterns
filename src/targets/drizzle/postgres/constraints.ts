@@ -10,7 +10,7 @@
 
 import type { ColumnReferenceFact, UniqueFact } from '../../../derived/constraints/types.js';
 import type { ConstraintRenderer, RenderedConstraint } from '../../constraints.js';
-import { check, foreignKey, index, on, predicate } from '../shared.js';
+import { check, foreignKey, index, on, predicate, tenantNote } from '../shared.js';
 
 /**
  * `.references(…)` on the column. The callback is annotated `AnyPgColumn` on every FK (#631): a self-reference, or a
@@ -24,7 +24,7 @@ function columnReference(reference: ColumnReferenceFact): string {
 
 /**
  * - partial (`where`) → `uniqueIndex(name).on(…).where(sql\`…\`)`. A partial index cannot be NULLS NOT DISTINCT on
- *   drizzle-orm 1.0.0-rc.4, so that fact is refused (the composer never states it);
+ *   drizzle-orm 1.0.0-rc.4, so that fact is refused (`uniqueFactsOf` never states it);
  * - a referenced unique → `unique(name).on(…)`: a UNIQUE constraint, the target of a composite FK;
  * - NULLS NOT DISTINCT → `unique(name).on(…).nullsNotDistinct()`: only the table-constraint builder carries it on rc.4;
  * - otherwise → `uniqueIndex(name).on(…)`.
@@ -38,9 +38,7 @@ function unique(fact: UniqueFact, tableParam: string): RenderedConstraint {
 		return {
 			builder: 'uniqueIndex',
 			expr: `uniqueIndex('${fact.name}').on(${cols}).where(sql\`${predicate(fact.where, tableParam)}\`)`,
-			comment: fact.tenantScoped
-				? 'tenant_scoped — unique per tenant; partial, so NULL-tenant rows never conflict (no NULLS NOT DISTINCT on a partial index in drizzle rc.4)'
-				: null,
+			comment: tenantNote(fact),
 		};
 	}
 	if (fact.referenced) {
@@ -50,18 +48,13 @@ function unique(fact: UniqueFact, tableParam: string): RenderedConstraint {
 		return {
 			builder: 'unique',
 			expr: `unique('${fact.name}').on(${cols}).nullsNotDistinct()`,
-			comment: fact.tenantScoped
-				? 'tenant_scoped — unique per tenant; NULLS NOT DISTINCT, so the NULL tenant is one partition (ADR-042)'
-				: null,
+			comment:
+				fact.tenant === null
+					? null
+					: 'tenant_scoped — unique per tenant; NULLS NOT DISTINCT, so the NULL tenant is one partition (ADR-042)',
 		};
 	}
-	return {
-		builder: 'uniqueIndex',
-		expr: `uniqueIndex('${fact.name}').on(${cols})`,
-		comment: fact.tenantScoped
-			? 'tenant_scoped — unique per tenant; nulls_not_distinct: false, so NULL-tenant rows never conflict'
-			: null,
-	};
+	return { builder: 'uniqueIndex', expr: `uniqueIndex('${fact.name}').on(${cols})`, comment: tenantNote(fact) };
 }
 
 

@@ -214,7 +214,24 @@ describe('R11 — the natural key', () => {
 		const msg = joined(
 			schemaIssues(rawFixture('communication', (r) => (r.fields.external_id = { type: 'string', nullable: true }))),
 		);
-		expect(msg).toContain("R11 — 'communication': natural_key column 'external_id' is nullable");
+		expect(msg).toContain(
+			"R11 — 'communication': natural_key column 'external_id' is nullable. Two empty values never collide, so the upsert " +
+				"would insert a second row. Declare it 'required: true', or, when having no 'external_id' is itself a value of the " +
+				"key, write 'nulls_not_distinct: true' on this entry.",
+		);
+	});
+	it('R11: a nullable key column is allowed when the entry counts an empty value as a value (IDENT-1)', () => {
+		const entry = { fields: ['name', 'nickname'], natural_key: true };
+		const party = (extra: Record<string, unknown>) =>
+			schemaIssues(
+				rawFixture('party', (r) => {
+					r.fields.nickname = { type: 'string', nullable: true };
+					r.unique_indexes = [{ ...entry, ...extra }];
+				}),
+			);
+		expect(party({ nulls_not_distinct: true })).toEqual([]);
+		expect(joined(party({}))).toContain("natural_key column 'nickname' is nullable");
+		expect(joined(party({ nulls_not_distinct: false }))).toContain("natural_key column 'nickname' is nullable");
 	});
 	it('R11: a key column the entity does not declare', () => {
 		const msg = joined(schemaIssues(rawFixture('communication', (r) => (r.unique_indexes[0].fields = ['source', 'nope']))));

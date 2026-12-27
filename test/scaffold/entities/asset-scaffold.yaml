@@ -1,0 +1,22 @@
+# IDENT-1: a tenant-scoped family whose BASE tracks external ids. A `purchase` names a `vehicle` by its external id,
+# which is looked up on `assets`, in the caller's tenant, and read through `vehicles`.
+entity:
+  name: asset
+  plural: assets
+
+tenant_scoped: true
+discriminator: kind
+behaviors: [external_id_tracking]
+
+fields:
+  tenant_id:
+    type: uuid
+    required: true
+  kind:
+    type: enum
+    choices: [vehicle, tool]
+    required: true
+  name:
+    type: string
+    required: true
+    max_length: 255

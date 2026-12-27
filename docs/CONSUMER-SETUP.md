@@ -154,9 +154,10 @@ target:
   orm: drizzle
 ```
 
-- **Apply the DDL** at start-up: concatenate every `<entity>.sql` and run it (`CREATE … IF NOT EXISTS`, so it can run
-  again). SQLite checks foreign keys on write, so file order doesn't matter. Turn `PRAGMA foreign_keys = ON` on per
-  connection.
+- **Apply the DDL** at start-up: run every `<entity>.sql` (`CREATE … IF NOT EXISTS`, so it can run again), **one
+  statement at a time**. On Bun, `exec` or `run` with several statements reports no error when one of them fails (checked
+  on 1.3.13 and 1.3.14), so a unique index that existing rows break would be missing without a word. Each statement ends with a `;` at the end of a line: `for (const s of sql.split(/;\s*\n/)) if (s.trim()) db.run(s)`.
+  SQLite checks foreign keys on write, so file order doesn't matter. Turn `PRAGMA foreign_keys = ON` on per connection.
 - **Query through Drizzle** with the generated tables. On Bun, `drizzle-orm/sqlite-proxy` over your connection works
   well; its callback must return rows as **positional arrays** (`Statement.values()`), not objects.
 - **Storage:**
@@ -165,7 +166,18 @@ target:
   - enums are TEXT with a `CHECK`, except an enum array, which has none on SQLite;
   - `max_length` is a `CHECK`;
   - ids are app-made uuids (TEXT);
-  - a tenant-scoped NULLS NOT DISTINCT unique is a unique index over `ifnull(col, X'00')`.
+  - a NULLS NOT DISTINCT unique (a tenant-scoped rule over required columns, or an entry that says
+    `nulls_not_distinct: true`) is a unique index over `ifnull(col, X'00')`.
+- **An existing database keeps an index it already has.** `IF NOT EXISTS` skips an index whose rule changed but whose
+  name didn't. Since a tenant-scoped rule over an optional column stopped being NULLS NOT DISTINCT, a database made
+  before that still refuses a second row with no value. Drop its `ifnull(…)` unique indexes once, then apply the files
+  again; the rules that still are NULLS NOT DISTINCT come back. A `where:` entry now covers the rows with no tenant too,
+  so remove duplicates among those first, or its new index fails:
+
+  ```sql
+  SELECT 'DROP INDEX "' || name || '";' FROM sqlite_master
+  WHERE type = 'index' AND sql LIKE 'CREATE UNIQUE INDEX%ifnull(%';
+  ```
 
 ## `DatabaseModule` contract
 

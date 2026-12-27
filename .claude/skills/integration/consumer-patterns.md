@@ -222,9 +222,11 @@ export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpp
 - `provider` stamping on the saved row so downstream consumers can
   filter "show me all opportunities integrated from Salesforce vs.
   HubSpot."
-- Re-entry tolerance — `upsert` with `ON CONFLICT (external_id) DO
-  UPDATE ... WHERE <something changed>` so a webhook retry or polling
-  overlap doesn't bump `updated_at` unnecessarily.
+- Re-entry tolerance — an idempotent `upsert`, so a webhook retry or a
+  polling overlap is safe. The generated repository's
+  `integrationUpsertOne` is: `ON CONFLICT` on the row's identity,
+  `(provider, external_id)`, in the caller's tenant (IDENT-1). A write
+  with no external id is refused.
 
 **`findByExternalId` must return canonical.** If the local row is
 shaped differently, project it before returning. Mixed shapes break

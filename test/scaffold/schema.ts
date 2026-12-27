@@ -63,6 +63,13 @@ export * from '@gen/modules/region-beacons/region-beacon.entity';
 export * from '@gen/modules/devices/device.entity';
 export * from '@gen/modules/lamps/lamp.entity';
 export * from '@gen/modules/lamp-scenes/lamp-scene.entity';
+// IDENT-1: a synced row's identity in its own tenant, its parents looked up there, and a natural key with an optional column.
+export * from '@gen/modules/suppliers/supplier.entity';
+export * from '@gen/modules/assets/asset.entity';
+export * from '@gen/modules/vehicles/vehicle.entity';
+export * from '@gen/modules/purchases/purchase.entity';
+export * from '@gen/modules/tag-aliases/tag-alias.entity';
+export * from '@gen/modules/unit-aliases/unit-alias.entity';
 // #796: timestamptz columns, and the `timezone: false` opt-out (appointment).
 export * from '@gen/modules/appointments/appointment.entity';
 // #845: behavior columns switched to `timestamp without time zone` (ledger_entry).
@@ -124,10 +131,10 @@ import {
   primaryKey,
   text,
   timestamp,
-  unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import type { InferSelectModel } from 'drizzle-orm';
+import { sql, type InferSelectModel } from 'drizzle-orm';
 
 /** Synced family test table */
 export const crmEntities = pgTable('crm_entities', {
@@ -197,19 +204,16 @@ export type TenantEntity = InferSelectModel<typeof tenantEntities>;
 /**
  * Tenant-scoped INTEGRATED test table (TEN-1 §5.1).
  *
- * Carries the exact constraint `tenant_scoped: true` + `external_id_tracking`
- * emits, because the property under test is a property of that constraint:
+ * Carries the exact indexes `tenant_scoped: true` + `external_id_tracking`
+ * emits, because the property under test is a property of them:
  *
  *   - the conflict target is `(tenant_id, provider, external_id)`, so two
  *     tenants may hold the same vendor id as two rows rather than one tenant's
  *     sync UPDATING the other's row;
- *   - `.nullsNotDistinct()` is load-bearing and nullable-tenant-specific.
- *     Postgres treats NULLs in a unique constraint as DISTINCT by default, so
- *     without it a null-tenant `ON CONFLICT` never fires and the upsert inserts
- *     a duplicate instead of updating. Asserted directly, not inferred.
- *
- * `unique(...)`, not `uniqueIndex(...)`: only the table-constraint builder
- * carries `.nullsNotDistinct()` on drizzle 1.0.0-rc.4.
+ *   - Postgres treats NULLs in a unique index as DISTINCT, which is what lets
+ *     any number of rows have no identity (IDENT-1). A row with no TENANT would
+ *     then never conflict either, so those rows have an index of their own, and
+ *     a null-tenant upsert targets it. Asserted directly, not inferred.
  */
 export const tenantCrmEntities = pgTable(
   'tenant_crm_entities',
@@ -226,9 +230,10 @@ export const tenantCrmEntities = pgTable(
   },
   (t) => [
     index('tenant_crm_entities_tenant_id_idx').on(t.tenantId),
-    unique('uq_tenant_crm_entities_tenant_provider_external_id')
-      .on(t.tenantId, t.provider, t.externalId)
-      .nullsNotDistinct(),
+    uniqueIndex('uq_tenant_crm_entities_tenant_provider_external_id').on(t.tenantId, t.provider, t.externalId),
+    uniqueIndex('uq_tenant_crm_entities_provider_external_id')
+      .on(t.provider, t.externalId)
+      .where(sql`${t.tenantId} IS NULL`),
   ],
 );
 

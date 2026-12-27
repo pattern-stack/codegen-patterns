@@ -51,7 +51,7 @@ entity-locals.js and the junction prompt compose facts + text into the SAME reco
 
 | What | Where | Why | When |
 |---|---|---|---|
-| `external_id_tracking` unique (`uq_<table>_[tenant_]provider_external_id`) | `entity-locals.js`, table-constraints block | the open #917 stack (s7b) rewrites this block | **TGT-1b**, after #917 lands |
+| ~~`external_id_tracking` unique (`uq_<table>_[tenant_]provider_external_id`)~~ | — | done 2026-12-23 (IDENT-1): it is an ordinary entry of the table's uniques, rendered by the target | **TGT-1b** |
 | `builder` names on the records (`index`, `unique`, `uniqueIndex`, `foreignKey`, `check`) | read by C4 (`assertDistinctConstraints`, which also checks every record has one) and the Drizzle import set | they are Drizzle's import names; per-pair imports come with the second pair | TGT-2b |
 | `PG_IDENTIFIER_MAX_BYTES` (C5, 63 bytes) | `entity-locals.js` | a Postgres fact; becomes per-database with the sqlite pair | TGT-2a |
 | The relationship pipeline's constraints (its `ON_DELETE_MAP`, the field `foreign_key` with no FK, the `table.` callback parameter) | `templates/relationship/new/` | that pipeline's copy is cut whole (TGT-0 § Next 2, #679, #942–#944) | with that cut |
@@ -79,8 +79,8 @@ entity-locals.js and the junction prompt compose facts + text into the SAME reco
   and handed to the renderer in place.
 - **C4 still reads `builder`**, not a neutral `kind`. The builder names stay on the records for the import set
   anyway, and moving C4 to facts belongs with per-pair imports.
-- **A partial unique is never NULLS NOT DISTINCT**, decided in the composer as before, so the fact says what the
-  database enforces. The drizzle/postgres renderer refuses the combination (rc.4 can't write one) rather than
+- **A partial unique is never NULLS NOT DISTINCT**, decided with the facts (`src/derived/constraints/uniques.ts` since
+  IDENT-1), so the fact says what the database enforces. The drizzle/postgres renderer refuses the combination (rc.4 can't write one) rather than
   silently dropping it.
 - **The kind CHECK's value is now escaped** for a template literal, like every predicate text segment. The bytes
   can't change: the value is `inherits.as` or the entity name, both snake_case by schema

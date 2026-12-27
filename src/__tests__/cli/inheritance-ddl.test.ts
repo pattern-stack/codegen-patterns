@@ -405,4 +405,34 @@ describe('natural_key: emits the upsert and nothing else (S4)', () => {
 		expect(repository).toContain("const ITEM_NATURAL_KEY = ['source', 'externalId'] as const;");
 		expect(b['src/modules/items/item.repository.ts']).not.toContain('upsertByNaturalKey');
 	});
+
+	it('a key column that can be empty (nulls_not_distinct: true, IDENT-1): one constraint, and the read behind a refused upsert matches what the insert carried', () => {
+		const base = [
+			'entity: { name: item, plural: items }',
+			'discriminator: kind',
+			'behaviors: [user_tracking]',
+			'fields:',
+			'  user_id: { type: uuid, required: true }',
+			'  kind: { type: enum, choices: [book, film], required: true }',
+			'  source: { type: string, required: true }',
+			'  group_key: { type: string }',
+			'unique_indexes:',
+			'  - fields: [source, group_key]',
+			'    natural_key: true',
+			'    nulls_not_distinct: true',
+			'',
+		].join('\n');
+		const child = ['entity: { name: book, plural: books }', 'inherits: item', 'fields:', '  pages: { type: integer }', ''].join('\n');
+		const root = project('inh-nk-optional', { 'item.yaml': base, 'book.yaml': child });
+		const r = run(root, ['entity', 'new', '--all', '--force']);
+		expect(`${r.status} ${r.status === 0 ? '' : r.out}`).toBe('0 ');
+		const read = (rel: string) => fs.readFileSync(path.join(root, 'src/modules', rel), 'utf8');
+		expect(read('items/item.entity.ts')).toContain(
+			"unique('items_source_group_key_uniq').on(tCols.source, tCols.groupKey).nullsNotDistinct()",
+		);
+		const repository = read('items/item.repository.ts');
+		// A plain `eq` misses a key that is empty or left out, and another kind under it would be reported as another user's row.
+		expect(repository).toContain('ITEM_NATURAL_KEY.map((key) => holdsInserted(this.col(key), values[key]))');
+		expect(repository).toMatch(/import \{ [^}]*\bholdsInserted\b[^}]* \} from '[^']*\/inheritance';/);
+	});
 });

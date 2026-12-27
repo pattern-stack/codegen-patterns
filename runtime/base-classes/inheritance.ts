@@ -9,12 +9,12 @@
  * produced the row.
  *
  * The WRITE half (RFC-0006 §4) lives here too: `splitByOwner`, `inTransaction`,
- * `upsertSet`, `assertBaseOnlyKind`, `fillDerivedColumns` and the errors the pair writes throw. The write itself is the child
+ * `upsertSet`, `holdsInserted`, `assertBaseOnlyKind`, `fillDerivedColumns` and the errors the pair writes throw. The write itself is the child
  * repository's generated `create` / `update` / `delete` / `upsertByNaturalKey`;
  * these are the pure parts those methods share.
  */
 
-import { sql, type SQL } from 'drizzle-orm';
+import { eq, isNull, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import type { DrizzleClient, DrizzleTx } from '../types/drizzle';
 
@@ -231,6 +231,16 @@ export function upsertSet(
     if (value !== undefined && !never.has(key)) set[key] = value;
   }
   return set;
+}
+
+/**
+ * "This column holds what the insert carried", for the one read behind a refused upsert: which row did the natural key
+ * hit? A key left out (`undefined`) went in as the column's default, and an empty one is matched with `IS NULL`, because
+ * `= NULL` matches no row.
+ */
+export function holdsInserted(column: PgColumn, value: unknown): SQL {
+  const inserted = value === undefined ? column.default : value;
+  return inserted === undefined || inserted === null ? isNull(column) : eq(column, inserted);
 }
 
 /**

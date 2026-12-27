@@ -12,6 +12,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { REPO_ROOT, baselineSet } from '../derived/_inputs';
 import { backendLocalsFor } from '../derived/_render';
+import { uniqueFactsOf, uniqueNames } from '../../derived/constraints/uniques';
+import type { ColumnFact } from '../../derived/tables/types';
 import { renderSqliteDdl, type SqliteTableFacts } from '../../targets/sqlite/ddl';
 
 const GOLDEN = join(REPO_ROOT, 'test/sqlite-ddl-golden/baseline.sql');
@@ -76,7 +78,7 @@ describe('SQLite-only rules, on rows', () => {
 		constraints: [
 			{
 				kind: 'unique',
-				fact: { name: 'items_tenant_id_code_uniq', props: ['tenantId', 'code'], where: null, nullsNotDistinct: true, referenced: false, tenantScoped: true },
+				fact: { name: 'items_tenant_id_code_uniq', props: ['tenantId', 'code'], where: null, nullsNotDistinct: true, referenced: false, tenant: 'each' },
 			},
 		],
 		...over,
@@ -140,4 +142,67 @@ describe('SQLite-only rules, on rows', () => {
 		expect(db.query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").values().flat()).toEqual(['a', 'b']);
 	});
 
+});
+
+describe('a tenant-scoped unique over a column that can be empty (IDENT-1), on rows', () => {
+	const col = (name: string, prop: string, nullable: boolean, over: Partial<ColumnFact> = {}): ColumnFact => ({
+		name, prop, path: [name], origin: 'field', kind: 'string', isArray: false, nullable, default: null, choices: null,
+		maxLength: null, withTimezone: null, generatedId: false, ...over,
+	});
+	const tenant = col('tenant_id', 'tenantId', true, { origin: 'tenant', kind: 'uuid' });
+	const email = col('email', 'email', true);
+	const code = col('code', 'code', true);
+	const table = (nullsNotDistinct?: boolean): SqliteTableFacts => ({
+		name: 'suppliers',
+		export: 'suppliers',
+		columns: [col('id', 'id', false, { origin: 'id', kind: 'uuid' }), tenant, email, code],
+		constraints: [
+			...uniqueFactsOf({ columns: [email], tenant, where: null, nullsNotDistinct, names: uniqueNames('suppliers', ['email'], 'tenant_id', undefined) }),
+			// One that says an empty value is a value, before and after.
+			...uniqueFactsOf({ columns: [code], tenant, where: null, nullsNotDistinct: true, names: uniqueNames('suppliers', ['code'], 'tenant_id', undefined) }),
+		].map((fact) => ({ kind: 'unique' as const, fact })),
+	});
+	let n = 0;
+	const insert = (db: Database, tenantId: string | null, mail: string | null) =>
+		db.query('INSERT INTO suppliers (id, tenant_id, email, code) VALUES (?, ?, ?, ?)').run(`r${n}`, tenantId, mail, `c${n++}`);
+	const indexes = (db: Database) =>
+		(db.query("SELECT sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name").values().flat() as string[]);
+
+	it('two plain indexes: rows with no value never collide, a value is unique per tenant and among the rows with no tenant', () => {
+		const db = new Database(':memory:');
+		db.exec(renderSqliteDdl([table()]));
+		expect(indexes(db)).toEqual([
+			'CREATE UNIQUE INDEX "suppliers_email_uniq" ON "suppliers" ("email") WHERE "tenant_id" IS NULL',
+			`CREATE UNIQUE INDEX "suppliers_tenant_id_code_uniq" ON "suppliers" (ifnull("tenant_id", X'00'), ifnull("code", X'00'))`,
+			'CREATE UNIQUE INDEX "suppliers_tenant_id_email_uniq" ON "suppliers" ("tenant_id", "email")',
+		]);
+		for (const who of ['t1', null]) {
+			insert(db, who, null);
+			insert(db, who, null);
+			insert(db, who, 'x@example.com');
+			expect(() => insert(db, who, 'x@example.com')).toThrow(/UNIQUE constraint failed/);
+		}
+		insert(db, 't2', 'x@example.com');
+	});
+
+	it('an existing database keeps the old rule until its ifnull(…) indexes are dropped (docs/CONSUMER-SETUP.md)', () => {
+		const db = new Database(':memory:');
+		// What the generator wrote before: every tenant-scoped unique was NULLS NOT DISTINCT.
+		db.exec(renderSqliteDdl([table(true)]));
+		db.exec(renderSqliteDdl([table()])); // the app starts on the new files: IF NOT EXISTS keeps the old index
+		insert(db, 't1', null);
+		expect(() => insert(db, 't1', null)).toThrow(/UNIQUE constraint failed/);
+
+		const old = db
+			.query("SELECT name FROM sqlite_master WHERE type = 'index' AND sql LIKE 'CREATE UNIQUE INDEX%ifnull(%'")
+			.values()
+			.flat();
+		for (const name of old) db.exec(`DROP INDEX "${name}"`);
+		db.exec(renderSqliteDdl([table()]));
+		insert(db, 't1', null);
+
+		const fresh = new Database(':memory:');
+		fresh.exec(renderSqliteDdl([table()]));
+		expect(indexes(db)).toEqual(indexes(fresh));
+	});
 });

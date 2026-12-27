@@ -2,7 +2,7 @@
 #
 # org_task proves adoption on a Base entity. This is the same adoption on an
 # `Integrated` one, where the tenant column also reaches the integration surface:
-# the `unique(organization_id, provider, external_id)` ON CONFLICT target, the
+# the unique index on `(organization_id, provider, external_id)` (the ON CONFLICT target), the
 # generated `integrationConfig.conflictTarget`, and the sink — where the adopted
 # column must stay OFF the upsert write surface (the upsert's `set` must never
 # rewrite a row's owning tenant, #715) while the find view keeps it. `tsc` over

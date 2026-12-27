@@ -4,7 +4,7 @@
  * A `pattern: Integrated` entity's write carries its parents too. Which key it carries is a fact about the PARENT:
  *
  *   - `self`             a self-FK: the entity is integrated, so the write carries the parent's external id, resolved on
- *                        this table (under the repository's own scope).
+ *                        this table, in the caller's tenant.
  *   - `external_id`      the parent's own table has `external_id_tracking`: the write carries the parent's external id
  *                        (`<relationKey>ExternalId`), resolved on that table's `(provider, external_id)`.
  *   - `base_external_id` the parent is a family child (`inherits:`) whose base has `external_id_tracking` (R5 keeps it

@@ -8,12 +8,13 @@
  * emits under both names.
  */
 import { describe, expect, it, mock } from 'bun:test';
-import { PgDialect, pgEnum, pgTable, uuid } from 'drizzle-orm/pg-core';
+import { PgDialect, pgEnum, pgTable, text, uuid } from 'drizzle-orm/pg-core';
 
 import { BaseService, type IBaseRepository } from '../../../../runtime/base-classes/base-service';
 import {
 	assertBaseOnlyKind,
 	fillDerivedColumns,
+	holdsInserted,
 	inTransaction,
 	KindRequiresChildError,
 	MatchColumnImmutableError,
@@ -78,6 +79,26 @@ describe('upsertSet', () => {
 		);
 		// `link: null` clears; `endsAt: undefined` is absent and left alone.
 		expect(set).toEqual({ title: 'a', link: null });
+	});
+});
+
+describe('holdsInserted', () => {
+	const items = pgTable('items', { source: text('source').notNull(), groupKey: text('group_key'), level: text('level').default('basic') });
+	const render = (column: Parameters<typeof holdsInserted>[0], value: unknown) => {
+		const { sql, params } = new PgDialect().sqlToQuery(holdsInserted(column, value));
+		return [sql, ...params];
+	};
+
+	it('a value is compared, an empty one is matched with IS NULL', () => {
+		expect(render(items.source, 's')).toEqual(['"items"."source" = $1', 's']);
+		expect(render(items.groupKey, null)).toEqual(['("items"."group_key" is null)']);
+	});
+
+	it('a value left out went in as the column\'s default: that is what the row holds, and with none it is empty', () => {
+		expect(render(items.level, undefined)).toEqual(['"items"."level" = $1', 'basic']);
+		expect(render(items.groupKey, undefined)).toEqual(['("items"."group_key" is null)']);
+		// Written as empty, over the default.
+		expect(render(items.level, null)).toEqual(['("items"."level" is null)']);
 	});
 });
 

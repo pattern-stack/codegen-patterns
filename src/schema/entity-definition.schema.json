@@ -1265,7 +1265,7 @@
             "description": "Columns the unique constraint spans (1+)"
           },
           "name": {
-            "description": "Constraint name, lowercase snake_case, max 63 (default <table>_<col1>_<col2>_uniq); required with `where`",
+            "description": "Constraint name, lowercase snake_case, max 63 (default <table>_<col1>_<col2>_uniq); required with `where`. At most 53 where the rule needs a second index for the rows with no tenant, named <name>_no_tenant",
             "type": "string",
             "maxLength": 63,
             "pattern": "^[a-z_][a-z0-9_]*$"
@@ -1276,11 +1276,11 @@
             "minLength": 1
           },
           "nulls_not_distinct": {
-            "description": "true: UNIQUE NULLS NOT DISTINCT constraint. Default on tenant_scoped entities; false opts out. PostgreSQL 15+",
+            "description": "Two empty values never collide, except that rows with no tenant count as one tenant. true: every empty value is equal (UNIQUE NULLS NOT DISTINCT, PostgreSQL 15+); false: none is, the tenant's included",
             "type": "boolean"
           },
           "natural_key": {
-            "description": "The ON CONFLICT target of the pair upsert. At most one per entity; every column NOT NULL; a child declares none (RFC-0006 R11)",
+            "description": "The ON CONFLICT target of the pair upsert. At most one per entity; every column NOT NULL, unless nulls_not_distinct: true makes an empty value a value; a child declares none (RFC-0006 R11)",
             "type": "boolean"
           }
         },

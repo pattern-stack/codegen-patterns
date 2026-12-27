@@ -78,7 +78,7 @@ const _inhValues = [...new Set([
   ...(_createGuard ? ['assertBaseOnlyKind'] : []),
   ...(_base ? ['asKind', 'flattenBase'] : []),
   ...(_baseWrites ? ['KindImmutableError'] : []),
-  ...(_upsert ? ['upsertSet', ...(_discProp ? ['KindMismatchError'] : []), ...(hasUserTracking ? ['OutOfScopeWriteError'] : [])] : []),
+  ...(_upsert ? ['upsertSet', ...(_discProp ? ['KindMismatchError'] : []), ...(hasUserTracking ? ['OutOfScopeWriteError'] : []), ...(_discProp && hasUserTracking ? ['holdsInserted'] : [])] : []),
   ...(_derived ? ['fillDerivedColumns'] : []),
 ])].sort((a, b) => a.localeCompare(b, 'en'));
 const _inhTypes = [...(_child || _base ? ['Flattened'] : []), ...(_createGuard ? ['PairWrite'] : []), ...(_derived ? ['DerivedColumn'] : [])].sort();
@@ -86,8 +86,8 @@ const _needsTx = eavValueTable || hasIntegrationSurface || _child || _baseWrites
 // Parent tables a derived column is read from, not already imported by the entity / family blocks.
 const _tableAlready = new Set([entityNamePlural, ...(_child ? [_child.baseTable] : []), ...(_base ? _base.children.map((c) => c.plural) : [])]);
 const _parentImports = [...new Map(matchFills.flatMap((f) => f.sources).filter((x) => !_tableAlready.has(x.parentTable)).map((x) => [x.parentTable, x])).values()];
-// The integration resolvers' lookup tables, not already imported above (an Integrated base can resolve on its own table,
-// through its own child): one import per table.
+// The tables an integration resolver names itself (`via`), not already imported above (an Integrated base can resolve on
+// its own table, through its own child): one import per table.
 const _integrationImports = integrationParentTableImports.filter(
   (imp) => !_tableAlready.has(imp.table) && !_parentImports.some((p) => p.parentTable === imp.table),
 );
@@ -106,6 +106,10 @@ import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '<%= relationsImp
 <%_ if (followedScopes) { _%>
 // The rows this one follows (a child's base, a part's owner), printed once in the manifest's scope constant.
 import { <%= followedScopes.scopeConst %> } from '<%= relationsImport %>';
+<%_ } _%>
+<%_ if (integrationFkResolvers.some((fk) => fk.ref !== null)) { _%>
+// Each parent a synced row names by its external id, as its table and scope: printed once in the manifest.
+import { SCOPES } from '<%= relationsImport %>';
 <%_ } _%>
 <%_ if (composedBaseClass) { _%>
 import { <%= composedBaseClass %> } from '<%= composedBaseImport %>';
@@ -469,14 +473,18 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
 <%_ if (hasIntegrationSurface) { _%>
 
   // Inbound-integration write surface (#374). Drives the generic integrationUpsertOne /
-  // findByExternalIdProjected / softDeleteByExternalId on the base. FK
-  // resolvers carry LIVE Drizzle table handles ('self' → this.table).
+  // findByExternalIdProjected / softDeleteByExternalId on the base. A resolver
+  // finds a parent by its external id in the caller's tenant ('self' → this.table).
   protected readonly integrationConfig: IntegrationUpsertConfig = {
     conflictTarget: [<%- integrationConfig.conflictTarget.map((c) => `'${c}'`).join(', ') %>],
+<%_ if (integrationConfig.noTenantIndex) { _%>
+    // The tenant column can be empty, so the rows with no tenant have a unique index of their own.
+    noTenantIndex: true,
+<%_ } _%>
     writeColumns: [<%- integrationConfig.writeColumns.map((c) => `'${c}'`).join(', ') %>],
     fkResolvers: [
 <%_ integrationFkResolvers.forEach((fk) => { _%>
-      { column: '<%= fk.column %>', writeKey: '<%= fk.writeKey %>', lookup: '<%= fk.lookup %>'<%- fk.refTable !== null ? `, refTable: ${fk.refTable}` : '' %><%- fk.via !== null ? `, via: ${fk.via}` : '' %><%= fk.strict ? ', strict: true' : '' %> },
+      { column: '<%= fk.column %>', writeKey: '<%= fk.writeKey %>', lookup: '<%= fk.lookup %>'<%- fk.ref !== null ? `, ref: SCOPES.${fk.ref}` : '' %><%- fk.via !== null ? `, via: ${fk.via}` : '' %><%= fk.strict ? ', strict: true' : '' %> },
 <%_ }); _%>
     ],
     localFks: [
@@ -1002,7 +1010,7 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
       const [existing] = await this.runner(<%= _p[1] %>)
         .select({ kind: this.col('<%= _discProp %>') })
         .from(this.tableRef)
-        .where(and(...<%= _C('NATURAL_KEY') %>.map((key) => eq(this.col(key), values[key]))));
+        .where(and(...<%= _C('NATURAL_KEY') %>.map((key) => holdsInserted(this.col(key), values[key]))));
       if (existing !== undefined && existing['kind'] !== values['<%= _discProp %>']) {
         throw new KindMismatchError('<%= entityName %>', globalThis.String(values['<%= _discProp %>']));
       }

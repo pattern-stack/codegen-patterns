@@ -24,14 +24,16 @@ pattern-implied). Each row that resolves names its **lookup**; `local_id` names 
 
 | Kind | Lookup | When | What the write carries | How the upsert writes it |
 |---|---|---|---|---|
-| `self` | `self` | a self-FK | `<relationKey>ExternalId` | resolved on this table, under the repository's own scope |
-| `external_id` | `parent` | the parent's own table has `external_id_tracking` | `<relationKey>ExternalId` | resolved on the parent's `(provider, external_id)` (`refTable`) |
-| `base_external_id` | `base` | the parent is a family child (`inherits:`) whose base has it | `<relationKey>ExternalId` | resolved on the base's `(provider, external_id)` (`refTable`), inner-joined to the parent's own table (`via`) |
+| `self` | `self` | a self-FK | `<relationKey>ExternalId` | resolved on this table |
+| `external_id` | `parent` | the parent's own table has `external_id_tracking` | `<relationKey>ExternalId` | resolved on the parent's `(provider, external_id)` (`ref`) |
+| `base_external_id` | `base` | the parent is a family child (`inherits:`) whose base has it | `<relationKey>ExternalId` | resolved on the base's `(provider, external_id)` (`ref`), inner-joined to the parent's own table (`via`) |
 | `local_id` | — | neither | the FK column itself (`homeId`) | written as given (`localFks`) |
 
-- The emitted resolver states its lookup: `{ column, writeKey, lookup: 'parent', refTable: accounts }`. A self-FK
-  emits no `refTable` (it was `refTable: 'self'`). A hand-written config missing the table its lookup needs is refused
-  naming the resolver.
+- The emitted resolver states its lookup: `{ column, writeKey, lookup: 'parent', ref: SCOPES.accounts }`. A self-FK
+  emits no `ref`. A hand-written config missing what its lookup needs is refused naming the resolver.
+- **Every lookup reads the caller's tenant only** (IDENT-1, 2026-12-23). `ref` was a bare table, `refTable`; it is now the
+  relations manifest's entry for the parent, its table and scope as one value. A parent only another tenant has is
+  unresolved.
 - A parent with no definition in the set is refused, naming both. The CLI always passes the whole set.
 
 Why not refuse (option b):
@@ -64,9 +66,9 @@ any unresolved parent.
    - `IntegrationUpsertConfig` gains `localFks: IntegrationLocalFk[]` (`{ column, strict? }`), emitted on every
      Integrated repository, empty when every parent is integrated (an explicit list, not an optional field).
    - `IntegrationFkResolver` gains `lookup` (`self` | `parent` | `base`), `refTable` becomes optional (not emitted for
-     `self`), and `via?: PgTable` is emitted only for a `base` lookup.
+     `self`; `ref` since IDENT-1), and `via?: PgTable` is emitted only for a `base` lookup.
    - `fkResolvers` keeps only the resolved parents. The resolver per lookup is the `PARENT_KEY_RESOLVERS` table in
-     `entity-locals.js` (lookup table, its import, `via`); the runtime finds the id through `FK_LOOKUPS`, one row per
+     `entity-locals.js` (`ref`, `via`); the runtime finds the id through `FK_LOOKUPS`, one row per
      lookup (no branch on the config).
    - The repository template imports each lookup table once: a table it already imports (its own, its base, its
      children, a `match:` source) is not imported again. An Integrated family base can resolve on its own table through
@@ -126,12 +128,13 @@ any unresolved parent.
 
 "Postgres still checks the key" means **existence only**. A plain `belongs_to` has no composite tenant FK, so a local
 id an adapter supplies from another tenant passes (the child row is still written in the caller's tenant). That is the
-same exposure `create()` and the cross-table resolvers have today (the resolver's own comment, TEN-1 §8, #702).
+same exposure `create()` has today (#787). A parent named by its **external** id doesn't have it: since IDENT-1 every
+resolver reads the caller's tenant only (#702).
 
 ## Follow-ups
 
 - **A parent's tenant.** Pin a tenant-scoped child's local key to its parent's tenant (a composite `(fk, tenant)` FK,
-  as a part's key is pinned), or check it in the write, for local keys and cross-table resolvers alike (#702).
+  as a part's key is pinned), or check it in the write (#787).
 - **Junction integration repositories.** `JunctionIntegrationRepository` resolves both endpoints on `(provider,
   external_id)` unconditionally, so a junction whose endpoint is a Base entity, or a family child, has this same bug.
   It predates this change; give the junction pipeline the same `PARENT_KEYS` reading.

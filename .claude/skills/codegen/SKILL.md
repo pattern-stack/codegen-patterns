@@ -272,7 +272,8 @@ queries:
     filters: [userId, accountId]  #   ListQuery + these filters, returning the list's Page<T>
     search: name
 
-unique_indexes: [...]           # unique constraints: 1+ fields, where: (partial), nulls_not_distinct:
+unique_indexes: [...]           # unique constraints: 1+ fields, where: (partial). Two empty values never collide, except that
+                                #   rows with no tenant are one tenant; nulls_not_distinct: true = all equal, false = none (IDENT-1)
 eav: true                       # paired *WithFields reads + transactional compound writes
 eav_value_table: true           # this entity IS the value table (needs eav_definition_table)
 eav_definition_table: field_definition

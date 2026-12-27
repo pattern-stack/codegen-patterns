@@ -14,7 +14,8 @@
 #     an entity that stopped emitting it would not compile),
 #   - `scopeEnforcement: 'strict' as const` on the generated repository,
 #   - the tenant prefix on a composite `unique_indexes:` entry, NULLS NOT DISTINCT
-#     by default, with an opt-out and a partial entry (#784),
+#     over required columns, with an opt-out and a partial entry (#784; IDENT-1:
+#     the partial one has a second index, for the rows with no tenant),
 #   - `user_tracking` alongside tenancy, so both axes COMPILE on one repo. Note
 #     that clean-lite-ps emits no `user_id` column for that behavior (#617, a
 #     pre-existing defect SCOPE-0 recorded), so this entity's user axis would
@@ -69,8 +70,8 @@ behaviors:
   - user_tracking
 
 # Per-tenant uniqueness: two tenants may each hold a note with the same slug.
-# The emitted constraint is `(tenant_id, title, slug)`, NULLS NOT DISTINCT by
-# default on a tenant-scoped entity (#784).
+# The emitted constraint is `(tenant_id, title, slug)`, NULLS NOT DISTINCT: both
+# columns are required, so the only empty value it compares is the tenant (#784).
 unique_indexes:
   - fields: [title, slug]
   # #784: a single-field tenant opt-out over a nullable column.
