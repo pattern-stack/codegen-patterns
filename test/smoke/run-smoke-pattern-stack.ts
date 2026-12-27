@@ -133,7 +133,7 @@ async function main(): Promise<number> {
 		fs.writeFileSync(path.join(tmpDir, 'codegen.config.yaml'), accessConfig);
 		const initLeaks = sourceFiles(tmpDir).filter((f) => NEST_IMPORT.test(fs.readFileSync(f, 'utf8')));
 		if (initLeaks.length > 0) fail(`init wrote files that import @nestjs:\n  ${initLeaks.map((f) => path.relative(tmpDir, f)).join('\n  ')}`);
-		for (const f of ['src/database.ts', 'src/compose.ts', 'src/main.ts', 'src/generated/wiring.ts', 'src/generated/composition.ts']) {
+		for (const f of ['src/database.ts', 'src/compose.ts', 'src/main.ts', 'src/generated/wiring.ts', 'src/generated/composition.ts', 'src/generated/permissions.ts', 'src/generated/access-system.ts']) {
 			if (!fs.existsSync(path.join(tmpDir, f))) fail(`init should write ${f}`);
 		}
 		for (const f of ['src/app.module.ts', 'src/shared/database/database.module.ts', 'src/generated/modules.ts', 'src/shared/nest-logger.ts']) {
@@ -322,7 +322,7 @@ async function main(): Promise<number> {
 		// No database here, so this process runs no executor loop (JOBS_WORKER=false): it composes, starts and stops.
 		const main = spawnSync('bun', ['src/main.ts'], { cwd: tmpDir, encoding: 'utf8', env: { ...process.env, JOBS_WORKER: 'false' } });
 		if (main.status !== 0) fail(`bun src/main.ts exited ${main.status}:\n${main.stdout}${main.stderr}`);
-		if (!/composed: settings, database, jobs, events, integration, auth, connections, requester, .*customFields.*crm.*workspaces, jobDeps/.test(main.stdout)) {
+		if (!/composed: settings, database, access, jobs, events, integration, auth, connections, requester, .*customFields.*crm.*workspaces, jobDeps/.test(main.stdout)) {
 			fail(`main.ts should print the composed order: ${main.stdout}`);
 		}
 		// billing is composed too; its place is free since it depends on no module (LAYER-1: invoice's belongs_to onto
@@ -331,6 +331,10 @@ async function main(): Promise<number> {
 			fail(`main.ts should compose billing: ${main.stdout}`);
 		}
 		log(`main.ts: ${main.stdout.trim()}`);
+
+		// 5c''. Access (ACCESS-2a): the composed app's `access` system, and code that asks for a permission. No database either.
+		run('JOBS_WORKER=false bun src/access-check.ts', tmpDir);
+		log('access: a member may do what the config grants and is refused the rest, asked by a service with no constructor of its own');
 
 		// 5d. The OpenAPI document needs no database: every schema registers, every $ref resolves, every prefill parses.
 		run('bun src/crud-check.ts --openapi', tmpDir);

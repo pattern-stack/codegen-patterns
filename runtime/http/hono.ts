@@ -19,6 +19,7 @@ import { withRequester } from '../base-classes/tenant-context';
 import { attempt, invokeCommand, type CommandHttp } from '../commands';
 import { BadRequestError, errorBody } from '../errors';
 import { createLogger } from '../logger';
+import type { GrantResolver } from '../access/grant-resolver';
 import { factsOf, resolveRequester, type RequesterPort } from '../requester';
 
 const logger = createLogger('http');
@@ -136,13 +137,13 @@ export function bindInput(body: unknown, fields: Readonly<Record<string, unknown
 }
 
 /**
- * The step before every route that runs a command: who is asking, by the app's requester port, for the rest of the
- * request. A refusal is answered here (401, 403, 400: `requesterError`'s), so the command never runs. It sits on the
+ * The step before every route that runs a command: who is asking, by the app's requester port, and what they may do, by
+ * its `access` system, for the rest of the request. A refusal is answered here (401, 403, 400: `requesterError`'s), so the command never runs. It sits on the
  * routes themselves, so an unknown route is still a 404 and the OpenAPI document is still public.
  */
-export function requesterStep(port: RequesterPort): MiddlewareHandler {
+export function requesterStep(port: RequesterPort, access: GrantResolver): MiddlewareHandler {
   return async (c, next) => {
-    const resolved = await attempt(() => resolveRequester(port, factsOf(c.req.raw)));
+    const resolved = await attempt(() => resolveRequester(port, access, factsOf(c.req.raw)));
     if (!resolved.ok) return answer(c, resolved, 200);
     await withRequester(resolved.result, next);
   };

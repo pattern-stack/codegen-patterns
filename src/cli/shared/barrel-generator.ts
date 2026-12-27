@@ -35,6 +35,8 @@ import { junctionsDirFor, relationshipsDirFor } from '../../config/junctions-dir
 import { findYamlFiles, listEntityYamls } from '../../utils/find-yaml-files';
 
 import type { Context } from './context.js';
+import { roleSourceOf } from '../../derived/access/index.js';
+import type { RoleSourceName } from '../../../runtime/access/names.js';
 import { resolveRuntimeMode, runtimeImport, type RuntimeMode } from './runtime-import.js';
 import { entityModuleNaming } from '../../config/module-tree.js';
 import { configOrDefaults } from '../../config/project-config.js';
@@ -244,26 +246,43 @@ export function entityFilePaths(
 const HEADER = `${CODEGEN_BANNER}\n\n`;
 
 /**
- * The runtime module the barrel lists first: the global filter that answers a foreign-key or unique violation with
- * a 4xx instead of a 500 (`runtime/nest-db-constraint-filter.ts`). In the barrel because the barrel is the one
- * generated file every app imports into its `AppModule`, so regenerating is enough to get it.
+ * The runtime modules the barrel lists before the entities', in order. In the barrel because it is the one generated
+ * file every app imports into its `AppModule`, so regenerating is enough to get them.
+ *
+ * - `KnownErrorsModule`: the global filter that answers an error the runtime knows with its own status instead of a 500.
+ * - `AccessModule`: `ACCESS`, the step that resolves a requester's roles into grants, over `./permissions` (ACCESS-2a).
  */
-const DB_CONSTRAINT_MODULE = 'DbConstraintErrorsModule';
-const DB_CONSTRAINT_RUNTIME_PATH = 'nest-db-constraint-filter';
+const RUNTIME_MODULES = [
+	{ moduleClass: 'KnownErrorsModule', runtimePath: 'nest-error-filter', entry: () => 'KnownErrorsModule' },
+	{
+		moduleClass: 'AccessModule',
+		runtimePath: 'nest-access.module',
+		entry: (roleSource: RoleSourceName) =>
+			`AccessModule.forRoot({ source: '${roleSource}', grants: ROLE_GRANTS, defaultRole: DEFAULT_ROLE })`,
+	},
+] as const;
 
 export function buildModulesBarrel(
 	entities: EntityInfo[],
 	barrelFile: string,
 	paths: BarrelPaths,
 	runtimeMode: RuntimeMode,
+	roleSource: RoleSourceName,
 ): string {
 	const imports: string[] = [
-		`import { ${DB_CONSTRAINT_MODULE} } from '${runtimeImport(runtimeMode, DB_CONSTRAINT_RUNTIME_PATH)}';`,
+		...RUNTIME_MODULES.map((m) => `import { ${m.moduleClass} } from '${runtimeImport(runtimeMode, m.runtimePath)}';`),
+		"import { DEFAULT_ROLE, ROLE_GRANTS } from './permissions';",
 	];
-	const exportsList: string[] = [DB_CONSTRAINT_MODULE];
+	const exportsList: string[] = RUNTIME_MODULES.map((m) => m.entry(roleSource));
 
 	for (const ent of entities) {
 		const { moduleFile, moduleClass } = entityFilePaths(ent, paths);
+		if (RUNTIME_MODULES.some((m) => m.moduleClass === moduleClass)) {
+			throw new Error(
+				`entity '${ent.name}' (plural: ${ent.plural}) would generate ${moduleClass}, the name of a runtime module ` +
+					'<generated>/modules.ts lists: give it another `plural:`',
+			);
+		}
 		const importPath = relativeImport(barrelFile, moduleFile);
 		imports.push(`import { ${moduleClass} } from '${importPath}';`);
 		exportsList.push(moduleClass);
@@ -353,7 +372,7 @@ export async function regenerateBarrels(
 		].sort((a, b) => a.name.localeCompare(b.name)),
 	);
 	const modulesContent = generating(modulesAbs, () =>
-		buildModulesBarrel(entities, modulesRel, paths, resolveRuntimeMode(ctx.config)),
+		buildModulesBarrel(entities, modulesRel, paths, resolveRuntimeMode(ctx.config), roleSourceOf(ctx.config?.access)),
 	);
 	const schemaContent = generating(schemaAbs, () =>
 		buildSchemaBarrel(entities, schemaRel, paths),

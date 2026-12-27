@@ -4,9 +4,11 @@
  *
  * Types only: zero runtime imports, so Studio's contract (`src/studio/shared/api.ts`) can re-export them.
  *
- * Left room for, not built (ADR-049): a grant limited to the actor's own rows (`GrantScope` has one value), a role
+ * Left room for, not built (ADR-049): a grant limited to some of the rows (`Tick.levels` has one value today), a role
  * source other than the config file (`AccessTable.source`), sharing one record, and field-level permissions.
  */
+
+import type { RoleSourceName, RowLevel } from '../../../runtime/access/names.js';
 
 import type { YamlRef } from '../api/types.js';
 
@@ -102,9 +104,6 @@ export interface PermissionCatalog {
 	entities: AccessEntity[];
 }
 
-/** How far a grant reaches. One value today; `own` (the actor's own rows) is the room ADR-049 leaves. */
-export type GrantScope = 'all';
-
 /** One hop of a tick's provenance: the role itself, a role it includes, a grant set, a context, a base. */
 export interface GrantStep {
 	kind: 'role' | 'grant_set' | 'context' | 'base';
@@ -123,7 +122,11 @@ export interface GrantChain {
 export interface Tick {
 	role: string;
 	permission: string;
-	scope: GrantScope;
+	/**
+	 * Which of the entity's rows it covers: what `grantedLevels` answers in the running app (`runtime/access/`). Today
+	 * always `['tenant']`, every row of the tenant.
+	 */
+	levels: RowLevel[];
 	via: GrantChain[];
 }
 
@@ -169,8 +172,8 @@ export type CoverageState = 'granted' | 'nobody' | 'ungranted';
 export interface AccessTable {
 	/** Whether the config has an `access:` block. Without one there are no roles, so nothing is granted. */
 	configured: boolean;
-	/** Where roles come from. One source today (the config file); `database` is the room ADR-049 leaves. */
-	source: 'config';
+	/** Where roles come from (`access.role_source`): a row of the runtime's `ROLE_SOURCES`. */
+	source: RoleSourceName;
 	roles: AccessRole[];
 	grantSets: { name: string; about: string }[];
 	defaultRole?: string;

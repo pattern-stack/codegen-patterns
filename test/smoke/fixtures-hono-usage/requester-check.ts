@@ -7,6 +7,9 @@ import type { AddressInfo } from 'node:net';
 import { serve, type ServerType } from '@hono/node-server';
 import { composeApp } from './compose';
 import { createApp } from './generated/http';
+import type { Permission } from './generated/permissions';
+import { Access } from './shared/access/index';
+import { requireRequester } from './shared/base-classes/tenant-context';
 
 const assert = (ok: unknown, what: string): void => {
   if (!ok) throw new Error(`requester-check: ${what}`);
@@ -119,6 +122,24 @@ export async function requesterCheck(url: string): Promise<void> {
       assert(theirs === (await ask(nothing)), `${method} another workspace's project answers as one that isn't there: ${theirs}`);
     }
     same(await titles({ who: ben, workspace: south }), ['garden'], "south's project is untouched");
+
+    // What a command runs as (ACCESS-2a): noted inside a generated use case, since no generated code asks yet.
+    const { list } = app.module('work').project.useCases;
+    const execute = list.execute;
+    const access = new Access<Permission>();
+    const ran: unknown[] = [];
+    list.execute = function (this: typeof list, ...args: never[]) {
+      ran.push([requireRequester().roles, access.allows('project.delete')]);
+      return (execute as (...a: never[]) => unknown).apply(this, args);
+    } as typeof execute;
+    await titles({ who: ada, workspace: north });
+    await titles({ who: cleo, workspace: north });
+    list.execute = execute;
+    same(ran, [[['owner'], true], [['member'], true]], "a command runs as the requester's role in the workspace, with what the config grants it");
+    // In no workspace a person has no role, so the app's default one is not theirs either.
+    const who = await app.system('requester').requesterFor({ principalId: ada });
+    const nowhere = 'requester' in who ? await app.system('access').withGrants(who.requester) : null;
+    same([nowhere?.roles, nowhere?.grants?.size], [[], 0], 'signed in, in no workspace: no role, no grants');
 
     // At once, one per workspace, over and over: no request sees another's requester.
     const interleaved = await Promise.all(

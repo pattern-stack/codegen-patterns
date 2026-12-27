@@ -14,6 +14,7 @@ import { ROLES } from '../../../runtime/subsystems/identity/names.js';
 import type { Context } from './context.js';
 import { projectLayout } from './project-layout.js';
 import { junctionsDirFor, relationshipsDirFor } from '../../config/junctions-dir.js';
+import { roleSourceOf } from '../../derived/access/index.js';
 import { loadProjectApiContext } from '../../derived/api/project.js';
 import type { RelationsConfigInput } from '../../emitters/relations/load-context.js';
 import {
@@ -25,6 +26,7 @@ import {
 	type CompositionIntegrationInput,
 	type CompositionAuthInput,
 	type CompositionConnectionsInput,
+	type CompositionAccessInput,
 	type CompositionIdentityInput,
 	type CompositionJobsInput,
 	type CompositionFile,
@@ -36,6 +38,11 @@ import { isSubsystemInstalled } from './subsystem-detect.js';
 import { CONNECTION_STORE_FILE, eventsGeneratedDir } from './pattern-stack-subsystems.js';
 import { removeOtherWiringFiles } from '../../emitters/composition/stale-files.js';
 import { HTTP_LAYERS, patternStackHttpLayer, patternStackHttpName, type PatternStackHttp } from '../../targets/http.js';
+
+/** The `access` system's input (ACCESS-2a), from the project's config: every composition has one. */
+function accessInput(config: Context['config'], mode: RuntimeMode): CompositionAccessInput {
+	return { source: roleSourceOf(config?.access), coreImport: runtimeImport(mode, 'access/index') };
+}
 
 /** The target's HTTP layer for the composition (H-1b): its name and runtime imports, or null for none. */
 function httpInput(name: PatternStackHttp | null, mode: RuntimeMode): CompositionHttpInput | null {
@@ -263,6 +270,7 @@ function compositionInput(ctx: Context): CompositionInput {
 		modulesDir: layout.modules,
 		generatedDir: layout.generated,
 		...emitterOptions(mode),
+		access: accessInput(ctx.config, mode),
 		events: patternStackEventsInput(ctx, layout.generated),
 		integration: patternStackIntegrationInput(ctx),
 		auth: patternStackAuthInput(ctx),
@@ -300,6 +308,7 @@ export function planPatternStackComposition(ctx: Context): CompositionFile[] {
 export function emptyPatternStackComposition(
 	dirs: { modulesDir: string; generatedDir: string },
 	mode: RuntimeMode,
+	config: Context['config'],
 	http: PatternStackHttp | null = null,
 ): CompositionFile[] {
 	return emitComposition({
@@ -308,6 +317,7 @@ export function emptyPatternStackComposition(
 		modulesDir: dirs.modulesDir,
 		generatedDir: dirs.generatedDir,
 		...emitterOptions(mode),
+		access: accessInput(config, mode),
 		// SET-1: the project's own settings (the database URL); the first `entity new` adds the providers' and subsystems'.
 		settings: {
 			settings: deriveProjectSettings({ providers: [], installedSubsystems: [], wiring: 'pattern-stack', ...(http ? { http } : {}) }),

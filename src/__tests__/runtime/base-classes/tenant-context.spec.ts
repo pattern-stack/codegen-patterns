@@ -16,9 +16,18 @@ import {
   requireRequester,
   tryGetRequester,
   withAllTenants,
+  withOrgScope,
   withRequester,
+  withSuperuserScope,
   withTenantScope,
+  withUserScope,
+  SYSTEM_ROLE,
+  systemActor,
+  type RequesterContext,
 } from '../../../../runtime/base-classes/tenant-context';
+import { SYSTEM_TENANT } from '@pattern-stack/jobs';
+import { grantedLevels, MissingGrantsError } from '../../../../runtime/access';
+import { tenantRunScope } from '../../../../runtime/subsystems/jobs/tenant-run-scope';
 
 const OWNER = 'WidgetRepository';
 
@@ -190,6 +199,49 @@ describe('propagation', () => {
       async () => undefined,
     );
     expect(tryGetRequester()).toBeUndefined();
+  });
+});
+
+describe('what a scope helper does to the actor (ACCESS-2a)', () => {
+  const grants = new Map([['task.read', new Set(['tenant'])]]);
+  const actor = { userId: 'u1', kind: 'agent' as const, tenantId: 't-a', roles: ['owner'], grants };
+  const inside = (enter: (fn: () => unknown) => Promise<unknown>) => withRequester(actor, () => enter(() => requireRequester()));
+
+  it('withTenantScope and withAllTenants move the rows, and keep who is asking: roles, kind and grants', async () => {
+    expect(await inside((fn) => withTenantScope('t-b', fn))).toEqual({ ...actor, tenantId: 't-b', tenantScope: 'tenant' });
+    expect(await inside((fn) => withAllTenants(fn))).toEqual({ ...actor, tenantScope: 'all' });
+  });
+
+  it('withUserScope, withOrgScope and withSuperuserScope build a new requester: none of the outer actor, so a check throws', async () => {
+    for (const enter of [
+      (fn: () => unknown) => withUserScope('u1', null, fn),
+      (fn: () => unknown) => withOrgScope('u1', 'org', ['u1'], fn),
+      (fn: () => unknown) => withSuperuserScope('u1', fn),
+    ]) {
+      const requester = (await inside(enter)) as RequesterContext;
+      expect([requester.roles, requester.kind, requester.grants]).toEqual([undefined, undefined, undefined]);
+      expect(() => grantedLevels(requester, 'task.read')).toThrow(MissingGrantsError);
+    }
+  });
+});
+
+describe('systemActor (ACCESS-2a)', () => {
+  it("is the app's own work, in one tenant: the sentinel id, the system role, every user's rows, no grants yet", () => {
+    expect(systemActor('t-a')).toEqual({
+      userId: SYSTEM_ACTOR_ID,
+      kind: 'system',
+      roles: [SYSTEM_ROLE],
+      organizationId: null,
+      scope: 'superuser',
+      tenantId: 't-a',
+    });
+    expect(systemActor(null).tenantId).toBeNull();
+  });
+
+  it('is what a job run enters as; the system tenant is the null partition', async () => {
+    const as = (tenantId: string) => tenantRunScope({ tenantId } as never, async () => requireRequester());
+    expect(await as('t-a')).toEqual(systemActor('t-a'));
+    expect(await as(SYSTEM_TENANT)).toEqual(systemActor(null));
   });
 });
 

@@ -1,6 +1,7 @@
 # ACCESS-1: the permission catalog, the access config and the printed table
 
-**Status:** implemented · **Depends on:** ADR-049 · **Next:** ACCESS-2 (the check), ACCESS-3 (identity on the catalog)
+**Status:** implemented · **Depends on:** ADR-049 · **Next:** ACCESS-2 (the check; `ACCESS-2a.md` is its runtime), ACCESS-3
+(identity on the catalog)
 
 ## What this step is
 
@@ -193,7 +194,8 @@ base entity itself reaches its kinds.
 
 Each tick carries every way the role got the permission, shortest first, each as `{ steps, label }`: the steps (`role`,
 `grant_set`, `context`, `base`) and the line every printer shows, `admin ← member ← send_invoices` or
-`member ← base document`. No printer rebuilds the line from the steps. A tick also carries `scope: 'all'`. The table
+`member ← base document`. No printer rebuilds the line from the steps. A tick also carries `levels`, the rows it covers: always
+`['tenant']` today (ACCESS-2a; it was `scope: 'all'`). The table
 also carries `coverage`: each permission's state, `granted`, `nobody` or `ungranted`, in catalog order.
 
 Two rules follow from "a grant names only permissions that exist":
@@ -330,11 +332,11 @@ export type Permission = (typeof PERMISSIONS)[number];
 export const ROLES = ['member', 'bookkeeper', 'admin'] as const;
 export type Role = (typeof ROLES)[number];
 export const DEFAULT_ROLE: Role | null = 'member';
-export const ROLE_GRANTS = { member: [/* … */], /* … */ } as const satisfies globalThis.Readonly<globalThis.Record<Role, readonly Permission[]>>;
+export const ROLE_GRANTS = { member: { 'task.read': ['tenant'], /* … */ }, /* … */ } as const satisfies /* role → permission → rows */;
 ```
 
-An unknown permission is a compile error. `ROLE_GRANTS` is the resolved table as data: what the `config` role source
-reads in ACCESS-2.
+An unknown permission is a compile error. `ROLE_GRANTS` is the resolved table as data, each permission with the rows it
+covers (the shape is ACCESS-2a's): what the running app's `config` role source reads.
 
 ### `<generated>/ACCESS.md`
 
@@ -374,6 +376,7 @@ access:
     member: { about: Does the work., grants: [do_the_work] }
     admin:  { about: Runs the app. Has what a member has until you grant it more., includes: [member] }
     owner:  { about: Owns the app. Has what an admin has until you grant it more., includes: [admin] }
+    system: { about: "What jobs, integration runs and event handlers run as. No person has it.", grants: [do_the_work] }  # ACCESS-2a
 
 contexts:
   work:
@@ -476,10 +479,10 @@ reaching nothing until an entity is in it.
 
 - **A role source other than config** (`database`: roles and grant sets as rows per workspace). `AccessTable.source`
   names the source; a stored grant's permission is text checked against the catalog.
-- **A grant limited to the actor's own rows.** `Tick.scope` is `GrantScope`, one value today (`'all'`). A grant line
-  is a strict object, so `scope:` is an added key.
-- **The `Access` runtime class** (ACCESS-2). It reads `ROLE_GRANTS` and `DEFAULT_ROLE` from `permissions.ts`.
-  `catalog.requirements` is what the service template prints `require(…)` from.
+- **A grant limited to some of the rows.** `Tick.levels` lists the levels a grant covers, one value today (`tenant`,
+  ACCESS-2a). A grant line is a strict object, so `rows:` is an added key.
+- **The check in every service** (ACCESS-2c). `Access` and the step that reads `ROLE_GRANTS` and `DEFAULT_ROLE` are
+  ACCESS-2a's. `catalog.requirements` is what the service template prints `require(…)` from.
 - **Identity's `ROLE_RIGHTS`** (ACCESS-3) becomes `permissions: [manage_members, manage_owners]` on `workspace.yaml`:
   declared actions already work.
 

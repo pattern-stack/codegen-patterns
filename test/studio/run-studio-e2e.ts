@@ -486,8 +486,9 @@ async function main(): Promise<number> {
 				['member', true, []],
 				['admin', false, ['member']],
 				['owner', false, ['admin']],
+				['system', false, []],
 			],
-			"the roles are the scaffold's: member (the default), admin, owner",
+			"the roles are the scaffold's: member (the default), admin, owner, and system for the app's own work",
 		);
 		assertDeepEqual(access.table.ticks, [], 'no role is granted anything yet: no demo entity is in the work context');
 		assertDeepEqual(

@@ -63,8 +63,11 @@ export {
   MissingUserIdError,
   CrossTenantWriteError,
   SYSTEM_ACTOR_ID,
+  // The actor (ADR-049 §4, ACCESS-2a)
+  SYSTEM_ROLE,
+  systemActor,
 } from './tenant-context';
-export type { RequesterContext, RequesterScope } from './tenant-context';
+export type { RequesterContext, RequesterKind, RequesterScope } from './tenant-context';
 
 export { BaseService } from './base-service';
 export type { IBaseRepository } from './base-service';

@@ -132,15 +132,23 @@ export function loadCodegenConfig(configPath: string): CodegenConfig {
 	const text = fs.readFileSync(abs, 'utf-8');
 	const cached = cache.get(abs);
 	if (cached && cached.text === text) return cached.config;
+	const config = parseCodegenConfigText(text, abs);
+	cache.set(abs, { text, config });
+	return config;
+}
+
+/**
+ * The config a file with this text holds: `loadCodegenConfig`'s parse, for `project init`, which knows the text before
+ * the file exists. Throws {@link CodegenConfigError}.
+ */
+export function parseCodegenConfigText(text: string, configPath: string): CodegenConfig {
 	let raw: unknown;
 	try {
 		raw = yaml.parse(text);
 	} catch (err) {
-		throw new CodegenConfigError(abs, [`not valid YAML: ${(err as Error).message}`]);
+		throw new CodegenConfigError(configPath, [`not valid YAML: ${(err as Error).message}`]);
 	}
-	const config = parseCodegenConfig(raw, abs);
-	cache.set(abs, { text, config });
-	return config;
+	return parseCodegenConfig(raw, configPath);
 }
 
 /**

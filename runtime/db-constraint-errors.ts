@@ -1,7 +1,7 @@
 /**
  * A write the database refused because of a constraint the request broke — the caller's mistake, not the server's.
- * Framework-free: nothing here imports Nest, so every HTTP layer (the Nest filter in `nest-db-constraint-filter.ts`,
- * a plain/Hono layer) answers with the same body.
+ * Framework-free: nothing here imports Nest, so every HTTP layer (the Nest filter in `nest-error-filter.ts`, a
+ * plain/Hono layer; both through `known-errors.ts`) answers with the same body.
  *
  * | Postgres | When | Status | `code` |
  * |---|---|---|---|

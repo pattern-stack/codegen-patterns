@@ -78,6 +78,7 @@ function plan(
 		commandsImport: '@shared/commands',
 		openApiImport: '@shared/openapi',
 		banner: '// @generated',
+		access: { source: 'config', coreImport: '@shared/access/index' },
 		events,
 		integration,
 		integrations,
@@ -210,6 +211,7 @@ describe('junctions in the composition (PW-3c)', () => {
 				commandsImport: '@shared/commands',
 				openApiImport: '@shared/openapi',
 				banner: '// @generated',
+				access: { source: 'config', coreImport: '@shared/access/index' },
 				dryRun: true,
 			}),
 		).toThrow(/cycle: (billing → crm → billing|crm → billing → crm).*account_invoice/);
@@ -228,6 +230,7 @@ describe("a junction's module (PW-3c)", () => {
 			commandsImport: '@shared/commands',
 			openApiImport: '@shared/openapi',
 			banner: '// @generated',
+			access: { source: 'config', coreImport: '@shared/access/index' },
 			events: EVENTS,
 			dryRun: true,
 		});
@@ -291,7 +294,7 @@ describe('the events system in the composition (S-1)', () => {
 		expect(system).toMatch(/start: async \(\{ bus, scheduler \}\) => \{\n {4}await bus\.start\(\);\n {4}try \{\n {6}await scheduler\?\.start\(\);/);
 		// A scheduler that fails to start stops the drain loop the start began (compose won't stop a failed part).
 		expect(system).toMatch(/catch \(err\) \{\n[^\n]*\n {6}await bus\.stop\(\);\n {6}throw err;/);
-		expect(get('/generated/composition.ts')).toContain('export const SYSTEMS = [eventsSystem] as const;');
+		expect(get('/generated/composition.ts')).toContain('export const SYSTEMS = [accessSystem, eventsSystem] as const;');
 		expect(get('/generated/wiring.ts')).toContain('  events: EventsApi;');
 		const billing = get('/modules/billing/module.ts');
 		expect(billing).toContain("uses: ['database', 'events'],");
@@ -328,7 +331,7 @@ describe('the integration system in the composition (S-3)', () => {
 		expect(system).toContain('cursors: new PostgresCursorStore(database.db, false),');
 		expect(system).toContain('recorder: new DrizzleIntegrationRunRecorder(database.db, false),');
 		expect(system).toContain('differ: new DeepEqualDiffer<object>(),');
-		expect(get('/generated/composition.ts')).toContain('export const SYSTEMS = [eventsSystem, integrationSystem] as const;');
+		expect(get('/generated/composition.ts')).toContain('export const SYSTEMS = [accessSystem, eventsSystem, integrationSystem] as const;');
 		expect(get('/generated/wiring.ts')).toContain('  integration: IntegrationApi;');
 	});
 
@@ -350,7 +353,25 @@ describe('the integration system in the composition (S-3)', () => {
 	it('writes no integration system when the subsystem is not installed', () => {
 		const get = plan();
 		expect(() => get('/generated/integration-system.ts')).toThrow(/no file ending/);
-		expect(get('/generated/composition.ts')).toContain('export const SYSTEMS = [eventsSystem] as const;');
+		expect(get('/generated/composition.ts')).toContain('export const SYSTEMS = [accessSystem, eventsSystem] as const;');
+	});
+});
+
+describe('the access system in the composition (ACCESS-2a)', () => {
+	it('is in every composition: its file, its type from the runtime, its place in SYSTEMS', () => {
+		const get = plan();
+		const system = get('/generated/access-system.ts');
+		expect(system).toContain("import { createGrantResolver, type GrantResolver } from '@shared/access/index';");
+		expect(system).toContain("import { DEFAULT_ROLE, ROLE_GRANTS } from './permissions';");
+		expect(system).toContain("create: (): GrantResolver => createGrantResolver({ source: 'config', grants: ROLE_GRANTS, defaultRole: DEFAULT_ROLE }),");
+		expect(get('/generated/wiring.ts')).toContain("import type { GrantResolver } from '@shared/access/index';");
+		expect(get('/generated/wiring.ts')).toContain('  access: GrantResolver;');
+	});
+
+	it("refuses a context named 'access': its module would take the system's name", () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'access-context-'));
+		fs.writeFileSync(path.join(dir, 'pass.yaml'), 'entity:\n  name: pass\n  plural: passes\n  context: access\nfields:\n  label:\n    type: string\n');
+		expect(() => plan(dir, '/nonexistent/junctions')).toThrow(/context 'access' \(entity 'pass'\)[^]*a name the composition reserves[^]*rename the context/);
 	});
 });
 
@@ -358,7 +379,7 @@ describe('the integrations in the composition (S-3)', () => {
 	it("lists the providers' and surfaces' systems, and writes the integrations module over the entity's module", () => {
 		const get = plan(FIXTURES, JUNCTIONS, EVENTS, INTEGRATION, INTEGRATIONS);
 		expect(get('/generated/composition.ts')).toContain(
-			'export const SYSTEMS = [eventsSystem, integrationSystem, acmeProviderSystem, crmAdaptersSystem] as const;',
+			'export const SYSTEMS = [accessSystem, eventsSystem, integrationSystem, acmeProviderSystem, crmAdaptersSystem] as const;',
 		);
 		expect(get('/generated/composition.ts')).toMatch(/export const MODULES = \[.*integrationsModule\] as const;/);
 		const wiring = get('/generated/wiring.ts');

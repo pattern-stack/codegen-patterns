@@ -27,7 +27,9 @@ export interface PrincipalSource { principalOf(request: RequestFacts): Promise<s
   (`requesterError`, WAYS-1), read by every way in.
 - A request that names no workspace resolves to `{ userId }` with no `tenantId`, so a tenant-scoped read then throws
   (strict), by design. Creating a workspace and listing mine need no workspace.
-- `RequesterContext` gains `role?: string`, the principal's role in that workspace.
+- `RequesterContext` carries the principal's role in that workspace. It shipped as `role?: string`; ACCESS-2a made it
+  `roles?: readonly string[]`, `[role]` in a workspace and `[]` when the request names none (so the app's default role is
+  never theirs).
 - `runtime/errors.ts` gains `UnauthorizedError` (401), `ForbiddenError` (403) and `ConflictError` (409), with Nest's
   bodies. The workspace operations throw them, and a requester refusal is one of them (`requesterError`).
 
@@ -108,7 +110,8 @@ hand-written ones in identity's own list (`workspaceCommandsFor`), next to the g
 - **`requester` system** (`<generated>/requester-system.ts`), `uses: ['database']`. It builds its own membership
   repository, as the `connections` system does (a system can't depend on a module, and a repository is stateless over
   `db`), and picks the cache, the workspace source and the resolver from their registries. Its API is the
-  `RequesterPort` plus `requesterFor({ principalId, workspaceId })` for jobs and agents, and the cache. `start` and
+  `RequesterPort` plus `requesterFor({ principalId, workspaceId })` for jobs and agents (whose requester then goes through
+  `withGrants` on the `access` system, ACCESS-2a), and the cache. `start` and
   `stop` run the cache's listener.
 - **The principal source** is the app's: `<backend_src>/identity/principal-source.ts`, written once and owned by the
   author. As written, it lets nobody in, so every resolve is `unauthenticated`. Its comment shows a dev header to read
@@ -182,7 +185,10 @@ hand-written ones in identity's own list (`workspaceCommandsFor`), next to the g
   upper-case id shares the request path's entry. A principal id that isn't a uuid (the principal source returned
   something other than a user's id) is `unauthenticated`, not a database error.
 - **No unchecked role.** A request state with a workspace and no role (built by hand, never resolved) gets
-  `ForbiddenError` (`role_unresolved`) from the workspace operations, rather than a member's rights.
+  `ForbiddenError` (`role_unresolved`) from the workspace operations, rather than a member's rights. Since ACCESS-2a that
+  holds only before `withGrants`: it gives a requester that says nothing of `roles` the app's `access.default_role`, and
+  the rights table reads that as a membership role. No HTTP request gets there (this resolver always says `roles`), but
+  server code that builds the requester by hand can, so use `requesterFor`. ACCESS-3 removes the table.
 - **The tenant column is set only when none is in use.** The install writes `tenancy.column: workspace_id` only when
   the project has no `tenancy:` block and no `tenant_scoped` entity. Otherwise it keeps the column in use and says
   so, because renaming it would drop and re-add every tenant column.

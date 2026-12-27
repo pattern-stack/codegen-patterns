@@ -34,6 +34,10 @@ export interface IUserContext {
    * `orgUserIds` member list here, at the trust boundary, so repositories stay
    * single-table. AUTHORIZATION (which scope a requester may claim) is the
    * implementation's responsibility; the repo trusts what this returns.
+   *
+   * It may name the requester's access `roles` too (ADR-049): leaving them out
+   * means the app's `access.default_role`, and `[]` means none. They become
+   * grants when the middleware resolves them (ACCESS-2b).
    */
   resolveRequester?(req: unknown): Promise<RequesterContext>;
 }

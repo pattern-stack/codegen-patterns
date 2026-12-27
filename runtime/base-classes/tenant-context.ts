@@ -57,6 +57,8 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+import type { Grants } from '../access/names';
+
 /**
  * Data-visibility scope. The auth layer decides which scope a request is
  * allowed to claim; the repo trusts whatever the ambient context says.
@@ -73,6 +75,9 @@ import { AsyncLocalStorage } from 'node:async_hooks';
  * trust model as a threaded `userId`.
  */
 export type RequesterScope = 'user' | 'org' | 'superuser';
+
+/** What kind of actor is asking (ADR-049 §4): a person, an agent acting for the app, or the app's own work. */
+export type RequesterKind = 'user' | 'agent' | 'system';
 
 export interface RequesterContext {
   /**
@@ -133,10 +138,28 @@ export interface RequesterContext {
    */
   readonly tenantScope?: 'tenant' | 'all';
   /**
-   * The principal's role in `tenantId`'s workspace (ID-1): what the identity requester resolver found in the
-   * membership. Absent when no workspace was named, or when no identity subsystem resolved the request.
+   * The actor's access roles (ADR-049 §4), in the workspace the request named. Absent and empty say different things:
+   *
+   *   - **absent**: the way in names no role. The app's `access.default_role` applies (`withGrants`).
+   *   - `[]`: somebody looked, and there are none: a person in no workspace, or whose last role was taken away. They hold
+   *     nothing.
+   *
+   * Set by the way in: identity's resolver from the membership (ID-1), a Nest app from its `IUserContext`.
    */
-  readonly role?: string;
+  readonly roles?: readonly string[];
+  /** Absent: a person. */
+  readonly kind?: RequesterKind;
+  /**
+   * What the actor may do: permission → the levels held (ACCESS-2a). Resolved from `roles` once, where the requester is
+   * resolved, by the app's `withGrants`, and read by `grantedLevels` / `Access` (`runtime/access/`) alone. Never set by
+   * hand: a requester without it is one whose way in skipped the step, and asking it for a permission throws.
+   */
+  readonly grants?: Grants;
+}
+
+/** Whether a requester names nobody: no user and no role (a boundary that set only a tenant). Nobody is signed in. */
+export function namesNobody(requester: RequesterContext): boolean {
+  return !requester.userId && !requester.roles?.length;
 }
 
 const als = new AsyncLocalStorage<RequesterContext>();
@@ -203,6 +226,17 @@ export function requireRequesterScope(): RequesterScope {
  *   enforce authorization. `orgUserIds` is pre-resolved at the boundary.
  * - `withSuperuserScope`: engineering scripts / internal tools. `organizationId`
  *   is null (cross-org is the point). Same authorization caveat applies.
+ *
+ * Each sets which ROWS are read, and builds a new requester from its arguments, so none of them carries roles or grants:
+ * a permission check inside one throws `MissingGrantsError`. For work that is checked, resolve who it is for and what
+ * they may do, then `withRequester`. Say where the roles come from, because leaving `roles` out means the default role:
+ *
+ *   // with identity, the membership decides
+ *   const who = await app.system('requester').requesterFor({ principalId, workspaceId });
+ *   if ('refusal' in who) throw requesterError(who.refusal);
+ *   await withRequester(await app.system('access').withGrants(who.requester), fn);
+ *   // without, write them out
+ *   await withRequester(await access.withGrants({ userId, tenantId, roles: ['member'] }), fn);
  */
 export function withUserScope<T>(
   userId: string,
@@ -239,10 +273,11 @@ export function withSuperuserScope<T>(
 // ============================================================================
 
 /**
- * Sentinel actor for work that no user initiated — a job run entering the ALS
+ * Sentinel actor id for work that no user initiated — a job run entering the ALS
  * from its own tenant (see the jobs subsystem's `tenantRunScope`, JOBS-3). A
  * run carries a tenant but no user, so the
  * audit-trail `userId` field needs a value that is obviously not a person.
+ * `systemActor` is the requester that carries it.
  *
  * It is paired with `scope: 'superuser'` at every site that uses it: a job is a
  * TENANT-level actor, not a user-level one. Entering the ALS with this id under
@@ -250,6 +285,18 @@ export function withSuperuserScope<T>(
  * user that does not exist, silently returning nothing.
  */
 export const SYSTEM_ACTOR_ID = '__system__';
+
+/** The role the app's own work runs as (ADR-049 §4): granted what it needs in `access.roles`, like any other. */
+export const SYSTEM_ROLE = 'system';
+
+/**
+ * The actor of work no person started, in this tenant (`null`: the null-tenant partition): a job run, an integration
+ * run, an event handler. The one construction of it. Its grants are not resolved yet: a way in passes it through
+ * `withGrants`, as it does a person.
+ */
+export function systemActor(tenantId: string | null): RequesterContext {
+  return { userId: SYSTEM_ACTOR_ID, kind: 'system', roles: [SYSTEM_ROLE], organizationId: null, scope: 'superuser', tenantId };
+}
 
 /**
  * Raised when a tenant-scoped repository cannot resolve a tenant under
@@ -367,6 +414,9 @@ export function getTenantId(
  * Requires an outer context (it inherits `userId` / `scope` from it) — a
  * boundary is still a boundary. To act with no tenant filter at all, use
  * `withAllTenants`.
+ *
+ * It changes which rows are read and written, never who is asking: `roles` and `grants` stay those of the workspace the
+ * REQUEST named. An owner there still holds an owner's grants in here, whatever they are in `tenantId`.
  */
 export function withTenantScope<T>(
   tenantId: string | null,
@@ -393,7 +443,8 @@ export function withTenantScope<T>(
  *     tenant at once. Narrow to one tenant with `withTenantScope(tenantId, fn)`
  *     first — an admin that means to write should have to say whose row it is.
  *
- * Requires an outer context, for the same reason `withTenantScope` does.
+ * Requires an outer context, for the same reason `withTenantScope` does, and like it keeps the actor: `roles` and
+ * `grants` stay those of the workspace the request named, over every tenant's rows.
  */
 export function withAllTenants<T>(fn: () => PromiseLike<T> | T): Promise<T> {
   return withRequester({ ...requireRequester(), tenantScope: 'all' }, fn);

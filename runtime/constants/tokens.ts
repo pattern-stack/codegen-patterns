@@ -27,3 +27,14 @@ export const DRIZZLE = 'DRIZZLE' as const;
  * ```
  */
 export const EVENT_BUS = 'EVENT_BUS' as const;
+
+/**
+ * Injection token for the step that resolves a requester's grants (`GrantResolver`, `runtime/access/`).
+ *
+ * Provided globally by the `AccessModule` the generated modules barrel lists. A way in takes it, and passes what it
+ * returns to `withRequester`:
+ * ```typescript
+ * constructor(@Inject(ACCESS) private readonly grants: GrantResolver) {}
+ * ```
+ */
+export const ACCESS = 'ACCESS' as const;

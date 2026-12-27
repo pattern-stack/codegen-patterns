@@ -359,6 +359,14 @@
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$"
         },
+        "role_source": {
+          "default": "config",
+          "description": "Where the running app reads roles and their grants from",
+          "type": "string",
+          "enum": [
+            "config"
+          ]
+        },
         "grant_sets": {
           "default": {},
           "type": "object",

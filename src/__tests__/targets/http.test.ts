@@ -9,6 +9,7 @@ import type { Hono } from 'hono';
 import { TARGET_HTTPS } from '../../targets/apps';
 import { HTTP_LAYERS, patternStackHttpLayer, patternStackHttpName } from '../../targets/http';
 import { HTTP_RENDERERS, type HttpAppRequester } from '../../emitters/http';
+import { createGrantResolver } from '../../../runtime/access';
 import { requireRequester } from '../../../runtime/base-classes/tenant-context';
 import { REQUESTER_RESOLVERS, WORKSPACE_SOURCES } from '../../../runtime/subsystems/identity/core';
 
@@ -63,12 +64,12 @@ describe('the Hono app file', () => {
 		const text = appFile(OPTION);
 		expect(text).toContain("import type { RequesterPort } from '@shared/requester';");
 		expect(text).toContain('  requester?: RequesterPort;');
-		expect(text).toContain("const step = options.requester ? requesterStep(options.requester) : noRequesterStep(['task', 'note']);");
+		expect(text).toContain("const step = options.requester ? requesterStep(options.requester, app.system('access')) : noRequesterStep(['task', 'note']);");
 	});
 
 	it("with identity, uses the composition's requester system: there is no port to pass, and none to forget", () => {
 		const text = appFile({ from: 'system' });
-		expect(text).toContain("const step = requesterStep(app.system('requester'));");
+		expect(text).toContain("const step = requesterStep(app.system('requester'), app.system('access'));");
 		expect(text).toContain("const prefix = app.system('requester').workspaces.routePrefix;");
 		expect(text).not.toContain('RequesterPort');
 		expect(text).not.toContain('noRequesterStep');
@@ -120,7 +121,23 @@ export const registerTaskPaths = (openApi) => openApi.registerPath('/tasks/{id}'
 	const USER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 	const OURS = '11111111-1111-4111-8111-111111111111';
 	const THEIRS = '22222222-2222-4222-8222-222222222222';
-	const module = () => ({ task: { useCases: { who: async () => requireRequester() } } });
+	/** What a command sees of who is asking: the stand-in route answers with the requester it runs as, its grants listed. */
+	const module = () => ({
+		task: {
+			useCases: {
+				who: async () => {
+					const { grants, ...requester } = requireRequester();
+					return { ...requester, holds: [...grants!].map(([permission, levels]) => [permission, ...levels]) };
+				},
+			},
+		},
+	});
+	const access = createGrantResolver({
+		source: 'config',
+		grants: { member: { 'task.read': ['tenant'] }, visitor: { 'note.read': ['tenant'] } },
+		defaultRole: 'visitor',
+	});
+	const HOLDS_MEMBER = { roles: ['member'], holds: [['task.read', 'tenant']] };
 	/** An app with identity: one user, a member of OURS only. */
 	const identified = (source: 'header' | 'path') => {
 		const workspaces = WORKSPACE_SOURCES[source]();
@@ -129,7 +146,8 @@ export const registerTaskPaths = (openApi) => openApi.registerPath('/tasks/{id}'
 			workspaces,
 			cache: { role: async ({ workspaceId }: { workspaceId: string }) => (workspaceId === OURS ? 'member' : null) } as never,
 		});
-		return { module, system: () => ({ resolve: (r: never) => resolver.resolve(r), workspaces }) };
+		const requester = { resolve: (r: never) => resolver.resolve(r), workspaces };
+		return { module, system: (name: string) => ({ requester, access })[name] };
 	};
 	const get = async (http: Hono, url: string, headers: Record<string, string> = { 'X-User': USER }) => {
 		const res = await http.request(url, { headers });
@@ -138,7 +156,7 @@ export const registerTaskPaths = (openApi) => openApi.registerPath('/tasks/{id}'
 
 	it('workspace_from: path: the routes are under the workspace, and the requester reads it from there', async () => {
 		const http = (await load({ from: 'system' }))(identified('path'));
-		expect(await get(http, `/w/${OURS}/tasks/1`)).toEqual({ status: 200, body: { id: '1', as: { userId: USER, tenantId: OURS, role: 'member' } } });
+		expect(await get(http, `/w/${OURS}/tasks/1`)).toEqual({ status: 200, body: { id: '1', as: { userId: USER, tenantId: OURS, ...HOLDS_MEMBER } } });
 		expect(await get(http, `/w/${THEIRS}/tasks/1`)).toMatchObject({ status: 403, body: { code: 'not-a-member' } });
 		// The router decodes a path before it matches; the step reads the same one, so escaping it changes nothing.
 		expect(await get(http, `/%77/${THEIRS}/tasks/1`)).toMatchObject({ status: 403, body: { code: 'not-a-member' } });
@@ -155,7 +173,9 @@ export const registerTaskPaths = (openApi) => openApi.registerPath('/tasks/{id}'
 
 	it('workspace_from: header: the routes are at the root, and the document and an unknown route need nobody signed in', async () => {
 		const http = (await load({ from: 'system' }))(identified('header'));
-		expect(await get(http, '/tasks/1', { 'X-User': USER, 'X-Workspace': OURS })).toMatchObject({ status: 200, body: { as: { tenantId: OURS } } });
+		expect(await get(http, '/tasks/1', { 'X-User': USER, 'X-Workspace': OURS })).toMatchObject({ status: 200, body: { as: { tenantId: OURS, ...HOLDS_MEMBER } } });
+		// Signed in, in no workspace: somebody with no role there, not the app's default one.
+		expect(await get(http, '/tasks/1')).toMatchObject({ status: 200, body: { as: { userId: USER, roles: [], holds: [] } } });
 		expect(await get(http, '/tasks/1', { 'X-Workspace': OURS })).toMatchObject({ status: 401, body: { code: 'unauthenticated' } });
 		expect((await get(http, '/docs-json', {})).status).toBe(200);
 		expect((await get(http, '/nope', {})).status).toBe(404);
@@ -163,8 +183,17 @@ export const registerTaskPaths = (openApi) => openApi.registerPath('/tasks/{id}'
 
 	it("without identity: refuses to start over scoped rows, and takes the app's own port", async () => {
 		const createApp = await load({ from: 'option', portImport: path.join(REPO, 'runtime/requester'), scoped: ['task'] });
-		expect(() => createApp({ module })).toThrow(/task depends on who is asking/);
-		const http = createApp({ module }, { requester: { resolve: async () => ({ requester: { userId: USER, tenantId: OURS } }) } });
-		expect(await get(http, '/tasks/1')).toMatchObject({ status: 200, body: { as: { tenantId: OURS } } });
+		const app = { module, system: () => access };
+		expect(() => createApp(app)).toThrow(/task depends on who is asking/);
+		const served = async (requester: object) => get(createApp(app, { requester: { resolve: async () => ({ requester }) } }), '/tasks/1');
+		// A sign-in that says nothing of roles: the default role. One that names a role: that role's, whatever grants it brings.
+		expect(await served({ userId: USER, tenantId: OURS })).toMatchObject({
+			status: 200,
+			body: { as: { tenantId: OURS, roles: ['visitor'], holds: [['note.read', 'tenant']] } },
+		});
+		expect(await served({ userId: USER, tenantId: OURS, roles: ['member'], grants: new Map([['task.delete', new Set(['tenant'])]]) })).toMatchObject({
+			status: 200,
+			body: { as: HOLDS_MEMBER },
+		});
 	});
 });

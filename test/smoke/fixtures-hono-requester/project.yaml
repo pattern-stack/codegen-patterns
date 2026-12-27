@@ -1,8 +1,9 @@
 # Hono smoke (WAYS-1): an entity whose rows are a workspace's. With no requester port the app that serves it doesn't
-# start; with identity installed, each workspace reads and writes its own.
+# start; with identity installed, each workspace reads and writes its own. In `work`, the context init's block grants.
 entity:
   name: project
   plural: projects
+  context: work
 
 tenant_scoped: true
 

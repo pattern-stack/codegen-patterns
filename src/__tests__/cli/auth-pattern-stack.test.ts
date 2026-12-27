@@ -126,6 +126,7 @@ function compose(opts: { entitiesDir: string; auth?: boolean; connections?: bool
 		commandsImport: '@shared/commands',
 		openApiImport: '@shared/openapi',
 		banner: '// @generated',
+		access: { source: 'config', coreImport: '@shared/access/index' },
 		// The fixtures' invoice emits an event, so the smoke's events install (S-1) comes too.
 		events: {
 			backend: 'drizzle',

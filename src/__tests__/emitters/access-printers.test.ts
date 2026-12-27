@@ -14,10 +14,10 @@ describe('permissions.ts', () => {
 		expect(text).toContain('export const PERMISSIONS = [] as const;');
 		expect(text).toContain('export const ROLES = [] as const;');
 		expect(text).toContain('export const DEFAULT_ROLE: Role | null = null;');
-		expect(text).toContain('export const ROLE_GRANTS = {} as const satisfies globalThis.Readonly<globalThis.Record<Role, readonly Permission[]>>;');
+		expect(text).toContain('export const ROLE_GRANTS = {} as const satisfies globalThis.Readonly<\n\tglobalThis.Record<Role,');
 	});
 
-	it('lists each role with what it is granted, a role with nothing as an empty list', () => {
+	it('lists each role with what it is granted and on which rows, a role with nothing as an empty object', () => {
 		const text = renderPermissionsModule(
 			accessOf([entity('task')], {
 				access: {
@@ -28,13 +28,13 @@ describe('permissions.ts', () => {
 			}),
 		);
 		expect(text).toContain("export const DEFAULT_ROLE: Role | null = 'member';");
-		expect(text).toContain("\tmember: [\n\t\t'task.read',\n\t],\n\tguest: [],\n}");
+		expect(text).toContain("\tmember: {\n\t\t'task.read': ['tenant'],\n\t},\n\tguest: {},\n}");
 	});
 
 	it('names lib globals through globalThis, so an entity called `record` cannot shadow one (#813)', () => {
 		const text = renderPermissionsModule(accessOf([entity('record')], { access: oneRole([{ entity: 'record', actions: ['read', 'create', 'update', 'delete'] }]) }));
 		expect(text).toContain("'record.read',");
-		expect(text.match(/(?<!globalThis\.)\b(Record|Readonly)</g)).toBeNull();
+		expect(text.match(/(?<!globalThis\.)\b(Record|Readonly|Partial)</g)).toBeNull();
 	});
 });
 
@@ -48,7 +48,7 @@ describe('ACCESS.md', () => {
 
 	it('says an actor with no role is refused when there is no default_role', () => {
 		const text = renderAccessMarkdown(accessOf([entity('task')], { access: oneRole([{ entity: 'task', actions: ['read', 'create', 'update', 'delete'] }]) }));
-		expect(text).toContain('There is no `default_role`: an actor whose way in names no role is refused.');
+		expect(text).toContain('There is no `default_role`: an actor whose way in names no role holds nothing.');
 	});
 });
 

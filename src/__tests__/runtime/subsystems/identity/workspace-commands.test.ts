@@ -38,7 +38,7 @@ const setup = async () => {
   const apis = { service: t.service };
   await withRequester({ userId: A }, () => invokeCommand(workspaceCreateCommand, apis, { name: 'Acme', slug: 'acme' }, {}));
   const as = (userId: string, role: string) => (command: AnyCommand, raw: unknown) =>
-    withRequester({ userId, tenantId: W, role }, () => invokeCommand(command, apis, raw, {}));
+    withRequester({ userId, tenantId: W, roles: [role] }, () => invokeCommand(command, apis, raw, {}));
   return { ...t, apis, as };
 };
 

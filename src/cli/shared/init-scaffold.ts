@@ -22,7 +22,9 @@ import {
 	FRONTEND_LOCKSTEP_DEPS,
 } from '../../emitters/frontend/deps.js';
 import { buildApiIncludes, emptyRelationsManifest, RELATIONS_MANIFEST_FILE } from '../../emitters/relations/index.js';
-import { DEFAULT_CODEGEN_CONFIG } from '../../config/project-config.js';
+import { DEFAULT_CODEGEN_CONFIG, parseCodegenConfigText } from '../../config/project-config.js';
+import { PERMISSIONS_FILE } from '../../emitters/access/index.js';
+import { regenerateAccess } from './project-access.js';
 import { DEFAULT_TARGET_PAIR } from '../../targets/pairs.js';
 import { DEFAULT_TARGET_APP, TARGET_WIRINGS, targetApp, targetWiring, type TargetApp, type TargetHttp, type TargetWiring } from '../../targets/apps.js';
 import { rowFor } from '../../utils/keyed-row.js';
@@ -233,15 +235,24 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	// listener; and its Nest binding, which the vendored events / jobs modules call when they load.
 	{ runtime: 'logger.ts', target: 'logger.ts' },
 	{ runtime: 'nest-logger.ts', target: 'nest-logger.ts', wirings: ['nest'] },
-	// The plain errors (PW-0) — the error-body owner db-constraint-errors.ts imports, and what a pattern-stack
+	// The plain errors (PW-0) — the error-body owner db-constraint-errors.ts and known-errors.ts import, and what a pattern-stack
 	// wiring project's use cases throw (PW-3).
 	{ runtime: 'errors.ts', target: 'errors.ts' },
 	// The settings loader (SET-1) — what a pattern-stack project's `<generated>/settings.ts` calls.
 	{ runtime: 'settings.ts', target: 'settings.ts', wirings: ['pattern-stack'] },
 	// H-1: the generated commands' runtime (pattern-stack), and the bad-input body both targets answer with.
 	{ runtime: 'commands.ts', target: 'commands.ts', wirings: ['pattern-stack'] },
-	// ID-1, WAYS-1: who a request is from. The commands' refusals and every way in read it, identity installed or not.
-	{ runtime: 'requester.ts', target: 'requester.ts', wirings: ['pattern-stack'] },
+	// ACCESS-2a: every error the runtime knows and its answer, which the commands' refusals and Nest's filter both read.
+	{ runtime: 'known-errors.ts', target: 'known-errors.ts' },
+	// ACCESS-2a: what an actor may do (`Access`), and the step that resolves it. `names.ts` is in tenant-context's closure.
+	{ runtime: 'access/names.ts', target: 'access/names.ts' },
+	{ runtime: 'access/access.ts', target: 'access/access.ts' },
+	{ runtime: 'access/role-sources.ts', target: 'access/role-sources.ts' },
+	{ runtime: 'access/grant-resolver.ts', target: 'access/grant-resolver.ts' },
+	{ runtime: 'access/index.ts', target: 'access/index.ts' },
+	{ runtime: 'nest-access.module.ts', target: 'nest-access.module.ts', wirings: ['nest'] },
+	// ID-1, WAYS-1: who a request is from. Every way in reads it, identity installed or not; under Nest, `known-errors.ts`.
+	{ runtime: 'requester.ts', target: 'requester.ts' },
 	{ runtime: 'validation-error.ts', target: 'validation-error.ts' },
 	// H-1b: the Hono view of the commands; vendored only with `http: hono` (its HTTP_LAYERS row).
 	{ runtime: 'http/hono.ts', target: 'http/hono.ts', wirings: ['pattern-stack'] },
@@ -287,9 +298,10 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	{ runtime: 'shared/openapi/registry.tokens.ts', target: 'openapi/registry.tokens.ts' },
 	{ runtime: 'shared/openapi/errors.ts', target: 'openapi/errors.ts' },
 	{ runtime: 'shared/openapi/examples.ts', target: 'openapi/examples.ts' },
-	// The 4xx for a foreign-key / unique violation (the modules barrel lists the module first).
+	// The 4xx for a foreign-key / unique violation, and Nest's filter for every known error (the modules barrel lists it
+	// first).
 	{ runtime: 'db-constraint-errors.ts', target: 'db-constraint-errors.ts' },
-	{ runtime: 'nest-db-constraint-filter.ts', target: 'nest-db-constraint-filter.ts', wirings: ['nest'] },
+	{ runtime: 'nest-error-filter.ts', target: 'nest-error-filter.ts', wirings: ['nest'] },
 	// OPENAPI-3: shared error response schema referenced by every generated
 	// controller's 4xx `@ApiResponse` `$ref`. Auto-registered in the registry
 	// constructor so consumer projects expose `ErrorResponseDto` on
@@ -1117,8 +1129,8 @@ export const CONFIG_SCHEMA_MODELINE =
 export const SCAFFOLD_CONTEXT = 'work';
 
 /**
- * The `access:` and `contexts:` blocks init writes (ADR-049 §4, ACCESS-1): three roles, one grant set over the `work`
- * context, and `member` as the role of an actor whose way in names none. Written as text, not through the YAML
+ * The `access:` and `contexts:` blocks init writes (ADR-049 §4, ACCESS-1): three roles for people and `system` for the
+ * app's own work, one grant set over the `work` context, and `member` as the role of an actor whose way in names none. Written as text, not through the YAML
  * stringifier, so each line reads as the sentence it is and carries its comment.
  */
 export const DEFAULT_ACCESS_YAML = `
@@ -1142,6 +1154,9 @@ access:
     owner:
       about: Owns the app. Has what an admin has until you grant it more.
       includes: [admin]
+    system:
+      about: What jobs, integration runs and event handlers run as. No person has it.
+      grants: [do_the_work]
 
 contexts:
   # A grant on this context covers every entity that says \`context: ${SCAFFOLD_CONTEXT}\`, including ones added later.
@@ -1187,6 +1202,21 @@ function fileEntry(
 		reason = opts.skipReason ?? 'already exists';
 	}
 	return { path: absPath, relPath: relOf(cwd, absPath), action, content, reason };
+}
+
+/**
+ * `<generated>/permissions.ts` over the project's own entities (none, in a new one). Never overwritten: `entity new`
+ * keeps it current. A project whose definitions or grants are wrong gets none from init, and `entity new` says what is.
+ */
+async function permissionsEntry(ctx: Context, file: string): Promise<PlanEntry> {
+	const skipped = (reason: string): PlanEntry => ({ path: file, relPath: relOf(ctx.cwd, file), action: 'skip', reason });
+	if (fs.existsSync(file)) return skipped('exists — `entity new` keeps it current');
+	try {
+		const { permissionsContent } = await regenerateAccess({ ctx, dryRun: true });
+		return fileEntry(ctx.cwd, file, permissionsContent, {});
+	} catch (err: unknown) {
+		return skipped(`\`entity new\` writes it once this is fixed: ${err instanceof Error ? err.message : String(err)}`);
+	}
 }
 
 function dirEntry(cwd: string, absPath: string): PlanEntry {
@@ -1295,7 +1325,8 @@ export async function buildInitPlan(
 
 	const entries: PlanEntry[] = [];
 
-	// 1. codegen.config.yaml
+	// 1. codegen.config.yaml, and the config the project has once init is done: the one this writes, or the one it keeps.
+	let configInEffect = ctx.config;
 	{
 		const configPath = path.join(cwd, 'codegen.config.yaml');
 		const config = {
@@ -1323,7 +1354,9 @@ export async function buildInitPlan(
 			},
 		};
 		const content = `${CONFIG_SCHEMA_MODELINE}\n${stringifyYaml(config, { indent: 2 })}${DEFAULT_ACCESS_YAML}`;
-		entries.push(fileEntry(cwd, configPath, content, { force }));
+		const entry = fileEntry(cwd, configPath, content, { force });
+		entries.push(entry);
+		if (entry.action !== 'skip') configInEffect = parseCodegenConfigText(content, configPath);
 	}
 
 	// 1b. drizzle.config.ts — drizzle-kit's entry point (push / generate), pointed at
@@ -1432,7 +1465,7 @@ export async function buildInitPlan(
 				{ skipReason: 'exists — `entity new` and `subsystem install` keep it current' },
 			),
 		);
-		for (const f of emptyPatternStackComposition({ modulesDir: layout.modules, generatedDir: layout.generated }, runtimeMode, httpName)) {
+		for (const f of emptyPatternStackComposition({ modulesDir: layout.modules, generatedDir: layout.generated }, runtimeMode, configInEffect, httpName)) {
 			// Never forced: over a project with entities it would empty `MODULES` until the next `entity new`.
 			entries.push(fileEntry(cwd, f.path, f.content, { skipReason: 'exists — `entity new` keeps it current' }));
 		}
@@ -1466,6 +1499,9 @@ export async function buildInitPlan(
 			{ force }
 		)
 	);
+	// `permissions.ts` (ACCESS-2a), for the same reason: the pattern-stack composition above imports it, and so does the
+	// Nest modules barrel. From the derivation `entity new` writes it from, so it has init's roles from the start.
+	entries.push(await permissionsEntry({ ...ctx, cwd, config: configInEffect }, path.join(layout.generated, PERMISSIONS_FILE)));
 	// Its sibling, the HTTP include allowlist (REL-2 §5). Written here for the
 	// same reason and from the same builder — and empty means "nothing exposed",
 	// which is the posture every entity has until it declares `api.includes`.

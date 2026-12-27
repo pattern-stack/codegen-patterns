@@ -37,6 +37,7 @@ function plan(files: Record<string, string>, junctions: Record<string, string> =
 			drizzleTypeImport: '@shared/types/drizzle',
 			commandsImport: '@shared/commands',
 			banner: '// @generated',
+			access: { source: 'config', coreImport: '@shared/access/index' },
 			dryRun: true,
 		});
 }

@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'bun:test';
 
-import type { OperationRequirement } from '../../../derived/access';
+import { readPermissionOf, type OperationRequirement } from '../../../derived/access';
 import { accessOf, entity, junction, messages, names, partOf } from './_access';
 
 /** The permissions an operation checks, by name. */
@@ -236,6 +236,46 @@ describe('a base that does not grant its kinds automatically', () => {
 	it('with the flag on, a grant on the base covers its kinds, so its operations check the base only', () => {
 		const access = accessOf(asset(true));
 		expect(access.catalog.requirements.some((r) => r.requires.some((q) => q.onRowKind !== undefined))).toBe(false);
+	});
+});
+
+describe('readPermissionOf (ACCESS-2a)', () => {
+	const access = accessOf(
+		[
+			entity('invoice'),
+			partOf('line', 'invoice', 'lines'),
+			partOf('line_tax', 'line', 'taxes'),
+			partOf('note', 'invoice', 'notes', { permissions: ['read'] }),
+			...family,
+			entity('hidden', { api: false }),
+		],
+		{},
+		[junction('invoice', 'hidden')],
+	);
+
+	it("is the entity's own, a part's top owner's, a part's own when it declares it, a kind's own", () => {
+		const read = (name: string) => readPermissionOf(access.catalog, name);
+		expect(['invoice', 'line', 'line_tax', 'note', 'document', 'memo', 'hidden'].map((e) => [e, read(e)])).toEqual([
+			['invoice', 'invoice.read'],
+			['line', 'invoice.read'],
+			['line_tax', 'invoice.read'],
+			['note', 'note.read'],
+			['document', 'document.read'],
+			['memo', 'memo.read'],
+			['hidden', 'hidden.read'],
+		]);
+	});
+
+	it("reads the catalog's requirement, never the owner chain again: an edited one is the answer", () => {
+		const catalog = structuredClone(access.catalog);
+		catalog.requirements.find((r) => r.entity === 'line' && r.kind === 'get')!.requires = [{ permission: 'elsewhere.read' }];
+		expect(readPermissionOf(catalog, 'line')).toBe('elsewhere.read');
+	});
+
+	it('refuses a name that is no entity, a junction included, naming the entities', () => {
+		expect(() => readPermissionOf(access.catalog, 'invoice_hidden')).toThrow(
+			/'invoice_hidden' has no permission to read it: it is not an entity\. Entities: document, hidden, invoice, [^]*A junction is read through one of its parents/,
+		);
 	});
 });
 

@@ -21,14 +21,12 @@ export function factsOf(request: Pick<Request, 'url' | 'headers'>): RequestFacts
 /** A refusal as the error every way in already knows how to answer. One table, reason → error. */
 export function requesterError(refusal: RequesterRefusal): AppError;
 /** Who a request is, or that error, thrown. The one call every way in makes before it runs anything. */
-export async function resolveRequester(port: RequesterPort, facts: RequestFacts): Promise<RequesterContext>;
-/** What a resolved requester may do, added to it, before anything runs as them (below). */
-export async function withGrants(requester: RequesterContext): Promise<RequesterContext>;
-/** 400 `workspace_required` (`WORKSPACE_REQUIRED`): identity's own operations and `refusalOf` both build it here. */
+export async function resolveRequester(port: RequesterPort, access: GrantResolver, facts: RequestFacts): Promise<RequesterContext>;
+/** 400 `workspace_required` (`WORKSPACE_REQUIRED`): identity's own operations and `knownErrorAnswer` both build it here. */
 export function workspaceRequired(instead?: string): BadRequestError;
 ```
 
-A way in is then three lines: `const requester = await resolveRequester(port, factsOf(request))`, inside `attempt` so a
+A way in is then three lines: `const requester = await resolveRequester(port, access, factsOf(request))`, inside `attempt` so a
 refusal is an outcome, then `withRequester(requester, …)` around the rest.
 
 | Refusal | Error | Status |
@@ -45,7 +43,8 @@ refusal is an outcome, then `withRequester(requester, …)` around the rest.
   as naming that workspace too. A broken escape (`/%77/<id>%FF/…`) reaches the route as well, and is a 400 there, not a
   request that names no workspace. A test holds `factsOf` to the router's own path.
 - **A request that names no workspace** resolves to a requester with no tenant (ID-1). A tenant-scoped command then
-  refuses with 400 `workspace_required`, not a 500: `refusalOf` (`runtime/commands.ts`) maps the request state's
+  refuses with 400 `workspace_required`, not a 500: `knownErrorAnswer` (`runtime/known-errors.ts`, since ACCESS-2a; read
+  by `refusalOf` and by Nest's filter) maps the request state's
   `MissingTenantIdError` (`tenant-context.ts`; the events, bridge and integration subsystems each throw another class of
   that name, which stay crashes), and only when it is the caller's to fix. It is not when there is no requester at all (a
   missing step), when the requester has a workspace, or when it was thrown inside `withAllTenants(…)` (an insert that names
@@ -58,7 +57,7 @@ refusal is an outcome, then `withRequester(requester, …)` around the rest.
 
 ### The step, before every route that runs a command
 
-`requesterStep(port)` in `runtime/http/hono.ts`. It is an argument of every `<entity>Routes(useCases, step)` and of
+`requesterStep(port, access)` in `runtime/http/hono.ts`. It is an argument of every `<entity>Routes(useCases, step)` and of
 `commandRoutes(commands, app, step)`, and each route lists it before its handler. So a route can't be mounted without
 saying what runs before it (`tsc` refuses). It is on the routes, never on a path pattern: it runs once per request, and
 never for a path nothing owns, so `/nope`, `GET /contacts/a/b` and `PUT /contacts` are still Nest's 404 with nobody signed
@@ -96,14 +95,11 @@ What the document does not say: a command describes no result, so these operatio
 
 ### The place for grants
 
-`withGrants(requester: RequesterContext): Promise<RequesterContext>` (`runtime/requester.ts`) is the one function between
-"resolved" and `withRequester`. `resolveRequester` awaits it on its last line, once per request, whichever port the app
-has, so every way in that has a request runs with what it returns. Today it returns the requester unchanged, and
-`RequesterContext.role` is as the port gave it. ACCESS-2 changes the type and resolves the actor's grants there. That needs the
-project's roles, so `withGrants` moves onto the app's `access` system, and `resolveRequester` and `requesterStep` each take it as one
-more argument. Work with
-no request (`requesterFor`, for a job or an agent) does not pass through `resolveRequester`, so it
-gets no grants from here: a call to `withGrants` on that path is ACCESS-2's to add.
+What a requester may do is resolved between "resolved" and `withRequester`, in one place: `resolveRequester`'s last line
+awaits `access.withGrants(requester)` (ACCESS-2a), once per request, whichever port the app has, so every way in that has
+a request runs with what it returns. `access` is the app's `access` system, which `createApp` prints beside the port. Work
+with no request (`requesterFor`, for a job or an agent) does not pass through `resolveRequester`, so its caller calls
+`withGrants` itself (ACCESS-2b).
 
 ## Tests
 
@@ -129,4 +125,5 @@ gets no grants from here: a call to `withGrants` on that path is ACCESS-2's to a
   without the step, and with one requester shared by requests in flight (`request 1 of 60 at once` reads the other
   workspace's rows).
 - **The parity gate says nothing about this step.** Its fixtures have no tenant-scoped entity and neither app has a
-  requester, so it cannot see the new 400, which the Nest target does not send (it still answers 500). H-1.md says so.
+  requester, so it cannot see the new 400. The Nest target sends it too since ACCESS-2a, for a requester its own
+  middleware set; `nest-error-filter.spec.ts` holds the two equal. H-1.md says so.

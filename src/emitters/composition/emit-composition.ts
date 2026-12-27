@@ -32,6 +32,7 @@ import { commandsDisabledBy } from '../../derived/api/entity.js';
 import { EAV_FIELD_VALUE_ENTITY, FIELD_VALUES_DEPS_FIELD, SYSTEM_DEPS_FIELD, useCaseSystems } from '../../derived/wiring/classes.js';
 import type { SystemDependency } from '../../derived/wiring/types.js';
 import type { ProjectApiContext } from '../../derived/api/project.js';
+import type { RoleSourceName } from '../../../runtime/access/names.js';
 import {
 	commandsConstName,
 	routesFunctionName,
@@ -72,7 +73,7 @@ export const ROOT_MODULE = 'entities';
 export const DATABASE_SYSTEM = 'database';
 
 /** The names of the systems codegen generates (and the app's `database`): a module may not take one. */
-export const GENERATED_SYSTEM_NAMES = [DATABASE_SYSTEM, 'settings', 'jobs', 'events', 'integration', 'auth', 'connections', 'requester', 'jobDeps'] as const;
+export const GENERATED_SYSTEM_NAMES = [DATABASE_SYSTEM, 'settings', 'access', 'jobs', 'events', 'integration', 'auth', 'connections', 'requester', 'jobDeps'] as const;
 
 const RESERVED_MODULE_NAMES = new Set<string>([ROOT_MODULE, ...GENERATED_SYSTEM_NAMES]);
 
@@ -132,6 +133,12 @@ export interface CompositionInput {
 	/** The banner every emitted file starts with (`CODEGEN_BANNER`). */
 	banner: string;
 	/**
+	 * The `access` system (ACCESS-2a): written to `<generated>/access-system.ts` over `<generated>/permissions.ts`, listed
+	 * in `SYSTEMS` and `SystemApis`. Every composition has it, an app with no `access:` block included: nothing is granted
+	 * there, and it still answers so.
+	 */
+	access: CompositionAccessInput;
+	/**
 	 * The `events` system (S-1), when the events subsystem is installed: written to `<generated>/events-system.ts`,
 	 * listed in `SYSTEMS` and `SystemApis`. Null ⇒ no events system, and a module whose use cases publish an event is
 	 * refused, naming the install.
@@ -182,6 +189,17 @@ export interface CompositionInput {
 	http?: CompositionHttpInput | null;
 	dryRun?: boolean;
 }
+
+/** The `access` system's input (ACCESS-2a): where roles come from, and the runtime's access entry. */
+export interface CompositionAccessInput {
+	/** `access.role_source`. */
+	source: RoleSourceName;
+	/** `runtimeImport(mode, 'access/index')`. */
+	coreImport: string;
+}
+
+/** The module that holds the `access` system, beside `wiring.ts`. */
+export const ACCESS_SYSTEM_FILE = 'access-system.ts';
 
 /** The HTTP layer's composition (H-1b): which layer, its runtime entry, and the requester port's (WAYS-1). */
 export interface CompositionHttpInput {
@@ -322,6 +340,7 @@ export const CONNECTION_ENTITY = 'connection';
 /** Every generated system's file beside `wiring.ts`; stale-files removes each when its subsystem goes, or on a switch. */
 export const GENERATED_SYSTEM_FILES = [
 	SETTINGS_FILE,
+	ACCESS_SYSTEM_FILE,
 	JOBS_SYSTEM_FILE,
 	JOB_DEPS_FILE,
 	EVENTS_SYSTEM_FILE,
@@ -627,7 +646,7 @@ export const ${plan.name}Module = defineModule({
 	if (integrationsModule) files.push({ path: integrationsModule.file, content: integrationsModule.content });
 	// The systems codegen generates, in order: each is imported by the registry (its API type, its `SystemApis` key)
 	// and by composition.ts (its manifest, in `SYSTEMS`), and its file is written. One list, so a new system is a row.
-	const systems = generatedSystems(input, eventsSystemFile, connectionsPlan, identityPlan);
+	const systems = generatedSystems(input, registryFile, eventsSystemFile, connectionsPlan, identityPlan);
 	// J-1: the job factories' dependencies, each a composition part (a module, or a system from the same list as
 	// `SystemApis` and `SYSTEMS`); the module that provides them, when any is named.
 	const jobDeps = input.jobs
@@ -647,7 +666,7 @@ export const ${plan.name}Module = defineModule({
 import { createWiring } from '@pattern-stack/wiring';
 import type { DrizzleClient } from '${input.drizzleTypeImport}';
 import type { Relations } from './relations';
-${systems.map((s) => `import type { ${s.apiType} } from '${relativeImport(registryFile, s.apiTypeFile)}';\n`).join('')}${jobDeps ? `import type { JobDepsModule } from './${JOB_DEPS_FILE.replace(/\.ts$/, '')}';\n` : ''}${identityPlan ? `import type { WorkspacesModule } from './${WORKSPACES_MODULE_FILE.replace(/\.ts$/, '')}';\n` : ''}${names.map((n) => `import type { ${pascalCase(n)}Module } from '${relativeImport(registryFile, plans.get(n)!.file)}';`).join('\n')}
+${systems.map((s) => `import type { ${s.apiType} } from '${s.apiTypeImport}';\n`).join('')}${jobDeps ? `import type { JobDepsModule } from './${JOB_DEPS_FILE.replace(/\.ts$/, '')}';\n` : ''}${identityPlan ? `import type { WorkspacesModule } from './${WORKSPACES_MODULE_FILE.replace(/\.ts$/, '')}';\n` : ''}${names.map((n) => `import type { ${pascalCase(n)}Module } from '${relativeImport(registryFile, plans.get(n)!.file)}';`).join('\n')}
 ${integrationsModule ? `import type { IntegrationsModule } from '${relativeImport(registryFile, integrationsModule.file)}';\n` : ''}
 export interface ModuleApis {
 ${names.map((n) => `  ${n}: ${pascalCase(n)}Module;`).join('\n')}
@@ -665,7 +684,7 @@ export const { defineModule, defineSystem, compose } = createWiring<ModuleApis, 
 		path: compositionFile,
 		content: `${input.banner}
 /**
- * Every generated module's manifest (PW-3), and the systems codegen generates (\`settings\`, and \`events\`,
+ * Every generated module's manifest (PW-3), and the systems codegen generates (\`settings\`, \`access\`, and \`events\`,
  * \`integration\`, \`auth\`, \`connections\` and the integrations' when installed), for the app's \`compose.ts\`:
  * \`compose({ systems: [databaseSystem(), ...SYSTEMS], modules: MODULES })\`.
  */
@@ -805,17 +824,18 @@ function rowsDependOnRequester(relations: ProjectApiContext['relations'], entity
 interface GeneratedSystem {
 	key: string;
 	apiType: string;
-	/** Where the API type is declared: the system's own file, unless it is a runtime type. */
-	apiTypeFile: string;
+	/** The API type's import specifier, from `wiring.ts`: the system's own file's, unless it is a runtime type. */
+	apiTypeImport: string;
 	exportName: string;
 	file: string;
 	/** The file's content; null when another step writes it. */
 	content: string | null;
 }
 
-/** The systems codegen generates for this input, in `SYSTEMS` order: settings (SET-1), events (S-1), integration (S-3), auth and connections (S-2), the integrations' (S-3b). */
+/** The systems codegen generates for this input, in `SYSTEMS` order: settings (SET-1), access (ACCESS-2a), events (S-1), integration (S-3), auth and connections (S-2), the integrations' (S-3b). */
 function generatedSystems(
 	input: CompositionInput,
+	registryFile: string,
 	eventsSystemFile: string,
 	connectionsPlan: ConnectionsPlan | null,
 	identityPlan: IdentityPlan | null,
@@ -826,43 +846,67 @@ function generatedSystems(
 	const settingsFile = path.join(input.generatedDir, SETTINGS_FILE);
 	const jobsFile = path.join(input.generatedDir, JOBS_SYSTEM_FILE);
 	const requesterFile = path.join(input.generatedDir, REQUESTER_SYSTEM_FILE);
+	const accessFile = path.join(input.generatedDir, ACCESS_SYSTEM_FILE);
+	const from = (file: string) => relativeImport(registryFile, file);
 	return [
 		// SET-1: the settings, checked before the build; every other system may read them.
 		...(input.settings
-			? [{ key: 'settings', apiType: 'Settings', apiTypeFile: settingsFile, exportName: 'settingsSystem', file: settingsFile, content: settingsContent(input.settings.settings, input.settings.runtimeImport, input.banner) }]
+			? [{ key: 'settings', apiType: 'Settings', apiTypeImport: from(settingsFile), exportName: 'settingsSystem', file: settingsFile, content: settingsContent(input.settings.settings, input.settings.runtimeImport, input.banner) }]
 			: []),
+		// ACCESS-2a: a requester's roles into its grants, for whatever resolves the requester.
+		{ key: 'access', apiType: 'GrantResolver', apiTypeImport: input.access.coreImport, exportName: 'accessSystem', file: accessFile, content: accessSystemContent(input.access, input.banner) },
 		// J-1: the jobs engine; the events system's drain starts runs through it, so it comes first.
 		...(input.jobs
-			? [{ key: 'jobs', apiType: 'JobsApi', apiTypeFile: jobsFile, exportName: 'jobsSystem', file: jobsFile, content: jobsSystemContent(input.jobs, input.settings, input.banner) }]
+			? [{ key: 'jobs', apiType: 'JobsApi', apiTypeImport: from(jobsFile), exportName: 'jobsSystem', file: jobsFile, content: jobsSystemContent(input.jobs, input.settings, input.banner) }]
 			: []),
 		...(input.events
-			? [{ key: 'events', apiType: 'EventsApi', apiTypeFile: eventsSystemFile, exportName: 'eventsSystem', file: eventsSystemFile, content: eventsSystemContent(input.events, eventsSystemFile, input.banner, input.jobs?.bridge ?? null) }]
+			? [{ key: 'events', apiType: 'EventsApi', apiTypeImport: from(eventsSystemFile), exportName: 'eventsSystem', file: eventsSystemFile, content: eventsSystemContent(input.events, eventsSystemFile, input.banner, input.jobs?.bridge ?? null) }]
 			: []),
 		...(input.integration
-			? [{ key: 'integration', apiType: 'IntegrationApi', apiTypeFile: integrationFile, exportName: 'integrationSystem', file: integrationFile, content: integrationSystemContent(input.integration, input.banner) }]
+			? [{ key: 'integration', apiType: 'IntegrationApi', apiTypeImport: from(integrationFile), exportName: 'integrationSystem', file: integrationFile, content: integrationSystemContent(input.integration, input.banner) }]
 			: []),
 		// S-2: auth (the key, the OAuth state, the callback URL), then the starter's connection store, which encrypts with it.
 		...(input.auth
-			? [{ key: 'auth', apiType: 'AuthApi', apiTypeFile: authFile, exportName: 'authSystem', file: authFile, content: authSystemContent(input.auth, input.banner) }]
+			? [{ key: 'auth', apiType: 'AuthApi', apiTypeImport: from(authFile), exportName: 'authSystem', file: authFile, content: authSystemContent(input.auth, input.banner) }]
 			: []),
 		...(connectionsPlan
-			? [{ key: 'connections', apiType: 'ConnectionStore', apiTypeFile: connectionsPlan.storeFile, exportName: 'connectionsSystem', file: connectionsFile, content: connectionsSystemContent(connectionsPlan, connectionsFile, input.banner) }]
+			? [{ key: 'connections', apiType: 'ConnectionStore', apiTypeImport: from(connectionsPlan.storeFile), exportName: 'connectionsSystem', file: connectionsFile, content: connectionsSystemContent(connectionsPlan, connectionsFile, input.banner) }]
 			: []),
 		// ID-1: who a request is and in which workspace (the requester port, `requesterFor`, the cache).
 		...(identityPlan
-			? [{ key: 'requester', apiType: 'RequesterApi', apiTypeFile: requesterFile, exportName: 'requesterSystem', file: requesterFile, content: requesterSystemContent(input.identity!, identityPlan, requesterFile, input.banner) }]
+			? [{ key: 'requester', apiType: 'RequesterApi', apiTypeImport: from(requesterFile), exportName: 'requesterSystem', file: requesterFile, content: requesterSystemContent(input.identity!, identityPlan, requesterFile, input.banner) }]
 			: []),
 		// S-3b: each provider's and adapter set's system, which `emitPatternStackIntegrations` writes.
 		...(input.integrations?.systems ?? []).map((s) => ({
 			key: s.name,
 			apiType: s.apiType,
-			apiTypeFile: s.file,
+			apiTypeImport: from(s.file),
 			exportName: s.exportName,
 			file: s.file,
 			content: null,
 		})),
 	];
 
+}
+
+/** `<generated>/access-system.ts` (ACCESS-2a): the step that resolves a requester's grants, as a `@pattern-stack/wiring` system. */
+function accessSystemContent(access: CompositionAccessInput, banner: string): string {
+	return `${banner}
+/**
+ * The \`access\` system (ACCESS-2a): \`withGrants(requester)\` turns the requester's roles into what they may do, from
+ * \`./permissions\` (codegen.config.yaml's \`access:\` block; \`codegen project access\` prints it). Whatever resolves a
+ * requester calls it before \`withRequester\`. Asking for a permission needs no system: \`new Access<Permission>()\`.
+ */
+import { createGrantResolver, type GrantResolver } from '${access.coreImport}';
+import { DEFAULT_ROLE, ROLE_GRANTS } from './permissions';
+import { defineSystem } from './wiring';
+
+export const accessSystem = defineSystem({
+  name: 'access',
+  uses: [],
+  create: (): GrantResolver => createGrantResolver({ source: '${access.source}', grants: ROLE_GRANTS, defaultRole: DEFAULT_ROLE }),
+});
+`;
 }
 
 /** A hand-written list of commands the commands table joins: a line for its doc, its imports, its entries. */
@@ -979,8 +1023,9 @@ function requesterSystemContent(identity: CompositionIdentityInput, plan: Identi
 	const create = `create${repositoryClassName('membership')}`;
 	return `${banner}
 /**
- * The \`requester\` system (ID-1): the requester port the HTTP layer calls before every command (\`resolve\`), and \`requesterFor\` for
- * work with no request (a job, an agent). The principal comes from your \`principalSource\`, the workspace from the
+ * The \`requester\` system (ID-1): the requester port the HTTP layer calls before every command (\`resolve\`), and
+ * \`requesterFor\` for work with no request (a job, an agent), whose requester then goes through \`withGrants\` on the
+ * \`access\` system. The principal comes from your \`principalSource\`, the workspace from the
  * \`${identity.workspaceFrom}\` source, the role from the \`${identity.cache}\` requester cache (filled from the memberships, evicted
  * when one changes). Each port is its registry's row for codegen.config.yaml's \`identity:\` block.
  *

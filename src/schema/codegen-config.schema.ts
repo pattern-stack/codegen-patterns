@@ -4,6 +4,7 @@ import { supportedTargetApps, TARGET_APPS, TARGET_HTTPS, TARGET_WIRINGS, targetA
 import { DEFAULT_TENANT_COLUMN, TENANT_COLUMN_PATTERN } from "./tenancy.js";
 import { CONTEXT_GRANTS_CHILDREN_BY_DEFAULT, PERMISSION_NAME_PATTERN, SNAKE_NAME_PATTERN } from "./access-rules.js";
 import { TABLE_PREFIX_PATTERN } from "../config/table-naming.js";
+import { DEFAULT_ROLE_SOURCE, ROLE_SOURCE_NAMES } from "../../runtime/access/names.js";
 import {
   IDENTITY_DEFAULTS,
   REQUESTER_CACHE_NAMES,
@@ -594,8 +595,10 @@ const RoleSchema = z
  *
  * - `roles`: keyed by name. Roles are data: a service names a permission, never a role.
  * - `grant_sets`: keyed by name.
- * - `default_role`: the role of an actor whose way in names none (a signed-in user with no membership). Absent: such
- *   an actor is refused. An anonymous request is always refused.
+ * - `default_role`: the role of an actor whose way in names none (a signed-in user in an app with no notion of roles).
+ *   Absent: such an actor holds nothing. Nobody signed in never gets it, nor does somebody known to have no role.
+ * - `role_source`: where the running app reads roles from, a row of `ROLE_SOURCES` (`runtime/access/role-sources.ts`);
+ *   the enum is that registry's name list. Default `config`: this block, through `<generated>/permissions.ts`.
  * - `nobody`: permissions granted to no role on purpose. Every permission is granted to a role or listed here:
  *   `codegen project access --check` fails otherwise, and generation warns (an error once ACCESS-2 checks them).
  *
@@ -604,6 +607,12 @@ const RoleSchema = z
 export const AccessConfigSchema = z
   .object({
     default_role: accessName('access.default_role').optional().describe("The role of an actor whose way in names none"),
+    role_source: z
+      .enum(ROLE_SOURCE_NAMES, {
+        error: (issue) => `'${String(issue.input)}' isn't a role source: use one of ${ROLE_SOURCE_NAMES.join(', ')}`,
+      })
+      .default(DEFAULT_ROLE_SOURCE)
+      .describe('Where the running app reads roles and their grants from'),
     grant_sets: z.record(accessName('a grant set name'), GrantSetSchema).default({}),
     roles: z.record(accessName('a role name'), RoleSchema),
     nobody: z

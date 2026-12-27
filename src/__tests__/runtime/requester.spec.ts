@@ -3,10 +3,12 @@
  * table, and a request never gets past it without a requester.
  */
 import { describe, expect, it } from 'bun:test';
+import { createGrantResolver } from '../../../runtime/access';
 import { errorBody } from '../../../runtime/errors';
 import { factsOf, requesterError, resolveRequester, type RequesterOutcome, type RequesterRefusal } from '../../../runtime/requester';
 
 const facts = factsOf(new Request('http://localhost/'));
+const access = createGrantResolver({ source: 'config', grants: { member: { 'task.read': ['tenant'] } }, defaultRole: null });
 const port = (outcome: unknown) => ({ resolve: async () => outcome as RequesterOutcome });
 
 describe('requesterError', () => {
@@ -35,19 +37,22 @@ describe('factsOf', () => {
 });
 
 describe('resolveRequester', () => {
-	it('gives the requester as the port gave it, its role included', async () => {
-		const requester = { userId: 'u', tenantId: 'w', role: 'member' };
-		expect(await resolveRequester(port({ requester }), facts)).toEqual(requester);
+	it('gives the requester as the port gave it, with what its roles hold, whatever grants the port gave (ACCESS-2a)', async () => {
+		const requester = { userId: 'u', tenantId: 'w', roles: ['member'] };
+		const held = { ...requester, grants: new Map([['task.read', new Set(['tenant'])]]) };
+		expect(await resolveRequester(port({ requester }), access, facts)).toEqual(held);
+		const grants = new Map([['task.delete', new Set(['tenant'])]]);
+		expect(await resolveRequester(port({ requester: { ...requester, grants } }), access, facts)).toEqual(held);
 	});
 
 	it('throws a refusal as its error', async () => {
 		const refusal = { reason: 'not-a-member', detail: 'no', instead: 'ask' };
-		await expect(resolveRequester(port({ refusal }), facts)).rejects.toMatchObject({ status: 403, code: 'not-a-member' });
+		await expect(resolveRequester(port({ refusal }), access, facts)).rejects.toMatchObject({ status: 403, code: 'not-a-member' });
 	});
 
 	it('throws, never goes on, when the port answers with neither', async () => {
 		for (const outcome of [{}, { requester: undefined }, { requester: null }]) {
-			await expect(resolveRequester(port(outcome), facts)).rejects.toThrow('neither a requester nor a refusal');
+			await expect(resolveRequester(port(outcome), access, facts)).rejects.toThrow('neither a requester nor a refusal');
 		}
 	});
 });

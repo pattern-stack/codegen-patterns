@@ -436,15 +436,18 @@ Never add a colour literal to a component — it will be right in one theme only
 decorated NestJS runtime, so the program contains generator source and must
 check it the way `tsconfig.build.json` does.
 
-### Constraint violations are 4xx
+### Known errors, and constraint violations, are 4xx
 
 A write Postgres refuses on a constraint is the caller's mistake: 23503 on insert/update → **422**
 `foreign_key_violation`, 23503 on delete → **409** `still_referenced`, 23505 → **409** `unique_violation`, each body
 `{ statusCode, error, code, fields, constraint, message }` naming the request's properties. One owner per layer:
 `constraintViolationOf` / `constraintViolationBody` (`runtime/db-constraint-errors.ts`, framework-free, finds the
-driver error by shape in the `cause` chain) and, for Nest, the global `DbConstraintFilter` that
-`DbConstraintErrorsModule` registers (`runtime/nest-db-constraint-filter.ts`) — listed first in `GENERATED_MODULES` by
-the barrel generator, never wired per use case. `test/scaffold/tests/constraint-violations-http.test.ts` holds it.
+driver error by shape in the `cause` chain) and `knownErrorAnswer` (`runtime/known-errors.ts`), the one list of every
+error the runtime answers (an application error, a refused include, a request that named no workspace, a constraint
+violation) with its status and body. A command's `refusalOf` reads it, and so does Nest's one global `KnownErrorFilter`,
+which `KnownErrorsModule` registers (`runtime/nest-error-filter.ts`) — listed first in `GENERATED_MODULES` by the barrel
+generator, never wired per use case. Add an error there, never a second filter: Nest runs one per exception.
+`test/scaffold/tests/constraint-violations-http.test.ts` and `runtime/nest-error-filter.spec.ts` hold it.
 
 ### Infrastructure Subsystems (ADR-008)
 
@@ -547,11 +550,24 @@ Every value an app reads at startup is a **setting**, declared once and derived 
 sources (the environment, `.env`, `layered`): a new place values come from (sops, a committed config file) is a new
 source, not a new kind of setting.
 
-### Access (ADR-049 §4, ACCESS-1, `docs/specs/ACCESS-1.md`)
+### Access (ADR-049 §4, `docs/specs/ACCESS-1.md`, `docs/specs/ACCESS-2a.md`)
 
 The access half of ADR-049 (one owner per operation, access by permission); "Layers and access" below has the layers
 and what has landed. Spec keys: `LAYER-N` (the layers), `ACCESS-N`
-(permissions, roles, the check). **Landed: ACCESS-1. Nothing in a generated app checks a permission yet** (ACCESS-2).
+(permissions, roles, the check). **Landed: ACCESS-1 (who may do what) and ACCESS-2a (the running app can answer it). No
+generated service checks a permission yet** (ACCESS-2c), and only Hono requests carry grants (the other ways in:
+ACCESS-2b).
+
+**An actor's grants are resolved once, at the edge, and travel on the requester** (`RequesterContext.roles`, `kind`,
+`grants`). `withGrants` (`runtime/access/grant-resolver.ts`) is the only reader of a role source (`ROLE_SOURCES`, picked
+by `access.role_source`): the composition's `access` system, or Nest's `ACCESS` (`AccessModule`, in the modules barrel).
+`resolveRequester` calls it for every Hono request; whatever else resolves a requester calls it before `withRequester`.
+Below that, `grantedLevels(requester, permission)` is the one reader of grants, and `new Access<Permission>()`
+(`require`, `allows`) reads the ambient requester: it holds nothing, so no service takes it as an argument. A requester
+with no `grants` throws `MissingGrantsError` (a skipped step, a 500), never an answer. `roles` absent means the way in
+names no role (`access.default_role`); `roles: []` means there are none (nothing). `systemActor(tenantId)` is the one
+construction of the app's own actor. A grant covers rows by level; `tenant` is the only one. A reader that passes no
+service takes the permission's name from `readPermissionOf(catalog, entity)`, never builds it.
 
 A permission is `<entity>.<action>`. The built-in actions are ONE table, `ACTIONS` (`src/access/actions.ts`): what each
 means, whether it writes, the generated operation kinds it gates, what a part's operation checks on its owner
@@ -595,14 +611,14 @@ gate (H-1c, `test/smoke/run-parity-hono.ts`, in `test-integration`) generates on
 same requests over HTTP, compares every answer and `/docs-json`, and holds the differences to a named list
 (`fixtures-hono-parity/known-differences.ts`, present and sole): a new difference is a fix or an entry with its reason.
 
-**Who is asking (WAYS-1, `docs/specs/WAYS-1.md`).** Every way in calls `resolveRequester(port, factsOf(request))`
-(`runtime/requester.ts`, framework-free) before it runs a command, and runs the rest inside `withRequester`; a refusal is
+**Who is asking (WAYS-1, `docs/specs/WAYS-1.md`).** Every way in calls `resolveRequester(port, access,
+factsOf(request))` (`runtime/requester.ts`, framework-free) before it runs a command, and runs the rest inside `withRequester`; a refusal is
 an `AppError` by one table (`requesterError`: 401, 403, 400), and a port that answers with neither throws. What a
-requester may do goes on in one place, `withGrants`, which `resolveRequester` awaits last (ACCESS-2). Under Hono it is
+requester may do goes on in one place, `access.withGrants`, which `resolveRequester` awaits last (Access, above). Under Hono it is
 `requesterStep`, an argument of every `<entity>Routes` and of `commandRoutes`, so a route can't be mounted without it.
 The port is identity's `requester` system (then `createApp` takes none), or `createApp(app, { requester })`; with neither, `createApp` refuses to start
 when the rows of any entity but an `api: false` one depend on who is asking (`tenant_scoped`, `user_tracking`, or either through a base or owner).
-A requester that named no workspace, asking for what is in one, is 400 `workspace_required` (`refusalOf`); the same error
+A requester that named no workspace, asking for what is in one, is 400 `workspace_required` (`knownErrorAnswer`); the same error
 from the app's own mistake stays a crash. The Hono smoke's Postgres leg holds it with two workspaces over a real port; the
 parity gate can't see it.
 
@@ -616,8 +632,8 @@ only; a surface makes one call. Access is by permission (`<entity>.<action>`, de
 declared `permissions:`); roles and grant sets are data in `codegen.config.yaml` (`access:`, `contexts:`), additive
 only, and codegen prints the resolved role × permission table. Services name permissions, never roles. Spec keys:
 `LAYER-N`, `ACCESS-N`; the ADR's "The steps" table lists them. **Landed so far: LAYER-0 (the ADR), ACCESS-1 (the
-catalog; nothing is checked yet), LAYER-1 (a service takes only its own repository) and LAYER-2 (the reads live in the
-service).** What is still true of the generated code, each until the step named:
+catalog), LAYER-1 (a service takes only its own repository), LAYER-2 (the reads live in the service) and ACCESS-2a (the
+running app can say what an actor may do; no generated service asks yet).** What is still true of the generated code, each until the step named:
 
 - when the entity declares `emits:`, the write use cases publish typed events in a transaction; `BaseService` fires
   lifecycle events through `emitSafely` with no transaction (LAYER-3);
@@ -626,7 +642,8 @@ service).** What is still true of the generated code, each until the step named:
 - every operation has a generated use case and every surface calls it, because `Route.useCase` and
   `EntityCommand.useCaseKey` bind only to a use case (LAYER-5);
 - a parent's service calls its junction's service (ADR-048 step 5);
-- nothing checks a permission, and an app's own authorization stays in its use case or controller (ACCESS-2).
+- no generated service checks a permission, and an app's own authorization stays in its use case or controller
+  (ACCESS-2c; the runtime that answers is there since ACCESS-2a).
 
 Don't add a new use-case kind: a new generated operation waits for LAYER-5 or goes through a one-line use case. Each
 step updates this paragraph.

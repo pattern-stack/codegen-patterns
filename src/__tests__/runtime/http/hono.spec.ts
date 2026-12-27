@@ -19,6 +19,7 @@ import {
 	useNestBodyLimit,
 	useNestFallbacks,
 } from '../../../../runtime/http/hono';
+import { createGrantResolver } from '../../../../runtime/access';
 import { requireRequester, tryGetRequester } from '../../../../runtime/base-classes/tenant-context';
 import { refusalOf } from '../../../../runtime/commands';
 import { NotFoundError } from '../../../../runtime/errors';
@@ -178,6 +179,8 @@ describe('the Hono view of the commands', () => {
 	});
 });
 
+const access = createGrantResolver({ source: 'config', grants: { owner: { 'task.read': ['tenant'] } }, defaultRole: null });
+
 /** A port that reads who and where from two headers, and counts how often it was asked. */
 function headerPort() {
 	const asked: string[] = [];
@@ -187,7 +190,7 @@ function headerPort() {
 			const userId = request.header('X-User');
 			if (!userId) return { refusal: { reason: 'unauthenticated', detail: 'nobody is signed in', instead: 'sign in' } };
 			const tenantId = request.header('X-Workspace');
-			return { requester: { userId, ...(tenantId ? { tenantId, role: 'owner' } : {}) } };
+			return { requester: { userId, ...(tenantId ? { tenantId, roles: ['owner'] } : {}) } };
 		},
 	};
 	return { port, asked };
@@ -198,21 +201,22 @@ describe('the step before every route that runs a command (WAYS-1)', () => {
 		const { port } = headerPort();
 		let ran = 0;
 		const app = new Hono();
-		app.get('/me', requesterStep(port), (c) => {
+		app.get('/me', requesterStep(port, access), (c) => {
 			ran += 1;
-			return c.json(requireRequester());
+			const { grants, ...requester } = requireRequester();
+			return c.json({ ...requester, holds: [...grants!.keys()] });
 		});
 		const refused = await app.request('/me');
 		expect(refused.status).toBe(401);
 		expect(await refused.json()).toEqual({ statusCode: 401, error: 'Unauthorized', code: 'unauthenticated', message: 'nobody is signed in: sign in' });
 		expect(ran).toBe(0);
 		const answered = await app.request('/me', { headers: { 'X-User': 'u', 'X-Workspace': 'w' } });
-		expect(await answered.json()).toEqual({ userId: 'u', tenantId: 'w', role: 'owner' });
+		expect(await answered.json()).toEqual({ userId: 'u', tenantId: 'w', roles: ['owner'], holds: ['task.read'] });
 	});
 
 	it('runs once per request, and never for a route nothing owns', async () => {
 		const { port, asked } = headerPort();
-		const step = requesterStep(port);
+		const step = requesterStep(port, access);
 		const app = new Hono();
 		// Both match GET /tasks/search: the first answers, so the second's step is not reached.
 		app.get('/tasks/search', step, (c) => c.json({}));
@@ -229,7 +233,7 @@ describe('the step before every route that runs a command (WAYS-1)', () => {
 
 	it('requests at once each keep their own requester', async () => {
 		const app = new Hono();
-		app.get('/who', requesterStep(headerPort().port), async (c) => {
+		app.get('/who', requesterStep(headerPort().port, access), async (c) => {
 			const before = tryGetRequester()?.tenantId;
 			await new Promise((r) => setTimeout(r, Number(c.req.query('wait'))));
 			return c.json([before, tryGetRequester()?.tenantId]);
@@ -242,7 +246,7 @@ describe('the step before every route that runs a command (WAYS-1)', () => {
 	it('a crash in the port is a 500, not a way past it', async () => {
 		let ran = false;
 		const app = new Hono();
-		app.get('/me', requesterStep({ resolve: async () => Promise.reject(new Error('the database is down')) }), (c) => {
+		app.get('/me', requesterStep({ resolve: async () => Promise.reject(new Error('the database is down')) }, access), (c) => {
 			ran = true;
 			return c.json({});
 		});
@@ -265,7 +269,7 @@ describe('the routes of the commands that carry their own (WAYS-1)', () => {
 		const fake = fakeWorkspaces();
 		const commands = workspaceCommandsFor({ source: WORKSPACE_SOURCES[source](), limits: LIMITS });
 		const app = new Hono();
-		app.route('/', commandRoutes(commands as never, { service: fake.service }, requesterStep(headerPort().port)));
+		app.route('/', commandRoutes(commands as never, { service: fake.service }, requesterStep(headerPort().port, access)));
 		useNestFallbacks(app);
 		const call = async (method: string, path: string, who: string | null, body?: unknown) => {
 			const res = await app.request(path, {

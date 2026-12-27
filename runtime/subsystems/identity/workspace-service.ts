@@ -49,8 +49,13 @@ export interface UserRows {
   findById(id: string): Promise<{ id: string } | null>;
 }
 
+export interface RoleRights {
+  readonly manage: boolean;
+  readonly manageOwners: boolean;
+}
+
 /** What each role may do in its workspace. Read as data: a role's rights are a row here, never a branch. */
-export const ROLE_RIGHTS: Readonly<Record<Role, { readonly manage: boolean; readonly manageOwners: boolean }>> = {
+export const ROLE_RIGHTS: Readonly<Record<Role, RoleRights>> = {
   owner: { manage: true, manageOwners: true },
   admin: { manage: true, manageOwners: false },
   member: { manage: false, manageOwners: false },
@@ -164,17 +169,18 @@ export class WorkspaceService {
     });
   }
 
-  private actor(): { principalId: string; workspaceId: string; rights: (typeof ROLE_RIGHTS)[Role] } {
+  private actor(): { principalId: string; workspaceId: string; rights: RoleRights } {
     const requester = requireRequester();
     const principalId = principal();
     if (!requester.tenantId) {
       throw workspaceRequired(this.deps.workspaceSource.instead);
     }
     // Rights are judged on a role the requester resolver checked; a request state without one was never checked.
-    if (requester.role === undefined) {
+    const roles = (requester.roles ?? []).map(roleOf);
+    if (roles.length === 0) {
       throw new ForbiddenError(`no role in workspace ${requester.tenantId} was resolved for this request`, { code: 'role_unresolved' });
     }
-    return { principalId, workspaceId: idOf(requester.tenantId, 'workspace'), rights: ROLE_RIGHTS[roleOf(requester.role)] };
+    return { principalId, workspaceId: idOf(requester.tenantId, 'workspace'), rights: rightsOf(roles) };
   }
 
   /** The target's membership, read inside the change's transaction and locked, so every check sees its current role. */
@@ -205,6 +211,14 @@ function principal(): string {
   const userId = requireRequester().userId;
   if (!userId) throw new UnauthorizedError('nobody is signed in');
   return idOf(userId, 'user');
+}
+
+/** What the roles may do together. */
+function rightsOf(roles: readonly Role[]): RoleRights {
+  return {
+    manage: roles.some((role) => ROLE_RIGHTS[role].manage),
+    manageOwners: roles.some((role) => ROLE_RIGHTS[role].manageOwners),
+  };
 }
 
 function roleOf(role: string): Role {
