@@ -11,6 +11,7 @@
  * (`requesterStep`). It is an argument of each `<entity>Routes` and of `commandRoutes`, so a route can't be mounted
  * without saying what runs before it.
  */
+import { Duplex } from 'node:stream';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { z } from 'zod';
@@ -23,6 +24,22 @@ import type { GrantResolver } from '../access/grant-resolver';
 import { factsOf, resolveRequester, type RequesterPort, type WayInHandler } from '../requester';
 
 const logger = createLogger('http');
+
+/**
+ * `@hono/node-server` before 2.1 ends the connection of a request whose body nobody read to its end with `socket.destroySoon()`.
+ * Bun's server sockets have no such method, so that call threw outside every handler and ended the process: one request,
+ * from anybody, was enough. They are `Duplex` streams, so the method is given to those, once, where it is missing (on Node a
+ * socket has its own). Not to each request's socket: an app that wraps `createApp`'s `fetch` need not hand that on.
+ */
+if (!('destroySoon' in Duplex.prototype)) {
+  Object.defineProperty(Duplex.prototype, 'destroySoon', {
+    configurable: true,
+    writable: true,
+    value(this: Duplex) {
+      this.destroy();
+    },
+  });
+}
 
 /** The content type Nest's JSON answers carry (Express's `res.json`): Hono's `c.json` names no charset. */
 const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
@@ -206,10 +223,19 @@ export function commandRoutes<Apis>(commands: readonly TableCommand<Apis>[], api
 export function mountWayIn(app: Hono, { path, prefix, handler }: { path: string; prefix: string; handler: WayInHandler }): void {
   for (const at of new Set([`${prefix}${path}`, path])) {
     const depth = at.split('/').length;
-    const serve = (c: Context) => handler(c.req.raw, new URL(c.req.url).pathname.split('/').slice(0, depth).join('/'));
+    const serve = async (c: Context) => handler(await withBodyRead(c.req.raw), new URL(c.req.url).pathname.split('/').slice(0, depth).join('/'));
     app.all(at, serve);
     app.all(`${at}/*`, serve);
   }
+}
+
+/**
+ * The request with its body in memory. Under Bun's own server a body that somebody has looked at (`useNestBodyLimit` does)
+ * can no longer be copied once the handler has waited for something, and a way in waits for who is asking before its
+ * library copies the request: every MCP call was a 400. The body is at most `BODY_LIMIT_BYTES` here.
+ */
+async function withBodyRead(request: Request): Promise<Request> {
+  return request.body === null ? request : new Request(request, { body: await request.arrayBuffer() });
 }
 
 /** Nest's JSON body parser's limit (body-parser's default, 100kb): a larger body is refused before it is read. */
