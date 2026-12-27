@@ -17,7 +17,7 @@ import path from 'node:path';
 import { buildRelationGraph } from './build-graph';
 import { buildIncludeAllowlists } from './build-includes';
 import { API_INCLUDES_FILE, buildApiIncludes } from './emit-includes';
-import { buildRelationsManifest, RELATIONS_MANIFEST_FILE } from './emit-manifest';
+import { buildRelationsManifest, ENTITIES_SCHEMA_IMPORT, RELATIONS_MANIFEST_FILE } from './emit-manifest';
 import { DEFAULT_SCOPE_FILTERS_IMPORT, DEFAULT_VERSIONS_IMPORT } from './emit-manifest';
 import type { RelationsEmitContext } from './types';
 
@@ -89,7 +89,7 @@ export function emitRelationsManifest(
 	const graph = buildRelationGraph(ctx);
 	const content = buildRelationsManifest(
 		graph,
-		'./schema',
+		ENTITIES_SCHEMA_IMPORT,
 		ctx.scopeFiltersImport ?? DEFAULT_SCOPE_FILTERS_IMPORT,
 		ctx.versionsImport ?? DEFAULT_VERSIONS_IMPORT,
 	);

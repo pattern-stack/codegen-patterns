@@ -53,7 +53,11 @@ import {
 	composesSubsystem,
 	regenerateSubsystemBarrel,
 } from '../shared/subsystem-barrel-generator.js';
+import { SCHEMA_MODULE } from '../../config/schema-modules.js';
+import { drizzleConfigWarning, schemaExportsSubsystems } from '../shared/drizzle-config.js';
+import { subsystemTableRefusal } from '../shared/entity-render.js';
 import { regenerateSubsystemSchemaBarrel } from '../shared/subsystem-schema-generator.js';
+import { referencedBy, SUBSYSTEM_TABLES, vendoredLeafFile } from '../shared/subsystem-tables.js';
 import {
 	patternStackFileFilter,
 	patternStackSubsystem,
@@ -87,7 +91,7 @@ import { theme } from '../ui/theme.js';
 import { icons } from '../ui/icons.js';
 import { printError, printInfo, printSuccess, printWarning } from '../ui/output.js';
 import { isJsonMode, printJson, setJsonMode } from '../ui/json.js';
-import { reportRegenerationFailure } from '../shared/generated-file.js';
+import { reportFailure, reportRegenerationFailure } from '../shared/generated-file.js';
 import type { PaneOutput } from '../ui/pane.js';
 import type { Hint } from '../ui/hints.js';
 import type { NounModule } from '../noun-module.js';
@@ -430,6 +434,17 @@ export class SubsystemInstallCommand extends Command {
 		const installed = await detectInstalledSubsystems(ctx);
 		const already = installed.find((i) => i.name === desc.name);
 		if (already && !this.force) {
+			// The module file marks it installed, and the generated files come after it. A run that failed on one of them is
+			// finished here, or the next migration would leave the subsystem's tables out without a word (SCHEMA-1, #348).
+			let schemaEmitted: SubsystemName[] = [];
+			if (!this.dryRun) {
+				try {
+					({ schemaEmitted } = await regenerateInstallBarrels(ctx, desc.name));
+				} catch (err: unknown) {
+					return reportRegenerationFailure('subsystem install', err);
+				}
+			}
+			const warnings = configWarnings(ctx, desc.name, schemaEmitted);
 			// GEN-0 (#652): the re-run a consumer makes on upgrade — name the
 			// one-time worker.ts edit here too.
 			const staleWorker = alreadyInstalledStaleWorker(desc.name, ctx);
@@ -441,10 +456,13 @@ export class SubsystemInstallCommand extends Command {
 					path: already.path,
 					backend: already.backend,
 					...(staleWorker ? { staleWorker } : {}),
+					...(warnings.length > 0 ? { warnings } : {}),
 				});
 			} else {
 				printInfo(`${desc.name} is already installed at ${already.path} (pass --force to reinstall)`);
 				if (staleWorker) printWarning(staleWorker);
+				printMigrationHint(ctx, desc.name, schemaEmitted);
+				for (const w of warnings) printWarning(w);
 			}
 			return 0;
 		}
@@ -473,163 +491,64 @@ export class SubsystemInstallCommand extends Command {
 			printInfo(`backend = ${backend}`);
 		}
 
-		const result = await copyRuntime({
-			sourceDir: source,
-			targetDir: subsystemTarget,
-			filter: rowFor('target.wiring', INSTALL_FILE_FILTER, targetWiring(configOrDefaults(ctx.config).target))(
-				desc.name,
-				backendFileFilter(backend, desc.name),
-			),
-			resolveDeps: true,
-			runtimeRoot: runtimeRoot(),
-			depsTargetRoot: path.resolve(targetRoot, '..'),
-			dryRun: this.dryRun,
-		});
+		// The templates run before the runtime is copied: its module file is what marks the subsystem installed. So an
+		// install whose template step failed stays "not installed", with nothing left behind for the git check to stop on,
+		// and a plain re-run finishes it (SCHEMA-1, #348).
+		const plan = SCAFFOLDS[desc.name];
+		const scaffoldOptions = { json: isJsonMode(), forceConfig: this.forceConfig, backend };
+		const copy = (dryRun: boolean) =>
+			copyRuntime({
+				sourceDir: source,
+				targetDir: subsystemTarget,
+				filter: rowFor('target.wiring', INSTALL_FILE_FILTER, targetWiring(configOrDefaults(ctx.config).target))(
+					desc.name,
+					backendFileFilter(backend, desc.name),
+				),
+				resolveDeps: true,
+				runtimeRoot: runtimeRoot(),
+				depsTargetRoot: path.resolve(targetRoot, '..'),
+				dryRun,
+			});
+		const planned = [
+			...(plan?.run(ctx.cwd, ctx.config, { ...scaffoldOptions, dryRun: true }).planned ?? []),
+			...(await copy(true)).planned,
+		];
+		// A memory install of cache or the bridge has no schema file, so it brings no table.
+		const leaf = vendoredLeafFile(desc.name);
+		const bringsTables = leaf === null || planned.some((f) => f.endsWith(path.join(path.sep, leaf)));
+		const refusal = bringsTables ? subsystemTableRefusal(ctx, desc.name) : null;
+		if (refusal) return reportFailure('subsystem install', refusal);
 
-		// JOB-6: after copyRuntime for the jobs subsystem, scaffold the
-		// operational glue (worker.ts, main.ts hook, codegen.config.yaml jobs
-		// block, and the tenancy-aware schema). Dry-run reports planned Hygen
-		// outputs; failure warns but does not fail the install (runtime files
-		// are already written).
-		const jobsScaffold =
-			desc.name === 'jobs'
-				? runJobsScaffold(ctx.cwd, ctx.config, {
-						dryRun: this.dryRun,
-						json: isJsonMode(),
-						forceConfig: this.forceConfig,
-					})
-				: null;
-
-		// EVT-8: same pattern for the events subsystem — inject the `events:`
-		// config block, emit the tenancy-aware outbox schema, and drop a
-		// `.gitkeep` so the `generated/` dir exists before `just gen-all`
-		// produces the typed artifacts.
-		const eventsScaffold =
-			desc.name === 'events'
-				? runEventsScaffold(ctx.cwd, ctx.config, {
-						dryRun: this.dryRun,
-						json: isJsonMode(),
-						forceConfig: this.forceConfig,
-						backend,
-					})
-				: null;
-
-		// SYNC-7: integration subsystem — inject the `integration:` config block and emit
-		// the tenancy-aware audit schema. No generated/ dir (integration ships no
-		// codegen artifacts — see integration-scaffold-locals.ts docstring).
-		const integrationScaffold =
-			desc.name === 'integration'
-				? runIntegrationScaffold(ctx.cwd, ctx.config, {
-						dryRun: this.dryRun,
-						json: isJsonMode(),
-						forceConfig: this.forceConfig,
-						backend,
-					})
-				: null;
-
-		// BRIDGE-9: bridge subsystem — inject the `bridge:` config block and
-		// drop a `generated/.gitkeep` so `bridge-registry-generator.ts` (run
-		// at `just gen-all`) has a committed output directory. No schema
-		// template — `bridge-delivery.schema.ts` ships via `copyRuntime`
-		// (BRIDGE-1's `tenant_id` column is unconditional; multi-tenancy
-		// is a runtime-enforcement concern, not a schema branch).
-		const bridgeScaffold =
-			desc.name === 'bridge'
-				? runBridgeScaffold(ctx.cwd, ctx.config, {
-						dryRun: this.dryRun,
-						json: isJsonMode(),
-						forceConfig: this.forceConfig,
-					})
-				: null;
-
-		// OBS-7: observability combiner subsystem — injects the placeholder
-		// `observability:` config block, nothing else. No schema, no worker, no
-		// generated/ dir (ADR-025), and no `app.module.ts` edit: the generated
-		// `SUBSYSTEM_MODULES` composes `ObservabilityModule.forRoot()` (#668).
-		const observabilityScaffold =
-			desc.name === 'observability'
-				? runObservabilityScaffold(ctx.cwd, {
-						dryRun: this.dryRun,
-						json: isJsonMode(),
-						forceConfig: this.forceConfig,
-					})
-				: null;
-
-		// #287: auth subsystem scaffold — emits the `auth_oauth_state`
-		// drizzle schema, appends the `auth:` config block, appends the
-		// `AuthModule.forRoot` TODO to `app.module.ts`, and appends
-		// `INTEGRATION_TOKEN_ENCRYPTION_KEY` + `AUTH_REDIRECT_URI_BASE` to `.env.config`.
-		const authScaffold =
-			desc.name === 'auth'
-				? runAuthScaffold(ctx.cwd, ctx.config, {
-						dryRun: this.dryRun,
-						json: isJsonMode(),
-						forceConfig: this.forceConfig,
-					})
-				: null;
-
-		// #121 (F13): a parse-error on codegen.config.yaml causes the scaffold
-		// to refuse re-injection rather than silently overwrite. Surface it as
-		// a non-zero exit with a clear message; runtime files were already
-		// copied, so the user can fix their YAML and re-run.
-		if (jobsScaffold?.configBlockOutcome === 'parse-error') {
-			printError(
-				'codegen.config.yaml is not valid YAML: refusing to inject jobs config block. Fix the YAML and re-run.',
-			);
-			return 1;
+		const restore = snapshot(planned);
+		const scaffold = plan?.run(ctx.cwd, ctx.config, { ...scaffoldOptions, dryRun: this.dryRun }) ?? null;
+		if (scaffold && !scaffold.ok) {
+			restore();
+			return reportFailure('subsystem install', scaffoldFailure(desc.name, scaffold));
 		}
-		if (eventsScaffold?.configBlockOutcome === 'parse-error') {
-			printError(
-				'codegen.config.yaml is not valid YAML: refusing to inject events config block. Fix the YAML and re-run.',
-			);
-			return 1;
-		}
-		if (integrationScaffold?.configBlockOutcome === 'parse-error') {
-			printError(
-				'codegen.config.yaml is not valid YAML: refusing to inject integration config block. Fix the YAML and re-run.',
-			);
-			return 1;
-		}
-		if (bridgeScaffold?.configBlockOutcome === 'parse-error') {
-			printError(
-				'codegen.config.yaml is not valid YAML: refusing to inject bridge config block. Fix the YAML and re-run.',
-			);
-			return 1;
-		}
-		if (observabilityScaffold?.configBlockOutcome === 'parse-error') {
-			printError(
-				'codegen.config.yaml is not valid YAML: refusing to inject observability config block. Fix the YAML and re-run.',
-			);
-			return 1;
-		}
-		if (authScaffold?.configBlockOutcome === 'parse-error') {
-			printError(
-				'codegen.config.yaml is not valid YAML: refusing to inject auth config block. Fix the YAML and re-run.',
-			);
-			return 1;
+
+		let result: Awaited<ReturnType<typeof copyRuntime>>;
+		try {
+			result = await copy(this.dryRun);
+		} catch (err: unknown) {
+			restore();
+			return reportFailure('subsystem install', notInstalled(desc.name, 'its runtime was not copied', err));
 		}
 
 		// Refresh the subsystem composition barrel (<generated>/subsystems.ts +
 		// app-config.ts) so AppModule's `...SUBSYSTEM_MODULES` picks up the new
 		// install on the next boot — from the config the scaffold above just
 		// wrote (JOBS-1, #661). The app imports both: a failed regeneration
-		// fails the install, naming the file (JOBS-0, #655).
+		// fails the install, naming the file (JOBS-0, #655). The schema barrel is
+		// rewritten under every wiring: `<generated>/schema.ts` exports it (#348).
+		let schemaEmitted: SubsystemName[] = [];
 		if (!this.dryRun) {
-			const refreshed = await this.loadInstallContext();
 			try {
-				const generatedDir = projectLayout(refreshed.cwd, refreshed.config).generated;
-				await regenerateSubsystemBarrel({ ctx: refreshed, generatedDir });
-				// S-1: pattern-stack's drizzle-kit entry reads the subsystem schema barrel (`domain_events`), and the
-				// generated set the events system imports exists before the first `entity new` (any command that writes
-				// the composition may run first), empty, never clobbering one already generated.
-				if (patternStack) {
-					await regenerateSubsystemSchemaBarrel({ ctx: refreshed, generatedDir });
-					patternStackSubsystem(desc.name)?.afterInstall?.(refreshed, generatedDir);
-				}
+				({ schemaEmitted } = await regenerateInstallBarrels(await this.loadInstallContext(), desc.name));
 			} catch (err: unknown) {
 				return reportRegenerationFailure('subsystem install', err);
 			}
 		}
+		const warnings = configWarnings(ctx, desc.name, schemaEmitted);
 
 		if (isJsonMode()) {
 			printJson({
@@ -645,12 +564,8 @@ export class SubsystemInstallCommand extends Command {
 					planned: result.planned,
 					dependencies: result.dependenciesCopied,
 				},
-				...(jobsScaffold ? { scaffold: jobsScaffold } : {}),
-				...(eventsScaffold ? { scaffold: eventsScaffold } : {}),
-				...(integrationScaffold ? { scaffold: integrationScaffold } : {}),
-				...(bridgeScaffold ? { scaffold: bridgeScaffold } : {}),
-				...(observabilityScaffold ? { scaffold: observabilityScaffold } : {}),
-				...(authScaffold ? { scaffold: authScaffold } : {}),
+				...(scaffold ? { scaffold } : {}),
+				...(warnings.length > 0 ? { warnings } : {}),
 			});
 			return 0;
 		}
@@ -660,51 +575,9 @@ export class SubsystemInstallCommand extends Command {
 			for (const p of result.planned) {
 				console.log(`  ${theme.muted(icons.arrow)} ${path.relative(ctx.cwd, p) || p}`);
 			}
-			if (jobsScaffold?.planned?.length) {
-				printInfo(
-					`Jobs scaffold — ${jobsScaffold.planned.length} template targets`,
-				);
-				for (const p of jobsScaffold.planned) {
-					console.log(`  ${theme.muted(icons.arrow)} ${path.relative(ctx.cwd, p) || p}`);
-				}
-			}
-			if (eventsScaffold?.planned?.length) {
-				printInfo(
-					`Events scaffold — ${eventsScaffold.planned.length} template targets`,
-				);
-				for (const p of eventsScaffold.planned) {
-					console.log(`  ${theme.muted(icons.arrow)} ${path.relative(ctx.cwd, p) || p}`);
-				}
-			}
-			if (integrationScaffold?.planned?.length) {
-				printInfo(
-					`Integration scaffold — ${integrationScaffold.planned.length} template targets`,
-				);
-				for (const p of integrationScaffold.planned) {
-					console.log(`  ${theme.muted(icons.arrow)} ${path.relative(ctx.cwd, p) || p}`);
-				}
-			}
-			if (bridgeScaffold?.planned?.length) {
-				printInfo(
-					`Bridge scaffold — ${bridgeScaffold.planned.length} template targets`,
-				);
-				for (const p of bridgeScaffold.planned) {
-					console.log(`  ${theme.muted(icons.arrow)} ${path.relative(ctx.cwd, p) || p}`);
-				}
-			}
-			if (observabilityScaffold?.planned?.length) {
-				printInfo(
-					`Observability scaffold — ${observabilityScaffold.planned.length} template targets`,
-				);
-				for (const p of observabilityScaffold.planned) {
-					console.log(`  ${theme.muted(icons.arrow)} ${path.relative(ctx.cwd, p) || p}`);
-				}
-			}
-			if (authScaffold?.planned?.length) {
-				printInfo(
-					`Auth scaffold — ${authScaffold.planned.length} template targets`,
-				);
-				for (const p of authScaffold.planned) {
+			if (scaffold && scaffold.planned.length > 0) {
+				printInfo(`${desc.name} scaffold — ${scaffold.planned.length} template targets`);
+				for (const p of scaffold.planned) {
 					console.log(`  ${theme.muted(icons.arrow)} ${path.relative(ctx.cwd, p) || p}`);
 				}
 			}
@@ -718,72 +591,13 @@ export class SubsystemInstallCommand extends Command {
 		if (result.dependenciesCopied.length > 0) {
 			printInfo(`${result.dependenciesCopied.length} runtime dependencies copied`);
 		}
-		if (jobsScaffold) {
-			if (jobsScaffold.ok) {
-				printSuccess(jobsScaffoldSummary(ctx.cwd, jobsScaffold.planned));
-				if (jobsScaffold.staleWorker) printWarning(jobsScaffold.staleWorker);
-			} else {
-				printWarning(
-					`jobs scaffold (Hygen) failed — runtime files were written; re-run after fixing: ${jobsScaffold.error ?? 'unknown error'}`,
-				);
-			}
-		}
-		if (eventsScaffold) {
-			if (eventsScaffold.ok) {
-				printSuccess(
-					`events scaffold applied (config block, schema, generated/.gitkeep)`,
-				);
-			} else {
-				printWarning(
-					`events scaffold (Hygen) failed — runtime files were written; re-run after fixing: ${eventsScaffold.error ?? 'unknown error'}`,
-				);
-			}
-		}
-		if (integrationScaffold) {
-			if (integrationScaffold.ok) {
-				printSuccess(
-					`integration scaffold applied (config block, schema)`,
-				);
-			} else {
-				printWarning(
-					`integration scaffold (Hygen) failed — runtime files were written; re-run after fixing: ${integrationScaffold.error ?? 'unknown error'}`,
-				);
-			}
-		}
-		if (bridgeScaffold) {
-			if (bridgeScaffold.ok) {
-				printSuccess(
-					`bridge scaffold applied (config block, generated/.gitkeep)`,
-				);
-			} else {
-				printWarning(
-					`bridge scaffold (Hygen) failed — runtime files were written; re-run after fixing: ${bridgeScaffold.error ?? 'unknown error'}`,
-				);
-			}
-		}
-		if (observabilityScaffold) {
-			if (observabilityScaffold.ok) {
-				printSuccess(
-					`observability scaffold applied (config block)`,
-				);
-			} else {
-				printWarning(
-					`observability config block failed — runtime files were written; re-run after fixing: ${observabilityScaffold.error ?? 'unknown error'}`,
-				);
-			}
-		}
-		if (authScaffold) {
-			if (authScaffold.ok) {
-				printSuccess(
-					`auth scaffold applied (${authScaffold.parts.join(', ')})`,
-				);
-			} else {
-				printWarning(
-					`auth scaffold (Hygen) failed — runtime files were written; re-run after fixing: ${authScaffold.error ?? 'unknown error'}`,
-				);
-			}
+		if (plan && scaffold) {
+			printSuccess(plan.summary(ctx.cwd, scaffold));
+			if (scaffold.staleWorker) printWarning(scaffold.staleWorker);
 		}
 		printSuccess(`${desc.name} subsystem installed with ${backend} backend.`);
+		printMigrationHint(ctx, desc.name, schemaEmitted);
+		for (const w of warnings) printWarning(w);
 
 		if (patternStack) {
 			const next = patternStackSubsystem(desc.name)?.nextStep;
@@ -827,6 +641,9 @@ export class SubsystemInstallCommand extends Command {
 	 *      `...SUBSYSTEM_MODULES` and drizzle-kit's schema pick up the new
 	 *      install.
 	 *
+	 * The name in `subsystems.install` is what marks it installed, so a step that
+	 * fails puts `codegen.config.yaml` back and a plain re-run finishes it (SCHEMA-1).
+	 *
 	 * Idempotent: a name already in `subsystems.install` is a no-op unless
 	 * `--force` is passed (which still re-runs config-block injection under
 	 * `--force-config` and always regenerates the barrels).
@@ -869,16 +686,14 @@ export class SubsystemInstallCommand extends Command {
 			? planConfigBlockAction(configPath, configSubsystem.detector, this.forceConfig)
 			: null;
 		if (configBlockOutcome === 'parse-error') {
-			printError(
-				`codegen.config.yaml is not valid YAML: refusing to inject ${desc.name} config block. Fix the YAML and re-run.`,
-			);
-			return 1;
+			return reportFailure('subsystem install', scaffoldFailure(desc.name, { ok: false, planned: [], configBlockOutcome }));
 		}
+		const refusal = subsystemTableRefusal(ctx, desc.name);
+		if (refusal) return reportFailure('subsystem install', refusal);
 
 		if (this.dryRun) {
 			// #517: jobs additionally emits the consumer-owned scaffold (worker +
-			// main-hook). The schema template is skipped in package mode (it ships
-			// in the package). List the planned consumer files so dry-run is honest.
+			// main-hook). List the planned consumer files so dry-run is honest.
 			const jobsScaffoldDryRun =
 				desc.name === 'jobs'
 					? runJobsScaffold(ctx.cwd, ctx.config, {
@@ -910,7 +725,7 @@ export class SubsystemInstallCommand extends Command {
 				printInfo('  would regenerate <generated>/subsystems.ts + subsystems-schema.ts');
 				if (jobsScaffoldDryRun?.planned?.length) {
 					printInfo(
-						`  jobs scaffold — ${jobsScaffoldDryRun.planned.length} template targets (worker + main.ts hook; schema ships in the package)`,
+						`  jobs scaffold — ${jobsScaffoldDryRun.planned.length} template targets (worker + main.ts hook)`,
 					);
 					for (const p of jobsScaffoldDryRun.planned) {
 						console.log(`  ${theme.muted(icons.arrow)} ${path.relative(ctx.cwd, p) || p}`);
@@ -920,13 +735,33 @@ export class SubsystemInstallCommand extends Command {
 			return 0;
 		}
 
+		const restore = snapshot([configPath]);
+		let code = 1;
+		try {
+			code = await this.writePackageInstall(ctx, desc, backend, configPath, configBlockOutcome);
+			return code;
+		} finally {
+			if (code !== 0) restore();
+		}
+	}
+
+	/** The package-mode install's writes, after the dry run: the config, the jobs files, the barrels. Returns the exit code. */
+	private async writePackageInstall(
+		ctx: Context,
+		desc: SubsystemDescriptor,
+		backend: SubsystemBackend,
+		configPath: string,
+		configBlockOutcome: ConfigBlockOutcome | null,
+	): Promise<number> {
+		const configSubsystem = PACKAGE_CONFIG_BLOCK[desc.name];
+
 		// 2a. Ensure the name is recorded in subsystems.install.
 		const installResult = ensureSubsystemInstalled(configPath, desc.name);
 		if (installResult.outcome === 'parse-error') {
-			printError(
+			return reportFailure(
+				'subsystem install',
 				'codegen.config.yaml is not valid YAML: refusing to update subsystems.install. Fix the YAML and re-run.',
 			);
-			return 1;
 		}
 
 		// 2b. Inject the per-subsystem config block (runtime-agnostic YAML).
@@ -941,40 +776,22 @@ export class SubsystemInstallCommand extends Command {
 				backend,
 			});
 			if (!configResult.ok) {
-				printError(
-					`${desc.name} config-block injection failed: ${configResult.error ?? 'unknown error'}`,
+				return reportFailure(
+					'subsystem install',
+					notInstalled(desc.name, 'its config block was not written', configResult.error ?? 'unknown error'),
 				);
-				return 1;
 			}
-		}
-
-		// 3. Regenerate both barrels from the freshly-written subsystems.install
-		// + config block.
-		const refreshed = await this.loadInstallContext();
-		let barrelEmitted: string[] = [];
-		let schemaEmitted: string[] = [];
-		try {
-			const generatedDir = projectLayout(refreshed.cwd, refreshed.config).generated;
-			const barrel = await regenerateSubsystemBarrel({ ctx: refreshed, generatedDir });
-			barrelEmitted = barrel.emitted;
-			const schema = await regenerateSubsystemSchemaBarrel({ ctx: refreshed, generatedDir });
-			schemaEmitted = schema.emitted;
-			if (isPatternStackWiring(configOrDefaults(refreshed.config).target)) {
-				patternStackSubsystem(desc.name)?.afterInstall?.(refreshed, generatedDir);
-			}
-		} catch (err: unknown) {
-			return reportRegenerationFailure('subsystem install', err);
 		}
 
 		// #517: jobs is the only subsystem with consumer-owned scaffold files in
 		// package mode — `src/worker.ts` (the #516 mode-aware standalone worker)
 		// and the embedded-mode guidance hook in `src/main.ts`. The config block
-		// was already injected above (step 2b) and the schema ships in the
-		// package, so this scaffold pass emits ONLY those two files
+		// was already injected above (step 2b), so this scaffold pass emits ONLY those two files
 		// (`skipConfigBlock: true` neutralises the scaffold's own config plan).
 		// The worker's options live in the regenerated `<generated>/app-config.ts`
 		// (GEN-0), never in the file itself. `unless_exists` on the worker + the
 		// main-hook sentinel keep it idempotent.
+		const refreshed = await this.loadInstallContext();
 		const jobsScaffold =
 			desc.name === 'jobs'
 				? runJobsScaffold(ctx.cwd, refreshed.config, {
@@ -984,6 +801,20 @@ export class SubsystemInstallCommand extends Command {
 						skipConfigBlock: true,
 					})
 				: null;
+		if (jobsScaffold && !jobsScaffold.ok) {
+			return reportFailure('subsystem install', scaffoldFailure(desc.name, jobsScaffold));
+		}
+
+		// 3. Regenerate both barrels from the freshly-written subsystems.install
+		// + config block.
+		let barrelEmitted: string[] = [];
+		let schemaEmitted: SubsystemName[] = [];
+		try {
+			({ barrelEmitted, schemaEmitted } = await regenerateInstallBarrels(refreshed, desc.name));
+		} catch (err: unknown) {
+			return reportRegenerationFailure('subsystem install', err);
+		}
+		const warnings = configWarnings(refreshed, desc.name, schemaEmitted);
 
 		if (isJsonMode()) {
 			printJson({
@@ -998,6 +829,7 @@ export class SubsystemInstallCommand extends Command {
 				barrelEmitted,
 				schemaEmitted,
 				...(jobsScaffold ? { scaffold: jobsScaffold } : {}),
+				...(warnings.length > 0 ? { warnings } : {}),
 			});
 			return 0;
 		}
@@ -1007,16 +839,12 @@ export class SubsystemInstallCommand extends Command {
 			printInfo(`Added '${desc.name}' to subsystems.install.`);
 		}
 		if (jobsScaffold) {
-			if (jobsScaffold.ok) {
-				// The consumer-owned files it emitted even though no runtime was vendored (none under pattern-stack).
-				printSuccess(jobsScaffoldSummary(ctx.cwd, jobsScaffold.planned));
-				if (jobsScaffold.staleWorker) printWarning(jobsScaffold.staleWorker);
-			} else {
-				printWarning(
-					`jobs scaffold (Hygen) failed — config + barrels were written; re-run after fixing: ${jobsScaffold.error ?? 'unknown error'}`,
-				);
-			}
+			// The consumer-owned files it emitted even though no runtime was vendored (none under pattern-stack).
+			printSuccess(jobsScaffoldSummary(ctx.cwd, jobsScaffold.planned));
+			if (jobsScaffold.staleWorker) printWarning(jobsScaffold.staleWorker);
 		}
+		printMigrationHint(refreshed, desc.name, schemaEmitted);
+		for (const w of warnings) printWarning(w);
 		if (isPatternStackWiring(configOrDefaults(refreshed.config).target)) {
 			// No Nest subsystem barrel under pattern-stack (S-1): only the schema barrel was written.
 			printInfo(`Regenerated <generated>/subsystems-schema.ts (${schemaEmitted.join(', ') || 'none'}).`);
@@ -1027,9 +855,7 @@ export class SubsystemInstallCommand extends Command {
 		printInfo(
 			`Regenerated <generated>/subsystems.ts (${barrelEmitted.join(', ') || 'none'}) + subsystems-schema.ts (${schemaEmitted.join(', ') || 'none'}).`,
 		);
-		printInfo(
-			'Wire once (if not already): `import { SUBSYSTEM_MODULES } from \'./generated/subsystems\'` into AppModule, and `export * from \'./generated/subsystems-schema\'` into your drizzle-kit schema entrypoint.',
-		);
+		printInfo("Wire once (if not already): `import { SUBSYSTEM_MODULES } from './generated/subsystems'` into AppModule.");
 		printInfo(appModuleWiringHint(desc.name, backend));
 		return 0;
 	}
@@ -1128,7 +954,7 @@ export class SubsystemInstallCommand extends Command {
 		const result = await installIdentity(ctx, { force: this.force, dryRun: this.dryRun, configPath });
 		if (!this.dryRun) {
 			const refreshed = await this.loadInstallContext();
-			await regenerateSubsystemSchemaBarrel({ ctx: refreshed, generatedDir: projectLayout(refreshed.cwd, refreshed.config).generated });
+			regenerateSubsystemSchemaBarrel({ ctx: refreshed });
 		}
 		if (isJsonMode()) {
 			printJson({ command: 'subsystem install', subsystem: 'identity', dryRun: this.dryRun, ...result });
@@ -1403,9 +1229,12 @@ function invokeConfigBlockHygen(
 // JOB-6 — jobs subsystem Hygen scaffold wiring
 // ---------------------------------------------------------------------------
 
-interface JobsScaffoldOutcome {
+/** What a subsystem's scaffold (its templates and config block) did, or on a dry run would do. */
+interface ScaffoldOutcome {
 	ok: boolean;
 	planned: string[];
+	/** What it writes, for auth's success line: the app.module.ts hint only when there is an app.module.ts. */
+	parts?: string[];
 	error?: string;
 	/** #121 (F13): surfaces the detector state so the CLI can print a single
 	 * authoritative message and, on 'parse-error', fail the command. */
@@ -1414,12 +1243,89 @@ interface JobsScaffoldOutcome {
 	staleWorker?: string;
 }
 
+interface ScaffoldOptions {
+	dryRun: boolean;
+	json: boolean;
+	forceConfig: boolean;
+	backend: SubsystemBackend;
+}
+
+/** Why an install stops when its scaffold failed. Nothing it wrote marks the subsystem installed. */
+function scaffoldFailure(name: SubsystemName, outcome: ScaffoldOutcome): string {
+	return outcome.configBlockOutcome === 'parse-error'
+		? `codegen.config.yaml is not valid YAML: refusing to inject ${name} config block. Fix the YAML and re-run.`
+		: notInstalled(name, 'its templates failed', outcome.error ?? 'unknown error');
+}
+
+/** What a failed install says: nothing marks the subsystem installed, so running it again finishes it. */
+function notInstalled(name: SubsystemName, what: string, cause: unknown): string {
+	const reason = cause instanceof Error ? cause.message : String(cause);
+	return `the ${name} subsystem was not installed: ${what} — ${reason}. Fix the cause and re-run \`codegen subsystem install ${name}\`.`;
+}
+
+/**
+ * The generated files an install writes, from the config and the tree as they are now: `subsystems.ts` (with
+ * `app-config.ts`) and `subsystems-schema.ts`, which `schema.ts` exports under every wiring. Under pattern-stack also the
+ * empty set the subsystem's system imports, so any command that writes the composition may run before the first
+ * `entity new` (S-1); one already generated is kept. Throws a `GeneratedFileError` naming the file.
+ */
+async function regenerateInstallBarrels(
+	ctx: Context,
+	name: SubsystemName,
+): Promise<{ barrelEmitted: string[]; schemaEmitted: SubsystemName[] }> {
+	const generatedDir = projectLayout(ctx.cwd, ctx.config).generated;
+	const { emitted: barrelEmitted } = await regenerateSubsystemBarrel({ ctx, generatedDir });
+	const { emitted: schemaEmitted } = regenerateSubsystemSchemaBarrel({ ctx, generatedDir });
+	if (isPatternStackWiring(configOrDefaults(ctx.config).target)) patternStackSubsystem(name)?.afterInstall?.(ctx, generatedDir);
+	return { barrelEmitted, schemaEmitted };
+}
+
+/** What an install says about the app's `drizzle.config.ts`: a file in it that would now be read twice (SCHEMA-1). */
+function configWarnings(ctx: Context, name: SubsystemName, listed: readonly SubsystemName[]): string[] {
+	const warning = listed.includes(name) ? drizzleConfigWarning(ctx) : null;
+	return warning === null ? [] : [warning];
+}
+
+const isFile = (f: string) => fs.existsSync(f) && fs.statSync(f).isFile();
+
+/** The files as they are now; the result puts them back (a file that wasn't there is removed). For a failed install. */
+function snapshot(files: readonly string[]): () => void {
+	const before = files.map((f) => [f, isFile(f) ? fs.readFileSync(f) : null] as const);
+	return () => {
+		for (const [file, content] of before) {
+			const now = isFile(file) ? fs.readFileSync(file) : null;
+			if (content === null) {
+				if (now !== null) fs.rmSync(file);
+				// One the run never changed is left alone: it may be the very file that couldn't be written.
+			} else if (now === null || !now.equals(content)) fs.writeFileSync(file, content);
+		}
+	};
+}
+
+/**
+ * What an install of a subsystem with tables says next (#348): nothing to wire, a migration to run. A `schema.ts` that
+ * doesn't export the subsystems' tables (an older version wrote it, or there is none yet) is `entity new`'s to write, so
+ * it says to run that first: until then the migration would leave these tables out.
+ */
+function printMigrationHint(ctx: Context, name: SubsystemName, listed: readonly SubsystemName[]): void {
+	if (!listed.includes(name)) return;
+	const { generated } = projectLayout(ctx.cwd, ctx.config);
+	const schema = path.relative(ctx.cwd, path.join(generated, `${SCHEMA_MODULE}.ts`)).split(path.sep).join('/');
+	const tables = SUBSYSTEM_TABLES[name]!.tables.join(', ');
+	printInfo(
+		schemaExportsSubsystems(generated)
+			? `Run your migration: its tables (${tables}) are in ${schema}.`
+			: `Run \`codegen entity new --all\`, which puts its tables (${tables}) in ${schema}, then your migration.`,
+	);
+}
+
 function jobsLocals(cwd: string, config: Context['config']): JobsScaffoldLocals {
 	return resolveJobsScaffoldLocals({
 		cwd,
 		config,
 		fileExists: (p: string) => fs.existsSync(p),
-		readFile: (p: string) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf-8') : null),
+		// Anything else at the path is the templates' to fail on, with a reason.
+		readFile: (p: string) => (isFile(p) ? fs.readFileSync(p, 'utf-8') : null),
 	});
 }
 
@@ -1442,12 +1348,11 @@ function alreadyInstalledStaleWorker(subsystem: string, ctx: Context): string | 
 
 /**
  * What the jobs install writes besides its config block, per `target.wiring` (J-1). Nest: `worker.ts`, the `main.ts`
- * hook and (vendored) the schema file, through the `subsystem/jobs` templates. Pattern-stack: nothing, since the
- * composition's `jobs` system starts the executor and the job tables reach the schema barrel through the Nest-free entry.
+ * hook, through the `subsystem/jobs` templates. Pattern-stack: nothing, since the composition's `jobs` system starts the
+ * executor. The job tables need no file here: `subsystems-schema.ts` exports the package's own.
  */
 interface JobsScaffoldRow {
 	appFiles(locals: ReturnType<typeof jobsLocals>): string[];
-	schemaFiles(locals: ReturnType<typeof jobsLocals>): string[];
 	runsTemplates: boolean;
 	staleWorker(cwd: string, locals: ReturnType<typeof jobsLocals>): string | undefined;
 }
@@ -1455,13 +1360,11 @@ interface JobsScaffoldRow {
 const JOBS_SCAFFOLD: Readonly<Record<TargetWiring, JobsScaffoldRow>> = {
 	nest: {
 		appFiles: (locals) => [...(!locals.workerExists ? [locals.workerPath] : []), locals.mainTsPath],
-		schemaFiles: (locals) => (locals.skipSchema ? [] : [locals.schemaPath]),
 		runsTemplates: true,
 		staleWorker: (cwd, locals) => jobsStaleWorker(cwd, locals),
 	},
 	'pattern-stack': {
 		appFiles: () => [],
-		schemaFiles: () => [],
 		runsTemplates: false,
 		staleWorker: () => undefined,
 	},
@@ -1481,10 +1384,7 @@ export function jobsScaffoldSummary(cwd: string, planned: readonly string[]): st
 export function runJobsScaffold(
 	cwd: string,
 	config: Context['config'],
-	opts: {
-		dryRun: boolean;
-		json: boolean;
-		forceConfig: boolean;
+	opts: Omit<ScaffoldOptions, 'backend'> & {
 		/**
 		 * #517 — when true, this scaffold does NOT plan or execute the jobs
 		 * config-block action. Package mode (`executePackageMode`) owns the
@@ -1496,18 +1396,15 @@ export function runJobsScaffold(
 		 */
 		skipConfigBlock?: boolean;
 	},
-): JobsScaffoldOutcome {
+): ScaffoldOutcome {
 	const locals = jobsLocals(cwd, config);
 	const scaffold = rowFor('target.wiring', JOBS_SCAFFOLD, targetWiring(configOrDefaults(config).target));
 
 	// Files the jobs templates will target (used by --dry-run output and
-	// JSON reporting). Ordering matches the template set. #517: the schema
-	// template is skipped in package mode (the package ships the schema), so
-	// drop it from the planned list there to keep dry-run output honest.
+	// JSON reporting). Ordering matches the template set.
 	const planned: string[] = [
 		...scaffold.appFiles(locals),
 		...(opts.skipConfigBlock ? [] : [locals.configPath]),
-		...scaffold.schemaFiles(locals),
 	];
 
 	const staleWorker = scaffold.staleWorker(cwd, locals);
@@ -1582,19 +1479,11 @@ export function runJobsScaffold(
 // EVT-8 — events subsystem Hygen scaffold wiring
 // ---------------------------------------------------------------------------
 
-interface EventsScaffoldOutcome {
-	ok: boolean;
-	planned: string[];
-	error?: string;
-	/** #121 (F13): see JobsScaffoldOutcome. */
-	configBlockOutcome?: ConfigBlockOutcome;
-}
-
 function runEventsScaffold(
 	cwd: string,
 	config: Context['config'],
-	opts: { dryRun: boolean; json: boolean; forceConfig: boolean; backend: SubsystemBackend },
-): EventsScaffoldOutcome {
+	opts: ScaffoldOptions,
+): ScaffoldOutcome {
 	const locals = resolveEventsScaffoldLocals({
 		cwd,
 		config,
@@ -1670,19 +1559,11 @@ function runEventsScaffold(
 // SYNC-7 — integration subsystem Hygen scaffold wiring
 // ---------------------------------------------------------------------------
 
-interface IntegrationScaffoldOutcome {
-	ok: boolean;
-	planned: string[];
-	error?: string;
-	/** #121 (F13): see JobsScaffoldOutcome. */
-	configBlockOutcome?: ConfigBlockOutcome;
-}
-
 function runIntegrationScaffold(
 	cwd: string,
 	config: Context['config'],
-	opts: { dryRun: boolean; json: boolean; forceConfig: boolean; backend: SubsystemBackend },
-): IntegrationScaffoldOutcome {
+	opts: ScaffoldOptions,
+): ScaffoldOutcome {
 	const locals = resolveIntegrationScaffoldLocals({
 		cwd,
 		config,
@@ -1759,18 +1640,11 @@ function runIntegrationScaffold(
 // BRIDGE-9 — bridge subsystem Hygen scaffold wiring
 // ---------------------------------------------------------------------------
 
-interface BridgeScaffoldOutcome {
-	ok: boolean;
-	planned: string[];
-	error?: string;
-	configBlockOutcome?: ConfigBlockOutcome;
-}
-
 function runBridgeScaffold(
 	cwd: string,
 	config: Context['config'],
-	opts: { dryRun: boolean; json: boolean; forceConfig: boolean },
-): BridgeScaffoldOutcome {
+	opts: Omit<ScaffoldOptions, 'backend'>,
+): ScaffoldOutcome {
 	const locals = resolveBridgeScaffoldLocals({
 		cwd,
 		config,
@@ -1840,17 +1714,11 @@ function runBridgeScaffold(
 // OBS-7 — observability subsystem Hygen scaffold wiring
 // ---------------------------------------------------------------------------
 
-interface ObservabilityScaffoldOutcome {
-	ok: boolean;
-	planned: string[];
-	error?: string;
-	configBlockOutcome?: ConfigBlockOutcome;
-}
-
 function runObservabilityScaffold(
 	cwd: string,
-	opts: { dryRun: boolean; json: boolean; forceConfig: boolean },
-): ObservabilityScaffoldOutcome {
+	_config: Context['config'],
+	opts: Omit<ScaffoldOptions, 'backend'>,
+): ScaffoldOutcome {
 	// The scaffold is the `observability:` config block alone (#668): no
 	// schema, no worker, no generated/ (combiner subsystem — ADR-025), and no
 	// hygen action — the barrel composes the module.
@@ -1896,20 +1764,11 @@ function runObservabilityScaffold(
 // #287 — auth subsystem Hygen scaffold wiring
 // ---------------------------------------------------------------------------
 
-interface AuthScaffoldOutcome {
-	ok: boolean;
-	planned: string[];
-	/** What the scaffold writes, for its success line: the app.module.ts hint only when there is an app.module.ts. */
-	parts: string[];
-	error?: string;
-	configBlockOutcome?: ConfigBlockOutcome;
-}
-
 function runAuthScaffold(
 	cwd: string,
 	config: Context['config'],
-	opts: { dryRun: boolean; json: boolean; forceConfig: boolean },
-): AuthScaffoldOutcome {
+	opts: Omit<ScaffoldOptions, 'backend'>,
+): ScaffoldOutcome {
 	const locals = resolveAuthScaffoldLocals({
 		cwd,
 		config,
@@ -1989,6 +1848,35 @@ function runAuthScaffold(
 
 	return { ok: true, planned, parts, configBlockOutcome };
 }
+
+/**
+ * What a vendored install writes beside the runtime copy, per subsystem, and the line that says so. A subsystem with no
+ * row (cache, storage) has no templates and no config block.
+ *
+ *   - jobs (JOB-6): worker.ts, the main.ts hook and the `jobs:` block.
+ *   - events (EVT-8): the `events:` block, the tenancy-aware outbox schema, and `generated/.gitkeep`.
+ *   - integration (SYNC-7): the `integration:` block and the tenancy-aware audit schema.
+ *   - bridge (BRIDGE-9): the `bridge:` block and `generated/.gitkeep`; its schema ships via `copyRuntime` (`tenant_id` is
+ *     unconditional there: multi-tenancy is a runtime concern, not a schema branch).
+ *   - observability (OBS-7): the `observability:` block alone (ADR-025, #668).
+ *   - auth (#287): the `auth_oauth_state` schema, the `auth:` block, the app.module.ts TODO and the `.env.config` names.
+ */
+const SCAFFOLDS: Partial<
+	Record<
+		SubsystemName,
+		{
+			run(cwd: string, config: Context['config'], opts: ScaffoldOptions): ScaffoldOutcome;
+			summary(cwd: string, outcome: ScaffoldOutcome): string;
+		}
+	>
+> = {
+	jobs: { run: runJobsScaffold, summary: (cwd, o) => jobsScaffoldSummary(cwd, o.planned) },
+	events: { run: runEventsScaffold, summary: () => 'events scaffold applied (config block, schema, generated/.gitkeep)' },
+	integration: { run: runIntegrationScaffold, summary: () => 'integration scaffold applied (config block, schema)' },
+	bridge: { run: runBridgeScaffold, summary: () => 'bridge scaffold applied (config block, generated/.gitkeep)' },
+	observability: { run: runObservabilityScaffold, summary: () => 'observability scaffold applied (config block)' },
+	auth: { run: runAuthScaffold, summary: (_cwd, o) => `auth scaffold applied (${(o.parts ?? []).join(', ')})` },
+};
 
 // ---------------------------------------------------------------------------
 // #287 — auth-integrations starter vendor flow
@@ -2381,8 +2269,10 @@ export class SubsystemListCommand extends Command {
  *
  * Scope (intentionally narrow): deletes the vendored
  * `<subsystems-root>/<name>/` directory and regenerates
- * `<generated>/subsystems.ts` so the removed subsystem drops out of the
- * `SUBSYSTEM_MODULES` barrel.
+ * `<generated>/subsystems.ts` and `subsystems-schema.ts` so the removed
+ * subsystem drops out of `SUBSYSTEM_MODULES` and of the schema (its tables
+ * leave with the next migration). Refused while an installed subsystem's
+ * tables reference its own (the bridge's and events').
  *
  * Out of scope (would require parsing/rewriting consumer source):
  *   - The subsystem's `<name>:` block in `codegen.config.yaml`.
@@ -2484,6 +2374,16 @@ export class SubsystemRemoveCommand extends Command {
 			return 1;
 		}
 
+		// The schema barrel would name a file that imports a deleted one, and drizzle-kit loads nothing (#348).
+		const dependents = referencedBy(desc.name, installed.map((i) => i.name));
+		if (dependents.length > 0) {
+			printError(
+				`${desc.name} can't be removed yet: the tables of ${dependents.join(' and ')} reference its own. ` +
+					`Run ${dependents.map((d) => `\`codegen subsystem remove ${d}\``).join(' and ')} first.`,
+			);
+			return 1;
+		}
+
 		const subsystemDir = target.path;
 		if (!fs.existsSync(subsystemDir)) {
 			// Detection said yes, fs says no — inconsistency. Bail.
@@ -2515,12 +2415,13 @@ export class SubsystemRemoveCommand extends Command {
 			return 1;
 		}
 
-		// Regenerate the barrel — detection now no longer finds this subsystem,
-		// so `SUBSYSTEM_MODULES` won't reference it. The app imports it: a failed
-		// regeneration fails the removal, naming the file (JOBS-0, #655).
+		// Regenerate the barrels — detection now no longer finds this subsystem,
+		// so neither `SUBSYSTEM_MODULES` nor the schema references it. The app imports
+		// them: a failed regeneration fails the removal, naming the file (JOBS-0, #655).
 		try {
 			const generatedDir = projectLayout(ctx.cwd, ctx.config).generated;
 			await regenerateSubsystemBarrel({ ctx, generatedDir });
+			regenerateSubsystemSchemaBarrel({ ctx, generatedDir });
 		} catch (err: unknown) {
 			return reportRegenerationFailure('subsystem remove', err);
 		}
@@ -2538,7 +2439,7 @@ export class SubsystemRemoveCommand extends Command {
 		printSuccess(
 			`${desc.name} subsystem removed (${path.relative(ctx.cwd, subsystemDir) || subsystemDir}).`,
 		);
-		printInfo('Regenerated <generated>/subsystems.ts barrel.');
+		printInfo('Regenerated <generated>/subsystems.ts and subsystems-schema.ts.');
 		printInfo('Next steps (manual):');
 		const hand = HAND_REGISTERED[desc.name];
 		const steps = [
@@ -2546,6 +2447,7 @@ export class SubsystemRemoveCommand extends Command {
 			...(composesSubsystem(desc.name)
 				? [`Nothing to remove from app.module.ts — SUBSYSTEM_MODULES no longer composes ${desc.name}.`]
 				: []),
+			...(SUBSYSTEM_TABLES[desc.name] ? ['Run your migration: its tables are no longer in the schema.'] : []),
 			`Remove the \`${desc.name}:\` block from codegen.config.yaml (if you no longer want it).`,
 		];
 		steps.forEach((step, i) => printInfo(`  ${i + 1}. ${step}`));

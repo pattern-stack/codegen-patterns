@@ -5,6 +5,12 @@
 **Owner:** Doug
 **Related:** DOGFOOD-LOG.md #3, #4
 
+> **Revised 2026-12-23 (SCHEMA-1, #348): `schema.ts` holds every table the app has, not only the entities'.** Under Nest,
+> `drizzle.config.ts` read `schema.ts`, which had no subsystem's table, so a migration left out `domain_events`, `job_runs`
+> and the rest without a word. Codegen now owns three schema files: `entities-schema.ts` (what `schema.ts` held, which the
+> relations manifest and the semantic model read), `subsystems-schema.ts` (every installed subsystem's tables), and
+> `schema.ts`, two fixed lines that export both. The decision below stands: the app points at one generated file, once.
+
 ## Context
 
 Hygen's `inject: true` action modifies existing files by searching for a text anchor and splicing content around it. Codegen used this pattern to wire newly-generated entities into user-authored root files:

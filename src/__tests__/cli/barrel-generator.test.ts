@@ -18,7 +18,7 @@ import os from 'node:os';
 import {
 	regenerateBarrels,
 	buildModulesBarrel,
-	buildSchemaBarrel,
+	buildEntitiesSchemaBarrel,
 } from '../../cli/shared/barrel-generator.js';
 import { loadContext } from '../../cli/shared/context.js';
 import { DEFAULT_CODEGEN_CONFIG } from '../../config/project-config.js';
@@ -142,7 +142,7 @@ describe('paths.modules_dir places backend modules (PATH-1)', () => {
 		expect(modules).toContain(
 			"import { TranscriptsModule } from '../domain/integration/transcripts/transcripts.module';",
 		);
-		const schema = buildSchemaBarrel(entities, 'apps/backend/src/codegen/schema.ts', paths);
+		const schema = buildEntitiesSchemaBarrel(entities, 'apps/backend/src/codegen/entities-schema.ts', paths);
 		expect(schema).toContain("export * from '../domain/accounts/account.entity';");
 	});
 });
@@ -170,7 +170,7 @@ describe('#403 — context: nests the module folder', () => {
 			{ name: 'transcript', plural: 'transcripts', context: 'integration' },
 			{ name: 'account', plural: 'accounts' },
 		];
-		const out = buildSchemaBarrel(entities, 'src/generated/schema.ts', DEFAULT_PATHS);
+		const out = buildEntitiesSchemaBarrel(entities, 'src/generated/entities-schema.ts', DEFAULT_PATHS);
 
 		expect(out).toContain(
 			"export * from '../modules/integration/transcripts/transcript.entity';"
@@ -207,13 +207,13 @@ describe('#403 — context: nests the module folder', () => {
 	});
 });
 
-describe('buildSchemaBarrel — content shape', () => {
+describe('buildEntitiesSchemaBarrel — content shape', () => {
 	test('re-exports every entity schema', () => {
 		const entities = [
 			{ name: 'contact', plural: 'contacts' },
 			{ name: 'account', plural: 'accounts' },
 		];
-		const out = buildSchemaBarrel(entities, 'src/generated/schema.ts', DEFAULT_PATHS);
+		const out = buildEntitiesSchemaBarrel(entities, 'src/generated/entities-schema.ts', DEFAULT_PATHS);
 
 		expect(out).toContain('AUTO-GENERATED');
 		expect(out).toContain(
@@ -227,7 +227,7 @@ describe('buildSchemaBarrel — content shape', () => {
 });
 
 describe('regenerateBarrels — end-to-end', () => {
-	test('writes both barrels with correct content', async () => {
+	test('writes the modules barrel and the three schema barrels', async () => {
 		const root = mkProject({
 			entities: [
 				{ name: 'account', plural: 'accounts' },
@@ -251,13 +251,16 @@ describe('regenerateBarrels — end-to-end', () => {
 		expect(modulesContent).toContain('AccountsModule');
 		expect(modulesContent).toContain('ContactsModule');
 
-		const schemaContent = fs.readFileSync(result.schemaBarrel, 'utf-8');
-		expect(schemaContent).toContain(
-			"export * from '../modules/accounts/account.entity';"
-		);
-		expect(schemaContent).toContain(
-			"export * from '../modules/contacts/contact.entity';"
-		);
+		const generated = (file: string) => fs.readFileSync(path.join(root, 'src/generated', file), 'utf-8');
+		expect(generated('entities-schema.ts')).toContain("export * from '../modules/accounts/account.entity';");
+		expect(generated('entities-schema.ts')).toContain("export * from '../modules/contacts/contact.entity';");
+		expect(generated('subsystems-schema.ts')).toContain('export {};');
+		// Every table the app has, in two fixed lines: drizzle-kit reads this one (SCHEMA-1, #348).
+		expect(result.schemaBarrel).toBe(path.join(root, 'src/generated/schema.ts'));
+		expect(generated('schema.ts').match(/^export .*$/gm)).toEqual([
+			"export * from './entities-schema';",
+			"export * from './subsystems-schema';",
+		]);
 	});
 
 	test('dry-run leaves filesystem untouched', async () => {
@@ -276,7 +279,7 @@ describe('regenerateBarrels — end-to-end', () => {
 		expect(result.written).toBe(false);
 		expect(result.modulesContent).toContain('AccountsModule');
 		expect(fs.existsSync(result.modulesBarrel)).toBe(false);
-		expect(fs.existsSync(result.schemaBarrel)).toBe(false);
+		expect(fs.existsSync(path.join(root, 'src/generated'))).toBe(false);
 	});
 
 	test('deterministic ordering regardless of filesystem enumeration', async () => {

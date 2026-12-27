@@ -103,6 +103,43 @@ same input, rows and grants. Nest can't have it yet. The guide is `docs/consumer
 
 **In an app:** `bun add @modelcontextprotocol/server@2` when you turn it on. An app that doesn't changes nothing. `@pattern-stack/wiring` has to
 be the release that goes with this one.
+### Migrations see every table (SCHEMA-1)
+
+Spec: `docs/specs/SCHEMA-1.md`.
+
+#### Fixed
+
+- **Under Nest, a migration left out every subsystem's tables** (`domain_events`, `job_runs`, …) without a word (#348).
+  `<generated>/schema.ts`, the file `drizzle.config.ts` reads, now holds every table the app has: it exports
+  `entities-schema.ts` (what it used to hold) and `subsystems-schema.ts` (each installed subsystem's tables, and those
+  they reference). `auth_oauth_state` and `cache_entries` were in no schema file under Nest.
+- `subsystem install` (vendored, Nest) and `subsystem remove` rewrite `subsystems-schema.ts`. A removed subsystem used to
+  leave a schema that drizzle-kit could not load.
+- **An install whose template step failed printed `[OK]` and exited 0**, and running it again said "already installed".
+  Any step that fails now exits 1, with the reason under `--json` too, and a plain re-run finishes the install.
+- `subsystem remove events` is refused while the bridge, whose table references `domain_events`, is installed.
+- An entity over an installed subsystem's table (`table: domain_events`) is refused: a migration would declare it twice. So
+  is the install into a project that has one.
+- `subsystem install`, `entity new` and `junction new` warn when `drizzle.config.ts` names a file whose tables `schema.ts`
+  exports too, with the line to write.
+- `subsystem install jobs` (vendored) no longer writes `jobs/job-orchestration.schema.ts`, which nothing read. Delete yours.
+
+#### Upgrading
+
+- **First run `codegen entity new --all`**: it writes the three files.
+- **Then name one file in `drizzle.config.ts`: `schema: './src/generated/schema.ts'`.** A config that also lists
+  `subsystems-schema.ts` (every pattern-stack app `project init` wrote does) or a subsystem's own schema file stops
+  with "duplicate column name". Not before the first step: with the old `schema.ts` and that file gone from the config, the
+  next migration drops every subsystem's table. The CLI warns about those files. It doesn't see two others, which stop
+  drizzle-kit the same way: a file of your own that re-exports a subsystem's table (an earlier auth guide had you write
+  `src/auth-schema.ts`), and a glob or a folder over `src/generated`, which now reads the entities twice as well.
+- **The next migration under Nest creates the installed subsystems' tables.** If you made them by hand, compare them with
+  the migration, then mark it applied: run as it is, it stops on a table that exists. If you declared one as an entity
+  (`table: domain_events`), the first step is refused: delete that entity's YAML and module folder, then run it, and read the
+  next migration: it changes the table to the subsystem's columns, and a required one it adds fails on a table with rows.
+- `schema.ts` also exports the types and enums those files declare (`CacheEntry`, `DomainEventRecord`,
+  `integrationRunStatusEnum`, …). An entity with a type or an enum of such a name, over another table, must be renamed: the
+  type is TS2308 in `schema.ts`, the enum stops drizzle-kit with "Cannot redefine property".
 
 ### A tRPC router over the commands, and `expose:` lists ways in (TRPC-1)
 
@@ -209,8 +246,8 @@ For apps that mount the auth subsystem's OAuth routes (`AuthModule.forRoot({ ena
 
 - Vendored runtime: `codegen subsystem install auth --force`.
 - With `oauthStateStore: 'drizzle'`, `auth_oauth_state` gains `browser_key_hash`. `drizzle-kit generate` writes the one
-  statement; apply it before the new release starts. Connects under way are started again. A Nest app must have the table in
-  its `drizzle.config.ts` for that, and nothing said so before: see "The state table" in `docs/consumer/auth.md`.
+  statement; apply it before the new release starts. Connects under way are started again. The table
+  is in `<generated>/schema.ts` once auth is installed (SCHEMA-1).
 - It then gains `tenant_id`, in a step of its own: `ALTER TABLE "auth_oauth_state" ADD COLUMN "tenant_id" text;`, before the
   release that has it starts. It goes in with rows in the table; an app that takes both at once gets one migration. A connect under
   way during that deploy finishes as before, unless the app made `connection` `tenant_scoped`: then it fails, and is started again.

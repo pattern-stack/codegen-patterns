@@ -153,7 +153,7 @@ describe('SEM-3 — the semantic engine loads', () => {
 });
 
 // ────────────────────────────────────────────────────────────────────────────
-// The slice. DDL mirrors `test/semantic-golden/schema.ts`, which is the
+// The slice. DDL mirrors `test/semantic-golden/entities-schema.ts`, which is the
 // stand-in for the generated barrel the emitted model imports.
 // ────────────────────────────────────────────────────────────────────────────
 

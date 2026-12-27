@@ -10,7 +10,6 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { patternStackFileFilter, patternStackSubsystemRefusal } from '../../cli/shared/pattern-stack-subsystems';
-import { buildSubsystemSchemaBarrel } from '../../cli/shared/subsystem-schema-generator';
 import {
 	emitPatternStackIntegrations,
 	generateProviderFactory,
@@ -90,17 +89,6 @@ describe('subsystem install auth under pattern-stack', () => {
 		};
 		visit(path.join(authDir, 'core.ts'));
 		expect(seen.size).toBeGreaterThan(10);
-	});
-
-	it("re-exports auth_oauth_state from the Nest-free entry under pattern-stack; Nest's barrel is unchanged (#284)", () => {
-		const auth = [{ name: 'auth' as const, path: '', backend: 'drizzle' as const, status: 'installed' as const }];
-		expect(buildSubsystemSchemaBarrel(auth, '../shared/subsystems', 'vendored', 'pattern-stack').content).toContain(
-			"export { authOAuthState } from '../shared/subsystems/auth/core';",
-		);
-		expect(buildSubsystemSchemaBarrel(auth, '../shared/subsystems', 'package', 'pattern-stack').content).toContain(
-			"export { authOAuthState } from '@pattern-stack/codegen/runtime/subsystems/auth/core';",
-		);
-		expect(buildSubsystemSchemaBarrel(auth, '../shared/subsystems', 'vendored', 'nest').content).not.toContain('authOAuthState');
 	});
 });
 

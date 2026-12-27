@@ -61,6 +61,7 @@ just test-unit                       # Unit tests (base classes + subsystems, ~2
 just test-family                     # Family repo integration tests (needs Docker)
 just test-baseline                   # Baseline snapshot test (generate + compare)
 just test-smoke                      # End-to-end smoke: scaffold + generate + typecheck fresh project (~60-120s)
+just test-migrations                 # Migrations see every table: real projects + drizzle-kit generate, no Docker (~60s)
 just test-smoke-frontend             # Frontend smoke: generate.frontend + real npm install + typecheck the emitted tree
 just test-all                        # typecheck + unit + baseline + 8 smokes + junction + integration-emit + studio (CI)
 just test-integration                # Scaffold integration suite (Docker + codegen + NestJS + CRUD) — own CI job
@@ -915,6 +916,12 @@ queries:
   `modules/deal-states/deal-state.entity.ts` declaring `export const deal_states =
   pgTable('deal_states', …)`. Never build a stem by hand — `emittedStem('find', name,
   'by-id')`, not a template literal with typed hyphens (NAME-2, #695/#684).
+- **Three schema files, one of them read** (SCHEMA-1, #348; names in `src/config/schema-modules.ts`).
+  `<generated>/schema.ts` is two fixed lines exporting `entities-schema.ts` (the relations manifest and the semantic model
+  read that one) and `subsystems-schema.ts` (an `export *` from each installed subsystem's schema file, whatever its
+  backend, and from each one its tables reference). drizzle-kit and the app read `schema.ts` alone; never tell an author to
+  list a second file, and an older config that does gets a warning (`src/cli/shared/drizzle-config.ts`). A subsystem that gains a table adds it to its row in `SUBSYSTEM_TABLES`
+  (`src/cli/shared/subsystem-tables.ts`); `just test-migrations` reads the SQL back.
 - **The SQL table name is not the export** (TABLE-0). `pgTable('…')`, index / constraint names, Electric
   shapes, the semantic `tableName` and `foreign_key:` targets read `sqlTableName` / `junctionTableName`
   (`src/config/table-naming.ts`): the YAML's `table:` verbatim, else `<table_prefix ?? tables.prefix><plural>`.
@@ -969,7 +976,7 @@ late), and the smoke gate fails on a dangling `$ref` or a prefill its own DTO re
 - **Tarball smoke**: `just test-post-publish` — pack all publishable packages, install into a fresh tmp project via npm, verify the consumer contract (files manifest, exports, bins, peer ranges), then re-run the smoke harness with the CLI/templates/runtime coming from the installed tarball (`SMOKE_TARBALL` mode). Gates every CI publish via `just publish-ci`. Catches the works-from-checkout-broken-from-tarball class (#190)
 - **Baseline tests**: `just test-baseline` — generate the closed entity set in `test/fixtures/entities/` (config `test/fixtures/codegen.config.yaml`) into repo-root `packages/api/src/` — the clean-lite-ps module tree plus the two cross-entity post-steps the CLI runs (the ADR-017 `modules.ts` / `schema.ts` barrels and REL-1's `relations.ts` manifest) — typecheck it against the in-repo runtime (`test/tsconfig.baseline.json`, which maps `@shared/*` onto `runtime/` and `@gen/*` onto the generated backend root so the scaffold's `database.module.ts` resolves its manifest import), and compare to `test/baseline/` snapshots. One pass, as `entity new --all` runs it (`entityNewArgs`): a render reads the whole set from the YAML, never from what an earlier render left on disk. Start from pristine state — the runner wipes the generated directories on each run.
 - **CI** (`.github/workflows/ci.yml`), on every PR to `main` and every push to `main`:
-  - job `test-all` → `just test-all` = `typecheck` + `test-unit` + `test-baseline` + `test-smoke` + `test-smoke-subsystems` + `test-smoke-relationship` + `test-smoke-junction` + `test-smoke-junction-cross-domain` + `test-smoke-capability` + `test-smoke-frontend` + `test-junction` + `test-sqlite` + `test-integration-emit` + `test-smoke-integration` + `test-studio` + `test-wiring` + `test-smoke-pattern-stack` + `test-smoke-hono`
+  - job `test-all` → `just test-all` = `typecheck` + `test-unit` + `test-jobs` + `test-migrations` + `test-baseline` + `test-smoke` + `test-smoke-subsystems` + `test-smoke-relationship` + `test-smoke-junction` + `test-smoke-junction-cross-domain` + `test-smoke-capability` + `test-smoke-frontend` + `test-junction` + `test-sqlite` + `test-integration-emit` + `test-smoke-integration` + `test-studio` + `test-wiring` + `test-smoke-pattern-stack` + `test-smoke-hono`
   - job `test-integration` → `just test-integration`, then `test-semantic-integration`, `test-jobs-integration`,
     `test-project-sync` and `test-electric` (each needs Docker, hence its own job)
   - `publish` requires both.

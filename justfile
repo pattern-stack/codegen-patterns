@@ -306,10 +306,15 @@ test-studio:
     # (#691), so it is parallel-safe however this recipe is invoked.
     cd "{{justfile_directory()}}" && bun test/studio/run-studio-e2e.ts
 
+# Migrations see every table (SCHEMA-1, #348): real projects, `project init`'s own drizzle.config.ts, the repo's drizzle-kit
+# `generate`, and the SQL read back. drizzle-kit reads @pattern-stack/jobs' built tables. No Docker. ~60s.
+test-migrations: build-jobs
+    bun test "{{justfile_directory()}}/test/migrations/"
+
 # Run all tests. Docker-free by design — `just test-integration` needs Docker
 # and runs as its own CI job (see .github/workflows/ci.yml) so a Docker flake
 # cannot mask this suite.
-test-all: typecheck test-unit test-jobs test-baseline test-smoke test-smoke-subsystems test-smoke-relationship test-smoke-junction test-smoke-junction-cross-domain test-smoke-capability test-junction test-sqlite test-integration-emit test-smoke-integration test-smoke-frontend test-studio test-wiring test-smoke-pattern-stack test-smoke-hono
+test-all: typecheck test-unit test-jobs test-migrations test-baseline test-smoke test-smoke-subsystems test-smoke-relationship test-smoke-junction test-smoke-junction-cross-domain test-smoke-capability test-junction test-sqlite test-integration-emit test-smoke-integration test-smoke-frontend test-studio test-wiring test-smoke-pattern-stack test-smoke-hono
 
 # ─── Domain Analysis ──────────────────────────────────────────────────────────
 

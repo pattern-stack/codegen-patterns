@@ -40,7 +40,7 @@ claims, a live `postgres:16` (the scaffold's compose file) for the runtime claim
 
 | # | Claim | Evidence |
 |---|---|---|
-| R1 | `defineRelations(schema, (r) => ({…}))` accepts a **namespace import** of the generated schema barrel. Non-table exports (types, `pgEnum`s, and even a re-exported `relations` const) are filtered out by `ExtractTablesFromSchema`. | `import * as schema from './schema'` over a barrel that `export *`s tables, enums, types **and** a relations const type-checks and builds the right table set. |
+| R1 | `defineRelations(schema, (r) => ({…}))` accepts a **namespace import** of the entities' schema barrel (`entities-schema.ts` since SCHEMA-1: `schema.ts` holds the subsystems' tables too). Non-table exports (types, `pgEnum`s, and even a re-exported `relations` const) are filtered out by `ExtractTablesFromSchema`. | `import * as schema from './schema'` over a barrel that `export *`s tables, enums, types **and** a relations const type-checks and builds the right table set. |
 | R2 | **`alias` is never required when both sides declare `from`/`to`.** `alias` is read in exactly one place — `processRelations`' reverse-inference branch (`relations.js:41-48`), which only runs when a relation omits `from`/`to`. It is stored on `Relation` and used nowhere else. `isReversed` (set in that same branch) only re-targets a relation's `where`, which REL-1 does not emit. | `grep -n alias node_modules/drizzle-orm/relations.js` → lines 21/24/41-48 (processRelations) + 93/115/140 (field decls). No other reader. |
 | R3 | Explicit `from`/`to` on **both** sides handles self-references and multiple relations between the same pair without ambiguity. | The CRM shape (self-ref `parentAccount` + `contacts`/`opportunities` has_many + their `belongs_to` inverses) type-checks and returns correct rows. |
 | R4 | Many-to-many is `from: r.A.id.through(r.J.aId), to: r.B.id.through(r.J.bId)` on each parent. | Type-checks; returns the joined rows at depth 3 against real Postgres. |
@@ -107,7 +107,7 @@ relation key, junction-derived edges after declared ones. Re-running produces a 
 // Run `codegen entity new --all` to regenerate.
 import { defineRelations } from 'drizzle-orm';
 
-import * as schema from './schema';
+import * as schema from './entities-schema';
 
 export const relations = defineRelations(schema, (r) => ({
   accounts: {

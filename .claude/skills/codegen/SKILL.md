@@ -173,9 +173,11 @@ Names (`src/cli/shared/subsystem-detect.ts`): `events`, `jobs`, `cache`, `storag
 `integration`, `bridge` (needs events + jobs), `observability`, `auth`,
 `auth-integrations` (vendored OAuth connections starter), `openapi-config`.
 
-Installs register into `<paths.generated>/subsystems.ts` (`SUBSYSTEM_MODULES`) and
-`subsystems-schema.ts` — wire each once into AppModule / the drizzle-kit schema
-entry. Every subsystem follows Protocol → Backend → Factory (ADR-008) with
+Installs register into `<paths.generated>/subsystems.ts` (`SUBSYSTEM_MODULES`, wired once into AppModule) and
+`subsystems-schema.ts`, which `<paths.generated>/schema.ts` exports beside `entities-schema.ts`: drizzle-kit reads
+`schema.ts` alone (SCHEMA-1, #348). Which tables a subsystem declares, and which subsystem's they reference, is its row in
+`SUBSYSTEM_TABLES` (`src/cli/shared/subsystem-tables.ts`). A failed template step fails the install and leaves nothing
+that marks it installed. Every subsystem follows Protocol → Backend → Factory (ADR-008) with
 `forRoot({ backend })`; scaffolded backends are `drizzle | memory` (`local` for storage).
 Registration order: `consumer-skills/subsystems/wiring-and-order.md`.
 
@@ -328,7 +330,7 @@ schema, and `codegen-config-json-schema.test.ts` fails until the committed file 
 standalone worker is `JobWorkerModule.forRoot(jobWorkerOptions)`, GEN-0 #652). Edit the YAML, then regenerate. A new boot-time key goes
 into that module (`src/cli/shared/app-config-generator.ts`), never a runtime YAML read.
 
-**A generated file the app imports is never optional output (JOBS-0, #655).** `modules.ts`, `schema.ts`,
+**A generated file the app imports is never optional output (JOBS-0, #655).** `modules.ts`, `schema.ts`, `entities-schema.ts`,
 `subsystems.ts` (+ its registry / events stubs), `subsystems-schema.ts` and `app-config.ts` are written through
 `generating(file, step)` (`src/utils/generated-file.ts` — sync or async; a nested `GeneratedFileError` passes
 through, so the innermost file is named), which rethrows any failure as a `GeneratedFileError`

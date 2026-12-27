@@ -185,7 +185,8 @@ Branch `dugshub/jobs-engine` (local), from origin/main `a727f338`; the commits l
 `codegen-targets/docs/HANDOFF-jobs-port.md`. Where it differs from the plan above, or settled what the plan left open:
 
 - **Tables.** The package owns them (`packages/jobs/src/postgres/tables.ts`, typed `JobTables`); the app re-exports
-  them (the vendored `job-orchestration.schema.ts` template is that re-export). Names are `job_run_*`, not the
+  them (*since SCHEMA-1 its `subsystems-schema.ts` exports `@pattern-stack/jobs/schema`, and the vendored
+  `job-orchestration.schema.ts` is gone*). Names are `job_run_*`, not the
   plan's `job_steps` …. They are `timestamptz(3)`, not `timestamp(3)`: the scaffold's #796 gate (only declared
   opt-outs are naive) caught the package's naive columns.
 - **The bridge start is not submitted after commit**: the drain has no after-commit hook, so the run is found by the

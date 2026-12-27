@@ -172,9 +172,9 @@ says `''` for "no workspace" has its connects saved there. Say `null` for the pa
    ```sql
    ALTER TABLE "auth_oauth_state" ADD COLUMN "browser_key_hash" text DEFAULT '' NOT NULL;
    ```
-   A Nest app's `drizzle.config.ts` reads only the entity tables until you add this one (#284), and drizzle-kit then says
-   there is nothing to change. [How to add it](../consumer/auth.md#the-state-table), in both runtime modes. Under
-   pattern-stack wiring it is there already. If the table was made by hand, run the statement by hand.
+   The table is in `<generated>/schema.ts` once auth is installed, under every wiring and in both runtime modes
+   ([SCHEMA-1](SCHEMA-1.md)). A Nest app that made the table by hand has no migration for it: its first one says
+   `CREATE TABLE`, so run the statement above by hand and mark that migration applied.
 
    Every connect started before the upgrade is refused, and is started again. A state is refused ten minutes after it was
    made, but nothing deletes the row of a connect nobody finished. That is not new:

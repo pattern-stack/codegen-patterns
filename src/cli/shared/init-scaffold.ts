@@ -35,7 +35,9 @@ import { allWayInRuntimeFiles, projectWaysIn, wayInRow } from '../../targets/way
 import type { WayIn } from '../../schema/expose.js';
 import { HTTP_APP_FILE, HTTP_RENDERERS } from '../../emitters/http/index.js';
 import { configOrDefaults } from '../../config/project-config.js';
+import { buildEntitiesSchemaBarrel, SCHEMA_BARREL_CONTENT } from './barrel-generator.js';
 import { buildSubsystemSchemaBarrel } from './subsystem-schema-generator.js';
+import { ENTITIES_SCHEMA_MODULE, SCHEMA_MODULE, SUBSYSTEMS_SCHEMA_MODULE } from '../../config/schema-modules.js';
 import { emptyPatternStackComposition } from './pattern-stack-composition.js';
 import { DATABASE_SYSTEM } from '../../emitters/composition/emit-composition.js';
 import { DATABASE_URL_ENV, deriveProjectSettings } from '../../derived/settings/index.js';
@@ -816,11 +818,11 @@ const PATTERN_STACK_MAINS: { readonly [H in PatternStackHttpValue]: (layout: Pro
 };
 
 function rootSchemaContent(layout: ProjectLayout): string {
-	const barrel = path.join(layout.generated, 'schema');
+	const barrel = path.join(layout.generated, SCHEMA_MODULE);
 	return `/**
  * Drizzle schema root.
- * Re-exports the generated schema barrel. Codegen owns ${path.relative(layout.root, barrel).split(path.sep).join('/')}.ts
- * — add or remove entity YAML to change the table set.
+ * Re-exports the generated schema barrel, which holds every entity's table and every installed subsystem's. Codegen owns
+ * ${path.relative(layout.root, barrel).split(path.sep).join('/')}.ts, and drizzle.config.ts reads it directly.
  */
 export * from '${importSpecifier(layout.rootSchema, barrel)}';
 `;
@@ -834,14 +836,6 @@ import type { DynamicModule, ForwardReference, Type } from '@nestjs/common';
 export const GENERATED_MODULES: Array<
 	Type | DynamicModule | Promise<DynamicModule> | ForwardReference
 > = [];
-`;
-}
-
-function emptySchemaBarrel(): string {
-	return `// AUTO-GENERATED — DO NOT EDIT.
-// Regenerated on every \`codegen entity new\` / \`codegen entity new --all\`.
-// See ADR-017.
-export {};
 `;
 }
 
@@ -1233,12 +1227,11 @@ contexts:
 `;
 
 /**
- * `drizzle.config.ts` for a new project: drizzle-kit 1.0, Postgres, the database URL through the settings loader imported
- * from `settingsImport`.
+ * `drizzle.config.ts` for a new project: drizzle-kit 1.0, Postgres, one schema module, the database URL through the
+ * settings loader imported from `settingsImport`.
  */
-export function drizzleConfigContent(schemaRelPath: string | string[], settingsImport: string): string {
-	const dot = (p: string) => (p.startsWith('.') ? p : `./${p}`);
-	const schema = Array.isArray(schemaRelPath) ? schemaRelPath.map(dot) : dot(schemaRelPath);
+export function drizzleConfigContent(schemaRelPath: string, settingsImport: string): string {
+	const schema = schemaRelPath.startsWith('.') ? schemaRelPath : `./${schemaRelPath}`;
 	return `import { defineConfig } from 'drizzle-kit';
 import { loadSettings } from '${settingsImport}';
 
@@ -1246,7 +1239,7 @@ import { loadSettings } from '${settingsImport}';
 // ${DATABASE_URL_ENV} (a dev-loop convenience); \`bunx drizzle-kit generate\` writes reviewable
 // migrations to ./drizzle. Codegen writes this file once; it is yours to edit.
 export default defineConfig({
-  schema: ${Array.isArray(schema) ? `[${schema.map((p) => `'${p}'`).join(', ')}]` : `'${schema}'`},
+  schema: '${schema}',
   out: './drizzle',
   dialect: 'postgresql',
   dbCredentials: {
@@ -1437,18 +1430,15 @@ export async function buildInitPlan(
 		if (entry.action !== 'skip') configInEffect = parseCodegenConfigText(content, configPath);
 	}
 
-	// 1b. drizzle.config.ts — drizzle-kit's entry point (push / generate), pointed at
-	// the generated schema barrel. The project owns it after init.
+	// 1b. drizzle.config.ts — drizzle-kit's entry point (push / generate), pointed at the generated schema barrel, which
+	// holds every table the app has: the entities' and each installed subsystem's (SCHEMA-1, #348). The project owns it after init.
+	const generatedSchema = (module: string) => path.join(layout.generated, `${module}.ts`);
 	entries.push(
 		fileEntry(
 			cwd,
 			path.join(cwd, 'drizzle.config.ts'),
-			// Under pattern-stack (S-1) drizzle-kit also reads the subsystem schema barrel (`domain_events` once events
-			// is installed), which init writes empty below.
 			drizzleConfigContent(
-				patternStack
-					? [relOf(cwd, path.join(layout.generated, 'schema.ts')), relOf(cwd, path.join(layout.generated, 'subsystems-schema.ts'))]
-					: relOf(cwd, path.join(layout.generated, 'schema.ts')),
+				relOf(cwd, generatedSchema(SCHEMA_MODULE)),
 				settingsLoaderImport(runtimeMode, layout, path.join(cwd, 'drizzle.config.ts')),
 			),
 			{ force },
@@ -1529,18 +1519,10 @@ export async function buildInitPlan(
 		}
 	}
 
-	// 7. <generated>/{modules,schema}.ts — empty barrels. No Nest modules barrel under pattern-stack: its composition
+	// 7. <generated>/modules.ts and the schema barrels — empty. No Nest modules barrel under pattern-stack: its composition
 	// (`wiring.ts`, `composition.ts`, `openapi.ts`), over no entity yet, so `compose.ts` compiles before the first
 	// `entity new` rewrites it (PW-4).
 	if (patternStack) {
-		entries.push(
-			fileEntry(
-				cwd,
-				path.join(layout.generated, 'subsystems-schema.ts'),
-				buildSubsystemSchemaBarrel([], '', runtimeMode, 'pattern-stack').content,
-				{ skipReason: 'exists — `entity new` and `subsystem install` keep it current' },
-			),
-		);
 		for (const f of emptyPatternStackComposition({ modulesDir: layout.modules, generatedDir: layout.generated }, runtimeMode, configInEffect, httpName, waysIn)) {
 			// Never forced: over a project with entities it would empty `MODULES` until the next `entity new`.
 			entries.push(fileEntry(cwd, f.path, f.content, { skipReason: 'exists — `entity new` keeps it current' }));
@@ -1554,13 +1536,14 @@ export async function buildInitPlan(
 	} else {
 		entries.push(fileEntry(cwd, path.join(layout.generated, 'modules.ts'), emptyModulesBarrel(), { force }));
 	}
+	// The schema barrels, over no entity and no subsystem yet, from the builders that keep them current. The subsystems'
+	// one is never forced: over a project with subsystems it would drop their tables until the next command.
 	entries.push(
-		fileEntry(
-			cwd,
-			path.join(layout.generated, 'schema.ts'),
-			emptySchemaBarrel(),
-			{ force }
-		)
+		fileEntry(cwd, generatedSchema(ENTITIES_SCHEMA_MODULE), buildEntitiesSchemaBarrel([], '', configOrDefaults(ctx.config).paths), { force }),
+		fileEntry(cwd, generatedSchema(SUBSYSTEMS_SCHEMA_MODULE), buildSubsystemSchemaBarrel([]), {
+			skipReason: 'exists — `entity new` and `subsystem install` keep it current',
+		}),
+		fileEntry(cwd, generatedSchema(SCHEMA_MODULE), SCHEMA_BARREL_CONTENT, { force }),
 	);
 	// The relations manifest (REL-1). Emitted here too, and not only by the
 	// `entity new` post-step, because `database.module.ts` imports it
@@ -1670,7 +1653,7 @@ export async function buildInitPlan(
 				path: schemaPath,
 				relPath: relOf(cwd, schemaPath),
 				action: 'skip',
-				reason: `exists — ensure it re-exports '${importSpecifier(schemaPath, path.join(layout.generated, 'schema'))}'`,
+				reason: `exists — ensure it re-exports '${importSpecifier(schemaPath, path.join(layout.generated, SCHEMA_MODULE))}'`,
 			});
 		}
 	}

@@ -31,6 +31,9 @@ forRoot`)** — and each is `global: true`, so you register it once in
   <name>` copies the subsystem's runtime into `<subsystems-root>/<name>/`
   (default `src/shared/subsystems/<name>/`) and adds its block to
   `codegen.config.yaml`. You then add one `forRoot(...)` line to `app.module.ts`.
+- **Its tables need no wiring.** The install puts them in
+  `src/generated/schema.ts`, the file `drizzle.config.ts` reads, whatever the
+  backend. Run your migration after an install, and after a remove.
 - **Backends are swappable; tests use memory.** Most subsystems ship a Drizzle
   (Postgres) production backend and a memory backend for tests. Swap via the
   `forRoot({ backend })` arg — app code is unchanged.
@@ -93,7 +96,9 @@ in `wiring-and-order.md`.
   is **not** registered in the generated `subsystems.ts` barrel (the barrel only
   emits a `forRoot()` for subsystems whose `<name>.module.ts` exists), so it
   won't break your `tsc`. Run `subsystem install bridge` to promote it to
-  `installed` when you actually want the bridge.
+  `installed` when you actually want the bridge. An install that failed halfway
+  is `incomplete` too (or `available`): fix the cause and run it again, no
+  `--force` needed.
 - **`--backend memory`** is for tests; the scaffolded default is `drizzle`
   (`local` for storage).
 - **Install vendors only the selected backend.** Alternate-backend source
@@ -140,8 +145,10 @@ in `wiring-and-order.md`.
 
 `codegen subsystem remove <name>` deletes the vendored
 `<subsystems-root>/<name>/` directory and regenerates
-`src/generated/subsystems.ts` so the removed subsystem drops out of the
-`SUBSYSTEM_MODULES` barrel. Git-safety gated like install (warns on
+`src/generated/subsystems.ts` and `subsystems-schema.ts` so the removed
+subsystem drops out of `SUBSYSTEM_MODULES` and of the schema (the next migration
+drops its tables). Refused while an installed subsystem's tables reference its
+own: remove the bridge before events. Git-safety gated like install (stops on
 uncommitted changes; `--force` overrides). `--yes`/`-y` is accepted for flag
 parity with `install`.
 

@@ -83,8 +83,6 @@ const OUTPUT_PATHS = [
   // ADR-017 barrels (modules.ts, schema.ts) + the REL-1 relation manifest
   // (relations.ts) — paths.generated, default <backend_src>/generated
   'packages/api/src/generated',
-  // JOB-6 / JOBS-3: the vendored job-tables re-export (post-Hygen step)
-  'runtime/subsystems/jobs/generated',
   // EVT-3: generated event-codegen artifacts (types, schemas, registry, bus, index)
   'runtime/subsystems/events/generated',
 ];
@@ -245,43 +243,6 @@ function runCodegen() {
     `bun -e "import { generateEventCodegen } from './src/cli/shared/event-codegen-generator.js'; await generateEventCodegen({ entitiesDir: '${stageEntityOnlyFixtures()}', nonEntityDirs: [], eventsDir: '${eventsFixturesDir}', outputDir: '${eventCodegenOutputDir}' });"`,
     { cwd: CODEGEN_DIR, stdio: 'pipe' },
   );
-
-  // JOB-6 / JOBS-3: render `job-orchestration.schema.ejs.t` (the vendored re-export of
-  // @pattern-stack/jobs' tables; it no longer varies by tenancy). It lands under
-  // `runtime/subsystems/jobs/generated/` (in OUTPUT_PATHS).
-  //
-  // The non-schema templates are muted by pointing their injection targets
-  // at a throwaway sandbox and pre-creating `src/worker.ts` there so the
-  // `unless_exists: true` guard fires (#513: worker emits at src/worker.ts).
-  const sandbox = join(ROOT, 'test/.jobs-baseline-sandbox');
-  mkdirSync(join(sandbox, 'src'), { recursive: true });
-  writeFileSync(join(sandbox, 'src/worker.ts'), '// placeholder — keeps Hygen unless_exists satisfied\n');
-  // main.ts and codegen.config.yaml are intentionally absent so the inject
-  // templates print "Cannot inject" and exit non-zero? They don't: Hygen
-  // logs the warning and continues. We verify this in the walkthrough.
-  const variantOutputs = [
-    { label: 'vendored', out: join(ROOT, 'runtime/subsystems/jobs/generated/job-orchestration.schema.ts') },
-  ];
-  for (const v of variantOutputs) {
-    console.log(`   Generating: job-orchestration.schema (${v.label})`);
-    execSync(
-      `HYGEN_TMPLS="${templatesDir}" bunx --bun hygen subsystem jobs ` +
-        `--appName baseline ` +
-        `--mainTsPath "${join(sandbox, 'src/main.ts')}" ` +
-        `--configPath "${join(sandbox, 'codegen.config.yaml')}" ` +
-        `--workerExists true ` +
-        `--workerPath "${join(sandbox, 'src/worker.ts')}" ` +
-        `--schemaPath "${v.out}" ` +
-        // Silence the `mainHookInjected is not defined` EJS error in
-        // `templates/subsystem/jobs/main-hook.ejs.t`. The baseline's
-        // throwaway sandbox has no main.ts to inject into, so the flag's
-        // value is irrelevant; we just need *some* string.
-        `--mainHookInjected true`,
-      { cwd: ROOT, stdio: 'pipe' },
-    );
-  }
-  // Clean up sandbox — baseline only cares about the schema file.
-  rmSync(sandbox, { recursive: true, force: true });
 
   // Run biome to format generated files (to match baseline formatting)
   console.log('🎨 Running biome format...');

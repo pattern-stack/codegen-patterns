@@ -14,16 +14,12 @@ import { GeneratedFileError } from '../../utils/generated-file.js';
  * JSON mode.
  */
 export function reportRegenerationFailure(command: string, err: unknown): 1 {
-	const error = err instanceof Error ? err.message : String(err);
-	if (isJsonMode()) {
-		printJson({
-			command,
-			status: 'error',
-			file: err instanceof GeneratedFileError ? err.file : null,
-			error,
-		});
-	} else {
-		printError(error);
-	}
+	return reportFailure(command, err instanceof Error ? err.message : String(err), err instanceof GeneratedFileError ? err.file : null);
+}
+
+/** The same report for a step that failed for another reason: one that names no generated file. */
+export function reportFailure(command: string, error: string, file: string | null = null): 1 {
+	if (isJsonMode()) printJson({ command, status: 'error', file, error });
+	else printError(error);
 	return 1;
 }

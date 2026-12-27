@@ -9,7 +9,6 @@ import path from 'node:path';
 import ts from 'typescript';
 
 import { buildBusContent, buildTypesContent } from '../../cli/shared/event-codegen-generator';
-import { buildSubsystemSchemaBarrel } from '../../cli/shared/subsystem-schema-generator';
 import {
 	PATTERN_STACK_SUBSYSTEMS,
 	patternStackFileFilter,
@@ -45,23 +44,6 @@ describe('the typed bus under pattern-stack wiring', () => {
 	it('leaves the Nest bus as it was', () => {
 		expect(buildBusContent([], 'vendored')).toBe(buildBusContent([], 'vendored', 'nest'));
 		expect(buildBusContent([], 'vendored')).toContain('@Injectable()');
-	});
-});
-
-describe('the subsystem schema barrel under pattern-stack wiring', () => {
-	const events = [{ name: 'events', path: '/x', backend: 'drizzle', status: 'installed' }] as Parameters<
-		typeof buildSubsystemSchemaBarrel
-	>[0];
-	it('re-exports domain_events from events/core', () => {
-		expect(buildSubsystemSchemaBarrel(events, '../shared/subsystems', 'vendored', 'pattern-stack').content).toContain(
-			"export { domainEvents } from '../shared/subsystems/events/core';",
-		);
-		expect(buildSubsystemSchemaBarrel(events, '', 'package', 'pattern-stack').content).toContain(
-			"from '@pattern-stack/codegen/runtime/subsystems/events/core';",
-		);
-		expect(buildSubsystemSchemaBarrel(events, '../shared/subsystems', 'vendored').content).toContain(
-			"from '../shared/subsystems/events';",
-		);
 	});
 });
 

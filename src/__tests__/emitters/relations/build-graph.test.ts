@@ -589,7 +589,7 @@ describe('buildRelationGraph — determinism', () => {
 describe('manifest rendering', () => {
 	it('emits an empty manifest a zero-entity project can still compile against', () => {
 		const empty = emptyRelationsManifest();
-		expect(empty).toContain("import * as schema from './schema';");
+		expect(empty).toContain("import * as schema from './entities-schema';");
 		expect(empty).toContain('export const relations = defineRelations(schema, () => ({}));');
 		expect(empty).toBe(buildRelationsManifest({ tables: [], warnings: [], tableScopes: [], versionTrees: [], cascades: [] }));
 		// SCOPES / inScope exist on every project; an empty one imports nothing from

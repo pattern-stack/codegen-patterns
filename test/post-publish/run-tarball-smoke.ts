@@ -18,7 +18,8 @@
  *      against the root tarball's actual version.
  *   3. Verifies the installed root package: files-manifest essentials
  *      (dist/runtime, raw runtime/*.ts, templates/, consumer-skills/),
- *      every `exports` entry imports under node, both bins run `--help`.
+ *      every `exports` entry imports under node, each subsystem's schema file
+ *      has its tables, both bins run `--help`.
  *   4. Verifies each surface package's exports import (every key of its `exports` map).
  *   5. Runs the full consumer workflow FROM the tarball (test/smoke/run-smoke.ts
  *      in SMOKE_TARBALL mode): project init → entity new --all → subsystem
@@ -43,6 +44,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { publishOrder } from '../../scripts/publish-order';
+import { SUBSYSTEM_TABLES, SUBSYSTEMS_WITH_TABLES } from '../../src/cli/shared/subsystem-tables';
 
 const ROOT = resolve(import.meta.dir, '../..');
 if (!existsSync(join(ROOT, 'justfile')) || !existsSync(join(ROOT, 'templates'))) {
@@ -72,6 +74,14 @@ function tryRun(cmd: string[], cwd: string): { ok: boolean; output: string } {
     output: `${res.stdout ?? ''}${res.stderr ?? ''}`.trim(),
   };
 }
+
+/** A node script that imports a module and fails unless its Drizzle tables are exactly `tables`. */
+const schemaFileCheck = (spec: string, tables: readonly string[]) => `
+import { getTableName, is, Table } from 'drizzle-orm';
+const found = Object.values(await import('${spec}')).filter((v) => is(v, Table)).map(getTableName).sort().join(', ');
+const want = '${[...tables].sort().join(', ')}';
+if (found !== want) throw new Error('it declares [' + found + '], not [' + want + ']');
+`;
 
 const failures: string[] = [];
 function check(label: string, ok: boolean, detail?: string): void {
@@ -229,6 +239,16 @@ for (const spec of [
 ]) {
   const res = tryRun(['node', '--input-type=module', '-e', `await import('${spec}')`], projectDir);
   check(`import('${spec}')`, res.ok, res.ok ? undefined : res.output);
+}
+
+// A package-mode app's `<generated>/subsystems-schema.ts` exports these files, and drizzle-kit reads its tables from them
+// (SCHEMA-1). The consumer workflow below is a vendored project, so nothing else here opens them.
+console.log(`\n${rootPkg.name} — each subsystem's schema file has its tables:`);
+for (const name of SUBSYSTEMS_WITH_TABLES) {
+  const { leaf, tables } = SUBSYSTEM_TABLES[name]!;
+  const spec = 'package' in leaf ? leaf.package : `@pattern-stack/codegen/runtime/${leaf.runtime}`;
+  const res = tryRun(['node', '--input-type=module', '-e', schemaFileCheck(spec, tables)], projectDir);
+  check(`${name}: ${spec} (${tables.join(', ')})`, res.ok, res.ok ? undefined : res.output);
 }
 
 console.log(`\n${rootPkg.name} — bins execute:`);

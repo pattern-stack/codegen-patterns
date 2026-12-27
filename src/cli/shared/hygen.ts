@@ -57,7 +57,13 @@ export interface HygenResult {
 	ok: boolean;
 	command: string;
 	stdout?: string;
+	/** On a failure, why: hygen's own error, which it prints on stdout, or else what was written to stderr. */
 	stderr?: string;
+}
+
+/** Hygen's own error in what it printed, or undefined. It is the last thing hygen prints, and can run over several lines. */
+function hygenError(stdout: string | undefined): string | undefined {
+	return /^\w*Error: [\s\S]*/m.exec(stdout ?? '')?.[0].replace(/^Error: /, '').trim();
 }
 
 function defaultTemplateRoot(): string {
@@ -159,11 +165,13 @@ export function invokeHygen(opts: HygenInvocation): HygenResult {
 			stderr?: Buffer | string;
 			message?: string;
 		};
+		const stdout = e.stdout ? e.stdout.toString() : undefined;
 		return {
 			ok: false,
 			command,
-			stdout: e.stdout ? e.stdout.toString() : undefined,
-			stderr: e.stderr ? e.stderr.toString() : e.message,
+			stdout,
+			// Stderr holds `bunx`'s progress lines even when hygen's error is on stdout.
+			stderr: hygenError(stdout) ?? (e.stderr ? e.stderr.toString() : e.message),
 		};
 	}
 }

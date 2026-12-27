@@ -14,6 +14,7 @@ import type { CommandClass } from 'clipanion';
 import { DATABASE_URL_ENV } from '../../derived/settings/index.js';
 import { loadContext, type Context } from '../shared/context.js';
 import { projectLayout } from '../shared/project-layout.js';
+import { drizzleConfigFile } from '../shared/drizzle-config.js';
 import { listEntityYamls } from '../../utils/find-yaml-files.js';
 import { theme } from '../ui/theme.js';
 import { icons } from '../ui/icons.js';
@@ -37,9 +38,6 @@ const PID_FILE = '.dev-app.pid';
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** Config files `codegen dev up` will push from, in precedence order. */
-const DRIZZLE_CONFIG_FILES = ['drizzle.config.ts', 'drizzle.config.js'] as const;
-
 /**
  * What `codegen dev up` will do about the schema push, or `null` when it will
  * do nothing.
@@ -57,10 +55,8 @@ const DRIZZLE_CONFIG_FILES = ['drizzle.config.ts', 'drizzle.config.js'] as const
 export function drizzlePushPlan(
 	cwd: string,
 ): { configFile: string; command: string } | null {
-	const configFile = DRIZZLE_CONFIG_FILES.find((f) =>
-		fs.existsSync(path.join(cwd, f)),
-	);
-	if (!configFile) return null;
+	const configFile = drizzleConfigFile(cwd);
+	if (configFile === null) return null;
 	return {
 		configFile,
 		command: `bunx --no-install drizzle-kit push --config ${configFile}`,

@@ -94,6 +94,9 @@ Three call sites wrap barrel regeneration in `try { â€¦ } catch { printWarning(â
 | `subsystem install` vendored path (`subsystem.ts`) | `regenerateSubsystemBarrel` |
 | `subsystem install` package path (`subsystem.ts`) | `regenerateSubsystemBarrel` + `regenerateSubsystemSchemaBarrel` |
 
+*Since SCHEMA-1: `regenerateBarrels` writes `modules.ts` and the three schema files (`schema.ts`, `entities-schema.ts`,
+`subsystems-schema.ts`), and both install paths write `subsystems-schema.ts`.*
+
 The comments justify it with "the subsystem barrel is opt-in", which died with CFG-1: `app-config.ts` is imported by
 the generated `main.ts` and `worker.ts` unconditionally.
 

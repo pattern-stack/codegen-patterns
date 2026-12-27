@@ -444,6 +444,12 @@ describe('buildInitPlan', () => {
 		expect(entry?.content).toContain("dialect: 'postgresql'");
 		expect(entry?.content).toContain("import { loadSettings } from '@pattern-stack/codegen/runtime/settings';");
 		expect(entry?.content).toContain("loadSettings({ database: { url: { env: 'DATABASE_URL', secret: true, format: 'string' } } }).database.url");
+		// The module it reads exports the entities' tables and the subsystems', both written empty (SCHEMA-1, #348).
+		const content = (rel: string) => plan.entries.find((e) => e.relPath === rel)?.content;
+		expect(content('src/generated/schema.ts')).toContain("export * from './entities-schema';\nexport * from './subsystems-schema';\n");
+		expect(content('src/generated/entities-schema.ts')).toContain('export {};');
+		expect(content('src/generated/subsystems-schema.ts')).toContain('export {};');
+		expect(content('src/generated/relations.ts')).toContain("import * as schema from './entities-schema';");
 	});
 
 	test('never overwrites an existing drizzle.config.ts without --force', async () => {
@@ -521,6 +527,14 @@ describe('buildInitPlan', () => {
 		});
 		const configEntry = plan.entries.find((e) => e.relPath === 'codegen.config.yaml');
 		expect(configEntry?.action).toBe('overwrite');
+	});
+
+	test("--force never empties the subsystems' schema file: the next migration would drop their tables", async () => {
+		const cwd = mkTempDir('force-subsystems-schema');
+		fs.mkdirSync(path.join(cwd, 'src/generated'), { recursive: true });
+		fs.writeFileSync(path.join(cwd, 'src/generated/subsystems-schema.ts'), "export * from '@pattern-stack/jobs/schema';\n");
+		const plan = await buildInitPlan(await loadContext({ cwd, skipDetection: true }), { cwd, skipScan: true, force: true });
+		expect(plan.entries.find((e) => e.relPath === 'src/generated/subsystems-schema.ts')!.action).toBe('skip');
 	});
 
 	test('without --with-tsconfig, skips missing tsconfig with a clear message', async () => {
@@ -802,8 +816,10 @@ describe('project init, wiring: pattern-stack (PW-4)', () => {
 		expect(content('src/main.ts')).toMatch(/process\.once\('SIGTERM'/);
 		expect(content('src/compose.ts')).toContain("import { MODULES, SYSTEMS } from './generated/composition'");
 		expect(content('src/compose.ts')).toContain('systems: [databaseSystem(options.databaseUrl), ...SYSTEMS],');
-		// S-1: drizzle-kit reads the subsystem schema barrel too (`domain_events` once events is installed).
-		expect(content('drizzle.config.ts')).toContain("schema: ['./src/generated/schema.ts', './src/generated/subsystems-schema.ts'],");
+		// SCHEMA-1: one schema module under every wiring; it exports the subsystems' tables too (`domain_events` once events
+		// is installed).
+		expect(content('drizzle.config.ts')).toContain("schema: './src/generated/schema.ts',");
+		expect(content('src/generated/schema.ts')).toContain("export * from './subsystems-schema';");
 		expect(content('src/generated/subsystems-schema.ts')).toContain('export {};');
 		// SET-1: the settings system first; the database reads its URL from it; .env.example lists it.
 		expect(content('src/generated/composition.ts')).toContain('export const SYSTEMS = [settingsSystem, accessSystem] as const;');

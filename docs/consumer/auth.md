@@ -11,12 +11,20 @@ the two routes of an OAuth connect (`AuthController`).
 
 ### Install
 
-`codegen subsystem install auth` vendors the runtime, writes the state table's
-schema file and adds the two env vars. `codegen project upgrade-auth` then adds the module to
-`AppModule`. With `runtime: package`, import it from the package instead:
+```bash
+codegen subsystem install auth
+codegen project upgrade-auth     # adds AuthModule to AppModule, on the memory store
+bunx drizzle-kit generate        # auth_oauth_state is in src/generated/schema.ts
+```
+
+The install adds the `auth:` block to `codegen.config.yaml` and puts the state table in the
+schema. With the vendored runtime it also copies the runtime and adds the two env vars.
+`SUBSYSTEM_MODULES` does not compose auth, so `AppModule` registers it. For the connect and
+callback routes, make the entry say this (vendored projects import from
+`./shared/subsystems/auth`):
 
 ```ts
-import { AuthModule } from '@pattern-stack/codegen/runtime/subsystems/auth';
+import { AuthModule } from '@pattern-stack/codegen/runtime/subsystems/auth/index';
 
 @Module({
   imports: [
@@ -39,29 +47,10 @@ export class AppModule {}
 
 ### The state table
 
-`oauthStateStore: 'drizzle'` keeps its states in `auth_oauth_state`. In a Nest app,
-`drizzle.config.ts` reads only the entity tables, so add this one yourself.
-Otherwise `drizzle-kit` never creates or changes it, and every connect fails.
-
-- **Vendored runtime:** name the schema file that the install wrote.
-- **`runtime: package`:** nothing is written into your app, so write a file that
-  re-exports the table, and name that:
-
-  ```ts
-  // src/auth-schema.ts
-  export { authOAuthState } from '@pattern-stack/codegen/runtime/subsystems/auth/core';
-  ```
-
-```ts
-// drizzle.config.ts
-schema: [
-  './src/generated/schema.ts',
-  './src/shared/subsystems/auth/auth-oauth-state.schema.ts', // package mode: './src/auth-schema.ts'
-],
-```
-
-Then run `bunx drizzle-kit generate`, as for any other table. Under pattern-stack
-wiring, `src/generated/subsystems-schema.ts` already has it.
+`oauthStateStore: 'drizzle'` keeps its states in `auth_oauth_state`. Once auth is installed,
+in either runtime mode, the table is in `src/generated/schema.ts`, the one file
+`drizzle.config.ts` reads: there is nothing to add to that config. If yours lists a file for
+this table too, take it out. drizzle-kit stops on a table it reads twice.
 
 A state is refused ten minutes after it was made. The row of a connect nobody
 finished stays, and `DELETE FROM auth_oauth_state WHERE expires_at < now()` is safe
@@ -77,9 +66,9 @@ at any time.
 
 ### Environment setup
 
-The memory store is for one process, in development. Production uses
-`oauthStateStore: 'drizzle'` (the `auth_oauth_state` table), or a store of your
-own as a provider:
+The memory store is for one process, in development: a state made by one process
+is unknown to the next. Production uses `oauthStateStore: 'drizzle'` (the
+`auth_oauth_state` table), or a store of your own as a provider:
 
 ```ts
 AuthModule.forRoot({
@@ -137,7 +126,7 @@ import {
   type ParsedRefreshResponse,
   type DecryptedConnection,
   type AuthCredentials,
-} from '@pattern-stack/codegen/runtime/subsystems/auth';
+} from '@pattern-stack/codegen/runtime/subsystems/auth/index';
 
 export class SalesforceAuthStrategy extends OAuth2RefreshStrategy {
   protected readonly provider = 'salesforce-crm';
@@ -254,7 +243,7 @@ extending `SessionExpiredError` OR by setting
 `isSessionExpired === true` on their instances (duck-typed marker):
 
 ```ts
-import { withAuthRetry } from '@pattern-stack/codegen/runtime/subsystems/auth';
+import { withAuthRetry } from '@pattern-stack/codegen/runtime/subsystems/auth/index';
 
 const result = await withAuthRetry(salesforceAuth, connectionId, (creds) =>
   salesforceClient.listOpportunities(creds),

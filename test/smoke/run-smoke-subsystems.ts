@@ -589,20 +589,7 @@ async function packageLeg(): Promise<number> {
 		// against a clean main.ts is covered by the subsystem.test.ts unit case;
 		// see docs/specs/JOB-6.md Open Questions + issue #520 for the diagnosis.
 
-		// Acceptance #3 — NO templated schema vendored under the subsystems tree
-		// (the schema ships in the package, re-exported via the schema barrel).
-		const vendoredSchema = path.join(
-			tmpDir,
-			'src/shared/subsystems/jobs/job-orchestration.schema.ts',
-		);
-		if (fs.existsSync(vendoredSchema)) {
-			throw new Error(
-				`package mode vendored a templated job-orchestration.schema.ts — the schema ` +
-					`should ship in the package (skipSchema skip_if regression):\n${vendoredSchema}`,
-			);
-		}
-
-		// Acceptance #4 — the emitted worker typechecks (in isolation against an
+		// Acceptance #3 — the emitted worker typechecks (in isolation against an
 		// AppModule stub; `@pattern-stack/jobs/nest` resolves from the project's install).
 		log('[package] typechecking emitted src/worker.ts in isolation');
 		const errs = typecheckWorkerInIsolation(tmpDir);

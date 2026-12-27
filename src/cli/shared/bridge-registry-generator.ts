@@ -48,8 +48,7 @@ import { generating } from '../../utils/generated-file.js';
  * The `BridgeRegistry` type-import specifier the package-mode registry uses.
  * The file lands in the consumer's `src/generated/`, so it can't reach the
  * package-internal `bridge.protocol`; it imports the type off the published
- * per-subsystem runtime index (the same subpath the subsystem schema barrel
- * uses).
+ * per-subsystem runtime index.
  */
 export const PACKAGE_BRIDGE_TYPE_IMPORT =
   '@pattern-stack/codegen/runtime/subsystems/bridge/index';

@@ -132,7 +132,7 @@ smokes (`test-smoke-junction`, `-cross-domain`) already prove junction *code* co
 ### 2. The golden suite gains a schema, so the snapshot is executable
 
 SEM-2's `test/semantic-golden/snapshot/model.ts` imports `../schema` — the generated barrel — which does not exist in
-the fixture tree, so the snapshot could be diffed but never run. SEM-3 adds **`test/semantic-golden/schema.ts`**: a
+the fixture tree, so the snapshot could be diffed but never run. SEM-3 adds **`test/semantic-golden/entities-schema.ts`**: a
 hand-written Drizzle module declaring the four fixture tables, standing in for the generated barrel.
 
 It is hand-written on purpose and labelled as such. Generating it would mean running the whole entity pipeline inside
@@ -210,7 +210,7 @@ relationship smoke's `tsc`, it now gates the emitter in CI.
 | Gate | What it proves | Where it runs |
 |---|---|---|
 | `src/__tests__/emitters/semantic/golden-model.test.ts` (extended) | The widened `aggs`, the non-additive percentage and the junction shape are locked in the snapshot. | `just test-all` |
-| `src/__tests__/emitters/semantic/golden-schema.test.ts` (new) | Every table the emitted snapshot references exists in `test/semantic-golden/schema.ts`, so the fixture barrel cannot drift from the model. The junction table mirrors the junction template (composite key, no `id`); a named expectation pins that the junction `pk` names no column (#689). | `just test-all` |
+| `src/__tests__/emitters/semantic/golden-schema.test.ts` (new) | Every table the emitted snapshot references exists in `test/semantic-golden/entities-schema.ts`, so the fixture barrel cannot drift from the model. The junction table mirrors the junction template (composite key, no `id`); a named expectation pins that the junction `pk` names no column (#689). | `just test-all` |
 | `just test-smoke-relationship` | The tagged CRM slice still type-checks as an emitted model under the consumer tsconfig. | `just test-all` |
 | `just test-semantic-integration` | **The demonstration.** describe + the grain oracle + a fan-out measure against real Postgres, with the naive counter-example, and measures by `{ ref }` — atomic and composite (#734). **9/9 against query-surface#41** (T12); runs in CI against the installed 0.3.1 since SEM-4 (#694). | a step in the CI `integration` job |
 | `just test-all`, `just test-integration` | No regression. | CI |

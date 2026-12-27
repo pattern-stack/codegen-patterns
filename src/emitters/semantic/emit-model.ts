@@ -7,6 +7,7 @@
  * order — so re-running is byte-identical (charter I2).
  */
 
+import { ENTITIES_SCHEMA_MODULE } from '../../config/schema-modules';
 import type {
 	DerivedExprNode,
 	SemanticEntity,
@@ -198,7 +199,7 @@ export function buildSemanticModelSource(model: SemanticModel): string {
 	const header = `${GENERATED_BANNER}import { getColumns } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 
-import * as schema from '../schema';
+import * as schema from '../${ENTITIES_SCHEMA_MODULE}';
 import {
 	measuresFromRegistry,
 	type AggRegistry,

@@ -72,7 +72,10 @@ from the manifest into the statement. `unscopedClient(db, reason)` is the way ou
 
 Nothing else in a generated project reads the table schema object: repositories
 import their table directly. The `src/generated/schema.ts` barrel exists for
-drizzle-kit and for code that imports tables by name.
+drizzle-kit and for code that imports tables by name. It re-exports two files:
+`entities-schema.ts`, which the manifest is built over, and `subsystems-schema.ts`,
+every installed subsystem's tables. The manifest doesn't read the second, so a
+subsystem's table is not on `db.query`: it has no scope there.
 
 ## drizzle-kit
 
@@ -99,6 +102,10 @@ export default defineConfig({
   },
 });
 ```
+
+That one `schema` path holds every table: the entities', and each installed subsystem's
+(`domain_events`, `job_runs`, …). After `codegen subsystem install events`, run `bunx
+drizzle-kit generate`; there is nothing to wire.
 
 `codegen dev up` pushes to its own Postgres by name, whatever `DATABASE_URL` the shell or `.env` holds.
 

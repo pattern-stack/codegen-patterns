@@ -98,12 +98,9 @@ one person's account from being saved as another's. The account is saved in the 
 - **`getCurrentUserId` and `resolveRequester` of your `IUserContext` name the same user.** If they differ, `connect`
   answers 500, and the log names both.
 
-**The state table.** `oauthStateStore: 'drizzle'` keeps its states in `auth_oauth_state`. A Nest app's `drizzle.config.ts`
-reads only the entity tables, so add this one to its `schema:` list, or drizzle-kit never creates it:
-
-- vendored runtime: `./src/shared/subsystems/auth/auth-oauth-state.schema.ts`;
-- `runtime: package`: a file of yours with
-  `export { authOAuthState } from '@pattern-stack/codegen/runtime/subsystems/auth/core';`.
+**The state table.** `oauthStateStore: 'drizzle'` keeps its states in `auth_oauth_state`. Once auth is installed, in either
+runtime mode, the table is in `src/generated/schema.ts`, which `drizzle.config.ts` reads. Don't list a file for it there
+too: drizzle-kit stops on a table it reads twice.
 
 **Upgrading an app that already has the table:** run `codegen subsystem install auth --force` (vendored runtime), then
 `bunx drizzle-kit generate`, and apply the migration before the new release starts. It adds `browser_key_hash` and `tenant_id`,

@@ -40,31 +40,7 @@ describe('resolveJobsScaffoldLocals', () => {
 		// #513: worker now lands at src/worker.ts (inside the default tsconfig
 		// include, next to app.module.ts).
 		expect(locals.workerPath).toBe(path.resolve(CWD, 'src', 'worker.ts'));
-		// Default derives from `backend_src` (fallback 'src') when
-		// The subsystems root derives from `paths.backend_src` — the `project init` layout.
-		expect(locals.schemaPath).toBe(
-			path.resolve(CWD, 'src/shared/subsystems/jobs/job-orchestration.schema.ts'),
-		);
 	});
-
-	test('the subsystems root derives from paths.backend_src (<backend_src>/shared/subsystems)', () => {
-		const locals = resolveJobsScaffoldLocals({
-			cwd: CWD,
-			config: { paths: { backend_src: 'packages/api/src' } } as any,
-			fileExists: () => false,
-			readFile: () => null,
-		});
-		expect(locals.schemaPath).toBe(
-			path.resolve(
-				CWD,
-				'packages/api/src/shared/subsystems/jobs/job-orchestration.schema.ts',
-			),
-		);
-	});
-
-
-
-
 
 	test('workerExists only probes src/worker.ts', () => {
 		const probed: string[] = [];
@@ -124,26 +100,6 @@ describe('resolveJobsScaffoldLocals', () => {
 		expect(present.mainHookInjected).toBe(false);
 	});
 
-	test('skipSchema: true in package mode (default), false in vendored — #517', () => {
-		// No `runtime` key → package mode (ADR-037). The schema ships in the
-		// package (consumed via the schema barrel), so the template is skipped.
-		const pkg = resolveJobsScaffoldLocals({
-			cwd: CWD,
-			config: null,
-			fileExists: () => false,
-			readFile: () => null,
-		});
-		expect(pkg.skipSchema).toBe(true);
-
-		// Vendored mode keeps the template as the sole tenancy-aware emitter.
-		const vendored = resolveJobsScaffoldLocals({
-			cwd: CWD,
-			config: { runtime: 'vendored' } as any,
-			fileExists: () => false,
-			readFile: () => null,
-		});
-		expect(vendored.skipSchema).toBe(false);
-	});
 });
 
 describe('localsToHygenArgs', () => {
@@ -153,9 +109,7 @@ describe('localsToHygenArgs', () => {
 		configPath: '/abs/codegen.config.yaml',
 		workerExists: false,
 		workerPath: '/abs/src/worker.ts',
-		schemaPath: '/abs/shared/subsystems/jobs/job-orchestration.schema.ts',
 		mainHookInjected: false,
-		skipSchema: false,
 	};
 
 
@@ -182,28 +136,11 @@ describe('localsToHygenArgs', () => {
 			'--configPath',
 			'--workerExists',
 			'--workerPath',
-			'--schemaPath',
 			'--mainHookInjected',
-			'--skipSchema',
 		]) {
 			expect(args).toContain(flag);
 		}
 	});
-
-	test('skipSchema serialises empty-string when false, "true" when set — skip_if safe (#517)', () => {
-		// Same boolean-ish contract as workerExists / mainHookInjected: Hygen's
-		// skip_if treats any non-empty string as truthy, so a `false` must reach
-		// the template as '' (not the truthy literal 'false').
-		const args = localsToHygenArgs(base);
-		const idx = args.indexOf('--skipSchema');
-		expect(idx).toBeGreaterThanOrEqual(0);
-		expect(args[idx + 1]).toBe('');
-
-		const present = localsToHygenArgs({ ...base, skipSchema: true });
-		const idx2 = present.indexOf('--skipSchema');
-		expect(present[idx2 + 1]).toBe('true');
-	});
-
 
 	test('localsToHygenArgs serialises mainHookInjected empty-string when false', () => {
 		const args = localsToHygenArgs(base);
@@ -221,7 +158,6 @@ describe('localsToHygenArgs', () => {
 		expect(args).toContain('/abs/src/worker.ts');
 		expect(args).toContain('/abs/src/main.ts');
 		expect(args).toContain('/abs/codegen.config.yaml');
-		expect(args).toContain('/abs/shared/subsystems/jobs/job-orchestration.schema.ts');
 	});
 });
 
