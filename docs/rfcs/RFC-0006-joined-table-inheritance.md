@@ -1508,7 +1508,7 @@ Dependency order: S1 → S2 → S3 → S4 → S5 → S6. S6's Studio part needs 
   live in one body, so a change to a READ-1 read reaches the family reads. `findWithBase`'s `W` excludes the base key
   (`W extends <E>Include & { communication?: never }`), because the read adds it. The relation key printed in a `with:` and
   the key the manifest names are one function, `familyRelationKey` (`src/schema/inheritance.ts`): a name with a digit
-  segment (`call_2`) is `call2` on both sides.
+  segment (`call_2`) is `call_2` on both sides (NAME-1 §10; it was `call2`).
 - **S3 also touched** `tools/studio/src/inspector/surface-kinds.ts` (and its test) and `runtime/base-classes/with-communication.ts`:
   both forced, the first because `Record<RepositoryKind, …>` is exhaustive over the new derived kinds, the second because the
   `softDelete` flag now has one meaning. `just test-studio` is therefore an S3 gate.

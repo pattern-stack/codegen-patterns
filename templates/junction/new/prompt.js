@@ -45,14 +45,13 @@ import { asksForFeed, projectSyncMode } from "../../../src/derived/sync/mode.js"
 import { configOrDefaults, loadProjectConfig } from "../../../src/config/project-config.js";
 import { TABLE_CALLBACK_PARAM } from "../../_shared/table-callback.mjs";
 import { junctionTableName } from "../../../src/config/junction-naming.js";
+import { camelCase, pascalCase } from '../../../src/config/file-naming.js';
 
 // ============================================================================
-// Naming Helpers (inlined to avoid import issues with Hygen)
+// Naming Helpers
 // ============================================================================
 
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-const camelCase = (s) => s.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
-const pascalCase = (s) => capitalize(camelCase(s));
 
 // ============================================================================
 // Config Loading Helpers

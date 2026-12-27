@@ -28,6 +28,7 @@
  * mutation of user files.
  */
 
+import { pascalCase } from '../../config/file-naming.js';
 import { CODEGEN_BANNER, generating, writeGeneratedFile } from '../../utils/generated-file.js';
 import { relativeImport } from '../../utils/import-path.js';
 import fs from 'node:fs';
@@ -126,22 +127,6 @@ export interface EntityInfo {
 	context?: string;
 	/** Whether the YAML says `tenant_scoped:`: `AccessModule` is told whether any entity is. */
 	tenantScoped?: boolean;
-}
-
-// ---------------------------------------------------------------------------
-// Case helpers — local. `src/config/file-naming.ts` owns the FILE-NAME rule
-// (NAME-2) and is imported wherever a path is built; this is identifier casing
-// for a class name, a different question, so it stays here rather than growing
-// that module a second responsibility. (The old justification named
-// `case-converters.mjs`, which NAME-2 deleted once it had no importers.)
-// ---------------------------------------------------------------------------
-
-function toPascalCase(input: string): string {
-	return input
-		.split(/[-_\s]+/)
-		.filter(Boolean)
-		.map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-		.join('');
 }
 
 // ---------------------------------------------------------------------------
@@ -250,7 +235,7 @@ export function entityFilePaths(
 	const naming = entityModuleNaming(info, paths.modules_dir);
 	return {
 		moduleFile: naming.moduleFile,
-		moduleClass: `${toPascalCase(info.plural)}Module`,
+		moduleClass: `${pascalCase(info.plural)}Module`,
 		// The Drizzle table lives in the entity file.
 		schemaFile: `${naming.entityFile}.ts`,
 	};

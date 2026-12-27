@@ -40,6 +40,19 @@ const FK = new DatabaseError(
 	'tasks',
 );
 
+describe('a column whose name ends in a digit is named as the request names it', () => {
+	it('409 on unique `address_2` says `address_2`, not `address2`', () => {
+		const err = new DatabaseError(
+			'duplicate key value violates unique constraint "accounts_address_2_billing_address_2_id_key"',
+			'23505',
+			'Key (address_2, billing_address_2_id)=(x, y) already exists.',
+			'accounts_address_2_billing_address_2_id_key',
+			'accounts',
+		);
+		expect(constraintViolationOf(drizzle(err))).toMatchObject({ status: 409, fields: ['address_2', 'billingAddress_2Id'] });
+	});
+});
+
 describe('constraintViolationOf', () => {
 	it('a foreign key that names no row: 422, the property name, the id and the table', () => {
 		const v = constraintViolationOf(drizzle(FK))!;

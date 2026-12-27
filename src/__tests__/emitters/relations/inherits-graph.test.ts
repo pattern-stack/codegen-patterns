@@ -197,8 +197,8 @@ describe('the relation key of a family edge has one owner (digit segments)', () 
 		};
 		const graph = buildRelationGraph(ctx);
 		const keyOn = (table: string) => graph.tables.find((t) => t.table === table)!.edges.map((e) => e.key);
-		expect(keyOn('call_2s')).toEqual(['comm2']);
-		expect(keyOn('comm_2s')).toEqual(['call2']);
+		expect(keyOn('call_2s')).toEqual(['comm_2']);
+		expect(keyOn('comm_2s')).toEqual(['call_2']);
 
 		// @ts-ignore -- plain-ESM hygen helper, no types
 		const { familyReads } = await import('../../../../templates/_shared/inheritance.mjs');
@@ -214,8 +214,8 @@ describe('the relation key of a family edge has one owner (digit segments)', () 
 				modulesDir: 'modules',
 				baseBehaviors: [],
 			});
-		expect(run(child).child.relKey).toBe('comm2');
-		expect(run(base).base.children.map((c: { relKey: string }) => c.relKey)).toEqual(['call2']);
+		expect(run(child).child.relKey).toBe('comm_2');
+		expect(run(base).base.children.map((c: { relKey: string }) => c.relKey)).toEqual(['call_2']);
 	});
 });
 

@@ -13,6 +13,7 @@
  * `subjectColumn` / `occurredAt`. The template emits that property from the
  * entity's `config: { Activity: {...} }` block. See ACTIVITY-SUBJECT-1.
  */
+import { camelCase } from '../camel-case';
 import { eq, between, desc } from 'drizzle-orm';
 import type { AnyRelations } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
@@ -32,9 +33,6 @@ export interface ActivityPatternConfig {
   occurredAt?: string;
 }
 
-const toCamel = (snake: string): string =>
-  snake.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase());
-
 export abstract class ActivityEntityRepository<
   TEntity,
   TTable extends PgTable,
@@ -53,7 +51,7 @@ export abstract class ActivityEntityRepository<
    */
   protected get occurredAtColumn(): string {
     const snake = this.patternConfig?.occurredAt ?? 'occurred_at';
-    return toCamel(snake);
+    return camelCase(snake);
   }
 
   /**
@@ -64,9 +62,9 @@ export abstract class ActivityEntityRepository<
    */
   protected get subjectColumn(): string {
     const explicit = this.patternConfig?.subjectColumn;
-    if (explicit) return toCamel(explicit);
+    if (explicit) return camelCase(explicit);
     const subject = this.patternConfig?.subject;
-    if (subject) return toCamel(`${subject}_id`);
+    if (subject) return camelCase(`${subject}_id`);
     throw new Error(
       'ActivityEntityRepository: subject finders require a subject column. ' +
         "Set `config: { Activity: { subject: '<entity>' } }` (→ <entity>_id) " +

@@ -1,12 +1,9 @@
 /**
- * Relation-key naming (REL-1 / REL-2), dependency-free so the hygen templates can import it from the published
- * package without pulling the relations emitter.
+ * Relation-key naming (REL-1 / REL-2), so the hygen templates can import it from the published package without pulling
+ * the relations emitter. A relation key is the YAML name through the one camelCase rule.
  */
 
-/** snake_case / kebab-case → camelCase. Local by design (frontend emitter precedent). */
-export function camelCase(input: string): string {
-	return input.replace(/[-_\s]+([a-zA-Z0-9])/g, (_, c: string) => c.toUpperCase());
-}
+import { camelCase } from '../../config/file-naming.js';
 
 /**
  * A declared include path in RELATION-KEY form — each segment through `camelCase` (#742), so `fantasy_teams.owner`

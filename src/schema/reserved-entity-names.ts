@@ -11,8 +11,10 @@
  * template that writes another bare lib type fails the lint until it is either
  * qualified or added here.
  *
- * Shipped with the package: imports nothing.
+ * Shipped with the package: imports only the naming rule, which imports nothing.
  */
+
+import { camelCase } from '../config/file-naming.js';
 
 /** A lib global that emitted code writes unqualified, so no entity may take its name. */
 export interface ReservedTypeName {
@@ -30,7 +32,7 @@ export const RESERVED_ENTITY_TYPE_NAMES: readonly ReservedTypeName[] = [
 
 /** The emitted type name for a snake_case definition name (same rule as entity-locals.js). */
 export function generatedTypeName(snakeName: string): string {
-  const camel = snakeName.replace(/_([a-z])/g, (_m, c: string) => c.toUpperCase());
+  const camel = camelCase(snakeName);
   return camel.charAt(0).toUpperCase() + camel.slice(1);
 }
 

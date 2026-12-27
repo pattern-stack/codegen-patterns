@@ -511,6 +511,15 @@ export const OnDeleteSchema = z.enum(["restrict", "cascade", "set_null", "no_act
 
 export type OnDelete = z.infer<typeof OnDeleteSchema>;
 
+// A relationship's name, and the `inverse:` that names one on the target, are printed as object keys (`relations.ts`, the
+// shapes), so each must be a plain identifier. camelCase is allowed: it loads today.
+const RELATIONSHIP_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** Why `name` can't name a relationship, and what to write instead. `what` is how the YAML wrote it. */
+const notARelationshipName = (what: string, name: string): string =>
+  `${what} is not a plain identifier (letters, digits and '_', not starting with a digit): ` +
+  `write '${name.replace(/[^A-Za-z0-9_]/g, "_").replace(/^(?=[0-9])/, "_")}'`;
+
 const RelationshipSchema = z
   .object({
     type: RelationshipTypeSchema.describe("Relationship type"),
@@ -542,6 +551,13 @@ const RelationshipSchema = z
     path: ["match"],
   })
   .superRefine((data, ctx) => {
+    if (data.inverse && !RELATIONSHIP_NAME.test(data.inverse)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: notARelationshipName(`'inverse: ${data.inverse}'`, data.inverse),
+        path: ["inverse"],
+      });
+    }
     // PART-1: what a `part_of` implies, the YAML does not write (ADR-048 §2). Each refusal reads the type's row.
     const kind = relationshipKind(data.type);
     if (kind.holdsKey && !kind.nullableAllowed && data.nullable === true) {
@@ -591,6 +607,14 @@ const RelationshipSchema = z
   );
 
 export type Relationship = z.infer<typeof RelationshipSchema>;
+
+// Not a key pattern on the record: Zod reports that as "Invalid key in record", with no name and no remedy.
+const RelationshipsSchema = z.record(z.string(), RelationshipSchema).superRefine((relationships, ctx) => {
+  for (const name of Object.keys(relationships)) {
+    if (RELATIONSHIP_NAME.test(name)) continue;
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: [name], message: notARelationshipName(`relationship '${name}'`, name) });
+  }
+});
 
 // ============================================================================
 // Roles (CAP-2, ADR-041)
@@ -1429,7 +1453,7 @@ export const EntityDefinitionSchema = z
   .object({
     entity: EntityConfigSchema.describe("Entity configuration"),
     fields: z.record(z.string(), FieldDefinitionSchema).describe("Field definitions"),
-    relationships: z.record(z.string(), RelationshipSchema).optional().describe("Entity relationships"),
+    relationships: RelationshipsSchema.optional().describe("Entity relationships"),
 
     // CAP-2 (ADR-041): named, typed edges to actor entities. A top-level
     // SIBLING of `relationships:` rather than an annotation on it — a role is a

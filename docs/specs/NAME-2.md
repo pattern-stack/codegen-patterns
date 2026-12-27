@@ -145,6 +145,9 @@ emitted files and are therefore the same question. Its `toPascalCase` / `toCamel
 `barrel-generator.ts` / `event-codegen-generator.ts`, are **identifier** casing for other domains and stay — out
 of scope here (see §5).
 
+> **Revision 2026-12-23 (NAME-1 §10):** the camelCase and PascalCase helpers of `barrel-generator.ts` and
+> `event-codegen-generator.ts` are deleted; both import from `file-naming.ts`. Orchestration's stay.
+
 Net: kebab implementations go **3 live + 3 dead → 1**.
 
 **`package.json` `files` must list it.** `.ts` modules ship individually (`"src/config/module-tree.ts"`,

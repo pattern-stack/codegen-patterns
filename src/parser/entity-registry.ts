@@ -21,6 +21,7 @@ import { listEntityYamls } from '../utils/find-yaml-files';
 import { loadEntityFromYaml, type LoadError } from '../utils/yaml-loader';
 import type { AnalysisIssue } from '../analyzer/types';
 import type { SyncDeclaration } from '../schema/sync';
+import { camelCase, pascalCase } from '../config/file-naming.js';
 
 export interface EntityRegistryEntry {
 	name: string; // 'deal_state'
@@ -46,14 +47,6 @@ export interface LoadEntityRegistryResult {
 	registry: Map<string, EntityRegistryEntry>; // keyed by entity name
 	issues: AnalysisIssue[]; // invalid YAMLs reported, not thrown
 }
-
-// snake_case → camelCase / PascalCase, consistent with prompt.js helpers.
-const camelCase = (s: string): string =>
-	s.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
-const pascalCase = (s: string): string => {
-	const camel = camelCase(s);
-	return camel.charAt(0).toUpperCase() + camel.slice(1);
-};
 
 /**
  * Convert a load error to analysis issues (mirrors `loadEntities`'

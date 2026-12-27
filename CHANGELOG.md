@@ -183,6 +183,31 @@ Generated code reads the same rows as before, and nothing needs regenerating for
 ### MCP says which related records come with a record
 
 - `describe_entities` lists them under `comes_with` for `find_records` and `get_record`, so an AI client takes an id from the record it has instead of reading rows one by one. No row that is returned changed. **In an app:** run `codegen entity new --all`; with `runtime: vendored`, run `codegen project update` too.
+### Names with a digit after an underscore
+
+`entity new` succeeded and the generated app did not type-check or load.
+
+#### Changed
+
+- **A relation key keeps an underscore that is not before a lower-case letter:** `items_2`, was `items2`. That is the
+  key in `with:`, in `?include=` and on a result row. Change the callers of an app that loaded before.
+- **So do event names and event payload properties:** a payload key `line_2` is `line_2`, was `line2`, and an event
+  `step_2` has the type `Step_2Event`, was `Step2Event`. Change the code that publishes or reads them. An event already
+  stored still has the old key, so a listener reads both until those are gone.
+- **A job with a `schedule:` in its YAML is one of them,** because codegen names its event with two underscores: the job `contact_sync` has the type
+  `ContactSync_SchedEvent`, was `ContactSyncSchedEvent`, and the schema `contactSync_SchedPayloadSchema`. The stored type string is the same. Change the
+  imports.
+- **A relationship name, and an `inverse:`, must be a plain identifier.** `my-thing` is refused, and the message says
+  to write `my_thing`. Before, an app with a `belongs_to` of that name did not compile. One with a `has_many` of that name
+  did, keyed `myThing`; written `my_thing` it keeps that key. Letters outside a to z, and `$`, are refused too.
+- Table columns, DTOs and routes print what they printed before.
+- With `runtime: vendored`, run `codegen project update`, then `codegen entity new --all`.
+
+#### Fixed
+
+- **A name such as `billing_address_2` made an app that could not load.** The table said `billingAddress_2Id`, the
+  relations manifest `billingAddress2Id`. Module class names disagreed the same way. Now one rule names them all.
+- A unique or foreign-key violation on such a column names the request's property (`address_2`, not `address2`).
 
 ### A Hono app on Bun: it stays up, and MCP answers
 

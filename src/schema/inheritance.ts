@@ -11,6 +11,7 @@
  * Rule numbers are the RFC's (§1.2 R1–R11, §2.4 M1–M5, §8 refusals).
  */
 
+import { camelCase } from '../config/file-naming.js';
 import { declaredPatternNames } from '../patterns/compose.js';
 import type { EntityDefinition } from './entity-definition.schema.js';
 import { fieldColumnNullable, foreignKeyColumnNullable } from './field-nullability.js';
@@ -47,13 +48,12 @@ export function inheritsOf(
 }
 
 /**
- * The relation key of a family edge (RFC-0006 §3.1): the entity name camelCased, `[-_\s]` followed by a letter OR A
- * DIGIT (`call_2` → `call2`, matching the relations manifest's own `camelCase`, `src/emitters/relations/types.ts`).
- * The ONE owner — the manifest (`build-graph.ts`) names the edge with it and the generated repositories print the
- * same key into `with:`, so the two cannot disagree. `src/config/file-naming.ts`'s `camelCase` would keep `call_2`.
+ * The relation key of a family edge (RFC-0006 §3.1): the entity name camelCased (`call_2` → `call_2`). The ONE owner —
+ * the manifest (`build-graph.ts`) names the edge with it and the generated repositories print the same key into
+ * `with:`, so the two cannot disagree.
  */
 export function familyRelationKey(entityName: string): string {
-	return entityName.replace(/[-_\s]+([a-zA-Z0-9])/g, (_, c: string) => c.toUpperCase());
+	return camelCase(entityName);
 }
 
 /** One child of a base, across an entity set: its name and the kind value it is `as`. */

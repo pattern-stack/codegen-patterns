@@ -40,14 +40,13 @@ import { fieldLengthIssues, stringLengthBounds } from "../../../src/schema/field
 // drizzle/postgres directly, not through `target:`: this pipeline keeps its own copy until its cut (TGT-0 § Next 2).
 import { renderColumnDefault, timestampColumn, varcharColumn } from "../../../src/targets/drizzle/postgres/columns.js";
 import { zodLengthChecks } from "../../entity/new/backend/entity-locals.js";
+import { camelCase, pascalCase } from '../../../src/config/file-naming.js';
 
 // ============================================================================
-// Naming Helpers (inlined to avoid import issues with Hygen)
+// Naming Helpers
 // ============================================================================
 
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-const camelCase = (s) => s.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
-const pascalCase = (s) => capitalize(camelCase(s));
 const pluralize = (s) => pluralizePkg.plural(s);
 
 // ============================================================================

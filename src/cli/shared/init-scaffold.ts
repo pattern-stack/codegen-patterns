@@ -258,6 +258,8 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	// The plain errors (PW-0) — the error-body owner db-constraint-errors.ts and known-errors.ts import, and what a pattern-stack
 	// wiring project's use cases throw (PW-3).
 	{ runtime: 'errors.ts', target: 'errors.ts' },
+	// The one camelCase rule, for what names a property from a column: db-constraint-errors.ts and the Activity base class.
+	{ runtime: 'camel-case.ts', target: 'camel-case.ts' },
 	// The settings loader (SET-1) — what a pattern-stack project's `<generated>/settings.ts`, a Nest project's database
 	// module and every project's drizzle.config.ts call.
 	{ runtime: 'settings.ts', target: 'settings.ts' },

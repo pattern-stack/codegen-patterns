@@ -109,7 +109,9 @@ tenant_scoped: { column: organization_id } # scope on this column instead
 
 ## `fields:` — columns
 
-Each key is a `snake_case` column; the generated TS property is `camelCase`.
+Each key is a `snake_case` column; the generated TS property is `camelCase`. Only an underscore before a lower-case
+letter is folded: `address_2` stays `address_2`, `billing_address_2` is `billingAddress_2`. The same holds for
+relationship and entity names.
 
 ```yaml
 fields:
@@ -289,6 +291,9 @@ project value decides; there is no per-junction knob. A `datetime` field you dec
 `timezone:`.
 
 ## `relationships:` — foreign keys + typed accessors
+
+A relationship's name, and an `inverse:`, is a plain identifier: letters, digits and `_`, not starting with a digit.
+`my-thing` is refused; write `my_thing`.
 
 ```yaml
 relationships:

@@ -8,7 +8,6 @@
  *   - camelCase conversion, nullability, field-type mapping for all 6 types.
  *   - Alphabetical ordering of interfaces, union members, registry entries.
  *   - Merge policy: top-level events override entity-sugar on `type` collision.
- *   - toCamelCase / toPascalCase helpers.
  *   - generateEventCodegen: dry-run (written:false), real writes, empty stub.
  */
 
@@ -30,8 +29,6 @@ import {
 	collectMergedEvents,
 	generateEventCodegen,
 	mergeEvents,
-	toCamelCase,
-	toPascalCase,
 } from '../../cli/shared/event-codegen-generator.js';
 import type { EventDefinition } from '../../schema/event-definition.schema.js';
 import { EventDefinitionSchema } from '../../schema/event-definition.schema.js';
@@ -133,37 +130,6 @@ const crmIntegrationStarted = {
 	},
 	retry: { attempts: 3, backoff: 'exponential' },
 } as unknown as EventDefinition;
-
-// ---------------------------------------------------------------------------
-// Case helpers
-// ---------------------------------------------------------------------------
-
-describe('toCamelCase', () => {
-	test('converts snake_case to camelCase', () => {
-		expect(toCamelCase('contact_id')).toBe('contactId');
-		expect(toCamelCase('event_id')).toBe('eventId');
-		expect(toCamelCase('received_at')).toBe('receivedAt');
-	});
-
-	test('single token stays lowercase', () => {
-		expect(toCamelCase('currency')).toBe('currency');
-		expect(toCamelCase('id')).toBe('id');
-	});
-
-	test('multi-segment snake works', () => {
-		expect(toCamelCase('a_b_c')).toBe('aBC');
-	});
-});
-
-describe('toPascalCase', () => {
-	test('converts snake_case to PascalCase', () => {
-		expect(toPascalCase('contact_created')).toBe('ContactCreated');
-		expect(toPascalCase('stripe_payment_received')).toBe('StripePaymentReceived');
-		expect(toPascalCase('webhook_outbound_contact_sync')).toBe(
-			'WebhookOutboundContactSync',
-		);
-	});
-});
 
 // ---------------------------------------------------------------------------
 // buildTypesContent
