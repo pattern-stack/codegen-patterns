@@ -77,15 +77,7 @@ Every file is a **complete-file write** with the `@generated` banner. No inject 
 
 ## Version pairing (contract)
 
-The emitter emits imports against, and the consumer must install:
-
-| Package | Range |
-|---|---|
-| `@pattern-stack/frontend-patterns` | `^0.2.0-alpha.18` (alpha dist-tag) |
-| `@tanstack/react-db` | `^0.1.55` |
-| `@tanstack/electric-db-collection` | `^0.2.11` |
-| `@tanstack/query-db-collection` | `^1.0.6` |
-| `@tanstack/react-query` | `^5.x` |
+The emitter emits imports against the packages of `src/emitters/frontend/deps.ts`, which is the one table of their versions (FE-0 says why they move together).
 
 Pinned as a constant in `src/emitters/frontend/deps.ts`; emitted into a comment block in `generated/index.ts` so drift is visible in the consumer. (Doctor-style package.json validation: open question.)
 

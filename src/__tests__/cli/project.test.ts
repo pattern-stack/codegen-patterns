@@ -287,15 +287,14 @@ describe('mergeFrontendDeps', () => {
 		expect(res.added).toContain('overrides.@tanstack/db');
 	});
 
-	test('preserves an existing override — only adds missing keys', () => {
+	test('rewrites an override that would force another copy', () => {
 		const raw = JSON.stringify({
 			dependencies: {},
-			overrides: { '@tanstack/db': '0.5.11' },
+			overrides: { '@tanstack/db': '0.5.11', other: '1.0.0' },
 		});
 		const res = mergeFrontendDeps(raw);
-		// the consumer's pin wins, exactly as it does for a dependency range
-		expect(JSON.parse(res.content).overrides['@tanstack/db']).toBe('0.5.11');
-		expect(res.added).not.toContain('overrides.@tanstack/db');
+		expect(JSON.parse(res.content).overrides).toEqual({ ...FRONTEND_DEP_OVERRIDES, other: '1.0.0' });
+		expect(res.corrected).toContain('overrides.@tanstack/db 0.5.11 → $@tanstack/db');
 	});
 
 	test('adds only the overrides when every dependency is already present', () => {

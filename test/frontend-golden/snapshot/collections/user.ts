@@ -2,7 +2,7 @@
 // Hand edits are overwritten on re-emit. Regenerate with `bun run codegen`.
 
 import { queryCollectionOptions } from '@tanstack/query-db-collection';
-import { createCollection } from '@tanstack/react-db';
+import { BTreeIndex, createCollection } from '@tanstack/react-db';
 import { queryClient } from '../query-client';
 import { userApi } from '../api/user';
 import type { UserCached } from '../rows/user';
@@ -10,6 +10,8 @@ import type { UserCached } from '../rows/user';
 export const userCollection = createCollection(
 	queryCollectionOptions({
 		id: 'users',
+		autoIndex: 'eager',
+		defaultIndexType: BTreeIndex,
 		queryKey: ['users'],
 		queryClient,
 		// pagination-by-default: the list endpoint returns a Page<T> envelope, so

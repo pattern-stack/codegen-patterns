@@ -1,6 +1,6 @@
 /**
  * `subset.ts` (SYNC-2): what a browser may ask of a feed beyond the feed itself, and that nothing of what it sent is sent on
- * but a parse of it. The texts under "what the client prints" are `@tanstack/electric-db-collection` 0.2.41's own.
+ * but a parse of it. The texts under "what the client prints" are `@tanstack/electric-db-collection`'s own (0.2.41 and 0.3.15 print the same).
  */
 import { describe, expect, it } from 'bun:test';
 

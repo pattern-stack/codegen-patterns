@@ -1,6 +1,6 @@
 # SYNC-3: the browser reads the live feeds
 
-**Status:** **step 1 is built** (section 1), and **step 2** (section 2, generated rows) is built; steps 3 to 6 are not. Third version: **a feed has no token any more** (decided 23 December; what the server does is in `SYNC-2.md`) · **Follows:** SYNC-2 (the gateway) and the feed openings, SYNC-4 (parts, kinds, links) · **Closes:** #733 (step 4) · **Next:** SYNC-5 (who may read a feed)
+**Status:** **step 1 is built** (section 1), **step 2** (section 2, generated rows) and **step 3** (section 3, the packages) are built; steps 4 to 6 are not. Third version: **a feed has no token any more** (decided 23 December; what the server does is in `SYNC-2.md`) · **Follows:** SYNC-2 (the gateway) and the feed openings, SYNC-4 (parts, kinds, links) · **Closes:** #733 (step 4) · **Next:** SYNC-5 (who may read a feed)
 
 ## Problem
 
@@ -108,12 +108,11 @@ export type TaskReference = …; export type TaskSummary = …; export type Task
   the map means nothing rests on two rules staying alike.
 - **Four options are gone, each an error that says what is there instead:** `locations.dbEntities`, `frontend.parsers`, `frontend.sync.columnMapper` and `columnMapperNeedsCall`.
 
-## 3. The pinned packages
+## 3. The pinned packages (built)
 
-**On the pinned packages the browser gets no signed feeds.** Run on 23 December 2026: a real Electric 1.7.10, the rules as our printer makes them, twelve rows in each feed, both sets at once
-(`electric-db-collection` 0.2.41 with db 0.5.33; 0.3.15 with db 0.6.17).
+The generated frontend is on `@tanstack/db` 0.6.17, `react-db` 0.1.95, `electric-db-collection` 0.3.15 and `query-db-collection` 1.2.1 (FE-0 has the row, `deps.ts` states it), because on the set before it a row could stay on a page after its reader might no longer see it. Run on 23 December 2026: a real Electric 1.7.10, the rules as our printer makes them, both sets:
 
-| The row should leave when | Pinned | Newer |
+| The row should leave when | 0.2.41 with db 0.5.33 | 0.3.15 with db 0.6.17 |
 |---|---|---|
 | it is deleted, or moves to another tenant or another user | leaves | leaves |
 | **its owner is hidden or deleted** (a tenant's part) | **stays** | leaves |
@@ -124,12 +123,11 @@ export type TaskReference = …; export type TaskSummary = …; export type Task
 
 A feed loaded on demand isn't read live in the browser (section 4). Loaded whole, the newest version, 1.0.0-rc.1.10, gives the same right answers as 0.3.15.
 
-What left was gone by the first look, about 0.1 s after the last change, and every row that may be seen again came back. A part with no tenant leaves even on the pinned set: one condition works, two don't, and the tenant is one of them.
-
-- The four packages that carry `@tanstack/db` move together, to one row of FE-0's table. `@pattern-stack/frontend-patterns` asks for db `^0.5.11`, so the `overrides` entry, belt and braces until now, becomes necessary. FE-0's smoke is the judge: one copy, and the emitted tree compiles.
-- The set run here is 0.6.17 / 0.1.95 / 0.3.15. `query-db-collection` of the same row has to be found.
-- **The table above becomes a test** in `just test-electric`, through the real client, so the next move of a pin or of Electric answers to it.
-- db 0.6 no longer makes an index by itself (ran). A collection of more than a few hundred rows that is filtered by a key turns it on.
+- **Held by** `test/integration/feeds-leave-the-page.integration.test.ts` (`just test-electric`): the client's packages are installed from the frontend's own list, so the next move of a pin or of Electric answers to it. After each change a page holds every row its rules allow and no other, and has the row again when the change is undone. On the old set seven of its eight changes leave a row behind.
+- **The `overrides` entry is needed:** `@pattern-stack/frontend-patterns` asks for db `^0.5.11`. `just test-smoke-frontend` fails without it, with three copies.
+- **The shared package runs on 0.6,** in the smoke's `run/` checks: the write hooks, a feed's problems, dates and link rows. Nothing generated had to change for it.
+- **Every generated collection is indexed** (`autoIndex: 'eager'`, `BTreeIndex`): db 0.6 makes no index by itself. FE-0 has the numbers.
+- **A row read from a collection now also carries `$synced`, `$origin`, `$key` and `$collectionId`.** The REST DTOs drop them from a write.
 
 ## 4. Asking for a feed, the session, collections
 

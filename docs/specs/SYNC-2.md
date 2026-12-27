@@ -137,7 +137,7 @@ cmp     := = | < | <= | > | >=
 column  := a double-quoted name, one of the feed's `queryableColumns`
 ```
 
-Read from the pinned `@tanstack/electric-db-collection` (0.2.41, `sql-compiler.ts`; 0.3.15 prints the same). **Beyond "columns compared with parameters, AND, OR, IN,
+Read from `@tanstack/electric-db-collection` (`sql-compiler.ts`, the same file in 0.2.41 and in the pinned 0.3.15). **Beyond "columns compared with parameters, AND, OR, IN,
 IS NULL and parentheses", it really sends:** `true = true` for every query with no filter (without it, no unfiltered on-demand query loads); `= ANY($n)`, which is its
 `IN`; `NOT (…)` and `IS NOT NULL` for `not(…)`; `LIKE` / `ILIKE`; and `true` / `false` for some comparisons with a boolean. Each compares one column with one parameter or says a constant.
 **It can also send, and the gateway refuses:** a column compared with a column, and functions (`UPPER`, `LOWER`, `LENGTH`, `CONCAT`, `COALESCE`): a live query that uses

@@ -233,19 +233,16 @@ browser. Which type each hook and call hands out, and how dates are read, is in 
 The hook/mutation/store/provider logic is consumed from
 `@pattern-stack/frontend-patterns` (`createEntityHooks`, `createStore`) — the
 generated files are thin wiring. **The consumer's frontend installs that package
-plus the paired TanStack libraries.** `project init` adds the version-pairing
-deps to `apps/frontend/package.json` when `generate.frontend: true` (idempotent
-merge — only missing keys added, existing version ranges preserved); when no
-frontend package.json exists it prints the list to install. `@pattern-stack/codegen`
+plus the paired TanStack libraries.** `project init` adds them to
+`apps/frontend/package.json` when `generate.frontend: true`; when no frontend
+package.json exists it prints the list to install. `@pattern-stack/codegen`
 itself gains no runtime dependency.
 
-| Package | Range |
-|---|---|
-| `@pattern-stack/frontend-patterns` | `^0.2.0-alpha.18` |
-| `@tanstack/react-db` | `^0.1.55` |
-| `@tanstack/electric-db-collection` | `^0.2.11` |
-| `@tanstack/query-db-collection` | `^1.0.6` |
-| `@tanstack/react-query` | `^5.0.0` |
+The versions are in one table, [`src/emitters/frontend/deps.ts`](src/emitters/frontend/deps.ts),
+and in the comment at the top of the generated `index.ts`. The `@tanstack/*db*`
+packages are pinned exactly and move together, and the `overrides` entry beside
+them is needed. `project init` rewrites those to the table; any other dependency
+you already have is left as it is.
 
 ### `frontend:` config block
 

@@ -1034,7 +1034,8 @@ interface PackageJsonMergeResult {
  *
  * Two rules, by what the entry is:
  *
- * - **The lockstep set ({@link FRONTEND_LOCKSTEP_DEPS}) is corrected.** Those
+ * - **The lockstep set ({@link FRONTEND_LOCKSTEP_DEPS}) and the overrides
+ *   ({@link FRONTEND_DEP_OVERRIDES}) are corrected.** Those
  *   four pin `@tanstack/db` exactly and release together; any other value —
  *   the caret ranges `project init` wrote before FE-0, or one package moved
  *   without the other three — splits the tree into several `@tanstack/db`
@@ -1045,8 +1046,7 @@ interface PackageJsonMergeResult {
  *   `just test-smoke-frontend` proves, and moving it is a codegen change.
  * - **Everything else only ADDS missing keys** — an existing entry is
  *   preserved verbatim (the consumer's choice wins; mirrors
- *   {@link mergeTsconfig}). That includes `overrides`: a consumer's own
- *   `@tanstack/db` override is theirs.
+ *   {@link mergeTsconfig}).
  *
  * Re-running init never duplicates or reorders existing entries — when every
  * required key in BOTH maps is already present and the lockstep set already
@@ -1083,10 +1083,9 @@ export function mergeFrontendDeps(raw: string): PackageJsonMergeResult {
 	const overrides = (parsed.overrides ?? {}) as Record<string, unknown>;
 	const addedOverrides: string[] = [];
 	for (const [pkg, spec] of Object.entries(FRONTEND_DEP_OVERRIDES)) {
-		if (!(pkg in overrides)) {
-			overrides[pkg] = spec;
-			addedOverrides.push(`overrides.${pkg}`);
-		}
+		if (!(pkg in overrides)) addedOverrides.push(`overrides.${pkg}`);
+		else if (overrides[pkg] !== spec) corrected.push(`overrides.${pkg} ${String(overrides[pkg])} → ${spec}`);
+		overrides[pkg] = spec;
 	}
 
 	if (added.length === 0 && addedOverrides.length === 0 && corrected.length === 0) {
@@ -1644,15 +1643,14 @@ export async function buildInitPlan(
 		const depsList = Object.entries(FRONTEND_EMITTED_DEPS)
 			.map(([p, r]) => `${p}@${r}`)
 			.join(', ');
-		// FE-0 (#620): the override is belt-and-braces — the lockstep pins are
-		// what keep one `@tanstack/db` (deps.ts). Named for every manager, since a
-		// consumer doing this by hand may not be on bun or npm.
+		// FE-0 (#620): the override is needed beside the pins (deps.ts). Named for
+		// every manager, since a consumer doing this by hand may not be on bun or npm.
 		const overridesList = Object.entries(FRONTEND_DEP_OVERRIDES)
 			.map(([p, spec]) => `"${p}": "${spec}"`)
 			.join(', ');
 		const overridesNote =
 			` — and add {${overridesList}} under "overrides" (npm/bun), "pnpm.overrides" (pnpm)` +
-			` or "resolutions" (yarn) — it keeps a single @tanstack/db if a transitive range ever disagrees with the pin`;
+			` or "resolutions" (yarn). It is needed: @pattern-stack/frontend-patterns asks for an older @tanstack/db, and without it the app has two`;
 		if (fs.existsSync(pkgPath)) {
 			const raw = fs.readFileSync(pkgPath, 'utf-8');
 			const merged = mergeFrontendDeps(raw);
