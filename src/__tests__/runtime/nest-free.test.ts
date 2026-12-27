@@ -47,6 +47,8 @@ const ENTRIES = [
   'requester.ts',
   // H-1b: the Hono view of the commands.
   'http/hono.ts',
+  // SYNC-0: a caller's rule for an Electric feed.
+  'sync/feed-rule.ts',
   ...NEST_FREE_SUBSYSTEMS.map((name) => `subsystems/${name}/core.ts`),
   // S-1: the event bus backends the pattern-stack `events` system constructs (imported by path, the selected one only).
   'subsystems/events/event-bus.drizzle-backend.ts',

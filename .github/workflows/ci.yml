@@ -92,6 +92,11 @@ jobs:
       - name: Run the jobs engine's Postgres gate
         run: just test-jobs-integration
 
+      # SYNC-0: a caller's Electric feed holds the rows the generated repository returns, on a real Electric, and what
+      # that Electric takes in a `where`. Two short-lived stacks (Postgres + Electric) of its own.
+      - name: Run the Electric gate
+        run: just test-electric
+
   # Publish to npm on every merge to main, gated on green tests. Runs the
   # tarball smoke (#190), then publishes the root + each opted-in workspace
   # package IFF its version isn't already on npm — so merges without a

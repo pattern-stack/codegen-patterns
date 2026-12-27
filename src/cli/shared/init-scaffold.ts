@@ -289,6 +289,9 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	// controller, because the `?include=` parameter is validated on every read
 	// route whether or not the entity exposes an allowlist (closed by default).
 	{ runtime: 'http/includes.ts', target: 'http/includes.ts' },
+	// SYNC-0: an entity's scope printed for Electric. Reads the scope and the requester context above, which are vendored
+	// too. No generated file imports it yet.
+	{ runtime: 'sync/feed-rule.ts', target: 'sync/feed-rule.ts' },
 	// EAV helpers — referenced by generated services on `eav_value_table` entities
 	{ runtime: 'eav-helpers.ts', target: 'eav-helpers.ts' },
 	// OpenAPI registry (OPENAPI-1/2) — generated modules register Zod DTOs

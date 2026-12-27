@@ -64,6 +64,7 @@ just test-smoke                      # End-to-end smoke: scaffold + generate + t
 just test-smoke-frontend             # Frontend smoke: generate.frontend + real npm install + typecheck the emitted tree
 just test-all                        # typecheck + unit + baseline + 8 smokes + junction + integration-emit + studio (CI)
 just test-integration                # Scaffold integration suite (Docker + codegen + NestJS + CRUD) — own CI job
+just test-electric                   # A real Electric: what it takes in a where, and feeds = repository rows (Docker, ~35s)
 
 # Database (scaffold testing)
 just db-up                           # Start Postgres
@@ -165,6 +166,19 @@ not-found too. The read use cases are one line onto them, and they are still wha
 until LAYER-5 rebinds. A pattern's service method with one of those names is refused: declared, by the composition check
 (`apiReadVocabulary`, at `entity validate` and at generation); undeclared, by the service's constructor
 (`claimGeneratedReads`), which also refuses a service base's `count`, since `page` counts through the repository.
+
+### Electric feeds (SYNC-0, `docs/specs/SYNC-0.md`)
+
+`feedRule(SCOPES.<table>, requester, owner)` (`runtime/sync/feed-rule.ts`) prints the scope the generated manifest carries as
+Electric's `table`, `where` and `params`: which rows this caller's feed holds. Nothing generated uses it yet. The generated
+repository prints its own tenant, soft-delete and user flags from the same YAML, so the two agreeing is tested, not given.
+The printer has a row per key of `ScopeConfig`, so a new axis does not compile until Electric's side is printed or refused; a
+scope it can't print throws (`FeedRefusedError`), never a wider rule. Refused today: a user-tracked table, a family child or
+a part whose followed row can drop it (SYNC-4), and, for a tenant-scoped table, a caller across tenants or in the system
+partition. `just test-electric` holds the generated repository and its feeds on a real, pinned Electric to a list of rows
+written by hand; add a case there for every new kind of scope. Electric's answers are in the spec's table: only
+`IN (SELECT …)`, bare column names, enums as `::text`, and `IS NOT NULL` beside every nullable column a rule with a
+subquery compares, or rows are lost without an error.
 
 ### Joined-table inheritance (`inherits:`, RFC-0006, #875)
 
@@ -275,6 +289,7 @@ src/                    # Generator source code
 runtime/                # Code shipped into user's generated project
   base-classes/         # BaseRepository, BaseService, family repos/services, WithAnalytics
   subsystems/           # Infrastructure: events, jobs, cache, storage, auth
+  sync/                 # A caller's rule for an Electric feed (SYNC-0)
   constants/            # Injection tokens
   types/                # DrizzleClient type
 templates/              # Hygen EJS templates (backend pipelines)
@@ -750,7 +765,7 @@ late), and the smoke gate fails on a dangling `$ref` or a prefill its own DTO re
 - **Baseline tests**: `just test-baseline` — generate the closed entity set in `test/fixtures/entities/` (config `test/fixtures/codegen.config.yaml`) into repo-root `packages/api/src/` — the clean-lite-ps module tree plus the two cross-entity post-steps the CLI runs (the ADR-017 `modules.ts` / `schema.ts` barrels and REL-1's `relations.ts` manifest) — typecheck it against the in-repo runtime (`test/tsconfig.baseline.json`, which maps `@shared/*` onto `runtime/` and `@gen/*` onto the generated backend root so the scaffold's `database.module.ts` resolves its manifest import), and compare to `test/baseline/` snapshots. One pass, as `entity new --all` runs it (`entityNewArgs`): a render reads the whole set from the YAML, never from what an earlier render left on disk. Start from pristine state — the runner wipes the generated directories on each run.
 - **CI** (`.github/workflows/ci.yml`), on every PR to `main` and every push to `main`:
   - job `test-all` → `just test-all` = `typecheck` + `test-unit` + `test-baseline` + `test-smoke` + `test-smoke-subsystems` + `test-smoke-relationship` + `test-smoke-junction` + `test-smoke-junction-cross-domain` + `test-smoke-capability` + `test-smoke-frontend` + `test-junction` + `test-sqlite` + `test-integration-emit` + `test-smoke-integration` + `test-studio` + `test-wiring` + `test-smoke-pattern-stack` + `test-smoke-hono`
-  - job `test-integration` → `just test-integration` (needs Docker, hence its own job)
+  - job `test-integration` → `just test-integration` + `test-semantic-integration` + `test-jobs-integration` + `test-electric` (each needs Docker, hence their own job)
   - `publish` requires both.
 - **Adding a gate:** put it in `just test-all`, or give it a CI job. A gate that runs nowhere in CI rots — all three gates in #599 were red on `main` for exactly that reason.
 - **A gate must be able to fail on its own subject.** Running in CI is not enough — all of #726's variants *were* in CI and *were* running. Three shapes to check when you write or review one: (a) the harness file must **parse** — `test/smoke/run-smoke-junction.ts` did not, so the gate had never executed on eleven PRs and every one of those reds was read as inherited; (b) assertions must resolve through the **same configuration as the code under test** — the junction smoke looked for the relations manifest at the default `src/generated/` even on its `--layout custom` legs, so it could not have caught the hardcoded import it existed to guard; (c) an **absent input must not default to permissive** — ARCH-1 dropped `ownedTableNames` from an explicit key list and `processFieldFeatures` reads an absent set as *every target is owned*, silently reverting #636 and surfacing as an unrelated error. A gate that cannot fail on its own subject buys false confidence, which is worse than no gate.

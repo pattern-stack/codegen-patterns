@@ -1,0 +1,9 @@
+# No test at all: one list, the same for every tenant and every caller.
+entity:
+  name: label
+  plural: labels
+
+fields:
+  name:
+    type: string
+    required: true

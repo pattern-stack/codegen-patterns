@@ -8,6 +8,7 @@ import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import ts from 'typescript';
 
 import projectNoun from '../../cli/commands/project.js';
 import {
@@ -935,5 +936,23 @@ describe('vendoredRuntimeFiles', () => {
 		const hono = vendoredRuntimeFiles('pattern-stack', HTTP_LAYERS.hono).map((v) => v.runtime);
 		expect(hono).toContain('http/hono.ts');
 		expect(hono.length).toBe(plain.length + 1);
+	});
+
+	test('each closure is whole: what a vendored file imports beside it is vendored there', () => {
+		for (const files of [vendoredRuntimeFiles('nest'), vendoredRuntimeFiles('pattern-stack', HTTP_LAYERS.hono)]) {
+			const targets = new Set(files.map((v) => v.target));
+			for (const v of files) {
+				for (const { fileName } of ts.preProcessFile(loadRuntimeFile(v.runtime), true, true).importedFiles) {
+					if (!fileName.startsWith('.')) continue;
+					const at = path.posix.join(path.posix.dirname(v.target), fileName);
+					const found = targets.has(`${at}.ts`) || targets.has(`${at}/index.ts`);
+					expect({ file: v.target, imports: fileName, found }).toEqual({ file: v.target, imports: fileName, found: true });
+				}
+			}
+		}
+		// SYNC-0: Electric's printer reaches an app under either wiring, before anything generated imports it.
+		for (const wiring of ['nest', 'pattern-stack'] as const) {
+			expect(vendoredRuntimeFiles(wiring).map((v) => v.target)).toContain('sync/feed-rule.ts');
+		}
 	});
 });

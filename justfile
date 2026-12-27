@@ -225,6 +225,12 @@ test-jobs:
 test-jobs-integration:
     bun test "{{justfile_directory()}}/test/integration/jobs-postgres-store.integration.test.ts" "{{justfile_directory()}}/test/integration/jobs-redis-limiters.integration.test.ts"
 
+# Electric (SYNC-0), on a Postgres and an Electric of its own (testcontainers, needs Docker; ~35s): what the pinned
+# Electric takes in a `where`, and that a caller's feed holds the rows the generated repository returns. In CI's
+# test-integration job. Without Docker it fails.
+test-electric:
+    bun test "{{justfile_directory()}}/test/integration/electric-where.integration.test.ts" "{{justfile_directory()}}/test/integration/feed-same-rows.integration.test.ts"
+
 # LISTEN-NOTIFY-2 (0.17.2) — `app.close()` leaves ZERO surviving LISTEN %wake%
 # backends. Boots a real Nest context with the events drainer's listen_notify ON
 # against a real Postgres (testcontainers), closes it, and asserts pg_stat_activity
