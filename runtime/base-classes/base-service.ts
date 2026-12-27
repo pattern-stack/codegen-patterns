@@ -22,7 +22,7 @@
 import { NotFoundError } from '../errors';
 import type { DomainEvent, DrizzleTransaction, IEventBus } from '../subsystems/events/event-bus.protocol';
 import { entitySnapshot, diffSnapshots, buildLifecycleEvent, buildChangeEvents } from './lifecycle-events';
-import { assertGeneratedReadsOwned, GENERATED_READS, overrideBetween } from './read-surface';
+import { assertGeneratedReadsOwned, GENERATED_READS, overrideBetween, refuseOlderGeneratedCode } from './read-surface';
 import { tryGetRequester, withTenantScope } from './tenant-context';
 
 // ============================================================================
@@ -149,6 +149,8 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
     owner: abstract new (...args: never[]) => unknown,
     apiReads: readonly string[],
   ): void {
+    // Up to 0.37.1 a generated service passed its class alone.
+    if (apiReads === undefined) refuseOlderGeneratedCode(owner.name);
     const counts = overrideBetween(owner, BaseService, ['count']);
     if (counts) {
       throw new Error(

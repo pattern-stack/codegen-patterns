@@ -46,6 +46,7 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 
+import { refuseOlderGeneratedCode } from './read-surface';
 import { column } from './table-columns';
 import {
   CrossUserWriteError,
@@ -516,6 +517,10 @@ export type TableScope<T extends PgTable> = ScopeConfig & { readonly table: T };
 
 /** Bind a scope to its table — what the manifest emits for every entity and junction table. */
 export function tableScope<T extends PgTable>(table: T, cfg: ScopeConfig): TableScope<T> {
+  // A manifest generated up to 0.37.1 says `enforcement` in every scope, and nothing does since. It builds them when it is
+  // loaded, so this stops a process that builds no generated service too: a worker or a script, whose old link repositories
+  // don't say what their ends are and would read every tenant's links.
+  if ('enforcement' in cfg) refuseOlderGeneratedCode('The relations manifest');
   return Object.freeze({ ...cfg, table });
 }
 
@@ -577,3 +582,12 @@ function sourceTable(table: PgTable): string {
 /** Where Drizzle keeps them on a table (`Table.Symbol`, left out of its types). The same on 1.0.0-rc.4 and rc.5. */
 const ORIGINAL_NAME = Symbol.for('drizzle:OriginalName');
 const SCHEMA = Symbol.for('drizzle:Schema');
+
+/**
+ * Gone (SCOPE-1), and it does nothing: relations manifests generated up to 0.37.1 import the name, and without it the app
+ * stops on a missing export instead of saying what to do. What stops such a process at load is {@link tableScope}: a manifest
+ * only calls this inside a function. A root read is scoped by the client itself now.
+ */
+export function scopedRoot(): never {
+  return refuseOlderGeneratedCode('scopedRoot');
+}
