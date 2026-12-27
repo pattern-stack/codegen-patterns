@@ -12,13 +12,22 @@
  * The guarded route returns the AMBIENT requester's userId — proving the
  * principal propagated THROUGH the guard into handler-scope ALS context, which
  * is exactly what `BaseRepository.scopePredicate()` reads to scope a query.
+ *
+ * It also mounts the vendored `AuthController` with a stand-in provider, so the
+ * harness can run an OAuth connect through it (AUTH-1).
  */
-import { Controller, Get, Injectable, Module } from '@nestjs/common';
+import { Controller, Get, Global, Injectable, Module } from '@nestjs/common';
 import {
+  AUTH_CONNECTION_GRANT_SINK,
   AuthModule,
   AUTH_USER_CONTEXT,
   Public,
+  STRATEGY_REGISTRY,
+  type ConnectionGrantInput,
+  type IConnectionGrantSink,
+  type IProviderStrategy,
   type IUserContext,
+  type ProviderStrategyRegistry,
 } from '@shared/subsystems/auth';
 import { tryGetRequester } from '@shared/base-classes/tenant-context';
 
@@ -51,11 +60,46 @@ export class ProbeController {
   }
 }
 
+/** Every grant the OAuth callback saved, for the harness to read. */
+export const savedGrants: ConnectionGrantInput[] = [];
+
+const grantSink: IConnectionGrantSink = {
+  createOrUpdateFromOAuthGrant: async (grant) => void savedGrants.push(grant),
+};
+
+/** A provider that approves whoever opens its link. */
+const strategies: ProviderStrategyRegistry = new Map([
+  [
+    'probe',
+    {
+      buildAuthorizeUrl: ({ state }: { state: string }) => `https://provider.example.test/authorize?state=${state}`,
+      exchangeCodeForTokens: async ({ code }: { code: string }) => ({ accessToken: `token for ${code}` }),
+    } as unknown as IProviderStrategy,
+  ],
+]);
+
+/** Global: `AuthController` lives in `AuthModule` and resolves these there. */
+@Global()
+@Module({
+  providers: [
+    { provide: AUTH_USER_CONTEXT, useClass: DevUserContext },
+    { provide: AUTH_CONNECTION_GRANT_SINK, useValue: grantSink },
+    { provide: STRATEGY_REGISTRY, useValue: strategies },
+  ],
+  exports: [AUTH_USER_CONTEXT, AUTH_CONNECTION_GRANT_SINK, STRATEGY_REGISTRY],
+})
+class AuthProbePortsModule {}
+
 @Module({
   imports: [
-    AuthModule.forRoot({ encryptionKey: 'env', oauthStateStore: 'memory' }),
+    AuthProbePortsModule,
+    AuthModule.forRoot({
+      encryptionKey: 'env',
+      oauthStateStore: 'memory',
+      enableController: true,
+      redirectUriBase: 'http://localhost:3000',
+    }),
   ],
-  providers: [{ provide: AUTH_USER_CONTEXT, useClass: DevUserContext }],
   controllers: [ProbeController],
 })
 export class AuthProbeModule {}

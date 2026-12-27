@@ -74,6 +74,14 @@ The `auth-integrations` install:
 `AuthModule`'s injector) resolves the `AUTH_CONNECTION_*` providers exposed
 by it.
 
+## Whose account gets saved
+
+`AUTH_CONNECTION_GRANT_SINK` saves an account for the person who started the connect. The auth subsystem makes sure it is
+theirs: only the browser that opened `GET /auth/:provider/connect` can finish it, and any other gets a 403 before the
+provider is called. Your part is to send the person's own browser to that route, on the same host as `redirectUriBase`
+(a link, a button or a popup), and to pass `redirect` as a path on that site. If you write your own connect routes, build
+them on `startOAuthConnect` and `finishOAuthConnect` from the auth subsystem. See `docs/specs/AUTH-1.md`.
+
 ## Two interfaces, two purposes
 
 The auth subsystem requires three narrow ports:
@@ -124,6 +132,8 @@ After install:
       upserts on `(user_id, provider)`. Re-running with a different access
       token replaces the prior token; omitting `refreshToken` keeps the
       existing ciphertext.
+- [ ] Start a connect, copy the provider's link into a private window and approve there: the callback answers 403 and
+      nothing is saved.
 - [ ] `markRequiresReauth(connectionId)` flips status to `requires_reauth`.
 - [ ] `disconnect(connectionId)` flips status to `revoked` and clears the
       stored ciphertexts.

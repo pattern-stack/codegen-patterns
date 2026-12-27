@@ -3,8 +3,8 @@
  * `DrizzleOAuthStateStore` (`state-store.drizzle-backend.ts`).
  *
  * One row per outstanding /connect → /callback dance. Single-use; rows are
- * deleted on consume. A periodic sweep (or a `WHERE expires_at < now()`
- * filter on read) clears abandoned rows.
+ * deleted on consume. An expired row is refused, and stays until something
+ * deletes it: `DELETE ... WHERE expires_at < now()` is safe at any time.
  *
  * Columns:
  *   - `state`       — opaque random token, primary key.
@@ -12,6 +12,10 @@
  *                     the auth subsystem doesn't constrain this to UUID
  *                     because some apps key users by external id).
  *   - `redirect`    — optional post-callback redirect path.
+ *   - `browser_key_hash` — SHA-256 of the key the connect gave its browser; the
+ *                     callback takes only a browser that holds it (AUTH-1).
+ *                     The default, `''`, matches no key: a row an older
+ *                     release wrote is refused.
  *   - `expires_at`  — TTL boundary; entries past this are treated as absent.
  *
  * Convention: schema files live at the root of the subsystem dir
@@ -24,6 +28,7 @@ export const authOAuthState = pgTable('auth_oauth_state', {
   state: text('state').primaryKey(),
   userId: text('user_id').notNull(),
   redirect: text('redirect'),
+  browserKeyHash: text('browser_key_hash').notNull().default(''),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 });
 

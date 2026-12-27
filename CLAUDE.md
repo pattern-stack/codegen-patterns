@@ -488,6 +488,13 @@ the `connections` system (which builds its own `ConnectionRepository`, because p
 a system can't depend on a module). With `connections` composed, each provider factory takes the store as its second
 argument. The OAuth routes, `IUserContext` and the guard are H-2's.
 
+**An OAuth connect is finished by the browser that started it (AUTH-1, `docs/specs/AUTH-1.md`).** The `state` says whose
+connect a callback finishes, never who arrived with it. `runtime/subsystems/auth/runtime/oauth-connect.ts` (Nest-free, in
+`auth/core`) owns the check: `startOAuthConnect` gives the browser a key in a `__Host-` cookie and keeps its hash with
+the state, and `finishOAuthConnect` refuses any other browser before the provider is called. A route calls those, never
+`IOAuthStateStore` itself. The table is written twice, by the runtime and by `templates/subsystem/auth/`: change both
+(`auth-oauth-state-schema.test.ts`).
+
 **Identity under pattern-stack (ID-1, `docs/specs/ID-1.md`).** `subsystem install identity` (pattern-stack only; refused
 under Nest) vendors `runtime/subsystems/identity/` and `runtime/requester.ts` (the requester port every way in calls,
 WAYS-1 below: `resolve(RequestFacts) → { requester } | { refusal }`, each refusal with `instead`), the `user` / `workspace` /

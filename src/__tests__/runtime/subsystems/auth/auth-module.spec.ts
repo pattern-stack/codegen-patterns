@@ -75,11 +75,12 @@ describe('AuthModule.forRoot', () => {
 
   it('accepts a custom oauth-state-store provider', async () => {
     class MyStore implements IOAuthStateStore {
+      readonly ttlMs = 60_000;
       async generate(_record: OAuthStateRecord): Promise<string> {
         return 'fake-state';
       }
       async consume(_state: string): Promise<OAuthStateRecord> {
-        return { userId: 'fake' };
+        return { userId: 'fake', browserKeyHash: 'fake' };
       }
     }
 

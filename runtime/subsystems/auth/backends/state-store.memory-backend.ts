@@ -8,7 +8,7 @@
  * Single-use semantics:
  *   - `generate(record)` mints a 256-bit random token (base64url, opaque).
  *   - `consume(state)` deletes the entry on read. A second call with the
- *     same state throws `OAuthStateError('replay')`.
+ *     same state throws `OAuthStateError('missing')`.
  *   - Expired entries also throw (`'expired'`); the entry is deleted as a
  *     side effect so a later replay still surfaces correctly.
  *
@@ -38,7 +38,7 @@ interface Slot {
 
 export class MemoryOAuthStateStore implements IOAuthStateStore {
   private readonly store = new Map<string, Slot>();
-  private readonly ttlMs: number;
+  readonly ttlMs: number;
   private readonly now: () => number;
   private readonly generateToken: () => string;
 

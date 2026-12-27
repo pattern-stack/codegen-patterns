@@ -34,7 +34,7 @@ export interface DrizzleOAuthStateStoreOptions {
 }
 
 export class DrizzleOAuthStateStore implements IOAuthStateStore {
-  private readonly ttlMs: number;
+  readonly ttlMs: number;
   private readonly now: () => number;
   private readonly generateToken: () => string;
 
@@ -55,6 +55,7 @@ export class DrizzleOAuthStateStore implements IOAuthStateStore {
       state,
       userId: record.userId,
       redirect: record.redirect ?? null,
+      browserKeyHash: record.browserKeyHash,
       expiresAt,
     });
     return state;
@@ -78,6 +79,7 @@ export class DrizzleOAuthStateStore implements IOAuthStateStore {
     return {
       userId: row.userId,
       redirect: row.redirect ?? undefined,
+      browserKeyHash: row.browserKeyHash,
     };
   }
 }

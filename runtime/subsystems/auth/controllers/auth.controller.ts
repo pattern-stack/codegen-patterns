@@ -2,11 +2,16 @@
  * AuthController — provider-agnostic OAuth2 connect/callback dance.
  *
  * Mounts two routes:
- *   - `GET /auth/:provider/connect?redirect=...` — generates state, builds
- *     the provider's authorize-url, 302-redirects the browser there.
- *   - `GET /auth/:provider/callback?code=...&state=...` — consumes state,
+ *   - `GET /auth/:provider/connect?redirect=/path` — starts the connect,
+ *     builds the provider's authorize-url, 302-redirects the browser there.
+ *   - `GET /auth/:provider/callback?code=...&state=...` — finishes the connect,
  *     exchanges the code for tokens, hands them to the grant sink, then
  *     302-redirects to the post-connect path.
+ *
+ * Only the browser that started a connect can finish it (AUTH-1): `connect`
+ * gives it a cookie, and `callback` refuses any other browser before the
+ * provider is called. The check is `../runtime/oauth-connect.ts`; this file only
+ * puts its cookies on the response.
  *
  * Hexagonal seams:
  *   - `STRATEGY_REGISTRY` (ReadonlyMap<slug, IProviderStrategy>) — dispatch.
@@ -14,7 +19,7 @@
  *     entries via a `useFactory` in the consumer's app module.
  *   - `AUTH_USER_CONTEXT` (IUserContext) — resolves "who is this request"
  *     from the consumer's session/JWT/etc.
- *   - `OAUTH_STATE_STORE` (IOAuthStateStore) — CSRF state minting/consume.
+ *   - `OAUTH_STATE_STORE` (IOAuthStateStore) — the state between the two routes.
  *   - `AUTH_CONNECTION_GRANT_SINK` (IConnectionGrantSink) — persists the
  *     freshly-minted grant. Adapter lives consumer-side (e.g. the
  *     auth-integrations starter from #285).
@@ -33,6 +38,7 @@ import {
   HttpException,
   HttpStatus,
 } from '@nestjs/common';
+import { errorBody, isAppError } from '../../../errors';
 import {
   AUTH_CONNECTION_GRANT_SINK,
   AUTH_OPTIONS,
@@ -50,14 +56,42 @@ import type {
 import type { IConnectionGrantSink } from '../protocols/connection-store';
 import { Public } from '../guards/public.decorator';
 import { oauthCallbackUrl } from '../runtime/oauth-callback-url';
+import {
+  finishOAuthConnect,
+  forgetOAuthConnect,
+  startOAuthConnect,
+} from '../runtime/oauth-connect';
 
 /**
  * Minimal response surface used by the controller — typed loosely so we
  * don't pull a hard dep on `express` or `fastify`. Both popular HTTP
- * adapters expose `redirect(status, url)`.
+ * adapters expose `redirect(status, url)` and `header(name, value)`.
  */
-interface RedirectingResponse {
+interface BrowserResponse {
   redirect(statusCode: number, url: string): unknown;
+  header(name: string, value: string): unknown;
+  /** Express only. */
+  append?(name: string, value: string): unknown;
+}
+
+/** The request surface both adapters share: Node's headers. */
+interface BrowserRequest {
+  headers: { cookie?: string };
+}
+
+/**
+ * Adds a cookie to the answer, and keeps the ones the app has already put there: Express's `header` would replace
+ * them, so its `append` is used; Fastify has no `append`, and its `header` adds a `set-cookie`.
+ */
+function addCookie(res: BrowserResponse, line: string): void {
+  if (res.append) res.append('Set-Cookie', line);
+  else res.header('Set-Cookie', line);
+}
+
+/** Answers an application error with the status and body it carries. */
+function asHttpException(err: unknown): never {
+  if (isAppError(err)) throw new HttpException(errorBody(err), err.status, { cause: err });
+  throw err;
 }
 
 @Controller('auth')
@@ -78,50 +112,67 @@ export class AuthController {
   @Get(':provider/connect')
   async connect(
     @Param('provider') slug: string,
-    @Query('redirect') redirect: string | undefined,
+    @Query('redirect') redirect: unknown,
     @Req() req: unknown,
-    @Res() res: RedirectingResponse,
+    @Res() res: BrowserResponse,
   ): Promise<unknown> {
     const strategy = this.requireStrategy(slug);
+    const callbackUrl = this.redirectUriFor(slug);
     const userId = await this.userContext.getCurrentUserId(req);
-    const state = await this.stateStore.generate({ userId, redirect });
-    const url = strategy.buildAuthorizeUrl({
-      state,
-      redirectUri: this.redirectUriFor(slug),
-    });
-    return res.redirect(HttpStatus.FOUND, url);
+    const { state, setCookie } = await startOAuthConnect(this.stateStore, {
+      provider: slug,
+      callbackUrl,
+      userId,
+      redirect,
+    }).catch(asHttpException);
+    addCookie(res, setCookie);
+    return res.redirect(
+      HttpStatus.FOUND,
+      strategy.buildAuthorizeUrl({ state, redirectUri: callbackUrl }),
+    );
   }
 
-  // The provider redirects the browser here with no app session — the caller's
-  // identity is carried in the signed `state`, consumed below. It must therefore
-  // bypass the global AuthenticatedGuard (ADR-043 §2: self-lockout ship-blocker).
+  // The provider redirects the browser here, and the app session may not come
+  // with it, so this route bypasses the global AuthenticatedGuard (ADR-043 §2:
+  // self-lockout ship-blocker). It is not open: `state` says whose connect this
+  // is, and the browser must hold the key `connect` gave it (AUTH-1).
   // `connect` deliberately stays guarded: starting a connect flow requires an
   // already-authenticated user (see `getCurrentUserId` above).
   @Public()
   @Get(':provider/callback')
   async callback(
     @Param('provider') slug: string,
-    @Query('code') code: string | undefined,
-    @Query('state') state: string | undefined,
-    @Res() res: RedirectingResponse,
+    @Query('code') code: unknown,
+    @Query('state') state: unknown,
+    @Req() req: BrowserRequest,
+    @Res() res: BrowserResponse,
   ): Promise<unknown> {
     const strategy = this.requireStrategy(slug);
-    if (!code) {
-      throw new HttpException(
-        `Missing 'code' query param`,
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    if (!state) {
+    const callbackUrl = this.redirectUriFor(slug);
+    // A repeated parameter arrives as an array, so both are read as what they must be.
+    if (typeof state !== 'string' || !state) {
       throw new HttpException(
         `Missing 'state' query param`,
         HttpStatus.BAD_REQUEST,
       );
     }
-    const { userId, redirect } = await this.stateStore.consume(state);
+    addCookie(res, forgetOAuthConnect({ callbackUrl, state }));
+    // No code: the person said no at the provider, or somebody opened this by hand.
+    if (typeof code !== 'string' || !code) {
+      throw new HttpException(
+        `Missing 'code' query param`,
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const { userId, redirect } = await finishOAuthConnect(this.stateStore, {
+      provider: slug,
+      callbackUrl,
+      state,
+      cookies: req.headers.cookie,
+    }).catch(asHttpException);
     const tokens = await strategy.exchangeCodeForTokens({
       code,
-      redirectUri: this.redirectUriFor(slug),
+      redirectUri: callbackUrl,
     });
     await this.grantSink.createOrUpdateFromOAuthGrant({
       userId,

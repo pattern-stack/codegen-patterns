@@ -66,7 +66,41 @@ export class AppModule {}
 | `IntegrationModule` | `forRoot({ backend, multiTenant? })` | wires the cursor store / run recorder / differ ports — NOT the orchestrator (that's per-entity; see the `integration` skill). |
 | `BridgeModule` | `forRoot({ backend, multiTenant?, registry? })` | must come after events + jobs; its drain hook starts runs with `JobStarter`. |
 | `ObservabilityModule` | `forRoot({ reporters? })` | read-only facade; `reporters.bridgeMetrics: true` opts into the 60s bridge sampler. Register last. |
-| `AuthModule` | `forRoot({ encryptionKey, oauthStateStore })` | `global: true`; provides `ENCRYPTION_KEY` + `OAUTH_STATE_STORE`. Register before `ConnectionsAuthModule`. |
+| `AuthModule` | `forRoot({ encryptionKey, oauthStateStore, enableController?, redirectUriBase? })` | `global: true`; provides `ENCRYPTION_KEY` + `OAUTH_STATE_STORE`. `oauthStateStore: 'memory' \| 'drizzle'` (or your own provider). `enableController: true` mounts the OAuth routes below. Register before `ConnectionsAuthModule`. |
+
+## Connecting a provider account (auth)
+
+With `enableController: true`, `AuthController` serves two routes:
+
+- `GET /auth/:provider/connect?redirect=/settings/connections`: for someone signed in. Sends their browser to the
+  provider.
+- `GET /auth/:provider/callback`: where the provider sends that browser back. Saves the tokens, then sends the browser to
+  `redirect`.
+
+**Only the browser that started a connect can finish it.** `connect` sets a cookie, and `callback` answers 403
+(`oauth_connect_refused`) to a browser without it. That stops one person's account from being saved as another's. So:
+
+- **Send the browser itself to `/auth/:provider/connect`**: a link, a button, or a popup. Never fetch it and open the
+  provider's link somewhere else (a native app, an email): that is refused.
+- **Open it on `redirectUriBase`'s own host, over `https` when that is.** The cookie is that address's only. If every connect
+  is refused, this is why, and the log says where they must start.
+- **Use an `https` `redirectUriBase` outside development.** Only then can no other subdomain set the cookie.
+- **`redirect` is a path on this site.** Another site's address is a 400 (`redirect_not_a_path`). To end on a front end
+  with its own origin, redirect to a route of yours that sends people there.
+- **Your own `IOAuthStateStore`** keeps every field of the record, `browserKeyHash` included, and says its `ttlMs`.
+- **Your own connect routes** call `startOAuthConnect` / `finishOAuthConnect` / `forgetOAuthConnect` from the auth
+  subsystem, not the state store.
+
+**The state table.** `oauthStateStore: 'drizzle'` keeps its states in `auth_oauth_state`. A Nest app's `drizzle.config.ts`
+reads only the entity tables, so add this one to its `schema:` list, or drizzle-kit never creates it:
+
+- vendored runtime: `./src/shared/subsystems/auth/auth-oauth-state.schema.ts`;
+- `runtime: package`: a file of yours with
+  `export { authOAuthState } from '@pattern-stack/codegen/runtime/subsystems/auth/core';`.
+
+**Upgrading an app that already has the table:** run `codegen subsystem install auth --force` (vendored runtime), then
+`bunx drizzle-kit generate`, and apply the migration before the new release starts. It adds `browser_key_hash`. Connects
+under way are started again.
 
 ## Pool configuration (jobs)
 

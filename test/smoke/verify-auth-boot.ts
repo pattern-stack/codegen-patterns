@@ -17,6 +17,10 @@
  *     guard into handler-scope ALS context (what BaseRepository scopes off).
  *   - public:   GET /probe/public with no auth → 200 (the @Public escape hatch).
  *
+ * Then an OAuth connect through the vendored AuthController (AUTH-1): the browser
+ * that started it finishes it, and a browser without its cookie is refused and
+ * nothing is saved.
+ *
  * Why a probe module, not the generated AppModule? AuthModule.forRoot constructs
  * EnvEncryptionKey at init and the generated AppModule wires DB-backed modules;
  * the probe isolates the PR2 mechanism (guard + boundary + ALS) cheaply and
@@ -55,7 +59,10 @@ async function main(): Promise<void> {
   const authUrl = pathToFileURL(
     path.join(tmpDir, 'src', 'shared', 'subsystems', 'auth', 'index.ts'),
   ).href;
-  const { AuthProbeModule } = (await import(probeUrl)) as { AuthProbeModule: unknown };
+  const { AuthProbeModule, savedGrants } = (await import(probeUrl)) as {
+    AuthProbeModule: unknown;
+    savedGrants: { userId: string; accessToken: string }[];
+  };
   const { installRequesterContext } = (await import(authUrl)) as {
     installRequesterContext: (app: unknown) => void;
   };
@@ -101,7 +108,39 @@ async function main(): Promise<void> {
       fail(`@Public route without auth: expected 200, got ${pub.status}`);
     }
 
-    console.log('auth boot OK (401 unauth · 200 authed+scoped · 200 public)');
+    // ── an OAuth connect: refused in another browser, finished in the one that started it ──
+    const connect = async (): Promise<{ state: string; cookie: string }> => {
+      const res = await fetch(`${base}/auth/probe/connect`, {
+        redirect: 'manual',
+        headers: { authorization: 'Bearer probe-token' },
+      });
+      const state = new URL(res.headers.get('location') ?? 'http://none').searchParams.get('state');
+      const cookie = res.headers.getSetCookie()[0]?.split(';')[0];
+      if (res.status !== 302 || !state || !cookie) {
+        fail(`connect: expected a redirect to the provider and a cookie, got ${res.status}`);
+      }
+      return { state, cookie };
+    };
+    const callback = (state: string, cookie?: string): Promise<Response> =>
+      fetch(`${base}/auth/probe/callback?code=c1&state=${state}`, {
+        redirect: 'manual',
+        headers: cookie ? { cookie } : {},
+      });
+
+    const elsewhere = await callback((await connect()).state);
+    if (elsewhere.status !== 403 || savedGrants.length !== 0) {
+      fail(`callback in another browser: expected 403 and nothing saved, got ${elsewhere.status}, saved ${savedGrants.length}`);
+    }
+    const own = await connect();
+    const finished = await callback(own.state, own.cookie);
+    const [saved] = savedGrants;
+    if (finished.status !== 302 || saved?.userId !== 'probe-user' || saved.accessToken !== 'token for c1') {
+      fail(`callback in the browser that started it: expected 302 and the grant saved, got ${finished.status}, ${JSON.stringify(savedGrants)}`);
+    }
+
+    console.log(
+      'auth boot OK (401 unauth · 200 authed+scoped · 200 public · OAuth connect: 403 in another browser, saved in its own)',
+    );
   } finally {
     await app.close();
   }
