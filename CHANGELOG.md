@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### The browser's row types are generated
+
+A generated frontend has its row types in `rows/`, printed from the YAML, and imports nothing the app wrote but the auth
+function: the hand-written `@repo/db/entities` modules can be deleted. Dates are `Date`s, over REST and from live feeds.
+Four options are gone, and writing one is an error that says what is there instead: `locations.dbEntities`,
+`frontend.parsers`, `frontend.sync.columnMapper` and `frontend.sync.columnMapperNeedsCall`.
+
 ### A live entity may relate to one that isn't live
 
 A relation from an entity with `sync: electric` to one with `sync: api` stopped the whole frontend. It is now left out of

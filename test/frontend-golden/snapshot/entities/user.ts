@@ -4,7 +4,7 @@
 import { createEntityHooks, type UseListOptions } from '@pattern-stack/frontend-patterns';
 import { userCollection } from '../collections/user';
 import { userApi, type UserCreateInput, type UserUpdateInput } from '../api/user';
-import type { User } from '@repo/db/entities/user';
+import type { UserCached } from '../rows/user';
 
 /**
  * Typed hooks for User, wired via the framework factory.
@@ -13,8 +13,11 @@ import type { User } from '@repo/db/entities/user';
  * live entity the rows change when the feed delivers them. To show a change
  * before the server has it, the collection would need a handler for each write,
  * and it has none.
+ *
+ * A row here is `UserCached`, which is less than what `get` answers: a list, one record and a write all put rows
+ * into one collection, and the hooks hand out what is in it. For all of one record, ask `userApi.get(id)`.
  */
-export const userHooks = createEntityHooks<User, UserCreateInput, UserUpdateInput>({
+export const userHooks = createEntityHooks<UserCached, UserCreateInput, UserUpdateInput>({
 	name: 'user',
 	collection: userCollection,
 	api: userApi,
@@ -31,4 +34,4 @@ export const {
 } = userHooks;
 
 /** A page of users. No `where`: the list takes no filter and refuses one (filters go to the search). */
-export const useUserList = (options?: globalThis.Omit<UseListOptions<User>, 'where'>) => userHooks.useList(options);
+export const useUserList = (options?: globalThis.Omit<UseListOptions<UserCached>, 'where'>) => userHooks.useList(options);

@@ -50,6 +50,7 @@
 
 import { join } from 'node:path';
 import type { FrontendEmitContext } from './types';
+import { ROWS_DIR } from './emit-rows';
 import { type FlatChild, flatChild, withBanner, writeFile, type WriteFile } from './emit-utils';
 import { emittedStem } from '../../config/file-naming.js';
 import { LIVE_MODULE } from './emit-live';
@@ -150,8 +151,10 @@ export type Graph = typeof graph;
 interface TargetNaming {
 	className: string;
 	camelName: string;
-	/** Module under `dbEntities` the row type comes from. */
-	entityFile: string;
+	/** The entity or link, by its YAML name. */
+	name: string;
+	/** The `rows/` file the row type comes from. */
+	rowFile: string;
 	/** The emitted collection export. */
 	collectionVar: string;
 	collectionFile: string;
@@ -170,11 +173,11 @@ function targetNaming(
 		return {
 			className: entity.className,
 			camelName: entity.camelName,
-			entityFile: entity.name,
+			name: entity.name,
+			rowFile: entity.fileStem,
 			collectionVar: `${entity.camelName}Collection`,
 			// A codegen-EMITTED path (`../collections/<stem>`), so it takes the
-			// #695/#684 naming rule. `entityFile` above is a CONSUMER-owned
-			// `dbEntities` module and deliberately keeps the raw name.
+			// #695/#684 naming rule.
 			collectionFile: emittedStem(entity.name),
 			feed: entity.plural,
 		};
@@ -183,7 +186,8 @@ function targetNaming(
 		return {
 			className: node.junction.className,
 			camelName: node.junction.camelName,
-			entityFile: node.junction.name,
+			name: node.junction.name,
+			rowFile: emittedStem(node.junction.name),
 			collectionVar: `${node.junction.camelName}Collection`,
 			collectionFile: emittedStem(node.junction.name),
 			feed: node.junction.plural,
@@ -289,7 +293,6 @@ export function buildEntityGraphFile(
 	const entity = node.entity;
 	if (!entity) throw new Error(`buildEntityGraphFile called for a non-entity node '${node.collection}'`);
 
-	const dbEntities = ctx.config.dbEntitiesImport;
 	const ones = node.relations.filter((r) => r.kind === 'one');
 	const manys = node.relations.filter((r) => r.kind === 'many');
 
@@ -312,7 +315,7 @@ export function buildEntityGraphFile(
 	const collections = new Map<string, string>(); // file → var
 	const rowTypes = new Map<string, string>(); // file → className
 	collections.set(emittedStem(entity.name), `${entity.camelName}Collection`);
-	rowTypes.set(entity.name, entity.className);
+	rowTypes.set(entity.fileStem, entity.className);
 
 	const naming = new Map<string, TargetNaming>();
 	for (const rel of node.relations) {
@@ -320,7 +323,7 @@ export function buildEntityGraphFile(
 		if (!t) continue;
 		naming.set(rel.key, t);
 		collections.set(t.collectionFile, t.collectionVar);
-		rowTypes.set(t.entityFile, t.className);
+		rowTypes.set(t.rowFile, t.className);
 		if (rel.through) {
 			const j = graph.junctions.find((x) => x.collectionKey === rel.through?.collection);
 			// The key is a FILE STEM — it becomes `../collections/<stem>`. It must be
@@ -334,7 +337,7 @@ export function buildEntityGraphFile(
 			const nt = targetNaming(nested, graph);
 			if (!nt) continue;
 			collections.set(nt.collectionFile, nt.collectionVar);
-			rowTypes.set(nt.entityFile, nt.className);
+			rowTypes.set(nt.rowFile, nt.className);
 		}
 	}
 
@@ -344,7 +347,7 @@ export function buildEntityGraphFile(
 		.join('\n');
 	const typeImports = [...rowTypes.entries()]
 		.sort((a, b) => a[0].localeCompare(b[0]))
-		.map(([file, className]) => `import type { ${className} } from '${dbEntities}/${file}';`)
+		.map(([file, className]) => `import type { ${className} } from '../${ROWS_DIR}/${file}';`)
 		.join('\n');
 	// The flat type is the api client's (one owner); this file imports it to use and re-exports it below.
 	// REL-1's edge marker (`isInnerHop`) and `flatChild` both say "this is a child"; they must agree, or this file would
@@ -451,7 +454,7 @@ export function buildEntityGraphFile(
 			const t = naming.get(rel.key);
 			const join = isInnerHop(rel) ? 'innerJoin' : 'join';
 			const live =
-				isInnerHop(rel) && t && baseIsSoftDeleted(t.entityFile, ctx)
+				isInnerHop(rel) && t && baseIsSoftDeleted(t.name, ctx)
 					? `\n\t\t\t\t\t\t.where(({ ${rel.key} }) => isNull(${rel.key}.deletedAt))`
 					: '';
 			return `\t\t\t\t\t\t.${join}({ ${rel.key}: ${t?.collectionVar} }, ({ row, ${rel.key} }) =>\n\t\t\t\t\t\t\teq(row.${rel.from}, ${rel.key}.${rel.to}),\n\t\t\t\t\t\t)${live}`;
@@ -545,7 +548,7 @@ function withOf(value: unknown): globalThis.Record<string, unknown> {
 
 	const usesIsNull = ones.some((r) => {
 		const t = naming.get(r.key);
-		return isInnerHop(r) && t !== undefined && baseIsSoftDeleted(t.entityFile, ctx);
+		return isInnerHop(r) && t !== undefined && baseIsSoftDeleted(t.name, ctx);
 	});
 	const body = `import { eq, ${usesIsNull ? 'isNull, ' : ''}useLiveQuery${withBase ? ', type InitialQueryBuilder' : ''} } from '@tanstack/react-db';
 
@@ -689,7 +692,7 @@ function buildWithBaseHelper(
 	const fragment = `${pluralCamelName}WithBase`;
 	const merged = '{ ...r.base, ...r.row }';
 	// D14: a soft-deleted base hides its child, as the backend's base-lifecycle EXISTS does.
-	const liveBase = baseIsSoftDeleted(base.entityFile, ctx)
+	const liveBase = baseIsSoftDeleted(base.name, ctx)
 		? `\n\t\t.where(({ base }) => isNull(base.deletedAt))`
 		: '';
 	return `

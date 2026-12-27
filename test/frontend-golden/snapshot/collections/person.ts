@@ -3,12 +3,12 @@
 
 import { electricCollectionOptions } from '@tanstack/electric-db-collection';
 import { createCollection } from '@tanstack/react-db';
-import { snakeCamelMapper } from '@electric-sql/client';
-import { feedOptions } from '../sync/live';
-import { personSchema } from '@repo/db/entities/person';
+import { createColumnMapper } from '@electric-sql/client';
+import { feedOptions, zonedDate } from '../sync/live';
+import type { Person } from '../rows/person';
 
 export const personCollection = createCollection(
-	electricCollectionOptions({
+	electricCollectionOptions<Person>({
 		id: 'persons',
 		shapeOptions: {
 			url: new globalThis.URL(
@@ -19,12 +19,16 @@ export const personCollection = createCollection(
 				table: 'persons',
 			},
 			parser: {
-				timestamptz: (date: string) => new Date(date),
+				timestamptz: zonedDate,
 			},
-			columnMapper: snakeCamelMapper(),
+			columnMapper: createColumnMapper({
+				tenant_id: 'tenantId',
+				first_name: 'firstName',
+				last_name: 'lastName',
+				deleted_at: 'deletedAt',
+			}),
 			...feedOptions('persons'),
 		},
-		schema: personSchema,
 		getKey: (item) => item.id,
 	}),
 );

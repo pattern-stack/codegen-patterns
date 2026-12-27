@@ -1,6 +1,6 @@
 // HTTP-1: what the browser can ask for. The backend refuses a key its route doesn't take, so what it would refuse must not
 // compile here. Every refusal is a real `@ts-expect-error`: `tsc` reports one that nothing needs (TS2578).
-import type { Account } from '@repo/db/entities/account';
+import type { Account } from '../apps/frontend/src/generated/rows/index';
 import { accountApi, meetingApi, type MeetingWithBase } from '../apps/frontend/src/generated/api/index';
 import { useAccountList, useCreateAccount, useUpdateAccount, useUpdateMeeting } from '../apps/frontend/src/generated/entities/index';
 

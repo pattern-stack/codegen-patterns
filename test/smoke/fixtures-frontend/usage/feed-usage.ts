@@ -13,7 +13,7 @@ import {
 	useMeetingsWithBase,
 	useMeetingWithBase,
 } from '../apps/frontend/src/generated/index';
-import type { Account } from '../consumer/account';
+import type { Account } from '../apps/frontend/src/generated/rows/index';
 
 export function feedGate(id: string | null): unknown {
 	// One feed, or the first problem of several. One that is false or null is left out.

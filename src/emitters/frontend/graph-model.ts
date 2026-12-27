@@ -68,7 +68,7 @@ export interface JunctionCollectionEntry {
 	collectionKey: string;
 	/** `opportunityContact` — the emitted `<camelName>Collection` export. */
 	camelName: string;
-	/** `OpportunityContact` — the row type imported from `dbEntities`. */
+	/** `OpportunityContact` — the row type in `rows/`. */
 	className: string;
 	/** The two FK column properties, camelCased, in `between:` order. */
 	keyColumns: [string, string];

@@ -5,7 +5,7 @@ import { createEntityHooks, type UseListOptions } from '@pattern-stack/frontend-
 import { personCollection } from '../collections/person';
 import { personApi, type PersonCreateInput, type PersonUpdateInput } from '../api/person';
 import { withFeedProblem } from '../sync/live';
-import type { Person } from '@repo/db/entities/person';
+import type { Person } from '../rows/person';
 
 /**
  * Typed hooks for Person, wired via the framework factory.

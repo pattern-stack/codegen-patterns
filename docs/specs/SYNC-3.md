@@ -1,6 +1,6 @@
 # SYNC-3: the browser reads the live feeds
 
-**Status:** **step 1 is built** (section 1); steps 2 to 6 are not. Third version: **a feed has no token any more** (decided 23 December; what the server does is in `SYNC-2.md`) · **Follows:** SYNC-2 (the gateway) and the feed openings, SYNC-4 (parts, kinds, links) · **Closes:** #733 (step 4) · **Next:** SYNC-5 (who may read a feed)
+**Status:** **step 1 is built** (section 1), and **step 2** (section 2, generated rows) is built; steps 3 to 6 are not. Third version: **a feed has no token any more** (decided 23 December; what the server does is in `SYNC-2.md`) · **Follows:** SYNC-2 (the gateway) and the feed openings, SYNC-4 (parts, kinds, links) · **Closes:** #733 (step 4) · **Next:** SYNC-5 (who may read a feed)
 
 ## Problem
 
@@ -63,7 +63,7 @@ The library's own `onError` is not enough: it hears nothing of a 5xx or of a fet
 
 **Until step 4 the generated collections ask the old way** (by table name, with the app's authorization header), which the feed's route refuses. A page now says so instead of showing an empty list.
 
-## 2. Rows
+## 2. Rows (built)
 
 `<frontend>/rows/<entity>.ts`, types only. No Zod in the browser, and no `schema:` on a collection: the server validates what is written.
 
@@ -73,10 +73,26 @@ export type TaskReference = …; export type TaskSummary = …; export type Task
 ```
 
 - **A `type`, never an `interface`:** a collection's row needs an index signature, and an interface has none (TS2344, ran).
-- **A REST read is typed by its shape,** from `deriveEntityShapes`: a list answers with `summary`, one record with `detailed`, its references and parts nested. An `api` collection holds summaries.
-- **Dates.** REST's JSON has text where the types say `Date`. Beside each shape the generator prints which of its paths are dates, nested ones too, and the client turns those into `Date`s in one place. A feed's parser is printed from the column kinds: a timestamp with a zone, one without
+- **Which type each place hands out.** A type promises no more than the code gives.
+
+  | Type | What it is | Where |
+  |---|---|---|
+  | `Task` | the table: what a feed carries | a live collection, its hooks, the graph; what a create and an update answer |
+  | `TaskReference` | the columns that name a row | nested in another row's answer |
+  | `TaskSummary` | what a list answers with | `taskApi.list` / `listAll` |
+  | `TaskDetailed` | what `get` answers with, related rows nested | `taskApi.get` |
+  | `TaskAsPart` | what its owner's answer nests (parts only) | inside the owner's `Summary` / `Detailed` |
+  | `TaskCached` | what is always there in a row read over REST and kept: the list's columns | a REST entity's collection and hooks, and lookups and resolvers filled over REST |
+
+  A family child's `Summary`, `Detailed` and `Cached` are the flat row, its base's columns and its own, and its calls answer with `<Child>WithBase`.
+- **One collection, one type.** `createEntityHooks` has one type for a list and the rows it keeps, and `list`, `get` and a write all put rows into it, so a REST entity's hooks say `TaskCached`. A live entity's rows are the feed's, so
+  its hooks say `Task`; where its list answers with fewer columns, the api client is handed over `as unknown as EntityApi<Task, …>`, since the list is only asked which ids are on the page. The lookups of a live entity
+  that are also filled over REST say `TaskCached`. Where `get` answers with a related row or a column the hooks' row lacks, the hooks' comment says so and names `taskApi.get`.
+- **Dates.** REST's JSON has text where the types say `Date`. Beside each route the generator prints which paths of its answer are dates, nested ones too, and `request` in `api/client.ts` turns those into `Date`s; a path
+  the answer lacks, or one that ends in null, is left alone, and no text is judged by its look. A feed's parser is printed from the table's column kinds, only for the kinds it has: a timestamp with a zone, one without
   (**read as UTC, as REST's is;** `new Date` would read it as local time, five hours off in New York), a day (midnight UTC, as REST's). Decimals stay text both ways.
-- **A link** has its whole table. `JunctionColumn` has no types today: it gains the kind, nullability and choices of each column, from the same facts the table is printed from.
+- **`include`:** what a caller adds to a read is in no type, and its dates stay the text the server sent.
+- **A link** has its whole table: `junctionTable` gives each column its kind, nullability and choices, from the same facts the table is printed from.
 - A family child's flat type is composed as today. A base with `api: false` gets a row file all the same, because its children's types use it.
 - **A relation from a live entity to one that isn't live is left out of the graph with a warning** (built 2026-12-24),
   as one to an `api: false` entity is; before, it stopped the whole frontend, so one big entity on `sync: api` meant either
@@ -85,7 +101,11 @@ export type TaskReference = …; export type TaskSummary = …; export type Task
   for it isn't there, so using it doesn't compile. `CrossSyncModeHopError` is gone, and with it the list of referrers in
   "write `sync: api`" messages: only a family changes together (FE-REL § 4.4). A link with one end on `sync: api` now gets
   its `junction_rows` warning with a frontend too.
-- **Deleted, each an error that says what replaced it:** `locations.dbEntities`, `frontend.parsers`, `frontend.sync.columnMapper` and `columnMapperNeedsCall`.
+- **Column names.** A feed names columns as the database does. Each live collection (an entity's and a link's) is printed with
+  `createColumnMapper({ sql_name: 'prop' })` from the same facts as its row type, only the columns whose two names differ; with none
+  there is no mapper. The library's `snakeCamelMapper` agrees with our naming today (both leave `_2` in `address_line_2`); printing
+  the map means nothing rests on two rules staying alike.
+- **Four options are gone, each an error that says what is there instead:** `locations.dbEntities`, `frontend.parsers`, `frontend.sync.columnMapper` and `columnMapperNeedsCall`.
 
 ## 3. The pinned packages
 

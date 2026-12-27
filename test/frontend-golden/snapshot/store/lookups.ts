@@ -7,37 +7,28 @@ import { userCollection } from '../collections/user';
 import { dealStateApi } from '../api/deal-state';
 import { personApi } from '../api/person';
 import { userApi } from '../api/user';
-import type { DealState } from '@repo/db/entities/deal_state';
-import type { Person } from '@repo/db/entities/person';
-import type { User } from '@repo/db/entities/user';
+import type { DealStateCached } from '../rows/deal-state';
+import type { PersonCached } from '../rows/person';
+import type { UserCached } from '../rows/user';
 
 /** All entity lookup maps, keyed by plural entity name (id → entity). */
 export interface EntityLookups {
-	deal_states: globalThis.Map<string, DealState>;
-	persons: globalThis.Map<string, Person>;
-	users: globalThis.Map<string, User>;
+	deal_states: globalThis.Map<string, DealStateCached>;
+	persons: globalThis.Map<string, PersonCached>;
+	users: globalThis.Map<string, UserCached>;
 }
 
 /** Build fresh lookup maps from current collection state (current page only). */
 export function buildLookups(): EntityLookups {
 	return {
 		deal_states: new globalThis.Map(
-			Array.from(dealStateCollection.state.values()).map((item) => [
-				(item as DealState).id as string,
-				item as DealState,
-			]),
+			Array.from(dealStateCollection.state.values()).map((item) => [item.id, item]),
 		),
 		persons: new globalThis.Map(
-			Array.from(personCollection.state.values()).map((item) => [
-				(item as Person).id as string,
-				item as Person,
-			]),
+			Array.from(personCollection.state.values()).map((item) => [item.id, item]),
 		),
 		users: new globalThis.Map(
-			Array.from(userCollection.state.values()).map((item) => [
-				(item as User).id as string,
-				item as User,
-			]),
+			Array.from(userCollection.state.values()).map((item) => [item.id, item]),
 		),
 	};
 }
@@ -55,9 +46,9 @@ export async function buildLookupsAsync(): Promise<EntityLookups> {
 		userApi.listAll(),
 	]);
 	return {
-		deal_states: new globalThis.Map(rows[0].map((r) => [r.id as string, r as DealState])),
-		persons: new globalThis.Map(rows[1].map((r) => [r.id as string, r as Person])),
-		users: new globalThis.Map(rows[2].map((r) => [r.id as string, r as User])),
+		deal_states: new globalThis.Map(rows[0].map((r) => [r.id, r])),
+		persons: new globalThis.Map(rows[1].map((r) => [r.id, r])),
+		users: new globalThis.Map(rows[2].map((r) => [r.id, r])),
 	};
 }
 

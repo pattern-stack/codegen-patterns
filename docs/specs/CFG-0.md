@@ -1,5 +1,7 @@
 # CFG-0 — `codegen.config.yaml` is validated at runtime, once, for every reader
 
+> **2026-12-24:** `frontend.parsers` is gone, so `jobs.pools` is the one open map here (`SYNC-3.md` section 2).
+
 **Status:** Implemented
 **Date:** 2026-09-18 · **Implemented:** 2026-09-18
 **Issue:** #640

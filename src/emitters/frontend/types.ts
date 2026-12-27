@@ -36,18 +36,12 @@ export interface FrontendEmitConfig {
 	shapeUrl: string;
 	/** `frontend.sync.useTableParam` — emit the `params: { table }` shape URL form. */
 	useTableParam: boolean;
-	/** `frontend.sync.columnMapper` — Electric column mapper fn name, or null. */
-	columnMapper: string | null;
-	/** `frontend.sync.columnMapperNeedsCall` — call the mapper (`fn()`) vs reference it (`fn`). */
-	columnMapperNeedsCall: boolean;
 	/** `frontend.sync.apiUrl` — REST base path used when no apiBaseUrlImport. Default '/api'. */
 	apiUrl: string;
 	/** `frontend.sync.apiBaseUrlImport` — when set, emit `import { API_BASE_URL } from '<x>'` and use it as baseURL. */
 	apiBaseUrlImport: string | null;
-	/** `frontend.parsers` — Electric parser block: column type → parser fn source. */
-	parsers: Record<string, string>;
-	/** `locations.dbEntities.import` — module the Zod schema + entity type are imported from. */
-	dbEntitiesImport: string;
+	/** `behaviors.timezone`: whether the columns behaviors add keep a time zone, which decides how a date is read. */
+	behaviorsTimezone: boolean;
 	/** `frontend.catalog.categories` — ordered display groups for the providers catalog. */
 	catalogCategories: CatalogCategoryConfig[];
 	/**

@@ -7,10 +7,9 @@
  *   - api      → queryCollectionOptions backed by the generated REST api client
  *
  * Electric branch ports the deleted `collection.ejs.t` semantics
- * (shapeUrl / useTableParam / columnMapper / columnMapperNeedsCall / parsers /
- * auth), with the `typeof window !== 'undefined'` SSR guard adopted uniformly
- * (it was inconsistent across the templates). The Zod schema is a direct named
- * import from `${dbEntities}/<name>` — `schemaPrefix` is dead.
+ * (shapeUrl / useTableParam / auth), with the `typeof window !== 'undefined'` SSR guard adopted uniformly
+ * (it was inconsistent across the templates). A collection has no `schema:`: its row
+ * type is its type argument, from `rows/`, and the server validates what is written.
  */
 
 import { join } from 'node:path';
@@ -18,11 +17,9 @@ import { emittedStem } from '../../config/file-naming.js';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { resolveSync } from '../../derived/sync/mode';
 import { sortEntities } from './types';
-import { timestampBehaviorNames } from '../../behaviors/index.js';
-import { isVersionOf } from '../../schema/relationship-kinds.js';
-import { resolvedBehaviorNames } from '../../patterns/implied-behaviors.js';
 import { withBanner, writeFile, type WriteFile } from './emit-utils';
-import { LIVE_MODULE } from './emit-live';
+import { FEED_DATES, LIVE_MODULE } from './emit-live';
+import { clientRowTypes, renamedColumns, ROWS_DIR, tableDateKinds } from './emit-rows';
 import type { ClientGraph, JunctionCollectionEntry } from './graph-model';
 
 const SOURCE_DESC_SET = 'the entity set';
@@ -39,32 +36,27 @@ function baseUrlExpr(base: string, plural: string, apiBaseUrlImport: string | nu
 /** SSR-safe origin: `''` on the server, `window.location.origin` in the browser. */
 const SSR_ORIGIN_EXPR = "typeof window !== 'undefined' ? window.location.origin : ''";
 
-/** How a live collection's feed is asked for, and what is told when it can't be read. */
-const LIVE_IMPORT = `import { feedOptions } from '../${LIVE_MODULE}';`;
-
-/** The Electric column types whose parser builds a `Date`. */
-const DATE_PARSER_TYPES: ReadonlySet<string> = new Set(['timestamptz', 'timestamp', 'date']);
+/** What a feed's parser reads: the kinds of date its table has, and no other. */
+function feedDates(kinds: ReadonlySet<string>): { imports: string; parser: string } {
+	const used = Object.entries(FEED_DATES).filter(([kind]) => kinds.has(kind));
+	const names = ['feedOptions', ...used.map(([, d]) => d.reader)].sort();
+	return {
+		imports: `import { ${names.join(', ')} } from '../${LIVE_MODULE}';`,
+		parser: used.length > 0 ? `\n\t\t\tparser: {\n${used.map(([, d]) => `\t\t\t\t${d.type}: ${d.reader},`).join('\n')}\n\t\t\t},` : '',
+	};
+}
 
 /**
- * Whether this entity's own table has a date-family column: a `date` / `datetime` field, a version's three times
- * (`version_of`, VERSION-1), or a behavior that adds one (`timestampBehaviorNames()`: `timestamps`, `soft_delete`) —
- * DECLARED or IMPLIED by a pattern, the backend's own rule (`resolvedBehaviorNames` in
- * `src/patterns/implied-behaviors.ts`: declared + pattern-implied).
- *
- * `electricCollectionOptions` types `parser` against the row type: a parser that
- * returns a `Date` is a type error on a row with no `Date` in it (`ParseFunction<never>`),
- * and it is dead config there anyway. A child of `inherits:` is the common case —
- * its table carries no `timestamps` (RFC-0006 R5), so one with no date field of its
- * own (`email`: a subject) would not compile. A context built without `parsed` keeps
- * every parser, as it always did.
+ * A feed names its columns as the database does. The mapper is printed from the same facts as the row type, so it lists
+ * the columns whose two names differ; with none there is no mapper.
  */
-function rowCarriesDates(entity: EntityRegistryEntry, ctx: FrontendEmitContext): boolean {
-	const parsed = ctx.parsed.get(entity.name);
-	if (!parsed) return true;
-	const behaviors = resolvedBehaviorNames(parsed.behaviors, { pattern: parsed.pattern, patterns: parsed.patterns });
-	if (timestampBehaviorNames().some((b) => behaviors.includes(b))) return true;
-	if ([...parsed.relationships.values()].some((r) => isVersionOf(r))) return true;
-	return [...parsed.fields.values()].some((f) => f.type === 'date' || f.type === 'datetime');
+function columnNames(renamed: readonly [string, string][]): { imports: string[]; block: string } {
+	if (renamed.length === 0) return { imports: [], block: '' };
+	const lines = renamed.map(([column, prop]) => `\t\t\t\t${column}: '${prop}',`).join('\n');
+	return {
+		imports: ["import { createColumnMapper } from '@electric-sql/client';"],
+		block: `\n\t\t\tcolumnMapper: createColumnMapper({\n${lines}\n\t\t\t}),`,
+	};
 }
 
 function buildElectricCollection(
@@ -75,23 +67,23 @@ function buildElectricCollection(
 	// `table` is the SQL name (TABLE-0) — the shape's `table` param; `plural` is
 	// the API route segment, which follows the code vocabulary.
 	const { camelName, plural, name, fileStem, table } = entity;
-	const carriesDates = rowCarriesDates(entity, ctx);
+	const dates = feedDates(tableDateKinds(entity.name, ctx));
+	const columns = columnNames(renamedColumns(entity.name, ctx));
+	const { row } = clientRowTypes(entity, ctx);
 
 	const imports: string[] = [
 		"import { electricCollectionOptions } from '@tanstack/electric-db-collection';",
 		"import { createCollection } from '@tanstack/react-db';",
 	];
-	if (config.columnMapper) {
-		imports.push(`import { ${config.columnMapper} } from '@electric-sql/client';`);
-	}
+	imports.push(...columns.imports);
 	if (config.authFunction) {
 		imports.push(`import { ${config.authFunction} } from '${config.authImport}';`);
 	}
 	if (config.apiBaseUrlImport) {
 		imports.push(`import { API_BASE_URL } from '${config.apiBaseUrlImport}';`);
 	}
-	imports.push(LIVE_IMPORT);
-	imports.push(`import { ${camelName}Schema } from '${config.dbEntitiesImport}/${name}';`);
+	imports.push(dates.imports);
+	imports.push(`import type { ${row} } from '../${ROWS_DIR}/${fileStem}';`);
 
 	// shapeOptions.url — SSR-guarded URL construction, two forms.
 	let urlBlock: string;
@@ -117,34 +109,15 @@ function buildElectricCollection(
 \t\t\t},`
 		: '';
 
-	const parserEntries = Object.entries(config.parsers)
-		.filter(([type]) => carriesDates || !DATE_PARSER_TYPES.has(type))
-		.map(([type, fn]) => `\t\t\t\t${type}: ${fn},`)
-		.join('\n');
-	const parserBlock = parserEntries
-		? `\n\t\t\tparser: {
-${parserEntries}
-\t\t\t},`
-		: `\n\t\t\tparser: {},`;
-
-	let columnMapperBlock = '';
-	if (config.columnMapper) {
-		const mapperExpr = config.columnMapperNeedsCall
-			? `${config.columnMapper}()`
-			: config.columnMapper;
-		columnMapperBlock = `\n\t\t\tcolumnMapper: ${mapperExpr},`;
-	}
-
 	const body = `${imports.join('\n')}
 
 export const ${camelName}Collection = createCollection(
-\telectricCollectionOptions({
+\telectricCollectionOptions<${row}>({
 \t\tid: '${plural}',
 \t\tshapeOptions: {
-${urlBlock}${headersBlock}${parserBlock}${columnMapperBlock}
+${urlBlock}${headersBlock}${dates.parser}${columns.block}
 \t\t\t...feedOptions('${plural}'),
 \t\t},
-\t\tschema: ${camelName}Schema,
 \t\tgetKey: (item) => item.id,
 \t}),
 );
@@ -156,15 +129,15 @@ function buildApiCollection(
 	entity: EntityRegistryEntry,
 	ctx: FrontendEmitContext,
 ): string {
-	const { config } = ctx;
 	const { camelName, plural, name, fileStem } = entity;
+	const { held } = clientRowTypes(entity, ctx);
 
 	const imports = [
 		"import { queryCollectionOptions } from '@tanstack/query-db-collection';",
 		"import { createCollection } from '@tanstack/react-db';",
 		"import { queryClient } from '../query-client';",
 		`import { ${camelName}Api } from '../api/${fileStem}';`,
-		`import { ${camelName}Schema } from '${config.dbEntitiesImport}/${name}';`,
+		`import type { ${held} } from '../${ROWS_DIR}/${fileStem}';`,
 	];
 
 	const body = `${imports.join('\n')}
@@ -180,12 +153,11 @@ export const ${camelName}Collection = createCollection(
 \t\t// resolution hydrates from the full-fetch escape hatch (store/resolvers.ts).
 \t\t// async/await (not \`.then\`) so queryCollectionOptions' overload inference
 \t\t// keeps \`getKey\`'s \`item\` typed — the .then() form collapses it to unknown.
-\t\tqueryFn: async () => {
+\t\tqueryFn: async (): globalThis.Promise<${held}[]> => {
 \t\t\tconst page = await ${camelName}Api.list();
 \t\t\treturn page.items;
 \t\t},
 \t\tgetKey: (item) => item.id,
-\t\tschema: ${camelName}Schema,
 \t}),
 );
 `;
@@ -208,9 +180,7 @@ export const ${camelName}Collection = createCollection(
  *
  *  - **no surrogate `id`.** The table's primary key is the composite of its two
  *    FK columns, so `getKey` is that pair rather than `item.id`.
- *  - **the row type is consumer-owned like every other.** `locations.dbEntities`
- *    names a module the consumer provides (ADR-038); a junction's schema lives
- *    there beside the entities' for the same reason.
+ *  - **the row type is the link's whole table** (`rows/<link>.ts`).
  */
 export function buildJunctionCollectionFile(
 	junction: JunctionCollectionEntry,
@@ -218,22 +188,23 @@ export function buildJunctionCollectionFile(
 ): string {
 	const { config } = ctx;
 	const { camelName, plural, name, table } = junction;
+	const columns = columnNames(renamedColumns(name, ctx, true));
 
 	const imports: string[] = [
 		"import { electricCollectionOptions } from '@tanstack/electric-db-collection';",
 		"import { createCollection } from '@tanstack/react-db';",
 	];
-	if (config.columnMapper) {
-		imports.push(`import { ${config.columnMapper} } from '@electric-sql/client';`);
-	}
+	imports.push(...columns.imports);
 	if (config.authFunction) {
 		imports.push(`import { ${config.authFunction} } from '${config.authImport}';`);
 	}
 	if (config.apiBaseUrlImport) {
 		imports.push(`import { API_BASE_URL } from '${config.apiBaseUrlImport}';`);
 	}
-	imports.push(LIVE_IMPORT);
-	imports.push(`import { ${camelName}Schema } from '${config.dbEntitiesImport}/${name}';`);
+	const dates = feedDates(tableDateKinds(name, ctx, true));
+	const { className } = junction;
+	imports.push(dates.imports);
+	imports.push(`import type { ${className} } from '../${ROWS_DIR}/${emittedStem(name)}';`);
 
 	let urlBlock: string;
 	if (config.useTableParam) {
@@ -258,34 +229,16 @@ export function buildJunctionCollectionFile(
 \t\t\t},`
 		: '';
 
-	const parserEntries = Object.entries(config.parsers)
-		.map(([type, fn]) => `\t\t\t\t${type}: ${fn},`)
-		.join('\n');
-	const parserBlock = parserEntries
-		? `\n\t\t\tparser: {
-${parserEntries}
-\t\t\t},`
-		: `\n\t\t\tparser: {},`;
-
-	let columnMapperBlock = '';
-	if (config.columnMapper) {
-		const mapperExpr = config.columnMapperNeedsCall
-			? `${config.columnMapper}()`
-			: config.columnMapper;
-		columnMapperBlock = `\n\t\t\tcolumnMapper: ${mapperExpr},`;
-	}
-
 	const [leftKey, rightKey] = junction.keyColumns;
 	const body = `${imports.join('\n')}
 
 export const ${camelName}Collection = createCollection(
-\telectricCollectionOptions({
+\telectricCollectionOptions<${className}>({
 \t\tid: '${plural}',
 \t\tshapeOptions: {
-${urlBlock}${headersBlock}${parserBlock}${columnMapperBlock}
+${urlBlock}${headersBlock}${dates.parser}${columns.block}
 \t\t\t...feedOptions('${plural}'),
 \t\t},
-\t\tschema: ${camelName}Schema,
 \t\t// Composite primary key — a junction table carries no surrogate \`id\`.
 \t\tgetKey: (item) => \`\${item.${leftKey}}:\${item.${rightKey}}\`,
 \t}),

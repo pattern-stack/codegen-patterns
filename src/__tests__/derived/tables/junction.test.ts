@@ -1,6 +1,7 @@
 /**
  * `junctionTable` (SYNC-4): a junction's columns and its key, from the YAML. The template that prints the table states its
- * columns itself, so these render it and hold the two to each other, for every key that adds or takes away a column.
+ * columns itself, so these render it and hold the two to each other, for every key that adds or takes away a column:
+ * the names, the order, the key, and what each column holds (kind, NULL or not, choices, array, time zone).
  */
 
 import { afterAll, describe, expect, it } from 'bun:test';
@@ -22,17 +23,47 @@ for (const name of ['player', 'team']) {
 	writeFileSync(join(dir, 'entities', `${name}.yaml`), yaml.stringify({ entity: { name, plural: `${name}s` }, fields: { name: { type: 'string' } } }));
 }
 
-/** The table the template prints: its SQL columns in order, and the SQL names its primary key lists. */
-async function printed(doc: Record<string, unknown>) {
+/** The kind a column builder of the printed table holds; an enum is called by its own name (`…Enum`). */
+const BUILDERS: Record<string, string> = {
+	uuid: 'uuid',
+	text: 'string',
+	varchar: 'string',
+	integer: 'integer',
+	numeric: 'decimal',
+	boolean: 'boolean',
+	date: 'date',
+	timestamp: 'instant',
+	jsonb: 'json',
+};
+
+/** The table the template prints: each column as it is declared, and the SQL names its primary key lists. */
+async function printed(doc: Record<string, unknown>, timezone: boolean) {
 	writeFileSync(join(dir, 'junctions/player_team.yaml'), yaml.stringify(doc));
+	writeFileSync(join(dir, 'codegen.config.yaml'), yaml.stringify({ behaviors: { timezone } }));
 	const cwd = process.cwd();
 	process.chdir(dir);
 	const locals = await junctionPrompt.prompt({ args: { yaml: 'junctions/player_team.yaml' } }).finally(() => process.chdir(cwd));
 	const template = readFileSync(join(REPO_ROOT, 'templates/junction/new/entity.ejs.t'), 'utf8').replace(/^---\n[\s\S]*?\n---\n/, '');
-	const table = ejs.render(template, locals).split('= pgTable(')[1]!;
-	const columns = [...table.matchAll(/^ {4}(\w+): \w+\('(\w+)'/gm)].map(([, prop, name]) => ({ prop: prop!, name: name! }));
+	const text = ejs.render(template, locals);
+	const enums = new Map(
+		[...text.matchAll(/const (\w+) = pgEnum\('\w+', \[([^\]]*)\]/g)].map(([, name, list]) => [name!, [...list!.matchAll(/'([^']*)'/g)].map((m) => m[1]!)]),
+	);
+	const table = text.split('= pgTable(')[1]!;
+	const columns = [...table.matchAll(/^ {4}(\w+): (\w+)\('(\w+)'(.*),$/gm)].map(([, prop, builder, name, rest]) => {
+		const kind = enums.has(builder!) ? 'enum' : BUILDERS[builder!];
+		if (kind === undefined) throw new Error(`the test reads no '${builder}' column`);
+		return {
+			prop: prop!,
+			name: name!,
+			kind,
+			isArray: rest!.includes('.array()'),
+			nullable: !rest!.includes('.notNull()'),
+			choices: enums.get(builder!) ?? null,
+			withTimezone: kind === 'instant' ? rest!.includes('withTimezone: true') : null,
+		};
+	});
 	const key = /primaryKey\(\{ columns: \[(.*?)\]/.exec(table)![1]!.split(', ').map((c) => c.split('.')[1]!);
-	return { columns: columns.map((c) => c.name), primaryKey: key.map((prop) => columns.find((c) => c.prop === prop)!.name) };
+	return { columns: columns.map(({ prop: _, ...facts }) => facts), primaryKey: key.map((prop) => columns.find((c) => c.prop === prop)!.name) };
 }
 
 const LINK = { pattern: 'Junction', between: ['player', 'team'] };
@@ -44,12 +75,32 @@ describe('junctionTable', () => {
 		'none of the ones a YAML can turn off': { ...LINK, is_primary: false, temporal: false, sourced: false, timestamps: false },
 		'an identity role, part of the key, and a field': { ...LINK, fields: { role: ROLE, note: { type: 'string' }, shirt: { type: 'integer' } } },
 		'a role without choices, a field like any other': { ...LINK, temporal: false, fields: { role: { type: 'string' } } },
+		'fields of every kind, required, defaulted and with a zone or without': {
+			...LINK,
+			fields: {
+				joined_on: { type: 'date', required: true },
+				seen_at: { type: 'datetime' },
+				left_at: { type: 'datetime', timezone: false },
+				fee: { type: 'decimal' },
+				active: { type: 'boolean', default: true },
+				extra: { type: 'json' },
+				tags: { type: 'string_array' },
+				code: { type: 'string', max_length: 8 },
+				side: { type: 'enum', choices: ['home', 'away'], required: true },
+				agent_id: { type: 'uuid' },
+			},
+		},
 	};
 	for (const [what, doc] of Object.entries(cases)) {
-		it(`is the table the template prints: ${what}`, async () => {
-			const { columns, primaryKey } = junctionTable(JunctionDefinitionSchema.parse(doc));
-			expect({ columns: columns.map((c) => c.name), primaryKey: [...primaryKey] }).toEqual(await printed(doc));
-		});
+		for (const timezone of [true, false]) {
+			it(`is the table the template prints: ${what} (behaviors.timezone ${timezone})`, async () => {
+				const { columns, primaryKey } = junctionTable(JunctionDefinitionSchema.parse(doc));
+				expect({
+					columns: columns.map(({ origin: _, withTimezone, ...facts }) => ({ ...facts, withTimezone: withTimezone === 'project' ? timezone : withTimezone })),
+					primaryKey: [...primaryKey],
+				}).toEqual(await printed(doc, timezone));
+			});
+		}
 	}
 
 	it('starts with its key, the two ends in order', () => {

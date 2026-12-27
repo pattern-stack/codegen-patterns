@@ -3,8 +3,7 @@
  *
  * String-level (pure builders, no fs). Includes the 3 cases ported from the
  * deleted backend/frontend-sync-mode.test.ts (electric default, api mode,
- * API_BASE_URL variant), plus per-entity override, auth on/off, parser/column-
- * mapper emission, the SSR guard, the index barrel, and determinism.
+ * API_BASE_URL variant), plus per-entity override, auth on/off, the SSR guard, the index barrel, and determinism.
  */
 
 import { describe, expect, it } from 'bun:test';
@@ -20,73 +19,19 @@ describe('emit-collections — electric (default) branch', () => {
 	it('emits electricCollectionOptions + shapeOptions, no queryCollectionOptions', () => {
 		const c = ctx([entry('contact', 'contacts')]);
 		const out = buildCollectionFile(entry('contact', 'contacts'), c);
-		expect(out).toContain('electricCollectionOptions({');
+		expect(out).toContain('electricCollectionOptions<');
 		expect(out).toContain('shapeOptions:');
 		expect(out).not.toContain('queryCollectionOptions');
-		expect(out).toContain('schema: contactSchema');
+		expect(out).toContain('electricCollectionOptions<Contact>(');
+		expect(out).toContain("import type { Contact } from '../rows/contact';");
+		expect(out).not.toContain('schema');
 		expect(out).toContain('getKey: (item) => item.id');
-	});
-
-	it('imports the Zod schema directly by name from dbEntities (no schemaPrefix)', () => {
-		const c = ctx([entry('contact', 'contacts')], {
-			dbEntitiesImport: '@repo/db/entities',
-		});
-		const out = buildCollectionFile(entry('contact', 'contacts'), c);
-		expect(out).toContain("import { contactSchema } from '@repo/db/entities/contact';");
-		expect(out).not.toContain('schema.contactSchema');
 	});
 
 	it('guards window access with the SSR check uniformly', () => {
 		const c = ctx([entry('contact', 'contacts')]);
 		const out = buildCollectionFile(entry('contact', 'contacts'), c);
 		expect(out).toContain("typeof window !== 'undefined' ? window.location.origin : ''");
-	});
-
-	it('emits the parser block from frontend.parsers', () => {
-		const contact = entry('contact', 'contacts');
-		const c = ctx(
-			[contact],
-			{ parsers: { timestamptz: '(date: string) => new Date(date)' } },
-			parsedMap(parsedEntity(contact, { behaviors: ['timestamps'] })),
-		);
-		const out = buildCollectionFile(contact, c);
-		expect(out).toContain('parser: {');
-		expect(out).toContain('timestamptz: (date: string) => new Date(date),');
-	});
-
-	it('drops a date parser for an entity whose table carries no date column (a child with no timestamps, R5)', () => {
-		const parsers = { timestamptz: '(date: string) => new Date(date)', numeric: 'parseFloat' };
-		const email = entry('email', 'emails');
-		const noDates = ctx(
-			[email],
-			{ parsers },
-			parsedMap(parsedEntity(email, { fields: new Map([['subject', field('subject')]]) })),
-		);
-		const out = buildCollectionFile(email, noDates);
-		// `ParseFunction<never>`: a Date-building parser on a row with no Date does not compile.
-		expect(out).not.toContain('timestamptz');
-		expect(out).toContain('numeric: parseFloat,'); // only the date family is dropped
-
-		for (const dated of [
-			parsedEntity(email, { fields: new Map([['starts_at', field('starts_at', { type: 'datetime' })]]) }),
-			parsedEntity(email, { behaviors: ['soft_delete'] }),
-		]) {
-			expect(buildCollectionFile(email, ctx([email], { parsers }, parsedMap(dated)))).toContain('timestamptz:');
-		}
-	});
-
-	it('keeps the date parser when a PATTERN implies a timestamp behaviour (the backend\'s resolved-behaviours rule)', () => {
-		registerLibraryPattern(definePattern({ name: 'StampedForTest', impliedBehaviors: ['timestamps'], repositoryClass: 'BaseRepository', serviceClass: 'BaseService' }));
-		try {
-			const parsers = { timestamptz: '(date: string) => new Date(date)' };
-			const email = entry('email', 'emails');
-			const implied = ctx([email], { parsers }, parsedMap(parsedEntity(email, { pattern: 'StampedForTest' })));
-			expect(buildCollectionFile(email, implied)).toContain('timestamptz:');
-			const plain = ctx([email], { parsers }, parsedMap(parsedEntity(email)));
-			expect(buildCollectionFile(email, plain)).not.toContain('timestamptz');
-		} finally {
-			_unregisterLibraryPatternForTests('StampedForTest');
-		}
 	});
 
 	it('emits the table-param shape URL form when useTableParam', () => {
@@ -104,26 +49,6 @@ describe('emit-collections — electric (default) branch', () => {
 		const pathForm = buildCollectionFile(ticket, ctx([ticket]));
 		expect(pathForm).toContain('/v1/shape/tickets');
 		expect(pathForm).toContain('export const ticketCollection');
-	});
-
-	it('emits columnMapper with a call when columnMapperNeedsCall', () => {
-		const c = ctx([entry('contact', 'contacts')], {
-			columnMapper: 'snakeCamelMapper',
-			columnMapperNeedsCall: true,
-		});
-		const out = buildCollectionFile(entry('contact', 'contacts'), c);
-		expect(out).toContain('columnMapper: snakeCamelMapper(),');
-		expect(out).toContain("import { snakeCamelMapper } from '@electric-sql/client';");
-	});
-
-	it('emits columnMapper as a reference when columnMapperNeedsCall is false', () => {
-		const c = ctx([entry('contact', 'contacts')], {
-			columnMapper: 'snakeCamelMapper',
-			columnMapperNeedsCall: false,
-		});
-		const out = buildCollectionFile(entry('contact', 'contacts'), c);
-		expect(out).toContain('columnMapper: snakeCamelMapper,');
-		expect(out).not.toContain('columnMapper: snakeCamelMapper(),');
 	});
 
 	it('emits an auth header when authFunction is set, none when null', () => {
@@ -159,18 +84,11 @@ describe('emit-collections — api branch', () => {
 		// pagination-by-default: the list endpoint returns a Page<T>; the collection
 		// queryFn unwraps `.items` to seed itself with the first page of rows. async/
 		// await (not `.then`) so queryCollectionOptions keeps getKey's item typed.
-		expect(out).toContain('queryFn: async () => {');
+		expect(out).toContain('queryFn: async (): globalThis.Promise<Contact[]> => {');
 		expect(out).toContain('const page = await contactApi.list();');
 		expect(out).toContain('return page.items;');
 		expect(out).not.toContain('.then((p) => p.items)');
 		expect(out).not.toContain('fetch(');
-	});
-
-	it('api collection imports the Zod schema directly from dbEntities', () => {
-		const c = ctx([entry('contact', 'contacts')], { globalSyncMode: 'api' });
-		const out = buildCollectionFile(entry('contact', 'contacts'), c);
-		expect(out).toContain("import { contactSchema } from '@repo/db/entities/contact';");
-		expect(out).toContain('schema: contactSchema,');
 	});
 });
 
@@ -196,7 +114,7 @@ describe('emit-collections — per-entity override', () => {
 		expect(contactOut).not.toContain('electricCollectionOptions');
 
 		const accountOut = buildCollectionFile(account, c);
-		expect(accountOut).toContain('electricCollectionOptions({');
+		expect(accountOut).toContain('electricCollectionOptions<');
 		expect(accountOut).not.toContain('queryCollectionOptions');
 	});
 
@@ -205,7 +123,7 @@ describe('emit-collections — per-entity override', () => {
 		const account = entry('account', 'accounts'); // inherits api
 		const c = ctx([contact, account], { globalSyncMode: 'api' });
 
-		expect(buildCollectionFile(contact, c)).toContain('electricCollectionOptions({');
+		expect(buildCollectionFile(contact, c)).toContain('electricCollectionOptions<');
 		expect(buildCollectionFile(account, c)).toContain('queryCollectionOptions({');
 	});
 });

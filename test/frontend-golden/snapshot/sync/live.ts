@@ -152,6 +152,24 @@ async function ask(feed: FeedId, ...[input, init]: globalThis.Parameters<typeof 
 	return new globalThis.Response(body, { status, statusText: answer.statusText, headers });
 }
 
+// How a feed's dates are read: each as the REST client reads the same value, wherever the browser is. A feed writes
+// `2026-01-31 10:00:00.5+00`, `2026-01-31 10:00:00.5` and `2026-01-31`.
+
+/** A moment with its time zone. */
+export function zonedDate(value: string): Date {
+	return new Date(value.replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00'));
+}
+
+/** A moment with none is in UTC, as the server writes and reads it. `new Date` alone would take it as local time. */
+export function zonelessDate(value: string): Date {
+	return new Date(`${value.replace(' ', 'T')}Z`);
+}
+
+/** A day is its midnight in UTC. */
+export function dayDate(value: string): Date {
+	return new Date(value);
+}
+
 /** What a live collection's `shapeOptions` take: how its feed is asked for, and who is told when it can't be read. */
 export function feedOptions(feed: FeedId): { fetchClient: typeof globalThis.fetch; onError: (error: globalThis.Error) => void } {
 	return {

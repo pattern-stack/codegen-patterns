@@ -32,16 +32,13 @@ describe('mapFrontendEmitConfig — defaults (absent frontend block)', () => {
 		expect(c.authFunction).toBe('getAuthorizationHeader');
 		expect(c.shapeUrl).toBe('/v1/shape');
 		expect(c.useTableParam).toBe(true);
-		expect(c.columnMapper).toBe('snakeCamelMapper');
-		expect(c.columnMapperNeedsCall).toBe(true);
 		expect(c.apiUrl).toBe('/api');
 		expect(c.apiBaseUrlImport).toBeNull();
-		expect(c.parsers).toEqual({ timestamptz: '(date: string) => new Date(date)' });
+		expect(c.behaviorsTimezone).toBe(true);
 	});
 
-	it('resolves location defaults (dbEntities + collections auth import)', () => {
+	it('resolves location defaults (collections auth import)', () => {
 		const c = mapFrontendEmitConfig({});
-		expect(c.dbEntitiesImport).toBe('@repo/db/entities');
 		expect(c.authImport).toBe('@/lib/collections/auth');
 	});
 });
@@ -58,7 +55,7 @@ describe('mapFrontendEmitConfig — auth null-disables convention', () => {
 	});
 
 	it('defaults auth.function when the auth block is absent but frontend present', () => {
-		const c = mapFrontendEmitConfig({ frontend: { parsers: {} } });
+		const c = mapFrontendEmitConfig({ frontend: { sync: {} } });
 		expect(c.authFunction).toBe('getAuthorizationHeader');
 	});
 });
@@ -71,9 +68,7 @@ describe('mapFrontendEmitConfig — sync overrides', () => {
 					mode: 'api',
 					shapeUrl: '/shapes',
 					useTableParam: false,
-					columnMapper: null,
-					columnMapperNeedsCall: false,
-					apiBaseUrlImport: '@/config/env',
+											apiBaseUrlImport: '@/config/env',
 					apiUrl: '/v2/api',
 				},
 			},
@@ -81,26 +76,12 @@ describe('mapFrontendEmitConfig — sync overrides', () => {
 		expect(c.globalSyncMode).toBe('api');
 		expect(c.shapeUrl).toBe('/shapes');
 		expect(c.useTableParam).toBe(false);
-		expect(c.columnMapper).toBeNull();
-		expect(c.columnMapperNeedsCall).toBe(false);
 		expect(c.apiBaseUrlImport).toBe('@/config/env');
 		expect(c.apiUrl).toBe('/v2/api');
-	});
-
-	it('lets columnMapper be disabled (null) independently of the default', () => {
-		const c = mapFrontendEmitConfig({ frontend: { sync: { columnMapper: null } } });
-		expect(c.columnMapper).toBeNull();
 	});
 });
 
 describe('mapFrontendEmitConfig — locations', () => {
-	it('honors a dbEntities import override from locations', () => {
-		const c = mapFrontendEmitConfig({
-			locations: { dbEntities: { path: 'db/entities', import: '@db/entities' } },
-		});
-		expect(c.dbEntitiesImport).toBe('@db/entities');
-	});
-
 	it('honors a frontendCollectionsAuth import override from locations', () => {
 		const c = mapFrontendEmitConfig({
 			locations: { frontendCollectionsAuth: { import: '@/auth' } },

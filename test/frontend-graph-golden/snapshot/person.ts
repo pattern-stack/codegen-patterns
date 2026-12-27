@@ -8,9 +8,9 @@ import { contactCollection } from '../collections/contact';
 import { personCollection } from '../collections/person';
 
 import { type FeedProblem, useFeedProblem } from '../sync/live';
-import type { Account } from '@repo/db/entities/account';
-import type { Contact } from '@repo/db/entities/contact';
-import type { Person } from '@repo/db/entities/person';
+import type { Account } from '../rows/account';
+import type { Contact } from '../rows/contact';
+import type { Person } from '../rows/person';
 
 /**
  * Read a key off an include literal that may omit it.

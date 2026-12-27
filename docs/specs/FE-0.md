@@ -1,5 +1,7 @@
 # FE-0 — The emitted frontend tree must compile in a real install, and a gate that proves it
 
+> **2026-12-24:** no emitted file imports `@repo/db/entities`, and a collection imports `createColumnMapper`, not `snakeCamelMapper` (`SYNC-3.md` section 2).
+
 **Status:** Implemented
 **Date:** 2026-09-17 · **Implemented:** 2026-09-17
 **Issue:** #620 · **Epic:** #580 · **Project:** #578

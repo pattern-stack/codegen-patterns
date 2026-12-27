@@ -30,6 +30,7 @@ import type { ParsedRelationship } from '../../analyzer/types';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { sortEntities } from './types';
 import { entityRoutes, withBanner, writeFile, type WriteFile } from './emit-utils';
+import { lookupType, ROWS_DIR } from './emit-rows';
 import { holdsKey } from '../../schema/relationship-kinds.js';
 
 const SOURCE_DESC_SET = 'the entity set';
@@ -231,14 +232,20 @@ export function buildResolversFile(ctx: FrontendEmitContext): string {
 	const apiImports = fetched
 		.map((e) => `import { ${e.camelName}Api } from '../api/${e.fileStem}';`)
 		.join('\n');
+	// What a resolver hands out, per entity: a cache filled over REST as well as from a feed promises what both have.
+	const out = new globalThis.Map(entities.map((e) => [e.name, lookupType(e, ctx, fullFetch.has(e.name))]));
 	const typeImports = entities
-		.map((e) => `import type { ${e.className} } from '${ctx.config.dbEntitiesImport}/${e.name}';`)
+		.map((e) => {
+			const rels = resolvableRels(e, ctx);
+			const names = new globalThis.Set([out.get(e.name)!, ...(rels.length > 0 ? [e.className] : [])]);
+			return `import type { ${[...names].join(', ')} } from '../${ROWS_DIR}/${e.fileStem}';`;
+		})
 		.join('\n');
 
 	const resolverIface = entities
 		.map(
 			(e) =>
-				`\t${e.camelName}: (id: string | null | undefined) => ${e.className} | undefined;`,
+				`\t${e.camelName}: (id: string | null | undefined) => ${out.get(e.name)} | undefined;`,
 		)
 		.join('\n');
 
@@ -251,8 +258,7 @@ export function buildResolversFile(ctx: FrontendEmitContext): string {
 		.map(
 			(e) => `\t\t${e.camelName}: (id) => {
 \t\t\tif (!id) return undefined;
-\t\t\treturn (${e.camelName}Collection.state.get(id) ??
-\t\t\t\thydrationCache.${e.camelName}.get(id)) as ${e.className} | undefined;
+\t\t\treturn ${e.camelName}Collection.state.get(id) ?? hydrationCache.${e.camelName}.get(id);
 \t\t},`,
 		)
 		.join('\n');
@@ -262,7 +268,7 @@ export function buildResolversFile(ctx: FrontendEmitContext): string {
 	// `api.listAll()`. Resolvers read it on a collection-state miss so off-page
 	// FK resolution returns the right entity.
 	const hydrationCacheFields = entities
-		.map((e) => `\t${e.camelName}: new globalThis.Map<string, ${e.className}>(),`)
+		.map((e) => `\t${e.camelName}: new globalThis.Map<string, ${out.get(e.name)}>(),`)
 		.join('\n');
 	// Full-fetch only lookup-target / light entities. Heavy non-targets (e.g. a
 	// 21k-row emails table with bodyHtml) keep their empty cache map and resolve
@@ -271,7 +277,7 @@ export function buildResolversFile(ctx: FrontendEmitContext): string {
 	const hydrationCalls = fetched
 		.map(
 			(e) => `\t\t${e.camelName}Api.listAll().then((rows) => {
-\t\t\thydrationCache.${e.camelName} = new globalThis.Map(rows.map((r) => [r.id as string, r]));
+\t\t\thydrationCache.${e.camelName} = new globalThis.Map(rows.map((r) => [r.id, r]));
 \t\t}),`,
 		)
 		.join('\n');
@@ -285,7 +291,7 @@ export function buildResolversFile(ctx: FrontendEmitContext): string {
 		const refFields = rels
 			.map(
 				(r) =>
-					`\t${r.propertyName}: ${r.target.className} | undefined;`,
+					`\t${r.propertyName}: ${out.get(r.target.name)} | undefined;`,
 			)
 			.join('\n');
 		const hydrateFields = rels
@@ -301,10 +307,10 @@ ${refFields}
 }
 
 /** Hydrate a ${e.className} with its resolved FK references. */
-export function resolve${e.className}Refs(
-\tentity: ${e.className},
+export function resolve${e.className}Refs<TRow extends globalThis.Pick<${e.className}, ${[...new globalThis.Set(rels.map((r) => `'${r.fieldNameCamel}'`))].join(' | ')}>>(
+\tentity: TRow,
 \tresolvers: Resolvers,
-): ${e.className} & ${e.className}Refs {
+): TRow & ${e.className}Refs {
 \treturn {
 \t\t...entity,
 ${hydrateFields}
@@ -385,20 +391,16 @@ export function buildLookupsFile(ctx: FrontendEmitContext): string {
 	const apiImports = fetched
 		.map((e) => `import { ${e.camelName}Api } from '../api/${e.fileStem}';`)
 		.join('\n');
-	const typeImports = entities
-		.map((e) => `import type { ${e.className} } from '${ctx.config.dbEntitiesImport}/${e.name}';`)
-		.join('\n');
+	const out = new globalThis.Map(entities.map((e) => [e.name, lookupType(e, ctx, fullFetch.has(e.name))]));
+	const typeImports = entities.map((e) => `import type { ${out.get(e.name)} } from '../${ROWS_DIR}/${e.fileStem}';`).join('\n');
 
 	const lookupIface = entities
-		.map((e) => `\t${e.plural}: globalThis.Map<string, ${e.className}>;`)
+		.map((e) => `\t${e.plural}: globalThis.Map<string, ${out.get(e.name)}>;`)
 		.join('\n');
 
 	// One id→entity map for an entity, built from current collection state.
 	const collectionStateMap = (e: EntityRegistryEntry): string => `\t\t${e.plural}: new globalThis.Map(
-\t\t\tArray.from(${e.camelName}Collection.state.values()).map((item) => [
-\t\t\t\t(item as ${e.className}).id as string,
-\t\t\t\titem as ${e.className},
-\t\t\t]),
+\t\t\tArray.from(${e.camelName}Collection.state.values()).map((item) => [item.id, item]),
 \t\t),`;
 
 	const lookupBuild = entities.map(collectionStateMap).join('\n');
@@ -417,7 +419,7 @@ export function buildLookupsFile(ctx: FrontendEmitContext): string {
 			const i = fetchedIndex.get(e.name);
 			return i === undefined
 				? collectionStateMap(e)
-				: `\t\t${e.plural}: new globalThis.Map(rows[${i}].map((r) => [r.id as string, r as ${e.className}])),`;
+				: `\t\t${e.plural}: new globalThis.Map(rows[${i}].map((r) => [r.id, r])),`;
 		})
 		.join('\n');
 	// Degenerate set (no full-fetch target): keep the fn valid + await-clean.

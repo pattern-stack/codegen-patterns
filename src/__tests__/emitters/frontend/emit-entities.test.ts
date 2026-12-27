@@ -46,15 +46,14 @@ describe('emit-entities — hook wiring file', () => {
 		expect(out).not.toContain('getSyncMode');
 	});
 
-	it('imports the entity type plain from dbEntities and the collection + api', () => {
+	it('imports the entity type plain from rows/ and the collection + api', () => {
 		const c = ctx([entry('deal_state', 'deal_states')], {
-			dbEntitiesImport: '@repo/db/entities',
 		});
 		const out = buildEntityHooksFile(entry('deal_state', 'deal_states'), c);
 		expect(out).toContain(
-			"import type { DealState } from '@repo/db/entities/deal_state';",
+			"import type { DealState } from '../rows/deal-state';",
 		);
-		// NAME-2: our own emitted files are kebab; the `@repo/db/entities/...`
+		// NAME-2: our own emitted files are kebab; the `rows/` file
 		// specifier above is consumer-owned and keeps the YAML name.
 		expect(out).toContain(
 			"import { dealStateCollection } from '../collections/deal-state';",

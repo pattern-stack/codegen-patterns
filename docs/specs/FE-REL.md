@@ -1,5 +1,7 @@
 # FE-REL — Frontend graph accessors: `has_many` / junction traversal + a typed include over TanStack DB
 
+> **2026-12-24:** the row types are generated in `<frontend>/rows`, not imported from `@repo/db/entities` (`SYNC-3.md` section 2).
+
 **Status:** Implemented
 **Date:** 2026-09-17 · **Gate approved:** 2026-09-20 · **Implemented:** 2026-09-20
 **Issue:** #589 · **Epic:** #580 · **Project:** #578

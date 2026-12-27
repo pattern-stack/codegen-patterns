@@ -4,7 +4,7 @@
 import { createEntityHooks, type UseListOptions } from '@pattern-stack/frontend-patterns';
 import { dealStateCollection } from '../collections/deal-state';
 import { dealStateApi, type DealStateCreateInput, type DealStateUpdateInput } from '../api/deal-state';
-import type { DealState } from '@repo/db/entities/deal_state';
+import type { DealStateCached } from '../rows/deal-state';
 
 /**
  * Typed hooks for DealState, wired via the framework factory.
@@ -14,7 +14,7 @@ import type { DealState } from '@repo/db/entities/deal_state';
  * before the server has it, the collection would need a handler for each write,
  * and it has none.
  */
-export const dealStateHooks = createEntityHooks<DealState, DealStateCreateInput, DealStateUpdateInput>({
+export const dealStateHooks = createEntityHooks<DealStateCached, DealStateCreateInput, DealStateUpdateInput>({
 	name: 'deal_state',
 	collection: dealStateCollection,
 	api: dealStateApi,
@@ -31,4 +31,4 @@ export const {
 } = dealStateHooks;
 
 /** A page of deal_states. No `where`: the list takes no filter and refuses one (filters go to the search). */
-export const useDealStateList = (options?: globalThis.Omit<UseListOptions<DealState>, 'where'>) => dealStateHooks.useList(options);
+export const useDealStateList = (options?: globalThis.Omit<UseListOptions<DealStateCached>, 'where'>) => dealStateHooks.useList(options);

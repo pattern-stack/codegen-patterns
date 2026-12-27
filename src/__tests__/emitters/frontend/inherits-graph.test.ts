@@ -311,7 +311,7 @@ describe('an entity with `api: false` is not in the frontend (SYNC-1)', () => {
 			for (const [file, text] of all) {
 				expect(file).not.toContain('ledger');
 				// `task` keeps its own key column; nothing resolves it to an entity the browser does not have.
-				expect(text.replaceAll('ledgerId', ''), file).not.toMatch(/ledger/i);
+				expect(text.replaceAll(/ledgerId|ledger_id/g, ''), file).not.toMatch(/ledger/i);
 			}
 		}
 	});

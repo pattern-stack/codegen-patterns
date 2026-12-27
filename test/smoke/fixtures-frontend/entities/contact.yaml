@@ -8,6 +8,10 @@ entity:
   plural: contacts
   sync: api
 
+# The same over REST: what the collection holds is only sure to have the list's columns.
+shapes:
+  summary: [email]
+
 fields:
   account_id:
     type: uuid

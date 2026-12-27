@@ -31,10 +31,20 @@ describe('a version on the client', () => {
 		expect(buildEntityFieldsFile(version, ctx([form, version], {}, parsed('part_of')))).not.toContain('liveFrom');
 	});
 
-	it('keeps the date parser of its collection, though it has no date field and no timestamps', () => {
-		const parsers = { timestamptz: '(date: string) => new Date(date)' };
-		expect(buildCollectionFile(version, ctx([form, version], { parsers }, parsed('version_of')))).toContain('timestamptz:');
-		expect(buildCollectionFile(version, ctx([form, version], { parsers }, parsed('part_of')))).not.toContain('timestamptz:');
+	it('reads its times from the feed, though it has no date field and no timestamps', () => {
+		const definitions = new Map<string, EntityDefinition>(
+			[
+				{ entity: { name: 'form', plural: 'forms' }, fields: { title: { type: 'string' } } },
+				{
+					entity: { name: 'form_version', plural: 'form_versions' },
+					fields: { intro: { type: 'string' } },
+					relationships: { form: { type: 'version_of', target: 'form', foreign_key: 'form_id', inverse: 'versions' } },
+				},
+			].map((raw) => [raw.entity.name, EntityDefinitionSchema.parse(raw)]),
+		);
+		const versioned = buildCollectionFile(version, { ...ctx([form, version], {}, parsed('version_of')), definitions, junctions: [] });
+		expect(versioned).toContain('timestamptz: zonedDate,');
+		expect(buildCollectionFile(form, { ...ctx([form, version], {}, parsed('version_of')), definitions, junctions: [] })).not.toContain('parser');
 	});
 
 	it('is reached from its owner as a list; the live edge is left out, and the run says so', () => {

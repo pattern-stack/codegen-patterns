@@ -10,10 +10,6 @@
 # byte-identically whether the rule is applied or not. This fixture is the only
 # thing in the frontend tree that can fail if the stem regresses to the raw
 # YAML name.
-#
-# The DB-facing half is deliberately still snake: the `@repo/db/entities/...`
-# specifier is a CONSUMER-owned path this generator does not emit, so it keeps
-# the entity's YAML name.
 entity:
   name: deal_state
   plural: deal_states

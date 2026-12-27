@@ -1,5 +1,7 @@
 # ARCH-1 — delete the clean-only config surface (#682)
 
+> **2026-12-24:** `locations.dbEntities` is gone: the browser's row types are generated (`SYNC-3.md` section 2).
+
 **Status:** Implemented
 **Date:** 2026-09-20 · **Implemented:** 2026-09-20
 **Issue:** #682 (follow-up to ARCH-0, #677)

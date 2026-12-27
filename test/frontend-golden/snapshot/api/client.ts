@@ -34,6 +34,7 @@ export interface ListQuery {
 	pageSize?: number;
 	sort_by?: string;
 	sort_order?: 'asc' | 'desc';
+	/** Related rows to add. They are in no type, and their dates stay the text the server sent. */
 	include?: string;
 }
 
@@ -61,14 +62,39 @@ export function toListQueryString(query?: ListQuery): string {
 	return qs ? `?${qs}` : '';
 }
 
+/** Where the dates are in an answer: the keys to each, with `*` for every entry of a list. */
+export type DatePaths = readonly (readonly string[])[];
+
+/**
+ * Turns the text at each path into a `Date`, in place. A day (`2026-01-31`) is its midnight in UTC. A path that isn't
+ * in the answer, or ends in null, is left as it is.
+ */
+export function reviveDates(answer: unknown, paths: DatePaths): void {
+	for (const path of paths) revive(answer, path);
+}
+
+function revive(node: unknown, [key, ...rest]: readonly string[]): void {
+	if (key === undefined || node === null || typeof node !== 'object') return;
+	if (key === '*') {
+		if (Array.isArray(node)) for (const entry of node) revive(entry, rest);
+		return;
+	}
+	const record = node as globalThis.Record<string, unknown>;
+	const value = record[key];
+	if (rest.length > 0) revive(value, rest);
+	else if (typeof value === 'string') record[key] = new Date(value);
+}
+
 /**
  * Base REST transport for `api` sync-mode collections and entity api clients.
- * Throws on non-2xx; returns parsed JSON, or `undefined` when the answer has no body, as a delete's.
+ * Throws on non-2xx; returns parsed JSON with the dates at `dates` read, or `undefined` when the answer has no body,
+ * as a delete's.
  */
 export async function request<T>(
 	method: string,
 	path: string,
 	body?: unknown,
+	dates: DatePaths = [],
 ): Promise<T> {
 	const headers: Record<string, string> = {
 		'Content-Type': 'application/json',
@@ -85,5 +111,8 @@ export async function request<T>(
 	}
 
 	const text = await res.text();
-	return (text === '' ? undefined : JSON.parse(text)) as T;
+	if (text === '') return undefined as T;
+	const answer: unknown = JSON.parse(text);
+	reviveDates(answer, dates);
+	return answer as T;
 }

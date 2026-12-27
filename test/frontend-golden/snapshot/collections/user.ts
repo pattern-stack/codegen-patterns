@@ -5,7 +5,7 @@ import { queryCollectionOptions } from '@tanstack/query-db-collection';
 import { createCollection } from '@tanstack/react-db';
 import { queryClient } from '../query-client';
 import { userApi } from '../api/user';
-import { userSchema } from '@repo/db/entities/user';
+import type { UserCached } from '../rows/user';
 
 export const userCollection = createCollection(
 	queryCollectionOptions({
@@ -18,11 +18,10 @@ export const userCollection = createCollection(
 		// resolution hydrates from the full-fetch escape hatch (store/resolvers.ts).
 		// async/await (not `.then`) so queryCollectionOptions' overload inference
 		// keeps `getKey`'s `item` typed — the .then() form collapses it to unknown.
-		queryFn: async () => {
+		queryFn: async (): globalThis.Promise<UserCached[]> => {
 			const page = await userApi.list();
 			return page.items;
 		},
 		getKey: (item) => item.id,
-		schema: userSchema,
 	}),
 );
