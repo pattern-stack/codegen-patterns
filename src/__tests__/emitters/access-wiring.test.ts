@@ -54,6 +54,8 @@ describe('pattern-stack: the access system', () => {
 			generatedDir: '/app/generated',
 			drizzleTypeImport: '@shared/types/drizzle',
 			commandsImport: '@shared/commands',
+			runtimeImport: (module: string) => `@shared/${module}`,
+			waysIn: ['rest'],
 			openApiImport: '@shared/openapi',
 			banner: '// @generated',
 			access: { source: 'config', coreImport: '@shared/access/index' },

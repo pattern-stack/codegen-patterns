@@ -11,6 +11,7 @@ import {
   workspaceCommandsFor,
   type WorkspaceCommandApis,
 } from '../../../../../runtime/subsystems/identity/core';
+import { WORKSPACE_EXPOSE } from '../../../../../runtime/subsystems/identity/names';
 import { withRequester } from '../../../../../runtime/base-classes/tenant-context';
 import { NEST_SUCCESS_STATUS, invokeCommand } from '../../../../../runtime/commands';
 import { allOnApis, type Command } from '@pattern-stack/wiring/commands';
@@ -41,6 +42,18 @@ const setup = async () => {
     withRequester({ userId, tenantId: W, roles: [role] }, () => invokeCommand(command, apis, raw, {}));
   return { ...t, apis, as };
 };
+
+describe('where the workspace commands are offered (ADR-051)', () => {
+  it('each carries its row, and the rows are in the list\'s order, which the generated router counts on', () => {
+    expect(COMMANDS.map((c) => c.name)).toEqual(Object.keys(WORKSPACE_EXPOSE) as never);
+    for (const command of COMMANDS) expect(command.expose).toEqual(WORKSPACE_EXPOSE[command.name as keyof typeof WORKSPACE_EXPOSE]);
+  });
+
+  it('a command that changes who is a member is not offered to an agent', () => {
+    expect(COMMANDS.filter((c) => c.expose.mcp !== undefined).map((c) => c.name as string)).toEqual(['workspace create', 'workspace list-mine']);
+    expect(COMMANDS.every((c) => c.expose.trpc !== undefined)).toBe(true);
+  });
+});
 
 describe('the workspace commands', () => {
   it('five, each named, with an effect a caller can trust', () => {

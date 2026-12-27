@@ -58,7 +58,6 @@ function parsedEntity(
 		name,
 		plural,
 		table: plural,
-		expose: ['repository'],
 		folderStructure: 'nested',
 		fields: new Map(fields.map((f) => [f.name, f])),
 		relationships: new Map(relationships),

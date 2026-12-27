@@ -739,6 +739,7 @@
 			"commands": [
 				{
 					"name": "ticket find",
+					"procedure": "find",
 					"summary": "Find ticket by id",
 					"useCase": "FindTicketByIdUseCase",
 					"kind": "find_by_id",
@@ -768,6 +769,7 @@
 				},
 				{
 					"name": "ticket list",
+					"procedure": "list",
 					"summary": "List tickets",
 					"useCase": "ListTicketsUseCase",
 					"kind": "list",
@@ -794,6 +796,7 @@
 				},
 				{
 					"name": "ticket create",
+					"procedure": "create",
 					"summary": "Create ticket",
 					"useCase": "CreateTicketUseCase",
 					"kind": "create",
@@ -820,6 +823,7 @@
 				},
 				{
 					"name": "ticket update",
+					"procedure": "update",
 					"summary": "Update ticket",
 					"useCase": "UpdateTicketUseCase",
 					"kind": "update",
@@ -848,6 +852,7 @@
 				},
 				{
 					"name": "ticket delete",
+					"procedure": "delete",
 					"summary": "Delete ticket",
 					"useCase": "DeleteTicketUseCase",
 					"kind": "delete",

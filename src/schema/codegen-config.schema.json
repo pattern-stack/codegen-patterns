@@ -155,6 +155,16 @@
           "default": false,
           "type": "boolean"
         },
+        "trpc": {
+          "default": false,
+          "description": "A tRPC router over the commands, mounted at /trpc",
+          "type": "boolean"
+        },
+        "mcp": {
+          "default": false,
+          "description": "An MCP server over the commands, mounted at /mcp",
+          "type": "boolean"
+        },
         "analytics": {
           "not": {}
         }

@@ -32,6 +32,16 @@ export interface CommandHttp {
 }
 
 /**
+ * Where a hand-written command is offered besides HTTP, and under what name (ADR-051 §2): `{ trpc: 'memberships.add' }`
+ * is the procedure `memberships.add`, `{ mcp: 'add_member' }` the tool `add_member`. A way in it does not name does not
+ * have it, so writing a command never offers it to an agent by accident.
+ */
+export interface CommandExpose {
+  readonly trpc?: string;
+  readonly mcp?: string;
+}
+
+/**
  * A routed command's success status, by verb: the one Nest sends, since the generated controllers set no `@HttpCode`
  * (Nest's `RouterResponseController.getStatusByMethod`: POST 201, every other verb 200). So a delete answers 200 with an
  * empty body, as the Nest target does. Every routed command's `success`, derived or hand-written.
@@ -122,4 +132,20 @@ export async function invokeCommand<Apis, I, T, Ctx extends CommandContext>(
   const parsed = command.input.safeParse(raw);
   if (!parsed.success) return { ok: false, refusal: invalidInput(parsed.error.issues) };
   return command.run(apis, parsed.data, ctx);
+}
+
+/**
+ * The command a generated view means, checked by its name. A view takes each command by its place in its entity's list,
+ * which is another file, written when that entity is generated. After an edit to one entity's YAML and a run for another,
+ * the view is new and the list is old, and a place may hold another command: a create that calls delete. The app doesn't
+ * start then.
+ */
+export function expectCommand<C extends { readonly name: string }>(name: string, command: C): C {
+  // The types say there is one; an older list may be shorter.
+  const found = (command as C | undefined)?.name;
+  if (found === name) return command;
+  throw new Error(
+    `This app's generated files are not all from the same run: the command '${name}' is expected where ${found === undefined ? 'there is none' : `'${found}' is`}. ` +
+      'Run `codegen entity new --all`.',
+  );
 }

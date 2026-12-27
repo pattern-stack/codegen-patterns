@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### A tRPC router over the commands, and `expose:` lists ways in (TRPC-1)
+
+`generate: { trpc: true }`, under `target: { wiring: pattern-stack, http: hono }`, emits a tRPC router: a procedure per operation
+REST has, with the same input, refusals, rows and grants. A frontend imports `AppRouter`, a type. Nest can't have it yet.
+Spec: `docs/specs/TRPC-1.md`; the decision is ADR-051.
+
+- **`expose:` takes `rest`, `trpc` and `mcp`,** and now decides them. An entity with no `expose:` has every way in the project
+  generates. An entity hidden from a way in can't be read there through a neighbour: generating stops, naming both.
+- An entity with `generate: { commands: false }` generates on Nest, where it failed, with no routes.
+
+**In an app:**
+
+- **Delete the whole `expose:` line,** unless you mean to hide the entity from a way in. It did nothing on the backend, and what
+  it used to take (`repository`) and a way in the project doesn't generate are errors.
+- **With `expose: [rest]`, the browser's generated `capabilities` for create, update and delete go from `false` to `true`:** they
+  now say which routes there are. A screen that reads them starts to offer those buttons.
+- **An entity with `generate: { commands: false }` is no longer in what other entities' reads carry,** as one with `api: false`
+  isn't.
+- `@pattern-stack/wiring` has to be the release that goes with this one.
+
 ### A broadcast socket joins a channel only when the app says it may (BCAST-1)
 
 **Security.** The Socket.IO gateway that `broadcast new` generates let any socket join any channel and receive every
@@ -25,6 +45,7 @@ did not close it. An app that serves this gateway should regenerate.
 - The generated listener still sends every tenant's events on one shared channel per topic (`session`). In an app with
   tenants, refuse those names and publish on a channel that names the tenant.
 - A full example: `consumer-skills/subsystems/broadcast.md`. Spec: `docs/specs/BCAST-1.md`.
+
 
 ### A family's kinds can come from its children (LADDER-1)
 

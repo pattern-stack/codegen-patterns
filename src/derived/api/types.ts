@@ -223,6 +223,8 @@ export interface Route {
 export interface EntityCommand {
 	/** As a caller types it: `contact create`. */
 	name: string;
+	/** Its tRPC procedure, under the entity's router: `create`, `findWithFields` (TRPC-1). */
+	procedure: string;
 	summary: string;
 	useCase: string;
 	kind: Exclude<UseCase['kind'], 'query'>;
@@ -285,7 +287,7 @@ export interface EntityApiSurface {
 		includesConst: string;
 		/**
 		 * Under `http: hono`, the function in `<entity>.routes.ts` that builds its routes (H-1b). Present exactly when the
-		 * entity has routes (`routesOn`: HTTP on and commands on).
+		 * entity has routes (`exposure(definition, 'rest')`).
 		 */
 		routesFunction?: string;
 		/** Under `http: hono`, the function beside it that registers its OpenAPI operations (H-1b2); present with it. */

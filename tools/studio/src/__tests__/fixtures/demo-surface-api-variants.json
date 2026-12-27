@@ -643,6 +643,7 @@
         "commands": [
           {
             "name": "account find",
+            "procedure": "find",
             "summary": "Find account by id",
             "useCase": "FindAccountByIdUseCase",
             "kind": "find_by_id",
@@ -673,6 +674,7 @@
           },
           {
             "name": "account list",
+            "procedure": "list",
             "summary": "List accounts",
             "useCase": "ListAccountsUseCase",
             "kind": "list",
@@ -699,6 +701,7 @@
           },
           {
             "name": "account create",
+            "procedure": "create",
             "summary": "Create account",
             "useCase": "CreateAccountUseCase",
             "kind": "create",
@@ -725,6 +728,7 @@
           },
           {
             "name": "account update",
+            "procedure": "update",
             "summary": "Update account",
             "useCase": "UpdateAccountUseCase",
             "kind": "update",
@@ -753,6 +757,7 @@
           },
           {
             "name": "account delete",
+            "procedure": "delete",
             "summary": "Delete account",
             "useCase": "DeleteAccountUseCase",
             "kind": "delete",
@@ -1517,6 +1522,7 @@
         "commands": [
           {
             "name": "contact find",
+            "procedure": "find",
             "summary": "Find contact by id",
             "useCase": "FindContactByIdUseCase",
             "kind": "find_by_id",
@@ -1546,6 +1552,7 @@
           },
           {
             "name": "contact list",
+            "procedure": "list",
             "summary": "List contacts",
             "useCase": "ListContactsUseCase",
             "kind": "list",
@@ -1572,6 +1579,7 @@
           },
           {
             "name": "contact create",
+            "procedure": "create",
             "summary": "Create contact",
             "useCase": "CreateContactUseCase",
             "kind": "create",
@@ -1598,6 +1606,7 @@
           },
           {
             "name": "contact update",
+            "procedure": "update",
             "summary": "Update contact",
             "useCase": "UpdateContactUseCase",
             "kind": "update",
@@ -1626,6 +1635,7 @@
           },
           {
             "name": "contact delete",
+            "procedure": "delete",
             "summary": "Delete contact",
             "useCase": "DeleteContactUseCase",
             "kind": "delete",
@@ -2374,6 +2384,7 @@
         "commands": [
           {
             "name": "opportunity find",
+            "procedure": "find",
             "summary": "Find opportunity by id",
             "useCase": "FindOpportunityByIdUseCase",
             "kind": "find_by_id",
@@ -2389,6 +2400,7 @@
           },
           {
             "name": "opportunity list",
+            "procedure": "list",
             "summary": "List opportunities",
             "useCase": "ListOpportunitiesUseCase",
             "kind": "list",
@@ -2405,6 +2417,7 @@
           },
           {
             "name": "opportunity create",
+            "procedure": "create",
             "summary": "Create opportunity",
             "useCase": "CreateOpportunityUseCase",
             "kind": "create",
@@ -2421,6 +2434,7 @@
           },
           {
             "name": "opportunity update",
+            "procedure": "update",
             "summary": "Update opportunity",
             "useCase": "UpdateOpportunityUseCase",
             "kind": "update",
@@ -2437,6 +2451,7 @@
           },
           {
             "name": "opportunity delete",
+            "procedure": "delete",
             "summary": "Delete opportunity",
             "useCase": "DeleteOpportunityUseCase",
             "kind": "delete",

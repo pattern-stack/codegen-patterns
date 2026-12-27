@@ -51,6 +51,8 @@ import { apiReadVocabulary, detectMethodCollisions } from '../../../../src/patte
 import { resolvePatternComposition } from '../../../../src/patterns/resolve-composition.js';
 import '../../../../src/patterns/library/index.js';
 import { deriveEntityApiSurface } from '../../../../src/derived/api/entity.js';
+import { exposure } from '../../../../src/derived/api/exposure.js';
+import { projectWaysIn } from '../../../../src/targets/ways-in.js';
 import { deriveEntityShapes } from '../../../../src/derived/shapes/index.js';
 import { belongsToOptional, hasUserAxis, scopeConstName, scopeOfEntity } from '../../../../src/emitters/relations/scope.js';
 import { shapesLocals } from '../../../_shared/shapes.mjs';
@@ -362,11 +364,12 @@ const ZOD_TYPE_MAP = {
   // z.coerce.string() accepts either JSON string or number and coerces to string
   // so the DTO type aligns with the entity type. Do arithmetic at the consumer
   // via Number(value) or a BigNumber library.
-  decimal: 'z.coerce.string()',
+  // A coercion says what a caller may send: its input is `unknown` otherwise, and a typed client (tRPC) would take anything.
+  decimal: 'z.coerce.string<string | number>()',
   boolean: 'z.boolean()',
   uuid: 'z.guid()',
-  date: 'z.coerce.date()',
-  datetime: 'z.coerce.date()',
+  date: 'z.coerce.date<string | Date>()',
+  datetime: 'z.coerce.date<string | Date>()',
   // jsonb has no schema guarantees and routinely holds arrays, objects, or
   // scalars — z.unknown() preserves that. Use z.record(...) shaping in refine
   // code at the consumer if stricter validation is needed.
@@ -1582,9 +1585,8 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     constraintRendererFor(baseLocals.target, `buildBackendLocals(${entity.name})`),
     recordedConstraints,
   );
-  // ADR-043 §6 `api: false` and REL-2 §2.5's typed include are decided once, in
-  // the derivation (`apiEnabled` / `hasTypedInclude`, `src/derived/api/
-  // entity.ts`); the templates read its answers as `apiSurface.http.enabled` /
+  // The ways in an entity has (ADR-051) and REL-2 §2.5's typed include are decided once, in
+  // the derivation (`exposure` / `hasTypedInclude`, `src/derived/api/`); the templates read its answers as `apiSurface.http.enabled` /
   // `apiSurface.repository.typedInclude`.
 
   // The module tree's root: the resolved `paths.modules_dir` (PATH-1, #645) —
@@ -2951,8 +2953,13 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
 
   // FK fields from belongs_to for the entity's output DTO (every belongs_to)
   // A request's FK carries a description: its OpenAPI example is a placeholder id, which no example can avoid.
-  const fkMeta = (rel) =>
-    `.meta({ description: ${exampleLiteral(foreignKeyDescription(rel.relatedEntity, routePath(rel.relatedPlural)))} })`;
+  // It names the route that lists the target, when this project has REST and the target is exposed to it (ADR-051).
+  const hasRest = projectWaysIn({ target: baseLocals.target, generate: {} }).includes('rest');
+  const listPathOf = (rel) => {
+    const target = rel.relatedEntity === entityName ? definition : (entityLookup?.definition?.(rel.relatedEntity) ?? null);
+    return hasRest && target !== null && exposure(target, 'rest').exposed ? routePath(rel.relatedPlural) : null;
+  };
+  const fkMeta = (rel) => `.meta({ description: ${exampleLiteral(foreignKeyDescription(rel.relatedEntity, listPathOf(rel)))} })`;
   const belongsToFkFields = belongsTo.map((rel) => ({
     camelName: rel.camelField,
     zodChainCreate: (rel.nullable ? 'z.guid().nullable().optional()' : 'z.guid()') + fkMeta(rel),

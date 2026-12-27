@@ -409,6 +409,7 @@
 			"commands": [
 				{
 					"name": "category find",
+					"procedure": "find",
 					"summary": "Find category by id",
 					"useCase": "FindCategoryByIdUseCase",
 					"kind": "find_by_id",
@@ -438,6 +439,7 @@
 				},
 				{
 					"name": "category list",
+					"procedure": "list",
 					"summary": "List categories",
 					"useCase": "ListCategoriesUseCase",
 					"kind": "list",
@@ -464,6 +466,7 @@
 				},
 				{
 					"name": "category create",
+					"procedure": "create",
 					"summary": "Create category",
 					"useCase": "CreateCategoryUseCase",
 					"kind": "create",
@@ -490,6 +493,7 @@
 				},
 				{
 					"name": "category update",
+					"procedure": "update",
 					"summary": "Update category",
 					"useCase": "UpdateCategoryUseCase",
 					"kind": "update",
@@ -518,6 +522,7 @@
 				},
 				{
 					"name": "category delete",
+					"procedure": "delete",
 					"summary": "Delete category",
 					"useCase": "DeleteCategoryUseCase",
 					"kind": "delete",

@@ -703,6 +703,7 @@
 			"commands": [
 				{
 					"name": "parcel find",
+					"procedure": "find",
 					"summary": "Find parcel by id",
 					"useCase": "FindParcelByIdUseCase",
 					"kind": "find_by_id",
@@ -732,6 +733,7 @@
 				},
 				{
 					"name": "parcel list",
+					"procedure": "list",
 					"summary": "List parcels",
 					"useCase": "ListParcelsUseCase",
 					"kind": "list",
@@ -758,6 +760,7 @@
 				},
 				{
 					"name": "parcel create",
+					"procedure": "create",
 					"summary": "Create parcel",
 					"useCase": "CreateParcelUseCase",
 					"kind": "create",
@@ -784,6 +787,7 @@
 				},
 				{
 					"name": "parcel update",
+					"procedure": "update",
 					"summary": "Update parcel",
 					"useCase": "UpdateParcelUseCase",
 					"kind": "update",
@@ -812,6 +816,7 @@
 				},
 				{
 					"name": "parcel delete",
+					"procedure": "delete",
 					"summary": "Delete parcel",
 					"useCase": "DeleteParcelUseCase",
 					"kind": "delete",
@@ -1642,6 +1647,7 @@
 			"commands": [
 				{
 					"name": "crate find",
+					"procedure": "find",
 					"summary": "Find crate by id",
 					"useCase": "FindCrateByIdUseCase",
 					"kind": "find_by_id",
@@ -1671,6 +1677,7 @@
 				},
 				{
 					"name": "crate list",
+					"procedure": "list",
 					"summary": "List crates",
 					"useCase": "ListCratesUseCase",
 					"kind": "list",
@@ -1697,6 +1704,7 @@
 				},
 				{
 					"name": "crate create",
+					"procedure": "create",
 					"summary": "Create crate",
 					"useCase": "CreateCrateUseCase",
 					"kind": "create",
@@ -1723,6 +1731,7 @@
 				},
 				{
 					"name": "crate update",
+					"procedure": "update",
 					"summary": "Update crate",
 					"useCase": "UpdateCrateUseCase",
 					"kind": "update",
@@ -1751,6 +1760,7 @@
 				},
 				{
 					"name": "crate delete",
+					"procedure": "delete",
 					"summary": "Delete crate",
 					"useCase": "DeleteCrateUseCase",
 					"kind": "delete",

@@ -31,19 +31,15 @@
           "pattern": "^([a-z][a-z0-9_]*)?$"
         },
         "expose": {
-          "default": [
-            "repository",
-            "rest",
-            "trpc"
-          ],
-          "description": "Which layers to generate",
+          "description": "Which ways in the entity has: rest, trpc, mcp. Default: every one the project generates",
+          "minItems": 1,
           "type": "array",
           "items": {
             "type": "string",
             "enum": [
-              "repository",
               "rest",
-              "trpc"
+              "trpc",
+              "mcp"
             ]
           }
         },

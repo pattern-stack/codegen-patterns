@@ -1,6 +1,7 @@
 import { z } from "./zod.js";
 import { DEFAULT_TARGET_PAIR, supportedTargetPairs, TARGET_PAIRS, targetPairRow } from '../targets/pairs.js';
 import { supportedTargetApps, TARGET_APPS, TARGET_HTTPS, TARGET_WIRINGS, targetAppRow, type TargetHttp, type TargetWiring } from '../targets/apps.js';
+import { unsupportedWaysIn } from '../targets/ways-in.js';
 import { DEFAULT_TENANT_COLUMN, TENANT_COLUMN_PATTERN } from "./tenancy.js";
 import { CONTEXT_GRANTS_CHILDREN_BY_DEFAULT, PERMISSION_NAME_PATTERN, SNAKE_NAME_PATTERN } from "./access-rules.js";
 import { TABLE_PREFIX_PATTERN } from "../config/table-naming.js";
@@ -78,6 +79,13 @@ export const GenerateConfigSchema = z
      * reads it yet.
      */
     semantic: z.boolean().default(false),
+    /**
+     * Whether to emit a tRPC router over the commands (TRPC-1, ADR-051), mounted at `/trpc`. What it adds and the
+     * targets it supports is its row in `WAYS_IN` (`src/targets/ways-in.ts`).
+     */
+    trpc: z.boolean().default(false).describe('A tRPC router over the commands, mounted at /trpc'),
+    /** Whether to emit an MCP server over the commands (MCP-1, ADR-051), mounted at `/mcp`: its row in `WAYS_IN`. */
+    mcp: z.boolean().default(false).describe('An MCP server over the commands, mounted at /mcp'),
     /**
      * Removed by SEM-1 (ADR-045). Declared so the error names the key and its
      * replacement: `.strict()` alone reports an unrecognized key with no path,
@@ -1071,7 +1079,10 @@ export function resolveConfigDefaults(config: z.output<typeof CodegenConfigObjec
 }
 
 /** `codegen.config.yaml` as every reader sees it: every default resolved. */
-export const CodegenConfigSchema = CodegenConfigObjectSchema.transform(resolveConfigDefaults);
+export const CodegenConfigSchema = CodegenConfigObjectSchema.superRefine((config, ctx) => {
+  // ADR-051: a way in the target can't have is refused, naming the ones that can.
+  for (const { key, message } of unsupportedWaysIn(config)) ctx.addIssue({ code: 'custom', path: ['generate', key], message });
+}).transform(resolveConfigDefaults);
 
 /** The parsed file: defaults applied. */
 export type CodegenConfig = z.infer<typeof CodegenConfigSchema>;

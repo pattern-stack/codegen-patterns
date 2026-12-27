@@ -31,6 +31,8 @@ import { DEFAULT_TARGET_APP, TARGET_WIRINGS, targetApp, targetWiring, type Targe
 import { rowFor } from '../../utils/keyed-row.js';
 import { allSyncRuntimeFiles, type SyncLayer } from '../../targets/sync.js';
 import { allLayerRuntimeFiles, HTTP_LAYERS, patternStackHttpLayer, patternStackHttpName, type PatternStackHttp, type PatternStackHttpLayer } from '../../targets/http.js';
+import { allWayInRuntimeFiles, projectWaysIn, wayInRow } from '../../targets/ways-in.js';
+import type { WayIn } from '../../schema/expose.js';
 import { HTTP_APP_FILE, HTTP_RENDERERS } from '../../emitters/http/index.js';
 import { configOrDefaults } from '../../config/project-config.js';
 import { buildSubsystemSchemaBarrel } from './subsystem-schema-generator.js';
@@ -78,7 +80,7 @@ export interface InitPlan {
 		runtimePath: string;
 		/** `target.wiring` the plan was built for (PW-4). */
 		wiring: TargetWiring;
-		/** What the HTTP layer needs installed (H-1b): its row's `packages`; none without one. */
+		/** What the HTTP layer and the ways in need installed (H-1b, ADR-051): their rows' `packages`; none without one. */
 		httpPackages: readonly string[];
 	};
 }
@@ -263,6 +265,9 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	{ runtime: 'validation-error.ts', target: 'validation-error.ts' },
 	// H-1b: the Hono view of the commands; vendored only with `http: hono` (its HTTP_LAYERS row).
 	{ runtime: 'http/hono.ts', target: 'http/hono.ts', wirings: ['pattern-stack'] },
+	// TRPC-1: the tRPC view of the commands; vendored only with `generate.trpc` (its WAYS_IN row).
+	{ runtime: 'trpc.ts', target: 'trpc.ts', wirings: ['pattern-stack'] },
+	{ runtime: 'days.ts', target: 'days.ts', wirings: ['pattern-stack'] },
 	{ runtime: 'base-classes/base-read-use-cases.ts', target: 'base-classes/base-read-use-cases.ts' },
 	// Types + constants reached via `@shared/types/*` and `@shared/constants/*`
 	{ runtime: 'types/drizzle.ts', target: 'types/drizzle.ts' },
@@ -332,6 +337,14 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	{ runtime: 'shared/openapi/index.ts', target: 'openapi/index.ts' },
 ];
 
+/** What a project has beside its wiring and its HTTP layer, each with runtime files of its own. Left out: it has none. */
+export interface OptionalRuntime {
+	/** The ways in it generates (`projectWaysIn`). */
+	readonly waysIn?: readonly WayIn[];
+	/** What it serves feeds with (`syncLayerOf`). */
+	readonly sync?: SyncLayer | null;
+}
+
 /**
  * The vendored closure for a wiring: every file under `nest`, and the ones that don't import `@nestjs/*` under
  * `pattern-stack` (PW-4). `project init` writes it and `project update` re-syncs it.
@@ -339,27 +352,31 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 export function vendoredRuntimeFiles(
 	wiring: TargetWiring,
 	httpLayer: PatternStackHttpLayer | null = null,
-	syncLayer: SyncLayer | null = null,
+	{ waysIn = [], sync = null }: OptionalRuntime = {},
 ): VendoredRuntimeFile[] {
-	// A layer's runtime files come only with that layer: the HTTP layer's (H-1b, its `HTTP_LAYERS` row), and the feeds'
-	// (SYNC-2, their `SYNC_LAYERS` row).
-	const layerFiles = new Set([...allLayerRuntimeFiles(), ...allSyncRuntimeFiles()]);
-	const layered = new Set([...(httpLayer?.runtimeFiles ?? []), ...(syncLayer?.runtimeFiles ?? [])]);
+	// A layer's runtime files come only with that layer: the HTTP layer's (H-1b, its `HTTP_LAYERS` row), a way in's
+	// (ADR-051, its `WAYS_IN` row) and the feeds' (SYNC-2, their `SYNC_LAYERS` row).
+	const layerFiles = new Set([...allLayerRuntimeFiles(), ...allWayInRuntimeFiles(), ...allSyncRuntimeFiles()]);
+	const layered = new Set<string>([
+		...(httpLayer?.runtimeFiles ?? []),
+		...waysIn.flatMap((way) => wayInRow(way).runtimeFiles),
+		...(sync?.runtimeFiles ?? []),
+	]);
 	return VENDORED_RUNTIME_FILES.filter(
 		(v) => layered.has(v.runtime) || ((v.wirings ?? TARGET_WIRINGS).includes(wiring) && !layerFiles.has(v.runtime)),
 	);
 }
 
 /**
- * The vendored files another wiring (or another HTTP layer, or a project that serves feeds) has and this one doesn't:
- * `project update` removes them (PW-4, H-1b, SYNC-2).
+ * The vendored files another wiring (or another HTTP layer, a way in turned off, or a project that serves feeds) has and
+ * this one doesn't: `project update` removes them (PW-4, H-1b, ADR-051, SYNC-2).
  */
 export function otherWiringVendoredFiles(
 	wiring: TargetWiring,
 	httpLayer: PatternStackHttpLayer | null = null,
-	syncLayer: SyncLayer | null = null,
+	layers: OptionalRuntime = {},
 ): VendoredRuntimeFile[] {
-	const own = new Set(vendoredRuntimeFiles(wiring, httpLayer, syncLayer));
+	const own = new Set(vendoredRuntimeFiles(wiring, httpLayer, layers));
 	return VENDORED_RUNTIME_FILES.filter((v) => !own.has(v));
 }
 
@@ -1348,6 +1365,8 @@ export async function buildInitPlan(
 	const http: TargetHttp = targetApp({ wiring, http: options.http ?? configuredHttp }).http;
 	const httpName = patternStackHttpName({ wiring, http });
 	const httpLayer = patternStackHttpLayer({ wiring, http });
+	// ADR-051: the ways in an existing config turns on; a new one turns on none but REST.
+	const waysIn: readonly WayIn[] = projectWaysIn({ target: { wiring, http }, generate: configOrDefaults(ctx.config).generate });
 	// The target's row of TARGET_APPS (the config writes it out unless it is the default).
 	const app = targetApp({ wiring, http });
 	const refusal = initWiringRefusal(ctx, cwd, options);
@@ -1497,7 +1516,7 @@ export async function buildInitPlan(
 	// `@pattern-stack/codegen` and the generated code imports from the package, so
 	// there is nothing to vendor. See VENDORED_RUNTIME_FILES comment.
 	if (runtimeMode === 'vendored') {
-		for (const v of vendoredRuntimeFiles(wiring, httpLayer)) {
+		for (const v of vendoredRuntimeFiles(wiring, httpLayer, { waysIn })) {
 			entries.push(
 				fileEntry(cwd, path.join(layout.shared, v.target), loadRuntimeFile(v.runtime), { force })
 			);
@@ -1516,7 +1535,7 @@ export async function buildInitPlan(
 				{ skipReason: 'exists — `entity new` and `subsystem install` keep it current' },
 			),
 		);
-		for (const f of emptyPatternStackComposition({ modulesDir: layout.modules, generatedDir: layout.generated }, runtimeMode, configInEffect, httpName)) {
+		for (const f of emptyPatternStackComposition({ modulesDir: layout.modules, generatedDir: layout.generated }, runtimeMode, configInEffect, httpName, waysIn)) {
 			// Never forced: over a project with entities it would empty `MODULES` until the next `entity new`.
 			entries.push(fileEntry(cwd, f.path, f.content, { skipReason: 'exists — `entity new` keeps it current' }));
 		}
@@ -1737,7 +1756,7 @@ export async function buildInitPlan(
 			frontend,
 			runtimePath,
 			wiring,
-			httpPackages: httpLayer?.packages ?? [],
+			httpPackages: [...(httpLayer?.packages ?? []), ...waysIn.flatMap((way) => wayInRow(way).packages)],
 		},
 	};
 }

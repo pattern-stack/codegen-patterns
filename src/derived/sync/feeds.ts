@@ -12,7 +12,7 @@
 
 import { readPermissionOf } from '../access/catalog.js';
 import type { PermissionCatalog } from '../access/types.js';
-import { apiEnabled } from '../api/entity.js';
+import { exposure } from '../api/exposure.js';
 import { outputColumns } from '../tables/columns.js';
 import { entityTableColumns, ownTenantColumn, type DefinitionOf } from '../tables/entity.js';
 import { junctionTable } from '../tables/junction.js';
@@ -26,7 +26,7 @@ import type { SyncMode } from '../../schema/sync.js';
 import { targetPairRow } from '../../targets/pairs.js';
 import { syncIssue } from './issues.js';
 import { linkFeed } from './link.js';
-import { asksForFeed, resolveSync } from './mode.js';
+import { asksForFeed, inBrowser, resolveSync } from './mode.js';
 import { changedTogether, type TogetherInput } from './together.js';
 import type { Feed, ProjectSync, ResolvedSync, SyncIssue } from './types.js';
 
@@ -97,7 +97,7 @@ export function deriveProjectFeeds(input: ProjectFeedsInput): ProjectSync {
 	const together: TogetherInput = {
 		definitions: all,
 		syncs,
-		browser: frontend ? { graph, has: (name) => apiEnabled(definitions.get(name)!) } : null,
+		browser: frontend ? { graph, has: (name) => inBrowser(definitions.get(name)!, projectMode) } : null,
 	};
 
 	const feeds: Feed[] = [];
@@ -198,7 +198,7 @@ function personalRows(rows: readonly ReadRow[]): string | null {
 function linkKeptOut(end: string, definition: EntityDefinition | undefined, refused: boolean, frontend: boolean): string | null {
 	if (definition === undefined) return `${end} has no entity YAML`;
 	if (refused) return null;
-	if (!apiEnabled(definition)) return `${end} is not one ('api:' is off on it, which leaves no way to it over the network)`;
+	if (!exposure(definition, 'sync').exposed) return `${end} is not one ('api:' is off on it, which leaves no way to it over the network)`;
 	return frontend ? null : `${end} is not one`;
 }
 
@@ -213,7 +213,7 @@ function refusals(
 	const { name } = definition.entity;
 	const reasons: ['database' | 'no_network' | 'user_rows', string][] = [];
 	if (!target.electric) reasons.push(['database', `Electric reads Postgres, and this project's database is ${target.database}.`]);
-	if (!apiEnabled(definition)) {
+	if (!exposure(definition, 'sync').exposed) {
 		reasons.push(['no_network', `it says 'sync: electric', and its 'api:' is off, which leaves no way to it over the network: a feed is one.`]);
 	}
 	const personal = personalRows(rows);

@@ -8,10 +8,10 @@ export const CreateInvoiceSchema = z.object({
   contactEmail: z.string().nullable().optional(),
   status: z.enum(['open', 'paid']),
   lineCount: z.number().int().min(1).max(2147483647),
-  discountPercent: z.coerce.string().refine((v) => /^-?\d+(\.\d+)?(e[+-]?\d{1,3})?$/i.test(v) && globalThis.Number(v) >= 0 && globalThis.Number(v) <= 100, { error: 'must be a number from 0 to 100' }).meta({ description: 'A number from 0 to 100.' }).nullable().optional(),
-  issuedAt: z.coerce.date(),
-  dueAt: z.coerce.date().nullable().optional(),
-  paidAt: z.coerce.date().nullable().optional(),
+  discountPercent: z.coerce.string<string | number>().refine((v) => /^-?\d+(\.\d+)?(e[+-]?\d{1,3})?$/i.test(v) && globalThis.Number(v) >= 0 && globalThis.Number(v) <= 100, { error: 'must be a number from 0 to 100' }).meta({ description: 'A number from 0 to 100.' }).nullable().optional(),
+  issuedAt: z.coerce.date<string | Date>(),
+  dueAt: z.coerce.date<string | Date>().nullable().optional(),
+  paidAt: z.coerce.date<string | Date>().nullable().optional(),
 })
   // What Swagger's "Try it out" prefills (src/derived/examples/).
   .meta({ example: { customerId: '00000000-0000-4000-8000-000000000001', number: 'Example number', status: 'open', lineCount: 1, issuedAt: '2026-01-15T09:30:00.000Z' } });

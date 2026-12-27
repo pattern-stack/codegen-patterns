@@ -44,16 +44,18 @@ export function projectSurface(ctx: FrontendEmitContext): ProjectApiSurface | nu
 	return surface;
 }
 
-export interface WriteRoutes {
+export interface EntityRoutes {
+	list: boolean;
+	get: boolean;
 	create: boolean;
 	update: boolean;
 	delete: boolean;
 	/**
-	 * Why each missing mutation is missing, spelled from the derivation's own `YamlRef` (`createDisabledBy`,
-	 * `writesDisabledBy`): `<entity>.<yaml path>` plus its note. Absent for a mutation that exists.
+	 * Why each missing route is missing, spelled from the derivation's own `YamlRef` (`http.disabledBy`, `createDisabledBy`,
+	 * `writesDisabledBy`): `<entity>.<yaml path>` plus its note. Absent for a route that exists.
 	 * The api client prints it, so a stub never states a reason the derivation did not give.
 	 */
-	why: { create?: string; update?: string; delete?: string };
+	why: { [R in 'list' | 'get' | 'create' | 'update' | 'delete']?: string };
 }
 
 /** `<entity>.<yaml path> (<note>)` — the declaration that caused a derived fact, as the derivation records it. */
@@ -63,7 +65,7 @@ function describeRef(ref: YamlRef): string {
 }
 
 /**
- * Which mutations the backend generates for this entity — read from its derived HTTP routes
+ * Which reads and mutations the backend generates for this entity — read from its derived HTTP routes
  * (`apiSurface.http.routes`, the list the backend's controller template prints), because the frontend calls REST
  * routes (`generate: { writes: false }` removes all three; a discriminator base whose every kind has a child removes
  * `create`, RFC-0006 §4.1; an `api: false` entity has none, and is not in the frontend set at all). The api client, the hooks, the store and the field capabilities all ask here, so no
@@ -73,9 +75,9 @@ function describeRef(ref: YamlRef): string {
  * exists. A context that HAS definitions but whose surface lacks the entity is a registry / definitions
  * disagreement, and throws: answering "everything exists" there would emit routes the backend does not generate.
  */
-export function writeRoutes(entity: EntityRegistryEntry, ctx: FrontendEmitContext): WriteRoutes {
+export function entityRoutes(entity: EntityRegistryEntry, ctx: FrontendEmitContext): EntityRoutes {
 	const project = projectSurface(ctx);
-	if (!project) return { create: true, update: true, delete: true, why: {} };
+	if (!project) return { list: true, get: true, create: true, update: true, delete: true, why: {} };
 	const surface = project.entities[entity.name];
 	if (!surface) {
 		throw new Error(
@@ -84,21 +86,17 @@ export function writeRoutes(entity: EntityRegistryEntry, ctx: FrontendEmitContex
 		);
 	}
 	const has = (handler: string): boolean => surface.http.routes.some((r) => r.handler === handler);
-	const writesWhy = surface.writesDisabledBy;
-	const create = has('create');
-	const update = has('update');
-	const del = has('remove');
-	const createWhy = surface.createDisabledBy ?? writesWhy;
-	return {
-		create,
-		update,
-		delete: del,
-		why: {
-			...(create || !createWhy ? {} : { create: describeRef(createWhy) }),
-			...(update || !writesWhy ? {} : { update: describeRef(writesWhy) }),
-			...(del || !writesWhy ? {} : { delete: describeRef(writesWhy) }),
-		},
-	};
+	const routes = { list: has('getAll'), get: has('getById'), create: has('create'), update: has('update'), delete: has('remove') };
+	// No REST at all (`expose:`, or the commands off) removes every route; `writes: false` the mutations.
+	const readsWhy = surface.http.disabledBy;
+	const writesWhy = readsWhy ?? surface.writesDisabledBy;
+	const causes = { list: readsWhy, get: readsWhy, create: readsWhy ?? surface.createDisabledBy ?? writesWhy, update: writesWhy, delete: writesWhy };
+	const why: EntityRoutes['why'] = {};
+	for (const route of ['list', 'get', 'create', 'update', 'delete'] as const) {
+		const cause = causes[route];
+		if (!routes[route] && cause) why[route] = describeRef(cause);
+	}
+	return { ...routes, why };
 }
 
 /**

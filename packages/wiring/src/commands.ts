@@ -84,10 +84,16 @@ export interface Command<Apis, I = unknown, T = unknown, Ctx extends CommandCont
   run(apis: Apis, input: I, ctx: Ctx): Promise<Outcome<T>>;
 }
 
-/** A command, typed from its parts. */
-export const defineCommand = <Apis, I, T, Ctx extends CommandContext = CommandContext>(
-  command: Command<Apis, I, T, Ctx>,
-): Command<Apis, I, T, Ctx> => command;
+/** What an input schema gives once it has parsed. */
+export type Parsed<S extends InputSchema<unknown>> = S extends InputSchema<infer I> ? I : never;
+
+/**
+ * A command, typed from its parts. It keeps its schema's own type, so a typed way in (a tRPC router) can say what a caller
+ * may send, which is not what `run` gets: a field with a default is optional to a caller and always there for `run`.
+ */
+export const defineCommand = <Apis, S extends InputSchema<unknown>, T, Ctx extends CommandContext = CommandContext>(
+  command: Omit<Command<Apis, Parsed<S>, T, Ctx>, 'input'> & { readonly input: S },
+): Command<Apis, Parsed<S>, T, Ctx> & { readonly input: S } => command as Command<Apis, Parsed<S>, T, Ctx> & { readonly input: S };
 
 /**
  * The same command, run against a larger set of APIs: `select` finds the ones it needs. An entity's commands take its

@@ -28,7 +28,7 @@ import { join } from 'node:path';
 import type { ParsedRelationship } from '../../analyzer/types';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { sortEntities } from './types';
-import { writeRoutes, withBanner, writeFile } from './emit-utils';
+import { entityRoutes, withBanner, writeFile } from './emit-utils';
 import { holdsKey } from '../../schema/relationship-kinds.js';
 
 const SOURCE_DESC_SET = 'the entity set';
@@ -94,7 +94,7 @@ function fkField(rel: ParsedRelationship): string {
  * emails × `bodyHtml`) pulls hundreds of MB into the renderer and OOM-kills it,
  * on every route — even ones that never read it.
  *
- * Rule: full-fetch an entity only if it is a LOOKUP TARGET (some belongs_to
+ * Rule: full-fetch an entity only if it has a list route, and it is a LOOKUP TARGET (some belongs_to
  * resolves it by id → it backs a FieldMeta `reference`) OR it has no unbounded
  * text column (cheap to page). Heavy, non-target entities are seeded from current
  * collection state instead — nothing resolves them by id, so the current page is
@@ -108,6 +108,8 @@ export function lookupFullFetchNames(ctx: FrontendEmitContext): Set<string> {
 	}
 	const out = new Set<string>();
 	for (const e of ctx.entities) {
+		// Nothing to fetch it with: its rows come as a feed, so the collection holds them.
+		if (!entityRoutes(e, ctx).list) continue;
 		const parsed = ctx.parsed.get(e.name);
 		const hasUnboundedText = parsed
 			? Array.from(parsed.fields.values()).some(
@@ -148,7 +150,7 @@ export function buildStoreIndexFile(ctx: FrontendEmitContext): string {
 	// An entity with no create (or update) route has `TCreate` (`TUpdate`) `= never` (RFC-0006 §4.1), which `createStore`'s
 	// `EntityHooks<any, any, any>` does not accept (mutation variance). The store never calls create, so the
 	// one boundary cast is here, named, and only for those entities.
-	const fullWrites = new globalThis.Map(entities.map((e) => [e.name, writeRoutes(e, ctx).create && writeRoutes(e, ctx).update]));
+	const fullWrites = new globalThis.Map(entities.map((e) => [e.name, entityRoutes(e, ctx).create && entityRoutes(e, ctx).update]));
 	const entityEntries = entities
 		.map((e) =>
 			fullWrites.get(e.name)

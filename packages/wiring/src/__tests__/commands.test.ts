@@ -13,7 +13,7 @@ interface Greeter {
   greet(name: string): string | null;
 }
 
-const greet = defineCommand<Greeter, { name: string }, string>({
+const greet = defineCommand<Greeter, typeof nameInput, string>({
   name: 'greeter greet',
   summary: 'Greet someone',
   effect: 'read',

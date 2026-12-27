@@ -375,6 +375,7 @@
 	"commands": [
 		{
 			"name": "account find",
+			"procedure": "find",
 			"summary": "Find account by id",
 			"useCase": "FindAccountByIdUseCase",
 			"kind": "find_by_id",
@@ -404,6 +405,7 @@
 		},
 		{
 			"name": "account list",
+			"procedure": "list",
 			"summary": "List accounts",
 			"useCase": "ListAccountsUseCase",
 			"kind": "list",
@@ -430,6 +432,7 @@
 		},
 		{
 			"name": "account create",
+			"procedure": "create",
 			"summary": "Create account",
 			"useCase": "CreateAccountUseCase",
 			"kind": "create",
@@ -456,6 +459,7 @@
 		},
 		{
 			"name": "account update",
+			"procedure": "update",
 			"summary": "Update account",
 			"useCase": "UpdateAccountUseCase",
 			"kind": "update",
@@ -484,6 +488,7 @@
 		},
 		{
 			"name": "account delete",
+			"procedure": "delete",
 			"summary": "Delete account",
 			"useCase": "DeleteAccountUseCase",
 			"kind": "delete",

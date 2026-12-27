@@ -36,6 +36,8 @@ function plan(files: Record<string, string>, junctions: Record<string, string> =
 			generatedDir: path.join(root, 'src/generated'),
 			drizzleTypeImport: '@shared/types/drizzle',
 			commandsImport: '@shared/commands',
+			runtimeImport: (module: string) => `@shared/${module}`,
+			waysIn: ['rest'],
 			banner: '// @generated',
 			access: { source: 'config', coreImport: '@shared/access/index' },
 			dryRun: true,

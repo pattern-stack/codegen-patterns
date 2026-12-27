@@ -10,8 +10,8 @@ export const CreateMeetingSchema = CreateCommunicationSchema
   .omit({ kind: true })
   .extend({
     title: z.string(),
-    startsAt: z.coerce.date(),
-    endsAt: z.coerce.date().nullable().optional(),
+    startsAt: z.coerce.date<string | Date>(),
+    endsAt: z.coerce.date<string | Date>().nullable().optional(),
     link: z.string().nullable().optional(),
   })
   // What Swagger's "Try it out" prefills (src/derived/examples/).

@@ -211,6 +211,16 @@ export function commandName(kind: FixedUseCaseKind, entityName: string): string 
 	return `${kebab(entityName)} ${COMMAND_VERBS[kind]}`;
 }
 
+/** A command's tRPC procedure, under its entity's router: the same verb, camel-cased (`findWithFields`, TRPC-1). */
+export function procedureName(kind: FixedUseCaseKind): string {
+	return camelCase(COMMAND_VERBS[kind].replaceAll('-', '_'));
+}
+
+/** An entity's tRPC router key: its plural, as the REST paths, the store and `db.query` are keyed (`workOrders`). */
+export function trpcRouterKey(plural: string): string {
+	return camelCase(plural);
+}
+
 /**
  * What a missing row's update (and EAV find) answers, around the id: `Contact <id> not found`. The Nest controller and
  * the commands print it from here, so the two targets' 404 bodies can't drift.

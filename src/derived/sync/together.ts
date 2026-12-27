@@ -18,7 +18,7 @@ export interface TogetherInput {
 	definitions: readonly EntityDefinition[];
 	/** The entities that sync now. Only these have anything to change. */
 	syncs: (entity: string) => boolean;
-	/** With a frontend: REL-1's graph, and which entities the frontend has (`apiEnabled`). `null` without one. */
+	/** With a frontend: REL-1's graph, and which entities the frontend has (`inBrowser`). `null` without one. */
 	browser: { graph: RelationGraph; has: (entity: string) => boolean } | null;
 }
 

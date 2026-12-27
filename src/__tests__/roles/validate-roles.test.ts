@@ -39,7 +39,6 @@ function entity(
 		plural: `${name}s`,
 		table: `${name}s`,
 		patterns: opts.patterns,
-		expose: ['repository', 'rest', 'trpc'],
 		fields: new Map(),
 		relationships: new Map(),
 		roles: opts.roles ? new Map(opts.roles.map((r) => [r.name, r])) : undefined,

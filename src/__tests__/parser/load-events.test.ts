@@ -217,7 +217,6 @@ function makeEntity(events: EntityDefinition['events']): EntityDefinition {
 		entity: {
 			name: 'contact',
 			plural: 'contacts',
-			expose: ['repository', 'rest', 'trpc'],
 		},
 		fields: { id: { type: 'uuid', required: true, nullable: false } },
 		behaviors: [],
@@ -307,7 +306,6 @@ function makeEmitEntity(
 		entity: {
 			name,
 			plural: `${name}s`,
-			expose: ['repository', 'rest'],
 		},
 		fields: { id: { type: 'uuid', required: true, nullable: false } },
 		behaviors: [],

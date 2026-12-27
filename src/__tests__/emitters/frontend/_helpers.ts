@@ -104,7 +104,6 @@ export function parsedEntity(
 		name: e.name,
 		plural: e.plural,
 		table: e.table,
-		expose: ['repository', 'rest', 'trpc'],
 		fields: new Map(),
 		relationships: new Map(),
 		behaviors: [],

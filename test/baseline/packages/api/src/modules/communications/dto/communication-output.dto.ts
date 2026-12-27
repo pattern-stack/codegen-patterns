@@ -5,7 +5,7 @@ export const CommunicationOutputSchema = z.object({
   id: z.guid(),
   tenantId: z.guid(),
   kind: z.enum(['meeting', 'email', 'message']),
-  occurredAt: z.coerce.date(),
+  occurredAt: z.coerce.date<string | Date>(),
   source: z.string(),
   externalId: z.string(),
   createdAt: z.coerce.date(),

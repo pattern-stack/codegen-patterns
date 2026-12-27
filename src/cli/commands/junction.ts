@@ -431,7 +431,7 @@ export class JunctionNewCommand extends Command {
 				failed,
 				parents: { succeeded: parentResult.succeeded, failed: parentResult.failed },
 				...(patternStackResult
-					? { composition: patternStackResult.files.map((f) => f.path), removed: patternStackResult.removed, behind: patternStackResult.behind }
+					? { composition: patternStackResult.files.map((f) => f.path), removed: patternStackResult.removed, behind: patternStackResult.behind, needs: patternStackResult.needs }
 					: {}),
 				barrels: {
 					modules: patternStackWiring ? null : barrelResult.modulesBarrel,

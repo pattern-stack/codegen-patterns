@@ -575,7 +575,7 @@ Rules when you touch emission:
   anywhere in the body or frontmatter, not even a body guard (ARCH-0 deleted the one
   `typeof outputPaths` guard `clean` needed). A missing local must throw (#638,
   grep-asserted in `src/__tests__/backend/strict-locals.test.ts`). `skip_if` stays
-  only for a real condition (`apiEnabled === false`, an optional output path).
+  only for a real condition (`apiSurface.http.enabled === false`, an optional output path).
   A new runtime import specifier goes in `runtimeImportLocals` (`src/config/runtime-mode.mjs`);
   unit tests get the prompt-owned locals from `withEntities()` (`src/__tests__/backend/_entity-lookup.ts`).
 - Releases: a version bump merged to main publishes. If the version is already on

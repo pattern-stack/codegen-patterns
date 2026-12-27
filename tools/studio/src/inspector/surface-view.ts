@@ -69,7 +69,7 @@ export interface SurfaceSection {
   rows: SurfaceRow[];
   /** `emitted: false` rows — on a base class or mixin, grouped by origin. */
   inherited: InheritedGroup[];
-  /** Set when the section is switched off rather than empty (HTTP off). */
+  /** Set when the section is switched off rather than empty (REST off). */
   off?: { text: string; origin?: OriginChip };
   empty: string;
 }
@@ -253,7 +253,8 @@ function httpSection(surface: ProjectApiSurface, e: EntityApiSurface): SurfaceSe
   );
   if (!e.http.enabled) {
     s.off = {
-      text: 'HTTP off — no controller is generated',
+      // Only REST: an entity with `expose: [trpc]` is still reached over HTTP. The chip names the line that says so.
+      text: 'REST off — no route is generated',
       origin: e.http.disabledBy ? yamlChip(surface, e.http.disabledBy) : undefined,
     };
   } else {

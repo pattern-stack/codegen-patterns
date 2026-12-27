@@ -565,6 +565,7 @@
 			"commands": [
 				{
 					"name": "team find",
+					"procedure": "find",
 					"summary": "Find team by id",
 					"useCase": "FindTeamByIdUseCase",
 					"kind": "find_by_id",
@@ -594,6 +595,7 @@
 				},
 				{
 					"name": "team list",
+					"procedure": "list",
 					"summary": "List teams",
 					"useCase": "ListTeamsUseCase",
 					"kind": "list",
@@ -620,6 +622,7 @@
 				},
 				{
 					"name": "team create",
+					"procedure": "create",
 					"summary": "Create team",
 					"useCase": "CreateTeamUseCase",
 					"kind": "create",
@@ -646,6 +649,7 @@
 				},
 				{
 					"name": "team update",
+					"procedure": "update",
 					"summary": "Update team",
 					"useCase": "UpdateTeamUseCase",
 					"kind": "update",
@@ -674,6 +678,7 @@
 				},
 				{
 					"name": "team delete",
+					"procedure": "delete",
 					"summary": "Delete team",
 					"useCase": "DeleteTeamUseCase",
 					"kind": "delete",

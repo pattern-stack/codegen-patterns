@@ -66,6 +66,7 @@
     "src/derived/api/types.ts",
     "src/derived/api/names.ts",
     "src/derived/api/entity.ts",
+    "src/derived/api/exposure.ts",
     "src/derived/wiring/classes.ts",
     "src/derived/wiring/types.ts",
     "src/derived/columns/types.ts",
@@ -93,6 +94,7 @@
     "src/targets/pairs.ts",
     "src/targets/apps.ts",
     "src/targets/http.ts",
+    "src/targets/ways-in.ts",
     "src/targets/renderers.ts",
     "src/targets/drizzle/postgres/columns.ts",
     "src/targets/drizzle/postgres/constraints.ts",
@@ -125,6 +127,7 @@
     "src/schema/parts.ts",
     "src/schema/shapes.ts",
     "src/schema/sync.ts",
+    "src/schema/expose.ts",
     "src/schema/entity-definition.schema.ts",
     "src/schema/junction-definition.schema.ts",
     "src/schema/reserved-entity-names.ts",
@@ -175,6 +178,7 @@
     "@pattern-stack/jobs": "^0.3.0",
     "@pattern-stack/query-surface": "^0.4.0",
     "@pattern-stack/wiring": "^0.1.0",
+    "@trpc/server": "^11.0.0",
     "class-transformer": ">=0.5.0",
     "class-validator": ">=0.14.0",
     "drizzle-orm": "^1.0.0-rc.4",
@@ -187,6 +191,9 @@
     "rxjs": "^7.0.0"
   },
   "peerDependenciesMeta": {
+    "@trpc/server": {
+      "optional": true
+    },
     "hono": {
       "optional": true
     },
@@ -238,13 +245,15 @@
     "@nestjs/websockets": "^10.0.0",
     "@pattern-stack/codegen-calendar": "workspace:*",
     "@pattern-stack/codegen-crm": "workspace:*",
-    "@pattern-stack/jobs": "workspace:*",
     "@pattern-stack/codegen-mail": "workspace:*",
     "@pattern-stack/codegen-messaging": "workspace:*",
     "@pattern-stack/codegen-transcript": "workspace:*",
+    "@pattern-stack/jobs": "workspace:*",
     "@pattern-stack/query-surface": "0.4.0",
     "@pattern-stack/wiring": "workspace:*",
     "@testcontainers/postgresql": "^12.0.0",
+    "@trpc/client": "^11",
+    "@trpc/server": "^11",
     "@types/bun": "latest",
     "@types/ejs": "^3.1.5",
     "@types/node": "^25.6.0",

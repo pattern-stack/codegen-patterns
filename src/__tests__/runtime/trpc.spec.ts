@@ -1,0 +1,206 @@
+/**
+ * `runtime/trpc.ts` (TRPC-1): a procedure over a command, through tRPC's own handler: every refusal's code and body, a
+ * crash that says nothing, and who is asking.
+ */
+import { describe, expect, it } from 'bun:test';
+import { defineCommand } from '@pattern-stack/wiring/commands';
+import { TRPCError } from '@trpc/server';
+import { z } from 'zod';
+
+import { createGrantResolver } from '../../../runtime/access/grant-resolver';
+import { tryGetRequester } from '../../../runtime/base-classes/tenant-context';
+import { attempt } from '../../../runtime/commands';
+import { pageWithDays, withDays, type DayMap } from '../../../runtime/days';
+import {
+	BadRequestError,
+	ConflictError,
+	errorBody,
+	ForbiddenError,
+	HTTP_REASONS,
+	NotFoundError,
+	UnauthorizedError,
+	type AppError,
+	type AppErrorStatus,
+} from '../../../runtime/errors';
+import type { RequesterPort } from '../../../runtime/requester';
+import { mutation, query, router, TRPC_CODES, trpcWayIn, type TrpcRefusal } from '../../../runtime/trpc';
+
+interface App {
+	things: { open(name: string): Promise<unknown> };
+}
+let ran = 0;
+const apis = (open: (name: string) => unknown): App => ({
+	things: {
+		open: async (name) => {
+			ran += 1;
+			return open(name);
+		},
+	},
+});
+const input = z.object({ name: z.string().max(5), tries: z.number().default(1) });
+const spec = { summary: 'Open one', input, run: (things: App['things'], { name }: { name: string }) => attempt(() => things.open(name)) };
+const appRouter = router({
+	things: router({
+		open: query('thing open', defineCommand({ ...spec, name: 'thing open', effect: 'read' as const }), (app: App) => app.things),
+		create: mutation('thing create', defineCommand({ ...spec, name: 'thing create', effect: 'side-effect' as const }), (app: App) => app.things),
+		mine: query(
+			'thing mine',
+			defineCommand({ name: 'thing mine', summary: 'Mine', effect: 'read', input: z.object({ all: z.boolean().optional() }), run: (things: App['things']) => attempt(() => things.open('mine')) }),
+			(app: App) => app.things,
+		),
+	}),
+});
+
+interface Answered {
+	result?: { data?: unknown };
+	error?: { message: string; data: { code: string; httpStatus: number; stack?: string; refusal?: TrpcRefusal } };
+}
+const access = createGrantResolver({ source: 'config', grants: { member: { 'thing.read': ['tenant'] } }, defaultRole: 'member' });
+const signedIn: RequesterPort = { resolve: async () => ({ requester: { userId: 'ada' } }) };
+
+async function ask(app: App, path: string, { body, sent, port = signedIn }: { body?: unknown; sent?: unknown; port?: RequesterPort | null } = {}) {
+	ran = 0;
+	const url = `http://app.test/trpc/${path}${sent === undefined ? '' : `${path.includes('?') ? '&' : '?'}input=${encodeURIComponent(JSON.stringify(sent))}`}`;
+	const request = body === undefined ? new Request(url) : new Request(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+	const response = await trpcWayIn(appRouter, app, port, access)(request, '/trpc');
+	return { status: response.status, answer: (await response.json()) as Answered, ran };
+}
+const throwing = (error: Error) => apis(() => Promise.reject(error));
+
+describe('a procedure', () => {
+	it('runs its command and answers its result; a date is a string', async () => {
+		const { status, answer } = await ask(apis((name) => ({ name, at: new Date(0) })), 'things.open', { sent: { name: 'ada' } });
+		expect(status).toBe(200);
+		expect(answer.result!.data).toEqual({ name: 'ada', at: '1970-01-01T00:00:00.000Z' });
+		expect((await ask(apis((name) => name), 'things.create', { body: { name: 'ben' } })).answer.result!.data).toBe('ben');
+	});
+
+	it('takes no input at all where every field is optional', async () => {
+		expect((await ask(apis((name) => name), 'things.mine')).answer.result!.data).toBe('mine');
+	});
+
+	it('built over another command than the one it means stops the app from starting', () => {
+		const command = defineCommand({ ...spec, name: 'thing delete', effect: 'side-effect' as const });
+		const things = (app: App) => app.things;
+		expect(() => mutation('thing create', command, things)).toThrow(/the command 'thing create' is expected where 'thing delete' is\. Run `codegen entity new --all`/);
+		expect(() => query('thing create', command, things)).toThrow(/expected where 'thing delete' is/);
+		// An older list may be shorter than the view expects.
+		expect(() => query('thing search', undefined as unknown as typeof command, things)).toThrow(/expected where there is none/);
+	});
+
+	it("an input the schema refuses is the command's own refusal, and nothing runs", async () => {
+		const { status, answer, ran: runs } = await ask(apis(() => 1), 'things.create', { body: { name: 'too long' } });
+		expect([status, answer.error!.data.code, runs]).toEqual([400, 'BAD_REQUEST', 0]);
+		expect(answer.error!.data.refusal).toMatchObject({
+			reason: 'invalid-input',
+			instead: 'fix the fields the issues name and try again',
+			body: { statusCode: 400, message: 'Validation failed', issues: [{ path: 'name' }] },
+		});
+	});
+});
+
+describe('a refusal', () => {
+	const ERRORS: readonly [AppError, AppErrorStatus][] = [
+		[new BadRequestError('no'), 400],
+		[new UnauthorizedError('no'), 401],
+		[new ForbiddenError('no'), 403],
+		[new NotFoundError('no'), 404],
+		[new ConflictError('no'), 409],
+	];
+
+	it.each(ERRORS)('%s: its code follows its status, and it carries the body REST sends', async (error, status) => {
+		const { status: sent, answer } = await ask(throwing(error), 'things.open', { sent: { name: 'a' } });
+		expect(sent).toBe(status);
+		expect(answer.error!.data).toMatchObject({ code: TRPC_CODES[status], httpStatus: status });
+		expect(answer.error!.data.refusal!.body).toEqual(errorBody(error) as never);
+		expect(answer.error!.data.refusal!.instead).not.toBe('');
+		expect(answer.error!.data.stack).toBeUndefined();
+	});
+
+	it("a write the database refuses is REST's 422, and every status a body can carry has a code", async () => {
+		const refused = Object.assign(new Error('insert'), { cause: { code: '23503', detail: 'Key (owner_id)=(x) is not present in table "owners".', constraint: 'things_owner_id_fk', table: 'things' } });
+		const { status, answer } = await ask(throwing(refused), 'things.create', { body: { name: 'a' } });
+		expect([status, answer.error!.data.code, answer.error!.data.refusal!.reason]).toEqual([422, 'UNPROCESSABLE_CONTENT', 'foreign-key-violation']);
+		// Every status of an error's own table is a refusal's or the feed gateway's, which answers for itself.
+		const gateway = ['405', '413', '415', '429', '502', '503'];
+		expect(Object.keys(TRPC_CODES)).toEqual(Object.keys(HTTP_REASONS).filter((status) => !gateway.includes(status)));
+	});
+
+	it('a crash answers with nothing from inside', async () => {
+		const { status, answer } = await ask(throwing(new Error('password=hunter2')), 'things.open', { sent: { name: 'a' } });
+		expect([status, answer.error!.data.code, answer.error!.message]).toEqual([500, 'INTERNAL_SERVER_ERROR', 'Internal server error']);
+		expect(JSON.stringify(answer)).not.toContain('hunter2');
+		expect(answer.error!.data.refusal).toBeUndefined();
+	});
+
+	it("an error of tRPC's own, thrown by an operation or by the port, is a crash like any other", async () => {
+		const thrown = new TRPCError({ code: 'BAD_REQUEST', message: 'secret host=db1' });
+		const port: RequesterPort = { resolve: async () => Promise.reject(thrown) };
+		for (const { status, answer } of [
+			await ask(throwing(thrown), 'things.open', { sent: { name: 'a' } }),
+			await ask(throwing(thrown), 'things.create', { body: { name: 'a' } }),
+			await ask(apis(() => 1), 'things.open', { sent: { name: 'a' }, port }),
+		]) {
+			expect([status, answer.error!.data.code, answer.error!.message]).toEqual([500, 'INTERNAL_SERVER_ERROR', 'Internal server error']);
+			expect(JSON.stringify(answer)).not.toContain('db1');
+		}
+	});
+
+	it("tRPC's own keep their words: no such procedure", async () => {
+		const { status, answer } = await ask(apis(() => 1), 'things.nope');
+		expect([status, answer.error!.data.code]).toEqual([404, 'NOT_FOUND']);
+		expect(answer.error!.message).toContain('things.nope');
+	});
+});
+
+describe('who is asking', () => {
+	it('is there while the command runs, and nobody where the app has no port', async () => {
+		const who = apis(() => tryGetRequester()?.userId ?? 'nobody');
+		expect((await ask(who, 'things.open', { sent: { name: 'a' } })).answer.result!.data).toBe('ada');
+		expect((await ask(who, 'things.open', { sent: { name: 'a' }, port: null })).answer.result!.data).toBe('nobody');
+	});
+
+	it('has what their roles grant them, resolved by the step every way in shares', async () => {
+		const holds = apis(() => [...(tryGetRequester()?.grants?.keys() ?? ['nothing'])]);
+		expect((await ask(holds, 'things.open', { sent: { name: 'a' } })).answer.result!.data).toEqual(['thing.read']);
+	});
+
+	it('refused: every call of a batch is that refusal, and none runs', async () => {
+		const port: RequesterPort = { resolve: async () => ({ refusal: { reason: 'unauthenticated', detail: 'nobody is signed in', instead: 'sign in' } }) };
+		const { answer, ran: runs } = await ask(apis(() => 1), 'things.open,things.mine?batch=1', { sent: { 0: { name: 'a' }, 1: {} }, port });
+		const answers = answer as unknown as Answered[];
+		expect(answers).toHaveLength(2);
+		for (const one of answers) {
+			expect(one.error!.data).toMatchObject({ code: 'UNAUTHORIZED', httpStatus: 401, refusal: { reason: 'unauthenticated', body: { statusCode: 401, code: 'unauthenticated' } } });
+		}
+		expect(runs).toBe(0);
+	});
+
+	it('a crash in the port is a 500 that says nothing, and nothing runs', async () => {
+		const port: RequesterPort = { resolve: async () => Promise.reject(new Error('password=hunter2')) };
+		const { status, answer, ran: runs } = await ask(apis(() => 1), 'things.open', { sent: { name: 'a' }, port });
+		expect([status, answer.error!.message, runs]).toEqual([500, 'Internal server error', 0]);
+		expect(JSON.stringify(answer)).not.toContain('hunter2');
+	});
+});
+
+describe('a day with no time', () => {
+	const DAYS: DayMap = { projects: { days: ['dueOn', 'offDays'], relations: {} }, tasks: { days: [], relations: { project: 'projects' } } };
+	const dueOn = new Date('2027-03-12');
+
+	it('is written as the day, on the row, in a page and through a relation; a moment is left alone', () => {
+		const project = { id: '1', dueOn, offDays: [dueOn], createdAt: dueOn };
+		const written = { id: '1', dueOn: '2027-03-12', offDays: ['2027-03-12'], createdAt: dueOn };
+		expect(withDays(DAYS, 'projects', project)).toEqual(written);
+		expect(withDays(DAYS, 'tasks', { id: '2', project })).toEqual({ id: '2', project: written });
+		expect(withDays(DAYS, 'tasks', { id: '2', project: null })).toEqual({ id: '2', project: null });
+		expect(pageWithDays(DAYS, 'projects', { items: [project], total: 1 })).toEqual({ items: [written], total: 1 });
+	});
+
+	it('already written, or not there, is left as it is', () => {
+		expect(withDays(DAYS, 'projects', { dueOn: '2027-03-12' })).toEqual({ dueOn: '2027-03-12' });
+		expect(withDays(DAYS, 'projects', { dueOn: null, id: '1' })).toEqual({ dueOn: null, id: '1' });
+		expect(withDays(DAYS, 'projects', undefined)).toBeUndefined();
+		expect(withDays(DAYS, 'others', { dueOn })).toEqual({ dueOn });
+	});
+});

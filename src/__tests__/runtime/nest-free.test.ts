@@ -47,6 +47,8 @@ const ENTRIES = [
   'requester.ts',
   // H-1b: the Hono view of the commands.
   'http/hono.ts',
+  'trpc.ts',
+  'days.ts',
   // SYNC-0: a caller's rule for an Electric feed.
   'sync/feed-rule.ts',
   // SYNC-2: the mint and the gateway.

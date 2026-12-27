@@ -35,7 +35,7 @@ import type {
 	FrontendEmitContext,
 } from './types';
 import { linkFeed, type LinkFeed } from '../../derived/sync/link';
-import { resolveSync } from '../../derived/sync/mode';
+import { NOT_IN_BROWSER, resolveSync } from '../../derived/sync/mode';
 import type { SyncMode } from '../../schema/sync';
 import { sortEntities } from './types';
 
@@ -227,7 +227,7 @@ export function buildClientGraph(ctx: FrontendEmitContext): ClientGraph {
 
 	const byPlural = new Map(entities.map((e) => [e.plural, e]));
 	/** The project's entities the frontend does not have, by table. */
-	const leftOut = new Map(project.filter((e) => !byPlural.has(e.plural)).map((e) => [e.plural, `'${e.name}' says 'api: false'`]));
+	const leftOut = new Map(project.filter((e) => !byPlural.has(e.plural)).map((e) => [e.plural, `'${e.name}' ${NOT_IN_BROWSER}`]));
 	const modeOf = (e: EntityRegistryEntry): SyncMode => resolveSync(e.sync, ctx.config.globalSyncMode).mode;
 
 	// A link's rows reach the browser as an `electric` entity's do, or not at all: `junction new` emits no controller. Whether
@@ -237,7 +237,7 @@ export function buildClientGraph(ctx: FrontendEmitContext): ClientGraph {
 	for (const def of junctionDefs) {
 		const entry = junctionCollectionEntry(def, ctx.config.tablePrefix);
 		const closed = project.find((e) => def.between.includes(e.name) && !byPlural.has(e.plural));
-		if (closed) leftOut.set(entry.collectionKey, `'${entry.name}' joins '${closed.name}', which says 'api: false'`);
+		if (closed) leftOut.set(entry.collectionKey, `'${entry.name}' joins '${closed.name}', which ${NOT_IN_BROWSER}`);
 		else links.set(entry.collectionKey, { entry, ...linkFeed(def.between, (name) => live.has(name)) });
 	}
 	const byName = (a: JunctionCollectionEntry, b: JunctionCollectionEntry) => a.name.localeCompare(b.name);

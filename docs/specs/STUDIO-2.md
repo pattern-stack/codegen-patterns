@@ -129,7 +129,8 @@ node is selected (as `relate` does). The tab is `inspector/ApiTab.tsx`; the pure
   the nearest ancestor with `exact: false` and the YAML tab says so; when nothing matches it returns `undefined`.
   `YamlEditor` gains `revealLine`. The inspector re-syncs the open file to the selection only when the selection
   changes, so a chip that opens another file (a junction's) is not undone.
-- **HTTP off**: `http.enabled === false` reads as HTTP off, with `disabledBy` as its chip.
+- **REST off**: `http.enabled === false` reads as REST off, with `disabledBy` as its chip (`api:`, `expose:` or
+  `generate.commands`; ADR-051). It says REST, since `expose: [trpc]` leaves the entity reachable over HTTP.
 - **Includes**: one row per compiled path — route · path, depth, max depth, the allowlist constant. An empty
   allowlist reads "No `api.includes` declared — `?include=` is closed." (charter I6).
 - **Unmodelled**: a relationship or junction node shows "<name> — not modelled yet (#679)" and the CLI's reason. A

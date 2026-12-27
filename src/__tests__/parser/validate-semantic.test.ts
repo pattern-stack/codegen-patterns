@@ -43,7 +43,6 @@ function makeEntity(
 		name,
 		plural: `${name}s`,
 		table: `${name}s`,
-		expose: ['repository'],
 		folderStructure: 'nested',
 		fields: new Map(
 			Object.entries(fields).map(([f, a]) => [f, makeField(f, a)]),

@@ -405,6 +405,7 @@
 	"commands": [
 		{
 			"name": "opportunity-line-item find",
+			"procedure": "find",
 			"summary": "Find opportunity_line_item by id",
 			"useCase": "FindOpportunityLineItemByIdUseCase",
 			"kind": "find_by_id",
@@ -434,6 +435,7 @@
 		},
 		{
 			"name": "opportunity-line-item list",
+			"procedure": "list",
 			"summary": "List opportunity_line_items",
 			"useCase": "ListOpportunityLineItemsUseCase",
 			"kind": "list",
@@ -460,6 +462,7 @@
 		},
 		{
 			"name": "opportunity-line-item create",
+			"procedure": "create",
 			"summary": "Create opportunity_line_item",
 			"useCase": "CreateOpportunityLineItemUseCase",
 			"kind": "create",
@@ -486,6 +489,7 @@
 		},
 		{
 			"name": "opportunity-line-item update",
+			"procedure": "update",
 			"summary": "Update opportunity_line_item",
 			"useCase": "UpdateOpportunityLineItemUseCase",
 			"kind": "update",
@@ -514,6 +518,7 @@
 		},
 		{
 			"name": "opportunity-line-item delete",
+			"procedure": "delete",
 			"summary": "Delete opportunity_line_item",
 			"useCase": "DeleteOpportunityLineItemUseCase",
 			"kind": "delete",

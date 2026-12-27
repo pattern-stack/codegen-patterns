@@ -565,6 +565,7 @@
 			"commands": [
 				{
 					"name": "meeting find",
+					"procedure": "find",
 					"summary": "Find meeting by id",
 					"useCase": "FindMeetingByIdUseCase",
 					"kind": "find_by_id",
@@ -594,6 +595,7 @@
 				},
 				{
 					"name": "meeting list",
+					"procedure": "list",
 					"summary": "List meetings",
 					"useCase": "ListMeetingsUseCase",
 					"kind": "list",
@@ -620,6 +622,7 @@
 				},
 				{
 					"name": "meeting create",
+					"procedure": "create",
 					"summary": "Create meeting",
 					"useCase": "CreateMeetingUseCase",
 					"kind": "create",
@@ -646,6 +649,7 @@
 				},
 				{
 					"name": "meeting update",
+					"procedure": "update",
 					"summary": "Update meeting",
 					"useCase": "UpdateMeetingUseCase",
 					"kind": "update",
@@ -674,6 +678,7 @@
 				},
 				{
 					"name": "meeting delete",
+					"procedure": "delete",
 					"summary": "Delete meeting",
 					"useCase": "DeleteMeetingUseCase",
 					"kind": "delete",

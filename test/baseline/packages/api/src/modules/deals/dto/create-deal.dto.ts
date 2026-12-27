@@ -6,9 +6,9 @@ export const CreateDealSchema = z.object({
   closedById: z.guid().nullable().optional().meta({ description: 'The id of an existing user (GET /users lists them). The example is a placeholder: replace it with a real id before sending.' }),
   accountId: z.guid().meta({ description: 'The id of an existing account (GET /accounts lists them). The example is a placeholder: replace it with a real id before sending.' }),
   name: z.string().max(255),
-  amount: z.coerce.string().nullable().optional(),
+  amount: z.coerce.string<string | number>().nullable().optional(),
   stage: z.enum(['prospecting', 'qualification', 'proposal', 'negotiation', 'closed_won', 'closed_lost']),
-  closeDate: z.coerce.date().nullable().optional(),
+  closeDate: z.coerce.date<string | Date>().nullable().optional(),
   probability: z.number().int().nullable().optional(),
 })
   // What Swagger's "Try it out" prefills (src/derived/examples/).

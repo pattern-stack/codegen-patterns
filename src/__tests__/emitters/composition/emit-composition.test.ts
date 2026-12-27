@@ -76,6 +76,8 @@ function plan(
 		generatedDir: `${ROOT}/generated`,
 		drizzleTypeImport: '@shared/types/drizzle',
 		commandsImport: '@shared/commands',
+		runtimeImport: (module: string) => `@shared/${module}`,
+		waysIn: ['rest'],
 		openApiImport: '@shared/openapi',
 		banner: '// @generated',
 		access: { source: 'config', coreImport: '@shared/access/index' },
@@ -180,7 +182,17 @@ describe('the composition refuses and warns (PW-3b)', () => {
 		);
 		// H-1: the commands table imports its commands too, so a file without them is behind.
 		expect(wiringFilesBehind({ relations, modulesDir })).toContain('note');
-		fs.writeFileSync(path.join(modulesDir, 'notes', 'note.commands.ts'), 'export const noteCommands = [];\n');
+		// TRPC-1: and so is a list from before the YAML changed: a way in takes each command by its place in it.
+		const list = (...verbs: string[]) =>
+			fs.writeFileSync(
+				path.join(modulesDir, 'notes', 'note.commands.ts'),
+				`export const noteCommands = [\n${verbs.map((v) => `  defineCommand({\n    name: 'note ${v}',\n  }),\n`).join('')}] as const;\n`,
+			);
+		for (const older of [[], ['find', 'list'], ['find', 'list', 'delete', 'create', 'update']]) {
+			list(...older);
+			expect(wiringFilesBehind({ relations, modulesDir })).toContain('note');
+		}
+		list('find', 'list', 'create', 'update', 'delete');
 		expect(wiringFilesBehind({ relations, modulesDir })).not.toContain('note');
 	});
 });
@@ -209,6 +221,8 @@ describe('junctions in the composition (PW-3c)', () => {
 				generatedDir: `${ROOT}/generated`,
 				drizzleTypeImport: '@shared/types/drizzle',
 				commandsImport: '@shared/commands',
+				runtimeImport: (module: string) => `@shared/${module}`,
+				waysIn: ['rest'],
 				openApiImport: '@shared/openapi',
 				banner: '// @generated',
 				access: { source: 'config', coreImport: '@shared/access/index' },
@@ -228,6 +242,8 @@ describe("a junction's module (PW-3c)", () => {
 			generatedDir: `${ROOT}/generated`,
 			drizzleTypeImport: '@shared/types/drizzle',
 			commandsImport: '@shared/commands',
+			runtimeImport: (module: string) => `@shared/${module}`,
+			waysIn: ['rest'],
 			openApiImport: '@shared/openapi',
 			banner: '// @generated',
 			access: { source: 'config', coreImport: '@shared/access/index' },

@@ -37,6 +37,8 @@ import { configOrDefaults } from '../../config/project-config.js';
 import { isSubsystemInstalled } from './subsystem-detect.js';
 import { CONNECTION_STORE_FILE, eventsGeneratedDir } from './pattern-stack-subsystems.js';
 import { removeOtherWiringFiles } from '../../emitters/composition/stale-files.js';
+import { projectWaysIn, wayInRow } from '../../targets/ways-in.js';
+import type { WayIn } from '../../schema/expose.js';
 import { HTTP_LAYERS, patternStackHttpLayer, patternStackHttpName, type PatternStackHttp } from '../../targets/http.js';
 
 /** The `access` system's input (ACCESS-2a), from the project's config: every composition has one. */
@@ -284,6 +286,7 @@ function compositionInput(ctx: Context): CompositionInput {
 		settings: { settings: projectSettings(ctx), runtimeImport: runtimeImport(mode, 'settings') },
 		jobs: patternStackJobsInput(ctx, layout.generated),
 		http: httpInput(patternStackHttpName(configOrDefaults(ctx.config).target), resolveRuntimeMode(ctx.config)),
+		waysIn: projectWaysIn(configOrDefaults(ctx.config)),
 		// SYNC-2: the feeds' routes, when an entity syncs.
 		sync: (() => {
 			const layer = syncLayerOf(ctx);
@@ -293,11 +296,12 @@ function compositionInput(ctx: Context): CompositionInput {
 }
 
 /** The emitter's options that follow from the runtime mode alone: every composition, `project init`'s empty one too. */
-function emitterOptions(mode: RuntimeMode): Pick<CompositionInput, 'drizzleTypeImport' | 'openApiImport' | 'commandsImport' | 'banner'> {
+function emitterOptions(mode: RuntimeMode): Pick<CompositionInput, 'drizzleTypeImport' | 'openApiImport' | 'commandsImport' | 'banner' | 'runtimeImport'> {
 	return {
 		drizzleTypeImport: runtimeImport(mode, 'types/drizzle'),
 		openApiImport: openApiImport(mode),
 		commandsImport: runtimeImport(mode, 'commands'),
+		runtimeImport: (module) => runtimeImport(mode, module),
 		banner: CODEGEN_BANNER,
 	};
 }
@@ -316,6 +320,7 @@ export function emptyPatternStackComposition(
 	mode: RuntimeMode,
 	config: Context['config'],
 	http: PatternStackHttp | null = null,
+	waysIn: readonly WayIn[] = projectWaysIn({ target: { wiring: 'pattern-stack', http: http ?? 'none' }, generate: {} }),
 ): CompositionFile[] {
 	return emitComposition({
 		// No entity, no junction; the tenancy column is the schema's default, as a config without `tenancy:` reads it.
@@ -331,6 +336,7 @@ export function emptyPatternStackComposition(
 		},
 		// H-1b: `<generated>/http.ts` over no entity yet, so the served `main.ts` compiles before the first `entity new`.
 		http: httpInput(http, mode),
+		waysIn,
 		dryRun: true,
 	});
 }
@@ -341,6 +347,33 @@ export interface PatternStackCompositionResult {
 	removed: string[];
 	/** The entities and junctions whose `.wiring.ts` is missing or older than the composition (`wiringFilesBehind`). */
 	behind: string[];
+	/** What a way in this project turned on still needs before the app compiles (`waysInNeeds`), a sentence each. */
+	needs: string[];
+}
+
+/**
+ * What each way in still needs (its `WAYS_IN` row): a package `package.json` does not list, or, with the runtime
+ * vendored, a runtime file that is not there yet. Turning one on is one line of config, so generating says the rest.
+ */
+function waysInNeeds(ctx: Context, waysIn: readonly WayIn[]): string[] {
+	const config = configOrDefaults(ctx.config);
+	const packageJson = path.join(ctx.cwd, 'package.json');
+	const listed = fs.existsSync(packageJson)
+		? (JSON.parse(fs.readFileSync(packageJson, 'utf8')) as Record<string, Record<string, string> | undefined>)
+		: {};
+	const { shared } = projectLayout(ctx.cwd, ctx.config);
+	return waysIn.flatMap((way) => {
+		const row = wayInRow(way);
+		const packages = row.packages.filter((p) => {
+			const name = p.slice(0, p.lastIndexOf('@'));
+			return listed.dependencies?.[name] === undefined && listed.devDependencies?.[name] === undefined;
+		});
+		const files = config.runtime === 'vendored' ? row.runtimeFiles.filter((f) => !fs.existsSync(path.join(shared, f))) : [];
+		return [
+			...(packages.length > 0 ? [`${row.label} needs ${packages.join(' ')}, which package.json does not list. Run \`bun add ${packages.join(' ')}\`.`] : []),
+			...(files.length > 0 ? [`${row.label} needs its runtime (${files.join(', ')}). Run \`codegen project update\`.`] : []),
+		];
+	});
 }
 
 /** Write the composition, remove what it replaces, and name the `.wiring.ts` files it can't compile against. */
@@ -359,7 +392,7 @@ export function writePatternStackComposition(ctx: Context): PatternStackComposit
 	const behind = wiringFilesBehind(input);
 	// SET-1: `.env.example` from the same settings as `<generated>/settings.ts`.
 	writeEnvExample(ctx, projectSettings(ctx));
-	return { files, removed, behind };
+	return { files, removed, behind, needs: waysInNeeds(ctx, input.waysIn) };
 }
 
 export function printPatternStackComposition(ctx: Context, result: PatternStackCompositionResult): void {
@@ -367,10 +400,11 @@ export function printPatternStackComposition(ctx: Context, result: PatternStackC
 	for (const f of result.removed) {
 		printInfo(`removed (wiring: nest output, or a context no longer composed): ${path.relative(ctx.cwd, f)}`);
 	}
+	for (const need of result.needs) printWarning(need);
 	if (result.behind.length > 0) {
 		printWarning(
-			`the composition imports from every entity's and junction's .wiring.ts, and these are missing or were written ` +
-				`by an older codegen: ${result.behind.join(', ')}. Run \`entity new --all\` and \`junction new --all\`.`,
+			`the composition imports from every entity's and junction's .wiring.ts, and these are missing, or were written ` +
+				`by an older codegen or before their YAML changed: ${result.behind.join(', ')}. Run \`entity new --all\` and \`junction new --all\`.`,
 		);
 	}
 }

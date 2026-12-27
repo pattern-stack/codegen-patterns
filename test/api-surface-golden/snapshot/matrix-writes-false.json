@@ -511,6 +511,7 @@
 			"commands": [
 				{
 					"name": "task find",
+					"procedure": "find",
 					"summary": "Find task by id",
 					"useCase": "FindTaskByIdUseCase",
 					"kind": "find_by_id",
@@ -540,6 +541,7 @@
 				},
 				{
 					"name": "task list",
+					"procedure": "list",
 					"summary": "List tasks",
 					"useCase": "ListTasksUseCase",
 					"kind": "list",
@@ -566,6 +568,7 @@
 				},
 				{
 					"name": "task search",
+					"procedure": "search",
 					"summary": "Search tasks",
 					"useCase": "SearchTasksUseCase",
 					"kind": "search",

@@ -375,6 +375,7 @@
 	"commands": [
 		{
 			"name": "tenant find",
+			"procedure": "find",
 			"summary": "Find tenant by id",
 			"useCase": "FindTenantByIdUseCase",
 			"kind": "find_by_id",
@@ -404,6 +405,7 @@
 		},
 		{
 			"name": "tenant list",
+			"procedure": "list",
 			"summary": "List tenants",
 			"useCase": "ListTenantsUseCase",
 			"kind": "list",
@@ -430,6 +432,7 @@
 		},
 		{
 			"name": "tenant create",
+			"procedure": "create",
 			"summary": "Create tenant",
 			"useCase": "CreateTenantUseCase",
 			"kind": "create",
@@ -456,6 +459,7 @@
 		},
 		{
 			"name": "tenant update",
+			"procedure": "update",
 			"summary": "Update tenant",
 			"useCase": "UpdateTenantUseCase",
 			"kind": "update",
@@ -484,6 +488,7 @@
 		},
 		{
 			"name": "tenant delete",
+			"procedure": "delete",
 			"summary": "Delete tenant",
 			"useCase": "DeleteTenantUseCase",
 			"kind": "delete",

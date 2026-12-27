@@ -307,6 +307,11 @@ async function main(): Promise<number> {
 			throw new Error('a write hook is re-exported for an entity generated without writes');
 		}
 
+		// TRPC-1: `notice` syncs and has no REST, so its client requests nothing and no full load names it.
+		if (/'(GET|POST|PATCH|DELETE)'/.test(emitted('api/notice.ts'))) throw new Error('api/notice.ts requests a route the backend does not generate');
+		if (!emitted('api/notice.ts').includes('notice has no list route: notice.generate.commands')) throw new Error('api/notice.ts should say which line removed its routes');
+		if (/noticeApi/.test(emitted('store/resolvers.ts') + emitted('store/lookups.ts'))) throw new Error('the store loads notices over a route the backend does not generate');
+
 		// 5. The consumer-owned modules the contract requires. Not stubs of
 		//    generated code — no template writes to either location (ADR-038).
 		const consumerDir = path.join(tmpDir, 'consumer');

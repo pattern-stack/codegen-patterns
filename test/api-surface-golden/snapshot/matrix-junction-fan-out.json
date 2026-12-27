@@ -510,6 +510,7 @@
 			"commands": [
 				{
 					"name": "member find",
+					"procedure": "find",
 					"summary": "Find member by id",
 					"useCase": "FindMemberByIdUseCase",
 					"kind": "find_by_id",
@@ -539,6 +540,7 @@
 				},
 				{
 					"name": "member list",
+					"procedure": "list",
 					"summary": "List members",
 					"useCase": "ListMembersUseCase",
 					"kind": "list",
@@ -565,6 +567,7 @@
 				},
 				{
 					"name": "member create",
+					"procedure": "create",
 					"summary": "Create member",
 					"useCase": "CreateMemberUseCase",
 					"kind": "create",
@@ -591,6 +594,7 @@
 				},
 				{
 					"name": "member update",
+					"procedure": "update",
 					"summary": "Update member",
 					"useCase": "UpdateMemberUseCase",
 					"kind": "update",
@@ -619,6 +623,7 @@
 				},
 				{
 					"name": "member delete",
+					"procedure": "delete",
 					"summary": "Delete member",
 					"useCase": "DeleteMemberUseCase",
 					"kind": "delete",
@@ -1223,6 +1228,7 @@
 			"commands": [
 				{
 					"name": "skill find",
+					"procedure": "find",
 					"summary": "Find skill by id",
 					"useCase": "FindSkillByIdUseCase",
 					"kind": "find_by_id",
@@ -1252,6 +1258,7 @@
 				},
 				{
 					"name": "skill list",
+					"procedure": "list",
 					"summary": "List skills",
 					"useCase": "ListSkillsUseCase",
 					"kind": "list",
@@ -1278,6 +1285,7 @@
 				},
 				{
 					"name": "skill create",
+					"procedure": "create",
 					"summary": "Create skill",
 					"useCase": "CreateSkillUseCase",
 					"kind": "create",
@@ -1304,6 +1312,7 @@
 				},
 				{
 					"name": "skill update",
+					"procedure": "update",
 					"summary": "Update skill",
 					"useCase": "UpdateSkillUseCase",
 					"kind": "update",
@@ -1332,6 +1341,7 @@
 				},
 				{
 					"name": "skill delete",
+					"procedure": "delete",
 					"summary": "Delete skill",
 					"useCase": "DeleteSkillUseCase",
 					"kind": "delete",
@@ -1904,6 +1914,7 @@
 			"commands": [
 				{
 					"name": "workspace find",
+					"procedure": "find",
 					"summary": "Find workspace by id",
 					"useCase": "FindWorkspaceByIdUseCase",
 					"kind": "find_by_id",
@@ -1933,6 +1944,7 @@
 				},
 				{
 					"name": "workspace list",
+					"procedure": "list",
 					"summary": "List workspaces",
 					"useCase": "ListWorkspacesUseCase",
 					"kind": "list",
@@ -1959,6 +1971,7 @@
 				},
 				{
 					"name": "workspace create",
+					"procedure": "create",
 					"summary": "Create workspace",
 					"useCase": "CreateWorkspaceUseCase",
 					"kind": "create",
@@ -1985,6 +1998,7 @@
 				},
 				{
 					"name": "workspace update",
+					"procedure": "update",
 					"summary": "Update workspace",
 					"useCase": "UpdateWorkspaceUseCase",
 					"kind": "update",
@@ -2013,6 +2027,7 @@
 				},
 				{
 					"name": "workspace delete",
+					"procedure": "delete",
 					"summary": "Delete workspace",
 					"useCase": "DeleteWorkspaceUseCase",
 					"kind": "delete",

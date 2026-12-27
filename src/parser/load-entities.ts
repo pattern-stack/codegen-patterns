@@ -123,7 +123,6 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 		pattern: definition.entity.pattern,
 		patterns: definition.entity.patterns,
 		patternConfig: definition.entity.config,
-		expose: definition.entity.expose ?? ['repository', 'rest', 'trpc'],
 		fields: new Map(),
 		relationships: new Map(),
 		behaviors: definition.behaviors.map((b) => (typeof b === 'string' ? b : b.name)),

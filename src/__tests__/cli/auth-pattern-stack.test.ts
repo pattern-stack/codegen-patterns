@@ -125,6 +125,8 @@ function compose(opts: { entitiesDir: string; auth?: boolean; connections?: bool
 		generatedDir: `${ROOT}/generated`,
 		drizzleTypeImport: '@shared/types/drizzle',
 		commandsImport: '@shared/commands',
+		runtimeImport: (module: string) => `@shared/${module}`,
+		waysIn: ['rest'],
 		openApiImport: '@shared/openapi',
 		banner: '// @generated',
 		access: { source: 'config', coreImport: '@shared/access/index' },

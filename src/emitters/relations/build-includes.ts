@@ -22,7 +22,8 @@
  */
 
 import { apiIncludes, type EntityDefinition } from '../../schema/entity-definition.schema';
-import { apiEnabled, hasTypedInclude } from '../../derived/api/entity';
+import { hasTypedInclude } from '../../derived/api/entity';
+import { closedBy, waysInOf } from '../../derived/api/exposure';
 import { finderName } from '../../derived/api/names';
 import { inheritanceChildrenOf } from '../../schema/inheritance';
 import type { RelationGraph } from './build-graph';
@@ -143,12 +144,12 @@ export function buildIncludeAllowlists(
     const includes = apiIncludes(def);
     if (includes === undefined || Object.keys(includes).length === 0) continue;
 
-    // Gate decision 1 (strict): an entity with no data plane cannot expose
+    // Gate decision 1 (strict): an entity with no way in cannot expose
     // includes over it. Declaring both is the misunderstanding, not the config.
-    if (!apiEnabled(def)) {
+    if (waysInOf(def).length === 0) {
       throw new IncludeAllowlistError(
-        `${entity.name}: 'api.includes' is declared together with 'api: false' — ` +
-          `an entity with no HTTP data plane has no route to expose an include on. ` +
+        `${entity.name}: 'api.includes' is declared together with ${closedBy(def)} — ` +
+          `an entity with no way in has no read to expose an include on. ` +
           `Remove one of them (ADR-043 §6, ADR-044 §7 revision 2026-09-20).`,
       );
     }
@@ -237,11 +238,11 @@ export function buildIncludeAllowlists(
           // Gate decision 1 (strict): `api: false` means what ADR-043 §6 says it
           // means, with no per-path override. An entity that SHOULD be reachable
           // through a neighbour can simply not be `api: false`.
-          if (targetDef !== undefined && !apiEnabled(targetDef)) {
+          if (targetDef !== undefined && waysInOf(targetDef).length === 0) {
             throw new IncludeAllowlistError(
               `${entity.name}.api.includes.${route}: '${declared}' traverses '${targetEntity}', ` +
-                `which declares 'api: false'. An entity with no HTTP data plane is not reachable ` +
-                `through an exposed neighbour — drop the path, or drop 'api: false' on ` +
+                `which declares ${closedBy(targetDef)}. An entity with no way in is not reachable ` +
+                `through an exposed neighbour — drop the path, or drop ${closedBy(targetDef)} on ` +
                 `'${targetEntity}' (ADR-043 §6, ADR-044 §7 revision 2026-09-20).`,
             );
           }

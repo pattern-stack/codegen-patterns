@@ -87,8 +87,8 @@ describe('the YAML', () => {
 	});
 
 	it('refuses the two keys that used to claim Electric, each naming `sync:`', () => {
-		expect(messages({ entity: { expose: ['repository', 'electric'] } })).toEqual([
-			"entity.expose.1: 'electric' is not a layer of 'expose': write 'sync: electric' under entity: to stream the entity's rows",
+		expect(messages({ entity: { expose: ['rest', 'electric'] } })).toEqual([
+			"entity.expose.1: 'electric' is not a way in: write 'sync: electric' under entity: to stream the entity's rows",
 		]);
 		for (const electric of [true, false]) {
 			expect(messages({ top: { integration: { electric } } })).toEqual([
@@ -98,7 +98,7 @@ describe('the YAML', () => {
 		// The block is strict, so a key that is none of its own is not dropped in silence either.
 		expect(messages({ top: { integration: { electrik: true } } })[0]).toContain('electrik');
 		// The three layers stay, and a word that was never one is refused as before.
-		expect(messages({ entity: { expose: ['repository', 'rest', 'trpc'] } })).toEqual([]);
+		expect(messages({ entity: { expose: ['rest', 'trpc'] } })).toEqual([]);
 		expect(messages({ entity: { expose: ['graphql'] } })[0]).not.toContain('sync');
 	});
 });

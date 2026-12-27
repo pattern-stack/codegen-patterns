@@ -856,6 +856,7 @@
 	"commands": [
 		{
 			"name": "communication find",
+			"procedure": "find",
 			"summary": "Find communication by id",
 			"useCase": "FindCommunicationByIdUseCase",
 			"kind": "find_by_id",
@@ -885,6 +886,7 @@
 		},
 		{
 			"name": "communication list",
+			"procedure": "list",
 			"summary": "List communications",
 			"useCase": "ListCommunicationsUseCase",
 			"kind": "list",
@@ -911,6 +913,7 @@
 		},
 		{
 			"name": "communication create",
+			"procedure": "create",
 			"summary": "Create communication",
 			"useCase": "CreateCommunicationUseCase",
 			"kind": "create",
@@ -937,6 +940,7 @@
 		},
 		{
 			"name": "communication update",
+			"procedure": "update",
 			"summary": "Update communication",
 			"useCase": "UpdateCommunicationUseCase",
 			"kind": "update",
@@ -965,6 +969,7 @@
 		},
 		{
 			"name": "communication delete",
+			"procedure": "delete",
 			"summary": "Delete communication",
 			"useCase": "DeleteCommunicationUseCase",
 			"kind": "delete",

@@ -405,6 +405,7 @@
 	"commands": [
 		{
 			"name": "meeting-transcript find",
+			"procedure": "find",
 			"summary": "Find meeting_transcript by id",
 			"useCase": "FindMeetingTranscriptByIdUseCase",
 			"kind": "find_by_id",
@@ -434,6 +435,7 @@
 		},
 		{
 			"name": "meeting-transcript list",
+			"procedure": "list",
 			"summary": "List meeting_transcripts",
 			"useCase": "ListMeetingTranscriptsUseCase",
 			"kind": "list",
@@ -460,6 +462,7 @@
 		},
 		{
 			"name": "meeting-transcript create",
+			"procedure": "create",
 			"summary": "Create meeting_transcript",
 			"useCase": "CreateMeetingTranscriptUseCase",
 			"kind": "create",
@@ -486,6 +489,7 @@
 		},
 		{
 			"name": "meeting-transcript update",
+			"procedure": "update",
 			"summary": "Update meeting_transcript",
 			"useCase": "UpdateMeetingTranscriptUseCase",
 			"kind": "update",
@@ -514,6 +518,7 @@
 		},
 		{
 			"name": "meeting-transcript delete",
+			"procedure": "delete",
 			"summary": "Delete meeting_transcript",
 			"useCase": "DeleteMeetingTranscriptUseCase",
 			"kind": "delete",

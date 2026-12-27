@@ -77,10 +77,11 @@ The generated data plane is **closed by default**:
 - Generated controllers do **not** read `x-user-id` / `x-tenant-id` headers.
   Use cases get the actor from the request context (`tryGetRequester()`).
   Don't add header-sourced identity back.
-- To keep an entity internal (no REST/Electric/tRPC routes) while still
+- To keep an entity internal (no REST, tRPC, MCP or Electric) while still
   generating its service and use cases, set `api: false` (or
   `api: { enabled: false }`) at the top level of its YAML. The entity's module
-  barrel then exports the module, service and types, but no controller.
+  barrel then exports the module, service and types, but no controller. To keep it out of one way in only, list the
+  others: `expose: [rest]` (below, › Ways in).
 
 **Upgrading from before 0.30.0:** after bumping the package, run
 `codegen project update`, then `codegen project upgrade-auth`. The latter is
@@ -132,6 +133,40 @@ Non-obvious bits:
   never hand-duplicated in the frontend. `status: planned` provider YAMLs are
   roadmap stubs — catalog tile only, no auth/client needed, skipped by all
   backend emission.
+
+## Ways in: REST, tRPC, MCP (`expose:`)
+
+An entity has every way in its project generates. `expose: [rest]` under `entity:` narrows that. REST comes with the
+HTTP layer; `generate: { trpc: true }` in `codegen.config.yaml` adds a tRPC router. It needs
+`target: { wiring: pattern-stack, http: hono }` (Nest has no commands to view yet, and says so).
+
+**To turn tRPC on:** set the key, `bun add @trpc/server@11`, `codegen project update` (vendored runtime only), then
+`codegen entity new --all`, which names whatever is still missing. `createApp` mounts it at `/trpc`.
+
+```ts
+// A client imports the type alone, from the generated file.
+import type { AppRouter } from '../generated/trpc';
+const trpc = createTRPCClient<AppRouter>({ links: [httpBatchLink({ url: '/trpc' })] });
+await trpc.workOrders.create.mutate({ title: 'fix the roof' });   // the router key is the plural, camel-cased
+```
+
+- Procedures: `find`, `list`, `search`, `create`, `update`, `delete` (and `findWithFields` / `listWithFields` with
+  custom fields): the entity's commands, each checking what REST checks and seeing the rows REST sees. Never write a
+  check in a procedure.
+- With `workspace_from: path`, the client's url is `/w/<workspace id>/trpc`. At the root, only what needs no workspace answers.
+- A refusal: `error.data.refusal` is `{ reason, detail, instead, body }`, `body` being what REST sends.
+- Dates arrive as strings: a `datetime` as an ISO moment, a `date` as `2027-03-12`.
+- **An entity hidden from a way in can't be read there through a neighbour.** If `contact` refers to an `account` that
+  says `expose: [rest]` and is itself in tRPC, `entity new` stops, naming both. Expose the account too, or hide it
+  everywhere with `api: false`, which every read leaves out.
+- **Custom fields (`eav: true`) belong to their owner.** `expose:` that hides `field_value` or `field_definition` from a way in
+  the owner has is an error. `api: false` on either takes away their own routes only: every custom field is still read and
+  written through the entity it belongs to. To keep custom fields out of a way in, leave that way out of the owner's `expose:`.
+- **Hiding a kind doesn't hide its rows from its base.** `expose:` that hides a kind where its base is exposed is an error:
+  expose the kind too, or hide the base. `api: false` on a kind is allowed, and its rows can still be listed, changed and
+  deleted through the base.
+- `expose:` beside `api: false` or `generate: { commands: false }`, `expose: []`, and a way in the project does not
+  generate are errors.
 
 ## Streaming rows to the browser (`sync: electric`)
 
@@ -242,7 +277,7 @@ codegen entity new --all --force && codegen junction new --all --force
   `dbMigrations` / `dbContextEngine` (ARCH-1). In **entity YAML**: `folder_structure:`,
   `file_grouping:`, `behavior_strategy:`. Delete the lines — backend emits one
   module folder per entity with fixed file names, so none of them had a meaning left.
-  `expose:` keeps `repository`, `rest` and `trpc`; `electric` is not one of its layers (write `sync: electric`).
+  `expose:` lists ways in (`rest`, `trpc`, `mcp`); `repository` and `electric` are errors that say what to write.
 - **Your app never reads `codegen.config.yaml`.** The keys it needs at boot —
   `openapi.*`, `auth.devAllowAnonymous`, `jobs.pools`, the worker's
   `jobs.backend` / `jobs.extensions.*` — are validated and written into

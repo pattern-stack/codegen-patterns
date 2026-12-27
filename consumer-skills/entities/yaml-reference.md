@@ -497,13 +497,43 @@ are one row. It adds
 soft-deleted row is updated and **stays deleted**; under `tenant_scoped` the tenant is part of the key; a key that
 already exists under another kind throws `KindMismatchError` and writes nothing.
 
+## `expose:` — which ways in the entity has
+
+```yaml
+entity:
+  expose: [rest, trpc]   # any of rest, trpc, mcp. Left out: every way in the project generates
+```
+
+- Errors, each saying what to write: `repository` (every entity has one), `electric` (write `sync:`), an empty list
+  (write `api: false`), a way in the project does not generate, and `expose:` beside `api: false` or
+  `generate: { commands: false }`.
+- An entity a read reaches (a reference, a part, an allowed include) must have every way in the reader has. Otherwise
+  `entity new` stops, naming both. An entity with `api: false` is left out of every read, so it is never in the way.
+- With `eav: true` an entity also reaches `field_value` and `field_definition` (the entity that names its fields), so neither can
+  be hidden from a way in the owner has. `api: false` on either takes away their own routes only: every custom field is still
+  read and written through the entity it belongs to. To keep custom fields out of a way in, leave that way out of the
+  owner's `expose:`.
+- A kind (`inherits:`) can't be hidden from a way in its base has: the base's list, update and delete reach every kind's
+  rows. Expose the kind there too, or hide the base there. The other way round is fine: a kind shows its base's columns
+  as its own, even when the base is hidden.
+- `api: false` on a kind is allowed under an exposed base. It takes away the kind's own routes and nothing else: **its rows
+  can still be listed, changed and deleted through the base.** To hide the rows, hide the base too.
+- `generate: { commands: false }` leaves an entity no way in at all, on every target: each one runs its commands. So it is
+  also left out of what other entities' reads carry, as one with `api: false` is.
+
 ## `api:` — HTTP surface + include allowlist
 
 ```yaml
-api: false            # no HTTP data plane for this entity: no controller routes, no OpenAPI schema
+api: false            # no way in of its own over the network: no REST, tRPC, MCP or feed, and no OpenAPI schema
 ```
 
-or an object that opens `?include=` on chosen read routes:
+Two kinds of row are still reached through another entity, because they are that entity's too:
+
+- `api: false` on `field_value` or `field_definition` takes away their own routes only: every custom field is still read and
+  written through the entity it belongs to. To keep custom fields out of a way in, leave that way out of the owner's `expose:`.
+- `api: false` on a kind takes away the kind's own routes only: its rows are still listed, changed and deleted through the base.
+
+The key also takes an object, which opens `?include=` on chosen read routes:
 
 ```yaml
 api:
@@ -859,6 +889,9 @@ When `eav: true`:
 eav_value_table: true
 eav_definition_table: field_definition   # where keys → definition ids resolve
 ```
+
+`api: false` on this entity, or on `field_definition`, takes away their own routes only: every custom field is still read and
+written through the entity it belongs to. To keep custom fields out of a way in, leave that way out of the owner's `expose:`.
 
 When `eav_value_table: true`:
 - Repository gets `upsertCurrentValues(rows, tx)` (composite conflict target).

@@ -28,7 +28,7 @@ import path from 'node:path';
 import { eavDefinitionOwner } from '../../derived/wiring/classes.js';
 import { contextCycles } from '../../derived/wiring/order.js';
 import { deriveProjectClassGraph } from '../../derived/wiring/project.js';
-import { commandsDisabledBy } from '../../derived/api/entity.js';
+import { commandsDisabledBy, exposure } from '../../derived/api/exposure.js';
 import { EAV_FIELD_VALUE_ENTITY, FIELD_VALUES_DEPS_FIELD, SYSTEM_DEPS_FIELD, useCaseSystems } from '../../derived/wiring/classes.js';
 import type { SystemDependency } from '../../derived/wiring/types.js';
 import type { ProjectApiContext } from '../../derived/api/project.js';
@@ -60,11 +60,18 @@ import { relativeImport } from '../../utils/import-path.js';
 import { JOBS_WORKER_ENV, type ProjectSetting } from '../../derived/settings/index.js';
 import { jobsAgentWiring } from '../jobs/agent-wiring.js';
 import { SETTINGS_FILE, settingsContent } from '../settings/emit-settings.js';
-import { IDENTITY_ENTITIES, type WorkspaceFieldLimits } from '../../../runtime/subsystems/identity/names.js';
+import { IDENTITY_ENTITIES, WORKSPACE_COMMAND_EFFECTS, WORKSPACE_EXPOSE, type WorkspaceFieldLimits } from '../../../runtime/subsystems/identity/names.js';
 import { HTTP_APP_FILE, HTTP_RENDERERS } from '../http/index.js';
 import { HTTP_LAYERS, type PatternStackHttp } from '../../targets/http.js';
+import { WAY_IN_RENDERERS, type WayInEntity, type WayInHandWritten, type WayInRenderer } from '../ways-in/index.js';
+import { wayInRow } from '../../targets/ways-in.js';
+import { deriveDays } from '../../derived/api/days.js';
+import { customFieldEntities, exposureIssues } from '../../derived/api/neighbours.js';
+import { deriveEntityApiSurface } from '../../derived/api/entity.js';
+import { projectEntityApiInputs } from '../../derived/api/project.js';
+import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
+import type { WayIn } from '../../schema/expose.js';
 import { FEEDS_FILE } from '../sync/routes.js';
-import { apiEnabled, routesOn } from '../../derived/api/entity.js';
 
 /** The module name of the entities that declare no `context:`. */
 export const ROOT_MODULE = 'entities';
@@ -188,6 +195,13 @@ export interface CompositionInput {
 	 * each entity's routes (`<entity><routesFileSuffix>`, its `HTTP_LAYERS` row). Null ⇒ no HTTP.
 	 */
 	http?: CompositionHttpInput | null;
+	/**
+	 * The ways in this project generates (`projectWaysIn`, ADR-051). Each with a file of its own (tRPC, MCP) is written
+	 * from its row in `WAY_IN_RENDERERS` and mounted by `<generated>/http.ts`, and `expose:` is checked against the list.
+	 */
+	waysIn: readonly WayIn[];
+	/** The import specifier of a way in's runtime module (`runtimeImport(mode, module)`), and of `runtime/requester.ts`. */
+	runtimeImport: (module: string) => string;
 	/**
 	 * The feeds' routes (SYNC-2), when an entity syncs and the target has them: `http.ts` mounts them over
 	 * `<generated>/sync/feeds.ts` (which the sync post-step writes). They read the `sync` settings, so they need `settings`.
@@ -380,6 +394,9 @@ interface JunctionPlan {
 
 export function planComposition(input: CompositionInput): CompositionFile[] {
 	const { relations, modulesDir, generatedDir } = input;
+	// ADR-051: refused here too, not only by the pre-flight, so no command writes a way in over a set that leaks into it.
+	const leaks = exposureIssues(relations, input.waysIn);
+	if (leaks.length > 0) throw new Error(`[codegen] expose: ${leaks.map((i) => i.message).join('\n')}`);
 	const { graph, order } = deriveProjectClassGraph(relations);
 
 	const definitions = [...relations.definitions.values()].sort((a, b) => a.entity.name.localeCompare(b.entity.name));
@@ -705,7 +722,7 @@ export const MODULES = [${[...names.map((n) => `${n}Module`), ...(integrationsMo
 	const commandsFile = path.join(generatedDir, COMPOSITION_GENERATED_FILES.commands);
 	const commandsOf = (e: string) => entityModuleNaming(blockOf.get(e)!, modulesDir).commandsFile;
 	// ID-1: an entity whose generated commands are off (`commandsDisabledBy`, the derivation's one owner) has no entry.
-	const withCommands = (e: string) => !commandsDisabledBy({ generate: relations.definitions.get(e)?.generate });
+	const withCommands = (e: string) => !commandsDisabledBy(relations.definitions.get(e)!);
 	const allEntities = [...plans.values()]
 		.flatMap((p) => p.entities.filter(withCommands).map((e) => ({ entity: e, module: p.name })))
 		.sort((a, b) => (a.entity < b.entity ? -1 : a.entity > b.entity ? 1 : 0));
@@ -721,7 +738,7 @@ export const MODULES = [${[...names.map((n) => `${n}Module`), ...(integrationsMo
  */
 import type { Wired } from '@pattern-stack/wiring';
 import { allOnApis, type Command } from '@pattern-stack/wiring/commands';
-import type { CommandHttp } from '${input.commandsImport}';
+import type { CommandExpose, CommandHttp } from '${input.commandsImport}';
 import type { ModuleApis, SystemApis } from './wiring';
 ${[
 	...allEntities.map(({ entity }) => `import { ${commandsConstName(entity)} } from '${relativeImport(commandsFile, commandsOf(entity))}';`),
@@ -731,14 +748,14 @@ ${[
 /** The composed app, as \`compose\` returns it. */
 export type App = Wired<ModuleApis, SystemApis>;
 
-/** A command in the table, with its HTTP binding when it carries one (a hand-written command's \`http\`). */
-export type AppCommand = Command<App> & { readonly http?: CommandHttp };
-
+/** A command in the table; a hand-written one also carries its HTTP binding, and where else it is offered. */
+export type AppCommand = Command<App> & { readonly http?: CommandHttp; readonly expose?: CommandExpose };
+${handWritten.map((h) => `\n/** ${h.about} */\nexport const ${h.listConst} = ${h.list};\n`).join('')}
 /** Each with its input and result typed loosely; an entity's own list (\`<entity>.commands.ts\`) keeps them exact. */
 export const COMMANDS: readonly AppCommand[] = [
 ${[
 	...allEntities.map(({ entity, module }) => `  ...allOnApis(${commandsConstName(entity)}, (app: App) => app.module('${module}').${camelCase(entity)}.useCases),`),
-	...handWritten.flatMap((h) => h.entries),
+	...handWritten.map((h) => `  ...allOnApis(${h.listConst}, (app: App) => ${h.apis}),`),
 ].join('\n')}
 ];
 
@@ -748,12 +765,52 @@ export function commandNamed(name: string): AppCommand | undefined {
 }
 `,
 	});
+	// ADR-051: each way in with a file of its own, over the entities exposed to it and the hand-written commands that name it.
+	const surfaces = new Map(projectEntityApiInputs(relations).map((i) => [i.definition.entity.name, deriveEntityApiSurface(i)]));
+	const waysInFiles = input.waysIn.flatMap((way) => {
+		const row = wayInRow(way);
+		return row.file === null ? [] : [{ way, row, path: path.join(generatedDir, row.file) }];
+	});
+	for (const { way, row, path: file } of waysInFiles) {
+		// Its mount is a path of its own: an entity routed there would answer its calls.
+		const sitting = definitions.find((d) => exposure(d, 'rest').exposed && surfaces.get(d.entity.name)!.http.routes.some((r) => r.path === row.mountPath));
+		if (sitting) {
+			throw new Error(`[codegen] ${row.label}: it is mounted at '${row.mountPath}', where entity '${sitting.entity.name}' has its routes; give the entity another plural`);
+		}
+		const entities = definitions
+			.filter((d) => exposure(d, way).exposed)
+			.map(({ entity: { name } }): WayInEntity => {
+				const surface = surfaces.get(name)!;
+				return {
+					entity: name,
+					plural: surface.plural,
+					module: moduleOf.get(name)!,
+					key: camelCase(name),
+					commandsConst: surface.commandsConst,
+					commandsImport: relativeImport(file, commandsOf(name)),
+					commands: surface.commands,
+				};
+			});
+		files.push({
+			path: file,
+			content: rowFor<string, WayInRenderer>('generate', WAY_IN_RENDERERS, way).file({
+				banner: input.banner,
+				runtimeImport: input.runtimeImport(row.runtimeModule!),
+				daysImport: input.runtimeImport('days'),
+				days: deriveDays(relations),
+				commandsImport: `./${COMPOSITION_GENERATED_FILES.commands.replace(/\.ts$/, '')}`,
+				requesterImport: input.runtimeImport('requester'),
+				entities,
+				handWritten: handWritten.map((h) => ({ listConst: h.listConst, apis: h.apis, offered: h.offeredTo(way) })).filter((h) => h.offered.length > 0),
+			}),
+		});
+	}
 	if (input.http) {
-		// H-1b: every entity with routes (`routesOn`: HTTP on and commands on) mounts them.
+		// H-1b: every entity exposed to REST mounts its routes.
 		const layer = HTTP_LAYERS[input.http.name];
 		const httpFile = path.join(generatedDir, HTTP_APP_FILE);
 		const routed = definitions
-			.filter((d) => routesOn(d))
+			.filter((d) => exposure(d, 'rest').exposed)
 			.map((d) => {
 				const e = d.entity.name;
 				const module = moduleOf.get(e)!;
@@ -778,19 +835,20 @@ export function commandNamed(name: string): AppCommand | undefined {
 					: {
 							from: 'option',
 							portImport: input.http.requesterImport,
-							// Not `routesOn`: an entity with no routes of its own is still read through a neighbour's, unless it is `api: false`.
-							scoped: definitions.filter((d) => apiEnabled(d) && rowsDependOnRequester(relations, d.entity.name)).map((d) => d.entity.name),
+							scoped: reachable(definitions, input.waysIn).filter((name) => rowsDependOnRequester(relations, name)),
 						},
+				waysIn: waysInFiles.map(({ row }) => ({ handlerFunction: row.handlerFunction!, handlerImport: `./${row.file!.replace(/\.ts$/, '')}`, mountPath: row.mountPath! })),
 			}),
 		});
 	}
 	const openApiFile = path.join(generatedDir, COMPOSITION_GENERATED_FILES.openApi);
-	const entities = definitions.map((d) => d.entity.name);
+	// Only what the document describes: an entity with no REST has no route to show its schemas on.
+	const entities = definitions.filter((d) => exposure(d, 'rest').exposed).map((d) => d.entity.name);
 	files.push({
 		path: openApiFile,
 		content: `${input.banner}
 /**
- * Every entity's DTO schemas (PW-3b), registered as the Nest modules' constructors register them. An HTTP layer, or a
+ * The DTO schemas of every entity exposed to REST (PW-3b), registered as the Nest modules' constructors register them. An HTTP layer, or a
  * script that writes the OpenAPI document, calls this once before \`openApi.build()\`.
  */
 import type { OpenApiRegistry } from '${input.openApiImport}';
@@ -809,6 +867,16 @@ ${entities.map((e) => `  ${registerSchemasName(e)}(openApi);`).join('\n')}
 	}
 	if (input.jobs) files.push(input.jobs.registry);
 	return files;
+}
+
+/**
+ * The entities a request can reach: each exposed to a way in the project generates (`exposureIssues` has every one a read
+ * shows be one of them), and the ones that hold their custom fields, which are read whatever they say of themselves.
+ */
+function reachable(definitions: readonly EntityDefinition[], waysIn: readonly WayIn[]): string[] {
+	const byName = new Map(definitions.map((d) => [d.entity.name, d]));
+	const exposed = definitions.filter((d) => waysIn.some((way) => exposure(d, way).exposed));
+	return [...new Set(exposed.flatMap((d) => [d.entity.name, ...customFieldEntities(d, byName)]))].sort((a, b) => a.localeCompare(b));
 }
 
 /**
@@ -916,11 +984,18 @@ export const accessSystem = defineSystem({
 `;
 }
 
-/** A hand-written list of commands the commands table joins: a line for its doc, its imports, its entries. */
+/** A hand-written list of commands the commands table joins, exported from it with each command's own types. */
 interface HandWrittenCommands {
+	/** A line for the table's doc, and one for the list's. */
 	doc: string;
+	about: string;
 	imports: string[];
-	entries: string[];
+	/** Its export in `<generated>/commands.ts`, the expression that builds it, and what it runs on (over `app`). */
+	listConst: string;
+	list: string;
+	apis: string;
+	/** The commands of it that name a way in (`expose`), by their place in the list. */
+	offeredTo: (way: WayIn) => WayInHandWritten['offered'];
 }
 
 /**
@@ -934,10 +1009,15 @@ function identityCommands(plan: IdentityPlan, identity: CompositionIdentityInput
 			`import { workspaceCommandsFor } from '${identity.coreImport}';`,
 			`import { workspaceSource } from './${REQUESTER_SYSTEM_FILE.replace(/\.ts$/, '')}';`,
 		],
-		entries: [
-			"  // ID-1b: the workspace operations, hand-written (identity's entities have no generated commands).",
-			`  ...allOnApis(workspaceCommandsFor({ source: workspaceSource, limits: { name: ${plan.limits.name}, slug: ${plan.limits.slug} } }), (app: App) => app.module('${WORKSPACES_MODULE}')),`,
-		],
+		about: "ID-1b: the workspace operations, hand-written (identity's entities have no generated commands). Each keeps its own types.",
+		listConst: 'workspaceOperations',
+		list: `workspaceCommandsFor({ source: workspaceSource, limits: { name: ${plan.limits.name}, slug: ${plan.limits.slug} } })`,
+		apis: `app.module('${WORKSPACES_MODULE}')`,
+		offeredTo: (way) =>
+			Object.entries(WORKSPACE_EXPOSE).flatMap(([command, expose], index) => {
+				const name = (expose as Partial<Record<WayIn, string>>)[way];
+				return name === undefined ? [] : [{ index, command, name, effect: WORKSPACE_COMMAND_EFFECTS[command as keyof typeof WORKSPACE_EXPOSE] }];
+			}),
 	};
 }
 
@@ -1756,11 +1836,15 @@ function buildOrder(lines: { node: string; line: string }[], graph: ReturnType<t
 
 /**
  * The entities and junctions whose `.wiring.ts` is missing, or doesn't export what the composition imports from it (a
- * file an older codegen wrote, or a junction `junction new` hasn't generated yet). `entity new <one>` re-renders only that entity's, so the composition would not compile; the CLI
+ * file an older codegen wrote, a list of commands from before the entity's YAML changed, or a junction `junction new` hasn't
+ * generated yet). `entity new <one>` re-renders only that entity's, so the composition would not compile; the CLI
  * names them and says to run `entity new --all`.
  */
 export function wiringFilesBehind(input: Pick<CompositionInput, 'relations' | 'modulesDir'>): string[] {
 	const behind: string[] = [];
+	const commandsOf = new Map(
+		projectEntityApiInputs(input.relations).map((i) => [i.definition.entity.name, deriveEntityApiSurface(i).commands.map((c) => c.name).join()]),
+	);
 	for (const d of input.relations.definitions.values()) {
 		const e = d.entity.name;
 		const naming = entityModuleNaming(d.entity, input.modulesDir);
@@ -1769,11 +1853,13 @@ export function wiringFilesBehind(input: Pick<CompositionInput, 'relations' | 'm
 		const { module, openApi } = wiringImports(e);
 		const exports = [...module, ...openApi].map((name) => name.replace(/^type /, ''));
 		const commandsText = fs.existsSync(naming.commandsFile) ? fs.readFileSync(naming.commandsFile, 'utf8') : '';
-		const hasCommands = !commandsDisabledBy({ generate: d.generate });
+		const hasCommands = !commandsDisabledBy(d);
 		if (
 			!exports.every((name) => new RegExp(`export (function|type) ${name}\\b`).test(text)) ||
 			// H-1: the commands table imports each entity's commands (ID-1: an entity with them off has none).
-			(hasCommands && !new RegExp(`export const ${commandsConstName(e)}\\b`).test(commandsText))
+			(hasCommands && !new RegExp(`export const ${commandsConstName(e)}\\b`).test(commandsText)) ||
+			// TRPC-1: and a way in takes each by its place, so a list written before the YAML changed is behind too.
+			(hasCommands && [...commandsText.matchAll(/^    name: '([^']+)',$/gm)].map((m) => m[1]).join() !== commandsOf.get(e))
 		) {
 			behind.push(e);
 		}

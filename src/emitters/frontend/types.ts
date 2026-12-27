@@ -95,8 +95,8 @@ export interface ProviderCatalogInput {
  *
  * The registry (`entities`) stays the only naming source. `parsed` — keyed by
  * entity name — supplies the data the registry doesn't carry: fields (FE-3
- * field metadata), relationships (FE-3 FK resolvers), behaviors (timestamps),
- * and `expose` (write capabilities). FK target names are still resolved against
+ * field metadata), relationships (FE-3 FK resolvers) and behaviors (timestamps).
+ * What the entity can do is its derived routes' (`entityRoutes`). FK target names are still resolved against
  * the registry, never re-derived from a parsed string. Entities present in
  * `entities` but absent from `parsed` (e.g. a registry-only test fixture) emit
  * empty field/relationship sets.

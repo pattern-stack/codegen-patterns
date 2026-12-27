@@ -397,6 +397,7 @@
 			"commands": [
 				{
 					"name": "notice find",
+					"procedure": "find",
 					"summary": "Find notice by id",
 					"useCase": "FindNoticeByIdUseCase",
 					"kind": "find_by_id",
@@ -426,6 +427,7 @@
 				},
 				{
 					"name": "notice list",
+					"procedure": "list",
 					"summary": "List notices",
 					"useCase": "ListNoticesUseCase",
 					"kind": "list",
@@ -452,6 +454,7 @@
 				},
 				{
 					"name": "notice create",
+					"procedure": "create",
 					"summary": "Create notice",
 					"useCase": "CreateNoticeUseCase",
 					"kind": "create",
@@ -478,6 +481,7 @@
 				},
 				{
 					"name": "notice update",
+					"procedure": "update",
 					"summary": "Update notice",
 					"useCase": "UpdateNoticeUseCase",
 					"kind": "update",
@@ -506,6 +510,7 @@
 				},
 				{
 					"name": "notice delete",
+					"procedure": "delete",
 					"summary": "Delete notice",
 					"useCase": "DeleteNoticeUseCase",
 					"kind": "delete",

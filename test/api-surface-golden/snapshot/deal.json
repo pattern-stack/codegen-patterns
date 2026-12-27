@@ -923,6 +923,7 @@
 	"commands": [
 		{
 			"name": "deal find",
+			"procedure": "find",
 			"summary": "Find deal by id",
 			"useCase": "FindDealByIdUseCase",
 			"kind": "find_by_id",
@@ -952,6 +953,7 @@
 		},
 		{
 			"name": "deal list",
+			"procedure": "list",
 			"summary": "List deals",
 			"useCase": "ListDealsUseCase",
 			"kind": "list",
@@ -978,6 +980,7 @@
 		},
 		{
 			"name": "deal create",
+			"procedure": "create",
 			"summary": "Create deal",
 			"useCase": "CreateDealUseCase",
 			"kind": "create",
@@ -1004,6 +1007,7 @@
 		},
 		{
 			"name": "deal update",
+			"procedure": "update",
 			"summary": "Update deal",
 			"useCase": "UpdateDealUseCase",
 			"kind": "update",
@@ -1032,6 +1036,7 @@
 		},
 		{
 			"name": "deal delete",
+			"procedure": "delete",
 			"summary": "Delete deal",
 			"useCase": "DeleteDealUseCase",
 			"kind": "delete",
@@ -1059,6 +1064,7 @@
 		},
 		{
 			"name": "deal search",
+			"procedure": "search",
 			"summary": "Search deals",
 			"useCase": "SearchDealsUseCase",
 			"kind": "search",

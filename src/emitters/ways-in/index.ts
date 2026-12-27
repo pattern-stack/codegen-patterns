@@ -1,0 +1,55 @@
+/**
+ * The text each way in emits (ADR-051): `<generated>/<file>`, a view of the commands, from its row in `WAYS_IN`
+ * (`src/targets/ways-in.ts`). One renderer per way in with a supported target, typed so that one without does not
+ * compile; no reader branches on the value.
+ *
+ * What every one keeps to: its file exports the row's `handlerFunction`, `(app, requester) => WayInHandler`
+ * (`runtime/requester.ts`), which answers a web `Request`. The HTTP layer mounts it under the workspace's prefix and at
+ * the root, and hands it the requester port; the handler asks it who is calling, before it runs anything.
+ */
+import type { DayMap } from '../../../runtime/days.js';
+import type { EntityCommand } from '../../derived/api/types.js';
+import type { RenderedWayIn } from '../../targets/ways-in.js';
+import { trpcRenderer } from './trpc.js';
+
+/** One entity exposed to the way in: where its commands are, and what they run on. */
+export interface WayInEntity {
+	readonly entity: string;
+	readonly plural: string;
+	/** Its module in the composition (`crm`), and its key there (`contact`): `app.module('crm').contact.useCases`. */
+	readonly module: string;
+	readonly key: string;
+	/** The export that lists its commands, and that file's import specifier. The list is in `commands`' order. */
+	readonly commandsConst: string;
+	readonly commandsImport: string;
+	readonly commands: readonly EntityCommand[];
+}
+
+/** A hand-written list of commands, and the ones of it this way in offers. */
+export interface WayInHandWritten {
+	/** The typed export of `<generated>/commands.ts` that lists them. */
+	readonly listConst: string;
+	/** What they run on, as an expression over `app`. */
+	readonly apis: string;
+	readonly offered: readonly { readonly index: number; readonly command: string; readonly name: string; readonly effect: EntityCommand['effect'] }[];
+}
+
+export interface WayInInput {
+	readonly banner: string;
+	/** The import specifier of its runtime module, of `<generated>/commands` and of `RequesterPort`. */
+	readonly runtimeImport: string;
+	/** The import specifier of `runtime/days.ts`, and where results hold a day with no time (`deriveDays`). */
+	readonly daysImport: string;
+	readonly days: DayMap;
+	readonly commandsImport: string;
+	readonly requesterImport: string;
+	readonly entities: readonly WayInEntity[];
+	readonly handWritten: readonly WayInHandWritten[];
+}
+
+export interface WayInRenderer {
+	/** The whole file. */
+	file(input: WayInInput): string;
+}
+
+export const WAY_IN_RENDERERS: { readonly [W in RenderedWayIn]: WayInRenderer } = { trpc: trpcRenderer };
