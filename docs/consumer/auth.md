@@ -87,8 +87,9 @@ AuthModule.forRoot({
 });
 ```
 
-A store of your own keeps every field of the record, `browserKeyHash` included,
-and says how long a state lives as `ttlMs`.
+A store of your own keeps every field of the record, `browserKeyHash` and `tenantId`
+included, and says how long a state lives as `ttlMs`. A `tenantId` of `null` and one of
+`undefined` are two answers, so keep them apart.
 
 Same for `EnvEncryptionKey` — production wants a KMS-backed impl
 (`{ useClass: KmsEncryptionKey }`). The subsystem ships the env-backed
@@ -104,6 +105,9 @@ default for local dev + CI.
 Only the browser that opened `connect` can finish it: `connect` sets a cookie, and
 `callback` answers 403 to a browser without it. Otherwise somebody who was sent the
 provider's link, and approved, would have their account saved as the sender's.
+Somebody else who is signed in to that browser by then gets the 403 too, if their
+session comes back with the provider's redirect. The account is saved in the tenant
+the connect was started in.
 
 - Send the person's own browser to `connect`: a link, a button or a popup, on the
   same host as `redirectUriBase`. Don't fetch it and open the provider's link
@@ -112,6 +116,11 @@ provider's link, and approved, would have their account saved as the sender's.
 - A 403 for everybody means that people open `connect` on another host than the
   callback's, or over `http` when the callback is `https`. The log names the
   address they must start on.
+- Use `SameSite=Lax` for your app's own session cookie. A browser leaves a `Strict`
+  one out of the provider's redirect, so `callback` can't see that somebody else is
+  signed in, and saves their account as the starter's.
+- `getCurrentUserId` and `resolveRequester` of your `IUserContext` must name the same
+  user. If they differ, `connect` answers 500 and the log names both.
 
 `docs/specs/AUTH-1.md` has the flows this affects (another origin, popups, iframes,
 native apps) and what an existing app does on upgrade.

@@ -48,6 +48,12 @@ For apps that mount the auth subsystem's OAuth routes (`AuthModule.forRoot({ ena
   connection.
 - **Now:** `connect` sets a cookie on its browser, and `callback` answers 403 (`oauth_connect_refused`) to any browser
   without it, before the provider is called.
+- The same 403 goes to somebody else who is signed in to that browser when it comes back (a shared computer, a switched account).
+  An org admin's or a superuser's account was saved into the starter's connection, and anybody else got a 500 after the code was
+  exchanged. A session that doesn't come back with the provider's redirect can't be seen, and isn't refused.
+- An account is saved in the tenant its connect was started in, for an app that made `connection` `tenant_scoped`. It went to
+  the tenant that the callback's request named, or failed after the exchange when that named none.
+- `connect` refuses to start when `getCurrentUserId` and `resolveRequester` name different users: a 500 whose error names both.
 - `connect?redirect=` takes a path on this site. Any other value is a 400 (`redirect_not_a_path`); it used to be followed.
 - A state made for one provider can't be finished at another's callback. An unknown, expired or used state answers 403,
   not 500.
@@ -58,7 +64,15 @@ For apps that mount the auth subsystem's OAuth routes (`AuthModule.forRoot({ ena
 - With `oauthStateStore: 'drizzle'`, `auth_oauth_state` gains `browser_key_hash`. `drizzle-kit generate` writes the one
   statement; apply it before the new release starts. Connects under way are started again. A Nest app must have the table in
   its `drizzle.config.ts` for that, and nothing said so before: see "The state table" in `docs/consumer/auth.md`.
-- A state store of your own keeps `browserKeyHash` with the record and says its `ttlMs`.
+- It then gains `tenant_id`, in a step of its own: `ALTER TABLE "auth_oauth_state" ADD COLUMN "tenant_id" text;`, before the
+  release that has it starts. It goes in with rows in the table; an app that takes both at once gets one migration. A connect under
+  way during that deploy finishes as before, unless the app made `connection` `tenant_scoped`: then it fails, and is started again.
+- A state store of your own keeps `browserKeyHash` and `tenantId` with the record and says its `ttlMs`.
+- `resolveRequester` and `getCurrentUserId` of your `IUserContext` must name the same user, or no connect starts.
+- Use `SameSite=Lax`, not `Strict`, for your app's own session cookie: a browser leaves a `Strict` one out of the provider's
+  redirect, so the callback can't see who is signed in.
+- Connect routes of your own call `startOAuthConnect` inside the requester, where the tenant is read, and save the account inside
+  `withRequester(storeAs, …)`, from what `finishOAuthConnect` returns.
 - People must open `/auth/:provider/connect` in the browser that will approve, on the same host as `redirectUriBase`. An app that
   fetches the provider's link and opens it elsewhere, or passes a full URL as `redirect`, must change:
   `docs/specs/AUTH-1.md` says how.
@@ -324,7 +338,8 @@ Spec: `docs/specs/J-3.md`.
   and an update has only in part. A key that names a column of the table is now read from the row, one a behavior or the
   tenancy adds (`created_at`, `tenant_id`) included; those published `null`.
 - **Upgrading:** a payload key over a nullable column needs `nullable: true` in its `events/*.yaml`, or the use case doesn't
-  compile. The tenant's column and `external_id` are nullable.
+  compile. The tenant's column and `external_id` are nullable. An entity's inline `events:` block can't say nullable, so an
+  event that needs such a key must live in `events/*.yaml`.
 
 #### A link is in scope exactly when both its ends are (#704, #862, the junction half of #702)
 

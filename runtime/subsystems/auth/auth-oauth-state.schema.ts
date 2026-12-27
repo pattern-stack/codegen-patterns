@@ -11,6 +11,10 @@
  *   - `user_id`     — text (matches the consumer-defined user-id shape;
  *                     the auth subsystem doesn't constrain this to UUID
  *                     because some apps key users by external id).
+ *   - `tenant_id`   — the tenant the connect was started in, which the account
+ *                     is saved in (AUTH-1); text, as `user_id` is. NULL: none
+ *                     was named, or an older release wrote the row. `''`: the
+ *                     partition with no tenant, which is a tenant of its own.
  *   - `redirect`    — optional post-callback redirect path.
  *   - `browser_key_hash` — SHA-256 of the key the connect gave its browser; the
  *                     callback takes only a browser that holds it (AUTH-1).
@@ -27,6 +31,7 @@ import type { InferSelectModel } from 'drizzle-orm';
 export const authOAuthState = pgTable('auth_oauth_state', {
   state: text('state').primaryKey(),
   userId: text('user_id').notNull(),
+  tenantId: text('tenant_id'),
   redirect: text('redirect'),
   browserKeyHash: text('browser_key_hash').notNull().default(''),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),

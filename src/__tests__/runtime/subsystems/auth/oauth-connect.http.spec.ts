@@ -1,8 +1,9 @@
 /**
- * An OAuth connect is finished by the browser that started it (AUTH-1), over HTTP on Express and on Fastify.
+ * An OAuth connect is finished by the browser that started it, and the person who did (AUTH-1), over HTTP on Express and on Fastify.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import type { CanActivate } from '@nestjs/common';
+import type { RequesterContext } from '../../../../../runtime/base-classes/tenant-context';
 import { MemoryOAuthStateStore } from '../../../../../runtime/subsystems/auth';
 import { getLoggerFactory, setLoggerFactory, type LoggerFactory } from '../../../../../runtime/logger';
 import { ADAPTERS, startOAuthApp, type AdapterName, type OAuthApp, type OAuthAppOptions } from './_oauth-app';
@@ -26,7 +27,8 @@ const REFUSED = {
   statusCode: 403,
   error: 'Forbidden',
   code: 'oauth_connect_refused',
-  message: 'this connect was started in another browser, or it has expired or been used: start the connect again',
+  message:
+    'this connect was started in another browser or by somebody else, or it has expired or been used: start the connect again',
 };
 const NOT_A_PATH = {
   statusCode: 400,
@@ -71,10 +73,73 @@ describe.each(Object.keys(ADAPTERS) as AdapterName[])('an OAuth connect on %s', 
     await start();
     const ann = app.browser().signIn('ann');
     const connect = await ann.open('/auth/crm/connect');
-    ann.cookies = connectCookies(ann.cookies) as typeof ann.cookies;
+    ann.signOut();
     const callback = await ann.open(app.crm.approve(whereTo(connect), 'ann'));
     expect(whereTo(callback)).toBe('/settings/connections?connected=crm');
     expect(app.saved.map((g) => g.userId)).toEqual(['ann']);
+    expect(app.savedAs).toEqual([{ userId: 'ann' }]);
+  });
+
+  const others: Array<[string, Omit<RequesterContext, 'userId'>]> = [
+    ['a user', {}],
+    ['an admin of an organization the starter is in', { scope: 'org', orgUserIds: ['ann', 'bob'] }],
+    ['a superuser', { scope: 'superuser' }],
+  ];
+  for (const [who, reach] of others) {
+    it(`refuses the same browser when somebody else is signed in by then: ${who}`, async () => {
+      await start({ requesterOf: (userId) => (userId === 'bob' ? { userId, ...reach } : { userId }) });
+      const shared = app.browser().signIn('ann');
+      const connect = await shared.open('/auth/crm/connect');
+      shared.signIn('bob');
+      const back = app.crm.approve(whereTo(connect), 'bob');
+      const callback = await shared.open(back);
+      expect(app.saved.map((g) => `${g.accessToken}, saved as ${g.userId}'s`)).toEqual([]);
+      expect(app.crm.exchanged).toEqual([]);
+      const state = new URL(whereTo(connect)).searchParams.get('state')!;
+      await expectRefused(callback, [state, 'crm-code-1', 'ann', 'bob']);
+      expect(logged[0]).toContain('somebody else is signed in');
+      expect(connectCookies(shared.cookies)).toEqual([]);
+      // The state is used up, as at every refusal: the starter starts again.
+      logged = [];
+      await expectRefused(await shared.signIn('ann').open(back));
+    });
+  }
+
+  // Ann starts in `ann-co`. A connection is a tenant's here, and other people's jobs in a tenant read it.
+  const inAnnCo: RequesterContext = { userId: 'ann', tenantId: 'ann-co', roles: ['member'] };
+  const backAs: Array<[string, RequesterContext | null, RequesterContext | undefined, RequesterContext]> = [
+    ['nobody is signed in any more', null, undefined, { userId: 'ann', tenantId: 'ann-co' }],
+    ['nobody is, and the request names another tenant', null, { tenantId: 'bob-co' }, { userId: 'ann', tenantId: 'ann-co' }],
+    [
+      'she switched to another workspace, where she may do more',
+      { userId: 'ann', tenantId: 'bob-co', roles: ['owner'], scope: 'superuser' },
+      undefined,
+      { userId: 'ann', tenantId: 'ann-co' },
+    ],
+    ['she is still there: as she is', inAnnCo, undefined, inAnnCo],
+  ];
+  for (const [when, requester, boundary, savedAs] of backAs) {
+    it(`saves it in the tenant the connect was started in: ${when}`, async () => {
+      let ann = inAnnCo;
+      await start({ tenantScoped: true, boundary, requesterOf: (user) => (user ? ann : {}) });
+      const browser = app.browser().signIn('ann');
+      const connect = await browser.open('/auth/crm/connect');
+      if (requester) ann = requester;
+      else browser.signOut();
+      const callback = await browser.open(app.crm.approve(whereTo(connect), 'ann'));
+      expect([callback.status, app.savedAs]).toEqual([302, [savedAs]]);
+    });
+  }
+
+  it('refuses to start a connect when the app names two users for one request, before a state is made', async () => {
+    const store = new MemoryOAuthStateStore();
+    let made = 0;
+    await start({
+      store: { ttlMs: store.ttlMs, generate: (r) => (made++, store.generate(r)), consume: (s) => store.consume(s) },
+      requesterOf: () => ({ userId: 'an-admin-acting-as-ann' }),
+    });
+    const res = await app.browser().signIn('ann').open('/auth/crm/connect');
+    expect([res.status, res.headers.get('location'), res.headers.getSetCookie(), made]).toEqual([500, null, [], 0]);
   });
 
   for (const [who, signIn] of [['signed in', true], ['signed out', false]] as const) {

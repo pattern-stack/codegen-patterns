@@ -65,6 +65,7 @@ export {
   forgetOAuthConnect,
   startOAuthConnect,
   type OAuthConnectCallback,
+  type OAuthConnectFinished,
   type OAuthConnectStart,
 } from './runtime/oauth-connect';
 export {

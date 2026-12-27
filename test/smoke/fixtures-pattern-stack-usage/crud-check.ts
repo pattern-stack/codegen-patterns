@@ -544,7 +544,8 @@ class SmokeOAuthStrategy extends OAuth2RefreshStrategy {
 
 /**
  * Auth (S-2) on the `auth` and `connections` systems: an OAuth connect is finished once, by the browser that started it
- * (AUTH-1, the calls an OAuth route makes), over the state table in Postgres; a grant is stored
+ * (AUTH-1, the calls an OAuth route makes) and by nobody else signed in there, over the state table in Postgres, which keeps
+ * the tenant it was started in; a grant is stored
  * encrypted and read back decrypted; a refresh through a strategy built on the store's reader and writer persists the
  * rotated tokens; the callback URL is the redirect base's. A connection belongs to a user (USER-1): the store writes it as
  * somebody, another user can't reach it, and the refresh runs as a job does.
@@ -574,6 +575,21 @@ async function authCheck(
   const sentOn = await connect();
   assert((await refusal(sentOn.state)) === 'oauth_connect_refused', 'another browser is refused');
   assert((await refusal(sentOn.state, sentOn.cookies)) === 'oauth_connect_refused', 'and the refusal uses the state up');
+  const shared = await connect();
+  const other = { userId: '00000000-0000-4000-8000-000000000003' };
+  assert(
+    (await withRequester(other, () => refusal(shared.state, shared.cookies))) === 'oauth_connect_refused',
+    'somebody else who is signed in to that browser by then is refused',
+  );
+  for (const tenantId of [undefined, null, 'workspace-1']) {
+    const started = await withRequester({ userId, tenantId }, connect);
+    const back = () => finishOAuthConnect(auth.oauthState, { ...smoke, ...started });
+    const { storeAs } = await withRequester({ tenantId: 'workspace-2' }, back);
+    assert(
+      storeAs.userId === userId && storeAs.tenantId === tenantId,
+      `a connect started in ${tenantId} is saved in it, whatever the callback's request names: ${JSON.stringify(storeAs)}`,
+    );
+  }
   assert(
     auth.callbackUrl('smoke') === 'http://localhost:3000/auth/smoke/callback',
     `the callback URL is the redirect base's: ${auth.callbackUrl('smoke')}`,
@@ -589,7 +605,7 @@ async function authCheck(
   }
   assert(String(unscoped).includes('No requester context active'), `a grant with no requester is refused: ${unscoped}`);
   const asOwner = <T>(fn: () => Promise<T>) => withRequester({ userId }, fn);
-  await asOwner(grant);
+  await withRequester(finished.storeAs, grant);
   const row = await asOwner(() => store.connections.findByUserAndProvider(userId, 'smoke'));
   assert(row?.accessToken === 'a1' && row.refreshToken === 'r1', 'the grant reads back decrypted');
   const [raw] = await db.select().from(connections).where(eq(connections.id, row!.id));
@@ -604,7 +620,7 @@ async function authCheck(
       return new Response(JSON.stringify({ access_token: 'a2', refresh_token: 'r2', expires_in: 60 }), { status: 200 });
     },
   });
-  await withRequester({ userId: '00000000-0000-4000-8000-000000000003' }, async () => {
+  await withRequester(other, async () => {
     assert((await store.connections.findByUserAndProvider(userId, 'smoke')) === null, "another user can't read a connection");
     assert((await store.connections.listByUser(userId)).length === 0, "another user can't list a user's connections");
     assert((await store.reader.findByIdDecrypted(row!.id)) === null, "another user can't call out with its tokens");

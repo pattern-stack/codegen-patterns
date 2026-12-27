@@ -1,7 +1,7 @@
 /**
  * The `auth_oauth_state` table exists twice: the runtime's (package mode, and the type the vendored store is written
  * against) and the Hygen template an install writes. They must be one table, or a vendored app gets a table its own
- * state store can't write (AUTH-1 added a column to both).
+ * state store can't write (AUTH-1 added two columns to both).
  */
 import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
@@ -20,5 +20,7 @@ describe('the auth_oauth_state table', () => {
 		const installed = declarations('templates/subsystem/auth/auth-oauth-state.schema.ejs.t');
 		expect(installed).toBe(declarations('runtime/subsystems/auth/auth-oauth-state.schema.ts'));
 		expect(installed).toContain("browserKeyHash: text('browser_key_hash').notNull().default('')");
+		// Nullable with no default: it goes in with rows in the table, and the release before it writes none.
+		expect(installed).toContain("tenantId: text('tenant_id'),");
 	});
 });

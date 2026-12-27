@@ -78,7 +78,8 @@ With `enableController: true`, `AuthController` serves two routes:
   `redirect`.
 
 **Only the browser that started a connect can finish it.** `connect` sets a cookie, and `callback` answers 403
-(`oauth_connect_refused`) to a browser without it. That stops one person's account from being saved as another's. So:
+(`oauth_connect_refused`) to a browser without it, and to somebody else who is signed in to that browser by then. That stops
+one person's account from being saved as another's. The account is saved in the tenant the connect was started in. So:
 
 - **Send the browser itself to `/auth/:provider/connect`**: a link, a button, or a popup. Never fetch it and open the
   provider's link somewhere else (a native app, an email): that is refused.
@@ -87,9 +88,15 @@ With `enableController: true`, `AuthController` serves two routes:
 - **Use an `https` `redirectUriBase` outside development.** Only then can no other subdomain set the cookie.
 - **`redirect` is a path on this site.** Another site's address is a 400 (`redirect_not_a_path`). To end on a front end
   with its own origin, redirect to a route of yours that sends people there.
-- **Your own `IOAuthStateStore`** keeps every field of the record, `browserKeyHash` included, and says its `ttlMs`.
+- **Your app's own session cookie is `SameSite=Lax`.** A browser leaves a `Strict` one out of the provider's redirect, so
+  `callback` can't see that somebody else is signed in, and saves their account as the starter's.
+- **Your own `IOAuthStateStore`** keeps every field of the record, `browserKeyHash` and `tenantId` included (`null` and
+  `undefined` are two answers), and says its `ttlMs`.
 - **Your own connect routes** call `startOAuthConnect` / `finishOAuthConnect` / `forgetOAuthConnect` from the auth
-  subsystem, not the state store.
+  subsystem, not the state store. Call `startOAuthConnect` inside the requester, because the tenant is read there, and save the
+  account inside `withRequester(storeAs, …)`, which `finishOAuthConnect` returns.
+- **`getCurrentUserId` and `resolveRequester` of your `IUserContext` name the same user.** If they differ, `connect`
+  answers 500, and the log names both.
 
 **The state table.** `oauthStateStore: 'drizzle'` keeps its states in `auth_oauth_state`. A Nest app's `drizzle.config.ts`
 reads only the entity tables, so add this one to its `schema:` list, or drizzle-kit never creates it:
@@ -99,8 +106,8 @@ reads only the entity tables, so add this one to its `schema:` list, or drizzle-
   `export { authOAuthState } from '@pattern-stack/codegen/runtime/subsystems/auth/core';`.
 
 **Upgrading an app that already has the table:** run `codegen subsystem install auth --force` (vendored runtime), then
-`bunx drizzle-kit generate`, and apply the migration before the new release starts. It adds `browser_key_hash`. Connects
-under way are started again.
+`bunx drizzle-kit generate`, and apply the migration before the new release starts. It adds `browser_key_hash` and `tenant_id`,
+or the second alone when the app has the first. When it adds the first, connects under way are started again.
 
 ## Pool configuration (jobs)
 

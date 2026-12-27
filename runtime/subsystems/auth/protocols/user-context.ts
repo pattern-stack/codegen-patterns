@@ -29,6 +29,10 @@ export interface IUserContext {
    * to `{ userId: await getCurrentUserId(req), organizationId: null }` (plain
    * `'user'` scope).
    *
+   * It must name the same user as `getCurrentUserId` does for that request. An
+   * OAuth connect is started for the one and checked against the other, so when
+   * they differ it is refused, with an error that names both methods (AUTH-1).
+   *
    * Implement this when the app supports org-shared (`'org'`) or admin
    * (`'superuser'`) data visibility — resolve `organizationId` + the
    * `orgUserIds` member list here, at the trust boundary, so repositories stay

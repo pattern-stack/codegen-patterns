@@ -8,7 +8,7 @@
  * ## Where to set it (boundaries)
  *
  *   - HTTP / tRPC handlers — from the authenticated `ctx.user`
- *   - OAuth callback controllers — from the authenticated session
+ *   - OAuth callbacks — whoever started the connect (`storeAs`, AUTH-1)
  *   - Jobs — the engine enters it for every step (`tenantRunScope`): the
  *     system actor, superuser on the user axis, in the run's tenant
  *   - Seeds, scripts, timers, webhooks — `systemActor(tenantId)` where the work
