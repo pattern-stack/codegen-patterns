@@ -11,12 +11,12 @@ import { opportunityContactCollection } from '../collections/opportunity-contact
 import { personCollection } from '../collections/person';
 
 import { type FeedProblem, useFeedProblem } from '../sync/live';
-import type { Account } from '@repo/db/entities/account';
-import type { Contact } from '@repo/db/entities/contact';
-import type { Note } from '@repo/db/entities/note';
-import type { Opportunity } from '@repo/db/entities/opportunity';
-import type { OpportunityContact } from '@repo/db/entities/opportunity_contact';
-import type { Person } from '@repo/db/entities/person';
+import type { Account } from '../rows/account';
+import type { Contact } from '../rows/contact';
+import type { Note } from '../rows/note';
+import type { Opportunity } from '../rows/opportunity';
+import type { OpportunityContact } from '../rows/opportunity-contact';
+import type { Person } from '../rows/person';
 
 /**
  * Read a key off an include literal that may omit it.

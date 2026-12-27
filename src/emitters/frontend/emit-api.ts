@@ -12,6 +12,7 @@
 import { join } from 'node:path';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { sortEntities } from './types';
+import { projectRows, ROWS_DIR, rowProps, shapeDates } from './emit-rows';
 import { flatChild, entityRoutes, withBanner, writeFile, writeInputs, type WriteFile } from './emit-utils';
 
 const SOURCE_DESC_SET = 'the entity set';
@@ -80,6 +81,7 @@ export interface ListQuery {
 \tpageSize?: number;
 \tsort_by?: string;
 \tsort_order?: 'asc' | 'desc';
+\t/** Related rows to add. They are in no type, and their dates stay the text the server sent. */
 \tinclude?: string;
 }
 
@@ -107,14 +109,39 @@ export function toListQueryString(query?: ListQuery): string {
 \treturn qs ? \`?\${qs}\` : '';
 }
 
+/** Where the dates are in an answer: the keys to each, with \`*\` for every entry of a list. */
+export type DatePaths = readonly (readonly string[])[];
+
+/**
+ * Turns the text at each path into a \`Date\`, in place. A day (\`2026-01-31\`) is its midnight in UTC. A path that isn't
+ * in the answer, or ends in null, is left as it is.
+ */
+export function reviveDates(answer: unknown, paths: DatePaths): void {
+\tfor (const path of paths) revive(answer, path);
+}
+
+function revive(node: unknown, [key, ...rest]: readonly string[]): void {
+\tif (key === undefined || node === null || typeof node !== 'object') return;
+\tif (key === '*') {
+\t\tif (Array.isArray(node)) for (const entry of node) revive(entry, rest);
+\t\treturn;
+\t}
+\tconst record = node as globalThis.Record<string, unknown>;
+\tconst value = record[key];
+\tif (rest.length > 0) revive(value, rest);
+\telse if (typeof value === 'string') record[key] = new Date(value);
+}
+
 /**
  * Base REST transport for \`api\` sync-mode collections and entity api clients.
- * Throws on non-2xx; returns parsed JSON, or \`undefined\` when the answer has no body, as a delete's.
+ * Throws on non-2xx; returns parsed JSON with the dates at \`dates\` read, or \`undefined\` when the answer has no body,
+ * as a delete's.
  */
 export async function request<T>(
 \tmethod: string,
 \tpath: string,
 \tbody?: unknown,
+\tdates: DatePaths = [],
 ): Promise<T> {
 ${authHeaderBlock}
 
@@ -129,7 +156,10 @@ ${authHeaderBlock}
 \t}
 
 \tconst text = await res.text();
-\treturn (text === '' ? undefined : JSON.parse(text)) as T;
+\tif (text === '') return undefined as T;
+\tconst answer: unknown = JSON.parse(text);
+\treviveDates(answer, dates);
+\treturn answer as T;
 }
 `;
 	return withBanner(SOURCE_DESC_SET, body);
@@ -137,21 +167,31 @@ ${authHeaderBlock}
 
 /**
  * `api/<entity>.ts` — per-entity REST methods over the generated controller
- * routes (update is `PATCH`, the backend controller's verb). The entity
- * type is imported plain (`<Class>`) from `dbEntities` (typeNaming knob is dead;
- * packages/db exports plain names — see FE-2 report).
+ * routes (update is `PATCH`, the backend controller's verb). The row
+ * types are `rows/`'s, and each call hands the client the date paths of the shape
+ * its route answers with.
  */
 export function buildEntityApiFile(
 	entity: EntityRegistryEntry,
 	ctx: FrontendEmitContext,
 ): string {
-	const { config } = ctx;
 	const { camelName, plural, className, name } = entity;
 	const flat = flatChild(entity, ctx);
 	// A child speaks the FLAT contract (RFC-0006 §5): reads return the base's columns and its own, and a write
 	// takes them too (no `kind`: the route is the kind). The row type `<Class>` is the table, which is neither.
-	const readType = flat ? flat.withBaseType : className;
+	// Else each call is typed by what its route answers with: a list the summary, `get` the detailed, a write the row.
+	const rows = projectRows(ctx) !== null;
+	const readType = (shape: 'Summary' | 'Detailed' | ''): string => (flat ? flat.withBaseType : `${className}${rows ? shape : ''}`);
+	const listType = readType('Summary');
+	const getType = readType('Detailed');
+	const rowType = readType('');
+	const dates = shapeDates(entity, ctx);
 	const inputs = writeInputs(entity, ctx);
+	const named = rowProps(entity, ctx);
+	const unknown = [...(inputs?.create.keys ?? []), ...(inputs?.update.keys ?? [])].filter((k) => named !== null && !named.has(k));
+	if (unknown.length > 0) {
+		throw new globalThis.Error(`[codegen] frontend: a write of '${name}' takes '${unknown.join("', '")}', which no row of it has.`);
+	}
 	const inputBody = (row: string, keys: string[]): string => `InputOf<${row}, ${keys.length > 0 ? keys.map((k) => `'${k}'`).join(' | ') : 'never'}>`;
 	const rowInput = `globalThis.Partial<${className}>`;
 	const routes = entityRoutes(entity, ctx);
@@ -171,9 +211,7 @@ export type ${flat.flatInputType} = ${inputBody(flat.withBaseType, inputs!.creat
 					...(routes.create ? [`\n/** A create's body: the columns a caller sets. */\nexport type ${inputs.create.type} = ${inputBody(className, inputs.create.keys)};\n`] : []),
 					...(routes.update ? [`\n/** An update's body: the fields that change. */\nexport type ${inputs.update.type} = ${inputBody(className, inputs.update.keys)};\n`] : []),
 				].join('');
-	const baseImport = flat
-		? `import type { ${flat.base.className} } from '${config.dbEntitiesImport}/${flat.base.name}';\n`
-		: '';
+	const baseImport = flat ? `import type { ${flat.base.className} } from '../${ROWS_DIR}/${flat.base.fileStem}';\n` : '';
 	// A mutation with no route (RFC-0006 §4.1 for a base whose every kind has a child; `generate: { writes: false }`)
 	// takes `never`, so nothing can call it, and it issues no request. It is still on the object because
 	// `EntityApi` requires the key. The reason is the derivation's (`entityRoutes().why`), never this file's guess.
@@ -183,11 +221,14 @@ export type ${flat.flatInputType} = ${inputBody(flat.withBaseType, inputs!.creat
 	};
 	const reject = (key: string, why: string | undefined): string =>
 		`Promise.reject(new globalThis.Error(${JSON.stringify(`${name} has no ${key} route: ${why ?? 'not generated'}`)}))`;
+	const rowDates = dates.row.length > 0 ? ', ROW_DATES' : '';
+	const listDates = dates.summary.length > 0 ? ', undefined, LIST_DATES' : '';
+	const getDates = dates.detailed.length > 0 ? ', undefined, DETAIL_DATES' : '';
 	const createMethod = routes.create
-		? `\tcreate: (data: ${inputs?.create.type ?? rowInput}): Promise<${readType}> =>\n\t\trequest<${readType}>('POST', '/${plural}', data),\n\n`
+		? `\tcreate: (data: ${inputs?.create.type ?? rowInput}): Promise<${rowType}> =>\n\t\trequest<${rowType}>('POST', '/${plural}', data${rowDates}),\n\n`
 		: `${missing('POST', `/${plural}`, routes.why.create)}\tcreate: (_data: never): Promise<${className}> =>\n\t\t${reject('create', routes.why.create)},\n\n`;
 	const updateMethod = routes.update
-		? `\tupdate: (id: string, data: ${inputs?.update.type ?? rowInput}): Promise<${readType}> =>\n\t\trequest<${readType}>('PATCH', \`/${plural}/\${id}\`, data),\n\n`
+		? `\tupdate: (id: string, data: ${inputs?.update.type ?? rowInput}): Promise<${rowType}> =>\n\t\trequest<${rowType}>('PATCH', \`/${plural}/\${id}\`, data${rowDates}),\n\n`
 		: `${missing('PATCH', `/${plural}/:id`, routes.why.update)}\tupdate: (_id: string, _data: never): Promise<${className}> =>\n\t\t${reject('update', routes.why.update)},\n\n`;
 	const deleteMethod = routes.delete
 		? `\tdelete: (id: string): Promise<void> =>\n\t\trequest<void>('DELETE', \`/${plural}/\${id}\`),\n`
@@ -199,10 +240,10 @@ export type ${flat.flatInputType} = ${inputBody(flat.withBaseType, inputs!.creat
 		? `\t/**
 \t * Fetch one page of ${plural} (pagination-by-default). Threads page/cursor/
 \t * pageSize/sort + the include into the querystring; returns the
-\t * \`Page<${className}>\` envelope. Call with no args for the first page.
+\t * \`Page<${listType}>\` envelope. Call with no args for the first page.
 \t */
-\tlist: (query?: ListQuery): Promise<Page<${readType}>> =>
-\t\trequest<Page<${readType}>>('GET', \`/${plural}\${toListQueryString(query)}\`),
+\tlist: (query?: ListQuery): Promise<Page<${listType}>> =>
+\t\trequest<Page<${listType}>>('GET', \`/${plural}\${toListQueryString(query)}\`${listDates}),
 
 \t/**
 \t * Full-fetch escape hatch (LANDMINE 1): every ${className} across all pages as a
@@ -212,14 +253,14 @@ export type ${flat.flatInputType} = ${inputBody(flat.withBaseType, inputs!.creat
 \t * on another page would otherwise resolve to undefined. Used to hydrate the
 \t * store's resolvers/lookups; NOT for rendering a paged table.
 \t */
-\tlistAll: async (query?: globalThis.Omit<ListQuery, 'page' | 'pageSize' | 'cursor'>): Promise<${readType}[]> => {
-\t\tconst all: ${readType}[] = [];
+\tlistAll: async (query?: globalThis.Omit<ListQuery, 'page' | 'pageSize' | 'cursor'>): Promise<${listType}[]> => {
+\t\tconst all: ${listType}[] = [];
 \t\tlet page = 1;
 \t\tlet pageCount = 1;
 \t\tdo {
-\t\t\tconst result = await request<Page<${readType}>>(
+\t\t\tconst result = await request<Page<${listType}>>(
 \t\t\t\t'GET',
-\t\t\t\t\`/${plural}\${toListQueryString({ ...query, page, pageSize: MAX_PAGE_SIZE })}\`,
+\t\t\t\t\`/${plural}\${toListQueryString({ ...query, page, pageSize: MAX_PAGE_SIZE })}\`,${listDates ? `\n\t\t\t\tundefined,\n\t\t\t\tLIST_DATES,` : ''}
 \t\t\t);
 \t\t\tall.push(...result.items);
 \t\t\tpageCount = result.pageCount;
@@ -229,13 +270,27 @@ export type ${flat.flatInputType} = ${inputBody(flat.withBaseType, inputs!.creat
 \t},
 
 `
-		: `${missing('GET', `/${plural}`, routes.why.list)}\tlist: (_query?: ListQuery): Promise<Page<${readType}>> =>\n\t\t${reject('list', routes.why.list)},\n\n` +
-			`${missing('GET', `/${plural}`, routes.why.list)}\tlistAll: (_query?: globalThis.Omit<ListQuery, 'page' | 'pageSize' | 'cursor'>): Promise<${readType}[]> =>\n\t\t${reject('list', routes.why.list)},\n\n`;
+		: `${missing('GET', `/${plural}`, routes.why.list)}\tlist: (_query?: ListQuery): Promise<Page<${listType}>> =>\n\t\t${reject('list', routes.why.list)},\n\n` +
+			`${missing('GET', `/${plural}`, routes.why.list)}\tlistAll: (_query?: globalThis.Omit<ListQuery, 'page' | 'pageSize' | 'cursor'>): Promise<${listType}[]> =>\n\t\t${reject('list', routes.why.list)},\n\n`;
 	const getMethod = routes.get
-		? `\tget: (id: string): Promise<${readType}> =>\n\t\trequest<${readType}>('GET', \`/${plural}/\${id}\`),\n\n`
-		: `${missing('GET', `/${plural}/:id`, routes.why.get)}\tget: (_id: string): Promise<${readType}> =>\n\t\t${reject('get', routes.why.get)},\n\n`;
+		? `\tget: (id: string): Promise<${getType}> =>\n\t\trequest<${getType}>('GET', \`/${plural}/\${id}\`${getDates}),\n\n`
+		: `${missing('GET', `/${plural}/:id`, routes.why.get)}\tget: (_id: string): Promise<${getType}> =>\n\t\t${reject('get', routes.why.get)},\n\n`;
 	const { list, get, create, update, delete: del } = routes;
+	const constant = (constName: string, paths: string[][], used: boolean, prefix: string[] = []): string =>
+		used && paths.length > 0
+			? `const ${constName}: DatePaths = [\n${paths.map((p) => `\t[${[...prefix, ...p].map((k) => `'${k}'`).join(', ')}],`).join('\n')}\n];\n`
+			: '';
+	const constants = [
+		constant('ROW_DATES', dates.row, create || update),
+		constant('LIST_DATES', dates.summary, list, ['items', '*']),
+		constant('DETAIL_DATES', dates.detailed, get),
+	].join('');
+	const own = [
+		className,
+		...(rows && !flat ? [`${className}Summary`, ...(get || !routes.get ? [`${className}Detailed`] : [])] : []),
+	];
 	const imports = [
+		...(constants ? ['type DatePaths'] : []),
 		...(list ? ['MAX_PAGE_SIZE'] : []),
 		...(flatTypes.includes('InputOf<') || inputTypes.includes('InputOf<') ? ['type InputOf'] : []),
 		'type ListQuery',
@@ -245,9 +300,9 @@ export type ${flat.flatInputType} = ${inputBody(flat.withBaseType, inputs!.creat
 	];
 
 	const body = `import { ${imports.join(', ')} } from './client';
-import type { ${className} } from '${config.dbEntitiesImport}/${name}';
+import type { ${own.join(', ')} } from '../${ROWS_DIR}/${entity.fileStem}';
 ${baseImport}${flatTypes}${inputTypes}
-export const ${camelName}Api = {
+${constants ? `\n/** Which parts of each route's answer are dates. */\n${constants}` : ''}export const ${camelName}Api = {
 ${listMethod}${getMethod}${createMethod}${updateMethod}${deleteMethod}};
 `;
 	return withBanner(`entities/${name}.yaml`, body);

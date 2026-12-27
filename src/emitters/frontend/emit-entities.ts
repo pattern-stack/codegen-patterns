@@ -7,10 +7,8 @@
  * plus the destructured per-entity hook re-exports.
  *
  * Adaptations vs pts (recorded in the parent spec):
- *  1. ONE type param: `createEntityHooks<<Class>>(…)`. The factory defaults
- *     `TCreate`/`TUpdate` to `Partial<TEntity>`; the pts `<Class>Create` /
- *     `<Class>Update` schema types are unverifiable in our `dbEntities`
- *     consumers, so we don't import them.
+ *  1. The row type comes from `rows/` (`clientRowTypes`): the feed's row for a live entity, else what is always
+ *     there in a collection over REST.
  *  2. `name:` is the SINGULAR entity name, as `config.ts`'s keys are. pts keyed
  *     it by table.
  *  3. No state-machine block (this codegen has no transition concept).
@@ -21,13 +19,13 @@ import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { sortEntities } from './types';
 import { resolveSync } from '../../derived/sync/mode';
 import { LIVE_MODULE } from './emit-live';
+import { clientRowTypes, detailedHasMore, ROWS_DIR } from './emit-rows';
 import { entityRoutes, withBanner, writeFile, writeInputs, type WriteFile } from './emit-utils';
 
 const SOURCE_DESC_SET = 'the entity set';
 
 /**
  * `entities/<name>.ts` — `createEntityHooks` wiring + destructured re-exports.
- * Entity type imported plain (`<Class>`) from `dbEntities` (per FE-2 decision).
  */
 export function buildEntityHooksFile(
 	entity: EntityRegistryEntry,
@@ -46,28 +44,46 @@ export function buildEntityHooksFile(
 	const useDelete = routes.delete ? `\tuseDelete: useDelete${className},\n` : '';
 	// Type arguments, trailing defaults dropped (`TCreate` / `TUpdate` default to `Partial<TEntity>`): `never` for a
 	// mutation with no route, else what its route takes (`writeInputs`; the default where the context has no YAML).
+	const types = clientRowTypes(entity, ctx);
+	const live = resolveSync(entity.sync, ctx.config.globalSyncMode).mode === 'electric';
 	const createArg = routes.create ? (inputs?.create.type ?? null) : 'never';
 	const updateArg = routes.update ? (inputs?.update.type ?? null) : 'never';
-	const defaulted = `globalThis.Partial<${className}>`;
-	const typeArgs = [className, ...(updateArg !== null ? [createArg ?? defaulted, updateArg] : createArg !== null ? [createArg] : [])].join(', ');
+	const defaulted = `globalThis.Partial<${types.held}>`;
+	const typeArgs = [types.held, ...(updateArg !== null ? [createArg ?? defaulted, updateArg] : createArg !== null ? [createArg] : [])].join(', ');
 
 	const inputTypes = [...new Set([createArg, updateArg])].filter((t) => t !== null && t !== 'never');
 	const apiImport = `import { ${[`${camelName}Api`, ...inputTypes.map((t) => `type ${t}`)].join(', ')} } from '../api/${fileStem}';`;
 
+	// The factory has one type for a list and the rows it keeps. A live entity's rows are the feed's, whole; a list route
+	// that answers with fewer columns than that is only asked which ids are on the page.
+	const cast = live && !types.listIsRow;
+	const apiValue = cast
+		? `${camelName}Api as unknown as EntityApi<${types.held}, ${createArg ?? defaulted}, ${updateArg ?? defaulted}>`
+		: `${camelName}Api`;
 	const config = `{
 \tname: '${name}',
 \tcollection: ${camelName}Collection,
-\tapi: ${camelName}Api,
+\tapi: ${apiValue},
 \tlocalFirst: false,
 }`;
 	// The factory asks over REST whichever way the entity syncs, so of a live one it knows nothing of the feed.
-	const live = resolveSync(entity.sync, ctx.config.globalSyncMode).mode === 'electric';
 	const hooks = `createEntityHooks<${typeArgs}>(${config})`;
 
-	const body = `import { createEntityHooks, type UseListOptions } from '@pattern-stack/frontend-patterns';
+	// Said only where it is so: there is a `get` to ask, and it answers with something a row here lacks.
+	const why = live
+		? `the feed's: this table's columns and nothing else, which is less than what \`get\` answers with.`
+		: `which is less than what \`get\` answers: a list, one record and a write all put rows
+ * into one collection, and the hooks hand out what is in it.`;
+	const note =
+		routes.get && detailedHasMore(entity, ctx)
+			? `
+ *
+ * A row here is \`${types.held}\`, ${why} For all of one record, ask \`${camelName}Api.get(id)\`.`
+			: '';
+	const body = `import { createEntityHooks, ${cast ? 'type EntityApi, ' : ''}type UseListOptions } from '@pattern-stack/frontend-patterns';
 import { ${camelName}Collection } from '../collections/${fileStem}';
 ${apiImport}
-${live ? `import { withFeedProblem } from '../${LIVE_MODULE}';\n` : ''}import type { ${className} } from '${ctx.config.dbEntitiesImport}/${name}';
+${live ? `import { withFeedProblem } from '../${LIVE_MODULE}';\n` : ''}import type { ${types.held} } from '../${ROWS_DIR}/${fileStem}';
 
 /**
  * Typed hooks for ${className}, wired via the framework factory.
@@ -75,7 +91,7 @@ ${live ? `import { withFeedProblem } from '../${LIVE_MODULE}';\n` : ''}import ty
  * A write goes over REST, and the hook resolves with the server's answer. On a
  * live entity the rows change when the feed delivers them. To show a change
  * before the server has it, the collection would need a handler for each write,
- * and it has none.
+ * and it has none.${note}
  */
 export const ${camelName}Hooks = ${live ? `withFeedProblem('${plural}', ${hooks})` : hooks};
 
@@ -86,7 +102,7 @@ ${useCreate}${useUpdate}${useDelete}\tkeys: ${camelName}Keys,
 } = ${camelName}Hooks;
 
 /** A page of ${plural}. No \`where\`: the list takes no filter and refuses one (filters go to the search). */
-export const use${className}List = (options?: globalThis.Omit<UseListOptions<${className}>, 'where'>) => ${camelName}Hooks.useList(options);
+export const use${className}List = (options?: globalThis.Omit<UseListOptions<${types.held}>, 'where'>) => ${camelName}Hooks.useList(options);
 `;
 	return withBanner(`entities/${name}.yaml`, body);
 }

@@ -8,9 +8,9 @@ import { noteCollection } from '../collections/note';
 import { opportunityCollection } from '../collections/opportunity';
 
 import { type FeedProblem, useFeedProblem } from '../sync/live';
-import type { Account } from '@repo/db/entities/account';
-import type { Note } from '@repo/db/entities/note';
-import type { Opportunity } from '@repo/db/entities/opportunity';
+import type { Account } from '../rows/account';
+import type { Note } from '../rows/note';
+import type { Opportunity } from '../rows/opportunity';
 
 /**
  * Read a key off an include literal that may omit it.

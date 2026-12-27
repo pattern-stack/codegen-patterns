@@ -210,9 +210,8 @@ Type notes:
   (#796), as are the `timestamps` / `soft_delete` columns (unless switched off — see `behaviors:`
   below) and the time columns a junction emits itself (which follow the project's
   `behaviors.timezone`). `timezone: false` (datetime only) keeps a wall-clock `timestamp without time zone`
-  column, read through the `Date`'s UTC fields. With Electric sync, a `timezone: false` column
-  arrives as a string unless `frontend.parsers.timestamp` is set, for example
-  `(s) => new Date(s.replace(' ', 'T') + 'Z')`. Upgrading with `drizzle-kit push`: set the database's default
+  column, read through the `Date`'s UTC fields. A generated frontend reads it as UTC (the `codegen` skill,
+  Rows and dates). Upgrading with `drizzle-kit push`: set the database's default
   TimeZone to UTC first, or generate a migration instead. Casts such as `::date` and `date_trunc` on a
   timestamptz follow the session TimeZone; pin it.
 - `string` — `text`, or `varchar(n)` with `max_length: n` (and `.max(n)` on the create /
@@ -282,9 +281,8 @@ America/New_York); declared naive, it is read as UTC. With the knob off, values 
 the generated repositories are stored as UTC wall time — every write path (create, update, soft
 delete, integration upserts) stamps the timestamp itself as a JS `Date`. A database-side
 `DEFAULT now()` (a raw `INSERT` that omits the column) is stored in the **session** TimeZone, so
-keep sessions at UTC. With Electric sync, a switched-off behavior column is a `timestamp` column
-like a `timezone: false` field, so it arrives as a string unless `frontend.parsers.timestamp` is set
-(see `datetime` above). `timezone` is accepted only on `timestamps` and
+keep sessions at UTC. A generated frontend reads a switched-off behavior column as it reads a
+`timezone: false` field (see `datetime` above). `timezone` is accepted only on `timestamps` and
 `soft_delete`, and only as `true` / `false`.
 
 The project setting means "this host's generated timestamps are naive UTC", so it also covers every

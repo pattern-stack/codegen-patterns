@@ -132,7 +132,7 @@ describe('the browser client of an entity that syncs and has no REST (TRPC-1)', 
 			const at = out.indexOf(`\t${method}: `);
 			expect(out.slice(at, out.indexOf('),\n', at))).toContain(`"note has no ${route} route: note.generate.commands"`);
 		}
-		expect(buildEntityApiFile(named(ctx, 'page'), ctx)).toContain("request<Page<Page>>('GET', `/pages");
+		expect(buildEntityApiFile(named(ctx, 'page'), ctx)).toContain("request<Page<PageSummary>>('GET', `/pages");
 	});
 
 	it("is left out of the store's full load, which one failed request would fail whole", () => {

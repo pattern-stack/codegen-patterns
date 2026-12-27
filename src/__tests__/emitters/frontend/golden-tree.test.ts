@@ -4,7 +4,7 @@
  * Closes the zero-coverage gap (review finding M-8): the baseline runner drives
  * `bunx hygen` per entity and bolts post-steps on via one-off `bun -e` shims —
  * the frontend emitter is a whole-set TS function (`emitFrontendSet`) with no
- * hygen surface, and the baseline tsconfig can't resolve `@repo/db/entities` or
+ * hygen surface, and the baseline tsconfig can't resolve
  * `@pattern-stack/frontend-patterns` to compile the output. So instead of an
  * invasive baseline integration, this golden test exercises the REAL CLI path —
  * `loadFrontendEmitContext` → `emitFrontendSet`, exactly what the `entity new`
@@ -71,7 +71,7 @@ const outDir = join(tmpRoot, 'generated');
 const loaded = loadFrontendEmitContext(
 	ENTITIES_DIR,
 	// auth disabled, the project's mode electric; per-entity `sync:` in the YAML drives
-	// the per-collection branch. Locations default; dbEntities import default.
+	// the per-collection branch. Locations default.
 	{ frontend: { auth: { function: null }, sync: { mode: 'electric' } } },
 	{ entitiesDir: ENTITIES_DIR },
 );
@@ -149,7 +149,7 @@ describe('frontend golden tree', () => {
 		// The DB-facing specifier is a CONSUMER-owned path this generator does not
 		// emit, so it keeps the entity's YAML name — the rule's boundary.
 		expect(readFileSync(join(outDir, 'collections/deal-state.ts'), 'utf-8')).toContain(
-			"from '@repo/db/entities/deal_state'",
+			"from '../rows/deal-state'",
 		);
 	});
 

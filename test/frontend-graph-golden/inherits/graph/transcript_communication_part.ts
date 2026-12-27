@@ -15,16 +15,16 @@ import { partyCollection } from '../collections/party';
 import { transcriptCommunicationPartCollection } from '../collections/transcript-communication-part';
 
 import { type FeedProblem, useFeedProblem } from '../sync/live';
-import type { Communication } from '@repo/db/entities/communication';
-import type { CommunicationPart } from '@repo/db/entities/communication_part';
-import type { CommunicationParticipant } from '@repo/db/entities/communication_participant';
-import type { CommunicationParticipantRole } from '@repo/db/entities/communication_participant_role';
-import type { EmailCommunicationPart } from '@repo/db/entities/email_communication_part';
-import type { Meeting } from '@repo/db/entities/meeting';
-import type { MeetingTranscript } from '@repo/db/entities/meeting_transcript';
-import type { MessageCommunicationPart } from '@repo/db/entities/message_communication_part';
-import type { Party } from '@repo/db/entities/party';
-import type { TranscriptCommunicationPart } from '@repo/db/entities/transcript_communication_part';
+import type { Communication } from '../rows/communication';
+import type { CommunicationPart } from '../rows/communication-part';
+import type { CommunicationParticipant } from '../rows/communication-participant';
+import type { CommunicationParticipantRole } from '../rows/communication-participant-role';
+import type { EmailCommunicationPart } from '../rows/email-communication-part';
+import type { Meeting } from '../rows/meeting';
+import type { MeetingTranscript } from '../rows/meeting-transcript';
+import type { MessageCommunicationPart } from '../rows/message-communication-part';
+import type { Party } from '../rows/party';
+import type { TranscriptCommunicationPart } from '../rows/transcript-communication-part';
 import type { TranscriptCommunicationPartWithBase } from '../api/transcript-communication-part';
 
 /**

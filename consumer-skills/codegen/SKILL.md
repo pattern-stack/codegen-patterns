@@ -153,10 +153,8 @@ file is a complete write with a `@generated` banner; re-runs are byte-identical.
 
 Non-obvious bits:
 
-- **The dbEntities contract**: generated files import the plain `<Class>` type
-  AND a `<camel>Schema` Zod schema from `locations.dbEntities` per entity. If
-  the backend doesn't emit such a package (backend doesn't), the consumer
-  provides a shim barrel re-exporting each module's Output DTO.
+- **The app writes no row type and no schema**: the generator prints them in `rows/` (below). The one module the
+  app supplies is the auth function (`locations.frontendCollectionsAuth`).
 - **The consumer mounts two providers** in the app root, both from generated
   code: `QueryClientProvider(queryClient)` ▸ `EntityStoreProvider(store)`
   (`EntityStoreProvider` from `@pattern-stack/frontend-patterns`).
@@ -172,6 +170,27 @@ Non-obvious bits:
   never hand-duplicated in the frontend. `status: planned` provider YAMLs are
   roadmap stubs — catalog tile only, no auth/client needed, skipped by all
   backend emission.
+
+### Rows and dates
+
+`rows/<entity>.ts` holds types only, printed from the YAML. A collection has no schema: the server validates what is
+written. An encrypted column is in none of them.
+
+| Type | What it is | Where you meet it |
+|---|---|---|
+| `Task` | a row of the table: what a live feed carries | a live entity's collection, hooks and graph; what a create and an update answer |
+| `TaskReference` | the columns that name a row | nested in another row's answer |
+| `TaskSummary` | what a list answers with | `taskApi.list` / `listAll` |
+| `TaskDetailed` | what `get` answers with, related rows nested | `taskApi.get` |
+| `TaskAsPart` | what its owner's answer nests (parts only) | inside the owner's answer |
+| `TaskCached` | what is always there in a row read over REST and kept: the list's columns | a REST entity's collection and hooks, and lookups filled over REST |
+
+A live entity's hooks say `Task`; a REST entity's say `TaskCached`, so ask `taskApi.get` for the rest. A kind's
+(`inherits:`) `Summary`, `Detailed` and `Cached` are the flat row, its base's columns and its own.
+
+**A date is a `Date`,** over REST and from a feed, and a write takes one. A time with no zone (`timezone: false`) is
+read as UTC, and a `date` is its midnight in UTC: read it with the `getUTC…` methods. A decimal is a string. What you
+add to a read with `include` is in no type, and its dates stay the text the server sent.
 
 ## Ways in: REST, tRPC, MCP (`expose:`)
 

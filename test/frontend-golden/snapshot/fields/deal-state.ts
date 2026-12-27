@@ -2,7 +2,7 @@
 // Hand edits are overwritten on re-emit. Regenerate with `bun run codegen`.
 
 import type { FieldMeta, FieldType, FieldImportance } from './field-meta';
-import type { DealState } from '@repo/db/entities/deal_state';
+import type { DealState } from '../rows/deal-state';
 
 export const dealStateFields: globalThis.Record<string, FieldMeta<DealState>> = {
 	tenantId: {

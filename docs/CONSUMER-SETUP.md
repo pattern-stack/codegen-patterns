@@ -1528,7 +1528,7 @@ blocks are:
 | `tables` | `prefix` — prepended to the SQL table name of every entity and junction that does not set `table:` (the literal name, used verbatim) or its own `table_prefix:` (`''` opts out); default `''`. Only SQL-facing names follow it — `pgTable('…')`, index / constraint names, Electric shapes, the semantic model's `tableName`, `foreign_key:` targets. The Drizzle export, `db.query` key, module folder and classes stay on `plural` (`src/config/table-naming.ts`) |
 | `tenancy` | `column` — the column `tenant_scoped` entities scope on; snake_case, default `tenant_id`. An entity's `tenant_scoped: { column }` overrides it, and a column the entity already declares (a field, or a `belongs_to` foreign key) is adopted rather than emitted twice (`src/schema/tenancy.ts`) |
 | `patterns` | glob list for app-defined patterns (below); default `<backend_src>/patterns/*.pattern.ts` |
-| `locations` | `path` / `import` overrides for the frontend emitter's three named locations (`dbEntities`, `frontendGenerated`, `frontendCollectionsAuth`) |
+| `locations` | `path` / `import` overrides for the frontend emitter's two named locations (`frontendGenerated`, `frontendCollectionsAuth`) |
 | `frontend` | the frontend emitter (README › Frontend generation). `frontend.sync.mode` is what an entity with no `sync:` of its own does, in a project that emits a frontend; it is `api` unless written |
 | `dev` | `port` for `codegen dev` |
 | `auth` | `redirect_uri_base` (auth subsystem) |
@@ -1561,9 +1561,9 @@ or map it once in `.vscode/settings.json`:
 The schema checks each key on its own. Rules that span keys (the jobs pool rules, `jobs.backend: memory` with a
 standalone worker) are checked by `codegen` when it parses the file, so the generator stays the gate.
 
-Two maps are open by design: `jobs.pools` (keyed by pool name; each pool's keys are still checked, and so are the
+One map is open by design: `jobs.pools` (keyed by pool name; each pool's keys are still checked, and so are the
 pool rules — a framework pool may set only `concurrency` / `description`; your own pool needs `queue` +
-`concurrency`) and `frontend.parsers` (keyed by column type).
+`concurrency`).
 
 **Your app never reads this file.** The values it needs at boot — `openapi.*`,
 `jobs.pools`, and the standalone worker's `jobs.backend` / `jobs.extensions.*` — are written by the generator into

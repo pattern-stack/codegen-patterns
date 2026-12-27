@@ -1,5 +1,7 @@
 # Frontend Pipeline Rebuild — pts / frontend-patterns Architecture
 
+> **2026-12-24:** row types are generated, and `locations.dbEntities`, `frontend.parsers` and the column-mapper options are gone (`SYNC-3.md` section 2).
+
 **Status:** implemented (FE-1..FE-4 merged; the stack is complete)
 **Date:** 2026-06-04
 **ADR:** ADR-038

@@ -2,7 +2,7 @@
 // Hand edits are overwritten on re-emit. Regenerate with `bun run codegen`.
 
 import { MAX_PAGE_SIZE, type InputOf, type ListQuery, type Page, request, toListQueryString } from './client';
-import type { DealState } from '@repo/db/entities/deal_state';
+import type { DealState, DealStateSummary, DealStateDetailed } from '../rows/deal-state';
 
 /** A create's body: the columns a caller sets. */
 export type DealStateCreateInput = InputOf<DealState, 'tenantId' | 'name' | 'sortOrder' | 'isClosed'>;
@@ -14,10 +14,10 @@ export const dealStateApi = {
 	/**
 	 * Fetch one page of deal_states (pagination-by-default). Threads page/cursor/
 	 * pageSize/sort + the include into the querystring; returns the
-	 * `Page<DealState>` envelope. Call with no args for the first page.
+	 * `Page<DealStateSummary>` envelope. Call with no args for the first page.
 	 */
-	list: (query?: ListQuery): Promise<Page<DealState>> =>
-		request<Page<DealState>>('GET', `/deal_states${toListQueryString(query)}`),
+	list: (query?: ListQuery): Promise<Page<DealStateSummary>> =>
+		request<Page<DealStateSummary>>('GET', `/deal_states${toListQueryString(query)}`),
 
 	/**
 	 * Full-fetch escape hatch (LANDMINE 1): every DealState across all pages as a
@@ -27,12 +27,12 @@ export const dealStateApi = {
 	 * on another page would otherwise resolve to undefined. Used to hydrate the
 	 * store's resolvers/lookups; NOT for rendering a paged table.
 	 */
-	listAll: async (query?: globalThis.Omit<ListQuery, 'page' | 'pageSize' | 'cursor'>): Promise<DealState[]> => {
-		const all: DealState[] = [];
+	listAll: async (query?: globalThis.Omit<ListQuery, 'page' | 'pageSize' | 'cursor'>): Promise<DealStateSummary[]> => {
+		const all: DealStateSummary[] = [];
 		let page = 1;
 		let pageCount = 1;
 		do {
-			const result = await request<Page<DealState>>(
+			const result = await request<Page<DealStateSummary>>(
 				'GET',
 				`/deal_states${toListQueryString({ ...query, page, pageSize: MAX_PAGE_SIZE })}`,
 			);
@@ -43,8 +43,8 @@ export const dealStateApi = {
 		return all;
 	},
 
-	get: (id: string): Promise<DealState> =>
-		request<DealState>('GET', `/deal_states/${id}`),
+	get: (id: string): Promise<DealStateDetailed> =>
+		request<DealStateDetailed>('GET', `/deal_states/${id}`),
 
 	create: (data: DealStateCreateInput): Promise<DealState> =>
 		request<DealState>('POST', '/deal_states', data),

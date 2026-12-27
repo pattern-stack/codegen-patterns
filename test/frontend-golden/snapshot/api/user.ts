@@ -2,7 +2,7 @@
 // Hand edits are overwritten on re-emit. Regenerate with `bun run codegen`.
 
 import { MAX_PAGE_SIZE, type InputOf, type ListQuery, type Page, request, toListQueryString } from './client';
-import type { User } from '@repo/db/entities/user';
+import type { User, UserSummary, UserDetailed } from '../rows/user';
 
 /** A create's body: the columns a caller sets. */
 export type UserCreateInput = InputOf<User, 'personId' | 'tenantId' | 'email' | 'externalId' | 'provider'>;
@@ -14,10 +14,10 @@ export const userApi = {
 	/**
 	 * Fetch one page of users (pagination-by-default). Threads page/cursor/
 	 * pageSize/sort + the include into the querystring; returns the
-	 * `Page<User>` envelope. Call with no args for the first page.
+	 * `Page<UserSummary>` envelope. Call with no args for the first page.
 	 */
-	list: (query?: ListQuery): Promise<Page<User>> =>
-		request<Page<User>>('GET', `/users${toListQueryString(query)}`),
+	list: (query?: ListQuery): Promise<Page<UserSummary>> =>
+		request<Page<UserSummary>>('GET', `/users${toListQueryString(query)}`),
 
 	/**
 	 * Full-fetch escape hatch (LANDMINE 1): every User across all pages as a
@@ -27,12 +27,12 @@ export const userApi = {
 	 * on another page would otherwise resolve to undefined. Used to hydrate the
 	 * store's resolvers/lookups; NOT for rendering a paged table.
 	 */
-	listAll: async (query?: globalThis.Omit<ListQuery, 'page' | 'pageSize' | 'cursor'>): Promise<User[]> => {
-		const all: User[] = [];
+	listAll: async (query?: globalThis.Omit<ListQuery, 'page' | 'pageSize' | 'cursor'>): Promise<UserSummary[]> => {
+		const all: UserSummary[] = [];
 		let page = 1;
 		let pageCount = 1;
 		do {
-			const result = await request<Page<User>>(
+			const result = await request<Page<UserSummary>>(
 				'GET',
 				`/users${toListQueryString({ ...query, page, pageSize: MAX_PAGE_SIZE })}`,
 			);
@@ -43,8 +43,8 @@ export const userApi = {
 		return all;
 	},
 
-	get: (id: string): Promise<User> =>
-		request<User>('GET', `/users/${id}`),
+	get: (id: string): Promise<UserDetailed> =>
+		request<UserDetailed>('GET', `/users/${id}`),
 
 	create: (data: UserCreateInput): Promise<User> =>
 		request<User>('POST', '/users', data),

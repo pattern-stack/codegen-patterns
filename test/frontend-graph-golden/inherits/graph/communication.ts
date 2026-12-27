@@ -9,10 +9,10 @@ import { emailThreadCollection } from '../collections/email-thread';
 import { meetingCollection } from '../collections/meeting';
 
 import { type FeedProblem, useFeedProblem } from '../sync/live';
-import type { Communication } from '@repo/db/entities/communication';
-import type { Email } from '@repo/db/entities/email';
-import type { EmailThread } from '@repo/db/entities/email_thread';
-import type { Meeting } from '@repo/db/entities/meeting';
+import type { Communication } from '../rows/communication';
+import type { Email } from '../rows/email';
+import type { EmailThread } from '../rows/email-thread';
+import type { Meeting } from '../rows/meeting';
 
 /**
  * Read a key off an include literal that may omit it.

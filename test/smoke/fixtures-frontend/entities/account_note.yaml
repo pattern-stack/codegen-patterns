@@ -1,0 +1,21 @@
+# A part, for the date inside one: an account's `get` answers with its notes (`run/dates.ts`).
+entity:
+  name: account_note
+  plural: account_notes
+  sync: electric
+
+fields:
+  body:
+    type: string
+    required: true
+
+  noted_on:
+    type: date
+    nullable: true
+
+relationships:
+  account:
+    type: part_of
+    target: account
+    foreign_key: account_id
+    inverse: notes

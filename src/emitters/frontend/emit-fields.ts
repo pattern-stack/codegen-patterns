@@ -45,6 +45,7 @@
 import { join } from 'node:path';
 import type { ParsedEntity } from '../../analyzer/types';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
+import { ROWS_DIR } from './emit-rows';
 import { sortEntities } from './types';
 import { entityRoutes, withBanner, writeFile, type WriteFile } from './emit-utils';
 import {
@@ -347,7 +348,7 @@ export function buildEntityFieldsFile(
 	const routes = entityRoutes(entity, ctx);
 
 	const body = `import type { FieldMeta, FieldType, FieldImportance } from './field-meta';
-import type { ${className} } from '${ctx.config.dbEntitiesImport}/${name}';
+import type { ${className} } from '../${ROWS_DIR}/${entity.fileStem}';
 
 export const ${camelName}Fields: globalThis.Record<string, FieldMeta<${className}>> = {
 ${allEntries}

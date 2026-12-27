@@ -180,18 +180,6 @@
     "locations": {
       "type": "object",
       "properties": {
-        "dbEntities": {
-          "type": "object",
-          "properties": {
-            "path": {
-              "type": "string"
-            },
-            "import": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false
-        },
         "frontendGenerated": {
           "type": "object",
           "properties": {
@@ -215,6 +203,9 @@
             }
           },
           "additionalProperties": false
+        },
+        "dbEntities": {
+          "not": {}
         }
       },
       "additionalProperties": false
@@ -239,16 +230,7 @@
           }
         },
         "parsers": {
-          "default": {
-            "timestamptz": "(date: string) => new Date(date)"
-          },
-          "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
-          "additionalProperties": {
-            "type": "string"
-          }
+          "not": {}
         },
         "sync": {
           "default": {},
@@ -271,15 +253,10 @@
               "type": "boolean"
             },
             "columnMapper": {
-              "default": "snakeCamelMapper",
-              "type": [
-                "string",
-                "null"
-              ]
+              "not": {}
             },
             "columnMapperNeedsCall": {
-              "default": true,
-              "type": "boolean"
+              "not": {}
             },
             "apiBaseUrlImport": {
               "default": null,

@@ -2,7 +2,7 @@
 // Hand edits are overwritten on re-emit. Regenerate with `bun run codegen`.
 
 import type { FieldMeta, FieldType, FieldImportance } from './field-meta';
-import type { Person } from '@repo/db/entities/person';
+import type { Person } from '../rows/person';
 
 export const personFields: globalThis.Record<string, FieldMeta<Person>> = {
 	tenantId: {

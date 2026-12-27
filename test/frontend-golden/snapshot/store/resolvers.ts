@@ -7,9 +7,9 @@ import { userCollection } from '../collections/user';
 import { dealStateApi } from '../api/deal-state';
 import { personApi } from '../api/person';
 import { userApi } from '../api/user';
-import type { DealState } from '@repo/db/entities/deal_state';
-import type { Person } from '@repo/db/entities/person';
-import type { User } from '@repo/db/entities/user';
+import type { DealStateCached } from '../rows/deal-state';
+import type { PersonCached } from '../rows/person';
+import type { UserCached, User } from '../rows/user';
 
 /**
  * Full-fetch hydration cache (LANDMINE 1 escape hatch for pagination-by-default).
@@ -21,9 +21,9 @@ import type { User } from '@repo/db/entities/user';
  * resolvers fall back to them on a collection-state miss. Call it once on mount.
  */
 const hydrationCache = {
-	dealState: new globalThis.Map<string, DealState>(),
-	person: new globalThis.Map<string, Person>(),
-	user: new globalThis.Map<string, User>(),
+	dealState: new globalThis.Map<string, DealStateCached>(),
+	person: new globalThis.Map<string, PersonCached>(),
+	user: new globalThis.Map<string, UserCached>(),
 };
 
 /**
@@ -34,13 +34,13 @@ const hydrationCache = {
 export async function hydrateResolverCache(): Promise<void> {
 	await Promise.all([
 		dealStateApi.listAll().then((rows) => {
-			hydrationCache.dealState = new globalThis.Map(rows.map((r) => [r.id as string, r]));
+			hydrationCache.dealState = new globalThis.Map(rows.map((r) => [r.id, r]));
 		}),
 		personApi.listAll().then((rows) => {
-			hydrationCache.person = new globalThis.Map(rows.map((r) => [r.id as string, r]));
+			hydrationCache.person = new globalThis.Map(rows.map((r) => [r.id, r]));
 		}),
 		userApi.listAll().then((rows) => {
-			hydrationCache.user = new globalThis.Map(rows.map((r) => [r.id as string, r]));
+			hydrationCache.user = new globalThis.Map(rows.map((r) => [r.id, r]));
 		}),
 	]);
 }
@@ -54,9 +54,9 @@ export async function hydrateResolverCache(): Promise<void> {
  *   const dealState = resolvers.dealState(other.dealStateId);
  */
 export interface Resolvers {
-	dealState: (id: string | null | undefined) => DealState | undefined;
-	person: (id: string | null | undefined) => Person | undefined;
-	user: (id: string | null | undefined) => User | undefined;
+	dealState: (id: string | null | undefined) => DealStateCached | undefined;
+	person: (id: string | null | undefined) => PersonCached | undefined;
+	user: (id: string | null | undefined) => UserCached | undefined;
 }
 
 /** Build the resolver table over the generated collections + hydration cache. */
@@ -64,18 +64,15 @@ export function createResolvers(): Resolvers {
 	return {
 		dealState: (id) => {
 			if (!id) return undefined;
-			return (dealStateCollection.state.get(id) ??
-				hydrationCache.dealState.get(id)) as DealState | undefined;
+			return dealStateCollection.state.get(id) ?? hydrationCache.dealState.get(id);
 		},
 		person: (id) => {
 			if (!id) return undefined;
-			return (personCollection.state.get(id) ??
-				hydrationCache.person.get(id)) as Person | undefined;
+			return personCollection.state.get(id) ?? hydrationCache.person.get(id);
 		},
 		user: (id) => {
 			if (!id) return undefined;
-			return (userCollection.state.get(id) ??
-				hydrationCache.user.get(id)) as User | undefined;
+			return userCollection.state.get(id) ?? hydrationCache.user.get(id);
 		},
 	};
 }
@@ -86,14 +83,14 @@ export function createResolvers(): Resolvers {
 
 /** Resolved FK references for User. */
 export interface UserRefs {
-	person: Person | undefined;
+	person: PersonCached | undefined;
 }
 
 /** Hydrate a User with its resolved FK references. */
-export function resolveUserRefs(
-	entity: User,
+export function resolveUserRefs<TRow extends globalThis.Pick<User, 'personId'>>(
+	entity: TRow,
 	resolvers: Resolvers,
-): User & UserRefs {
+): TRow & UserRefs {
 	return {
 		...entity,
 		person: resolvers.person(entity.personId),

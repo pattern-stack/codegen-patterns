@@ -13,6 +13,10 @@ entity:
   plural: opportunities
   sync: electric
 
+# A live entity whose list answers with less than its row: the feed's rows are whole, the lookups promise less.
+shapes:
+  summary: [name]
+
 fields:
   account_id:
     type: uuid

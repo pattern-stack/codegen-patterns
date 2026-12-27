@@ -49,7 +49,8 @@ describe('emit-api — client.ts', () => {
 			'throw new Error(`${method} ${path} → ${res.status} ${res.statusText}`);',
 		);
 		// A delete answers with no body, whatever its status: `res.json()` on it throws after the row is gone.
-		expect(out).toContain("return (text === '' ? undefined : JSON.parse(text)) as T;");
+		expect(out).toContain("if (text === '') return undefined as T;");
+		expect(out).toContain('reviveDates(answer, dates);');
 		expect(out).not.toContain('res.json()');
 	});
 
@@ -127,12 +128,12 @@ describe('emit-api — <entity>.ts routes + verbs', () => {
 		expect(out).not.toContain("'PUT'");
 	});
 
-	it('imports the plain entity type (not <Class>Entity) from dbEntities/<name>', () => {
+	it('imports the plain entity type (not <Class>Entity) from rows/', () => {
 		const out = buildEntityApiFile(
 			entry('deal_state', 'deal_states'),
-			ctx([], { dbEntitiesImport: '@repo/db/entities' }),
+			ctx([]),
 		);
-		expect(out).toContain("import type { DealState } from '@repo/db/entities/deal_state';");
+		expect(out).toContain("import type { DealState } from '../rows/deal-state';");
 		expect(out).not.toContain('DealStateEntity');
 		expect(out).toContain('export const dealStateApi = {');
 	});

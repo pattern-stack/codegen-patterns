@@ -11,8 +11,8 @@
 // no-ops. An emitter change that loosened the include type would fail this
 // file, not pass it.
 //
-// It lives beside the `@repo/db/entities` fixtures because it is the same kind
-// of thing — consumer code the smoke compiles against the generated tree.
+// It is the same kind
+// of thing as the other files here: consumer code the smoke compiles against the generated tree.
 import { auditEntryApi, communicationPartApi, meetingApi } from '../apps/frontend/src/generated/api/index';
 import * as entityHooks from '../apps/frontend/src/generated/entities/index';
 import {
@@ -27,12 +27,12 @@ import {
 	useTagGraph,
 	useTranscriptCommunicationPartsWithBase,
 } from '../apps/frontend/src/generated/graph/index';
-import type { Account } from '../consumer/account';
-import type { Communication } from '../consumer/communication';
-import type { Opportunity } from '../consumer/opportunity';
-import type { OpportunityTag } from '../consumer/opportunity_tag';
-import type { PriceListVersion } from '../consumer/price_list_version';
-import type { Tag } from '../consumer/tag';
+import type { Account } from '../apps/frontend/src/generated/rows/index';
+import type { Communication } from '../apps/frontend/src/generated/rows/index';
+import type { Opportunity } from '../apps/frontend/src/generated/rows/index';
+import type { OpportunityTag } from '../apps/frontend/src/generated/rows/index';
+import type { PriceListVersion } from '../apps/frontend/src/generated/rows/index';
+import type { Tag } from '../apps/frontend/src/generated/rows/index';
 
 export function typeGate(id: string): unknown {
 	// ── §5: a to-one hop is `T | undefined`, a to-many is `T[]` ──────────────

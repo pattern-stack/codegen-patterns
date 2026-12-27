@@ -35,6 +35,9 @@ export * from './config';
 // Shared TanStack QueryClient
 export * from './query-client';
 
+// The row types: what a feed carries and what each REST read answers
+export type * from './rows/index';
+
 // REST api client
 export * from './api/index';
 

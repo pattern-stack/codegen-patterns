@@ -1,6 +1,8 @@
 # NAME-2 — one emitted-file naming rule; the `clean-lite-ps` name retires
 
 > The `relationship:` kind and its `relationship new`, named below, are gone: a link is an entity (PART-3).
+>
+> **2026-12-24:** the frontend imports no entity type from the app's own db package any more (`SYNC-3.md` section 2).
 
 **Status:** Implemented
 **Date:** 2026-09-20 · **Implemented:** 2026-09-20

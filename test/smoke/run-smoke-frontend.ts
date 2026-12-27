@@ -4,8 +4,7 @@
  *
  * The gap this closes: until now the emitted frontend tree was type-checked
  * nowhere. `test/frontend-golden` compares bytes and says so in its own header
- * — the baseline tsconfig cannot resolve `@repo/db/entities` or
- * `@pattern-stack/frontend-patterns`. So a dependency set that made the emitted
+ * — the baseline tsconfig cannot resolve `@pattern-stack/frontend-patterns`. So a dependency set that made the emitted
  * collections uncompilable shipped unnoticed: the four `@tanstack/*` packages
  * resolved four different `@tanstack/db` copies and
  * `createCollection(electricCollectionOptions(...))` failed with a `sync.sync`
@@ -21,10 +20,10 @@
  *     opaque TS2769 three steps later.
  *  4. `codegen project init` + `entity new --all` + `junction new --all` with
  *     `generate.frontend: true`.
- *  5. Supply the CONSUMER-OWNED modules the contract requires
- *     (`@repo/db/entities/*`, `@/lib/collections/auth`) from
- *     `test/smoke/fixtures-frontend/consumer/`, mapped by tsconfig paths.
- *     Nothing codegen emits is stubbed — no template writes to those locations.
+ *  5. Supply the one CONSUMER-OWNED module the contract requires, the auth function
+ *     (`@/lib/collections/auth`), from `test/smoke/fixtures-frontend/consumer/`,
+ *     mapped by a tsconfig path. Nothing codegen emits is stubbed, and no generated
+ *     file imports from the app's database package.
  *  6. `bunx tsc --noEmit` over the emitted tree, scoped through
  *     `_consumer-errors.ts` BY LOCATION ONLY. No message filters, no directory
  *     carve-outs, no predicate added to that helper (charter I9, GATE-2).
@@ -62,13 +61,11 @@ const KEEP = process.env.KEEP_SMOKE_DIR === '1';
 
 /**
  * Deps the emitted frontend does NOT import but the toolchain needs: React (a
- * peer of the sync layer and of `@tanstack/react-db`), `zod` (the consumer's
- * `@repo/db` schemas are Zod, as they are in every pattern-stack app), and
- * TypeScript itself; and `happy-dom`, the page `fixtures-frontend/run/` is run on. The emitted-tree deps come from `FRONTEND_EMITTED_DEPS`
+ * peer of the sync layer and of `@tanstack/react-db`) and TypeScript itself; and `happy-dom`, the page `fixtures-frontend/run/` is run on. The emitted-tree deps come from `FRONTEND_EMITTED_DEPS`
  * via `mergeFrontendDeps` — they are NOT duplicated here, so this harness can
  * never drift from the contract it is gating.
  */
-const TOOLCHAIN_DEPS = ['react@^19', 'react-dom@^19', 'zod@^4'];
+const TOOLCHAIN_DEPS = ['react@^19', 'react-dom@^19'];
 const TOOLCHAIN_DEV_DEPS = ['typescript@5', '@types/react@^19', '@types/react-dom@^19', 'happy-dom@^20'];
 
 const t0 = Date.now();
@@ -248,6 +245,14 @@ async function main(): Promise<number> {
 			}
 		}
 
+		// SYNC-3: the browser's row types are generated, so nothing comes from the app's database package.
+		for (const file of fs.readdirSync(frontendDir, { recursive: true, encoding: 'utf8' })) {
+			const full = path.join(frontendDir, file);
+			if (fs.statSync(full).isFile() && /(\bfrom\s+|\bimport\()['"]@repo\/db/.test(fs.readFileSync(full, 'utf8'))) {
+				throw new Error(`${file} imports from @repo/db: a generated frontend imports nothing the app wrote but the auth function`);
+			}
+		}
+
 		// FE-REL §4.4: a live accessor names nothing of `contact`, which isn't live: not in its include type, not in a query,
 		// not in what `useFeedProblem` is asked. `usage/graph-usage.ts` holds that asking for it doesn't compile.
 		for (const file of ['account.ts', 'opportunity.ts']) {
@@ -326,8 +331,8 @@ async function main(): Promise<number> {
 		if (!emitted('api/notice.ts').includes('notice has no list route: notice.generate.commands')) throw new Error('api/notice.ts should say which line removed its routes');
 		if (/noticeApi/.test(emitted('store/resolvers.ts') + emitted('store/lookups.ts'))) throw new Error('the store loads notices over a route the backend does not generate');
 
-		// 5. The consumer-owned modules the contract requires. Not stubs of
-		//    generated code — no template writes to either location (ADR-038).
+		// 5. The one consumer-owned module the contract requires: the auth function. Not a stub of
+		//    generated code — no template writes there (ADR-038).
 		const consumerDir = path.join(tmpDir, 'consumer');
 		fs.mkdirSync(consumerDir, { recursive: true });
 		for (const f of fs.readdirSync(path.join(FIXTURES, 'consumer'))) {
@@ -359,7 +364,6 @@ async function main(): Promise<number> {
 						noUncheckedIndexedAccess: true,
 						baseUrl: '.',
 						paths: {
-							'@repo/db/entities/*': ['./consumer/*'],
 							'@/lib/collections/auth': ['./consumer/auth'],
 						},
 					},

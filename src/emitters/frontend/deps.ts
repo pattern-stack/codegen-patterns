@@ -52,7 +52,7 @@ export const FRONTEND_EMITTED_DEPS = {
 	// line: the `1.0.0` published on npm ships no `dist/sync` at all and is not
 	// dist-tagged `latest` (docs/specs/FE-REL.md §2.1).
 	'@pattern-stack/frontend-patterns': '^0.2.0-alpha.18',
-	// `snakeCamelMapper`, imported by every emitted electric collection. The
+	// `createColumnMapper`, imported by an emitted electric collection. The
 	// range `@tanstack/electric-db-collection@0.2.41` itself declares, so no
 	// second copy. Previously undeclared and resolved only by hoisting (FE-0).
 	'@electric-sql/client': '^1.5.12',

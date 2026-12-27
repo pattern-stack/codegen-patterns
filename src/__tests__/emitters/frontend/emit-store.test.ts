@@ -127,8 +127,7 @@ describe('emit-store — resolvers (store/resolvers.ts)', () => {
 		// Resolver table is keyed by singular camelName.
 		expect(out).toContain('person: (id) => {');
 		// pagination-by-default: collection state first, full-fetch cache fallback.
-		expect(out).toContain('return (personCollection.state.get(id) ??');
-		expect(out).toContain('hydrationCache.person.get(id)) as Person | undefined;');
+		expect(out).toContain('return personCollection.state.get(id) ?? hydrationCache.person.get(id);');
 		expect(out).not.toContain('persons');
 
 		// Task gets a TaskRefs hydrator that calls resolvers.person on assigneeId.
@@ -205,7 +204,7 @@ describe('emit-store — resolvers (store/resolvers.ts)', () => {
 			/import \{ categoryCollection \} from '\.\.\/collections\/category';/g,
 		);
 		const typeImports = out.match(
-			/import type \{ Category \} from '@repo\/db\/entities\/category';/g,
+			/import type \{ Category \} from '\.\.\/rows\/category';/g,
 		);
 		expect(collImports).toHaveLength(1);
 		expect(typeImports).toHaveLength(1);

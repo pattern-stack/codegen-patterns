@@ -18,6 +18,7 @@ import { emitBase } from './emit-base';
 import { emitApi } from './emit-api';
 import { emitCollections } from './emit-collections';
 import { emitLive } from './emit-live';
+import { emitRows } from './emit-rows';
 import { emitEntities } from './emit-entities';
 import { emitStore } from './emit-store';
 import { emitFields } from './emit-fields';
@@ -61,7 +62,8 @@ export {
 	buildCollectionsIndexFile,
 	emitCollections,
 } from './emit-collections';
-export { buildLiveFile, emitLive, LIVE_MODULE, liveFeeds } from './emit-live';
+export { buildLiveFile, emitLive, FEED_DATES, LIVE_MODULE, liveFeeds } from './emit-live';
+export { buildEntityRowsFile, clientRowTypes, emitRows, lookupType, projectRows, ROWS_DIR } from './emit-rows';
 export {
 	buildEntityHooksFile,
 	buildEntitiesIndexFile,
@@ -157,7 +159,9 @@ export function emitFrontendSetWithGraph(
 	const graph: ClientGraph | null = ctx.definitions ? buildClientGraph(ctx) : null;
 	const graphResult = emitGraph(ctx, outDir, graph, write);
 	const live = emitLive(ctx, outDir, graph, write);
+	const rows = emitRows(ctx, outDir, graph, write);
 	const written = [
+		...rows,
 		...emitBase(ctx, outDir, write),
 		...emitApi(ctx, outDir, write),
 		...live,
@@ -167,7 +171,7 @@ export function emitFrontendSetWithGraph(
 		...emitFields(ctx, outDir, write),
 		...emitProviders(ctx, outDir, write),
 		...graphResult.written,
-		...emitIndex(ctx, outDir, { graph: graphResult.written.length > 0, live: live.length > 0 }, write),
+		...emitIndex(ctx, outDir, { graph: graphResult.written.length > 0, live: live.length > 0, rows: rows.length > 0 }, write),
 	];
 	return { written, graph };
 }

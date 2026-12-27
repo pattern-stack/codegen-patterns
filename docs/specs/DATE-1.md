@@ -1,5 +1,7 @@
 # DATE-1 — a calendar date is a day, everywhere
 
+> **2026-12-24:** `frontend.parsers` and the hand-written browser row modules are gone; dates are read by the column's type (`SYNC-3.md` section 2).
+
 **Status:** revised after two critiques, not built. **Closes:** the date half of #776. (#771 is closed by deleting the `relationship:` kind, the
 second pipeline it compares.)
 **Starts from:** HTTP-1's branch, which starts from LAYER-3 on the line, with the search-filter fix (`da19a072`), whose date row this step divides. It

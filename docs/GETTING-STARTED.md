@@ -188,8 +188,8 @@ Key config sections:
 - **paths** — where generated backend/frontend code lands
 - **generate** — toggle which outputs are produced
 - **locations** — override the frontend emitter's output paths and import aliases
-  (`dbEntities`, `frontendGenerated`, `frontendCollectionsAuth`)
-- **frontend.sync** — configure Electric SQL shape URLs and column mapping
+  (`frontendGenerated`, `frontendCollectionsAuth`)
+- **frontend.sync** — configure Electric SQL shape URLs and the REST base path
 
 The file is validated strictly: an unknown or removed key stops every `codegen` command
 with an error naming the key and the file. `naming:`, `database:` and `behaviors:` were

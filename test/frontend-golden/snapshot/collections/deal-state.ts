@@ -5,7 +5,7 @@ import { queryCollectionOptions } from '@tanstack/query-db-collection';
 import { createCollection } from '@tanstack/react-db';
 import { queryClient } from '../query-client';
 import { dealStateApi } from '../api/deal-state';
-import { dealStateSchema } from '@repo/db/entities/deal_state';
+import type { DealStateCached } from '../rows/deal-state';
 
 export const dealStateCollection = createCollection(
 	queryCollectionOptions({
@@ -18,11 +18,10 @@ export const dealStateCollection = createCollection(
 		// resolution hydrates from the full-fetch escape hatch (store/resolvers.ts).
 		// async/await (not `.then`) so queryCollectionOptions' overload inference
 		// keeps `getKey`'s `item` typed — the .then() form collapses it to unknown.
-		queryFn: async () => {
+		queryFn: async (): globalThis.Promise<DealStateCached[]> => {
 			const page = await dealStateApi.list();
 			return page.items;
 		},
 		getKey: (item) => item.id,
-		schema: dealStateSchema,
 	}),
 );

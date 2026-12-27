@@ -394,6 +394,10 @@ export const FrontendAuthConfigSchema = z
 
 export type FrontendAuthConfig = z.infer<typeof FrontendAuthConfigSchema>;
 
+/** A key the generated frontend no longer reads, declared so the error names it and what is there instead. */
+const removedFrontendKey = (key: string, instead: string) =>
+  z.never({ error: `'${key}' was removed: ${instead}. Delete the key` }).optional();
+
 /**
  * `frontend.sync` — global sync defaults + the Electric/REST emission knobs the
  * collection + api builders consume. Per-entity `sync:` (entity YAML) overrides
@@ -404,10 +408,6 @@ export type FrontendAuthConfig = z.infer<typeof FrontendAuthConfigSchema>;
  *   rule for what an entity with no `sync:` resolves to. (`offline` is deferred — see the spec OQ-6.)
  * - `shapeUrl` — Electric shape base path. Default `/v1/shape`.
  * - `useTableParam` — emit the `params: { table }` shape-URL form. Default true.
- * - `columnMapper` — Electric column-mapper fn name, or `null` to emit none.
- *   Default `snakeCamelMapper`.
- * - `columnMapperNeedsCall` — call the mapper (`fn()`) vs reference it (`fn`).
- *   Default true.
  * - `apiBaseUrlImport` — when set, the api client imports `API_BASE_URL` from
  *   this module and uses it as baseURL. Default `null` (use `apiUrl`).
  * - `apiUrl` — REST base path used when no `apiBaseUrlImport`. Default `/api`.
@@ -417,8 +417,8 @@ export const FrontendSyncConfigSchema = z
     mode: z.enum(SYNC_MODES).default('api'),
     shapeUrl: z.string().default('/v1/shape'),
     useTableParam: z.boolean().default(true),
-    columnMapper: z.string().nullable().default('snakeCamelMapper'),
-    columnMapperNeedsCall: z.boolean().default(true),
+    columnMapper: removedFrontendKey('frontend.sync.columnMapper', "each live collection's column names are printed from the YAML"),
+    columnMapperNeedsCall: removedFrontendKey('frontend.sync.columnMapperNeedsCall', "each live collection's column names are printed from the YAML"),
     apiBaseUrlImport: z.string().nullable().default(null),
     apiUrl: z.string().default('/api'),
   })
@@ -464,7 +464,7 @@ export type FrontendCatalogConfig = z.infer<typeof FrontendCatalogConfigSchema>;
  *   `text` unless the author sets `ui_type: textarea` explicitly.
  *
  * Follows the house present-but-null disables convention (same as
- * `auth.function`, `sync.columnMapper`): Zod `.default()` fires only on
+ * `auth.function`, `sync.apiBaseUrlImport`): Zod `.default()` fires only on
  * `undefined`, so explicit `null` flows through unchanged.
  *
  * `.strict()` — an unknown key here is a stale-config error, matching the
@@ -493,8 +493,6 @@ export type FrontendFieldsConfig = z.infer<typeof FrontendFieldsConfigSchema>;
  * the emitter can read a fully-populated config without per-key fallbacks.
  *
  * - `auth` — see {@link FrontendAuthConfigSchema}.
- * - `parsers` — Electric column-type → parser-fn source map. Default maps
- *   `timestamptz` to a `Date` constructor; consumers extend it per column type.
  * - `sync` — see {@link FrontendSyncConfigSchema}.
  * - `catalog` — see {@link FrontendCatalogConfigSchema}.
  * - `fields` — see {@link FrontendFieldsConfigSchema}.
@@ -506,9 +504,7 @@ export type FrontendFieldsConfig = z.infer<typeof FrontendFieldsConfigSchema>;
 export const FrontendConfigSchema = z
   .object({
     auth: FrontendAuthConfigSchema,
-    parsers: z
-      .record(z.string(), z.string())
-      .default({ timestamptz: '(date: string) => new Date(date)' }),
+    parsers: removedFrontendKey('frontend.parsers', "a date is read by its column's type, over REST and from a feed"),
     sync: FrontendSyncConfigSchema,
     catalog: FrontendCatalogConfigSchema,
     fields: FrontendFieldsConfigSchema,
@@ -745,7 +741,7 @@ const LocationSchema = z
   .strict();
 
 /**
- * Every location name the generator reads — all three are the frontend
+ * Every location name the generator reads — both are the frontend
  * emitter's (`src/emitters/frontend/load-context.ts`, which resolves them from
  * the raw config against the defaults it declares). A `locations.<name>` entry
  * overrides a default shallowly, per half.
@@ -758,7 +754,6 @@ const LocationSchema = z
  * error, not an unused entry.
  */
 export const LOCATION_NAMES = [
-  'dbEntities',
   'frontendGenerated',
   'frontendCollectionsAuth',
 ] as const;
@@ -766,12 +761,13 @@ export const LOCATION_NAMES = [
 export type LocationName = (typeof LOCATION_NAMES)[number];
 
 export const LocationsConfigSchema = z
-  .object(
-    Object.fromEntries(LOCATION_NAMES.map((name) => [name, LocationSchema.optional()])) as Record<
+  .object({
+    ...(Object.fromEntries(LOCATION_NAMES.map((name) => [name, LocationSchema.optional()])) as Record<
       LocationName,
       z.ZodOptional<typeof LocationSchema>
-    >,
-  )
+    >),
+    dbEntities: removedFrontendKey('locations.dbEntities', 'the row types are generated, in `rows/` of the generated frontend'),
+  })
   .strict();
 
 export type LocationsConfig = z.infer<typeof LocationsConfigSchema>;

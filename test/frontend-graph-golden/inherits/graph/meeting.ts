@@ -9,10 +9,10 @@ import { meetingCollection } from '../collections/meeting';
 import { meetingTranscriptCollection } from '../collections/meeting-transcript';
 
 import { type FeedProblem, useFeedProblem } from '../sync/live';
-import type { Communication } from '@repo/db/entities/communication';
-import type { Email } from '@repo/db/entities/email';
-import type { Meeting } from '@repo/db/entities/meeting';
-import type { MeetingTranscript } from '@repo/db/entities/meeting_transcript';
+import type { Communication } from '../rows/communication';
+import type { Email } from '../rows/email';
+import type { Meeting } from '../rows/meeting';
+import type { MeetingTranscript } from '../rows/meeting-transcript';
 import type { MeetingWithBase } from '../api/meeting';
 
 /**

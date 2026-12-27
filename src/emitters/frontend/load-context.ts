@@ -37,6 +37,7 @@ import { inBrowser, projectSyncMode } from '../../derived/sync/mode';
 import {
 	FrontendConfigSchema,
 	TablesConfigSchema,
+	BehaviorsConfigSchema,
 	TenancyConfigSchema,
 	ResolvedPathsSchema,
 } from '../../schema/codegen-config.schema';
@@ -57,12 +58,6 @@ const JUNCTIONS_DIR = 'junctions';
 // ---------------------------------------------------------------------------
 // Location defaults — the only copy (ARCH-1, #682 deleted src/config/locations.mjs)
 // ---------------------------------------------------------------------------
-
-/** Default `locations.dbEntities` — the module entity types + Zod schemas import from. */
-const DEFAULT_DB_ENTITIES = {
-	path: 'packages/db/src/entities',
-	import: '@repo/db/entities',
-} as const;
 
 /** Default `locations.frontendGenerated` — the whole-set output root. */
 const DEFAULT_FRONTEND_GENERATED = {
@@ -133,7 +128,7 @@ export function mapFrontendEmitConfig(config: FrontendConfigInput): FrontendEmit
 	const tenancy = TenancyConfigSchema.parse(config.tenancy ?? {});
 	const tables = TablesConfigSchema.parse(config.tables ?? {});
 
-	const dbEntities = resolveLocation(config, 'dbEntities', DEFAULT_DB_ENTITIES);
+	const behaviors = BehaviorsConfigSchema.parse(config.behaviors ?? {});
 	const collectionsAuth = resolveLocation(
 		config,
 		'frontendCollectionsAuth',
@@ -149,12 +144,9 @@ export function mapFrontendEmitConfig(config: FrontendConfigInput): FrontendEmit
 		authImport: collectionsAuth.import,
 		shapeUrl: fe.sync.shapeUrl,
 		useTableParam: fe.sync.useTableParam,
-		columnMapper: fe.sync.columnMapper,
-		columnMapperNeedsCall: fe.sync.columnMapperNeedsCall,
 		apiUrl: fe.sync.apiUrl,
 		apiBaseUrlImport: fe.sync.apiBaseUrlImport,
-		parsers: fe.parsers,
-		dbEntitiesImport: dbEntities.import,
+		behaviorsTimezone: behaviors.timezone,
 		catalogCategories: fe.catalog.categories,
 		textareaThreshold: fe.fields.textareaThreshold,
 		tenancyColumn: tenancy.column,

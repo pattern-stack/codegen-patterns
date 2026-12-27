@@ -215,6 +215,7 @@ Output lands under `locations.frontendGenerated` (default
 generated/
   index.ts                 whole-set barrel (+ version-pairing comment)
   config.ts                per-entity sync modes
+  rows/<entity>.ts         row types, printed from the YAML (types only)
   query-client.ts          shared TanStack QueryClient
   api/<entity>.ts          REST client → the generated NestJS controllers
   collections/<entity>.ts  createCollection, branched on the entity's sync mode
@@ -224,12 +225,10 @@ generated/
   providers.ts             providers catalog — only when definitions/providers/ exists
 ```
 
-Entity types and Zod schemas are **imported** from `locations.dbEntities`
-(default `@repo/db/entities`), not re-emitted. The emitter imports the plain
-class name — `import type { <Class> } from '<dbEntities>/<name>'` — so
-`dbEntities` is the contract: it MUST export the entity type under its plain
-`<Class>` name (e.g. `Contact`, not `ContactEntity`). If your db package only
-exports `<Class>Entity`, that is the one knob to change in the emitter.
+The row types are generated too (`rows/`), and dates arrive as `Date`s; the app writes no type and no schema for the
+browser. Which type each hook and call hands out, and how dates are read, is in the
+[codegen skill](consumer-skills/codegen/SKILL.md#rows-and-dates). The one thing the app supplies is the auth function
+(`locations.frontendCollectionsAuth`).
 
 The hook/mutation/store/provider logic is consumed from
 `@pattern-stack/frontend-patterns` (`createEntityHooks`, `createStore`) — the
@@ -257,14 +256,10 @@ is optional (fully defaulted when absent):
 frontend:
   auth:
     function: getAuthorizationHeader   # auth-header fn; null DISABLES the header
-  parsers:                             # Electric column-type → parser fn source
-    timestamptz: '(date: string) => new Date(date)'
   sync:
     mode: api                # what an entity with no `sync:` of its own does (api | electric)
     shapeUrl: /v1/shape      # Electric shape base path
     useTableParam: true      # emit `params: { table }` shape-URL form
-    columnMapper: snakeCamelMapper   # Electric column mapper fn; null to omit
-    columnMapperNeedsCall: true      # call the mapper (fn()) vs reference (fn)
     apiBaseUrlImport: null   # when set, import API_BASE_URL from it as baseURL
     apiUrl: /api             # REST base path when no apiBaseUrlImport
   fields:
@@ -273,9 +268,9 @@ frontend:
 
 `null`-disables convention: an **absent** `auth.function` defaults to
 `getAuthorizationHeader`; an **explicit `null`** disables it entirely (no header
-lines emitted). Likewise `sync.columnMapper: null` omits the Electric mapper, and
-`fields.textareaThreshold: null` disables the string→textarea heuristic entirely
-(bounded strings always render as `text` unless the author sets `ui_type: textarea`).
+lines emitted). Likewise `fields.textareaThreshold: null` disables the string→textarea
+heuristic entirely (bounded strings always render as `text` unless the author sets
+`ui_type: textarea`).
 
 ### How an entity's rows reach the browser (`entity.sync`)
 
@@ -694,7 +689,7 @@ role, who holds nothing; leaving `roles` out says the way in names none, and giv
 app itself, with what the role `system` grants. In your own script or test harness, call `app.system('access').runAs(…)`, or
 inject `ACCESS` under Nest ([who runs what](docs/CONSUMER-SETUP.md#who-your-code-runs-as)).
 
-The `frontend:` block (auth, parsers, sync) is documented under
+The `frontend:` block (auth, sync, catalog, fields) is documented under
 [Frontend generation](#frontend-generation). Auto-detect your project's
 conventions with `codegen project scan`.
 

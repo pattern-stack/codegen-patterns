@@ -159,15 +159,28 @@ describe('the defaults table', () => {
 		}
 	});
 
-	it('the three surviving locations.* names still parse (ARCH-1)', () => {
+	it('the surviving locations.* names still parse (ARCH-1)', () => {
 		// The frontend emitter reads exactly these (load-context.ts).
-		for (const name of ['dbEntities', 'frontendGenerated', 'frontendCollectionsAuth']) {
+		for (const name of ['frontendGenerated', 'frontendCollectionsAuth']) {
 			expect(() =>
 				parseCodegenConfig({ locations: { [name]: { path: 'src/x', import: '@x' } } }, 't'),
 			).not.toThrow();
 		}
 	});
 
+	it('each option the generated row types replaced is an error that says what is there instead', () => {
+		const removed: [string, Record<string, unknown>, RegExp][] = [
+			['locations.dbEntities', { locations: { dbEntities: { import: '@x' } } }, /generated, in `rows\/`/],
+			['frontend.parsers', { frontend: { parsers: {} } }, /read by its column's type/],
+			['frontend.sync.columnMapper', { frontend: { sync: { columnMapper: null } } }, /printed from the YAML/],
+			['frontend.sync.columnMapperNeedsCall', { frontend: { sync: { columnMapperNeedsCall: true } } }, /printed from the YAML/],
+		];
+		for (const [key, config, instead] of removed) {
+			const parse = () => parseCodegenConfig(config, 't');
+			expect(parse).toThrow(`'${key}' was removed`);
+			expect(parse).toThrow(instead);
+		}
+	});
 });
 
 describe('no reader carries its own default literal', () => {

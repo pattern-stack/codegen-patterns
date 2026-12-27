@@ -334,7 +334,7 @@ value table `upsertCurrentValues(rows, tx)` and
 One schema, `CodegenConfigSchema` (`src/schema/codegen-config.schema.ts`), parsed once by
 `src/config/project-config.ts` for the CLI context AND the hygen prompts (the CLI hands the prompts its resolved path
 as `$CODEGEN_CONFIG_PATH`). Every block is `.strict()`: an unknown or removed key is a `CodegenConfigError` naming the
-key and the file, exit 1 (CFG-0, #640). Open maps only: `jobs.pools.<name>`, `frontend.parsers`.
+key and the file, exit 1 (CFG-0, #640). Open maps only: `jobs.pools.<name>`.
 
 Top-level keys: `runtime`, `target`, `paths`, `generate`, `patterns`, `locations`, `frontend`, `auth`, `tenancy`,
 `tables`, `behaviors`, `dev`, `subsystems`, `events`, `jobs`, `bridge`, `integration`, `observability`, `openapi`,
@@ -574,9 +574,7 @@ prompts, the barrel generator and the assembly emitter all already read. The **f
 **integration** emitters name their per-entity files from `EntityRegistryEntry.fileStem` /
 `pluralFileStem` — the registry carries the emitted spelling beside `className` and `camelName`.
 
-Two kinds of name deliberately stay snake: **database identifiers** (above), and **paths into code this
-generator does not emit** — the frontend imports entity types from the consumer's own db package
-(`@repo/db/entities/deal_state`), named by its owner, not by this rule.
+One kind of name deliberately stays snake: **database identifiers** (above).
 
 | Kind | `entity: { name: deal_state, plural: deal_states }` |
 |---|---|

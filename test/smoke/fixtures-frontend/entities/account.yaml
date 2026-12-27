@@ -36,6 +36,26 @@ fields:
     index: true
     foreign_key: accounts.id
 
+  # A day and a moment with no time zone, beside `created_at`, which has one: the three kinds of date, read over REST and
+  # from the feed (`run/dates.ts`).
+  renews_on:
+    type: date
+    nullable: true
+
+  checked_at:
+    type: datetime
+    timezone: false
+    nullable: true
+
+  # A digit after an underscore: the row's property keeps the underscore (`addressLine_2`), and a feed's column mapper
+  # must spell it the same way (`run/dates.ts`).
+  address_line_2:
+    type: string
+    nullable: true
+
+shapes:
+  reference: [name, renews_on]
+
 behaviors:
   - timestamps
 

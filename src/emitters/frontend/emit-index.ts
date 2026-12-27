@@ -60,6 +60,7 @@ ${overrideRows}`;
 export interface OptionalModules {
 	graph?: boolean;
 	live?: boolean;
+	rows?: boolean;
 }
 
 /**
@@ -90,7 +91,7 @@ export * from './config';
 // Shared TanStack QueryClient
 export * from './query-client';
 
-// REST api client
+${has.rows ? "// The row types: what a feed carries and what each REST read answers\nexport type * from './rows/index';\n\n" : ''}// REST api client
 export * from './api/index';
 
 // TanStack DB collections (per-entity sync mode)
