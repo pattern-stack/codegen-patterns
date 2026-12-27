@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { lightTheme, darkTheme } from '../src/index.js';
 import type {
@@ -87,19 +88,51 @@ describe('GraphEdgeData', () => {
 });
 
 describe('Theme presets', () => {
-  it('lightTheme should satisfy GraphTheme', () => {
-    const theme: GraphTheme = lightTheme;
-    expect(theme.entityColor).toBe('#3b82f6');
-    expect(theme.fontFamily).toBeDefined();
-    expect(theme.fontSize.sm).toBeDefined();
-    expect(theme.fontSize.md).toBeDefined();
-    expect(theme.fontSize.lg).toBeDefined();
+  // The stylesheet and the presets are one theme written twice: for CSS as `light-dark(light, dark)`, for a renderer that takes
+  // values as two objects. A colour changed in one only is a node drawn in two colours, so neither has its values written here.
+  const css = readFileSync(new URL('../src/theme/graph-theme.css', import.meta.url), 'utf8');
+  const declared = [...css.matchAll(/^\s*--graph-([a-z-]+):\s*(.+);$/gm)].map(([, name, value]) => [name!, value!] as const);
+  const stylesheet = (side: 'light' | 'dark') =>
+    Object.fromEntries(
+      declared.map(([name, value]) => {
+        const pair = /^light-dark\((#[0-9a-f]{6}), (#[0-9a-f]{6})\)$/.exec(value);
+        return [name, pair ? pair[side === 'light' ? 1 : 2] : value];
+      }),
+    );
+  /** `badgeColors.muted.bg` is `badge-muted-bg`, as the stylesheet names it. */
+  const flat = (value: object, prefix: string[] = []): [string, unknown][] =>
+    Object.entries(value).flatMap(([key, v]) => {
+      const at = [...prefix, key.replace(/Colors$/, '').replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)];
+      return typeof v === 'object' && v !== null ? flat(v, at) : [[at.join('-'), v] as [string, unknown]];
+    });
+
+  it.each([
+    ['light', lightTheme],
+    ['dark', darkTheme],
+  ] as [('light' | 'dark'), GraphTheme][])('the %s preset is the stylesheet\'s own side, value for value', (side, theme) => {
+    expect(declared.length).toBeGreaterThan(30);
+    expect(Object.fromEntries(flat(theme))).toEqual(stylesheet(side));
   });
 
-  it('darkTheme should satisfy GraphTheme', () => {
-    const theme: GraphTheme = darkTheme;
-    expect(theme.entityColor).toBe('#60a5fa');
-    expect(theme.nodeBg).toBe('#1e293b');
+  /** WCAG's contrast of two `#rrggbb` colours. */
+  const contrast = (one: string, other: string) => {
+    const luminance = (hex: string) => {
+      const [r, g, b] = [1, 3, 5].map((i) => {
+        const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const [light, dark] = [luminance(one), luminance(other)].sort((x, y) => y - x);
+    return (light! + 0.05) / (dark! + 0.05);
+  };
+
+  it.each([
+    ['light', lightTheme],
+    ['dark', darkTheme],
+  ] as [string, GraphTheme][])('%s: the two texts the stylesheet promises can be read (4.5:1)', (_, theme) => {
+    expect(contrast(theme.entityColor, theme.nodeBg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(theme.badgeColors.muted.text, theme.badgeColors.muted.bg)).toBeGreaterThanOrEqual(4.5);
   });
 
   it('should have all badge variant colors', () => {

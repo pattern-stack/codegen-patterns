@@ -1,0 +1,7 @@
+{
+  // Type-checks the tests too, which the build leaves out of dist. Many of them hold a type and nothing else.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "rootDir": ".", "noEmit": true },
+  "include": ["src", "__tests__"],
+  "exclude": ["node_modules", "dist"]
+}
