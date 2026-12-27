@@ -4,6 +4,7 @@ import { RELATIONSHIP_TYPES, holdsKey, relationshipKind } from "./relationship-k
 import { inheritanceIssues } from "./inheritance.js";
 import { insertOnlyIssues } from "./insert-only.js";
 import { eavValueTableIssues } from "./eav.js";
+import { encryptedPayloadIssue } from "./encrypted-payload.js";
 import { ShapesSchema, shapesIssues } from "./shapes.js";
 import { TABLE_NAME_IS_NOT_A_KEY, TABLE_NAME_PATTERN, TABLE_PREFIX_PATTERN } from "../config/table-naming.js";
 import { exposure } from "../derived/api/exposure.js";
@@ -1053,14 +1054,21 @@ export type IntegrationConfig = z.infer<typeof IntegrationConfigSchema>;
  *     old_stage: string
  *   generate_handler: true
  */
-const EventDeclarationSchema = z.object({
-  name: z
-    .string()
-    .regex(/^[a-z][a-z0-9_]*$/, "Event name must be snake_case"),
-  queue: z.string(),
-  body: z.record(z.string(), z.string()),
-  generate_handler: z.boolean().optional().default(false),
-});
+const EventDeclarationSchema = z
+  .object({
+    name: z
+      .string()
+      .regex(/^[a-z][a-z0-9_]*$/, "Event name must be snake_case"),
+    queue: z.string(),
+    body: z.record(z.string(), z.string()),
+    generate_handler: z.boolean().optional().default(false),
+  })
+  .superRefine((event, ctx) => {
+    for (const [field, type] of Object.entries(event.body)) {
+      const message = encryptedPayloadIssue(event.name, "body", field, type);
+      if (message) ctx.addIssue({ code: "custom", message, path: ["body", field] });
+    }
+  });
 
 export type EventDeclaration = z.infer<typeof EventDeclarationSchema>;
 

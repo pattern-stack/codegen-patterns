@@ -337,8 +337,8 @@ HYGEN_TMPLS=node_modules/@pattern-stack/codegen/templates bunx --bun hygen broad
   - A link (`pattern: Junction`) with such a column stops when it is a live feed or an `api.includes` names its rows.
   - The ending is all it looks for, in any spelling (`tokenEncrypted` too), on a column that can hold a ciphertext (not a boolean, a number or a date).
     **It does not look for `secret`, `api_key`, `token` or `password`: don't trust it for those.**
-  - Not covered: a `relationship:` file's own routes; the semantic model (`generate.semantic: true`), which still lists such a column; and lifecycle events, which still
-    carry every column to the app's own listeners.
+  - Not covered: a `relationship:` file's own routes; the semantic model (`generate.semantic: true`), which still lists such a column. A write's
+    events leave it out (LAYER-3, below).
 - **A `websocket-broadcast.backend.ts` that doesn't import `broadcast-access.interface.ts`,** as the generated one does now: with it, anybody can join any channel. The message prints the command
   for your project.
 
@@ -353,6 +353,12 @@ together or not at all, on both wirings. Spec: `docs/specs/LAYER-3.md`.
 - **The `auth-integrations` starter copied its connection rows into `domain_events`**: the encrypted tokens, old and new,
   and the provider's metadata in plain text. A new install records none (`generate: { lifecycle_events: false }`, new). **Your
   copy of the starter doesn't change by itself**: see step 2 of the upgrade.
+- **Every other entity with an encrypted column did the same**, each write's old and new ciphertext, to the outbox and to everything that
+  listens. No generated event holds one now: a column whose name ends in `_encrypted` is in no snapshot, and a change of it is no event.
+  A family child's base's columns are left out too. The rest of the row's events are as they were. A sync's change events (`emit_changes`) leave them out too. **The events you have stored
+  still hold them**: step 2.
+- **An event that lists such a column in its payload stops generation**, in `events/*.yaml` and in an entity's `events:` block. Take it out,
+  or give the field another name if it isn't one; a listener that needs the value reads the row through its service.
 
 #### Changed
 
@@ -373,7 +379,7 @@ together or not at all, on both wirings. Spec: `docs/specs/LAYER-3.md`.
   version's `emits:` declares: `_updated` for each version that changed, `_created` for `draftFrom`. A job that starts on such an
   event now starts on a publish and a freeze too.
 - **Under a version**, an update or a delete by id of a deleted row, or of anything whose owner is deleted, is not found whatever the
-  version's state, a version's `label` included. An upsert by its key still finds it. In a method of your own, `changing()` answers `null` and doesn't run your function when no live row in
+  version's state, a version's `label` included. An upsert by its key still finds it in a draft; in a frozen version it is a 409. In a method of your own, `changing()` answers `null` and doesn't run your function when no live row in
   the caller's scope has the id.
 - An `update` or `delete` through a family's base doesn't find a row that its child's deleted owner hides, as no read does.
 
@@ -381,10 +387,79 @@ together or not at all, on both wirings. Spec: `docs/specs/LAYER-3.md`.
 
 1. With events installed, the `domain_events` table has to exist before you deploy, or every write fails. The event tables'
    own step (SCHEMA-1, below) puts it in the one generated `schema.ts`: do that one first, then your migration.
-2. Add `generate: { lifecycle_events: false }` to every entity whose row holds a secret, your own copy of the starter's
-   `connection.yaml` first. Regenerate, **deploy**, and only then delete what each of them left:
-   `DELETE FROM domain_events WHERE type LIKE 'connection.%'`, and `'<entity>.%'` for the others. Until the new code runs, the
-   old one keeps writing those rows. On pattern-stack your copy of the starter also stops compiling, because
+2. **Take the secrets out of your events, the stored ones too.** In this order:
+   1. Add `generate: { lifecycle_events: false }` to your own copy of the starter's `connection.yaml` (its row holds the provider's
+      metadata in plain text, and a failed event would lose a refreshed token), and to every entity that holds a secret under a name that
+      doesn't end in `_encrypted`: `api_key`, `token`, `password`. Nothing leaves those out for you. On a base (`inherits:`) the line goes
+      on the base, and its kinds follow. Run `entity new --all`.
+   2. **Deploy.** Until the new code runs, the old one keeps writing those rows.
+   3. Delete what each entity of step 1 left: `DELETE FROM domain_events WHERE type LIKE 'connection.%'`, and `'<entity>.%'` for the others.
+      For a base, do it for each of its kinds too (`'<kind>.%'`): a kind's events hold its base's columns.
+   4. See which stored events still hold an encrypted column's value, and where:
+
+      ```sql
+      WITH held AS (
+        SELECT e.id, e.type, c.at, c.key
+          FROM domain_events e
+          CROSS JOIN LATERAL (
+            SELECT 'change', e.payload->>'fieldName', coalesce(nullif(e.payload->'newValue', 'null'), e.payload->'oldValue')
+              WHERE e.type LIKE '%.field_changed'
+            UNION ALL
+            SELECT p.at, f.key, CASE p.at WHEN 'changedFields' THEN coalesce(nullif(f.value->'to', 'null'), f.value->'from') ELSE f.value END
+              FROM (VALUES ('payload', e.payload), ('snapshot', e.payload->'snapshot'), ('changedFields', e.payload->'changedFields')) p(at, fields)
+              CROSS JOIN LATERAL jsonb_each(CASE jsonb_typeof(p.fields) WHEN 'object' THEN p.fields ELSE '{}' END) f
+          ) c(at, key, value)
+          WHERE c.key ~ '([^_-][_-]+([Ee]ncrypted|ENCRYPTED)|[A-Za-z0-9]Encrypted|[a-z0-9]ENCRYPTED)[_-]*$' AND jsonb_typeof(c.value) IN ('string', 'object', 'array')
+      )
+      SELECT type, at, key, count(*) AS events FROM held GROUP BY type, at, key ORDER BY type, at, key;
+      ```
+
+   5. **Read that list before you go on: what this step takes can't be brought back.** A date, a time or a decimal column named like that is a
+      string in an event, so neither statement can tell it from a ciphertext. Nor do they know a value your app put in an event on purpose.
+      To keep one, add its name to the last line of `held` in both, as the list spells it: `AND c.key NOT IN ('dateEncrypted')`. Then take
+      the rest out. This deletes the change events about such a column and takes the column out of every other payload, in one statement:
+
+      ```sql
+      WITH held AS (
+        SELECT e.id, e.type, c.at, c.key
+          FROM domain_events e
+          CROSS JOIN LATERAL (
+            SELECT 'change', e.payload->>'fieldName', coalesce(nullif(e.payload->'newValue', 'null'), e.payload->'oldValue')
+              WHERE e.type LIKE '%.field_changed'
+            UNION ALL
+            SELECT p.at, f.key, CASE p.at WHEN 'changedFields' THEN coalesce(nullif(f.value->'to', 'null'), f.value->'from') ELSE f.value END
+              FROM (VALUES ('payload', e.payload), ('snapshot', e.payload->'snapshot'), ('changedFields', e.payload->'changedFields')) p(at, fields)
+              CROSS JOIN LATERAL jsonb_each(CASE jsonb_typeof(p.fields) WHEN 'object' THEN p.fields ELSE '{}' END) f
+          ) c(at, key, value)
+          WHERE c.key ~ '([^_-][_-]+([Ee]ncrypted|ENCRYPTED)|[A-Za-z0-9]Encrypted|[a-z0-9]ENCRYPTED)[_-]*$' AND jsonb_typeof(c.value) IN ('string', 'object', 'array')
+      ), changes AS (
+        DELETE FROM domain_events e USING held WHERE e.id = held.id AND held.at = 'change'
+      ), named AS (
+        SELECT id,
+          coalesce(array_agg(key) FILTER (WHERE at = 'payload'), '{}') AS payload,
+          array_agg(key) FILTER (WHERE at = 'snapshot') AS snapshot,
+          array_agg(key) FILTER (WHERE at = 'changedFields') AS changed
+        FROM held WHERE at <> 'change' GROUP BY id
+      )
+      UPDATE domain_events e
+      SET payload = (e.payload - named.payload)
+        || CASE WHEN named.snapshot IS NULL THEN '{}' ELSE jsonb_build_object('snapshot', (e.payload->'snapshot') - named.snapshot) END
+        || CASE WHEN named.changed IS NULL THEN '{}' ELSE jsonb_build_object('changedFields', (e.payload->'changedFields') - named.changed) END
+      FROM named WHERE e.id = named.id;
+      ```
+
+      Run the first one again: it lists nothing but what you chose to keep. Both leave a boolean or a number alone (`is_encrypted`).
+
+   **What the two statements don't find,** so neither the list nor the second one has it:
+   - **A property that isn't named like its column,** in a table you wrote by hand (`token: text('token_encrypted')`). Its values are stored under
+     `token`. In both statements, put that key beside the pattern, for that entity: `(c.key ~ '…' OR (e.type LIKE 'grant.%' AND c.key = 'token'))`.
+   - **A ciphertext deeper down:** in a row inside a `json` or `array` field of an event you declared, or under a key inside a JSON column of
+     another name. The new code doesn't look there either.
+   - Two very rare ones: the old value of a JSON column that went from a ciphertext to `false` or a number, and a sync's `changedFields` that a
+     differ of your own filled with bare values instead of `{ from, to }`.
+
+   What has left the table is yours to look for: what a listener of your own kept, Redis, the input of a job that such an event started, a
+   sync's log (`integration_run_items.changed_fields`), and backups. On pattern-stack your copy of the starter also stops compiling, because
    `repository.update` can answer `null`: take its `connection-rows.ts`, its token writer and its three use cases again.
 3. Delete your own publish of an event the entity `emits:`, or it is recorded twice.
 4. Look at every job triggered by an entity's own `_updated` event. If it updates that entity it now starts itself again,
@@ -396,7 +471,7 @@ together or not at all, on both wirings. Spec: `docs/specs/LAYER-3.md`.
    answers a 500. One that lists its generated modules by hand adds `KnownErrorsModule` (`@shared/nest-error-filter`).
 8. On the memory and Redis buses, a subscriber must not read or write the row it hears about. Use the Drizzle bus, or a job.
 9. What you build by hand: a service of an `emits:` entity takes the typed bus; a repository that doesn't extend
-   `BaseRepository`, or a fake of a `<Entity>RepositoryPort`, needs `transaction`, `findForWrite` and `tenantOf`; an override
+   `BaseRepository`, or a fake of a `<Entity>RepositoryPort`, needs `transaction`, `findForWrite`, `tenantOf` and `isEncrypted`; an override
    of `create`, `update` or `delete` runs on the `tx` it is given; `new RedisEventBus(url, options)`.
 10. `readBeforeUpdate`, `emitKeyedLifecycle` and `emitSafely` are gone. A junction repository's `deleteLink` returns rows.
 

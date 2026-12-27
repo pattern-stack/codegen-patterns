@@ -95,3 +95,29 @@ describe("the sign-in starter's connection", () => {
 		expect(codegen(root, 'entity', 'validate').json).toMatchObject({ valid: true, errors: [] });
 	}, 60_000);
 });
+
+describe('an event that lists one in its payload', () => {
+	const grant = { entity: { name: 'grant', plural: 'grants', table: 'grants' }, api: false, fields: { token_encrypted: { type: 'string' } } };
+	const event = { type: 'grant_created', direction: 'change', aggregate: 'grant', payload: { grant_id: { type: 'uuid' }, token_encrypted: { type: 'string' } } };
+	const said = (at: string) => new RegExp(`'grant_created' would carry 'token_encrypted' to everything that listens.*so take it out of '${at}'`);
+
+	it('stops every command, in `events/*.yaml` and in `events:`, and generates without it', () => {
+		const inFile = project('', yaml.stringify({ ...grant, emits: ['grant_created'] }));
+		const file = path.join(inFile.root, 'events', 'grant_created.yaml');
+		fs.mkdirSync(path.dirname(file));
+		fs.writeFileSync(file, yaml.stringify(event));
+		const inBlock = project('', yaml.stringify({ ...grant, events: [{ name: 'grant_created', queue: 'q', body: { grant_id: 'uuid', token_encrypted: 'string' } }] }));
+		for (const [{ root }, at] of [[inFile, 'payload'], [inBlock, 'body']] as const) {
+			const before = filesIn(root);
+			for (const args of [['validate'], ['new', '--all', '--dry-run'], ['new', '--all', '--force']]) {
+				const { code, json } = codegen(root, 'entity', ...args);
+				expect(code).toBe(1);
+				expect(JSON.stringify(json)).toMatch(said(at));
+			}
+			expect(filesIn(root)).toEqual(before);
+		}
+		fs.writeFileSync(file, yaml.stringify({ ...event, payload: { grant_id: event.payload.grant_id } }));
+		expect(codegen(inFile.root, 'entity', 'validate').json).toMatchObject({ valid: true, errors: [] });
+		expect(codegen(inFile.root, 'entity', 'new', '--all', '--dry-run').code).toBe(0);
+	}, 60_000);
+});

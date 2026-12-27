@@ -47,7 +47,7 @@ children?: readonly ChildScope[]; // { table, ownerScope }: only the children wh
 - **Everything that walks a scope counts it.** In the generator that is one list, `followedScopes`: the tables a feed reads, `hasUserAxis` and Hono's
   `rowsDependOnRequester`; and `isUnscopedConfig`. In the runtime: `isUnscoped`, `withoutLifecycle`, `scopeConfigFor`, and the scoped client, which has a row for it so that a
   repository's own copy is in the SQL once. An upsert still finds a row hidden by a soft delete, and never one hidden by its user, whichever
-  upsert it is: each one's conflict carries `scopeAnd()` (`conflictGuard`, UPSERT-1). That holds for an upsert only: an `update` or a `delete` by id finds neither, as no read does (LAYER-3).
+  upsert it is: each one's conflict carries `scopeAnd()` (`conflictGuard`, UPSERT-1). A sync and `restore` leave the lifecycle out too (PART-2); an `update` or a `delete` by id finds neither, as no read does (LAYER-3).
 - **A live feed of such a base** holds the same rows (SYNC-4): `"id" NOT IN (SELECT "id" FROM clip_items WHERE NOT ("reel_id" IN (SELECT "id" FROM clip_reels WHERE
   <in scope>)))`. Electric 1.7.10 takes it and follows it live, an orphan included. `readsTables` names the kind and its owner, so both are published. Behind a
   `user_tracking` owner the family has no feed, as nothing user-tracked has.

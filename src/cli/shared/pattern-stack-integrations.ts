@@ -477,6 +477,7 @@ export function emitPatternStackIntegrations(opts: EmitPatternStackIntegrationsO
 					k.files.emitter,
 					generateChangeEmitter({
 						entityName: k.entity,
+						definition: k.def,
 						entityClass: k.location.entityClass,
 						surface: s.surface,
 						tenantScoped: rowsHaveTenant(k.def, opts.tenancyColumn, (name) => entityDefinitions.get(name) ?? null),

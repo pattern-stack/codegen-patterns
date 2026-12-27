@@ -301,7 +301,7 @@ export function desugarEmitChangeEvents(
 				type: 'json',
 				nullable: true,
 				description:
-					"Differ's per-field before/after map (same value as integration_run_items.changed_fields).",
+					"Differ's per-field before/after map (integration_run_items.changed_fields, without the encrypted columns).",
 			};
 		}
 

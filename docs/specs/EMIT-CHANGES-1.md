@@ -65,7 +65,7 @@ The three generated events carry (snake_case in YAML → camelCase on the wire):
 | `entityId` | uuid | ✓ | ✓ | ✓ | local aggregate id (also the event `aggregateId`) |
 | `externalId` | string | ✓ | ✓ | ✓ | vendor external id the change keyed on |
 | `provider` | string | ✓ | ✓ | ✓ | provider label (`'slack'`, `'google'`) |
-| `changedFields` | json? | ✓ | ✓ | — | differ's per-field before/after map |
+| `changedFields` | json? | ✓ | ✓ | — | differ's per-field before/after map, without encrypted columns (USER-1) |
 | `source` | string | ✓ | ✓ | ✓ | **provenance marker — always `'integration'`** |
 
 `source: 'integration'` is the loop-breaker: a future write-back action

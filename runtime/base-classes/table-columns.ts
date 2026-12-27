@@ -8,6 +8,7 @@
  */
 import { getColumns } from 'drizzle-orm';
 import { getTableConfig, type PgColumn, type PgTable } from 'drizzle-orm/pg-core';
+import { isEncrypted, type StoredKind } from './encrypted';
 
 /**
  * Resolve a column by its camelCase key on any Drizzle table.
@@ -71,4 +72,45 @@ export function keyColumns(table: PgTable): ReadonlySet<string> {
   );
   keyColumnsByTable.set(table, keys);
   return keys;
+}
+
+/** What a column stores, by the words Drizzle says it in (`string numeric`, `object date`); any other can be a ciphertext. */
+const STORED_KINDS: Readonly<Record<string, StoredKind>> = {
+  boolean: 'boolean',
+  number: 'integer',
+  bigint: 'integer',
+  int64: 'integer',
+  numeric: 'decimal',
+  date: 'date',
+  time: 'instant',
+  timestamp: 'instant',
+};
+
+/**
+ * Whether `key` of a row of `table` is an encrypted column ({@link isEncrypted}), which no event carries. A family child's
+ * row is flat, so a key the table doesn't have is asked of its base's. The property and the column's own name both count:
+ * they can differ in a table written by hand. A key neither table has (a row somebody widened by hand) can't say what it
+ * stores, and its name alone decides.
+ */
+export function isEncryptedKey(table: PgTable, key: string): boolean {
+  const holder = hasColumn(table, key) ? table : baseTables(table).find((base) => hasColumn(base, key));
+  if (holder === undefined) return isEncrypted(key, 'string');
+  const { name, dataType } = getColumns(holder)[key] as { name: string; dataType: string };
+  const kind = dataType.split(' ').map((word) => STORED_KINDS[word]).find((k) => k !== undefined) ?? 'string';
+  return isEncrypted(key, kind) || isEncrypted(name, kind);
+}
+
+const baseTablesByTable = new WeakMap<PgTable, readonly PgTable[]>();
+
+/** The base of a joined-table child (`inherits:`, RFC-0006): what the child's own `id` refers to. Read from the table once. */
+function baseTables(table: PgTable): readonly PgTable[] {
+  const known = baseTablesByTable.get(table);
+  if (known) return known;
+  const { id } = getColumns(table);
+  const bases = getTableConfig(table)
+    .foreignKeys.map((fk) => fk.reference())
+    .filter(({ columns }) => columns.some((c) => c.name === id?.name))
+    .map(({ foreignTable }) => foreignTable);
+  baseTablesByTable.set(table, bases);
+  return bases;
 }

@@ -209,6 +209,8 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	// The scoped Drizzle client (SCOPE-1) — what the app's own database file wraps its client with.
 	{ runtime: 'base-classes/scoped-client.ts', target: 'base-classes/scoped-client.ts' },
 	{ runtime: 'base-classes/table-columns.ts', target: 'base-classes/table-columns.ts' },
+	// USER-1: what an encrypted column is; table-columns.ts asks it for a write's events.
+	{ runtime: 'base-classes/encrypted.ts', target: 'base-classes/encrypted.ts' },
 	// Joined-table inheritance (RFC-0006, #875) — `flattenBase` / `asKind` / `OrphanBaseError`, imported by a
 	// generated family's repositories.
 	{ runtime: 'base-classes/inheritance.ts', target: 'base-classes/inheritance.ts' },

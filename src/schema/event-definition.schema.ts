@@ -1,3 +1,4 @@
+import { encryptedPayloadIssue, type PayloadFieldType } from "./encrypted-payload";
 import { z } from "./zod";
 
 /**
@@ -266,6 +267,7 @@ const EventDefinitionSchemaCore = z
  *   3. `source` is only valid when `direction: inbound` (strict direction gating).
  *   4. `destination` is only valid when `direction: outbound` (strict direction gating).
  *   5. An explicit `pool` must match `DIRECTION_TO_POOL[direction]`.
+ *   6. Whatever the tier, no payload field is an encrypted column (USER-1).
  *
  * Strict gating on #3/#4 is a deliberate choice: silent acceptance breeds
  * drift. The ADR defines `source` as inbound-only and `destination` as
@@ -276,6 +278,14 @@ const EventDefinitionSchemaCore = z
  */
 const EventDefinitionSchemaRefined = EventDefinitionSchemaCore.superRefine(
 	(data, ctx) => {
+		// USER-1 — whatever the tier.
+		for (const [field, { type, items }] of Object.entries(data.payload)) {
+			// Typed, so that a new field type has to say there what it holds.
+			const holds: PayloadFieldType = items ?? type;
+			const message = encryptedPayloadIssue(data.type, "payload", field, holds);
+			if (message) ctx.addIssue({ code: "custom", message, path: ["payload", field] });
+		}
+
 		// AUDIT-1 — tier invariants. These run first because the rest of
 		// the refinements assume domain semantics (direction populated).
 		if (data.tier === "audit") {

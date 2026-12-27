@@ -836,8 +836,8 @@ generate:
 Set `writes: false` for a read-only resource (only GET routes + read use cases). On a version (`version_of`) it also takes
 the operations (`publish`, `retire`, …) off the service; they stay on the repository.
 
-Set `lifecycle_events: false` when the row holds a credential or a secret: an event's payload is the whole row, old and new
-values both. A kind of a base (`inherits:`) follows its base. `emits:` is not affected.
+A column whose name ends in `_encrypted` is in no such event. Set `lifecycle_events: false` when the row holds a secret under any other
+name (`api_key`, `token`): an event's payload is the rest of the row, old and new values both. A kind of a base (`inherits:`) follows its base. `emits:` is not affected.
 
 ## `permissions:` and `access:` — who can do what (ADR-049)
 
