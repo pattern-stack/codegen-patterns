@@ -191,7 +191,7 @@ execute(input)
   ├─ runId = recorder.startRun({ subId, direction, action, cursorBefore, tenantId })
   │
   ├─ for await (change of source.listChanges(sub, cursorBefore)):
-  │    recordsFound++; latestCursor = change.cursor; cursorAdvanced = true
+  │    recordsFound++
   │    try:
   │      if loopback.isEchoOfOwnWrite(…): recordItem({ operation:'noop', status:'skipped' }); continue
   │      if change.operation === 'deleted':
@@ -207,8 +207,10 @@ execute(input)
   │                       status:'success', localId: id, changedFields: diff })
   │      recordsProcessed++
   │    catch: recordsFailed++; recordItem({ status:'failed', error })
+  │           a refusal (an error about who is asking) stops the run before this record
+  │    settle the record's cursor
   │
-  ├─ if cursorAdvanced: cursors.put(subId, latestCursor, tenantId)
+  ├─ if any record was processed: cursors.put(subId, <the last settled>, tenantId)
   └─ recorder.completeRun(runId, { status, counts, cursorAfter, durationMs, error })   ← finally
 ```
 
@@ -218,20 +220,25 @@ execute(input)
    never open a `integration_runs` row — no dangling `status=running`. Backends
    re-validate at their write boundary (defense in depth).
 
-2. **Cursor advances per-yield, not per-success.** `latestCursor` updates on
-   every yield, persisted once at the end as whatever the iterator *last*
-   produced — regardless of whether that record succeeded, failed, or was
-   skipped. A source that yields 10 then throws on 11 still persists the cursor
-   of record 10; re-running resumes at 11.
+2. **The cursor follows the records settled**, processed or failed, and is saved
+   once at the end. A source that yields 10 then throws on 11 still persists the
+   cursor of record 10; re-running resumes at 11.
 
-3. **All-failed runs still advance the cursor.** If every record throws from the
-   sink, the run is `status='failed'` with `error: 'all N records failed'` — but
-   the cursor still persists, because the source kept yielding and re-running
-   would not re-deliver those records. **This is the most common "wait, what?"
-   moment for first-time consumers — document it in your runbooks.** Retry
-   semantics (dead-letter replay, `action: 'manual'` resync with a
-   `sourceOverride`) are caller-owned. If you want hold-on-all-fail, wrap the
-   orchestrator with your own retry layer — don't change the subsystem default.
+3. **The cursor never passes a record the run had no right to skip.**
+   - *Every* record failed (an outage, a bad deploy): the run is
+     `status='failed'` with `error: 'all N records failed'`, and the cursor stays
+     where it was, so the next run reads the same records.
+   - A record is *refused*: its error is about who is asking, not about the
+     record (`ForbiddenError`, `UnauthorizedError`, a missing tenant). The run
+     stops there, `failed`, with the cursor before that record. Records that share
+     its cursor are read again with it.
+   - *Some* failed and others were processed: `status='success'`, and the cursor
+     moves past the failures. `result.recordsPassedOver` counts them, and each
+     one's error is on its `integration_run_items` row. They are not read again:
+     watch that number, and replay them with `action: 'manual'` and a
+     `sourceOverride`.
+   - A record that always fails, alone, is tried again by every run until another
+     one is processed beside it.
 
 4. **Source throws mid-iteration** → run `status='failed'`, last-good cursor
    persisted, completion runs in `finally`. Partial runs don't lose progress.
@@ -244,8 +251,8 @@ execute(input)
 
 6. **Per-item failure does not fail the run.** The try/catch is per-record. A
    run with 9 successes + 1 failure is `status='success'` with
-   `recordsProcessed: 9, recordsFailed: 1`. Only when *every* seen record fails
-   does the run go `failed` (decision 3).
+   `recordsProcessed: 9, recordsFailed: 1, recordsPassedOver: 1`. The run goes
+   `failed` when *every* record fails, or when one is refused (decision 3).
 
 7. **`cursors.put` failure promotes a successful run to `failed`** with
    `error: 'cursor put failed: ...'`. A successful run-log but no cursor advance

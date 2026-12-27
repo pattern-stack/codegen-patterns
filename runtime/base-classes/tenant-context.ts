@@ -58,6 +58,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import type { Grants } from '../access/names';
+import type { NonRetryable } from '../errors';
 
 /**
  * Data-visibility scope. The auth layer decides which scope a request is
@@ -310,8 +311,9 @@ export function systemActor(tenantId: string | null): RequesterContext {
  *
  * `owner` names the repository, so the throw points at the declaration.
  */
-export class MissingTenantIdError extends Error {
+export class MissingTenantIdError extends Error implements NonRetryable {
   override readonly name = 'MissingTenantIdError';
+  readonly nonRetryable = true as const;
 
   /**
    * The tenant axis where this was thrown: `'all'` for a write inside `withAllTenants(…)` that named no owner, which is

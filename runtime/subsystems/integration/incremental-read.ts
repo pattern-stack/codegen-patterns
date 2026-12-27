@@ -205,9 +205,8 @@ export abstract class IncrementalReadBase<T, F = unknown, M = Record<string, unk
    *
    * When `false` (atomic opaque tokens — Gmail `historyId`, Calendar
    * `syncToken`), `listChanges` WITHHOLDS per-ref cursors and emits the
-   * end-of-walk token only on the final record, so the orchestrator's
-   * persist-last-yielded lifecycle can never persist an unresumable mid-walk
-   * token. The cost is blast-radius: an interrupted atomic run resumes
+   * end-of-walk token only on the final record, so the
+   * orchestrator can never persist an unresumable mid-walk token. The cost is blast-radius: an interrupted atomic run resumes
    * all-or-nothing from the prior persisted token. For atomic *backfills* that
    * radius is the whole enumerate walk — bound it with `ReadRequest.pageSize`
    * (smaller pages ⇒ shorter walks per run). Per-page atomic checkpointing is a

@@ -132,9 +132,9 @@ export class SalesforceOpportunityChangeSource
 
 2. **The cursor must be strictly-increasing per yield.** If you yield
    records out of cursor order, a source crash mid-run will persist
-   the cursor of the last-yielded (not the last-successful) record,
-   and the next run will skip the records between the crash point and
-   the last yield. Order by your cursor column ASC.
+   the cursor of the last record settled, and the next run will skip
+   the records between the crash point and that one. Order by your
+   cursor column ASC.
 
 3. **Auth refresh belongs here, not in the orchestrator.** The
    orchestrator has no notion of session expiry. Wrap your upstream

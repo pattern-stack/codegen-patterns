@@ -36,6 +36,22 @@ const RESERVED_BODY_KEYS = ['statusCode', 'error', 'code', 'message'] as const;
 /** Extra fields in the response body, between `code` and `message` (e.g. the `path` of a refused include). */
 export type AppErrorDetails = Readonly<Record<string, string | number | boolean | null>>;
 
+/**
+ * An error about who is asking says so: it would be the same on every attempt and for every item, so nothing is gained by
+ * trying again or by going on to the next one. A job's step fails at once, and an integration run stops where it is. The
+ * jobs engine (`@pattern-stack/jobs`) reads the same property on its own side: neither package needs a name from the other.
+ *
+ * Every `ForbiddenError` says it, so don't turn a provider's rate limit into one.
+ */
+export interface NonRetryable {
+  readonly nonRetryable: true;
+}
+
+/** Whether an error says of itself that it is not worth another try. Only `true` counts. */
+export function saysNonRetryable(err: unknown): err is NonRetryable {
+  return typeof err === 'object' && err !== null && (err as { nonRetryable?: unknown }).nonRetryable === true;
+}
+
 export interface AppErrorOptions {
   /** A stable wire code, e.g. `sort_not_combinable`. Omitted from the body when absent. */
   readonly code?: string;
@@ -74,15 +90,17 @@ export class BadRequestError extends AppError {
 }
 
 /** Nobody is signed in, or the credential isn't valid (ID-1: the requester port's `unauthenticated`). */
-export class UnauthorizedError extends AppError {
+export class UnauthorizedError extends AppError implements NonRetryable {
   override readonly name = 'UnauthorizedError';
   readonly status = 401 as const;
+  readonly nonRetryable = true as const;
 }
 
 /** The requester is known, and may not do this (not a member of the workspace, or a role that can't). */
-export class ForbiddenError extends AppError {
+export class ForbiddenError extends AppError implements NonRetryable {
   override readonly name = 'ForbiddenError';
   readonly status = 403 as const;
+  readonly nonRetryable = true as const;
 }
 
 /** The request conflicts with the current state (already a member; the last owner can't leave). */

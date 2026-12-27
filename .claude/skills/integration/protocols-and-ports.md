@@ -111,7 +111,7 @@ guarantee. Codegen threads `detection.filters` in as a static `ResolvedFilter[]`
 `isDivisibleCursor`) controls cursor emission. *Divisible* (`systemModstamp`/`timestamp`/`replayId`):
 each record carries its own cursor; a crash resumes from the last delivered ref. *Atomic*
 (`historyId`/`syncToken` — the next token only exists at end-of-walk): per-ref cursors are
-withheld and only the final record carries the token, so the orchestrator's persist-last-yielded
+withheld and only the final record carries the token, so the orchestrator
 never persists an unresumable mid-walk value (resumes all-or-nothing; bound the backfill blast
 radius with `ReadRequest.pageSize`).
 

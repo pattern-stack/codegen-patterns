@@ -143,19 +143,17 @@ meaningful.
    only reader of `ICursorStore` — it `get`s the cursor before the
    run, passes it by value as the second argument to
    `IChangeSource.listChanges(subscription, cursor)` (#226-2 / ADR-033),
-   advances `latestCursor = change.cursor` as the iterator yields,
-   and `put`s on success. Primitives never inject `ICursorStore`;
+   settles each record's cursor as the run goes, and `put`s once at
+   the end. Primitives never inject `ICursorStore`;
    that would create two readers of the same row. The orchestrator
-   doesn't interpret the cursor shape; it just persists what the
-   iterator last yielded.
+   doesn't interpret the cursor shape.
 
-3. **All-failed runs still advance the cursor.** If every record in a
-   run fails, `status='failed'` is recorded but the cursor still
-   persists as last-yielded. Rationale: the source kept yielding;
-   re-running would not re-deliver those records. Retry semantics
-   (dead-letter replay, `action: 'manual'`) are caller-owned. Document
-   this in consumer runbooks — it's the most common "wait, what?"
-   moment during first-run adoption.
+3. **The cursor never passes a record the run had no right to skip**
+   (CURSOR-1). A refused record (its error is about who is asking)
+   stops the run with the cursor before it. When every record fails the
+   cursor stays where it was. When some fail beside others that were
+   processed, the run moves on and `recordsPassedOver` says how many it
+   is past. `runtime/subsystems/integration/run-cursor.ts`.
 
 4. **Created-record diffs include every non-null user field.** The
    default `DeepEqualDiffer` ignores only row metadata (`id`,

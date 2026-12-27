@@ -95,8 +95,8 @@ export interface WebhookFetchContext {
  *
  * Webhook mode has no per-record cursor advance — the staging-row drain
  * order is consumer policy (FIFO by ingestion timestamp, by event id, etc.)
- * and is opaque to the primitive. The orchestrator's last-yielded cursor
- * is whatever the consumer chooses to surface, if anything.
+ * and is opaque to the primitive. The cursor the orchestrator saves
+ * is the last one the consumer chose to surface, if any.
  */
 export type WebhookFetchCallback<T> = (
 	ctx: WebhookFetchContext,

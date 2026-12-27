@@ -11,8 +11,9 @@
  *   - per-item failure does not fail the whole run; counts.failed increments
  *   - cursor advance on successful run
  *
- * Plus: all-failed run is marked 'failed'; empty iterable → 'no_changes';
- * source iterator throw still persists last-good cursor; deletion of a
+ * Plus: a refused record stops the run with the cursor before it, and an
+ * all-failed run leaves the cursor where it was (CURSOR-1); empty iterable
+ * → 'no_changes'; source iterator throw still persists last-good cursor; deletion of a
  * missing record records as 'noop'.
  *
  * Loopback suppression moved out of the orchestrator in #226-5 — it now
@@ -23,6 +24,7 @@
 import { describe, it, expect, beforeEach } from 'bun:test';
 import { MemoryCursorStore } from '../../../../runtime/subsystems/integration/integration-cursor-store.memory-backend';
 import { DeepEqualDiffer } from '../../../../runtime/subsystems/integration/deep-equal.differ';
+import { ForbiddenError } from '../../../../runtime/errors';
 import { ExecuteIntegrationUseCase } from '../../../../runtime/subsystems/integration/execute-integration.use-case';
 import type {
   Change,
@@ -78,6 +80,8 @@ class FakeSink implements IIntegrationSink<CanonicalOpp> {
   readonly rows = new Map<string, CanonicalOpp>();
   /** External ids for which `upsertByExternalId` should throw. */
   failOn = new Set<string>();
+  /** Records this run may not write: the sink's write throws an access refusal. */
+  refuse = new Set<string>();
   /** Count of `upsertByExternalId` calls — lets tests assert reprojection. */
   upsertCalls = 0;
   /** Capability flag — `true` opts the sink into always-reproject on noop. */
@@ -96,6 +100,7 @@ class FakeSink implements IIntegrationSink<CanonicalOpp> {
     _provider: string,
   ): Promise<{ id: string; saved: CanonicalOpp }> {
     this.upsertCalls++;
+    if (this.refuse.has(record.external_id)) throw new ForbiddenError(`may not write ${record.external_id}`);
     if (this.failOn.has(record.external_id)) {
       throw new Error(`sink boom for ${record.external_id}`);
     }
@@ -430,41 +435,147 @@ describe('ExecuteIntegrationUseCase', () => {
       expect(boomItem?.error).toContain('sink boom for boom');
       expect(okItem?.status).toBe('success');
     });
+  });
 
-    it('all-failed run → status=failed, cursor STILL advances', async () => {
-      sink.failOn.add('a');
-      sink.failOn.add('b');
-      const changes: Change<CanonicalOpp>[] = [
-        {
-          externalId: 'a',
-          operation: 'created',
-          // amount is a real domain field so the diff isn't noop — without it
-          // the record carries only the (ignored) external_id and short-circuits
-          // before reaching the sink, so it could never fail.
-          record: { external_id: 'a', amount: 1 },
-          cursor: { v: 1 },
-          source: 'poll',
-        },
-        {
-          externalId: 'b',
-          operation: 'created',
-          record: { external_id: 'b', amount: 2 },
-          cursor: { v: 2 },
-          source: 'poll',
-        },
-      ];
-      const source = new ArrayChangeSource(changes);
-      const orch = makeOrchestrator(source, sink, recorder, cursors);
-      const result = await orch.execute(makeInput());
+  describe('the cursor never passes a record the run had no right to skip (CURSOR-1)', () => {
+    const at = (externalId: string, cursor: unknown): Change<CanonicalOpp> => ({
+      externalId,
+      operation: 'created',
+      record: { external_id: externalId, amount: 1 },
+      cursor,
+      source: 'poll',
+    });
+    const run = (...changes: Change<CanonicalOpp>[]) =>
+      makeOrchestrator(new ArrayChangeSource(changes), sink, recorder, cursors).execute(makeInput());
+
+    it('every record failed: the run failed, and the cursor stays where it was', async () => {
+      await cursors.put(SUB.id, { v: 0 });
+      sink.failOn.add('a').add('b');
+      const result = await run(at('a', { v: 1 }), at('b', { v: 2 }));
 
       expect(result.status).toBe('failed');
-      expect(result.recordsFailed).toBe(2);
       expect(result.error).toContain('all 2 records failed');
-      // Cursor advanced — per-item failures are recorded but the source
-      // kept yielding, so the cursor position moved. Re-running wouldn't
-      // re-deliver these records. This is a deliberate call: retrying is
-      // the caller's job (via a manual re-sync or a dead-letter replay).
+      expect(result.recordsFailed).toBe(2);
+      expect(result.recordsPassedOver).toBe(0);
+      expect(result.cursorAfter).toEqual({ v: 0 });
+      expect(await cursors.get(SUB.id)).toEqual({ v: 0 });
+      expect(recorder.completions[0]?.input.cursorAfter).toEqual({ v: 0 });
+    });
+
+    it('so the next run, once the cause is gone, reads and writes the same records', async () => {
+      sink.failOn.add('a').add('b');
+      const source = new ArrayChangeSource([at('a', { v: 1 }), at('b', { v: 2 })]);
+      const orch = makeOrchestrator(source, sink, recorder, cursors);
+      await orch.execute(makeInput());
+      sink.failOn.clear();
+      const second = await orch.execute(makeInput());
+
+      expect(source.seenCursors).toEqual([null, null]);
+      expect(second.recordsProcessed).toBe(2);
       expect(await cursors.get(SUB.id)).toEqual({ v: 2 });
+    });
+
+    it('some failed: the run moves on, and says how many it passed over', async () => {
+      sink.failOn.add('b').add('d');
+      const result = await run(at('a', { v: 1 }), at('b', { v: 2 }), at('c', { v: 3 }), at('d', { v: 4 }));
+
+      expect(result.status).toBe('success');
+      expect(result.recordsFailed).toBe(2);
+      expect(result.recordsPassedOver).toBe(2);
+      expect(await cursors.get(SUB.id)).toEqual({ v: 4 });
+    });
+
+    it.each([
+      ['first', ['x', 'a', 'b'], null, 0],
+      ['in the middle', ['a', 'x', 'b'], { v: 1 }, 1],
+      ['last', ['a', 'b', 'x'], { v: 2 }, 2],
+    ] as const)('refused %s: the run stops there, with the cursor before it', async (_where, ids, cursor, written) => {
+      sink.refuse.add('x');
+      const result = await run(...ids.map((id, i) => at(id, { v: i + 1 })));
+
+      expect(result.status).toBe('failed');
+      expect(result.error).toBe("stopped at record 'x': may not write x");
+      expect(result.recordsProcessed).toBe(written);
+      expect(result.recordsFound).toBe(written + 1);
+      expect(result.recordsPassedOver).toBe(0);
+      expect(result.cursorAfter).toEqual(cursor);
+      expect(await cursors.get(SUB.id)).toEqual(cursor);
+      expect(recorder.items.at(-1)).toMatchObject({ externalId: 'x', status: 'failed', error: 'may not write x' });
+    });
+
+    it('a record refused after one that failed: only what the saved cursor is past was passed over', async () => {
+      sink.failOn.add('b');
+      sink.refuse.add('x');
+      const result = await run(at('a', { v: 1 }), at('b', { v: 2 }), at('x', { v: 3 }));
+
+      expect(await cursors.get(SUB.id)).toEqual({ v: 2 });
+      expect(result.recordsFailed).toBe(2);
+      expect(result.recordsPassedOver).toBe(1);
+    });
+
+    it('nothing written before the refusal: the cursor stays, though records failed before it', async () => {
+      sink.failOn.add('b');
+      sink.refuse.add('x');
+      const result = await run(at('b', { v: 1 }), at('x', { v: 2 }));
+
+      expect(await cursors.get(SUB.id)).toBeNull();
+      expect(result.recordsPassedOver).toBe(0);
+    });
+
+    it('records that share a cursor with the refused one are read again with it', async () => {
+      sink.failOn.add('c');
+      sink.refuse.add('x');
+      const result = await run(at('a', { ts: 1 }), at('b', { ts: 2 }), at('c', { ts: 2 }), at('x', { ts: 2 }));
+
+      expect(await cursors.get(SUB.id)).toEqual({ ts: 1 });
+      expect(result.recordsPassedOver).toBe(0);
+    });
+
+    it('a source that gives its cursor only at the end of the read: a run stopped earlier saves none', async () => {
+      sink.refuse.add('x');
+      await run(at('a', undefined), at('x', undefined), at('b', { syncToken: 't' }));
+      expect(await cursors.get(SUB.id)).toBeNull();
+
+      await run(at('a', undefined), at('b', undefined), at('x', { syncToken: 't' }));
+      expect(await cursors.get(SUB.id)).toBeNull();
+
+      sink.refuse.clear();
+      sink.failOn.add('x');
+      const result = await run(at('a', undefined), at('x', undefined), at('b', { syncToken: 't' }));
+      expect(await cursors.get(SUB.id)).toEqual({ syncToken: 't' });
+      expect(result.recordsPassedOver).toBe(1);
+    });
+
+    it('the cursor cannot be saved: the result says it stayed, and that nothing was passed over', async () => {
+      sink.failOn.add('a');
+      cursors.put = async () => {
+        throw new Error('disk full');
+      };
+      const result = await run(at('a', { v: 1 }), at('b', { v: 2 }));
+
+      expect(result).toMatchObject({ status: 'failed', error: 'cursor put failed: disk full', cursorAfter: null, recordsPassedOver: 0 });
+    });
+
+    it("the run's log cannot be written in the middle (an outage): the run stops, after the last record settled", async () => {
+      sink.failOn.add('b').add('c');
+      const record = recorder.recordItem.bind(recorder);
+      recorder.recordItem = async (item) => {
+        if (item.status === 'failed') throw new Error('connection lost');
+        return record(item);
+      };
+      const result = await run(at('a', { v: 1 }), at('b', { v: 2 }), at('c', { v: 3 }));
+
+      expect(result).toMatchObject({ status: 'failed', error: 'connection lost', recordsFound: 2, recordsPassedOver: 0 });
+      expect(await cursors.get(SUB.id)).toEqual({ v: 1 });
+    });
+
+    it('the source throws after a failure and nothing written: the cursor stays', async () => {
+      sink.failOn.add('a');
+      const source = new ThrowingChangeSource([at('a', { v: 1 })], new Error('session expired'));
+      const result = await makeOrchestrator(source, sink, recorder, cursors).execute(makeInput());
+
+      expect(result.error).toContain('session expired');
+      expect(await cursors.get(SUB.id)).toBeNull();
     });
   });
 
