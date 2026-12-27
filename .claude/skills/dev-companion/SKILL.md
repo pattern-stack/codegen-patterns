@@ -49,7 +49,7 @@ The dev compose file lives at `docker-compose.dev.yml` in the project root. It i
 
 ## Environment Variables
 
-The app receives these automatically when started via `codegen dev up`:
+`codegen dev up` and `codegen dev restart` run `<paths.backend_src>/main.ts`, with these set:
 
 | Variable | Value | Purpose |
 |----------|-------|---------|
@@ -80,7 +80,7 @@ curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/
 
 ## Schema Push
 
-If a `drizzle.config.ts` exists, `codegen dev up` runs `bunx --no-install drizzle-kit push` automatically after Postgres is healthy — the project's own drizzle-kit, never a globally fetched `@latest`. Without drizzle-kit in the project's dependencies the push fails with a warning.
+If a `drizzle.config.ts` exists, `codegen dev up` runs `bunx --no-install drizzle-kit push` automatically after Postgres is healthy — the project's own drizzle-kit, never a globally fetched `@latest`. It pushes to the dev stack's database, whatever `DATABASE_URL` the shell or `.env` holds. A push that fails (no drizzle-kit in the project's dependencies, say), or that is stopped after 30 s, is an error that shows its stderr, whole, and the end of its stdout: the app still starts, `--json` carries `schema: { pushed, error }`, and the command exits 1.
 
 Manual push:
 ```bash

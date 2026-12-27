@@ -13,6 +13,46 @@ An app with `runtime: vendored` never had this.
 
 **In an app:** upgrade the package. Nothing to generate.
 
+### A command that fails says so (CLI-2)
+
+Spec: `docs/specs/CLI-2.md`.
+
+#### Changed
+
+- **`codegen entity validate` gives `entity new`'s verdict** (#925). It passed projects `entity new` refused: an index name over
+  63 bytes, a column that isn't there, a bad event YAML, a trigger on an event nobody declares, a grant on nothing, and more.
+  `entity new --dry-run` agrees too, and `entity new` refuses all of them before it writes, where it used to stop with 15 to 53
+  files written. `entity validate` is still the stricter one (a query over a missing field, a `has_many` to a missing entity):
+  it is what CI should run.
+- **One entity the templates refuse stops the whole run,** whatever `--continue-on-error` says; the other entities used to be
+  generated. An `emits:` or `roles:` error still skips only its entity.
+- **`junction new` refuses a project `entity new` refuses,** a bad event YAML or an undeclared trigger included.
+- `entity validate <dir>` is gone: name another project with `--cwd`.
+- A job trigger is checked against the events the YAML declares now, not the last run's registry. In a project that declares
+  no event at all, a trigger is refused; it used to pass. So did a bad event YAML on a SQLite target, or under pattern-stack
+  without the events subsystem.
+- `entity new --json`, when it refuses: every reason is in `failed[]`, with `stopped: 'pre-flight'`. `access.error`,
+  `sync.error` and `relations.error` are gone.
+- `entity new --dry-run` names the files the real run would delete. Under `--json` both list them: as `removed`, and the live
+  feeds' files as `sync.removed`.
+
+#### Added
+
+- `entity validate` warns of a word in a `checks:` rule that is no column but is one or two letters from one.
+
+#### Fixed
+
+- **Under `--json`, a command that fails prints `{ command, status: 'error', error }`** (#889). Most printed nothing. An error
+  a payload leaves out is on stderr, and a render that fails has its reason in `failed[]`, with no output before the payload.
+- **Uncommitted changes stop a command under `--json` too.** `junction new`, `relationship new`, `skills install`, `subsystem
+  install` and `subsystem remove` went on, and overwrote or deleted the edited file. Pass `--force` where a script relied on it:
+  in a vendored project, one that installs `events` and then `bridge` with no commit between stops on files `events` wrote.
+- `project graph` and `orchestration list` name what didn't load, and exit 1; `project inspect --kind manifest` refuses (#671).
+  Studio lists the files its canvas lacks something of, each with the reason.
+- `project inspect --json` prints one document. `--kind doc` puts its markdown in it, as `markdown`.
+- `codegen dev up` and `dev restart` run `<paths.backend_src>/main.ts`, not `src/main.ts` (#527). A schema push that fails makes
+  `dev up` exit 1; the app still starts (#693). The error shows what the push wrote to stderr, whole, and says when the
+  push was stopped for taking 30 s.
 ### The generated write hooks work: on a live entity, and for a delete over REST
 
 - **With `sync: electric`, the generated `useCreate…` and `useDelete…` hooks always failed and sent no request,** and so did `useUpdate…` for a row

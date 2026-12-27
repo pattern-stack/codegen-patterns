@@ -436,7 +436,8 @@ export function emitPatternStackIntegrations(opts: EmitPatternStackIntegrationsO
 			result.scaffoldsSkipped.push(file);
 			return;
 		}
-		if (!opts.dryRun) writeGeneratedFile(file, content());
+		const text = content();
+		if (!opts.dryRun) writeGeneratedFile(file, text);
 		result.scaffoldsWritten.push(file);
 	};
 	const defBySlug = new Map(plan.providers.map((p) => [p.slug, p.def]));

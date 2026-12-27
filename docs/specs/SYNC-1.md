@@ -123,7 +123,8 @@ END $$;
 - It is written by the `entity new` and `junction new` post-steps when at least one entity syncs, and removed when none
   does, under either wiring and on a storage-only target. A file without codegen's banner is never removed, and never
   overwritten: when an entity syncs, the step fails and names it. Every
-  `--json` payload carries the step: `sync: { feeds, files, removed, warnings, error }`.
+  `--json` payload carries the step: `sync: { feeds, files, removed, warnings }`. (Until CLI-2 it had an `error` too: a
+  refusal is in the payload's `failed[]` now.)
 
 ### `codegen project sync [--json] [--check] [--database-url <url>]`
 

@@ -21,7 +21,7 @@ import { sortEntities } from './types';
 import { timestampBehaviorNames } from '../../behaviors/index.js';
 import { isVersionOf } from '../../schema/relationship-kinds.js';
 import { resolvedBehaviorNames } from '../../patterns/implied-behaviors.js';
-import { withBanner, writeFile } from './emit-utils';
+import { withBanner, writeFile, type WriteFile } from './emit-utils';
 import type { ClientGraph, JunctionCollectionEntry } from './graph-model';
 
 const SOURCE_DESC_SET = 'the entity set';
@@ -325,6 +325,7 @@ export function emitCollections(
 	ctx: FrontendEmitContext,
 	outDir: string,
 	graph: ClientGraph | null = null,
+	write: WriteFile = writeFile,
 ): string[] {
 	const collectionsDir = join(outDir, 'collections');
 	const entities = sortEntities(ctx.entities);
@@ -333,7 +334,7 @@ export function emitCollections(
 
 	for (const entity of entities) {
 		const filePath = join(collectionsDir, `${entity.fileStem}.ts`);
-		writeFile(filePath, buildCollectionFile(entity, ctx));
+		write(filePath, buildCollectionFile(entity, ctx));
 		written.push(filePath);
 	}
 
@@ -344,12 +345,12 @@ export function emitCollections(
 		// barrel's `./opportunity-tag` then pointed at an emitted
 		// `opportunity_tag.ts` that TypeScript could not resolve.
 		const filePath = join(collectionsDir, `${emittedStem(junction.name)}.ts`);
-		writeFile(filePath, buildJunctionCollectionFile(junction, ctx));
+		write(filePath, buildJunctionCollectionFile(junction, ctx));
 		written.push(filePath);
 	}
 
 	const indexPath = join(collectionsDir, 'index.ts');
-	writeFile(indexPath, buildCollectionsIndexFile(ctx, junctions));
+	write(indexPath, buildCollectionsIndexFile(ctx, junctions));
 	written.push(indexPath);
 
 	return written;

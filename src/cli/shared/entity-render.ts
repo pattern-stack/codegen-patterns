@@ -7,9 +7,15 @@
  * an entity, whichever command asks for it.
  *
  * `entity new` = `preflightEntityTargets` + `renderEntityTargets` + its
- * whole-set post-steps (barrels, events, bridge, orchestration, frontend,
- * providers, jobs). `junction new` runs no post-step: none reads the junction
- * set, so the per-entity files it writes are exactly `entity new`'s.
+ * whole-set steps (`whole-set-steps.ts`). `junction new` runs the few of them a
+ * junction changes (`JUNCTION_STEPS`).
+ *
+ * **The pre-flight is the one verdict on a project** (CLI-2 §2, #925):
+ * everything `entity new` refuses, it refuses here, before anything is written,
+ * and `entity validate` and `--dry-run` are the same call. A new check goes in
+ * the list that fits it, and nowhere else: a rule over the YAML set here, a
+ * rule about one entity's output in its prompt, a whole-set file's own refusal
+ * in its step.
  */
 
 import fs from 'node:fs';
@@ -41,17 +47,24 @@ import { loadEntities } from '../../parser/load-entities.js';
 import { TablesConfigSchema } from '../../schema/codegen-config.schema.js';
 import { sqlTableCollisionMessage, sqlTableCollisions, type SqlTableOwner } from '../../config/table-naming.js';
 import { junctionTableName } from '../../config/junction-naming.js';
+import { configOrDefaults } from '../../config/project-config.js';
+import { isPatternStackWiring } from '../../targets/apps.js';
+import { GeneratedFileError, isForeignError } from '../../utils/generated-file.js';
 import { subsystemsWithTables } from './subsystem-schema-generator.js';
 import { SUBSYSTEM_TABLES, subsystemTableOwners } from './subsystem-tables.js';
 import { findYamlFiles, listEntityYamls } from '../../utils/find-yaml-files.js';
 import type { AnalysisIssue, ParsedEntity } from '../../analyzer/types.js';
-import { configOrDefaults } from '../../config/project-config.js';
 import { targetPairRow } from '../../targets/pairs.js';
 import { projectLayout } from './project-layout.js';
 import { loadJobs } from '../../parser/load-jobs.js';
 import { jobLoadRejections, jobSubsystemRejections } from './emit-jobs.js';
-import { resolveInstalledSubsystems, type SubsystemName } from './subsystem-detect.js';
-import { issueRejections, type RejectionEntry, type RunRejection } from './run-rejections.js';
+import { isSubsystemInstalled, resolveInstalledSubsystems, type SubsystemName } from './subsystem-detect.js';
+import { issueRejections, textRejection, type RejectionEntry, type RunRejection } from './run-rejections.js';
+import { scopedClientRejections } from './database-file.js';
+import { bridgePrerequisite } from './pattern-stack-subsystems.js';
+import { patternStackRelationshipYamlsRefusal } from './storage-only.js';
+import { renderInputRejections } from './render-inputs.js';
+import { planWholeSet, wholeSetInput, type WholeSetInput, type WholeSetResults } from './whole-set-steps.js';
 import { classGraphRejections } from './class-graph-check.js';
 import { syncRejections } from './project-sync.js';
 import { exposureRejections } from './project-exposure.js';
@@ -67,16 +80,16 @@ export interface EntityTarget {
 export interface EntityPreflight {
 	/** Targets that passed every per-target check — hygen renders these. */
 	validated: EntityTarget[];
-	/** Per-target rejections (schema, `emits:`, `roles:`). */
+	/** Per-target rejections (`emits:`, `roles:`, and what is rendered from a target that has one). */
 	invalid: RunRejection[];
 	/** Run-level rejections: the run stops before hygen whatever `--continue-on-error` says. */
 	runRejections: RunRejection[];
 	emitsErrors: AnalysisIssue[];
 	emitsWarnings: AnalysisIssue[];
-	/** Loaded once here; `entity new`'s post-steps emit from them. */
-	jobLoad: ReturnType<typeof loadJobs>;
-	providerSet: ReturnType<typeof loadProviderSet>;
-	tsAliases: ReturnType<typeof resolveTsconfigAliases>;
+	/** What the whole-set steps read, loaded once here. */
+	input: WholeSetInput;
+	/** What each whole-set step would do: a dry run's report. Null when the run was refused. */
+	plan: WholeSetResults | null;
 }
 
 /** The SQL tables the project's own YAML declares, for the one-table-one-owner check (TABLE-0). */
@@ -125,17 +138,17 @@ export function subsystemTableRefusal(ctx: Context, name: SubsystemName): string
  * `entity new`, `junction new` (through the pre-flight) and `relationship new`.
  *
  * `extra` names target files that may sit outside their directory; they are
- * validated too.
+ * validated too. `entitiesDir` reads another entities root than the project's.
  */
 export function definitionSetRejections(
 	ctx: Context,
-	extra: { entities?: string[]; relationships?: string[] } = {},
+	extra: { entities?: string[]; relationships?: string[]; entitiesDir?: string } = {},
 ): RunRejection[] {
 	const layout = projectLayout(ctx.cwd, ctx.config);
 	const rejections: RunRejection[] = [];
 
 	const entityFiles = new Set([
-		...listEntityYamls(layout.entities, layout.nonEntityDirs),
+		...listEntityYamls(extra.entitiesDir ?? layout.entities, layout.nonEntityDirs),
 		...(extra.entities ?? []),
 	]);
 	for (const file of [...entityFiles].sort()) {
@@ -162,7 +175,16 @@ export function definitionSetRejections(
 	return rejections;
 }
 
-/** Every check `entity new` runs before hygen, for `targets` (absolute YAML paths). */
+/**
+ * Every check there is on what `entity new` would generate for `targets` (absolute YAML paths), in three groups:
+ *
+ * 1. the YAML set and what it stands on: the rules below, each over the whole project;
+ * 2. the templates' own refusals, asked of the entity prompt for each target that passed (`renderInputRejections`);
+ * 3. the whole-set steps' own refusals: each step, on a dry run (`planWholeSet`).
+ *
+ * The last two read a set the first has passed, so they are asked only when it refuses nothing for the whole run. An
+ * entity with an `emits:` or `roles:` error of its own is skipped, and doesn't switch them off. Prints nothing.
+ */
 export async function preflightEntityTargets(
 	ctx: Context,
 	targets: string[],
@@ -235,20 +257,13 @@ export async function preflightEntityTargets(
 		(i) => i.severity === 'warning',
 	);
 
-	for (const w of emitsWarnings) {
-		printWarning(w.message);
-	}
-	const noEmitsCount = emitsWarnings.filter(
-		(w) => w.type === 'no_emits',
-	).length;
-	if (noEmitsCount > 0) {
-		printInfo(`${noEmitsCount} entities missing emits:`);
-	}
-
 	// Run-level rejections (JOBS-2): an input every entity's output depends
 	// on, so it is not one target's problem and `--continue-on-error` does not
 	// apply — the run stops before hygen whatever the flag says.
 	const runRejections: RunRejection[] = [...setRejections];
+	// An event YAML that does not load (or an entity's `events:` that does not
+	// desugar): the event registry every publisher and trigger reads lacks it.
+	runRejections.push(...issueRejections(mergedEventsForEmits.issues));
 
 	// App patterns must be in THIS process's registry before the roles
 	// pre-flight: a role's target qualifies by declaring an `Actor`
@@ -339,19 +354,19 @@ export async function preflightEntityTargets(
 		tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
 		syncMode: projectSyncMode(ctx.config),
 	})) {
-		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: `inheritance: ${issue.message}` });
+		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: issue.message });
 	}
 	// ADR-048 / PART-1: a part's owner edge is in the relations manifest, which reads the whole directory, so a part
 	// violation (P1–P8) in any entity is a run-level rejection too.
 	for (const issue of validateParts(allEntitiesForEmits, {
 		tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
 	})) {
-		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: `parts: ${issue.message}` });
+		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: issue.message });
 	}
 	// VERSION-1: a version's tree is in the relations manifest and in every repository under it, so a violation in any
 	// entity is a run-level rejection too.
 	for (const issue of validateVersions(allEntitiesForEmits, { junctions: junctionSet.junctions })) {
-		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: `versions: ${issue.message}` });
+		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: issue.message });
 	}
 	// EAV-1: a custom-field value table left open gives away what the owners' and the definitions' YAMLs say is somebody's.
 	const { successes: definitionsForEmits } = loadEntitiesFromYaml(
@@ -360,13 +375,13 @@ export async function preflightEntityTargets(
 	for (const issue of validateCustomFields(definitionsForEmits, {
 		tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
 	})) {
-		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: `custom fields: ${issue.message}` });
+		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: issue.message });
 	}
 	// DDL-1: index names are the database's, not a table's, so two entities anywhere in the set can't share one.
 	for (const issue of validateIndexNames(allEntitiesForEmits, {
 		tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
 	})) {
-		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: `index names: ${issue.message}` });
+		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: issue.message });
 	}
 
 	// TABLE-0: one SQL table, one owning definition — entities and junctions
@@ -384,6 +399,16 @@ export async function preflightEntityTargets(
 			message: sqlTableCollisionMessage(c),
 			details: c.owners.map((o) => `${o.owner}: ${o.file ?? 'installed'}`),
 		});
+	}
+
+	// PW-3a, J-1: what pattern-stack wiring has no output for yet, and a bridge whose triggers would never start a run.
+	const relationshipRefusal = patternStackRelationshipYamlsRefusal(ctx);
+	if (relationshipRefusal) runRejections.push({ file: null, message: relationshipRefusal });
+	if (isPatternStackWiring(configOrDefaults(ctx.config).target) && isSubsystemInstalled(ctx, 'bridge')) {
+		const problem = bridgePrerequisite(ctx);
+		if (problem) {
+			runRejections.push({ file: null, message: `target.wiring is pattern-stack and the bridge subsystem is installed, but ${problem}` });
+		}
 	}
 
 	// SYNC-1: an entity that syncs and cannot have a feed (`user_tracking`, `api: false`, a database Electric cannot
@@ -447,16 +472,44 @@ export async function preflightEntityTargets(
 		}
 	}
 
-	return {
-		validated,
-		invalid,
-		runRejections,
-		emitsErrors,
-		emitsWarnings,
-		jobLoad,
-		providerSet,
-		tsAliases,
-	};
+	// The other two groups: the code that would refuse, asked before anything is written.
+	const input = wholeSetInput(ctx, { jobs: jobLoad.jobs, providers: providerSet, aliases: tsAliases?.aliases ?? {} });
+	let plan: WholeSetResults | null = null;
+	if (runRejections.length === 0) {
+		runRejections.push(...renderInputRejections(ctx, validated.map((v) => v.file)));
+		const planned = await planWholeSet(input);
+		plan = planned.plan;
+		// One fault can stop a template and several steps with the same words: it is said once, with the file when one knows it.
+		const said = new Set(runRejections.map((r) => r.message));
+		for (const refusal of planned.refusals) {
+			const rejection = stepRejection(refusal);
+			if (said.has(rejection.message)) continue;
+			said.add(rejection.message);
+			runRejections.push(rejection);
+		}
+	}
+	// SCOPE-1: the app's own database file must wrap its client. Last, since nothing above depends on it.
+	runRejections.push(...scopedClientRejections(ctx));
+
+	return { validated, invalid, runRejections, emitsErrors, emitsWarnings, input, plan: runRejections.length === 0 ? plan : null };
+}
+
+/**
+ * A whole-set step's refusal. On a dry run nothing was to be written, so what `generating` adds (the output it could not
+ * regenerate) is left out of a refusal codegen words itself: that names what is at fault. Any other error (a folder where
+ * a file goes, a bug in a step) says nothing about where, so it keeps the file and `generating`'s words.
+ */
+function stepRejection(err: Error): RunRejection {
+	if (!(err instanceof GeneratedFileError)) return textRejection(null, err.message);
+	if (!(err.cause instanceof Error) || isForeignError(err.cause)) return textRejection(err.file, err.message);
+	return textRejection(null, err.cause.message);
+}
+
+/** The `emits:` warnings, as `entity new` and `junction new` print them. */
+export function printEmitsWarnings(warnings: readonly AnalysisIssue[]): void {
+	for (const w of warnings) printWarning(w.message);
+	const missing = warnings.filter((w) => w.type === 'no_emits').length;
+	if (missing > 0) printInfo(`${missing} entities missing emits:`);
 }
 
 /**

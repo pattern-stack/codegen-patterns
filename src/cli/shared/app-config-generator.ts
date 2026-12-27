@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { OpenApiConfigSchema, type CodegenConfig } from '../../schema/codegen-config.schema.js';
-import { generating } from '../../utils/generated-file.js';
+import { generating, writeGeneratedFile } from '../../utils/generated-file.js';
 
 /** Placeholder serialised as a bare `undefined` (JSON has none). */
 const UNDEFINED = '\u0000undefined\u0000';
@@ -82,13 +82,17 @@ export const jobsInProcessOptions = ${literal(inProcess)} as const;
 `;
 }
 
-/** Write `<generatedDir>/app-config.ts`. Returns the absolute path. */
-export function writeAppConfig(generatedDir: string, config: CodegenConfig | null): string {
+/** Write `<generatedDir>/app-config.ts` (on a dry run, only build it). Returns the absolute path. */
+export function writeAppConfig(
+	generatedDir: string,
+	config: CodegenConfig | null,
+	{ dryRun = false }: { dryRun?: boolean } = {},
+): string {
 	const target = path.join(generatedDir, APP_CONFIG_FILE);
 	// JOBS-0 (#655): a failure names the file (`GeneratedFileError`).
 	generating(target, () => {
-		fs.mkdirSync(generatedDir, { recursive: true });
-		fs.writeFileSync(target, buildAppConfigContent(config));
+		const content = buildAppConfigContent(config);
+		if (!dryRun) writeGeneratedFile(target, content);
 	});
 	return target;
 }

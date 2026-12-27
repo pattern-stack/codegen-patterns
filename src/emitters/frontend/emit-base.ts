@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import type { FrontendEmitContext } from './types';
 import { resolveSync } from '../../derived/sync/mode';
 import { sortEntities } from './types';
-import { withBanner, writeFile } from './emit-utils';
+import { withBanner, writeFile, type WriteFile } from './emit-utils';
 
 const SOURCE_DESC = 'the entity set';
 
@@ -94,15 +94,15 @@ export function getSyncMode(entity: EntityName): SyncMode {
  * Emit the base files into `outDir`. Returns written paths (sorted by emit
  * order: query-client, then config).
  */
-export function emitBase(ctx: FrontendEmitContext, outDir: string): string[] {
+export function emitBase(ctx: FrontendEmitContext, outDir: string, write: WriteFile = writeFile): string[] {
 	const written: string[] = [];
 
 	const queryClientPath = join(outDir, 'query-client.ts');
-	writeFile(queryClientPath, buildQueryClientFile());
+	write(queryClientPath, buildQueryClientFile());
 	written.push(queryClientPath);
 
 	const configPath = join(outDir, 'config.ts');
-	writeFile(configPath, buildConfigFile(ctx));
+	write(configPath, buildConfigFile(ctx));
 	written.push(configPath);
 
 	return written;

@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Builtins, Cli, Command } from 'clipanion';
 import { buildNounSummaryCommand, type NounModule } from './noun-module.js';
-import { setJsonMode } from './ui/json.js';
+import { runCli } from './run-cli.js';
 import { loadContext } from './shared/context.js';
 import { renderPane } from './ui/pane.js';
 import { renderHints } from './ui/hints.js';
@@ -116,10 +116,6 @@ const nouns: NounModule[] = [
 // ---------------------------------------------------------------------------
 
 async function main(): Promise<void> {
-	// Detect --json early so UI helpers short-circuit from the first call.
-	const argv = process.argv.slice(2);
-	if (argv.includes('--json')) setJsonMode(true);
-
 	const cli = new Cli({
 		binaryLabel: 'codegen',
 		binaryName: 'codegen',
@@ -141,7 +137,7 @@ async function main(): Promise<void> {
 		cli.register(buildNounSummaryCommand(noun));
 	}
 
-	await cli.runExit(argv);
+	process.exitCode = await runCli(cli, process.argv.slice(2));
 }
 
 main().catch((err: unknown) => {

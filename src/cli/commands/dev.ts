@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execSync, spawn, spawnSync } from 'node:child_process';
+import { stripVTControlCharacters } from 'node:util';
 import { Command, Option } from 'clipanion';
 import type { CommandClass } from 'clipanion';
 
@@ -63,29 +64,55 @@ export function drizzlePushPlan(
 	};
 }
 
-/** The warning `codegen dev up` prints when the push command fails. */
-export function drizzlePushWarning(stderr: string): string {
-	return `schema push may have failed (is drizzle-kit installed in this project?): ${stderr.slice(0, 200)}`;
+/** How long a command `codegen dev` runs may take before it is stopped. */
+const COMMAND_LIMIT_MS = 30_000;
+/** How much of a failed push's stdout is shown: its end, since drizzle-kit prints its progress there, step after step. */
+const PUSH_PROGRESS_SHOWN = 600;
+
+/**
+ * What `codegen dev up` says when the push command fails, or is stopped for taking longer than `limitMs`. Its stderr comes
+ * first and is never cut: drizzle-kit writes only what went wrong there, and for a refused statement that is the reason and
+ * then the whole SQL, so no cut of a fixed length is sure to keep the reason.
+ */
+export function drizzlePushError(output: { stdout: string; stderr: string }, stoppedAfterMs?: number): string {
+	const [progress, wrong] = [output.stdout, output.stderr].map((text) => stripVTControlCharacters(text).trim()) as [string, string];
+	const end = progress.length > PUSH_PROGRESS_SHOWN ? `…${progress.slice(-PUSH_PROGRESS_SHOWN)}` : progress;
+	const said = [wrong, end].filter((text) => text !== '').join('\n');
+	return stoppedAfterMs === undefined
+		? `schema push failed (is drizzle-kit installed in this project?): ${said}`
+		: `schema push timed out: it was stopped after ${stoppedAfterMs / 1000} s${said === '' ? '' : `. Its output ends: ${said}`}`;
 }
 
-function runCmd(cmd: string, cwd: string, opts?: { silent?: boolean; env?: NodeJS.ProcessEnv }): {
+/** Run the push. Returns why it failed, or null. */
+export function pushSchema(command: string, cwd: string, env: NodeJS.ProcessEnv, limitMs = COMMAND_LIMIT_MS): string | null {
+	const push = runCmd(command, cwd, { env, limitMs });
+	if (push.ok) return null;
+	return drizzlePushError(push, push.timedOut ? limitMs : undefined);
+}
+
+function runCmd(cmd: string, cwd: string, opts?: { silent?: boolean; env?: NodeJS.ProcessEnv; limitMs?: number }): {
 	ok: boolean;
 	stdout: string;
 	stderr: string;
 	code: number;
+	timedOut: boolean;
 } {
 	const parts = cmd.split(' ');
 	const r = spawnSync(parts[0], parts.slice(1), {
 		cwd,
 		encoding: 'utf-8',
-		timeout: 30_000,
+		timeout: opts?.limitMs ?? COMMAND_LIMIT_MS,
 		...(opts?.env ? { env: opts.env } : {}),
 	});
+	const timedOut = (r.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT';
 	return {
-		ok: r.status === 0,
+		// One that was stopped for time didn't finish, whatever it exits with on the signal.
+		ok: r.status === 0 && !timedOut,
 		stdout: r.stdout ?? '',
-		stderr: r.stderr ?? '',
+		// A command that never ran wrote nothing: why it didn't is the only reason there is.
+		stderr: r.stderr || (timedOut ? '' : (r.error?.message ?? '')),
 		code: r.status ?? 1,
+		timedOut,
 	};
 }
 
@@ -107,6 +134,37 @@ export function devStackEnv(pgPort: number, redisPort: number): Record<string, s
 		[DATABASE_URL_ENV]: `postgres://postgres:postgres@localhost:${pgPort}/codegen_dev`,
 		REDIS_URL: `redis://localhost:${redisPort}`,
 	};
+}
+
+/**
+ * The one environment of the push and the app: the caller's, with the dev stack's own database, Redis and port over it. So
+ * neither reaches what the shell or `.env` names (#693).
+ */
+function devEnv(ctx: Context): NodeJS.ProcessEnv {
+	return { ...process.env, ...devStackEnv(getPgPort(ctx), getRedisPort(ctx)), PORT: String(getAppPort(ctx)) };
+}
+
+/**
+ * Start the app in the background, its output in `.dev-app.log`: the one start `dev up` and `dev restart` share. It runs
+ * the layout's `main.ts`, wherever `paths.backend_src` puts it (#527). Returns its pid, once it has had a moment to listen,
+ * and whether it answers; or, when there is no `bun` to run it with, that it never started.
+ */
+function startApp(ctx: Context): { pid: number; healthy: boolean } | { pid: null; error: string } {
+	const logFd = fs.openSync(path.join(ctx.cwd, '.dev-app.log'), 'a');
+	const child = spawn('bun', [path.relative(ctx.cwd, projectLayout(ctx.cwd, ctx.config).mainTs)], {
+		cwd: ctx.cwd,
+		detached: true,
+		stdio: ['ignore', logFd, logFd],
+		env: devEnv(ctx),
+	});
+	// A process that can't be started says so later, as an event that ends this one when nobody listens. The pid says it now.
+	child.on('error', () => {});
+	child.unref();
+	fs.closeSync(logFd);
+	if (child.pid === undefined) return { pid: null, error: "the app was not started: 'bun' could not be run (is it on your PATH?)" };
+	writeAppPid(ctx.cwd, child.pid);
+	spawnSync('sleep', ['2']);
+	return { pid: child.pid, healthy: checkApp(ctx.cwd, getAppPort(ctx)).healthy };
 }
 
 function composeFilePath(cwd: string): string {
@@ -315,54 +373,30 @@ export class DevUpCommand extends Command {
 
 		// 4. Run schema push/migration if drizzle config exists
 		const pushPlan = drizzlePushPlan(ctx.cwd);
+		let schema: { pushed: boolean; error: string | null } | null = null;
 		if (pushPlan) {
-			if (!isJsonMode()) printInfo('pushing database schema...');
-			// The dev stack's own database, as the app start below gets it (#693): never what the shell or .env names.
-			const push = runCmd(pushPlan.command, ctx.cwd, { env: { ...process.env, ...devStackEnv(pgPort, redisPort) } });
-			if (!push.ok) {
-				printWarning(drizzlePushWarning(push.stderr));
-			} else {
-				if (!isJsonMode()) printSuccess('schema pushed');
-			}
+			printInfo('pushing database schema...');
+			const error = pushSchema(pushPlan.command, ctx.cwd, devEnv(ctx));
+			schema = { pushed: error === null, error };
+			// An error, and still not the end: the app starts, over the schema the database has.
+			if (error !== null) printError(error, { whole: true });
+			else printSuccess('schema pushed');
 		}
 
 		// 5. Start the app (unless --no-app)
+		let appError: string | null = null;
 		if (!this.noApp) {
 			const existingPid = readAppPid(ctx.cwd);
 			if (existingPid) {
 				if (!isJsonMode()) printInfo(`app already running (PID ${existingPid})`);
 			} else {
-				if (!isJsonMode()) printInfo('starting NestJS app...');
-				const logFile = path.join(ctx.cwd, '.dev-app.log');
-				const logFd = fs.openSync(logFile, 'a');
-
-				const child = spawn('bun', ['src/main.ts'], {
-					cwd: ctx.cwd,
-					detached: true,
-					stdio: ['ignore', logFd, logFd],
-					env: {
-						...process.env,
-						...devStackEnv(pgPort, redisPort),
-						PORT: String(appPort),
-					},
-				});
-				child.unref();
-				fs.closeSync(logFd);
-
-				if (child.pid) {
-					writeAppPid(ctx.cwd, child.pid);
-					// Wait briefly for app to start
-					spawnSync('sleep', ['2']);
-					const appStatus = checkApp(ctx.cwd, appPort);
-					if (appStatus.healthy) {
-						if (!isJsonMode()) printSuccess(`app running on port ${appPort} (PID ${child.pid})`);
-					} else {
-						if (!isJsonMode())
-							printWarning(
-								`app started (PID ${child.pid}) but not responding yet — check logs with: codegen dev logs`,
-							);
-					}
-				}
+				printInfo('starting the app...');
+				const app = startApp(ctx);
+				if (app.pid === null) {
+					appError = app.error;
+					printError(app.error);
+				} else if (app.healthy) printSuccess(`app running on port ${appPort} (PID ${app.pid})`);
+				else printWarning(`app started (PID ${app.pid}) but not responding yet — check logs with: codegen dev logs`);
 			}
 		}
 
@@ -372,14 +406,15 @@ export class DevUpCommand extends Command {
 				command: 'dev up',
 				postgres: { port: pgPort, healthy: pgReady },
 				redis: { port: redisPort, healthy: redisReady },
-				app: this.noApp ? null : { port: appPort, pid: readAppPid(ctx.cwd) },
+				schema,
+				app: this.noApp ? null : { port: appPort, pid: readAppPid(ctx.cwd), error: appError },
 			});
 		} else {
 			console.log('');
 			renderDevStatus(ctx);
 		}
 
-		return 0;
+		return schema?.error || appError ? 1 : 0;
 	}
 }
 
@@ -566,8 +601,6 @@ export class DevRestartCommand extends Command {
 		});
 
 		const appPort = getAppPort(ctx);
-		const pgPort = getPgPort(ctx);
-		const redisPort = getRedisPort(ctx);
 
 		// Kill existing app
 		const pid = readAppPid(ctx.cwd);
@@ -585,36 +618,16 @@ export class DevRestartCommand extends Command {
 		spawnSync('sleep', ['1']);
 
 		// Restart
-		const logFile = path.join(ctx.cwd, '.dev-app.log');
-		const logFd = fs.openSync(logFile, 'a');
-
-		const child = spawn('bun', ['src/main.ts'], {
-			cwd: ctx.cwd,
-			detached: true,
-			stdio: ['ignore', logFd, logFd],
-			env: {
-				...process.env,
-				...devStackEnv(pgPort, redisPort),
-				PORT: String(appPort),
-			},
-		});
-		child.unref();
-		fs.closeSync(logFd);
-
-		if (child.pid) {
-			writeAppPid(ctx.cwd, child.pid);
-			spawnSync('sleep', ['2']);
-			const status = checkApp(ctx.cwd, appPort);
-			if (status.healthy) {
-				if (!isJsonMode()) printSuccess(`app restarted on port ${appPort} (PID ${child.pid})`);
-			} else {
-				if (!isJsonMode())
-					printWarning(`app restarted (PID ${child.pid}) but not responding yet`);
-			}
+		const app = startApp(ctx);
+		if (app.pid === null) {
+			printError(app.error);
+			return 1;
 		}
+		if (app.healthy) printSuccess(`app restarted on port ${appPort} (PID ${app.pid})`);
+		else printWarning(`app restarted (PID ${app.pid}) but not responding yet`);
 
 		if (isJsonMode()) {
-			printJson({ command: 'dev restart', pid: child.pid, port: appPort });
+			printJson({ command: 'dev restart', pid: app.pid, port: appPort });
 		}
 
 		return 0;

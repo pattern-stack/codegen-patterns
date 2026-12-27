@@ -75,17 +75,50 @@ const GEN_DIR = join(TEST_DIR, 'gen');
 const TEST_CONFIG = join(FIXTURES_DIR, 'codegen.config.yaml');
 const ROOT_CONFIG = join(ROOT, 'codegen.config.yaml');
 
-// Test-specific output paths (must match test/fixtures/codegen.config.yaml)
-// These are hardcoded here to avoid circular dependency with config loading
-const OUTPUT_PATHS = [
+/**
+ * What a run writes: `written` is wiped at the start and filled, `as` is where it is in the snapshot. The first two must
+ * match test/fixtures/codegen.config.yaml; they are listed here to avoid a circular dependency with config loading.
+ *
+ * No `written` folder holds a tracked file (#920; `gates-can-fail.test.ts`). The runtime one is a scratch copy under
+ * `test/tmp/`: a run that failed between the wipe and the fill used to leave `runtime/subsystems/events/generated/` with
+ * nothing in it, and typecheck red far from the cause.
+ */
+const OUTPUTS: { written: string; as: string }[] = [
   // The backend module tree (paths.modules_dir, default <backend_src>/modules)
-  'packages/api/src/modules',
+  { written: 'packages/api/src/modules', as: 'packages/api/src/modules' },
   // ADR-017 barrels (modules.ts, schema.ts) + the REL-1 relation manifest
   // (relations.ts) — paths.generated, default <backend_src>/generated
-  'packages/api/src/generated',
+  { written: 'packages/api/src/generated', as: 'packages/api/src/generated' },
   // EVT-3: generated event-codegen artifacts (types, schemas, registry, bus, index)
-  'runtime/subsystems/events/generated',
+  { written: 'test/tmp/baseline/events/generated', as: 'runtime/subsystems/events/generated' },
 ];
+
+/** Where a run writes the folder the snapshot has as `as`. */
+function writtenFor(as: string): string {
+  const output = OUTPUTS.find((o) => o.as === as);
+  if (!output) throw new Error(`run-test.ts writes no '${as}'`);
+  return join(ROOT, output.written);
+}
+
+/**
+ * The event set the runtime itself ships and imports: tracked, and equal to the snapshot's. `compare` holds it to that;
+ * only `baseline`, the explicit update, writes it.
+ */
+const TRACKED_EVENTS = 'runtime/subsystems/events/generated';
+
+/**
+ * The templates read `junctions/` and `relationships/` at the project root, which is the repo root here, and has neither.
+ * An interrupted scaffold run leaves its own, and every parent entity then renders with a fan-out (#932).
+ */
+function refuseLeftovers() {
+  const left = ['junctions', 'relationships'].filter((dir) => existsSync(join(ROOT, dir)));
+  if (left.length === 0) return;
+  console.error(
+    `${left.map((dir) => join(ROOT, dir)).join(' and ')}: left by an interrupted scaffold run, and read by the templates ` +
+      'this run renders. Remove it, then run again.',
+  );
+  process.exit(1);
+}
 
 function getAllFiles(dir: string, files: string[] = []): string[] {
   if (!existsSync(dir)) return files;
@@ -131,27 +164,16 @@ function captureOutputState(targetDir: string) {
   }
   mkdirSync(targetDir, { recursive: true });
 
-  for (const outputPath of OUTPUT_PATHS) {
-    const srcPath = join(ROOT, outputPath);
-    const destPath = join(targetDir, outputPath);
-
-    if (existsSync(srcPath)) {
-      if (srcPath.endsWith('.ts')) {
-        // Single file
-        mkdirSync(join(destPath, '..'), { recursive: true });
-        cpSync(srcPath, destPath);
-      } else {
-        // Directory
-        mkdirSync(destPath, { recursive: true });
-        cpSync(srcPath, destPath, { recursive: true });
-      }
-    }
+  for (const { written, as } of OUTPUTS) {
+    const srcPath = join(ROOT, written);
+    if (existsSync(srcPath)) cpSync(srcPath, join(targetDir, as), { recursive: true });
   }
 
   console.log('✅ Capture complete');
 }
 
 function runCodegen() {
+  refuseLeftovers();
   console.log('🔧 Running codegen for all fixtures...');
 
   // Set up test config at ROOT
@@ -162,12 +184,7 @@ function runCodegen() {
   // a previous invocation (or the dev's enclosing directory contamination
   // when ROOT was miscomputed) left behind. Mirrors the CI environment,
   // which always starts from a fresh checkout.
-  for (const outputPath of OUTPUT_PATHS) {
-    const abs = join(ROOT, outputPath);
-    if (existsSync(abs)) {
-      rmSync(abs, { recursive: true });
-    }
-  }
+  for (const { written } of OUTPUTS) rmSync(join(ROOT, written), { recursive: true, force: true });
 
   // Sort fixtures alphabetically so run order is deterministic regardless of
   // the underlying filesystem's `readdir` semantics. Without this, Linux
@@ -234,11 +251,10 @@ function runCodegen() {
   );
 
   // EVT-3: generate event-codegen artifacts from fixture events + entity
-  // `events:` blocks (mirrors EntityNewCommand post-step). Writes five files
-  // under runtime/subsystems/events/generated/.
+  // `events:` blocks (mirrors `entity new`'s events step). Writes five files.
   console.log('   Generating: events/generated/ (types, schemas, registry, bus, index)');
   const eventsFixturesDir = join(FIXTURES_DIR, 'events');
-  const eventCodegenOutputDir = join(ROOT, 'runtime/subsystems/events/generated');
+  const eventCodegenOutputDir = writtenFor('runtime/subsystems/events/generated');
   execSync(
     `bun -e "import { generateEventCodegen } from './src/cli/shared/event-codegen-generator.js'; await generateEventCodegen({ entitiesDir: '${stageEntityOnlyFixtures()}', nonEntityDirs: [], eventsDir: '${eventsFixturesDir}', outputDir: '${eventCodegenOutputDir}' });"`,
     { cwd: CODEGEN_DIR, stdio: 'pipe' },
@@ -455,6 +471,14 @@ function compare(): { passed: boolean; details: string[] } {
     }
   }
 
+  // The runtime's own copy of the event set, which nothing above wrote.
+  for (const file of getAllFiles(join(BASELINE_DIR, TRACKED_EVENTS))) {
+    const tracked = join(ROOT, relative(BASELINE_DIR, file));
+    if (compareFiles(file, tracked).match) continue;
+    details.push(`❌ The tracked ${relative(ROOT, tracked)} is not the snapshot's: \`just baseline\` writes both`);
+    passed = false;
+  }
+
   return { passed, details };
 }
 
@@ -463,8 +487,14 @@ const command = process.argv[2];
 
 switch (command) {
   case 'baseline':
-    // Capture current output as baseline
+    // Capture current output as baseline: the last `generate` or `full` run's, all of it
+    for (const { written } of OUTPUTS) {
+      if (existsSync(join(ROOT, written))) continue;
+      console.error(`${written} is not there: run "bun test/run-test.ts generate" first.`);
+      process.exit(1);
+    }
     captureOutputState(BASELINE_DIR);
+    cpSync(join(BASELINE_DIR, TRACKED_EVENTS), join(ROOT, TRACKED_EVENTS), { recursive: true });
     console.log('\n📋 Baseline captured. Run "bun test/run-test.ts full" after refactoring to verify.');
     break;
 

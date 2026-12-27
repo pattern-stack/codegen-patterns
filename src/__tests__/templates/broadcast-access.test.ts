@@ -29,6 +29,7 @@ import { TENANT_LEVEL } from '../../../runtime/access/names';
 import { tryGetRequester, type RequesterContext } from '../../../runtime/base-classes/tenant-context';
 import { AUTH_USER_CONTEXT, type IUserContext } from '../../../runtime/subsystems/auth';
 import { tscGateErrors } from '../../../test/smoke/_consumer-errors';
+import { runPinned } from '../_pinned-tools';
 import { invokeHygen } from '../../cli/shared/hygen.js';
 
 const REPO = path.resolve(import.meta.dirname, '..', '..', '..');
@@ -428,8 +429,6 @@ describe.each(['package', 'vendored'] as const)('generated broadcast, runtime: %
 	});
 
 	test('the tree and the guide type-check', () => {
-		const tsc = Bun.spawnSync(['bun', path.join(REPO, 'node_modules/typescript/bin/tsc'), '-p', dir], { cwd: dir });
-		const run = { code: tsc.exitCode, output: `${tsc.stdout}${tsc.stderr}` };
-		expect(tscGateErrors(run, dir)).toEqual([]);
+		expect(tscGateErrors(runPinned('tsc', ['-p', dir], { cwd: dir }), dir)).toEqual([]);
 	}, 60_000);
 });

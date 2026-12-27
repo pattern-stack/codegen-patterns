@@ -21,7 +21,7 @@
 
 import { join } from 'node:path';
 import type { FrontendEmitContext, ProviderCatalogInput } from './types';
-import { withBanner, writeFile } from './emit-utils';
+import { withBanner, writeFile, type WriteFile } from './emit-utils';
 
 const SOURCE_DESC = 'definitions/providers';
 
@@ -129,9 +129,9 @@ ${groups}
  * the project has no provider definitions (entity-only consumers emit no
  * catalog and the root barrel omits the export).
  */
-export function emitProviders(ctx: FrontendEmitContext, outDir: string): string[] {
+export function emitProviders(ctx: FrontendEmitContext, outDir: string, write: WriteFile = writeFile): string[] {
 	if (!ctx.providers || ctx.providers.length === 0) return [];
 	const path = join(outDir, 'providers.ts');
-	writeFile(path, buildProvidersFile(ctx));
+	write(path, buildProvidersFile(ctx));
 	return [path];
 }

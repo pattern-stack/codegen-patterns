@@ -98,8 +98,7 @@ export interface AuthScaffoldLocalsInput {
  * - `schemaPath` resolves through `projectLayout(...).subsystems` so it
  *   matches exactly where `copyRuntime` would have emitted the file
  *   (before `backendFileFilter` skipped it — see subsystem.ts).
- * - `appModulePath` resolves to `<cwd>/<paths.backend_src>/app.module.ts`,
- *   falling back to `<cwd>/src/app.module.ts`. Hygen's `inject: append:`
+ * - `appModulePath` resolves to `<cwd>/<paths.backend_src>/app.module.ts`. Hygen's `inject: append:`
  *   tolerates a missing target (appends to an empty file), so we don't
  *   gate on `fileExists`.
  * - `redirectUriBase` defaults to `http://localhost:3000`; only a

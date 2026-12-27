@@ -7,9 +7,9 @@
  * `runtime/subsystems/bridge/generated/registry.ts` — a `Record<EventType,
  * BridgeTriggerEntry[]>` keyed by event type and ordered by declaration.
  *
- * Build-time validation: every `triggers[].event` must appear in the
- * generated `eventRegistry` (read from
- * `runtime/subsystems/events/generated/registry.ts`). Unknown event type ⇒
+ * Build-time validation: every `triggers[].event` must be an event this run's
+ * YAML declares (what the event codegen writes into `eventRegistry`; the last
+ * run's generated file is not read, it may be stale). Unknown event type ⇒
  * hard error with file path + line, citing the spec's Decision 5.
  *
  * Empty case: no handler files / no `triggers:` arrays ⇒ emit
@@ -37,6 +37,7 @@ import ts from 'typescript';
 
 import { subsystemCoreImport, type RuntimeMode } from './runtime-import.js';
 import type { TargetWiring } from '../../targets/apps.js';
+import type { EventDefinition } from '../../schema/event-definition.schema.js';
 import { rowFor } from '../../utils/keyed-row.js';
 import { generating } from '../../utils/generated-file.js';
 
@@ -87,11 +88,10 @@ export interface BridgeRegistryGeneratorOptions {
   /** Absolute path to the handlers directory. Walked recursively. */
   handlersDir: string;
   /**
-   * Absolute path to the generated events directory; the generator reads
-   * `registry.ts` from here to build the known-event-types set.
-   * `undefined` ⇒ skip validation (fixtures, tests).
+   * Every event this run's YAML declares (`collectMergedEvents`): a trigger on any other is refused. Empty means that
+   * no event is declared, so every trigger is.
    */
-  eventsGeneratedDir?: string;
+  events: ReadonlyArray<Pick<EventDefinition, 'type' | 'tier'>>;
   /** Absolute path to the output directory. Vendored mode: the vendored
    * `bridge/generated/`. Package mode: the consumer's `src/generated/`. */
   outputDir: string;
@@ -174,6 +174,8 @@ export interface BridgeRegistryResult {
    * `registry.ts` left behind from a prior run is removed in this case.
    */
   skipped: boolean;
+  /** That stray file, removed; or, on a dry run, the one the real run removes. */
+  removed: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -188,11 +190,6 @@ const HEADER =
 // Errors
 // ---------------------------------------------------------------------------
 
-/**
- * Thrown when a `jobTriggers(...)` trigger references an event type that does
- * not exist in the generated `eventRegistry`. ADR-023 §Decision 5
- * (build-time validation against `eventRegistry`).
- */
 /**
  * Thrown when the registry would emit two triggers with the same
  * `(event, jobKey)` pair. ADR-023 §`publishAndStart` + existing
@@ -264,6 +261,10 @@ export class AuditEventTriggerError extends Error {
   }
 }
 
+/**
+ * Thrown when a `jobTriggers(...)` trigger references an event no YAML declares
+ * (ADR-023 §Decision 5, build-time validation).
+ */
 export class UnknownTriggerEventError extends Error {
   override readonly name = 'UnknownTriggerEventError';
   constructor(
@@ -275,7 +276,7 @@ export class UnknownTriggerEventError extends Error {
   ) {
     super(
       `UnknownTriggerEventError: jobTriggers('${jobKey}') trigger references ` +
-        `event '${event}' which does not exist in the generated eventRegistry. ` +
+        `event '${event}' which does not exist: no events YAML and no entity \`events:\` declares it. ` +
         `Source: ${sourceFile}:${sourceLine}. ` +
         `Known event types (${knownEventTypes.length}): ` +
         (knownEventTypes.length > 0
@@ -407,11 +408,12 @@ export function scanHandlerFiles(handlersDir: string): ScannedTrigger[] {
 
 /**
  * Read the generated `events/registry.ts` file and extract the set of
- * known event-type string literals. Lightweight regex scan (the file is
- * codegen-stable and machine-emitted — no need to parse it as TS).
+ * known event-type string literals (`events consumers`, which reports on what
+ * was generated). Lightweight regex scan (the file is codegen-stable and
+ * machine-emitted — no need to parse it as TS).
  *
  * Returns an empty array if the file doesn't exist (consumer hasn't run
- * `gen-all` yet, fixture-only test, etc.); validation is then skipped.
+ * `gen-all` yet, fixture-only test, etc.).
  */
 export function readKnownEventTypes(eventsGeneratedDir?: string): string[] {
   if (!eventsGeneratedDir) return [];
@@ -432,50 +434,16 @@ export function readKnownEventTypes(eventsGeneratedDir?: string): string[] {
 }
 
 /**
- * Read the generated `events/registry.ts` file and extract the `tier`
- * field for each event entry. Returns a Map keyed by event type. Events
- * without a `tier` field (older registries pre-AUDIT-2) are reported as
- * `domain` for safety.
- *
- * Lightweight regex scan — same approach as `readKnownEventTypes`. The
- * file is codegen-stable and machine-emitted.
- */
-export function readEventTiers(
-  eventsGeneratedDir?: string,
-): Map<string, 'domain' | 'audit'> {
-  const out = new Map<string, 'domain' | 'audit'>();
-  if (!eventsGeneratedDir) return out;
-  const registryPath = path.join(eventsGeneratedDir, 'registry.ts');
-  if (!fs.existsSync(registryPath)) return out;
-  const text = fs.readFileSync(registryPath, 'utf8');
-  // Match each entry block:
-  //   'event_type': {
-  //     type: 'event_type',
-  //     tier: 'audit',
-  //     ...
-  //   },
-  // The tier line, when present, is the first or second line after the key.
-  const re =
-    /'([a-zA-Z0-9_.-]+)':\s*\{[^}]*?tier:\s*'(domain|audit)'/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) !== null) {
-    out.set(m[1]!, m[2] as 'domain' | 'audit');
-  }
-  return out;
-}
-
-/**
- * Throws `AuditEventTriggerError` on the first trigger whose event has
- * `tier: 'audit'` in the events registry. AUDIT-2: audit events are not
- * bridge-eligible.
+ * Throws `AuditEventTriggerError` on the first trigger whose event is
+ * `tier: 'audit'`. AUDIT-2: audit events are not bridge-eligible.
  */
 export function validateNoAuditTriggers(
   triggers: ScannedTrigger[],
-  eventTiers: Map<string, 'domain' | 'audit'>,
+  events: BridgeRegistryGeneratorOptions['events'],
 ): void {
-  if (eventTiers.size === 0) return;
+  const audit = new Set(events.filter((e) => e.tier === 'audit').map((e) => e.type));
   for (const t of triggers) {
-    if (eventTiers.get(t.event) === 'audit') {
+    if (audit.has(t.event)) {
       throw new AuditEventTriggerError(
         t.event,
         t.jobKey,
@@ -487,11 +455,6 @@ export function validateNoAuditTriggers(
   }
 }
 
-/**
- * Throws `UnknownTriggerEventError` on first unknown trigger event.
- * Skips validation when `knownEventTypes` is empty (no registry to
- * validate against).
- */
 /**
  * Throws `DuplicateTriggerError` on the first `(event, jobKey)` pair
  * that appears in two or more scanned triggers. Codegen-time guard for
@@ -523,11 +486,11 @@ export function validateNoDuplicateTriggers(
   }
 }
 
+/** Throws `UnknownTriggerEventError` on the first trigger on an event no YAML declares. */
 export function validateAgainstEventRegistry(
   triggers: ScannedTrigger[],
   knownEventTypes: string[],
 ): void {
-  if (knownEventTypes.length === 0) return;
   const known = new Set(knownEventTypes);
   for (const t of triggers) {
     if (!known.has(t.event)) {
@@ -616,7 +579,7 @@ export async function generateBridgeRegistry(
 ): Promise<BridgeRegistryResult> {
   const {
     handlersDir,
-    eventsGeneratedDir,
+    events,
     outputDir,
     mode = 'vendored',
     bridgeInstalled = false,
@@ -638,10 +601,8 @@ export async function generateBridgeRegistry(
       ? bridgeInstalled
       : fs.existsSync(path.resolve(outputDir, '..', 'bridge.protocol.ts'));
   if (!installed) {
-    const strayPath = path.join(outputDir, outputFileName);
-    if (!dryRun && fs.existsSync(strayPath)) {
-      fs.rmSync(strayPath);
-    }
+    const removed = [path.join(outputDir, outputFileName)].filter((f) => fs.existsSync(f));
+    if (!dryRun) for (const f of removed) fs.rmSync(f);
     return {
       outputDir,
       triggerCount: 0,
@@ -650,6 +611,7 @@ export async function generateBridgeRegistry(
       written: false,
       files: [],
       skipped: true,
+      removed,
     };
   }
 
@@ -667,14 +629,12 @@ export async function generateBridgeRegistry(
   //     such pair; without this guard, duplicates double-spawn).
   validateNoDuplicateTriggers(triggers);
 
-  // 2b. Validate against eventRegistry (no-op if registry not present).
-  const knownEventTypes = readKnownEventTypes(eventsGeneratedDir);
-  validateAgainstEventRegistry(triggers, knownEventTypes);
+  // 2b. Reject a trigger on an event no YAML declares.
+  validateAgainstEventRegistry(triggers, events.map((e) => e.type).sort());
 
   // 2c. Reject triggers on audit-tier events (AUDIT-2). Audit events
   //     are observational and not bridge-eligible by design.
-  const eventTiers = readEventTiers(eventsGeneratedDir);
-  validateNoAuditTriggers(triggers, eventTiers);
+  validateNoAuditTriggers(triggers, events);
 
   // 3. Build content.
   const content = buildBridgeRegistryContent(triggers, typeImport);
@@ -703,5 +663,6 @@ export async function generateBridgeRegistry(
     written,
     files: [file],
     skipped: false,
+    removed: [],
   };
 }

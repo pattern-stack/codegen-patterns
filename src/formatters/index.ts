@@ -5,5 +5,5 @@
  */
 
 export { formatConsole } from './console-formatter';
-export { formatJson, formatStatsJson, formatIssuesJson } from './json-formatter';
+export { analysisPayload, formatJson, formatIssuesJson, statsPayload } from './json-formatter';
 export { formatMarkdown, formatMermaidGraph } from './markdown-formatter';

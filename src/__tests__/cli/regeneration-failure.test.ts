@@ -189,9 +189,7 @@ describe('subsystem install regenerates from the config block it just wrote (JOB
 });
 
 describe('entity new fails when a post-step cannot regenerate a file the app imports (JOBS-1, #660)', () => {
-	// Package mode (the default); the only entity YAML is invalid, so hygen does
-	// nothing and the barrels (nothing installed) succeed — the step under test
-	// is the first to fail.
+	// Package mode (the default), nothing installed.
 	const project = (extra = '') => {
 		const root = mkProject(`paths:\n  entities: entities\n${extra}`);
 		fs.mkdirSync(path.join(root, 'entities'));
@@ -210,18 +208,17 @@ describe('entity new fails when a post-step cannot regenerate a file the app imp
 		expect(payload.error).toContain(`could not regenerate ${file}: EISDIR`);
 	});
 
-	test('event codegen — an error-severity issue (nothing written) fails, naming the output dir', async () => {
+	test('a bad event YAML never gets that far: it is refused before anything is written, by name (CLI-2)', async () => {
 		const root = project();
 		fs.mkdirSync(path.join(root, 'events'));
 		fs.writeFileSync(path.join(root, 'events', 'bad.yaml'), 'events:\n  - name: not an event\n');
 		const { code, out } = await run(['entity', 'new', '--all', '--force', '--cwd', root]);
 		expect(code).toBe(1);
-		expect(out).toContain(`could not regenerate ${path.join(root, 'src/generated/events')}: `);
-		expect(out).toContain('bad.yaml');
-		expect(fs.existsSync(path.join(root, 'src/generated/events/types.ts'))).toBe(false);
+		expect(out).toContain('bad.yaml — ');
+		expect(fs.existsSync(path.join(root, 'src'))).toBe(false);
 	});
 
-	test('bridge registry — a duplicate trigger fails, naming the output dir', async () => {
+	test('nor does a duplicate trigger', async () => {
 		const root = project('subsystems:\n  install: [bridge]\n');
 		fs.mkdirSync(path.join(root, 'src/jobs'), { recursive: true });
 		fs.writeFileSync(
@@ -237,7 +234,8 @@ describe('entity new fails when a post-step cannot regenerate a file the app imp
 		);
 		const { code, out } = await run(['entity', 'new', '--all', '--force', '--cwd', root]);
 		expect(code).toBe(1);
-		expect(out).toContain(`could not regenerate ${path.join(root, 'src/generated')}: DuplicateTriggerError`);
-		expect(out).not.toContain('bridge registry codegen failed');
+		expect(out).toContain('DuplicateTriggerError: 2 jobTriggers(...) entries');
+		expect(out).toContain('welcome.handler.ts:3');
+		expect(fs.existsSync(path.join(root, 'src/generated'))).toBe(false);
 	});
 });

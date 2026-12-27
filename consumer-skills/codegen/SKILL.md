@@ -244,7 +244,7 @@ codegen entity new entities/<file>.yaml   # generate one entity
 codegen entity new --all                  # regenerate every entity in entities/
 codegen entity new --all --dry-run        # preview
 codegen entity list                       # tabular list
-codegen entity validate --strict          # validate YAML + cross-refs (warnings fail)
+codegen entity validate --strict          # the check for CI: all `entity new` refuses, and more; writes nothing (warnings fail)
 codegen relationship new --all            # relationships/*.yaml — junction tables
 codegen junction new --all                # junctions/*.yaml — first-class M:N with role/temporal metadata
 
@@ -299,9 +299,17 @@ codegen entity new --all --force && codegen junction new --all --force
   or a provider YAML (`definitions/providers/`) that does not load or validate
   stops the whole run before anything is written — exit 1, the file and reason
   printed (`--json`: `failed[]`, `stopped: 'pre-flight'`) — whatever
-  `--continue-on-error` says: every entity's output depends on them. A bad
-  entity YAML only skips that entity (exit 1 at the end). Fix the file and
-  re-run. A valid job YAML stops the run the same way when the integration
+  `--continue-on-error` says: every entity's output depends on them. So does
+  everything else generation can't do: an index name Postgres would cut, a
+  trigger on an event nobody declares, a role granted a permission that does
+  not exist, a live feed of rows it can't keep to their owner. Only an `emits:`
+  or `roles:` error skips its own entity and goes on (exit 1 at the end). Fix
+  the file and re-run. **Run `codegen entity validate` in CI.** It writes
+  nothing, refuses everything `entity new` refuses, and is the stricter of the
+  two: `entity new` and its `--dry-run` accept a `queries:` entry on a field
+  that isn't there, a `has_many` / `has_one` to an entity that isn't there, a
+  metric over no measure, and a field an app pattern already adds as a column.
+  A valid job YAML stops the run the same way when the integration
   subsystem is not installed — every arm's `read:` block types against it —
   naming the job, the arm and `codegen subsystem install integration`.
   `orchestration gen` stops the same way on a pattern file it cannot

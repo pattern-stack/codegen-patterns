@@ -43,13 +43,25 @@ codegen entity new --all                  # every YAML under paths.entities (def
 codegen entity new --all --only <names>   # subset
 codegen entity new --all --dry-run | --force | --no-continue-on-error
 codegen entity list [--pattern <P>] [--format json]
-codegen entity validate [dir] [--strict]  # schema + cross-refs; --strict fails on warnings
+codegen entity validate [--strict]        # all entity new refuses + its own analysis, writes nothing; --strict fails on warnings
 
 codegen relationship new <yaml> | --all   # relationships/ — junction tables between entities
 codegen relationship list
 codegen junction new <yaml> | --all       # junctions/ — first-class M:N with role/temporal/sourcing metadata
 codegen junction list
 ```
+
+**The pre-flight is the one verdict on what can be generated** (CLI-2 §2, `preflightEntityTargets`): `entity new`, its
+`--dry-run`, `junction new` and `entity validate` make the same call, so all of them refuse what it refuses, and nothing is
+written. `entity validate` is stricter, and is what CI should run: its own analysis (`analyzeDomain`) also refuses a
+`queries: by:` on a missing field, a `has_many` / `has_one` to a missing entity, a metric over no measure, and an app
+pattern's column that is also a field, which `entity new` and `--dry-run` accept. After the rules below the pre-flight
+asks the templates (`renderInputRejections`: the entity prompt, per target, in one Bun process) and then runs every row
+of `WHOLE_SET_STEPS` (`src/cli/shared/whole-set-steps.ts`) with `dryRun`; a real run executes the same rows after Hygen. Both
+are run-level. `entity validate` prints its own analysis's errors, then the rejections it had not already reported
+(`rejectionIssues`). A refusal a step words itself is printed as it is; any other error in a step (a folder where a file
+goes, a bug) keeps the file it was about (`isForeignError`, `src/utils/generated-file.ts`). `--dry-run` names what the real
+run would delete too (`removed`).
 
 `entity new` pre-flights each target (schema, `emits:`, `roles:`) and prints every rejection with its reasons in every
 mode; `--json` carries them in `failed[].details`. Continue-on-error is the default for `emits:` / `roles:` rejections:
@@ -70,11 +82,17 @@ YAML in a project without the integration subsystem is a run-level rejection too
 `jobSubsystemRejections` in `emit-jobs.ts`): every arm's `read:` is a `DetectionConfig` the handler base imports from
 the integration barrel, so the refusal names the job, its arm(s) and `codegen subsystem install integration`. The
 installed set is `resolveInstalledSubsystems` (vendored module file / `subsystems.install`) — never a second detector. The provider
-set is loaded and validated once, in the pre-flight (`loadProviderSet`), and emitted from in the post-step
-(`emitProviderModules`); the rejection helpers are `src/cli/shared/run-rejections.ts`. Every other stop before a
-target is considered — no entity YAML, `--all` plus a path, neither, a dirty generated-output tree without `--force`
-— prints `{ command: 'entity new', status: 'error', error }` under `--json` (#669); the dirty-tree check stops the
-JSON run too.
+set is loaded and validated once, in the pre-flight (`loadProviderSet`), and emitted from in its whole-set step
+(`emitProviderModules`); the rejection helpers are `src/cli/shared/run-rejections.ts`.
+
+**A command that fails says so, under `--json` too** (CLI-2 §3, `src/cli/run-cli.ts`). A command reports with `printError` and
+an exit code, in both modes; when it exits non-zero without a payload of its own, `runCli` prints
+`{ command, status: 'error', error }` from those messages (or a bad config's, or an unknown command's), and beside a payload
+they go to stderr. So never write that
+envelope in a command, never print JSON past `printJson`, and never let a stop depend on the mode: uncommitted changes
+stop `entity` / `junction` / `relationship new`, `subsystem install` / `remove` and `skills install` in both. A test that
+wants the envelope runs `runCli(cli, argv)`, not `cli.run`. Studio reads every answer through `cliAnswer`
+(`src/studio/server/cli-answer.ts`), where `error` becomes the 502's detail.
 
 **Junction fan-out (JUNC-0, #678).** A junction is mirrored onto both parents — `attach<Right>` / `detach<Right>` /
 `<rightPlural>List` / `<rightPlural>SetPrimary` on the left, `addTo<Left>` / `removeFrom<Left>` / `<leftPlural>List` /
@@ -83,7 +101,7 @@ out). The parent's **own** backend `service.ejs.t` / `module.ejs.t` render it fr
 (`templates/_shared/junction-fan-out.mjs`: `junctionNaming`, `loadJunctionDefinitions`, `junctionFanOutFor` →
 `junctionFanOut`); nothing injects into a parent. `junction new` writes the junction's own files and then re-renders
 both endpoints through `entity new`'s per-target path (`src/cli/shared/entity-render.ts`: `preflightEntityTargets` +
-`renderEntityTargets`, no post-steps). So `entity new` ↔ `junction new` in any order, any number of times, give the
+`renderEntityTargets`), then the few whole-set steps a junction changes (`JUNCTION_STEPS`). So `entity new` ↔ `junction new` in any order, any number of times, give the
 same bytes; deleting a junction YAML drops its fan-out on the next `entity new`. `entity new` does **not** write
 the junction's own modules — only `junction new` does — so a consumer regenerating everything runs both (the
 consumer skill says so). The junctions directory is
@@ -95,9 +113,13 @@ An app-pattern loader error is never a warning (CLI-1, #667). `orchestration gen
 before the validator and before writing, with the same rejection and payload (`patternLoadRejections`,
 `reportPreflightStop`). `entity validate` and `project inspect --kind analyze|stats|doc` read against the set, so
 each loader error is an error-severity `app_pattern_load_failed` issue (`patternLoadIssues`) printed and carried
-with the others; their exit-1-on-error rule applies. `project inspect --json` now emits JSON for `analyze` (it
-printed the console report). Still text-only warnings: `project inspect --kind manifest` and `project graph`
-(#671).
+with the others; their exit-1-on-error rule applies. `project inspect --json` prints one document per run.
+
+**A partial answer says it is one** (CLI-2 §4, #671). `project graph` prints the graph of what loaded, with every error (a
+definition that doesn't load, a pattern file, what the analysis finds) in `errors[]` and in text, and exits 1; Studio still
+draws it, and lists above the canvas the files it lacks something of (`GraphResponse.unread`): one that didn't load, or a second one that declares the same entity. `orchestration list` does the same with `loaderErrors`. `project inspect --kind manifest` refuses instead: it
+writes nothing, and says "up to date" of nothing, while a definition doesn't load. It doesn't load the app patterns:
+nothing in a manifest comes from one.
 
 **Cross-entity names come from the target's YAML** (NAME-0). A `belongs_to`, a field `foreign_key: <table>.<col>`, an
 `eav_definition_table`, each junction endpoint and each `relationship new` endpoint are addressed by the target entity's own `plural:` (table export +
@@ -148,7 +170,7 @@ related rows are read through the repository's typed `with` and the shapes. A ro
 the relations manifest keyed by the role name (`build-graph.ts`): `callRepo.findById(id, { with: { caller: true } })`,
 and a `cardinality: one` role is the actor's reference in the shapes.
 
-`entity new` also runs the whole-set post-steps, all from the full definition set:
+`entity new` also runs the whole-set steps (`WHOLE_SET_STEPS`, one list per kind of target), all from the full definition set:
 
 - **Barrels** — `<paths.generated>/modules.ts` (`GENERATED_MODULES`) and `schema.ts`.
   Wired into `app.module.ts` once; codegen never edits that file again.
@@ -338,13 +360,12 @@ naming the file (`writeAppConfig` / `syncAppConfig` wrap themselves); every comm
 (`entity new`, `relationship new`, `junction new`, `subsystem install` / `remove`, `subsystem install openapi-config`)
 returns `reportRegenerationFailure(...)` — exit 1, never a warning; `project upgrade-openapi` / `upgrade-auth` exit 1
 through their own catch. No rollback: a failed `entity new` post-step exits 1 with hygen's entity tree already written
-and the barrels stale — fix the cause and re-run (idempotent). JOBS-1 (#660): so does every other `entity new`
-post-step — scope-entity-type, event codegen (an error-severity issue included: it writes nothing), bridge registry
-(a rejected trigger set included), orchestration, frontend, provider / adapter / assembly / job-handler emitters. Each
-emitter's write helper wraps its own file; the CLI wraps each step in `generating(<step output root>, …)` so a failure
-before any write names the step's output. Declared skips (bridge not installed, no entities, a surface with no port
-package) stay informational. The dry-run orchestration *plan* still warns (it writes nothing). Invalid job YAML,
-unloadable pattern files and provider blocking issues are pre-flight rejections (JOBS-2, CLI-1, above).
+and the barrels stale — fix the cause and re-run (idempotent). JOBS-1 (#660): so does every other whole-set step. Each
+emitter's write helper wraps its own file; `runSteps` wraps each step in `generating(<step output>, …)` so a failure
+before any write names the step's output. Only a file that can't be written gets that far: what the project got wrong
+(a relation key twice, a trigger on no event, a bad grant, …) the pre-flight's dry run of the same step has refused.
+Declared skips (bridge not installed, no entities, a surface with no port package) stay informational, and so is a failed
+semantic model, which nothing generated imports.
 
 ```yaml
 runtime: package
@@ -432,7 +453,7 @@ as `tableScope(schema.<t>, UNSCOPED)`) and `inScope.<table>(table, owner)` — t
 hand-written `db.query.<table>` is scoped at its root too, always; a repository's own copy of the
 scope renders as `true` there (`repositoryScope`), so the SQL holds it once. Every command that
 writes the manifest fails while the app's database file has no `scopedClient(…)` call
-(`scopedClientPreflight`, `src/cli/shared/database-file.ts`).
+(`scopedClientRejections`, `src/cli/shared/database-file.ts`).
 It ALWAYS exports `CASCADES` too (FAM-1, `src/derived/cascades/`): where a hard delete meets a family child, read by the
 `cascades` line of every repository a key cascades to.
 Junction tables are in both (LINK-1): a link declares no scope, so `scopeOfLink` derives it from its

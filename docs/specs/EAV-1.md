@@ -34,7 +34,7 @@ the value entity's own ways in reach every value: REST, tRPC, MCP, the commands 
 It is one issue, on the value entity, because that is the file to change:
 
 ```
-custom fields: 'lead' belongs to a tenant, and 'field_value' doesn't: whoever reaches it has every tenant's custom fields. Its YAML leaves open:
+'lead' belongs to a tenant, and 'field_value' doesn't: whoever reaches it has every tenant's custom fields. Its YAML leaves open:
 REST, tRPC, MCP, a feed, the commands table. Add 'tenant_scoped: true' to it, and fill the new column for the rows it has before the new code runs.
 Or close it: add 'api: false' and 'generate: { commands: false }'. Whatever calls 'field_value' itself then stops working.
 ```

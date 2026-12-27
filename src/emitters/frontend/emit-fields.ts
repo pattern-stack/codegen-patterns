@@ -46,7 +46,7 @@ import { join } from 'node:path';
 import type { ParsedEntity } from '../../analyzer/types';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { sortEntities } from './types';
-import { entityRoutes, withBanner, writeFile } from './emit-utils';
+import { entityRoutes, withBanner, writeFile, type WriteFile } from './emit-utils';
 import {
 	deriveFieldMeta,
 	hasExternalSyncShape,
@@ -393,23 +393,23 @@ export function buildFieldsIndexFile(ctx: FrontendEmitContext): string {
  * Emit `fields/field-meta.ts`, `fields/<name>.ts` (sorted), and
  * `fields/index.ts` into `<outDir>/fields`. Returns written paths.
  */
-export function emitFields(ctx: FrontendEmitContext, outDir: string): string[] {
+export function emitFields(ctx: FrontendEmitContext, outDir: string, write: WriteFile = writeFile): string[] {
 	const fieldsDir = join(outDir, 'fields');
 	const entities = sortEntities(ctx.entities);
 	const written: string[] = [];
 
 	const typePath = join(fieldsDir, 'field-meta.ts');
-	writeFile(typePath, buildFieldMetaTypeFile());
+	write(typePath, buildFieldMetaTypeFile());
 	written.push(typePath);
 
 	for (const entity of entities) {
 		const filePath = join(fieldsDir, `${entity.fileStem}.ts`);
-		writeFile(filePath, buildEntityFieldsFile(entity, ctx));
+		write(filePath, buildEntityFieldsFile(entity, ctx));
 		written.push(filePath);
 	}
 
 	const indexPath = join(fieldsDir, 'index.ts');
-	writeFile(indexPath, buildFieldsIndexFile(ctx));
+	write(indexPath, buildFieldsIndexFile(ctx));
 	written.push(indexPath);
 
 	return written;

@@ -99,12 +99,17 @@ export function extractJobsFromSourceFile(sourceFile: ts.SourceFile, filePath: s
   return out;
 }
 
-/** Every job under `jobsDir`, files in path order. A missing directory has none. */
-export function scanJobFiles(jobsDir: string): ScannedJob[] {
-  if (!fs.existsSync(jobsDir)) return [];
-  return findHandlerFiles(jobsDir).flatMap((file) =>
+/** Files a run is about to write under the jobs directory, by path, with their content (the YAML jobs', RFC-0005). */
+export type PlannedJobFiles = ReadonlyMap<string, string>;
+
+/**
+ * Every job under `jobsDir`, files in path order. A missing directory has none. `planned` files are read as they will
+ * be: `entity new` checks and writes the registry before the YAML jobs' own files are on disk.
+ */
+export function scanJobFiles(jobsDir: string, planned: PlannedJobFiles = new Map()): ScannedJob[] {
+  return [...new Set([...findHandlerFiles(jobsDir), ...planned.keys()])].sort().flatMap((file) =>
     extractJobsFromSourceFile(
-      ts.createSourceFile(file, fs.readFileSync(file, 'utf-8'), ts.ScriptTarget.Latest, true),
+      ts.createSourceFile(file, planned.get(file) ?? fs.readFileSync(file, 'utf-8'), ts.ScriptTarget.Latest, true),
       file,
     ),
   );
@@ -156,9 +161,10 @@ export function generateJobRegistry(opts: {
   outputDir: string;
   dryRun?: boolean;
   wiring?: TargetWiring;
+  planned?: PlannedJobFiles;
 }): { path: string; jobs: ScannedJob[]; changed: boolean } {
   const target = path.join(opts.outputDir, JOB_REGISTRY_FILE);
-  const jobs = scanJobFiles(opts.jobsDir);
+  const jobs = scanJobFiles(opts.jobsDir, opts.planned);
   const content = buildJobRegistryContent(jobs, opts.outputDir, opts.wiring);
   const existing = fs.existsSync(target) ? fs.readFileSync(target, 'utf-8') : null;
   const changed = existing !== content;

@@ -38,17 +38,17 @@ export function patternStackWiringRefusal(ctx: Context, command: string): string
 }
 
 /**
- * PW-3a: under pattern-stack wiring, a command that writes the schema barrel or the composition (`entity new`, `junction new`)
- * refuses a project with relationship YAMLs, naming them, rather than generating with their tables silently missing
- * from the schema barrel (#679). Null when the target isn't pattern-stack or there are none.
+ * PW-3a: under pattern-stack wiring, the pre-flight of the commands that write the schema barrel or the composition
+ * (`entity new`, `junction new`) refuses a project with relationship YAMLs, naming them, rather than generating with
+ * their tables silently missing from the schema barrel (#679). Null when the target isn't pattern-stack or there are none.
  */
-export function patternStackRelationshipYamlsRefusal(ctx: Context, command: string): string | null {
+export function patternStackRelationshipYamlsRefusal(ctx: Context): string | null {
 	if (!isPatternStackWiring(configOrDefaults(ctx.config).target)) return null;
 	const dir = relationshipsDirFor(ctx.cwd);
 	const pending = (fs.existsSync(dir) ? findYamlFiles(dir) : []).map((f) => path.relative(ctx.cwd, f));
 	if (pending.length === 0) return null;
 	return (
-		`${command}: target.wiring is pattern-stack, and these relationship definitions have no pattern-stack pipeline yet (#679): ` +
+		'target.wiring is pattern-stack, and these relationship definitions have no pattern-stack pipeline yet (#679): ' +
 		pending.join(', ')
 	);
 }

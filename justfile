@@ -324,9 +324,9 @@ test-all: typecheck test-unit test-jobs test-migrations test-baseline test-smoke
 # so all of these failed exactly as `scan` and the integration harness did
 # (GATE-1, #599).
 
-# Validate entity YAML files
-validate-entities dir="entities/":
-    bun src/cli/index.ts entity validate {{dir}}
+# Check a project as `entity new` would, writing nothing (its folder; default: this one)
+validate-entities project=".":
+    bun src/cli/index.ts entity validate --cwd {{project}}
 
 # Analyze entities with dependency graph
 analyze dir="entities/":

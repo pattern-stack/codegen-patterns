@@ -744,7 +744,7 @@ checks:
 - **A mistyped column is an error:** a word with an underscore must be a column, unless it is a function (`date_trunc(`), a
   type (after `::` or `AS`, or before a quote), qualified (`a.b`), one of SQL's own (`current_date`) or in double quotes. So is
   a column's TypeScript name (`paidAt`). A word without an underscore could be a keyword, so a typo in one fails at
-  `drizzle-kit push`.
+  `drizzle-kit push`. In a `checks:` rule, `entity validate` warns of one that is a letter or two from a column.
 - A word spelled like a column but used as a keyword is rewritten. On a table with a `time` column, `AT TIME ZONE` renders as
   `AT ${t.time} ZONE`; likewise `year` in `EXTRACT(YEAR FROM ...)`, and `precision` after `::double`.
 - Escape a quote inside a string as `''`, not `E'\''`. Words are ASCII-only (`[A-Za-z_][A-Za-z0-9_]*`); a non-ASCII letter

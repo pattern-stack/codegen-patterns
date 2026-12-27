@@ -8,8 +8,7 @@ import path from 'node:path';
 
 import { deriveProjectAccess, formatAccessIssues, issuesOfSeverity, type AccessIssue, type ProjectAccess } from '../../derived/access/index.js';
 import { emitAccess, type EmitAccessResult } from '../../emitters/access/index.js';
-import { isJsonMode } from '../ui/json.js';
-import { printError, printInfo, printWarning } from '../ui/output.js';
+import { printInfo, printWarning } from '../ui/output.js';
 import type { Context } from './context.js';
 import { projectLayout } from './project-layout.js';
 import { loadProjectSurface, type ProjectSurfaceDirs } from './project-surface.js';
@@ -68,15 +67,18 @@ export function accessWarningLine(warnings: readonly AccessIssue[]): string {
 	);
 }
 
-/** What the post-step reports: printed as lines, and carried as the `access` key of every `--json` payload. */
+/** What the step reports: the `access` key of every `--json` payload. */
 export interface AccessStepReport {
-	/** `permissions.ts` and `ACCESS.md`, written (or, on a dry run, planned). Empty when the step failed. */
+	/** `permissions.ts` and `ACCESS.md`, written (or, on a dry run, planned). */
 	files: string[];
 	/** Every issue generation goes past. */
 	warnings: AccessIssue[];
-	/** Why the step failed (the files were not written), or null. */
-	error: string | null;
 }
+
+export const accessStepReport = (result: RegenerateAccessResult): AccessStepReport => ({
+	files: [result.permissionsFile, result.docFile],
+	warnings: result.warnings,
+});
 
 /** The post-step's lines for a run that wrote the files: where, and the warnings. */
 export function accessReportLines(cwd: string, result: RegenerateAccessResult): { info: string[]; warnings: string[] } {
@@ -90,26 +92,9 @@ export function accessReportLines(cwd: string, result: RegenerateAccessResult): 
 	};
 }
 
-/**
- * The post-step as `entity new` and `junction new` run it: regenerate (or plan, on a dry run), print what was written
- * and the warnings (text mode), and return the report the `--json` payload carries. A failure fails the command:
- * `permissions.ts` is imported by app code, so a stale one is not optional output.
- */
-export async function runAccessPostStep(
-	opts: ProjectAccessDirs & { ctx: Context; generatedDir?: string; dryRun?: boolean },
-): Promise<{ ok: boolean; report: AccessStepReport }> {
-	let result: RegenerateAccessResult;
-	try {
-		result = await regenerateAccess(opts);
-	} catch (err: unknown) {
-		const error = err instanceof Error ? err.message : String(err);
-		if (!isJsonMode()) printError(error);
-		return { ok: false, report: { files: [], warnings: [], error } };
-	}
-	if (!isJsonMode()) {
-		const lines = accessReportLines(opts.ctx.cwd, result);
-		for (const line of lines.info) printInfo(opts.dryRun ? `[dry run] ${line}` : line);
-		for (const line of lines.warnings) printWarning(line);
-	}
-	return { ok: true, report: { files: [result.permissionsFile, result.docFile], warnings: result.warnings, error: null } };
+/** The step's lines (text mode): what was written, and the warnings. */
+export function printAccessStep(ctx: Context, result: RegenerateAccessResult, { dryRun = false } = {}): void {
+	const lines = accessReportLines(ctx.cwd, result);
+	for (const line of lines.info) printInfo(dryRun ? `[dry run] ${line}` : line);
+	for (const line of lines.warnings) printWarning(line);
 }

@@ -11,27 +11,9 @@
  */
 
 import type { AccessResponse, ProjectAccess } from '../shared/api.js';
-import { runCliJson } from './cli-runner.js';
-import { CliFailureError } from './graph.js';
-
-/** The `project access --json` envelope: the table on success, `{ status: 'error', error }` when there is none. */
-interface AccessCliPayload {
-	command: string;
-	ok?: boolean;
-	access?: ProjectAccess;
-	status?: 'error';
-	error?: string;
-}
+import { cliAnswer } from './cli-answer.js';
 
 export async function getAccess(projectDir: string): Promise<AccessResponse> {
-	const result = await runCliJson<AccessCliPayload>(['project', 'access'], { cwd: projectDir });
-	const payload = result.payload;
-	if (payload?.status === 'error' && typeof payload.error === 'string' && payload.error !== '') {
-		throw new CliFailureError('project access', payload.error);
-	}
-	// A missing payload, or one without its `access`, is a failure, never `{}`.
-	if (!payload?.access) {
-		throw new CliFailureError('project access', result.stderr || result.stdout);
-	}
-	return { access: payload.access };
+	const { access } = await cliAnswer<{ access: ProjectAccess }>(['project', 'access'], projectDir, 'access');
+	return { access };
 }

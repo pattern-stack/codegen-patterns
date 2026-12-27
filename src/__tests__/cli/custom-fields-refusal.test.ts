@@ -91,7 +91,7 @@ describe("a tenant's custom fields, through the CLI (EAV-1)", () => {
 					expect(filesIn(root).some((f) => f.endsWith('lead.repository.ts'))).toBe(true);
 				} else {
 					expect(generated.code).not.toBe(0);
-					expect(generated.out).toContain("custom fields: 'lead' belongs to a tenant");
+					expect(generated.out).toContain("'lead' belongs to a tenant");
 					expect(generated.out).toContain('field_value.yaml');
 					expect(filesIn(root)).toEqual(before);
 				}

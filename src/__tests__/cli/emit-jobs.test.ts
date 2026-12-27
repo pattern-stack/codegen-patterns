@@ -7,15 +7,17 @@
  */
 
 import { describe, it, expect, afterEach } from 'bun:test';
-import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { readFileSync as read } from 'node:fs';
 import { resolve } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { JobDefinitionSchema, type JobDefinition } from '../../schema/job-definition.schema';
 import { emitJobHandlers, jobLoadRejections, jobSubsystemRejections } from '../../cli/shared/emit-jobs';
 
+const CLI = resolve(__dirname, '../../cli/index.ts');
 const FIXTURE_DIR = resolve(__dirname, '../../../test/fixtures/jobs');
 const loadJob = (name: string): JobDefinition =>
 	JobDefinitionSchema.parse(parseYaml(read(resolve(FIXTURE_DIR, name), 'utf8')));
@@ -49,13 +51,35 @@ describe('emitJobHandlers', () => {
 		expect(readFileSync(join(dir, 'drive_poll.job.generated.ts'), 'utf8')).toContain('@generated');
 	});
 
-	it('given the registry dir, lists the jobs it just wrote in <generated>/jobs.ts, on the first run (review #969)', () => {
-		const dir = tmpJobsDir();
-		const generated = tmpJobsDir();
-		emitJobHandlers({ jobs: [drivePoll], jobsHandlersDir: dir, registryDir: generated });
-		const registry = readFileSync(join(generated, 'jobs.ts'), 'utf8');
-		expect(registry).toMatch(/drivePoll\w*Job/);
-	});
+	// Through the command: the registry is written before the YAML jobs' files under Nest, so `entity new` hands it what it
+	// is about to write (`plannedJobs`). Without that, a job is listed from the second run on.
+	for (const [wiring, target] of [
+		['Nest', ''],
+		['pattern-stack', 'target: { database: postgres, orm: drizzle, wiring: pattern-stack, http: none }\n'],
+	] as const) {
+		it(`the first \`entity new\` lists the jobs it just wrote, and the next writes the same, under ${wiring} (review #969)`, () => {
+			const root = tmpJobsDir();
+			const write = (rel: string, text: string) => {
+				mkdirSync(dirname(join(root, rel)), { recursive: true });
+				writeFileSync(join(root, rel), text);
+			};
+			write('codegen.config.yaml', `runtime: package\n${target}subsystems: { install: [events, jobs, bridge, integration] }\n`);
+			write('entities/note.yaml', 'entity:\n  name: note\n  plural: notes\nfields:\n  title: { type: string }\n');
+			write(
+				'definitions/jobs/note_poll.yaml',
+				'type: note_poll\npool: batch\ntriggers:\n  - schedule: { every: 15m, align: true }\narms:\n  - kind: poll\n    domain: note\n    read:\n' +
+					'      mode: poll\n      poll:\n        cursor: { kind: timestamp, field: updated_at }\n      mapping:\n        - { source: id, target: external_id }\n',
+			);
+			const run = () => {
+				const { status, stdout, stderr } = spawnSync('bun', [CLI, 'entity', 'new', '--all'], { cwd: root, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } });
+				expect({ status, out: status === 0 ? '' : stdout + stderr }).toEqual({ status: 0, out: '' });
+				return readFileSync(join(root, 'src/generated/jobs.ts'), 'utf8');
+			};
+			const first = run();
+			expect(first).toContain('notePollJob');
+			expect(run()).toBe(first);
+		}, 60_000);
+	}
 
 	it('reflows the base but PRESERVES author edits to the subclass on re-emit', () => {
 		const dir = tmpJobsDir();

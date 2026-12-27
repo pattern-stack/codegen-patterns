@@ -15,8 +15,9 @@
 import { describe, test, expect, afterEach } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
+
+import { runPinned } from '../_pinned-tools';
 import os from 'node:os';
-import { spawnSync } from 'node:child_process';
 
 import {
 	buildBusContent,
@@ -849,19 +850,8 @@ describe('emitted generated/* typechecks under strict + noUncheckedIndexedAccess
 		// node_modules via the nearest upward search.
 		fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"evt-emit-tsc"}\n');
 
-		const res = spawnSync(
-			'bunx',
-			['--bun', 'tsc', '--noEmit', '-p', dir],
-			{
-				cwd: repoRoot,
-				encoding: 'utf-8',
-				timeout: 60_000,
-			},
-		);
-		return {
-			exitCode: res.status ?? -1,
-			output: (res.stdout ?? '') + (res.stderr ?? ''),
-		};
+		const { code, output } = runPinned('tsc', ['--noEmit', '-p', dir], { cwd: repoRoot, timeout: 60_000 });
+		return { exitCode: code ?? -1, output };
 	}
 
 	test('empty-registry emit typechecks (TS2532 regression — PR #136)', () => {
@@ -1033,15 +1023,8 @@ describe('package-mode trigger typing — cross-package declaration merging (rea
 			'{"name":"evt-pkg-aug-tsc"}\n',
 		);
 
-		const res = spawnSync('bunx', ['--bun', 'tsc', '--noEmit', '-p', dir], {
-			cwd: repoRoot,
-			encoding: 'utf-8',
-			timeout: 60_000,
-		});
-		return {
-			exitCode: res.status ?? -1,
-			output: (res.stdout ?? '') + (res.stderr ?? ''),
-		};
+		const { code, output } = runPinned('tsc', ['--noEmit', '-p', dir], { cwd: repoRoot, timeout: 60_000 });
+		return { exitCode: code ?? -1, output };
 	}
 
 	// A consumer event with a typed payload field we can read in the trigger map.

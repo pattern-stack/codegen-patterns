@@ -227,7 +227,6 @@ describe('following a refusal’s message generates', () => {
 				if (told.has(block.name)) writeEntity(root, { ...entity, entity: { ...block, sync: 'api' } });
 			}
 			const { code, out } = await run([...NEW, '--json'], root);
-			expect(out).toContain('"error": null');
 			expect(code).toBe(0);
 			expect(syncOf(out).feeds).toEqual(c.still);
 		});
@@ -257,7 +256,7 @@ describe('nothing is a live feed until the project, or an entity, says so', () =
 			expect(collection(root, name)).toContain('queryCollectionOptions');
 			expect(collection(root, name)).not.toContain('electric');
 		}
-		expect(syncOf((await run([...NEW, '--json'], root)).out)).toEqual({ feeds: [], files: [], removed: [], packages: [], warnings: [], error: null });
+		expect(syncOf((await run([...NEW, '--json'], root)).out)).toEqual({ feeds: [], files: [], removed: [], packages: [], warnings: [] });
 	});
 
 	test('the same project with that line: every entity and the link, named, with how to keep one out', async () => {
@@ -378,7 +377,7 @@ describe('the post-step', () => {
 		const root = mkProject([note({ sync: 'electric' }), tag()]);
 		const planned = await run([...NEW, '--dry-run', '--json'], root);
 		expect(planned.code).toBe(0);
-		expect(syncOf(planned.out)).toEqual({ feeds: ['notes'], files: [sqlFile(root), ...routeFiles(root)], removed: [], packages: NEEDS, warnings: [], error: null });
+		expect(syncOf(planned.out)).toEqual({ feeds: ['notes'], files: [sqlFile(root), ...routeFiles(root)], removed: [], packages: NEEDS, warnings: [] });
 		expect(fs.existsSync(sqlFile(root))).toBe(false);
 
 		expect((await run(NEW, root)).code).toBe(0);
@@ -388,11 +387,11 @@ describe('the post-step', () => {
 
 		writeEntity(root, note());
 		const dry = await run([...NEW, '--dry-run', '--json'], root);
-		expect(syncOf(dry.out)).toEqual({ feeds: [], files: [], removed: [sqlFile(root), ...routeFiles(root)], packages: [], warnings: [], error: null });
+		expect(syncOf(dry.out)).toEqual({ feeds: [], files: [], removed: [sqlFile(root), ...routeFiles(root)], packages: [], warnings: [] });
 		expect(fs.existsSync(sqlFile(root))).toBe(true);
 		const { code, out } = await run([...NEW, '--json'], root);
 		expect(code).toBe(0);
-		expect(syncOf(out)).toEqual({ feeds: [], files: [], removed: [sqlFile(root), ...routeFiles(root)], packages: [], warnings: [], error: null });
+		expect(syncOf(out)).toEqual({ feeds: [], files: [], removed: [sqlFile(root), ...routeFiles(root)], packages: [], warnings: [] });
 		expect(fs.existsSync(sqlFile(root))).toBe(false);
 	});
 
@@ -408,6 +407,7 @@ describe('the post-step', () => {
 			const refused = await run(argv, root);
 			expect(refused.code).toBe(1);
 			expect(refused.out).toContain(`${sqlFile(root)} was not written by codegen`);
+			expect(refused.out).not.toContain('generating note');
 		}
 		expect(fs.readFileSync(sqlFile(root), 'utf8')).toBe('-- mine\n');
 	});
@@ -476,7 +476,7 @@ describe('the post-step', () => {
 		writeEntity(root, tag({ sync: 'electric' }));
 		const { code, out } = await run(['junction', 'new', '--all', '--force', '--json'], root);
 		expect(code).toBe(0);
-		expect(syncOf(out)).toEqual({ feeds: ['notes', 'tags', 'note_tags'], files: [sqlFile(root), ...routeFiles(root)], removed: [], packages: NEEDS, warnings: [], error: null });
+		expect(syncOf(out)).toEqual({ feeds: ['notes', 'tags', 'note_tags'], files: [sqlFile(root), ...routeFiles(root)], removed: [], packages: NEEDS, warnings: [] });
 		expect(fs.readFileSync(sqlFile(root), 'utf8')).toContain('ALTER TABLE "tags" REPLICA IDENTITY FULL;');
 
 		writeEntity(root, PERSONAL);

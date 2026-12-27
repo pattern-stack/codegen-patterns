@@ -2,9 +2,9 @@
  * Pre-flight rejections — one implementation for every command that refuses to
  * write from a broken input (CLI-0 #627, JOBS-2 #664, CLI-1).
  *
- * A rejection is `{ file, message, details }`: printed in every mode (text:
- * `printError` `<basename> — <message>`, one bullet per detail; JSON mode prints
- * nothing on stderr and carries it), and, when the command stops on it, reported
+ * A rejection is `{ file, message, details }`: printed in every mode, on stderr
+ * (`printError` `<basename> — <message>`, one bullet per detail; JSON mode
+ * carries it in the payload too), and, when the command stops on it, reported
  * as the `stopped: 'pre-flight'` payload. `entity new` collects per-entity
  * rejections (schema, `emits:`, `roles:`) and run-level ones (job YAML, a job
  * whose integration subsystem is not installed, app pattern file, provider
@@ -62,12 +62,42 @@ export function issueRejections(issues: AnalysisIssue[]): Array<RunRejection & {
 	}));
 }
 
-/** Print each rejection (text mode; the output helpers are no-ops in JSON mode). */
+/** A refusal's own text as a rejection: its first line is the message, each further line a detail. */
+export function textRejection(file: string | null, text: string): RunRejection {
+	const [message = '', ...details] = text.split('\n').map((line) => line.trim()).filter(Boolean);
+	return { file, message, details };
+}
+
+/**
+ * Rejections as the errors `entity validate` lists after the ones its own analysis found (`reported`): one error per
+ * rejection, its message and a bullet per detail, so the reason is in the text and in `--json` alike.
+ *
+ * Some rules run in both, over the same YAML, in the same words. A text the analysis already reported for the same file
+ * (or, where it names no file, for its entity) is not said again; a rejection with nothing left to add is dropped.
+ */
+export function rejectionIssues(rejections: readonly RunRejection[], reported: readonly AnalysisIssue[]): AnalysisIssue[] {
+	const said = (file: string | null, text: string) =>
+		reported.some((i) => i.message === text && (i.path === undefined || file === null || i.path === file));
+	return rejections.flatMap((r) => {
+		const details = (r.details ?? []).filter((d) => !said(r.file, d));
+		if (said(r.file, r.message) || (details.length === 0 && (r.details ?? []).length > 0)) return [];
+		return [
+			{
+				severity: 'error' as const,
+				type: 'generation_refused',
+				...(r.file === null ? {} : { path: r.file }),
+				message: [r.message, ...details.map((d) => `  • ${d}`)].join('\n'),
+			},
+		];
+	});
+}
+
+/** Print each rejection, whole: a reason that lists a table's columns, or names a file, says what to do at its end. */
 export function printRejections(rejections: RunRejection[]): void {
 	for (const r of rejections) {
-		printError(r.file === null ? r.message : `${path.basename(r.file)} — ${r.message}`);
+		printError(r.file === null ? r.message : `${path.basename(r.file)} — ${r.message}`, { whole: true });
 		for (const detail of r.details ?? []) {
-			printError(`   • ${detail}`);
+			printError(`   • ${detail}`, { whole: true });
 		}
 	}
 }

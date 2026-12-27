@@ -42,14 +42,17 @@ export function deriveProjectFromSet(set: ProjectSet): ProjectApiSurface {
 
 /**
  * The baseline fixture set, read as `just test-baseline` reads it: project root = the repo root, the baseline's
- * config (whose `paths.entities` is `test/fixtures/entities`). The repo root has no `junctions/` or
- * `relationships/`, matching `baselineSet()`'s empty junction set.
+ * config (whose `paths.entities` is `test/fixtures/entities`). It has no junction and no relationship, matching
+ * `baselineSet()`'s empty junction set, so both are read from an empty folder made here: never from the root, where an
+ * interrupted scaffold run leaves its own (#932).
  */
-export function deriveBaselineProject(): ProjectApiSurface {
-	return deriveProjectApiSurface(
-		loadProjectApiContext(REPO_ROOT, loadCodegenConfig(BASELINE_CONFIG_FILE), {
-			junctionsDir: join(REPO_ROOT, 'junctions'),
-			relationshipsDir: join(REPO_ROOT, 'relationships'),
-		}),
-	);
+export function deriveBaselineProject(root: string = REPO_ROOT): ProjectApiSurface {
+	const none = mkdtempSync(join(tmpdir(), 'api-surface-none-'));
+	try {
+		return deriveProjectApiSurface(
+			loadProjectApiContext(root, loadCodegenConfig(BASELINE_CONFIG_FILE), { junctionsDir: none, relationshipsDir: none }),
+		);
+	} finally {
+		rmSync(none, { recursive: true, force: true });
+	}
 }

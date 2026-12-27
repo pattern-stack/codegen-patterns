@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import type { GraphNodeData } from '@pattern-stack/graph-components';
 import { useGraphFilter } from '@pattern-stack/graph-components';
+import type { UnreadFile } from '@studio-shared';
 import { SchemaCanvas } from './SchemaCanvas';
 import type { StudioEdgeData } from './edge-kinds';
 import type { Selection } from './selection';
 import { applySelector, focusSelector } from './selector';
+import { UnreadFiles } from './UnreadFiles';
 import { Button, EmptyState, ErrorState, LoadingState } from '../ui/primitives';
 
 export interface GraphPaneProps {
@@ -12,6 +14,8 @@ export interface GraphPaneProps {
   edges: StudioEdgeData[];
   loading: boolean;
   error?: { title: string; detail?: string };
+  /** The definition files the graph lacks something of, said above the canvas. */
+  unread: readonly UnreadFile[];
   selection: Selection | null;
   onSelect: (selection: Selection | null) => void;
   onRetry: () => void;
@@ -45,6 +49,7 @@ export function GraphPane({
   edges,
   loading,
   error,
+  unread,
   selection,
   onSelect,
   onRetry,
@@ -86,7 +91,11 @@ export function GraphPane({
       return (
         <EmptyState
           title="No entities in this project"
-          body="The server found no entity YAML to analyze. Add a file under the project's entities directory, then reload the graph."
+          body={
+            unread.length > 0
+              ? 'No entity YAML could be read. Fix the files above, then reload the graph.'
+              : "The server found no entity YAML to analyze. Add a file under the project's entities directory, then reload the graph."
+          }
         />
       );
     }
@@ -205,6 +214,7 @@ export function GraphPane({
         </span>
       </div>
 
+      <UnreadFiles files={unread} />
       <div style={{ flex: 1, minHeight: 0 }}>{body()}</div>
     </div>
   );

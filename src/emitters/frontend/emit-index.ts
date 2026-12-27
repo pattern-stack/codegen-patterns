@@ -16,7 +16,7 @@
 import { join } from 'node:path';
 import type { FrontendEmitContext } from './types';
 import { sortEntities } from './types';
-import { withBanner, writeFile } from './emit-utils';
+import { withBanner, writeFile, type WriteFile } from './emit-utils';
 import { FRONTEND_DEP_OVERRIDES, FRONTEND_EMITTED_DEPS } from './deps';
 
 const SOURCE_DESC_SET = 'the entity set';
@@ -126,8 +126,9 @@ export function emitIndex(
 	ctx: FrontendEmitContext,
 	outDir: string,
 	withGraph = false,
+	write: WriteFile = writeFile,
 ): string[] {
 	const indexPath = join(outDir, 'index.ts');
-	writeFile(indexPath, buildRootIndexFile(ctx, withGraph));
+	write(indexPath, buildRootIndexFile(ctx, withGraph));
 	return [indexPath];
 }

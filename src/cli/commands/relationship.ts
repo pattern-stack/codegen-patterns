@@ -28,7 +28,7 @@ import { theme } from '../ui/theme.js';
 import { icons } from '../ui/icons.js';
 import { printError, printInfo, printSuccess, printWarning } from '../ui/output.js';
 import { regenerateRelationsManifest } from '../shared/relations-generator.js';
-import { scopedClientPreflight } from '../shared/database-file.js';
+import { scopedClientRejections, scopedClientWarnings } from '../shared/database-file.js';
 import { definitionSetRejections } from '../shared/entity-render.js';
 import { printRejections, reportPreflightStop } from '../shared/run-rejections.js';
 import { isJsonMode, printJson, setJsonMode } from '../ui/json.js';
@@ -199,7 +199,8 @@ export class RelationshipNewCommand extends Command {
 		// Its post-steps (barrels, relations manifest) read every entity,
 		// relationship and junction definition: a file that fails validation —
 		// a target or not — stops the run in every mode, named (#915).
-		const rejections = definitionSetRejections(ctx, { relationships: targets });
+		// SCOPE-1: and it writes the relations manifest, so the app's client must be scoped first.
+		const rejections = [...definitionSetRejections(ctx, { relationships: targets }), ...scopedClientRejections(ctx)];
 		if (rejections.length > 0) {
 			printRejections(rejections);
 			return reportPreflightStop('relationship new', rejections);
@@ -210,19 +211,17 @@ export class RelationshipNewCommand extends Command {
 			if (result.success) validated.push({ file, name: result.definition.relationship.name });
 		}
 
-		// SCOPE-1: this writes the relations manifest, so the app's client must be scoped first.
-		const clientCheck = scopedClientPreflight('relationship new', ctx);
-		if (clientCheck === null) return 1;
+		const warnings = scopedClientWarnings(ctx);
+		for (const warning of warnings) printWarning(warning);
+		const clientCheck = warnings.length > 0 ? { warnings } : {};
 
 		// Git safety
 		if (!this.force) {
 			const outputRoots = projectLayout(ctx.cwd, ctx.config);
 			const gitCheck = checkGitSafety([outputRoots.backendSrc, outputRoots.modules, outputRoots.generated], ctx.cwd);
 			if (gitCheck.inRepo && !gitCheck.clean) {
-				printWarning(
-					`Uncommitted changes in ${gitCheck.dirty.length} generated-output files. Pass --force to overwrite.`
-				);
-				if (!isJsonMode()) return 1;
+				printError(`Uncommitted changes in ${gitCheck.dirty.length} generated-output files. Pass --force to overwrite.`);
+				return 1;
 			}
 		}
 
@@ -289,10 +288,8 @@ export class RelationshipNewCommand extends Command {
 		// NOT warn-but-don't-fail: the emitted `database.module.ts` imports the
 		// manifest, so continuing past a failure ships a project that does not
 		// compile (docs/specs/REL-1.md §3).
-		let relationsResult: Awaited<ReturnType<typeof regenerateRelationsManifest>> | null = null;
-		let relationsFailed = false;
 		try {
-			relationsResult = await regenerateRelationsManifest({
+			const relationsResult = await regenerateRelationsManifest({
 				ctx,
 				entitiesDir,
 				generatedDir,
@@ -306,9 +303,7 @@ export class RelationshipNewCommand extends Command {
 				);
 			}
 		} catch (err: unknown) {
-			const msg = err instanceof Error ? err.message : String(err);
-			relationsFailed = true;
-			printError(`relations manifest generation failed — ${msg}`);
+			return reportRegenerationFailure('relationship new', err);
 		}
 
 		if (isJsonMode()) {
@@ -342,7 +337,7 @@ export class RelationshipNewCommand extends Command {
 			);
 		}
 
-		return failed.length === 0 && !relationsFailed ? 0 : 1;
+		return failed.length === 0 ? 0 : 1;
 	}
 }
 

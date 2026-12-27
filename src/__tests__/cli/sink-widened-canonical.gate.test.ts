@@ -30,7 +30,7 @@ import { describe, it, expect } from 'bun:test';
 import { writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { runPinned, type PinnedRun } from '../_pinned-tools';
 import { generateSinkBase } from '../../cli/shared/sink-emission-generator';
 
 // ============================================================================
@@ -200,18 +200,10 @@ const TSCONFIG = JSON.stringify({
 // Helper: run tsc --noEmit on a directory (via tsconfig.json)
 // ============================================================================
 
-function runTsc(dir: string): { exitCode: number; output: string } {
+function runTsc(dir: string): PinnedRun {
   // Write a tsconfig so tsc picks up files from the dir.
   writeFileSync(join(dir, 'tsconfig.json'), TSCONFIG);
-  const r = spawnSync('bunx', ['tsc', '--project', join(dir, 'tsconfig.json')], {
-    cwd: dir,
-    encoding: 'utf-8',
-    env: { ...process.env },
-  });
-  return {
-    exitCode: r.status ?? 0,
-    output: (r.stdout ?? '') + (r.stderr ?? ''),
-  };
+  return runPinned('tsc', ['--project', join(dir, 'tsconfig.json')], { cwd: dir });
 }
 
 // ============================================================================
@@ -237,7 +229,7 @@ describe('§3b widened-canonical compile gate — emitted base accepts widened +
   writeFileSync(join(tmpDir, 'message.sink.widened.default.ts'), WIDENED_SAMPLE_DEFAULT_TS);
   writeFileSync(join(tmpDir, 'message.sink.widened.ts'), WIDENED_SAMPLE_TS);
 
-  const { exitCode, output } = runTsc(tmpDir);
+  const { code: exitCode, output } = runTsc(tmpDir);
 
   it('tsc --noEmit exits 0 (no errors) for the widened + default subclasses against the emitted base', () => {
     if (exitCode !== 0) {

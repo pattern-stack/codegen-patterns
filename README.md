@@ -61,7 +61,7 @@ queries:
 ```bash
 codegen entity new entities/contact.yaml     # one entity
 codegen entity new --all                     # all entities
-codegen entity validate                      # check YAML before generating
+codegen entity validate                      # would `entity new` take this project? writes nothing
 codegen entity list                          # see what's defined
 ```
 
@@ -85,7 +85,7 @@ codegen entity new <yaml>        # generate from YAML
 codegen entity new --all         # regenerate all entities
 codegen entity new --dry-run     # preview without writing
 codegen entity list              # tabular entity list
-codegen entity validate [dir]    # schema + cross-reference checks
+codegen entity validate          # everything `entity new` would refuse, and the cross-references
 ```
 
 ### Subsystem Commands

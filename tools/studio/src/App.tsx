@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { GraphNodeData } from '@pattern-stack/graph-components';
-import type { HealthResponse, RunStepName, SerializedDomainGraph, StudioFile } from '@studio-shared';
+import type { HealthResponse, RunStepName, SerializedDomainGraph, StudioFile, UnreadFile } from '@studio-shared';
 
 import { api, streamRun } from './api/client';
 import { describeError } from './api/describe-error';
@@ -49,6 +49,8 @@ interface GraphState {
   /** The server's graph as it came; adapted for the canvas under the reader's spine order. */
   raw: SerializedDomainGraph | null;
   counts: { entities: number; junctions: number; relationships: number } | null;
+  /** The definition files the graph lacks something of, each with its reason. */
+  unread: readonly UnreadFile[];
   loading: boolean;
   error?: { title: string; detail?: string };
 }
@@ -66,7 +68,7 @@ interface GraphState {
 export function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
-  const [graph, setGraph] = useState<GraphState>({ raw: null, counts: null, loading: true });
+  const [graph, setGraph] = useState<GraphState>({ raw: null, counts: null, unread: [], loading: true });
   const [surface, setSurface] = useState<SurfaceState>({ status: 'loading' });
   const [access, setAccess] = useState<AccessState>({ status: 'loading' });
   const [files, setFiles] = useState<StudioFile[]>([]);
@@ -132,11 +134,12 @@ export function App() {
         setGraph({
           raw: res.graph,
           counts: { entities: res.entities, junctions: res.junctions, relationships: res.relationships },
+          unread: res.unread,
           loading: false,
         });
       })
       .catch((err: unknown) => {
-        setGraph({ raw: null, counts: null, loading: false, error: describeError(err, 'Could not load the model') });
+        setGraph({ raw: null, counts: null, unread: [], loading: false, error: describeError(err, 'Could not load the model') });
       });
   }, []);
 
@@ -186,7 +189,7 @@ export function App() {
       .catch((err: unknown) => {
         const described = describeError(err, 'Could not reach the Studio server');
         setHealthError(described.title);
-        setGraph({ raw: null, counts: null, loading: false, error: described });
+        setGraph({ raw: null, counts: null, unread: [], loading: false, error: described });
         setSurface({ status: 'error', error: described });
       });
   }, [reload]);
@@ -433,6 +436,7 @@ export function App() {
             edges={graphData.edges}
             loading={graph.loading}
             error={graph.error}
+            unread={graph.unread}
             selection={selection}
             onSelect={select}
             onRetry={reload}

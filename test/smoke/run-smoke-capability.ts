@@ -99,13 +99,13 @@ function run(cmd: string, cwd: string): void {
 	execSync(cmd, { cwd, stdio: 'inherit', env: { ...process.env } });
 }
 
-/** Run a command that is EXPECTED to fail; returns its exit code + output. */
+/** Run a command that is EXPECTED to fail; returns its exit code (null: it never ran) + output. */
 function runExpectingFailure(
 	args: string[],
 	cwd: string,
-): { code: number; output: string } {
+): { code: number | null; output: string } {
 	const r = spawnSync(args[0]!, args.slice(1), { cwd, encoding: 'utf-8' });
-	return { code: r.status ?? 0, output: `${r.stdout ?? ''}${r.stderr ?? ''}` };
+	return { code: r.status, output: `${r.stdout ?? ''}${r.stderr ?? ''}` };
 }
 
 function cleanup(dir: string): void {

@@ -158,7 +158,7 @@ describe('a drizzle.config.ts that names a file schema.ts exports too', () => {
 		expect(text.out).toContain(ONE_FILE);
 		expect(text.out).toContain(NOW_IS_SAFE);
 		const { stdout } = codegen(dir, 'junction', 'new', '--all', '--force', '--json');
-		expect(JSON.parse(stdout.slice(stdout.indexOf('\n{\n'))).warnings).toContainEqual(expect.stringContaining(ONE_FILE));
+		expect(JSON.parse(stdout).warnings).toContainEqual(expect.stringContaining(ONE_FILE));
 	}, 90_000);
 
 	test('under --json both carry it as a warning', () => {
@@ -167,9 +167,8 @@ describe('a drizzle.config.ts that names a file schema.ts exports too', () => {
 			expect(JSON.parse(codegen(dir, 'subsystem', 'install', 'events', '--json').stdout).warnings).toEqual([
 				expect.stringContaining('After that command, not before'),
 			]);
-			// The templates' own output comes before the payload here.
 			const { stdout } = codegen(dir, 'entity', 'new', '--all', '--json');
-			expect(JSON.parse(stdout.slice(stdout.indexOf('\n{\n'))).warnings).toContainEqual(
+			expect(JSON.parse(stdout).warnings).toContainEqual(
 				expect.stringContaining(NOW_IS_SAFE),
 			);
 		}

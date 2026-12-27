@@ -33,10 +33,11 @@ import {
 	type SubsystemName,
 } from './subsystem-detect.js';
 import { writeAppConfig } from './app-config-generator.js';
-import { generateJobRegistry, JOB_REGISTRY_FILE } from './job-registry-generator.js';
+import { generateJobRegistry, JOB_REGISTRY_FILE, type PlannedJobFiles } from './job-registry-generator.js';
 import { JobsConfigSchema } from '../../schema/codegen-config.schema.js';
 import { jobsAgentWiring } from '../../emitters/jobs/agent-wiring.js';
-import { GeneratedFileError, generating } from '../../utils/generated-file.js';
+import { GeneratedFileError, generating, writeGeneratedFile } from '../../utils/generated-file.js';
+import { rowFor } from '../../utils/keyed-row.js';
 import { projectLayout } from './project-layout.js';
 import { resolveRuntimeMode, type RuntimeMode } from './runtime-import.js';
 import {
@@ -53,7 +54,10 @@ export interface SubsystemBarrelOptions {
 	ctx: Context;
 	/** Defaults to `<projectLayout(ctx.cwd, ctx.config).generated>`. */
 	generatedDir?: string;
+	/** Build everything below (the barrel, `app-config.ts`, the job registry) and write nothing. */
 	dryRun?: boolean;
+	/** The YAML jobs' files this run writes, for the job registry, which reads the jobs from their files. */
+	plannedJobs?: PlannedJobFiles;
 }
 
 export interface SubsystemBarrelResult {
@@ -511,7 +515,7 @@ export async function regenerateSubsystemBarrel(
 	// S-1: under pattern-stack wiring there is no Nest subsystem barrel: the `events` system is the composition's
 	// (`<generated>/events-system.ts`, written by `entity new`). Only `app-config.ts` is refreshed.
 	if (isPatternStackWiring(configOrDefaults(ctx.config).target)) {
-		if (!dryRun) writeAppConfig(generatedDir, ctx.config);
+		writeAppConfig(generatedDir, ctx.config, { dryRun });
 		return {
 			subsystemBarrel: path.resolve(generatedDir, 'subsystems.ts'),
 			emitted: [],
@@ -558,82 +562,39 @@ export async function regenerateSubsystemBarrel(
 		)
 	);
 
-	let written = false;
-	if (!dryRun) {
-		generating(barrelAbs, () => {
-			fs.mkdirSync(path.dirname(barrelAbs), { recursive: true });
-			fs.writeFileSync(barrelAbs, content);
-		});
-		written = true;
+	if (!dryRun) writeGeneratedFile(barrelAbs, content);
 
-		// CFG-1: the jobs composer imports `jobLimiters` / `jobsInProcessOptions` from `./app-config`, and
-		// main.ts imports the rest of it — regenerated from the same config.
-		writeAppConfig(generatedDir, ctx.config);
-		// JOBS-3: the barrel's jobs line imports the job registry next to it; write it with the barrel, so it is
-		// there from the install on (every `entity new` regenerates it too).
-		if (emitted.includes('jobs')) {
-			const registryPath = path.resolve(generatedDir, JOB_REGISTRY_FILE);
-			generating(registryPath, () =>
-				generateJobRegistry({ jobsDir: projectLayout(ctx.cwd, ctx.config).jobHandlers, outputDir: generatedDir }),
-			);
-		}
+	// CFG-1: the jobs composer imports `jobLimiters` / `jobsInProcessOptions` from `./app-config`, and
+	// main.ts imports the rest of it — regenerated from the same config.
+	writeAppConfig(generatedDir, ctx.config, { dryRun });
+	// JOBS-3: the barrel's jobs line imports the job registry next to it; write it with the barrel, so it is
+	// there from the install on (every `entity new` regenerates it too).
+	if (emitted.includes('jobs')) {
+		generating(path.resolve(generatedDir, JOB_REGISTRY_FILE), () =>
+			generateJobRegistry({
+				jobsDir: projectLayout(ctx.cwd, ctx.config).jobHandlers,
+				outputDir: generatedDir,
+				planned: opts.plannedJobs,
+				dryRun,
+			}),
+		);
+	}
 
-		// Package mode: the bridge composer imports `./bridge-registry`. The real
-		// registry is emitted by `entity new --all` (which scans handlers); but
-		// `subsystem install bridge` regenerates this barrel WITHOUT running that
-		// scan, which would dangle the import until the next `entity new`. Drop an
-		// empty-registry stub iff the file is absent — never clobber a
-		// previously-generated registry (idempotent: byte-identical to the
-		// generator's own empty-case output, so no churn).
-		if (mode === 'package' && emitted.includes('bridge')) {
-			const registryPath = path.resolve(generatedDir, 'bridge-registry.ts');
-			if (!fs.existsSync(registryPath)) {
-				generating(registryPath, () =>
-					fs.writeFileSync(
-						registryPath,
-						buildBridgeRegistryContent([], PACKAGE_BRIDGE_TYPE_IMPORT),
-					),
-				);
-			}
-		}
-
-		// Same guard for the events composer: package mode imports
-		// `./events/bus`. The real 5-file set is emitted by `entity new --all`
-		// (which scans events/*.yaml); `subsystem install events` regenerates the
-		// barrel without that scan, so drop an empty-set stub iff the dir is
-		// absent — never clobber a previously-generated set (byte-identical to the
-		// generator's own empty-case output, so no churn).
-		if (mode === 'package' && emitted.includes('events')) {
-			const eventsDir = path.resolve(generatedDir, 'events');
-			if (!fs.existsSync(path.resolve(eventsDir, 'bus.ts'))) {
-				for (const { name, content } of buildEventCodegenContents([], 'package')) {
-					const file = path.resolve(eventsDir, name);
-					generating(file, () => {
-						fs.mkdirSync(eventsDir, { recursive: true });
-						fs.writeFileSync(file, content);
-					});
-				}
-			}
-		}
-
-		// ADR-039 — vendored counterpart. The events composer now imports
-		// `eventRegistry` from the vendored `<subsystemsRoot>/events/generated/
-		// registry`. `subsystem install events` (vendored) drops only a
-		// `generated/.gitkeep`; the real 5-file set lands on the next
-		// `entity new --all`. If that scan hasn't run yet, drop the empty-set
-		// stub so the barrel's registry import (and the vendored events module's
-		// own `./generated/bus` import) resolve — never clobbering a previously
-		// generated set (byte-identical to the generator's empty-case output).
-		if (mode === 'vendored' && emitted.includes('events')) {
-			const eventsGenDir = path.resolve(subsystemsAbs, 'events', 'generated');
-			if (!fs.existsSync(path.resolve(eventsGenDir, 'registry.ts'))) {
-				for (const { name, content } of buildEventCodegenContents([], 'vendored')) {
-					const file = path.resolve(eventsGenDir, name);
-					generating(file, () => {
-						fs.mkdirSync(eventsGenDir, { recursive: true });
-						fs.writeFileSync(file, content);
-					});
-				}
+	// Package mode: the bridge composer imports `./bridge-registry`. The real registry is emitted by `entity new
+	// --all` (which scans handlers); but `subsystem install bridge` regenerates this barrel WITHOUT running that
+	// scan, which would dangle the import until the next `entity new`. Byte-identical to the generator's own
+	// empty-case output, so no churn.
+	if (mode === 'package' && emitted.includes('bridge')) {
+		writeStub(path.resolve(generatedDir, 'bridge-registry.ts'), buildBridgeRegistryContent([], PACKAGE_BRIDGE_TYPE_IMPORT), dryRun);
+	}
+	// The same for the event set the events composer imports: `./events/…` in package mode (`subsystem install
+	// events` runs no scan of events/*.yaml), and the vendored runtime's own `generated/`, where that install drops
+	// only a `.gitkeep` (ADR-039). One file stands for the set: a set that is there is never touched.
+	if (emitted.includes('events')) {
+		const { dir, present } = rowFor('runtime mode', EVENT_SET_STUBS, mode)({ generatedDir, subsystemsAbs });
+		if (!fs.existsSync(path.resolve(dir, present))) {
+			for (const { name, content: stub } of buildEventCodegenContents([], mode)) {
+				if (!dryRun) writeGeneratedFile(path.resolve(dir, name), stub);
 			}
 		}
 	}
@@ -643,6 +604,20 @@ export async function regenerateSubsystemBarrel(
 		emitted,
 		skipped,
 		content,
-		written,
+		written: !dryRun,
 	};
 }
+
+/** Where each runtime mode's generated event set is, and the file whose presence says it was generated. */
+const EVENT_SET_STUBS: Readonly<
+	Record<RuntimeMode, (at: { generatedDir: string; subsystemsAbs: string }) => { dir: string; present: string }>
+> = {
+	package: ({ generatedDir }) => ({ dir: path.resolve(generatedDir, 'events'), present: 'bus.ts' }),
+	vendored: ({ subsystemsAbs }) => ({ dir: path.resolve(subsystemsAbs, 'events', 'generated'), present: 'registry.ts' }),
+};
+
+/** An empty stand-in for a file another step generates, so an import of it resolves; never over one that is there. */
+function writeStub(file: string, content: string, dryRun: boolean): void {
+	if (!dryRun && !fs.existsSync(file)) writeGeneratedFile(file, content);
+}
+

@@ -47,11 +47,9 @@ function serializeGraph(graph: DomainGraph): Record<string, unknown> {
 	};
 }
 
-/**
- * Format analysis result as JSON string
- */
-export function formatJson(result: AnalysisResult, pretty = true): string {
-	const output = {
+/** The whole analysis, as `project inspect --kind analyze --json` prints it. */
+export function analysisPayload(result: AnalysisResult) {
+	return {
 		isValid: result.isValid,
 		summary: {
 			entities: result.statistics.totalEntities,
@@ -67,15 +65,18 @@ export function formatJson(result: AnalysisResult, pretty = true): string {
 		statistics: result.statistics,
 		timestamp: new Date().toISOString(),
 	};
-
-	return pretty ? JSON.stringify(output, null, 2) : JSON.stringify(output);
 }
 
 /**
- * Format only statistics as JSON
+ * Format analysis result as JSON string
  */
-export function formatStatsJson(result: AnalysisResult, pretty = true): string {
-	const output = {
+export function formatJson(result: AnalysisResult, pretty = true): string {
+	return JSON.stringify(analysisPayload(result), null, pretty ? 2 : undefined);
+}
+
+/** The statistics alone, as `project inspect --kind stats --json` prints them. */
+export function statsPayload(result: AnalysisResult) {
+	return {
 		statistics: result.statistics,
 		isValid: result.isValid,
 		issueCount: {
@@ -85,8 +86,6 @@ export function formatStatsJson(result: AnalysisResult, pretty = true): string {
 		},
 		timestamp: new Date().toISOString(),
 	};
-
-	return pretty ? JSON.stringify(output, null, 2) : JSON.stringify(output);
 }
 
 /**

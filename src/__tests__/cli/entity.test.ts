@@ -6,6 +6,7 @@
  */
 
 import { describe, test, expect, afterEach, beforeEach } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -73,6 +74,8 @@ function buildCli() {
 	cli.register(buildNounSummaryCommand(entityNoun));
 	return cli;
 }
+
+const CLI = path.resolve(import.meta.dir, '../../cli/index.ts');
 
 function captureStdoutWrite<T>(fn: () => Promise<T>): Promise<{ result: T; out: string }> {
 	const chunks: string[] = [];
@@ -189,14 +192,32 @@ describe('entity noun — validate', () => {
 		}
 	});
 
-	test('fails when directory does not exist', async () => {
+	test('fails when the entities directory does not exist, and takes no other: generation would not read it', () => {
 		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'entity-invalid-'));
 		tempDirs.push(root);
-		const cli = buildCli();
-		const { result } = await captureStdoutWrite(() =>
-			cli.run(['entity', 'validate', 'missing-dir', '--cwd', root])
-		);
-		expect(result).toBe(1);
+		for (const [argv, why] of [
+			[['--cwd', root], `Directory not found: ${path.join(root, 'entities')}`],
+			[['entities', '--cwd', mkSelfContainedProject()], 'Extraneous positional argument ("entities")'],
+		] as const) {
+			tempDirs.push(argv.at(-1)!);
+			// The real command: what it refuses with is on stderr, which the capture above silences.
+			const { status, stdout, stderr } = spawnSync('bun', [CLI, 'entity', 'validate', ...argv], { encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } });
+			expect(stdout + stderr).toContain(why);
+			expect(status).toBe(1);
+		}
+	});
+
+	test('two files that declare one entity: the text names both', () => {
+		const root = mkSelfContainedProject();
+		tempDirs.push(root);
+		const twin = 'entity:\n  name: twin\n  plural: twins\nfields:\n  title: { type: string }\n';
+		fs.mkdirSync(path.join(root, 'entities/old'));
+		fs.writeFileSync(path.join(root, 'entities/twin.yaml'), twin);
+		fs.writeFileSync(path.join(root, 'entities/old/other.yaml'), twin);
+		const { status, stdout, stderr } = spawnSync('bun', [CLI, 'entity', 'validate', '--cwd', root], { encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } });
+		expect(stdout + stderr).toMatch(/Duplicate entity name: twin, declared in .*other\.yaml/);
+		expect(stdout + stderr).toMatch(/Duplicate entity name: twin, declared in .*twin\.yaml/);
+		expect(status).toBe(1);
 	});
 });
 
@@ -280,19 +301,19 @@ describe('entity noun — new --dry-run', () => {
 		);
 		expect(result).toBe(1);
 		const json = JSON.parse(out.slice(out.indexOf('{')));
-		expect(json.relations.file).toBeNull();
-		expect(json.relations.error).toContain('contacts');
+		expect(json.stopped).toBe('pre-flight');
+		expect(json.failed.map((f: { message: string }) => f.message).join()).toContain("'contacts' is declared by");
 	});
 
 	test('reports plan without invoking hygen', async () => {
-		const root = mkTempProject();
+		const root = mkSelfContainedProject();
 		tempDirs.push(root);
 		const cli = buildCli();
 		const { result, out } = await captureStdoutWrite(() =>
 			cli.run([
 				'entity',
 				'new',
-				path.join(root, 'entities', 'contact.yaml'),
+				path.join(root, 'entities', 'note.yaml'),
 				'--dry-run',
 				'--force',
 				'--cwd',
@@ -301,7 +322,16 @@ describe('entity noun — new --dry-run', () => {
 		);
 		expect(result).toBe(0);
 		expect(out).toContain('Dry run');
-		expect(out).toContain('contact');
+		expect(out).toContain('note');
+		expect(fs.existsSync(path.join(root, 'src'))).toBe(false);
+	});
+
+	test('predicts the refusal of an entity that refers to one with no YAML', async () => {
+		const root = mkTempProject();
+		tempDirs.push(root);
+		const { result, out } = await captureStdoutWrite(() => buildCli().run(['entity', 'new', '--all', '--dry-run', '--json', '--cwd', root]));
+		expect(result).toBe(1);
+		expect(JSON.parse(out).failed[0]).toMatchObject({ name: 'contact.yaml', message: expect.stringContaining("references 'account', which has no entity YAML") });
 	});
 
 	test('honors paths.events_dir for custom events source directory', async () => {

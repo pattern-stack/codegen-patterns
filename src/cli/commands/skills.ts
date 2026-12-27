@@ -212,11 +212,7 @@ export class SkillsInstallCommand extends Command {
 		// Classify first (no writes) so we can git-gate the overwrite set.
 		const preview = runSkillsInstall({ cwd: ctx.cwd, dryRun: true });
 		if (!preview.ok) {
-			if (isJsonMode()) {
-				printJson({ command: 'skills install', status: 'error', error: preview.error });
-			} else {
-				printError(preview.error ?? 'skills install failed');
-			}
+			printError(preview.error ?? 'skills install failed');
 			return 1;
 		}
 
@@ -227,10 +223,8 @@ export class SkillsInstallCommand extends Command {
 			const updatedPaths = preview.report!.updated.map((e) => e.dest);
 			const gate = checkGitSafety(updatedPaths, ctx.cwd);
 			if (gate.inRepo && !gate.clean) {
-				printWarning(
-					`Uncommitted changes in ${gate.dirty.length} skill file(s). Commit them or pass --force to overwrite.`,
-				);
-				if (!isJsonMode()) return 1;
+				printError(`Uncommitted changes in ${gate.dirty.length} skill file(s). Commit them or pass --force to overwrite.`);
+				return 1;
 			}
 		}
 

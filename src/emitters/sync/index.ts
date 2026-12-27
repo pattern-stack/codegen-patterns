@@ -63,7 +63,8 @@ export function emitElectricSql(sync: ProjectSync, generatedDir: string, opts: {
 	const ours = exists && isCodegenBanner(fs.readFileSync(file, 'utf8').split('\n', 1)[0] ?? '');
 	if (sync.feeds.length > 0) {
 		if (exists && !ours) throw new Error(`${file} was not written by codegen (its first line is not codegen's), and it is where what Electric needs goes. Move it somewhere else, then run this again.`);
-		if (!opts.dryRun) writeGeneratedFileIfChanged(file, renderElectricSql(sync.tables));
+		const sql = renderElectricSql(sync.tables);
+		if (!opts.dryRun) writeGeneratedFileIfChanged(file, sql);
 		return { file, removed: null };
 	}
 	if (!ours) return { file: null, removed: null };

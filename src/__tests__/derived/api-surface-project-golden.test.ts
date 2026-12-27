@@ -12,7 +12,8 @@
  */
 
 import { describe, expect, it } from 'bun:test';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { ProjectApiSurface } from '../../derived/api/types';
@@ -66,6 +67,19 @@ describe('api-surface project golden', () => {
 		expect(snapshots.size).toBe(1 + RENDER_MATRIX.length);
 		const onDisk = existsSync(SNAPSHOT_DIR) ? readdirSync(SNAPSHOT_DIR).sort() : [];
 		expect(onDisk).toEqual([...snapshots.keys()].map((n) => `${n}.json`).sort());
+	});
+
+	it('a leftover junctions/ at the root changes nothing (#932)', () => {
+		// The root as an interrupted scaffold run leaves it: its junctions beside the repo's own `test/`.
+		const root = mkdtempSync(join(tmpdir(), 'api-surface-leftover-'));
+		try {
+			symlinkSync(join(REPO_ROOT, 'test'), join(root, 'test'));
+			cpSync(join(REPO_ROOT, 'test/scaffold/junctions'), join(root, 'junctions'), { recursive: true });
+			expect(readdirSync(join(root, 'junctions')).length).toBeGreaterThan(0);
+			expect(linkPass(deriveBaselineProject(root))).toEqual(snapshots.get('baseline') as ReturnType<typeof linkPass>);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 
 	for (const [name, value] of snapshots) {

@@ -35,6 +35,15 @@ export class GeneratedFileError extends Error {
 }
 
 /**
+ * Whether an error's text is the system's or the language's, not codegen's: a system call's (`EISDIR`), a parser's (each
+ * carries a `code`), or a bug in a step (a `TypeError`). It doesn't say what it is about, so whoever reports it keeps the
+ * file it happened on. Codegen's own refusals name what is at fault themselves.
+ */
+export function isForeignError(err: Error): boolean {
+	return 'code' in err || [TypeError, RangeError, ReferenceError, SyntaxError].some((own) => err instanceof own);
+}
+
+/**
  * Run one file's build-and-write step; any failure — a throw, or a rejection
  * when the step is async — is rethrown as a {@link GeneratedFileError} naming
  * `file`. A `GeneratedFileError` from a nested step passes through, so the

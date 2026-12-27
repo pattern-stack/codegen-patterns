@@ -5,7 +5,7 @@
  * `project init` writes the file once and the project owns it after, so regenerating never changes it. An app that
  * upgrades keeps an unwrapped client, whose `db.query.<table>` reads see every tenant's rows at the root, while the
  * regenerated manifest no longer has the helper such reads used to scope themselves with. So every command that writes
- * the manifest stops there first ({@link scopedClientPreflight}).
+ * the manifest stops there first ({@link scopedClientRejections}).
  */
 
 import fs from 'node:fs';
@@ -17,10 +17,9 @@ import { configOrDefaults } from '../../config/project-config.js';
 import { targetWiring, type TargetWiring } from '../../targets/apps.js';
 import { targetPairRow } from '../../targets/pairs.js';
 import { rowFor } from '../../utils/keyed-row.js';
-import { isJsonMode, printJson } from '../ui/json.js';
-import { printError, printWarning } from '../ui/output.js';
 import type { Context } from './context.js';
 import { importSpecifier, projectLayout, type ProjectLayout } from './project-layout.js';
+import type { RunRejection } from './run-rejections.js';
 import { resolveRuntimeMode, runtimeImport, type RuntimeMode } from './runtime-import.js';
 
 /** Where each wiring's app builds its client. */
@@ -109,18 +108,16 @@ function checkScopedClient(ctx: Context): ScopedClientCheck {
 }
 
 /**
- * Run by every command that writes the relations manifest, before it writes anything, on a dry run too. `null` means
- * stop with exit code 1: the refusal is already printed. Otherwise what the command adds to its `--json` payload: a
- * missing database file is a warning, and printing one is a no-op there.
+ * The refusal, for the pre-flight of every command that writes the relations manifest (`entity new`, `junction new`,
+ * `relationship new`) and for `entity validate`: an unscoped client, or nothing. The message names the file.
  */
-export function scopedClientPreflight(command: string, ctx: Context): { warnings?: string[] } | null {
+export function scopedClientRejections(ctx: Context): RunRejection[] {
 	const check = checkScopedClient(ctx);
-	if (check.status === 'wrapped') return {};
-	if (check.status === 'missing-file') {
-		printWarning(check.message);
-		return { warnings: [check.message] };
-	}
-	if (isJsonMode()) printJson({ command, status: 'error', error: check.message });
-	else printError(check.message);
-	return null;
+	return check.status === 'unwrapped' ? [{ file: null, message: check.message }] : [];
+}
+
+/** What such a command says and goes past: there is no database file to read. A `--json` payload carries it. */
+export function scopedClientWarnings(ctx: Context): string[] {
+	const check = checkScopedClient(ctx);
+	return check.status === 'missing-file' ? [check.message] : [];
 }

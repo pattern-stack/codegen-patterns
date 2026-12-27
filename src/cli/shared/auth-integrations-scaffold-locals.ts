@@ -75,8 +75,7 @@ export interface AuthIntegrationsScaffoldLocalsInput {
  * Resolve all Hygen locals for `subsystem install auth-integrations` from
  * config + cwd.
  *
- * - `appModulePath` resolves to `<cwd>/<paths.backend_src>/app.module.ts`,
- *   falling back to `<cwd>/src/app.module.ts`.
+ * - `appModulePath` resolves to `<cwd>/<paths.backend_src>/app.module.ts`.
  * - `vendorRoot` resolves to `<cwd>/<paths.modules_dir>` if set, else
  *   `<cwd>/<paths.backend_src>/modules`. The auth-integrations starter
  *   is vendored under `<vendorRoot>/connections/` next to the

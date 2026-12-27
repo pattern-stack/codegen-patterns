@@ -123,7 +123,7 @@ payload:
 2. `tier: 'audit'` + `direction: <X>` → analogous wording for `direction`.
 3. A `@JobHandler('<jobType>', { triggers: [...] })` that points at an audit-tier event →
    `AuditEventTriggerError: @JobHandler('<jobType>') trigger '<triggerId>' references audit-tier event '<eventType>'. Audit events are not bridge-eligible. Use a domain event, or remove the trigger.`
-   Source: `validateNoAuditTriggers` in `src/cli/shared/bridge-registry-generator.ts`. Reads `tier` from the emitted events `registry.ts`; runs after `validateAgainstEventRegistry`.
+   Source: `validateNoAuditTriggers` in `src/cli/shared/bridge-registry-generator.ts`. Reads `tier` from the events the YAML declares, in the pre-flight, so `entity validate`, `--dry-run` and `entity new` all refuse it before anything is written; runs after `validateAgainstEventRegistry`.
 
 **Use when:**
 - Polling/sync lifecycle events (`*_sync_started`, `*_sync_completed`, `*_sync_failed`)

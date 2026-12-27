@@ -64,10 +64,7 @@ export class ProjectSettingsCommand extends Command {
 		try {
 			rows = settingRows(projectSettings(ctx), checkSource(ctx));
 		} catch (err: unknown) {
-			const message = err instanceof Error ? err.message : String(err);
-			// JSON mode prints nothing for printError: a caller parsing stdout gets the reason as JSON.
-			if (isJsonMode()) printJson({ command: 'project settings', ok: false, error: message });
-			else printError(message);
+			printError(err instanceof Error ? err.message : String(err));
 			return 1;
 		}
 		// Missing or invalid: compose would refuse either.
