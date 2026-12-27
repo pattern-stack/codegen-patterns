@@ -224,7 +224,7 @@ function inferBackend(dir: string, name: SubsystemName): SubsystemBackend {
 	// `backends/state-store.drizzle-backend.ts`; the memory variant is
 	// always installed alongside (for tests) so we always report 'drizzle'
 	// for the listing. auth-integrations is single-backend (drizzle only).
-	if (name === 'auth') return 'drizzle';
+	if (name === 'auth') return fs.existsSync(path.join(dir, 'backends', 'state-store.drizzle-backend.ts')) ? 'drizzle' : 'memory';
 	if (name === 'auth-integrations') return 'drizzle';
 	if (name === 'identity') return 'drizzle';
 	const hasDrizzle = fs.existsSync(path.join(dir, `${name.replace(/s$/, '')}-bus.drizzle-backend.ts`))
@@ -437,6 +437,17 @@ function configuredBackend(
 		name as (typeof BACKEND_BLOCKS)[number]
 	];
 	return block?.backend as SubsystemBackend | undefined;
+}
+
+/**
+ * The backend this app has for `name`: what its block says, else (cache, auth and storage keep none) what its vendored
+ * files are. Undefined for an app that says nothing and has nothing.
+ */
+export function appBackend(ctx: Context, name: SubsystemName): SubsystemBackend | undefined {
+	return (
+		configuredBackend(ctx.config, name) ??
+		detectSubsystemStatesImpl(ctx).find((s) => s.name === name && s.status === 'installed')?.backend
+	);
 }
 
 /**

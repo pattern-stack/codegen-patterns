@@ -422,8 +422,12 @@ re-run that subsystem's install to re-emit the schema, then cut an Atlas
 migration:
 
 ```bash
-codegen subsystem install <name> --force --force-config
+codegen subsystem install <name> --force
 ```
+
+`--force` writes over that subsystem's runtime files, the shared runtime they import and its schema file, which it
+writes from your config; commit first. It keeps your block in `codegen.config.yaml`. `--force-config` replaces the block
+with the default one: it names the settings that would go and stops, unless you add `--yes`.
 
 ### To the release where the app's own work has an actor (ACCESS-2b-1)
 

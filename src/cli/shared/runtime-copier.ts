@@ -36,6 +36,8 @@ export interface RuntimeCopyOptions {
 	 * subsystem materialised by `update`.
 	 */
 	refreshInstalled?: boolean;
+	/** A dependency to leave as it is in the app, its imports unfollowed. */
+	keepDependency?: (dest: string) => boolean;
 }
 
 export interface RuntimeCopyResult {
@@ -151,6 +153,7 @@ export async function copyRuntime(opts: RuntimeCopyOptions): Promise<RuntimeCopy
 		if (refreshInstalled && next.isDep && !fs.existsSync(next.dest)) {
 			continue;
 		}
+		if (next.isDep && opts.keepDependency?.(next.dest)) continue;
 
 		const content = fs.readFileSync(next.src, 'utf-8');
 		result.planned.push(next.dest);

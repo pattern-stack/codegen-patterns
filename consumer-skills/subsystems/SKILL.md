@@ -146,8 +146,9 @@ in `wiring-and-order.md`.
   — `codegen update` overwrites them. Compose/subclass instead.
 - **Do not expect `codegen update` to refresh subsystem *schemas*.** It re-syncs
   runtime source, not the tenancy-gated Drizzle schema files. If a schema shape
-  changed across versions, re-run `subsystem install <name> --force
-  --force-config`.
+  changed across versions, re-run `subsystem install <name> --force`: it
+  writes over that subsystem's runtime files and its schema file, from your config. Not `--force-config`, which replaces
+  your config block with the default one.
 
 ## Removing a subsystem
 

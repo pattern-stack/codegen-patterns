@@ -437,7 +437,7 @@ Three things change when `multi_tenant: true`:
    messages match.
 3. **Schema gains `tenant_id` columns** on all three integration tables. Flip
    `integration.multi_tenant: true` in `codegen.config.yaml`, re-run
-   `subsystem install integration --force --force-config` to re-emit the schema, then
+   `subsystem install integration --force` to re-emit the schema, then
    apply the migration **before** flipping the module flag — otherwise the
    Drizzle backends throw `column "tenant_id" does not exist` on every write.
 

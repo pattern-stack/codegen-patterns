@@ -288,6 +288,8 @@ describe('subsystem install observability — real', () => {
 				'observability',
 				'--force',
 				'--force-config',
+				// The sentinel is a comment in the block, which stops the flag without this.
+				'--yes',
 				'--cwd',
 				root,
 			]),

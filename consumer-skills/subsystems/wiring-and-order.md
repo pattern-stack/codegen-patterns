@@ -129,7 +129,8 @@ Three coordinated steps — never a runtime-only toggle:
 1. Flip the config flag, e.g. `events.multi_tenant: true` in
    `codegen.config.yaml`.
 2. Re-run the install to re-emit the tenancy-aware schema:
-   `codegen subsystem install <name> --force --force-config`.
+   `codegen subsystem install <name> --force`.
+   It writes over that subsystem's runtime files and its schema file and keeps your config block (commit first).
 3. Pass `multiTenant: true` to that subsystem's `forRoot(...)`, and cut an Atlas
    migration for the new `tenant_id` column(s).
 

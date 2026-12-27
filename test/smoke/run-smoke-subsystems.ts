@@ -226,7 +226,7 @@ async function vendoredLeg(): Promise<number> {
 		//   For the smoke boot check, flip to `worker_mode: standalone`
 		//   (`worker: false`) so the boot exercises the Events + Jobs + Bridge
 		//   graph without a query. The
-		//   `subsystem install events --force --force-config` rerun below
+		//   `subsystem install events --force` rerun below
 		//   regenerates the barrel against the patched config.
 		{
 			const configPath = path.join(tmpDir, 'codegen.config.yaml');

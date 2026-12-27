@@ -198,6 +198,36 @@ Generated code reads the same rows as before, and nothing needs regenerating for
 - **Under `Bun.serve`, every call to `/mcp` was a 400,** "the request body could not be read". The scaffolded `@hono/node-server` was not affected. The app
   now reads the body, which is at most 100 kB, before it asks who is calling. With `runtime: vendored`, run `codegen project update`.
 - **The set-up guide said there is no HTTP layer without NestJS.** There is: `codegen project init --wiring pattern-stack --http hono`.
+
+### Advice that keeps a subsystem's settings
+
+#### Fixed
+
+- `codegen update` ended by saying to run `codegen subsystem install <name> --force --force-config` for a schema change,
+  and the docs and skills said the same. `--force-config` replaces your whole block in `codegen.config.yaml` with the
+  default one: a multi-tenant app got `multi_tenant: false`, and the next re-emit dropped `tenant_id` from its schema.
+  The advice is `--force` alone, which writes over the subsystem's runtime files and schema file and keeps the block.
+- **`--force-config` over a block that isn't the default now stops,** naming each setting that would go, its value and
+  the default. `--yes` replaces it all the same, writes the schema file from the new block in the same run, and lists the
+  replaced settings under `--json` too (`replaced`).
+- `--force-config` without `--force` on an installed subsystem is refused and changes nothing (`openapi-config`, which
+  replaces its block without `--force`, is as before). `identity` says that the flag does nothing there.
+- `--force-config` also stops for comments of yours in the block, which it would take. codegen's own comments in a block an
+  older version wrote count too, because one of them has been reworded.
+- Installing the bridge or observability, and `codegen update`, no longer write the package's events schema over the one
+  your events install wrote: a single-tenant app gained `tenant_id` from one command and lost it from the next. The same
+  holds for every schema a template writes (events, integration, auth). Without events installed the bridge still gets
+  its copy.
+- **If the bridge or observability was installed after events,** your events schema is the package's copy today. After
+  `subsystem install events --force` it is the one your settings ask for, so in a single-tenant app the next migration
+  drops `tenant_id` from `domain_events`; it was never filled there. Read the migration before you run it.
+- `subsystem install <name>` without `--backend` takes the backend the app has: the one its block names, else (cache,
+  auth) the one its vendored files are. It took the default, so `--force` added Drizzle files and tables to a memory app.
+  `codegen update` no longer adds the Drizzle state store to a memory `auth` install. An explicit `--backend` does as
+  before: it writes that backend's files and keeps your block, which is what the app composes.
+- **If you followed the old advice,** compare your block in `codegen.config.yaml` with git, restore it, and run
+  `subsystem install <name> --force` before your next migration.
+
 ### `codegen update` writes no runtime into a package-mode app
 
 #### Fixed

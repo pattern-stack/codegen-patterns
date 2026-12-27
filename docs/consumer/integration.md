@@ -244,7 +244,7 @@ ADR-0003 rationale.
 ### Multi-tenancy opt-in
 
 Flip `integration.multi_tenant: true` in `codegen.config.yaml`, then re-run
-`subsystem install integration --force --force-config` to re-emit the schema
+`subsystem install integration --force` to re-emit the schema
 with `tenant_id` columns on all three tables, and cut an Atlas migration
 (see [Atlas migration workflow](../CONSUMER-SETUP.md#atlas-migration-workflow)). Also pass
 `multiTenant: true` to `IntegrationModule.forRoot(...)` so the orchestrator and

@@ -16,7 +16,7 @@ events:
   # When true the generated schema gains a `tenant_id` column and
   # `TypedEventBus.publish` throws `MissingTenantIdError` when the caller
   # forgets `metadata.tenantId`. Enabling post-install requires a
-  # reinstall (`subsystem install events`) plus an Atlas migration.
+  # reinstall (`subsystem install events --force`) plus an Atlas migration.
   multi_tenant: false
 
   # ── Backend-specific extensions (typed per backend) ──

@@ -352,7 +352,7 @@ Generator pieces:
   `integration-audit.schema.ejs.t`) — emitted on `subsystem install integration`
 - `templates/subsystem/integration-config/` — config-block scaffold — emitted
   on first install; `--force` alone preserves an existing block,
-  `--force-config` opts into regeneration (F13 pattern)
+  `--force-config` opts into regeneration (F13 pattern), and stops over settings it would lose unless `--yes`
 - `src/cli/shared/integration-scaffold-locals.ts` — resolves Hygen locals
   (appName, multiTenant, configPath, schemaPath — NO generatedKeepPath)
 
