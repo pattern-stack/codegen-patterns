@@ -97,9 +97,20 @@ function createRequesterOf(access: GrantResolver, find: FindSignIn): (request: u
 
 type Next = (err?: unknown) => void;
 /** A request and its response, as far as Express's and Fastify's middleware agree. */
-type AnyRequest = { readonly url?: string };
+type AnyRequest = { readonly url?: string; readonly headers?: { cookie?: string }; readonly rawHeaders?: readonly string[] };
 type AnyResponse = { once(event: 'close', told: () => void): unknown };
 type Step = (request: AnyRequest, response: AnyResponse, next: Next) => void;
+
+/**
+ * A request's cookies may come on more than one line (HTTP/2 and some proxies split them). Node joins the lines; Bun's
+ * `node:http` keeps the last alone, so a session on another would be lost, and whoever it names not seen. Joined here, before
+ * the sign-in or anything else reads them.
+ */
+function joinCookieLines({ headers, rawHeaders }: AnyRequest): void {
+  if (!headers || !rawHeaders) return;
+  const lines = rawHeaders.filter((_, i) => i % 2 === 1 && rawHeaders[i - 1]!.toLowerCase() === 'cookie');
+  if (lines.length > 1) headers.cookie = lines.join('; ');
+}
 
 /**
  * Enters each request as who it is from, for all that comes after: the guards, the handler, the exception filter.
@@ -116,6 +127,7 @@ function requestBoundary(requesterOf: ReturnType<typeof createRequesterOf>): { f
   let warned = false;
   return {
     first: (request, response, next) => {
+      joinCookieLines(request);
       if (!warned && tryGetRequester()) {
         warned = true;
         logger.warn(

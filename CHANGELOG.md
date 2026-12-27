@@ -37,6 +37,14 @@ Four options are gone, and writing one is an error that says what is there inste
 A relation from an entity with `sync: electric` to one with `sync: api` stopped the whole frontend. It is now left out of
 the client graph with a warning naming the line that would bring it in, so one big table can be read over REST beside
 live ones.
+### A Nest app on Bun reads every `Cookie` line
+
+A request's cookies can come on several lines: HTTP/2 splits them, and some proxies hand them on split. Bun's `node:http`
+keeps the last line alone, so a Nest app on Bun lost whatever came before it. Somebody whose session was on another line was
+nobody, and got a 401. Worse, in the callback that finishes connecting an account (AUTH-1) somebody else who was signed in
+went unseen, and the connect was finished in spite of them. The lines are now joined, as Node does, before the app's
+sign-in or any middleware reads them. On Node, and on Hono, nothing changes. No code of yours changes; run
+`codegen update` where the runtime is vendored.
 
 ### A link is an entity: the `relationship:` kind is deleted (PART-3)
 
