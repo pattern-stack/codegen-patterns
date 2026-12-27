@@ -260,7 +260,7 @@ frontend:
   parsers:                             # Electric column-type → parser fn source
     timestamptz: '(date: string) => new Date(date)'
   sync:
-    mode: electric          # what an entity with no `sync:` of its own does (api | electric)
+    mode: api                # what an entity with no `sync:` of its own does (api | electric)
     shapeUrl: /v1/shape      # Electric shape base path
     useTableParam: true      # emit `params: { table }` shape-URL form
     columnMapper: snakeCamelMapper   # Electric column mapper fn; null to omit
@@ -292,7 +292,8 @@ entity:
 
 `api` wires `queryCollectionOptions` (REST via TanStack Query); `electric` wires
 `electricCollectionOptions`. An entity with no `sync:` takes `frontend.sync.mode` in a project that emits a
-frontend, and is `api` in one that does not. `load: on_demand` is accepted and printed; the generated collections still
+frontend, and is `api` in one that does not. **That mode is `api` until you write `electric`:** nothing is a live feed until
+the project, or an entity, says so, and `entity new` names each one that is. `load: on_demand` is accepted and printed; the generated collections still
 load every row, and `entity new` says so. `offline` (Electric + Dexie) is deferred — the schema rejects it.
 
 An entity that says `sync: electric`, or takes it from the default, and cannot be a feed stops `entity new` before it
@@ -308,10 +309,9 @@ the same way, and in the browser an entity that syncs may only refer to ones tha
 An `api: false` entity is not in the frontend at all, in either mode: no collection, no hooks, and an edge to it is
 dropped with a warning.
 
-A junction has no `sync:` key. It follows `frontend.sync.mode`, and under `electric` its links are a feed: each person gets
-the links whose two ends they may both read. A junction has no feed when an end says `api: false`, or when an end's rows
-belong to one person (`user_tracking`) or follow such a row. Its collection then stays empty, and `entity new` and
-`codegen project sync` name it and say why.
+A junction has no `sync:` key. Its links are a feed exactly when both the entities it joins are, whatever
+`frontend.sync.mode` says: each person gets the links whose two ends they may both read. `sync: api` on an entity keeps its
+links out with it.
 
 ### What Electric needs from the database (`sync/electric.sql`)
 

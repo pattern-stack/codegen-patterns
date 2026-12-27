@@ -392,7 +392,7 @@ export type FrontendAuthConfig = z.infer<typeof FrontendAuthConfigSchema>;
  * `mode`; everything else here is global.
  *
  * - `mode` — global default sync mode (`api` | `electric`). Per-entity `sync:`
- *   wins. Default `electric`. Read through `projectSyncMode` (`src/derived/sync/`), the one
+ *   wins. Default `api`: nothing is a live feed until the project, or an entity, says so (SYNC-2). Read through `projectSyncMode` (`src/derived/sync/`), the one
  *   rule for what an entity with no `sync:` resolves to. (`offline` is deferred — see the spec OQ-6.)
  * - `shapeUrl` — Electric shape base path. Default `/v1/shape`.
  * - `useTableParam` — emit the `params: { table }` shape-URL form. Default true.
@@ -406,7 +406,7 @@ export type FrontendAuthConfig = z.infer<typeof FrontendAuthConfigSchema>;
  */
 export const FrontendSyncConfigSchema = z
   .object({
-    mode: z.enum(SYNC_MODES).default('electric'),
+    mode: z.enum(SYNC_MODES).default('api'),
     shapeUrl: z.string().default('/v1/shape'),
     useTableParam: z.boolean().default(true),
     columnMapper: z.string().nullable().default('snakeCamelMapper'),

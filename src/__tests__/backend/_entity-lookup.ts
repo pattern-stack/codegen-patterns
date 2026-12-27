@@ -17,6 +17,7 @@
 import { entityLookupFrom } from '../../../templates/_shared/entity-naming.mjs';
 import { runtimeImportLocals } from '../../../src/config/runtime-mode.mjs';
 import { DEFAULT_CODEGEN_CONFIG } from '../../../src/config/project-config';
+import { projectSyncMode } from '../../../src/derived/sync/mode';
 
 const TARGETS = [
 	// Integrated, as the template tests' `account` is: a `belongs_to: account` is named by its external id.
@@ -38,6 +39,7 @@ const TARGETS = [
 export const PROJECT_CONFIG_LOCALS = Object.freeze({
 	behaviorsTimezone: DEFAULT_CODEGEN_CONFIG.behaviors.timezone,
 	target: DEFAULT_CODEGEN_CONFIG.target,
+	syncMode: projectSyncMode(DEFAULT_CODEGEN_CONFIG),
 });
 
 /** The prompt-owned locals, then `base`, then the test entity lookup. */

@@ -29,7 +29,6 @@ import {
 import {
 	buildEntityGraphFile,
 	emitGraph,
-	graphJunctions,
 	ReservedRelationAliasError,
 } from '../../../emitters/frontend/emit-graph';
 import { emitFrontendSet } from '../../../emitters/frontend';
@@ -73,6 +72,8 @@ function junction(left: string, right: string): JunctionDefinition {
 function pairContext(opts: {
 	accountSync?: 'api' | 'electric' | null;
 	contactSync?: 'api' | 'electric' | null;
+	/** `tag`'s; the account's when it isn't given. */
+	tagSync?: 'api' | 'electric' | null;
 	globalSyncMode?: 'api' | 'electric';
 	/** Add the `account ↔ tag` junction (and the `tag` entity it needs). */
 	withJunction?: boolean;
@@ -80,7 +81,7 @@ function pairContext(opts: {
 } = {}): FrontendEmitContext {
 	const account = entry('account', 'accounts', opts.accountSync ?? null);
 	const contact = entry('contact', 'contacts', opts.contactSync ?? null);
-	const tag = entry('tag', 'tags', opts.accountSync ?? null);
+	const tag = entry('tag', 'tags', opts.tagSync ?? opts.accountSync ?? null);
 	const entities = opts.withJunction ? [account, contact, tag] : [account, contact];
 
 	const definitions = new Map<string, EntityDefinition>([
@@ -136,6 +137,7 @@ describe('cross-mode hops are a generation error (FE-REL §4.4)', () => {
 		expect(err.message).toContain('account');
 		expect(err.message).toContain('contact');
 		expect(err.message).toContain('contacts');
+		expect(err.message).toContain('giving both the same `sync:` mode');
 	});
 
 	it('points at the v2 id-set design rather than degrading to a fetch loop', () => {
@@ -155,18 +157,10 @@ describe('cross-mode hops are a generation error (FE-REL §4.4)', () => {
 		).not.toThrow();
 	});
 
-	it('fires when a junction cannot reach the browser', () => {
-		// Global `api` ⇒ junction rows have no way into the browser (`junction new`
-		// emits no controller), so an `electric` parent cannot join through them.
-		// The hop that names it is the row-level edge to the link table, which
-		// REL-1 emits alongside every `through` hop — so the junction is always
-		// caught, and always by this one rule.
-		const ctx = pairContext({
-			accountSync: 'electric',
-			contactSync: 'electric',
-			globalSyncMode: 'api',
-			withJunction: true,
-		});
+	it('fires at a link one of whose ends does not sync, and names the entity to write it on', () => {
+		// `junction new` emits no controller, so a link that isn't live has no way into the browser, and what syncs cannot
+		// join through it. The hop that names it is the row-level edge to the link table.
+		const ctx = pairContext({ accountSync: 'electric', contactSync: 'electric', tagSync: 'api', withJunction: true });
 		let thrown: unknown;
 		try {
 			buildClientGraph(ctx);
@@ -178,6 +172,9 @@ describe('cross-mode hops are a generation error (FE-REL §4.4)', () => {
 		expect(err.sourceEntity).toBe('account');
 		expect(err.targetEntity).toBe('account_tag');
 		expect(err.relation).toBe('accountTags');
+		// Nobody can write `sync:` on a link.
+		expect(err.message).toContain("writing `sync: electric` on 'tag' too, or `sync: api` on 'account'");
+		expect(err.message).not.toContain('giving both the same');
 	});
 });
 
@@ -218,20 +215,29 @@ describe('an `api` root is a visible deferral, not an error (FE-REL §4.3)', () 
 });
 
 describe('junction collections exist only where junction rows can sync', () => {
-	it('are emitted under the electric default', () => {
-		const ctx = pairContext({ withJunction: true });
-		const graph = buildClientGraph(ctx);
-		expect(graphJunctions(ctx, graph).map((j) => j.name)).toEqual(['account_tag']);
+	const linksOf = (opts: Parameters<typeof pairContext>[0]) => buildClientGraph(pairContext({ ...opts, withJunction: true })).junctions.map((j) => j.name);
+
+	it('are emitted when both the entities they join sync, whatever the project says', () => {
+		expect(linksOf({})).toEqual(['account_tag']);
+		for (const globalSyncMode of ['api', 'electric'] as const) {
+			expect(linksOf({ accountSync: 'electric', contactSync: 'electric', globalSyncMode })).toEqual(['account_tag']);
+		}
 	});
 
-	it('are NOT emitted under the api default — there is no REST surface for them', () => {
-		const ctx = pairContext({
-			accountSync: 'api',
-			contactSync: 'api',
-			globalSyncMode: 'api',
-			withJunction: true,
-		});
-		expect(graphJunctions(ctx, buildClientGraph(ctx))).toEqual([]);
+	it('are NOT emitted when neither does — there is no REST surface for them', () => {
+		for (const globalSyncMode of ['api', 'electric'] as const) {
+			expect(linksOf({ accountSync: 'api', contactSync: 'api', globalSyncMode })).toEqual([]);
+		}
+	});
+
+	it('leave with an entity the frontend does not have, and the edge to them says so', () => {
+		const ctx = pairContext({ withJunction: true });
+		const graph = buildClientGraph({ ...ctx, project: ctx.entities, entities: ctx.entities.filter((e) => e.name !== 'tag') });
+		expect(graph.junctions).toEqual([]);
+		expect(graph.nodes.map((n) => n.collection)).toEqual(['accounts', 'contacts']);
+		expect(graph.warnings.filter((w) => w.includes('accountTags'))).toEqual([
+			"account.accountTags: 'account_tag' joins 'tag', which says 'api: false', so the frontend does not have it — relation skipped",
+		]);
 	});
 
 	it('derive their naming from REL-1 identity, with the composite key columns', () => {

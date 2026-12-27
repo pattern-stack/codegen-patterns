@@ -245,7 +245,7 @@
           "type": "object",
           "properties": {
             "mode": {
-              "default": "electric",
+              "default": "api",
               "type": "string",
               "enum": [
                 "api",

@@ -28,7 +28,7 @@ const FIXTURES = resolve(
 describe('mapFrontendEmitConfig — defaults (absent frontend block)', () => {
 	it('applies the schema defaults when no frontend block is present', () => {
 		const c = mapFrontendEmitConfig({});
-		expect(c.globalSyncMode).toBe('electric');
+		expect(c.globalSyncMode).toBe('api');
 		expect(c.authFunction).toBe('getAuthorizationHeader');
 		expect(c.shapeUrl).toBe('/v1/shape');
 		expect(c.useTableParam).toBe(true);

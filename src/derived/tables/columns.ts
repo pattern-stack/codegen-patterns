@@ -13,7 +13,7 @@
 
 import { deriveFieldFacts } from '../columns/fields.js';
 import type { FieldFacts } from '../columns/types.js';
-import type { ColumnDefault, ColumnFact, ColumnKind } from './types.js';
+import type { ColumnDefault, ColumnFact, ColumnKind, ColumnOrigin } from './types.js';
 
 /** A `match:`-derived column, as `matchColumns` (`templates/_shared/inheritance.mjs`) resolves it. */
 export interface MatchedColumnInput {
@@ -180,4 +180,34 @@ export function deriveTableColumns(input: TableColumnsInput): ColumnFact[] {
 		});
 	}
 	return cols;
+}
+
+const shown = () => true;
+const hidden = () => false;
+
+/** Whether a column leaves the server, by what made it: one row per origin, so a new kind of column doesn't compile until it says. */
+const IN_OUTPUT: Readonly<Record<ColumnOrigin, (name: string) => boolean>> = {
+	id: shown,
+	// A child's kind and tenant: its base's own fields, which the flat output takes from the base's.
+	inherited: shown,
+	belongs_to: shown,
+	field: shown,
+	// A copy of the parent's column, there for the database to check. It is read on the parent.
+	match: hidden,
+	// `external_id` is what other systems join on. Which provider a row came from, and what it sent, stay inside.
+	'behavior:external_id_tracking': (name) => name === 'external_id',
+	'behavior:timestamps': shown,
+	'behavior:soft_delete': shown,
+	// The tenant column codegen adds. One the YAML declares is a field, and shown.
+	tenant: hidden,
+};
+
+/**
+ * The columns of a table that leave the server, in its order: what the generated output schema has, and what the entity's
+ * live feed carries. Both read this, so a feed never sends a browser a column the schema leaves out.
+ */
+export function outputColumns(columns: readonly ColumnFact[]): ColumnFact[] {
+	// By name: a declared field a behavior also adds (`provider`) is the behavior's column, and hidden with it.
+	const inside = new Set(columns.filter((c) => !IN_OUTPUT[c.origin](c.name)).map((c) => c.name));
+	return columns.filter((c) => !inside.has(c.name));
 }

@@ -28,11 +28,17 @@ export interface Feed {
 	/** The SQL table (`sqlTableName`). */
 	table: string;
 	load: SyncLoad;
+	/** Whether its own YAML asks for the feed; a junction's, whether both the entities it joins do. `false`: the project's default does. */
+	declared: boolean;
 	/** SQL column names. A junction has no `id`: its key is both its ends', and its identity role when it has one. */
 	primaryKey: string[];
-	/** Every column of the table, in the order it declares them (SQL names). */
+	/**
+	 * The columns it streams, in the order the table declares them (SQL names): what the entity's output schema has
+	 * (`outputColumns`), so nothing reaches a browser this way that the schema leaves out. A junction has no output
+	 * schema, and streams its whole table.
+	 */
 	columns: string[];
-	/** The table's own column the rule filters the tenant on; `null` when it has none (a junction's ends have theirs). */
+	/** The table's own column the rule filters the tenant on, streamed or not; `null` when it has none (a junction's ends have theirs). */
 	tenantColumn: string | null;
 	/**
 	 * Every SQL table the feed's rule reads, sorted: its own, and the rows each row follows (a family child's base, a
@@ -53,6 +59,7 @@ export type SyncRule =
 	| 'user_rows'
 	| 'database'
 	| 'junction_rows'
+	| 'feed_name'
 	| 'on_demand_in_browser'
 	| 'role_missing'
 	| 'role_login'
@@ -81,6 +88,8 @@ export interface SyncIssue {
 export interface ProjectSync {
 	/** What an entity with no `sync:` of its own resolves to. */
 	projectMode: SyncMode;
+	/** Whether any entity says `sync:` itself, whichever way. */
+	anyDeclared: boolean;
 	/** In name order: the entities', then the junctions'. */
 	feeds: Feed[];
 	/** Every table some feed reads, sorted: what `electric.sql` publishes. */

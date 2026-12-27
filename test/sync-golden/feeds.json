@@ -1,5 +1,6 @@
 {
 	"projectMode": "api",
+	"anyDeclared": true,
 	"feeds": [
 		{
 			"id": "assets",
@@ -7,6 +8,7 @@
 			"schemaExport": "assets",
 			"table": "app_assets",
 			"load": "whole",
+			"declared": true,
 			"primaryKey": [
 				"id"
 			],
@@ -35,6 +37,7 @@
 			"schemaExport": "comment_reactions",
 			"table": "app_comment_reactions",
 			"load": "whole",
+			"declared": true,
 			"primaryKey": [
 				"id"
 			],
@@ -60,6 +63,7 @@
 			"schemaExport": "countries",
 			"table": "ref_countries",
 			"load": "whole",
+			"declared": true,
 			"primaryKey": [
 				"id"
 			],
@@ -81,6 +85,7 @@
 			"schemaExport": "documents",
 			"table": "app_documents",
 			"load": "whole",
+			"declared": true,
 			"primaryKey": [
 				"id"
 			],
@@ -106,6 +111,7 @@
 			"schemaExport": "images",
 			"table": "app_images",
 			"load": "whole",
+			"declared": true,
 			"primaryKey": [
 				"id"
 			],
@@ -131,6 +137,7 @@
 			"schemaExport": "invoice_lines",
 			"table": "app_invoice_lines",
 			"load": "whole",
+			"declared": true,
 			"primaryKey": [
 				"id"
 			],
@@ -155,6 +162,7 @@
 			"schemaExport": "labels",
 			"table": "app_labels",
 			"load": "whole",
+			"declared": true,
 			"primaryKey": [
 				"id"
 			],
@@ -176,6 +184,7 @@
 			"schemaExport": "people",
 			"table": "app_people",
 			"load": "whole",
+			"declared": true,
 			"primaryKey": [
 				"id"
 			],
@@ -198,6 +207,7 @@
 			"schemaExport": "projects",
 			"table": "work_projects",
 			"load": "whole",
+			"declared": true,
 			"primaryKey": [
 				"id"
 			],
@@ -223,6 +233,7 @@
 			"schemaExport": "tasks",
 			"table": "app_tasks",
 			"load": "on_demand",
+			"declared": true,
 			"primaryKey": [
 				"id"
 			],
@@ -250,6 +261,7 @@
 			"schemaExport": "task_comments",
 			"table": "app_task_comments",
 			"load": "whole",
+			"declared": true,
 			"primaryKey": [
 				"id"
 			],

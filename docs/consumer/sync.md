@@ -4,6 +4,9 @@ An entity's rows reach the browser in one of two ways. Either a screen asks for 
 [Electric](https://electric-sql.com) follows the table in Postgres and streams each change as it happens. A streamed
 entity is called a **feed**.
 
+This page is about what syncs and what the database needs for it. How a browser opens a feed, through your app and never
+from Electric itself, is [Live feeds: tokens and the gateway](sync-gateway.md).
+
 ## Say what syncs
 
 One key, inside the `entity:` block:
@@ -17,15 +20,33 @@ entity:
   # sync: api                                 # asked for over HTTP
 ```
 
-- With no `sync:`, an entity takes `frontend.sync.mode` in a project that generates a frontend. In any other project it
-  is `api`.
+- **Nothing is a feed until something says so.** With no `sync:`, an entity takes `frontend.sync.mode`, which is `api` unless
+  you write `electric`. That line, in `codegen.config.yaml`, asks for a feed of every entity with a way in over HTTP:
+
+  ```yaml
+  frontend:
+    sync:
+      mode: electric
+  ```
+
+  It counts only in a project that generates a frontend. In any other, an entity with no `sync:` is `api`.
+- `entity new` names every feed, and says which of them only follow the project's mode.
+- In a project with a frontend, an entity that syncs may only refer to ones that do. To stream one entity that refers to
+  others, write `sync: electric` on those too, the ones a junction joins it to included.
+- **A junction is a feed exactly when both the entities it joins are.** It has no `sync:` key of its own. With
+  `sync: electric` on both, their links stream beside them, whatever the project's mode and with a frontend or without. With
+  `sync: api` on an entity, its links stay out with it. The feed holds a link while both the rows it joins are in sight.
+  When only one of the two is a feed, `entity new` names the other: it stops there in a project with a frontend, unless
+  that one says `api: false`.
+- **After you turn on both entities of a junction, run `entity new --all` and then `junction new --all`.** The first makes the
+  links a feed. Only the second writes the junction's repository, with the check that stops the app when a class of yours
+  [narrows its rows](sync-gateway.md#if-your-app-decides-who-sees-a-row). Until it has run, the links are live without that check.
+- A junction's feed is named after both (`note_tags`). `entity new` stops when an entity's feed would have the same name.
 - `load: on_demand` is accepted, and the generated collections still load every row. `entity new` says so.
 - `api: false` means no way in over the network. Such an entity has no feed and no collection in the browser, whatever
   the project's mode. Writing `sync: electric` on it is an error.
 - An entity whose rows belong to one person (`user_tracking`) can't be a feed yet, nor can one that follows such a row.
   Nor can any entity on SQLite. `entity new` stops, and lists every entity to write `sync: api` on.
-- A junction has no `sync:` key: it follows the project's mode. Its feed holds a link while both the rows it joins are in
-  sight. It has none when one of them says `api: false` or belongs to one person; `entity new` says which.
 
 `codegen project sync` prints the feeds: the table of each, the column that keeps tenants apart, the permission that
 reads it, and every table its rule reads.
@@ -52,8 +73,8 @@ login use the schema the tables are in. Then, for every table a feed reads, it:
 - grants `SELECT` on that table, and on no other;
 - adds the table to the publication.
 
-Some of these tables may have no feed of their own: the owner of a part, the base of a kind, the two ends of a link. Their
-rows decide which others are in sight, so Electric must see them change too. A new table that you don't apply the file for never moves in the
+Some of these tables may have no feed of their own: the owner of a part, the base of a kind. Their rows decide which others
+are in sight, so Electric must see them change too. A new table that you don't apply the file for never moves in the
 browser, and nothing reports an error.
 
 **3. Set the login's password, once, by hand.** The file never holds it:

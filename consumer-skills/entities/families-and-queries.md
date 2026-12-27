@@ -81,6 +81,9 @@ await accounts.list({
   such an override could never run — construction throws, naming the method and your
   class. To narrow which rows every read sees, override `scopeAndOn`; to wrap a read,
   give the wrapper its own name, or override it on a subclass of the generated class.
+- **An entity or a junction that syncs can't override `scopeAndOn`, `baseQuery` or `behaviors`:** its live feed can't see the override and
+  would stream rows the repository hides, so its repository throws at start-up. Say the rule in the entity's YAML
+  (`tenant_scoped`, `soft_delete`, `part_of`), or write `sync: api` on it (for a junction, on the entities it joins).
 - **On a service base, the same goes for `get`, `page`, `search` (when the entity declares
   one) and `count`.** `page` counts through the repository, so a service's own `count`
   would not change a page's `total`: override `count` on the repository base, where the

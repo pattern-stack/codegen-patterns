@@ -29,6 +29,7 @@ import { regenerateAccess } from './project-access.js';
 import { DEFAULT_TARGET_PAIR } from '../../targets/pairs.js';
 import { DEFAULT_TARGET_APP, TARGET_WIRINGS, targetApp, targetWiring, type TargetApp, type TargetHttp, type TargetWiring } from '../../targets/apps.js';
 import { rowFor } from '../../utils/keyed-row.js';
+import { allSyncRuntimeFiles, type SyncLayer } from '../../targets/sync.js';
 import { allLayerRuntimeFiles, HTTP_LAYERS, patternStackHttpLayer, patternStackHttpName, type PatternStackHttp, type PatternStackHttpLayer } from '../../targets/http.js';
 import { HTTP_APP_FILE, HTTP_RENDERERS } from '../../emitters/http/index.js';
 import { configOrDefaults } from '../../config/project-config.js';
@@ -244,6 +245,8 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	// The settings loader (SET-1) — what a pattern-stack project's `<generated>/settings.ts`, a Nest project's database
 	// module and every project's drizzle.config.ts call.
 	{ runtime: 'settings.ts', target: 'settings.ts' },
+	// SYNC-2: the rules two of the feeds' settings are held to. The settings loader reads it, so it comes with the loader.
+	{ runtime: 'sync/setting-checks.ts', target: 'sync/setting-checks.ts' },
 	// H-1: the generated commands' runtime (pattern-stack), and the bad-input body both targets answer with.
 	{ runtime: 'commands.ts', target: 'commands.ts', wirings: ['pattern-stack'] },
 	// ACCESS-2a: every error the runtime knows and its answer, which the commands' refusals and Nest's filter both read.
@@ -294,8 +297,17 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	// route whether or not the entity exposes an allowlist (closed by default).
 	{ runtime: 'http/includes.ts', target: 'http/includes.ts' },
 	// SYNC-0: an entity's scope printed for Electric. Reads the scope and the requester context above, which are vendored
-	// too. No generated file imports it yet.
+	// too.
 	{ runtime: 'sync/feed-rule.ts', target: 'sync/feed-rule.ts' },
+	// SYNC-2: the mint and the gateway, and each target's routes to them. They import `jose`, so they come only with feeds
+	// (their target's SYNC_LAYERS row).
+	{ runtime: 'sync/feed-token.ts', target: 'sync/feed-token.ts' },
+	{ runtime: 'sync/tokens.ts', target: 'sync/tokens.ts' },
+	{ runtime: 'sync/subset.ts', target: 'sync/subset.ts' },
+	{ runtime: 'sync/gateway.ts', target: 'sync/gateway.ts' },
+	{ runtime: 'sync/feed-server.ts', target: 'sync/feed-server.ts' },
+	{ runtime: 'sync/hono.ts', target: 'sync/hono.ts', wirings: ['pattern-stack'] },
+	{ runtime: 'sync/nest.ts', target: 'sync/nest.ts', wirings: ['nest'] },
 	// EAV helpers — referenced by generated services on `eav_value_table` entities
 	{ runtime: 'eav-helpers.ts', target: 'eav-helpers.ts' },
 	// OpenAPI registry (OPENAPI-1/2) — generated modules register Zod DTOs
@@ -324,19 +336,30 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
  * The vendored closure for a wiring: every file under `nest`, and the ones that don't import `@nestjs/*` under
  * `pattern-stack` (PW-4). `project init` writes it and `project update` re-syncs it.
  */
-export function vendoredRuntimeFiles(wiring: TargetWiring, httpLayer: PatternStackHttpLayer | null = null): VendoredRuntimeFile[] {
-	// H-1b: an HTTP layer's runtime files (its `HTTP_LAYERS` row) come only with that layer.
-	const layerFiles = new Set(allLayerRuntimeFiles());
-	const ofLayer = (v: VendoredRuntimeFile) => !layerFiles.has(v.runtime) || (httpLayer?.runtimeFiles.includes(v.runtime) ?? false);
-	return VENDORED_RUNTIME_FILES.filter((v) => (v.wirings ?? TARGET_WIRINGS).includes(wiring)).filter(ofLayer);
+export function vendoredRuntimeFiles(
+	wiring: TargetWiring,
+	httpLayer: PatternStackHttpLayer | null = null,
+	syncLayer: SyncLayer | null = null,
+): VendoredRuntimeFile[] {
+	// A layer's runtime files come only with that layer: the HTTP layer's (H-1b, its `HTTP_LAYERS` row), and the feeds'
+	// (SYNC-2, their `SYNC_LAYERS` row).
+	const layerFiles = new Set([...allLayerRuntimeFiles(), ...allSyncRuntimeFiles()]);
+	const layered = new Set([...(httpLayer?.runtimeFiles ?? []), ...(syncLayer?.runtimeFiles ?? [])]);
+	return VENDORED_RUNTIME_FILES.filter(
+		(v) => layered.has(v.runtime) || ((v.wirings ?? TARGET_WIRINGS).includes(wiring) && !layerFiles.has(v.runtime)),
+	);
 }
 
 /**
- * The vendored files another wiring (or another HTTP layer) has and this one doesn't: `project update` removes them
- * (PW-4, H-1b).
+ * The vendored files another wiring (or another HTTP layer, or a project that serves feeds) has and this one doesn't:
+ * `project update` removes them (PW-4, H-1b, SYNC-2).
  */
-export function otherWiringVendoredFiles(wiring: TargetWiring, httpLayer: PatternStackHttpLayer | null = null): VendoredRuntimeFile[] {
-	const own = new Set(vendoredRuntimeFiles(wiring, httpLayer));
+export function otherWiringVendoredFiles(
+	wiring: TargetWiring,
+	httpLayer: PatternStackHttpLayer | null = null,
+	syncLayer: SyncLayer | null = null,
+): VendoredRuntimeFile[] {
+	const own = new Set(vendoredRuntimeFiles(wiring, httpLayer, syncLayer));
 	return VENDORED_RUNTIME_FILES.filter((v) => !own.has(v));
 }
 

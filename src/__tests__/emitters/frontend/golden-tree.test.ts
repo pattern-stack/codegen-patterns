@@ -70,9 +70,9 @@ const outDir = join(tmpRoot, 'generated');
 
 const loaded = loadFrontendEmitContext(
 	ENTITIES_DIR,
-	// auth disabled + electric default; per-entity `sync:` in the YAML drives
+	// auth disabled, the project's mode electric; per-entity `sync:` in the YAML drives
 	// the per-collection branch. Locations default; dbEntities import default.
-	{ frontend: { auth: { function: null } } },
+	{ frontend: { auth: { function: null }, sync: { mode: 'electric' } } },
 	{ entitiesDir: ENTITIES_DIR },
 );
 if (loaded.skip !== undefined) {

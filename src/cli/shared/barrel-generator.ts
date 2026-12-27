@@ -35,6 +35,8 @@ import { junctionsDirFor, relationshipsDirFor } from '../../config/junctions-dir
 import { findYamlFiles, listEntityYamls } from '../../utils/find-yaml-files';
 
 import type { Context } from './context.js';
+import { SYNC_MODULE_FILE } from '../../emitters/sync/routes.js';
+import { syncLayerOf } from './sync-layer.js';
 import { roleSourceOf } from '../../derived/access/index.js';
 import type { RoleSourceName } from '../../../runtime/access/names.js';
 import { resolveRuntimeMode, runtimeImport, type RuntimeMode } from './runtime-import.js';
@@ -261,6 +263,8 @@ const RUNTIME_MODULES = [
 			`AccessModule.forRoot({ source: '${roleSource}', grants: ROLE_GRANTS, defaultRole: DEFAULT_ROLE })`,
 	},
 ] as const;
+/** What `<generated>/sync/sync.module.ts` exports (SYNC-2). */
+const SYNC_MODULE = 'SyncModule';
 
 export function buildModulesBarrel(
 	entities: EntityInfo[],
@@ -268,6 +272,8 @@ export function buildModulesBarrel(
 	paths: BarrelPaths,
 	runtimeMode: RuntimeMode,
 	roleSource: RoleSourceName,
+	/** The project serves feeds (SYNC-2): their module, `<generated>/sync/sync.module.ts`, is listed last. */
+	feeds = false,
 ): string {
 	const imports: string[] = [
 		...RUNTIME_MODULES.map((m) => `import { ${m.moduleClass} } from '${runtimeImport(runtimeMode, m.runtimePath)}';`),
@@ -275,9 +281,10 @@ export function buildModulesBarrel(
 	];
 	const exportsList: string[] = RUNTIME_MODULES.map((m) => m.entry(roleSource));
 
+	const taken = new Set<string>([...RUNTIME_MODULES.map((m) => m.moduleClass), ...(feeds ? [SYNC_MODULE] : [])]);
 	for (const ent of entities) {
 		const { moduleFile, moduleClass } = entityFilePaths(ent, paths);
-		if (RUNTIME_MODULES.some((m) => m.moduleClass === moduleClass)) {
+		if (taken.has(moduleClass)) {
 			throw new Error(
 				`entity '${ent.name}' (plural: ${ent.plural}) would generate ${moduleClass}, the name of a runtime module ` +
 					'<generated>/modules.ts lists: give it another `plural:`',
@@ -287,7 +294,10 @@ export function buildModulesBarrel(
 		imports.push(`import { ${moduleClass} } from '${importPath}';`);
 		exportsList.push(moduleClass);
 	}
-
+	if (feeds) {
+		imports.push(`import { ${SYNC_MODULE} } from './sync/${SYNC_MODULE_FILE.replace(/\.ts$/, '')}';`);
+		exportsList.push(SYNC_MODULE);
+	}
 
 	const body =
 		imports.join('\n') +
@@ -372,7 +382,14 @@ export async function regenerateBarrels(
 		].sort((a, b) => a.name.localeCompare(b.name)),
 	);
 	const modulesContent = generating(modulesAbs, () =>
-		buildModulesBarrel(entities, modulesRel, paths, resolveRuntimeMode(ctx.config), roleSourceOf(ctx.config?.access)),
+		buildModulesBarrel(
+			entities,
+			modulesRel,
+			paths,
+			resolveRuntimeMode(ctx.config),
+			roleSourceOf(ctx.config?.access),
+			modulesBarrel && syncLayerOf(ctx, { entitiesDir }) !== null,
+		),
 	);
 	const schemaContent = generating(schemaAbs, () =>
 		buildSchemaBarrel(entities, schemaRel, paths),

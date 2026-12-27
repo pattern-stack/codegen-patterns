@@ -21,6 +21,7 @@ function ownerLabel(row: SettingRow): string {
 function statusLabel(row: SettingRow): string {
 	if (row.status === 'set') return row.secret ? 'set' : `set (${row.value})`;
 	if (row.status === 'default') return row.secret ? 'default' : `default (${row.default})`;
+	if (row.status === 'unset') return 'unset (optional)';
 	if (row.status === 'invalid') return `INVALID (${row.problem})`;
 	return 'MISSING';
 }

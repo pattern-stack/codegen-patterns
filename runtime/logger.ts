@@ -55,25 +55,30 @@ export function parseLogLevels(threshold: string | undefined = envLogLevel()): L
 
 /** The levels `LOG_LEVEL` enables now, parsed once per value (so an unknown value warns once, not per line). */
 let parsed: { raw: string | undefined; enabled: ReadonlySet<LogLevel> } | undefined;
-const enabled = (level: LogLevel): boolean => {
+
+/**
+ * Whether `LOG_LEVEL` asks for this level. For a line that must not be printed unless it does, whichever logger is bound:
+ * Nest's own prints debug lines unless it is told not to.
+ */
+export function logLevelEnabled(level: LogLevel): boolean {
   const raw = envLogLevel();
   if (!parsed || parsed.raw !== raw) parsed = { raw, enabled: new Set(parseLogLevels(raw)) };
   return parsed.enabled.has(level);
-};
+}
 
 /** The default: the console, each line prefixed with its context, each level gated on `LOG_LEVEL`. */
 export const consoleLoggerFactory: LoggerFactory = (context) => ({
   debug: (message, ...rest) => {
-    if (enabled('debug')) console.debug(`[${context}]`, message, ...rest);
+    if (logLevelEnabled('debug')) console.debug(`[${context}]`, message, ...rest);
   },
   log: (message, ...rest) => {
-    if (enabled('log')) console.log(`[${context}]`, message, ...rest);
+    if (logLevelEnabled('log')) console.log(`[${context}]`, message, ...rest);
   },
   warn: (message, ...rest) => {
-    if (enabled('warn')) console.warn(`[${context}]`, message, ...rest);
+    if (logLevelEnabled('warn')) console.warn(`[${context}]`, message, ...rest);
   },
   error: (message, ...rest) => {
-    if (enabled('error')) console.error(`[${context}]`, message, ...rest);
+    if (logLevelEnabled('error')) console.error(`[${context}]`, message, ...rest);
   },
 });
 

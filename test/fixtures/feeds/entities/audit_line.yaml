@@ -1,0 +1,15 @@
+# It says it doesn't sync, so there is no feed of it to ask for.
+entity:
+  name: audit_line
+  plural: audit_lines
+  sync: api
+
+tenant_scoped: true
+
+fields:
+  workspace_id:
+    type: uuid
+    required: true
+  text:
+    type: string
+    required: true

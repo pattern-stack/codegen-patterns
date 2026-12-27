@@ -1,0 +1,22 @@
+# A part of a note: in sight while its note is, so its feed's rule reads the notes.
+entity:
+  name: note_line
+  plural: note_lines
+  sync: electric
+
+tenant_scoped: true
+
+fields:
+  workspace_id:
+    type: uuid
+    required: true
+  text:
+    type: string
+    required: true
+
+relationships:
+  note:
+    type: part_of
+    target: note
+    foreign_key: note_id
+    inverse: lines

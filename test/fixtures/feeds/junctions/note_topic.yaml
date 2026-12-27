@@ -1,0 +1,4 @@
+# A link: in sight while both its ends are. It has no `sync:` of its own: it is a feed because both its ends are, on Nest, which
+# emits a frontend, and on pattern-stack wiring, which emits none.
+pattern: Junction
+between: [note, topic]

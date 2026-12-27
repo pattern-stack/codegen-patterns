@@ -49,5 +49,5 @@ export const kindOf = (name: string, base: string, block: Doc = {}): Doc => enti
 export const refersTo = (name: string, to: string, block: Doc = {}, extra: Doc = {}): Doc =>
 	entity(name, block, { relationships: { [to]: { type: 'belongs_to', target: to, foreign_key: `${to}_id` } }, ...extra });
 
-/** A project that emits a frontend, whose mode is the default (`electric`) unless `mode` says otherwise. */
-export const withFrontend = (mode?: 'api' | 'electric'): Doc => ({ generate: { frontend: true }, ...(mode ? { frontend: { sync: { mode } } } : {}) });
+/** A project that emits a frontend, and says how an entity with no `sync:` of its own syncs. */
+export const withFrontend = (mode: 'api' | 'electric' = 'electric'): Doc => ({ generate: { frontend: true }, frontend: { sync: { mode } } });

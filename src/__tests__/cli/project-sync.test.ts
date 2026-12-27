@@ -33,6 +33,9 @@ type Doc = Record<string, unknown>;
 const note = (block: Doc = {}, extra: Doc = {}): Doc => ({ entity: { name: 'note', plural: 'notes', ...block }, fields: { title: { type: 'string', required: true } }, ...extra });
 const tag = (block: Doc = {}): Doc => ({ entity: { name: 'tag', plural: 'tags', ...block }, fields: { label: { type: 'string', required: true } } });
 
+/** A project with a frontend whose entities sync unless they say otherwise. */
+const ELECTRIC: Doc = { generate: { frontend: true }, frontend: { sync: { mode: 'electric' } } };
+
 function mkProject(entities: Doc[], config: Doc = {}): string {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'project-sync-'));
 	tempDirs.push(root);
@@ -74,6 +77,9 @@ async function run(argv: string[], root: string): Promise<{ code: number; out: s
 
 const NEW = ['entity', 'new', '--all', '--force'];
 const sqlFile = (root: string) => path.join(root, 'src/generated/sync/electric.sql');
+/** The feeds' routes under Nest (SYNC-2), and what a project with no package.json is told to install for them. */
+const routeFiles = (root: string) => ['feeds.ts', 'sync.module.ts'].map((f) => path.join(path.dirname(sqlFile(root)), f));
+const NEEDS = ['jose@^6.2.3'];
 const syncOf = (out: string) => (JSON.parse(out) as { sync: SyncStepReport }).sync;
 const PERSONAL = note({ sync: 'electric' }, { behaviors: ['user_tracking'] });
 
@@ -163,7 +169,7 @@ describe('following a refusal’s message generates', () => {
 		doc('scan', block, { inherits: 'asset' }),
 	];
 	const E = { sync: 'electric' };
-	const FRONTEND: Doc = { generate: { frontend: true } };
+	const FRONTEND: Doc = ELECTRIC;
 
 	const CASES: Record<string, { entities: Doc[]; config?: Doc; junctions?: [string, string][]; told: string[]; still: string[] }> = {
 		'a personal entity that says it syncs': { entities: [doc('view', E, MINE), doc('tag', E)], told: ['view'], still: ['tags'] },
@@ -228,6 +234,106 @@ describe('following a refusal’s message generates', () => {
 	}
 });
 
+describe('nothing is a live feed until the project, or an entity, says so', () => {
+	const FRONTEND: Doc = { generate: { frontend: true } };
+	const ASK = "frontend: { sync: { mode: electric } }";
+	const collection = (root: string, name: string) => fs.readFileSync(path.join(root, 'apps/frontend/src/generated/collections', `${name}.ts`), 'utf8');
+	const barrel = (root: string) => fs.readFileSync(path.join(root, 'src/generated/modules.ts'), 'utf8');
+	const linked = (root: string) => {
+		fs.mkdirSync(path.join(root, 'junctions'));
+		fs.writeFileSync(path.join(root, 'junctions', 'note_tag.yaml'), 'pattern: Junction\nbetween: [note, tag]\n');
+		return root;
+	};
+
+	test('a project with a frontend that says nothing: no feed, no file, no route, REST collections, and the one line to write', async () => {
+		const root = linked(mkProject([note(), tag()], FRONTEND));
+		const { code, out } = await run(NEW, root);
+		expect(code).toBe(0);
+		expect(out.split(ASK)).toHaveLength(2);
+		expect(out).not.toContain('live feeds:');
+		expect(fs.existsSync(path.join(root, 'src/generated/sync'))).toBe(false);
+		expect(barrel(root)).not.toContain('SyncModule');
+		for (const name of ['note', 'tag']) {
+			expect(collection(root, name)).toContain('queryCollectionOptions');
+			expect(collection(root, name)).not.toContain('electric');
+		}
+		expect(syncOf((await run([...NEW, '--json'], root)).out)).toEqual({ feeds: [], files: [], removed: [], packages: [], warnings: [], error: null });
+	});
+
+	test('the same project with that line: every entity and the link, named, with how to keep one out', async () => {
+		const root = linked(mkProject([note(), tag()], ELECTRIC));
+		const { code, out } = await run(NEW, root);
+		expect(code).toBe(0);
+		expect(out).toContain("sync: live feeds, by the project's default: notes, tags, note_tags. 'sync: api' on an entity keeps it out, and its links with it");
+		expect(out).not.toContain(ASK);
+		expect(fs.existsSync(sqlFile(root))).toBe(true);
+		expect(routeFiles(root).every((f) => fs.existsSync(f))).toBe(true);
+		expect(barrel(root)).toContain('SyncModule');
+		expect(collection(root, 'note')).toContain('electricCollectionOptions');
+	});
+
+	test('a project that says nothing and one entity that does: exactly that one, loaded as it says', async () => {
+		const root = mkProject([note({ sync: { mode: 'electric', load: 'on_demand' } }), tag()], FRONTEND);
+		const { code, out } = await run(NEW, root);
+		expect(code).toBe(0);
+		expect(out).toContain('sync: live feeds: notes');
+		expect(out).not.toMatch(/by the project's default|no live feeds/);
+		expect(syncOf((await run([...NEW, '--json'], root)).out).feeds).toEqual(['notes']);
+		expect(fs.readFileSync(routeFiles(root)[0]!, 'utf8')).not.toContain('tags');
+		expect(collection(root, 'note')).toContain('electricCollectionOptions');
+		expect(collection(root, 'tag')).toContain('queryCollectionOptions');
+	});
+
+	test('two that do, joined by a link: the link with them, though the project says nothing, or `api`', async () => {
+		for (const config of [FRONTEND, { ...FRONTEND, frontend: { sync: { mode: 'api' } } }]) {
+			const root = linked(mkProject([note({ sync: 'electric' }), tag({ sync: 'electric' })], config));
+			const { code, out } = await run(NEW, root);
+			expect(code).toBe(0);
+			expect(out).toContain('sync: live feeds: notes, tags, note_tags');
+			expect(fs.readFileSync(sqlFile(root), 'utf8')).toContain('ALTER TABLE "note_tags" REPLICA IDENTITY FULL;');
+			expect(collection(root, 'note-tag')).toContain('electricCollectionOptions');
+		}
+	});
+
+	test('one that does and one that does not, joined by a link: refused, naming the entity to write it on', async () => {
+		const { code, out } = await run(NEW, linked(mkProject([note({ sync: 'electric' }), tag()], FRONTEND)));
+		expect(code).toBe(1);
+		expect(out).toContain("writing `sync: electric` on 'tag' too, or `sync: api` on 'note'");
+	});
+
+	test('a link and an entity whose feeds would have one name: refused before anything is written, naming both', async () => {
+		const label = { entity: { name: 'label', plural: 'note_tags', table: 'labels', sync: 'electric' }, fields: { text: { type: 'string', required: true } } };
+		const root = linked(mkProject([note({ sync: 'electric' }), tag({ sync: 'electric' }), label]));
+		const { code, out } = await run(NEW, root);
+		expect(code).toBe(1);
+		expect(out).toContain('sync: junction note_tag: its feed would be named note_tags, and so is the feed of the entity label.');
+		expect(fs.existsSync(path.join(root, 'src/modules'))).toBe(false);
+	});
+
+	test('two kept out of a project that says electric: their link stays out with them, in the browser too, and nothing is said', async () => {
+		const label = { entity: { name: 'label', plural: 'labels' }, fields: { text: { type: 'string', required: true } } };
+		const root = linked(mkProject([note({ sync: 'api' }), tag({ sync: 'api' }), label], ELECTRIC));
+		const { code, out } = await run(NEW, root);
+		expect(code).toBe(0);
+		expect(out).toContain("live feeds, by the project's default: labels. 'sync: api' on an entity keeps it out, and its links with it");
+		expect(out).not.toContain('note_tag:');
+		expect(fs.readFileSync(sqlFile(root), 'utf8')).not.toContain('note_tags');
+		expect(fs.existsSync(path.join(root, 'apps/frontend/src/generated/collections/note-tag.ts'))).toBe(false);
+	});
+
+	test('a project that says `api`, on itself or on an entity, or has no frontend, is not asked', async () => {
+		for (const root of [
+			mkProject([tag()], { ...FRONTEND, frontend: { sync: { mode: 'api' } } }),
+			mkProject([tag({ sync: 'api' })], FRONTEND),
+			mkProject([tag()]),
+		]) {
+			const { code, out } = await run(NEW, root);
+			expect(code).toBe(0);
+			expect(out).not.toMatch(/live feeds/);
+		}
+	});
+});
+
 describe('`api: false` means no feed and no browser collection, whatever the project’s mode', () => {
 	/** Every file `entity new` wrote outside the entity's own backend module, by its path under the project. */
 	const emitted = (root: string) =>
@@ -272,7 +378,7 @@ describe('the post-step', () => {
 		const root = mkProject([note({ sync: 'electric' }), tag()]);
 		const planned = await run([...NEW, '--dry-run', '--json'], root);
 		expect(planned.code).toBe(0);
-		expect(syncOf(planned.out)).toEqual({ feeds: ['notes'], files: [sqlFile(root)], removed: [], warnings: [], error: null });
+		expect(syncOf(planned.out)).toEqual({ feeds: ['notes'], files: [sqlFile(root), ...routeFiles(root)], removed: [], packages: NEEDS, warnings: [], error: null });
 		expect(fs.existsSync(sqlFile(root))).toBe(false);
 
 		expect((await run(NEW, root)).code).toBe(0);
@@ -282,11 +388,11 @@ describe('the post-step', () => {
 
 		writeEntity(root, note());
 		const dry = await run([...NEW, '--dry-run', '--json'], root);
-		expect(syncOf(dry.out)).toEqual({ feeds: [], files: [], removed: [sqlFile(root)], warnings: [], error: null });
+		expect(syncOf(dry.out)).toEqual({ feeds: [], files: [], removed: [sqlFile(root), ...routeFiles(root)], packages: [], warnings: [], error: null });
 		expect(fs.existsSync(sqlFile(root))).toBe(true);
 		const { code, out } = await run([...NEW, '--json'], root);
 		expect(code).toBe(0);
-		expect(syncOf(out)).toEqual({ feeds: [], files: [], removed: [sqlFile(root)], warnings: [], error: null });
+		expect(syncOf(out)).toEqual({ feeds: [], files: [], removed: [sqlFile(root), ...routeFiles(root)], packages: [], warnings: [], error: null });
 		expect(fs.existsSync(sqlFile(root))).toBe(false);
 	});
 
@@ -306,13 +412,13 @@ describe('the post-step', () => {
 		expect(fs.readFileSync(sqlFile(root), 'utf8')).toBe('-- mine\n');
 	});
 
-	test('a junction that cannot have a feed is a warning, printed and in --json; so is a load the browser does not read', async () => {
-		const root = mkProject([note({ sync: { mode: 'electric', load: 'on_demand' } }), { ...tag(), api: false }], { generate: { frontend: true } });
+	test('a junction one of whose ends has no way in is a warning, printed and in --json; so is a load the browser does not read', async () => {
+		const root = mkProject([note({ sync: { mode: 'electric', load: 'on_demand' } }), { ...tag(), api: false }], ELECTRIC);
 		fs.mkdirSync(path.join(root, 'junctions'));
 		fs.writeFileSync(path.join(root, 'junctions', 'note_tag.yaml'), 'pattern: Junction\nbetween: [note, tag]\n');
 		const text = await run(NEW, root);
 		expect(text.code).toBe(0);
-		expect(text.out).toContain('sync: junction note_tag: its rows cannot be streamed, because it joins tag');
+		expect(text.out).toContain("sync: junction note_tag: its links are not a live feed, because tag is not one ('api:' is off on it");
 		expect(text.out).toContain("sync: entity note: 'load: on_demand' is not read in the browser yet");
 		const { out } = await run([...NEW, '--json'], root);
 		expect(syncOf(out).warnings.map((w) => [w.rule, w.name])).toEqual([
@@ -325,7 +431,7 @@ describe('the post-step', () => {
 	});
 
 	test('a junction whose ends both have a way in has a feed, in electric.sql and in what the command prints', async () => {
-		const root = mkProject([note(), tag()], { generate: { frontend: true } });
+		const root = mkProject([note(), tag()], ELECTRIC);
 		fs.mkdirSync(path.join(root, 'junctions'));
 		fs.writeFileSync(path.join(root, 'junctions', 'note_tag.yaml'), 'pattern: Junction\nbetween: [note, tag]\n');
 		const { code, out } = await run([...NEW, '--json'], root);
@@ -335,8 +441,8 @@ describe('the post-step', () => {
 		expect((await run(['project', 'sync'], root)).out).toMatch(/note_tags +note_tags +whole +none +note\.read and tag\.read +note_tags/);
 	});
 
-	test('with `generate.frontend` on and pattern-stack wiring no frontend is emitted, so nothing syncs by default', async () => {
-		const root = mkProject([note(), tag({ sync: 'electric' })], { generate: { frontend: true }, target: { database: 'postgres', orm: 'drizzle', wiring: 'pattern-stack', http: 'none' } });
+	test('with a frontend asked for, `mode: electric` and pattern-stack wiring no frontend is emitted, so nothing syncs by default', async () => {
+		const root = mkProject([note(), tag({ sync: 'electric' })], { ...ELECTRIC, target: { database: 'postgres', orm: 'drizzle', wiring: 'pattern-stack', http: 'none' } });
 		const { code, out } = await run([...NEW, '--json'], root);
 		expect(code).toBe(0);
 		expect(syncOf(out).feeds).toEqual(['tags']);
@@ -370,7 +476,7 @@ describe('the post-step', () => {
 		writeEntity(root, tag({ sync: 'electric' }));
 		const { code, out } = await run(['junction', 'new', '--all', '--force', '--json'], root);
 		expect(code).toBe(0);
-		expect(syncOf(out)).toEqual({ feeds: ['notes', 'tags'], files: [sqlFile(root)], removed: [], warnings: [], error: null });
+		expect(syncOf(out)).toEqual({ feeds: ['notes', 'tags', 'note_tags'], files: [sqlFile(root), ...routeFiles(root)], removed: [], packages: NEEDS, warnings: [], error: null });
 		expect(fs.readFileSync(sqlFile(root), 'utf8')).toContain('ALTER TABLE "tags" REPLICA IDENTITY FULL;');
 
 		writeEntity(root, PERSONAL);

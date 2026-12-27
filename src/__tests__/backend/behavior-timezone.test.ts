@@ -100,6 +100,11 @@ describe('emission (entity.ejs.t)', () => {
 		);
 	});
 
+	it("and so is what an entity with no `sync:` does: a feed's repository never loses its guard to a local nobody passed", () => {
+		const definition = { entity: { name: 'ledger_entry', plural: 'ledger_entries', pattern: 'Base' }, fields: { memo: { type: 'string', required: true } } };
+		expect(() => buildBackendLocals(definition, withEntities({ syncMode: undefined }))).toThrow(/baseLocals\.syncMode must be the project's/);
+	});
+
 	it('entity knob on overrides a project off', () => {
 		const out = render(['timestamps', { name: 'soft_delete', options: { timezone: true } }], {
 			behaviorsTimezone: false,

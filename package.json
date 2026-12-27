@@ -83,6 +83,9 @@
     "src/derived/examples/index.ts",
     "src/derived/integration/parent-keys.ts",
     "src/derived/shapes/index.ts",
+    "src/derived/sync/link.ts",
+    "src/derived/sync/mode.ts",
+    "src/derived/sync/types.ts",
     "src/emitters/relations/relation-key.ts",
     "src/emitters/relations/scope.ts",
     "src/targets/columns.ts",
@@ -178,6 +181,7 @@
     "hono": "^4.0.0",
     "hygen": "^6.2.11",
     "ioredis": ">=5",
+    "jose": "^6.2.3",
     "pg": "^8.0.0",
     "reflect-metadata": "^0.2.0",
     "rxjs": "^7.0.0"
@@ -208,6 +212,9 @@
       "optional": true
     },
     "ioredis": {
+      "optional": true
+    },
+    "jose": {
       "optional": true
     },
     "pg": {
@@ -252,6 +259,7 @@
     "hono": "^4.13.23",
     "hygen": "^6.2.11",
     "ioredis": "^5.3.0",
+    "jose": "^6.2.3",
     "pg": "^8.21.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",

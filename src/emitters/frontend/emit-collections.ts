@@ -189,10 +189,10 @@ export const ${camelName}Collection = createCollection(
  * A junction hop is a join through the LINK rows, so they have to be in the
  * browser like any other collection. Electric only, and deliberately so:
  * `junction new` emits no controller, so junction rows have no REST surface to
- * back a `queryCollectionOptions` branch. `graphJunctions()` returns nothing
- * outside `electric` mode, and a hop through a junction that cannot reach the
- * browser is the cross-mode generation error rather than an import of a file
- * that was never written.
+ * back a `queryCollectionOptions` branch. Only a live link has one
+ * (`ClientGraph.junctions`: both the entities it joins are live), and a hop
+ * from what syncs through one that isn't is the cross-mode generation error
+ * rather than an import of a file that was never written.
  *
  * Two things differ from an entity collection, both forced by the junction's
  * own shape (`templates/junction/new/entity.ejs.t`):
@@ -325,7 +325,7 @@ export function emitCollections(
 ): string[] {
 	const collectionsDir = join(outDir, 'collections');
 	const entities = sortEntities(ctx.entities);
-	const junctions = junctionsToEmit(ctx, graph);
+	const junctions = graph?.junctions ?? [];
 	const written: string[] = [];
 
 	for (const entity of entities) {
@@ -350,16 +350,4 @@ export function emitCollections(
 	written.push(indexPath);
 
 	return written;
-}
-
-/**
- * The junctions this set emits a collection for. Electric only — see
- * {@link buildJunctionCollectionFile}.
- */
-export function junctionsToEmit(
-	ctx: FrontendEmitContext,
-	graph: ClientGraph | null,
-): JunctionCollectionEntry[] {
-	if (!graph || ctx.config.globalSyncMode !== 'electric') return [];
-	return graph.junctions;
 }

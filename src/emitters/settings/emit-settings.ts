@@ -33,6 +33,7 @@ function settingLiteral(s: DeclaredSetting): string {
 		`env: ${quote(s.env)}`,
 		`secret: ${s.secret}`,
 		...(s.default !== undefined ? [`default: ${quote(s.default)}`] : []),
+		...(s.optional ? ['optional: true'] : []),
 		`format: ${quote(s.format)}`,
 	];
 	return `{ ${fields.join(', ')} }`;
@@ -47,10 +48,9 @@ export function databaseUrlExpression(): string {
 	return `loadSettings({ ${group}: { ${key}: ${settingLiteral(DATABASE_URL_SETTING)} } }).${group}.${key}`;
 }
 
-/** `<generated>/settings.ts`. `runtimeSettingsImport` is `runtimeImport(mode, 'settings')`. */
-export function settingsContent(settings: readonly ProjectSetting[], runtimeSettingsImport: string, banner: string): string {
-	const groups = [...settingsByGroup(settings)];
-	const body = groups
+/** The settings as a `SettingsSpec`'s groups, two spaces in: what every loader of them is given. */
+export function settingsSpecText(settings: readonly ProjectSetting[]): string {
+	return [...settingsByGroup(settings)]
 		.map(([group, list]) => {
 			const entries = list
 				.map((s) => `    /** ${oneLine(s.description)} (${settingOwnerLabel(s.owner)}) */\n    ${s.key}: ${settingLiteral(s)},`)
@@ -58,6 +58,10 @@ export function settingsContent(settings: readonly ProjectSetting[], runtimeSett
 			return `  ${group}: {\n${entries}\n  },`;
 		})
 		.join('\n');
+}
+
+/** `<generated>/settings.ts`. `runtimeSettingsImport` is `runtimeImport(mode, 'settings')`. */
+export function settingsContent(settings: readonly ProjectSetting[], runtimeSettingsImport: string, banner: string): string {
 	return `${banner}
 /**
  * Every value this app reads at startup (SET-1), declared in the YAML: a provider's \`settings:\` and
@@ -71,7 +75,7 @@ import { loadSettings as load, projectSource, type SettingsOf, type SettingsSour
 import { defineSystem } from './wiring';
 
 export const SETTINGS = {
-${body}
+${settingsSpecText(settings)}
 } as const;
 
 export type Settings = SettingsOf<typeof SETTINGS>;
@@ -103,15 +107,16 @@ export function envExampleContent(settings: readonly ProjectSetting[]): string {
 	}
 	const blocks = owners.map(([label, list]) => {
 		const lines = list.map((s) => {
-			const what = `# ${s.group}.${s.key}${s.secret ? ' (secret)' : ''}: ${oneLine(s.description)}`;
-			const value = s.default !== undefined ? `# ${s.env}=${s.default}` : `${s.env}=`;
+			const marks = [...(s.secret ? ['secret'] : []), ...(s.optional ? ['optional'] : [])];
+			const what = `# ${s.group}.${s.key}${marks.length > 0 ? ` (${marks.join(', ')})` : ''}: ${oneLine(s.description)}`;
+			const value = s.default !== undefined || s.optional ? `# ${s.env}=${s.default ?? ''}` : `${s.env}=`;
 			return `${what}\n${value}`;
 		});
 		return `# ── ${label} ──\n${lines.join('\n')}`;
 	});
 	return `${ENV_EXAMPLE_BANNER} from the project's settings — DO NOT EDIT. Regenerate with \`codegen entity new --all\`.
 # Copy to .env and fill in what is blank (\`codegen project settings --check\` names what is missing).
-# A secret is blank; a value with a default is commented out with it.
+# A secret is blank; a value with a default is commented out with it, and so is an optional one.
 
 ${blocks.join('\n\n')}
 `;

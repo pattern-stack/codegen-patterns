@@ -1,0 +1,77 @@
+/**
+ * What an app that serves feeds has beside `electric.sql` (SYNC-2): `<generated>/sync/feeds.ts`, the feeds as data, and
+ * under Nest the module with their routes. Printed from `deriveProjectFeeds`; nothing here works out what syncs.
+ */
+
+import type { ProjectSetting } from '../../derived/settings/index.js';
+import type { Feed } from '../../derived/sync/index.js';
+import type { SyncHttp } from '../../targets/sync.js';
+import { settingsSpecText } from '../settings/emit-settings.js';
+
+export const FEEDS_FILE = 'feeds.ts';
+export const SYNC_MODULE_FILE = 'sync.module.ts';
+/** The files a target may have in `<generated>/sync`, but for `electric.sql`: any of them a run didn't write is an earlier target's. */
+export const SYNC_ROUTE_FILES = [FEEDS_FILE, SYNC_MODULE_FILE] as const;
+type SyncRouteFile = (typeof SYNC_ROUTE_FILES)[number];
+
+export interface SyncRoutesInput {
+	banner: string;
+	feeds: readonly Feed[];
+	/** `runtimeImport(mode, 'sync/tokens')`: the type `FEEDS` satisfies. */
+	tokensImport: string;
+	/** The target's routes (`SYNC_LAYERS`' `runtimeModule`), as an import. */
+	routesImport: string;
+	/** `runtimeImport(mode, 'settings')`. */
+	settingsImport: string;
+	/** What the routes read at startup. */
+	settings: readonly ProjectSetting[];
+}
+
+const quote = (text: string) => `'${text.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`;
+
+/** `<generated>/sync/feeds.ts`. */
+function feedsContent({ banner, feeds, tokensImport }: SyncRoutesInput): string {
+	const rows = feeds.map(
+		(f) =>
+			`  ${f.id}: {\n    id: ${quote(f.id)},\n    scope: SCOPES.${f.schemaExport},\n    columns: [${f.columns.map(quote).join(', ')}],\n` +
+			`    load: ${quote(f.load)},\n    permissions: [${f.readPermissions.map(quote).join(', ')}],\n  },`,
+	);
+	return `${banner}
+/**
+ * What a browser may open a live feed of (SYNC-2), by the name it asks with: each entity that syncs, and each link between two
+ * that do. Which rows a caller gets is the table's own read scope, from the relations manifest.
+ */
+import type { Feeds } from '${tokensImport}';
+import { SCOPES } from '../relations';
+
+export const FEEDS = {
+${rows.join('\n')}
+} as const satisfies Feeds;
+`;
+}
+
+/** `<generated>/sync/sync.module.ts`. */
+function nestModuleContent({ banner, routesImport, settingsImport, settings }: SyncRoutesInput): string {
+	return `${banner}
+/**
+ * The feeds' routes (SYNC-2): \`POST /sync/tokens\`, for whoever is signed in, and \`/sync/shape\`, for the holder of a token.
+ * Its settings are read when the app is created, which fails naming every one that is missing or malformed.
+ */
+import { FeedsModule } from '${routesImport}';
+import { loadSettings } from '${settingsImport}';
+import { FEEDS } from './feeds';
+
+const SETTINGS = {
+${settingsSpecText(settings)}
+} as const;
+
+export const SyncModule = FeedsModule.forRoot({ feeds: FEEDS, settings: () => loadSettings(SETTINGS).sync });
+`;
+}
+
+/** Each target's files: a value of `SYNC_LAYERS` without its row doesn't compile. */
+export const SYNC_RENDERERS: { readonly [H in SyncHttp]: Partial<Readonly<Record<SyncRouteFile, (input: SyncRoutesInput) => string>>> } = {
+	nest: { [FEEDS_FILE]: feedsContent, [SYNC_MODULE_FILE]: nestModuleContent },
+	// Its routes are mounted by `<generated>/http.ts` (`HTTP_RENDERERS`).
+	hono: { [FEEDS_FILE]: feedsContent },
+};

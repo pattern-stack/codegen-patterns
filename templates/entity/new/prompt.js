@@ -28,6 +28,7 @@ import { projectEntityLookup } from "../../_shared/entity-naming.mjs";
 import { sqlTableName } from "../../../src/config/table-naming.js";
 import { camelCase } from "../../../src/config/file-naming.js";
 import { publishedWriteEvent } from "../../../src/derived/api/names.js";
+import { projectSyncMode } from "../../../src/derived/sync/mode.js";
 import { loadJunctionDefinitions } from "../../_shared/junction-fan-out.mjs";
 import {
   loadRuntimeMode,
@@ -239,6 +240,8 @@ export default {
       // TGT-0 (ADR-047): the project's generation target; its `(database, orm)`
       // pair picks the column renderer inside the extension.
       target: getProjectConfig().target,
+      // SYNC-2: whether an entity with no `sync:` of its own is a live feed in this project.
+      syncMode: projectSyncMode(getProjectConfig()),
       // REL-2 (#587): the extension computes the relation-manifest and
       // api-includes specifiers RELATIVE to each module folder, so it needs the
       // same generated dir the emitters write into. Passed explicitly because

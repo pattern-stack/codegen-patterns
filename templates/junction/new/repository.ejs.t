@@ -78,6 +78,10 @@ export class <%= classNames.repository %> extends JunctionIntegrationRepository<
 
   constructor(<% if (!patternStackWiring) { %>@Inject(DRIZZLE) <% } %>db: DrizzleClient<Relations>) {
     super(db);
+<%_ if (hasFeed) { _%>
+    // This link is a live feed, which reads the manifest's scope alone: an override of `scopeAndOn` throws.
+    this.claimFeedScope();
+<%_ } _%>
   }
 
   // ═══════════════════════════════════════════════════════════════════════════

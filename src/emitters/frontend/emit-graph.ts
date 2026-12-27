@@ -757,20 +757,3 @@ export function emitGraph(
 
 	return { written, accessors: nodes.map((n) => n.entity?.name ?? '').filter(Boolean) };
 }
-
-/**
- * The junctions that need a collection emitting.
- *
- * Empty unless the global sync mode is `electric`: `junction new` emits no
- * controller, so there is no REST surface for junction rows and an `api`-mode
- * project has no way to get them into the browser. A hop through a junction in
- * such a project is caught by the cross-mode check rather than emitted against
- * a collection that cannot exist.
- */
-export function graphJunctions(
-	ctx: FrontendEmitContext,
-	graph: ClientGraph | null,
-): ClientGraph['junctions'] {
-	if (!graph || ctx.config.globalSyncMode !== 'electric') return [];
-	return graph.junctions;
-}

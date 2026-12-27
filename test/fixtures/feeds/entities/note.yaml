@@ -1,0 +1,21 @@
+# A workspace's own rows, deleted ones hidden, loaded a page at a time: a browser may ask for a subset. It comes from another
+# system too, so its table has two columns that no browser gets.
+entity:
+  name: note
+  plural: notes
+  sync: { mode: electric, load: on_demand }
+
+tenant_scoped: true
+behaviors: [timestamps, soft_delete, external_id_tracking]
+
+fields:
+  workspace_id:
+    type: uuid
+    required: true
+  title:
+    type: string
+    required: true
+  stage:
+    type: enum
+    choices: [open, done]
+    required: true

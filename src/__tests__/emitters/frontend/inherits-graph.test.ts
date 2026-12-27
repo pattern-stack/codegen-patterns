@@ -43,7 +43,7 @@ const tmpRoot = mkdtempSync(join(tmpdir(), 'fe-inherits-graph-'));
 afterAll(() => rmSync(tmpRoot, { recursive: true, force: true }));
 
 function load(entitiesDir: string): FrontendEmitContext {
-	const loaded = loadFrontendEmitContext(tmpRoot, { frontend: { auth: { function: null } } }, { entitiesDir });
+	const loaded = loadFrontendEmitContext(tmpRoot, { frontend: { auth: { function: null }, sync: { mode: 'electric' } } }, { entitiesDir });
 	if (loaded.skip !== undefined) throw new Error(`family fixture failed to load: ${loaded.skip}`);
 	return loaded.ctx;
 }

@@ -104,7 +104,6 @@ export {
 	buildEntityGraphFile,
 	buildGraphIndexFile,
 	emitGraph,
-	graphJunctions,
 	GRAPH_DIR,
 	GRAPH_FILE,
 	ReservedRelationAliasError,

@@ -14,15 +14,22 @@
 
 /**
  * The HTTP reason phrase for each status a generated error body carries, as Nest prints it: the application
- * errors here (400, 401, 403, 404, 409) and the constraint violations in `db-constraint-errors.ts` (409, 422).
+ * errors here (400, 401, 403, 404, 409), the constraint violations in `db-constraint-errors.ts` (409, 422), and what the
+ * feed gateway answers for itself (`sync/gateway.ts`).
  */
 export const HTTP_REASONS = {
   400: 'Bad Request',
   401: 'Unauthorized',
   403: 'Forbidden',
   404: 'Not Found',
+  405: 'Method Not Allowed',
   409: 'Conflict',
+  413: 'Payload Too Large',
+  415: 'Unsupported Media Type',
   422: 'Unprocessable Entity',
+  429: 'Too Many Requests',
+  502: 'Bad Gateway',
+  503: 'Service Unavailable',
 } as const;
 
 export type ErrorBodyStatus = keyof typeof HTTP_REASONS;

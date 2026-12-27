@@ -63,6 +63,7 @@ import { SETTINGS_FILE, settingsContent } from '../settings/emit-settings.js';
 import { IDENTITY_ENTITIES, type WorkspaceFieldLimits } from '../../../runtime/subsystems/identity/names.js';
 import { HTTP_APP_FILE, HTTP_RENDERERS } from '../http/index.js';
 import { HTTP_LAYERS, type PatternStackHttp } from '../../targets/http.js';
+import { FEEDS_FILE } from '../sync/routes.js';
 import { apiEnabled, routesOn } from '../../derived/api/entity.js';
 
 /** The module name of the entities that declare no `context:`. */
@@ -187,6 +188,11 @@ export interface CompositionInput {
 	 * each entity's routes (`<entity><routesFileSuffix>`, its `HTTP_LAYERS` row). Null ⇒ no HTTP.
 	 */
 	http?: CompositionHttpInput | null;
+	/**
+	 * The feeds' routes (SYNC-2), when an entity syncs and the target has them: `http.ts` mounts them over
+	 * `<generated>/sync/feeds.ts` (which the sync post-step writes). They read the `sync` settings, so they need `settings`.
+	 */
+	sync?: { /** `runtimeImport(mode, …)` of the layer's `runtimeModule` (`SYNC_LAYERS`). */ routesImport: string } | null;
 	dryRun?: boolean;
 }
 
@@ -766,6 +772,7 @@ export function commandNamed(name: string): AppCommand | undefined {
 				entities: routed,
 				runtimeImport: input.http.runtimeImport,
 				openApiImport: input.openApiImport,
+				sync: input.sync ? { routesImport: input.sync.routesImport, feedsImport: `./sync/${FEEDS_FILE.replace(/\.ts$/, '')}` } : null,
 				requester: identityPlan
 					? { from: 'system' }
 					: {

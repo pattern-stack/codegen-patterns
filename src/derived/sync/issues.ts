@@ -17,8 +17,10 @@ export const SYNC_RULES: Readonly<Record<SyncRule, Pick<SyncIssue, 'severity' | 
 	user_rows: { severity: 'error', on: 'entity' },
 	/** The target database is one Electric cannot follow. */
 	database: { severity: 'error', on: 'entity' },
-	/** A junction that cannot have a feed, for what one of its ends is. A warning: it has no `sync:` key to write otherwise. */
+	/** One of the entities a junction joins is a live feed and the other isn't, so its links are not one. */
 	junction_rows: { severity: 'warning', on: 'junction' },
+	/** A link and an entity would have feeds of one name, and a browser asks for a feed by its name. */
+	feed_name: { severity: 'error', on: 'junction' },
 	/** The generated collections load every row whatever `load:` says (until SYNC-3). */
 	on_demand_in_browser: { severity: 'warning', on: 'entity' },
 	role_missing: { severity: 'error', on: 'role' },

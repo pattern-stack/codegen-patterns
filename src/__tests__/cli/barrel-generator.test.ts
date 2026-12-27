@@ -122,6 +122,11 @@ describe('buildModulesBarrel — content shape', () => {
 		expect(barrel('access')).toThrow("entity 'access_pass' (plural: access) would generate AccessModule");
 		expect(barrel('known_errors')).toThrow('would generate KnownErrorsModule');
 		expect(barrel('access_passes')).not.toThrow();
+		// SYNC-2: the feeds' module, which only an app that serves feeds lists.
+		const synced = (feeds: boolean) => () =>
+			buildModulesBarrel([{ name: 'sync_run', plural: 'sync' }], 'src/generated/modules.ts', DEFAULT_PATHS, 'package', 'config', feeds);
+		expect(synced(true)).toThrow("entity 'sync_run' (plural: sync) would generate SyncModule");
+		expect(synced(false)).not.toThrow();
 	});
 });
 
