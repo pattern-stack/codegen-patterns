@@ -11,6 +11,19 @@ SELECT rolcanlogin AS "canLogin", rolreplication OR rolsuper AS "canReplicate",
   has_database_privilege(oid, current_database(), 'CONNECT') AS "canConnect"
 FROM pg_roles WHERE rolname = $1`;
 
+/** An index's key columns in order (not the included ones), `null` for an expression. */
+const KEY_COLUMNS = `ARRAY(
+      SELECT a.attname::text FROM unnest(i.indkey) WITH ORDINALITY k(attnum, n)
+      LEFT JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+      WHERE k.n <= i.indnkeyatts ORDER BY k.n
+    )`;
+
+/** The valid btree and hash indexes of the table `c`: what an equality on a column can use. */
+const USABLE_INDEXES = `pg_index i
+    JOIN pg_class ic ON ic.oid = i.indexrelid
+    JOIN pg_am am ON am.oid = ic.relam AND am.amname IN ('btree', 'hash')
+    WHERE i.indrelid = c.oid AND i.indisvalid`;
+
 /**
  * One row per name asked about, whether or not the table is there. `to_regclass` resolves it as the statements in
  * electric.sql do; everything else is matched by id, because looking a name up in a schema the caller may not use is an
@@ -26,13 +39,15 @@ SELECT t.name AS "table",
     WHERE p.pubname = $3 AND t.relid = c.oid
   ) AS "published",
   coalesce((
-    SELECT json_agg(ARRAY(
-      SELECT a.attname::text FROM unnest(i.indkey) WITH ORDINALITY k(attnum, n)
-      LEFT JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
-      WHERE k.n <= i.indnkeyatts ORDER BY k.n
-    ) ORDER BY i.indexrelid)
-    FROM pg_index i WHERE i.indrelid = c.oid AND i.indisvalid AND i.indpred IS NULL
+    SELECT json_agg(${KEY_COLUMNS} ORDER BY i.indexrelid)
+    FROM ${USABLE_INDEXES} AND i.indpred IS NULL
   ), '[]') AS "indexes",
+  coalesce((
+    SELECT json_agg(json_build_object('onlyWith', p.attname, 'columns', ${KEY_COLUMNS}) ORDER BY i.indexrelid)
+    FROM pg_attribute p, ${USABLE_INDEXES}
+      AND p.attrelid = c.oid AND p.attnum > 0 AND NOT p.attisdropped
+      AND pg_get_expr(i.indpred, i.indrelid) = format('(%I IS NOT NULL)', p.attname)
+  ), '[]') AS "partialIndexes",
   ARRAY(
     SELECT DISTINCT a.attname::text FROM pg_constraint k
     JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1]

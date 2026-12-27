@@ -84,6 +84,9 @@ relationships:
 with `index: true` by default — a role edge exists to be traversed, and `findByRole` (CAP-3) is a lookup on that
 column.
 
+2026-12-23: a role's edge no longer sets `index: true`. A role's key is indexed like every reference's, and `index: false`
+on its field turns it off: [REF-1](REF-1.md).
+
 Precedence, all of it inherited from the existing path rather than restated:
 
 | Property | Source |

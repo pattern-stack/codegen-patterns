@@ -1,5 +1,6 @@
 
 import {
+  index,
   pgTable,
   text,
   uuid,
@@ -15,6 +16,9 @@ export const projects = pgTable(
     accountId: uuid('account_id').notNull().references((): AnyPgColumn => accounts.id, { onDelete: 'restrict' }),
     name: text('name').notNull(),
   },
+  (tCols) => [
+    index('projects_account_id_idx').on(tCols.accountId),
+  ],
 );
 
 export type Project = InferSelectModel<typeof projects>;

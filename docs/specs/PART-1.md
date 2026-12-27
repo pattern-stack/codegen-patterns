@@ -33,7 +33,7 @@ relationships:
 | `inverse` | **required**. It names the owner's to-many edge. |
 | `match` | allowed (a composite key onto the owner, RFC-0006), as on `belongs_to` |
 | `nullable` | refused: "a part always has its owner; `part_of`'s key is required". Also refused on the key's own `fields:` entry, which would otherwise make the column nullable on its own |
-| `index` (on the key's field) | optional: the key is indexed by default (`indexedByDefault`), since every include and cascade queries it; `index: false` on the field turns it off |
+| `index` (on the key's field) | optional: the key is indexed by default, since every include and cascade queries it; `index: false` on the field turns it off (2026-12-23: the rule is now every reference's, [REF-1](REF-1.md)) |
 | `on_delete` | refused: "a part is deleted with its owner; `part_of` is always `cascade`" |
 | `through` | refused: "`part_of` is a direct edge" |
 
@@ -52,6 +52,8 @@ so `tsc` refuses a type without a row, read through `rowFor`:
 | `part_of` | yes | one | yes | `cascade` (fixed) | no | yes | `belongs_to` |
 | `has_many` | no | many | no | — | — | — | `has_many` |
 | `has_one` | no | one | no | — | — | — | `has_one` |
+
+2026-12-23: the `indexedByDefault` column is gone. Every reference is indexed unless something serves it: [REF-1](REF-1.md).
 
 `joinShape` is how a reader that knows only the three join shapes sees the edge: the semantic model (which query-surface
 reads) gets a `part_of` as the `belongs_to` it stores.

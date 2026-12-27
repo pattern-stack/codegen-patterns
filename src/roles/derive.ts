@@ -71,9 +71,6 @@ export interface RoleDefinition {
  *     roles may point at one target (`host` and `organizer`, both `contact`);
  *     keying by target would emit one service method name twice and describe
  *     two graph edges with one name.
- *   - `index` — role edges are traversal paths, so the FK is indexed by
- *     default. An explicit field declaration still wins (see
- *     `processBelongsTo`).
  */
 export interface DerivedRoleRelationship {
 	type: 'belongs_to';
@@ -82,7 +79,6 @@ export interface DerivedRoleRelationship {
 	on_delete: RoleOnDelete;
 	nullable?: boolean;
 	role: string;
-	index: boolean;
 }
 
 /**
@@ -127,7 +123,6 @@ export function deriveRoleRelationships(
 			on_delete: def.on_delete ?? 'restrict',
 			...(def.nullable === undefined ? {} : { nullable: def.nullable }),
 			role,
-			index: true,
 		};
 	}
 

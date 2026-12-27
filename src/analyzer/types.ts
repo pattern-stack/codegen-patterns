@@ -42,6 +42,8 @@ export interface ParsedField {
 	nullable: boolean;
 	unique: boolean;
 	index: boolean;
+	/** The YAML says `index: false`: a reference that asks for no index. */
+	noIndex?: true;
 	foreignKey?: { table: string; column: string };
 	choices?: string[];
 	/** `default:`, as written. */
@@ -108,8 +110,6 @@ export interface ParsedRelationship {
 	resolved: boolean;
 	/** The relationship's own `nullable:` (a `cardinality: one` role's, when derived); `undefined` = not declared. */
 	nullable?: boolean;
-	/** Whether the key column gets an index of its own (`keyIsIndexed`); `undefined` on a type that holds no key. */
-	keyIsIndexed?: boolean;
 	/**
 	 * `match:` as `{ <local column>: <target column> }` (the list shorthand is
 	 * expanded to same-name pairs). Composite FK, RFC-0006 §2.4.

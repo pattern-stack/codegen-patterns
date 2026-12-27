@@ -109,16 +109,19 @@ describe('links.md, generated as written', () => {
 		expect([...routed.matchAll(/'(\w+)'/g)].map((m) => m[1]!).sort()).toEqual([...ENDS.map((doc) => doc.entity.name as string), ...LINKS].sort());
 	});
 
-	it('indexed: the pair, the other end, and an owner’s key', () => {
+	it('indexed: the pair and both ends, an owner’s key by the pair’s own index', () => {
 		const link = read('modules/person-organizations/person-organization.entity.ts');
 		expect(link).toContain(
 			"unique('person_organizations_unique_idx').on(tCols.tenantId, tCols.personId, tCols.organizationId, tCols.type, tCols.validFrom).nullsNotDistinct()",
 		);
 		expect(link).toContain("index('person_organizations_tenant_id_organization_id_idx').on(tCols.tenantId, tCols.organizationId)");
 		expect(link).toContain("check('person_organizations_confidence_range_check'");
-		expect(read('modules/opportunity-contacts/opportunity-contact.entity.ts')).toContain(
-			"index('opportunity_contacts_opportunity_id_idx').on(tCols.opportunityId)",
-		);
+		const owned = read('modules/opportunity-contacts/opportunity-contact.entity.ts');
+		expect(owned).toContain(".on(tCols.opportunityId, tCols.contactId)");
+		expect(owned).toContain("index('opportunity_contacts_contact_id_idx').on(tCols.contactId)");
+		expect(owned).not.toContain('opportunity_contacts_opportunity_id_idx');
+		expect(read('modules/employments/employment.entity.ts')).toContain("index('employments_account_id_idx').on(tCols.accountId)");
+		expect(read('modules/contact-links/contact-link.entity.ts')).toContain("index('contact_links_to_contact_id_idx').on(tCols.toContactId)");
 	});
 
 	it('fed: a live feed when it asks for one, read under its own permission or its owner’s', () => {

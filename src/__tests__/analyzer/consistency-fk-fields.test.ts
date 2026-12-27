@@ -88,3 +88,20 @@ describe('FK columns the generator emits are not reported missing (#743)', () =>
 		);
 	});
 });
+
+describe('a filterable reference has its index already', () => {
+	const filtered = (field: string, relationships = '') =>
+		`entity:\n  name: contact\n  plural: contacts\nfields:\n  ${field}\n${relationships}`;
+	const toAccount = 'relationships:\n  account:\n    type: belongs_to\n    target: account\n    foreign_key: account_id\n';
+	const warns = (contact: string) => issueTypes({ 'account.yaml': ACCOUNT, 'contact.yaml': contact }).includes('contact:missing_index');
+
+	it('a relationship key and a foreign_key to a generated table get no warning', () => {
+		expect(warns(filtered('account_id: { type: uuid, ui_filterable: true }', toAccount))).toBe(false);
+		expect(warns(filtered('account_id: { type: uuid, ui_filterable: true, foreign_key: accounts.id }'))).toBe(false);
+	});
+
+	it('one that says index: false does, and one to a table of the app', () => {
+		expect(warns(filtered('account_id: { type: uuid, ui_filterable: true, index: false }', toAccount))).toBe(true);
+		expect(warns(filtered('account_id: { type: uuid, ui_filterable: true, foreign_key: app_accounts.id }'))).toBe(true);
+	});
+});

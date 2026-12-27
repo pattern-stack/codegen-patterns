@@ -76,8 +76,8 @@ entity:
   Apply it after each migration. With it come the routes a browser opens feeds through (`codegen` skill → "Streaming rows").
   `codegen project sync` prints the feeds, and `--check --database-url` compares them
   with a real database.
-- Index what an on-demand feed is asked by: an `indexes:` entry for each `belongs_to` key (`- fields: [project_id]`). `project sync` warns
-  about a key without one.
+- What an on-demand feed is asked by needs an index. A reference's key has one unless its field says `index: false`
+  (see `indexes:` below), and `project sync --check` warns about a key without one.
 
 ## `tenant_scoped:` — the tenant column
 
@@ -123,6 +123,7 @@ fields:
     description: Where we write to them.  # optional: what it means, for the API docs and MCP clients
     example: ada@example.com  # optional: the API docs' "Try it out" prefill (must be a value the field accepts)
     index: true            # single-column index (several columns, an order, live rows only: `indexes:` below)
+                           # a reference's key has one unasked: `index: false` there says no
     unique: true           # unique index; per tenant under tenant_scoped
   status:
     type: enum
@@ -364,8 +365,9 @@ relationships:
 - **What it implies, it does not let you write.** The key is NOT NULL (`nullable:` is refused, on the relationship
   and on the key's own `fields:` entry) and `ON DELETE CASCADE` (`on_delete:` is refused). `through:` is refused;
   `match:` is allowed, as on a `belongs_to`.
-- **Its key is indexed.** Every include of the owner and every cascade looks parts up by the key, so it gets a
-  single-column index unless its `fields:` entry writes `index: false`.
+- **Its key is indexed,** like every reference's (`indexes:` below): every include of the owner and every cascade looks
+  parts up by it. It gets no index of its own when a unique already serves it, such as `(order_id, position)`, or when
+  its `fields:` entry writes `index: false`.
 - **It follows its owner's soft delete.** A hard delete of the owner cascades; when the part is a family child
   (`inherits:`), the owner's repository deletes its base row too. A soft delete of the owner writes
   nothing to the parts, but hides them on every read: the part's own reads and counts, and every include that reaches
@@ -537,7 +539,7 @@ fields:
   number of levels up) removes both rows when it goes through a generated repository, in one transaction. Hand-written SQL
   removes the child's row only and leaves its base row; `findOrphans()` lists those. A `belongs_to` onto the base is
   `restrict` by default, so it refuses such a delete with a 409. So does a child of another tenant on the way (409
-  `rows_out_of_reach`), which a cascading `belongs_to` onto a row with no tenant can meet. Give a cascading `belongs_to` key `index: true`: the delete looks rows up by it.
+  `rows_out_of_reach`), which a cascading `belongs_to` onto a row with no tenant can meet.
 - **Reads / writes.** A child's repository and service read and write the pair as one thing (`create`, `update`, `delete`
   across both tables in one transaction; `findWithBase`, `listFlat` return the flat `<Child>Flat`). A `kind` in an update
   is refused. The base reads across kinds in one statement (`findAllKinds`, `listKind('meeting', query)`), and
@@ -732,16 +734,27 @@ indexes:
   unique_indexes:
     - fields: [customer_id]      # one-to-one: a customer has at most one row here
   ```
+- **Every reference has an index, unasked:** `<table>_<column>_idx` on the key's column alone, because deleting the row it
+  names looks here for rows that refer to it. That is a `belongs_to`, a `part_of`, a role, a junction's right end, and a
+  field's `foreign_key:` to a table codegen generates. None is added when an index or a unique of the table already serves
+  the key: one over every row (or `where: <key> IS NOT NULL`) that starts with it, or with the tenant column and then the
+  key, if the key carries the tenant, as a part's does. A `belongs_to`'s key doesn't, so your `indexes: [{ fields:
+  [customer_id] }]` on a tenant-scoped entity gets the key's own index beside it; with `tenant: false` it doesn't. Say
+  `index: false` on the field for none. A `gin` index is not counted. On SQLite a unique whose empty values are equal
+  serves no key. Where the default name is over 63 bytes (Postgres), generating stops and says what to write; a
+  junction's right end is `<table>_right_idx` instead, left out with a warning if that too is over. After a bulk import,
+  run `ANALYZE` before you delete parents.
 - `name:` defaults to `<table>_<columns>_idx`, and is required with `where:` or an expression. A database has one list of
   index names for all its tables, so two entities can't use one name.
 - `where:` and `expression:` are raw SQL over this table's columns; the rules are under "Raw SQL" below.
 - `using:` is `btree` (default) or `gin`. A gin index keeps no order. SQLite has only btree, no `nulls` and no `opclass`.
 - Generation errors: an unknown column, a column listed twice, the tenant column listed under a prefixed entry, the same
-  index declared twice (including a field's `index: true`, and a part's key, which is indexed already).
+  index declared twice (including a field's `index: true`).
 - **On a database kept by `drizzle-kit push`, a changed index or CHECK is not noticed** when its name, its method and its
   number of keys stay the same: drop the old one by hand. `drizzle-kit generate` notices every change.
-- **On SQLite the `.sql` files say `CREATE … IF NOT EXISTS`**, so a changed or added index, range or check never reaches a
-  table that already exists, and nothing says so: write that change yourself.
+- **On SQLite the `.sql` files say `CREATE … IF NOT EXISTS`**, so applying them again adds a new index, but a changed
+  index, or an added or changed range or check, never reaches a table that already exists, and nothing says so: write
+  that change yourself.
 
 ## `checks:` — rules every row must keep
 

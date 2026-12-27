@@ -32,7 +32,7 @@ import { choicesWithChildren, inheritsOf, matchPairsOf } from '../schema/inherit
 import { referencesOf, withCustomFieldColumns } from '../schema/custom-fields';
 import { customFieldIndexNames, customFieldTableNames } from '../derived/tables/custom-fields.js';
 import { fieldColumnNullable, foreignKeyColumnNullable } from '../schema/field-nullability';
-import { holdsKey, keyIsIndexed, onDeleteOf } from '../schema/relationship-kinds.js';
+import { holdsKey, onDeleteOf } from '../schema/relationship-kinds.js';
 
 /**
  * Map the YAML `ui_*` keys onto `ParsedField.ui`. Carries the full UI-hint
@@ -154,6 +154,7 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 			nullable: fieldColumnNullable(fieldDef),
 			unique: fieldDef.unique ?? false,
 			index: fieldDef.index ?? false,
+			...(fieldDef.index === false ? { noIndex: true as const } : {}),
 			foreignKey: fieldDef.foreign_key ? parseForeignKey(fieldDef.foreign_key) : undefined,
 			choices: fieldDef.choices,
 			choicesFrom: fieldDef.choices_from,
@@ -184,7 +185,6 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 				through: relDef.through,
 				resolved: false,
 				nullable: relDef.nullable,
-				...(holdsKey(relDef) ? { keyIsIndexed: keyIsIndexed(relDef, definition.fields[relDef.foreign_key]) } : {}),
 				onDelete: onDeleteOf(relDef) ?? undefined,
 				...(holdsKey(relDef) && relDef.on_delete !== undefined ? { onDeleteWritten: true as const } : {}),
 				...(relDef.match !== undefined ? { match: Object.fromEntries(matchPairsOf(relDef)) } : {}),
@@ -238,7 +238,6 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 				foreignKey: derived.foreign_key,
 				resolved: false,
 				nullable: derived.nullable,
-				keyIsIndexed: keyIsIndexed(derived, definition.fields[derived.foreign_key]),
 				onDelete: derived.on_delete,
 				...(definition.roles[name]?.on_delete !== undefined ? { onDeleteWritten: true as const } : {}),
 				role: name,

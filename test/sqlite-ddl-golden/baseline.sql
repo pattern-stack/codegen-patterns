@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS "users" (
 );
 CREATE INDEX IF NOT EXISTS "users_tenant_id_idx" ON "users" ("tenant_id");
 CREATE INDEX IF NOT EXISTS "users_email_idx" ON "users" ("email");
+CREATE INDEX IF NOT EXISTS "users_person_id_idx" ON "users" ("person_id");
 CREATE TABLE IF NOT EXISTS "contacts" (
   "id" TEXT PRIMARY KEY NOT NULL,
   "account_id" TEXT REFERENCES "accounts"("id") ON DELETE RESTRICT,
@@ -128,6 +129,7 @@ CREATE TABLE IF NOT EXISTS "deals" (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "uq_deals_provider_external_id" ON "deals" ("provider", "external_id");
 CREATE INDEX IF NOT EXISTS "deals_owner_id_idx" ON "deals" ("owner_id");
+CREATE INDEX IF NOT EXISTS "deals_closed_by_id_idx" ON "deals" ("closed_by_id");
 CREATE INDEX IF NOT EXISTS "deals_account_id_idx" ON "deals" ("account_id");
 CREATE TABLE IF NOT EXISTS "email_threads" (
   "id" TEXT PRIMARY KEY NOT NULL,
@@ -143,6 +145,7 @@ CREATE TABLE IF NOT EXISTS "emails" (
   CONSTRAINT "emails_communication_tenant_fk" FOREIGN KEY ("id", "tenant_id") REFERENCES "communications"("id", "tenant_id") ON DELETE CASCADE,
   CONSTRAINT "emails_kind_check" CHECK ("kind" = 'email')
 );
+CREATE INDEX IF NOT EXISTS "emails_thread_id_idx" ON "emails" ("thread_id");
 CREATE INDEX IF NOT EXISTS "emails_tenant_id_idx" ON "emails" ("tenant_id");
 CREATE TABLE IF NOT EXISTS "invoices" (
   "id" TEXT PRIMARY KEY NOT NULL,
@@ -193,6 +196,7 @@ CREATE TABLE IF NOT EXISTS "meeting_transcripts" (
   "meeting_id" TEXT NOT NULL REFERENCES "meetings"("id") ON DELETE CASCADE,
   "language" TEXT
 );
+CREATE INDEX IF NOT EXISTS "meeting_transcripts_meeting_id_idx" ON "meeting_transcripts" ("meeting_id");
 CREATE TABLE IF NOT EXISTS "organizations" (
   "id" TEXT PRIMARY KEY NOT NULL,
   "parent_id" TEXT REFERENCES "organizations"("id") ON DELETE RESTRICT,
@@ -247,7 +251,6 @@ CREATE TABLE IF NOT EXISTS "price_changes" (
   CONSTRAINT "price_changes_note_len" CHECK (length("note") <= 255)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "price_changes_price_list_id_entry_uniq" ON "price_changes" ("price_list_id", "entry");
-CREATE INDEX IF NOT EXISTS "price_changes_price_list_id_idx" ON "price_changes" ("price_list_id");
 CREATE TABLE IF NOT EXISTS "price_list_versions" (
   "id" TEXT PRIMARY KEY NOT NULL,
   "price_list_id" TEXT NOT NULL REFERENCES "price_lists"("id") ON DELETE CASCADE,
@@ -276,7 +279,6 @@ CREATE TABLE IF NOT EXISTS "price_list_lines" (
   CONSTRAINT "price_list_lines_code_len" CHECK (length("code") <= 32)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "price_list_lines_price_list_version_id_code_uniq" ON "price_list_lines" ("price_list_version_id", "code");
-CREATE INDEX IF NOT EXISTS "price_list_lines_price_list_version_id_idx" ON "price_list_lines" ("price_list_version_id");
 CREATE TABLE IF NOT EXISTS "warehouses" (
   "id" TEXT PRIMARY KEY NOT NULL,
   "tenant_id" TEXT NOT NULL,

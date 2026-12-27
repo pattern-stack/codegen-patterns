@@ -1,5 +1,5 @@
 # Loaded on demand. It refers to a project and does not follow it, so its rule reads only its own table. The key to a
-# person has no index: the check warns about it.
+# person says `index: false`, on purpose: the check warns about it.
 entity:
   name: task
   plural: tasks
@@ -19,6 +19,7 @@ fields:
   assignee_id:
     type: uuid
     nullable: true
+    index: false
   title:
     type: string
     required: true

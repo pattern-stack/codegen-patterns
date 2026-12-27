@@ -95,6 +95,74 @@ export function servedByAnotherIndex(
 	return new Set([...fields].filter(([name, field]) => name !== 'id' && field?.unique === true && field.index === true).map(([name]) => name));
 }
 
+/** A foreign key's own column, and every column the key carries: itself, then its `match:` columns and the tenant (`keyPairsOf`). */
+export interface Reference {
+	readonly column: string;
+	readonly prop: string;
+	readonly keyColumns: readonly string[];
+	/** The author's `index:` on its field: `true` prints one whatever else serves, `false` none; `undefined`: the rule decides. */
+	readonly index: boolean | undefined;
+	/** The YAML that made it. */
+	readonly source: string;
+}
+
+/** What the rule asks of an index, a unique or a primary key: its columns in order (`null`: an expression), its `where:` and its method. */
+export interface LookupIndex {
+	readonly columns: readonly (string | null)[];
+	readonly where: string | null;
+	readonly method: IndexMethod;
+}
+
+/** A whole index in the default method: the tenant's own, a primary key. */
+export const lookupOn = (columns: readonly (string | null)[]): LookupIndex => ({ columns, where: null, method: DEFAULT_INDEX_METHOD });
+
+/** An index or a unique as {@link LookupIndex}, as the database of `pair` writes it. */
+export const lookupIndexOf = (
+	fact: Pick<IndexFact, 'where'> & {
+		readonly method?: IndexMethod;
+		readonly nullsNotDistinct?: boolean;
+		readonly keys: readonly (IndexKey | KeyTarget)[];
+	},
+	pair: { readonly uniqueWithEqualEmptiesKeepsColumns: boolean },
+): LookupIndex => {
+	// Where the database can't say it on the columns, such a unique is over expressions of them.
+	const overExpressions = fact.nullsNotDistinct === true && !pair.uniqueWithEqualEmptiesKeepsColumns;
+	return {
+		// A unique names no method: it is always the default one.
+		method: fact.method ?? DEFAULT_INDEX_METHOD,
+		columns: fact.keys.map((key) => {
+			const on = 'on' in key ? key.on : key;
+			return 'column' in on && !overExpressions ? on.column : null;
+		}),
+		where: fact.where === null ? null : segmentText(fact.where),
+	};
+};
+
+/** `(customer_id is not null)` and `"customer_id" IS NOT NULL` are one predicate. */
+const plainPredicate = (sql: string): string => {
+	const text = sql.replaceAll('"', '').replace(/\s+/g, ' ').trim().toLowerCase();
+	return text.startsWith('(') && text.endsWith(')') ? plainPredicate(text.slice(1, -1)) : text;
+};
+
+/**
+ * Whether an index serves the look-up Postgres makes in this table when the row a reference names is deleted, and every
+ * include of its rows: one that starts with the reference; or with the tenant and then the reference, when the key carries
+ * the tenant, so that the look-up names both. Over the whole table, or over every row that has the reference. Only a
+ * method that keeps its keys in order counts.
+ */
+export function servesReference(index: LookupIndex, ref: Pick<Reference, 'column' | 'keyColumns'>, tenantColumn: string | null): boolean {
+	const whole = index.where === null || plainPredicate(index.where) === `${ref.column} is not null`;
+	const [first, second] = index.columns;
+	const behindTenant = tenantColumn !== null && ref.keyColumns.includes(tenantColumn) && first === tenantColumn && second === ref.column;
+	return rowFor('index method', INDEX_METHODS, index.method).ordered && whole && (first === ref.column || behindTenant);
+}
+
+/** The references that get an index of their own: one per column, when any key on that column is not served. */
+export function referencesToIndex<R extends Reference>(references: readonly R[], indexes: readonly LookupIndex[], tenantColumn: string | null): R[] {
+	const unserved = references.filter((ref) => ref.index ?? !indexes.some((index) => servesReference(index, ref, tenantColumn)));
+	return unserved.filter((ref, i) => unserved.findIndex(({ column }) => column === ref.column) === i);
+}
+
 /** Whether a table has a rule a caller's values can break: a `checks:` entry or a field's `min` / `max`. */
 export function declaresValueRules(definition: {
 	readonly checks?: readonly unknown[] | null;

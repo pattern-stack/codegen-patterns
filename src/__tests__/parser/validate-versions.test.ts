@@ -83,11 +83,11 @@ const LINK_WAYS_OUT = [
 ];
 
 describe('version_of is a row of the relationship kinds', () => {
-	it('is a part in every respect but three: it versions its owner, is left out of its whole read, and its key needs no index', () => {
-		const { versions, readWithOwner: whole, indexedByDefault, ...rest } = RELATIONSHIP_KINDS.version_of;
-		const { versions: _v, readWithOwner: _r, indexedByDefault: _i, ...part } = RELATIONSHIP_KINDS.part_of;
+	it('is a part in every respect but two: it versions its owner, and is left out of its whole read', () => {
+		const { versions, readWithOwner: whole, ...rest } = RELATIONSHIP_KINDS.version_of;
+		const { versions: _v, readWithOwner: _r, ...part } = RELATIONSHIP_KINDS.part_of;
 		expect(rest).toEqual(part);
-		expect([versions, whole, indexedByDefault]).toEqual([true, false, false]);
+		expect([versions, whole]).toEqual([true, false]);
 		expect(RELATIONSHIP_TYPES.filter((type) => isVersionOf({ type }))).toEqual(['version_of']);
 		expect(RELATIONSHIP_TYPES.filter((type) => readWithOwner({ type }))).toEqual(['part_of']);
 		expect(ownsTarget({ type: 'version_of' })).toBe(true);

@@ -23,6 +23,10 @@ export const TARGET_PAIRS = [
 		databaseDescription: 'PostgreSQL: pg-core column builders, node-postgres driver on Node',
 		/** Postgres keeps 63 bytes of an identifier and truncates the rest without a word (C5). */
 		identifierMaxBytes: 63,
+		/**
+		 * Whether a unique where empty values are equal is still an index on its columns, which a look-up can use (REF-1).
+		 */
+		uniqueWithEqualEmptiesKeepsColumns: true,
 		/** What `indexes:` can say here (DDL-1, `IndexSupport`): its methods, where NULLs go in each order, operator classes. */
 		indexes: { methods: ['btree', 'gin'], nulls: { asc: 'last', desc: 'first' }, opclass: true },
 		/** What `entity new` emits: the whole Nest app (`nest`), or the storage layer only (`storage`). */
@@ -39,6 +43,8 @@ export const TARGET_PAIRS = [
 			'SQLite: sqlite-core column builders, ISO TEXT instants, TEXT + CHECK enums; storage layer only until wiring: pattern-stack',
 		/** SQLite has no identifier length limit. */
 		identifierMaxBytes: null,
+		/** No NULLS NOT DISTINCT: such a unique is written over `ifnull(<column>, …)`, which no look-up on the column uses. */
+		uniqueWithEqualEmptiesKeepsColumns: false,
 		/** One kind of index; its CREATE INDEX refuses NULLS FIRST / LAST and has no operator classes. */
 		indexes: { methods: ['btree'], nulls: null, opclass: false },
 		/**

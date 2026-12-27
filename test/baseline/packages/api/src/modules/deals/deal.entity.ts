@@ -53,6 +53,7 @@ export const deals = pgTable(
   },
   (tCols) => [
     index('deals_owner_id_idx').on(tCols.ownerId),
+    index('deals_closed_by_id_idx').on(tCols.closedById),
     index('deals_account_id_idx').on(tCols.accountId),
     // external_id_tracking behavior — ON CONFLICT target for integrationUpsert
     uniqueIndex('uq_deals_provider_external_id').on(tCols.provider, tCols.externalId),

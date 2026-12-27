@@ -90,6 +90,41 @@ and how to move a file: the `entities` skill's new `links.md`.
   that is `required: true` must be sent, even with a `default:`; write `nullable: false` with the `default:` to let the
   database fill it. Anyone who may update the entity can now set it: a client that sends the whole row back used to have
   it ignored.
+### Every foreign key is indexed
+
+#### Changed
+
+- **Deleting a row no longer reads whole tables.** Postgres looks in every table that refers to the row, and only a
+  part's key had an index. With 10,000 orders and 50,000 lines on Postgres 16, deleting 100 orders took 126 to 131 ms
+  without the index and 1.4 ms with it. Every `belongs_to`, role, junction right end and field `foreign_key:` to a generated table now has
+  one, unless an index or a unique of the table already serves it, or the field says `index: false`. A part's key that a
+  unique starts with loses its own. A junction whose table name is over 53 bytes gets a warning and no index on its
+  right end.
+- **Each index makes writes slower.** With one such index, 100,000 inserts on Postgres took 2.7 s instead of 2.1. A table
+  with many references pays for each.
+- **`project sync --check` asks more exactly.** It no longer warns about a key indexed over the rows that have the key.
+  It now warns where only a `gin` index has the key.
+
+#### Upgrading
+
+1. Run `codegen entity new --all`, `codegen junction new --all`, then `bunx drizzle-kit generate`. Count the new indexes:
+   `grep -c 'CREATE INDEX' <the new migration.sql>`. A `DROP INDEX` line is a key, a part's or a role's, that a unique
+   already serves. Where a table loses one index and gains another, drizzle-kit asks whether the new one is renamed from
+   the old: answer "created". With no terminal it writes nothing and exits with `missing_hints`.
+   Generating can now stop on a name: a default one over 63 bytes (the message says what to write), or an `indexes:`
+   entry of yours that already has the default name, such as a partial index called `lines_order_id_idx`: give it another
+   `name:`. A junction's payload field with `index: true` whose default name is over 63 bytes is refused now: take
+   `index: true` away, or shorten the junction's `table:`. On SQLite, applying the new `.sql` files makes the new indexes; the old ones stay.
+2. **`CREATE INDEX` stops writes to its table until it is done.** On a small table, run the migration as it is.
+3. On a big one, before the migration and outside any transaction, run its line by hand with the same name:
+   `CREATE INDEX CONCURRENTLY "invoices_customer_id_idx" ON "invoices" ("customer_id");`. Then write `IF NOT EXISTS`
+   into that line of the migration. Drizzle runs a migration in a transaction, and Postgres refuses `CONCURRENTLY` in
+   one, so don't write it there.
+4. A `CONCURRENTLY` that failed leaves an index that serves nothing and that `IF NOT EXISTS` takes for the real one. Look
+   before migrating: `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;`, drop what it lists, and start that
+   one again.
+5. `drizzle-kit push` makes the indexes with the lock. Don't use it on a database with users.
+6. Not wanted on one reference: `index: false` on its field.
 
 ### The git check knows the files codegen wrote
 

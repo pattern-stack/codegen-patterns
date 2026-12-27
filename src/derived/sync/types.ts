@@ -114,10 +114,12 @@ export interface DatabaseTableFacts {
 	granted: boolean;
 	/** It is in the publication. */
 	published: boolean;
-	/** The keys of each index that covers the whole table, in order: a column's name, or `null` for an expression. */
+	/** The keys of each btree or hash index that covers the whole table, in order: a column's name, or `null` for an expression. */
 	indexes: (string | null)[][];
 	/** The first column of each foreign key the table holds. */
 	foreignKeys: string[];
+	/** The same for each such index over only the rows that have one column: `WHERE <column> IS NOT NULL`. */
+	partialIndexes: { onlyWith: string; columns: (string | null)[] }[];
 }
 
 /** What a database says about the role Electric connects as. `null`: there is none. */

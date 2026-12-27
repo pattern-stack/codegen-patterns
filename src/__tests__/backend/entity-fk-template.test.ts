@@ -394,7 +394,6 @@ describe('belongs_to FK inherits field required + index (#34 follow-on)', () => 
 
     expect(rel).toBeDefined();
     expect(rel!.nullable).toBe(false);
-    expect(rel!.hasIndex).toBe(true);
   });
 
   it('emits a <table>_<col>_idx index for the field-backed FK', () => {
@@ -475,12 +474,38 @@ describe('belongs_to FK inherits field required + index (#34 follow-on)', () => 
     expect(output).toContain("index('messages_conversation_id_idx').on(tCols.conversationId)");
   });
 
-  it('does NOT emit an index when the field-backed FK has no index:true', () => {
+  it('emits one when the field-backed FK says nothing about an index', () => {
     const noIndex = {
       entity: { name: 'message', plural: 'messages', pattern: 'Base' },
       fields: {
         body: { type: 'string', required: true },
         conversation_id: { type: 'uuid', required: true },
+      },
+      relationships: {
+        conversation: {
+          type: 'belongs_to',
+          target: 'conversation',
+          foreign_key: 'conversation_id',
+          on_delete: 'cascade',
+        },
+      },
+      behaviors: [],
+    };
+    const locals = buildBackendLocals(noIndex, EMPTY_BASE_LOCALS);
+    const output = render(locals as Record<string, unknown>);
+
+    // required → notNull, and indexed
+    expect(output).toContain("conversationId: uuid('conversation_id').notNull().references(");
+    expect(output).toContain("index('messages_conversation_id_idx').on(tCols.conversationId)");
+    expect(locals.drizzleImports).toContain('index');
+  });
+
+  it('does NOT emit one when the field says index: false', () => {
+    const noIndex = {
+      entity: { name: 'message', plural: 'messages', pattern: 'Base' },
+      fields: {
+        body: { type: 'string', required: true },
+        conversation_id: { type: 'uuid', required: true, index: false },
       },
       relationships: {
         conversation: {

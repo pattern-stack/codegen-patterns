@@ -1076,7 +1076,7 @@ describe('roles: → belongs_to emission (CAP-2)', () => {
     };
   };
 
-  it('a one-role emits its FK column, keyed by the ROLE, indexed by default', async () => {
+  it('a one-role emits its FK column, keyed by the ROLE, with its key indexed', async () => {
     const locals = buildBackendLocals(
       await withRoles({ host: { target: 'contact', cardinality: 'one' } }),
       EMPTY_BASE_LOCALS,
@@ -1085,7 +1085,6 @@ describe('roles: → belongs_to emission (CAP-2)', () => {
     expect(host).toBeDefined();
     expect(host.relationKey).toBe('host');
     expect(host.role).toBe('host');
-    expect(host.hasIndex).toBe(true);
     expect(host.onDelete).toBe('restrict');
     // A reference is NOT NULL unless it says otherwise (#850).
     expect(host.nullable).toBe(false);
@@ -1108,18 +1107,17 @@ describe('roles: → belongs_to emission (CAP-2)', () => {
     ]);
   });
 
-  it('declaring the FK field explicitly still controls required + index', async () => {
+  it('declaring the FK field explicitly controls required, and index: false its index', async () => {
     const locals = buildBackendLocals(
       await withRoles(
         { host: { target: 'contact', cardinality: 'one' } },
-        { host_contact_id: { type: 'uuid', required: true } },
+        { host_contact_id: { type: 'uuid', required: true, index: false } },
       ),
       EMPTY_BASE_LOCALS,
     );
     const host = locals.belongsTo.find((r: { field: string }) => r.field === 'host_contact_id');
     expect(host.nullable).toBe(false);
-    // The field is declared without `index: true`, so the author has opted out.
-    expect(host.hasIndex).toBe(false);
+    expect(locals.tableConstraints.map((c: { name: string }) => c.name)).not.toContain('meetings_host_contact_id_idx');
     // And the FK column is not emitted twice as a plain field.
     expect(
       locals.processedFields.some((f: { name: string }) => f.name === 'host_contact_id'),
@@ -1165,7 +1163,7 @@ describe('roles: → belongs_to emission (CAP-2)', () => {
     );
     expect(locals.belongsTo[0].relationKey).toBe('employer');
     expect(locals.belongsTo[0].role).toBeNull();
-    expect(locals.belongsTo[0].hasIndex).toBe(false);
+    expect(locals.tableConstraints.map((c: { name: string }) => c.name)).toContain('contacts_account_id_idx');
   });
 
   // #731 — game.home_team / game.away_team → nba_team: two edges, one table.

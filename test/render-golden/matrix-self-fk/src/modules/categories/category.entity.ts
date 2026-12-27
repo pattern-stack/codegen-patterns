@@ -1,5 +1,6 @@
 
 import {
+  index,
   pgTable,
   text,
   uuid,
@@ -14,6 +15,9 @@ export const categories = pgTable(
     parentCategoryId: uuid('parent_category_id').notNull().references((): AnyPgColumn => categories.id, { onDelete: 'restrict' }),
     name: text('name').notNull(),
   },
+  (tCols) => [
+    index('categories_parent_category_id_idx').on(tCols.parentCategoryId),
+  ],
 );
 
 export type Category = InferSelectModel<typeof categories>;

@@ -40,6 +40,7 @@ const ready = (table: string, over: Partial<DatabaseTableFacts> = {}): DatabaseT
 	published: true,
 	indexes: [['id'], ['organization_id'], ['task_id']],
 	foreignKeys: ['task_id'],
+	partialIndexes: [],
 	...over,
 });
 const database = (comments: Partial<DatabaseTableFacts> = {}, tasks: Partial<DatabaseTableFacts> = {}, otherPublished: ElectricDatabaseFacts['otherPublished'] = []): ElectricDatabaseFacts => ({
@@ -71,7 +72,7 @@ describe('databaseIssues', () => {
 	});
 
 	it('a table that is not there is that one error, not five', () => {
-		const gone = { exists: false, published: false, granted: false, fullReplicaIdentity: false, indexes: [], foreignKeys: [] };
+		const gone = { exists: false, published: false, granted: false, fullReplicaIdentity: false, indexes: [], partialIndexes: [], foreignKeys: [] };
 		expect(found(database(gone))).toEqual([['table_missing', 'error', 'comments']]);
 	});
 
@@ -105,6 +106,7 @@ describe('databaseIssues', () => {
 		const [issue] = databaseIssues(SYNC, database({ indexes: [['organization_id']] }));
 		expect(issue!.message).toBe(
 			"no index starts with the foreign key task_id, or with organization_id and then task_id, and the feed comments is loaded on demand, often by a key. " +
+				"The generated table has one unless the field says 'index: false', so run the migrations, or, to keep that: " +
 				'Add `- fields: [task_id]` under `indexes:` on comment, then run entity new and the migrations.',
 		);
 		const entity = {

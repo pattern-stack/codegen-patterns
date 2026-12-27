@@ -68,7 +68,9 @@ A value is in the primary key and in one more, never in two. Measured with 100,0
 | `(option_value, customer_id)`; choices `(option_id, customer_id)` | an option belongs to one field; serves the key when it is deleted |
 | `(<reference>_value, field_id, customer_id)` | two fields may point at one entity; serves the key on delete: 0.2 ms against 6 ms |
 
-None on the tenant or `field_id` alone. No `CREATE STATISTICS`: by the option alone Postgres's estimate is good.
+None on the tenant or `field_id` alone, so a definition deleted in SQL, or one whose `entityType` or `type` changes,
+makes Postgres read both value tables whole. The generated delete is a soft one and doesn't.
+No `CREATE STATISTICS`: by the option alone Postgres's estimate is good.
 
 ## What changes for an app without the keys
 

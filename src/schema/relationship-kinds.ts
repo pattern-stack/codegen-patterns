@@ -36,11 +36,6 @@ export interface RelationshipKind {
 	/** Whether `inverse:` must be written (a `part_of`'s inverse is the owner's edge to its parts). */
 	readonly inverseRequired: boolean;
 	/**
-	 * Whether the key column gets a single-column index when its field does not say (`index:`). A part's key is
-	 * queried by every include of the owner and every cascade, so it is indexed; a reference's is the author's call.
-	 */
-	readonly indexedByDefault: boolean;
-	/**
 	 * The join this edge is to a reader that knows only the three join shapes and not ownership (the semantic model,
 	 * which query-surface reads): a `part_of` joins as the `belongs_to` it stores.
 	 */
@@ -66,7 +61,6 @@ export const RELATIONSHIP_KINDS = {
 		onDeleteWritable: true,
 		nullableAllowed: true,
 		inverseRequired: false,
-		indexedByDefault: false,
 		joinShape: 'belongs_to',
 		versions: false,
 		readWithOwner: false,
@@ -79,7 +73,6 @@ export const RELATIONSHIP_KINDS = {
 		onDeleteWritable: false,
 		nullableAllowed: false,
 		inverseRequired: true,
-		indexedByDefault: true,
 		joinShape: 'belongs_to',
 		versions: false,
 		readWithOwner: true,
@@ -92,8 +85,6 @@ export const RELATIONSHIP_KINDS = {
 		onDeleteWritable: false,
 		nullableAllowed: false,
 		inverseRequired: true,
-		// The unique on (owner, number) leads with the key, so it serves every lookup by owner.
-		indexedByDefault: false,
 		joinShape: 'belongs_to',
 		versions: true,
 		readWithOwner: false,
@@ -106,7 +97,6 @@ export const RELATIONSHIP_KINDS = {
 		onDeleteWritable: false,
 		nullableAllowed: false,
 		inverseRequired: false,
-		indexedByDefault: false,
 		joinShape: 'has_many',
 		versions: false,
 		readWithOwner: false,
@@ -119,7 +109,6 @@ export const RELATIONSHIP_KINDS = {
 		onDeleteWritable: false,
 		nullableAllowed: false,
 		inverseRequired: false,
-		indexedByDefault: false,
 		joinShape: 'has_one',
 		versions: false,
 		readWithOwner: false,
@@ -152,19 +141,6 @@ export function isVersionOf(rel: { readonly type?: string | null }): boolean {
 /** Does the target's whole read carry these rows in full (`part_of`, never `version_of`)? */
 export function readWithOwner(rel: { readonly type?: string | null }): boolean {
 	return typeof rel.type === 'string' && relationshipKind(rel.type).readWithOwner;
-}
-
-/**
- * Does the relationship's key column get a single-column index? What its field says (`index:`), else the type's default
- * (PART-1: a part's key, which every include and cascade queries). A key with no field of its own also takes the
- * relationship's `index`, which a role's derived `belongs_to` sets (CAP-2: a role edge exists to be traversed).
- */
-export function keyIsIndexed(
-	rel: { readonly type: string; readonly index?: boolean },
-	field: { readonly index?: boolean } | null | undefined,
-): boolean {
-	const { indexedByDefault } = relationshipKind(rel.type);
-	return field ? (field.index ?? indexedByDefault) === true : rel.index === true || indexedByDefault;
 }
 
 /**

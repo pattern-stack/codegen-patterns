@@ -86,7 +86,7 @@ the orphan, and refusing would let one user's photo block a shared roll, whose p
 the base's whole scope instead of the tenant axis: one call.
 
 **Cost.** A roll delete goes from 1 statement to 4 plus `BEGIN` and `COMMIT`; a plain level adds one, a family level two. With no steps, one statement as before.
-70,000 photos under one roll took 2.7 s, relying on the index a part's key gets by default (a `belongs_to` key needs `index: true`).
+70,000 photos under one roll took 2.7 s, relying on the index a part's key gets by default (2026-12-23: every reference has one now, [REF-1](REF-1.md)).
 
 ## Tests
 `test/scaffold/tests/family-delete.test.ts` (Postgres), on this family as scaffold fixtures. All failed before the change, and each one ends with no orphan
