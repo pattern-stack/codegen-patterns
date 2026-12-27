@@ -37,8 +37,10 @@ The two `bun add` lines are the whole install (npm / pnpm: the same packages). `
 peer of the package, but the `main.ts` init writes boots on it. `codegen project init` prints the same two lines when
 it finishes. (`codegen init` is an alias of `codegen project init`.)
 
-`main.ts` refuses to serve an unauthenticated data plane: bind an `IUserContext` (install the auth subsystem), or set
-`auth: { devAllowAnonymous: true }` in `codegen.config.yaml` and regenerate, **for localhost only**. To serve
+Every generated route answers 401 unless somebody is signed in, so `main.ts` refuses to serve while nobody could be: bind an
+`IUserContext` under `AUTH_USER_CONTEXT`, the auth subsystem's or your own ([Who may call a generated route](#who-may-call-a-generated-route)).
+`auth: { devAllowAnonymous: true }` in `codegen.config.yaml` (regenerate after it) starts the app without one, **for localhost
+only**; its generated routes still answer 401. To serve
 `/docs` + `/docs-json`, set `openapi: { enabled: true }` the same way ([OpenAPI](./consumer/openapi.md)).
 
 ## Project structure expected
@@ -305,6 +307,7 @@ src/shared/subsystems/events/event-bus.protocol.ts  # transitive dep of base-ser
 
 ```
 src/shared/pipes/zod-validation.pipe.ts             # @Body() validation for generated write routes
+src/shared/nest-signed-in.guard.ts                  # on every generated controller: 401 unless somebody is signed in; and @Public()
 ```
 
 Generated controllers wrap their `@Body()` params with `new ZodValidationPipe(CreateXSchema)` — the pipe runs the DTO's Zod schema at request time, throws `BadRequestException` on failure, returns parsed data on success. No consumer wiring required.
@@ -822,6 +825,43 @@ const logger = createAppLogger('warn'); // ignores LOG_LEVEL
 > The generated entrypoints don't yet wire this automatically — pass
 > `createAppLogger()` yourself in `main.ts` / `worker.ts` (a future codegen
 > release will scaffold it into the worker template).
+
+## Who may call a generated route
+
+On Nest, every generated controller needs somebody signed in, whichever sign-in the app uses. A request from nobody is a 401, and nothing
+reaches the database. No option turns this off.
+
+- **Who is signed in** is what your `IUserContext` answers. Bind it under `AUTH_USER_CONTEXT`, and call `installRequesterContext(app)` in
+  `main.ts` after `NestFactory.create`; the `main.ts` that `project init` writes does. A sign-in of your own that is only a guard, one that sets
+  `req.user` say, needs one too: bind an `IUserContext`, that is the supported way (the lines are below).
+- **Your own routes and guards are yours.** This guard is on the generated controllers alone, and runs after your global guards. `AuthModule` puts
+  its guard on every route of the app: then a route of your own needs somebody signed in too, unless it says `@Public()`.
+- **In a microservice, `AuthModule`'s guard is also before each `@MessagePattern` handler** that shares the app's global guards, and nobody has a requester
+  there yet. Mark such a handler `@Public()`, and have it say who it runs as: `access.runAs(systemActor(tenantId), fn)`. The generated routes' own guard never
+  reaches one.
+- **`@Public()`**, from the auth subsystem or `runtime/nest-signed-in.guard`, lets a route answer anybody, under either guard. Your guard's own public
+  mark is not read here. No generated route can be made public from its YAML.
+- **Never give a request nobody signed a role of its own** (`withRequester({ roles: ['guest'] }, next)`). A requester with a role is somebody, as an API key is,
+  and gets in on every generated route.
+- **To check an app,** ask a list route of an entity that has no tenant, without signing in: `curl -i https://<your app>/<global prefix, if any>/<plural>` answers 401.
+
+**Your own sign-in, for the generated routes:**
+
+```ts
+import { AUTH_USER_CONTEXT, installRequesterContext, type IUserContext } from '@pattern-stack/codegen/subsystems';
+
+// app.module.ts, in AppModule's providers. It reads what your sign-in reads, and is asked before any guard runs, so it checks the credential itself.
+{ provide: AUTH_USER_CONTEXT, useValue: {
+  getCurrentUserId: async (req) => (await userOf(req))?.id ?? '',   // '' when nobody is signed in
+} satisfies IUserContext }
+
+// main.ts, after NestFactory.create and after your session middleware
+installRequesterContext(app);
+```
+
+A vendored app imports them from `./shared/subsystems/auth`, once `codegen subsystem install auth` has put it there; you don't have to import `AuthModule`.
+A middleware of your own that calls `withRequester({ userId }, next)` works too, if it is added after `installRequesterContext(app)` (what is set before that line is dropped) and finds the user itself, from the session or the token. It runs before every guard, so it can't read the `req.user` that a
+guard sets: done that way, everybody gets 401.
 
 ## `codegen.config.yaml`
 

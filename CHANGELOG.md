@@ -4,14 +4,86 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Every generated route needs somebody signed in (Nest)
+
+Each generated controller now carries its own guard. A request from nobody is a 401, `{ "message": "Unauthorized", "statusCode": 401 }`, whichever sign-in the
+app uses: `AuthModule`, an `IUserContext` of your own, or none. No option turns it off.
+
+This change is for Nest.
+
+#### Security
+
+- **Up to 0.37.1:** a Nest app that doesn't import `AuthModule`, and has no guard of its own on its generated routes, answers strangers there: **every entity
+  without `tenant_scoped: true` can be listed, read, created, changed and deleted by anybody who reaches the app.** `user_tracking` doesn't help: its list gives everybody's rows, and a change or a
+  delete goes by the id alone. A relationship's rows can be listed and read by id too. Having a sign-in doesn't help either: it says who is asking, and refuses nobody. From 0.31.0, an entity with `tenant_scoped: true` refuses such a request (it answers 500). Up to 0.30 nothing does: a `tenant_id` column filters nothing, and every tenant's rows are open. `AuthModule` has had its guard since 0.30.0: before that, importing it closes nothing.
+  Take this version, and generate again.
+- **Up to 0.37.1, with everybody signed in:** a signed-in person could create a `user_tracking` row in somebody else's name, and give one of their own rows to somebody else, because create and update took `userId` from the body.
+  That holds with `AuthModule` too. This version answers 400 to such a body.
+
+#### Upgrading
+
+**An app with no sign-in at all answers 401 on its generated routes until it binds one.**
+
+**Generate before you deploy: installing the package alone closes nothing.** A vendored app runs as before until it has. In package mode, code that 0.32.0, 0.33.0
+and 0.37.1 generated was tried on this version, and it doesn't start: it says which commands to run. (One exception, from 0.32: an app where every entity is
+`api: false` and only relationships have routes.) The versions between, and older ones, weren't tried.
+
+**How to know:** after generating, ask one list route of an entity and one of a relationship without signing in, with your app's global prefix if it has one. Each must be a 401:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://<your app>/<an entity's plural>
+curl -s -o /dev/null -w '%{http_code}\n' https://<your app>/<a relationship's plural>
+```
+
+1. Take the package, run `codegen project update` if your runtime is vendored, then `codegen relationship new --all` if you use relationships, and
+   `codegen entity new --all`. Under git, commit after each command, or pass `--force`: each one refuses to run over uncommitted generated files. `relationship new` writes over the relationship's controller: if you added routes to it, move them to a controller of your own first.
+   The guard is in the generated files. `entity new` stops on a generated controller
+   that has no guard and that it wouldn't write, and names the command that does.
+2. **Who gets a 401 they didn't get before:**
+   - an app with no sign-in. `auth.devAllowAnonymous: true` still starts such an app, and opens no generated route;
+   - a vendored app that never ran `codegen project upgrade-auth`, so its `main.ts` has no `installRequesterContext(app)`;
+   - an app whose sign-in is a guard of its own that sets `req.user`, or says who it is in an interceptor, which runs after every guard.
+3. **What each of them writes:** an `IUserContext` that reads the same session or token, and one line in `main.ts`. That is the supported way:
+
+   ```ts
+   import { AUTH_USER_CONTEXT, installRequesterContext, type IUserContext } from '@pattern-stack/codegen/subsystems';
+
+   // app.module.ts, in AppModule's providers. Asked before any guard runs, so it checks the credential itself.
+   { provide: AUTH_USER_CONTEXT, useValue: {
+     getCurrentUserId: async (req) => (await userOf(req))?.id ?? '',   // '' when nobody is signed in
+   } satisfies IUserContext }
+
+   // main.ts, after NestFactory.create and after your session middleware
+   installRequesterContext(app);
+   ```
+
+   A vendored app imports them from `./shared/subsystems/auth`, once `codegen subsystem install auth` has put it there; you don't have to import `AuthModule`. Your own guards stay as they are.
+   As a stopgap, a middleware can call `withRequester({ userId }, next)`, added after `installRequesterContext(app)`: what is set before that line is dropped. The `main.ts` that `project init` writes doesn't start without an `IUserContext`, so there you need one anyway. It must find the user itself, from the session or the token: it runs before every guard, so the `req.user` a guard sets isn't there yet, and
+   everybody would get 401.
+4. Tests that call a generated route sign in first.
+
+**Nothing changes** for your own controllers, your global guards and your own mark for public routes: this guard is on the generated controllers alone, and
+runs after your global guards. With `AuthModule`, its guard stays on every route.
+
+- **`@Public()`** is in `runtime/nest-signed-in.guard` and still exported by the auth subsystem. In a vendored app
+  `src/shared/subsystems/auth/guards/public.decorator.ts` is no longer used: delete it once nothing of yours imports it.
+- **Live feeds behind `AuthModule`:** `/sync/shape` is `@Public()`, because it checks the feed's own token itself. A sign-in that reads a
+  bearer token took that token for a bad one of its own, and the guard answered 401.
+- **To check an app,** ask a list route of an entity that has no tenant, without signing in: it answers 401.
+- **With no `IUserContext` bound, `installRequesterContext(app)` still starts every request with no requester.** It installed nothing, so an app that called `app.listen()` inside `runAs` or
+  `withRequester` served every request as that requester.
+- **`ZodValidationPipe` throws when it is made with something that has no `safeParse`.** Such a route failed on every request; now the app doesn't start.
+
 ### The new package and `entity new --all` are one step
 
 **Never deploy between the two.** Code that 0.33.0 to 0.37.1 generated doesn't start on this version. It stops at start-up, before it answers anything, and
-now says what to do: "this app's generated code is from an older codegen … Run `codegen entity new --all`, then `codegen junction new --all` if the app has
-junctions". Before, it stopped on `Cannot find module '…/nest-db-constraint-filter'`, `Export named 'upsertSet' not found` (or `'scopedRoot'`) or
+now says what to do: "this app's generated code is from an older codegen … Run `codegen relationship new --all` if the app has relationship files, then
+`codegen entity new --all`, then `codegen junction new --all` if it has junctions". Before, it stopped on `Cannot find module '…/nest-db-constraint-filter'`, `Export named 'upsertSet' not found` (or `'scopedRoot'`) or
 `Spread syntax requires ...iterable`. With `runtime: vendored` the same holds after `codegen project update`.
 
-- **Not stopped:** code from 0.32 or older; and a worker or a script that builds repositories and no service, in an app where no entity has a tenant,
+- **Stopped too:** an app whose code is from 0.32 and that has one entity with routes.
+- **Not stopped:** an app from 0.32 whose only generated routes are relationships' (every entity is `api: false`), which starts with those routes open; code from
+  before 0.27, by reading; and a worker or a script that builds repositories and no service, in an app where no entity has a tenant,
   an owner or a soft delete. Both may start. Generate again all the same.
 - **`entity new --all` first asks for `scopedClient(…)` in your database file,** and says how.
 
@@ -302,7 +374,7 @@ over tRPC and in the generated browser client. Spec: `docs/specs/HTTP-1.md`.
   list is sorted by the id when nothing is asked for, as the API document says, and not by a declared `created_at`. An event about
   an entity's row holds the three, and a change of one is announced: they were left out by name. An upsert by its key sets a
   declared `created_at` on the row that is there.
-- `ListQuerySchema` is gone: `listQuerySchema({ … })` is a list's keys and yours. `requestSchema({ … })` (`@shared/http/request`)
+- `ListQuerySchema` is gone, and a pipe or an `.extend` on it stops the app at start: `listQuerySchema({ … })` is a list's keys and yours. `requestSchema({ … })` (`@shared/http/request`)
   is any other request's.
 - The browser client's `ListQuery` takes no filter and gains `include`; `use<Entity>List` takes no `where`.
 

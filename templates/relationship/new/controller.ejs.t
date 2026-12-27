@@ -3,12 +3,14 @@ to: "<%= outputPaths.controller %>"
 force: true
 ---
 <%- typeof generatedBanner !== 'undefined' ? generatedBanner : '' %>
-import { Controller, Get, Param } from '@nestjs/common';
+import { Controller, Get, Param, UseGuards } from '@nestjs/common';
+import { SignedInGuard } from '<%= signedInGuardImport %>';
 import { <%= classNames.findByIdUseCase %> } from './use-cases/find-<%= entityFileStem %>-by-id.use-case';
 import { <%= classNames.listUseCase %> } from './use-cases/list-<%= entityPluralFileStem %>.use-case';
 import type { <%= classNames.entity %> } from './<%= entityFileStem %>.entity';
 // Write use cases must be hand-written. Import them here when ready.
 
+@UseGuards(SignedInGuard)
 @Controller('<%= entityNamePlural %>')
 export class <%= classNames.controller %> {
   constructor(

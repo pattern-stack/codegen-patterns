@@ -707,6 +707,7 @@ export default {
     const baseRepositoryImport = runtimeImport(runtimeMode, 'base-classes/base-repository');
     const withAnalyticsImport = runtimeImport(runtimeMode, 'base-classes/with-analytics');
     const baseServiceImport = runtimeImport(runtimeMode, 'base-classes/base-service');
+    const signedInGuardImport = runtimeImport(runtimeMode, 'nest-signed-in.guard');
 
     // @generated DO-NOT-EDIT banner — stamped at the top of every
     // force-overwritten relationship output. `yamlPath` is the
@@ -728,6 +729,7 @@ export default {
       baseRepositoryImport,
       withAnalyticsImport,
       baseServiceImport,
+      signedInGuardImport,
 
       // Identity
       name,

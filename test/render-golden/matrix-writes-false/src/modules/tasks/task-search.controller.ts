@@ -1,7 +1,8 @@
 
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
+import { SignedInGuard } from '@shared/nest-signed-in.guard';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
 import { listQuerySchema, type Page } from '@shared/http/page';
 import { SearchTasksUseCase } from './use-cases/search-tasks.use-case';
@@ -24,6 +25,7 @@ const TaskFiltersSchema = listQuerySchema({
  */
 @ApiBearerAuth()
 @ApiTags('tasks')
+@UseGuards(SignedInGuard)
 @Controller('tasks')
 export class TaskSearchController {
   constructor(private readonly searchUseCase: SearchTasksUseCase) {}

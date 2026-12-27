@@ -11,6 +11,7 @@ import { getColumns } from 'drizzle-orm';
 import type { Command } from '@pattern-stack/wiring/commands';
 import type { z } from 'zod';
 
+import { withRequester } from '../../../runtime/base-classes/tenant-context';
 import { invokeCommand } from '../../../runtime/commands';
 import { anyClass, evaluate } from './_evaluate';
 import { baselineSet, type DefinitionSet } from './_inputs';
@@ -103,6 +104,8 @@ describe('a synced family child under Nest', () => {
 		@Module({ controllers, providers })
 		class AppModule {}
 		app = await NestFactory.create(AppModule, { logger: false });
+		// A generated route is a 401 without a sign-in: the same person for every request.
+		app.use((_req: unknown, _res: unknown, next: () => void) => void withRequester({ userId: 'ann' }, async () => next()));
 		await app.listen(0, '127.0.0.1'); // where it is called: a port free on every address may be another process's there
 		base = await app.getUrl();
 	});

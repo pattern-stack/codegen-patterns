@@ -50,7 +50,8 @@ export { AuthController } from './controllers/auth.controller';
 
 // Guard — closed-by-default data-plane authentication (ADR-043)
 export { AuthenticatedGuard } from './guards/authenticated.guard';
-export { Public, IS_PUBLIC_KEY } from './guards/public.decorator';
+// One definition for this guard and the one on the generated controllers.
+export { Public, IS_PUBLIC_KEY } from '../../nest-signed-in.guard';
 
 // Middleware — RequesterContext boundary (bridges auth → ambient tenant scope)
 export {

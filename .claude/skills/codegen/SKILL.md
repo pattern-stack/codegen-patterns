@@ -381,7 +381,7 @@ generate:                         # no architecture key — backend is the only 
                                   # true needs the optional peer @pattern-stack/query-surface (SEM-4)
 patterns: [src/patterns/*.pattern.ts]   # default <backend_src>/patterns/*.pattern.ts
 auth:
-  devAllowAnonymous: false        # strict block; localhost-only escape hatch
+  devAllowAnonymous: false        # strict block; localhost only: start with no sign-in (generated routes still 401)
 ```
 
 `access:` and `contexts:` (ADR-049 §4, ACCESS-1) declare who can do what: roles, grant sets, `default_role`, `nobody`,
@@ -496,7 +496,11 @@ context. `<Entity>Result<TWith, TColumns>` (both defaulted — REL-2's
 
 ## Generated HTTP surface + auth (ADR-043, 0.30.0)
 
-- The data plane is **closed by default**. `AuthModule.forRoot` binds
+- The data plane is **closed by default**. Every generated controller is printed with
+  `@UseGuards(SignedInGuard)` (`runtime/nest-signed-in.guard.ts`, which also owns `@Public()`): 401 unless the
+  requester names somebody, with or without the auth subsystem. A new kind of generated controller prints it too;
+  `src/__tests__/cli/generated-routes-sign-in.test.ts` fails otherwise. `entity new` stops on one on disk without it
+  that the run wouldn't write (`src/cli/shared/open-controller-check.ts`). The app's own routes are the app's. `AuthModule.forRoot` binds
   `AuthenticatedGuard` as `APP_GUARD`: a non-`@Public()` route without an ambient
   `RequesterContext` **carrying a `userId`** returns 401. A tenant-only context
   (`withRequester({ tenantId }, fn)`, #853) does not authenticate a route, and

@@ -798,6 +798,7 @@ describe('project init, wiring: pattern-stack (PW-4)', () => {
 			'src/shared/nest-logger.ts',
 			'src/shared/nest-error-filter.ts',
 			'src/shared/nest-access.module.ts',
+			'src/shared/nest-signed-in.guard.ts',
 			'src/shared/pipes/zod-validation.pipe.ts',
 		]) {
 			expect(paths).not.toContain(p);
@@ -950,13 +951,15 @@ describe('vendoredRuntimeFiles', () => {
 		// HTTP-1: what a request may hold is every project's; the guard that asks it before Nest's pipes is Nest's.
 		expect(plain).toContain('http/request.ts');
 		expect(plain).not.toContain('http/json-body.guard.ts');
+		// And so is the guard every generated controller carries (a request from nobody is a 401).
+		expect(plain).not.toContain('nest-signed-in.guard.ts');
 		// WAYS-1: the requester port, identity installed or not (the commands' refusals read it).
 		expect(plain).toContain('requester.ts');
 		// H-1b: and the Hono runtime, which comes only with its layer.
 		expect(plain).not.toContain('http/hono.ts');
 		// TRPC-1: and the tRPC view, only with `generate.trpc`.
 		expect(plain).not.toContain('trpc.ts');
-		expect(plain.length).toBe(VENDORED_RUNTIME_FILES.length - 9 - SYNC_LAYERS.hono.runtimeFiles.length - 1);
+		expect(plain.length).toBe(VENDORED_RUNTIME_FILES.length - 10 - SYNC_LAYERS.hono.runtimeFiles.length - 1);
 		// SYNC-2: the feeds' files, which import `jose`, come only with feeds, each target's with its own routes.
 		expect(plain.filter((f) => f.startsWith('sync/'))).toEqual(['sync/setting-checks.ts', 'sync/feed-rule.ts']);
 		expect(vendoredRuntimeFiles('nest').map((v) => v.runtime).filter((f) => f.startsWith('sync/'))).toEqual(['sync/setting-checks.ts', 'sync/feed-rule.ts']);

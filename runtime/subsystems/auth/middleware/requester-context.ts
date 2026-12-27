@@ -16,7 +16,7 @@
  * ```ts
  * import { installRequesterContext } from './shared/subsystems/auth/middleware/requester-context';
  * const app = await NestFactory.create(AppModule);
- * installRequesterContext(app); // no-op + warn if AUTH_USER_CONTEXT is unbound
+ * installRequesterContext(app); // with no AUTH_USER_CONTEXT it warns, and every request is from nobody
  * ```
  *
  * `installRequesterContext` resolves `AUTH_USER_CONTEXT` from the root DI
@@ -95,11 +95,12 @@ export async function resolveRequesterContext(
  * to downstream repositories.
  *
  * All of it starts with no requester, so a request nobody is resolved for has
- * none, whoever's context it was started in. The first request that arrives with
+ * none, whoever's context it was started in. With no sign-in (`null`) that is
+ * every request. The first request that arrives with
  * one already set is logged, once: it is a step mounted too early, or a leak.
  */
 export function makeRequesterContextMiddleware(
-  userContext: IUserContext,
+  userContext: IUserContext | null,
   options: RequesterContextOptions = {},
 ): RequestHandler {
   const onUnresolved = options.onUnresolved ?? 'unscoped';
@@ -114,7 +115,7 @@ export function makeRequesterContextMiddleware(
       );
     }
     void withNoRequester(() =>
-      resolveRequesterContext(userContext, req).then(
+      (userContext ? resolveRequesterContext(userContext, req) : Promise.resolve(undefined)).then(
         (ctx) => {
           if (!ctx) {
             next();
@@ -169,9 +170,9 @@ export function resolveUserContext(app: INestApplicationContext): IUserContext |
 /**
  * Register the requester-context boundary on a Nest app. Resolves
  * `AUTH_USER_CONTEXT` from the root container (so it sees the consumer's
- * AppModule binding) and installs the global middleware. No-ops with a warning
- * when `AUTH_USER_CONTEXT` is not bound, so calling it unconditionally in
- * bootstrap is safe.
+ * AppModule binding) and installs the global middleware. When `AUTH_USER_CONTEXT`
+ * is not bound it warns, and installs it all the same: every request then starts
+ * with no requester, so none runs as whoever `app.listen()` was called inside.
  */
 export function installRequesterContext(
   app: INestApplication,
@@ -182,10 +183,9 @@ export function installRequesterContext(
     // eslint-disable-next-line no-console
     console.warn(
       '[auth] installRequesterContext: AUTH_USER_CONTEXT is not bound — ' +
-        'request scoping NOT installed. Provide an IUserContext under ' +
-        'AUTH_USER_CONTEXT in your AppModule to enable ambient tenant scoping.',
+        'nobody can sign in, so every request runs with no requester. Provide ' +
+        'an IUserContext under AUTH_USER_CONTEXT in your AppModule.',
     );
-    return;
   }
   app.use(makeRequesterContextMiddleware(userContext, options));
 }

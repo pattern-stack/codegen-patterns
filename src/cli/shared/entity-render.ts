@@ -61,6 +61,7 @@ import { jobLoadRejections, jobSubsystemRejections } from './emit-jobs.js';
 import { isSubsystemInstalled, resolveInstalledSubsystems, type SubsystemName } from './subsystem-detect.js';
 import { issueRejections, textRejection, type RejectionEntry, type RunRejection } from './run-rejections.js';
 import { broadcastGatewayRejections } from './broadcast-check.js';
+import { openControllerRejections } from './open-controller-check.js';
 import { scopedClientRejections } from './database-file.js';
 import { bridgePrerequisite } from './pattern-stack-subsystems.js';
 import { patternStackRelationshipYamlsRefusal } from './storage-only.js';
@@ -493,6 +494,8 @@ export async function preflightEntityTargets(
 	runRejections.push(...scopedClientRejections(ctx));
 	// BCAST-1: the app's own broadcast gateway must ask who may join.
 	runRejections.push(...broadcastGatewayRejections(ctx));
+	// And no generated controller this run leaves alone may answer without a sign-in. A target with an error of its own is reported already.
+	runRejections.push(...openControllerRejections(ctx, [...validated.map((v) => v.name), ...invalid.map((i) => path.parse(i.file).name)]));
 
 	return { validated, invalid, runRejections, emitsErrors, emitsWarnings, input, plan: runRejections.length === 0 ? plan : null };
 }

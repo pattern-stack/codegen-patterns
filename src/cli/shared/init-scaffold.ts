@@ -271,6 +271,8 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	// What an app's own tests build a bus or a runner with. No app code imports it.
 	{ runtime: 'access/testing.ts', target: 'access/testing.ts' },
 	{ runtime: 'nest-access.module.ts', target: 'nest-access.module.ts', wirings: ['nest'] },
+	// On every generated controller: its routes need somebody signed in, auth subsystem or not.
+	{ runtime: 'nest-signed-in.guard.ts', target: 'nest-signed-in.guard.ts', wirings: ['nest'] },
 	// ID-1, WAYS-1: who a request is from. Every way in reads it, identity installed or not; under Nest, `known-errors.ts`.
 	{ runtime: 'requester.ts', target: 'requester.ts' },
 	{ runtime: 'validation-error.ts', target: 'validation-error.ts' },
@@ -547,32 +549,33 @@ export class AppModule {}
 function authBoundaryBlock(): string {
 	return `  // Ambient requester boundary (ADR-043 / ADR-0002): bridge the verified
   // principal into AsyncLocalStorage so every downstream repository read/write
-  // is scoped with no threaded userId. No-op + warn if AUTH_USER_CONTEXT is
-  // unbound — the boot-fail check below then decides whether that is allowed.
+  // is scoped with no threaded userId. With no AUTH_USER_CONTEXT it
+  // warns and every request is from nobody — the check below decides whether that is allowed.
   installRequesterContext(app);
 
-  // Closed-by-default data plane (ADR-043 §4). This is the HTTP entrypoint
-  // (we are about to app.listen()), so an unauthenticated data plane here is a
-  // real exposure. Refuse to serve when no IUserContext is bound, unless the
-  // localhost-only escape hatch is set. This check lives ONLY in the HTTP
+  // Closed-by-default data plane (ADR-043 §4). A generated route answers 401
+  // unless somebody is signed in, so with no IUserContext bound every one of them
+  // would. Refuse to serve then, unless the localhost-only switch is set, which
+  // starts the app and opens nothing. This check lives ONLY in the HTTP
   // bootstrap — a worker process that imports AppModule but never listens must
   // not trip it.
   const userContext = resolveUserContext(app);
   const allowAnonymous = authConfig.devAllowAnonymous;
   if (!userContext && !allowAnonymous) {
     throw new Error(
-      '[auth] FATAL: entity HTTP controllers are exposed but no IUserContext ' +
-        'is bound under AUTH_USER_CONTEXT. The data plane would be ' +
-        'unauthenticated. Bind an IUserContext (install the auth subsystem, ' +
-        'or provide your own), or set auth.devAllowAnonymous=true in ' +
-        'codegen.config.yaml and regenerate, for LOCALHOST DEV ONLY.',
+      '[auth] FATAL: nobody could sign in to this app: no IUserContext is bound ' +
+        'under AUTH_USER_CONTEXT, so every generated route would answer 401. ' +
+        'Bind an IUserContext (install the auth subsystem, or provide your ' +
+        'own), or set auth.devAllowAnonymous=true in codegen.config.yaml and ' +
+        'regenerate to start without one, for LOCALHOST DEV ONLY.',
     );
   }
   if (!userContext && allowAnonymous) {
     // eslint-disable-next-line no-console
     console.warn(
-      '[auth] auth.devAllowAnonymous=true — the data plane is ' +
-        'UNAUTHENTICATED. This must never be set in a non-localhost deployment.',
+      '[auth] auth.devAllowAnonymous=true — nobody can sign in, so every generated ' +
+        'route answers 401. Your own routes answer everybody. Never set this in a ' +
+        'non-localhost deployment.',
     );
   }
 `;
@@ -584,8 +587,9 @@ function authBoundaryBlock(): string {
  * vendors them; `project upgrade-auth` then wires this block in via AST patch.
  */
 function authBoundaryHint(): string {
-	return `  // Closed-by-default data plane (ADR-043). The auth subsystem is not yet
-  // vendored on a fresh project, so wiring is deferred:
+	return `  // Closed-by-default data plane (ADR-043): every generated route answers 401
+  // until somebody can sign in. Your own routes answer everybody. The auth
+  // subsystem is not yet vendored on a fresh project, so wiring is deferred:
   //   1. codegen subsystem install auth     # vendors the auth runtime
   //   2. codegen project upgrade-auth        # AST-wires the boundary + boot-fail
   //                                           # here and AuthModule.forRoot in app.module.ts

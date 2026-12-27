@@ -55,7 +55,7 @@ import type {
   ProviderStrategyRegistry,
 } from '../protocols/provider-strategy';
 import type { IConnectionGrantSink } from '../protocols/connection-store';
-import { Public } from '../guards/public.decorator';
+import { Public } from '../../../nest-signed-in.guard';
 import { oauthCallbackUrl } from '../runtime/oauth-callback-url';
 import {
   finishOAuthConnect,

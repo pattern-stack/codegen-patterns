@@ -9,6 +9,7 @@ import 'reflect-metadata';
 import { Global, Module } from '@nestjs/common';
 import { test, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
+import { as, signIn } from './sign-in';
 
 const TENANT = '11111111-1111-4111-8111-111111111111';
 const NOWHERE = '00000000-0000-4000-8000-000000000001';
@@ -44,9 +45,9 @@ beforeAll(async () => {
 
 	const moduleRef = await Test.createTestingModule({ imports: [PriceListsApp] }).compile();
 	app = moduleRef.createNestApplication();
-	app.use((_req: any, _res: any, next: () => void) => withRequester({ userId: null, organizationId: null, tenantId: TENANT }, () => next()));
+	await signIn(app);
 	await app.init();
-	request = supertest(app.getHttpServer());
+	request = as(supertest, app, { tenantId: TENANT });
 	versions = app.get(PriceListVersionService, { strict: false });
 });
 

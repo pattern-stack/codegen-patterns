@@ -41,12 +41,15 @@ const REQUEST_TIMEOUT_MS = 30_000;
 
 type Side = 'nest' | 'hono';
 
+/** Who sends every request, on both sides. */
+const ANN = '11111111-0000-4000-8000-000000000001';
+
 /**
  * What each side's project is: its deps (the smokes' pins), its `project init` flags, and what its author does to put an
  * installed subsystem in the app (Nest: its modules in `app.module.ts`, as the install prints; the composition has
- * them). One row per side.
+ * them), and its sign-in: the same person for every request, because a generated route is a 401 without one. One row per side.
  */
-const SIDES: Record<Side, { deps: string[]; devDeps: string[]; init: string; composeSubsystems: (dir: string) => void }> = {
+const SIDES: Record<Side, { deps: string[]; devDeps: string[]; init: string; composeSubsystems: (dir: string) => void; signIn: (dir: string) => void }> = {
 	nest: {
 		deps: [
 			'@nestjs/common@10',
@@ -62,6 +65,12 @@ const SIDES: Record<Side, { deps: string[]; devDeps: string[]; init: string; com
 		devDeps: ['typescript@5', 'drizzle-kit@1.0.0-rc.4', '@types/bun', '@types/pg@8'],
 		init: '--runtime vendored',
 		composeSubsystems: composeSubsystemModules,
+		signIn: (dir) => {
+			const main = path.join(dir, 'src/main.ts');
+			edit(main, "import { AppModule } from './app.module';\n", "import { AppModule } from './app.module';\nimport { withRequester } from './shared/base-classes/tenant-context';\n");
+			const created = '  const app = await NestFactory.create(AppModule, { abortOnError: false });\n';
+			edit(main, created, `${created}  app.use((_req: unknown, _res: unknown, next: () => void) => void withRequester({ userId: '${ANN}' }, async () => next()));\n`);
+		},
 	},
 	hono: {
 		deps: [
@@ -75,6 +84,9 @@ const SIDES: Record<Side, { deps: string[]; devDeps: string[]; init: string; com
 		devDeps: ['typescript@5', 'drizzle-kit@1.0.0-rc.4', '@types/bun', '@types/pg@8'],
 		init: '--runtime vendored --wiring pattern-stack --http hono',
 		composeSubsystems: () => {},
+		signIn: (dir) => {
+			edit(path.join(dir, 'src/main.ts'), 'createApp(app).fetch', `createApp(app, { requester: { resolve: async () => ({ requester: { userId: '${ANN}' } }) } }).fetch`);
+		},
 	},
 };
 
@@ -130,6 +142,7 @@ function generate(side: Side, dir: string): void {
 	fs.appendFileSync(path.join(dir, 'codegen.config.yaml'), 'openapi:\n  enabled: true\n');
 	run(`${CLI} subsystem install events --yes`, dir);
 	row.composeSubsystems(dir);
+	row.signIn(dir);
 	const entitiesDir = path.join(dir, 'entities');
 	fs.mkdirSync(entitiesDir, { recursive: true });
 	for (const f of fs.readdirSync(FIXTURES_DIR).filter((f) => f.endsWith('.yaml'))) {

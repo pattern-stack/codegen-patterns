@@ -32,7 +32,8 @@ export const GENERATED_READS = ['findById', 'findByIds', 'list'] as const;
 export function refuseOlderGeneratedCode(what: string): never {
   throw new Error(
     `${what}: this app's generated code is from an older codegen, and this version can't run it. ` +
-      'Run `codegen entity new --all`, then `codegen junction new --all` if the app has junctions, and start it again. ' +
+      'Run `codegen relationship new --all` if the app has relationship files, then `codegen entity new --all`, then ' +
+      '`codegen junction new --all` if it has junctions, and start it again. ' +
       'Install and generate are one step: never deploy between the two.',
   );
 }

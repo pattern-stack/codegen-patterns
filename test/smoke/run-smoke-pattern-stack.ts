@@ -267,7 +267,7 @@ async function main(): Promise<number> {
 		for (const f of ['core.ts', 'auth-oauth-state.schema.ts', 'backends/state-store.drizzle-backend.ts', 'runtime/oauth-callback-url.ts']) {
 			if (!fs.existsSync(path.join(tmpDir, 'src/shared/subsystems/auth', f))) fail(`subsystem install auth should vendor ${f}`);
 		}
-		for (const f of ['auth.module.ts', 'index.ts', 'controllers/auth.controller.ts', 'guards/authenticated.guard.ts', 'guards/public.decorator.ts', 'middleware/requester-context.ts']) {
+		for (const f of ['auth.module.ts', 'index.ts', 'controllers/auth.controller.ts', 'guards/authenticated.guard.ts', 'middleware/requester-context.ts']) {
 			if (fs.existsSync(path.join(tmpDir, 'src/shared/subsystems/auth', f))) fail(`subsystem install auth should not write ${f} under pattern-stack wiring`);
 		}
 		if (!/INTEGRATION_TOKEN_ENCRYPTION_KEY=/.test(fs.readFileSync(path.join(tmpDir, '.env.config'), 'utf8'))) {

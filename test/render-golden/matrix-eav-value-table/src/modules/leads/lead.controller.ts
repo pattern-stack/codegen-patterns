@@ -2,6 +2,7 @@
 import { BadRequestException, Controller, Get, Post, Patch, Delete, Body, HttpCode, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JsonBodyGuard } from '@shared/http/json-body.guard';
+import { SignedInGuard } from '@shared/nest-signed-in.guard';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
 import type { Page as RuntimePage } from '@shared/http/page';
 import { includeQuerySchema, noQuerySchema, type IncludeQuery as RuntimeIncludeQuery } from '@shared/http/request';
@@ -40,6 +41,7 @@ import type { LeadApiResult, LeadApiSummary } from './lead.repository';
 // registry.
 @ApiBearerAuth()
 @ApiTags('leads')
+@UseGuards(SignedInGuard)
 @Controller('leads')
 export class LeadController {
   constructor(

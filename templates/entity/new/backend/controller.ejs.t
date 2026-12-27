@@ -50,11 +50,12 @@ const _wholeRows = _body || _listWithFields || isInheritanceChild;
 const _pickNames = ['pickOutput', ...(isInheritanceChild ? ['pickOutputPage'] : [])];
 _%>
 <% if (_list) { -%>
-import { BadRequestException, Controller, Get<% if (_create) { %>, Post<% } %><% if (_changes) { %>, Patch, Delete<% } %><% if (_body) { %>, Body<% } %><% if (_changes) { %>, HttpCode<% } %>, Param, ParseUUIDPipe, Query<% if (_body) { %>, UseGuards<% } %> } from '@nestjs/common';
+import { BadRequestException, Controller, Get<% if (_create) { %>, Post<% } %><% if (_changes) { %>, Patch, Delete<% } %><% if (_body) { %>, Body<% } %><% if (_changes) { %>, HttpCode<% } %>, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, <% if (_body) { %>ApiBody, <% } %>ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 <% if (_body) { -%>
 import { JsonBodyGuard } from '<%= jsonBodyGuardImport %>';
 <% } -%>
+import { SignedInGuard } from '<%= signedInGuardImport %>';
 import { ZodValidationPipe } from '<%= zodValidationPipeImport %>';
 <%_ /* Aliased, as is the include's type: an entity named `page` declares a class `Page`, imported below */ _%>
 import type { Page as RuntimePage } from '<%= paginationImport %>';
@@ -121,6 +122,7 @@ import { <%= apiSurface.http.includesConst %> } from '<%= apiIncludesImport %>';
 // registry.
 @ApiBearerAuth()
 @ApiTags('<%= apiSurface.http.tag %>')
+@UseGuards(SignedInGuard)
 @Controller('<%= _prefix.slice(1) %>')
 export class <%= _list.controller %> {
   constructor(
