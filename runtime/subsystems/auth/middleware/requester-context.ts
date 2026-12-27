@@ -36,16 +36,24 @@
  *   an ambient context (`onUnresolved: 'unscoped'`, the default). A public
  *   route that touches no scoped table works; a repository with a tenant or a
  *   user axis throws downstream, never reads unscoped (USER-1) — which is
- *   correct: unauthenticated callers must not reach scoped data. Set `onUnresolved: 'reject'` to fail the request at the
- *   boundary instead.
+ *   correct: unauthenticated callers must not reach scoped data. Set `onUnresolved: 'reject'` to fail a request whose
+ *   look-up throws at the boundary instead.
+ * - A request takes nothing from the context it happens to start in: the look-up, and a request nobody is resolved for,
+ *   run with no requester. So a step of your own that sets a context (a tenant from the host, say) goes AFTER
+ *   `installRequesterContext(app)`, and a look-up that reads a scoped table enters the context it needs itself.
  */
 import type { INestApplication, INestApplicationContext } from '@nestjs/common';
 import {
+  tryGetRequester,
+  withNoRequester,
   withRequester,
   type RequesterContext,
 } from '../../../base-classes/tenant-context';
+import { createLogger } from '../../../logger';
 import { AUTH_USER_CONTEXT } from '../auth.tokens';
 import type { IUserContext } from '../protocols/user-context';
+
+const logger = createLogger('RequesterContext');
 
 /** Minimal Express-style middleware signature (avoids an `express` dep). */
 type NextFn = (err?: unknown) => void;
@@ -53,11 +61,13 @@ type RequestHandler = (req: unknown, res: unknown, next: NextFn) => void;
 
 export interface RequesterContextOptions {
   /**
-   * What to do when `IUserContext` cannot resolve a requester (throws, or
-   * returns no `userId`).
+   * What to do when `IUserContext` throws.
    * - `'unscoped'` (default): proceed without a context — public routes work;
    *   a repository with a tenant or a user axis throws downstream.
    * - `'reject'`: fail the request at the boundary (`next(error)`).
+   *
+   * Under either, a look-up that finds nobody (no `userId`) proceeds without a
+   * context: a public route needs that, and the guard answers 401 on any other.
    */
   onUnresolved?: 'unscoped' | 'reject';
 }
@@ -83,33 +93,48 @@ export async function resolveRequesterContext(
  * Build the global middleware. Runs the remainder of the request inside
  * `withRequester(...)` so the ambient context propagates through every `await`
  * to downstream repositories.
+ *
+ * All of it starts with no requester, so a request nobody is resolved for has
+ * none, whoever's context it was started in. The first request that arrives with
+ * one already set is logged, once: it is a step mounted too early, or a leak.
  */
 export function makeRequesterContextMiddleware(
   userContext: IUserContext,
   options: RequesterContextOptions = {},
 ): RequestHandler {
   const onUnresolved = options.onUnresolved ?? 'unscoped';
+  let warned = false;
   return (req, _res, next) => {
-    resolveRequesterContext(userContext, req).then(
-      (ctx) => {
-        if (!ctx) {
+    if (!warned && tryGetRequester()) {
+      warned = true;
+      logger.warn(
+        "a request arrived with a requester already set, and it was dropped. A step of the app's own that sets one belongs " +
+          "after installRequesterContext(app); if there is none, something starts requests inside another's context. " +
+          'Said once, however many requests it happens to.',
+      );
+    }
+    void withNoRequester(() =>
+      resolveRequesterContext(userContext, req).then(
+        (ctx) => {
+          if (!ctx) {
+            next();
+            return;
+          }
+          // als.run executes its callback synchronously; Express dispatches the
+          // rest of the pipeline inside next(), so all downstream handlers (and
+          // their awaits) inherit this context.
+          withRequester(ctx, async () => {
+            next();
+          });
+        },
+        (err) => {
+          if (onUnresolved === 'reject') {
+            next(err);
+            return;
+          }
           next();
-          return;
-        }
-        // als.run executes its callback synchronously; Express dispatches the
-        // rest of the pipeline inside next(), so all downstream handlers (and
-        // their awaits) inherit this context.
-        withRequester(ctx, async () => {
-          next();
-        });
-      },
-      (err) => {
-        if (onUnresolved === 'reject') {
-          next(err);
-          return;
-        }
-        next();
-      },
+        },
+      ),
     );
   };
 }

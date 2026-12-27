@@ -5,7 +5,9 @@
  * configured in this repository. Behavioral correctness is verified via mock
  * call inspection and return value assertions.
  */
+import 'reflect-metadata';
 import { describe, it, expect, beforeEach, mock } from 'bun:test';
+import { join } from 'node:path';
 import { BaseRepository, type BehaviorConfig, type ListOptions } from '../../../../runtime/base-classes/base-repository';
 import {
   CrossTenantWriteError,
@@ -305,6 +307,37 @@ describe('BaseRepository', () => {
       expect((db as any).limit).toHaveBeenCalledWith(10);
       expect((db as any).offset).toHaveBeenCalledWith(5);
     });
+  });
+
+  describe('count', () => {
+    const counting = (rows: unknown) => new TestRepository(makeMockDb(rows), makeTable());
+    /** The service the generator prints (the baseline's), over a repository. By path, so `tsc` does not follow it here. */
+    const pageOver = async (repository: TestRepository) => {
+      const generated = join(import.meta.dir, '../../../../test/baseline/packages/api/src/modules/contacts/contact.service.ts');
+      const { ContactService } = await import(generated);
+      return new ContactService(repository).page() as Promise<{ total: number }>;
+    };
+
+    it('a count of 0 is 0, and any other is itself', async () => {
+      expect(await counting([{ count: 0 }]).count()).toBe(0);
+      expect(await counting([{ count: 7 }]).count()).toBe(7);
+      expect((await pageOver(counting([{ count: 0 }]))).total).toBe(0);
+      expect((await pageOver(counting([{ count: 7 }]))).total).toBe(7);
+    });
+
+    // Postgres always answers a count with one row, so anything else is a fault, and 0 would hide it.
+    for (const [what, rows] of [
+      ['no row', []],
+      ['a row with no count', [{}]],
+      ['a count that is null', [{ count: null }]],
+      ['a count that is text', [{ count: '3' }]],
+      ['a count that is no number', [{ count: NaN }]],
+    ] as const) {
+      it(`${what} is an error that names the repository, for the count and for a page's total; never 0`, async () => {
+        await expect(counting(rows).count()).rejects.toThrow(/^TestRepository\.count: the database answered with no count/);
+        await expect(pageOver(counting(rows))).rejects.toThrow(/^TestRepository\.count: /);
+      });
+    }
   });
 
   // ==========================================================================

@@ -110,6 +110,18 @@ the connect was started in.
   signed in, and saves their account as the starter's.
 - `getCurrentUserId` and `resolveRequester` of your `IUserContext` must name the same
   user. If they differ, `connect` answers 500 and the log names both.
+- `installRequesterContext(app)` starts every request with no requester, so a middleware of
+  your own that sets a context (a tenant from the host, say) goes after it. Somebody signed
+  in keeps their own tenant, or a member of one could read another's rows through its host:
+
+  ```ts
+  import { tryGetRequester, withRequester } from '@pattern-stack/codegen/runtime/base-classes/tenant-context'; // vendored: ./shared/base-classes/tenant-context
+
+  installRequesterContext(app);
+  app.use((req: unknown, _res: unknown, next: () => void) =>
+    tryGetRequester() ? next() : void withRequester({ tenantId: tenantOf(req) }, next),
+  );
+  ```
 
 `docs/specs/AUTH-1.md` has the flows this affects (another origin, popups, iframes,
 native apps) and what an existing app does on upgrade.

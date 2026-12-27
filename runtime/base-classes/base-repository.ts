@@ -497,7 +497,12 @@ export abstract class BaseRepository<
     });
 
     const rows = await (scoped ? query.where(scoped) : query);
-    return rows[0]?.count ?? 0;
+    // Postgres answers a count with one row, always: anything else is a fault, which a 0 would hide as "there are none".
+    const count = rows[0]?.count;
+    if (count === undefined || !Number.isInteger(count)) {
+      throw new Error(`${this.constructor.name}.count: the database answered with no count (${rows.length} rows). It always gives one, so this is a fault, not a 0.`);
+    }
+    return count;
   }
 
   /**

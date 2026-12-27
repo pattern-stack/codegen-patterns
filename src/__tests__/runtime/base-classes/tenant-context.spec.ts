@@ -16,6 +16,7 @@ import {
   requireRequester,
   tryGetRequester,
   withAllTenants,
+  withNoRequester,
   withOrgScope,
   withRequester,
   withSuperuserScope,
@@ -74,6 +75,29 @@ describe('getTenantId — three states', () => {
         expect(getTenantId(OWNER)).toBeNull();
       },
     );
+  });
+});
+
+describe('withNoRequester — an entry point starts as nobody', () => {
+  it('inside a context there is none, across an await, and the context is back after it', async () => {
+    await withRequester({ userId: 'u1', tenantId: 't-a' }, async () => {
+      await withNoRequester(async () => {
+        expect(tryGetRequester()).toBeUndefined();
+        await new Promise((r) => setTimeout(r, 1));
+        expect(tryGetRequester()).toBeUndefined();
+        // No way out of a scope: a scoped table throws, and so do the hatches.
+        expect(() => getTenantId(OWNER)).toThrow(/No requester context active/);
+        expect(() => withAllTenants(async () => 1)).toThrow(/No requester context active/);
+      });
+      expect(requireRequester().userId).toBe('u1');
+    });
+  });
+
+  it('a lazy query it returns is built inside, as in withRequester', async () => {
+    const lazy: PromiseLike<string> = {
+      then: (done) => Promise.resolve(done!(tryGetRequester()?.userId ?? 'nobody')) as never,
+    };
+    expect(await withRequester({ userId: 'u1' }, () => withNoRequester(() => lazy))).toBe('nobody');
   });
 });
 

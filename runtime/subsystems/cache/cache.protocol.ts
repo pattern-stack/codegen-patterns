@@ -35,7 +35,9 @@ export interface ICacheService {
    * Return the cached value for `key`, or compute it via `factory` and store it.
    *
    * Stampede protection: concurrent calls for the same key that miss the cache
-   * will share the same in-flight promise — the factory is invoked only once.
+   * will share the same in-flight promise — the factory is invoked only once,
+   * as whoever called first. So a key names everything its value depends on:
+   * the tenant, and the user, where the rows read are theirs.
    *
    * @param key - Cache key
    * @param factory - Async function that computes the value on cache miss

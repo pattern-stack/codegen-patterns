@@ -140,9 +140,9 @@ exchanged, and an org admin's or a superuser's account was saved into Ann's conn
 | anything else: the starter in another tenant, no requester, a tenant alone, the app's own work | saved as the starter, in the tenant they started in, and with nothing of the callback's requester |
 
 **The tenant is the connect's, never the callback's.** It matters to an app that made `connection` `tenant_scoped`; the starter's
-own is not. Ann may have switched workspace in another tab, or a boundary the app wrote may read a tenant from the host or a
-cookie. A tenant's jobs read every connection in it, so there they would sync with Ann's tokens. And with no session there was
-no tenant at all, which failed after the exchange.
+own is not. Ann may have switched workspace in another tab, or a step the app wrote, after `installRequesterContext(app)`, may
+give a request nobody is signed in for the tenant of its host or a cookie. A tenant's jobs read every connection in it, so there
+they would sync with Ann's tokens. And with no session there was no tenant at all, which failed after the exchange.
 
 **A connect started with no tenant keeps none.** A connection without a tenant column is saved as ever. A `tenant_scoped` one is not
 saved: the callback answers 500, after the exchange. That is what a route of an app's own gets when it calls `startOAuthConnect`

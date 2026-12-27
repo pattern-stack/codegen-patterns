@@ -12,7 +12,7 @@ import { defineCommand } from '@pattern-stack/wiring/commands';
 
 import { ACTIONS, actionGatingUseCase } from '../../access/actions';
 import { createGrantResolver } from '../../../runtime/access/grant-resolver';
-import { tryGetRequester } from '../../../runtime/base-classes/tenant-context';
+import { tryGetRequester, withRequester } from '../../../runtime/base-classes/tenant-context';
 import { attempt } from '../../../runtime/commands';
 import { NotFoundError } from '../../../runtime/errors';
 import { buildPage, ListQuerySchema, MAX_PAGE_SIZE, MCP_DEFAULT_PAGE_SIZE, resolveListQuery } from '../../../runtime/http/pagination';
@@ -596,6 +596,23 @@ describe('who is asking', () => {
     );
     expect(ran.length).toBe(20);
     for (const { input, as } of ran) expect(as).toBe((input as { title: string }).title);
+  });
+
+  it("is looked up as nobody, whoever's context the request started in", async () => {
+    const as = new Set<unknown>();
+    const port: RequesterPort = { resolve: async () => (as.add(tryGetRequester()?.userId ?? 'nobody'), { requester: { userId: 'ada' } }) };
+    await withRequester({ userId: 'somebody' }, async () => call('delete_record', { entity: 'project', id: ID }, await connected(APP, { requester: port })));
+    expect([...as]).toEqual(['nobody']);
+    expect(ran.map((r) => r.as)).toEqual(['ada']);
+  });
+
+  it("is never whoever's context the request started in: its own requester, a refusal, or nobody", async () => {
+    const inside = <T>(fn: () => Promise<T>) => withRequester({ userId: 'somebody' }, fn);
+    await inside(async () => call('delete_record', { entity: 'project', id: ID }, await connected(APP, { who: 'ada', requester: signedIn })));
+    await inside(async () => call('delete_record', { entity: 'project', id: ID }, await connected(APP, { requester: null })));
+    expect(ran.map((r) => r.as)).toEqual(['ada', undefined]);
+    await expect(inside(() => connected(APP, { requester: signedIn }))).rejects.toThrow('nobody is signed in');
+    expect(ran).toHaveLength(2);
   });
 
   it('reads the workspace from the path it was reached by, where that is where a request names one', async () => {

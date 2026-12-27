@@ -16,7 +16,7 @@ import type { AnyRouter } from '@trpc/server';
 import type { z } from 'zod';
 import type { Command, Outcome, Refusal } from '@pattern-stack/wiring/commands';
 import type { GrantResolver } from './access/grant-resolver';
-import { withRequester, type RequesterContext } from './base-classes/tenant-context';
+import { withNoRequester, withRequester, type RequesterContext } from './base-classes/tenant-context';
 import { attempt, expectCommand, invokeCommand } from './commands';
 import type { ConstraintViolationStatus } from './db-constraint-errors';
 import type { AppErrorStatus } from './errors';
@@ -150,7 +150,7 @@ export function trpcWayIn(appRouter: AnyRouter, app: unknown, requester: Request
           if (error.code === 'INTERNAL_SERVER_ERROR') logger.error(`${path ?? 'a request'} crashed`, error.cause ?? error);
         },
       });
-    if (requester === null) return serve(() => ({ app }));
+    if (requester === null) return withNoRequester(() => serve(() => ({ app })));
     let asking: Outcome<RequesterContext>;
     try {
       asking = await attempt(() => resolveRequester(requester, access, factsOf(request)));
