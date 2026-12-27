@@ -7,7 +7,14 @@ entity:
   plural: field_definitions
   pattern: Metadata
 
+# Each tenant defines its own fields, and sees and changes no other tenant's. An app without tenants removes this line:
+# with it, a request that names no tenant is refused ("this needs a workspace").
+tenant_scoped: true
+
 fields:
+  # On a table that has rows already: a migration that leaves one without its tenant stops. The name is your `tenancy.column`.
+  # tenant_id: { type: uuid, required: true }
+
   # Customize this enum for the entity types in your app that support EAV.
   entity_type:
     type: enum

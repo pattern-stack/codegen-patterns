@@ -1153,6 +1153,29 @@ meanwhile. A script or a sync then has to run in a tenant: with nobody set a sav
 `null` it isn't, and saves values that no tenant reads. Where custom fields are synced onto an entity every tenant shares, close the
 table instead.
 
+**Give the definitions a tenant, or close their writes, when they define a tenant's custom fields.** Left open, every tenant reads,
+changes and deletes everybody's. `entity new` and `entity validate` refuse it when an `eav: true` entity, or the value table, belongs to
+a tenant, and when the custom fields are a user's and anything else in the app belongs to a tenant:
+
+| The definitions are | Write on the definition entity (`field_definition`) |
+|---|---|
+| each tenant's own | `tenant_scoped: true`, and the tenant column under `fields:` as `required: true` |
+| one set that every tenant shares, on purpose | `generate: { writes: false }`. Only the app's own code changes them, and **every tenant still reads all of them** |
+| each person's own | `behaviors: [user_tracking]` already does it |
+
+- `api: false` alone is not enough: the commands table still writes.
+- Writes to its base, its kinds and its parts count, because they change definitions too. So does what it is a part of, because deleting that
+  deletes them. The message names each entity that lacks the line.
+- **`on_delete: cascade` on a `belongs_to` or a role of the definitions isn't refused, and still deletes them** when somebody deletes the row they
+  point at; `set_null` empties the key. Write `on_delete: restrict`, or close that entity's writes, if that isn't meant.
+- `tenant_scoped` goes on the base of a family, and on a row and its parts alike, with the tenant column declared as a required field.
+- On an existing table, give every row its tenant before the new code runs. A definition several tenants use becomes one copy for each, with that
+  tenant's values pointed at its copy. The required column makes a migration that leaves a row without a tenant stop. Without it that row is found by no tenant: its field disappears from their reads, and saving it is
+  skipped in silence.
+- With a tenant on the definitions, an open value table that names them needs one too, or has to be closed (above).
+- In an app where nothing belongs to a tenant, a user's custom fields need nothing here: the definitions describe the fields, and everybody shares them.
+- Definitions with `user_tracking` that are a part of a row that isn't one person's: close that row's writes, because deleting it deletes them.
+
 When `eav_value_table: true`:
 - The table gets a unique over `(entity_type, entity_id, field_definition_id)`, one current value per owner and field.
   Declare the three columns, each NOT NULL, and not the unique: saying it again is an error. It holds no history.

@@ -1512,7 +1512,14 @@ fields:
 
 **Closed, or with a tenant.** A value row doesn't say whose it is. When an entity with custom fields, or the definitions, belong to a tenant or a user, an open value table gives everybody's custom fields to anybody, and `entity new` refuses it. Close it with **both** `api: false` and `generate: { commands: false }`: the first alone leaves it in the commands table, the second alone leaves its feed. (On Nest `api: false` alone closes everything generated today. Write the second all the same: Nest gets a commands table next.) When they belong to a tenant and to no user, `tenant_scoped: true` does instead. It adds a column: fill it for the rows you have before the new code runs, each from the entity it belongs to, because a row left empty is read by no tenant. The table's unique goes from three columns to four, so between the migration and the new code the old code can't save a custom field, and the entity's own write goes back with it. Do the two together, or stop saving custom fields meanwhile. A script or a sync then has to run in a tenant: one that runs with the tenant set to `null` saves values that no tenant reads. Where custom fields are synced onto an entity every tenant shares, close the table instead. The `entities` skill has the table of which to write when.
 
-Closing it ends what called the table itself. Reads go through the entity that has the fields. Nothing generated can write one over the network then, so an app that wrote custom fields through `/field_values` needs the route below.
+**The definitions need a tenant too.** They say what the custom fields are, and an open definition entity lets every tenant read, change and delete everybody's. When the entities with custom fields, or the value table, belong to a tenant, `entity new` refuses it until it has one of two lines. The same when the custom fields are a user's and anything else in the app belongs to a tenant:
+
+- `tenant_scoped: true`: each tenant has its own definitions. Declare the tenant column under `fields:` as `required: true` too, so that a migration that leaves a row without its tenant stops. On an existing table, give every row its tenant before the new code runs. A definition several tenants use becomes one copy for each, with that tenant's values pointed at its copy (`field_definition_id`). Without the required column the migration passes, and a row left without a tenant is found by none: its field disappears from what they read, and saving it is skipped in silence.
+- `generate: { writes: false }`: one set for everybody, on purpose. No route, procedure, tool or command changes it; your own code still does. **Every tenant still reads all of it**, so nothing in a definition may be one tenant's secret.
+
+`api: false` alone is not enough, because the commands table still writes. A base, a kind or a part of the definitions counts too, and so does what they are a part of, because deleting it deletes them. The message names each. One thing it doesn't refuse: definitions that `belongs_to` another entity with `on_delete: cascade` still go when somebody deletes that row, and `set_null` still empties their key. Write `on_delete: restrict`, or close that entity's writes, if that isn't meant. Definitions that are `user_tracking` pass: only their own user reaches them. An app in which nothing belongs to a tenant needs neither line: everybody then reads and changes the one set of definitions, and `generate: { writes: false }` is the line if they shouldn't.
+
+Closing the value table ends what called the table itself. Reads go through the entity that has the fields. Nothing generated can write one over the network then, so an app that wrote custom fields through `/field_values` needs the route below.
 
 Codegen emits:
 
@@ -1532,7 +1539,7 @@ Nothing beyond the YAML flags. Every consumer contract item — tx-aware base cl
 
 Two things consumers do own.
 
-**Creating `field_definition` rows** before they reference them. `upsertFieldsTransactional` silently skips keys with no definition; auto-create is a later step.
+**Creating `field_definition` rows** before they reference them, in the tenant they are for when the definitions have one. `upsertFieldsTransactional` silently skips keys with no definition; auto-create is a later step.
 
 **A route that writes custom fields, if the app needs one.** A generated create or update body has no `fields`: one sent there is dropped, and the request still succeeds. Write a route that reads the entity through its own service, then saves. On Nest, a module that imports the two modules and lists no provider:
 

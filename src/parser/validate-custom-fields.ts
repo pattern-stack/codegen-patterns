@@ -1,7 +1,7 @@
 /**
  * Custom fields across files. The typed ones (`custom_fields:`, FIELDS-1) are `customFieldSetIssues`, at the end.
  *
- * EAV-1: an entity with custom fields (`eav: true`) keeps them as rows of a value table
+ * EAV-1, EAV-2: an entity with custom fields (`eav: true`) keeps them as rows of a value table
  * (`field_value`), and that table names the entity that defines them (`eav_definition_table:`). Whose a value is, its own
  * row doesn't say: its owner's does, or its definition's. So the rule reads three YAMLs, over the whole set, beside
  * `validate-parts.ts`:
@@ -12,22 +12,33 @@
  * Closed takes both lines. `api: false` alone leaves the entity in the commands table, and `generate: { commands: false }`
  * alone leaves its feed (`GATES.sync`, `src/derived/api/exposure.ts`).
  *
+ *   The entity that defines a tenant's custom fields is a tenant's too, or no way in writes it. The same for a person's
+ *   custom fields, in an app where anything belongs to a tenant.
+ *
+ * Reading the definitions every tenant shares may be meant; changing them through a way in never is.
+ *
+ * Both rules ask the entities beside theirs too: a row is also written through its base, its kinds and its parts, and goes
+ * with the row it is a part of (`waysTo`).
+ *
  * Pure: it never throws and returns issues; the CLI surfaces them. It reads raw definitions, because `ParsedEntity` carries
  * none of these keys.
  */
 
 import type { AnalysisIssue } from '../analyzer/types.js';
 import { camelCase } from '../config/file-naming.js';
+import { changesDisabledBy, writesDisabledBy } from '../derived/api/entity.js';
 import { commandsDisabledBy, exposure, waysInOf } from '../derived/api/exposure.js';
 import { pascalCase } from '../derived/api/names.js';
 import { customFieldColumnTwice, customFieldTableNames } from '../derived/tables/custom-fields.js';
 import { EAV_FIELD_VALUE_ENTITY } from '../derived/wiring/classes.js';
-import { hasUserAxis, scopeOfEntity } from '../emitters/relations/scope.js';
+import { hasUserAxis, scopeOfEntity, type ScopeConfigLiteral } from '../emitters/relations/scope.js';
+import { deriveRoleRelationships } from '../roles/derive.js';
 import { customFieldSetOf, namedKeyColumns } from '../schema/custom-fields.js';
 import type { EntityDefinition } from '../schema/entity-definition.schema.js';
-import { matchPairsOf } from '../schema/inheritance.js';
+import { inheritanceChildrenOf, inheritsOf, matchPairsOf } from '../schema/inheritance.js';
 import { partsOf } from '../schema/parts.js';
-import { memberTenantColumn, tenantColumnNotNullIssue } from '../schema/tenancy.js';
+import { onDeleteOf, ownsTarget, type RelationshipOnDelete } from '../schema/relationship-kinds.js';
+import { isTenantScoped, memberTenantColumn, tenantColumnNotNullIssue } from '../schema/tenancy.js';
 import { wayInRow } from '../targets/ways-in.js';
 
 export interface CustomFieldsSource {
@@ -41,8 +52,26 @@ export interface ValidateCustomFieldsOptions {
 }
 
 /** Who one entity's rows belong to, or why that can't be worked out. */
-type Whose = { readonly name: string } & ({ readonly tenant: boolean; readonly user: boolean } | { readonly unknown: string });
+type Whose = { readonly name: string } & (
+	| {
+			readonly tenant: boolean;
+			/** Some of its rows are a user's. */
+			readonly user: boolean;
+			/** Every one of its rows is a user's. */
+			readonly onlyUsers: boolean;
+	  }
+	| { readonly unknown: string }
+);
 
+/** Whether every row of this scope is some user's: its own, its base's or its owner's. A base's child's owner says nothing of the others. */
+const everyRowAUsers = (scope: ScopeConfigLiteral | null): boolean =>
+	scope !== null && (scope.userTracking || [scope.baseScope, scope.ownerScope].some((row) => row !== undefined && everyRowAUsers(row.scope)));
+
+/** The two lines that close a value table. */
+const API = "'api: false'";
+const COMMANDS = "'generate: { commands: false }'";
+
+const belong = (names: readonly string[], to: string) => `${quoted(names)} belong${names.length === 1 ? 's' : ''} to ${to}`;
 const quoted = (names: readonly string[]): string => names.map((n) => `'${n}'`).join(', ').replace(/, (?=[^,]*$)/, ' and ');
 
 export function validateCustomFields(sources: readonly CustomFieldsSource[], options: ValidateCustomFieldsOptions): AnalysisIssue[] {
@@ -57,7 +86,7 @@ export function validateCustomFields(sources: readonly CustomFieldsSource[], opt
 	const whose = (name: string): Whose => {
 		try {
 			const scope = scopeOfEntity(name, scopeInput);
-			return { name, tenant: scope?.tenantScoped === true, user: hasUserAxis(scope) };
+			return { name, tenant: scope?.tenantScoped === true, user: hasUserAxis(scope), onlyUsers: everyRowAUsers(scope) };
 		} catch (err) {
 			return { name, unknown: (err as Error).message };
 		}
@@ -65,32 +94,245 @@ export function validateCustomFields(sources: readonly CustomFieldsSource[], opt
 
 	// An owner names no table: its values are in `field_value`, whatever that YAML says of itself.
 	const owners = sources.filter(({ definition }) => definition.eav === true).map(({ definition }) => definition.entity.name);
-	const open: AnalysisIssue[] = sources.flatMap(({ definition, filePath }) => {
+	const ownersIn = (value: EntityDefinition) => (value.entity.name === EAV_FIELD_VALUE_ENTITY ? owners : []);
+	const valueTables = sources.map(({ definition }) => definition).filter((d) => d.eav_value_table === true || ownersIn(d).length > 0);
+	/** Whether every row of an entity is one person's: what is open there reaches nobody else's. */
+	const aPersonsOwn = (d: EntityDefinition): boolean => {
+		const of = whose(d.entity.name);
+		return !('unknown' in of) && of.onlyUsers;
+	};
+	/** What is wrong with a value table (EAV-1). The definitions first, and with no owner in the set too: an app can save values from its own code. */
+	const valueProblems = (value: EntityDefinition, of = whose): string[] => {
+		const { name } = value.entity;
+		const holds = [...new Set([...(value.eav_definition_table ? [value.eav_definition_table] : []), ...ownersIn(value)])].map(of);
+		const { written, removed } = waysTo(name, byName);
+		return [
+			openTable(value, holds, () => of(name)),
+			openBesideTable({
+				name,
+				holds,
+				own: () => of(name),
+				written: written.filter((d) => d !== value && waysOpen(d).length > 0),
+				removed: removed.filter((d) => aWayInRemoves(d) && !aPersonsOwn(d)),
+				tenantOn: sharingATenantWith(name, byName),
+				tenancyColumn: options.tenancyColumn,
+			}),
+		].filter((message) => message !== null);
+	};
+	/** One entity whose rows belong to a tenant, if the app has any. Its own YAML says so: a kind's tenant is its base's. */
+	const ofATenant = [...byName.values()].filter((d) => isTenantScoped(d.tenant_scoped)).map((d) => d.entity.name).sort()[0] ?? null;
+	/** What is wrong with the definitions of a tenant's custom fields (EAV-2): the owners' of its value tables, or those tables' own. */
+	const definitionProblem = (definition: EntityDefinition): string | null => {
 		const { name } = definition.entity;
-		const held = name === EAV_FIELD_VALUE_ENTITY ? owners : [];
-		if (definition.eav_value_table !== true && held.length === 0) return [];
-		// The definitions first, and with no owner in the set too: an app can save values from its own code.
-		const holds = new Set([...(definition.eav_definition_table ? [definition.eav_definition_table] : []), ...held]);
-		const message = openTable(definition, [...holds].map(whose), () => whose(name));
-		if (message === null) return [];
-		return [{ severity: 'error', type: 'custom_fields_open_value_entity', entity: name, message, ...(filePath === undefined ? {} : { path: filePath }) }];
+		const tables = valueTables.filter((value) => value.eav_definition_table === name);
+		if (tables.length === 0) return null;
+		const { written, removed, dragged } = waysTo(name, byName);
+		const openOf = (set: readonly EntityDefinition[], open: (d: EntityDefinition) => boolean) => set.filter((d) => open(d) && !aPersonsOwn(d));
+		const [writing, removing] = [openOf(written, aWayInWrites), openOf(removed, aWayInRemoves)];
+		if (writing.length + removing.length === 0) return null;
+		const withTenant = (n: string): Whose => (n === name ? { name, tenant: true, user: false, onlyUsers: false } : whose(n));
+		return openDefinitions({
+			own: whose(name),
+			serves: [...new Set(tables.flatMap((value) => [...ownersIn(value), value.entity.name]))].map(whose),
+			ofATenant,
+			writing,
+			removing,
+			dragging: dragged.filter(aWayInRemoves).map((d) => d.entity.name),
+			tenantOn: sharingATenantWith(name, byName),
+			tenancyColumn: options.tenancyColumn,
+			stoppedNext: tables.filter((value) => valueProblems(value).length === 0 && valueProblems(value, withTenant).length > 0).map((value) => value.entity.name),
+		});
+	};
+
+	const open = sources.flatMap(({ definition, filePath }) => {
+		const issue = (type: string, message: string | null): AnalysisIssue[] =>
+			message === null ? [] : [{ severity: 'error', type, entity: definition.entity.name, message, ...(filePath === undefined ? {} : { path: filePath }) }];
+		return [
+			...(valueTables.includes(definition) ? valueProblems(definition).flatMap((message) => issue('custom_fields_open_value_entity', message)) : []),
+			...issue('custom_fields_open_definition_entity', definitionProblem(definition)),
+		];
 	});
 	return [...open, ...customFieldSetIssues(sources, options)];
 }
 
-/** What is wrong with leaving a value entity open, or null: it is closed, or it can tell whose each of its rows is. */
-function openTable(value: EntityDefinition, holds: readonly Whose[], own: () => Whose): string | null {
-	const { name } = value.entity;
-	const onNetwork = exposure(value, 'sync').exposed;
-	const inCommands = commandsDisabledBy(value) === null;
-	if (!onNetwork && !inCommands) return null;
+/** Whether a way in, or the commands table, writes the entity. Every one of them runs its commands, and a feed only reads. */
+const aWayInWrites = ({ entity, generate }: EntityDefinition): boolean =>
+	commandsDisabledBy({ generate }) === null && writesDisabledBy({ entity, generate }) === null;
 
+/** Whether one of them deletes its rows. An `insert_only` entity's are only added. */
+const aWayInRemoves = (definition: EntityDefinition): boolean => aWayInWrites(definition) && changesDisabledBy({ insert_only: definition.insert_only }) === null;
+
+type ByName = ReadonlyMap<string, EntityDefinition>;
+
+/** An entity on the way to a row. `asBase`: its row is the base of one kind, so what is reached under it is no other kind's. */
+interface Reached {
+	readonly definition: EntityDefinition;
+	readonly asBase: boolean;
+}
+
+/** How one row reaches the next, over a set. */
+function edgesOf(byName: ByName) {
+	const named = (names: readonly (string | undefined)[], asBase = false): Reached[] =>
+		names.flatMap((name) => {
+			const definition = byName.get(name ?? '');
+			return definition === undefined ? [] : [{ definition, asBase }];
+		});
+	return {
+		parts: ({ definition }: Reached) => named(partsOf(definition.entity.name, byName.values()).map((d) => d.name)),
+		kinds: ({ definition, asBase }: Reached) => (asBase ? [] : named(inheritanceChildrenOf(definition.entity.name, byName.values()).map((d) => d.name))),
+		base: ({ definition }: Reached) => named([inheritsOf(definition)?.base], true),
+		/** The row it is a part of (`version_of` too). */
+		owner: ({ definition }: Reached) => named(Object.values(definition.relationships ?? {}).flatMap((rel) => (ownsTarget(rel) ? [rel.target] : []))),
+		/** The rows it points at whose delete does one of `actions` to it, a to-one role's included. */
+		pointsAt: ({ definition }: Reached, actions: readonly RelationshipOnDelete[]) =>
+			named(
+				[...Object.values(definition.relationships ?? {}), ...Object.values(deriveRoleRelationships(definition.roles))].flatMap((rel) => {
+					const action = onDeleteOf(rel);
+					return action !== null && actions.includes(action) ? [rel.target] : [];
+				}),
+			),
+	};
+}
+
+/** Every row reached from `start` by `next`, the start included. A base reached whole and as one kind's is walked as both. */
+function reached(start: readonly Reached[], next: (at: Reached) => readonly Reached[]): EntityDefinition[] {
+	return [...new Set(walked(start, next).map((at) => at.definition))];
+}
+function walked(start: readonly Reached[], next: (at: Reached) => readonly Reached[]): Reached[] {
+	const found = new Map<string, Reached>();
+	const walk = (at: Reached): void => {
+		const key = `${at.definition.entity.name} ${at.asBase}`;
+		if (found.has(key)) return;
+		found.set(key, at);
+		next(at).forEach(walk);
+	};
+	start.forEach(walk);
+	return [...found.values()];
+}
+
+/**
+ * The entities through which a row of `name` is changed or removed:
+ *
+ * - `written`: a write there changes the row. Itself; its base, whose update and delete reach every kind's rows; its kinds;
+ *   its parts, because changing a part is changing what it is a part of (`onOwner`, `src/access/actions.ts`); and the
+ *   base, kinds and parts of each of those. Not another kind of its base: that is another row.
+ * - `removed`: a delete there takes one of those rows along. What it is a part of, upward, with that one's base and kinds.
+ * - `dragged`: the same by an `on_delete: cascade` its author wrote on a reference, or `set_null`, which empties the key.
+ *   A tenant on the row wouldn't stop that delete, so it is said and not refused.
+ */
+function waysTo(name: string, byName: ByName): { written: EntityDefinition[]; removed: EntityDefinition[]; dragged: EntityDefinition[] } {
+	const edges = edgesOf(byName);
+	const definition = byName.get(name);
+	const rows = walked(definition === undefined ? [] : [{ definition, asBase: false }], (at) => [...edges.base(at), ...edges.kinds(at), ...edges.parts(at)]);
+	const written = [...new Set(rows.map((at) => at.definition))];
+	const above = (start: readonly Reached[], keys: (at: Reached) => readonly Reached[]) =>
+		reached(start, (at) => [...edges.base(at), ...edges.kinds(at), ...keys(at)]);
+	const removed = above(rows.flatMap(edges.owner), edges.owner).filter((d) => !written.includes(d));
+	const dragged = above(
+		rows.flatMap((at) => edges.pointsAt(at, ['cascade', 'set_null'])),
+		(at) => edges.pointsAt(at, ['cascade']),
+	).filter((d) => !written.includes(d) && !removed.includes(d));
+	return { written, removed, dragged };
+}
+
+/** The entities that have to say `tenant_scoped` for `name` to have a tenant: a family keeps it on the base (R5), a row and its parts share one (P5). */
+function sharingATenantWith(name: string, byName: ByName): string[] {
+	const edges = edgesOf(byName);
+	const whole = (at: readonly Reached[]) => at.map(({ definition }) => ({ definition, asBase: false }));
+	return reached([{ definition: byName.get(name)!, asBase: false }], (at) => [...edges.kinds(at), ...edges.parts(at), ...edges.owner(at), ...whole(edges.base(at))])
+		.filter((d) => inheritsOf(d) === null)
+		.map((d) => d.entity.name)
+		.sort();
+}
+
+/** What an entity's YAML leaves open: the ways in, its feed, the commands table. */
+const waysOpen = (d: EntityDefinition): string[] => [
+	...waysInOf(d).map((way) => wayInRow(way).label),
+	...(exposure(d, 'sync').exposed ? ['a feed'] : []),
+	...(commandsDisabledBy(d) === null ? ['the commands table'] : []),
+];
+/** The ones that write it: a feed only reads. */
+const writeWays = (d: EntityDefinition): string => `'${d.entity.name}' (${waysOpen(d).filter((way) => way !== 'a feed').join(', ')})`;
+const namesOf = (definitions: readonly EntityDefinition[]): string => quoted(definitions.map((d) => d.entity.name));
+/** The line that gives rows a tenant. Required, so that a migration that leaves one empty stops: nobody would find that row. */
+const giveTenant = (tenantOn: readonly string[], column: string): string =>
+	`dd 'tenant_scoped: true' to ${quoted(tenantOn)}, with '${column}' declared under 'fields:' as 'required: true' (a migration that leaves a row without its tenant then stops)`;
+
+/** What is wrong with definitions that a way in writes or deletes, or null: they are a tenant's or a person's, or what they serve doesn't need that. */
+function openDefinitions(input: {
+	readonly own: Whose;
+	/** The entities whose custom fields they define, and the tables those are in. */
+	readonly serves: readonly Whose[];
+	/** One entity of the app that belongs to a tenant, or null: the app has no tenants, and its people share one set. */
+	readonly ofATenant: string | null;
+	/** The entities whose YAML leaves a way in that writes them, and those where one deletes them. Never both empty. */
+	readonly writing: readonly EntityDefinition[];
+	readonly removing: readonly EntityDefinition[];
+	/** The open entities whose delete reaches them by an `on_delete:` on a reference. */
+	readonly dragging: readonly string[];
+	readonly tenantOn: readonly string[];
+	readonly tenancyColumn: string;
+	/** The value tables that pass now, and won't once the definitions have a tenant. */
+	readonly stoppedNext: readonly string[];
+}): string | null {
+	const { own, serves, ofATenant, writing, removing, dragging, stoppedNext } = input;
+	const { name } = own;
+	const deletes = `Open, and deleting a row there deletes its definitions: ${removing.map(writeWays).join(', ')}.`;
+	// A person's are written by nobody else, and still go with a row that isn't that person's: a colleague's delete too, so no tenant and no owner of theirs settles it.
+	if (!('unknown' in own) && own.onlyUsers) {
+		if (removing.length === 0) return null;
+		return (
+			`'${name}' defines custom fields. Each row of it is one person's, and it goes with a row that isn't. ` +
+			`${deletes} Add 'generate: { writes: false }' to ${namesOf(removing)}: then only the app's own code deletes one.`
+		);
+	}
+	if (!('unknown' in own) && own.tenant) return null;
+	const known = serves.flatMap((w) => ('unknown' in w ? [] : [w]));
+	const ofTenants = known.filter((w) => w.tenant).map((w) => w.name);
+	const ofPeople = ofATenant === null || ofTenants.length > 0 ? [] : known.filter((w) => w.user).map((w) => w.name);
+	const unknown = [own, ...serves].flatMap((w) => ('unknown' in w ? [w] : []));
+	const somebodys = ofTenants.length + ofPeople.length > 0;
+	if (!somebodys && unknown.length === 0) return null;
+
+	const lacksTenant = somebodys && !('unknown' in own);
+	const its = ofTenants.length + ofPeople.length === 1 ? 'its' : 'their';
+	const except = dragging.length === 0 ? '' : `, except that deleting a row of ${quoted(dragging)} still deletes or changes the definitions that point at it ('on_delete')`;
+	const share =
+		`dd 'generate: { writes: false }' to ${namesOf([...writing, ...removing])}: ` +
+		`then only the app's own code changes them${except}, and every tenant still reads all of them.`;
+	return [
+		...(lacksTenant && ofTenants.length > 0
+			? [`${belong(ofTenants, 'a tenant')}, and '${name}', which defines ${its} custom fields, doesn't: every tenant reads and changes everybody's definitions.`]
+			: []),
+		...(lacksTenant && ofPeople.length > 0
+			? [
+					`${belong(ofPeople, 'a user')}, and '${name}', which defines ${its} custom fields, to nobody. This app has tenants ('${ofATenant}' belongs to one): ` +
+						"the people of each read and change everybody's definitions.",
+				]
+			: []),
+		...unknown.map((w) => `Whose the rows of '${w.name}' are can't be worked out, so neither can whose custom fields '${name}' defines (${w.unknown}).`),
+		...(writing.length > 0 ? [`Open for writing: ${writing.map(writeWays).join(', ')}.`] : []),
+		...(removing.length > 0 ? [deletes] : []),
+		...(lacksTenant
+			? [
+					`A${giveTenant(input.tenantOn, input.tenancyColumn)}. Give every row it has its tenant before the new code runs: ` +
+						'one that several tenants use becomes a copy for each, with their values pointed at it.',
+				]
+			: []),
+		...(lacksTenant && stoppedNext.length > 0
+			? [`Then ${quoted(stoppedNext)} ${stoppedNext.length === 1 ? 'is' : 'are each'} stopped too, until it is 'tenant_scoped: true' as well, or closed (${API} and ${COMMANDS}).`]
+			: []),
+		lacksTenant ? `Or, if every tenant is meant to share one set, a${share}` : `A${share}`,
+	].join(' ');
+}
+
+/** Why a value entity can't be open: what it holds is somebody's, and it can't tell whose. Empty when it can, or it is nobody's. */
+function cantTellWhose(name: string, holds: readonly Whose[], own: () => Whose): { reasons: string[]; tenantIsEnough: boolean } {
 	const known = holds.flatMap((w) => ('unknown' in w ? [] : [w]));
 	const ofUsers = known.filter((w) => w.user).map((w) => w.name);
 	const ofTenants = known.filter((w) => w.tenant && !w.user).map((w) => w.name);
 	const table = ofTenants.length > 0 ? own() : null;
 	const needsTenant = table !== null && !('tenant' in table && table.tenant);
-	const belong = (names: readonly string[], to: string) => `${quoted(names)} belong${names.length === 1 ? 's' : ''} to ${to}`;
 
 	const reasons: string[] = [];
 	if (ofUsers.length > 0) {
@@ -100,22 +342,51 @@ function openTable(value: EntityDefinition, holds: readonly Whose[], own: () => 
 	for (const w of [...holds, ...(table === null ? [] : [table])]) {
 		if ('unknown' in w) reasons.push(`Whose the rows of '${w.name}' are can't be worked out, so neither can whose custom fields '${name}' holds (${w.unknown}).`);
 	}
+	return { reasons, tenantIsEnough: needsTenant && ofUsers.length === 0 };
+}
+
+/** What is wrong with leaving a value entity open, or null: it is closed, or it can tell whose each of its rows is. */
+function openTable(value: EntityDefinition, holds: readonly Whose[], own: () => Whose): string | null {
+	const { name } = value.entity;
+	const open = waysOpen(value);
+	if (open.length === 0) return null;
+	const { reasons, tenantIsEnough } = cantTellWhose(name, holds, own);
 	if (reasons.length === 0) return null;
 
-	const open = [
-		...waysInOf(value).map((way) => wayInRow(way).label),
-		...(onNetwork ? ['a feed'] : []),
-		...(inCommands ? ['the commands table'] : []),
-	];
-	const missing = [...(onNetwork ? ["'api: false'"] : []), ...(inCommands ? ["'generate: { commands: false }'"] : [])];
+	const missing = [...(exposure(value, 'sync').exposed ? [API] : []), ...(commandsDisabledBy(value) === null ? [COMMANDS] : [])];
 	const close = `lose it: add ${missing.join(' and ')}. Whatever calls '${name}' itself then stops working.`;
-	const tenantIsEnough = needsTenant && ofUsers.length === 0;
 	return [
 		...reasons,
 		`Its YAML leaves open: ${open.join(', ')}.`,
 		tenantIsEnough
 			? `Add 'tenant_scoped: true' to it, and fill the new column for the rows it has before the new code runs. Or c${close}`
 			: `C${close}`,
+	].join(' ');
+}
+
+/** What is wrong with leaving the entities beside a value entity open, or null: closing it doesn't close its kinds, its parts or what it is a part of. */
+function openBesideTable(input: {
+	readonly name: string;
+	readonly holds: readonly Whose[];
+	readonly own: () => Whose;
+	/** Its open kinds and parts: a kind's row is its row. */
+	readonly written: readonly EntityDefinition[];
+	/** The open entities where deleting a row deletes its rows. */
+	readonly removed: readonly EntityDefinition[];
+	readonly tenantOn: readonly string[];
+	readonly tenancyColumn: string;
+}): string | null {
+	const { name, written, removed } = input;
+	if (written.length + removed.length === 0) return null;
+	const { reasons, tenantIsEnough } = cantTellWhose(name, input.holds, input.own);
+	if (reasons.length === 0) return null;
+	return [
+		...reasons,
+		...(written.length > 0
+			? [`Its rows, or their parts, are reached through ${written.map((d) => `'${d.entity.name}' (${waysOpen(d).join(', ')})`).join(', ')} too: close ${written.length === 1 ? 'it' : 'each'} with ${API} and ${COMMANDS}.`]
+			: []),
+		...(removed.length > 0 ? [`Deleting a row of ${removed.map(writeWays).join(', ')} deletes its rows: add 'generate: { writes: false }' to ${namesOf(removed)}.`] : []),
+		...(tenantIsEnough ? [`Or a${giveTenant(input.tenantOn, input.tenancyColumn)}.`] : []),
 	].join(' ');
 }
 

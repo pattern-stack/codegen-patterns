@@ -11,14 +11,20 @@ defines, attributes an organization adds to an entity you already have.
 
 ## How to use
 
-1. Copy both YAMLs into your project's entities directory.
+1. Copy both YAMLs into your project's entities directory. **If your app has no tenants, delete `tenant_scoped: true` from
+   `field_definition.yaml` now.** With it, creating or listing definitions is a 400 ("this needs a workspace"), and saving a custom
+   field fails. Without it, everybody who can reach the app reads, changes and deletes everybody's definitions: one set, shared by all.
 2. Change the `entity_type` choices in both to the entity types that take custom fields.
 3. Set `eav: true` on each of those entities. Each is `pattern: Integrated` and has a `user_id`, because a value records
    who saved it.
 4. Leave `field_value.yaml` closed (`api: false` and `generate: { commands: false }`). A value doesn't say whose it is, so its own
    routes, commands or feed would give away everybody's. If your custom fields belong to a tenant and to no user,
    `tenant_scoped: true` can take the place of the two. If they belong to nobody, neither is needed.
-5. Run `codegen entity new --all`, then make a migration.
+5. With tenants, keep `tenant_scoped: true` on `field_definition.yaml`: each tenant defines its own fields, and sees and changes no other
+   tenant's. On a table that has rows already, uncomment its tenant column too: a migration that leaves a row without its tenant then
+   stops, where otherwise nobody finds that row again. If all of them are meant to share one set, write `generate: { writes: false }` in
+   place of `tenant_scoped`. Then no route, procedure, tool or command changes the definitions, and every tenant still reads all of them.
+6. Run `codegen entity new --all`, then make a migration.
 
 Generated for you:
 
@@ -29,7 +35,7 @@ Generated for you:
 
 What is left to you:
 
-- **Create the `field_definition` rows.** A key with no definition is skipped.
+- **Create the `field_definition` rows,** each tenant its own. A key with no definition in the caller's tenant is skipped.
 - **A route that writes custom fields.** `GET /<entity>/:id/with-fields` reads them, and nothing generated writes them over the network: a
   create or update body has no `fields`, so one sent there is dropped and the request still succeeds. Write a route of your own that reads
   the entity through its own service, then saves:
