@@ -33,6 +33,9 @@ export function feedRoutes(options: { feeds: Feeds; settings: FeedSettings; stop
 const arrives =
   (stopping: AbortSignal | undefined): MiddlewareHandler<{ Bindings: NodeServerBindings }> =>
   async (c, next) => {
+    // Before anything answers, so that an answer built from this context has it from the start: `@hono/node-server` drops what is
+    // set on a finished one when an app in front copies it, as `cors()` does. What the feed itself answers brings its own.
+    c.header('cache-control', 'no-store');
     await withNoRequester(next);
     c.res.headers.set('cache-control', 'no-store');
     if (stopping?.aborted && c.env?.incoming?.httpVersionMajor !== 2) c.res.headers.set('connection', 'close');

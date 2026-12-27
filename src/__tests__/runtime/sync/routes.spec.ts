@@ -504,34 +504,34 @@ describe('what the app decides for every route, a feed too', () => {
 	});
 });
 
+// Inside the repository, where Node finds the packages.
+const builtForNode = resolve(import.meta.dir, `../../../../test/tmp/feeds-on-node-${process.pid}.mjs`);
+afterAll(() => rmSync(builtForNode, { force: true }));
+
+/** What a server of `fixtures/` prints, run on its own by Bun or Node: its exit code, and its lines. */
+function inItsOwnProcess(program: 'bun' | 'node', fixture: string): [number | null, string[]] {
+	const file = `${import.meta.dir}/fixtures/${fixture}.ts`;
+	if (program === 'node') {
+		const build = spawnSync('bun', ['build', file, '--target', 'node', '--packages', 'external', '--outfile', builtForNode], { encoding: 'utf8' });
+		if (build.status !== 0) throw new Error(build.stderr);
+	}
+	const run = spawnSync(program, [program === 'node' ? builtForNode : file], { encoding: 'utf8', timeout: 60_000 });
+	if (run.error) throw run.error;
+	return [run.status, run.stdout.trim().split('\n')];
+}
+
 /**
  * A page that is closed while a large feed loads is a caller who leaves half way. Bun ends a process for a failure nobody
  * hears, which a test run would swallow, so the app is a process of its own here.
  */
 describe('the answer, written by hand, in a process of its own', () => {
-	const FIXTURE = `${import.meta.dir}/fixtures/serve-half-an-answer.ts`;
-	// Inside the repository, where Node finds the packages.
-	const built = resolve(import.meta.dir, `../../../../test/tmp/half-an-answer-${process.pid}.mjs`);
-	afterAll(() => rmSync(built, { force: true }));
-
 	/** Without Node on this machine the second case fails: what isn't run is never passed over. */
 	it.each([
 		// Bun's `fetch` reads ahead whatever its reader does, so there a slow reader does cost memory. The writing can't change that.
-		['Bun', () => ['bun', FIXTURE], 'most'],
-		[
-			'Node',
-			() => {
-				const build = spawnSync('bun', ['build', FIXTURE, '--target', 'node', '--packages', 'external', '--outfile', built], { encoding: 'utf8' });
-				if (build.status !== 0) throw new Error(build.stderr);
-				return ['node', built];
-			},
-			'a small part',
-		],
-	] as const)('%s: a caller who leaves half way, an Electric that breaks off, a large answer and a slow reader', (_name, command, ahead) => {
-		const [program, ...args] = command();
-		const run = spawnSync(program, args, { encoding: 'utf8', timeout: 60_000 });
-		if (run.error) throw run.error;
-		expect([run.status, run.stdout.trim().split('\n')]).toEqual([
+		['bun', 'most'],
+		['node', 'a small part'],
+	] as const)('%s: a caller who leaves half way, an Electric that breaks off, a large answer and a slow reader', (program, ahead) => {
+		expect(inItsOwnProcess(program, 'serve-half-an-answer')).toEqual([
 			0,
 			[
 				'the caller left: still serving',
@@ -542,6 +542,20 @@ describe('the answer, written by hand, in a process of its own', () => {
 		]);
 	}, 90_000);
 });
+
+it.each(['bun', 'node'] as const)('behind an app of its own with cors(), on %s: nothing keeps an answer, a refusal and a crash included, and a stop closes its connection', (program) => {
+	expect(inItsOwnProcess(program, 'serve-behind-cors')).toEqual([
+		0,
+		[
+			'serving, ada: 502 no-store',
+			'serving, nobody: 401 no-store',
+			'serving, a-crash: 500 no-store',
+			'stopping, ada: 502 no-store, closed',
+			'stopping, nobody: 401 no-store, closed',
+			'stopping, a-crash: 500 no-store, closed',
+		],
+	]);
+}, 90_000);
 
 it("on Hono a feed's request starts fresh, whoever's context it arrived in: it is for whoever the step names, and for nobody when it names none (ACCESS-2b-2)", async () => {
 	const seen: unknown[] = [];
