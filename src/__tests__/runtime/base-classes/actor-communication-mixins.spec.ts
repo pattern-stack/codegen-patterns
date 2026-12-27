@@ -10,11 +10,14 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { pgTable, text, uuid } from 'drizzle-orm/pg-core';
 import { Pool } from 'pg';
 import { BaseRepository, type BehaviorConfig } from '../../../../runtime/base-classes/base-repository';
+import { tableScope } from '../../../../runtime/base-classes/scope-filters';
+import { withRequester } from '../../../../runtime/base-classes/tenant-context';
 import { WithActor } from '../../../../runtime/base-classes/with-actor';
 import { WithCommunication } from '../../../../runtime/base-classes/with-communication';
 import type { DrizzleClient } from '../../../../runtime/types/drizzle';
 
 const contacts = pgTable('contacts', { id: uuid('id').primaryKey(), accountId: uuid('account_id') });
+const people = pgTable('people', { id: uuid('id').primaryKey(), tenantId: uuid('tenant_id') });
 const accounts = pgTable('accounts', { id: uuid('id').primaryKey() });
 const meetings = pgTable('meetings', {
 	id: uuid('id').primaryKey(),
@@ -24,6 +27,21 @@ const meetings = pgTable('meetings', {
 const meetingContacts = pgTable('meeting_contacts', {
 	meetingId: uuid('meeting_id').notNull(),
 	contactId: uuid('contact_id').notNull(),
+});
+
+/** The link's scope, as the generated manifest carries it: here its actor is tenant-scoped (LINK-1). */
+const meetingContactsScope = tableScope(meetingContacts, {
+	tenantScoped: false,
+	softDelete: false,
+	userTracking: false,
+	enforcement: 'lenient',
+	ends: [
+		{
+			table: people,
+			key: 'contactId',
+			scope: { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false, enforcement: 'strict' },
+		},
+	],
 });
 
 type Meeting = typeof meetings.$inferSelect;
@@ -44,7 +62,7 @@ class MeetingRepository extends WithCommunication(BaseRepository<Meeting, typeof
 			attendees: {
 				cardinality: 'many',
 				target: 'contact',
-				via: { table: meetingContacts, self: 'meetingId', target: 'contactId' },
+				via: { scope: meetingContactsScope, self: 'meetingId', target: 'contactId' },
 			},
 		},
 	} as const;
@@ -91,6 +109,34 @@ describe('WithCommunication', () => {
 			}
 		}
 		await expect(new Bare().participants('m1')).rejects.toThrow(/has no roles/);
+	});
+});
+
+// LINK-1: a many-role goes through a link table, so both reads apply the link's scope to it.
+describe("WithCommunication reads a many-role under its link's scope", () => {
+	class RenderingRepository extends MeetingRepository {
+		roleSql(actorId: string) {
+			const q = (this as never as { rolePredicate(role: string, id: string): never }).rolePredicate('attendees', actorId);
+			return db.select().from(meetings).where(q).toSQL();
+		}
+		participantsSql(id: string) {
+			const self = this as never as { participantsBranch(role: string, edge: unknown, id: string): { toSQL(): { sql: string; params: unknown[] } } };
+			return self.participantsBranch('attendees', this.communicationConfig.roles.attendees, id).toSQL();
+		}
+	}
+	const T1 = '11111111-1111-4111-8111-111111111111';
+	const endInScope =
+		'exists (select 1 from "people" where (("people"."id" = "meeting_contacts"."contact_id") and ("people"."tenant_id" = $';
+
+	it("findByRole and participants both require the actor to be in the caller's tenant", async () => {
+		await withRequester({ userId: 'u1', organizationId: null, tenantId: T1 }, async () => {
+			const byRole = new RenderingRepository().roleSql('c1');
+			expect(byRole.sql).toContain(endInScope);
+			expect(byRole.params).toEqual(['c1', T1]);
+			const participants = new RenderingRepository().participantsSql('m1');
+			expect(participants.sql).toContain(endInScope);
+			expect(participants.params).toContain(T1);
+		});
 	});
 });
 

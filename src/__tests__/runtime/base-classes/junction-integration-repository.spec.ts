@@ -3,8 +3,9 @@
  *
  * Exercises strict dual-FK resolution (throw on unresolved), onConflictDoUpdate
  * on the (left,right,role) / (left,right) target, the composite build/parse
- * helpers (role + role-less variants), and the non-throwing lookups
- * (findByExternalIdProjected / softDeleteByExternalId).
+ * helpers (role + role-less variants), the non-throwing lookups
+ * (findByExternalIdProjected / softDeleteByExternalId), and what a link with
+ * scoped ends adds (LINK-1).
  */
 import { describe, it, expect, mock } from 'bun:test';
 import {
@@ -13,8 +14,11 @@ import {
   parseCompositeExternalId,
   type JunctionIntegrationConfig,
 } from '../../../../runtime/base-classes/junction-integration-repository';
+import { withAllTenants, withRequester } from '../../../../runtime/base-classes/tenant-context';
+import { MissingReferenceError } from '../../../../runtime/db-constraint-errors';
 import type { DrizzleClient, DrizzleTx } from '../../../../runtime/types/drizzle';
 import { pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import { drizzle as drizzlePg } from 'drizzle-orm/node-postgres';
 import { drizzle } from 'drizzle-orm/pg-proxy';
 
 // ============================================================================
@@ -101,7 +105,7 @@ class OppContactRepository extends JunctionIntegrationRepository<
 > {
   readonly table = junctionTable;
   protected readonly integrationConfig: JunctionIntegrationConfig;
-  protected readonly behaviors = { timestamps: true, softDelete: false, userTracking: false, tenantScoped: false };
+  protected readonly behaviors = { timestamps: true, softDelete: false, userTracking: false, tenantScoped: false, ends: undefined };
   constructor(db: DrizzleClient, config: JunctionIntegrationConfig = roleConfig) {
     super(db);
     this.integrationConfig = config;
@@ -232,7 +236,7 @@ describe('JunctionIntegrationRepository.integrationUpsertOne', () => {
   it('timestamps: false — no stamp, no timestamps in the projection, a non-empty conflict set', async () => {
     class NoTimestampsRepository extends OppContactRepository {
       protected override readonly behaviors = {
-        timestamps: false, softDelete: false, userTracking: false, tenantScoped: false,
+        timestamps: false, softDelete: false, userTracking: false, tenantScoped: false, ends: undefined,
       };
     }
     const m = makeMock();
@@ -314,5 +318,139 @@ describe('JunctionIntegrationRepository.softDeleteByExternalId', () => {
     m.enqueue([]); // delete RETURNING empty
     const repo = new OppContactRepository(m.db);
     expect(await repo.softDeleteByExternalId('o::c::champion', 'hubspot')).toBeNull();
+  });
+});
+
+// ============================================================================
+// LINK-1 — a link with scoped ends: the statements each path sends
+// ============================================================================
+
+describe('JunctionIntegrationRepository with scoped ends (LINK-1)', () => {
+  const orgs = pgTable('orgs', {
+    ...parentColumns,
+    tenantId: text('tenant_id'),
+    userId: text('user_id'),
+    deletedAt: timestamp('deleted_at'),
+  });
+  const T1 = 'tenant-1';
+  const asT1 = <T>(fn: () => Promise<T>) => withRequester({ userId: 'u', organizationId: null, tenantId: T1 }, fn);
+
+  /** A link between an org, whose scope is `end`, and a contact nothing scopes. */
+  function scopedRepository(db: unknown, end: { userTracking: boolean } = { userTracking: false }) {
+    class ScopedRepository extends OppContactRepository {
+      protected override readonly behaviors = {
+        timestamps: false,
+        softDelete: false,
+        userTracking: false,
+        tenantScoped: false,
+        ends: [
+          {
+            table: orgs,
+            key: 'opportunityId',
+            scope: { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, enforcement: 'strict', ...end },
+          },
+        ],
+      } as never;
+      check = this.assertEndsReadable.bind(this);
+    }
+    return new ScopedRepository(db as never, {
+      left: { column: 'opportunityId', refTable: orgs },
+      right: { column: 'contactId', refTable: contacts },
+      roleColumn: null,
+    });
+  }
+
+  /** That repository over a proxy client that records each statement and answers it with one id. */
+  function recording(rows: unknown[][] = [['row-1']], end?: { userTracking: boolean }) {
+    const sent: Array<{ sql: string; params: unknown[] }> = [];
+    const db = drizzle(async (sql, params) => {
+      sent.push({ sql, params });
+      return { rows };
+    });
+    return { repo: scopedRepository(db, end), sent };
+  }
+
+  it("a sync resolves an end in the caller's tenant, a soft-deleted one included", async () => {
+    const { repo, sent } = recording([]);
+    await asT1(() => repo.findByExternalIdProjected('o::c', 'crm'));
+    expect(sent[0]!.sql).toContain('"orgs"."tenant_id" = $3');
+    expect(sent[0]!.params.slice(0, 3)).toEqual(['crm', 'o', T1]);
+    // The differ must still see a soft-deleted parent, or its link would look new on every run.
+    expect(sent[0]!.sql).not.toContain('deleted_at');
+  });
+
+  // A sync runs for a tenant. An external id is unique in one, so whose row the parent is doesn't come into it: read by
+  // user, another user's parent would be "not integrated yet", and a job with no user would throw.
+  it('a sync with a tenant and no user finds, reads and deletes a link to a row somebody owns', async () => {
+    const { repo, sent } = recording([['row-1']], { userTracking: true });
+    const asJob = <T>(fn: () => Promise<T>) => withRequester({ tenantId: T1 }, fn);
+    await asJob(async () => {
+      expect(await repo.findByExternalIdProjected('o::c', 'crm')).not.toBeNull();
+      expect(await repo.softDeleteByExternalId('o::c', 'crm')).toEqual({ id: 'o::c' });
+      // The transaction handle stands in for one: the proxy client has no transactions.
+      const tx = (repo as unknown as { db: DrizzleTx }).db;
+      await repo.integrationUpsertOne(
+        { opportunityExternalId: 'o', contactExternalId: 'c', role: '', userId: '' },
+        'crm',
+        tx,
+      );
+    });
+    // Three statements each: the org in the caller's tenant, the contact, and the link by the two ids.
+    expect(sent.map((s) => s.sql.split(' ')[0])).toEqual([
+      'select', 'select', 'select',
+      'select', 'select', 'delete',
+      'select', 'select', 'insert',
+    ]);
+    for (const at of [0, 3, 6]) expect(sent[at]!.params).toContain(T1);
+    expect(sent.filter((s) => s.sql.includes('user_id'))).toEqual([]);
+  });
+
+  it("create reads each scoped end under its read scope first, and sends no insert when it isn't there", async () => {
+    const { repo, sent } = recording([]);
+    const refused = asT1(() => repo.create({ opportunityId: 'o-1', contactId: 'c-1' }));
+    await expect(refused).rejects.toBeInstanceOf(MissingReferenceError);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.sql).toBe(
+      'select "id" from "orgs" where (("orgs"."id" = $1) and (((("orgs"."deleted_at" is null)) and ("orgs"."tenant_id" = $2)))) limit $3',
+    );
+  });
+
+  it('an update checks only an end it moves: a link written back whole names no new one', async () => {
+    const { repo, sent } = recording([]);
+    const pair = { opportunityId: 'o-1', contactId: 'c-1' };
+    await asT1(() => repo.check({ ...pair, role: 'x' }, undefined, pair));
+    await asT1(() => repo.check({ role: 'x' }, undefined, pair));
+    expect(sent).toEqual([]);
+    await expect(asT1(() => repo.check({ opportunityId: 'o-2' }, undefined, pair))).rejects.toBeInstanceOf(MissingReferenceError);
+  });
+
+  it('a refused link ends its batch: no other insert is sent, before the rollback or after it', async () => {
+    // A pg client, down to what matters here: it takes statements at once and answers them one by one, in order.
+    const sent: string[] = [];
+    let answered: Promise<unknown> = Promise.resolve();
+    const client = {
+      query: (query: string | { text: string }, params: unknown[] = []) => {
+        sent.push(typeof query === 'string' ? query : query.text);
+        const answer = { rows: params.includes('theirs') ? [] : [['o-1']] };
+        answered = answered.then(() => new Promise((resolve) => setTimeout(resolve, 0, answer)));
+        return answered;
+      },
+    };
+    const db = drizzlePg({ client: client as never });
+    const repo = scopedRepository(db);
+    const batch = ['theirs', 'o-1', 'o-2'].map((opportunityId) => ({ opportunityId, contactId: 'c-1' }));
+    const refused = asT1(() => db.transaction((tx) => repo.upsertMany(batch, tx as never)));
+    await expect(refused).rejects.toBeInstanceOf(MissingReferenceError);
+    // Whatever the other inputs still had to send, they would send now, outside the transaction.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sent.map((sql) => sql.split(' ')[0])).toEqual(['begin', 'select', 'rollback']);
+  });
+
+  it('no write runs inside withAllTenants(), and the refusal says why', async () => {
+    const { repo, sent } = recording();
+    await expect(
+      asT1(() => withAllTenants(() => repo.create({ opportunityId: 'o-1', contactId: 'c-1' }))),
+    ).rejects.toThrow(/a link has no tenant of its own to name/);
+    expect(sent).toEqual([]);
   });
 });

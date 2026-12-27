@@ -777,7 +777,8 @@ async function main(): Promise<number> {
     // `junction new` again, must leave all four byte-identical (before JUNC-0
     // the second `entity new` deleted the injected fan-out, silently). Then
     // delete the junction YAML: the next `entity new` drops its fan-out from
-    // both parents, and the project still typechecks.
+    // both parents, and with the junction's own folder deleted too the project
+    // still typechecks.
     let reference: Map<string, string> | null = null;
     if (exitCode === 0) {
       const dir = result.projectDir;
@@ -803,6 +804,14 @@ async function main(): Promise<number> {
         if (rel.endsWith('.service.ts')) {
           assertAbsent(src, /forwardRef/, `${rel}: no forwardRef after the junction YAML is removed`);
         }
+      }
+      // The junction's own folder is the author's to delete, as an entity's is. With no YAML the junction is out of the
+      // manifest, so its leftover repository has no scope to read and doesn't compile (LINK-1). With the folder gone,
+      // `tsc` proves nothing else still reaches for it.
+      for (const f of removed) {
+        const folder = path.join(dir, P.modules, emittedDir(pluralize(f.replace(/\.yaml$/, ''))));
+        if (!fs.existsSync(folder)) throw new Error(`no generated junction folder at ${folder}`);
+        fs.rmSync(folder, { recursive: true });
       }
       const tscAfter = runSilent('bunx tsc --noEmit --skipLibCheck', dir);
       const afterErrors = tscGateErrors({ code: tscAfter.code, output: tscAfter.out + tscAfter.err }, dir);

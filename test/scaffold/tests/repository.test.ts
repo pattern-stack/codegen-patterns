@@ -247,7 +247,7 @@ d('upsertMany', () => {
   });
 
   test('upsertMany INSERTS every input — the base default does not merge', async () => {
-    // `BaseRepository.upsertMany` is `Promise.all(inputs.map(create))`; the
+    // `BaseRepository.upsertMany` is one `create` per input, in order; the
     // conflict-target merge lives on the family bases (MetadataEntityRepository,
     // IntegratedEntityRepository). A full row therefore inserts; a partial one
     // hits the table's NOT NULL columns, which is the honest behaviour of this

@@ -1,0 +1,9 @@
+# LINK-1: a link between a global entity (`account`) and a tenant-scoped one (`work_site`). An account is anyone's to
+# read, so only the work site's scope says whose link this is. `link-scope.test.ts` drives it.
+pattern: Junction
+between: [account, work_site]
+temporal: false
+sourced: false
+expose_on_parent:
+  left: false
+  right: false

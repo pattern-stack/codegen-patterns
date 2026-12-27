@@ -123,6 +123,18 @@ required `inverse:` naming the owner's edge). What each relationship `type:` is 
   owner on to its children; the runtime has one predicate for both (`followedRowPredicate`). A part's owner edge is never
   null (`belongsToOptional` reads `owns`); a reference to such a part is optional.
 
+### Links (`pattern: Junction`, LINK-1, `docs/specs/LINK-1.md`)
+
+**A link is in scope exactly when both its ends are.** A junction declares no scope and has no tenant column; its scope
+is derived (`scopeOfLink`, `src/emitters/relations/scope.ts`) as `ends`, one `EXISTS` per end that can drop a row, under
+the end's whole scope with its tenant axis on. It rides `scopeFilter` like `ownerScope`, is printed once in the manifest's
+`<TABLE>_SCOPE` (link tables are in `SCOPES` / `rootScope` too), and the junction repository reads `SCOPES.<table>.ends`.
+The key is required on `JunctionIntegrationRepository`, so a repository that doesn't state it doesn't compile. A link's own
+edges are never null. Writes check the ends they name (`assertEndsReadable`) and answer as Postgres does for an id that
+names no row (`MissingReferenceError`). A write of a link with a tenant-scoped end is refused inside `withAllTenants()`.
+A sync looks its ends up by tenant alone, so it needs no user. A many-role's `via.scope` is the same constant. ADR-048
+step 5 replaces the junction, and `ends` with it.
+
 ### Shapes (`shapes:`, ADR-048 §3, `docs/specs/SHAPES-1.md`)
 
 `shapes: { reference, summary }` lists columns; `detailed` is derived (every column, each `belongs_to` target as its

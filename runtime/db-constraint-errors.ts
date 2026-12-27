@@ -56,6 +56,24 @@ interface PgErrorShape {
 
 const CODES = new Set(['23503', '23505']);
 
+/**
+ * A foreign key refused before the write, because it names no row the caller can read. It carries what Postgres sends
+ * for an id that names no row at all, so `constraintViolationOf` answers both the same way and never says that the row
+ * exists for someone else. It names no constraint, because the write never reached one.
+ */
+export class MissingReferenceError extends Error {
+  readonly code = '23503';
+  readonly detail: string;
+
+  /** `column` and `referencedTable` by their names in the database, as Postgres prints them. */
+  constructor(column: string, value: string, referencedTable: string) {
+    const detail = `Key (${column})=(${value}) is not present in table "${referencedTable}".`;
+    super(detail);
+    this.name = 'MissingReferenceError';
+    this.detail = detail;
+  }
+}
+
 function driverError(err: unknown): PgErrorShape | null {
   let current: unknown = err;
   for (let depth = 0; depth < 8 && current !== null && typeof current === 'object'; depth += 1) {

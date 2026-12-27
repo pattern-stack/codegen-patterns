@@ -87,6 +87,12 @@ export type ScopeConfig = TenantAxis & {
    * `baseScope`, or an `ownerScope` of its own: chains are allowed, P3).
    */
   ownerScope?: OwnerScope;
+  /**
+   * `pattern: Junction` (LINK-1): the two entities a link joins, for a link. A link has no scope columns of its own;
+   * it is in scope exactly when both its ends are. An end that can drop no row is left out, so this is absent when
+   * neither can.
+   */
+  ends?: readonly LinkEnd[];
 };
 
 /**
@@ -102,6 +108,20 @@ export interface OwnerScope {
   /** The part's key column's property key, e.g. `'workOrderId'`. */
   key: string;
   /** The owner's scope, its tenant axis off. */
+  scope: ScopeConfig;
+}
+
+/**
+ * One end of a link: `EXISTS (SELECT 1 FROM <end> WHERE <end>.id = <link>.<key> AND <the end's own scope>)`. `scope` is
+ * the end's WHOLE scope, its tenant axis included: a composite key pins a part's tenant to its owner's, and nothing
+ * pins a link's.
+ */
+export interface LinkEnd {
+  /** The end's table, as exported from the generated schema. */
+  table: PgTable;
+  /** The link's key column's property key, e.g. `'workshopId'`. */
+  key: string;
+  /** The end's scope, as the end's own reads apply it. */
   scope: ScopeConfig;
 }
 
@@ -146,24 +166,27 @@ export function isUnscoped(cfg: ScopeConfig): boolean {
     !cfg.softDelete &&
     !cfg.userTracking &&
     cfg.baseScope === undefined &&
-    cfg.ownerScope === undefined
+    cfg.ownerScope === undefined &&
+    cfg.ends === undefined
   );
 }
 
 /**
  * A scope with its lifecycle guards off — what a by-id WRITE applies
  * (`BaseRepository.scopeConfigFor` with no guards): `softDelete` off here and at
- * every level below it (a child's base, an owner chain); the user and tenant axes
- * stay. So an `update` / `delete` of a part whose owner is soft-deleted still
- * matches the part, as one of a child whose base is soft-deleted does.
+ * every level below it (a child's base, an owner chain, a link's ends); the user
+ * and tenant axes stay. So an `update` / `delete` of a part whose owner is
+ * soft-deleted still matches the part, as one of a child whose base is
+ * soft-deleted does.
  */
 export function withoutLifecycle(cfg: ScopeConfig): ScopeConfig {
-  const { baseScope, ownerScope } = cfg;
+  const { baseScope, ownerScope, ends } = cfg;
   return {
     ...cfg,
     softDelete: false,
     ...(baseScope === undefined ? {} : { baseScope: { ...baseScope, scope: withoutLifecycle(baseScope.scope) } }),
     ...(ownerScope === undefined ? {} : { ownerScope: { ...ownerScope, scope: withoutLifecycle(ownerScope.scope) } }),
+    ...(ends === undefined ? {} : { ends: ends.map((end) => ({ ...end, scope: withoutLifecycle(end.scope) })) }),
   };
 }
 
@@ -256,8 +279,8 @@ export function userScopePredicateFor(
 }
 
 /**
- * The guard on a row this one follows — a child's base row (RFC-0006 §2.3) or a
- * part's owner row (PART-2): this row is in scope only while that one is. One
+ * The guard on a row this one follows — a child's base row (RFC-0006 §2.3), a
+ * part's owner row (PART-2) or a link's end (LINK-1): this row is in scope only while that one is. One
  * `EXISTS` on that row's primary key, that row's own scope inside it (so a base
  * that is a part, or an owner that is itself a part or a family child, nests its
  * own `EXISTS`), riding every call site of {@link scopeFilter} — the root and
@@ -287,7 +310,7 @@ function followedRowPredicate(
 /**
  * The full scope predicate for one table: soft-delete, then the user axis, then
  * the tenant axis, then (for an inheriting child) the base row's own scope, then
- * (for a part) the owner row's.
+ * (for a part) the owner row's, then (for a link) each end's.
  * `undefined` when nothing applies.
  *
  * Conjunct order is fixed (and asserted) so the SQL a query renders is stable
@@ -318,6 +341,12 @@ export function scopeFilter(
   const owned = cfg.ownerScope && followedRowPredicate(table, cfg.ownerScope, cfg.ownerScope.key, owner);
   if (owned) conditions.push(owned);
 
+  // A link's ends join on its two keys.
+  for (const end of cfg.ends ?? []) {
+    const inScope = followedRowPredicate(table, end, end.key, owner);
+    if (inScope) conditions.push(inScope);
+  }
+
   if (conditions.length === 0) return undefined;
   if (conditions.length === 1) return conditions[0];
   return and(...conditions);
@@ -339,7 +368,7 @@ export function hopScope(table: PgTable, cfg: ScopeConfig, owner: string): SQL {
 
 /**
  * The scope of an entity that declares none — every axis off. The manifest's
- * `SCOPES` map names it explicitly for every unscoped entity table, so an
+ * `SCOPES` map names it explicitly for every unscoped table, so an
  * ABSENT key is never read as "unscoped" (READ-1 §5.1): a table missing from the
  * map is a type error at `SCOPES.<table>`, not a silent no-filter.
  */
@@ -352,14 +381,14 @@ export const UNSCOPED: ScopeConfig = Object.freeze({
 
 /**
  * A {@link ScopeConfig} bound to the table it describes. The manifest emits every
- * entity table's scope as one (`SCOPES.<table>`, `<TABLE>_SCOPE`), so the table
+ * table's scope as one (`SCOPES.<table>`, `<TABLE>_SCOPE`), so the table
  * a scope belongs to travels with it in the TYPE: {@link scopedRoot} infers its
  * table from it, and handing one table's scope to another table's query is a
  * compile error rather than a wrong posture (READ-1 §5.2).
  */
 export type TableScope<T extends PgTable> = ScopeConfig & { readonly table: T };
 
-/** Bind a scope to its table — what the manifest emits for every entity table. */
+/** Bind a scope to its table — what the manifest emits for every entity and junction table. */
 export function tableScope<T extends PgTable>(table: T, cfg: ScopeConfig): TableScope<T> {
   return Object.freeze({ ...cfg, table });
 }

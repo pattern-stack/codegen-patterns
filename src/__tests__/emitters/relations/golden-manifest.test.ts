@@ -131,15 +131,21 @@ describe('relations golden manifest', () => {
 		expect(emitted).toContain(
 			"export const CONTACTS_SCOPE = tableScope(schema.contacts, { tenantScoped: false, softDelete: true, userTracking: false, enforcement: 'lenient' });",
 		);
-		// note / opportunity / person / the junction declare nothing, so no constant.
+		// note / opportunity / person declare nothing, so no constant.
 		expect(emitted).not.toContain('NOTES_SCOPE');
 		expect(emitted).not.toContain('OPPORTUNITIES_SCOPE');
 		expect(emitted).not.toContain('PERSONS_SCOPE');
-		expect(emitted).not.toContain('OPPORTUNITY_CONTACTS_SCOPE');
 	});
 
-	// ── READ-1 (#843): the exported root scope of every entity table ──────────
-	it('exports SCOPES — every entity table, unscoped ones as UNSCOPED, junctions absent', () => {
+	it("a link's constant names its scoped end's own (LINK-1)", () => {
+		// Only `contact` can drop a row, so it is the only end. `scope:` is a reference: one printed copy per scope.
+		expect(emitted).toContain(
+			"export const OPPORTUNITY_CONTACTS_SCOPE = tableScope(schema.opportunityContacts, { tenantScoped: false, softDelete: false, userTracking: false, enforcement: 'lenient', ends: [{ table: schema.contacts, key: 'contactId', scope: CONTACTS_SCOPE }] });",
+		);
+	});
+
+	// ── READ-1 (#843), LINK-1: the exported root scope of every table ─────────
+	it('exports SCOPES — every entity and junction table, unscoped ones as UNSCOPED', () => {
 		const block = emitted.slice(emitted.indexOf('export const SCOPES = {'));
 		const body = block.slice(0, block.indexOf('} as const satisfies'));
 		expect(body).toContain('\taccounts: ACCOUNTS_SCOPE,');
@@ -147,19 +153,20 @@ describe('relations golden manifest', () => {
 		expect(body).toContain('\tnotes: tableScope(schema.notes, UNSCOPED),');
 		expect(body).toContain('\topportunities: tableScope(schema.opportunities, UNSCOPED),');
 		expect(body).toContain('\tpersons: tableScope(schema.persons, UNSCOPED),');
-		// The junction declares no scope of its own (REL-2 §1.5) — not a root.
-		expect(body).not.toContain('opportunityContacts');
+		expect(body).toContain('\topportunityContacts: OPPORTUNITY_CONTACTS_SCOPE,');
 		expect(emitted).toContain('} as const satisfies Partial<Record<keyof typeof schema, ScopeConfig>>;');
 	});
 
-	it('exports rootScope — one typed root-scope factory per entity table (review #10)', () => {
+	it('exports rootScope — one typed root-scope factory per table (review #10)', () => {
 		expect(emitted).toContain(
 			'\taccounts: (owner: string) => scopedRoot(SCOPES.accounts, owner),',
 		);
 		expect(emitted).toContain(
 			'\tnotes: (owner: string) => scopedRoot(SCOPES.notes, owner),',
 		);
-		expect(emitted).not.toMatch(/\topportunityContacts: \(owner/);
+		expect(emitted).toContain(
+			'\topportunityContacts: (owner: string) => scopedRoot(SCOPES.opportunityContacts, owner),',
+		);
 	});
 
 	it('every relation whose target is scoped carries a where — and no other does', () => {
@@ -170,7 +177,7 @@ describe('relations golden manifest', () => {
 		for (const line of relationLines) {
 			// The target table is the one named right after `r.one.` / `r.many.`.
 			const target = /r\.(?:one|many)\.(\w+)\(/.exec(line)?.[1];
-			const scoped = target === 'accounts' || target === 'contacts';
+			const scoped = target === 'accounts' || target === 'contacts' || target === 'opportunityContacts';
 			if (scoped) {
 				expect(line, `scoped hop without a predicate: ${line.trim()}`).toContain(
 					'where: { RAW: (t) => hopScope(t,',

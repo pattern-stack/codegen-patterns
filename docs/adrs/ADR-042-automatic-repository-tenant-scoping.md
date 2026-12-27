@@ -440,8 +440,12 @@ than deleted, because the answers are the decisions.
 ## Open follow-ups (tracked as issues)
 
 - **#702** — cross-table integration FK resolution is still unscoped. The `refTable: 'self'` case is scoped; a
-  cross-table resolver needs the per-entity `tenantScoped` fact that must travel as generated data.
+  cross-table resolver needs the per-entity `tenantScoped` fact that must travel as generated data. *Revised
+  2026-12-23 (LINK-1): the junction half is closed. A junction's sync resolves both ends in the caller's tenant.*
 - **#703** — tenant-scoped upsert on a caller-supplied conflict target (`MetadataEntityRepository.upsertMany`, EAV
   value tables). Both fail closed today.
-- **#704** — junction repositories are not tenant-scopable; the residual is bounded but real.
+- ~~**#704** — junction repositories are not tenant-scopable; the residual is bounded but real.~~ *Closed 2026-12-23
+  (LINK-1, `docs/specs/LINK-1.md`): a junction row is in scope exactly when both the rows it joins are. No tenant column
+  and no key to declare: the scope is derived from the two entities, and a repository's reads and writes of a link, every
+  hop into it and `rootScope` apply it. A junction's sync applies the tenant alone.*
 - RLS (§7 step 4) remains optional and consumer-authored. Codegen emits no policies.

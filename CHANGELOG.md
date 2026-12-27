@@ -69,6 +69,47 @@ Spec: `docs/specs/J-3.md`.
   schema barrel re-exports the package's tables, so its next migration has them.
 - The codegen peer range is `@pattern-stack/jobs ^0.3.0`.
 
+### Fixed
+
+#### A link is in scope exactly when both its ends are (#704, #862, the junction half of #702)
+
+- A `pattern: Junction` row has no tenant column, and every reader took that to mean "unscoped". With one end global and
+  the other tenant-scoped, a caller read and wrote every tenant's links. Now a link follows both the rows it joins:
+  - another tenant's or another user's row, or a soft-deleted one, takes its links out of the global row's `with`, the
+    pairing finders, `list`, `count`, `listAssoc`, and a hand-written `db.query` with `rootScope`;
+  - restore the row and its links come back. Nothing is written to a link.
+- `listAssoc` no longer returns `{ entity: undefined, link }`, and its `limit` counts links the caller can read.
+- `attach` and `updateLink` to a row the caller can't read are refused with the answer an id that names no row gets, a
+  422 `foreign_key_violation` (`constraint: null`). It used to write the link, or answer 409 when the other tenant
+  already had it.
+- A junction's sync resolves both ends in the caller's tenant, so two tenants that share an external id each link their
+  own row. It asks for nothing else: a job with a tenant and no user links a row whoever owns it.
+- `BaseRepository.upsertMany` writes its inputs one after another, for every repository. A link's `create` now reads
+  before it inserts, and inputs sent side by side would go on inserting after a refused one had rolled the transaction
+  back.
+- `participants` and `findByRole` skip links the caller can't read.
+- Not covered: an Electric shape of a junction table (#733) and a semantic query still see every link.
+- How: a link's scope is derived from its two entities (`ends`) and printed once in the manifest. No table changes, no new
+  YAML key, and a link between two unscoped entities runs the same SQL as before.
+- Spec: `docs/specs/LINK-1.md`. Dated notes in ADR-041.1, ADR-042, REL-1, REL-2, READ-1, TEN-1 and CAP-3.
+
+##### Upgrading
+
+- Vendored runtime (`runtime: vendored`): run `codegen project update` first.
+- Run `entity new --all` and `junction new --all`. Between the two, each junction repository is a compile error
+  ("Property 'ends' is missing").
+- If you deleted a junction's YAML and kept its folder, delete the folder: its repository no longer compiles.
+- Reading or writing a link needs what reading its entities needs: a requester when one is tenant-scoped, with a `userId`
+  in it when one is `user_tracking` (or the `'superuser'` scope). A sync needs only the tenant.
+- A write of a link with a tenant-scoped end is refused inside `withAllTenants()`; use `withTenantScope(tenantId, fn)`.
+- Your own code that creates links side by side in one transaction (`Promise.all` over `create(input, tx)`) must create
+  them one after another, or a refused link leaves the others written.
+- `link.<end>` in an include loses its `| null`.
+- A link stored across two tenants is in nobody's scope. It stays in the table until deleted in SQL.
+- Hand-written code:
+  - a `JunctionIntegrationRepository` needs `ends: SCOPES.<table>.ends` in its `behaviors`;
+  - a `communicationConfig` replaces a many-role's `via.table` with `via.scope: SCOPES.<table>`.
+
 ## [0.37.1] — 2026-11-29
 
 Two fixes to 0.37.0's data model.

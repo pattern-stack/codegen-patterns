@@ -13,11 +13,9 @@ import { DRIZZLE } from '<%= drizzleTokenImport %>';
 import type { DrizzleClient, DrizzleTx } from '<%= drizzleTypeImport %>';
 import { JunctionIntegrationRepository } from '<%= junctionIntegrationRepositoryImport %>';
 import type { JunctionIntegrationConfig } from '<%= junctionIntegrationRepositoryImport %>';
-// REL-2 (#587): the generated relation graph binds the repository's third type
-// parameter. A junction table declares no scope of its own, so no hop INTO it
-// carries a predicate — REL-2 §1.5 measures exactly what that does and does not
-// allow, and a characterisation test pins it.
-import type { Relations } from '<%= relationsImport %>';
+// The generated relation graph: `Relations` binds the repository's third type
+// parameter (REL-2, #587), and `SCOPES` carries the scope of both its ends (LINK-1).
+import { SCOPES, type Relations } from '<%= relationsImport %>';
 <%_ integrationParentImports.forEach((imp) => { _%>
 import { <%= imp.table %> } from '<%= imp.importPath %>';
 <%_ }); _%>
@@ -64,9 +62,10 @@ export class <%= classNames.repository %> extends JunctionIntegrationRepository<
     timestamps: <%= timestamps %>,
     softDelete: false,
     userTracking: false,
-    // Junction tables are not tenant-scopable in v1 (ADR-042 / TEN-1 §11):
-    // `JunctionDefinitionSchema` is `.strict()` and declares no such key.
+    // A junction table has no tenant column: a link is in scope exactly when both
+    // the rows it joins are, and `ends` is how (LINK-1).
     tenantScoped: false as const,
+    ends: SCOPES.<%= tableVarName %>.ends,
   };
 
   // Inbound-integration write surface (#374). Both endpoints resolve strictly against
@@ -131,7 +130,7 @@ export class <%= classNames.repository %> extends JunctionIntegrationRepository<
 
   /**
    * Update every row linking this <%= leftColumn %> and <%= rightColumn %>, with the same timestamps `update` stamps.
-   * Returns the updated rows; none when the pair isn't linked.
+   * Returns the updated rows; none when the pair isn't linked. Moving the link to a row the caller can't read is refused.
    */
   async updateLink(
     <%= leftColumnCamel %>: string,
@@ -140,6 +139,7 @@ export class <%= classNames.repository %> extends JunctionIntegrationRepository<
     tx?: DrizzleTx,
   ): Promise<<%= classNames.entity %>[]> {
     this.assertTenantWritable('update');
+    await this.assertEndsReadable(input as globalThis.Record<string, unknown>, tx, { <%= leftColumnCamel %>, <%= rightColumnCamel %> });
     const data = this.deriveColumns(
       this.guardTenantOnUpdate(this.withTimestamps(input as globalThis.Record<string, unknown>, 'update')),
       'update',

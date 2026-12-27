@@ -27,6 +27,9 @@ export * from '@gen/modules/regions/region.entity';
 export * from '@gen/modules/sites/site.entity';
 export * from '@gen/modules/sensors/sensor.entity';
 export * from '@gen/modules/site-sensors/site-sensor.entity';
+// LINK-1: a link between a global and a tenant-scoped entity, and one that syncs from a provider.
+export * from '@gen/modules/account-work-sites/account-work-site.entity';
+export * from '@gen/modules/org-lead-smart-lights/org-lead-smart-light.entity';
 // PART-1 (ADR-048 §2): a tenant-scoped owner and its part, pinned to one tenant by a composite key.
 export * from '@gen/modules/work-orders/work-order.entity';
 export * from '@gen/modules/work-order-lines/work-order-line.entity';
@@ -287,4 +290,24 @@ export const capMeetingContacts = pgTable(
     capContactId: uuid('cap_contact_id').notNull().references(() => capContacts.id),
   },
   (t) => [primaryKey({ columns: [t.capMeetingId, t.capContactId] })],
+);
+
+/** LINK-1: a many-role whose actor is tenant-scoped (`tenant_entities`), so its links are only the caller's. */
+export const capMeetingGuests = pgTable(
+  'cap_meeting_guests',
+  {
+    capMeetingId: uuid('cap_meeting_id').notNull().references(() => capMeetings.id),
+    guestId: uuid('guest_id').notNull().references(() => tenantEntities.id),
+  },
+  (t) => [primaryKey({ columns: [t.capMeetingId, t.guestId] })],
+);
+
+/** LINK-1: a synced link whose tenant-scoped end also belongs to a user (`tenant_crm_entities`). */
+export const crmOwnedLinks = pgTable(
+  'crm_owned_links',
+  {
+    crmEntityId: uuid('crm_entity_id').notNull().references(() => crmEntities.id),
+    ownedEntityId: uuid('owned_entity_id').notNull().references(() => tenantCrmEntities.id),
+  },
+  (t) => [primaryKey({ columns: [t.crmEntityId, t.ownedEntityId] })],
 );

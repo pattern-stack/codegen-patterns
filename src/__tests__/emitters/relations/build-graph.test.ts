@@ -209,7 +209,8 @@ describe('buildRelationGraph — belongs_to', () => {
 		});
 	});
 
-	describe('a junction’s own edge to an endpoint (#850)', () => {
+	// LINK-1: the link's own scope requires both its ends to be in scope, so a link that was read has both.
+	describe('a junction’s own edge to an endpoint is never null (#850, LINK-1)', () => {
 		const endpoints = (contactExtra: Record<string, unknown>) =>
 			context(
 				[
@@ -222,19 +223,19 @@ describe('buildRelationGraph — belongs_to', () => {
 				[junction('opportunity', 'contact')],
 			);
 
-		it('is required onto an unscoped endpoint', () => {
+		it('onto an unscoped endpoint', () => {
 			expect(edge(endpoints({}), 'opportunityContacts', 'contact').optional).toBe(false);
 		});
 
-		it('is optional onto a soft-deleting endpoint', () => {
+		it('onto a soft-deleting endpoint', () => {
 			expect(
 				edge(endpoints({ behaviors: ['soft_delete'] }), 'opportunityContacts', 'contact').optional,
-			).toBe(true);
+			).toBe(false);
 		});
 
-		it('is optional onto a tenant-scoped endpoint — a junction declares no scope of its own', () => {
+		it('onto a tenant-scoped endpoint', () => {
 			expect(edge(endpoints({ tenant_scoped: true }), 'opportunityContacts', 'contact').optional).toBe(
-				true,
+				false,
 			);
 		});
 	});
@@ -589,7 +590,7 @@ describe('manifest rendering', () => {
 		const empty = emptyRelationsManifest();
 		expect(empty).toContain("import * as schema from './schema';");
 		expect(empty).toContain('export const relations = defineRelations(schema, () => ({}));');
-		expect(empty).toBe(buildRelationsManifest({ tables: [], warnings: [], entityScopes: [] }));
+		expect(empty).toBe(buildRelationsManifest({ tables: [], warnings: [], tableScopes: [] }));
 		// SCOPES / rootScope exist on every project; an empty one imports nothing from
 		// the runtime (`project init` writes it before any runtime alias resolves).
 		expect(empty).not.toContain('scope-filters');
@@ -603,7 +604,7 @@ describe('manifest rendering', () => {
 		const out = buildRelationsManifest({
 			tables: [],
 			warnings: [],
-			entityScopes: [{ table: 'notes', scope: null }],
+			tableScopes: [{ table: 'notes', scope: null }],
 		});
 		expect(out).toContain(
 			"import { scopedRoot, tableScope, UNSCOPED, type ScopeConfig } from '@shared/base-classes/scope-filters';",
@@ -751,36 +752,95 @@ describe('every edge carries its TARGET\'s scope', () => {
 		});
 	});
 
-	// REL-2 §1.5: a junction declares no scope of its own, so no hop INTO it
-	// carries a predicate. A characterisation test — the day junctions become
-	// scopable, this is the gate that says so.
-	it('a hop into the junction TABLE carries no predicate; its own edges do', () => {
-		const junctionDef = junction('opportunity', 'contact');
+});
+
+// LINK-1 — a link is in scope exactly when both its ends are. A link declares nothing: its scope is derived from the
+// two entities `between:` names.
+describe('buildRelationGraph — a link follows both its ends (LINK-1)', () => {
+	const off = { tenantScoped: false, softDelete: false, userTracking: false, enforcement: 'lenient' };
+	const tenant = { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false, enforcement: 'strict' };
+	const softDelete = { ...off, softDelete: true };
+	const entity = (name: string, plural: string, relationships: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => ({
+		entry: registryEntry(name, plural),
+		def: definition(name, plural, {}, relationships, extra),
+	});
+	const linkScope = (ctx: RelationsEmitContext, table: string) =>
+		buildRelationGraph(ctx).tableScopes.find((e) => e.table === table)?.scope;
+
+	it('its scope lists each end in `between:` order: the table, the link key, and the whole scope with its tenant', () => {
 		const ctx = context(
 			[
-				{
-					entry: registryEntry('contact', 'contacts'),
-					def: definition('contact', 'contacts', {}, {}, { tenant_scoped: true }),
-				},
-				{
-					entry: registryEntry('opportunity', 'opportunities'),
-					def: definition('opportunity', 'opportunities', {}, {}, { tenant_scoped: true }),
-				},
+				entity('opportunity', 'opportunities', {}, { tenant_scoped: true }),
+				entity('contact', 'contacts', {}, { behaviors: ['soft_delete'] }),
 			],
-			[junctionDef],
+			[junction('opportunity', 'contact')],
 		);
-		const graph = buildRelationGraph(ctx);
-		const byTable = new Map(graph.tables.map((t) => [t.table, t.edges]));
+		const scope = {
+			...off,
+			ends: [
+				{ table: 'opportunities', key: 'opportunityId', scope: tenant },
+				{ table: 'contacts', key: 'contactId', scope: softDelete },
+			],
+		};
+		expect(linkScope(ctx, 'opportunityContacts')).toEqual(scope as never);
+		// The hop into the link rows carries it, from either end.
+		expect(edge(ctx, 'opportunities', 'opportunityContacts').targetScope).toEqual(scope as never);
+		expect(edge(ctx, 'contacts', 'opportunityContacts').targetScope).toEqual(scope as never);
+		// And its own edges keep their ends' scope.
+		expect(edge(ctx, 'opportunityContacts', 'opportunity').targetScope).toEqual(tenant as never);
+	});
 
-		const toJunctionRows = byTable
-			.get('contacts')
-			?.find((e) => e.targetTable === 'opportunityContacts');
-		expect(toJunctionRows?.targetScope).toBeNull();
+	it('an end that can drop no row is left out, and a link between two such ends has no scope', () => {
+		const oneGlobal = context(
+			[entity('opportunity', 'opportunities'), entity('contact', 'contacts', {}, { tenant_scoped: true })],
+			[junction('opportunity', 'contact')],
+		);
+		expect(linkScope(oneGlobal, 'opportunityContacts')?.ends).toEqual([
+			{ table: 'contacts', key: 'contactId', scope: tenant },
+		] as never);
 
-		// The junction's own belongs_to edges DO carry the endpoints' scope.
-		for (const edge of byTable.get('opportunityContacts') ?? []) {
-			expect(edge.targetScope?.tenantScoped).toBe(true);
-		}
+		const bothGlobal = context(
+			[entity('opportunity', 'opportunities'), entity('contact', 'contacts')],
+			[junction('opportunity', 'contact')],
+		);
+		// Listed, and as null: an absent table must never read as "unscoped" (READ-1 §5.1).
+		expect(linkScope(bothGlobal, 'opportunityContacts')).toBeNull();
+		expect(edge(bothGlobal, 'opportunities', 'opportunityContacts').targetScope).toBeNull();
+	});
+
+	it("its constant is declared after its ends', though its own name sorts first", () => {
+		const ctx = context(
+			[entity('account', 'accounts'), entity('work_site', 'work_sites', {}, { tenant_scoped: true })],
+			[junction('account', 'work_site')],
+		);
+		const manifest = buildRelationsManifest(buildRelationGraph(ctx));
+		// It names WORK_SITES_SCOPE, and a `const` read above its declaration throws when the module loads.
+		const constants = [...manifest.matchAll(/^export const (\w+_SCOPE) =/gm)].map((m) => m[1]);
+		expect(constants).toEqual(['WORK_SITES_SCOPE', 'ACCOUNT_WORK_SITES_SCOPE']);
+	});
+
+	it('an end that is a part, or a family child, brings the row it follows', () => {
+		const order = entity('order', 'orders', {}, { behaviors: ['soft_delete'] });
+		const line = entity('order_line', 'order_lines', {
+			order: { type: 'part_of', target: 'order', foreign_key: 'order_id', inverse: 'lines' },
+		});
+		const device = {
+			entry: registryEntry('device', 'devices'),
+			def: definition('device', 'devices', { kind: { type: 'enum', choices: ['lamp', 'plug'], required: true } }, {}, {
+				discriminator: 'kind',
+				behaviors: ['soft_delete'],
+			}),
+		};
+		const lamp = entity('lamp', 'lamps', {}, { inherits: 'device' });
+		const ctx = context([order, line, device, lamp], [junction('order_line', 'lamp')]);
+		expect(linkScope(ctx, 'orderLineLamps')?.ends).toEqual([
+			{
+				table: 'order_lines',
+				key: 'orderLineId',
+				scope: { ...off, ownerScope: { table: 'orders', key: 'orderId', scope: softDelete } },
+			},
+			{ table: 'lamps', key: 'lampId', scope: { ...off, baseScope: { table: 'devices', scope: softDelete } } },
+		] as never);
 	});
 });
 
@@ -909,7 +969,7 @@ describe('buildRelationGraph — a part follows its owner (PART-2)', () => {
 		}),
 	};
 	const ctx = context([order, line, note, ticket]);
-	const scopes = () => new Map(buildRelationGraph(ctx).entityScopes.map((e) => [e.table, e.scope]));
+	const scopes = () => new Map(buildRelationGraph(ctx).tableScopes.map((e) => [e.table, e.scope]));
 	const orderScope = { tenantScoped: false, softDelete: true, userTracking: false, enforcement: 'lenient' };
 
 	it("a part's scope carries its owner's, and a part of a part nests it", () => {
@@ -943,7 +1003,7 @@ describe('buildRelationGraph — a part follows its owner (PART-2)', () => {
 			}, { tenant_scoped: true }),
 		};
 		const of = (c: RelationsEmitContext) =>
-			buildRelationGraph(c).entityScopes.find((e) => e.table === 'order_lines')?.scope;
+			buildRelationGraph(c).tableScopes.find((e) => e.table === 'order_lines')?.scope;
 		expect(of(context([plain, line]))).toBeNull();
 		expect(of(context([tenantOnly, tenantLine]))?.ownerScope).toBeUndefined();
 	});
@@ -980,7 +1040,7 @@ describe('buildRelationGraph — a part follows its owner (PART-2)', () => {
 				order: { type: 'part_of', target: 'order', foreign_key: 'order_id', inverse: 'lines' },
 			}, { tenant_scoped: true }),
 		};
-		const scope = buildRelationGraph(context([tenantOrder, tenantLine])).entityScopes.find(
+		const scope = buildRelationGraph(context([tenantOrder, tenantLine])).tableScopes.find(
 			(e) => e.table === 'order_lines',
 		)?.scope;
 		expect(scope?.tenantScoped).toBe(true);
@@ -1009,7 +1069,7 @@ describe('buildRelationGraph — a part follows its owner (PART-2)', () => {
 			def: definition('labor', 'labors', {}, {}, { inherits: 'order_line' }),
 		};
 		const graph = buildRelationGraph(context([order, base, labor]));
-		expect(graph.entityScopes.find((e) => e.table === 'labors')?.scope?.baseScope).toEqual({
+		expect(graph.tableScopes.find((e) => e.table === 'labors')?.scope?.baseScope).toEqual({
 			table: 'order_lines',
 			scope: {
 				tenantScoped: false,

@@ -511,7 +511,8 @@ it is documented in §12 rather than papered over by widening the entity column 
 
 Both guard conditions (`:46` for the `BehaviorConfig` type import and `:102` for the literal) gain `|| tenantScoped`,
 so a tenant-scoped-but-otherwise-behaviorless entity still emits the literal. Same two edits in the junction and
-relationship repository templates for the `tenantScoped: false` field only (they are not tenant-scopable in v1).
+relationship repository templates for the `tenantScoped: false` field only (they are not tenant-scopable in v1; since
+LINK-1 a junction follows its two entities, see §8.4).
 
 ### 5. The conflict-target write paths
 
@@ -671,7 +672,8 @@ place a guard is added, and the tenant predicate is now one of them. A traversal
   hop whose target is tenant-scoped" is the rule.
 - **Junctions are not tenant-scoped at all** (#704). An edge traversed through a junction is scoped by its
   endpoints or not at all — which is a REL-2 decision, and #704 argues it belongs there rather than as a
-  `tenant_scoped` flag on the junction YAML.
+  `tenant_scoped` flag on the junction YAML. *Settled 2026-12-23 (LINK-1): by its endpoints, both of them. A link is in
+  scope exactly when both are, and it still has no flag.*
 - **The `MissingTenantIdError` throw is at the root.** A strict traversal fails before any SQL is issued, which is
   the desired behaviour; REL-2 should not catch and degrade it per hop.
 
@@ -818,6 +820,8 @@ tenant fixture (I11).
   requirement (§8); it applies it at the root only.
 - **Junction tables.** Not declarable as `tenant_scoped` (§4.2). Residual: `junctionRepo.findByLeftId(x)` is unscoped —
   bounded, because reaching `x` requires reading a scoped parent, but real. Follow-up issue filed.
+  *Closed 2026-12-23 (LINK-1). The bound was wrong: `x` may be a global row, which anyone may read. A link is now in
+  scope exactly when both its ends are; it still has no tenant column and no key to declare one.*
 - **query-surface / aggregation reads** (ADR-042 §"Insufficient injection points"). They do not go through
   `BaseRepository`; a scope fold in that builder is SEM-track work.
 - **Raw `tx.insert(...)` inside a consumer's multi-write transaction.** Irreducible; documented for adopters.

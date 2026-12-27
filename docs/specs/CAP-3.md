@@ -93,6 +93,10 @@ override readonly communicationConfig = {
 } as const;
 ```
 
+> **Revised 2026-12-23 (LINK-1, `docs/specs/LINK-1.md`).** `via` is now `{ scope: SCOPES.meetingContacts, self, target }`.
+> The manifest's scope carries its table, so the repository imports `SCOPES` and not the junction's entity file. Both
+> reads in §3 AND that scope into the link half of their statement: a link counts only while both its ends are in scope.
+
 The junction's table identifier, file and column names follow `junction new`'s rules
 (`pluralize(<via>)` → camelCase export, `modules/<plural>/<via>.entity`, `<entity>_id` columns); the import path is
 computed relative to the repository's own folder so a `context:`-nested entity still resolves.

@@ -195,6 +195,12 @@ predicate to inject — a second copy of the graph, against I1.
     own `where`. REL-1 already emits that edge. §6 carries a test that pins the measurement so the day it changes is
     the day a gate goes red.
 
+> **Revision, 2026-12-23 (LINK-1, `docs/specs/LINK-1.md`).** "No data leak" holds for the `.through()` hop only. The
+> row-level edge returns the link rows themselves, and one from a global end returned every tenant's (#704). A link now
+> has a scope, derived from its two ends: it is in scope exactly when both are. Both row-level edges carry it, and a
+> link's own two edges are never null. The junction still declares nothing, the `.through()` hop is unchanged, because
+> its source and target are both scoped, and a stray link between two of the reader's own rows is still honoured (L6).
+
 ### 1.6 Why this only works because of REL-1's `from`/`to` decision
 
 `relationToSQL` applies a relation's `where` to `relation.isReversed ? sourceTable : targetTable`
@@ -667,7 +673,7 @@ entity, end-to-end through HTTP* waits for a harness with a boundary (§10 Found
   name, asserted identical on the TS and hygen sides (#711). Deleted by ADR-046 B2 (finder half) and B3 (constant
   half): each name has one rule in `src/derived/api/names.ts`, so there is nothing left to compare.
 - **`src/__tests__/emitters/relations/build-graph.test.ts`** — `entityScope` precedence, and that every edge carries its
-  TARGET's scope (including `null` for a hop into the junction TABLE, which is §1.5's characterisation).
+  TARGET's scope (*since LINK-1* a hop into the junction TABLE carries its two ends' scope; it was `null`).
 - The **REL-1 golden snapshot** regenerates with the `where` clauses. Its fixture set is now deliberately mixed —
   `account` fully scoped (tenant + soft-delete + user-tracking ⇒ `strict`), `contact` soft-delete only ⇒ `lenient`, the
   rest unscoped — and a focused assertion walks every relation line: a scoped target MUST carry a `where`, an unscoped
@@ -694,7 +700,7 @@ still emits `this.resolveInclude(include, undefined)`.
 - Writes through a relation (nested create/update). ADR-044 §3: cross-entity writes are use-cases.
 - Aggregation over a to-many path (charter I5 — that is query-surface).
 - The `clean` pipeline (#602).
-- Junction scoping (§1.5) — recorded as a constraint, not built.
+- Junction scoping (§1.5) — recorded as a constraint, not built. *Built 2026-12-23 (LINK-1).*
 
 ## §8 Risks
 

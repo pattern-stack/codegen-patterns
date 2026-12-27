@@ -26,8 +26,11 @@ fields:
     required: true
     max_length: 255
 
+# LINK-1: `soft_delete` makes this a scoped end of the `meeting_contact` junction, the one compile gate of a link's
+# `ends:` in the manifest and of a link's never-null edge (`consumer/checks/links.check.ts`).
 behaviors:
   - timestamps
+  - soft_delete
 
 relationships:
   account:

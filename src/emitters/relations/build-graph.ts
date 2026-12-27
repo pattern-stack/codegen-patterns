@@ -14,7 +14,7 @@ import type { JunctionDefinition } from '../../schema/junction-definition.schema
 import { familyRelationKey, inheritsOf, inheritsRelationId } from '../../schema/inheritance';
 import { deriveRoleRelationships, roleRelationId, type RoleDefinition } from '../../roles/derive';
 // The scope rule (and `belongsToOptional`) is its own hygen-safe module; re-exported here, where the manifest reads it.
-import { belongsToOptional, entityScope, hopCanDropTarget, scopeOfEntity } from './scope.js';
+import { belongsToOptional, entityScope, hopCanDropTarget, scopeOfEntity, scopeOfLink } from './scope.js';
 export { belongsToOptional, entityScope, hopCanDropTarget, scopeOfEntity };
 import {
 	camelCase,
@@ -33,12 +33,12 @@ export interface RelationGraph {
 	/** Non-fatal problems (an unresolvable target, a junction endpoint with no YAML). */
 	warnings: string[];
 	/**
-	 * Every ENTITY table's declared scope (`null` = declares none), table-sorted —
-	 * not only hop targets: a table nothing points at still has a root, and a read
-	 * outside a repository needs its scope (READ-1 §5, #843). Junction tables are
-	 * not here; they declare no scope (REL-2 §1.5).
+	 * Every table's scope (`null` = none), table-sorted — not only hop targets: a
+	 * table nothing points at still has a root, and a read outside a repository
+	 * needs its scope (READ-1 §5, #843). An entity's is what it declares; a
+	 * junction's is its two ends' (`scopeOfLink`, LINK-1).
 	 */
-	entityScopes: Array<{ table: string; scope: ScopeConfigLiteral | null }>;
+	tableScopes: Array<{ table: string; scope: ScopeConfigLiteral | null }>;
 }
 
 /**
@@ -263,6 +263,7 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 	// fan-out methods (CGP-60), not the graph. Internal navigability defaults to
 	// every declared relationship (PLAN §5A.6); HTTP exposure is REL-2's
 	// allowlist.
+	const linkScopes: RelationGraph['tableScopes'] = [];
 	for (const junction of ctx.junctions) {
 		const { name, plural, tableVar } = junctionIdentity(junction);
 		const origin = `junction ${name}`;
@@ -282,6 +283,11 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 
 		const leftFk = junctionFkColumn(leftName);
 		const rightFk = junctionFkColumn(rightName);
+		const linkScope = scopeOfLink([
+			{ table: left.plural, key: leftFk, scope: scopeOf(leftName) },
+			{ table: right.plural, key: rightFk, scope: scopeOf(rightName) },
+		]);
+		linkScopes.push({ table: tableVar, scope: linkScope });
 		const through = (column: string): ColumnRef['through'] => ({
 			table: tableVar,
 			column,
@@ -318,12 +324,9 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 			targetTable: tableVar,
 			from: { table: left.plural, column: 'id' },
 			to: { table: tableVar, column: leftFk },
-			// A junction table declares no scope of its own — `JunctionDefinitionSchema`
-			// is `.strict()` and has no scoping flag, so it has no `tenant_id` and no
-			// `deleted_at`. REL-2 §1.5 measures what that means (a foreign junction row
-			// can fabricate an EDGE between two of the reader's rows, never leak a row)
-			// and pins it with a characterisation test.
-			targetScope: null,
+			// Reading the parent is not enough to read its links: a global entity is
+			// anyone's to read, and its links are not (LINK-1).
+			targetScope: linkScope,
 			origin,
 		});
 		push(byTable, {
@@ -333,11 +336,13 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 			targetTable: tableVar,
 			from: { table: right.plural, column: 'id' },
 			to: { table: tableVar, column: rightFk },
-			targetScope: null,
+			targetScope: linkScope,
 			origin,
 		});
 
-		// The junction's own belongs_to edges.
+		// The junction's own belongs_to edges. Never null, as a part's edge to its
+		// owner is not (PART-2): the FK is NOT NULL, and a link is in scope only while
+		// both its ends are, so a link that was read has both (LINK-1).
 		push(byTable, {
 			sourceTable: tableVar,
 			key: camelCase(leftName),
@@ -345,10 +350,7 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 			targetTable: left.plural,
 			from: { table: tableVar, column: leftFk },
 			to: { table: left.plural, column: 'id' },
-			// The junction FK is NOT NULL; only the target's scope can empty the hop.
-			// A junction declares no scope (source `null`), so a tenant-scoped
-			// endpoint counts too.
-			optional: hopCanDropTarget(null, scopeOf(leftName)),
+			optional: false,
 			targetScope: scopeOf(leftName),
 			origin,
 		});
@@ -359,8 +361,7 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 			targetTable: right.plural,
 			from: { table: tableVar, column: rightFk },
 			to: { table: right.plural, column: 'id' },
-			// The junction FK is NOT NULL; only the target's scope can empty the hop.
-			optional: hopCanDropTarget(null, scopeOf(rightName)),
+			optional: false,
 			targetScope: scopeOf(rightName),
 			origin,
 		});
@@ -433,9 +434,9 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 			edges: [...edges.values()].sort((a, b) => a.key.localeCompare(b.key)),
 		}));
 
-	const entityScopes = ctx.entities
-		.map((e) => ({ table: e.plural, scope: scopeOf(e.name) }))
-		.sort((a, b) => a.table.localeCompare(b.table));
+	const tableScopes = [...ctx.entities.map((e) => ({ table: e.plural, scope: scopeOf(e.name) })), ...linkScopes].sort(
+		(a, b) => a.table.localeCompare(b.table),
+	);
 
-	return { tables, warnings, entityScopes };
+	return { tables, warnings, tableScopes };
 }

@@ -105,7 +105,7 @@ describe('inherits — two edges per child (RFC-0006 §3.1)', () => {
 	});
 
 	it('a `belongs_to` into a child whose base is soft-deleted can drop the row for any source', () => {
-		const e = buildRelationGraph(ctx).entityScopes.find((s) => s.table === 'transcript_communication_parts')!;
+		const e = buildRelationGraph(ctx).tableScopes.find((s) => s.table === 'transcript_communication_parts')!;
 		expect(hopCanDropTarget({ tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false, enforcement: 'strict' }, e.scope)).toBe(true);
 	});
 });
@@ -115,7 +115,7 @@ describe('inherits — the child`s scope (RFC-0006 §2.3)', () => {
 	const def = (name: string) => ctx.definitions.get(name)!;
 
 	it('a tenant-only family: the child is scoped on its own tenant column and gains NO base scope', () => {
-		const scope = buildRelationGraph(ctx).entityScopes.find((s) => s.table === 'meetings')?.scope;
+		const scope = buildRelationGraph(ctx).tableScopes.find((s) => s.table === 'meetings')?.scope;
 		expect(scope).toEqual({
 			tenantScoped: true,
 			tenantColumn: 'tenantId',
@@ -127,7 +127,7 @@ describe('inherits — the child`s scope (RFC-0006 §2.3)', () => {
 	});
 
 	it('a soft-delete base: the child gains the base`s guard as `baseScope`', () => {
-		const scope = buildRelationGraph(ctx).entityScopes.find((s) => s.table === 'transcript_communication_parts')?.scope;
+		const scope = buildRelationGraph(ctx).tableScopes.find((s) => s.table === 'transcript_communication_parts')?.scope;
 		expect(scope).toEqual({
 			tenantScoped: true,
 			tenantColumn: 'tenantId',
@@ -251,7 +251,7 @@ describe('inherits — a user_tracking base (RFC-0006 §2.3)', () => {
 			tenancyColumn: 'tenant_id',
 		};
 		const graph = buildRelationGraph(ctx);
-		const scope = graph.entityScopes.find((s) => s.table === 'memos')?.scope;
+		const scope = graph.tableScopes.find((s) => s.table === 'memos')?.scope;
 		expect(scope?.baseScope).toEqual({
 			table: 'note_bases',
 			scope: { tenantScoped: false, softDelete: false, userTracking: true, enforcement: 'lenient' },

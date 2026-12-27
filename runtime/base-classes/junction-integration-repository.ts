@@ -12,22 +12,42 @@
  * role-bearing junctions carry a unique constraint over `(left, right, role)`,
  * so the upsert uses `onConflictDoUpdate` (not the legacy select-then-write).
  * Role-less junctions conflict on `(left, right)`.
+ *
+ * A junction row (a link) has no tenant column and no `deleted_at`; it is in scope
+ * exactly when both the rows it joins are (LINK-1). `behaviors.ends` carries their
+ * scopes, so every inherited read applies them, and `create` and `updateLink` never
+ * link a row the caller can't read. A sync follows the tenant alone: it finds, writes
+ * and deletes a link whoever owns the rows it joins, a soft-deleted one included.
  */
-import { and, eq } from 'drizzle-orm';
+import { and, eq, getTableName } from 'drizzle-orm';
 import type { AnyRelations } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
+import { MissingReferenceError } from '../db-constraint-errors';
 import type { DrizzleTx } from '../types/drizzle';
-import { BaseRepository } from './base-repository';
+import { BaseRepository, type BehaviorConfig } from './base-repository';
+import { scopeFilter, tenantAxisPredicate, type LinkEnd } from './scope-filters';
 import { column } from './table-columns';
+import { CrossTenantWriteError, tryGetRequester } from './tenant-context';
+
+/** One endpoint of the sync identity: its local FK column (camel) and the parent table that column is resolved on. */
+export interface JunctionIntegrationEndpoint {
+  column: string;
+  refTable: PgTable;
+}
 
 export interface JunctionIntegrationConfig {
-  /** Left endpoint: local FK column (camel) + strict parent table. */
-  left: { column: string; refTable: PgTable };
-  /** Right endpoint: local FK column (camel) + strict parent table. */
-  right: { column: string; refTable: PgTable };
+  left: JunctionIntegrationEndpoint;
+  right: JunctionIntegrationEndpoint;
   /** Role column (camel), or null for a role-less (2-part composite) junction. */
   roleColumn: string | null;
 }
+
+/**
+ * A link's behaviors. `ends` is required though it may be `undefined` (neither end can drop a row): a repository that
+ * doesn't say what its ends are would read every tenant's links, so it doesn't compile. A generated one reads it from
+ * the relations manifest, `SCOPES.<table>.ends`.
+ */
+export type LinkBehaviorConfig = BehaviorConfig & { readonly ends: readonly LinkEnd[] | undefined };
 
 export abstract class JunctionIntegrationRepository<
   TEntity,
@@ -36,11 +56,62 @@ export abstract class JunctionIntegrationRepository<
   TIntegrationWrite,
   TIntegrationProjection,
 > extends BaseRepository<TEntity, TTable, TRelations> {
+  protected abstract override readonly behaviors: LinkBehaviorConfig;
+
   /**
    * Declarative junction integration surface. Concrete repos declare this — the
    * template emits it with live parent-table handles.
    */
   protected abstract readonly integrationConfig: JunctionIntegrationConfig;
+
+  /** Insert a link, refused when it names an end the caller can't read ({@link assertEndsReadable}). */
+  override async create(input: Partial<TEntity>, tx?: DrizzleTx): Promise<TEntity> {
+    this.assertTenantWritable('create');
+    await this.assertEndsReadable(input as Record<string, unknown>, tx);
+    return super.create(input, tx);
+  }
+
+  /**
+   * Refuse a write that links a row the caller can't read (another tenant's, another user's, a soft-deleted one) with
+   * the answer an id that names no row gets, so the refusal never says that the row exists. One primary-key read per
+   * scoped end the write names.
+   *
+   * `pair` is the link an update addresses. An end the update leaves where it is isn't checked, so a link whose end is
+   * soft-deleted can still be written back whole.
+   */
+  protected async assertEndsReadable(
+    input: Record<string, unknown>,
+    tx?: DrizzleTx,
+    pair: Record<string, unknown> = {},
+  ): Promise<void> {
+    for (const end of this.behaviors.ends ?? []) {
+      const id = input[end.key];
+      if (id === undefined || id === null || id === pair[end.key]) continue;
+      const owner = `${this.constructor.name}.${end.key}`;
+      const endId = column(end.table, 'id', owner);
+      const rows = await this.runner(tx)
+        .select({ id: endId })
+        .from(end.table)
+        .where(and(eq(endId, id), scopeFilter(end.table, end.scope, owner)))
+        .limit(1);
+      if (rows.length === 0) {
+        throw new MissingReferenceError(this.col(end.key).name, String(id), getTableName(end.table));
+      }
+    }
+  }
+
+  /**
+   * No link write runs inside `withAllTenants()` when an end is tenant-scoped. An entity's insert may name its tenant
+   * there; a link has no tenant column to name one in, so nothing would say whose rows it may join.
+   */
+  protected override assertTenantWritable(operation: string): void {
+    if (!this.behaviors.ends?.some((end) => end.scope.tenantScoped)) return;
+    if (tryGetRequester()?.tenantScope !== 'all') return;
+    throw new CrossTenantWriteError(
+      this.constructor.name,
+      `${operation} is not available inside withAllTenants(), because a link has no tenant of its own to name`,
+    );
+  }
 
   /**
    * Upsert ONE junction row by its composite identity, in a single transaction:
@@ -60,18 +131,15 @@ export abstract class JunctionIntegrationRepository<
     provider: string,
     tx?: DrizzleTx,
   ): Promise<TIntegrationProjection> {
+    this.assertTenantWritable('integrationUpsertOne');
     const cfg = this.integrationConfig;
     const w = write as Record<string, unknown>;
     const leftWriteKey = `${cfg.left.column.replace(/Id$/, '')}ExternalId`;
     const rightWriteKey = `${cfg.right.column.replace(/Id$/, '')}ExternalId`;
 
     const run = async (db: DrizzleTx): Promise<TIntegrationProjection> => {
-      const leftId = await this.resolveStrict(
-        db, cfg.left.refTable, w[leftWriteKey] as string, provider, cfg.left.column,
-      );
-      const rightId = await this.resolveStrict(
-        db, cfg.right.refTable, w[rightWriteKey] as string, provider, cfg.right.column,
-      );
+      const leftId = await this.resolveStrict(db, cfg.left, w[leftWriteKey] as string, provider);
+      const rightId = await this.resolveStrict(db, cfg.right, w[rightWriteKey] as string, provider);
 
       const now = new Date();
       const role = cfg.roleColumn ? (w['role'] as unknown) : undefined;
@@ -122,9 +190,9 @@ export abstract class JunctionIntegrationRepository<
     const parsed = parseCompositeExternalId(externalId, cfg.roleColumn !== null);
     if (!parsed) return null;
 
-    const leftId = await this.resolveLoose(this.db, cfg.left.refTable, parsed.left, provider);
+    const leftId = await this.resolveLoose(this.db, cfg.left, parsed.left, provider);
     if (leftId === null) return null;
-    const rightId = await this.resolveLoose(this.db, cfg.right.refTable, parsed.right, provider);
+    const rightId = await this.resolveLoose(this.db, cfg.right, parsed.right, provider);
     if (rightId === null) return null;
 
     const rows = await this.db
@@ -155,14 +223,15 @@ export abstract class JunctionIntegrationRepository<
     provider: string,
     tx?: DrizzleTx,
   ): Promise<{ id: string } | null> {
+    this.assertTenantWritable('softDeleteByExternalId');
     const cfg = this.integrationConfig;
     const parsed = parseCompositeExternalId(externalId, cfg.roleColumn !== null);
     if (!parsed) return null;
     const db = this.runner(tx);
 
-    const leftId = await this.resolveLoose(db, cfg.left.refTable, parsed.left, provider);
+    const leftId = await this.resolveLoose(db, cfg.left, parsed.left, provider);
     if (leftId === null) return null;
-    const rightId = await this.resolveLoose(db, cfg.right.refTable, parsed.right, provider);
+    const rightId = await this.resolveLoose(db, cfg.right, parsed.right, provider);
     if (rightId === null) return null;
 
     const rows = await db
@@ -205,7 +274,10 @@ export abstract class JunctionIntegrationRepository<
     return out as TIntegrationProjection;
   }
 
-  /** Build the identity WHERE clause `(left, right[, role])`. */
+  /**
+   * The identity WHERE clause `(left, right[, role])`. It adds no scope: both ids come from {@link resolveLoose}, so
+   * they name rows of the caller's tenant (of any tenant, for a read inside `withAllTenants()`).
+   */
   private identityWhere(leftId: string, rightId: string, role: string | undefined) {
     const cfg = this.integrationConfig;
     const conds = [
@@ -221,31 +293,36 @@ export abstract class JunctionIntegrationRepository<
   /** Resolve a parent id (provider-scoped), throwing when unresolved. */
   private async resolveStrict(
     db: DrizzleTx,
-    refTable: PgTable,
+    endpoint: JunctionIntegrationEndpoint,
     parentExternalId: string,
     provider: string,
-    column: string,
   ): Promise<string> {
-    const id = await this.resolveLoose(db, refTable, parentExternalId, provider);
+    const id = await this.resolveLoose(db, endpoint, parentExternalId, provider);
     if (!id) {
       throw new Error(
         `${this.constructor.name}.integrationUpsertOne: unresolved parent ` +
-          `'${parentExternalId}' (provider '${provider}') for '${column}' — ` +
+          `'${parentExternalId}' (provider '${provider}') for '${endpoint.column}' — ` +
           `parent not integrated yet`,
       );
     }
     return id;
   }
 
-  /** Resolve a parent id (provider-scoped), returning null when unresolved. */
+  /**
+   * Resolve a parent id (provider-scoped), returning null when unresolved. Read in the caller's tenant, because another
+   * one may hold the same external id, and by nothing else of the end's scope. A sync runs for a tenant: it may have no
+   * user, and it links a row whoever owns it. A soft-deleted parent resolves too, or its link would look new, and fail,
+   * on every run.
+   */
   private async resolveLoose(
     db: DrizzleTx,
-    refTable: PgTable,
+    { column: key, refTable }: JunctionIntegrationEndpoint,
     parentExternalId: string | null | undefined,
     provider: string,
   ): Promise<string | null> {
     if (!parentExternalId) return null;
     const owner = `${this.constructor.name}.integrationConfig`;
+    const scope = this.behaviors.ends?.find((end) => end.key === key)?.scope;
     const rows = await db
       .select({ id: column(refTable, 'id', owner) })
       .from(refTable)
@@ -253,6 +330,7 @@ export abstract class JunctionIntegrationRepository<
         and(
           eq(column(refTable, 'provider', owner), provider),
           eq(column(refTable, 'externalId', owner), parentExternalId),
+          scope && tenantAxisPredicate(refTable, scope, owner),
         ),
       )
       .limit(1);

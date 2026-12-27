@@ -1216,31 +1216,37 @@ describe('library capability configs (CAP-3, ADR-041.1)', () => {
         attendees: {
           cardinality: 'many',
           target: 'contact',
-          via: { table: identifierRef('meetingContacts'), self: 'meetingId', target: 'contactId' },
+          via: { scope: identifierRef('SCOPES.meetingContacts'), self: 'meetingId', target: 'contactId' },
         },
         about: { cardinality: 'one', target: 'account', column: 'aboutAccountId' },
       },
     });
     expect(locals.capabilityMixins[0].hasConfig).toBe(true);
-    expect(locals.capabilityConfigImports).toEqual([
-      { name: 'meetingContacts', importPath: '../meeting-contacts/meeting-contact.entity' },
-    ]);
+    // The link's scope carries its table, so the junction's own entity file is not imported (LINK-1).
+    expect(locals.capabilityConfigImports).toEqual([{ name: 'SCOPES', importPath: locals.relationsImport }]);
   });
 
-  it('Communication: the junction import is relative to a context-nested repository', async () => {
+  it('Communication: the scope import is relative to a context-nested repository', async () => {
     restoreLibrary();
-    const locals = buildBackendLocals(await meeting({ context: 'engagement' }), EMPTY_BASE_LOCALS);
-    expect(locals.capabilityConfigImports).toEqual([
-      { name: 'meetingContacts', importPath: '../../meeting-contacts/meeting-contact.entity' },
-    ]);
+    const flat = buildBackendLocals(await meeting(), EMPTY_BASE_LOCALS);
+    const nested = buildBackendLocals(await meeting({ context: 'engagement' }), EMPTY_BASE_LOCALS);
+    expect(nested.capabilityConfigImports).toEqual([{ name: 'SCOPES', importPath: `../${flat.relationsImport}` }]);
   });
 
-  it('Communication: the rendered literal writes the table handle as an identifier', async () => {
+  it('Communication: a repository with only one-roles imports no scope', async () => {
+    restoreLibrary();
+    const definition = await meeting();
+    const { attendees: _attendees, ...oneRoles } = definition.roles;
+    const locals = buildBackendLocals({ ...definition, roles: oneRoles }, EMPTY_BASE_LOCALS);
+    expect(locals.capabilityConfigImports).toEqual([]);
+  });
+
+  it("Communication: the rendered literal writes the link's scope as an identifier", async () => {
     restoreLibrary();
     const locals = buildBackendLocals(await meeting(), EMPTY_BASE_LOCALS);
     const rendered = locals.renderPatternConfigLiteral(configOf(locals, 'Communication'), '  ', '  ');
-    expect(rendered).toContain('table: meetingContacts,');
-    expect(rendered).not.toContain("'meetingContacts'");
+    expect(rendered).toContain('scope: SCOPES.meetingContacts,');
+    expect(rendered).not.toContain("'SCOPES.meetingContacts'");
   });
 
   it('Actor individual → { kind: individual }, no import', () => {

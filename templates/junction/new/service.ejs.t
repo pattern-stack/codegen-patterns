@@ -124,7 +124,9 @@ export class <%= classNames.service %> extends WithAnalytics(
   /**
    * List the targets associated with one side of the junction, composed as
    * `{ entity, link }`. Implementation: one repo call for the links, one
-   * `findByIds` call for the targets — no SQL JOIN. Cursor pagination by
+   * `findByIds` call for the targets — no SQL JOIN. The first returns only links
+   * whose two ends the caller can read, so `limit` counts readable links; a
+   * target gone by the second call takes its link with it. Cursor pagination by
    * right-entity `id` (matches CGP-358 has_many shape; time-ordered cursor
    * is deferred per spec Open Q3).
    */
@@ -135,22 +137,22 @@ export class <%= classNames.service %> extends WithAnalytics(
   ): Promise<Array<{ entity: <%= leftEntityPascal %> | <%= rightEntityPascal %>; link: <%= classNames.entity %> }>> {
     if (side === 'left') {
       const links = await this.repository.findBy<%= leftEntityPascal %>Id(anchorId, opts);
-      const targetIds = links.map((l) => (l as any).<%= rightColumnCamel %> as string);
+      const targetIds = links.map((l) => l.<%= rightColumnCamel %>);
       const targets = await this.<%= rightEntityCamel %>Repo.findByIds(targetIds);
       const byId = new globalThis.Map(targets.map((t) => [(t as any).id, t]));
-      return links.map((link) => ({
-        entity: byId.get((link as any).<%= rightColumnCamel %>)! as <%= rightEntityPascal %>,
-        link,
-      }));
+      return links.flatMap((link) => {
+        const entity = byId.get(link.<%= rightColumnCamel %>);
+        return entity ? [{ entity, link }] : [];
+      });
     } else {
       const links = await this.repository.findBy<%= rightEntityPascal %>Id(anchorId, opts);
-      const targetIds = links.map((l) => (l as any).<%= leftColumnCamel %> as string);
+      const targetIds = links.map((l) => l.<%= leftColumnCamel %>);
       const targets = await this.<%= leftEntityCamel %>Repo.findByIds(targetIds);
       const byId = new globalThis.Map(targets.map((t) => [(t as any).id, t]));
-      return links.map((link) => ({
-        entity: byId.get((link as any).<%= leftColumnCamel %>)! as <%= leftEntityPascal %>,
-        link,
-      }));
+      return links.flatMap((link) => {
+        const entity = byId.get(link.<%= leftColumnCamel %>);
+        return entity ? [{ entity, link }] : [];
+      });
     }
   }
 <%_ if (isPrimary) { _%>

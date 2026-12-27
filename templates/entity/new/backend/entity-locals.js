@@ -206,10 +206,11 @@ function _renderLiteral(value, baseIndent, currentIndent) {
  *   - `Communication` → `{ roles: { <role>: edge } }` from the `roles:` block.
  *     A one-role's column is its `belongsTo` entry's `camelField` — the FK
  *     CAP-2 already derived, not a second derivation. A many-role's junction is
- *     addressed by the one junction naming rule (`junctionNaming`,
- *     `templates/_shared/junction-fan-out.mjs` — table `camelCase(pluralize(via))`,
- *     file `<modules_dir>/<plural>/<via>.entity`, FK columns `<entity>_id`),
- *     which has no YAML override.
+ *     the manifest's `SCOPES.<table>`, which carries the table and the scope its
+ *     rows are read under (LINK-1); its name is the one junction naming rule's
+ *     (`junctionNaming`, `templates/_shared/junction-fan-out.mjs` — table
+ *     `camelCase(pluralize(via))`, FK columns `<entity>_id`), which has no YAML
+ *     override.
  *   - `Actor` → `{ kind }`, plus for a group the member table + FK of the
  *     `has_many` that `members:` names.
  *
@@ -230,6 +231,7 @@ export function resolveLibraryCapabilityConfig(cap, ctx) {
     repositoryDir,
     modulesDir,
     entityLookup,
+    relationsImport,
   } = ctx;
   const importFrom = (target) => {
     const rel = path.posix.relative(repositoryDir, target);
@@ -251,21 +253,16 @@ export function resolveLibraryCapabilityConfig(cap, ctx) {
         roles[role] = { cardinality: 'one', target: def.target, column: fk.camelField };
         continue;
       }
-      const junction = junctionNaming(def.via, modulesDir);
-      const table = junction.tableVar;
       roles[role] = {
         cardinality: 'many',
         target: def.target,
         via: {
-          table: identifierRef(table),
+          scope: identifierRef(`SCOPES.${junctionNaming(def.via, modulesDir).tableVar}`),
           self: camelCase(`${entityName}_id`),
           target: camelCase(`${def.target}_id`),
         },
       };
-      imports.push({
-        name: table,
-        importPath: importFrom(junction.entityFile),
-      });
+      imports.push({ name: 'SCOPES', importPath: relationsImport });
     }
     if (Object.keys(roles).length === 0) {
       throw new Error(
@@ -1893,6 +1890,7 @@ export function buildBackendLocals(definition, baseLocals) {
       repositoryDir: moduleDir,
       modulesDir,
       entityLookup,
+      relationsImport,
     });
     if (!resolved) continue;
     cap.config = resolved.config;
