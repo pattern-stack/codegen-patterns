@@ -11,6 +11,7 @@ import { baseOf, entity, kindOf, partOf, refersTo, syncOf, withFrontend, type Do
 const E: Doc = { sync: 'electric' };
 const SOFT: Doc = { behaviors: ['soft_delete'] };
 const MINE: Doc = { behaviors: ['user_tracking'] };
+const PART_OF_A: Doc = { relationships: { a: { type: 'part_of', target: 'a', foreign_key: 'a_id', inverse: 'images' } } };
 const SQLITE: Doc = { target: { database: 'sqlite', orm: 'drizzle' } };
 const HONO: Doc = { target: { database: 'postgres', orm: 'drizzle', wiring: 'pattern-stack', http: 'hono' } };
 
@@ -46,6 +47,11 @@ describe('the tables a rule reads', () => {
 	it('take in a child’s base, and through it the base’s owner', async () => {
 		const file = baseOf('file', ['image'], E, { relationships: { a: { type: 'part_of', target: 'a', foreign_key: 'a_id', inverse: 'files' } } });
 		expect(await reads([entity('a', E, SOFT), file, kindOf('image', 'file', E)])).toEqual({ as: ['as'], files: ['as', 'files'], images: ['as', 'files', 'images'] });
+	});
+
+	it('take in a base’s child and that child’s owner, which can put the base row out of sight (FAM-2); a sibling’s rule does not', async () => {
+		const docs = [entity('a', E, SOFT), baseOf('file', ['image', 'sound'], E), kindOf('image', 'file', E, PART_OF_A), kindOf('sound', 'file', E)];
+		expect(await reads(docs)).toEqual({ as: ['as'], files: ['as', 'files', 'images'], images: ['as', 'images'], sounds: ['sounds'] });
 	});
 
 	it('take in an owner that has no feed of its own, and publish it', async () => {
@@ -123,6 +129,10 @@ describe('an entity that cannot have a feed', () => {
 			['user_rows', 'error', 'file'],
 			['user_rows', 'error', 'image'],
 		]);
+		// FAM-2: a base row is seen by whoever sees its kind's owner. The other kind could have a feed; the family shares one mode.
+		const kind = await refused([entity('a', { sync: 'api' }, MINE), baseOf('file', ['image', 'sound'], E), kindOf('image', 'file', E, PART_OF_A), kindOf('sound', 'file', E)]);
+		expect(kind.issues).toEqual(family.issues);
+		expect(kind.messages[0]).toEndWith("Write 'sync: api' on file, image and sound. They change together: a base and its kinds sync the same way, and what syncs may only refer to what does.");
 	});
 
 	it('one that says `sync: electric` on a database Electric cannot follow is refused; by default nothing syncs there, for it has no frontend', async () => {

@@ -1112,3 +1112,63 @@ describe('buildRelationGraph — a part follows its owner (PART-2)', () => {
 		).toBe(false);
 	});
 });
+
+describe("buildRelationGraph — a family's base follows its child's owner (FAM-2)", () => {
+	const off = { tenantScoped: false, softDelete: false, userTracking: false };
+	const entity = (name: string, fields = {}, relationships = {}, more = {}) => ({
+		entry: registryEntry(name, `${name}s`),
+		def: definition(name, `${name}s`, fields, relationships, more),
+	});
+	const item = entity('item', { kind: { type: 'enum', choices: ['clip', 'photo', 'text'], required: true } }, {}, { discriminator: 'kind' });
+	const partOf = (target: string) => ({ [target]: { type: 'part_of', target, foreign_key: `${target}_id`, inverse: 'parts' } });
+	const reel = entity('reel', {}, {}, { behaviors: ['soft_delete', 'user_tracking'] });
+	const roll = entity('roll');
+	const clip = entity('clip', {}, partOf('reel'), { inherits: 'item' });
+	const photo = entity('photo', {}, partOf('roll'), { inherits: 'item' });
+	const tag = entity('tag', {}, partOf('item'));
+	const note = entity('note', { item_id: { type: 'uuid', required: true } }, { item: { type: 'belongs_to', target: 'item', foreign_key: 'item_id' } });
+	const ctx = context([item, reel, roll, clip, photo, tag, note]);
+	const scopeIn = (c: RelationsEmitContext, table: string) => buildRelationGraph(c).tableScopes.find((e) => e.table === table)?.scope;
+	const ownerScope = { table: 'reels', key: 'reelId', scope: { ...off, softDelete: true, userTracking: true } };
+	const children = [{ table: 'clips', ownerScope }];
+
+	it("a base carries its child's own ownerScope, for the children whose owner can drop a row", () => {
+		expect(scopeIn(ctx, 'clips')).toEqual({ ...off, ownerScope });
+		expect(scopeIn(ctx, 'items')).toEqual({ ...off, children });
+	});
+
+	it('what follows the base has it too; the child leaves it out, its own ownerScope says it', () => {
+		expect(scopeIn(ctx, 'tags')?.ownerScope).toEqual({ table: 'items', key: 'itemId', scope: { ...off, children } });
+		expect(scopeIn(ctx, 'photos')).toBeNull();
+	});
+
+	it('a reference to the base can be null; the child’s edge to it still never is', () => {
+		expect(edge(ctx, 'notes', 'item').optional).toBe(true);
+		expect(edge(ctx, 'tags', 'item').optional).toBe(false);
+		expect(edge(ctx, 'clips', 'item').optional).toBe(false);
+	});
+
+	it('its user axis counts: an upsert of the base guards its conflict', () => {
+		expect(hasUserAxis(scopeIn(ctx, 'items')!)).toBe(true);
+	});
+
+	it('the manifest prints it inside the base’s constant', () => {
+		expect(buildRelationsManifest(buildRelationGraph(ctx))).toContain(
+			'export const ITEMS_SCOPE = tableScope(schema.items, { tenantScoped: false, softDelete: false, userTracking: false, ' +
+				"children: [{ table: schema.clips, ownerScope: { table: schema.reels, key: 'reelId', " +
+				'scope: { tenantScoped: false, softDelete: true, userTracking: true } } }] });',
+		);
+	});
+
+	it('a base whose children follow nothing that can be hidden emits what it did', () => {
+		const plainReel = { entry: reel.entry, def: definition('reel', 'reels') };
+		expect(scopeIn(context([item, plainReel, roll, clip, photo, tag]), 'items')).toBeNull();
+	});
+
+	it('an owner chain back to the base is refused, not cut short', () => {
+		const looped = { entry: reel.entry, def: definition('reel', 'reels', {}, partOf('item'), { behaviors: ['soft_delete'] }) };
+		for (const from of ['items', 'clips', 'reels']) {
+			expect(() => scopeIn(context([item, looped, clip]), from)).toThrow(/closes a cycle/);
+		}
+	});
+});

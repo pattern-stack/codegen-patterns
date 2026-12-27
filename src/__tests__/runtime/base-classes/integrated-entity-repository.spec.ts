@@ -511,6 +511,19 @@ describe('IntegratedEntityRepository.integrationUpsertOne — a user-tracked ent
     expect(where.params).toEqual(['user-2']);
   });
 
+  it("a synced base row that its kind's owner hides is refused too (FAM-2)", async () => {
+    class BaseAccountRepository extends AccountRepository {
+      protected override readonly behaviors = {
+        timestamps: true, softDelete: false, userTracking: false, tenantScoped: false as const,
+        children: [{ table: accountsTable, ownerScope: { table: accountsTable, key: 'parentAccountId', scope: { softDelete: true, userTracking: true, tenantScoped: false as const } } }],
+      };
+    }
+    const m = makeMock();
+    const upsert = withRequester({ userId: 'user-2' }, () => new BaseAccountRepository(m.db).integrationUpsertOne(write(), 'hubspot'));
+    await expect(upsert).rejects.toThrow(OutOfScopeWriteError);
+    expect(new PgDialect().sqlToQuery(conflictOf(m).setWhere!).sql).toMatch(/^not exists \(select 1 from "accounts" where .* and not exists \(select 1 from "accounts" where .*"user_id" = \$1/);
+  });
+
   it('in a job, a record that names nobody is refused by name before any statement', async () => {
     for (const nobody of [undefined, 'system']) {
       const m = makeMock();

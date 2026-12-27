@@ -201,6 +201,54 @@ describe('validateParts (P1–P8)', () => {
 		expect(out).toContain('order_line → order → order_line');
 	});
 
+	// FAM-2: a base row leaves with its child's owner, so an owner chain that comes back through a family is a loop too.
+	const part = (r: RawYaml, target: string) => {
+		r.relationships = { [target]: { type: 'part_of', target, foreign_key: `${target}_id`, inverse: `${r.entity.name}_parts` } };
+		return r;
+	};
+	const reel = (): RawYaml => ({
+		entity: { name: 'reel', plural: 'reels' },
+		tenant_scoped: true,
+		fields: { tenant_id: { type: 'uuid', required: true } },
+	});
+
+	it("P3 — a child's owner that is part of the child's own base", () => {
+		const out = errors(doc(), part(memo(), 'reel'), part(reel(), 'doc'));
+		expect(out).toContain("P3 — 'reel.relationships.doc' (part_of 'doc', key 'doc_id') closes a cycle: reel → doc → memo → reel.");
+		expect(out).toContain('memo → reel → doc → memo');
+	});
+
+	it('P3 — a child that is part of its own base', () => {
+		expect(errors(doc(), part(memo(), 'doc'))).toContain('memo → doc → memo');
+	});
+
+	it("P3 — a base that is part of an owner which is part of the base's child", () => {
+		const out = errors(doc((r) => part(r, 'reel')), memo(), part(reel(), 'memo'));
+		expect(out).toContain('reel → memo → doc → reel');
+	});
+
+	it('P3 — a base that is part of its own child', () => {
+		const out = errors(doc((r) => part(r, 'memo')), memo());
+		expect(out).toContain("P3 — 'doc.relationships.memo' (part_of 'memo', key 'memo_id') closes a cycle: doc → memo → doc.");
+	});
+
+	it('P3 — two bases, each part of a child of the other', () => {
+		const page = (): RawYaml => ({ ...memo(), entity: { name: 'page', plural: 'pages' }, inherits: { base: 'book', as: 'page' } });
+		const book = (r: RawYaml) => {
+			r.entity = { name: 'book', plural: 'books' };
+			r.fields.kind.choices = ['page'];
+			part(r, 'memo');
+		};
+		const out = errors(doc((r) => part(r, 'page')), memo(), doc(book), page());
+		expect(out).toContain('doc → page → book → memo → doc');
+		expect(out).toContain('book → memo → doc → page → book');
+	});
+
+	it('P3 — an owner chain that ends is no cycle: a part of a base, a child with an owner of its own', () => {
+		const tag = { ...reel(), entity: { name: 'tag', plural: 'tags' } };
+		expect(errors(doc(), part(memo(), 'reel'), reel(), part(tag, 'doc'))).toBe('');
+	});
+
 	it("P4 — a part in another context than its owner's", () => {
 		expect(
 			errors(

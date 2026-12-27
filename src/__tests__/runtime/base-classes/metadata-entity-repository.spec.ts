@@ -76,6 +76,8 @@ describe('MetadataEntityRepository.upsertMany', () => {
 		for (const [behaviors, where] of [
 			[scope, '"tags"."user_id" = $1'],
 			[{ ...plain, ownerScope: { table: owners, key: 'entityId', scope } }, '"owners"."user_id" = $1'],
+			// FAM-2: a family base, by its kind's owner.
+			[{ ...plain, children: [{ table: tags, ownerScope: { table: owners, key: 'entityId', scope } }] }, 'not exists (select 1 from "tags" where'],
 		] as Array<[BehaviorConfig, string]>) {
 			class ScopedTagRepository extends TagRepository {
 				protected override readonly behaviors = behaviors;

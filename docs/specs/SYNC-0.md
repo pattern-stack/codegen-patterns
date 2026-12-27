@@ -49,6 +49,7 @@ The rules of the printer:
 | a tenant-scoped table, and `tenantScope: 'all'` or `tenantId: null` (the system partition) | throws `FeedRefusedError`: neither has a feed of it. A table with no tenants reads the same for them as for anyone |
 | `userTracking` anywhere in the scope, a followed row's included | throws: an `org` scope is a literal list of user ids, which grows with the organization, so a user-tracked table has no feed (SYNC-1 refuses it when generating) |
 | `baseScope`, `ownerScope`, `ends` | this step threw. SYNC-4 prints each as an `IN (SELECT …)` |
+| `children` (a family base one of whose kinds has an owner, FAM-2) | a `NOT IN (SELECT …)` over the kind's rows whose owner is out of sight |
 | a scope that leaves a yes-or-no test unsaid, or holds a key the printer doesn't know | throws: absent is never read as "no" |
 
 `FeedRefusedError` carries which of these it was (`refusal`). When several hold, the first in this order is given: a key
@@ -86,6 +87,7 @@ assertion on the exact answer. Every rule is also run on Postgres, which accepts
 | `= (SELECT …)` | Refused, with the same message as `EXISTS` |
 | Two `IN (SELECT …)` arms joined by `OR` inside an `AND` | Taken, and followed live: a row leaves when its last arm goes and returns with either. **Only if no null is compared,** see below |
 | Three levels of nested `IN (SELECT …)` | Taken, and a change at the far end is followed live |
+| `NOT IN (SELECT … WHERE NOT (… IN (SELECT …)))` | Taken, and a change in either table is followed live (held by `feed-follows`, FAM-2) |
 | What an open feed sees when Electric restarts: a rule on the row's own columns, and one with a subquery | The waiting request is cut. **Own columns:** the same feed goes on from where it was, with only what changed since. **A subquery:** 409, `must-refetch`, with the handle of a new feed, so the browser loads it whole again. The same after a clean stop and after a kill, over the disk Electric had |
 
 **A null in a rule with a subquery loses rows, silently.** When a row that a subquery reads comes back (a project is

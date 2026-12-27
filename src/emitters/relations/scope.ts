@@ -51,7 +51,16 @@ export interface ScopeConfigLiteral {
 	 * link's tenant. An end that can drop no row is left out. Printed by name (`<END>_SCOPE`), never as a second literal.
 	 */
 	ends?: ReadonlyArray<FollowedScope & { key: string }>;
+	/**
+	 * `discriminator:` (FAM-2): on a family base, each child whose owner can drop a row: `table` the child's schema export,
+	 * `ownerScope` the child's own. A base row is in scope only while its child's owner is. A child's `baseScope` leaves it
+	 * out, because the child carries that `ownerScope` itself.
+	 */
+	children?: readonly ChildScopeLiteral[];
 }
+
+/** One child of a base, as the base's scope carries it (FAM-2). */
+export type ChildScopeLiteral = { table: string } & Required<Pick<ScopeConfigLiteral, 'ownerScope'>>;
 
 /** A row this one follows (a child's base, a part's owner, a link's end): its table export and its scope. */
 export interface FollowedScope {
@@ -71,9 +80,12 @@ const FOLLOWS: { readonly [K in keyof ScopeConfigLiteral]-?: (scope: ScopeConfig
 	baseScope: (scope) => [scope.baseScope],
 	ownerScope: (scope) => [scope.ownerScope],
 	ends: (scope) => scope.ends ?? [],
+	// A child's row is read for its owner's alone, so that is all of its scope that counts here.
+	children: (scope) =>
+		(scope.children ?? []).map(({ table, ownerScope }) => ({ table, scope: { tenantScoped: false, softDelete: false, userTracking: false, ownerScope } })),
 };
 
-/** The rows a row of this scope follows: its base's, its owner's, or both a link's ends. Not what those follow in turn. */
+/** The rows a row of this scope follows: its base's, its owner's, both a link's ends, or a base's children's. Not what those follow in turn. */
 export function followedScopes(scope: ScopeConfigLiteral | null): FollowedScope[] {
 	if (scope === null) return [];
 	return Object.values(FOLLOWS).flatMap((rows) => rows(scope).filter((row) => row !== undefined));
@@ -97,18 +109,18 @@ export function isUnscopedConfig(cfg: ScopeConfigLiteral): boolean {
 		!cfg.userTracking &&
 		cfg.baseScope === undefined &&
 		cfg.ownerScope === undefined &&
-		cfg.ends === undefined
+		cfg.ends === undefined &&
+		cfg.children === undefined
 	);
 }
 
 /**
  * Whether a requester can be refused a row for whose it is, at any level: the entity's own user column, or that of a row it
- * follows (a child's base, a part's owner, a link's end). An upsert of such an entity guards its conflict (USER-1).
+ * follows (a child's base, a part's owner, a link's end, a base's child's owner). An upsert of such an entity guards its
+ * conflict (USER-1).
  */
 export function hasUserAxis(cfg: ScopeConfigLiteral | null): boolean {
-	if (cfg === null) return false;
-	const follows = [cfg.baseScope, cfg.ownerScope, ...(cfg.ends ?? [])];
-	return cfg.userTracking || follows.some((row) => row !== undefined && hasUserAxis(row.scope));
+	return cfg !== null && (cfg.userTracking || followedScopes(cfg).some((row) => hasUserAxis(row.scope)));
 }
 
 /**
@@ -195,7 +207,17 @@ export function entityScope(
 	 * Required for a part, as `base` is for a child; `scopeOfEntity` supplies both.
 	 */
 	owner?: EntityOwner | null,
+	/**
+	 * A family base's children whose owner can drop a row (FAM-2); empty for the base a child follows. Required for a base,
+	 * as `owner` is for a part.
+	 */
+	children?: readonly ChildScopeLiteral[],
 ): ScopeConfigLiteral | null {
+	if (def.discriminator !== undefined && children === undefined) {
+		throw new Error(
+			`relations: '${def.entity.name}' is a family base but its children were not supplied — its scope cannot be derived.`,
+		);
+	}
 	const partOf = partOfRelationship(def);
 	if (partOf !== null && !owner) {
 		throw new Error(
@@ -232,6 +254,7 @@ export function entityScope(
 		softDelete: names.has('soft_delete'),
 		userTracking: names.has('user_tracking'),
 		...ownerScopeOf(owner ?? null),
+		...(children === undefined || children.length === 0 ? {} : { children }),
 	};
 	return isUnscopedConfig(cfg) ? null : cfg;
 }
@@ -257,8 +280,8 @@ export function hopCanDropTarget(
 	targetScope: ScopeConfigLiteral | null,
 ): boolean {
 	if (targetScope === null) return false;
-	// Anything but the tenant axis: its own lifecycle and user, or a row it follows (a child's base, a part's owner)
-	// that is soft-deleted or another user's — the same ordinary states of valid data.
+	// Anything but the tenant axis: its own lifecycle and user, or a row it follows (a child's base, a part's owner, a
+	// base's child's owner) that is soft-deleted or another user's — the same ordinary states of valid data.
 	if (!isUnscopedConfig({ ...targetScope, tenantScoped: false })) return true;
 	return targetScope.tenantScoped && !(sourceScope?.tenantScoped ?? false);
 }
@@ -295,11 +318,12 @@ export function belongsToOptional(
  * An entity's scope by name, its family base supplied when it is a child — the one way the manifest scopes an entity
  * (`buildRelationGraph`'s hops), shared with the shapes' reference nullability (SHAPES-1), which reads
  * `belongsToOptional` over the same two scopes. `definitionOf` may hold raw YAML: `behaviors:` defaults to none, as
- * the schema defaults it.
+ * the schema defaults it. `definitions` is the whole set: a base's scope is read from its children's YAML (FAM-2).
  */
 export function scopeOfEntity(
 	entityName: string,
 	input: {
+		definitions: () => Iterable<EntityDefinition>;
 		definitionOf: (name: string) => EntityDefinition | null | undefined;
 		pluralOf: (name: string) => string | undefined;
 		tenancyColumn: string;
@@ -323,12 +347,15 @@ export function scopeOfLink(
 
 /**
  * `scopeOfEntity`, carrying the chain walked so far: a part's scope holds its owner's, and a child's its base's (which
- * holds the base's owner's when the base is a part, PART-2).
+ * holds the base's owner's when the base is a part, PART-2), and a base's its children's owners' (FAM-2). `followedBase`
+ * is the walk from a child into its base, which leaves the children out. The parser takes the same steps, to refuse a loop
+ * and to render what reads a scope (`src/parser/scope-steps.ts`): change both, or `scope-steps.test.ts` fails.
  */
 function scopeWalk(
 	entityName: string,
 	input: Parameters<typeof scopeOfEntity>[1],
 	chain: readonly string[],
+	followedBase = false,
 ): ScopeConfigLiteral | null {
 	const parsed = (name: string): EntityDefinition | null => {
 		const d = input.definitionOf(name);
@@ -343,7 +370,10 @@ function scopeWalk(
 	}
 	const owner = ownerOf(entityName, def, input, chain);
 	const decl = inheritsOf(def);
-	if (decl === null) return entityScope(def, input.tenancyColumn, null, owner);
+	if (decl === null) {
+		const children = followedBase || def.discriminator === undefined ? [] : childrenOf(entityName, input, chain);
+		return entityScope(def, input.tenancyColumn, null, owner, children);
+	}
 	const baseDef = parsed(decl.base);
 	const basePlural = input.pluralOf(decl.base);
 	if (!baseDef || !basePlural) {
@@ -352,14 +382,38 @@ function scopeWalk(
 				"the child's scope cannot be derived.",
 		);
 	}
-	const baseScope = scopeWalk(decl.base, input, [...chain, entityName]);
+	const baseScope = scopeWalk(decl.base, input, [...chain, entityName], true);
 	return entityScope(def, input.tenancyColumn, { def: baseDef, table: basePlural, scope: baseScope }, owner);
 }
 
 /**
+ * A base's children whose owner can drop a row (FAM-2), by table name: each child's own `ownerScope`, derived by the same
+ * walk as the child's.
+ */
+function childrenOf(
+	baseName: string,
+	input: Parameters<typeof scopeOfEntity>[1],
+	chain: readonly string[],
+): ChildScopeLiteral[] {
+	const out: ChildScopeLiteral[] = [];
+	for (const def of input.definitions()) {
+		if (inheritsOf(def)?.base !== baseName) continue;
+		const name = def.entity.name;
+		const { ownerScope } = ownerScopeOf(ownerOf(name, def, input, [...chain, baseName]));
+		if (ownerScope === undefined) continue;
+		const table = input.pluralOf(name);
+		if (!table) {
+			throw new Error(`relations: '${name}' inherits '${baseName}', but is not in the entity set — the base's scope cannot be derived.`);
+		}
+		out.push({ table, ownerScope });
+	}
+	return out.sort((a, b) => a.table.localeCompare(b.table));
+}
+
+/**
  * A part's owner, for its `ownerScope`: the owner's table export, the part's key prop and the owner's own scope (which
- * holds ITS owner's, for a chain). `null` for an entity that is not a part. P1 allows one `part_of` and P3 no cycle;
- * the chain check here only keeps an unvalidated set from recursing forever.
+ * holds ITS owner's, for a chain). `null` for an entity that is not a part. P1 allows one `part_of` and P3 no cycle, through
+ * a family either; the chain check here only keeps an unvalidated set from recursing forever.
  */
 function ownerOf(
 	entityName: string,

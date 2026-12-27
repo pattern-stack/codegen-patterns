@@ -1,0 +1,20 @@
+# The base of a family one of whose kinds has an owner of its own: a handout is a part of a course, so its row here is read
+# while the course is (FAM-2). A bookmark is a row of this table and no more.
+entity:
+  name: material
+  plural: materials
+
+discriminator: kind
+tenant_scoped: true
+
+fields:
+  workspace_id:
+    type: uuid
+    required: true
+  kind:
+    type: enum
+    choices: [handout, bookmark]
+    required: true
+  name:
+    type: string
+    required: true

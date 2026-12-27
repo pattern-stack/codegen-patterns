@@ -26,3 +26,8 @@ relationships:
     type: belongs_to
     target: album
     foreign_key: album_id
+
+# FAM-2: an upsert finds a base row by this key, a hidden one too, and must not overwrite another user's.
+unique_indexes:
+  - fields: [album_id, caption]
+    natural_key: true

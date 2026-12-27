@@ -1,0 +1,18 @@
+# A kind of material, and a part of a course: it is what puts its base row out of sight.
+entity:
+  name: handout
+  plural: handouts
+
+inherits: material
+
+fields:
+  pages:
+    type: integer
+    required: true
+
+relationships:
+  course:
+    type: part_of
+    target: course
+    foreign_key: course_id
+    inverse: handouts

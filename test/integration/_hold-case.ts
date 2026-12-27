@@ -17,9 +17,11 @@ export const testsOf = (scope: TableScope<PgTable>): string[] => eachTestMissing
 export const FOLLOWED_TESTS = [
 	'baseScope.ownerScope.softDelete',
 	'baseScope.softDelete',
+	'children.courseId.softDelete',
 	'ends.courseId.softDelete',
 	'ends.courseId.tenantScoped',
 	'ends.studentId.tenantScoped',
+	'ownerScope.children.courseId.softDelete',
 	'ownerScope.ownerScope.softDelete',
 	'ownerScope.softDelete',
 ];

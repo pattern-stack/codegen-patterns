@@ -12,7 +12,8 @@
  *
  * A row that is in scope only while another row is (a family child's base, a part's owner, both ends of a link) is printed as
  * `"key" IN (SELECT "id" FROM "<that table>" WHERE <that row's own rule>)`, to any depth (SYNC-4). It is the one subquery
- * Electric takes: no `EXISTS`, and no name of the outer row inside it.
+ * Electric takes: no `EXISTS`, and no name of the outer row inside it. A family's base row, which leaves with its child's
+ * owner (FAM-2), is its negative: `NOT IN` the children that their owner hides.
  *
  * Two rules keep a feed from holding more than the generated repository returns:
  *
@@ -21,16 +22,21 @@
  *    print throws, never a wider rule.
  *  - **It takes the caller as an argument,** never from the ambient context: a feed outlives the request that opens it.
  *
- * And one is there for the rules to come: **`IS NOT NULL` stands beside every comparison of a column that can be null.**
- * When a followed row comes back, Electric asks Postgres for the rows it brings with `(the rule now) AND NOT (the rule
- * before)`. In a rule with an `OR`, a comparison with a null makes the second half unknown, so the row never arrives, and
- * nothing says so. No rule printed today has an `OR`, and there the test changes nothing.
+ * And a third: **`IS NOT NULL` stands beside every comparison of a column that can be null.** A comparison with a null is
+ * neither true nor false, and that goes wrong in two places:
+ *
+ *  - Inside a `NOT IN` it gives rows the repository hides. A child whose key is null has no owner in sight, but `NOT ("key"
+ *    IN (…))` isn't true of it either, so it isn't among the hidden ones and its base row stays. A generated part's key is
+ *    never null; a scope written by hand may name one that can be.
+ *  - In a rule with an `OR` it loses rows. When a followed row comes back, Electric asks Postgres for the rows it brings with
+ *    `(the rule now) AND NOT (the rule before)`; a null makes the second half unknown, so the row never arrives, and nothing
+ *    says so.
  *
  * Framework-free: it loads no `@nestjs` package.
  */
 import { getTableConfig, type PgTable } from 'drizzle-orm/pg-core';
 
-import type { BaseScope, LinkEnd, OwnerScope, ScopeConfig, TableScope } from '../base-classes/scope-filters';
+import type { BaseScope, ChildScope, LinkEnd, OwnerScope, ScopeConfig, TableScope } from '../base-classes/scope-filters';
 import { column } from '../base-classes/table-columns';
 import { MissingTenantIdError, type RequesterContext } from '../base-classes/tenant-context';
 
@@ -121,6 +127,7 @@ const TESTS: { readonly [K in ScopeKey]: (printing: Printing) => readonly string
   baseScope: (p) => (p.scope.baseScope === undefined ? [] : follows(p, 'id', p.scope.baseScope)),
   ownerScope: (p) => (p.scope.ownerScope === undefined ? [] : follows(p, p.scope.ownerScope.key, p.scope.ownerScope)),
   ends: (p) => (p.scope.ends ?? []).flatMap((end) => follows(p, end.key, end)),
+  children: (p) => (p.scope.children ?? []).flatMap((child) => unlessHidden(p, child)),
 };
 
 /** Whether the scope asks for a yes-or-no test. It must say: an absent answer is refused, never read as "no". */
@@ -145,6 +152,19 @@ function follows(p: Printing, key: string, followed: BaseScope | OwnerScope | Li
   const id = sqlColumn(there, 'id');
   const where = [...id.notNull, ...tests].join(' AND ');
   return [...own.notNull, `${own.name} IN (SELECT ${id.name} FROM ${sqlTable(followed.table)} WHERE ${where})`];
+}
+
+/**
+ * A family's base row counts unless its child has an owner that is out of sight (FAM-2). Not "while its child counts": a base
+ * row whose child row is gone (an orphan) is still read, as in the repository. So it is the one `NOT IN`, over the children
+ * that their owner hides.
+ */
+function unlessHidden(p: Printing, { table, ownerScope }: ChildScope): readonly string[] {
+  const child: Printing = { ...p, table };
+  const inSight = follows(child, ownerScope.key, ownerScope);
+  if (inSight.length === 0) return [];
+  const hidden = `SELECT ${sqlColumn(child, 'id').name} FROM ${sqlTable(table)} WHERE NOT (${inSight.join(' AND ')})`;
+  return [`${sqlColumn(p, 'id').name} NOT IN (${hidden})`];
 }
 
 function conjuncts(p: Printing): readonly string[] {

@@ -504,6 +504,67 @@ describe('ownerScope — a part follows its owner (PART-2)', () => {
 	});
 });
 
+// FAM-2 — a family's base row is in scope only while its child's owner is: NOT EXISTS a child row whose owner is out of
+// scope. Never "its child is in scope": an orphan base row has no child row, and `findOrphans()` must still find it.
+describe("children — a base row follows its child's owner (FAM-2)", () => {
+	const items = pgTable('items', { id: uuid('id').primaryKey(), deletedAt: timestamp('deleted_at') });
+	const clips = pgTable('clips', { id: uuid('id').primaryKey(), reelId: uuid('reel_id').notNull() });
+	const photos = pgTable('photos', { id: uuid('id').primaryKey(), rollId: uuid('roll_id').notNull() });
+	const reels = pgTable('reels', { id: uuid('id').primaryKey(), userId: uuid('user_id'), deletedAt: timestamp('deleted_at') });
+	const rolls = pgTable('rolls', { id: uuid('id').primaryKey(), deletedAt: timestamp('deleted_at') });
+	const owner = (softDelete: boolean, userTracking: boolean): ScopeConfig => ({ tenantScoped: false, softDelete, userTracking });
+	const base = (reel: ScopeConfig, own = false): ScopeConfig => ({
+		tenantScoped: false,
+		softDelete: own,
+		userTracking: false,
+		children: [{ table: clips, ownerScope: { table: reels, key: 'reelId', scope: reel } }],
+	});
+	const U1 = '11111111-1111-4111-8111-111111111111';
+	/** Drizzle's grouping parentheses out, so the shape reads. */
+	const flat = (scope: SQL | undefined) => render(scope).sql.replace(/[()]/g, '');
+	const hidden = (root: string, guard: string) =>
+		`not exists select 1 from "clips" where "clips"."id" = "${root}"."id" and not exists select 1 from "reels" where "reels"."id" = "clips"."reel_id" and ${guard}`;
+
+	it('refuses a row whose child has an owner out of scope, on the root as on an aliased one', () => {
+		const deleted = '"reels"."deleted_at" is null';
+		expect(flat(scopeFilter(items, base(owner(true, false)), 'items'))).toBe(hidden('items', deleted));
+		expect(flat(scopeFilter(alias(items, 'd0'), base(owner(true, false)), 'items'))).toBe(hidden('d0', deleted));
+	});
+
+	it('comes after the row’s own guards, one conjunct per child', () => {
+		const scope: ScopeConfig = {
+			...base(owner(true, false), true),
+			children: [
+				...base(owner(true, false)).children!,
+				{ table: photos, ownerScope: { table: rolls, key: 'rollId', scope: owner(true, false) } },
+			],
+		};
+		const out = flat(scopeFilter(items, scope, 'items'));
+		expect(out.startsWith(`"items"."deleted_at" is null and ${hidden('items', '"reels"."deleted_at" is null')} and not exists`)).toBe(true);
+		expect(out).toContain('"rolls"."id" = "photos"."roll_id"');
+	});
+
+	it("the owner's user is asked for: a requester, or refused; a superuser has nothing to filter", async () => {
+		const scope = base(owner(false, true));
+		await withRequester({ userId: U1 }, async () => {
+			expect(flat(scopeFilter(items, scope, 'items'))).toBe(hidden('items', '"reels"."user_id" = $1'));
+		});
+		await withSuperuserScope('u1', async () => expect(scopeFilter(items, scope, 'items')).toBeUndefined());
+		expect(() => scopeFilter(items, scope, 'items')).toThrow(/^items: No requester context active/);
+	});
+
+	it('withoutLifecycle (a by-id write) drops the owner’s soft delete and keeps its user', async () => {
+		expect(scopeFilter(items, withoutLifecycle(base(owner(true, false))), 'items')).toBeUndefined();
+		await withRequester({ userId: U1 }, async () => {
+			expect(flat(scopeFilter(items, withoutLifecycle(base(owner(true, true))), 'items'))).toBe(hidden('items', '"reels"."user_id" = $1'));
+		});
+	});
+
+	it('a base with such a child is not unscoped', () => {
+		expect(isUnscoped(base(owner(true, false)))).toBe(false);
+	});
+});
+
 // LINK-1 — a link (a `pattern: Junction` row) is in scope exactly when both its ends are: one EXISTS per end that can
 // drop a row, on the end's row, under the end's WHOLE scope. Its tenant axis stays on, because nothing pins a link's
 // tenant the way a composite key pins a part's.

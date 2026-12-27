@@ -452,6 +452,18 @@ describe('a repository on the scoped client: each guard once', () => {
 		for (const s of log) expect(s.text).toContain('"d0"."tag_id" = $');
 	});
 
+	it('a family base\'s child\'s owner is checked by one NOT EXISTS, not two (FAM-2)', async () => {
+		const children = [{ table: orderLines, ownerScope: ORDER_LINES_SCOPE.ownerScope! }];
+		class BaseRowRepository extends OrderRepository {
+			protected override readonly behaviors: BehaviorConfig = { timestamps: false, softDelete: false, userTracking: false, tenantScoped: false, children };
+		}
+		const { raw, log } = clients();
+		const scope = tableScope(orders, { ...UNSCOPED, children });
+		await asA(() => new BaseRowRepository(raw).open());
+		await asA(() => new BaseRowRepository(scopedClient(raw, { ...SCOPES, orders: scope })).open());
+		expect(log.map((s) => times(s.text, 'not exists (select 1 from "order_lines"'))).toEqual([1, 1]);
+	});
+
 	it('or(x, the repository\'s scope) keeps every row in scope: the scope is `true`, not dropped', async () => {
 		const { db, log } = clients();
 		await asA(() => new OrderRepository(db).openOrInScope());
@@ -528,6 +540,7 @@ describe('the client\'s scope never depends on the caller\'s filter', () => {
 	const TENANT = { tenantScoped: true, tenantColumn: 'tenantId' } as const;
 	const NONE = { tenantScoped: false } as const;
 	const other = { table: orders, scope: { ...NONE, softDelete: true, userTracking: false } } as const;
+	const lines = () => [{ table: orderLines, ownerScope: { ...other, key: 'orderId' } }];
 	const own: Array<[axis: string, behaviors: Partial<BehaviorConfig>, rendered: string]> = [
 		['softDelete', { softDelete: true }, '"d0"."deleted_at" is null'],
 		['userTracking', { userTracking: true }, '"d0"."user_id" = '],
@@ -535,6 +548,7 @@ describe('the client\'s scope never depends on the caller\'s filter', () => {
 		['baseScope', { baseScope: other }, 'where (("orders"."id" = "d0"."id")'],
 		['ownerScope', { ownerScope: { ...other, key: 'parentId' } }, 'where (("orders"."id" = "d0"."parent_id")'],
 		['ends', { ends: [{ ...other, key: 'regionId' }] }, 'where (("orders"."id" = "d0"."region_id")'],
+		['children', { children: lines() }, 'not exists (select 1 from "order_lines" where "order_lines"."id" = "d0"."id" and not exists'],
 	];
 	for (const [axis, behaviors, rendered] of own) {
 		it(`a guard only the repository has stays: ${axis}`, async () => {
@@ -555,8 +569,9 @@ describe('the client\'s scope never depends on the caller\'s filter', () => {
 				baseScope: { ...other },
 				ownerScope: { ...other, key: 'parentId' },
 				ends: [{ ...other, key: 'regionId' }],
+				children: lines(),
 			};
-			const without: ScopeConfig = { ...differs, ...(axis in differs && axis.match(/Scope|ends/) ? { [axis]: undefined } : {}) };
+			const without: ScopeConfig = { ...differs, ...(axis in differs && axis.match(/Scope|ends|children/) ? { [axis]: undefined } : {}) };
 			for (const scope of [without, differs]) {
 				const { raw, log } = clients();
 				const db = scopedClient(raw, { ...SCOPES, orders: tableScope(orders, scope) });

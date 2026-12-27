@@ -24,6 +24,7 @@ export {
 } from './scope-filters';
 export type {
   BaseScope,
+  ChildScope,
   LinkEnd,
   OwnerScope,
   ScopeConfig,

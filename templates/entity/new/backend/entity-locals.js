@@ -2139,6 +2139,8 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // REL-1's scope derivation over the whole set (`scopeOfEntity`, `src/emitters/relations/scope.ts`): the shapes'
   // reference nullability reads it, and so does a part's owner scope below.
   const scopeInput = {
+    // Asked for a family base only, whose children it lists. Unguarded: "no lookup" must not read as "no children".
+    definitions: () => entityLookup.definitions(),
     definitionOf: (name) => (name === entityName ? definition : entityLookup?.definition ? entityLookup.definition(name) : null),
     pluralOf: (name) => {
       const block = name === entityName ? entity : entityLookup ? entityLookup(name) : null;
@@ -2147,12 +2149,18 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     tenancyColumn: projectTenancyColumn,
   };
   // RFC-0006 §2.3 / PART-2: the rows this entity's rows follow — a child's base (`baseScope`), a part's owner
-  // (`ownerScope`). The relations manifest prints both once, in this table's `<TABLE>_SCOPE`; the repository's
-  // `behaviors` read them from there. `null` when there is neither (no base or owner, or one that cannot drop a row).
+  // (`ownerScope`), a base's children's owners (`children`, FAM-2). The relations manifest prints each once, in this
+  // table's `<TABLE>_SCOPE`; the repository's `behaviors` read them from there. `null` when there is none (or only rows
+  // that cannot be dropped).
   // Locals built by hand (a unit test) carry no lookup, and have nothing to follow.
   const ownScope = entityLookup ? scopeOfEntity(entityName, scopeInput) : null;
-  const followedScopes = ownScope?.baseScope || ownScope?.ownerScope
-    ? { scopeConst: scopeConstName(entityNamePlural), baseScope: !!ownScope.baseScope, ownerScope: !!ownScope.ownerScope }
+  const followedScopes = ownScope?.baseScope || ownScope?.ownerScope || ownScope?.children
+    ? {
+        scopeConst: scopeConstName(entityNamePlural),
+        baseScope: !!ownScope.baseScope,
+        ownerScope: !!ownScope.ownerScope,
+        children: !!ownScope.children,
+      }
     : null;
   // USER-1: whether an upsert's conflict can find a row that belongs to somebody else, by any level of the scope.
   const scopeHasUserAxis = hasUserTracking || hasUserAxis(ownScope);

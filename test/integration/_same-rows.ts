@@ -218,6 +218,10 @@ const WITHOUT: Readonly<Record<string, (scope: ScopeConfig) => Without[]>> = {
 	ownerScope: (scope) => inside('ownerScope', scope.ownerScope!, (ownerScope) => ({ ...scope, ownerScope })),
 	ends: (scope) =>
 		scope.ends!.flatMap((end) => inside(`ends.${end.key}`, end, (one) => ({ ...scope, ends: scope.ends!.map((e) => (e === end ? one : e)) }))),
+	children: (scope) =>
+		scope.children!.flatMap((child) =>
+			inside(`children.${child.ownerScope.key}`, child.ownerScope, (ownerScope) => ({ ...scope, children: scope.children!.map((c) => (c === child ? { ...c, ownerScope } : c)) })),
+		),
 };
 /** The keys of a scope that ask nothing of a row by themselves. */
 const NOT_A_TEST = new Set(['table', 'tenantColumn']);

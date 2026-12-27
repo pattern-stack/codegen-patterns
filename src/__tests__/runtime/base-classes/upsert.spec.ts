@@ -283,6 +283,19 @@ describe('upsertRows: whose rows (USER-1)', () => {
 		expect(render(statements[0]!.conflict.setWhere)).toContain('exists (select 1 from "lists"');
 	});
 
+	it("a family base's row that its kind's owner hides is left alone, by every statement an upsert here goes through (FAM-2)", async () => {
+		const children = [{ table: parents, ownerScope: { table: lists, key: 'kind', scope } }];
+		for (const upsert of [(repo: Things) => repo.upsert([{ code: 'a' }, { code: 'b' }]), (repo: Things) => repo.one({ code: 'a' })]) {
+			const { repo, statements } = setup({ children });
+			await as(() => upsert(repo));
+			// As `update()` has it: the user counts, the soft delete doesn't.
+			expect(statements.map((s) => render(s.conflict.setWhere))).toEqual([
+				'not exists (select 1 from "parents" where "parents"."id" = "things"."id" and not exists (select 1 from "lists" where (("lists"."id" = "parents"."kind") and ("lists"."user_id" = $1))))',
+			]);
+			expect(await thrown(as(() => upsert(setup({ children }, () => []).repo)))).toBeInstanceOf(OutOfScopeWriteError);
+		}
+	});
+
 	it("an owner the caller can't read is an id that names no row, and nothing is written", async () => {
 		const { repo, statements } = setup(part);
 		const error = await thrown(as(() => repo.upsert(batch)));

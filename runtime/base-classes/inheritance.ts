@@ -75,8 +75,9 @@ export class OrphanBaseError extends Error {
  * kind is absent from the map and passes through bare. A kind in the map whose
  * child came back `null` (or absent) throws {@link OrphanBaseError}.
  *
- * "A null child is an orphan" is sound because R5 bars a child's own lifecycle axes and the child's tenant column is
- * pinned to its base's by a composite FK: a base row visible at the root always has its child visible at the hop.
+ * "A null child is an orphan" is sound because R5 bars a child's own lifecycle axes, the child's tenant column is
+ * pinned to its base's by a composite FK, and a base row whose child's owner is out of scope is out of scope itself
+ * (`children`, FAM-2): a base row visible at the root always has its child visible at the hop.
  *
  * A child relation the read did not include (`findAllKinds({ kinds: ['meeting'] })`
  * joins only `meeting`) is never an orphan: the caller filtered to kinds it
@@ -173,15 +174,15 @@ export class MatchColumnImmutableError extends Error {
 
 /**
  * An upsert found the row its key names, but the ambient scope does not let this
- * caller write it: another user's row (`user_tracking`), or a part of one
- * (PART-2). Nothing was written. There is no existing error for this: a scoped
+ * caller write it: another user's row (`user_tracking`), a part of one (PART-2),
+ * or a family's base row whose kind belongs to one (FAM-2). Nothing was written. There is no existing error for this: a scoped
  * `update()` simply matches no row and returns `undefined`, which an upsert's
  * `{ row, created }` result cannot express.
  */
 export class OutOfScopeWriteError extends Error {
   constructor(readonly entity: string) {
     super(
-      `${entity}: a row with this key exists but is outside the caller's scope (another tenant's, another user's, or a part of one). ` +
+      `${entity}: a row with this key exists but is outside the caller's scope (another tenant's, another user's, or one that belongs to such a row). ` +
         'Nothing was written.',
     );
     this.name = 'OutOfScopeWriteError';

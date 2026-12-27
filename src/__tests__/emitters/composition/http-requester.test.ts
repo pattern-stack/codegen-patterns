@@ -9,11 +9,12 @@ import path from 'node:path';
 
 import { loadProjectApiContext } from '../../../derived/api/project';
 import { planComposition } from '../../../emitters/composition/emit-composition';
+import type { WayIn } from '../../../schema/expose';
 
 const ROOT = '/app/src';
 const TITLE = 'fields:\n  title:\n    type: string\n    required: true\n';
 
-function httpFile(yamls: Record<string, string>): string {
+function httpFile(yamls: Record<string, string>, waysIn: WayIn[]): string {
 	const entitiesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'http-requester-'));
 	for (const [name, yaml] of Object.entries(yamls)) fs.writeFileSync(path.join(entitiesDir, `${name}.yaml`), yaml);
 	const files = planComposition({
@@ -27,7 +28,7 @@ function httpFile(yamls: Record<string, string>): string {
 		drizzleTypeImport: '@shared/types/drizzle',
 		commandsImport: '@shared/commands',
 		runtimeImport: (module: string) => `@shared/${module}`,
-		waysIn: ['rest'],
+		waysIn,
 		openApiImport: '@shared/openapi',
 		banner: '// @generated',
 		access: { source: 'config', coreImport: '@shared/access/index' },
@@ -37,7 +38,7 @@ function httpFile(yamls: Record<string, string>): string {
 	return files.find((f) => f.path.endsWith('/generated/http.ts'))!.content;
 }
 
-const scoped = (yamls: Record<string, string>) => /noRequesterStep\(\[([^\]]*)\]\)/.exec(httpFile(yamls))?.[1];
+const scoped = (yamls: Record<string, string>, waysIn: WayIn[] = ['rest']) => /noRequesterStep\(\[([^\]]*)\]\)/.exec(httpFile(yamls, waysIn))?.[1];
 const entity = (name: string, plural: string, rest = '') => `entity:\n  name: ${name}\n  plural: ${plural}\n${rest}\n${TITLE}`;
 
 describe("the entities createApp can't serve without a requester", () => {
@@ -66,6 +67,46 @@ describe("the entities createApp can't serve without a requester", () => {
 				book: entity('book', 'books', 'inherits: item\n'),
 			}),
 		).toBe("'book', 'item'");
+	});
+
+	it("names a base through a kind's own owner (FAM-2)", () => {
+		const partOf = (owner: string) =>
+			`relationships:\n  ${owner}:\n    type: part_of\n    target: ${owner}\n    foreign_key: ${owner}_id\n    inverse: parts\n`;
+		expect(
+			scoped({
+				item: 'entity:\n  name: item\n  plural: items\ndiscriminator: kind\nfields:\n  kind:\n    type: enum\n    choices: [book]\n    required: true\n',
+				shelf: entity('shelf', 'shelves', 'behaviors:\n  - user_tracking\n'),
+				book: entity('book', 'books', `inherits: item\n${partOf('shelf')}`),
+			}),
+		).toBe("'book', 'item', 'shelf'");
+	});
+
+	it("names a kind whose reads go through that base, though its own rows follow nobody (FAM-2)", () => {
+		const base = 'entity:\n  name: item\n  plural: items\napi: false\ndiscriminator: kind\nfields:\n  kind:\n    type: enum\n    choices: [book, print]\n    required: true\n';
+		const partOf = 'relationships:\n  shelf:\n    type: part_of\n    target: shelf\n    foreign_key: shelf_id\n    inverse: parts\n';
+		expect(
+			scoped({
+				item: base,
+				shelf: entity('shelf', 'shelves', 'api: false\nbehaviors:\n  - user_tracking\n'),
+				book: entity('book', 'books', `api: false\ninherits: item\n${partOf}`),
+				print: entity('print', 'prints', 'inherits: item\n'),
+			}),
+		).toBe("'print'");
+	});
+
+	it('names an entity only tRPC reaches, for its own rows and for a base that follows another kind\'s owner (ADR-051, FAM-2)', () => {
+		const onlyTrpc = (name: string, plural: string, rest = '') => `entity:\n  name: ${name}\n  plural: ${plural}\n  expose: [trpc]\n${rest}\n${TITLE}`;
+		const base = 'entity:\n  name: item\n  plural: items\napi: false\ndiscriminator: kind\nfields:\n  kind:\n    type: enum\n    choices: [book, print]\n    required: true\n';
+		const partOf = 'relationships:\n  shelf:\n    type: part_of\n    target: shelf\n    foreign_key: shelf_id\n    inverse: parts\n';
+		const set = {
+			item: base,
+			shelf: entity('shelf', 'shelves', 'api: false\nbehaviors:\n  - user_tracking\n'),
+			book: entity('book', 'books', `api: false\ninherits: item\n${partOf}`),
+			print: onlyTrpc('print', 'prints', 'inherits: item\n'),
+			task: onlyTrpc('task', 'tasks', 'tenant_scoped: true\n'),
+			label: onlyTrpc('label', 'labels'),
+		};
+		expect(scoped(set, ['rest', 'trpc'])).toBe("'print', 'task'");
 	});
 
 	it('does not name one with its commands off: it has no way in, so every read leaves it out (ADR-051)', () => {

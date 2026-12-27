@@ -11,7 +11,7 @@ import { describe, expect, it } from 'bun:test';
 
 import { registerLibraryPattern, _unregisterLibraryPatternForTests } from '../../patterns/registry';
 import { inheritanceCounterparts, validateInheritance } from '../../parser/validate-inheritance';
-import { familyWith, loadFamily, type Mutations } from './inheritance-family';
+import { familyWith, loadFamily, parseRaw, type Mutations, type RawYaml } from './inheritance-family';
 
 const OPTS = { tenancyColumn: 'tenant_id', syncMode: 'electric' } as const;
 
@@ -802,19 +802,54 @@ describe('inheritanceCounterparts — what a render must also re-render', () => 
 			'meeting_transcript',
 		]);
 	});
-	it("a base brings no child, only its referrers; a plain entity brings its referrers; nothing already rendered repeats", () => {
-		// A child is not a counterpart of its base: rendering the base leaves its children as they were.
+	it("a base brings its children (FAM-2) and its referrers; a plain entity brings its referrers; nothing already rendered repeats", () => {
+		// email and meeting read its scope; meeting_transcript refers to meeting, email_communication_part to email.
 		expect(inheritanceCounterparts(entities(), new Set(['communication'])).sort()).toEqual([
 			'communication_note',
 			'communication_part',
 			'communication_participant',
+			'email',
+			'email_communication_part',
+			'meeting',
+			'meeting_transcript',
 		]);
 		expect(inheritanceCounterparts(entities(), new Set(['email_thread']))).toEqual(['email']);
 		expect(inheritanceCounterparts(entities(), new Set(['meeting', 'communication'])).sort()).toEqual([
 			'communication_note',
 			'communication_part',
 			'communication_participant',
+			'email',
+			'email_communication_part',
 			'meeting_transcript',
 		]);
+	});
+});
+
+describe("inheritanceCounterparts — what reads the rendered entity's scope (FAM-2)", () => {
+	const raw = (name: string, more: RawYaml = {}): RawYaml => ({ entity: { name, plural: `${name}s` }, fields: {}, ...more });
+	const refers = (type: string, target: string) => ({
+		relationships: { [target]: { type, target, foreign_key: `${target}_id`, ...(type === 'part_of' ? { inverse: 'parts' } : {}) } },
+	});
+	const entities = [
+		raw('reel'),
+		raw('clip', { inherits: 'item', ...refers('part_of', 'reel') }),
+		raw('photo', { inherits: 'item' }),
+		raw('item', { discriminator: 'kind', fields: { kind: { type: 'enum', choices: ['clip', 'photo'], required: true } } }),
+		raw('tag', refers('part_of', 'item')),
+		raw('tag_note', refers('part_of', 'tag')),
+		raw('order', refers('belongs_to', 'item')),
+		raw('receipt', refers('belongs_to', 'order')),
+	].map((r, i) => parseRaw(r, `e${i}.yaml`));
+	const with_ = (name: string) => inheritanceCounterparts(entities, new Set([name])).sort();
+
+	it("an owner brings its part, the part's base, that base's children, parts and referrers; not a referrer's referrer", () => {
+		expect(with_('reel')).toEqual(['clip', 'item', 'order', 'photo', 'tag', 'tag_note']);
+	});
+	it('a base brings its children too, however it was reached', () => {
+		expect(with_('item')).toEqual(['clip', 'order', 'photo', 'tag', 'tag_note']);
+	});
+	it('a child that is a part brings what follows its base; a child that is not brings its base alone', () => {
+		expect(with_('clip')).toEqual(['item', 'order', 'photo', 'reel', 'tag', 'tag_note']);
+		expect(with_('photo')).toEqual(['item']);
 	});
 });

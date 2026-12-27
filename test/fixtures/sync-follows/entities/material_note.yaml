@@ -1,0 +1,21 @@
+# A part of a base one of whose kinds has an owner: read while its material is, and so, on a handout, while the course is.
+entity:
+  name: material_note
+  plural: material_notes
+
+tenant_scoped: true
+
+fields:
+  workspace_id:
+    type: uuid
+    required: true
+  body:
+    type: string
+    required: true
+
+relationships:
+  material:
+    type: part_of
+    target: material
+    foreign_key: material_id
+    inverse: notes

@@ -138,6 +138,14 @@ required `inverse:` naming the owner's edge). What each relationship `type:` is 
   owner on to its children; the runtime has one predicate for both (`followedRowPredicate`). A part's owner edge is never
   null (`belongsToOptional` reads `owns`); a reference to such a part is optional. A write that puts a part under an owner
   its caller can't read is refused (`assertFollowedReadable`, a 422), as it is for a link's end.
+- **A family's base row is in scope only while its child's owner is** (FAM-2, `docs/specs/FAM-2.md`). A base carries `children`
+  in its scope: each child whose owner can drop a row, with that child's own `ownerScope`, as one `NOT EXISTS`. Never "its
+  child is in scope": a real orphan stays visible to `findOrphans()`. An owner chain that comes back through a family is
+  refused (P3). A lone render re-renders what reads the rendered entity's scope (`scopeFollowers`). Both ask `followedParts`
+  (`src/parser/scope-steps.ts`), which a test holds to the derivation's steps (`scopeWalk`). Whatever walks a scope
+  counts every key of it: in the generator through `followedScopes` (the feeds, `hasUserAxis`, `rowsDependOnRequester`) and
+  `isUnscopedConfig`; in the runtime `isUnscoped`, `withoutLifecycle`, `scopeConfigFor`, the scoped client's `SAME_CONDITION`
+  and `feedRule`'s `TESTS`, which prints it as the one `NOT IN (SELECT …)`.
 
 ### Whose row it is (`user_tracking`, USER-1, `docs/specs/USER-1.md`)
 
@@ -210,7 +218,8 @@ The printer has a row per key of `ScopeConfig`, so a new axis does not compile u
 scope it can't print throws (`FeedRefusedError`), never a wider rule. Refused: a user-tracked table, or one that follows a
 user-tracked row; and, where the table or an end of a link is tenant-scoped, a caller across tenants or in the system
 partition. **A row that follows another** (SYNC-4, `docs/specs/SYNC-4.md`: a family child's base, a part's owner, both ends of a
-link) prints as `"key" IN (SELECT "id" FROM "<that table>" WHERE <its whole rule>)`, nested to any depth.
+link) prints as `"key" IN (SELECT "id" FROM "<that table>" WHERE <its whole rule>)`, nested to any depth; a family base whose
+kind has an owner (FAM-2), as `"id" NOT IN` that kind's hidden rows.
 `just test-electric` holds the generated repository and its feeds on a real, pinned Electric to a list of rows
 written by hand; add a case there for every new kind of scope. Electric's answers are in the spec's table: only
 `IN (SELECT …)`, bare column names, enums as `::text`, and `IS NOT NULL` beside every nullable column a rule with a
@@ -699,7 +708,7 @@ it there. **That mode defaults to `api`: no feed until the project or an entity 
 and `databaseIssues`.
 
 - **`readsTables` is the table's read scope followed** (REL-1's `tableScopes`, through `followedScopes`: a base, an owner,
-  a link's ends, to any depth), never a second answer to which rows a feed gives. Every table in it is published, with or without a feed of its own:
+  a link's ends, a base's kinds that have an owner, to any depth), never a second answer to which rows a feed gives. Every table in it is published, with or without a feed of its own:
   Electric follows a change only in a published table, so one left out is rows that never move, with no error anywhere.
 - **A permission's name comes from the catalog** (`readPermissionOf`: what the list read checks), never built. An entity's
   feed takes one; a junction has none of its own, so its feed takes both its ends'.

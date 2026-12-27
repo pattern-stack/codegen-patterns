@@ -177,6 +177,21 @@ describe('feedRule: a row that follows another', () => {
 		});
 	});
 
+	it('a family base, unless its child’s owner is out of sight: the one NOT IN, so that a base row with no child stays (FAM-2)', () => {
+		const child = (owner: ScopeConfig) => ({ table: tasks, ownerScope: { table: projects, key: 'projectId', scope: owner } });
+		const base = (...children: ReturnType<typeof child>[]) => feedRule(tableScope(people, { ...UNSCOPED, ...TENANT_SCOPED, children }), MEMBER, 'Tasks').where;
+		const hidden = '"id" NOT IN (SELECT "id" FROM "app_tasks" WHERE NOT ("project_id" IN (SELECT "id" FROM "projects" WHERE "deleted_at" IS NULL)))';
+		expect(base(child(PROJECT_SCOPE))).toBe(`"workspace_id" = $1 AND ${hidden}`);
+		expect(base(child(PROJECT_SCOPE), child(PROJECT_SCOPE))).toBe(`"workspace_id" = $1 AND ${hidden} AND ${hidden}`);
+		expect(base(child(UNSCOPED))).toBe('"workspace_id" = $1');
+		// A child whose key can be null: without the IS NOT NULL, one that names no owner would not be hidden, and its base row would stay.
+		const optional = { table: tasks, ownerScope: { table: projects, key: 'parentId', scope: PROJECT_SCOPE } };
+		expect(base(optional)).toBe(
+			'"workspace_id" = $1 AND "id" NOT IN (SELECT "id" FROM "app_tasks" WHERE NOT ("parent_id" IS NOT NULL AND "parent_id" IN (SELECT "id" FROM "projects" WHERE "deleted_at" IS NULL)))',
+		);
+		expect(refusal(() => base(child({ ...PROJECT_SCOPE, userTracking: true })))).toBe('user_tracking');
+	});
+
 	it('nothing, for a followed row whose scope asks nothing', () => {
 		const s = scope({ softDelete: true, ownerScope: { table: projects, key: 'projectId', scope: UNSCOPED } });
 		expect(feedRule(s, MEMBER, 'Tasks').where).toBe('"deleted_at" IS NULL');
