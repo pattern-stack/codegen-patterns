@@ -1,0 +1,16 @@
+# Where the version that is waiting would put each subject; no tier, for on none. Readers see `ladder_membership` until it
+# goes live. A result about the ladder and not a part of it, so a ladder's whole read does not carry it.
+entity: { name: ladder_next_membership, plural: ladder_next_memberships, context: ladders }
+tenant_scoped: true
+fields:
+  subject_id: { type: uuid, required: true }
+relationships:
+  ladder: { type: belongs_to, target: ladder, foreign_key: ladder_id, on_delete: cascade }
+  version: { type: belongs_to, target: ladder_version, foreign_key: version_id, on_delete: cascade, match: [ladder_id] }
+  tier: { type: belongs_to, target: ladder_tier, foreign_key: tier_id, nullable: true, on_delete: cascade, match: [ladder_id] }
+unique_indexes:
+  - { fields: [version_id, subject_id], name: ladder_next_memberships_subject_uniq }
+indexes:
+  - { fields: [ladder_id] }
+  - { fields: [subject_id] }
+generate: { writes: false }

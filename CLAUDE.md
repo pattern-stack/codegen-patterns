@@ -583,8 +583,10 @@ eviction never stores (`CacheEntries`). Identity's entities set `generate: { com
 switch, `commandsDisabledBy`): no generated commands, so no generic way in reaches memberships.
 
 **Ladders (`runtime/subsystems/ladders/`, `docs/specs/LADDER-1.md`).** Ordered tiers a subject moves through; the rules
-are ADR-050's. `core.ts` is the Nest-free entry. So far it is the logic: it reads no table and can't be installed.
-Choices are rows (`LADDER_MODES`, `GROUP_KINDS`), and a condition kind that asks about a tier must say so in `readsTier`.
+are ADR-050's. `core.ts` is the Nest-free entry; it can't be installed yet (LADDER-2). `place.ts` is the logic and reads
+no table, `store.ts` has every statement, `ladders.ts` the operations and their locks. Choices are rows (`LADDER_MODES`,
+`GROUP_KINDS`, `FIELD_VALUES`), and a condition kind that asks about a tier must say so in `readsTier`. Its tables take an
+app's kinds from its files: `children_add_choices: true` on a base's discriminator (text, not a Postgres enum).
 
 ### Integration Codegen (RFC-0001/0002/0003)
 

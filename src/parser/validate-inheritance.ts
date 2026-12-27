@@ -276,7 +276,8 @@ export function validateInheritance(
 				'inherits_invalid',
 				`R2 — '${name}' is the '${child.as}' kind of '${child.base}', but '${child.base}.${base.discriminator}' ` +
 					`has no choice '${child.as}' (choices: ${choices.join(', ')}). ` +
-					`Add it to the base, or name the kind with 'inherits: { base: ${child.base}, as: <choice> }'.`,
+					`Add it to the base, name the kind with 'inherits: { base: ${child.base}, as: <choice> }', or write ` +
+					`'children_add_choices: true' on '${child.base}.${base.discriminator}' to let its children bring their kinds.`,
 			);
 		}
 

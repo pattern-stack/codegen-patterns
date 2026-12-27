@@ -140,7 +140,7 @@ export class AnApp {
       on: new Map(subjectIds.map((subjectId) => [subjectId, this.laddersOf(subjectId)])),
       events: new Map([...this.events].map(([ladderId, bySubject]) => [ladderId, new Map([...bySubject].map(([id, events]) => [id, this.asked(ladderId, events)]))])),
       kinds: { fact: this.factKind, tier: tierKind(undefined as never) },
-      context: { at: new Date(0), subjectType: 'application', tx: undefined as never, fields: async () => new Map() },
+      context: { at: new Date(0), subjectType: 'application', fieldTypes: new Map(), tx: undefined as never, fields: async () => new Map() },
     });
   }
   /** What the engine is promised: everything since the last `enter`, or only the latest event. */

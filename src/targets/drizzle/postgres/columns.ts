@@ -57,6 +57,11 @@ export function varcharColumn(fieldName: string, maxLength: number | null): stri
 	return `varchar('${fieldName}', { length: ${maxLength} })`;
 }
 
+/** The `text` column an enum kept as text is (`choicesAreText`): typed by its choices, with no database enum. */
+export function textChoicesColumn(fieldName: string, choices: readonly string[]): string {
+	return `text('${fieldName}', { enum: [${choices.map(quoteLiteral).join(', ')}] })`;
+}
+
 /** A single-quoted, escaped TS string literal. */
 function quoteLiteral(value: string): string {
 	return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
@@ -99,7 +104,7 @@ export function renderColumnDefault(value: unknown, drizzleType: string): string
 
 /** The builder a field's column calls: its enum, `varchar` for a bounded string, else by element type. */
 function drizzleTypeOf(f: FieldFacts): string {
-	if (f.hasChoices) return 'enum';
+	if (f.hasChoices) return f.enumName === null ? 'text' : 'enum';
 	if (f.maxLength !== null) return 'varchar';
 	return DRIZZLE_TYPE_MAP[f.elementType] || 'text';
 }
@@ -116,6 +121,8 @@ function buildDrizzleChain(f: FieldFacts, drizzleType: string): string {
 		// Reference the pgEnum declaration emitted in the entity's `.enums` module.
 		// The column name argument keeps the snake_case YAML field name.
 		chain = `${f.enumName}('${f.name}')`;
+	} else if (f.hasChoices) {
+		chain = textChoicesColumn(f.name, f.choices ?? []);
 	} else if (drizzleType === 'varchar') {
 		chain = varcharColumn(f.name, f.maxLength);
 	} else if (drizzleType === 'date') {

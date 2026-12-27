@@ -25,7 +25,7 @@ import { keyPairsOf } from '../../src/schema/parts.js';
 import { resolveTenancy } from '../../src/schema/tenancy.js';
 import { inheritedColumns, matchedColumns, ownTenantColumn } from '../../src/derived/tables/entity.js';
 import { dtoFileStem, dtoSchemaNames, entityClassName, enumTypeNames, FAMILY_METHOD, repositoryClassName, serviceClassName } from '../../src/derived/api/names.js';
-import { baseOnlyKinds, enumChoices, familyRelationKey, inheritanceChildrenOf, inheritsOf } from '../../src/schema/inheritance.js';
+import { baseOnlyKinds, choicesAreText, enumChoices, familyRelationKey, inheritanceChildrenOf, inheritsOf } from '../../src/schema/inheritance.js';
 import { entityModuleNaming, relativeModuleDir } from './entity-naming.mjs';
 
 function requireDefinition(lookup, name, why) {
@@ -68,6 +68,7 @@ function moduleRef(lookup, fromNaming, modulesDir, name, why) {
  * `choices_of: <entity>.<field>` — the OWNER's (Postgres will not build an FK
  * between two enum types, RFC-0006 §2.4). `null` when the field is not an enum.
  * `importPath` is the owner's `.enums` leaf module as seen from `fromNaming`'s folder.
+ * All three names are `null` for a text column (`choicesAreText`), which has no Postgres enum to name or import.
  *
  * `choices_of:` follows exactly one hop (S1 refuses a chain).
  */
@@ -83,6 +84,7 @@ export function resolveEnumField({ lookup, modulesDir, fromNaming, entityName, f
         `[codegen] '${entityName}.${fieldName}' choices_of '${field.choices_of}': '${ownerName}.${ownerField}' is not an enum field with literal choices.`,
       );
     }
+    if (choicesAreText(field, () => ownerDef)) return { ownerEntity: ownerName, choices, enumName: null, dbName: null, importPath: null };
     const names = enumTypeNames(ownerName, ownerField);
     const ref = moduleRef(lookup, fromNaming, modulesDir, ownerName, `'${entityName}.${fieldName}' choices_of '${field.choices_of}'`);
     return {
@@ -95,6 +97,7 @@ export function resolveEnumField({ lookup, modulesDir, fromNaming, entityName, f
   }
   const choices = enumChoices(field, () => undefined);
   if (choices !== undefined) {
+    if (choicesAreText(field, () => undefined)) return { ownerEntity: entityName, choices, enumName: null, dbName: null, importPath: null };
     const names = enumTypeNames(entityName, fieldName);
     const ref = moduleRef(lookup, fromNaming, modulesDir, entityName, `'${entityName}.${fieldName}'`);
     return {

@@ -29,6 +29,7 @@ import { configOrDefaults, loadProjectConfig } from '../../src/config/project-co
 import { findYamlFiles } from '../../src/utils/find-yaml-files.js';
 import { entityModuleNaming, entityRoutesFile } from '../../src/config/module-tree.js';
 import { sqlTableName } from '../../src/config/table-naming.js';
+import { withChildrenChoices } from '../../src/schema/inheritance.js';
 
 /**
  * An entity's module naming — `plural`, `moduleDir`,
@@ -122,6 +123,8 @@ function indexBlocks(entries, tablePrefix) {
     tableSource.set(table, source);
     byTable.set(table, block);
   }
+  const docs = [...defs.values()];
+  for (const doc of docs) defs.set(doc.entity.name, withChildrenChoices(doc, docs));
   return { byName, byTable, defs };
 }
 

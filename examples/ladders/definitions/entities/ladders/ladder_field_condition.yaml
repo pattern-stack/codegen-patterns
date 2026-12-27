@@ -1,0 +1,15 @@
+# The kind `field`: one of the subject's own fields against a value. The field's type says which column the value is in.
+entity: { name: ladder_field_condition, plural: ladder_field_conditions, context: ladders }
+inherits: { base: ladder_version_tier_node, as: field }
+fields:
+  field: { type: string, required: true, max_length: 63 }
+  operator: { type: enum, choices: [eq, ne, lt, lte, gt, gte, contains, is_set, is_empty], required: true }
+  text_value: { type: string, nullable: true }
+  number_value: { type: decimal, nullable: true }
+  boolean_value: { type: boolean, nullable: true }
+  date_value: { type: date, nullable: true }
+  time_value: { type: datetime, nullable: true }
+checks:
+  - name: ladder_field_conditions_one_value
+    sql: "num_nonnulls(text_value, number_value, boolean_value, date_value, time_value) = CASE WHEN operator IN ('is_set', 'is_empty') THEN 0 ELSE 1 END"
+generate: { writes: false }

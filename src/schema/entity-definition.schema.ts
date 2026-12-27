@@ -253,6 +253,13 @@ const BaseFieldSchema = z.object({
     )
     .optional().describe("'<entity>.<field>': this enum is the same Postgres type as that entity's enum field (RFC-0006)"),
 
+  // LADDER-1: a base's discriminator may take its children's kinds, so a kind is added by adding a file. The rule and
+  // its text column are `src/schema/inheritance.ts`'s (`choicesWithChildren`, `choicesAreText`).
+  children_add_choices: z
+    .literal(true)
+    .optional()
+    .describe("On a base's discriminator: its children's kinds join its own `choices`, and the column is text, not a Postgres enum"),
+
   // Entity reference: allowed entity types for polymorphic refs
   // Required when type is 'entity_ref'
   allowed_types: z.array(z.string()).optional().describe("Allowed entity types for entity_ref"),

@@ -32,10 +32,9 @@ export interface WorkedOutLadders {
   versionTierOf(tierId: string): string | undefined;
 }
 
-export interface ConditionContext {
+export interface ConditionContext extends SubjectShape {
   /** The moment asked about. A kind never reads the clock. */
   readonly at: Date;
-  readonly subjectType: string;
   /** The evaluation's own transaction: its subjects are locked, so nothing read here can be overtaken. */
   readonly tx: DrizzleTx;
   /** The subjects' own fields, by subject id. */

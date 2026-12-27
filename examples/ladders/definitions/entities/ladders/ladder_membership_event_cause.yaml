@@ -1,0 +1,18 @@
+# Why a subject moved. A condition: what it read, and the row it read it from. The version, which is its event's. Or that
+# the subject belongs to another owner now. `unmet` says what is still missing, not what changed.
+entity: { name: ladder_membership_event_cause, plural: ladder_membership_event_causes, context: ladders }
+tenant_scoped: true
+fields:
+  because: { type: enum, choices: [condition, version, owner], required: true }
+  reading: { type: enum, choices: [met, unmet, refuted], nullable: true }
+  source_type: { type: string, nullable: true, max_length: 64 }
+  source_id: { type: uuid, nullable: true }
+relationships:
+  event: { type: part_of, target: ladder_membership_event, foreign_key: event_id, inverse: causes }
+  node: { type: belongs_to, target: ladder_version_tier_node, foreign_key: node_id, nullable: true, on_delete: cascade }
+indexes:
+  - { fields: [node_id] }
+checks:
+  - { name: ladder_causes_condition_is_whole, sql: "(because = 'condition') = (node_id IS NOT NULL) AND (node_id IS NULL) = (reading IS NULL)" }
+  - { name: ladder_causes_source_is_whole, sql: "(source_type IS NULL) = (source_id IS NULL) AND (source_id IS NULL OR node_id IS NOT NULL)" }
+generate: { writes: false }

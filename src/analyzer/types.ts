@@ -54,6 +54,8 @@ export interface ParsedField {
 	choicesFrom?: string;
 	/** `choices_of: <entity>.<field>` — this enum is the same Postgres type as that entity's enum field (RFC-0006). */
 	choicesOf?: string;
+	/** `children_add_choices: true` (LADDER-1) — `choices` holds the children's kinds too, once the set is loaded. */
+	childrenAddChoices?: boolean;
 	constraints: {
 		minLength?: number;
 		maxLength?: number;

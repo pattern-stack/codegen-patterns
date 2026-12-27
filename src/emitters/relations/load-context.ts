@@ -16,6 +16,7 @@ import path from 'node:path';
 
 import { loadEntityRegistry } from '../../parser/entity-registry';
 import type { EntityDefinition } from '../../schema/entity-definition.schema';
+import { withChildrenChoices } from '../../schema/inheritance';
 import type { JunctionDefinition } from '../../schema/junction-definition.schema';
 import { findYamlFiles, listEntityYamls } from '../../utils/find-yaml-files';
 import { assertNoInvalidDefinitions, invalidDefinitionError } from '../../utils/definition-invariant';
@@ -88,6 +89,8 @@ export function loadEntityDefinitions(
 		if (!result.success) throw invalidDefinitionError(result);
 		defs.set(result.definition.entity.name, result.definition);
 	}
+	const all = [...defs.values()];
+	for (const def of all) defs.set(def.entity.name, withChildrenChoices(def, all));
 	return defs;
 }
 

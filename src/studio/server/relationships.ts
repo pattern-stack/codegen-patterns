@@ -156,7 +156,8 @@ function editedEntity(
  * The base's discriminator field name and its kinds — `discriminatorKindsOf`, the generator's own resolver
  * (`src/schema/inheritance.ts`: literal `choices:`, or one hop of `choices_of: <entity>.<field>`), fed the base's
  * file and, for a `choices_of`, its owner's. `discriminator` is null for a base that declares none; `kinds` is null
- * when they do not resolve (the generator's own validation then speaks). There is no second reading of `choices_of`
+ * when any will do (`children_add_choices`: the child brings its own) or they do not resolve (the generator's own
+ * validation then speaks). There is no second reading of `choices_of`
  * here (RFC-0006 S6 R2).
  */
 function baseKinds(
@@ -167,7 +168,8 @@ function baseKinds(
 	const discriminator = base?.discriminator;
 	if (!base || typeof discriminator !== 'string') return { discriminator: null, kinds: null };
 	const definitions: Record<string, unknown>[] = [base];
-	const field = (base.fields as Record<string, { choices_of?: unknown } | undefined> | undefined)?.[discriminator];
+	const field = (base.fields as Record<string, { choices_of?: unknown; children_add_choices?: unknown } | undefined> | undefined)?.[discriminator];
+	if (field?.children_add_choices === true) return { discriminator, kinds: null };
 	if (typeof field?.choices_of === 'string') {
 		const ownerFile = entityFile(projectDir, field.choices_of.split('.')[0] ?? '');
 		if (ownerFile) {

@@ -1,0 +1,8 @@
+# One step of a ladder. It is only an id, the same in every version; what it is called, where it ranks and what it asks
+# are the version's (`ladder_version_tier`). The engine never deletes one, so a draft that dropped it can take it back.
+entity: { name: ladder_tier, plural: ladder_tiers, context: ladders }
+tenant_scoped: true
+fields: {}
+relationships:
+  ladder: { type: part_of, target: ladder, foreign_key: ladder_id, inverse: tiers }
+generate: { writes: false }

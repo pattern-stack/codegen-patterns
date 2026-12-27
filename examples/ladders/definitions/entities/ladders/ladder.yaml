@@ -1,0 +1,11 @@
+# Ladders (LADDER-1, ADR-050): an ordered set of tiers for one kind of subject, in one mode. Neither ever changes. It names
+# no owner: the entity it belongs to refers to it. All of these tables are written only by the ladder engine
+# (`createLadders`), so their generated writes are off; their reads are on, scoped to the tenant like any entity's.
+entity: { name: ladder, plural: ladders, context: ladders }
+tenant_scoped: true
+fields:
+  # independent: a subject stands at the highest tier whose conditions hold. sequential: at the first whose gate stops it.
+  mode: { type: enum, choices: [independent, sequential], required: true }
+  # The entity its subjects are, by name: `application`. The engine asks the app's registry about them.
+  subject_type: { type: string, required: true, max_length: 64 }
+generate: { writes: false }

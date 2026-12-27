@@ -124,6 +124,16 @@ describe('`inherits` (RFC-0006, #875 S6)', () => {
 		expect(file?.content).toMatch(/inherits:\n {2}base: communication\n {2}as: email/);
 	});
 
+	it('takes any `as:` when the base lets its children bring their kinds', () => {
+		write('badge_rule', 'entity: { name: badge_rule, plural: badge_rules }\nfields:\n  note: { type: string }\n');
+		write(
+			'rule',
+			'entity: { name: rule, plural: rules }\ndiscriminator: kind\nfields:\n  kind: { type: enum, choices: [always], children_add_choices: true, required: true }\n',
+		);
+		const [file] = previewRelationship(project, { from: 'badge_rule', to: 'rule', kind: 'inherits', options: { as: 'badge' } });
+		expect(file?.content).toMatch(/inherits:\n {2}base: rule\n {2}as: badge/);
+	});
+
 	it('refuses an `as:` the base does not list, and a short form whose own name is not a kind — naming the base', () => {
 		expect(() =>
 			previewRelationship(project, { from: 'meeting', to: 'communication', kind: 'inherits', options: { as: 'fax' } }),
