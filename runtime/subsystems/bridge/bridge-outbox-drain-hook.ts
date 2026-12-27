@@ -14,7 +14,7 @@ import type { BridgeRegistry, IJobBridge } from './bridge.protocol';
 @Injectable()
 export class BridgeOutboxDrainHook extends BridgeOutboxDrainer implements OnApplicationBootstrap {
   constructor(
-    jobs: JobStarter,
+    @Inject(JobStarter) jobs: JobStarter,
     @Inject(BRIDGE_DELIVERY_REPO) deliveries: IJobBridge,
     @Optional()
     @Inject(BRIDGE_REGISTRY)

@@ -19,7 +19,9 @@
  *   3. Verifies the installed root package: files-manifest essentials
  *      (dist/runtime, raw runtime/*.ts, templates/, consumer-skills/),
  *      every `exports` entry imports under node, each subsystem's schema file
- *      has its tables, both bins run `--help`.
+ *      has its tables, both bins run `--help`, and a Nest app over the packed
+ *      runtime answers: sign-in's guard on real requests, the bridge's classes
+ *      (`packaged-nest-boot.mjs`; the build drops the types Nest reads).
  *   4. Verifies each surface package's exports import (every key of its `exports` map).
  *   5. Runs the full consumer workflow FROM the tarball (test/smoke/run-smoke.ts
  *      in SMOKE_TARBALL mode): project init → entity new --all → subsystem
@@ -32,6 +34,7 @@
 
 import { execSync, spawnSync } from 'node:child_process';
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -249,6 +252,17 @@ for (const name of SUBSYSTEMS_WITH_TABLES) {
   const spec = 'package' in leaf ? leaf.package : `@pattern-stack/codegen/runtime/${leaf.runtime}`;
   const res = tryRun(['node', '--input-type=module', '-e', schemaFileCheck(spec, tables)], projectDir);
   check(`${name}: ${spec} (${tables.join(', ')})`, res.ok, res.ok ? undefined : res.output);
+}
+
+// The consumer workflow below vendors the runtime, so it runs from source. A package-mode app runs these files.
+console.log(`\n${rootPkg.name} — a Nest app over the packed runtime answers:`);
+{
+  // Nest's HTTP driver is the app's own to install, never this package's. Only here: the checks above hold without it.
+  run('npm install --no-audit --no-fund --loglevel=error @nestjs/platform-express@10', projectDir);
+  const script = 'packaged-nest-boot.mjs';
+  copyFileSync(join(ROOT, 'test/post-publish', script), join(projectDir, script));
+  const res = tryRun(['node', script], projectDir);
+  check('sign-in guards a route and lets a signed-in caller through; the bridge has its JobStarter', res.ok, res.ok ? undefined : res.output);
 }
 
 console.log(`\n${rootPkg.name} — bins execute:`);
