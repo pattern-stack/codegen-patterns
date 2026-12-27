@@ -94,7 +94,9 @@ tables on its next `entity new`, with nothing to edit. Two simpler shapes lose:
 ## What an app does on upgrade
 
 1. **`codegen entity new --all`** writes the three files. Until then `schema.ts` is the old one.
-2. **Then `drizzle.config.ts` names one file**, `./src/generated/schema.ts`. Take out `subsystems-schema.ts` (every
+2. **Then `drizzle.config.ts` names `./src/generated/schema.ts`, and every file with tables of the app's own.** One of those left
+   out is a table drizzle-kit no longer sees: the next migration drops it, without a question. (This step said "one file" at first,
+   and a rehearsed upgrade followed it to a `DROP TABLE`.) Take out only what repeats a subsystem's table: `subsystems-schema.ts` (every
    pattern-stack app that `project init` wrote lists it) and any subsystem's own schema file. A table read twice stops
    drizzle-kit with "duplicate column name". **Not before step 1**: over the old `schema.ts`, a config without that file
    has none of the subsystems' tables, and the next migration drops them (14 `DROP TABLE`s in the five-subsystem app). Two

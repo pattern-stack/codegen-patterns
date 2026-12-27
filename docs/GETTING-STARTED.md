@@ -132,7 +132,7 @@ export class AppModule {}
 export * from './generated/schema';
 ```
 
-`generated/schema.ts` holds every table the app has: the entities' and each installed subsystem's. Point drizzle-kit at it (`schema: './src/generated/schema.ts'`; `codegen project init` writes that config).
+`generated/schema.ts` holds every table the app has: the entities' and each installed subsystem's. Point drizzle-kit at it (`schema: './src/generated/schema.ts'`; `codegen project init` writes that config). If you also have tables written by hand, list their file beside it, or your next migration drops them.
 
 The barrel location is configurable via `paths.generated` in `codegen.config.yaml` (default: `src/generated`). Deleting an entity YAML and re-running codegen removes it from the barrels — regeneration is total, so the barrels always reflect the exact current entity set.
 

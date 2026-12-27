@@ -321,7 +321,8 @@ export function buildModulesBarrel(
 }
 
 /** `schema.ts`'s content: every table the app has, whatever is generated or installed. */
-export const SCHEMA_BARREL_CONTENT = `${HEADER}// Every table this app has: point drizzle-kit's \`schema\` here, and import tables from here.
+export const SCHEMA_BARREL_CONTENT = `${HEADER}// Every table codegen gives this app: point drizzle-kit's \`schema\` here, and import tables from here.
+// A table you wrote yourself isn't in here. List its file beside this one, or your next migration drops it.
 export * from './${ENTITIES_SCHEMA_MODULE}';
 export * from './${SUBSYSTEMS_SCHEMA_MODULE}';
 `;
