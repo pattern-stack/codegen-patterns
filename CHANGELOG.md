@@ -89,6 +89,79 @@ junctions". Before, it stopped on `Cannot find module '…/nest-db-constraint-fi
   edits to its files and `connection.yaml` (commit first), then delete `connections-auth.module.ts`.
   Commit, then run `codegen entity new --all`.
 - A vendored Nest app updates as before.
+### A scheduled event is written once per slot
+
+#### Fixed
+
+- In an app with a vendored runtime, a scheduled event was written again on every tick, so its subscribers and jobs ran
+  again: twice per slot from one process, more with each process and restart, and far more for a schedule longer than
+  the fastest one (10 s beside 2 s: ten times). The `domain_events` schema an install writes lacked the unique index
+  that keeps a slot to one event. It has it now.
+- The scheduler says at start, at `error` level, when that index is missing.
+
+#### Upgrading: the index, and the duplicates already there
+
+For a vendored app with the Drizzle events backend. If any of your events declares `schedule:`, your table very likely
+holds duplicates, and **the migration stops at them** (`could not create unique index
+"idx_domain_events_schedule_slot"`, nothing changed). A package-mode app has the index already.
+
+1. `codegen update` brings the new bus. It does not touch your schema files.
+2. `codegen subsystem install events --force` (`--force` alone, also where `codegen update` suggests more) writes `domain-events.schema.ts` again, from your config (and the events
+   runtime files, over any edit of yours).
+3. **Make this a migration of its own.** First apply any migration still waiting, and make no other schema change. Then
+   `drizzle-kit generate`. The file it writes must hold this statement and nothing else:
+
+```sql
+CREATE UNIQUE INDEX "idx_domain_events_schedule_slot" ON "domain_events" ("type",("metadata" ->> 'scheduleSlot')) WHERE "metadata" ->> 'scheduleSlot' IS NOT NULL;
+```
+
+   `drizzle-kit migrate` runs all waiting migrations in one transaction, and with other tables changed in it the
+   migration and the app's own transactions can deadlock: the migration then rolls back whole, and the app's requests
+   fail. **If it has to go together with other changes, stop every process of the app first.**
+4. Paste these two statements above that line, in the same migration file:
+
+```sql
+LOCK TABLE domain_events IN SHARE ROW EXCLUSIVE MODE;--> statement-breakpoint
+UPDATE domain_events AS e
+SET metadata = e.metadata - 'scheduleSlot',
+    status = CASE WHEN e.status = 'pending' THEN 'failed' ELSE e.status END,
+    error = CASE WHEN e.status = 'pending' THEN 'duplicate of a scheduled slot, closed without running' ELSE e.error END
+FROM (
+  SELECT id, row_number() OVER (PARTITION BY type, metadata ->> 'scheduleSlot' ORDER BY status = 'processed' DESC, status = 'pending' DESC, id) AS n
+  FROM domain_events
+  WHERE metadata ->> 'scheduleSlot' IS NOT NULL
+) AS copies
+WHERE e.id = copies.id AND copies.n > 1;--> statement-breakpoint
+```
+
+5. `drizzle-kit migrate`.
+
+**The app need not be stopped, for a migration made as in step 3.** `drizzle-kit migrate` runs the statements and the
+index in one transaction, and the lock makes every write to `domain_events` wait until it commits, so no new duplicate
+arrives in between. Reads go on. Publishes, and the transactions they are in, wait that long: about a second for 300,000
+events of which 30,000 are copies, and mostly the number of copies counts (one run each, on a busy machine). A
+transaction that has published and stays open holds the migration up, and every later publish waits behind it. The code
+you run before the upgrade keeps working once the index is there. Without migrations (`drizzle-kit push`), run the two
+statements of step 4 and the `CREATE UNIQUE INDEX` yourself between `BEGIN;` and `COMMIT;`.
+
+**What the statements do.** Of each type and slot one row keeps its key: one that has run, if any has, else one still
+waiting. The others lose `metadata.scheduleSlot`. Those that had run are otherwise unchanged. Those still waiting are set
+to `failed`, with that text in `error`, so they don't run; only one that a process on the old code had already claimed can
+still run once. The event list shows them as `failed` with no `processedAt`. Nothing is deleted: `bridge_delivery` rows
+point at these events (a delete would be refused), and so may whatever your handlers stored by `event.id`. What already
+ran twice stays run.
+
+**To see that it worked:** this returns no row, and `pg_indexes` lists `idx_domain_events_schedule_slot`. Run it before
+step 4 too, to see what you have.
+
+```sql
+SELECT type, metadata ->> 'scheduleSlot' AS slot, count(*)
+FROM domain_events
+WHERE metadata ->> 'scheduleSlot' IS NOT NULL
+GROUP BY 1, 2
+HAVING count(*) > 1;
+```
+
 ### A subscriber runs once per event, neither twice nor not at all
 
 #### Breaking

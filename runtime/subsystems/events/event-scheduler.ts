@@ -32,6 +32,7 @@
 import { createLogger } from '../../logger';
 import type { IEventBus } from './event-bus.protocol';
 import { ScheduleConfigError } from './events-errors';
+import { failureReason } from './failure-reason';
 
 // ─── Duration grammar ────────────────────────────────────────────────────────
 
@@ -252,6 +253,7 @@ export class EventScheduler {
   async start(): Promise<void> {
     if (this.schedules.length === 0) return;
     if (typeof this.bus.materializeScheduledEvent !== 'function') return;
+    await this.reportStorageProblem();
     await this.materializeBoot();
     if (this.timer) return;
     this.timer = setInterval(() => {
@@ -262,6 +264,16 @@ export class EventScheduler {
       `EventScheduler started: ${this.schedules.length} scheduled event(s), ` +
         `tick=${this.tickIntervalMs}ms.`,
     );
+  }
+
+  /** Says at start what would let a slot be written twice. It schedules all the same: the app has to run to be fixed. */
+  private async reportStorageProblem(): Promise<void> {
+    try {
+      const problem = await this.bus.scheduledEventProblem?.();
+      if (problem) this.logger.error(problem);
+    } catch (err) {
+      this.logger.warn(`could not check that a scheduled event is kept to one per slot: ${failureReason(err)}`);
+    }
   }
 
   /** Stop the tick interval. Idempotent. */

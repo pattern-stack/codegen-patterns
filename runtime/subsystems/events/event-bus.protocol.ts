@@ -105,6 +105,12 @@ export interface IEventBus {
   ): Promise<{ created: boolean }>;
 
   /**
+   * Optional (ADR-039) — why the backend's storage can't hold a slot to one event, or `null`. Read by the scheduler
+   * once, at start; only the Drizzle backend has storage that can be wrong.
+   */
+  scheduledEventProblem?(): Promise<string | null>;
+
+  /**
    * Optional (ADR-039) — `occurred_at` (epoch ms) of the most recent scheduled
    * tick for `type`, or `null`. Read by the scheduler's catch-up backfill as
    * `MAX(occurred_at) WHERE type=? AND metadata->>'triggerSource'='schedule'`.
