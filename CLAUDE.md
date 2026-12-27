@@ -1058,14 +1058,14 @@ late), and the smoke gate fails on a dangling `$ref` or a prefill its own DTO re
   `@ts-expect-error`. `tsc` reports an unused `@ts-expect-error` (TS2578), so that gate cannot rot into a no-op
   (FE-REL, #589). The fixture set runs `entity new --all` **and** `junction new --all` so the junction collection and
   the `through` hop are real generator output, not a hand-written YAML.
-  (`test/frontend-golden` compares bytes and cannot resolve `@repo/db/entities` or
-  `@pattern-stack/frontend-patterns`). Scaffolds with `generate.frontend: true`, installs the version-pairing contract
+  (`test/frontend-golden` compares bytes and cannot resolve `@pattern-stack/frontend-patterns`). Scaffolds with `generate.frontend: true`, installs the version-pairing contract
   from live npm via the CLI's own `mergeFrontendDeps`, asserts exactly **one** `@tanstack/db` is installed, then runs
   `tsc` over the emitted tree. ~12s. The four `@tanstack/*` packages pin `@tanstack/db` exactly and release in
   lockstep, so `src/emitters/frontend/deps.ts` pins them exactly and ships an `overrides` entry — caret ranges there
   split the tree into four type identities and the emitted collections stop compiling (FE-0, #620,
-  `docs/specs/FE-0.md`). The consumer-owned `@repo/db/entities/*` and `@/lib/collections/auth` modules come from
-  `test/smoke/fixtures-frontend/consumer/`; no template writes to either location, so they are fixtures, not stubs.
+  `docs/specs/FE-0.md`). The one consumer-owned module, the auth function (`@/lib/collections/auth`), comes from
+  `test/smoke/fixtures-frontend/consumer/`; no template writes there, so it is a fixture, not a stub. No generated file
+  imports from `@repo/db`, and the smoke checks it.
 - **The actor gates (ACCESS-2b-1)**: `test/smoke/_actor-tripwire.ts` is preloaded into each process of the pattern-stack
   smoke's Postgres leg (`test-integration`) and fails when a statement on an entity's table runs with nobody behind it, or,
   in a worker's process, as anyone but `system`; it takes the jobs' `runAs` out once per run to prove it can.

@@ -27,6 +27,7 @@ import {
 } from '../../../emitters/frontend/graph-model';
 import {
 	buildEntityGraphFile,
+	buildGraphFile,
 	emitGraph,
 	ReservedRelationAliasError,
 } from '../../../emitters/frontend/emit-graph';
@@ -148,6 +149,35 @@ describe('a relation from a live entity to one that is not live is left out (FE-
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
+	});
+
+	/** The descriptor of a context, and the graph it was printed from. */
+	const described = (ctx: ReturnType<typeof mixed>) => {
+		const graph = buildClientGraph(ctx);
+		return { graph, text: buildGraphFile(graph) };
+	};
+
+	it('says of a link that is not live that it is not, and points nobody at its rows', () => {
+		for (const ctx of [
+			pairContext({ accountSync: 'electric', contactSync: 'electric', tagSync: 'api', withJunction: true }),
+			pairContext({ accountSync: 'api', contactSync: 'api', globalSyncMode: 'api', withJunction: true }),
+		]) {
+			const { graph, text } = described(ctx);
+			expect(text).toContain("accountTags: {}, // junction rows — this link isn't live");
+			expect(text).not.toContain('reachable');
+			expect(graph.warnings.filter((w) => w.includes('its rows'))).toEqual([]);
+		}
+		const live = described(pairContext({ accountSync: 'electric', contactSync: 'electric', withJunction: true }));
+		expect(live.text).toContain('accountTags: {}, // junction rows — reachable as a to-many hop from either parent');
+	});
+
+	it('names in the descriptor each relation it left out, and only then stops saying the key sets match', () => {
+		const { text } = described(mixed());
+		expect(text).toContain(" *   - account.contacts: 'contact' is not live\n");
+		expect(text).not.toContain('match the server manifest exactly');
+		const same = described(pairContext({ accountSync: 'electric', contactSync: 'electric' })).text;
+		expect(same).toContain('match the server manifest exactly');
+		expect(same).not.toContain('left out');
 	});
 
 	it('says nothing when both sides sync the same way', () => {

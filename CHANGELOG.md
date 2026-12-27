@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### A link's rows keep their roles in the browser
+
+A link whose `role` has `choices:` has one row for each role of a pair. The browser told rows apart by the two ends alone,
+so it showed one row for such a pair, and deleting one role left it with none while the database still had the other. The
+link's collection now takes the table's whole key.
+
 ### The browser's row types are generated
 
 A generated frontend has its row types in `rows/`, printed from the YAML, and imports nothing the app wrote but the auth

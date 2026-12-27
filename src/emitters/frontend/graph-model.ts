@@ -27,7 +27,9 @@
  *    fetch loop.
  */
 
+import { camelCase as propName } from '../../config/file-naming.js';
 import { junctionTableName } from '../../config/junction-naming.js';
+import { junctionTable } from '../../derived/tables/junction.js';
 import type { EntityDefinition } from '../../schema/entity-definition.schema';
 import type { JunctionDefinition } from '../../schema/junction-definition.schema';
 import { buildRelationGraph, junctionIdentity } from '../relations/build-graph';
@@ -70,8 +72,8 @@ export interface JunctionCollectionEntry {
 	camelName: string;
 	/** `OpportunityContact` — the row type in `rows/`. */
 	className: string;
-	/** The two FK column properties, camelCased, in `between:` order. */
-	keyColumns: [string, string];
+	/** The properties of the table's primary key (`junctionTable`): the two ends', then `role` when the role is part of it. */
+	keyColumns: string[];
 }
 
 /** Build a junction's client naming record from its definition. */
@@ -87,10 +89,7 @@ export function junctionCollectionEntry(
 		collectionKey: tableVar,
 		camelName: camelCase(name),
 		className: pascalCase(name),
-		keyColumns: [
-			camelCase(`${def.between[0]}_id`),
-			camelCase(`${def.between[1]}_id`),
-		],
+		keyColumns: junctionTable(def).primaryKey.map(propName),
 	};
 }
 
@@ -151,6 +150,11 @@ export interface ClientGraph {
 	 * visible in the output is not a silent drop (charter I9).
 	 */
 	deferred: Array<{ entity: string; reason: string }>;
+	/**
+	 * The relations left out because their target isn't live, as `<entity>.<key>`, for the descriptor's header. One to an
+	 * entity the frontend doesn't have is not here: browser code never names such an entity.
+	 */
+	notLive: Array<{ relation: string; reason: string }>;
 	/** Everything REL-1 warned about, plus this projection's own drops. */
 	warnings: string[];
 }
@@ -190,11 +194,15 @@ export function buildClientGraph(ctx: FrontendEmitContext): ClientGraph {
 	const nodes: ClientGraphNode[] = [];
 	const deferred: Array<{ entity: string; reason: string }> = [];
 	const localWarnings: string[] = [];
+	const notLive: ClientGraph['notLive'] = [];
 
 	for (const { table, edges } of tables) {
 		// Said once per edge that reaches it, below; it has no accessors to miss.
 		if (leftOut.has(table)) continue;
-		if (links.has(table)) {
+		const link = links.get(table);
+		if (link) {
+			// A link that isn't live has no rows in the browser to point anyone at: the descriptor says it isn't live.
+			if (!link.live) continue;
 			// REL-1 emits the junction's own two `one()` edges for the server's
 			// `db.query.<junction>.findMany({ with: … })`. The client store has no
 			// entry for a junction, so there is no `.from(id)` root to hang them on.
@@ -259,6 +267,7 @@ export function buildClientGraph(ctx: FrontendEmitContext): ClientGraph {
 				const why = keptOutBy
 					? `the link '${targetName}' is not live, because '${keptOutBy.join("' and '")}' ${keptOutBy.length > 1 ? 'are' : 'is'} not`
 					: `'${targetName}' is not live`;
+				notLive.push({ relation: `${entity.name}.${edge.key}`, reason: why });
 				localWarnings.push(
 					`${entity.name}.${edge.key}: ${why}, and '${entity.name}' is, so the browser has nothing to join — ` +
 						`relation skipped. To bring it in, write 'sync: electric' on '${(keptOutBy ?? [targetName]).join("' and on '")}'`,
@@ -315,6 +324,7 @@ export function buildClientGraph(ctx: FrontendEmitContext): ClientGraph {
 		junctions: [...links.values()].filter((link) => link.live).map((link) => link.entry).sort(byName),
 		leaves: entities.filter((e) => !nodeCollections.has(e.plural)),
 		deferred,
+		notLive,
 		warnings: [...warnings, ...localWarnings],
 	};
 }

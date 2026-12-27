@@ -108,8 +108,9 @@ function relationLiteral(rel: ClientRelation): string {
 export function buildGraphFile(graph: ClientGraph): string {
 	const nodeBlocks = graph.nodes.map((node) => {
 		if (node.relations.length === 0) {
+			const live = graph.junctions.some((j) => j.collectionKey === node.collection);
 			const why = node.junction
-				? ` // junction rows — reachable as a to-many hop from either parent`
+				? ` // junction rows — ${live ? 'reachable as a to-many hop from either parent' : "this link isn't live"}`
 				: '';
 			return `\t${node.collection}: {},${why}`;
 		}
@@ -123,15 +124,27 @@ export function buildGraphFile(graph: ClientGraph): string {
 					.join('\n')}`
 			: '';
 
+	const names =
+		graph.notLive.length === 0
+			? `Both match the server manifest exactly, so one name works
+ * on both sides of the wire.`
+			: `A name here is the server manifest's, so one name works
+ * on both sides of the wire.`;
+	const notLiveBlock =
+		graph.notLive.length > 0
+			? `\n *\n * Relations of the server manifest left out, their target not being live:\n${graph.notLive
+					.map((l) => ` *   - ${l.relation}: ${l.reason}`)
+					.join('\n')}`
+			: '';
+
 	const body = `/**
  * The client relation graph — the same declaration the Drizzle manifest
  * (\`src/generated/relations.ts\`) is built from, projected onto the browser's
  * collections (ADR-044 §5).
  *
  * Collection keys are \`entity.plural\`; relation keys are the YAML relationship
- * names camelCased. Both match the server manifest exactly, so one name works
- * on both sides of the wire. Nothing here is re-pluralized — every name is
- * resolved through the cross-entity registry.${deferredBlock}
+ * names camelCased. ${names} Nothing here is re-pluralized — every name is
+ * resolved through the cross-entity registry.${notLiveBlock}${deferredBlock}
  */
 export const graph = {
 ${nodeBlocks.join('\n')}

@@ -15,7 +15,7 @@ import { resolveSync } from '../../derived/sync/mode';
 import { isEncrypted } from '../../../runtime/base-classes/encrypted.js';
 import type { ColumnKind } from '../../derived/tables/types.js';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
-import { flatChild, withBanner, writeFile, type FlatChild, type WriteFile } from './emit-utils';
+import { entityRoutes, flatChild, withBanner, writeFile, type FlatChild, type WriteFile } from './emit-utils';
 import type { ClientGraph } from './graph-model';
 
 export const ROWS_DIR = 'rows';
@@ -160,6 +160,29 @@ function imports(uses: Uses, own: string): string {
 	return lines.length > 0 ? `${lines.join('\n')}\n\n` : '';
 }
 
+/** The comment of each row type. It names a feed, a write or a route only where the entity has one. */
+function rowComments(entity: EntityRegistryEntry, ctx: FrontendEmitContext): { row: string; summary: string; detailed: string; cached: string } {
+	const routes = entityRoutes(entity, ctx);
+	const writes = routes.create || routes.update;
+	const carried = [
+		...(isLive(entity, ctx) && ctx.entities.some((e) => e.name === entity.name) ? ['what its live feed carries'] : []),
+		// A family child's write answers with the flat row, not with this one.
+		...(writes && !flatChild(entity, ctx) ? ['what a write answers'] : []),
+	];
+	const rest = [...(routes.list ? ['a list'] : []), ...(routes.get ? ['one record'] : []), ...(writes ? ['a write'] : [])];
+	return {
+		row: carried.length > 0 ? `A row of this table: ${carried.join(', and ')}.` : 'A row of this table.',
+		summary: routes.list ? 'What a list answers with.' : 'The summary shape of a row.',
+		detailed: routes.get ? 'What `get` answers with.' : 'The detailed shape of a row.',
+		cached:
+			rest.length === 0
+				? 'What a row kept in the browser is sure to have.'
+				: rest.length === 1
+					? `What is always there in a row read over REST and kept in the browser: what ${rest[0]} answers with.`
+					: `What is always there in a row read over REST and kept in the browser: ${rest.slice(0, -1).join(', ')} and ${rest.at(-1)}\n * all put rows into one collection, so only what each of them answers with is promised.`,
+	};
+}
+
 export function buildEntityRowsFile(entity: EntityRegistryEntry, ctx: FrontendEmitContext, isPart: boolean): string {
 	const found = entityRows(entity.name, ctx)!;
 	const { className } = entity;
@@ -174,22 +197,19 @@ export function buildEntityRowsFile(entity: EntityRegistryEntry, ctx: FrontendEm
 	const columns = listColumns(entity.name, ctx);
 	const cached = flat ? `${className}Summary` : columns ? `globalThis.Pick<${className}, ${union(columns)}>` : className;
 
+	const comments = rowComments(entity, ctx);
 	const types = [
-		declare("A row of this table: what its live feed carries, and what a write answers.", className, objectType(found.table, [], ctx, uses)),
+		declare(comments.row, className, objectType(found.table, [], ctx, uses)),
 		declare('What another row\'s answer nests to name this one.', `${className}Reference`, objectType(found.reference.fields, [], ctx, uses)),
-		declare('What a list answers with.', `${className}Summary`, summary),
-		declare('What `get` answers with.', `${className}Detailed`, detailed),
+		declare(comments.summary, `${className}Summary`, summary),
+		declare(comments.detailed, `${className}Detailed`, detailed),
 		...(isPart
 			? (() => {
 					const node = asPartNode(entity.name, ctx);
 					return [declare("What its owner's answer nests.", `${className}AsPart`, objectType(node.fields, node.hops, ctx, uses))];
 				})()
 			: []),
-		declare(
-			`What is always there in a row read over REST and kept in the browser: a list, one record and a write\n * all put rows into one collection, so only what each of them answers with is promised.`,
-			`${className}Cached`,
-			cached,
-		),
+		declare(comments.cached, `${className}Cached`, cached),
 	];
 
 	return withBanner(`entities/${entity.name}.yaml`, `${imports(uses, entity.fileStem)}${types.join('\n\n')}\n`);

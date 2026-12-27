@@ -90,7 +90,8 @@ export type TaskReference = …; export type TaskSummary = …; export type Task
   that are also filled over REST say `TaskCached`. Where `get` answers with a related row or a column the hooks' row lacks, the hooks' comment says so and names `taskApi.get`.
 - **Dates.** REST's JSON has text where the types say `Date`. Beside each route the generator prints which paths of its answer are dates, nested ones too, and `request` in `api/client.ts` turns those into `Date`s; a path
   the answer lacks, or one that ends in null, is left alone, and no text is judged by its look. A feed's parser is printed from the table's column kinds, only for the kinds it has: a timestamp with a zone, one without
-  (**read as UTC, as REST's is;** `new Date` would read it as local time, five hours off in New York), a day (midnight UTC, as REST's). Decimals stay text both ways.
+  (**read as UTC, as REST's is;** `new Date` would read it as local time, five hours off in New York), a day (midnight UTC, as REST's). Decimals stay text both ways. From a feed, `infinity`, years over 9999 and BC are an invalid
+  `Date`; REST gives null for `infinity`.
 - **`include`:** what a caller adds to a read is in no type, and its dates stay the text the server sent.
 - **A link** has its whole table: `junctionTable` gives each column its kind, nullability and choices, from the same facts the table is printed from.
 - A family child's flat type is composed as today. A base with `api: false` gets a row file all the same, because its children's types use it.
