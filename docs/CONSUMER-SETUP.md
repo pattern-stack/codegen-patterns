@@ -802,6 +802,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { OPENAPI_REGISTRY, OpenApiRegistry, withTagGroups } from '@pattern-stack/codegen/runtime/shared/openapi'; // vendored: './shared/openapi'
 import { openapiConfig } from './generated/app-config';
 import { OPENAPI_GROUPS } from './generated/openapi-groups';
+import { NEST_SWAGGER_PLUGINS } from '@pattern-stack/codegen/runtime/http/tag-group-headings'; // vendored: './shared/http/tag-group-headings'
 
 // inside async function bootstrap(), after `await NestFactory.create(AppModule)`:
 if (openapiConfig.enabled) {
@@ -821,12 +822,16 @@ if (openapiConfig.enabled) {
     ...document.components,
     schemas: { ...(document.components?.schemas ?? {}), ...registryDocument.components.schemas },
   };
-  SwaggerModule.setup(openapiConfig.path, app, withTagGroups(document, OPENAPI_GROUPS));
+  SwaggerModule.setup(openapiConfig.path, app, withTagGroups(document, OPENAPI_GROUPS), {
+    swaggerOptions: { persistAuthorization: true, plugins: NEST_SWAGGER_PLUGINS },
+  });
 }
 ```
 
 `withTagGroups` lists the document's tags and groups them (`x-tagGroups`), one group per `context:` of your entities.
-A route you wrote yourself lands in the `Other` group.
+A route you wrote yourself lands in the `Other` group. `NEST_SWAGGER_PLUGINS` draws a heading above each group on
+Swagger's page, and keeps Swagger's own download plugin, which a `plugins` list of yours would replace.
+A token pasted into the page stays in the browser's `localStorage`, readable by any script on that address, until somebody logs out in the page's dialog; leave `persistAuthorization` out to forget it at a reload.
 
 ## Application logger
 

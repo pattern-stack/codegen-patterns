@@ -1,11 +1,13 @@
 /**
  * The page of the API document at `openapi.path`, as Nest has one (HONO-2): Swagger UI, from the `swagger-ui-dist` package
- * when the app has it, its files served by the app itself. Nothing on the page is loaded from another site.
+ * when the app has it, its files served by the app itself. Nothing on the page is loaded from another site. It opens with its
+ * routes showing, draws the document's groups of tags (`tag-group-headings.ts`) and keeps a pasted token over a reload.
  */
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import type { Hono } from 'hono';
+import { tagGroupHeadings } from './tag-group-headings';
 
 /** The files of `swagger-ui-dist` the app serves beside the page. No other name is read, whatever a request asks for. */
 const FILES = {
@@ -53,13 +55,13 @@ export function useApiPage(app: Hono, { path, title, swaggerUi = installedSwagge
   app.get(path, (c) => {
     // Read from the request, so that the page works under whatever the app is mounted at, with a slash at its end or without.
     const at = new URL(c.req.url).pathname.replace(/\/+$/, '');
-    const options = JSON.stringify({ url: `${at}-json`, dom_id: '#swagger-ui', validatorUrl: null }).replace(/</g, '\\u003c');
+    const options = JSON.stringify({ url: `${at}-json`, dom_id: '#swagger-ui', validatorUrl: null, docExpansion: 'list', persistAuthorization: true }).replace(/</g, '\\u003c');
     c.header('content-security-policy', ONLY_THIS_APP);
     return c.html(
       page(
         title,
         `<link rel="stylesheet" href="${html(at)}/swagger-ui.css">\n<link rel="icon" type="image/png" href="${html(at)}/favicon-32x32.png">\n`,
-        `<div id="swagger-ui"></div>\n<script src="${html(at)}/swagger-ui-bundle.js"></script>\n<script>SwaggerUIBundle(${options})</script>`,
+        `<div id="swagger-ui"></div>\n<script src="${html(at)}/swagger-ui-bundle.js"></script>\n<script>SwaggerUIBundle(Object.assign(${options}, { plugins: [${tagGroupHeadings}] }))</script>`,
       ),
     );
   });

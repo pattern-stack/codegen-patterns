@@ -94,6 +94,9 @@ describe('runUpgradeOpenapi', () => {
 		expect(mainText).toContain("import { openapiConfig } from './generated/app-config';");
 		expect(mainText).toContain('withTagGroups(nestDocument, OPENAPI_GROUPS)');
 		expect(mainText).toContain("import { withTagGroups } from './shared/openapi/tag-groups';");
+		expect(mainText).toContain('swaggerOptions: { persistAuthorization: true, plugins: NEST_SWAGGER_PLUGINS },');
+		expect(mainText).toContain("import { NEST_SWAGGER_PLUGINS } from './shared/http/tag-group-headings';");
+		expect(fs.existsSync(path.join(cwd, 'src', 'shared', 'http', 'tag-group-headings.ts'))).toBe(true);
 		expect(fs.existsSync(path.join(cwd, 'src', 'generated', 'openapi-groups.ts'))).toBe(true);
 		expect(mainText).toContain("import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';");
 		expect(mainText).not.toContain("'codegen.config.yaml'");
@@ -194,8 +197,9 @@ describe('runUpgradeOpenapi', () => {
 			await upgrade(cwd);
 			// That command's block didn't group the document's tags yet.
 			const main = read(cwd)[1]!
-				.replace(/^import \{ (withTagGroups|OPENAPI_GROUPS) \}.*\n/gm, '')
-				.replace('withTagGroups(nestDocument, OPENAPI_GROUPS)', 'nestDocument');
+				.replace(/^import \{ (withTagGroups|OPENAPI_GROUPS|NEST_SWAGGER_PLUGINS) \}.*\n/gm, '')
+				.replace('withTagGroups(nestDocument, OPENAPI_GROUPS)', 'nestDocument')
+				.replace(/, \{\n\s*swaggerOptions: \{ plugins: NEST_SWAGGER_PLUGINS \},\n\s*\}/, '');
 			write(cwd, 'main.ts', main);
 			for (const text of read(cwd)) expect(text).toContain(OLD_LINE);
 			fs.writeFileSync(path.join(cwd, 'codegen.config.yaml'), 'runtime: package\n');

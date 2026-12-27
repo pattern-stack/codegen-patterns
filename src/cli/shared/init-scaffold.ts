@@ -327,6 +327,8 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	{ runtime: 'http/pagination.ts', target: 'http/page.ts' },
 	// HTTP-1: what a request may hold. Every generated controller and command reads it, and the pagination above.
 	{ runtime: 'http/request.ts', target: 'http/request.ts' },
+	// HONO-2: the groups' headings on the API document's page: Nest's `main.ts` and the Hono page both use it.
+	{ runtime: 'http/tag-group-headings.ts', target: 'http/tag-group-headings.ts' },
 	{ runtime: 'http/output.ts', target: 'http/output.ts' },
 	{ runtime: 'http/json-body.guard.ts', target: 'http/json-body.guard.ts', wirings: ['nest'] },
 	// The HTTP include allowlist resolver (REL-2 §5) — imported by EVERY generated
@@ -489,6 +491,10 @@ export class DatabaseModule {}
 export const openApiImportFrom = (mode: RuntimeMode, layout: ProjectLayout, fromFile: string): string =>
 	mode === 'vendored' ? importSpecifier(fromFile, path.join(layout.shared, 'openapi')) : openApiImport(mode);
 
+/** Where `main.ts` (`fromFile`) imports the Swagger UI plugin of the tag groups' headings from. */
+export const tagGroupHeadingsImportFrom = (mode: RuntimeMode, layout: ProjectLayout, fromFile: string): string =>
+	mode === 'vendored' ? importSpecifier(fromFile, path.join(layout.shared, 'http', 'tag-group-headings')) : runtimeImport(mode, 'http/tag-group-headings');
+
 function appModuleContent(mode: RuntimeMode, layout: ProjectLayout): string {
 	// OpenAPI registry: vendored shim (`<shared>/openapi`) in vendored mode; the
 	// package runtime barrel in package mode (ADR-037). Every relative specifier
@@ -628,6 +634,7 @@ import { AppModule } from './app.module';
 import { ${wireAuth ? 'authConfig, ' : ''}openapiConfig } from '${importSpecifier(layout.mainTs, path.join(layout.generated, 'app-config'))}';
 import { OPENAPI_REGISTRY, OpenApiRegistry, withTagGroups } from '${openApiFrom}';
 import { OPENAPI_GROUPS } from '${importSpecifier(layout.mainTs, path.join(layout.generated, 'openapi-groups'))}';
+import { NEST_SWAGGER_PLUGINS } from '${tagGroupHeadingsImportFrom(mode, layout, layout.mainTs)}';
 ${authImportLine}
 async function bootstrap(): Promise<void> {
   // \`abortOnError: false\`: a failure surfaces as a thrown error (logged by
@@ -691,9 +698,10 @@ async function bootstrap(): Promise<void> {
     // \`persistAuthorization\` keeps the "Authorize" bearer token across page
     // reloads, so the token pasted in Swagger UI keeps flowing as the
     // \`Authorization\` header — which the RequesterContext boundary (below)
-    // turns into ambient tenant scope on every request.
+    // turns into ambient tenant scope on every request. The plugins draw a
+    // heading above each group of tags.
     SwaggerModule.setup(openapiConfig.path, app, document, {
-      swaggerOptions: { persistAuthorization: true },
+      swaggerOptions: { persistAuthorization: true, plugins: NEST_SWAGGER_PLUGINS },
     });
   }
 

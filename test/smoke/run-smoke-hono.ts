@@ -14,6 +14,8 @@
  *    - `bun src/main.ts` serves on the `http.port` setting (an unknown route answers Nest's 404) and stops on SIGTERM (no database).
  * 5. `--postgres <url>` (the integration job): push the schema into a fresh database and run the request script
  *    (`fixtures-hono-usage/http-check.ts`): each status and body as the Nest target sends it.
+ *    Then, with or without it, the project adds `swagger-ui-dist` and serves the document's page and its files
+ *    (`fixtures-hono-usage/page-check.ts`, HONO-2).
  * 6. A tenant-scoped entity (`fixtures-hono-requester/`) and still no requester port (WAYS-1): `main.ts` refuses to
  *    start, naming it.
  * 7. A second fresh project, with `subsystem install identity`: `createApp` asks its requester system who is asking and
@@ -52,6 +54,7 @@ const FIXTURES = [
  */
 const SYNCED_FAMILY = ['message.yaml', 'letter.yaml'].map((f) => path.join(import.meta.dirname, 'fixtures-hono-parity', f));
 const USAGE_FILE = path.join(import.meta.dirname, 'fixtures-hono-usage', 'http-check.ts');
+const PAGE_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'page-check.ts');
 const SCOPED_FIXTURE = path.join(import.meta.dirname, 'fixtures-hono-requester', 'project.yaml');
 const REQUESTER_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'requester-check.ts');
 const TRPC_FIXTURES = ['draft.yaml', 'note.yaml', 'ledger.yaml'].map((f) => path.join(import.meta.dirname, 'fixtures-hono-requester', f));
@@ -211,6 +214,7 @@ async function noRequester(tmpDir: string): Promise<void> {
 
 	// 3. Entities.
 	fs.copyFileSync(USAGE_FILE, path.join(tmpDir, 'src', 'http-check.ts'));
+	fs.copyFileSync(PAGE_CHECK, path.join(tmpDir, 'src', 'page-check.ts'));
 	withEntities(tmpDir, [...FIXTURES, ...SYNCED_FAMILY]);
 
 	// 4a. Nest-free.
@@ -242,6 +246,11 @@ async function noRequester(tmpDir: string): Promise<void> {
 		onPostgres(tmpDir, 'hono_smoke', 'src/http-check.ts');
 		log('HTTP on Postgres: every status and body as the Nest target sends it');
 	}
+
+	// The document's page with its package, which the check above ran without (HONO-2).
+	run('bun add swagger-ui-dist@5.18.2', tmpDir);
+	run('bun src/page-check.ts', tmpDir);
+	log('the API page, served: its plugin and policy, its three files and no other');
 
 	// 6. An entity whose rows are a workspace's, and still nothing that says who is asking (WAYS-1).
 	withEntities(tmpDir, [SCOPED_FIXTURE]);

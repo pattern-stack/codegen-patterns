@@ -37,11 +37,13 @@ group per `context:`, on Nest and Hono. `entity new` writes the facts to `<gener
 app adds the call to its own `main.ts`, after `entity new`:
 `SwaggerModule.setup(path, app, withTagGroups(document, OPENAPI_GROUPS))`.
 A vendored app runs `codegen project update` for the new runtime file before `entity new`.
+Swagger's page draws a heading above each group; an existing Nest app adds `swaggerOptions: { plugins: NEST_SWAGGER_PLUGINS }` (`runtime/http/tag-group-headings`).
 
 ### A Hono app has the API document's page
 
 With `openapi.enabled`, a Hono app serves Swagger UI at `openapi.path`, as a Nest app does. Add the optional package `swagger-ui-dist` (`5.17.14` or `5.18.2`);
 without it the path says so. `openapi.path` may no longer be `/` or end in `/`.
+A token pasted into the page stays in the browser's `localStorage`, readable by any script on that address, until somebody logs out in the page's dialog.
 
 ### A stop no longer waits out held live feeds (Hono)
 
