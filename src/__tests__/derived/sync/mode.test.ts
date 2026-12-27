@@ -20,17 +20,18 @@ describe('the project’s mode', () => {
 		expect(projectSyncMode(config({ frontend: { sync: { mode: 'electric' } } }))).toBe('api');
 	});
 
-	it('is `api` when the switch is on and the target emits no frontend: pattern-stack wiring, a storage-only database', () => {
+	it('is `api` when the switch is on and the target emits no frontend: an app with no HTTP, a storage-only database', () => {
 		const on = { generate: { frontend: true } };
 		for (const target of [
 			{ database: 'postgres', orm: 'drizzle', wiring: 'pattern-stack', http: 'none' },
-			{ database: 'postgres', orm: 'drizzle', wiring: 'pattern-stack', http: 'hono' },
 			{ database: 'sqlite', orm: 'drizzle' },
 		]) {
 			expect(emitsFrontend(config({ ...on, target }))).toBe(false);
 			expect(projectSyncMode(config({ ...on, target }))).toBe('api');
 		}
 		expect(emitsFrontend(config(on))).toBe(true);
+		// Pattern-stack with Hono has one: the browser code needs the REST routes, and nothing of Nest.
+		expect(emitsFrontend(config({ ...on, target: { database: 'postgres', orm: 'drizzle', wiring: 'pattern-stack', http: 'hono' } }))).toBe(true);
 		expect(emitsFrontend(config({}))).toBe(false);
 	});
 

@@ -20,7 +20,7 @@ export const TARGET_APPS = [
 		wiring: 'nest',
 		http: 'nest',
 		description: 'A NestJS app: a Nest module per entity, Nest controllers',
-		/** Whether `generate.frontend: true` emits a frontend for this app. Pattern-stack wiring skips that step by name. */
+		/** Whether `generate.frontend: true` emits a frontend for this app: its browser code needs the REST routes, so an app with no HTTP has none. */
 		frontend: true,
 	},
 	{
@@ -35,7 +35,7 @@ export const TARGET_APPS = [
 		http: 'hono',
 		description:
 			'No NestJS, with HTTP: the pattern-stack composition, and Hono routes as views of the commands (H-1); runs on Bun and Node',
-		frontend: false,
+		frontend: true,
 	},
 ] as const;
 

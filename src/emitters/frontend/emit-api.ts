@@ -13,9 +13,14 @@ import { join } from 'node:path';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { sortEntities } from './types';
 import { projectRows, ROWS_DIR, rowProps, shapeDates } from './emit-rows';
+import { WORKSPACE_MODULE } from './emit-workspace';
 import { flatChild, entityRoutes, withBanner, writeFile, writeInputs, type WriteFile } from './emit-utils';
 
 const SOURCE_DESC_SET = 'the entity set';
+
+/** The types `api/client.ts` exports. A row type of the same name is an entity's, which the root barrel lets win. */
+export const CLIENT_TYPES = ['DatePaths', 'InputOf', 'ListQuery', 'Page'] as const;
+type ClientType = (typeof CLIENT_TYPES)[number];
 
 /**
  * `api/client.ts` — the base fetch transport. baseURL resolves to `API_BASE_URL`
@@ -45,6 +50,10 @@ export function buildClientFile(ctx: FrontendEmitContext): string {
 		: `\tconst headers: Record<string, string> = {
 \t\t'Content-Type': 'application/json',
 \t};`;
+
+	// ID-1: a project with `identity:` names the workspace on every request, by the one function (`emit-workspace.ts`).
+	const named = config.workspaceFrom !== null;
+	if (named) importLines.push(`import { inWorkspace } from '../${WORKSPACE_MODULE}';`);
 
 	const imports = importLines.length > 0 ? `${importLines.join('\n')}\n\n` : '';
 
@@ -145,9 +154,9 @@ export async function request<T>(
 ): Promise<T> {
 ${authHeaderBlock}
 
-\tconst res = await fetch(\`\${BASE_URL}\${path}\`, {
+${named ? '\tconst sent = inWorkspace({ path, headers });\n\n' : ''}\tconst res = await fetch(\`\${BASE_URL}\${${named ? 'sent.path' : 'path'}}\`, {
 \t\tmethod,
-\t\theaders,
+\t\theaders${named ? ': sent.headers' : ''},
 \t\tbody: body === undefined ? undefined : JSON.stringify(body),
 \t});
 
@@ -192,7 +201,7 @@ export function buildEntityApiFile(
 	if (unknown.length > 0) {
 		throw new globalThis.Error(`[codegen] frontend: a write of '${name}' takes '${unknown.join("', '")}', which no row of it has.`);
 	}
-	const inputBody = (row: string, keys: string[]): string => `InputOf<${row}, ${keys.length > 0 ? keys.map((k) => `'${k}'`).join(' | ') : 'never'}>`;
+	const inputBody = (row: string, keys: string[]): string => `RuntimeInputOf<${row}, ${keys.length > 0 ? keys.map((k) => `'${k}'`).join(' | ') : 'never'}>`;
 	const rowInput = `globalThis.Partial<${className}>`;
 	const routes = entityRoutes(entity, ctx);
 	const flatTypes = flat
@@ -242,8 +251,8 @@ export type ${flat.flatInputType} = ${inputBody(flat.withBaseType, inputs!.creat
 \t * pageSize/sort + the include into the querystring; returns the
 \t * \`Page<${listType}>\` envelope. Call with no args for the first page.
 \t */
-\tlist: (query?: ListQuery): Promise<Page<${listType}>> =>
-\t\trequest<Page<${listType}>>('GET', \`/${plural}\${toListQueryString(query)}\`${listDates}),
+\tlist: (query?: RuntimeListQuery): Promise<RuntimePage<${listType}>> =>
+\t\trequest<RuntimePage<${listType}>>('GET', \`/${plural}\${toListQueryString(query)}\`${listDates}),
 
 \t/**
 \t * Full-fetch escape hatch (LANDMINE 1): every ${className} across all pages as a
@@ -253,12 +262,12 @@ export type ${flat.flatInputType} = ${inputBody(flat.withBaseType, inputs!.creat
 \t * on another page would otherwise resolve to undefined. Used to hydrate the
 \t * store's resolvers/lookups; NOT for rendering a paged table.
 \t */
-\tlistAll: async (query?: globalThis.Omit<ListQuery, 'page' | 'pageSize' | 'cursor'>): Promise<${listType}[]> => {
+\tlistAll: async (query?: globalThis.Omit<RuntimeListQuery, 'page' | 'pageSize' | 'cursor'>): Promise<${listType}[]> => {
 \t\tconst all: ${listType}[] = [];
 \t\tlet page = 1;
 \t\tlet pageCount = 1;
 \t\tdo {
-\t\t\tconst result = await request<Page<${listType}>>(
+\t\t\tconst result = await request<RuntimePage<${listType}>>(
 \t\t\t\t'GET',
 \t\t\t\t\`/${plural}\${toListQueryString({ ...query, page, pageSize: MAX_PAGE_SIZE })}\`,${listDates ? `\n\t\t\t\tundefined,\n\t\t\t\tLIST_DATES,` : ''}
 \t\t\t);
@@ -270,15 +279,15 @@ export type ${flat.flatInputType} = ${inputBody(flat.withBaseType, inputs!.creat
 \t},
 
 `
-		: `${missing('GET', `/${plural}`, routes.why.list)}\tlist: (_query?: ListQuery): Promise<Page<${listType}>> =>\n\t\t${reject('list', routes.why.list)},\n\n` +
-			`${missing('GET', `/${plural}`, routes.why.list)}\tlistAll: (_query?: globalThis.Omit<ListQuery, 'page' | 'pageSize' | 'cursor'>): Promise<${listType}[]> =>\n\t\t${reject('list', routes.why.list)},\n\n`;
+		: `${missing('GET', `/${plural}`, routes.why.list)}\tlist: (_query?: RuntimeListQuery): Promise<RuntimePage<${listType}>> =>\n\t\t${reject('list', routes.why.list)},\n\n` +
+			`${missing('GET', `/${plural}`, routes.why.list)}\tlistAll: (_query?: globalThis.Omit<RuntimeListQuery, 'page' | 'pageSize' | 'cursor'>): Promise<${listType}[]> =>\n\t\t${reject('list', routes.why.list)},\n\n`;
 	const getMethod = routes.get
 		? `\tget: (id: string): Promise<${getType}> =>\n\t\trequest<${getType}>('GET', \`/${plural}/\${id}\`${getDates}),\n\n`
 		: `${missing('GET', `/${plural}/:id`, routes.why.get)}\tget: (_id: string): Promise<${getType}> =>\n\t\t${reject('get', routes.why.get)},\n\n`;
 	const { list, get, create, update, delete: del } = routes;
 	const constant = (constName: string, paths: string[][], used: boolean, prefix: string[] = []): string =>
 		used && paths.length > 0
-			? `const ${constName}: DatePaths = [\n${paths.map((p) => `\t[${[...prefix, ...p].map((k) => `'${k}'`).join(', ')}],`).join('\n')}\n];\n`
+			? `const ${constName}: RuntimeDatePaths = [\n${paths.map((p) => `\t[${[...prefix, ...p].map((k) => `'${k}'`).join(', ')}],`).join('\n')}\n];\n`
 			: '';
 	const constants = [
 		constant('ROW_DATES', dates.row, create || update),
@@ -289,12 +298,14 @@ export type ${flat.flatInputType} = ${inputBody(flat.withBaseType, inputs!.creat
 		className,
 		...(rows && !flat ? [`${className}Summary`, ...(get || !routes.get ? [`${className}Detailed`] : [])] : []),
 	];
+	// The client's types under other names, so an entity's own type may have theirs (an entity called `page`).
+	const clientType = (type: ClientType): string => `type ${type} as Runtime${type}`;
 	const imports = [
-		...(constants ? ['type DatePaths'] : []),
+		...(constants ? [clientType('DatePaths')] : []),
 		...(list ? ['MAX_PAGE_SIZE'] : []),
-		...(flatTypes.includes('InputOf<') || inputTypes.includes('InputOf<') ? ['type InputOf'] : []),
-		'type ListQuery',
-		'type Page',
+		...(flatTypes.includes('RuntimeInputOf<') || inputTypes.includes('RuntimeInputOf<') ? [clientType('InputOf')] : []),
+		clientType('ListQuery'),
+		clientType('Page'),
 		...(list || get || create || update || del ? ['request'] : []),
 		...(list ? ['toListQueryString'] : []),
 	];

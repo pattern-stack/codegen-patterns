@@ -383,6 +383,8 @@ export const WHOLE_SET_STEPS = {
 		bridge: bridge('pattern-stack', bridgeInstalled),
 		integrations,
 		composition,
+		// Nothing under an app with no HTTP (`emitsFrontend`, the `TARGET_APPS` row).
+		frontend,
 	},
 } as const;
 

@@ -26,7 +26,7 @@ export interface SyncModeConfig {
 
 /**
  * Whether `entity new` emits a frontend for this project: `generate.frontend: true`, on a target that has one. A
- * storage-only database and pattern-stack wiring skip that step whatever the switch says, so there is no browser to
+ * storage-only database and an app with no HTTP skip that step whatever the switch says, so there is no browser to
  * sync to. A project with no config file emits none.
  */
 export function emitsFrontend(config: SyncModeConfig | null | undefined): boolean {

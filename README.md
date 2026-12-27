@@ -206,7 +206,9 @@ post-step (and therefore `gen-all`) renders the **complete frontend tree from th
 full entity set in one pass** — a TypeScript emitter (`src/emitters/frontend/`),
 not hygen templates. Re-running is idempotent: every file is a complete-file
 write with a `@generated` banner, no inject/anchor machinery, no overwrite
-prompts (ADR-038).
+prompts (ADR-038). A Nest app gets it, and a pattern-stack app on Hono, the same files; with `http: none` there is
+none. To reach your app from the browser:
+[the codegen skill](consumer-skills/codegen/SKILL.md#from-the-browser-to-the-app).
 
 Output lands under `locations.frontendGenerated` (default
 `apps/frontend/src/generated/`):
@@ -217,7 +219,8 @@ generated/
   config.ts                per-entity sync modes
   rows/<entity>.ts         row types, printed from the YAML (types only)
   query-client.ts          shared TanStack QueryClient
-  api/<entity>.ts          REST client → the generated NestJS controllers
+  api/<entity>.ts          REST client → the entity's REST routes
+  workspace.ts             names the workspace on a request — only with identity:
   collections/<entity>.ts  createCollection, branched on the entity's sync mode
   entities/<entity>.ts     createEntityHooks({ collection, api }) wiring
   store/index.ts           createStore over the full set (+ resolvers, lookups)
@@ -227,7 +230,7 @@ generated/
 
 The row types are generated too (`rows/`), and dates arrive as `Date`s; the app writes no type and no schema for the
 browser. Which type each hook and call hands out, and how dates are read, is in the
-[codegen skill](consumer-skills/codegen/SKILL.md#rows-and-dates). The one thing the app supplies is the auth function
+[codegen skill](consumer-skills/codegen/SKILL.md#rows-and-dates). The one module the app supplies is the auth module
 (`locations.frontendCollectionsAuth`).
 
 The hook/mutation/store/provider logic is consumed from

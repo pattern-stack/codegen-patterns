@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### An app on Hono gets the generated frontend
+
+A pattern-stack app with `http: hono` and `generate.frontend: true` now gets the frontend a Nest app gets from the same
+YAML; until now it got nothing. With `frontend.sync.mode: electric` its entities with routes also become feeds. With
+`identity:` every request names its workspace, and the app's auth module must export `getWorkspaceId`. An entity called
+`page` no longer breaks the generated browser code, on either target. What the app writes is in the codegen skill, "From
+the browser to the app".
+
 ### The generated frontend is on newer TanStack packages
 
 `@tanstack/db` 0.6.17, `@tanstack/react-db` 0.1.95, `@tanstack/electric-db-collection` 0.3.15 and

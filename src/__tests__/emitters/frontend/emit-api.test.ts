@@ -95,10 +95,10 @@ describe('emit-api — <entity>.ts routes + verbs', () => {
 		const out = buildEntityApiFile(entry('contact', 'contacts'), ctx([]));
 		// pagination-by-default: list returns Page<T>, threads ListQuery into the qs.
 		expect(out).toContain(
-			'list: (query?: ListQuery): Promise<Page<Contact>> =>',
+			'list: (query?: RuntimeListQuery): Promise<RuntimePage<Contact>> =>',
 		);
 		expect(out).toContain(
-			"request<Page<Contact>>('GET', `/contacts${toListQueryString(query)}`)",
+			"request<RuntimePage<Contact>>('GET', `/contacts${toListQueryString(query)}`)",
 		);
 		expect(out).toContain("request<Contact>('GET', `/contacts/${id}`)");
 		expect(out).toContain("request<Contact>('POST', '/contacts', data)");
@@ -108,7 +108,7 @@ describe('emit-api — <entity>.ts routes + verbs', () => {
 	it('emits a listAll() full-fetch escape hatch (LANDMINE 1) returning a flat array', () => {
 		const out = buildEntityApiFile(entry('contact', 'contacts'), ctx([]));
 		expect(out).toContain(
-			"listAll: async (query?: globalThis.Omit<ListQuery, 'page' | 'pageSize' | 'cursor'>): Promise<Contact[]> =>",
+			"listAll: async (query?: globalThis.Omit<RuntimeListQuery, 'page' | 'pageSize' | 'cursor'>): Promise<Contact[]> =>",
 		);
 		// Pages through the envelope until exhausted.
 		expect(out).toContain('pageCount = result.pageCount;');
@@ -118,7 +118,7 @@ describe('emit-api — <entity>.ts routes + verbs', () => {
 	it('imports the Page/ListQuery contract + qs helper from the client', () => {
 		const out = buildEntityApiFile(entry('contact', 'contacts'), ctx([]));
 		expect(out).toContain(
-			"import { MAX_PAGE_SIZE, type ListQuery, type Page, request, toListQueryString } from './client';",
+			"import { MAX_PAGE_SIZE, type ListQuery as RuntimeListQuery, type Page as RuntimePage, request, toListQueryString } from './client';",
 		);
 	});
 

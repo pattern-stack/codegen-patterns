@@ -151,10 +151,12 @@ full entity set — REST api client, TanStack DB collections (per-entity
 plural-keyed `createStore`, `config.ts`, `query-client.ts`, root barrel. Every
 file is a complete write with a `@generated` banner; re-runs are byte-identical.
 
+A Nest app gets it, and a `wiring: pattern-stack` app with `http: hono`, the same files; with `http: none` there is none.
+
 Non-obvious bits:
 
 - **The app writes no row type and no schema**: the generator prints them in `rows/` (below). The one module the
-  app supplies is the auth function (`locations.frontendCollectionsAuth`).
+  app supplies is the auth module (below).
 - **The consumer mounts two providers** in the app root, both from generated
   code: `QueryClientProvider(queryClient)` ▸ `EntityStoreProvider(store)`
   (`EntityStoreProvider` from `@pattern-stack/frontend-patterns`).
@@ -170,6 +172,45 @@ Non-obvious bits:
   never hand-duplicated in the frontend. `status: planned` provider YAMLs are
   roadmap stubs — catalog tile only, no auth/client needed, skipped by all
   backend emission.
+
+### From the browser to the app
+
+**The auth module** is the app's own file, `@/lib/collections/auth` (`locations.frontendCollectionsAuth`):
+
+```ts
+export function getAuthorizationHeader(): string {
+  return `Bearer ${session.token}`; // your session
+}
+
+// With `identity:` only. `null` sends none, and the server decides.
+export function getWorkspaceId(): string | null {
+  return session.workspaceId;
+}
+```
+
+The first is sent as `Authorization` on every request (`frontend.auth.function` renames it; `null` sends none). The
+second says which workspace, by `identity.workspace_from`: the `X-Workspace` header, or `/w/<id>` in front of the path.
+
+**The address.** The browser asks `/api/<entities>` (`frontend.sync.apiUrl`, default `/api`) and the app answers
+`/<entities>`. In development, proxy it in `vite.config.ts` and take the prefix off:
+
+```ts
+server: {
+  proxy: {
+    '/api/': { target: 'http://127.0.0.1:3000', rewrite: (path) => path.replace(/^\/api/, '') },
+  },
+},
+```
+
+Keep the object form: it keeps `Host`. The string form (`'/api/': 'http://…'`) changes it, and then a write from a browser
+that sends no `Sec-Fetch-Site` (Safari before 16.4, or plain http off localhost) is refused with 403 `foreign_page`.
+
+Where the app is served otherwise, set `apiUrl` to where it answers: `''` for pages on the same server, or the app's own
+address. Another origin needs `HTTP_ORIGINS` and CORS (`docs/CONSUMER-SETUP.md`, "A page on another origin"), and the
+client sends no cookie there. `frontend.sync.apiBaseUrlImport` names a module that exports `API_BASE_URL`, for an address
+that is only known at run time.
+
+Live rows in the browser come with a later step: keep `frontend.sync.mode` at `api`.
 
 ### Rows and dates
 
