@@ -780,9 +780,11 @@
                 "type": "array",
                 "items": {
                   "type": "string"
-                }
+                },
+                "description": "The columns a caller may filter by, each an optional parameter. Only columns an answer holds: one that stays on the server ('provider', a tenant column codegen adds, a 'match:' copy) is refused, because whoever can search by a value finds it out. Not JSON and not a list: a filter compares one value. An entity has one search."
               },
               "search": {
+                "description": "The one text column the free-text 'search' parameter looks in: a 'string' column, not an id, an enum or a time. A column an answer holds, as in 'filters'.",
                 "type": "string"
               }
             },

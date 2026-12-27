@@ -91,12 +91,12 @@ describe('backend search templates — prompt-extension wiring', () => {
     expect(locals.searchQuery.searchField).toBe('name');
   });
 
-  it('resolves belongs_to FKs in filters (account_id → isUuid)', () => {
+  it('resolves belongs_to FKs in filters (account_id → a uuid)', () => {
     const locals = buildBackendLocals(baseEntity, withEntities());
     const accountIdFilter = locals.searchQuery.filters.find((f: any) => f.camelName === 'accountId');
 
     expect(accountIdFilter).toBeDefined();
-    expect(accountIdFilter.isUuid).toBe(true);
+    expect(accountIdFilter).toMatchObject({ kind: 'uuid', tsType: 'string' });
   });
 
   it('resolves enum filter with choices', () => {
@@ -104,8 +104,38 @@ describe('backend search templates — prompt-extension wiring', () => {
     const enumFilter = locals.searchQuery.filters.find((f: any) => f.camelName === 'canonicalState');
 
     expect(enumFilter).toBeDefined();
-    expect(enumFilter.hasChoices).toBe(true);
+    expect(enumFilter.kind).toBe('enum');
     expect(enumFilter.choices).toContain('qualifying');
+  });
+
+  // HIDDEN-1: a filter's type is its column's, whoever put the column there.
+  it('a column codegen adds is filtered as what it is, not as text', () => {
+    const { searchQuery } = buildBackendLocals(
+      {
+        ...baseEntity,
+        behaviors: ['timestamps', 'soft_delete'],
+        queries: [{ name: 'search', filters: ['id', 'created_at', 'updatedAt', 'deleted_at', 'external_id'] }],
+      },
+      withEntities(),
+    );
+    expect(searchQuery.filters.map((f: any) => [f.camelName, f.kind, f.tsType])).toEqual([
+      ['id', 'uuid', 'string'],
+      ['createdAt', 'instant', 'Date'],
+      ['updatedAt', 'instant', 'Date'],
+      ['deletedAt', 'instant', 'Date'],
+      ['externalId', 'string', 'string'],
+    ]);
+    expect(searchQuery.filtersSchemaFields[0]).toBe('  id: z.guid().optional(),');
+    expect(searchQuery.filtersSchemaFields[1]).toContain("'expected a date'");
+  });
+
+  it.each([
+    ['json', { type: 'json' }],
+    ['string[]', { type: 'string_array' }],
+    ['enum[]', { type: 'string_array', choices: ['a', 'b'] }],
+  ])('a filter on a column of kind %s is refused by name', (kind, field) => {
+    const definition = { ...baseEntity, fields: { ...baseEntity.fields, extra: field }, queries: [{ name: 'search', filters: ['extra'] }] };
+    expect(() => buildBackendLocals(definition, withEntities())).toThrow(`'opportunity' search filter 'extra': type '${kind}'`);
   });
 
   it('exposes search use-case + controller output paths', () => {

@@ -186,6 +186,34 @@ and expect a 201 or a 200 (`inheritance-http.test.ts`, four of them) stay as the
    when it is set to `undefined` too (`{ ...form, nmae: undefined }`, run): leave it out. Code of yours that parses a vendor's payload with
    `CreateContactSchema` refuses a key too many now: `CreateContactSchema.strip()` drops it as before.
 
+## A search looks only in what an answer holds (HIDDEN-1)
+
+Rule 2 refuses a sort by a hidden column when it is asked for. A declared search named such a column and generated: `filters: [provider]` or
+`search: provider` let a caller find out a value that no answer shows them. Whoever can search by a value finds it out, so generating
+refuses it, whatever ways in the project has.
+
+- **The rule** is `searchIssues` (`src/derived/api/searches.ts`), run beside `encryptedIssues` before anything is written, so `entity validate` and `entity new` stop
+  on it alike. It has no list of its own: a search may name `outputColumns`, and the reason a column stays is in the same table (`IN_OUTPUT`, one row per kind of
+  column: `null`, or why).
+- **Only a search a caller can reach.** It has a route in a project that generates REST, or a command in one that generates commands: both are the
+  derivation's (`deriveEntityApiSurface`). `generate: { commands: false }` alone closes both, on Nest and on pattern-stack: no controller, route, tRPC
+  procedure, MCP tool or command is left (`cli/search-columns.test.ts` reads the output). It is the one line the message asks for. `api: false` ends the entity's
+  live feed too, and on pattern-stack leaves the command. A `by:` finder has neither, and may name any column. A target that generates tables only has no search.
+- **What the message says:** the entity, the key in the YAML, the column, what keeps it in, and what to do instead. A `match:` copy is refused like the
+  rest, and its message names the parent's column where a caller can read it there: the parent has a way in, and its answer holds the column.
+- **A name the table does not have is refused too**, in a closed entity as well, with the nearest name or the list of them: it generated code that reads a
+  column that isn't there. A family child's search over its base's column stays R7's (RFC-0006).
+- **Each key takes the kinds of column it can use** (`KEYS`), in a closed entity too. `search:` looks in text columns only: text can't be looked for in an id, an enum
+  or a time. `filters:` compares one value, so it takes any column but JSON and a list. The lists in the messages hold only what the key takes: the shown
+  columns, and in a closed entity the hidden ones too.
+- **A filter's type is its column's own**, from the column facts (`FILTER_KINDS` in `entity-locals.js`, a row per kind), so a column codegen adds has one:
+  `id` takes an id and `created_at` a moment.
+- **An entity has one search.** A second `name: search` is refused: every reader takes the first, so it was dropped without a word.
+- **An encrypted column** is not a hidden one: `encryptedIssues` makes the author close the entity, and a closed entity's search is reached from nowhere.
+- MCP's refusal of a text search over a column it doesn't show (`src/derived/api/describe.ts`) is a second net.
+
+Tests: `derived/searches.test.ts` (each kind of column), `cli/search-columns.test.ts` (every command stops, on each target).
+
 ## Not in this
 
 - `?__proto__=1` on a read: Zod's strict object skips that one key, so it is ignored and not refused. Nothing reads it.

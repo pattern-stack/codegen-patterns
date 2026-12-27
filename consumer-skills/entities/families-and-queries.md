@@ -221,7 +221,7 @@ Shapes:
 queries:
   - name: search                  # → SearchContacts use case + GET /contacts/search
     filters: [user_id, account_id, email]   # optional equality filters
-    search: name                  # ilike column for free-text
+    search: name                  # the one text column free-text looks in (ilike)
 ```
 
 A `name: search` query generates the service's `search(input, { read? })` method, a search
@@ -234,6 +234,17 @@ service's `search` ANDs the filters into a `where` and pages through its `page`
 list's. A filter that is sent is applied, `0`, `false` and empty text included; one that
 can't be read as its field's type is a 400. There is no
 `paginate:` or `order:` key on a search — either is a validation error.
+
+**A search names only columns an answer holds.** Whoever can search by a value finds it out, so `entity validate` and `entity new`
+refuse a `filters:` or `search:` column that never leaves the server: `provider`, a tenant column codegen added, a `match:` copy
+("What never leaves the server" in `yaml-reference.md`). Search a column that is shown, or write a route of your own over the
+service, which says who may ask. If only your own code calls `service.search`, say `generate: { commands: false }`: the entity then
+has no route, tRPC procedure, MCP tool or command, on either wiring (add `api: false` only if its live feed should end too). A `by:`
+finder has no route and no command, so it may name any column. A name the table doesn't have is refused as well, with the nearest one.
+
+**Each key takes the columns it can use.** `search:` takes a `string` column, not an id, an enum, a number or a time. `filters:` takes any
+column but `json` and a list, your own or one codegen adds: `id` takes an id, `created_at` a date or a moment, and anything else
+is a 400. An entity has one search; a second `name: search` is refused.
 
 **The list itself takes no filter.** `GET /contacts?email=…` is a 400 that names the key and what the route takes: a list that
 ignored it would answer with every row. A search refuses a key it doesn't declare the same way. So does every other read, and

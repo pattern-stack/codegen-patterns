@@ -60,6 +60,7 @@ describe('the catalog (#734)', () => {
 					amount: { type: 'number', role: 'measure', aggs: ['sum'], additivity: 'additive', column: 'amount' },
 				},
 				searchableColumns: [],
+				withheldColumns: [],
 				kind: 'entity',
 			},
 		],
@@ -96,6 +97,7 @@ describe('emitted file set', () => {
 	const ctx: SemanticEmitContext = {
 		entities: [],
 		parsed: new Map(),
+		columns: new Map(),
 		junctions: [],
 	};
 
@@ -135,6 +137,7 @@ describe('rendering', () => {
 					relationships: {},
 					fields: {},
 					searchableColumns: [],
+					withheldColumns: [],
 					kind: 'entity',
 				},
 			],

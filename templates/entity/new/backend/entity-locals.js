@@ -1187,7 +1187,7 @@ function processQueries(queriesBlock, processedFields, entityNamePascal) {
 // ============================================================================
 
 /**
- * Process the `queries: - name: search` declarations into template locals.
+ * Process the `queries: - name: search` declaration into template locals.
  *
  * A search query compiles down to:
  *   - The service's `search`, which ANDs the filters (and the optional
@@ -1199,11 +1199,10 @@ function processQueries(queriesBlock, processedFields, entityNamePascal) {
  *   - A `searchUseCase` / output-path entry so the module/controller
  *     templates can emit imports + provider entries.
  *
- * Multiple search declarations per entity aren't supported yet — first
- * one wins and a warning surfaces in the emitted comment. Consumers can
- * split into separate entities if they need multiple search surfaces.
+ * An entity has one search: a second is refused before anything is
+ * written (`searchIssues`, `src/derived/api/searches.ts`).
  */
-function processSearchQueries(queriesBlock, processedFields, belongsTo, entityName, entityNamePascal, entityNamePlural, entityNamePluralPascal) {
+function processSearchQueries(queriesBlock, columns, entityName, entityNamePascal, entityNamePlural, entityNamePluralPascal) {
   if (!queriesBlock || !Array.isArray(queriesBlock)) return null;
   const search = queriesBlock.find((q) => q && q.name === 'search');
   if (!search) return null;
@@ -1211,72 +1210,59 @@ function processSearchQueries(queriesBlock, processedFields, belongsTo, entityNa
   const filters = Array.isArray(search.filters) ? search.filters : [];
   if (filters.length === 0) return null;
 
-  // Build a field->type lookup that covers both regular fields and FK
-  // columns from belongs_to relationships — filters commonly target
-  // account_id / user_id etc.
-  const fieldTypeMap = {};
-  for (const pf of processedFields) {
-    const entry = {
-      tsType: pf.tsType,
-      hasChoices: pf.hasChoices,
-      choices: pf.choices,
-      isUuid: pf.type === 'uuid',
-      isDecimal: pf.type === 'decimal',
-    };
-    fieldTypeMap[pf.name] = entry;
-    fieldTypeMap[pf.camelName] = entry;
-  }
-  for (const rel of belongsTo) {
-    fieldTypeMap[rel.field] = { tsType: 'string', isUuid: true };
-    fieldTypeMap[rel.camelField] = { tsType: 'string', isUuid: true };
-  }
-
-  const resolvedFilters = filters.map((name) => {
-    const info = fieldTypeMap[name] || fieldTypeMap[camelCase(name)] || { tsType: 'string' };
-    return {
-      name,
-      camelName: camelCase(name),
-      tsType: info.tsType,
-      hasChoices: !!info.hasChoices,
-      choices: info.choices,
-      isUuid: !!info.isUuid,
-      isDecimal: !!info.isDecimal,
-    };
-  });
-
   const searchField = typeof search.search === 'string' ? search.search : null;
 
   // The filters schema's fields, one line each: the Nest search controller and the pattern-stack search command (H-1)
   // both print the schema from these lines, so they can't drift.
-  // One row per filter kind. An id is any uuid; an enum its choices; a decimal is text that is a number; otherwise the
-  // field's TypeScript type picks the row, and a type with none is refused by name.
+  // One row per kind of column a filter can take, read from the column's own fact, so a column codegen adds has its type
+  // too (HIDDEN-1). An id is any uuid; an enum its choices; a decimal is text that is a number. JSON and a list have no
+  // row, and are refused by name.
   // A querystring carries strings and a command's caller may send the value itself, so numbers and booleans take both.
   // Not a bare `z.coerce`: it reads the text 'false' as true and an empty one as 0, and a filter that is misread answers
   // with rows nobody asked for. And what a row lets through reaches the database, which answers a text it can't read as
   // the column's type with an error, a 500: so a row refuses what its column can't hold.
-  // `document` is what the API document says of the same key (HTTP-1), beside the chain that reads it.
+  // `document` is what the API document says of the same key (HTTP-1), beside the chain that reads it; `tsType` is what the
+  // service takes.
+  // A day, or a moment with its offset: never what `new Date` makes of any other text ('1' is a day in 2001).
+  const time = {
+    tsType: () => 'Date',
+    chain: () => "z.union([z.iso.date(), z.iso.datetime({ offset: true })], 'expected a date').pipe(z.coerce.date())",
+    document: () => ({ type: 'string', format: 'date-time' }),
+  };
   const FILTER_KINDS = {
-    uuid: { chain: () => 'z.guid()', document: () => ({ type: 'string', format: 'uuid' }) },
-    enum: { chain: (f) => `z.enum([${f.choices.map((c) => `'${c}'`).join(', ')}])`, document: (f) => ({ enum: f.choices }) },
+    uuid: { tsType: () => 'string', chain: () => 'z.guid()', document: () => ({ type: 'string', format: 'uuid' }) },
+    enum: {
+      tsType: (f) => f.choices.map((c) => `'${c}'`).join(' | '),
+      chain: (f) => `z.enum([${f.choices.map((c) => `'${c}'`).join(', ')}])`,
+      document: (f) => ({ enum: f.choices }),
+    },
     boolean: {
+      tsType: () => 'boolean',
       chain: () => "z.union([z.boolean(), z.stringbool({ truthy: ['true', '1'], falsy: ['false', '0'] })], 'expected true or false')",
       document: () => ({ type: 'boolean' }),
     },
-    // The one number type is `integer`, a 32-bit column.
-    number: {
+    // The one number type, a 32-bit column.
+    integer: {
+      tsType: () => 'number',
       chain: () => "z.union([z.int32(), z.string().regex(/^-?\\d+$/).transform(globalThis.Number).pipe(z.int32())], 'expected a whole number')",
       document: () => ({ type: 'integer' }),
     },
-    string: { chain: () => 'z.string()', document: () => ({ type: 'string' }) },
-    decimal: { chain: () => "z.coerce.string<string | number>().regex(/^-?\\d+(\\.\\d+)?$/, 'expected a number')", document: () => ({ type: 'number' }) },
-    // A day, or a moment with its offset: never what `new Date` makes of any other text ('1' is a day in 2001).
-    Date: {
-      chain: () => "z.union([z.iso.date(), z.iso.datetime({ offset: true })], 'expected a date').pipe(z.coerce.date())",
-      document: () => ({ type: 'string', format: 'date-time' }),
+    string: { tsType: () => 'string', chain: () => 'z.string()', document: () => ({ type: 'string' }) },
+    decimal: {
+      tsType: () => 'string',
+      chain: () => "z.coerce.string<string | number>().regex(/^-?\\d+(\\.\\d+)?$/, 'expected a number')",
+      document: () => ({ type: 'number' }),
     },
+    date: time,
+    instant: time,
   };
-  const filterKind = (f) => (f.isUuid ? 'uuid' : f.hasChoices ? 'enum' : f.isDecimal ? 'decimal' : f.tsType);
-  const filterRow = (f) => rowFor(`'${entityName}' search filter '${f.camelName}': type`, FILTER_KINDS, filterKind(f));
+  const filterRow = (f) => rowFor(`'${entityName}' search filter '${f.camelName}': type`, FILTER_KINDS, f.kind);
+  const resolvedFilters = filters.map((name) => {
+    const column = columns.find((c) => c.prop === camelCase(name));
+    if (!column) throw new Error(`'${entityName}': its search filters by '${name}', and '${entityName}' has no such column.`);
+    const f = { name, camelName: column.prop, kind: column.isArray ? `${column.kind}[]` : column.kind, choices: column.choices };
+    return { ...f, tsType: filterRow(f).tsType(f) };
+  });
   const filtersSchemaFields = [
     ...resolvedFilters.map((f) => `  ${f.camelName}: ${filterRow(f).chain(f)}.optional(),`),
     ...(searchField ? ['  search: z.string().optional(),'] : []),
@@ -1990,16 +1976,6 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     ...(hasTimestamps ? ['created_at', 'updated_at'].map((name) => ({ name, camelName: camelCase(name), tsType: 'Date' })) : []),
   ];
   const processedQueries = processQueries(byColumnQueries, typedColumns, entityNamePascal);
-  // Process search query declaration (at most one per entity for now).
-  const searchQuery = processSearchQueries(
-    queriesBlock,
-    [...processedFields, ...versionColumnFields],
-    [], // belongsTo populated below — late-bind via reassignment
-    entityName,
-    entityNamePascal,
-    entityNamePlural,
-    entityNamePluralPascal,
-  );
 
   const hasDeclarativeQueries = processedQueries.length > 0;
   const hasMultiFieldQuery = processedQueries.some((q) => q.hasMultipleParams);
@@ -2090,20 +2066,6 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
       `See ADR-021: docs/adrs/ADR-021-on-delete-semantics.md`,
     );
   }
-
-  // Re-process search query now that belongsTo is known — filters can
-  // reference FK columns (account_id, user_id) which aren't in
-  // processedFields because they're emitted by the belongsTo loop.
-  const searchQueryResolved = processSearchQueries(
-    queriesBlock,
-    [...processedFields, ...versionColumnFields],
-    belongsTo,
-    entityName,
-    entityNamePascal,
-    entityNamePlural,
-    entityNamePluralPascal,
-  );
-
 
   // Filter FK fields that are already emitted by the belongsTo loop
   const fkFieldNames = new Set(belongsTo.map((r) => r.field));
@@ -2324,6 +2286,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   const columnFactsOf = (def) =>
     entityTableColumns({ definition: def, definitionOf, tenancyColumn: projectTenancyColumn, behaviorsTimezone: projectBehaviorsTimezone });
   const tableColumnFacts = columnFactsOf(definition);
+  const searchQuery = processSearchQueries(queriesBlock, tableColumnFacts, entityName, entityNamePascal, entityNamePlural, entityNamePluralPascal);
   // Every column of the row a write returns, by name: a family child's is flat, its base's columns included. What a typed
   // event's payload may read (LAYER-3).
   const baseColumnFacts = family.child ? columnFactsOf(definitionOf(family.child.baseName, `'${entityName}' inherits '${family.child.baseName}'`)) : [];
@@ -2835,10 +2798,10 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     // Pagination-by-default: the universal list query DTO (page/cursor/pageSize
     // + sort). Always emitted — the list endpoint is unconditional.
     listQueryDto: `${moduleDir}/dto/${emittedStem('list', entityNamePlural)}.query.ts`,
-    searchUseCase: searchQueryResolved
+    searchUseCase: searchQuery
       ? `${useCasesDir}/${emittedStem('search', entityNamePlural)}.use-case.ts`
       : null,
-    searchController: searchQueryResolved
+    searchController: searchQuery
       ? `${moduleDir}/${emittedStem(entityName, 'search')}.controller.ts`
       : null,
     declarativeQueries: hasDeclarativeQueries
@@ -3113,7 +3076,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // graph's id: one set of names, or the module fails to compile. Held here until #894 moves the class names.
   const knownClassNames = new Set([
     ...Object.values(classNames),
-    ...(searchQueryResolved ? [searchQueryResolved.useCaseClassName] : []),
+    ...(searchQuery ? [searchQuery.useCaseClassName] : []),
   ]);
   for (const n of classGraph.nodes) {
     if (n.useCaseKind === 'query' || knownClassNames.has(n.id)) continue;
@@ -3389,7 +3352,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
       layer: 'service',
     },
     // LAYER-2, LAYER-3b: the names the generated service defines itself, whoever else contributes one.
-    apiReadVocabulary(!!searchQueryResolved),
+    apiReadVocabulary(!!searchQuery),
     writeVocabulary(),
     versionOperationVocabulary(versionRelationship !== null),
   ]);
@@ -3496,8 +3459,8 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     eavDefinitionPascal,
     eavDefinitionPluralPascal,
     // Search query (#16)
-    searchQuery: searchQueryResolved,
-    hasSearchQuery: !!searchQueryResolved,
+    searchQuery,
+    hasSearchQuery: !!searchQuery,
 
 
     // FIELDS-1: the whole text of the entity's value tables, or null.
@@ -3549,7 +3512,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
       apiSurface,
       paramExamples,
       defaultSort,
-      filterParams: searchQueryResolved?.filterParams ?? [],
+      filterParams: searchQuery?.filterParams ?? [],
       outputDto: classNames.outputDto,
       createDto: classNames.createDto,
       updateDto: classNames.updateDto,

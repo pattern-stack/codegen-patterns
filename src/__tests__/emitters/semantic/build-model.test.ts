@@ -77,6 +77,7 @@ function context(
 		tablePrefix: '',
 		entities: entities.map((e) => registryEntry(e.name, e.plural)),
 		parsed: new Map(entities.map((e) => [e.name, e])),
+		columns: new Map(entities.map((e) => [e.name, []])),
 		junctions,
 	};
 }

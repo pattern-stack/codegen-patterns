@@ -185,6 +185,10 @@ export async function trpcCheck(url: string): Promise<void> {
     same(await found({ pinned: false }), [draft.id], 'the drafts that are not pinned');
     same(await found({ dueOn: '2027-03-13' }), [pinned.id], 'the drafts due on a day');
     await refused('BAD_REQUEST', as(ada).drafts.search.query({ dueOn: 'soon' }), rest('GET', '/drafts/search?dueOn=soon', { who: ada }), 'a day that is not one');
+    same(await found({ id: draft.id }), [draft.id], 'the draft with an id');
+    await refused('BAD_REQUEST', as(ada).drafts.search.query({ id: 'mine' }), rest('GET', '/drafts/search?id=mine', { who: ada }), 'an id that is not one');
+    same(await found({ createdAt: '2001-01-01' }), [], 'the drafts made at a moment');
+    await refused('BAD_REQUEST', as(ada).drafts.search.query({ createdAt: 'soon' }), rest('GET', '/drafts/search?createdAt=soon', { who: ada }), 'a moment that is not one');
     await as(ada).drafts.delete.mutate({ id: pinned.id });
     await refused('UNAUTHORIZED', as().drafts.list.query(), rest('GET', '/drafts'), "one person's rows, with nobody signed in");
     same((await as(ben).drafts.list.query()).items, [], "Ben's drafts are not Ada's");

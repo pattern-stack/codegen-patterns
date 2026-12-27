@@ -54,11 +54,11 @@ describe('a column whose name ends in a digit is named as the request names it',
 });
 
 describe('constraintViolationOf', () => {
-	it('a foreign key that names no row: 422, the property name, the id and the table', () => {
+	it('a foreign key that names no row: 422, the property name and the table', () => {
 		const v = constraintViolationOf(drizzle(FK))!;
 		expect(v).toMatchObject({ status: 422, code: 'foreign_key_violation', fields: ['projectId'], constraint: 'tasks_project_id_projects_id_fkey' });
 		expect(v.message).toBe(
-			'projectId 00000000-0000-4000-8000-000000000001 does not name an existing projects row (constraint tasks_project_id_projects_id_fkey).',
+			'projectId does not name an existing projects row (constraint tasks_project_id_projects_id_fkey).',
 		);
 	});
 
@@ -103,7 +103,7 @@ describe('constraintViolationOf', () => {
 		);
 		const v = constraintViolationOf(drizzle(err))!;
 		expect(v).toMatchObject({ status: 409, code: 'unique_violation', fields: ['handle'] });
-		expect(v.message).toBe('handle is already taken: (acme) already exists (constraint account_profiles_handle_uniq).');
+		expect(v.message).toBe('handle is already taken (constraint account_profiles_handle_uniq).');
 	});
 
 	it('a taken composite unique: every field, in the constraint\'s order', () => {
@@ -116,7 +116,7 @@ describe('constraintViolationOf', () => {
 		);
 		const v = constraintViolationOf(err)!;
 		expect(v.fields).toEqual(['tenantId', 'code']);
-		expect(v.message).toContain('tenantId, code are already taken');
+		expect(v.message).toBe('tenantId, code are already taken (constraint asset_tags_tenant_id_code_uniq).');
 	});
 
 	it('says it a second time with no table and no constraint, for a caller who may not know there is one', () => {
@@ -146,7 +146,7 @@ describe('constraintViolationOf', () => {
 		const err = Object.assign(new Error('duplicate key value'), { code: '23505', detail: `Key (${key})=${values} already exists.`, constraint: 'u', table: 't' });
 		const v = constraintViolationOf(drizzle(err))!;
 		expect(v.fields).toEqual(fields);
-		expect(v.message).toBe(`${fields.length === 0 ? 'a field' : fields.join(', ')} ${fields.length > 1 ? 'are' : 'is'} already taken: ${values} already exists (constraint u).`);
+		expect(v.message).toBe(`${fields.length === 0 ? 'a field' : fields.join(', ')} ${fields.length > 1 ? 'are' : 'is'} already taken (constraint u).`);
 	});
 
 	it("a taken unique does not tell a caller to update the row that has the value: it may be another tenant's", () => {
@@ -284,7 +284,7 @@ describe('MissingReferenceError', () => {
 			code: 'foreign_key_violation',
 			fields: 'projectId',
 			constraint: null,
-			message: `projectId ${id} does not name an existing projects row.`,
+			message: 'projectId does not name an existing projects row.',
 		});
 	});
 });

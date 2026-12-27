@@ -81,7 +81,7 @@ for (const name of ['no events', 'events'] as const) {
           fields: 'accountId',
         });
         expect(res.body.message).toContain('accountId');
-        expect(res.body.message).toContain(NO_SUCH_ID);
+        expect(res.body.message).not.toContain(NO_SUCH_ID);
         expect(res.body.message).toContain('accounts');
         expect(Object.keys(res.body)).toEqual(['statusCode', 'error', 'code', 'fields', 'constraint', 'message']);
       });

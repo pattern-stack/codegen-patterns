@@ -166,6 +166,12 @@ from the **declaration**: `type: string`, not `id` / `external_id`, not `*_id`, 
 `enum`. Per S3 this is also the only stable reading: the introspection form keys off `col.dataType === 'string'`,
 which 1.0 changed under it.
 
+**The model offers only columns an answer holds (HIDDEN-1).** `fields`, `searchableColumns`, `registry[name].columns` and
+`colByDbName` leave out what `outputColumns` (`src/derived/tables/columns.ts`) does: `external_id_tracking`'s `provider`
+and `provider_metadata` (a declared field of that name too) and the copies a `match:` makes. An encrypted column
+(`encryptedOf`, USER-1) is left out as well, in an `api: false` entity and on a junction too. The tenant column codegen
+adds is left out of `fields` only: the tenant filter reads it from the column lists. `model.ts` prints the narrowing (`withheld`) only where an entity has such a column.
+
 ### 4. Types: the mirror, and retiring it
 
 > **Retired 2026-10-04 by SEM-4 (#694).** The emitted model imports its types from `@pattern-stack/query-surface`;

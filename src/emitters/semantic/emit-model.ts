@@ -194,6 +194,37 @@ export function buildAggregateModel(): AggregateModel {
 }
 `;
 
+const WHOLE_COLUMNS = `const columnsByProp: Record<string, Record<string, PgColumn>> = Object.fromEntries(
+	Object.entries(tables).map(([name, table]) => [
+		name,
+		getColumns(table) as unknown as Record<string, PgColumn>,
+	]),
+);
+`;
+
+/**
+ * The same, without the columns the model leaves out (`leftOut`, `build-model.ts`).
+ */
+function renderNarrowedColumns(entities: SemanticEntity[]): string {
+	const rows = entities.map((e) => `\t${key(e.name)}: [${e.withheldColumns.map(str).join(', ')}],`);
+	return `// Columns the lists below leave out.
+const withheld: Record<string, readonly string[]> = {
+${rows.join('\n')}
+};
+
+const columnsByProp: Record<string, Record<string, PgColumn>> = Object.fromEntries(
+	Object.entries(tables).map(([name, table]) => [
+		name,
+		Object.fromEntries(
+			Object.entries(getColumns(table) as unknown as Record<string, PgColumn>).filter(
+				([prop]) => !withheld[name]?.includes(prop),
+			),
+		),
+	]),
+);
+`;
+}
+
 /** Render the whole `model.ts`. */
 export function buildSemanticModelSource(model: SemanticModel): string {
 	const header = `${GENERATED_BANNER}import { getColumns } from 'drizzle-orm';
@@ -218,15 +249,10 @@ const analytics: AggRegistry = {};
 ${renderComposites(model.metrics)}${BUILD_AGGREGATE_MODEL}`;
 	}
 
+	const withheld = model.entities.filter((entity) => entity.withheldColumns.length > 0);
 	const derived = `// The ONE place a Drizzle object is read: \`PgColumn\` references cannot be
 // written down in YAML. Everything else above is declared.
-const columnsByProp: Record<string, Record<string, PgColumn>> = Object.fromEntries(
-	Object.entries(tables).map(([name, table]) => [
-		name,
-		getColumns(table) as unknown as Record<string, PgColumn>,
-	]),
-);
-
+${withheld.length > 0 ? renderNarrowedColumns(withheld) : WHOLE_COLUMNS}
 const colByDbName: Record<string, Record<string, PgColumn>> = Object.fromEntries(
 	Object.entries(columnsByProp).map(([name, columns]) => [
 		name,

@@ -32,5 +32,6 @@ behaviors:
 
 queries:
   - name: search
-    filters: [pinned, due_on]
+    # `id` and `created_at` are codegen's own columns: each is filtered as what it is.
+    filters: [pinned, due_on, id, created_at]
     search: title

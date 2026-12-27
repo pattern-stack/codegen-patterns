@@ -28,7 +28,7 @@ import { answerColumns } from '../../derived/tables/columns';
 import { entityTableColumns } from '../../derived/tables/entity';
 import { inheritanceChildrenOf } from '../../schema/inheritance';
 import type { RelationGraph } from './build-graph';
-import { levenshtein } from '../../utils/edit-distance';
+import { nearestName } from '../../utils/edit-distance';
 import { camelCase, type RelationEdge, type RelationsEmitContext } from './types';
 import { partsOf } from '../../schema/parts.js';
 export { includePathKey } from './relation-key';
@@ -88,25 +88,6 @@ function renderFragment(hops: readonly IncludeHop[]): string {
     ...(rest.length === 0 ? [] : [`with: ${renderFragment(rest)}`]),
   ];
   return `{ ${head.key}: ${option.length === 0 ? 'true' : `{ ${option.join(', ')} }`} }`;
-}
-
-/**
- * The key at this hop closest to `key` (a camelCase-normalised segment), or undefined
- * when none is close. Lower-cased Levenshtein, limit max(2, floor(maxLen / 3)), ties
- * to the earlier candidate. `candidates` arrive in graph order.
- */
-function nearestRelationKey(key: string, candidates: readonly string[]): string | undefined {
-  let best: string | undefined;
-  let bestDistance = Infinity;
-  for (const candidate of candidates) {
-    const distance = levenshtein(key.toLowerCase(), candidate.toLowerCase());
-    const limit = Math.max(2, Math.floor(Math.max(key.length, candidate.length) / 3));
-    if (distance <= limit && distance < bestDistance) {
-      best = candidate;
-      bestDistance = distance;
-    }
-  }
-  return best;
 }
 
 /**
@@ -235,7 +216,7 @@ export function buildIncludeAllowlists(
               available.length > 0
                 ? `Relation keys at this hop: ${available.join(', ')}.`
                 : `Table '${table}' has no relations, so no path continues through it.`;
-            const nearest = nearestRelationKey(key, available);
+            const nearest = nearestName(key, available);
             const suggestion = nearest === undefined ? '' : ` Did you mean '${nearest}'?`;
             throw new IncludeAllowlistError(
               `${entity.name}.api.includes.${route}: '${declared}' names no relation at '${at}' — ` +

@@ -298,7 +298,9 @@ queries:
     order: created_at desc
   - name: search                # → SearchXUseCase + GET /<plural>/search — the list's
     filters: [userId, accountId]  #   ListQuery + these filters, returning the list's Page<T>
-    search: name
+    search: name                #   only columns an answer holds: a hidden one (provider, an added tenant
+                                #   column, a match: copy) or a misspelt one is refused (HIDDEN-1).
+                                #   search: a text column; filters: not json or a list; one search an entity
 
 indexes: [...]                  # indexes: 1+ columns or { expression }, order, where: (partial), using: gin, tenant: false
 checks: [{ name, sql }]         # CHECK constraints; one number's range is min: / max: on the field
