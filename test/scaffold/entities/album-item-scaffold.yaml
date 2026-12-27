@@ -1,0 +1,28 @@
+# FAM-1: a family base whose children hang under owners of their own, one per way a child can leave: a photo is part of a
+# roll, a scan belongs to a scanner with `on_delete: cascade`, a clip is part of a reel that soft-deletes and is one
+# user's. `text` is base-only.
+entity:
+  name: album_item
+  plural: album_items
+
+tenant_scoped: true
+discriminator: kind
+
+fields:
+  tenant_id:
+    type: uuid
+    required: true
+  kind:
+    type: enum
+    choices: [photo, scan, clip, text]
+    required: true
+  caption:
+    type: string
+    required: true
+    max_length: 255
+
+relationships:
+  album:
+    type: belongs_to
+    target: album
+    foreign_key: album_id

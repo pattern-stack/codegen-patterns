@@ -551,15 +551,14 @@ export function validateInheritance(
  * with it (RFC-0006 §2): a child's BASE (its file imports the base's table and
  * `.enums` module, so the base must exist and validate) and every `match:`
  * relationship's TARGET (whose table carries the unique the composite FK points
- * at; its pgEnum is imported) (`inheritanceCounterpartNames`, the one reader of both
- * shapes). Names only; ones already in `rendered`, and the entity itself, are
- * left out.
+ * at; its pgEnum is imported), and the target of every key that cascades, whose
+ * repository's `delete` walks what hangs under it (FAM-1)
+ * (`inheritanceCounterpartNames`, the one reader). Names only; ones already in
+ * `rendered`, and the entity itself, are left out.
  *
- * Only this direction exists. A base's output depends on its own YAML and on
- * its `match:` referrers' (the uniques their composite FKs point at) and NOT on
- * its children: adding a child changes no byte of the base. Rendering a child
- * re-renders the base so that a stale base becomes current, and a rejected base
- * rejects the child.
+ * Rendering a child re-renders its base, so a stale base becomes current and a
+ * rejected base rejects the child. It does not go the other way: a base rendered
+ * alone leaves its children as they were.
  *
  * SHAPES-1: an entity's REFERRERS too (every entity with a `belongs_to` / `part_of` / to-one role onto it). A
  * referrer's shapes print what they read of it: whether its HTTP default keeps the hop (`api:`) and whether the

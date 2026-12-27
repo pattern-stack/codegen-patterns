@@ -1,0 +1,27 @@
+# FAM-1: a second family base under the same roll as `album_item` (roll → photo → photo_note), whose rows refer to an
+# album item, `restrict` by default. When the roll goes, rows of both bases go, and one of them points at the other.
+entity:
+  name: annotation
+  plural: annotations
+
+tenant_scoped: true
+discriminator: kind
+
+fields:
+  tenant_id:
+    type: uuid
+    required: true
+  kind:
+    type: enum
+    choices: [note, mark]
+    required: true
+  body:
+    type: string
+    required: true
+    max_length: 255
+
+relationships:
+  item:
+    type: belongs_to
+    target: album_item
+    foreign_key: item_id

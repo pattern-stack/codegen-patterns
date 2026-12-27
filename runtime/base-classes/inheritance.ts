@@ -9,14 +9,18 @@
  * produced the row.
  *
  * The WRITE half (RFC-0006 §4) lives here too: `splitByOwner`, `inSavepoint`, `inTransaction`,
- * `holdsInserted`, `assertBaseOnlyKind`, `fillDerivedColumns` and the errors the pair writes and the upserts throw. The write itself is the child
+ * `holdsInserted`, `assertBaseOnlyKind`, `fillDerivedColumns` and the errors the pair writes and the upserts throw, and
+ * `baseRowsUnder`, which a hard delete of anything a child hangs under asks first (FAM-1). The write itself is the child
  * repository's generated `create` / `update` / `delete` / `upsertByNaturalKey`;
  * these are the pure parts those methods share.
  */
 
-import { eq, is, isNull, SQL, sql } from 'drizzle-orm';
+import { and, eq, is, isNull, SQL, sql } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import type { DrizzleClient, DrizzleTx } from '../types/drizzle';
+import { tenantAxisPredicate, type TableScope } from './scope-filters';
+import { column } from './table-columns';
+import { CrossTenantDeleteError } from './tenant-context';
 
 /**
  * The row a flat read returns: the root minus its base relation, plus the base's columns.
@@ -242,9 +246,10 @@ export function splitByOwner<T extends object>(
 }
 
 /**
- * Join the caller's transaction when one is passed, otherwise open one. A pair's
- * `delete` has it, because it writes once. A write that a caller may catch halfway
- * and go on from needs {@link inSavepoint}.
+ * Join the caller's transaction when one is passed, otherwise open one. A `delete`
+ * has it, a pair's and one that takes base rows with it (FAM-1): each reads, and
+ * then writes once. A write that a caller may catch halfway and go on from needs
+ * {@link inSavepoint}.
  */
 export function inTransaction<T>(
   db: DrizzleClient,
@@ -318,6 +323,145 @@ export function assertBaseOnlyKind(
   if (typeof kind === 'string' && Object.prototype.hasOwnProperty.call(createPathByKind, kind)) {
     throw new KindRequiresChildError(entity, kind, createPathByKind[kind]!);
   }
+}
+
+// ============================================================================
+// Hard deletes that cascade to a child (FAM-1)
+// ============================================================================
+
+/**
+ * One step down from a deleted row, as the relations manifest prints it (`CASCADES`): the database takes the rows of
+ * `to` whose `key` names that row. `base` is set when those rows are family children: the table whose row, under the same
+ * id, the database leaves behind.
+ */
+export interface CascadeStep {
+  readonly to: string;
+  readonly key: string;
+  readonly base?: string;
+}
+
+/** What a repository's hard delete walks: its own table, the manifest's `CASCADES`, and `SCOPES` for each table's handle. */
+export interface CascadeWalk {
+  readonly from: string;
+  readonly steps: Readonly<Record<string, readonly CascadeStep[]>>;
+  readonly tables: Readonly<Record<string, TableScope<PgTable>>>;
+}
+
+/** `<col> = any($1)`: the ids as ONE array parameter, so a wide cascade meets no parameter limit. */
+function isOneOf(col: PgColumn, ids: readonly unknown[]): SQL {
+  return sql`${col} = any(${sql.param(ids)})`;
+}
+
+/** One table's base rows that a hard delete has to take itself: `delete(table).where(where)`. */
+export interface BaseRows {
+  readonly table: PgTable;
+  readonly id: PgColumn;
+  readonly where: SQL;
+}
+
+/**
+ * Lock, and return, the base row of every family child the delete of `id` is about to cascade to (FAM-1), one entry per
+ * base table. It deletes nothing: the caller deletes these and its own row, in ONE statement. Any of THOSE rows may point
+ * at any other (a roll at its cover, one base row at another), `restrict` by default, so no order of separate statements is
+ * right for every model; Postgres checks a key between two of them once both are gone. It promises no such thing for a row
+ * that leaves only by a cascade of the statement: a part of one base row that points at another base row, `restrict` or
+ * `no action`, can still refuse the delete, depending on which base row Postgres takes first.
+ *
+ * A child's key points at its base, never the other way, so a cascade that reaches the child by a key of its own leaves
+ * the base row orphaned. This walks the cascading keys down from the row and collects those base rows. Runs in the
+ * caller's transaction, with the caller's row already locked `FOR UPDATE`.
+ *
+ *  - **Every row met is locked before what hangs under it is read**, so a row added meanwhile either is seen or fails its
+ *    foreign key. A base row is locked before its child, the order the child's own delete locks them in (base, then its
+ *    cascade), and the rows of one table in id order: otherwise two deletes that meet the same rows can deadlock.
+ *  - **Base and child are never joined.** That is one statement less, and one Postgres can plan as a nested loop over the
+ *    whole set.
+ *  - **Nothing here filters.** The database takes every child row its key names, soft-deleted or not, whoever's it is; a
+ *    base row left out would be the orphan this exists to prevent. The caller's row was found under its whole scope,
+ *    which is the guard. The tenant is the one exception, and it refuses rather than filters: see below.
+ */
+export async function baseRowsUnder(tx: DrizzleTx, walk: CascadeWalk, id: unknown, owner: string): Promise<BaseRows[]> {
+  const seen = new Map<string, Set<unknown>>();
+  const unseen = (table: string, ids: readonly unknown[]): unknown[] => {
+    const known = seen.get(table) ?? new Set<unknown>();
+    seen.set(table, known);
+    return ids.filter((x) => !known.has(x) && known.add(x));
+  };
+  const scopeOf = (table: string): TableScope<PgTable> => {
+    const scope = walk.tables[table];
+    if (scope === undefined) throw new Error(`${owner}: the relations manifest's CASCADES names '${table}', which its SCOPES does not have.`);
+    return scope;
+  };
+
+  const baseRows = new Map<string, unknown[]>();
+  const queue = [{ table: walk.from, ids: unseen(walk.from, [id]) }];
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    for (const step of walk.steps[next.table] ?? []) {
+      const ids = unseen(step.to, await rowsUnder(tx, walk.from, step, next.ids, scopeOf, owner));
+      if (ids.length === 0) continue;
+      queue.push({ table: step.to, ids });
+      if (step.base === undefined) continue;
+      const taken = unseen(step.base, ids);
+      if (taken.length === 0) continue;
+      baseRows.set(step.base, [...(baseRows.get(step.base) ?? []), ...taken]);
+      // A base can be an owner too: what hangs under it goes as well.
+      queue.push({ table: step.base, ids: taken });
+    }
+  }
+  return [...baseRows].map(([name, ids]) => {
+    const { table } = scopeOf(name);
+    const rowId = column(table, 'id', owner);
+    return { table, id: rowId, where: isOneOf(rowId, ids) };
+  });
+}
+
+/** The ids of `step.to`'s rows that hang under `ids`, locked; each one's base row locked before it, where there is one. */
+async function rowsUnder(
+  tx: DrizzleTx,
+  from: string,
+  step: CascadeStep,
+  ids: readonly unknown[],
+  scopeOf: (table: string) => TableScope<PgTable>,
+  owner: string,
+): Promise<unknown[]> {
+  const scope = scopeOf(step.to);
+  const { table } = scope;
+  const rowId = column(table, 'id', owner);
+  const hangsHere = isOneOf(column(table, step.key, owner), ids);
+  if (step.base === undefined) {
+    const rows = await tx.select({ id: rowId }).from(table).where(hangsHere).orderBy(rowId).for('update');
+    return rows.map((row) => row.id);
+  }
+
+  const { table: baseTable } = scopeOf(step.base);
+  const baseId = column(baseTable, 'id', owner);
+  const bases = await tx
+    .select({ id: baseId })
+    .from(baseTable)
+    .where(sql`${baseId} = any(array(select ${rowId} from ${table} where ${hangsHere}))`)
+    .orderBy(baseId)
+    .for('update');
+  if (bases.length === 0) return [];
+
+  // Asked again now the base rows are held: a child moved elsewhere in between keeps its base row. The tenant is asked
+  // on the child, whose tenant column is its base's by a composite key. `part_of` pins it to the owner's as well, so only
+  // a `belongs_to` can reach another tenant's row: one onto that tenant's row, or onto a row that has no tenant. That is refused: leaving the row out
+  // would orphan it, and taking it would be a write across tenants nobody named. Here, before anything is deleted, so a
+  // caller that catches the error in its own transaction and goes on has lost nothing.
+  const ours = tenantAxisPredicate(table, scope, owner);
+  const rows = await tx
+    .select({ id: rowId, ours: ours === undefined ? sql<boolean>`true` : sql<boolean>`(${ours})` })
+    .from(table)
+    .where(and(isOneOf(rowId, bases.map((row) => row.id)), hangsHere))
+    .orderBy(rowId)
+    .for('update');
+  const theirs = rows.filter((row) => row.ours !== true).length;
+  if (theirs > 0) {
+    throw new CrossTenantDeleteError(owner, `delete() would cascade to ${theirs} '${step.to}' row(s) of another tenant`, {
+      ownTableTenantScoped: scopeOf(from).tenantScoped,
+    });
+  }
+  return rows.map((row) => row.id);
 }
 
 // ============================================================================

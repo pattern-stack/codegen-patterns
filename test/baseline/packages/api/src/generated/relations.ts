@@ -70,6 +70,13 @@ export const inScope = {
 	users: scopeSql(SCOPES.users),
 };
 
+/**
+ * Where a hard delete finds the family children it cascades to, table by table. The database takes the rows of
+ * `to` whose `key` names a deleted row; `base` is the table whose row, under the same id, it leaves behind and the
+ * repository takes. A table that is absent cascades to no family child.
+ */
+export const CASCADES = {} as const;
+
 export const relations = defineRelations(schema, (r) => ({
 	communications: {
 		email: r.one.emails({ from: r.communications.id, to: r.emails.id, optional: true, where: { RAW: (t) => hopScope(t, EMAILS_SCOPE, 'communications.email') } }),

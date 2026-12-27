@@ -1,0 +1,17 @@
+# FAM-1: a referred entity, not an owner, whose delete takes the scans that point at it. `user_tracking`: only its own user
+# deletes it. `belongs_to` pins no tenant, so another tenant's scan can point here too.
+entity:
+  name: scanner
+  plural: scanners
+
+tenant_scoped: true
+behaviors: [user_tracking]
+
+fields:
+  tenant_id:
+    type: uuid
+    required: true
+  name:
+    type: string
+    required: true
+    max_length: 255

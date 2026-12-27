@@ -1,0 +1,15 @@
+# FAM-1: the owner of a photo's owner, for the two-level delete (shelf → photo_roll → photo_item).
+entity:
+  name: shelf
+  plural: shelves
+
+tenant_scoped: true
+
+fields:
+  tenant_id:
+    type: uuid
+    required: true
+  name:
+    type: string
+    required: true
+    max_length: 255

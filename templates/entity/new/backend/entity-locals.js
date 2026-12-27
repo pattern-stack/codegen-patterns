@@ -52,6 +52,7 @@ import { apiReadVocabulary, detectMethodCollisions } from '../../../../src/patte
 import { resolvePatternComposition } from '../../../../src/patterns/resolve-composition.js';
 import '../../../../src/patterns/library/index.js';
 import { deriveEntityApiSurface } from '../../../../src/derived/api/entity.js';
+import { isCascadeTarget } from '../../../../src/derived/cascades/index.js';
 import { exposure } from '../../../../src/derived/api/exposure.js';
 import { projectWaysIn } from '../../../../src/targets/ways-in.js';
 import { deriveEntityShapes } from '../../../../src/derived/shapes/index.js';
@@ -2156,6 +2157,12 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // USER-1: whether an upsert's conflict can find a row that belongs to somebody else, by any level of the scope.
   const scopeHasUserAxis = hasUserTracking || hasUserAxis(ownScope);
 
+  // FAM-1: this entity's rows are what some key cascades from, and its delete is a real DELETE of its own row (a child's is
+  // its base's). Its repository then walks the manifest's `CASCADES`. Decided by the entity's own YAML and its direct
+  // referrers', never by what lies further down: the manifest says that, and it is rewritten by every `entity new`.
+  const walksCascades = !hasSoftDelete && !isChild && entityLookup?.definitions !== undefined
+    && isCascadeTarget(entityName, entityLookup.definitions());
+
   // The columns a child carries from its base, right after `id`: the kind (the
   // base's own pgEnum, fixed by DEFAULT + CHECK) and the tenant column (NOT
   // NULL). Both are copies the base row owns, pinned by the two composite FKs.
@@ -3459,6 +3466,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     childTenantProp: isChild && inheritedChild.tenant ? inheritedChild.tenant.prop : null,
     scopeTenantScoped,
     followedScopes,
+    walksCascades,
     scopeHasUserAxis,
     scopeTenantColumn,
 

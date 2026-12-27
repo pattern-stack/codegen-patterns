@@ -291,6 +291,9 @@ child row exists.
 **What it does not enforce: completeness.** A `communications` row with `kind = 'meeting'` and no `meetings` row is
 legal to Postgres, because the base is inserted first. Closing that needs a deferred constraint trigger (option B's
 cost). v1 guards it in the generated write path (§4) and gives a `findOrphans()` check (§6). Decided: OQ-8.
+*Since FAM-1 (2026-12-23) that guard covers deletes too:* a cascade that reaches a child by a key of its own (`part_of`, or a
+`belongs_to` with `on_delete: cascade`) takes the child's row and leaves the base's, so the repository whose delete
+cascades there deletes those base rows itself (`docs/specs/FAM-1.md`).
 
 ### 2.3 Tenancy and lifecycle
 
@@ -632,7 +635,7 @@ get pair semantics through the methods they already call.
 |---|---|---|
 | `create(input, tx?)` | Split `input` by owner. `baseRepo.create({ …baseFields, kind: 'meeting' }, tx)`, then insert the child with `id = base.id`. Opens a transaction when no `tx` is passed. | 2 inserts, 1 transaction |
 | `update(id, patch, tx?)` | A `kind` key throws `KindImmutableError`. Split the patch. The child row is found first (scoped); then `baseRepo.update` runs whenever it has something to write (always when the base has `timestamps`: it bumps `updated_at`), then the child update when the patch has child keys. | 1 or 2 updates, 1 transaction |
-| `delete(id, tx?)` | A scoped child `SELECT` (an id that is not a child in scope is a no-op), then `baseRepo.delete(id, tx)`, in one transaction. Hard delete: the FK cascade removes the child. Soft delete: the base's `deleted_at` is set and the child leaves scope through the `EXISTS` (§2.3). | 2 statements (child `SELECT`, base delete), 1 transaction (`BEGIN` / `COMMIT` when no `tx` is passed) |
+| `delete(id, tx?)` | A scoped child `SELECT` (an id that is not a child in scope is a no-op), then `baseRepo.delete(id, tx)`, in one transaction. Hard delete: the FK cascade removes the child, and the base's repository takes the base row of any family child further down (FAM-1). Soft delete: the base's `deleted_at` is set and the child leaves scope through the `EXISTS` (§2.3). | 2 statements (child `SELECT`, base delete), 1 transaction (`BEGIN` / `COMMIT` when no `tx` is passed) |
 
 Why the base write goes through the base **repository** and not a raw insert: `stampTenant` and `withTimestamps`
 apply with the base's own behaviors (`base-repository.ts:433-435`). The child repository gets the base repository
@@ -933,11 +936,11 @@ and what v1 adds. A cross-kind list on the client is hand-written in v1.
 | Upsert | 2 statements in 1 transaction. |
 | `match:` | One derived column per matched column, one unique index on the target, and a scalar subquery on the parent's primary key inside the insert. |
 | Update | A scoped child `SELECT`, then 1 or 2 updates, in 1 transaction (`BEGIN` / `COMMIT` when no `tx` is passed), plus the pre-read events already do. |
-| Delete | A scoped child `SELECT`, then 1 delete, in 1 transaction. |
+| Delete | A scoped child `SELECT`, then 1 delete, in 1 transaction. Where more family children hang below, FAM-1's walk first. |
 | Storage | Per child row: `kind` (4 bytes) and the tenant column (16 bytes). Per base: 1 or 2 extra unique indexes. |
 
-**Not enforced by the database:** completeness (§2.2). An orphan base row is prevented by the generated write path
-and found by `findOrphans()`.
+**Not enforced by the database:** completeness (§2.2). An orphan base row is prevented by the generated write path,
+deletes that cascade to a child included (FAM-1), and found by `findOrphans()`.
 
 **No single read filters on base columns and sorts on child columns**, or the reverse. Root the read at the table
 that owns the sort key and filter the other side with a hand-written `EXISTS`. A generated two-table filter is a

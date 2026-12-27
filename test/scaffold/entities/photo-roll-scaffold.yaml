@@ -1,0 +1,34 @@
+# FAM-1: the hard-deleting owner of a family child.
+entity:
+  name: photo_roll
+  plural: photo_rolls
+
+tenant_scoped: true
+
+fields:
+  tenant_id:
+    type: uuid
+    required: true
+  name:
+    type: string
+    required: true
+    max_length: 255
+
+relationships:
+  shelf:
+    type: part_of
+    target: shelf
+    foreign_key: shelf_id
+    inverse: rolls
+  # An owner that points at one of its own parts, and one at that part's base row: `restrict`, the default. The roll and
+  # both of them leave together.
+  cover:
+    type: belongs_to
+    target: photo_item
+    foreign_key: cover_photo_id
+    nullable: true
+  cover_item:
+    type: belongs_to
+    target: album_item
+    foreign_key: cover_item_id
+    nullable: true

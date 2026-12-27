@@ -16,7 +16,7 @@ import type { EntityDefinition } from './entity-definition.schema.js';
 import { fieldColumnNullable, foreignKeyColumnNullable } from './field-nullability.js';
 import { BASE_ONLY_BEHAVIORS, isTenantScoped, lifecycleBehaviorsDeclared } from './tenancy.js';
 import { userColumnOf } from './user-column.js';
-import { holdsKey, ownsTarget } from './relationship-kinds.js';
+import { holdsKey, type RelationshipOnDelete } from './relationship-kinds.js';
 
 export interface InheritsDeclaration {
 	base: string;
@@ -226,20 +226,26 @@ export function matchPairsOf(rel: { match?: readonly string[] | Readonly<Record<
  * The entities a rendered entity's table depends on, besides itself (RFC-0006
  * §2): its BASE (whose table the child's two composite FKs point at,
  * and whose `.enums` module the child imports), every `match:` relationship's TARGET (which carries
- * `unique(id, <matched columns>)`), and a part's owner. Shape-neutral: the raw YAML and the parsed
- * model both reduce to it, so family discovery is written once.
+ * `unique(id, <matched columns>)`), and the target of every cascading key, a part's owner first of all.
  */
 export function inheritanceCounterpartNames(def: {
 	base: string | null;
-	relationships: Iterable<{ type: string; target: string; match?: readonly string[] | Readonly<Record<string, string>> | null }>;
+	relationships: Iterable<{
+		type: string;
+		target: string;
+		match?: readonly string[] | Readonly<Record<string, string>> | null;
+		/** The `on_delete:` the edge acts on, its type's default filled in (`onDeleteOf`). */
+		onDelete?: RelationshipOnDelete;
+	}>;
 }): string[] {
 	const out: string[] = [];
 	if (def.base !== null) out.push(def.base);
 	for (const rel of def.relationships) {
-		// A part's owner too (ADR-048 / PART-1): its typed include, its edge to the parts and, for a tenant-scoped
-		// part, its `unique(id, tenant)` are rendered from the part's YAML.
+		// A cascading key's target: its repository's `delete` walks what hangs under it (FAM-1). A part's owner is one
+		// (ADR-048 / PART-1), and its typed include, its edge to the parts and, for a tenant-scoped part, its
+		// `unique(id, tenant)` are rendered from the part's YAML as well.
 		const composite = holdsKey(rel) && matchPairsOf(rel).length > 0;
-		if ((composite || ownsTarget(rel)) && !out.includes(rel.target)) out.push(rel.target);
+		if ((composite || rel.onDelete === 'cascade') && !out.includes(rel.target)) out.push(rel.target);
 	}
 	return out;
 }

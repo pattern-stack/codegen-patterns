@@ -1,0 +1,16 @@
+# FAM-1: an owner that hides its parts without deleting them: soft delete, and one user's.
+entity:
+  name: clip_reel
+  plural: clip_reels
+
+tenant_scoped: true
+behaviors: [soft_delete, user_tracking]
+
+fields:
+  tenant_id:
+    type: uuid
+    required: true
+  name:
+    type: string
+    required: true
+    max_length: 255

@@ -1,0 +1,20 @@
+# FAM-1: a family child of `annotation` that is part of a family child of `album_item`.
+entity:
+  name: photo_note
+  plural: photo_notes
+
+inherits:
+  base: annotation
+  as: note
+
+fields:
+  position:
+    type: integer
+    required: true
+
+relationships:
+  photo:
+    type: part_of
+    target: photo_item
+    foreign_key: photo_id
+    inverse: notes

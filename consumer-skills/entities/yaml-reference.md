@@ -351,7 +351,8 @@ relationships:
   `match:` is allowed, as on a `belongs_to`.
 - **Its key is indexed.** Every include of the owner and every cascade looks parts up by the key, so it gets a
   single-column index unless its `fields:` entry writes `index: false`.
-- **It follows its owner's soft delete.** A hard delete of the owner cascades. A soft delete of the owner writes
+- **It follows its owner's soft delete.** A hard delete of the owner cascades; when the part is a family child
+  (`inherits:`), the owner's repository deletes its base row too. A soft delete of the owner writes
   nothing to the parts, but hides them on every read: the part's own reads and counts, and every include that reaches
   it. Restoring the owner brings them back. The same goes for an owner the reader may not see (`user_tracking`), and
   down a chain of parts. A reference from another entity to such a part can therefore read back `null`; a part's own
@@ -410,6 +411,11 @@ fields:
   that column: it is put in front for you.
 - The database enforces the kind: the child's `id` is the base's `id` (no default), a composite FK `(id, kind)` and a
   `CHECK` make a `meeting` row under an `email` base row impossible. Deleting the base removes the child.
+- **Deleting something else the child hangs under** (a `part_of` owner, or a `belongs_to` with `on_delete: cascade`, any
+  number of levels up) removes both rows when it goes through a generated repository, in one transaction. Hand-written SQL
+  removes the child's row only and leaves its base row; `findOrphans()` lists those. A `belongs_to` onto the base is
+  `restrict` by default, so it refuses such a delete with a 409. So does a child of another tenant on the way (409
+  `rows_out_of_reach`), which a cascading `belongs_to` onto a row with no tenant can meet. Give a cascading `belongs_to` key `index: true`: the delete looks rows up by it.
 - **Reads / writes.** A child's repository and service read and write the pair as one thing (`create`, `update`, `delete`
   across both tables in one transaction; `findWithBase`, `listFlat` return the flat `<Child>Flat`). A `kind` in an update
   is refused. The base reads across kinds in one statement (`findAllKinds`, `listKind('meeting', query)`), and

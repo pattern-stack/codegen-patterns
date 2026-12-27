@@ -69,6 +69,7 @@
     "src/derived/api/exposure.ts",
     "src/derived/wiring/classes.ts",
     "src/derived/wiring/types.ts",
+    "src/derived/cascades/index.ts",
     "src/derived/columns/types.ts",
     "src/derived/columns/fields.ts",
     "src/derived/constraints/declared.ts",

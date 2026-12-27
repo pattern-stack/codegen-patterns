@@ -1,0 +1,10 @@
+# FAM-1: a GLOBAL row (not tenant-scoped) that tenants' photos belong to with `on_delete: cascade`.
+entity:
+  name: film_stock
+  plural: film_stocks
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255

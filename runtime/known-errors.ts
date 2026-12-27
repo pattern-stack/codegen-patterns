@@ -3,9 +3,9 @@
  * refusal (`refusalOf`, `commands.ts`) and Nest's filter (`nest-error-filter.ts`) both read it, so the two targets answer
  * the same error with the same status and body. Each body is built by the error's own owner.
  */
-import { MissingTenantIdError, tryGetRequester } from './base-classes/tenant-context';
+import { CrossTenantDeleteError, MissingTenantIdError, tryGetRequester } from './base-classes/tenant-context';
 import { constraintViolationBody, constraintViolationOf, type ConstraintViolationCode } from './db-constraint-errors';
-import { AppError, BadRequestError, errorBody, type AppErrorStatus, type ErrorBodyStatus } from './errors';
+import { AppError, BadRequestError, ConflictError, errorBody, type AppErrorStatus, type ErrorBodyStatus } from './errors';
 import { IncludeNotAllowedError } from './http/includes';
 import { createLogger } from './logger';
 import { workspaceRequired } from './requester';
@@ -65,6 +65,14 @@ export function knownErrorAnswer(err: unknown): KnownErrorAnswer | null {
   if (err instanceof MissingTenantIdError && namedNoWorkspace(err)) {
     warnOfMissingTenant(err);
     return appErrorAnswer(workspaceRequired());
+  }
+  if (err instanceof CrossTenantDeleteError) {
+    // The caller can't see the rows that stop it, so it is told that they exist and nothing about whose. The app's own way
+    // out is in the log.
+    logger.warn(err.message);
+    return appErrorAnswer(
+      new ConflictError("Rows outside your reach still hang on this one, so it can't be deleted.", { code: 'rows_out_of_reach' }),
+    );
   }
   if (err instanceof AppError) return appErrorAnswer(err);
   const violation = constraintViolationOf(err);

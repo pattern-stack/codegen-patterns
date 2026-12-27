@@ -357,6 +357,37 @@ Spec: `docs/specs/J-3.md`.
 
 ### Fixed
 
+#### Deleting what a family child hangs under deletes the whole child
+
+- A family child (`inherits:`) is two rows. Deleting an owner it is `part_of`, or a row it `belongs_to` with
+  `on_delete: cascade`, removed the child's row and left its base row: still listed, and an orphan that made
+  `findAllKinds()`, `listKind()` and the child's own list route throw `OrphanBaseError`. A generated repository's delete now
+  takes the base row too, any number of levels down, in one transaction (`docs/specs/FAM-1.md`).
+- The relations manifest gains `CASCADES`, always emitted: where a hard delete finds the family children it cascades to.
+- Rendering one entity alone also re-renders the target of each of its cascading keys, not only its owner.
+
+##### Upgrading
+
+- Vendored runtime (`runtime: vendored`): run `codegen project update` first. Then run `entity new --all`. There is no
+  migration.
+- Orphans from earlier deletes stay. `findOrphans()` on the base lists them, and the base's `delete(id)` removes each.
+- **A delete that used to succeed can answer 409 `still_referenced`.** A base row that was left behind now has to go, and a key
+  that points at it is `restrict` by default. Two keys to look for:
+  - a `belongs_to` onto the base, from a row that stays;
+  - a part of the base that also points at another row of the family. Say `item_link` is `part_of` the base `album_item` and
+    has `related: belongs_to album_item`: with two photos on one roll and a link between them, deleting the roll can be
+    refused although the link is leaving too, depending on which photo's row Postgres takes first.
+
+  Give that key `on_delete: set_null` (with `nullable: true`) or `cascade`. `cascade` costs more: deleting the other photo
+  alone then deletes the link as well.
+- **A delete that would take another tenant's family child answers 409 `rows_out_of_reach`** (`CrossTenantDeleteError`), where
+  it used to succeed. Only a `belongs_to` with `on_delete: cascade` gets there. Those rows go first, each within its own
+  tenant. For an entity that is not `tenant_scoped` the delete can also run inside `withAllTenants()`, which takes every
+  tenant's rows with it. If neither should happen, make the key `restrict`.
+- **A script that deletes with no requester** now throws "No requester context active" when the row it deletes has no scope of
+  its own and a tenant-scoped family child hangs under it. Run it inside `withRequester(...)`.
+- A cascading `belongs_to` from a family child is worth `index: true` on its key: the delete looks rows up by it.
+
 #### Deleting a row that is still referenced is a 409 on Postgres 18 and later too
 
 - Postgres 18 sends SQLSTATE 23001 (`restrict_violation`), where it sent 23503, when a `restrict` foreign key refuses a

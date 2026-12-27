@@ -68,6 +68,11 @@ This ADR settles both: where each operation lives, and how access to it is decid
 | **Use case / query** | A named workflow of two or more service calls (a use case: writes, their order, the transaction they share) or a read composed from two or more services (a query). A write plus a follow-up after its commit counts. | Services only. It orders their calls. | A repository or a port. Another use case or query. A rule of its own. An access check of its own. Wrapping one service call. |
 | **Surface** | The wire: HTTP (Nest or Hono), MCP, a CLI, a job step, an event handler. Sets the requester at its boundary, makes **one** call (a service method or a use case) and formats the answer. Under `wiring: pattern-stack` the call goes through its command (H-1). The Nest wiring has no commands, so a Nest controller calls the service directly, and the HTTP parity gate keeps the two targets' answers equal. | One service method or one use case. | Business logic, access decisions, a second call. |
 
+> **Revision, 2026-12-23 (FAM-1, `docs/specs/FAM-1.md`), to "writes only its own entity".** A delete also takes what the
+> database would cascade to. When a cascading key reaches a family child, the repository deletes that child's base row
+> too, a scanner's scans as well as a roll's photos: the child is one thing in two tables, and the database can only take
+> one of them.
+
 Three rules follow from the table and are worth stating on their own:
 
 - **A service never calls another service.** Work that combines two entities is a use case (writes) or a query

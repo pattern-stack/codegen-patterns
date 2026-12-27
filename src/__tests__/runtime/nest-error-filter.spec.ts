@@ -9,7 +9,14 @@ import { Controller, Get, HttpException, Module, NotFoundException, Param, type 
 import { NestFactory } from '@nestjs/core';
 
 import { MissingGrantsError } from '../../../runtime/access';
-import { MissingTenantIdError, withAllTenants, withRequester, type RequesterContext } from '../../../runtime/base-classes/tenant-context';
+import {
+	CrossTenantDeleteError,
+	CrossTenantWriteError,
+	MissingTenantIdError,
+	withAllTenants,
+	withRequester,
+	type RequesterContext,
+} from '../../../runtime/base-classes/tenant-context';
 import { refusalOf } from '../../../runtime/commands';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError } from '../../../runtime/errors';
 import { IncludeNotAllowedError } from '../../../runtime/http/includes';
@@ -38,6 +45,13 @@ const thrown = new Map<string, Error>([
 	['missing-tenant', new MissingTenantIdError('TaskRepository')],
 	// A write across every tenant that named no owner: the code's mistake, whoever is asking.
 	['missing-owner', await withRequester(IN_NO_WORKSPACE, () => withAllTenants(() => new MissingTenantIdError('TaskRepository')))],
+	[
+		'rows-out-of-reach',
+		new CrossTenantDeleteError('FilmStockRepository', "delete() would cascade to 2 'photo_items' row(s) of another tenant", {
+			ownTableTenantScoped: false,
+		}),
+	],
+	['cross-tenant-write', new CrossTenantWriteError('TaskRepository', 'create() was given another tenant')],
 	['missing-grants', new MissingGrantsError('task.read')],
 	['crash', new Error('the pool is gone')],
 	['http', new HttpException({ statusCode: 418, note: 'mine' }, 418)],
@@ -102,6 +116,27 @@ describe('an error the runtime knows', () => {
 		const refusal = await withRequester(IN_NO_WORKSPACE, () => refusalOf(thrown.get('missing-tenant')));
 		expect(refusal!.data!['code']).toBe('workspace_required');
 		expect(await ask('missing-tenant', IN_NO_WORKSPACE)).toEqual({ status: 400, body: refusal!.data as Record<string, unknown> });
+	});
+});
+
+describe("a delete that another tenant's rows stop (FAM-1)", () => {
+	it('is 409 rows_out_of_reach, as its command refusal, and says nothing about whose they are or where', async () => {
+		const refusal = refusalOf(thrown.get('rows-out-of-reach'))!;
+		expect(refusal.reason).toBe('conflict');
+		const answered = await ask('rows-out-of-reach', { userId: 'u', tenantId: 't' });
+		expect(answered).toEqual({ status: 409, body: refusal.data as Record<string, unknown> });
+		expect(answered.body).toEqual({
+			statusCode: 409,
+			error: 'Conflict',
+			code: 'rows_out_of_reach',
+			message: "Rows outside your reach still hang on this one, so it can't be deleted.",
+		});
+		expect(JSON.stringify(refusal)).not.toMatch(/tenant|photo_items|FilmStock/i);
+	});
+
+	it('any other write across tenants is still a crash', async () => {
+		expect(refusalOf(thrown.get('cross-tenant-write'))).toBeNull();
+		expect((await ask('cross-tenant-write', { userId: 'u', tenantId: 't' })).status).toBe(500);
 	});
 });
 

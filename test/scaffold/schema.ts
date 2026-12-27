@@ -40,6 +40,21 @@ export * from '@gen/modules/inspections/inspection.entity';
 export * from '@gen/modules/checklists/checklist.entity';
 export * from '@gen/modules/checklist-items/checklist-item.entity';
 export * from '@gen/modules/checklist-photos/checklist-photo.entity';
+// FAM-1: a family whose children leave with an owner of their own (hard delete, two levels, soft delete, another user).
+export * from '@gen/modules/albums/album.entity';
+export * from '@gen/modules/album-items/album-item.entity';
+export * from '@gen/modules/item-tags/item-tag.entity';
+export * from '@gen/modules/shelves/shelf.entity';
+export * from '@gen/modules/photo-rolls/photo-roll.entity';
+export * from '@gen/modules/film-stocks/film-stock.entity';
+export * from '@gen/modules/photo-items/photo-item.entity';
+export * from '@gen/modules/scanners/scanner.entity';
+export * from '@gen/modules/scan-items/scan-item.entity';
+export * from '@gen/modules/clip-reels/clip-reel.entity';
+export * from '@gen/modules/clip-items/clip-item.entity';
+export * from '@gen/modules/print-orders/print-order.entity';
+export * from '@gen/modules/annotations/annotation.entity';
+export * from '@gen/modules/photo-notes/photo-note.entity';
 // USER-1: `user_tracking` alone, with a declared `user_id`, synced from a provider, and on a family base.
 export * from '@gen/modules/memo-books/memo-book.entity';
 export * from '@gen/modules/memos/memo.entity';
@@ -94,6 +109,7 @@ export * from '@gen/modules/label-templates/label-template.entity';
 export * from '@gen/modules/checklist-tags/checklist-tag.entity';
 export * from '@gen/modules/day-notes/day-note.entity';
 export * from '@gen/modules/flyers/flyer.entity';
+export * from '@gen/modules/kiosks/kiosk.entity';
 export * from '@gen/modules/gadgets/gadget.entity';
 export * from '@gen/modules/coins/coin.entity';
 // #796: timestamptz columns, and the `timezone: false` opt-out (appointment).

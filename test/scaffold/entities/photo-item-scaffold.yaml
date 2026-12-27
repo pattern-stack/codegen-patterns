@@ -1,0 +1,27 @@
+# FAM-1: a family child that is part of an owner of its own. Deleting the roll reaches this table by its key; the
+# album_item row under the same id has to go with it.
+entity:
+  name: photo_item
+  plural: photo_items
+
+inherits:
+  base: album_item
+  as: photo
+
+fields:
+  frame:
+    type: integer
+    required: true
+
+relationships:
+  roll:
+    type: part_of
+    target: photo_roll
+    foreign_key: roll_id
+    inverse: photos
+  film_stock:
+    type: belongs_to
+    target: film_stock
+    foreign_key: film_stock_id
+    nullable: true
+    on_delete: cascade

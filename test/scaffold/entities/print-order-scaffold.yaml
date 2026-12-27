@@ -1,0 +1,27 @@
+# FAM-1: a referrer with the default `on_delete: restrict` on both keys: one stops the roll's delete itself, the other the
+# base row the roll's delete has to take.
+entity:
+  name: print_order
+  plural: print_orders
+
+tenant_scoped: true
+
+fields:
+  tenant_id:
+    type: uuid
+    required: true
+  copies:
+    type: integer
+    required: true
+
+relationships:
+  roll:
+    type: belongs_to
+    target: photo_roll
+    foreign_key: roll_id
+    nullable: true
+  item:
+    type: belongs_to
+    target: album_item
+    foreign_key: item_id
+    nullable: true
