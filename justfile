@@ -47,8 +47,9 @@ gen-subsystem name:
 # arg as a SUBSTRING filter, so a relative `src/__tests__/` also matches any
 # checkout under worktrees/<x>/src/__tests__/ and runs its stale tests.
 # 30 s for one test, not bun's 5: some generate a whole project, and on a slow CI runner seven of them took 5 to 10 s and were cut off.
-test-unit:
-    bun test --timeout 30000 "{{justfile_directory()}}/src/__tests__/"
+# `shard` is bun's own: `just test-unit 2/4` runs the second of four parts, and bun puts each file in exactly one.
+test-unit shard="1/1":
+    bun test --timeout 30000 --shard={{shard}} "{{justfile_directory()}}/src/__tests__/"
 
 # Run end-to-end smoke test: scaffold + generate + typecheck a fresh project.
 # Completes in ~60-120s. Set KEEP_SMOKE_DIR=1 to preserve the tmp project.
@@ -319,10 +320,21 @@ test-studio:
 test-migrations: build-jobs
     bun test "{{justfile_directory()}}/test/migrations/"
 
+# The parts of `test-all`. CI runs each as a job of its own, side by side (`matrix.part` in .github/workflows/ci.yml), and
+# `just test-all` runs them one after another, so this is the one list. A new gate goes into the shorter of the last two.
+# Expected on GitHub, from one job's log of 27 Dec 2026: the unit parts 5 to 7 minutes, `checks` 7, `smokes` 6. The unit tests
+# read the two built packages.
+test-part-unit-1: build-jobs build-wiring (test-unit "1/4")
+test-part-unit-2: build-jobs build-wiring (test-unit "2/4")
+test-part-unit-3: build-jobs build-wiring (test-unit "3/4")
+test-part-unit-4: build-jobs build-wiring (test-unit "4/4")
+test-part-checks: typecheck test-jobs test-migrations test-drizzle-next test-baseline test-smoke test-smoke-subsystems test-smoke-relationship test-smoke-junction
+test-part-smokes: build-jobs build-wiring test-smoke-junction-cross-domain test-smoke-capability test-junction test-sqlite test-integration-emit test-smoke-integration test-smoke-frontend test-studio test-wiring test-smoke-pattern-stack test-smoke-hono test-smoke-access
+
 # Run all tests. Docker-free by design — `just test-integration` needs Docker
 # and runs as its own CI job (see .github/workflows/ci.yml) so a Docker flake
 # cannot mask this suite.
-test-all: typecheck test-unit test-jobs test-migrations test-drizzle-next test-baseline test-smoke test-smoke-subsystems test-smoke-relationship test-smoke-junction test-smoke-junction-cross-domain test-smoke-capability test-junction test-sqlite test-integration-emit test-smoke-integration test-smoke-frontend test-studio test-wiring test-smoke-pattern-stack test-smoke-hono test-smoke-access
+test-all: test-part-unit-1 test-part-unit-2 test-part-unit-3 test-part-unit-4 test-part-checks test-part-smokes
 
 # ─── Domain Analysis ──────────────────────────────────────────────────────────
 
