@@ -12,6 +12,10 @@ HYGEN_TMPLS=node_modules/@pattern-stack/codegen/templates bunx --bun hygen broad
 
 With `runtime: vendored`, run `codegen subsystem install auth` first.
 
+**`entity new` stops with "anybody can join any channel with this broadcast gateway"?** The app's gateway is from an older version, which
+asked nobody. If somebody wrote or changed that file by hand, move their version to another file name first. Then run the command above again, with the same `--yaml`: it writes over the old files. Then do the next section. Never add
+`broadcast-access.interface.ts` by hand to get past it: the gateway beside it still lets everybody in. A gateway under another file name isn't looked at.
+
 ## Say who may join a channel
 
 A socket joins nothing until your app says it may. The app does not start until `AppModule` provides both answers:

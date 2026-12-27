@@ -151,19 +151,37 @@ function readsReach(
 		reached.get(d.entity.name)!.push(...targets.map((target) => ({ target, by: `${d.entity.name}.eav`, customFields: true })));
 	}
 
-	const graph = buildRelationGraph(relations);
-	const edgesOf = new Map(graph.tables.map((t) => [t.table, new Map(t.edges.map((e) => [e.key, e.targetTable]))]));
 	const nameOf = new Map(definitions.map((d) => [d.entity.plural, d.entity.name]));
-	for (const { entity, table, routes } of buildIncludeAllowlists(relations, graph)) {
-		for (const { route, paths } of routes) {
-			for (const { path } of paths) {
-				let at = table;
-				for (const key of path.split('.')) at = edgesOf.get(at)!.get(key)!;
-				// A junction's rows are no entity: they have no `expose:` of their own.
-				const target = nameOf.get(at);
-				if (target !== undefined) reached.get(entity)!.push({ target, by: `${entity}.api.includes.${route}: '${path}'` });
-			}
-		}
+	for (const { reader, at, path, table } of allowedIncludes(relations)) {
+		// A junction's rows are no entity: they have no `expose:` of their own.
+		const target = nameOf.get(table);
+		if (target !== undefined) reached.get(reader)!.push({ target, by: `${reader}.${at}: '${path}'` });
 	}
 	return reached;
+}
+
+/** One path a caller may ask an entity's read for. */
+export interface AllowedInclude {
+	/** The entity that is read. */
+	readonly reader: string;
+	/** Where its YAML allows it: `api.includes.find_by_id`. */
+	readonly at: string;
+	readonly path: string;
+	/** The table the last hop reaches, by its schema export: an entity's `plural`, or a junction's. */
+	readonly table: string;
+}
+
+/** Every include path the set allows, each prefix of a longer one too, over REL-1's graph. */
+export function allowedIncludes(relations: RelationsEmitContext): AllowedInclude[] {
+	const graph = buildRelationGraph(relations);
+	const edgesOf = new Map(graph.tables.map((t) => [t.table, new Map(t.edges.map((e) => [e.key, e.targetTable]))]));
+	return buildIncludeAllowlists(relations, graph).flatMap(({ entity, table: root, routes }) =>
+		routes.flatMap(({ route, paths }) =>
+			paths.map(({ path }) => {
+				let table = root;
+				for (const key of path.split('.')) table = edgesOf.get(table)!.get(key)!;
+				return { reader: entity, at: `api.includes.${route}`, path, table };
+			}),
+		),
+	);
 }

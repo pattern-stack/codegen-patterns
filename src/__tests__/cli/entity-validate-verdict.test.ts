@@ -396,6 +396,16 @@ const FAULTS: Record<string, Fault> = {
 		names: 'database.module.ts',
 		why: 'builds a client with no scope',
 	},
+	'an encrypted column a way in would give out': {
+		project: { files: { 'entities/note.yaml': entity('note', 'notes', 'fields:\n  token_encrypted: { type: string }\n') } },
+		names: 'note.yaml',
+		why: "'note' would give out token_encrypted through REST",
+	},
+	'a broadcast gateway that lets anybody join': {
+		project: { files: { ...NOTE, 'src/infrastructure/broadcast/websocket-broadcast.backend.ts': '' } },
+		names: 'src/infrastructure/broadcast/websocket-broadcast.backend.ts',
+		why: 'anybody can join any channel with this broadcast gateway',
+	},
 };
 
 describe('entity validate refuses what entity new refuses', () => {

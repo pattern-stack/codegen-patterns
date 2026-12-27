@@ -66,6 +66,49 @@ Spec: `docs/specs/CLI-2.md`.
 
 **In an app:** run `entity new --all`, and delete any call of `setEntityConfig`.
 
+### Generating stops where an upgraded app still gives out tokens, or lets anybody join a channel
+
+**Security. Seen on an upgraded app: `GET /connections` gave a person of tenant B the connection of a person of tenant A, tokens included,** and
+nothing said a word. (The tokens are encrypted, and no use without the app's key.) The sign-in starter ships that entity closed now, and the broadcast
+gateway asks who may join (BCAST-1). But both are files your app keeps its own copy of, so an upgrade changed neither. Now `entity new`, its
+`--dry-run`, `entity validate` and `junction new` stop on the old ones, and say what to write.
+
+#### Upgrading
+
+**1. If your app vendored the sign-in starter, write these lines in your copy of `connection.yaml` first,** then run `entity new --all`:
+
+```yaml
+entity:
+  sync: api                                     # in the block that is there
+api: false
+generate: { writes: false, commands: false }
+```
+
+`/connections` goes. A settings page calls `ConnectionsService.listByUser` from a route of your own. `examples/auth-integrations/README.md` lists the
+file's other changes and what to delete.
+
+**2. If your app has a broadcast gateway from before, make it again,** then say who may join (the BCAST-1 entry below has the binding). If you wrote or changed `websocket-broadcast.backend.ts` yourself, move your version to
+another file name first, because this writes over it:
+
+```bash
+HYGEN_TMPLS=node_modules/@pattern-stack/codegen/templates bunx --bun hygen broadcast new --yaml broadcast.yaml
+```
+
+#### What stops
+
+- **An entity with a column whose name ends in `_encrypted`,** any entity, which REST, tRPC, MCP, a command or a live feed would give out. The message names
+  each and prints the lines for that entity. A way in the project doesn't generate doesn't count.
+  - A kind (`inherits:`) is read with its base's columns, so an encrypted column on a base stops an open kind, whatever the base says.
+  - A link (`pattern: Junction`) with such a column stops when it is a live feed or an `api.includes` names its rows.
+  - The ending is all it looks for, in any spelling (`tokenEncrypted` too), on a column that can hold a ciphertext (not a boolean, a number or a date).
+    **It does not look for `secret`, `api_key`, `token` or `password`: don't trust it for those.**
+  - Not covered: a `relationship:` file's own routes; the semantic model (`generate.semantic: true`), which still lists such a column; and lifecycle events, which still
+    carry every column to the app's own listeners.
+- **A `websocket-broadcast.backend.ts` that doesn't import `broadcast-access.interface.ts`,** as the generated one does now: with it, anybody can join any channel. The message prints the command
+  for your project.
+
+Specs: `docs/specs/USER-1.md`, "An encrypted column never leaves the app"; `docs/specs/BCAST-1.md`, "An app that already has a gateway".
+
 ### An open value table is refused while its custom fields are somebody's (EAV-1)
 
 **Security.** A custom field's value is a row of the value table, and the row doesn't say whose it is. In an app whose custom fields belong
@@ -235,7 +278,7 @@ did not close it. An app that serves this gateway should regenerate.
   channel)`, whether they may join. A refusal reaches the client as Nest's `exception` event.
 - The app does not start without both `AUTH_USER_CONTEXT` and `BROADCAST_ACCESS`. There is no default.
 
-**Upgrading.** Run `broadcast new` again, then bind a class with `mayJoin` in `AppModule`:
+**Upgrading.** Generating stops until you do: run `broadcast new` again, then bind a class with `mayJoin` in `AppModule`:
 
 ```ts
 { provide: BROADCAST_ACCESS, useClass: TenantChannels }

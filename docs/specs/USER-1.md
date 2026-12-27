@@ -138,6 +138,59 @@ DTO files are still written; nothing serves or registers them.
 | `user`, `workspace` (identity); `auth_oauth_state` (auth) | no: not per user; read only by its single-use state | no |
 | `field_definition`, `field_value` (`examples/eav`, not in the package) | yes: routes, and a `user_id` nobody filters. Left alone: a team shares its field definitions, so the scope they lack is a tenant's, not a user's | no |
 
+## An encrypted column never leaves the app
+
+The starter's file closes `connection`, but an app that vendored it before has its own copy, open. After an upgrade `entity new --all` succeeded, said nothing, and
+`GET /connections` went on giving out both tokens. So it is a rule now, and not only a file: **an entity with a column whose name ends in `_encrypted`, which this project
+would give to a caller, stops `entity validate`, `--dry-run`, `entity new` and `junction new`** (the one pre-flight, CLI-2), before anything is written.
+
+```
+connection.yaml — 'connection' would give out access_token_encrypted and refresh_token_encrypted through REST. A column whose name ends in '_encrypted' never leaves the
+app, so close the entity. The app still reads it through its service, and a route of your own gives out what you choose. Route files from an earlier run stay on disk,
+unused: delete them. What to write:
+   • set 'api: false' at the top level
+```
+
+The rule is `encryptedIssues` (`src/derived/api/encrypted.ts`), beside the neighbour rule of ADR-051. It has no list of its own:
+
+| Asked | Of |
+|---|---|
+| which columns leave | `entityTableColumns`, every column of the table, for a way in and a command: they answer with the row as it was read, and no schema trims it. `outputColumns` for a feed. So a column counts whatever made it: a field of any type and spelling (`tokenEncrypted` too) that can hold a ciphertext, a key, a `match:` copy of another entity's. A boolean, a number and a date can't: `is_encrypted` is no secret. A pattern's `columns:` reach no table |
+| through which ways in | `waysInOf`, of those the project generates (`projectWaysIn`) |
+| as a command | `commandsDisabledBy`, under pattern-stack wiring. Nest has no commands table |
+| as a live feed | `asksForFeed` and, for a link, `linkFeed` |
+
+A target that generates tables only (SQLite) gives nothing out, so nothing is asked there.
+
+**What it says to write is what is open, and no more:** `api: false`, `generate: { commands: false }` (with a `writes: false` that is there kept), and what would contradict
+them: `expose:` goes, a `sync: electric` becomes `sync: api` on the entity and whatever changes with it (`changedTogether`), and an `api.includes` path through the entity
+comes out of the entity that has it. With all of it written the same project generates.
+
+**What still shows a closed entity's column.** Two things did, and both are stopped where the column leaves:
+
+| | |
+|---|---|
+| a family kind, read with its base's columns | the open kind is refused, naming the base. The kind's feed has its own table's columns only, and is not |
+| a link (`pattern: Junction`), which has no `api:` | refused when it is a live feed, or an `api.includes` path names its rows |
+| a part in its owner's read, a reference whose shape lists the column | nothing: both leave out an entity with no way in (`ShapeHop.exposed`) |
+| another entity's include | nothing: a path through an entity with no way in is refused already |
+| a base over a closed kind | nothing: a base is read without its kinds' columns |
+
+| Decision | Alternative | To flip |
+|---|---|---|
+| It stops the run | A warning: the run that leaves the tokens served would still exit 0 | The severity |
+| The name decides, whatever the type | A key on the field that says so. An app that vendored the file has no such key, so it would hear nothing | A new key |
+| Only what this project generates counts | What the YAML leaves open, as EAV-1 asks. A config that turns a way in on is asked again on its next run, so nothing opens in silence | One filter |
+| An app that means to give a ciphertext out (its own clients decrypt it) names the column otherwise, or writes the route | A way to say "yes, this one" | A new key |
+
+Not covered:
+
+- **a secret under another name.** The rule reads one ending, in any spelling. It does not look for `secret`, `api_key`, `token` or `password`: nobody should trust it for those;
+- a `relationship:` file's own routes: it has no `api:`, and the kind is about to be deleted;
+- the semantic model (`generate.semantic: true`): it lists every entity's columns, closed or not, and an encrypted string as searchable, for whatever the app builds on it;
+- **lifecycle events.** With an event bus bound, `BaseService` puts every column of the row in its `created` and `updated` events, and each changed column's old and new value in one of its own.
+  No YAML has to name the column. So the ciphertext is in the outbox, and reaches what listens. No generated way in reads the outbox.
+
 ## Tests
 
 Postgres, `test/scaffold/tests/user-scope.test.ts`. New fixtures: `memo` (only `behaviors: [user_tracking]`), `pin` (a declared
@@ -161,6 +214,9 @@ a `memo`. `connection` is the starter's own YAML, through a symlink. All but U-2
   one that names no row, nothing is written and nothing is published. As B, a grant that names A is refused.
 - **U-11** a `shift` synced before its `crew_member`: nobody's, then that member's on the next run, and theirs through a record that names another member or
   none. Another member's own sync is refused, before and after.
+
+An encrypted column: `encrypted.test.ts` (each way in alone, what a project doesn't generate, each neighbour, a link, and the edits made as printed and asked again) and
+`encrypted-columns.test.ts` (the starter's older copy and its new one through the CLI, on Nest, with live feeds and on pattern-stack).
 
 Unit: the refusal and `USERS_IN_SCOPE` per scope, `userId: null`; the column emitted, adopted both ways, implied by a pattern, a `json` field refused;
 the DTO bodies; a search filter on an emitted `user_id`; `eav_value_table` refused; the sink's fill, compiled too; an event payload with a plain `created_by` and with
@@ -188,7 +244,7 @@ another user refused the connection, and a job's refresh, on Postgres (the patte
 - An event whose payload names a column a behavior or the tenancy adds now carries it; it published `null`. Over a nullable one (the tenant's,
   `external_id`) the key needs `nullable: true`, or the use case doesn't compile, as for any nullable field. Only an `events/*.yaml` file can say it; an
   entity's inline `events:` block can't, so such an event moves to a file.
-- The starter's files are the app's own copy, so make the edits above by hand, take the two use cases that changed, and delete the controller and the
+- The starter's files are the app's own copy, so make the edits above by hand (generation stops until `connection` is closed), take the two use cases that changed, and delete the controller and the
   write use cases `entity new` leaves on disk (the README lists them). The table doesn't change. `/connections` goes; a settings page calls
   `ConnectionsService.listByUser` from a route of the app's. A connection one user shares with others needs `'org'` scope around the call.
 

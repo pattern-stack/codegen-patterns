@@ -639,6 +639,21 @@ entity:
 - `generate: { commands: false }` leaves an entity no way in at all, on every target: each one runs its commands. So it is
   also left out of what other entities' reads carry, as one with `api: false` is.
 
+- **A column whose name ends in `_encrypted` never leaves the app.** `entity new`, `entity validate` and `--dry-run` stop on an entity
+  that a way in, a command or a live feed would give one out from, and print the lines that close it. It is asked in any spelling
+  (`tokenEncrypted` too), of a column that can hold a ciphertext (not a boolean, a number or a date). **It does not look for `secret`,
+  `api_key`, `token` or `password`: close an entity that has one yourself.** Write the lines; don't rename the column. Then read the entity through its service, and give out what you choose in a route of your own:
+
+  ```yaml
+  entity:
+    sync: api                     # only if it says `sync: electric`
+  api: false                      # REST, tRPC, MCP and the feed
+  generate: { commands: false }   # the commands table (pattern-stack wiring)
+  ```
+
+  A kind is read with its base's columns, so an encrypted column on a base closes its kinds too. A link (`pattern: Junction`) has no
+  `api:`: keep such a column on an entity.
+
 ## `api:` — HTTP surface + include allowlist
 
 ```yaml
