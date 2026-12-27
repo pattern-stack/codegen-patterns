@@ -7,6 +7,7 @@
  *   - paths.modules_dir overrides the derived vendorRoot (#303 fix #5)
  *   - paths.entities overrides the default connection.yaml location
  *   - authModuleRegistered detection (presence + absence)
+ *   - connectionsAuthModuleImport: what app.module.ts imports the starter by
  *   - localsToHygenArgs forwards only the keys Hygen needs
  */
 import { describe, expect, test } from 'bun:test';
@@ -32,6 +33,7 @@ describe('resolveAuthIntegrationsScaffoldLocals', () => {
 		expect(locals.appName).toBe('auth-integrations-fixture');
 		expect(locals.appModulePath).toBe(path.resolve(CWD, 'src/app.module.ts'));
 		expect(locals.vendorRoot).toBe(path.resolve(CWD, 'src/modules'));
+		expect(locals.connectionsAuthModuleImport).toBe('./modules/connections/connections-auth.module');
 		// The CLI's default entities directory (#634).
 		expect(locals.definitionsPath).toBe(path.resolve(CWD, 'entities/connection.yaml'));
 		expect(locals.authModuleRegistered).toBe(false);
@@ -64,6 +66,7 @@ describe('resolveAuthIntegrationsScaffoldLocals', () => {
 			readFile: () => null,
 		});
 		expect(locals.vendorRoot).toBe(path.resolve(CWD, 'apps/api/src/features'));
+		expect(locals.connectionsAuthModuleImport).toBe('./features/connections/connections-auth.module');
 	});
 
 	test('paths.entities overrides the default connection.yaml location', () => {
@@ -113,6 +116,7 @@ describe('localsToHygenArgs', () => {
 	const base: AuthIntegrationsScaffoldLocals = {
 		appName: 'demo',
 		appModulePath: '/abs/src/app.module.ts',
+		connectionsAuthModuleImport: './modules/connections/connections-auth.module',
 		vendorRoot: '/abs/src/modules',
 		definitionsPath: '/abs/definitions/entities/connection.yaml',
 		authModuleRegistered: false,
@@ -122,6 +126,7 @@ describe('localsToHygenArgs', () => {
 		const args = localsToHygenArgs(base);
 		expect(args).toContain('--appName');
 		expect(args).toContain('--appModulePath');
+		expect(args).toContain('--connectionsAuthModuleImport');
 		// vendorRoot and definitionsPath are consumed by subsystem.ts
 		// directly (full-file copies), not by Hygen — must NOT be forwarded.
 		expect(args).not.toContain('--vendorRoot');

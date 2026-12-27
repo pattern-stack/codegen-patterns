@@ -21,7 +21,7 @@
  * calling `sourceFile.save()` (or equivalent) once all patches are staged.
  */
 
-import type { SourceFile, ClassDeclaration } from 'ts-morph';
+import type { SourceFile, ClassDeclaration, ImportSpecifier } from 'ts-morph';
 import { SyntaxKind, Node } from 'ts-morph';
 
 // ---------------------------------------------------------------------------
@@ -96,6 +96,105 @@ export function ensureImport(
 		changed: true,
 		note: `added [${missing.join(', ')}] to existing import from '${moduleSpecifier}'`,
 	};
+}
+
+/** A module an app may import from more than one place (the package, or its vendored copy), as one file of the app sees it. */
+export interface ModulePlaces {
+	/** The specifier the file should use. */
+	specifier: string;
+	/**
+	 * Whether a specifier reaches the module: the path below it (`''`, or `/registry` for a file in it), and whether it goes
+	 * to the right place already. Null for any other module.
+	 */
+	locate(specifier: string): { below: string; current: boolean } | null;
+}
+
+/** The name an import gives in its file. */
+const localName = (specifier: ImportSpecifier): string => specifier.getAliasNode()?.getText() ?? specifier.getName();
+
+/**
+ * Point every import of the module at the right place, as it is written: its quotes, the order of its names and an `as`
+ * stay. A name that then comes in twice comes in once.
+ *
+ * Bails, and changes nothing, when one of `names` comes from a module it doesn't know: that may be the same copy under
+ * the app's own path alias, or a wrapper.
+ */
+export function repointImports(sourceFile: SourceFile, places: ModulePlaces, names: string[]): PatchResult {
+	const imports = sourceFile.getImportDeclarations();
+	for (const imp of imports) {
+		if (places.locate(imp.getModuleSpecifierValue())) continue;
+		const unknown = imp.getNamedImports().find((n) => names.includes(n.getName()));
+		if (unknown) {
+			return { changed: false, bail: `it imports ${unknown.getName()} from '${imp.getModuleSpecifierValue()}', a path codegen doesn't know` };
+		}
+	}
+
+	const calls = sourceFile
+		.getDescendantsOfKind(SyntaxKind.CallExpression)
+		.filter((c) => ['import', 'require'].includes(c.getExpression().getText()));
+	const moved = new Set<string>();
+	for (const literal of [
+		...[...imports, ...sourceFile.getExportDeclarations()].flatMap((d) => d.getModuleSpecifier() ?? []),
+		...calls.flatMap((c) => c.getArguments().filter(Node.isStringLiteral)),
+	]) {
+		const written = literal.getLiteralValue();
+		const at = places.locate(written);
+		if (!at || at.current) continue;
+		literal.setLiteralValue(places.specifier + at.below);
+		moved.add(written);
+	}
+
+	let doubled = false;
+	const seen = new Map<string, ImportSpecifier>();
+	for (const specifier of imports.filter((i) => places.locate(i.getModuleSpecifierValue())).flatMap((i) => i.getNamedImports())) {
+		const first = seen.get(localName(specifier));
+		// Of a type and a value of one name, the value stays: it is both.
+		const twice = first && isTypeOnly(first) && !isTypeOnly(specifier) ? first : first && specifier;
+		if (twice !== specifier) seen.set(localName(specifier), specifier);
+		if (twice) removeNamedImport(twice);
+		doubled ||= twice !== undefined;
+	}
+	const notes = [
+		...(moved.size > 0 ? [`imports from '${places.specifier}', not '${[...moved].join("', '")}'`] : []),
+		...(doubled ? ['removed a second import of one name'] : []),
+	];
+	return { changed: notes.length > 0, note: notes.join('; ') };
+}
+
+const isTypeOnly = (specifier: ImportSpecifier): boolean =>
+	specifier.isTypeOnly() || specifier.getImportDeclaration().isTypeOnly();
+
+function removeNamedImport(specifier: ImportSpecifier): void {
+	const declaration = specifier.getImportDeclaration();
+	const last = declaration.getNamedImports().length === 1 && !declaration.getDefaultImport();
+	if (last) declaration.remove();
+	else specifier.remove();
+}
+
+/**
+ * Ensure the file has each of `names`, under that name, as a value of the module. For code this run puts into the file.
+ * Bails, and changes nothing, when the file has another thing of that name.
+ */
+export function ensureModuleNames(sourceFile: SourceFile, places: ModulePlaces, names: string[]): PatchResult {
+	const imports = sourceFile.getImportDeclarations();
+	const ours = imports.filter((i) => places.locate(i.getModuleSpecifierValue()));
+	const has = (name: string) =>
+		ours.some((i) => i.getNamedImports().some((n) => n.getName() === name && localName(n) === name && !isTypeOnly(n)));
+	const missing = names.filter((name) => !has(name));
+	if (missing.length === 0) return { changed: false, note: 'import already satisfied' };
+
+	const taken = missing.find(
+		(name) =>
+			imports.some((i) => i.getNamedImports().some((n) => localName(n) === name) || i.getDefaultImport()?.getText() === name) ||
+			sourceFile.getVariableDeclaration(name) ||
+			sourceFile.getClass(name),
+	);
+	if (taken) return { changed: false, bail: `it has another ${taken} already` };
+
+	const home = ours.find((i) => !i.isTypeOnly() && !i.getNamespaceImport() && ['', '/index'].includes(places.locate(i.getModuleSpecifierValue())!.below));
+	if (home) home.addNamedImports(missing);
+	else sourceFile.addImportDeclaration({ moduleSpecifier: places.specifier, namedImports: [...missing].sort() });
+	return { changed: true, note: `added import from '${places.specifier}'` };
 }
 
 // ---------------------------------------------------------------------------

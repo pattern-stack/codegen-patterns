@@ -30,13 +30,16 @@
 import path from 'node:path';
 
 import type { CodegenConfig } from './context.js';
-import { projectLayout } from './project-layout.js';
+import { importSpecifier, projectLayout } from './project-layout.js';
+import { CONNECTIONS_AUTH_MODULE_FILE } from './subsystem-detect.js';
 
 export interface AuthIntegrationsScaffoldLocals {
 	/** Fallback basename for logs; not rendered in templates today. */
 	appName: string;
 	/** Where `app-module-hook.ejs.t` appends the ConnectionsAuthModule TODO. */
 	appModulePath: string;
+	/** The specifier `app.module.ts` imports `ConnectionsAuthModule` by, which the TODO prints. */
+	connectionsAuthModuleImport: string;
 	/**
 	 * Where the connections starter is vendored — `<vendorRoot>/connections/`.
 	 * Resolves from `paths.modules_dir` if set, else
@@ -115,6 +118,10 @@ export function resolveAuthIntegrationsScaffoldLocals(
 	return {
 		appName: path.basename(cwd),
 		appModulePath,
+		connectionsAuthModuleImport: importSpecifier(
+			appModulePath,
+			path.join(vendorRoot, 'connections', CONNECTIONS_AUTH_MODULE_FILE),
+		),
 		vendorRoot,
 		definitionsPath,
 		authModuleRegistered,
@@ -133,5 +140,6 @@ export function localsToHygenArgs(
 	return [
 		'--appName', locals.appName,
 		'--appModulePath', locals.appModulePath,
+		'--connectionsAuthModuleImport', locals.connectionsAuthModuleImport,
 	];
 }

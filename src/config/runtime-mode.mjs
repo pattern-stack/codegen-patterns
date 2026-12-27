@@ -11,8 +11,8 @@
  *
  * NOT routed through here: consumer-app files the package never owns and that
  * `project init` always scaffolds locally regardless of mode —
- * `@shared/database/*`, `@shared/http/*`, `@shared/openapi`, `@shared/pipes/*`,
- * `@shared/connections/*`. Those stay `@shared/*` in both modes.
+ * `@shared/database/*`, `@shared/http/*`, `@shared/openapi`, `@shared/pipes/*`.
+ * Those stay `@shared/*` in both modes.
  */
 
 import { loadProjectConfig } from "./project-config.js";

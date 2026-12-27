@@ -1,12 +1,10 @@
 /**
  * Package-mode (`runtime: package`, ADR-037) consumer wiring for the checkout
  * smokes. The generated tree imports `@pattern-stack/codegen/runtime/*` and
- * `@pattern-stack/codegen/subsystems`, which are unresolvable in checkout mode
- * (the package is not installed). Alias them to a copy of the in-repo runtime
- * SOURCES — the contract under test — placed in the project's `node_modules`, and pin `@nestjs/*` to the
- * project's own copy so there is exactly one Nest identity. Same technique as
- * `test/smoke-integration/run.ts`. The tarball smoke (`just test-post-publish`)
- * covers the installed-package form.
+ * `@pattern-stack/codegen/subsystems`, and no registry has the package of this
+ * checkout, so the harness puts it in the project's `node_modules`: the in-repo
+ * runtime SOURCES, the contract under test, behind the real `exports` map. The
+ * tarball smoke (`just test-post-publish`) covers the built form.
  */
 
 import fs from 'node:fs';
@@ -16,40 +14,43 @@ import path from 'node:path';
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const REPO_RUNTIME = path.join(REPO_ROOT, 'runtime');
 
+/** One entry of the root package.json's `exports` map. */
+interface ExportTarget {
+	types: string;
+	default: string;
+}
+
 /**
- * The in-repo runtime SOURCES, copied into the project's `node_modules` (JOBS-3). Aliasing the repo's own `runtime/`
- * made every bare import in it (`@nestjs/core`, `@pattern-stack/jobs`, `drizzle-orm`) resolve against the REPO's
- * `node_modules` at run time, whatever the project's tsconfig says: a second `@nestjs/core`, so a class token such as
- * `ModuleRef` could not inject. A copy under the project resolves them as an installed package's would: from the
- * project. Being under `node_modules`, its diagnostics stay outside the smoke gate, as the repo's did.
+ * Installs `@pattern-stack/codegen` into the project from the checkout. Its `exports` are the root package.json's
+ * runtime entries, each pointed at the source its built file comes from (`./dist/runtime/x.js` → `./runtime/x.ts`). So a
+ * specifier the published package refuses is refused here too: a folder (`…/runtime/subsystems/auth`) is the one a
+ * tsconfig `paths` alias let through. The library entry (`.`) and the CLI are not in it; a smoke runs the checkout's.
+ *
+ * A copy, not a link or an alias to the repo (JOBS-3): the bare imports in it (`@nestjs/core`, `drizzle-orm`) resolve from
+ * the project, as an installed package's do, so there is one Nest identity. Being under `node_modules`, its diagnostics
+ * stay outside the smoke gate.
  */
-function copyRuntime(tmpDir: string): string {
-	const dest = path.join(tmpDir, 'node_modules', '.codegen-checkout', 'runtime');
+export function installPackageRuntime(tmpDir: string): void {
+	const root = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf-8')) as {
+		name: string;
+		version: string;
+		type: string;
+		exports: Record<string, ExportTarget>;
+	};
+	const source = (built: string): string => built.replace(/^\.\/dist\//, './').replace(/(\.d\.ts|\.js)$/, '.ts');
+	const exports = Object.fromEntries(
+		Object.entries(root.exports)
+			.filter(([, target]) => target.default.startsWith('./dist/runtime/'))
+			.map(([key, target]) => [key, { types: source(target.types), default: source(target.default) }]),
+	);
+	const dest = path.join(tmpDir, 'node_modules', root.name);
 	fs.rmSync(dest, { recursive: true, force: true });
-	fs.cpSync(REPO_RUNTIME, dest, {
+	fs.cpSync(REPO_RUNTIME, path.join(dest, 'runtime'), {
 		recursive: true,
 		filter: (src) => !src.split(path.sep).includes('__tests__') && !src.includes(`${path.sep}node_modules`),
 	});
-	return dest;
-}
-
-export function aliasPackageRuntime(tmpDir: string): void {
-	const RUNTIME_ROOT = copyRuntime(tmpDir);
-	const RUNTIME_BARREL = path.join(RUNTIME_ROOT, 'subsystems/index.ts');
-	const RUNTIME_SUBSYSTEMS = path.join(RUNTIME_ROOT, 'subsystems');
-	const tsconfigPath = path.join(tmpDir, 'tsconfig.json');
-	const tsconfig = JSON.parse(
-		fs.readFileSync(tsconfigPath, 'utf-8').replace(/\/\/.*$/gm, ''),
-	) as { compilerOptions?: { paths?: Record<string, string[]> } };
-	tsconfig.compilerOptions ??= {};
-	tsconfig.compilerOptions.paths ??= {};
-	const paths = tsconfig.compilerOptions.paths;
-	paths['@pattern-stack/codegen/runtime/*'] = [`${RUNTIME_ROOT}/*`];
-	// The generated `main.ts` bootstraps off the subsystems barrel.
-	paths['@pattern-stack/codegen/subsystems'] = [RUNTIME_BARREL];
-	paths['@pattern-stack/codegen/subsystems/*'] = [`${RUNTIME_SUBSYSTEMS}/*`];
-	paths['@nestjs/*'] = [path.join(tmpDir, 'node_modules/@nestjs/*')];
-	fs.writeFileSync(tsconfigPath, JSON.stringify(tsconfig, null, 2));
+	const { name, version, type } = root;
+	fs.writeFileSync(path.join(dest, 'package.json'), JSON.stringify({ name, version, type, exports }, null, 2));
 }
 
 const JOBS_PACKAGE = path.join(REPO_ROOT, 'packages/jobs');

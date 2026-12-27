@@ -27,6 +27,9 @@
  *      in SMOKE_TARBALL mode): project init → entity new --all → subsystem
  *      installs → tsc → /docs-json. Contents checks (1-4) prove the files
  *      ship; this proves they work (0.3.0 / 0.4.1 / 0.6.0-#266 bug classes).
+ *   6. The same for a package-mode app with the auth-integrations starter
+ *      (the package leg of run-smoke-subsystems.ts): it compiles, and an OAuth
+ *      connect is saved.
  *
  * Run via `just test-post-publish`; gates uploads inside `just publish-ci`.
  * Self-contained on a fresh checkout (builds everything it packs).
@@ -290,9 +293,13 @@ for (const pkg of surfacePkgs) {
 // runtimeRoot() resolution (0.3.0), vendoring from runtime/*.ts (0.4.1),
 // and template-time src/ imports (0.6.0 / #266) — the contents checks above
 // prove the files ship; this proves they work.
-console.log('\nConsumer-workflow smoke from tarball (test/smoke/run-smoke.ts, SMOKE_TARBALL):');
-{
-  const res = spawnSync('bun', [join(ROOT, 'test/smoke/run-smoke.ts')], {
+// The second is a package-mode app: it runs the packed runtime, where the first vendors the sources.
+for (const [script, label] of [
+  ['run-smoke.ts', 'consumer workflow from tarball (init → entity new → subsystems → tsc → openapi)'],
+  ['run-smoke-subsystems.ts', 'package-mode app from tarball (the auth-integrations starter compiles, and saves an OAuth connect)'],
+] as const) {
+  console.log(`\nConsumer-workflow smoke from tarball (test/smoke/${script}, SMOKE_TARBALL):`);
+  const res = spawnSync('bun', [join(ROOT, 'test/smoke', script)], {
     cwd: ROOT,
     stdio: 'inherit',
     // The root's tarball by name, and the tarballs of what it builds against (before it in the order: the order visits
@@ -306,7 +313,7 @@ console.log('\nConsumer-workflow smoke from tarball (test/smoke/run-smoke.ts, SM
         .join('\n'),
     },
   });
-  check('consumer workflow from tarball (init → entity new → subsystems → tsc → openapi)', res.status === 0);
+  check(label, res.status === 0);
 }
 
 // ─── Summary ─────────────────────────────────────────────────────────────────

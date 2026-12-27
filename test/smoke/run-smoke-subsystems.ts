@@ -35,7 +35,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { composeSubsystemModules } from './_compose-subsystems';
 import { tscGateErrors } from './_consumer-errors';
-import { addJobsPackage } from './_package-runtime';
+import { addJobsPackage, installPackageRuntime } from './_package-runtime';
+import { cli, installTarballs, TARBALL } from './_tarball';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const CLI_PATH = path.join(REPO_ROOT, 'src', 'cli', 'index.ts');
@@ -75,9 +76,9 @@ function run(cmd: string, cwd: string): void {
 	execSync(cmd, { cwd, stdio: 'inherit', env: process.env });
 }
 
-function runSilent(cmd: string, cwd: string): { code: number | null; out: string; err: string } {
+function runSilent(cmd: string, cwd: string, env: NodeJS.ProcessEnv = {}): { code: number | null; out: string; err: string } {
 	const parts = cmd.split(' ');
-	const r = spawnSync(parts[0], parts.slice(1), { cwd, encoding: 'utf-8' });
+	const r = spawnSync(parts[0], parts.slice(1), { cwd, encoding: 'utf-8', env: { ...process.env, ...env } });
 	// `null` (killed / never started) is kept, never mapped to success (#688).
 	return { code: r.status, out: r.stdout ?? '', err: r.stderr ?? '' };
 }
@@ -414,119 +415,42 @@ async function vendoredLeg(): Promise<number> {
 }
 
 // ---------------------------------------------------------------------------
-// Package leg (#517) — package mode is the ADR-037 DEFAULT. Installing jobs
-// must emit the consumer-owned scaffold (`src/worker.ts` + the `src/main.ts`
-// hook); the schema template is skipped (the schema ships in the package,
-// re-exported via the schema barrel).
+// Package leg (#517) — package mode is the ADR-037 DEFAULT. The runtime is in
+// the package (`installPackageRuntime`: the checkout's, behind the real
+// `exports` map), so an install writes only what is the app's own: the jobs
+// worker + `main.ts` hook, and the auth-integrations starter.
 //
 // Acceptance:
 //   1. `src/worker.ts` exists after a package-mode jobs install.
 //   2. The worker starts `JOBS_EXECUTOR` from `@pattern-stack/jobs/nest` and
 //      carries NO `@shared/subsystems` reference (the vendored specifier) and
 //      none of ADR-022's JobWorkerModule (JOBS-3).
-//   3. NO templated schema vendored into the consumer's subsystems tree.
-//   4. The emitted worker typechecks, against an AppModule stub.
+//   3. No subsystem is vendored: `src/shared/subsystems` doesn't exist, so an
+//      import of it can't resolve.
+//   4. The whole project typechecks, the starter and the worker included.
+//   5. The app answers an OAuth connect, and the starter saves the account: the
+//      package's guard, controller and key and the starter read the same tokens
+//      (`fixtures/connect-probe/connect-probe.ts`).
+//
+// `just test-post-publish` runs this leg from the packed tarball too.
 // ---------------------------------------------------------------------------
 
 /**
- * Typecheck the emitted `src/worker.ts` in ISOLATION against a minimal local
- * `app.module.ts` stub.
- *
- * Why isolate: in package mode the consumer's ENTIRE generated tree (repos,
- * services, app.module) imports from `@pattern-stack/codegen/runtime/...`, which
- * is unresolvable in checkout mode (the package isn't `bun add`-ed) — so the
- * full-tree tsc the vendored leg runs is impossible here, and its errors are all
- * downstream of the unresolvable base-class imports, NOT worker bugs. #517 is
- * about whether the worker is EMITTED and structurally correct, so we typecheck
- * the worker alone. Its package import (`@pattern-stack/jobs/nest`) resolves from
- * the smoke project's install; its relative `./app.module` import resolves
- * against the stub, and the bootstrap body must typecheck clean.
+ * What the CLI leaves to a person: the starter's module in AppModule, by the import line the install's TODO prints (a
+ * path that leads nowhere fails the typecheck), and `AuthModule` with its connect routes on.
  */
-function typecheckWorkerInIsolation(tmpDir: string): string[] {
-	const checkDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codegen-worker-tc-'));
-	try {
-		const workerSrc = fs.readFileSync(path.join(tmpDir, 'src', 'worker.ts'), 'utf-8');
-		const srcDir = path.join(checkDir, 'src');
-		fs.mkdirSync(srcDir, { recursive: true });
-		fs.writeFileSync(path.join(srcDir, 'worker.ts'), workerSrc, 'utf-8');
-		// Minimal AppModule stub so the worker's relative `./app.module` import
-		// resolves without dragging the unresolvable generated tree.
-		fs.writeFileSync(
-			path.join(srcDir, 'app.module.ts'),
-			"import { Module } from '@nestjs/common';\n@Module({})\nexport class AppModule {}\n",
-			'utf-8',
-		);
-		// Reuse the consumer's deps (NestJS, reflect-metadata, @pattern-stack/jobs) by pointing
-		// node_modules resolution at the tmpDir install: a link, so package `exports` maps resolve as they do there.
-		fs.symlinkSync(path.join(tmpDir, 'node_modules'), path.join(checkDir, 'node_modules'), 'dir');
-		fs.writeFileSync(
-			path.join(checkDir, 'tsconfig.json'),
-			JSON.stringify(
-				{
-					compilerOptions: {
-						target: 'ESNext',
-						module: 'Preserve',
-						moduleResolution: 'bundler',
-						strict: true,
-						skipLibCheck: true,
-						noEmit: true,
-						experimentalDecorators: true,
-						emitDecoratorMetadata: true,
-						allowImportingTsExtensions: true,
-						// `checkDir` is a SEPARATE temp dir with no node_modules
-						// of its own — `paths` below redirects MODULE resolution
-						// back to the smoke project, but `types` does not travel
-						// through `paths`, so `typeRoots` has to point there too.
-						// Without this, `types: []` was the only workable value
-						// and the emitted worker could not be checked against the
-						// globals it legitimately uses (`process`,
-						// `import.meta.main`, `Timeout.unref`) — all provided by
-						// `@types/bun`, which DEV_DEPS already installs.
-						typeRoots: [path.join(tmpDir, 'node_modules', '@types')],
-						types: ['bun'],
-						// NO `baseUrl` — TS7 removed it (TS5102). The `paths`
-						// value below is an ABSOLUTE path, so baseUrl was inert
-						// here anyway.
-						paths: {
-							// The package is not installed in checkout mode, so
-							// `@pattern-stack/codegen/...` specifiers in emitted
-							// files cannot resolve through node_modules. Map them
-							// onto this checkout's own source instead.
-							//
-							// This used to be handled by DROPPING every tsc line
-							// mentioning `'@pattern-stack/codegen/`, which accepted
-							// any unresolved package specifier — including a wrong
-							// one (#576). Mapping it means the gate now proves the
-							// specifier resolves to a file that exists. It resolves
-							// against `runtime/` SOURCE rather than the published
-							// `dist/`; the export-map/dist contract is what
-							// `just test-post-publish` gates.
-							'@pattern-stack/codegen/runtime/*': [
-								path.join(REPO_ROOT, 'runtime', '*'),
-							],
-							'@pattern-stack/codegen/subsystems': [
-								path.join(REPO_ROOT, 'runtime', 'subsystems', 'index.ts'),
-							],
-							'@pattern-stack/codegen': [
-								path.join(REPO_ROOT, 'src', 'index.ts'),
-							],
-							'*': [path.join(tmpDir, 'node_modules', '*')],
-						},
-					},
-					include: ['src/**/*'],
-				},
-				null,
-				2,
-			),
-			'utf-8',
-		);
-		const tsc = runSilent('bunx tsc --noEmit --skipLibCheck', checkDir);
-		return tscGateErrors({ code: tsc.code, output: tsc.out + tsc.err }, checkDir);
-	} finally {
-		try {
-			fs.rmSync(checkDir, { recursive: true, force: true });
-		} catch {}
+function wireStarter(tmpDir: string): void {
+	const appModulePath = path.join(tmpDir, 'src', 'app.module.ts');
+	const src = fs.readFileSync(appModulePath, 'utf-8');
+	const printed = /^\/\/ +(import \{ ConnectionsAuthModule \} from '[^']+';)$/m.exec(src)?.[1];
+	const wired = src.replace(
+		/AuthModule\.forRoot\(\{([^}]*?),? \}\),/,
+		"AuthModule.forRoot({$1, enableController: true, redirectUriBase: 'http://localhost:3000' }), ConnectionsAuthModule,",
+	);
+	if (!printed || wired === src) {
+		throw new Error(`app.module.ts has no ConnectionsAuthModule import to follow, or no AuthModule.forRoot to add it after:\n${src}`);
 	}
+	fs.writeFileSync(appModulePath, `${printed}\n${wired}`, 'utf-8');
 }
 
 async function packageLeg(): Promise<number> {
@@ -540,20 +464,22 @@ async function packageLeg(): Promise<number> {
 		run('bun init -y', tmpDir);
 		run(`bun add ${RUNTIME_DEPS.join(' ')}`, tmpDir);
 		run(`bun add -D ${DEV_DEPS.join(' ')}`, tmpDir);
-		addJobsPackage(tmpDir, run);
+		if (TARBALL) {
+			installTarballs(tmpDir, run);
+		} else {
+			addJobsPackage(tmpDir, run);
+			installPackageRuntime(tmpDir);
+		}
 
 		// 2. project init in PACKAGE mode (the ADR-037 default — pass it
 		//    explicitly for clarity). Package mode vendors no runtime tree;
 		//    subsystems resolve from the published package. main.ts lands here so
 		//    the embedded-mode hook has an injection target.
-		run(`bun ${CLI_PATH} project init --yes --with-tsconfig --runtime package`, tmpDir);
+		run(`${cli(tmpDir)} project init --yes --with-tsconfig --runtime package`, tmpDir);
 
 		// 3. Install jobs in package mode — THE #517 path. Emits src/worker.ts +
-		//    the src/main.ts embedded-mode hook; skips the schema template. NO
-		//    entity generation: the package-mode generated tree can't typecheck in
-		//    checkout mode (base classes live in the uninstalled package), and the
-		//    worker — what #517 wires — is independent of it.
-		run(`bun ${CLI_PATH} subsystem install jobs`, tmpDir);
+		//    the src/main.ts embedded-mode hook; skips the schema template.
+		run(`${cli(tmpDir)} subsystem install jobs`, tmpDir);
 
 		// 4. Acceptance #1 — worker.ts emitted (consumer-owned, NOT vendored).
 		const workerPath = path.join(tmpDir, 'src', 'worker.ts');
@@ -589,17 +515,40 @@ async function packageLeg(): Promise<number> {
 		// against a clean main.ts is covered by the subsystem.test.ts unit case;
 		// see docs/specs/JOB-6.md Open Questions + issue #520 for the diagnosis.
 
-		// Acceptance #3 — the emitted worker typechecks (in isolation against an
-		// AppModule stub; `@pattern-stack/jobs/nest` resolves from the project's install).
-		log('[package] typechecking emitted src/worker.ts in isolation');
-		const errs = typecheckWorkerInIsolation(tmpDir);
+		// 5. auth and its starter, in the order the starter's README gives. The
+		//    starter brings the `connection` entity, the only one here.
+		run(`${cli(tmpDir)} subsystem install auth`, tmpDir);
+		run(`${cli(tmpDir)} project upgrade-auth`, tmpDir);
+		run(`${cli(tmpDir)} subsystem install auth-integrations`, tmpDir);
+		run(`${cli(tmpDir)} entity new --all`, tmpDir);
+		wireStarter(tmpDir);
+		fs.copyFileSync(path.join(FIXTURES_DIR, 'connect-probe', 'connect-probe.ts'), path.join(tmpDir, 'src', 'connect-probe.ts'));
+
+		// Acceptance #3 — nothing vendored.
+		const vendoredRoot = path.join(tmpDir, 'src/shared/subsystems');
+		if (fs.existsSync(vendoredRoot)) {
+			throw new Error(`package mode vendored a subsystem: ${vendoredRoot} exists`);
+		}
+
+		// Acceptance #4 — the whole project typechecks.
+		log('[package] running bunx tsc --noEmit --skipLibCheck (the whole project)');
+		const tsc = runSilent('bunx tsc --noEmit --skipLibCheck', tmpDir);
+		const errs = tscGateErrors({ code: tsc.code, output: tsc.out + tsc.err }, tmpDir);
 		if (errs.length > 0) {
 			for (const line of errs) console.error(line);
-			logError(`[package] ${errs.length} typecheck error(s) in emitted src/worker.ts`);
-			exitCode = 1;
-		} else {
-			log('[package] tsc OK — emitted src/worker.ts typechecks');
+			throw new Error(`[package] ${errs.length} typecheck error(s) in the project`);
 		}
+		log('[package] tsc OK — the worker and the auth-integrations starter included');
+
+		// Acceptance #5 — the app answers. pg.Pool connects on the first query, and the probe makes none.
+		const connect = runSilent('bun src/connect-probe.ts', tmpDir, {
+			DATABASE_URL: 'postgresql://stub:stub@127.0.0.1:1/stub',
+			INTEGRATION_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+		});
+		if (connect.code !== 0) {
+			throw new Error(`[package] an OAuth connect through the starter failed:\n${connect.out}${connect.err}`);
+		}
+		log(`[package] boot OK — ${connect.out.trim()}`);
 	} catch (err: unknown) {
 		logError(err instanceof Error ? err.message : String(err));
 		exitCode = 1;
@@ -616,10 +565,11 @@ async function packageLeg(): Promise<number> {
 // ---------------------------------------------------------------------------
 
 async function main(): Promise<number> {
-	const vendored = await vendoredLeg();
+	// The tarball smoke runs the package leg alone: its vendored project is `run-smoke.ts`.
+	const vendored = TARBALL ? 0 : await vendoredLeg();
 	const pkg = await packageLeg();
 	const exitCode = vendored === 0 && pkg === 0 ? 0 : 1;
-	log(exitCode === 0 ? 'subsystems smoke PASS (vendored + package)' : 'subsystems smoke FAIL');
+	log(exitCode === 0 ? `subsystems smoke PASS (${TARBALL ? 'package, from the tarball' : 'vendored + package'})` : 'subsystems smoke FAIL');
 	return exitCode;
 }
 

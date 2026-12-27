@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import YAML from 'yaml';
-import { addJobsPackage, aliasPackageRuntime } from '../smoke/_package-runtime';
+import { addJobsPackage, installPackageRuntime } from '../smoke/_package-runtime';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 export const CLI_PATH = path.join(REPO_ROOT, 'src', 'cli', 'index.ts');
@@ -337,7 +337,7 @@ export async function bootstrapJunctionProject(opts: BootstrapOptions): Promise<
   if (layout === 'custom') addJobsPackage(tmpDir, (cmd, cwd) => execSync(cmd, { cwd, stdio: 'inherit' }));
 
   // 3. codegen project init — `--runtime <mode>` (ADR-037). Package mode
-  //    vendors nothing; alias the package specifiers to the in-repo runtime.
+  //    vendors nothing; the package comes from the in-repo runtime.
   //    The custom layout writes its config FIRST: init must place every file
   //    it scaffolds from that config's `paths.*` (#566).
   if (layout === 'custom') {
@@ -346,8 +346,8 @@ export async function bootstrapJunctionProject(opts: BootstrapOptions): Promise<
   }
   run(`bun ${CLI_PATH} project init --yes --with-tsconfig --runtime ${runtime}`);
   if (runtime === 'package') {
-    aliasPackageRuntime(tmpDir);
-    log('aliased @pattern-stack/codegen/runtime/* → in-repo runtime sources');
+    installPackageRuntime(tmpDir);
+    log('installed @pattern-stack/codegen from the in-repo runtime sources');
   }
 
   if (layout === 'default') {

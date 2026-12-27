@@ -15,7 +15,7 @@ import { stringify as stringifyYaml } from 'yaml';
 import { APP_CONFIG_FILE, buildAppConfigContent } from './app-config-generator.js';
 import type { Context } from './context.js';
 import { scanProject, generateConfig } from '../../scanner/index.js';
-import { runtimeImport, subsystemsImport, type RuntimeMode } from './runtime-import.js';
+import { openApiImport, runtimeImport, subsystemsImport, type RuntimeMode } from './runtime-import.js';
 import { scopedClientImport, settingsLoaderImport } from './database-file.js';
 import {
 	FRONTEND_DEP_OVERRIDES,
@@ -461,19 +461,20 @@ export class DatabaseModule {}
 // (see VENDORED_RUNTIME_FILES comment). Vendored files are now the source
 // of truth; no runtime re-export shim is emitted.
 
+/** Where one of the app's own files imports the OpenAPI registry from: the package, or the vendored copy relative to it. */
+export const openApiImportFrom = (mode: RuntimeMode, layout: ProjectLayout, fromFile: string): string =>
+	mode === 'vendored' ? importSpecifier(fromFile, path.join(layout.shared, 'openapi')) : openApiImport(mode);
+
 function appModuleContent(mode: RuntimeMode, layout: ProjectLayout): string {
 	// OpenAPI registry: vendored shim (`<shared>/openapi`) in vendored mode; the
 	// package runtime barrel in package mode (ADR-037). Every relative specifier
 	// is computed from app.module.ts's own location (#612).
 	const from = layout.appModule;
-	const openApiImport =
-		mode === 'vendored'
-			? importSpecifier(from, path.join(layout.shared, 'openapi'))
-			: runtimeImport(mode, 'shared/openapi');
+	const openApiFrom = openApiImportFrom(mode, layout, from);
 	return `import { Global, Module } from '@nestjs/common';
 import { DatabaseModule } from '${importSpecifier(from, layout.databaseModule)}';
 import { GENERATED_MODULES } from '${importSpecifier(from, path.join(layout.generated, 'modules'))}';
-import { OPENAPI_REGISTRY, OpenApiRegistry } from '${openApiImport}';
+import { OPENAPI_REGISTRY, OpenApiRegistry } from '${openApiFrom}';
 
 /**
  * OpenApiModule — @Global() wrapper around the OPENAPI_REGISTRY singleton.
@@ -583,10 +584,7 @@ function authBoundaryHint(): string {
 }
 
 export function mainTsContent(mode: RuntimeMode, layout: ProjectLayout): string {
-	const openApiImport =
-		mode === 'vendored'
-			? importSpecifier(layout.mainTs, path.join(layout.shared, 'openapi'))
-			: runtimeImport(mode, 'shared/openapi');
+	const openApiFrom = openApiImportFrom(mode, layout, layout.mainTs);
 	// Closed-by-default data plane (ADR-043). We wire the boundary + boot-fail
 	// directly into the scaffold ONLY in package mode, where the auth barrel
 	// always resolves from the published package. In vendored mode a bare
@@ -602,7 +600,7 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { ${wireAuth ? 'authConfig, ' : ''}openapiConfig } from '${importSpecifier(layout.mainTs, path.join(layout.generated, 'app-config'))}';
-import { OPENAPI_REGISTRY, OpenApiRegistry } from '${openApiImport}';
+import { OPENAPI_REGISTRY, OpenApiRegistry } from '${openApiFrom}';
 ${authImportLine}
 async function bootstrap(): Promise<void> {
   // \`abortOnError: false\`: a failure surfaces as a thrown error (logged by

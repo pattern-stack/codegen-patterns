@@ -31,6 +31,11 @@ forRoot`)** — and each is `global: true`, so you register it once in
   <name>` copies the subsystem's runtime into `<subsystems-root>/<name>/`
   (default `src/shared/subsystems/<name>/`) and adds its block to
   `codegen.config.yaml`. You then add one `forRoot(...)` line to `app.module.ts`.
+- **With `runtime: package` (the default) it copies nothing.** The runtime is
+  imported from the package. These skills show the vendored imports: read
+  `@shared/subsystems/<name>` as
+  `@pattern-stack/codegen/runtime/subsystems/<name>/index`. A longer path
+  (`…/<name>/core`) keeps its ending.
 - **Its tables need no wiring.** The install puts them in
   `src/generated/schema.ts`, the file `drizzle.config.ts` reads, whatever the
   backend. Run your migration after an install, and after a remove.

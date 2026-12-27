@@ -19,6 +19,7 @@ import {
 	SUBSYSTEMS,
 } from '../../cli/shared/subsystem-detect.js';
 import { copyRuntime } from '../../cli/shared/runtime-copier.js';
+import { subsystemsImport } from '../../cli/shared/runtime-import.js';
 import { ProjectUpdateCommand } from '../../cli/commands/project-update.js';
 import { loadContext } from '../../cli/shared/context.js';
 import { SCHEMA_BARREL_CONTENT } from '../../cli/shared/barrel-generator.js';
@@ -495,10 +496,9 @@ describe('subsystem — install (real)', () => {
 			expect(matches.length).toBeLessThanOrEqual(1);
 		}
 	});
-	// #303: vendored adapters must NOT keep bare-package imports — those
-	// fail to resolve through the package's `exports` map and would pin
-	// against the publisher's compiled token Symbols rather than the
-	// consumer's vendored auth subsystem (duplicate-DI hazard).
+	// #303: the starter's sources name the auth subsystem by a folder of the
+	// package, which its `exports` map refuses. The install points each import at
+	// the app's own auth subsystem: the vendored copy here, the package below.
 	test('auth-integrations install rewrites bare auth imports to relative paths', async () => {
 		const root = mkTempProject();
 		tempDirs.push(root);
@@ -538,6 +538,21 @@ describe('subsystem — install (real)', () => {
 			'utf-8',
 		);
 		expect(moduleSrc).toMatch(/from\s+['"]\.\.[^'"]*subsystems\/auth['"]/);
+	});
+
+	// Package mode vendors no `shared/subsystems/auth`. `test-smoke-subsystems` compiles and boots the result.
+	test('runtime: package — the starter imports auth from the entry the app takes AuthModule from', async () => {
+		const root = mkTempProject();
+		tempDirs.push(root);
+		fs.writeFileSync(path.join(root, 'codegen.config.yaml'), 'runtime: package\npaths:\n  backend_src: src\n');
+		await capture(() => buildCli().run(['subsystem', 'install', 'auth-integrations', '--force', '--cwd', root]));
+
+		const dir = path.join(root, 'src/modules/connections');
+		const authImports = (fs.readdirSync(dir, { recursive: true }) as string[])
+			.filter((f) => f.endsWith('.ts'))
+			.flatMap((f) => [...fs.readFileSync(path.join(dir, f), 'utf-8').matchAll(/from '([^']*(?:subsystems|codegen)[^']*)'/g)])
+			.map((m) => m[1]);
+		expect(authImports).toEqual(Array(7).fill(subsystemsImport('package', 'auth')));
 	});
 
 	// #303 fix #5: vendor target lives under <modules>/integrations/, with

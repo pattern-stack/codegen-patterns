@@ -58,7 +58,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { tscGateErrors } from './_consumer-errors';
 import { assertTimestampColumns, collectTimezoneOptOuts, projectBehaviorsTimezone } from './_timestamp-columns';
-import { aliasPackageRuntime } from './_package-runtime';
+import { installPackageRuntime } from './_package-runtime';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const CLI_PATH = path.join(REPO_ROOT, 'src', 'cli', 'index.ts');
@@ -641,8 +641,8 @@ async function leg(mode: Mode): Promise<number> {
 		run(`bun add -D ${DEV_DEPS.join(' ')}`, tmpDir);
 		run(`bun ${CLI_PATH} project init --yes --with-tsconfig --runtime ${mode}`, tmpDir);
 		if (mode === 'package') {
-			aliasPackageRuntime(tmpDir);
-			log('aliased @pattern-stack/codegen/runtime/* → in-repo runtime sources');
+			installPackageRuntime(tmpDir);
+			log('installed @pattern-stack/codegen from the in-repo runtime sources');
 		}
 
 		authorCapabilitySurface(tmpDir, mode);
