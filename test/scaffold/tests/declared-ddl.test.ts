@@ -137,6 +137,7 @@ const DEFINITIONS = {
     invoices_discount_percent_range_check: 'CHECK (((discount_percent >= (0)::numeric) AND (discount_percent <= (100)::numeric)))',
     invoices_paid_has_a_date: "CHECK (((status <> 'paid'::invoice_status) OR (paid_at IS NOT NULL)))",
     invoices_due_not_before_issued: 'CHECK (((due_at IS NULL) OR (due_at >= issued_at)))',
+    invoices_locked_is_archived: 'CHECK (((is_locked IS NOT TRUE) OR (is_archived IS TRUE)))',
   },
 };
 
@@ -197,6 +198,8 @@ d('a rule refuses the row that breaks it', () => {
   test.each([
     ['invoices_paid_has_a_date', { status: 'paid' }],
     ['invoices_due_not_before_issued', { dueAt: new Date('2026-01-01T00:00:00Z') }],
+    // `is_archived` was never set. Over bare flags, `NOT is_locked OR is_archived`, that is NULL, and NULL passes a CHECK.
+    ['invoices_locked_is_archived', { isLocked: true }],
     ['invoices_line_count_range_check', { lineCount: 0 }],
     ['invoices_discount_percent_range_check', { discountPercent: '100.00000000000000000001' }],
   ])('%s', async (constraint, over) => {
@@ -213,10 +216,19 @@ d('a rule refuses the row that breaks it', () => {
       { discountPercent: null, dueAt: null },
       { status: 'paid', paidAt: new Date() },
       { dueAt: new Date('2026-01-02T00:00:00Z') },
+      { isLocked: true, isArchived: true },
+      { isLocked: null, isArchived: null },
       { tenantId: TENANT_B },
     ].entries()) {
       expect(await violation(() => getTestDb().insert(invoices).values(invoice(id, { number: `A-${i}`, ...over })))).toBeNull();
     }
+  });
+});
+
+d('a rule over flags that may be NULL', () => {
+  test('bare flags let the row in: the condition is NULL, which a CHECK takes for true', async () => {
+    const [bare] = await rows(sql`SELECT (NOT locked OR archived) AS holds, (locked IS NOT TRUE OR archived IS TRUE) AS safe FROM (VALUES (true, NULL::boolean)) AS t (locked, archived)`);
+    expect(bare).toEqual({ holds: null, safe: false });
   });
 });
 
@@ -260,7 +272,7 @@ d('over HTTP', () => {
       code: 'check_violation',
       fields: '',
       constraint: 'invoices_paid_has_a_date',
-      message: 'The change would leave a row that breaks the rule invoices_paid_has_a_date.',
+      message: 'The change would leave a row in invoices that breaks the rule invoices_paid_has_a_date.',
     });
     expect(JSON.stringify(res.body)).not.toContain('ada@example.com');
   });

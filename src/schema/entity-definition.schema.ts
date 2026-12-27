@@ -1339,9 +1339,15 @@ const IndexEntrySchema = z
 const UniqueKeySchema = z.union([
   z.string(),
   z
-    .object({ expression: z.string().trim().min(1, "expression must not be blank") })
+    // `expression` is required, but by the check below: a missing key inside a union reads only "Invalid input".
+    .object({ expression: z.string().optional() })
     .catchall(z.unknown())
     .superRefine((key, ctx) => {
+      if ((key.expression ?? "").trim() === "") {
+        const instead = typeof key.field === "string" ? `: write the name itself, ${key.field}` : ", and an expression is SQL text over this table's columns";
+        ctx.addIssue({ code: "custom", message: `a unique key is a column name or { expression }${instead}` });
+        return;
+      }
       for (const option of Object.keys(key).filter((k) => k !== "expression")) {
         ctx.addIssue({
           code: "custom",
@@ -1658,7 +1664,7 @@ export const EntityDefinitionSchema = z
                   '`where` and `nulls_not_distinct: true` cannot be combined: drizzle-orm 1.0.0-rc.4 has no NULLS NOT DISTINCT option on a partial index',
               });
             }
-            const expression = entry.fields.some((key) => typeof key !== 'string');
+            const expression = entry.fields.some((key) => typeof key !== 'string' && key.expression !== undefined);
             if (expression && entry.nulls_not_distinct === true) {
               ctx.addIssue({
                 code: 'custom',

@@ -853,6 +853,13 @@ export const PG_IDENTIFIER_MAX_BYTES = 63;
 /** An entry of a YAML list that has a `name:` key, so a message may tell its author to write one. */
 const TAKES_A_NAME = /^(unique_)?indexes\[/;
 
+/** Where the author of a rule with a too long name can write another, by what declared it; `''` where no YAML can. */
+function nameHint(source) {
+  if (TAKES_A_NAME.test(source)) return ', or give the entry a `name:`';
+  if (source.endsWith('(unique: true)')) return ', or declare it under `unique_indexes:` instead, with a `name:`';
+  return '';
+}
+
 /**
  * C3, C4 (#784) and C5: every name in the extra-config callback is distinct and at most
  * 63 bytes (C5; explicit FK names are #921's), and no
@@ -881,7 +888,7 @@ export function assertDistinctConstraints(tableConstraints, entityName, { identi
             `\`name:\` to ${identifierMaxBytes - Buffer.byteLength(NO_TENANT_SUFFIX)} bytes or fewer.`
           : `A name starts with the SQL table name, so shorten that with \`entity.table:\` (TABLE-0), or rename the ` +
             `entity or relationship` +
-            `${TAKES_A_NAME.test(c.source) ? ', or give the entry a `name:`' : ''}.`;
+            `${nameHint(c.source)}.`;
       throw new Error(
         `[codegen] '${entityName}': the name '${c.name}' (${c.source}) is ${Buffer.byteLength(c.name)} bytes; ` +
           `${databaseName} keeps ${identifierMaxBytes} and would truncate it. ${fix}`,

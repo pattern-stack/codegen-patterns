@@ -130,7 +130,11 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 		tenantScoped: definition.tenant_scoped,
 		...(definition.entity.context ? { context: definition.entity.context } : {}),
 		...(definition.entity.surface ? { surface: definition.entity.surface } : {}),
-		uniqueIndexes: (definition.unique_indexes ?? []).map((ui) => ({ ...ui, fields: [...ui.fields] })),
+		uniqueIndexes: (definition.unique_indexes ?? []).map((ui) => ({
+			...ui,
+			// The schema refuses a key that is neither a name nor an expression.
+			fields: ui.fields.map((key) => (typeof key === 'string' ? key : { expression: key.expression! })),
+		})),
 		indexes: definition.indexes ?? [],
 		queries,
 		sourcePath: filePath,

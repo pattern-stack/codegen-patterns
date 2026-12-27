@@ -82,6 +82,12 @@ describe('unique_indexes: an expression, and a global rule', () => {
 			{ fields: [{ expression: 'lower(number)', order: 'desc' }], name: 'x' },
 			"unique_indexes.0.fields.0.order: a unique key is a column name or { expression }: 'order' says nothing about what is unique. For an ordered read add an 'indexes:' entry",
 		],
+		// `indexes:` takes this form; a unique key has nothing to add to a column, so it is the name.
+		[{ fields: [{ field: 'number' }] }, 'unique_indexes.0.fields.0: a unique key is a column name or { expression }: write the name itself, number'],
+		[
+			{ fields: [{ expression: ' ' }], name: 'x' },
+			"unique_indexes.0.fields.0: a unique key is a column name or { expression }, and an expression is SQL text over this table's columns",
+		],
 		[{ fields: [{ expression: 'lower(number)' }] }, "unique_indexes.0.name: 'name' is required with an expression: write one that says what is unique"],
 		[
 			{ fields: [{ expression: 'lower(number)' }], name: 'x', nulls_not_distinct: true },

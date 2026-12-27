@@ -44,6 +44,10 @@ describe('assertDistinctConstraints — C5, the 63-byte limit', () => {
     const name = 'a'.repeat(PG_IDENTIFIER_MAX_BYTES + 1);
     expect(() => assertDistinctConstraints([entry(name, 'indexes[0]')], 'thing', PG)).toThrow('or give the entry a `name:`.');
     expect(() => assertDistinctConstraints([entry(name, "field 'a' (index: true)")], 'thing', PG)).toThrow(/rename the entity or relationship\.$/);
+    // A field's `unique: true` has no name of its own, but the same rule as an entry has.
+    expect(() => assertDistinctConstraints([entry(name, "field 'a' (unique: true)")], 'thing', PG)).toThrow(
+      'or declare it under `unique_indexes:` instead, with a `name:`.',
+    );
     const both = [entry('x', "field 'a' (index: true)"), entry('x', 'indexes[0]', 'b')];
     expect(() => assertDistinctConstraints(both, 'thing', PG)).toThrow(
       "constraint name 'x' is used by both field 'a' (index: true) and indexes[0]. Give one of them another `name:`.",

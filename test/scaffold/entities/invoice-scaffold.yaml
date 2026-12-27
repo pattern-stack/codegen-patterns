@@ -45,6 +45,11 @@ fields:
     type: datetime
   paid_at:
     type: datetime
+  # Two flags nobody has to set, so a rule over them says IS TRUE.
+  is_locked:
+    type: boolean
+  is_archived:
+    type: boolean
 
 # `customer_id` is not declared under `fields:`: an index names the key of a reference directly.
 relationships:
@@ -80,3 +85,5 @@ checks:
     sql: "status <> 'paid' OR paid_at IS NOT NULL"
   - name: invoices_due_not_before_issued
     sql: "due_at IS NULL OR due_at >= issued_at"
+  - name: invoices_locked_is_archived
+    sql: "is_locked IS NOT TRUE OR is_archived IS TRUE"

@@ -89,16 +89,18 @@ describe('constraintViolationOf', () => {
 	});
 
 	it.each([
-		// What Postgres 16 sends for a unique over an expression: the column inside a function of one column, or nothing.
+		// What Postgres 16 sends for a unique over an expression: the column inside a function of one column. Any other
+		// expression names none, and then neither do its neighbours: `tenantId is already taken` would blame the tenant.
 		['tenant_id, lower(number::text)', '(t-1, a7)', ['tenantId', 'number']],
 		['lower(contact_email)', '(a@x.test)', ['contactEmail']],
-		["COALESCE(share_slug, 'none, x'::text), code", '(none, A7)', ['code']],
+		["COALESCE(share_slug, 'none, x'::text), code", '(none, A7)', []],
+		['tenant_id, lower(TRIM(BOTH FROM email))', '(t-1, x@y.test)', []],
 		["((COALESCE(a, ''::character varying)::text || ' '::text) || lower(b::text))", '( x)', []],
 	])('a taken unique over %s names the request fields it can', (key, values, fields) => {
 		const err = Object.assign(new Error('duplicate key value'), { code: '23505', detail: `Key (${key})=${values} already exists.`, constraint: 'u', table: 't' });
 		const v = constraintViolationOf(drizzle(err))!;
 		expect(v.fields).toEqual(fields);
-		expect(v.message).toContain(`${values} already exists`);
+		expect(v.message).toBe(`${fields.length === 0 ? 'a field' : fields.join(', ')} ${fields.length > 1 ? 'are' : 'is'} already taken: ${values} already exists (constraint u).`);
 	});
 
 	it("a taken unique does not tell a caller to update the row that has the value: it may be another tenant's", () => {
@@ -127,7 +129,7 @@ describe('constraintViolationOf', () => {
 				code: 'check_violation',
 				fields: '',
 				constraint: 'invoices_paid_has_a_date',
-				message: 'The change would leave a row that breaks the rule invoices_paid_has_a_date.',
+				message: 'The change would leave a row in invoices that breaks the rule invoices_paid_has_a_date.',
 			});
 			expect(Object.keys(body)).toEqual(['statusCode', 'error', 'code', 'fields', 'constraint', 'message']);
 			expect(JSON.stringify(body)).not.toContain('secret@example.com');
@@ -158,7 +160,7 @@ describe('constraintViolationOf', () => {
 		it('a command refuses it with what to do instead', () => {
 			expect(refusalOf(check('invoices_paid_has_a_date', 'invoices'))).toMatchObject({
 				reason: 'check-violation',
-				detail: 'The change would leave a row that breaks the rule invoices_paid_has_a_date.',
+				detail: 'The change would leave a row in invoices that breaks the rule invoices_paid_has_a_date.',
 				instead: 'change the request so that no row breaks the rule it names',
 				data: { statusCode: 422, code: 'check_violation' },
 			});

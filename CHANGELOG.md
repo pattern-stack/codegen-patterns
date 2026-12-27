@@ -113,8 +113,22 @@ What changes for hand-written `db.query` reads that already run, with no compile
 
 A child of a tenant-scoped base printed its `unique: true` fields and `unique_indexes:` over all tenants, so two tenants
 could not store the same value. They now start with the child's copy of its base's tenant column, as every other
-tenant-scoped entity's do. The next migration replaces each such constraint (`<table>_<columns>_uniq` becomes
-`<table>_<tenant column>_<columns>_uniq`; one with a `name:` keeps it). It can't fail on existing rows: the new rule is weaker.
+tenant-scoped entity's do.
+
+#### Upgrading
+
+- **The next migration replaces each such constraint**: `<table>_<columns>_uniq` becomes
+  `<table>_<tenant column>_<columns>_uniq`, and one with a `name:` keeps it. It can't fail on existing rows, because the new
+  rule is weaker. drizzle-kit asks "rename or create" for each new name and stops where nobody can answer; either answer
+  ends at the same definition.
+- **If you listed the tenant column yourself** (`fields: [tenant_id, link]` on the child), remove it. It is put in front for
+  you, and generation now refuses it.
+- **The name now holds the tenant column**, so a long one can pass Postgres's 63 bytes and stop generation. Declare that rule
+  under `unique_indexes:` with a `name:`.
+- **On SQLite the old index stays.** The `.sql` files say `CREATE … IF NOT EXISTS` and drop nothing, so until you drop it by
+  hand two tenants still can't share a value. A unique with a `name:` isn't changed at all, for the same reason.
+- A child's field with both `unique: true` and `index: true` gains its plain index. A hand-written `ON CONFLICT (<column>)`, or
+  a foreign key to that column alone, loses the unique it relied on.
 
 ### Indexes, checks and ranges in the entity YAML (DDL-1)
 

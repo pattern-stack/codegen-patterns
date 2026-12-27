@@ -14,7 +14,7 @@
  * The body has the shape of every error body the generated code sends — `{ statusCode, error, code, ...details,
  * message }`, Nest's key order (PW-0's `errorBody`) — with two details: `fields`, the request's property names (the
  * columns camelCased, as the generated DTOs name them; several are comma-separated; for a unique over an expression, the
- * column inside `lower(email)`, and nothing for one that isn't a function of one column), and `constraint`, the
+ * column inside `lower(email)`, and no field at all when any part is another expression), and `constraint`, the
  * constraint's name. A `check_violation` has no `fields`: Postgres names no column for a CHECK, and its detail is the
  * whole row, which is never repeated to the caller.
  *
@@ -137,12 +137,16 @@ function columnOf(part: string): string | null {
   return /^"?(\w+)"?$/.exec(part)?.[1] ?? /^\w+\("?(\w+)"?(?:::[\w ]+(?:\(\d+\))?)?\)$/.exec(part)?.[1] ?? null;
 }
 
-/** `Key (tenant_id, lower(name::text))=(t1, apollo) …` → columns and the value text. */
+/**
+ * `Key (tenant_id, lower(name::text))=(t1, apollo) …` → columns and the value text. All or nothing: with one part that names
+ * no column, naming the rest would blame them, and for a unique per tenant the rest is the tenant.
+ */
 function parseKey(detail: string | undefined): { columns: string[]; values: string } | null {
   if (!detail) return null;
   const m = /^Key \((.+?)\)=\((.*)\) /.exec(detail);
   if (!m) return null;
-  return { columns: keyParts(m[1]!).flatMap((part) => columnOf(part) ?? []), values: m[2]! };
+  const columns = keyParts(m[1]!).map(columnOf);
+  return { columns: columns.every((column) => column !== null) ? columns : [], values: m[2]! };
 }
 
 /** The referenced table a 23503 detail names: `… is not present in table "projects".` / `… from table "tasks".` */
@@ -186,7 +190,7 @@ export function constraintViolationOf(err: unknown): ConstraintViolation | null 
       code: 'check_violation',
       fields: [],
       constraint,
-      message: `The change would leave a row that breaks the rule ${constraint}.`,
+      message: `The change would leave a row in ${table} that breaks the rule ${constraint}.`,
     };
   }
 

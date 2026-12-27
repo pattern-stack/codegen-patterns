@@ -42,7 +42,7 @@ indexes:
   - { fields: [due_at], where: "paid_at IS NULL AND deleted_at IS NULL", name: invoices_unpaid_due_idx }
   - { fields: [{ expression: "lower(contact_email)" }], name: invoices_contact_email_lower_idx }
   - { fields: [labels], using: gin }
-unique_indexes:                                                         # part 2: both forms below
+unique_indexes:
   - { fields: [{ expression: "lower(number)" }], name: invoices_number_lower_uniq }
   - { fields: [share_slug], tenant: false }                             # one value across every tenant
 checks:
@@ -52,7 +52,7 @@ checks:
 
 - **A key of `indexes:`** is a column name, or `{ field | expression, order?: asc|desc, nulls?: first|last, opclass? }`. An
   entry also takes `using:` (default `btree`), `where:`, `name:` and `tenant: false`.
-- **A key of `unique_indexes:`** (part 2) is a column name or `{ expression }`: the same expression form, learned once. Order,
+- **A key of `unique_indexes:`** is a column name or `{ expression }`: the same expression form, learned once. Order,
   nulls and opclass change nothing about uniqueness, so they are refused there.
 - **A reference's key is a column like any other:** `customer_id` is named directly, here and in `unique_indexes:` (a one-to-one),
   with nothing declared again under `fields:`.
@@ -70,7 +70,6 @@ checks:
     check('invoices_discount_percent_range_check', sql`${tCols.discountPercent} >= 0 AND ${tCols.discountPercent} <= 100`),
     check('invoices_paid_has_a_date', sql`${tCols.status} <> 'paid' OR ${tCols.paidAt} IS NOT NULL`),
     check('invoices_due_not_before_issued', sql`${tCols.dueAt} IS NULL OR ${tCols.dueAt} >= ${tCols.issuedAt}`),
-    // --- part 2 (the next comment is printed too)
     // tenant: false — unique across every tenant: a value another tenant holds is refused, which tells the caller it exists (ADR-042)
     uniqueIndex('invoices_share_slug_uniq').on(tCols.shareSlug),
 ```
@@ -95,7 +94,7 @@ DTO text under Ranges was run through Zod.
 5. **Drizzle can't print NULLS NOT DISTINCT on a unique over an expression** or on a partial one, though Postgres takes both.
 6. **SQLite** has no `NULLS FIRST` / `LAST` and no operator class in an index. It stores a decimal as TEXT, so
    `"pct" <= 100` compares text and refuses `'50.00'`; `CAST("pct" AS REAL)` is right.
-7. **A joined-table child's uniques are global today:** a unique on `link` in the baseline's `meeting` prints
+7. **A joined-table child's uniques were global:** a unique on `link` in the baseline's `meeting` printed
    `uniqueIndex('meetings_link_uniq').on(tCols.link)`, although its family is tenant-scoped. See call 3.
 
 ## The facts, and who owns each
@@ -132,7 +131,7 @@ interface RangeFact { name; column; prop; type: 'integer' | 'decimal'; min: numb
 - **A child and its base each see their own table.** A child's rule can name its own columns, its copied kind and its copied
   tenant column. Its btree indexes and its uniques take that tenant column in front.
 
-## What is refused (the rows about uniques and `natural_key`: part 2)
+## What is refused
 
 Each message starts with the entity and the entry (`[codegen] 'invoice' indexes[2] where:`), or is a schema issue at that path.
 
@@ -178,7 +177,7 @@ it (`declared.ts`, `uniques.ts`), and a test holds its lists to the names the ta
 
 ```json
 { "statusCode": 422, "error": "Unprocessable Entity", "code": "check_violation", "fields": "",
-  "constraint": "invoices_paid_has_a_date", "message": "The change would leave a row that breaks the rule invoices_paid_has_a_date." }
+  "constraint": "invoices_paid_has_a_date", "message": "The change would leave a row in invoices that breaks the rule invoices_paid_has_a_date." }
 ```
 
 - `fields` is empty: Postgres names no column. Its `detail` holds the whole row, so it is never repeated.
@@ -191,9 +190,9 @@ it (`declared.ts`, `uniques.ts`), and a test holds its lists to the names the ta
 - **A delete can break a rule too**, by clearing a referring row's key (`on_delete: set_null`), so the message doesn't blame
   the values sent, and every delete's API docs list the 422. Create and update name `check_violation` only on an entity
   that has a range or a check, or whose family base has one.
-- **Part 2:** a unique over an expression makes Postgres send `Key (tenant_id, lower(number::text))=…`. The reader
-  names the column inside `fn(col)` or `fn(col::type)`, and leaves any other expression out. The refusal no longer says "or
-  update the row that has it": under a global unique that row may be another tenant's.
+- **A unique over an expression** makes Postgres send `Key (tenant_id, lower(number::text))=…`. The reader names the column
+  inside `fn(col)` or `fn(col::type)`. With any other expression in the key it names no field, since naming the rest would
+  blame the tenant. The refusal no longer says "or update the row that has it": that row may be another tenant's.
 
 ## Ranges
 
@@ -224,7 +223,7 @@ it (`declared.ts`, `uniques.ts`), and a test holds its lists to the names the ta
   - `ORDER BY issued_at DESC` under one tenant and customer plans without a sort (a bare `.desc()` fails here);
   - each CHECK refuses the row that breaks it, and over HTTP that is the 422 body above; out of range is a 400;
   - a nullable `match:` key naming no row is a 422 `foreign_key_violation` with its field;
-  - part 2: two tenants can't share `share_slug` (409) and can share a number; one tenant can't hold `A1` and `a1`, and that
+  - two tenants can't share `share_slug` (409) and can share a number; one tenant can't hold `A1` and `a1`, and that
     409's `fields` is `tenantId,number`; two tenants' `meeting` children can hold one value of a unique field.
 - **Both HTTP layers:** the parity gate's `account` gains a check, and both apps must answer the same 422.
 
@@ -234,10 +233,10 @@ it (`declared.ts`, `uniques.ts`), and a test holds its lists to the names the ta
    already wrote them gets a constraint in its next migration, which fails while a row breaks it; and a synced row skips the
    DTO, so an out-of-range value from a provider now fails that record (the run goes on).
 2. **A btree index gets the tenant column by default**, because every scoped read filters on it; `tenant: false` opts out.
-3. **A child's uniques become per tenant** (probe 7, part 2). The alternative is a separate bug fix.
+3. **A child's uniques are per tenant** (probe 7). The first commit of the second branch, so it can be taken alone.
 4. **The word rule covers snake_case words only.** `statsu` could be a keyword, so the database refuses that one; a keyword
    list would refuse valid SQL it had not heard of.
-5. **`tenant: false` prints a comment on the constraint, not a warning on every run** (part 2). #820 asked for a loud message.
+5. **`tenant: false` prints a comment on the constraint, not a warning on every run.** #820 asked for a loud message.
 
 ## Left out (besides #785, #787 and #788)
 
@@ -247,4 +246,4 @@ it (`declared.ts`, `uniques.ts`), and a test holds its lists to the names the ta
 - A decimal or integer with no range still takes any string, or a number past int4, as today. Worth its own issue.
 
 **Docs to update:** `yaml-reference.md`, the entity JSON schema, `CHANGELOG.md`, `CLAUDE.md`'s constraint, inheritance and 4xx
-paragraphs; in part 2 a dated ADR-042 note on §5(c), after IDENT-1's. New shipped modules join `package.json` `files`.
+paragraphs, and a dated ADR-042 note on §5(c), after IDENT-1's. New shipped modules join `package.json` `files`.
