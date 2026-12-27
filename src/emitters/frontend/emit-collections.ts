@@ -25,6 +25,13 @@ import type { ClientGraph, JunctionCollectionEntry } from './graph-model';
 const SOURCE_DESC_SET = 'the entity set';
 
 /**
+ * TanStack DB makes no index unless it is told to. Without one, every query by an id or a foreign key reads the whole
+ * collection, and a join loads all of its other side and warns (FE-0 has the measurements).
+ */
+const COLLECTION_IMPORT = "import { BTreeIndex, createCollection } from '@tanstack/react-db';";
+const INDEXING = `\t\tautoIndex: 'eager',\n\t\tdefaultIndexType: BTreeIndex,`;
+
+/**
  * The shape/list base URL expression. With `apiBaseUrlImport`, the literal
  * `${API_BASE_URL}/<plural>`; otherwise the configured base (`shapeUrl` for
  * electric, `apiUrl` for api) joined to the plural.
@@ -73,7 +80,7 @@ function buildElectricCollection(
 
 	const imports: string[] = [
 		"import { electricCollectionOptions } from '@tanstack/electric-db-collection';",
-		"import { createCollection } from '@tanstack/react-db';",
+		COLLECTION_IMPORT,
 	];
 	imports.push(...columns.imports);
 	if (config.authFunction) {
@@ -114,6 +121,7 @@ function buildElectricCollection(
 export const ${camelName}Collection = createCollection(
 \telectricCollectionOptions<${row}>({
 \t\tid: '${plural}',
+${INDEXING}
 \t\tshapeOptions: {
 ${urlBlock}${headersBlock}${dates.parser}${columns.block}
 \t\t\t...feedOptions('${plural}'),
@@ -134,7 +142,7 @@ function buildApiCollection(
 
 	const imports = [
 		"import { queryCollectionOptions } from '@tanstack/query-db-collection';",
-		"import { createCollection } from '@tanstack/react-db';",
+		COLLECTION_IMPORT,
 		"import { queryClient } from '../query-client';",
 		`import { ${camelName}Api } from '../api/${fileStem}';`,
 		`import type { ${held} } from '../${ROWS_DIR}/${fileStem}';`,
@@ -145,6 +153,7 @@ function buildApiCollection(
 export const ${camelName}Collection = createCollection(
 \tqueryCollectionOptions({
 \t\tid: '${plural}',
+${INDEXING}
 \t\tqueryKey: ['${plural}'],
 \t\tqueryClient,
 \t\t// pagination-by-default: the list endpoint returns a Page<T> envelope, so
@@ -193,7 +202,7 @@ export function buildJunctionCollectionFile(
 
 	const imports: string[] = [
 		"import { electricCollectionOptions } from '@tanstack/electric-db-collection';",
-		"import { createCollection } from '@tanstack/react-db';",
+		COLLECTION_IMPORT,
 	];
 	imports.push(...columns.imports);
 	if (config.authFunction) {
@@ -236,6 +245,7 @@ export function buildJunctionCollectionFile(
 export const ${camelName}Collection = createCollection(
 \telectricCollectionOptions<${className}>({
 \t\tid: '${plural}',
+${INDEXING}
 \t\tshapeOptions: {
 ${urlBlock}${headersBlock}${dates.parser}${columns.block}
 \t\t\t...feedOptions('${plural}'),

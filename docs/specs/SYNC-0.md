@@ -126,8 +126,8 @@ them.
 - **SYNC-2** (what opens feeds): refuse an entity whose repository overrides `scopeAndOn`, by name and at start-up.
 - **SYNC-4** (parts, family children, links; built, but for a rule with two parents): `IN (SELECT …)`, bare names, no
   reference to the outer row, and `IS NOT NULL` on every nullable column the rule compares or selects.
-- **SYNC-3** (the browser): the pinned `@tanstack/electric-db-collection` 0.2.41 does not read `active_conditions`, which
-  1.7.10 sends for a rule with subqueries; 0.3.15 does. Read in the published packages, not run.
+- **SYNC-3** (the browser): what a page holds under a rule with subqueries depends on the client's version. The generated
+  frontend's set is in FE-0, and `feeds-leave-the-page` (`just test-electric`) holds what its pages keep (SYNC-3 step 3).
 
 ## Not in this step
 

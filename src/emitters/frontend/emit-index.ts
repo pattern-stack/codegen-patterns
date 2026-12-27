@@ -27,9 +27,8 @@ const SOURCE_DESC_SET = 'the entity set';
  * imports target these package ranges; the consumer's frontend `package.json`
  * must install them (see `deps.ts`).
  *
- * The exact pins are what keep one `@tanstack/db` (and so one type identity)
- * in the tree; the `overrides` stanza is belt-and-braces on top of them (FE-0,
- * #620 — see `deps.ts`). `project init` merges both into the frontend
+ * The exact pins and the `overrides` stanza together keep one `@tanstack/db`
+ * (and so one type identity) in the tree (FE-0, #620 — see `deps.ts`). `project init` merges both into the frontend
  * `package.json`; they are restated here because this comment is the only
  * place the contract is visible from inside a consumer's tree.
  */
@@ -49,9 +48,9 @@ ${rows}
  *
  * The four @tanstack/*db* pins move together or not at all: any other version
  * splits @tanstack/db into several copies and the emitted collections stop
- * type-checking — see docs/specs/FE-0.md. This "overrides" entry (npm/bun;
- * "pnpm.overrides" for pnpm, "resolutions" for yarn) keeps a single copy even
- * if a transitive range ever disagrees with the pin:
+ * type-checking. This "overrides" entry (npm/bun; "pnpm.overrides" for pnpm,
+ * "resolutions" for yarn) is needed too: @pattern-stack/frontend-patterns asks
+ * for an older @tanstack/db, and without it gets a copy of its own:
  *
 ${overrideRows}`;
 }

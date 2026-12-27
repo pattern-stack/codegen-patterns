@@ -4,6 +4,7 @@
 
 **Status:** Implemented
 **Date:** 2026-09-17 · **Implemented:** 2026-09-17
+**Revised:** 2026-12-27 (SYNC-3 step 3): the set moved to the row below, and `overrides` is needed (see Revision).
 **Issue:** #620 · **Epic:** #580 · **Project:** #578
 **Depends on:** REL-1 (#586, branch base only) · **Blocks:** FE-REL (#589)
 **Governed by:** `.ai-docs/stacks/relations-v2-and-semantic-model/PROJECT.md` (charter I9) · ADR-038 ·
@@ -117,6 +118,33 @@ The emitted collections import `snakeCamelMapper` from `@electric-sql/client`, w
 not declare. It resolves today only because `@tanstack/electric-db-collection` depends on it (`^1.5.12`) and it
 hoists. Not currently red — an undeclared dependency the emitted code relies on, fixed here because this is the file
 that declares them.
+
+## Revision, 2026-12-27: the row the set is on now
+
+| `@tanstack/db` | react-db | electric-db-collection | query-db-collection | `@electric-sql/client` |
+|---|---|---|---|---|
+| **0.6.17** | **0.1.95** | **0.3.15** | **1.2.1** | `^1.5.15` |
+
+Why it moved, and what holds it: `docs/specs/SYNC-3.md` section 3. Sections 3 to 6 and Scope here describe the first
+row. Two things they say are no longer so:
+
+- **`overrides` is needed, not a precaution.** `@pattern-stack/frontend-patterns` asks for `@tanstack/db@^0.5.11`,
+  which `0.6.17` is outside. With the entry emptied, `just test-smoke-frontend` finds three copies
+  (`0.5.33`, `0.6.1`, `0.6.17`) and fails. So `project init` now rewrites an `overrides['@tanstack/db']` that says
+  anything else, as it rewrites the pins.
+- **The emitted collections ask for their indexes** (`autoIndex: 'eager'`, `defaultIndexType: BTreeIndex`), which
+  0.6 no longer makes by itself. Measured in Bun on collections of 5,000 rows, a repeated query (the median of 39):
+
+| Query | 0.5.33 | 0.6.17, no index | 0.6.17, indexed |
+|---|---|---|---|
+| one row by id | 0.33 ms | 1.31 ms | 0.21 ms |
+| 50 rows by a foreign key | 0.22 ms | 1.38 ms | 0.26 ms |
+| one row joined to its parent | 0.20 ms | 8.44 ms | 0.22 ms |
+| 50 rows inner-joined to their parent | 9.55 ms | 9.66 ms | 5.81 ms |
+
+  Without an index each join also warns and loads the whole of its other side. The first query that needs an index
+  builds it (about 45 ms here). Over 1,000 rows, outside production, 0.6 prints an "Index suggestion" warning as it
+  builds one.
 
 ## Scope
 

@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### The generated frontend is on newer TanStack packages
+
+`@tanstack/db` 0.6.17, `@tanstack/react-db` 0.1.95, `@tanstack/electric-db-collection` 0.3.15 and
+`@tanstack/query-db-collection` 1.2.1, with `@electric-sql/client` `^1.5.15`. Upgrade them together, and keep the
+`overrides` entry: it is needed now. On the old ones a row could stay on a page after its reader might no longer see it.
+A row read from a collection now also carries `$synced`, `$origin`, `$key` and `$collectionId`.
+
 ### A link's rows keep their roles in the browser
 
 A link whose `role` has `choices:` has one row for each role of a pair. The browser told rows apart by the two ends alone,
@@ -1401,8 +1408,7 @@ address for a whole table. Don't answer that with a plain route to Electric: it 
   Simplest, and it catches the files of an entity that is no longer live as well: delete the whole generated frontend folder, then run `entity new --all`.
 - **An entity whose rows belong to one person can't be a feed.** `entity new` stops and lists every entity to write `sync: api` on.
 
-**If you write your own browser client:** use `@tanstack/electric-db-collection` 0.3.15 with `@tanstack/db` 0.6.17, the pair we ran, in a package apart from the generated
-frontend, which pins older ones. With 0.2.41 a row stays on the page after its owner, or either end of a link, is hidden or deleted, though the reader may no longer see it. Loading on demand has that fault in every version tried. And empty a
+**If you write your own browser client:** use `@tanstack/electric-db-collection` 0.3.15 with `@tanstack/db` 0.6.17, the pair the generated frontend is on. With 0.2.41 a row stays on the page after its owner, or either end of a link, is hidden or deleted, though the reader may no longer see it. Loading on demand has that fault in every version tried. And empty a
 collection yourself when a request of its feed is refused: the library keeps the rows.
 
 ### On Hono, who is asking is settled before anything runs (WAYS-1)

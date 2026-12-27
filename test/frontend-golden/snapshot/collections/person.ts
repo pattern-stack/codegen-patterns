@@ -2,7 +2,7 @@
 // Hand edits are overwritten on re-emit. Regenerate with `bun run codegen`.
 
 import { electricCollectionOptions } from '@tanstack/electric-db-collection';
-import { createCollection } from '@tanstack/react-db';
+import { BTreeIndex, createCollection } from '@tanstack/react-db';
 import { createColumnMapper } from '@electric-sql/client';
 import { feedOptions, zonedDate } from '../sync/live';
 import type { Person } from '../rows/person';
@@ -10,6 +10,8 @@ import type { Person } from '../rows/person';
 export const personCollection = createCollection(
 	electricCollectionOptions<Person>({
 		id: 'persons',
+		autoIndex: 'eager',
+		defaultIndexType: BTreeIndex,
 		shapeOptions: {
 			url: new globalThis.URL(
 				'/v1/shape',
