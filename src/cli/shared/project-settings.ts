@@ -17,8 +17,8 @@ import {
 	SUBSYSTEM_SETTINGS_BY_WIRING,
 	type ProjectSetting,
 } from '../../derived/settings/index.js';
-import { envExampleContent, isGeneratedEnvExample } from '../../emitters/settings/emit-settings.js';
-import { generating } from '../../utils/generated-file.js';
+import { envExampleContent } from '../../emitters/settings/emit-settings.js';
+import { generating, isCodegenBanner } from '../../utils/generated-file.js';
 import { configOrDefaults } from '../../config/project-config.js';
 import { targetApp } from '../../targets/apps.js';
 import { GROUP_RULES, projectSource, settingValueProblem, type SettingsSource } from '../../../runtime/settings.js';
@@ -79,7 +79,7 @@ export function writeEnvExample(
 	const file = envExamplePath(ctx);
 	const content = envExampleContent(settings);
 	const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
-	if (text !== null && !isGeneratedEnvExample(text)) {
+	if (text !== null && !isCodegenBanner(text.split('\n', 1)[0] ?? '')) {
 		// The real run says so: a dry run's step prints nothing.
 		if (!dryRun) {
 			printWarning(
