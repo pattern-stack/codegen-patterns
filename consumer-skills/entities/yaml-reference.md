@@ -66,8 +66,9 @@ entity:
   the owner and its parts leave the browser, restore it and they return.
 - **Not everything can be one.** `user_tracking` on it, or on a row it follows (its owner, its base, and theirs), is an
   error. So is `api: false` with `sync: electric`, and any `sync: electric` on SQLite. The message lists every entity to
-  write `sync: api` on: a base and its kinds share one mode (their `load` may differ), and in the browser an entity that
-  syncs may only refer to ones that do.
+  write `sync: api` on: a base and its kinds share one mode (their `load` may differ).
+- In a generated frontend, a relation from a live entity to one that isn't live (or through a junction that is no feed)
+  is left out of the client graph, with a warning naming the `sync: electric` line that brings it in.
 - An `api: false` entity is not in the frontend, in either mode.
 - A junction has no `sync:` key. **It is a feed exactly when both the entities it joins are**, whatever
   `frontend.sync.mode` says and with a frontend or without. So `sync: api` on an entity keeps its links out with it. An

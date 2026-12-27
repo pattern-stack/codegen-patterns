@@ -65,7 +65,7 @@ compile until it says which rows it follows: one left out would be an unpublishe
 | both have a feed, whoever asked for it, with a frontend or without | a feed |
 | neither has one | no feed, and nothing is said: nothing is wrong |
 | one has, and the other says `api: false` | no feed: warning `junction_rows`, with this reason. The frontend has no collection for it |
-| one has, and the other is `sync: api` | with a frontend, generation stops: what syncs can't reach what doesn't (`CrossSyncModeHopError`), and the message names the entity to change. Without one, no feed, and the warning |
+| one has, and the other is `sync: api` | no feed, and the warning. The client graph leaves the hop out (FE-REL § 4.4; until 2026-12-24 generation stopped with a frontend) |
 | one has, and the other asked for a feed and can't have one (`user_tracking`, …) | generation stops at that entity's own error |
 
 `junction_rows` is a warning, not an error: there is no key on the junction to write. An entity whose feed would have the

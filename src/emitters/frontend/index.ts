@@ -94,7 +94,6 @@ export {
 	buildClientGraph,
 	junctionCollectionEntry,
 	accessorNodes,
-	CrossSyncModeHopError,
 } from './graph-model';
 export type {
 	ClientGraph,

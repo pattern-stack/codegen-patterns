@@ -78,8 +78,13 @@ export type TaskReference = …; export type TaskSummary = …; export type Task
   (**read as UTC, as REST's is;** `new Date` would read it as local time, five hours off in New York), a day (midnight UTC, as REST's). Decimals stay text both ways.
 - **A link** has its whole table. `JunctionColumn` has no types today: it gains the kind, nullability and choices of each column, from the same facts the table is printed from.
 - A family child's flat type is composed as today. A base with `api: false` gets a row file all the same, because its children's types use it.
-- **A relation from a live entity to one that isn't live is left out of the graph with a warning,** as one to an `api: false` entity is. Today it stops the whole frontend (`CrossSyncModeHopError`), so one big entity on `sync: api` means either no frontend or everything live. The warning names both and the
-  one line that would bring the relation in. The graph's accessor for it isn't there, so using it doesn't compile.
+- **A relation from a live entity to one that isn't live is left out of the graph with a warning** (built 2026-12-24),
+  as one to an `api: false` entity is; before, it stopped the whole frontend, so one big entity on `sync: api` meant either
+  no frontend or everything live. The warning names the entity, the relation, the target and the `sync: electric` line that
+  would bring it in (for a link, the entities that keep it out), in `entity new`'s text and `--json`. The graph's accessor
+  for it isn't there, so using it doesn't compile. `CrossSyncModeHopError` is gone, and with it the list of referrers in
+  "write `sync: api`" messages: only a family changes together (FE-REL § 4.4). A link with one end on `sync: api` now gets
+  its `junction_rows` warning with a frontend too.
 - **Deleted, each an error that says what replaced it:** `locations.dbEntities`, `frontend.parsers`, `frontend.sync.columnMapper` and `columnMapperNeedsCall`.
 
 ## 3. The pinned packages

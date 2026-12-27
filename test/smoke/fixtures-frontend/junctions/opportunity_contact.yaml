@@ -1,0 +1,4 @@
+# Frontend smoke fixture — a link one of whose ends isn't live: `contact` is `sync: api`, so the link is no feed, has no
+# collection, and neither the hop through it nor the hop to its rows is in the client graph.
+pattern: Junction
+between: [opportunity, contact]

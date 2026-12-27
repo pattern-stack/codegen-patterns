@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### A live entity may relate to one that isn't live
+
+A relation from an entity with `sync: electric` to one with `sync: api` stopped the whole frontend. It is now left out of
+the client graph with a warning naming the line that would bring it in, so one big table can be read over REST beside
+live ones.
+
 ### A link is an entity: the `relationship:` kind is deleted (PART-3)
 
 `relationships/*.yaml` was a second way to write an entity, with its own schema, prompt and templates, and the copies

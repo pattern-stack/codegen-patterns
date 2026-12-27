@@ -38,14 +38,14 @@ entity:
 
   It counts only in a project that generates a frontend. In any other, an entity with no `sync:` is `api`.
 - `entity new` names every feed, and says which of them only follow the project's mode.
-- In a project with a frontend, an entity that syncs may only refer to ones that do. To stream one entity that refers to
-  others, write `sync: electric` on those too, the ones a junction joins it to included.
+- **The client graph only joins what is live.** A relation from a live entity to one that isn't (or through a junction
+  that isn't a feed) is left out of the generated graph, and `entity new` warns, naming the `sync: electric` line that
+  brings it in. Using the relation doesn't compile. A base and its kinds still share one mode.
 - **A junction is a feed exactly when both the entities it joins are.** It has no `sync:` key of its own. With
   `sync: electric` on both, their links stream beside them, whatever the project's mode and with a frontend or without. With
   `sync: api` on an entity, its links stay out with it. The feed holds a link while both the rows it joins are in sight.
   Whoever may read one of the two entities may open it.
-  When only one of the two is a feed, `entity new` names the other: it stops there in a project with a frontend, unless
-  that one says `api: false`.
+  When only one of the two is a feed, `entity new` names the other.
 - **After you turn on both entities of a junction, run `entity new --all` and then `junction new --all`.** The first makes the
   links a feed. Only the second writes the junction's repository, with the check that stops the app when a class of yours
   [narrows its rows](sync-gateway.md#if-your-app-decides-who-sees-a-row). Until it has run, the links are live without that check.

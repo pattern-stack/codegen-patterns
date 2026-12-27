@@ -62,6 +62,18 @@ export function typeGate(id: string): unknown {
 	// @ts-expect-error no relation called `accont` on the branch target
 	useAccountGraph(id, { opportunities: { with: { accont: true } } });
 
+	// ── §4.4: a relation to what isn't live is not in the include type ──────
+	// @ts-expect-error `contacts` (a `has_many`): `contact` is `sync: api`
+	useAccountGraph(id, { contacts: true });
+	// @ts-expect-error `primaryContact` (a `belongs_to`)
+	useOpportunityGraph(id, { primaryContact: true });
+	// @ts-expect-error `contacts` (a link's far side)
+	useOpportunityGraph(id, { contacts: true });
+	// @ts-expect-error `opportunityContacts` (the link's rows)
+	useOpportunityGraph(id, { opportunityContacts: true });
+	// @ts-expect-error nor nested in a branch
+	useAccountGraph(id, { opportunities: { with: { primaryContact: true } } });
+
 	// ── the junction hop: `through` the link table, typed as the far side ───
 	const o = useOpportunityGraph(id, { tags: true, opportunityTags: true });
 	const tags: Tag[] | undefined = o.data?.tags;

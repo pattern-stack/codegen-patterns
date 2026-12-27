@@ -21,8 +21,10 @@
  *    works server-side. The client store has no entry for a junction (the
  *    frontend set is the ENTITY registry), so there is nothing to hang
  *    `.from(id)` on. Those edges are dropped here and reported, never silently.
- *  - **a hop that cannot be executed is a generation error**, not a degraded
- *    fetch loop — see {@link CrossSyncModeHopError}.
+ *  - **a hop a live entity cannot execute is left out and said**: a join reads
+ *    local collections, so a relation to an entity (or a link) that is not live
+ *    is dropped with a warning naming what would bring it in — never a degraded
+ *    fetch loop.
  */
 
 import { junctionTableName } from '../../config/junction-naming.js';
@@ -38,53 +40,6 @@ import { linkFeed, type LinkFeed } from '../../derived/sync/link';
 import { NOT_IN_BROWSER, resolveSync } from '../../derived/sync/mode';
 import type { SyncMode } from '../../schema/sync';
 import { sortEntities } from './types';
-
-// ---------------------------------------------------------------------------
-// Errors
-// ---------------------------------------------------------------------------
-
-/**
- * A hop whose participants do not all sync the same way.
- *
- * v1 traversal is a live query over LOCAL collections, so every collection a
- * hop touches — the root, the target, and the junction when the hop goes
- * through one — has to be in the browser. An `electric` root reaching an `api`
- * target has nothing local to join against.
- *
- * This is a generation error rather than a silent degradation on purpose
- * (FE-REL §4.4, gate decision 3): the alternative is a fetch-per-row bridge,
- * which is the N+1 charter I4 exists to forbid. The v2 shape is recorded in the
- * message so the fix is one link away — one id-set request per level
- * (`?where[<fk>][in]=…`), which needs a list-filter contract REL-2's include
- * allowlist does not yet define.
- */
-export class CrossSyncModeHopError extends Error {
-	constructor(
-		readonly sourceEntity: string,
-		readonly targetEntity: string,
-		readonly relation: string,
-		readonly sourceMode: SyncMode,
-		readonly targetMode: SyncMode,
-		/** For a link's table, which has no `sync:` to write: the entities it joins that keep it out (`linkFeed`). */
-		readonly linkKeptOutBy: readonly string[] | null = null,
-	) {
-		super(
-			`cross-mode relation '${relation}': '${sourceEntity}' syncs '${sourceMode}' but ` +
-				`'${targetEntity}' syncs '${targetMode}'. ` +
-				`A client-side traversal is a live query over local collections, so every entity on ` +
-				`the hop must sync the same way. Fix it by ` +
-				(linkKeptOutBy !== null
-					? `writing \`sync: ${sourceMode}\` on '${linkKeptOutBy.join("', '")}' too, or \`sync: ${targetMode}\` on '${sourceEntity}' ` +
-						`(a link has no \`sync:\` of its own: it is live when both the entities it joins are), or by `
-					: `giving both the same \`sync:\` mode, or by `) +
-				`removing the relation from the frontend set. Bridging the boundary with one id-set ` +
-				`request per level is the v2 design (docs/specs/FE-REL.md §4.4) and needs a list-filter ` +
-				`contract REL-2's include allowlist does not define yet — it is deliberately not ` +
-				`degraded to a fetch-per-row loop here (charter I4).`,
-		);
-		this.name = 'CrossSyncModeHopError';
-	}
-}
 
 // ---------------------------------------------------------------------------
 // Naming records
@@ -200,12 +155,7 @@ export interface ClientGraph {
 	warnings: string[];
 }
 
-/**
- * Project REL-1's relation graph onto the client's collections.
- *
- * @throws {CrossSyncModeHopError} when an `electric` root reaches a target (or
- *   passes through a junction) that does not sync the same way.
- */
+/** Project REL-1's relation graph onto the client's collections. */
 export function buildClientGraph(ctx: FrontendEmitContext): ClientGraph {
 	const definitions: Map<string, EntityDefinition> = ctx.definitions ?? new Map();
 	const junctionDefs: JunctionDefinition[] = ctx.junctions ?? [];
@@ -298,21 +248,22 @@ export function buildClientGraph(ctx: FrontendEmitContext): ClientGraph {
 				continue;
 			}
 
-			// v1 traversal is local-only. Every participant must be `electric` or
-			// there is nothing in the browser to join. An `api` ROOT is a separate,
-			// documented deferral (below), not an error.
-			// One rule covers every case, including a link that isn't live: REL-1
-			// emits the row-level edge to the link table alongside every `through`
-			// hop, so it is caught by this same check on that edge.
+			// v1 traversal is local-only: from a live root, a target that is not live
+			// has nothing in the browser to join, so the relation is left out of the
+			// descriptor and the accessor alike. An `api` ROOT is a separate,
+			// documented deferral (below). A `through` hop needs no check of its own:
+			// a link is live exactly when both its ends are, which are this root and
+			// this target.
 			if (sourceMode === 'electric' && targetMode !== 'electric') {
-				throw new CrossSyncModeHopError(
-					entity.name,
-					targetName,
-					edge.key,
-					sourceMode,
-					targetMode,
-					targetLink?.keptOutBy ?? null,
+				const keptOutBy = targetLink?.keptOutBy;
+				const why = keptOutBy
+					? `the link '${targetName}' is not live, because '${keptOutBy.join("' and '")}' ${keptOutBy.length > 1 ? 'are' : 'is'} not`
+					: `'${targetName}' is not live`;
+				localWarnings.push(
+					`${entity.name}.${edge.key}: ${why}, and '${entity.name}' is, so the browser has nothing to join — ` +
+						`relation skipped. To bring it in, write 'sync: electric' on '${(keptOutBy ?? [targetName]).join("' and on '")}'`,
 				);
+				continue;
 			}
 
 			relations.push({

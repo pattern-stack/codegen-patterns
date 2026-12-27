@@ -236,12 +236,14 @@ feed.
 - **Put `codegen project sync --check --database-url` in the deploy**, after it. It names each thing missing.
   With no `--database-url` it says `database not checked`: that is not a pass.
 - An entity with `user_tracking`, or one that follows such a row, cannot be a feed: `entity new` stops and lists every
-  entity to write `sync: api` on. Change all of them: its family and whatever refers to it in the browser sync the same
-  way. `api: false` with `sync: electric` contradicts itself and stops it too.
+  entity to write `sync: api` on. Change all of them: a base and its kinds sync the same way.
+  `api: false` with `sync: electric` contradicts itself and stops it too.
+- **A relation from a live entity to one that isn't is left out of the client graph**, with a warning naming the
+  `sync: electric` line that brings it in.
 - **An `api: false` entity is not in the frontend**, and an edge to it is dropped with a warning.
 - **A junction is a feed exactly when both the entities it joins are**, with no key to write and whatever the project's mode:
   the links whose two ends are both in sight, for whoever may read either end. To stream links, write `sync: electric` on both entities; to keep them
-  out, `sync: api` on one, and in a project with a frontend on both. `entity new` names a link that only one end keeps out.
+  out, `sync: api` on one. `entity new` names a link that only one end keeps out.
   A junction's feed sends its whole table, the fields you declared on it included.
 - Run Electric with `ELECTRIC_MANUAL_TABLE_PUBLISHING=true`, as `electric_user`. The file makes that role with no login:
   a person sets its password, once, and `--check` fails until then.

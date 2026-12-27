@@ -72,7 +72,8 @@ describe('inherits on the client graph — the descriptor (A12, second half)', (
 		const edges = buildClientGraph(ctx).nodes.flatMap((n) => n.relations.map((r) => `${n.collection}.${r.key}`)).sort();
 		const all = server.tables.flatMap((t) => t.edges.map((e) => ({ at: `${t.table}.${e.key}`, state: e.versionState })));
 		const serverEdges = all.filter((e) => e.state === undefined).map((e) => e.at).sort();
-		expect(edges).toEqual(serverEdges);
+		// `contact` is `sync: api`, so its rows aren't in the browser: the two edges to it are left out here (SYNC-3), and no other is.
+		expect([...edges, 'accounts.contacts', 'opportunities.primaryContact'].sort()).toEqual(serverEdges);
 		// The one kind of edge the client has not: a version's live edge is a filter, and a join here takes none (VERSION-1).
 		expect(all.filter((e) => e.state !== undefined).map((e) => e.at)).toEqual(['price_lists.liveVersion']);
 		expect(descriptor).not.toContain('inherits');
@@ -192,14 +193,14 @@ describe('inherits on the client graph — the child accessor (§3.4)', () => {
 		expect(readFileSync(join(out, 'graph/descriptor.ts'), 'utf-8')).toContain("communication: { kind: 'one', target: 'communications'");
 	});
 
-	it('an `electric` base reaching an `api` child is a generation error, naming the relation', () => {
+	it('an `electric` base reaching an `api` child loses that hop, with a warning (the family itself is refused by R8, in the parser)', () => {
 		const dir = join(tmpRoot, 'mixed-family');
 		mkdirSync(dir, { recursive: true });
 		for (const name of ['communication', 'meeting', 'email', 'email_thread', 'meeting_transcript']) {
 			const text = readFileSync(join(ENTITIES, `${name}.yaml`), 'utf-8');
 			writeFileSync(join(dir, `${name}.yaml`), name === 'meeting' ? text.replace(/^ {2}sync: electric$/m, '  sync: api') : text);
 		}
-		expect(() => emitFrontendSet(load(dir), join(tmpRoot, 'mixed-out'))).toThrow(/cross-mode relation 'meeting'/);
+		expect(buildClientGraph(load(dir)).warnings.join('\n')).toContain("communication.meeting: 'meeting' is not live");
 	});
 });
 

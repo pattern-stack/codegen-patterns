@@ -248,6 +248,13 @@ async function main(): Promise<number> {
 			}
 		}
 
+		// FE-REL §4.4: a live accessor names nothing of `contact`, which isn't live: not in its include type, not in a query,
+		// not in what `useFeedProblem` is asked. `usage/graph-usage.ts` holds that asking for it doesn't compile.
+		for (const file of ['account.ts', 'opportunity.ts']) {
+			const found = /contacts?\b|Contact/.exec(fs.readFileSync(path.join(frontendDir, 'graph', file), 'utf8'));
+			if (found) throw new Error(`graph/${file} names '${found[0]}': a relation to what isn't live was not left out`);
+		}
+
 		// `contact` is `sync: api`, so FE-REL §4.3 defers its accessors to REL-2.
 		// That is a DEFERRAL, and a deferral that is not visible is a silent drop
 		// (charter I9) — so assert both halves: no module, and the descriptor

@@ -9,9 +9,8 @@
 #   - a `has_many` inverse (`opportunities`) whose foreign_key lives on the
 #     TARGET table, which becomes its own live query.
 #
-# Deliberately NO relation to `contact`: contact is `sync: api`, and an
-# electric→api hop is a generation error (FE-REL §4.4). The api side is
-# exercised as a DEFERRAL instead — contact keeps its own belongs_to.
+# `contacts` is a live entity's `has_many` to one that isn't live (`sync: api`): it is left out of the client graph with a
+# warning (FE-REL §4.4). contact's own belongs_to back stays, as a DEFERRAL.
 #
 # SYNC-1: its `billing_secret` has no API, so the frontend drops that edge.
 entity:
@@ -53,4 +52,8 @@ relationships:
   opportunities:
     type: has_many
     target: opportunity
+    foreign_key: account_id
+  contacts:
+    type: has_many
+    target: contact
     foreign_key: account_id

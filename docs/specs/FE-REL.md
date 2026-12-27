@@ -331,28 +331,25 @@ comment, the CLI prints it at generation time, and the frontend smoke asserts bo
 `api` entity **and** that the descriptor says why. An all-`api` project is therefore not an error and not a
 regression — it simply gets the descriptor and nothing else.
 
-### 4.4 Mixed-mode hops — bounded in v1 (decided at the gate, 2026-09-20)
+### 4.4 Mixed-mode hops — left out, and said
 
-A hop whose target's sync mode differs from the root's (electric account → api opportunity) is a **generation error**
-in v1, naming both entities and the relation. It is not silently degraded to a fetch loop. Confirmed at the gate and
-recorded in the charter's decision log.
+*Revised 2026-12-24. This was a generation error (`CrossSyncModeHopError`), so one big entity on `sync: api` meant no
+frontend at all, or everything live.*
 
-The v2 design is recorded so the error message can point at it: bridge the boundary with **one id-set request per
-level** (`?where[accountId][in]=…`, the shape the api client's `list` already threads), which keeps §4.1's invariant.
-It is left out of v1 because it needs a list-filter contract that REL-2's allowlist does not define. The emitted
-message says exactly that, so an author who hits it is one sentence from knowing why and one `sync:` line from fixing
-it.
+A relation from an `electric` root to a target that is not live (an `api` entity, or a link one of whose ends is) is
+**left out of the graph with a warning**, as one to an `api: false` entity is. The warning names the entity, the relation
+and the target, and the `sync: electric` line that would bring it in; `entity new` prints it and carries it in `--json`
+(`frontend.warnings`). Nothing of the relation is in the descriptor's entry for that root, in `<Entity>Include`, in a
+query or in what `useFeedProblem` is asked, so using it does not compile. It is never degraded to a fetch loop. A family
+whose base and children differ is still an error (R8, the parser's).
 
-**As built, it is one rule, not two.** The check is "an `electric` source may only reach an `electric` target". A
-junction that cannot reach the browser is caught by that same rule rather than a special case, because REL-1 emits the
-row-level edge to the link table alongside every `through` hop — so the link table's own mode is always tested. The
-first implementation carried a separate junction branch with a `via` field; it was **unreachable** (the row-level edge
-is sorted first and always fails first), and it was deleted rather than shipped as dead code that a reader would
-assume covers something.
+A bridge of **one id-set request per level** (`?where[accountId][in]=…`), which keeps §4.1's invariant, would bring such
+a relation back without making the target live. It needs a list-filter contract that REL-2's allowlist does not define.
 
-Note the asymmetry with §4.3, which is deliberate: an `api` **root** is a deferral, an `api` **target of an electric
-root** is an error. The first is work REL-2 will do; the second is a declaration that cannot be executed by any
-version of this code.
+One rule covers links too: a `through` hop's target and its root are the link's two ends, so the link is live whenever
+both are, and the row-level edge to the link table is checked by the same rule.
+
+An `api` **root** is different: a deferral (§4.3), with its edges kept in the descriptor.
 
 ---
 
@@ -418,8 +415,8 @@ FE-REL adds the fixtures the draft asked for and one thing it did not:
 - the fixture set gains `opportunity` and `tag` (both `electric`), a **self-reference** on `account`, a `has_many`
   from account to opportunity, and a **junction** `opportunity ↔ tag` with a `role` enum — generated with a real
   `codegen junction new --all` run, not a hand-written YAML the emitter never sees. `contact` stays `sync: api` and
-  is deliberately left with no inbound hop from an electric entity, so it exercises the §4.3 deferral rather than the
-  §4.4 error;
+  exercises the §4.3 deferral; since 2026-12-24 `account`, `opportunity` and a link also point at it, so the set holds
+  the §4.4 drop (`@ts-expect-error` in `usage/graph-usage.ts`);
 - assertions that the graph files were written, that **no** accessor was written for the `api` entity, and that the
   descriptor records the deferral;
 - **a type gate.** Compiling the emitted tree proves it is valid TypeScript; it does **not** prove the accessors are
@@ -463,7 +460,7 @@ the moment the two stop being one declaration.
 ### 6.3 Unit
 
 `build-graph` already has REL-1's coverage; FE-REL adds the client projection's own (`emit-graph.test.ts`, 21 tests):
-the cross-mode generation error including the junction case, the `api` deferral being visible rather than silent,
+the cross-mode drop including the junction case (a generation error until 2026-12-24), the `api` deferral being visible rather than silent,
 junction collections existing only where junction rows can sync, the emitted types, idempotent re-emission, and the
 query-count contract — asserted directly as `1 + <to-many relations>` `useLiveQuery` calls plus the absence of any
 `for` / `while` / `await` in the generated module, so an N+1 has nowhere to hide.
@@ -511,7 +508,7 @@ All four settled at the gate; nothing here is open.
    see §12 for the issue numbers.
 2. **§1 scope — in this unit.** It shipped as **FE-0 (#620, PR #623)**, which this branch is stacked on, so the work
    is in the same stack without two branches editing `deps.ts`. See the callout under §1.
-3. **§4.4 — a generation error in v1.** No id-set bridge. It names both entities and the relation, and points at the
+3. **§4.4 — a generation error in v1** (revised 2026-12-24: a warning, see §4.4). No id-set bridge. It names both entities and the relation, and points at the
    v2 design. Recorded in the charter's decision log.
 4. **§6.1 — the smoke joins `just test-all`.** Confirmed, with the live-range consequence stated plainly in §6.1: an
    upstream publish of `@pattern-stack/frontend-patterns`, `@electric-sql/client` or `@tanstack/react-query` can turn
@@ -538,7 +535,7 @@ Run on a private `TMPDIR` throughout (#691), and the integration suite on this w
 - **the type gate** — with one `@ts-expect-error`'s subject corrected so the directive became unused, the smoke fails
   with `usage/graph-usage.ts(44,2): error TS2578: Unused '@ts-expect-error' directive.` and exits 1. So the location
   scoping keeps the very class of diagnostic this gate exists for, and the assertions cannot rot into no-ops;
-- **the cross-mode generation error** — with `tag` flipped to `sync: api`, `codegen entity new --all` fails with
+- **the cross-mode generation error** (as first built; a warning since 2026-12-24) — with `tag` flipped to `sync: api`, `codegen entity new --all` fails with
   `cross-mode relation 'tags': 'opportunity' syncs 'electric' but 'tag' syncs 'api'. …` and a **non-zero exit**, so
   the failure reaches CI rather than scrolling past as a warning.
 

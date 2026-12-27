@@ -16,14 +16,13 @@
  */
 
 import { describe, expect, it } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Glob } from 'bun';
 
 import {
 	buildClientGraph,
-	CrossSyncModeHopError,
 	junctionCollectionEntry,
 } from '../../../emitters/frontend/graph-model';
 import {
@@ -120,61 +119,59 @@ function pairContext(opts: {
 
 // ---------------------------------------------------------------------------
 
-describe('cross-mode hops are a generation error (FE-REL §4.4)', () => {
-	it('throws naming both entities and the relation', () => {
-		const ctx = pairContext({ accountSync: 'electric', contactSync: 'api' });
-		let thrown: unknown;
+describe('a relation from a live entity to one that is not live is left out (FE-REL §4.4)', () => {
+	const mixed = () => pairContext({ accountSync: 'electric', contactSync: 'api' });
+	const keys = (graph: ReturnType<typeof buildClientGraph>, collection: string) =>
+		graph.nodes.find((n) => n.collection === collection)?.relations.map((r) => r.key);
+
+	it('drops the relation from the live side and keeps the other side', () => {
+		const graph = buildClientGraph(mixed());
+		expect(keys(graph, 'accounts')).toEqual([]);
+		// The `api` root's edges stay declared: its accessors are deferred, not dropped.
+		expect(keys(graph, 'contacts')).toEqual(['account']);
+	});
+
+	it('warns, naming the entity, the relation, the target and the line that would bring it in', () => {
+		expect(buildClientGraph(mixed()).warnings).toContain(
+			"account.contacts: 'contact' is not live, and 'account' is, so the browser has nothing to join — " +
+				"relation skipped. To bring it in, write 'sync: electric' on 'contact'",
+		);
+	});
+
+	it('leaves nothing of it in the accessor files', () => {
+		const dir = mkdtempSync(join(tmpdir(), 'fe-graph-cross-'));
 		try {
-			buildClientGraph(ctx);
-		} catch (err: unknown) {
-			thrown = err;
+			const ctx = mixed();
+			emitGraph(ctx, dir, buildClientGraph(ctx));
+			expect(existsSync(join(dir, 'graph', 'account.ts'))).toBe(false);
+			expect(readFileSync(join(dir, 'graph', 'descriptor.ts'), 'utf-8')).not.toContain("target: 'contacts'");
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
 		}
-		expect(thrown).toBeInstanceOf(CrossSyncModeHopError);
-		const err = thrown as CrossSyncModeHopError;
-		expect(err.sourceEntity).toBe('account');
-		expect(err.targetEntity).toBe('contact');
-		expect(err.relation).toBe('contacts');
-		expect(err.message).toContain('account');
-		expect(err.message).toContain('contact');
-		expect(err.message).toContain('contacts');
-		expect(err.message).toContain('giving both the same `sync:` mode');
 	});
 
-	it('points at the v2 id-set design rather than degrading to a fetch loop', () => {
-		const ctx = pairContext({ accountSync: 'electric', contactSync: 'api' });
-		expect(() => buildClientGraph(ctx)).toThrow(/id-set/);
-	});
-
-	it('does NOT fire when both sides sync the same way', () => {
-		expect(() =>
-			buildClientGraph(pairContext({ accountSync: 'electric', contactSync: 'electric' })),
-		).not.toThrow();
-		// Both `api`: nothing is navigable yet, but nothing is an error either.
-		expect(() =>
-			buildClientGraph(
-				pairContext({ accountSync: 'api', contactSync: 'api', globalSyncMode: 'api' }),
-			),
-		).not.toThrow();
-	});
-
-	it('fires at a link one of whose ends does not sync, and names the entity to write it on', () => {
-		// `junction new` emits no controller, so a link that isn't live has no way into the browser, and what syncs cannot
-		// join through it. The hop that names it is the row-level edge to the link table.
-		const ctx = pairContext({ accountSync: 'electric', contactSync: 'electric', tagSync: 'api', withJunction: true });
-		let thrown: unknown;
-		try {
-			buildClientGraph(ctx);
-		} catch (err: unknown) {
-			thrown = err;
+	it('says nothing when both sides sync the same way', () => {
+		for (const ctx of [
+			pairContext({ accountSync: 'electric', contactSync: 'electric' }),
+			pairContext({ accountSync: 'api', contactSync: 'api', globalSyncMode: 'api' }),
+		]) {
+			expect(buildClientGraph(ctx).warnings.filter((w) => w.includes('is not live'))).toEqual([]);
 		}
-		expect(thrown).toBeInstanceOf(CrossSyncModeHopError);
-		const err = thrown as CrossSyncModeHopError;
-		expect(err.sourceEntity).toBe('account');
-		expect(err.targetEntity).toBe('account_tag');
-		expect(err.relation).toBe('accountTags');
-		// Nobody can write `sync:` on a link.
-		expect(err.message).toContain("writing `sync: electric` on 'tag' too, or `sync: api` on 'account'");
-		expect(err.message).not.toContain('giving both the same');
+	});
+
+	it('drops a link one of whose ends does not sync, naming the entity to write it on', () => {
+		// `junction new` emits no controller, so a link that isn't live has no way into the browser. Both the hop through it
+		// and the row-level edge to the link table go.
+		const graph = buildClientGraph(pairContext({ accountSync: 'electric', contactSync: 'electric', tagSync: 'api', withJunction: true }));
+		expect(keys(graph, 'accounts')).toEqual(['contacts']);
+		expect(graph.warnings).toContain(
+			"account.accountTags: the link 'account_tag' is not live, because 'tag' is not, and 'account' is, so the browser " +
+				"has nothing to join — relation skipped. To bring it in, write 'sync: electric' on 'tag'",
+		);
+		expect(graph.warnings).toContain(
+			"account.tags: 'tag' is not live, and 'account' is, so the browser has nothing to join — " +
+				"relation skipped. To bring it in, write 'sync: electric' on 'tag'",
+		);
 	});
 });
 

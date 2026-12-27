@@ -77,8 +77,8 @@ before anything is written:
 - The project-default case for `user_tracking` is an error too: silently giving it no feed would leave a browser
   collection that never loads. Whether Electric can follow a database is a column of `TARGET_PAIRS` (`electric`).
 - **The message lists every entity to write `sync: api` on** (`changedTogether`, `src/derived/sync/together.ts`), because
-  changing one alone can lead straight into another refusal: its family (R8) and, with a frontend, whatever syncs and
-  reaches it, through REL-1's own edges, a junction's included (`CrossSyncModeHopError`), and so on from each of those.
+  changing one alone can lead straight into another refusal: its family (R8). Until 2026-12-24 it also listed whatever
+  synced and reached it in the browser; that relation is now left out of the client graph instead (FE-REL § 4.4).
 - **An `api: false` entity is left out of the frontend set,** in either mode: no collection, hooks, store entry or
   fields, and an edge to it is dropped with a warning naming both ends. It used to get a collection that could never
   load. A kind whose base has no API keeps its flat HTTP client and loses the join to its base.

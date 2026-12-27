@@ -21,7 +21,7 @@
  */
 
 import { ENCRYPTED_RULE, isEncrypted } from '../../../runtime/base-classes/encrypted.js';
-import { junctionIdentity, buildRelationGraph } from '../../emitters/relations/build-graph.js';
+import { junctionIdentity } from '../../emitters/relations/build-graph.js';
 import type { RelationsEmitContext } from '../../emitters/relations/types.js';
 import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
 import type { WayIn } from '../../schema/expose.js';
@@ -43,9 +43,8 @@ export interface EncryptedInput {
 	/** What the project generates: its ways in (`projectWaysIn`), and whether an entity gets commands. */
 	readonly ways: readonly WayIn[];
 	readonly commands: boolean;
-	/** What an entity with no `sync:` of its own resolves to (`projectSyncMode`), and whether there is a browser (`emitsFrontend`). */
+	/** What an entity with no `sync:` of its own resolves to (`projectSyncMode`). */
 	readonly projectMode: SyncMode;
-	readonly frontend: boolean;
 }
 
 export interface EncryptedIssue {
@@ -71,7 +70,6 @@ export function encryptedIssues(input: EncryptedInput): EncryptedIssue[] {
 	const { relations, projectMode } = input;
 	const { definitions, junctions, tenancyColumn } = relations;
 	const includes = allowedIncludes(relations);
-	const browserGraph = input.frontend ? buildRelationGraph(relations) : null;
 
 	const definitionOf = (name: string): EntityDefinition => definitions.get(name)!;
 	const columnsOf = (definition: EntityDefinition): ColumnFact[] => entityTableColumns({ definition, definitionOf, tenancyColumn, behaviorsTimezone: false });
@@ -128,10 +126,10 @@ export function encryptedIssues(input: EncryptedInput): EncryptedIssue[] {
 		};
 	};
 
-	/** Who writes `sync: api` with an entity once it is closed: one with no way in is not in the browser, so only its family. */
+	/** Who writes `sync: api` with an entity once it is closed. */
 	const changedWhenClosed = (name: string): string[] => {
 		const closed = { ...relations, definitions: new Map(definitions).set(name, { ...definitionOf(name), api: false }) };
-		return changedTogether(name, togetherInput(closed, projectMode, browserGraph));
+		return changedTogether(name, togetherInput(closed, projectMode));
 	};
 
 	const linkIssue = (junction: RelationsEmitContext['junctions'][number]): EncryptedIssue[] => {
@@ -143,8 +141,8 @@ export function encryptedIssues(input: EncryptedInput): EncryptedIssue[] {
 		const named = includesOf(tableVar);
 		if (!feed && named.length === 0) return [];
 		const through = [...(feed ? ['a live feed'] : []), ...new Set(named.map((i) => `an include of '${i.reader}'`))];
-		// One end that stops syncing ends the feed. In a browser what refers to it stops too, and the other end does.
-		const notLive = () => changedTogether(junction.between[0], togetherInput(relations, projectMode, browserGraph));
+		// One end that stops syncing ends the feed.
+		const notLive = () => changedTogether(junction.between[0], togetherInput(relations, projectMode));
 		return [
 			{
 				on: 'link',
